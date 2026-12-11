@@ -79,4 +79,6 @@ export const AUTOMATIONS = splitPairs({
     'Whombat stopped partway through this, so it may not have happened; check, then say what happened.',
     'Whombat stopte halverwege, dus misschien is het niet gebeurd; kijk het na en zeg wat er gebeurde.',
   ],
+  'automations.finding.cameBack': ['It came back.', 'Het is terug.'],
+  'automations.finding.sortedNow': ['It’s sorted now.', 'Het is nu opgelost.'],
 });

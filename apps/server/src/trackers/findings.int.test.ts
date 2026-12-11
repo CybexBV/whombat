@@ -14,12 +14,14 @@
  */
 import { type AutomationRecipeInput, type AutomationRun, recipeInstructions } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createAutomation, deleteAutomation } from '../automations/commands';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAutomation, deleteAutomation, setAutomationEnabled } from '../automations/commands';
 import { acceptAutomationPlan } from '../automations/plans';
 import { loadRunRow } from '../automations/store';
 import { createChannel } from '../channels/commands';
+import { decideApproval } from '../commands/approvals';
 import {
+  approvals,
   automationPlans,
   automations,
   catalogConnections,
@@ -31,10 +33,11 @@ import {
   trackerGrants,
   trackerItems,
 } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 import { rootAnswer } from '../managed/root-socket';
 import { callTool } from '../mcp/server';
-import { trackerDispatchContext } from './access';
-import { FINDING_WITHDRAWN } from './erase';
+import { trackerDispatchContext, trackerToolsInTurn } from './access';
+import { FINDING_WITHDRAWN, keepingConnections, keepsFindings } from './erase';
 import { FINDING_FIRST_READ_CAP, FINDING_RESOLVED_LINE } from './findings';
 import { trackerItemOp, trackerUpdateOp } from './people';
 import { trackerReplyPlan } from './reply';
@@ -246,6 +249,174 @@ describe('proactive tracker findings', () => {
     ).toBe(true);
   });
 
+  it('posts one short line and starts no second run or card when a finding reopens while its run waits or runs', async () => {
+    const autoId = await watchRecipe(tr.prodId);
+    await poll(tr.prodId);
+
+    const waitingFinding = prod.addFinding({ title: 'Worker pool exhausts connections' });
+    const runningFinding = prod.addFinding({ title: 'Cache refresh hangs' });
+    await poll(tr.prodId);
+    const waitingRun = await runForFinding(autoId, waitingFinding.id);
+    const runningRun = await runForFinding(autoId, runningFinding.id);
+
+    // Assess waitingFinding as a bug so it waits on a Fix it card; leave runningFinding waiting on its ask turn
+    await assess(waitingRun.id, bug({ summary: 'Connection leak in worker pool.' }));
+    const waitingApprovalId = step(await w.run(waitingRun.id), 'approve').approvalId as string;
+    expect((await card(waitingApprovalId)).approval.state).toBe('pending');
+    expect((await w.run(runningRun.id)).status).toBe('waiting');
+
+    const cameBack = tServer('en-GB', 'automations.finding.cameBack');
+    const [autoRow] = await w.services.db
+      .select({ principalId: automations.principalId })
+      .from(automations)
+      .where(eq(automations.id, autoId));
+    const pendingForAuto = () =>
+      w.services.db
+        .select()
+        .from(approvals)
+        .where(
+          and(
+            eq(approvals.burrowId, w.burrowId),
+            eq(approvals.requesterId, autoRow?.principalId as string),
+            eq(approvals.state, 'pending'),
+          ),
+        );
+
+    // Resolve and reopen waitingFinding while its Fix it card waits -> one line, no second run or card
+    prod.resolveFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    const waitingCards = await pendingForAuto();
+    expect(waitingCards).toHaveLength(1);
+    expect(waitingCards[0]?.id).toBe(waitingApprovalId);
+    expect((await thread(waitingRun.id)).filter((m) => m.text === cameBack)).toHaveLength(1);
+
+    // Repeating with the same reopened count posts nothing more
+    prod.updateFinding(waitingFinding.id, (f) => {
+      f.occurrences += 3;
+    });
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    expect((await thread(waitingRun.id)).filter((m) => m.text === cameBack)).toHaveLength(1);
+
+    // Resolving and reopening a second time posts once more and still starts no second run or card
+    prod.resolveFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(waitingFinding.id);
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    expect((await thread(waitingRun.id)).filter((m) => m.text === cameBack)).toHaveLength(2);
+    expect(await pendingForAuto()).toHaveLength(1);
+
+    // Reopening runningFinding while its initial look turn is still in flight -> one line, no second run
+    prod.resolveFinding(runningFinding.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(runningFinding.id);
+    await poll(tr.prodId);
+    expect(await w.runs(autoId)).toHaveLength(2);
+    expect((await thread(runningRun.id)).filter((m) => m.text === cameBack)).toHaveLength(1);
+  });
+
+  it('forgets withdrawn findings while paused without losing open findings that arrive before resume', async () => {
+    const autoId = await watchRecipe(tr.devId);
+    await poll(tr.devId);
+
+    const fWithdrawn = dev.addFinding({
+      title: 'Private school server disk full',
+      organization: { id: 'org-private', name: 'Private Academy' },
+    });
+    const fStaying = dev.addFinding({ title: 'Steady open alert' });
+    const fWithReport = dev.addFinding({
+      title: 'Second withdrawn alert',
+      organization: { id: 'org-second', name: 'Second Academy' },
+    });
+    await poll(tr.devId);
+    const runWithdrawn = await runForFinding(autoId, fWithdrawn.id);
+    const runStaying = await runForFinding(autoId, fStaying.id);
+    const runWithReport = await runForFinding(autoId, fWithReport.id);
+    await assess(runWithdrawn.id, bug({ summary: 'Disk alert leaks temp files.' }));
+
+    // Pause the watch automation
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: false });
+    expect(await keepingConnections(w.services.db, [])).toContain(tr.devId);
+    expect(await keepsFindings(w.services.db, tr.devId)).toBe(true);
+
+    // While paused: withdraw fWithdrawn, open a brand-new finding, and add one that already resolved
+    dev.withdrawFinding(fWithdrawn.id);
+    const fWhilePaused = dev.addFinding({ title: 'New open finding while paused' });
+    const fResolvedWhilePaused = dev.addFinding({
+      title: 'Resolved before resume',
+      state: 'resolved',
+    });
+
+    const pausedPoll = await poll(tr.devId);
+    expect(pausedPoll).toMatchObject({ skipped: 'not_listened', findingsWithdrawn: 1 });
+
+    // Mirror and run words of fWithdrawn are erased, its active run is cancelled
+    const [goneRow] = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(and(eq(trackerItems.connectionId, tr.devId), eq(trackerItems.externalId, fWithdrawn.id)));
+    expect(goneRow).toBeUndefined();
+    const erasedRun = await loadRunRow(w.services.db, runWithdrawn.id);
+    expect(erasedRun.status).toBe('cancelled');
+    expect(erasedRun.scope).toMatchObject({ title: '', organization: null, text: FINDING_WITHDRAWN });
+    expect(JSON.stringify([erasedRun.scope, erasedRun.trigger])).not.toMatch(
+      /Private school|Private Academy/,
+    );
+    expect(JSON.stringify(await thread(runWithdrawn.id))).not.toMatch(/Private school/);
+
+    // No new runs started while paused and fWhilePaused was not mirrored yet
+    expect(await w.runs(autoId)).toHaveLength(3);
+    const [notYetMirrored] = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(and(eq(trackerItems.connectionId, tr.devId), eq(trackerItems.externalId, fWhilePaused.id)));
+    expect(notYetMirrored).toBeUndefined();
+
+    // Even when a report automation listens on the same connection while findings stay paused,
+    // withdrawals are still read and erased
+    const reportAuto = await tr.recipe(tr.devId);
+    createdAutomations.push(reportAuto);
+    dev.withdrawFinding(fWithReport.id);
+    const reportOnlyPoll = await poll(tr.devId);
+    expect(reportOnlyPoll.findingsWithdrawn).toBe(1);
+    const erasedWithReport = await loadRunRow(w.services.db, runWithReport.id);
+    expect(erasedWithReport.scope).toMatchObject({ title: '', text: FINDING_WITHDRAWN });
+    expect(await w.runs(autoId)).toHaveLength(3);
+
+    // Resume the watch automation: fWhilePaused fires, fStaying does NOT re-fire, fResolvedWhilePaused does NOT fire
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: true });
+    const resumedPoll = await poll(tr.devId);
+    expect(resumedPoll.findings).toBe(1);
+    const allRuns = await w.runs(autoId);
+    expect(allRuns).toHaveLength(4);
+    const runPaused = await runForFinding(autoId, fWhilePaused.id);
+    expect(runPaused.id).not.toBe(runStaying.id);
+    const [resolvedRow] = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(
+        and(eq(trackerItems.connectionId, tr.devId), eq(trackerItems.externalId, fResolvedWhilePaused.id)),
+      );
+    expect(resolvedRow?.findingState).toBe('resolved');
+
+    // Once paused again and every remaining finding is withdrawn, keepsFindings becomes false and polling stops
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: false });
+    await w.ok(IDS.mara, deleteAutomation, { automationId: reportAuto });
+    dev.withdrawFinding(fStaying.id);
+    dev.withdrawFinding(fWhilePaused.id);
+    dev.withdrawFinding(fResolvedWhilePaused.id);
+    const cleanupPoll = await poll(tr.devId);
+    expect(cleanupPoll.findingsWithdrawn).toBe(3);
+    expect(await keepsFindings(w.services.db, tr.devId)).toBe(false);
+    const pollsBefore = dev.findingPolls.length;
+    await poll(tr.devId);
+    expect(dev.findingPolls).toHaveLength(pollsBefore);
+  });
+
   it('settles the thread of a finding with nothing to do, and keeps a setup problem’s and a fix’s open', async () => {
     const { conversationId } = await w.ok(IDS.mara, createChannel, { name: 'acme-watch' });
     const autoId = await watchRecipe(tr.prodId, { conversationId });
@@ -280,6 +451,88 @@ describe('proactive tracker findings', () => {
     expect(await root(runs.noise.id)).toEqual({ status: 'succeeded', settledHow: 'resolved' });
     expect(await root(runs.setup.id)).toEqual({ status: 'succeeded', settledHow: null });
     expect(await root(runs.fault.id)).toEqual({ status: 'waiting', settledHow: null });
+  });
+
+  it('posts “It’s sorted now.” and settles a setup thread on resolve, but never settles check-ups, bug verdicts, cards, fixes or pinned threads', async () => {
+    const { conversationId } = await w.ok(IDS.mara, createChannel, { name: 'acme-setup-settle' });
+    const autoId = await watchRecipe(tr.prodId, { conversationId });
+    await poll(tr.prodId);
+
+    const setup = prod.addFinding({ title: 'Integration token expires soon', source: 'alert' });
+    const checkup = prod.addFinding({ title: 'Weekly health check-up', source: 'checkup' });
+    const bugNoCard = prod.addFinding({ title: 'Race condition in sync worker', source: 'failure' });
+    const bugDeclined = prod.addFinding({ title: 'Null pointer on empty blueprint', source: 'log' });
+    const pinnedSetup = prod.addFinding({ title: 'Pinned disk warning', source: 'alert' });
+    await poll(tr.prodId);
+
+    const nothing = { kind: 'not_a_bug', recommends: 'nothing', fixPlan: '', title: '' } as const;
+    const runs = {
+      setup: await runForFinding(autoId, setup.id),
+      checkup: await runForFinding(autoId, checkup.id),
+      bugNoCard: await runForFinding(autoId, bugNoCard.id),
+      bugDeclined: await runForFinding(autoId, bugDeclined.id),
+      pinnedSetup: await runForFinding(autoId, pinnedSetup.id),
+    };
+
+    await assess(runs.setup.id, bug({ ...nothing, closes: false }), 'Make a new token before Monday.');
+    await assess(runs.checkup.id, bug({ ...nothing, closes: false }), 'Three laptops have been off.');
+    await assess(
+      runs.bugNoCard.id,
+      bug({ kind: 'bug', recommends: 'nothing', closes: false, fixPlan: '', title: '' }),
+      'Real bug in the worker, needs a design decision.',
+    );
+    await assess(runs.bugDeclined.id, bug({ summary: 'Null pointer bug.' }), 'Missing null check.');
+    const declinedApproval = (
+      await card(step(await w.run(runs.bugDeclined.id), 'approve').approvalId as string)
+    ).approval;
+    await w.ok(IDS.mara, decideApproval, { number: declinedApproval.number, decision: 'decline' });
+    await w.settle();
+    await assess(runs.pinnedSetup.id, bug({ ...nothing, closes: false }), 'Clear old disk snapshots.');
+
+    // Pin the root message of pinnedSetup
+    const pinnedRow = await loadRunRow(w.services.db, runs.pinnedSetup.id);
+    await w.services.db
+      .update(messages)
+      .set({ pinnedAt: w.now() })
+      .where(eq(messages.id, pinnedRow.threadRootId as string));
+
+    // Resolve all five findings
+    prod.resolveFinding(setup.id);
+    prod.resolveFinding(checkup.id);
+    prod.resolveFinding(bugNoCard.id);
+    prod.resolveFinding(bugDeclined.id);
+    prod.resolveFinding(pinnedSetup.id);
+
+    const res = await poll(tr.prodId);
+    expect(res.findingsSettled).toBe(1);
+
+    const sortedLine = tServer('en-GB', 'automations.finding.sortedNow');
+    const threadState = async (runId: string) => {
+      const run = await loadRunRow(w.services.db, runId);
+      const [m] = await w.services.db
+        .select({ settledHow: messages.settledHow })
+        .from(messages)
+        .where(eq(messages.id, run.threadRootId as string));
+      const lines = (await thread(runId)).map((x) => x.text);
+      return {
+        settledHow: m?.settledHow ?? null,
+        sortedCount: lines.filter((t) => t === sortedLine).length,
+      };
+    };
+
+    expect(await threadState(runs.setup.id)).toEqual({ settledHow: 'resolved', sortedCount: 1 });
+    expect(await threadState(runs.checkup.id)).toEqual({ settledHow: null, sortedCount: 0 });
+    expect(await threadState(runs.bugNoCard.id)).toEqual({ settledHow: null, sortedCount: 0 });
+    expect(await threadState(runs.bugDeclined.id)).toEqual({ settledHow: null, sortedCount: 0 });
+    expect(await threadState(runs.pinnedSetup.id)).toEqual({ settledHow: null, sortedCount: 0 });
+
+    // Re-polling the already-resolved setup finding does not post again or re-open the settled thread
+    prod.updateFinding(setup.id, (f) => {
+      f.summary = 'Still resolved.';
+    });
+    const repeat = await poll(tr.prodId);
+    expect(repeat.findingsSettled ?? 0).toBe(0);
+    expect(await threadState(runs.setup.id)).toEqual({ settledHow: 'resolved', sortedCount: 1 });
   });
 
   it('supports grants, tracker_item, tracker_read, and refuses tracker write/send for findings', async () => {
@@ -327,12 +580,44 @@ describe('proactive tracker findings', () => {
     expect(readRes.isError).not.toBe(true);
     expect(JSON.stringify(readRes.structuredContent)).toContain('Lab PC 1');
 
-    // Platform finding: 409 no_access handled cleanly as unavailable; tracker_item renders "<product> itself"
+    // Platform finding: skips access request (no driver.grant call, no grant row, no warning);
+    // marks platform: true so the agent uses evidence and code; tracker_item renders "<product> itself"
     const platDispatchId = step(platRun, 'ask').dispatchId as string;
     await w.services.db.update(dispatches).set({ state: 'running' }).where(eq(dispatches.id, platDispatchId));
-    const platTracker = await trackerDispatchContext(w.services, platDispatchId);
+    const grantCalls: string[] = [];
+    const origDriverFor = w.services.tracker.driverFor;
+    const warnSpy = vi.spyOn(w.services.log, 'warn');
+    w.services.tracker.driverFor = (row) => {
+      const bound = origDriverFor(row);
+      const grant = bound.grant;
+      if (!grant) return bound;
+      return {
+        ...bound,
+        grant: async (id) => {
+          grantCalls.push(id);
+          return grant(id);
+        },
+      };
+    };
+    let platTracker: Awaited<ReturnType<typeof trackerDispatchContext>>;
+    try {
+      platTracker = await trackerDispatchContext(w.services, platDispatchId);
+    } finally {
+      w.services.tracker.driverFor = origDriverFor;
+    }
+    expect(grantCalls).toEqual([]);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
     expect(platTracker?.kind).toBe('finding');
-    expect(platTracker?.access?.state).toBe('unavailable');
+    expect(platTracker?.platform).toBe(true);
+    expect(platTracker?.access).toBeNull();
+    expect(
+      await w.services.db.select().from(trackerGrants).where(eq(trackerGrants.runId, platRun.id)),
+    ).toHaveLength(0);
+    expect(await trackerToolsInTurn(w.services.db, IDS.dusty, platDispatchId)).toEqual({
+      report: true,
+      read: false,
+    });
     const platItem = await callTool(
       w.services,
       { dispatchId: platDispatchId, agentId: IDS.dusty, burrowId: w.burrowId },
@@ -450,9 +735,20 @@ describe('proactive tracker findings', () => {
     const lines = (await thread(run1.id)).map((m) => m.text);
     expect(hasLine(lines, 'live on', PROD_HOST, '2.5.0')).toBe(true);
 
-    // Recurrence: finding comes back after its fix went live -> new run's look is told which fix went live and when
+    // Recurrence: finding comes back after its fix went live -> resolving a fixed finding never triggers setup settle,
+    // and reopening tells the new run's look which fix went live and when
     prod.resolveFinding(finding.id);
-    await poll(tr.prodId);
+    const fixedResolve = await poll(tr.prodId);
+    expect(fixedResolve.findingsSettled ?? 0).toBe(0);
+    const fixedRunRow = await loadRunRow(w.services.db, run1.id);
+    const [fixedRoot] = await w.services.db
+      .select({ settledHow: messages.settledHow })
+      .from(messages)
+      .where(eq(messages.id, fixedRunRow.threadRootId as string));
+    expect(fixedRoot?.settledHow).toBeNull();
+    expect(
+      (await thread(run1.id)).some((m) => m.text === tServer('en-GB', 'automations.finding.sortedNow')),
+    ).toBe(false);
     prod.reopenFinding(finding.id);
     await poll(tr.prodId);
     const runs = await w.runs(autoId);

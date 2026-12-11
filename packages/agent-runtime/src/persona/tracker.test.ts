@@ -51,4 +51,24 @@ describe('a tracker run’s tools and lines (Whombat report-trackers.md TA-09, T
     expect(closed).toContain('The Acme Desk token may not grant access.');
     expect(closed).not.toContain('tracker_read');
   });
+
+  it('tells the agent a platform finding is about the product itself without mentioning missing org access', () => {
+    const platform = {
+      connection: 'Acme Desk dev',
+      product: 'Acme Desk',
+      number: 7,
+      kind: 'finding' as const,
+      platform: true,
+      access: null,
+    };
+    expect(trackerTools({ tracker: platform })).toEqual(['tracker_item']);
+    expect(unservedTrackerTools({ tracker: platform })).toEqual(['tracker_read']);
+    const text = trackerTurnLines({ burrow, tracker: platform }).join('\n');
+    expect(text).toContain('Acme Desk dev finding #7');
+    expect(text).toContain('Acme Desk itself');
+    expect(text).toContain('evidence');
+    expect(text).toContain('code');
+    expect(text).not.toContain('can’t look inside');
+    expect(text).not.toContain('tracker_read');
+  });
 });

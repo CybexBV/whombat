@@ -281,17 +281,27 @@ published automation details read their definition and publisher from one versio
   their thread) and stops following its fixes, so the customer hears nothing more. The rest of the run's thread in Chat
   and of its step outputs, approvals already answered, T3 Code threads and pull requests keep what they said. A driver
   may also expose monitoring findings from organizations that allow it and from the tracker's own installation (optional
-  `findings` on interface version 1, polled on its own cursor on `tracker_cursors` only while a live automation watches
-  `itemKinds: ['finding']`). The first read starts runs for at most ten open findings, newest first, and keeps the rest
-  as seen; new open findings and reopened ones (`reopened` grew) fire `item_opened` once per `(finding, reopened)`. A
+  `findings` on interface version 1, polled on its own cursor on `tracker_cursors` while a live automation watches
+  `itemKinds: ['finding']`, and also read for withdrawals alone while a connection keeps mirrored findings or unblanked
+  finding runs with no live finding listener — advancing `findingsAfter` and clearing `findingsSince` so the next
+  listener re-scans from the start without losing open findings that arrived while paused or re-firing already-seen
+  ones). The first read (or a resume scan after a pause) starts runs for at most ten newly seen or reopened open
+  findings, newest first, and keeps the rest as seen; new open findings and reopened ones (`reopened` grew) fire
+  `item_opened` once per `(finding, reopened)`. While an automation already has an active run for the same finding, a
+  reopen posts one localized line (“It came back.”) in that run's thread once per reopen and starts no second run. A
   finding that resolves while a run waits on its card posts one line in that thread (“This has stopped for now.”) and
-  leaves the card pending; a withdrawn finding runs through `trackers/erase.ts` and ends any waiting card with “The
+  leaves the card pending; a non-checkup finding that resolves after a finished setup verdict (not nothing-to-do, not a
+  bug verdict or recommended change, no fix card, fix or pull request) posts one localized line (“It’s sorted now.”,
+  quiet) and settles its thread as `resolved` when the thread's settle guards allow (`settleableResolvedThreads`,
+  `settleResolvedThreads`). A withdrawn finding runs through `trackers/erase.ts` and ends any waiting card with “The
   organization turned this off.” A watch recipe keeps `itemKinds: ['finding']`, refuses write-back, customer replies,
   feature decisions and unattended fixing, fences monitoring data in `[[finding …]] … [[/finding]]`, reads the finding
-  with `tracker_item` and the organization with `tracker_read` when granted (refusing tracker writes and customer replies
-  on findings), asks with a “Fix it” / “Not now” approval card (`request_approval.yes: 'fix'`), and names the finding in
+  with `tracker_item` and the organization with `tracker_read` when granted (platform findings without an organization
+  skip the grant request and tell the agent to assess from the finding's evidence and the code; tracker writes and
+  customer replies are refused on findings), asks with a “Fix it” / “Not now” approval card (`request_approval.yes: 'fix'`), and names the finding in
   its pull request marker (`whombat-tracker-finding`). A look that finds nothing to do reports `closes: true`, and when
-  its run succeeds the run's thread settles at once (`resolved`, `steps/state.ts`); a setup problem or a fix stays open. When a finding's fix goes live where the organization is (or in
+  its run succeeds the run's thread settles at once (`resolved`, `steps/state.ts`); a setup problem stays open until it
+  resolves (weekly check-ups, bugs and fixes stay open). When a finding's fix goes live where the organization is (or in
   that environment for a platform finding), `trackers/fixes.ts` tells the person in one line in the run's thread — never
   the customer, and `releaseFor` never applies; if the finding later comes back, the new run's look is told which fix
   went live and when. Maintainers can inspect mirrored findings (`GET /trackers/findings?connectionId=…`) and draft a
