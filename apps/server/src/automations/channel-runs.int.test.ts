@@ -18,7 +18,7 @@ import { loadMessageRow, loadMessages } from '../read/messages';
 import { IDS, useAutomationWorld } from '../test/automations';
 import type { TestServer } from '../test/harness';
 import { controlAutomationRun, createAutomation, runAutomationNow } from './commands';
-import { proposeAutomationPlan } from './plans';
+import { proposeAutomationPlan, proposeAutomationPlanFromRoot } from './plans';
 import { settleUntilQuiet } from './testing/settle';
 
 const w = useAutomationWorld();
@@ -149,6 +149,22 @@ describe('choosing a channel', () => {
       dispatchId,
     } as never);
     expect(plan.problems.join(' ')).toMatch(/archived/);
+  });
+
+  it('a plan support drafts for the owner is posted in the channel as the agent’s card', async () => {
+    const channel = await newChannel('Drafted by support');
+    const plan = await w.ok(IDS.mara, proposeAutomationPlanFromRoot, {
+      conversationId: channel,
+      recipe: { when: { kind: 'manual' }, job: 'custom', instructions: 'Say hello.' },
+    } as never);
+    expect(plan.problems).toEqual([]);
+    const [row] = await w.services.db
+      .select()
+      .from(automationPlans)
+      .where(eq(automationPlans.id, plan.planId as string));
+    const card = await loadMessageRow(w.services.db, row?.messageId as string);
+    expect(card?.conversationId).toBe(channel);
+    expect(card?.authorId).toBe(IDS.dusty);
   });
 
   it('automation_read names the open channels, and the plan card names the channel', async () => {
