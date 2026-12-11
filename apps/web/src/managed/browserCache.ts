@@ -26,6 +26,7 @@ import {
   SAVED_WIDGET_POINTS,
   type SavedReadPart,
   savedReadEtagKey,
+  savedReadKey,
   savedReadPolicy,
   savedReadsSize,
   savedReadVerdict,
@@ -199,7 +200,7 @@ function deletePrefetchedSnapshot(storageScope: string): void {
  * The reads each Whombat's stored snapshot holds as this tab last wrote or restored them (by storage scope, then query
  * hash): a read whose refresh can't reach the box keeps that version in the next snapshot instead of leaving it.
  */
-const heldReads = new Map<string, ReadonlyMap<string, DehydratedQuery>>();
+const heldReads = new Map<string, Map<string, DehydratedQuery>>();
 
 /** Forget every decrypted snapshot this tab holds in memory (a full wipe). */
 function clearDecryptedState(): void {
@@ -1171,10 +1172,16 @@ export function startBrowserSnapshotPersistence(input: {
     if (stopped || wipeAllEpoch !== createdWipeEpoch) return;
     if (ev.type !== 'updated' || (ev.action.type !== 'success' && ev.action.type !== 'error')) return;
     const verdict = savedReadVerdict(POLICY, ev.query);
-    // A stored read the box now refuses (access lost, gone) or that was archived leaves the snapshot soon.
-    if (verdict === 'drop' && heldReads.get(input.storageScope)?.has(ev.query.queryHash)) {
+    // A refusal must survive another offline refresh. Invalidate a write already sealing this read,
+    // and never wait for an unrelated (possibly paused) change before removing a refused answer.
+    if (verdict === 'drop' && savedReadKey(POLICY, ev.query.queryKey)) {
+      if (!heldReads.get(input.storageScope)?.delete(ev.query.queryHash) && !inFlight) return;
       dirtyRev += 1;
-      schedule(isBootWindow() ? 120 : 5_000, false);
+      if (inFlight || changesUnconfirmed(input.queryClient) || !input.getScope()) {
+        void clearBoxBrowserCache(input.storageScope);
+      } else {
+        flush();
+      }
       return;
     }
     if (verdict !== 'answer') return;

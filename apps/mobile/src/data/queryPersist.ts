@@ -293,10 +293,16 @@ export function createQueryPersister(input: {
         const { type } = event.action;
         if (type !== 'success' && type !== 'error') return;
         const verdict = savedReadVerdict(POLICY, q);
-        // A read the copy holds that the box refused (access lost, gone) or that is archived now leaves it soon.
-        if (verdict === 'drop' && held.has(q.queryHash)) {
+        // A refusal must survive another offline refresh and an unrelated, possibly paused, change.
+        if (verdict === 'drop' && held.delete(q.queryHash)) {
           dirty = true;
-          later();
+          if (changesUnconfirmed(qc) || !input.account()) {
+            held.clear();
+            void write(() => box.remove(scope, QUERY_CACHE_NAME));
+          } else {
+            if (timer) clearTimeout(timer);
+            void save();
+          }
           return;
         }
         if (verdict !== 'answer') return;
@@ -331,6 +337,7 @@ export function createQueryPersister(input: {
     async flush() {
       if (timer) clearTimeout(timer);
       await save();
+      await diskWork;
     },
   };
 }

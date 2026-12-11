@@ -8,6 +8,9 @@ Whombat Team.
 - Name, time zone and purpose: the person names it and sets its zone (updates, backups and screens follow that
   zone). Its purpose (Home, Homelab, Helpdesk, Software development, Finance, General) and colour tell it apart in
   All Whombats.
+- The phone and browser can open recent conversations and the inbox from an encrypted copy for this account
+  and box. When the box is offline you may see the last saved answer. If the box refuses access, the app
+  drops that answer. Signing out clears the copy.
 - Network: a cable, Wi-Fi, or Wi-Fi only. When it moves to Wi-Fi only, the servers it watches follow it to the new
   address. If Wi-Fi drops, it tries the cable as a backup.
 - Reach: at home it works on the home network. Away from home it is reached through Whombat Link (the paid service:

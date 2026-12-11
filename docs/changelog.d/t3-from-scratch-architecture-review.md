@@ -1,0 +1,4 @@
+- Your phone and browser keep your last saved conversations when the box is offline and remove a saved answer when the box refuses access.
+- After a Whombat Home update, owners with phone alerts on hear about join requests, remote help and Link Backup problems.
+- Restoring a Whombat Home backup pauses control until an owner turns it back on.
+- Whombat Home checks your Victron car charger for faults before sending a command and changes the current only in Manual mode.

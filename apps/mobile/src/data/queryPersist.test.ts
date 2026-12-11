@@ -131,6 +131,34 @@ describe('the last-seen burrow (AP-717)', () => {
     }
   });
 
+  it('forgets a refused read even while an unrelated change is waiting for the box', async () => {
+    const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+    const qc = seeded();
+    const persister = createQueryPersister({ qc, box, scope: 's', account: () => 'acc' });
+    await persister.flush();
+    const stop = persister.start();
+    const pending = Promise.withResolvers<void>();
+    const done = new MutationObserver(qc, { mutationFn: () => pending.promise }).mutate();
+    const fail = (error: unknown) =>
+      qc.fetchQuery({ queryKey: key('agent.get'), queryFn: () => Promise.reject(error) }).catch(() => {});
+    try {
+      await fail(new ApiError(403, 'forbidden', 'No.', null, 'agent.get'));
+      await persister.flush();
+      expect(await box.load('s', QUERY_CACHE_NAME)).toBeNull();
+      await fail(new NetworkError('agent.get', null));
+      pending.resolve();
+      await done;
+      await persister.flush();
+      const saved = await box.load<PersistedQueries>('s', QUERY_CACHE_NAME);
+      expect(saved?.state.queries.map((q) => q.queryKey[1])).toContain('notifications.inbox');
+      expect(saved?.state.queries.map((q) => q.queryKey[1])).not.toContain('agent.get');
+    } finally {
+      pending.resolve();
+      await done;
+      stop();
+    }
+  });
+
   it('waits for a change made here to be answered before it saves', async () => {
     vi.useFakeTimers();
     try {

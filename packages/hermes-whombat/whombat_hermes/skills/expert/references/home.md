@@ -38,6 +38,8 @@ Whombat appliance, shared by the people in the home from their own phones and br
   sets thermostats, from a room's rows, a device's Set it here and Energy (the car charger, the Victron). A change shows
   only once the device confirms it (“Waiting…” until then). Home Assistant still runs beside it during a move, so its
   automations may change something back; the row then says who set what and that something else changed it.
+- A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
+  it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
   the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
   Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the

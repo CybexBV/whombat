@@ -761,10 +761,17 @@ describe('the shared saved-read policy on the web', () => {
       );
       expect(JSON.stringify((await restore()).qc.getQueryData(THREADS_KEY))).toContain('Confirmed');
 
-      await fail(qc, THREADS_KEY, refused());
-      await vi.waitFor(async () =>
-        expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined(),
-      );
+      const pending = Promise.withResolvers<void>();
+      const second = new MutationObserver(qc, { mutationFn: () => pending.promise }).mutate();
+      try {
+        await fail(qc, THREADS_KEY, refused());
+        await vi.waitFor(async () =>
+          expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined(),
+        );
+      } finally {
+        pending.resolve();
+        await second;
+      }
       stop();
     } finally {
       vi.useRealTimers();
