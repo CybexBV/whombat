@@ -1,6 +1,8 @@
 // @vitest-environment node
 import 'fake-indexeddb/auto';
-import { QueryClient } from '@tanstack/react-query';
+import { MutationObserver, QueryClient } from '@tanstack/react-query';
+import { ApiError, NetworkError } from '@whombat/client';
+import { savedReadEtagKey } from '@whombat/client/query';
 import type { ApplianceSession, CacheScope, PersistedEtagEntry } from '@whombat/client/session';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,6 +46,10 @@ const SCOPE_B: CacheScope = {
 
 const STORAGE_A = browserStorageScope(SCOPE_A.orgId, SCOPE_A.applianceId, '12D3KooWDev1');
 const STORAGE_B = browserStorageScope(SCOPE_B.orgId, SCOPE_B.applianceId, '12D3KooWDev1');
+
+const ME_KEY = ['whombat', 'me.get', {}, {}];
+/** The session's ETag entry key of the read cached under `queryKey` (`<op>\n<params and query>`). */
+const etagKey = (queryKey: unknown[]) => savedReadEtagKey(queryKey) as string;
 
 function readRawRecord(dbName: string, storeName: string, key: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -188,8 +194,20 @@ describe('encrypted browserCache security and allowlist', () => {
     );
 
     const { session } = fakeSessionWithEtags([
-      { key: 'me.get\n{}', etag: '"e1"', value: { accountId: 'acc_mara' }, bytes: 64 },
+      { key: etagKey(ME_KEY), etag: '"e1"', value: { accountId: 'acc_mara' }, bytes: 64 },
       { key: 'vault.list\n{}', etag: '"e2"', value: { secret: 'VAULT-ETAG-LEAK' }, bytes: 64 },
+      // The answer of a read the snapshot doesn't hold (settled threads): not kept either.
+      {
+        key: etagKey([
+          'whombat',
+          'chats.threads',
+          { burrow: 'burrow-hq' },
+          { room: 'chat', state: 'settled' },
+        ]),
+        etag: '"e3"',
+        value: { threads: [{ rootId: 'msg_settled_etag' }] },
+        bytes: 64,
+      },
     ]);
 
     const rawJson = buildWebSnapshotJson({ queryClient: qc, session, scope: SCOPE_A });
@@ -205,6 +223,7 @@ describe('encrypted browserCache security and allowlist', () => {
     expect(rawJson).not.toContain('Optimistic body');
     expect(rawJson).not.toContain('Revoked channel secret');
     expect(rawJson).not.toContain('VAULT-ETAG-LEAK');
+    expect(rawJson).not.toContain('msg_settled_etag');
     expect(isPersistedEtagKey('vault.list\n{}')).toBe(false);
     expect(isPersistedEtagKey('me.get\n{}')).toBe(true);
 
@@ -247,7 +266,7 @@ describe('encrypted browserCache security and allowlist', () => {
     const meState = qc2.getQueryState(['whombat', 'me.get', {}, {}]);
     expect(meState?.data).toMatchObject({ accountId: 'acc_mara' });
     expect(meState?.dataUpdatedAt).toBe(1);
-    expect(s2.readEtags().map((e) => e.key)).toEqual(['me.get\n{}']);
+    expect(s2.readEtags().map((e) => e.key)).toEqual([etagKey(ME_KEY)]);
   });
 
   it('rejects cross-scope ciphertext replay (AAD tamper), account mismatch, and expired snapshots', async () => {
@@ -596,5 +615,159 @@ describe('encrypted browserCache security and allowlist', () => {
     expect(saved).toBe(false);
     expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined();
     expect(await withHydrationTimeout(new Promise(() => {}), 10)).toBeNull();
+  });
+});
+
+describe('the shared saved-read policy on the web', () => {
+  const THREADS_KEY = [
+    'whombat',
+    'chats.threads',
+    { burrow: 'hq' },
+    { room: 'chat', state: 'open' },
+    'infinite',
+  ];
+  const AGENT_KEY = ['whombat', 'agent.get', { burrow: 'hq' }, {}];
+  const fail = (qc: QueryClient, queryKey: unknown[], error: unknown) =>
+    qc.fetchQuery({ queryKey, queryFn: () => Promise.reject(error), retry: false }).catch(() => {});
+  const refused = () => new ApiError(403, 'forbidden', 'Not yours.', null, 'me.get');
+  const restore = async (session?: ApplianceSession) => {
+    const qc = new QueryClient();
+    const hydrated = await hydrateBrowserSnapshot({
+      storageScope: STORAGE_A,
+      expectedOrgId: SCOPE_A.orgId,
+      expectedAccountId: SCOPE_A.accountId,
+      queryClient: qc,
+      ...(session && { session }),
+    });
+    return { qc, hydrated };
+  };
+
+  it('a refresh that failed keeps the stored version offline, and leaves when refused; nothing left removes the snapshot', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(ME_KEY, { accountId: 'acc_mara', name: 'Held' });
+    qc.setQueryData(AGENT_KEY, { agent: { handle: 'neo' } });
+    await saveBrowserSnapshot({ storageScope: STORAGE_A, queryClient: qc, scope: SCOPE_A });
+    // Changed here, then its refresh couldn't reach the box: the snapshot keeps what it stored.
+    qc.setQueryData(ME_KEY, { accountId: 'acc_mara', name: 'Since' });
+    await fail(qc, ME_KEY, new NetworkError('me.get', null));
+    expect(await saveBrowserSnapshot({ storageScope: STORAGE_A, queryClient: qc, scope: SCOPE_A })).toBe(
+      true,
+    );
+    const offline = await restore();
+    expect(offline.qc.getQueryData(ME_KEY)).toMatchObject({ name: 'Held' });
+    expect(offline.qc.getQueryState(ME_KEY)?.dataUpdatedAt).toBe(1);
+    // The box refuses both now: nothing is left to keep, and the stored snapshot goes.
+    await fail(qc, ME_KEY, refused());
+    await fail(qc, AGENT_KEY, refused());
+    expect(await saveBrowserSnapshot({ storageScope: STORAGE_A, queryClient: qc, scope: SCOPE_A })).toBe(
+      true,
+    );
+    expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined();
+  });
+
+  it('an earlier version’s snapshot: what this one leaves out, and its ETags, stay unread', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(ME_KEY, { accountId: 'acc_mara' });
+    await saveBrowserSnapshot({ storageScope: STORAGE_A, queryClient: qc, scope: SCOPE_A });
+    const cryptoKey = (await readRawRecord('whombat-cache-keys', 'keys', 'aes-gcm-v1')) as CryptoKey;
+    const writeOlder = async (queries: unknown[], etags: PersistedEtagEntry[]) => {
+      const older = { v: 1, savedAt: Date.now(), scope: SCOPE_A, state: { mutations: [], queries }, etags };
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`whombat:snapshot:v1:${STORAGE_A}`) },
+        cryptoKey,
+        new TextEncoder().encode(JSON.stringify(older)),
+      );
+      await writeRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A, { iv, ct, savedAt: Date.now() });
+      resetBrowserCacheKeyForTests();
+    };
+    const entry = (queryKey: unknown[], data: unknown, state: object = {}) => ({
+      queryKey,
+      queryHash: JSON.stringify(queryKey),
+      state: {
+        data,
+        dataUpdatedAt: 100,
+        errorUpdatedAt: 0,
+        status: 'success',
+        fetchStatus: 'idle',
+        ...state,
+      },
+    });
+    const settled = ['whombat', 'chats.threads', { burrow: 'hq' }, { room: 'chat', state: 'settled' }];
+    await writeOlder(
+      [
+        entry(ME_KEY, { accountId: 'acc_mara', name: 'Kept' }),
+        entry(settled, { threads: ['settled-row'] }),
+        entry(['whombat', 'channels.list', { burrow: 'hq' }, { archived: true }], {
+          channels: ['archived-row'],
+        }),
+        entry(['whombat', 'messages.thread', { burrow: 'hq', messageId: 'msg_local-1' }, {}], {
+          messages: [],
+        }),
+        entry(['whombat', 'homeBox', { call: 'overview' }, {}], { rooms: ['home-box-row'] }),
+        entry(AGENT_KEY, { agent: 'refresh failed' }, { errorUpdatedAt: 500 }),
+      ],
+      [
+        { key: etagKey(ME_KEY), etag: '"m"', value: { accountId: 'acc_mara' }, bytes: 10 },
+        { key: etagKey(settled), etag: '"t"', value: { threads: ['settled-etag'] }, bytes: 10 },
+      ],
+    );
+    const s2 = fakeSessionWithEtags();
+    const { qc: restored, hydrated } = await restore(s2.session);
+    expect(hydrated?.scope).toEqual(SCOPE_A);
+    expect(
+      restored
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.queryKey[1]),
+    ).toEqual(['me.get']);
+    expect(s2.readEtags().map((e) => e.key)).toEqual([etagKey(ME_KEY)]);
+
+    // Nothing in it is kept any more: it goes.
+    await writeOlder([entry(['whombat', 'homeBox', { call: 'overview' }, {}], { rooms: [] })], []);
+    expect((await restore()).hydrated).toBeNull();
+    expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined();
+  });
+
+  it('saving waits for a change made here to be answered; a stored read the box refuses leaves soon', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // The stores exist before the test reads them raw (a raw read would create an empty database).
+      await clearBoxBrowserCache(STORAGE_A);
+      const qc = new QueryClient();
+      const { session } = fakeSessionWithEtags();
+      const stop = startBrowserSnapshotPersistence({
+        storageScope: STORAGE_A,
+        queryClient: qc,
+        session,
+        getScope: () => SCOPE_A,
+        getLocale: () => undefined,
+      });
+      let answer: () => void = () => {};
+      const answered = new Promise<void>((ok) => (answer = ok));
+      const done = new MutationObserver(qc, { mutationFn: () => answered }).mutate();
+      const threads = (title: string) => ({
+        pages: [{ threads: [{ rootId: 'msg_1', title }], next: null }],
+        pageParams: [undefined],
+      });
+      qc.setQueryData(THREADS_KEY, threads('Shown before the box answered'));
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined();
+      qc.setQueryData(THREADS_KEY, threads('Confirmed'));
+      answer();
+      await done;
+      await vi.waitFor(async () =>
+        expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeDefined(),
+      );
+      expect(JSON.stringify((await restore()).qc.getQueryData(THREADS_KEY))).toContain('Confirmed');
+
+      await fail(qc, THREADS_KEY, refused());
+      await vi.waitFor(async () =>
+        expect(await readRawRecord('whombat-cache-v1', 'snapshots', STORAGE_A)).toBeUndefined(),
+      );
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

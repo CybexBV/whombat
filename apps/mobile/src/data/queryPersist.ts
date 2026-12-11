@@ -14,16 +14,31 @@
  * on screen and the few most recent are kept: the copy is what the next start decrypts and parses before its first
  * screen (docs/app/decisions/ios-crypto-speed.md).
  */
-import { type DehydratedState, dehydrate, hydrate, type Query, type QueryClient } from '@tanstack/query-core';
-import { isOptimisticMessage, parseKey } from '@whombat/client/query';
+import { type DehydratedState, hydrate, type QueryClient } from '@tanstack/query-core';
+import {
+  changesUnconfirmed,
+  collectSavedReads,
+  parseKey,
+  restorableSavedReads,
+  SAVED_CONVERSATIONS,
+  SAVED_WIDGET_POINTS,
+  type SavedReadPart,
+  savedReadPolicy,
+  savedReadVerdict,
+  shouldSaveRead,
+  trimSavedReads,
+} from '@whombat/client/query';
 import { DEFAULT_LOCALE } from '@whombat/core/i18n';
 import type { SecureBox } from './secureBox';
 import { shortAge } from './syncLog';
 
+type DehydratedQuery = DehydratedState['queries'][number];
+
 /**
  * The reads the app opens with: the tabs' (Chat's threads and what is new in them, the rooms behind the tab bar's
  * badges, Home's overview and Needs you) and the conversations'. None carries a secret: titles, the start of messages,
- * counts, what needs the person and the pinned widgets' readings.
+ * counts, what needs the person and the pinned widgets' readings. Narrower than the web's: the shared policy
+ * (`@whombat/client/query`, `savedReads.ts`) decides the rest, and never keeps more than this.
  */
 export const PERSISTED_ENDPOINTS: ReadonlySet<string> = new Set([
   'me.get',
@@ -41,14 +56,10 @@ export const PERSISTED_ENDPOINTS: ReadonlySet<string> = new Set([
   'home.overview',
 ]);
 
-/**
- * The reads kept for today's tabs, in the order they leave a copy too large: they never push out what the copy held
- * before them (the conversations).
- */
-const TAB_READS = ['home.overview', 'chats.threads', 'chats.unread', 'chats.list'] as const;
+const POLICY = savedReadPolicy(PERSISTED_ENDPOINTS);
 
 /** A pinned widget's line keeps at most this many readings in the copy, spread over its whole day. */
-export const KEPT_WIDGET_POINTS = 96;
+export const KEPT_WIDGET_POINTS = SAVED_WIDGET_POINTS;
 
 /** The file's name in the box. */
 export const QUERY_CACHE_NAME = 'queries';
@@ -60,7 +71,7 @@ export const MAX_AGE_MS = 7 * 24 * 3600_000;
  */
 export const MAX_CHARS = 400_000;
 /** The conversations (and threads) whose newest messages are kept: those on screen first, then the most recent. */
-export const KEPT_CONVERSATIONS = 6;
+export const KEPT_CONVERSATIONS = SAVED_CONVERSATIONS;
 
 export interface PersistedQueries {
   v: 1;
@@ -72,91 +83,15 @@ export interface PersistedQueries {
 }
 
 /**
- * True for a read on the allowlist with an answer: a successful one, or one whose last refresh failed while live updates
- * kept its data current (the copy holds the data; read back, every read is owed a new one anyway).
+ * True for a read the copy may write as it is now: on the list, asked the way a tab asks it, and answered by the box
+ * (not archived, not on its way, no refresh failed since). A read whose refresh couldn't reach the box keeps the version
+ * the copy already holds instead.
  */
-export function shouldPersistQuery(query: Pick<Query, 'queryKey' | 'state'>): boolean {
-  const key = parseKey(query.queryKey);
-  if (!key || !PERSISTED_ENDPOINTS.has(key.endpointId)) return false;
-  // The open threads of a room (Chat, Feedback), as its tab opens with: not the settled ones, nor those about one server
-  // or connection, read on pages opened on the way.
-  if (
-    key.endpointId === 'chats.threads' &&
-    (key.query.state !== 'open' || key.query.subjectKind !== undefined)
-  )
-    return false;
-  const { status, data } = query.state;
-  return status === 'success' || (status === 'error' && data !== undefined);
-}
-
-/** An infinite list keeps only its newest page (the one a conversation opens at). */
-function firstPageOnly(data: unknown): unknown {
-  const d = data as { pages?: unknown[]; pageParams?: unknown[] } | undefined;
-  if (!d || !Array.isArray(d.pages) || d.pages.length <= 1) return data;
-  return { ...d, pages: d.pages.slice(0, 1), pageParams: (d.pageParams ?? []).slice(0, 1) };
-}
-
-/** Every `n`th reading of a line, its first and last always: the same day drawn with fewer points. */
-function thinned<T>(points: readonly T[], most: number): readonly T[] {
-  if (points.length <= most) return points;
-  const step = (points.length - 1) / (most - 1);
-  return Array.from({ length: most }, (_, i) => points[Math.round(i * step)] as T);
-}
-
-/**
- * Home's overview with its pinned widgets' lines thinned (`KEPT_WIDGET_POINTS`): a day of readings every minute is
- * thousands of points a widget, while the copy only bridges the moment until Home's overview is read again.
- */
-function slimOverview(data: unknown): unknown {
-  const d = data as { widgets?: { points?: unknown[] }[] } | undefined;
-  if (!d || !Array.isArray(d.widgets)) return data;
-  if (!d.widgets.some((w) => Array.isArray(w.points) && w.points.length > KEPT_WIDGET_POINTS)) return data;
-  return {
-    ...d,
-    widgets: d.widgets.map((w) =>
-      Array.isArray(w.points) && w.points.length > KEPT_WIDGET_POINTS
-        ? { ...w, points: thinned(w.points, KEPT_WIDGET_POINTS) }
-        : w,
-    ),
-  };
+export function shouldPersistQuery(query: Parameters<typeof shouldSaveRead>[1]): boolean {
+  return shouldSaveRead(POLICY, query);
 }
 
 const isOverview = (queryKey: readonly unknown[]) => parseKey(queryKey)?.endpointId === 'home.overview';
-
-const optimistic = (v: unknown) =>
-  !!v &&
-  typeof v === 'object' &&
-  typeof (v as { id?: unknown }).id === 'string' &&
-  isOptimisticMessage(v as { id: string });
-
-/**
- * Drops messages still on their way (the optimistic copies, `msg_local-…`): after a restart they would show as sending
- * for ever. Messages waiting to send are the outbox's (`outbox.ts`). Copies only what it changes: without such a message
- * the value itself comes back (AP-929).
- */
-function withoutOptimistic(value: unknown, depth = 0): unknown {
-  if (depth > 4 || value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) {
-    let out: unknown[] | null = null;
-    for (let i = 0; i < value.length; i++) {
-      const v: unknown = value[i];
-      const drop = optimistic(v);
-      const next = drop ? v : withoutOptimistic(v, depth + 1);
-      if (!out && (drop || next !== v)) out = value.slice(0, i);
-      if (out && !drop) out.push(next);
-    }
-    return out ?? value;
-  }
-  const record = value as Record<string, unknown>;
-  let out: Record<string, unknown> | null = null;
-  for (const k of Object.keys(record)) {
-    const next = withoutOptimistic(record[k], depth + 1);
-    if (next === record[k]) continue;
-    out ??= { ...record };
-    out[k] = next;
-  }
-  return out ?? value;
-}
 
 const isMessages = (queryKey: readonly unknown[]) => {
   const id = parseKey(queryKey)?.endpointId;
@@ -164,27 +99,7 @@ const isMessages = (queryKey: readonly unknown[]) => {
 };
 
 /**
- * The conversations worth keeping, most important first: on screen now, then the one opened or changed most recently.
- * `opened` is when each was last opened or changed (by query hash) in this run: a live update changes what a read shows
- * without changing when it was read.
- */
-function keptConversations(
-  queries: readonly Query[],
-  opened: ReadonlyMap<string, number>,
-): Map<string, number> {
-  const recent = (q: Query) => Math.max(opened.get(q.queryHash) ?? 0, q.state.dataUpdatedAt);
-  const ranked = queries
-    .filter((q) => isMessages(q.queryKey))
-    .sort((a, b) => {
-      const shown = Number(b.getObserversCount() > 0) - Number(a.getObserversCount() > 0);
-      return shown || recent(b) - recent(a);
-    })
-    .slice(0, KEPT_CONVERSATIONS);
-  return new Map(ranked.map((q, i) => [q.queryHash, i]));
-}
-
-/**
- * What gets saved now, as the JSON of a `PersistedQueries`: the allowlisted reads, newest pages only, the
+ * What gets saved now, as the JSON of a `PersistedQueries`: the reads the policy keeps, newest pages only, the
  * `KEPT_CONVERSATIONS` most important conversations' messages; the least important of those are left out while that
  * is too large, and nothing is saved when it still is.
  */
@@ -197,71 +112,31 @@ export function snapshotJson(
   return snapshot(qc, account, now, opened).json;
 }
 
-/** `snapshotJson`, and the conversations (query hashes) the copy kept. */
+/** `snapshotJson`, and the entries the copy kept (by query hash). */
 function snapshot(
   qc: QueryClient,
   account: string | null,
   now: number,
   opened: ReadonlyMap<string, number>,
   locale?: string,
-): { json: string | null; conversations: Set<string> } {
-  const kept = keptConversations(qc.getQueryCache().getAll().filter(shouldPersistQuery), opened);
-  const state = dehydrate(qc, {
-    shouldDehydrateQuery: (q) => shouldPersistQuery(q) && (!isMessages(q.queryKey) || kept.has(q.queryHash)),
-    shouldDehydrateMutation: () => false,
-  });
-  const parts = state.queries.map((q) => {
-    const page = firstPageOnly(q.state.data);
-    const data = withoutOptimistic(isOverview(q.queryKey) ? slimOverview(page) : page);
-    // A refresh that failed is this run's: the copy keeps the data as an answer, not the failure.
-    const failed = q.state.status === 'error';
-    const query =
-      data === q.state.data && !failed
-        ? q
-        : {
-            ...q,
-            state: {
-              ...q.state,
-              data,
-              ...(failed && {
-                status: 'success' as const,
-                error: null,
-                fetchFailureCount: 0,
-                fetchFailureReason: null,
-              }),
-            },
-          };
-    return {
-      json: JSON.stringify(query),
-      hash: q.queryHash,
-      rank: kept.get(q.queryHash) ?? -1,
-      tab: (TAB_READS as readonly string[]).indexOf(parseKey(q.queryKey)?.endpointId ?? ''),
-    };
-  });
+  previous?: ReadonlyMap<string, DehydratedQuery>,
+): { json: string | null; kept: Map<string, DehydratedQuery> } {
+  const parts = collectSavedReads(qc, POLICY, { opened, ...(previous && { previous }) });
   // The copy around its reads: `{"v":1,…,"state":{"mutations":[],"queries":[` … `]}}`.
   const meta = JSON.stringify({ v: 1, savedAt: now, account, ...(locale && { locale }) } satisfies Omit<
     PersistedQueries,
     'state'
   >);
-  const head = `${meta.slice(0, -1)},"state":{"mutations":${JSON.stringify(state.mutations)},"queries":[`;
+  const head = `${meta.slice(0, -1)},"state":{"mutations":[],"queries":[`;
   const tail = ']}}';
-  let size = parts.reduce((n, p) => n + p.json.length + 1, head.length + tail.length);
-  let keep = parts;
-  // Too large: the tabs' reads go first, Home's overview first of them (the copy then holds what it held before they were
-  // kept), then the least important conversation, one at a time.
-  const leaving = [
-    ...parts.filter((p) => p.tab >= 0).sort((a, b) => a.tab - b.tab),
-    ...parts.filter((p) => p.rank >= 0).sort((a, b) => b.rank - a.rank),
-  ];
-  for (const out of leaving) {
-    if (size <= MAX_CHARS) break;
-    keep = keep.filter((p) => p !== out);
-    size -= out.json.length + 1;
-  }
-  if (size > MAX_CHARS) return { json: null, conversations: new Set() };
+  const keep: SavedReadPart[] | null = parts.length
+    ? trimSavedReads(parts, MAX_CHARS - head.length - tail.length)
+    : null;
+  // Nothing to keep, or too large: no copy.
+  if (!keep?.length) return { json: null, kept: new Map() };
   return {
     json: `${head}${keep.map((p) => p.json).join(',')}${tail}`,
-    conversations: new Set(keep.filter((p) => p.rank >= 0).map((p) => p.hash)),
+    kept: new Map(keep.map((p) => [p.hash, p.entry])),
   };
 }
 
@@ -312,8 +187,12 @@ export function createQueryPersister(input: {
   // Each kept read's data as last saved (or restored), by query hash: a refetch that brought the same answer keeps
   // the same data (structural sharing), so only a real change makes the copy out of date.
   let saved = new Map<string, unknown>();
+  // The entries the copy on the phone holds, by query hash: a read whose refresh couldn't reach the box keeps its own.
+  let held = new Map<string, DehydratedQuery>();
   // Nothing saved yet in this run (and nothing restored): the first save writes.
   let dirty = true;
+  // The copy read back held reads this version leaves out: the next save, soon, writes it without them.
+  let pruned = false;
   // The conversations kept in the last copy, and when each conversation was last opened or changed in this run.
   let keptLast = new Set<string>();
   const opened = new Map<string, number>();
@@ -331,14 +210,19 @@ export function createQueryPersister(input: {
   const save = async () => {
     timer = null;
     if (stopped || !dirty) return;
+    // A change made here that the box hasn't answered yet would be saved as if it had: the save waits for the answer.
+    if (changesUnconfirmed(qc)) return;
     // Nothing is saved before the session said whose data it is.
     const account = input.account();
     if (!account) return;
     dirty = false;
-    const { json, conversations } = snapshot(qc, account, now(), opened, locale);
+    pruned = false;
+    const { json, kept } = snapshot(qc, account, now(), opened, locale, held);
     remember();
-    keptLast = conversations;
-    // Too large to keep: the copy on the phone goes too, else every start opens with it however old it gets.
+    held = kept;
+    keptLast = new Set([...kept.values()].filter((q) => isMessages(q.queryKey)).map((q) => q.queryHash));
+    // Nothing to keep, or too large to keep: the copy on the phone goes too, else every start opens with it however old
+    // it gets.
     await write(async () => {
       if (json) await box.saveJson(scope, QUERY_CACHE_NAME, json);
       else await box.remove(scope, QUERY_CACHE_NAME);
@@ -361,16 +245,18 @@ export function createQueryPersister(input: {
         return null;
       }
       if ((saved.locale ?? DEFAULT_LOCALE) !== (locale ?? DEFAULT_LOCALE)) return null;
+      // Checked again as it is read back: a copy an earlier version wrote may hold reads this one doesn't keep.
+      const kept = restorableSavedReads(POLICY, saved.state.queries);
       // Read back after the first screen (it lost the race against its timeout): a read that was answered or failed
       // meanwhile keeps its answer or its error. The copy over an error would look like an answer, and nothing would
       // ask again. A read still on its way gets the copy until its answer comes.
       const cache = qc.getQueryCache();
-      const queries = saved.state.queries.filter((q) => {
+      const queries = kept.filter((q) => {
         const now = cache.get(q.queryHash);
         return !now || now.state.status === 'pending';
       });
       try {
-        hydrate(qc, { ...saved.state, queries });
+        hydrate(qc, { mutations: [], queries });
       } catch {
         return null;
       }
@@ -378,11 +264,16 @@ export function createQueryPersister(input: {
       // changing it after): each of its reads is owed a new one. A screen showing it asks as it opens or comes into
       // view, and the connection asks for those on screen as it opens (`refetchOwedReads`).
       for (const q of queries) cache.get(q.queryHash)?.invalidate();
-      input.log?.(`copy read back: ${queries.length} reads, saved ${shortAge(now() - saved.savedAt)} ago`);
-      // What was just read back is what the copy holds.
+      const left = saved.state.queries.length - kept.length;
+      input.log?.(
+        `copy read back: ${queries.length} reads${left ? `, ${left} left out` : ''}, saved ${shortAge(now() - saved.savedAt)} ago`,
+      );
+      // What was just read back is what the copy holds; reads it left out leave the phone with the next save.
       remember();
-      keptLast = new Set(queries.filter((q) => isMessages(q.queryKey)).map((q) => q.queryHash));
-      dirty = false;
+      held = new Map(kept.map((q) => [q.queryHash, q]));
+      keptLast = new Set(kept.filter((q) => isMessages(q.queryKey)).map((q) => q.queryHash));
+      pruned = left > 0;
+      dirty = pruned;
       return saved.account;
     },
     start() {
@@ -398,7 +289,17 @@ export function createQueryPersister(input: {
           }
           return;
         }
-        if (event.type !== 'updated' || event.action.type !== 'success' || !shouldPersistQuery(q)) return;
+        if (event.type !== 'updated') return;
+        const { type } = event.action;
+        if (type !== 'success' && type !== 'error') return;
+        const verdict = savedReadVerdict(POLICY, q);
+        // A read the copy holds that the box refused (access lost, gone) or that is archived now leaves it soon.
+        if (verdict === 'drop' && held.has(q.queryHash)) {
+          dirty = true;
+          later();
+          return;
+        }
+        if (verdict !== 'answer') return;
         if (saved.has(q.queryHash) && saved.get(q.queryHash) === q.state.data) return;
         if (isMessages(q.queryKey)) opened.set(q.queryHash, now());
         dirty = true;
@@ -406,9 +307,15 @@ export function createQueryPersister(input: {
         // when the app goes to the background, rather than sealing the whole copy again each time.
         if (!isOverview(q.queryKey)) later();
       });
+      // A save that waited for the box to answer a change made here goes once it has.
+      const offChanges = qc.getMutationCache().subscribe((event) => {
+        if (event.type === 'updated' && dirty && !changesUnconfirmed(qc)) later();
+      });
+      if (pruned) later();
       return () => {
         stopped = true;
         off();
+        offChanges();
         if (timer) clearTimeout(timer);
         timer = null;
       };
@@ -417,6 +324,8 @@ export function createQueryPersister(input: {
       if ((locale ?? DEFAULT_LOCALE) === next) return;
       locale = next;
       dirty = true;
+      // The copy in the other language goes, and nothing of it is carried into the next one.
+      held = new Map();
       void write(() => box.remove(scope, QUERY_CACHE_NAME));
     },
     async flush() {
