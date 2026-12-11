@@ -11,6 +11,7 @@ import {
   type ProjectAskOutput,
   type ProjectBriefOutput,
   type ProjectDecideOutput,
+  type ProjectLandedOutput,
   type ProjectPauseOutput,
   type ProjectReadOutput,
   type ProjectRoadmapOutput,
@@ -26,6 +27,7 @@ import { PERSONS_TURN } from '../t3code/brief';
 import { ownTurn } from '../vault/self-serve';
 import { createProject, draftRoadmap, pauseProject, resumeProject, writeBrief } from './commands';
 import { projectContext, projectOfChatThread } from './context';
+import { confirmStepLanded } from './landed';
 import { answerQuestion, askPerson, logDecision } from './questions';
 import { loadProject } from './record';
 import { missingOf } from './roadmap';
@@ -217,8 +219,10 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
     if (err instanceof ApiError && err.message === 'started')
       return refuse(
         'busy',
-        'A milestone that has started stays in the roadmap under its own title, with what done means for it: keep it and redraft around it.',
+        'A milestone that is at work or landed stays in the roadmap under its own title, stages, repository and done check: keep it and redraft around it (a stopped or failed milestone can be changed).',
       );
+    if (err instanceof ApiError && err.message === 'unchecked')
+      return refuse('missing', 'An optimisation stage needs its named check and target.');
     if (err instanceof ApiError && err.message === 'missing') {
       const missing = missingOf(project);
       return refuse('missing', `The roadmap waits for a complete brief. ${missingText(missing)}`);
@@ -313,6 +317,17 @@ const projectPause: ToolHandler<'project_pause'> = async (ctx, input): Promise<P
   };
 };
 
+const projectLanded: ToolHandler<'project_landed'> = async (ctx, input): Promise<ProjectLandedOutput> => {
+  if (!(await personsTurn(ctx)))
+    return refuse(
+      'not_now',
+      'Only the person’s own turn confirms a step already landed on the default branch.',
+    );
+  const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
+  if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  return confirmStepLanded(ctx.services, project, input, opts(ctx));
+};
+
 export const PROJECT_TOOL_HANDLERS = {
   project_start: projectStart,
   project_brief: projectBrief,
@@ -322,4 +337,5 @@ export const PROJECT_TOOL_HANDLERS = {
   project_ask: projectAsk,
   project_answer: projectAnswer,
   project_pause: projectPause,
+  project_landed: projectLanded,
 } as const satisfies { [K in McpToolName & `project_${string}`]: ToolHandler<K> };

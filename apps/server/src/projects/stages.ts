@@ -144,7 +144,7 @@ export function stageWork(m: ProjectMilestone, s: ProjectStage): string {
     case 'optimisation': {
       const c = m.check;
       return c
-        ? `Optimisation: improve what the check “${c.name}” measures. Its summary prints a number, which must reach ${c.target} (${c.better} is better); Whombat reads it before and after your commit.`
+        ? `Optimisation: improve what the check “${c.name}” measures. Its summary prints a number, which must reach ${c.target} (${c.better} is better); Whombat reads it on your commit (and before it, when the base branch already runs that check).`
         : 'Optimisation: make it measurably faster or smaller, with tests. The repository’s checks must pass on your commit.';
     }
   }
@@ -337,7 +337,7 @@ async function holds(
 }
 
 /** Whether the default branch holds the commit already; null when there is no GitHub to ask. */
-async function onDefaultBranch(
+export async function onDefaultBranch(
   services: Services,
   project: ProjectRow,
   m: ProjectMilestone,
@@ -1008,33 +1008,46 @@ async function checks(
         const pr = await merge(late);
         if (pr.kind === 'dirty') return conflict(pr);
         if (gaveUp.merge) return failed('ci', { detail: unansweredMerge() });
-        return late && pr.kind !== 'unknown' ? failed('no_check', { detail: named.name }) : 'wait';
+        return late && pr.kind !== 'unknown'
+          ? failed('no_check', { detail: named.name })
+          : waiting(`Waiting for the named check ${named.name} to run (${others})`);
       }
       const after = afterOf(namedRun) ?? null;
       if (after === null) return failed('no_number', { detail: named.name });
       // Before: the version the stage started from, kept once read so it doesn't move: the stage before it, or where
-      // the branch left the default branch.
+      // the branch left the default branch. When the base commit never ran that check (a milestone introducing the
+      // check itself), judge `after` against the target with `before: null` once base's checks have settled.
       const kept = m.handoffs.optimisationBase;
-      const head = (await adapter.listCommits(repo, { limit: 1 }))[0]?.sha;
-      const base =
-        (typeof kept === 'string' ? kept : null) ??
-        previousDone(m, s) ??
-        (head ? await adapter.mergeBase(repo, head, commit) : null);
-      const beforeRun = base
-        ? (await runsOf(base))?.filter((r) => r.name === named.name).sort((a, b) => b.id - a.id)[0]
-        : undefined;
-      const before = afterOf(beforeRun) ?? null;
-      // Without the number before, there is no before and after to show: wait for it a while, then it failed.
-      if (before === null || !base)
-        return late ? failed('no_number', { detail: `${named.name} before`, after }) : 'wait';
+      const prev = previousDone(m, s);
+      let base: string | null = (typeof kept === 'string' ? kept : null) ?? prev;
+      if (!base) {
+        const heads = await adapter.listCommits(repo, { limit: 1 }).catch(() => null);
+        if (!heads) return waiting(`Waiting to read the base branch for ${named.name}`);
+        const head = heads[0]?.sha;
+        if (head) {
+          const mb = await adapter.mergeBase(repo, head, commit).catch(() => undefined);
+          if (mb === undefined) return waiting(`Waiting to read the base commit for ${named.name}`);
+          base = mb;
+        }
+      }
+      let before: number | null = null;
+      if (base) {
+        const baseRuns = await runsOf(base);
+        if (!baseRuns) return waiting(`Waiting to read ${named.name} on the base commit`);
+        const beforeRun = baseRuns.filter((r) => r.name === named.name).sort((a, b) => b.id - a.id)[0];
+        before = afterOf(beforeRun) ?? null;
+        if (before === null && !late && (baseRuns.length === 0 || baseRuns.some((r) => !finished(r))))
+          return waiting(`Waiting for ${named.name} on the base commit (${base.slice(0, 10)})`);
+      }
+      const baseMore = base ? { base } : {};
       if (!targetMet(named, after))
         return failed('target', {
           detail: `${named.name}: ${after}, target ${named.target}`,
           before,
           after,
-          base,
+          ...baseMore,
         });
-      return passWhenDue({ before, after, base });
+      return passWhenDue({ before, after, ...baseMore });
     }
     if (v.reported.size) return passWhenDue();
     // No checks at all: none to wait for once the half hour is over when the repository requires none, else they never

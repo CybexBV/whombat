@@ -25,6 +25,7 @@ import {
   projects,
   vaultNetworks,
 } from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
 import { useUpdateChannel } from '../managed/update-channel';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
@@ -634,9 +635,18 @@ describe('redrafts', () => {
         ask: { kind: 'roadmap', stepId: row.milestones[0]?.stepId },
       });
 
-      // Dropping the milestone at work is refused.
+      // Dropping the milestone at work is refused, and changing its stages is refused rather than silently ignored.
       expect(
         await x.call('project_roadmap', { projectId: id, milestones: MILESTONES.slice(1) }),
+      ).toMatchObject({
+        status: 'refused',
+        reason: 'busy',
+      });
+      expect(
+        await x.call('project_roadmap', {
+          projectId: id,
+          milestones: [ahead[0], { ...MILESTONES[0], stages: ['backend'] }, MILESTONES[1]],
+        }),
       ).toMatchObject({
         status: 'refused',
         reason: 'busy',
@@ -747,6 +757,230 @@ describe('a redraft with a named check', () => {
       expect(oldMsg).toBeUndefined();
     } finally {
       await x.close();
+      if (id)
+        await db()
+          .update(projects)
+          .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+          .where(eq(projects.id, id));
+    }
+  });
+
+  it('revises a failed optimisation milestone to backend without check, and Go ahead resumes the tries pause', async () => {
+    const [root] = await db().select().from(messages).where(eq(messages.id, ROOT));
+    if (!root) throw new Error('no root');
+    const { ord: _ord, ...copy } = root;
+    await db()
+      .insert(messages)
+      .values({ ...copy, id: 'msg_dm-mara-redraft-failed' });
+    const x = await turn({ threadRootId: 'msg_dm-mara-redraft-failed' });
+    let id = '';
+    try {
+      const opt = {
+        title: 'Measure memory',
+        stages: ['optimisation'],
+        doneCheck: 'Memory stays under 1400 MB',
+        check: { name: 'baseline-mem', target: 1400, better: 'lower' },
+      };
+      const next = { title: 'Build API', stages: ['backend'], doneCheck: 'API works' };
+      id = (await x.call('project_start', { title: 'Connectors' })).projectId;
+      await x.call('project_brief', { projectId: id, ...BRIEF, project: 'Whombat' });
+      const drafted = await x.call('project_roadmap', { projectId: id, milestones: [opt, next] });
+      expect(drafted).toMatchObject({ status: 'drafted' });
+      const first = (await projectRow(id)).milestones[0]?.stepId as string;
+      expect(
+        (await t.commit(IDS.mara, startPlanStep, { planId: drafted.planId, stepId: first })).status,
+      ).toBe('ok');
+
+      // Simulate step 1 failing 3 tries and pausing the project on `tries`.
+      const approved = await projectRow(id);
+      await db()
+        .update(projects)
+        .set({
+          state: 'paused',
+          pausedWhy: 'tries',
+          pausedFrom: 'running',
+          milestones: approved.milestones.map((m, i) =>
+            i === 0
+              ? {
+                  ...m,
+                  state: 'failed' as const,
+                  stage: 'optimisation' as const,
+                  fails: { optimisation: 1 },
+                  handoffs: {
+                    attempt: 4,
+                    optimisationHard: 3,
+                    optimisationRound: 2,
+                    optimisationResumeCommit: '1'.repeat(40),
+                    fixWhy: 'unfinished',
+                  },
+                }
+              : m,
+          ),
+        })
+        .where(eq(projects.id, id));
+
+      // Redraft step 1 to a plain backend step with no check: stages and stage state actually update.
+      const plain = { title: 'Measure memory', stages: ['backend'], doneCheck: 'Plain build step' };
+      expect(await x.call('project_roadmap', { projectId: id, milestones: [plain, next] })).toMatchObject({
+        status: 'drafted',
+      });
+      let row = await projectRow(id);
+      expect(row.milestones[0]).toMatchObject({
+        stepId: first,
+        state: 'failed',
+        stages: ['backend'],
+        stage: null,
+        check: null,
+        fails: {},
+      });
+      expect(row.milestones[0]?.handoffs.optimisationResumeCommit).toBeUndefined();
+      expect(row.milestones[0]?.handoffs.attempt).toBe(4);
+      expect(row.milestones[0]?.handoffs.optimisationRound).toBe(2);
+      expect(row.ask).toMatchObject({ kind: 'roadmap', stepId: first });
+
+      // Tapping Go ahead approves AND resumes the failed-step pause immediately, queuing step 1 as backend.
+      expect(
+        (await t.commit(IDS.mara, startPlanStep, { planId: drafted.planId, stepId: first })).status,
+      ).toBe('ok');
+      row = await projectRow(id);
+      expect(row).toMatchObject({ state: 'running', pausedWhy: null, ask: null });
+      expect(row.milestones[0]).toMatchObject({
+        stepId: first,
+        state: 'queued',
+        stages: ['backend'],
+        stage: null,
+        check: null,
+      });
+    } finally {
+      await x.close();
+      if (id)
+        await db()
+          .update(projects)
+          .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+          .where(eq(projects.id, id));
+    }
+  });
+});
+
+describe('confirming a step already landed on the default branch', () => {
+  it('verifies the commit on GitHub, refuses unmerged commits and non-person turns, and advances the project', async () => {
+    const fake = t.services.github.fake;
+    if (!fake) throw new Error('no FakeGitHub');
+    const extRepo = 'CybexBV/whombat-home';
+    await fake.addRepo({ fullName: extRepo, defaultBranch: 'main' });
+    const mainSha = await fake.simulateCommitOn({
+      repo: extRepo,
+      branch: 'main',
+      message: 'PR #44 merged',
+      files: ['README.md'],
+    });
+    const branchSha = await fake.simulateCommitOn({
+      repo: extRepo,
+      branch: 'unmerged',
+      parent: mainSha,
+      message: 'Not on main yet',
+      files: ['README.md'],
+    });
+    t3.knobs.projects = [
+      ...t3.knobs.projects,
+      {
+        id: 'mcp:project-home',
+        title: 'Whombat Home',
+        workspaceRoot: '/srv/whombat-home',
+        repositoryIdentity: { displayName: extRepo },
+      },
+    ];
+    const [root] = await db().select().from(messages).where(eq(messages.id, ROOT));
+    if (!root) throw new Error('no root');
+    const { ord: _ord, ...copy } = root;
+    await db()
+      .insert(messages)
+      .values({ ...copy, id: 'msg_dm-mara-landed' });
+    const x = await turn({ threadRootId: 'msg_dm-mara-landed' });
+    const wake = await turn({ trigger: 'project', threadRootId: 'msg_dm-mara-landed' });
+    let id = '';
+    try {
+      id = (await x.call('project_start', { title: 'Home connectors' })).projectId;
+      await x.call('project_brief', { projectId: id, ...BRIEF, project: 'Whombat Home' });
+      const drafted = await x.call('project_roadmap', {
+        projectId: id,
+        milestones: [
+          { title: 'M0 measure', stages: ['backend'], doneCheck: 'Measured' },
+          { title: 'M1 contract', stages: ['contract'], doneCheck: 'Contract added' },
+        ],
+      });
+      const step1 = (await projectRow(id)).milestones[0]?.stepId as string;
+      expect(
+        (await t.commit(IDS.mara, startPlanStep, { planId: drafted.planId, stepId: step1 })).status,
+      ).toBe('ok');
+      const approved = await projectRow(id);
+      await db()
+        .update(projects)
+        .set({
+          state: 'paused',
+          pausedWhy: 'tries',
+          pausedFrom: 'running',
+          milestones: approved.milestones.map((m, i) =>
+            i === 0 ? { ...m, state: 'failed' as const, stage: 'backend' as const } : m,
+          ),
+        })
+        .where(eq(projects.id, id));
+
+      // Refused in a project wake (only the person's own turn may confirm).
+      expect(
+        await wake.call('project_landed', { projectId: id, step: 1, commit: mainSha, why: 'Merged' }),
+      ).toMatchObject({ status: 'refused', reason: 'not_now' });
+
+      // Refused when the commit isn't on the default branch.
+      expect(
+        await x.call('project_landed', { projectId: id, step: 1, commit: branchSha, why: 'Not merged' }),
+      ).toMatchObject({ status: 'refused', reason: 'missing' });
+
+      // Accepted when verified on the default branch: external repo marks done, logs decision, unpauses project.
+      expect(
+        await x.call('project_landed', {
+          projectId: id,
+          step: 1,
+          commit: mainSha.slice(0, 10),
+          why: 'PR #44 merged into main',
+        }),
+      ).toMatchObject({
+        status: 'ok',
+        step: 1,
+        milestoneState: 'done',
+        projectState: 'running',
+        commit: mainSha,
+      });
+      const after1 = await projectRow(id);
+      expect(after1).toMatchObject({ state: 'running', pausedWhy: null });
+      expect(after1.milestones[0]).toMatchObject({
+        state: 'done',
+        landedCommit: mainSha,
+        runtime: false,
+      });
+      expect(after1.decisions.at(-1)).toMatchObject({
+        level: 'person',
+        choice: mainSha,
+        why: 'PR #44 merged into main',
+      });
+
+      // Root socket uses the same verified path and finishes the project when the last step is confirmed.
+      const rootRes = await rootAnswer(t.services, 'POST', `/projects/${id}/landed`, {
+        step: 2,
+        commit: mainSha,
+        why: 'Confirmed via root socket',
+      });
+      expect(rootRes.status).toBe(200);
+      expect(rootRes.body).toMatchObject({
+        status: 'ok',
+        step: 2,
+        milestoneState: 'done',
+        projectState: 'finished',
+      });
+      expect((await projectRow(id)).state).toBe('finished');
+    } finally {
+      await x.close();
+      await wake.close();
       if (id)
         await db()
           .update(projects)

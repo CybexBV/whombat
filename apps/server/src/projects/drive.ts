@@ -60,7 +60,14 @@ import {
 } from './record';
 import { roadmapApproved, workGoesOn } from './roadmap';
 import { PROJECT_SHOTS_MAX } from './shots';
-import { checksHoldForLanding, driveStage, noteWaiting, previousDone, stageWork } from './stages';
+import {
+  checksHoldForLanding,
+  driveStage,
+  noteWaiting,
+  onDefaultBranch,
+  previousDone,
+  stageWork,
+} from './stages';
 import { stepNumber } from './tell';
 import { picturePath } from './upload';
 import { isLaunchCapped, STALL_MS, wakeFor } from './wake';
@@ -491,8 +498,25 @@ async function lead(
     typeof m.handoffs[stageKey(stage, 'ResumeCommit')] === 'string'
       ? (m.handoffs[stageKey(stage, 'ResumeCommit')] as string)
       : null;
+  let effectiveResume = resumeCommit;
+  if (effectiveResume && (await onDefaultBranch(services, project, m, effectiveResume).catch(() => null))) {
+    if (m.handoffs.earlyOk !== effectiveResume) {
+      await services.pipeline.commit(
+        pauseProject,
+        { projectId: project.id, why: 'landed_early', stepId: m.stepId },
+        projectCommit(project),
+      );
+      return;
+    }
+    // The person looked at work already on the default branch and chose to carry on building: start fresh from main.
+    effectiveResume = null;
+  }
+  const leadMilestone: ProjectMilestone =
+    effectiveResume === resumeCommit
+      ? m
+      : { ...m, handoffs: { ...m.handoffs, [stageKey(stage, 'ResumeCommit')]: null } };
   // Continue from the last pushed commit on a handover/resume, else from what passed before, else fresh.
-  const builtOn = resumeCommit || (m.stage && previousDone(m, m.stage)) || null;
+  const builtOn = effectiveResume || (m.stage && previousDone(m, m.stage)) || null;
   const base = builtOn ? { baseRef: builtOn } : await freshBase(services, project, m);
   const out = await launchProjectThread(services, project, {
     milestoneId: m.stepId,
@@ -504,7 +528,7 @@ async function lead(
       title: launchTitle(await leadName(services.db, project.agentId), title),
       message: leadBrief(
         project,
-        m,
+        leadMilestone,
         title,
         attempt,
         pictureLink(services, connection, project, m, stage, attempt),

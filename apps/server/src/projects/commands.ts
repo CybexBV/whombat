@@ -50,6 +50,8 @@ import {
   nextMilestone,
   projectRequestId,
   RESERVED_EVENT_WAKES,
+  redraftStoppedMilestone,
+  resetFailedMilestone,
   spendDay,
   stageDone,
   stageKey,
@@ -381,22 +383,7 @@ export const resumeProject = defineCommand({
     const from: ProjectState = project.pausedFrom ?? 'interview';
     const milestones = project.milestones.map((m): ProjectMilestone => {
       if (m.state === 'queued') return { ...m, handoffs: clearRepoWait(m.handoffs) };
-      if (m.state === 'failed')
-        return {
-          ...m,
-          state: 'queued',
-          fails: {},
-          handoffs: {
-            ...m.handoffs,
-            ...(m.stage ? { [stageKey(m.stage, 'Handover')]: null, [stageKey(m.stage, 'Hard')]: null } : {}),
-            stalls: null,
-            tell: null,
-            told: null,
-            landFails: null,
-            activity: null,
-            launchCappedDay: null,
-          },
-        };
+      if (m.state === 'failed') return resetFailedMilestone(m);
       const landed = m.handoffs.landedReport;
       // The person looked at a landing that differed: it counts once Whombat sees it on the default branch.
       if (m.state === 'landing' && project.pausedWhy === 'landed_differs' && typeof landed === 'string')
@@ -404,7 +391,11 @@ export const resumeProject = defineCommand({
       // Work that reached the default branch before Whombat checked it: the person looked, so it counts.
       if (project.pausedWhy === 'landed_early' && (m.state === 'running' || m.state === 'gate')) {
         const looked =
-          m.state === 'gate' ? m.handoffs.ready : m.stage ? m.handoffs[stageKey(m.stage, 'Commit')] : null;
+          m.state === 'gate'
+            ? m.handoffs.ready
+            : m.stage
+              ? (m.handoffs[stageKey(m.stage, 'Commit')] ?? m.handoffs[stageKey(m.stage, 'ResumeCommit')])
+              : null;
         return { ...m, handoffs: { ...m.handoffs, earlyOk: typeof looked === 'string' ? looked : null } };
       }
       // Paused because its builder couldn't run: the person changed Settings or waited, so it takes Settings as now.
@@ -876,32 +867,50 @@ export const draftRoadmap = defineCommand({
       const step = old ? { ...old, title: m.title } : roadmapStep(newId('step'), m.title, ctx.at);
       steps.push(step);
       const kept = old ? recordOf(old.id) : undefined;
-      const started = kept && kept.state !== 'queued';
-      // What it was checked against stays as it was once its work started: a new one is a new milestone.
+      const locked = !!kept && KEPT_STATES.has(kept.state);
+      const nextStages = orderedStages(m.stages);
+      const place = input.places?.[String(i)];
+      const nextRepo = place?.repo ?? null;
+      const nextT3 = place?.t3ProjectId ?? null;
+      // What it was checked against stays as it was once its work is live or landed; a stopped or failed step can be
+      // revised (including its stages, check and repository).
       if (
-        kept &&
-        KEPT_STATES.has(kept.state) &&
+        locked &&
         (kept.doneCheck !== m.doneCheck ||
           (kept.uses ?? null) !== (m.uses ?? null) ||
-          checkKey(kept.check) !== checkKey(m.check))
+          checkKey(kept.check) !== checkKey(m.check) ||
+          (AT_WORK.includes(kept.state) &&
+            (nextStages.join(',') !== kept.stages.join(',') || nextRepo !== (kept.repo ?? null))))
       )
         throw new ApiError('conflict', 'started', {
           details: { message: 'A milestone that has started keeps what done means for it.' },
         });
-      const place = input.places?.[String(i)];
+      const stages = locked ? kept.stages : nextStages;
+      const check = locked ? kept.check : (m.check ?? null);
+      if (!locked && stages.includes('optimisation') && !check)
+        throw new ApiError('conflict', 'unchecked', {
+          details: { message: 'An optimisation stage needs its named check and target.' },
+        });
+      const t3ProjectId = locked ? (kept.t3ProjectId ?? null) : nextT3;
+      const repo = locked ? (kept.repo ?? null) : nextRepo;
+      const revised =
+        kept && !locked && kept.state !== 'queued'
+          ? redraftStoppedMilestone(kept, stages, check, { t3ProjectId, repo })
+          : {};
       milestones.push(
         newMilestone({
           ...(kept ?? {}),
+          ...revised,
           stepId: step.id,
-          stages: started && kept ? kept.stages : orderedStages(m.stages),
+          stages,
           doneCheck: m.doneCheck,
           dependsOn: i > 0 ? (steps[i - 1]?.id ?? null) : null,
           uses: m.uses ?? null,
           byHand: m.byHand ?? null,
           sensitive: m.sensitive ?? [],
-          check: m.check ?? null,
-          t3ProjectId: started && kept ? (kept.t3ProjectId ?? null) : (place?.t3ProjectId ?? null),
-          repo: started && kept ? (kept.repo ?? null) : (place?.repo ?? null),
+          check,
+          t3ProjectId,
+          repo,
           councils: (m.councils ?? []).map((c) => ({
             title: c.title,
             question: c.question,
@@ -929,14 +938,14 @@ export const draftRoadmap = defineCommand({
 /* Running milestones, and the brakes on landing ------------------------------------------------- */
 
 /** Milestone states that are finished: landed and confirmed, and on Beta when they changed what the box runs. */
-const FINISHED_MILESTONE: readonly string[] = ['done', 'in_beta'];
+export const FINISHED_MILESTONE: readonly string[] = ['done', 'in_beta'];
 
 /**
  * Ends the project once every milestone is finished. The agent is woken once to write the closing word itself (what was
  * built, where to try it, what is left for the person by hand), with the last step's pictures; when it can't be woken,
  * Whombat's own line tells the person. Production stays theirs.
  */
-async function finishIfDone(tx: Tx, ctx: ApplyContext, project: ProjectRow): Promise<void> {
+export async function finishIfDone(tx: Tx, ctx: ApplyContext, project: ProjectRow): Promise<void> {
   if (isEnded(project) || !project.milestones.length) return;
   if (!project.milestones.every((m) => FINISHED_MILESTONE.includes(m.state))) return;
   const last = project.milestones.at(-1) as ProjectMilestone;

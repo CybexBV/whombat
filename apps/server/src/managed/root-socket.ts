@@ -56,6 +56,8 @@
  *   GET  /trackers/findings?connectionId=con_…  the mirrored monitoring findings and the connection's findings cursor
  *   POST /automations/plans                     draft an automation recipe as the box owner and post its plan card in
  *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
+ *   POST /projects/<id>/landed                  confirm a step already merged into its repository's default branch
+ *                                               (verified on GitHub): `{step?, commit, why}` → `{step, milestoneState, …}`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -75,6 +77,8 @@ import {
   FinanceMailSourceUpsertBody,
   FinanceMailTrialBody,
   PostalAddress,
+  PROJECT_MILESTONES_MAX,
+  ProjectId,
 } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -84,6 +88,7 @@ import {
   catalogConnections,
   financeAdministrations,
   financeMailSources,
+  projects,
   trackerCursors,
   trackerItems,
 } from '../db/schema/index';
@@ -99,6 +104,7 @@ import { financeMailTrialsFor } from '../finance/mail/trial';
 import { receiptTyping } from '../finance/receipts/typing';
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
+import { confirmStepLanded } from '../projects/landed';
 import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
 import { TRACKER_CATALOG_ID } from '../trackers/connection';
@@ -139,6 +145,16 @@ const AutomationPlanBody = z.strictObject({
     .max(AUTOMATION_PLAN_THINKING_MAX)
     .optional(),
   asks: z.array(AutomationKey).max(16).optional(),
+});
+
+/** What support may pass to confirm a project step already landed on its repository's default branch. */
+const ProjectLandedBody = z.strictObject({
+  step: z.number().int().min(1).max(PROJECT_MILESTONES_MAX).optional(),
+  commit: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{7,64}$/i),
+  why: z.string().trim().min(1).max(500),
 });
 
 interface Answer {
@@ -204,6 +220,7 @@ export async function rootAnswer(
   if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
   if (parts[0] === 'trackers') return trackerRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'automations') return automationRootAnswer(services, method, parts.slice(1), body);
+  if (parts[0] === 'projects') return projectRootAnswer(services, method, parts.slice(1), body);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
@@ -498,6 +515,40 @@ async function automationRootAnswer(
     'root socket: drafted an automation plan as the owner',
   );
   return ok({ automationId: res.result.automationId, planId: res.result.planId });
+}
+
+/** `POST /projects/<id>/landed`: confirms a step whose commit is already on the default branch (verified on GitHub). */
+async function projectRootAnswer(
+  services: Services,
+  method: string,
+  rest: string[],
+  body: unknown,
+): Promise<Answer> {
+  if (rest.length !== 2 || rest[1] !== 'landed') return problem(404, 'not_found', 'No such path.');
+  if (method !== 'POST') return problem(405, 'method_not_allowed', 'POST.');
+  const projectId = ProjectId.safeParse(rest[0]);
+  if (!projectId.success) return problem(400, 'bad_request', 'Give a projectId (prj_…).');
+  const parsed = ProjectLandedBody.safeParse(body);
+  if (!parsed.success)
+    return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'Give commit and why.');
+  const [project] = await services.db.select().from(projects).where(eq(projects.id, projectId.data));
+  if (!project || project.endedAt) return problem(404, 'not_found', 'There is no such open project.');
+  const out = await confirmStepLanded(services, project, parsed.data, {
+    burrowId: project.burrowId,
+    actorId: project.agentId,
+  });
+  if (out.status === 'refused')
+    return problem(out.reason === 'not_found' ? 404 : 409, out.reason, out.message);
+  services.log.info(
+    {
+      projectId: project.id,
+      step: out.step,
+      milestoneState: out.milestoneState,
+      projectState: out.projectState,
+    },
+    'root socket: confirmed a project step landed',
+  );
+  return ok(out);
 }
 
 export class RootSocket {

@@ -21,7 +21,14 @@ import type { Services } from '../services';
 import { softwareSetupOf } from '../software/setup';
 import { callT3 } from '../things/kinds/business/t3code';
 import { stageModelsOf, withModels } from './models';
-import { projectOfPlan, restarted, sendRequestId } from './record';
+import {
+  AT_WORK,
+  FAILED_STEP_PAUSES,
+  projectOfPlan,
+  resetFailedMilestone,
+  restarted,
+  sendRequestId,
+} from './record';
 import { roadmapApproved, syncPlan } from './roadmap';
 
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';
@@ -60,18 +67,35 @@ export async function projectGoAhead(
   if (ask.kind === 'roadmap') {
     if (!project.fingerprint || ask.fingerprint !== project.fingerprint) throw conflict(ROADMAP_CHANGED);
     set.approval = { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id };
-    if (project.state === 'roadmap') set.state = 'running';
+    const resumeFailed =
+      project.state === 'paused' &&
+      !!project.pausedWhy &&
+      FAILED_STEP_PAUSES.has(project.pausedWhy) &&
+      !milestones.some((m) => AT_WORK.includes(m.state));
+    if (project.state === 'roadmap' || resumeFailed) {
+      set.state = 'running';
+      if (resumeFailed) {
+        set.pausedWhy = null;
+        set.pausedFrom = null;
+        set.pausedAt = null;
+      }
+    }
     // Approved while paused: it goes on running once the person lets it, not back to waiting for this Go ahead.
     if (
       project.state === 'paused' &&
+      !resumeFailed &&
       (project.pausedFrom === 'roadmap' || project.pausedFrom === 'interview')
     )
       set.pausedFrom = 'running';
-    // A milestone Cancel stopped starts again where it was, under the new approval; one whose lead wasn't told to land
-    // yet goes through the gate again, as the roadmap now says (its councils).
+    // A milestone Cancel stopped starts again where it was, under the new approval; a failed milestone starts over
+    // when Go ahead resumes its brake pause; one whose lead wasn't told to land yet goes through the gate again, as
+    // the roadmap now says (its councils).
     // Who builds and reviews each stage, as Settings and the project say now, for the milestones not started yet.
     const setup = softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null;
-    milestones = withModels(milestones, stageModelsOf(setup, project.brief)).map((m) =>
+    const prepared = resumeFailed
+      ? milestones.map((m) => (m.state === 'failed' ? resetFailedMilestone(m) : m))
+      : milestones;
+    milestones = withModels(prepared, stageModelsOf(setup, project.brief)).map((m) =>
       m.state === 'stopped'
         ? restarted(m)
         : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
@@ -91,7 +115,7 @@ export async function projectGoAhead(
   await ctx.tx.update(projects).set(set).where(eq(projects.id, project.id));
   await syncPlan(ctx, plan, {
     state: set.state ?? project.state,
-    pausedWhy: project.pausedWhy,
+    pausedWhy: set.pausedWhy !== undefined ? set.pausedWhy : project.pausedWhy,
     milestones,
     ask: null,
   });

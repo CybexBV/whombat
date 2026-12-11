@@ -64,7 +64,8 @@ and feedback from the person’s websites.
   (`software.setOn`) and projects on or off (`burrows.setProjects`) all ask on a card.
 - “Start a project” → `project_start` (in the person’s own turn, or when a council they asked for wraps up and they
   wanted the interview after it), `project_brief`, `project_roadmap`. Where it stands → `project_read`. Pause or
-  carry on → `project_pause`, only in the person’s own turn. Their answers → `project_answer`.
+  carry on → `project_pause`, only in the person’s own turn. Confirm a step already merged into the default branch →
+  `project_landed`, only in the person’s own turn. Their answers → `project_answer`.
 - “Ask the council” → `council_start` (read the council skill first); `council_read` for where it stands.
   Who sits → `councils.setup`.
 - Feedback websites → `feedback.listIntegrations`, `feedback.getIntegration`; add or change one

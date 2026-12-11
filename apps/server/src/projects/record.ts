@@ -7,6 +7,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   type MilestoneCheck,
+  PROJECT_STAGES,
   type ProjectDay,
   type ProjectLaunchKind,
   type ProjectMilestone,
@@ -43,6 +44,21 @@ export const LANDED: readonly string[] = ['landed', 'in_beta', 'done'];
 
 /** States in which a project is over: nothing of it runs or is followed any more. */
 export const PROJECT_ENDED = ['finished', 'withdrawn'] as const;
+
+/** Brake pauses caused by a step failing or stopping: tapping Go ahead on a redraft carries on from these. */
+export const FAILED_STEP_PAUSES: ReadonlySet<string> = new Set([
+  'tries',
+  'stage_tries',
+  'refused',
+  'stalled',
+]);
+
+/** Pause reasons tied to one step's failure or early/differing landing: confirming that step landed lifts them. */
+export const STEP_PAUSE_REASONS: ReadonlySet<string> = new Set([
+  ...FAILED_STEP_PAUSES,
+  'landed_early',
+  'landed_differs',
+]);
 
 /**
  * The `clientRequestId` of one launch: from the record (project, milestone, stage, attempt, kind), never from a turn,
@@ -512,6 +528,138 @@ export const clearStage = (m: ProjectMilestone, s: ProjectStage): ProjectMilesto
   [stageKey(s, 'Checked')]: null,
   [stageKey(s, 'Done')]: null,
 });
+
+/** Resets a failed milestone back to queued for another go, keeping its launch attempt counter. Pure. */
+export function resetFailedMilestone(m: ProjectMilestone): ProjectMilestone {
+  return {
+    ...m,
+    state: 'queued',
+    fails: {},
+    handoffs: {
+      ...m.handoffs,
+      ...(m.stage ? { [stageKey(m.stage, 'Handover')]: null, [stageKey(m.stage, 'Hard')]: null } : {}),
+      stalls: null,
+      tell: null,
+      told: null,
+      landFails: null,
+      activity: null,
+      launchCappedDay: null,
+    },
+  };
+}
+
+const STAGE_HANDOFF_PARTS = [
+  'Commit',
+  'Reviewed',
+  'Checked',
+  'Approved',
+  'Done',
+  'At',
+  'ResumeCommit',
+  'Handover',
+  'Hard',
+  'LastFix',
+  'ReviewSent',
+  'Provisional',
+] as const;
+
+const TRANSIENT_STAGE_HANDOFFS = [
+  'fixWhy',
+  'fixDetail',
+  'tell',
+  'told',
+  'ready',
+  'activity',
+  'checkReruns',
+  'earlyOk',
+  'landFails',
+  'landTold',
+  'landedReport',
+  'landingOk',
+  'landingChecks',
+  'stalls',
+  'launchCappedDay',
+] as const;
+
+/**
+ * Cleans stale stage and handoff state when a failed or stopped milestone is revised in a roadmap redraft. Keeps
+ * `attempt` and per-stage `Round` counters so future launch request ids never collide with past rows. Pure.
+ */
+export function redraftStoppedMilestone(
+  kept: ProjectMilestone,
+  nextStages: readonly ProjectStage[],
+  nextCheck: MilestoneCheck | null,
+  nextPlace: { t3ProjectId: string | null; repo: string | null },
+): Pick<ProjectMilestone, 'stage' | 'fails' | 'handoffs' | 'approvedCommit'> {
+  const repoChanged =
+    nextPlace.repo !== (kept.repo ?? null) || nextPlace.t3ProjectId !== (kept.t3ProjectId ?? null);
+  const stagesChanged = nextStages.join(',') !== kept.stages.join(',');
+  const checkChanged =
+    (kept.check?.name ?? null) !== (nextCheck?.name ?? null) ||
+    (kept.check?.target ?? null) !== (nextCheck?.target ?? null) ||
+    (kept.check?.better ?? null) !== (nextCheck?.better ?? null);
+
+  if (repoChanged) {
+    const handoffs: ProjectMilestone['handoffs'] = { attempt: attemptOf(kept) };
+    for (const st of PROJECT_STAGES) {
+      const r = kept.handoffs[stageKey(st, 'Round')];
+      if (typeof r === 'number') handoffs[stageKey(st, 'Round')] = r;
+    }
+    return { stage: null, fails: {}, handoffs, approvedCommit: null };
+  }
+
+  if (stagesChanged) {
+    let prefix = 0;
+    while (
+      prefix < kept.stages.length &&
+      prefix < nextStages.length &&
+      kept.stages[prefix] === nextStages[prefix] &&
+      stageDone(kept, kept.stages[prefix] as ProjectStage)
+    )
+      prefix++;
+    const valid = new Set(kept.stages.slice(0, prefix));
+    const fails: ProjectMilestone['fails'] = {};
+    for (const st of valid) if (kept.fails[st]) fails[st] = kept.fails[st];
+    const handoffs: ProjectMilestone['handoffs'] = { ...kept.handoffs };
+    for (const st of PROJECT_STAGES) {
+      if (valid.has(st)) continue;
+      for (const part of STAGE_HANDOFF_PARTS) delete handoffs[stageKey(st, part)];
+      delete handoffs[`${st}Review`];
+      if (st === 'optimisation') {
+        delete handoffs.optimisationBase;
+        delete handoffs.optimisationBefore;
+        delete handoffs.optimisationAfter;
+      }
+    }
+    for (const k of TRANSIENT_STAGE_HANDOFFS) delete handoffs[k];
+    return { stage: null, fails, handoffs, approvedCommit: null };
+  }
+
+  if (checkChanged && nextStages.includes('optimisation')) {
+    const handoffs: ProjectMilestone['handoffs'] = { ...kept.handoffs };
+    delete handoffs.optimisationChecked;
+    delete handoffs.optimisationProvisional;
+    delete handoffs.optimisationDone;
+    if ((kept.check?.name ?? null) !== (nextCheck?.name ?? null)) {
+      delete handoffs.optimisationBase;
+      delete handoffs.optimisationBefore;
+      delete handoffs.optimisationAfter;
+    }
+    return {
+      stage: kept.stage && nextStages.includes(kept.stage) ? kept.stage : null,
+      fails: kept.fails,
+      handoffs,
+      approvedCommit: kept.approvedCommit,
+    };
+  }
+
+  return {
+    stage: kept.stage && nextStages.includes(kept.stage) ? kept.stage : null,
+    fails: kept.fails,
+    handoffs: kept.handoffs,
+    approvedCommit: kept.approvedCommit,
+  };
+}
 
 /**
  * A milestone Cancel stopped, started again under a new approval: the stage it was at starts over (nobody looked its

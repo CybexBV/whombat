@@ -208,6 +208,31 @@ export const ProjectPauseOutput = z.discriminatedUnion('status', [
 ]);
 export type ProjectPauseOutput = z.infer<typeof ProjectPauseOutput>;
 
+export const ProjectLandedInput = z.object({
+  projectId: ProjectId,
+  /** 1-based step number on the roadmap (defaults to the first unfinished step). */
+  step: z.number().int().min(1).max(PROJECT_MILESTONES_MAX).optional(),
+  /** Commit SHA already on the repository’s default branch that landed this step’s work. */
+  commit: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{7,64}$/i),
+  /** Short reason why this step was landed outside Whombat’s gate (logged as the person’s decision). */
+  why: z.string().trim().min(1).max(500),
+});
+export const ProjectLandedOutput = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('ok'),
+    step: z.number().int(),
+    milestoneState: z.enum(['landed', 'done']),
+    projectState: z.string(),
+    commit: z.string(),
+    message: z.string(),
+  }),
+  Refused,
+]);
+export type ProjectLandedOutput = z.infer<typeof ProjectLandedOutput>;
+
 export const PROJECT_MCP_TOOLS = {
   project_start: {
     name: 'project_start',
@@ -286,6 +311,17 @@ export const PROJECT_MCP_TOOLS = {
     readOnly: false,
     personal: true,
   } satisfies McpTool<typeof ProjectPauseInput, typeof ProjectPauseOutput> & { personal: true },
+  project_landed: {
+    name: 'project_landed',
+    title: 'Confirm a step already landed on the default branch',
+    description:
+      'Marks a project step as landed once the person confirms its work is already merged into the repository’s default branch (for example after merging a pull request by hand). Whombat verifies on GitHub that the commit is on the default branch, ends any running threads for that step, logs the person’s decision and carries on to the next step. Only in the person’s own turn.',
+    input: ProjectLandedInput,
+    output: ProjectLandedOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectLandedInput, typeof ProjectLandedOutput> & { personal: true },
   project_read: {
     name: 'project_read',
     title: 'Read a project',
