@@ -54,6 +54,8 @@ export function findingPromptLines(args: {
   assesses: boolean;
   reportAssessmentLine: string;
   honestFixLine: string;
+  /** “Nothing to do” is reported with `closes`, which settles the run's thread; false: the earlier words, without. */
+  settles: boolean;
 }): string[] {
   const {
     recipe,
@@ -64,6 +66,7 @@ export function findingPromptLines(args: {
     assesses,
     reportAssessmentLine,
     honestFixLine,
+    settles,
   } = args;
   const lines: string[] = [];
   if (t3ThreadLine)
@@ -81,8 +84,12 @@ export function findingPromptLines(args: {
     if (recipe.fix) lines.push(honestFixLine);
     lines.push(
       'End in one of three outcomes:',
-      '- Nothing to do (expected, noise, or already over): report recommends "nothing" and post one short line in this thread.',
-      '- The organization’s own setup (such as a full disk, a local network problem, or machines switched off): report recommends "nothing" and post one to three short, plain sentences saying what is wrong and what would fix it — no card and nothing sent to the organization.',
+      settles
+        ? '- Nothing to do (expected, noise, or already over): report recommends "nothing" with closes true and post one short line in this thread; Whombat then settles the thread.'
+        : '- Nothing to do (expected, noise, or already over): report recommends "nothing" and post one short line in this thread.',
+      settles
+        ? '- The organization’s own setup (such as a full disk, a local network problem, or machines switched off): report recommends "nothing" with closes false and post one to three short, plain sentences saying what is wrong and what would fix it — no card and nothing sent to the organization.'
+        : '- The organization’s own setup (such as a full disk, a local network problem, or machines switched off): report recommends "nothing" and post one to three short, plain sentences saying what is wrong and what would fix it — no card and nothing sent to the organization.',
       recipe.fix
         ? '- A software problem a change fixes: report recommends "change" with a short English title and fixPlan, and post one to three short, plain sentences explaining what is wrong and the fix — Whombat posts the “Fix it” card.'
         : '- A software problem a change fixes: report recommends "change" with a short English title and fixPlan, and post one to three short, plain sentences explaining what is wrong and the fix.',

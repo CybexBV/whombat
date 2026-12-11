@@ -216,8 +216,9 @@ export async function threadOpenedByMessage(
 
 /**
  * Settles the threads where the assistant looked into a problem by itself, once that problem went away
- * (docs/decisions/look-research.md): `resolved`, now, unless the agent works on one, something in it waits for the
- * person, it is pinned or the person opened it again by hand (CHS-03, CHS-05). Nobody acted, so the events have no text.
+ * (docs/decisions/look-research.md) or it found nothing to do about a tracker's finding (report-trackers.md), in a
+ * person's room or a channel: `resolved`, now, unless the agent works on one, something in it waits for the person,
+ * it is pinned or someone opened it again by hand (CHS-03, CHS-05). Nobody acted, so the events have no text.
  */
 export async function settleResolvedThreads(
   ctx: ApplyContext,
@@ -225,10 +226,10 @@ export async function settleResolvedThreads(
   rootIds: readonly string[],
 ): Promise<number> {
   const conv = await loadConversationRow(ctx.tx, conversationId);
-  const room = conv && conv.burrowId === ctx.burrow.id ? chatRoomOf(conv) : null;
+  const place = conv && conv.burrowId === ctx.burrow.id ? await settlePlaceOf(ctx.tx, conv) : null;
   const ids = [...new Set(rootIds)];
-  if (!conv || !room || !ids.length) return 0;
-  const where = threadRoomOf(conv);
+  if (!conv || !place || !ids.length) return 0;
+  const { room, where } = place;
   const [working, openProjects, waiting, pinned] = await Promise.all([
     workingThreads(ctx.tx, where, ids, { handedOver: true }),
     openProjectThreads(ctx.tx, where, ids),
@@ -255,7 +256,7 @@ export async function settleResolvedThreads(
       type: CHAT_THREAD_SETTLED_EVENT,
       kind: 'Messages',
       text: null,
-      where: roomTitle(room),
+      where: roomTitle(room, conv),
       payload: { conversationId: conv.id, rootId: id, how: 'resolved' },
     });
     publishSettled(ctx, conv, room, id, settled, event.id);

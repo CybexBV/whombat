@@ -24,7 +24,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   quiet days, once a pull request of its runs merged or closed after their last word in it, or once every fix a
   customer's report made in it is live where the customer is, and only once nothing in it is new to the person; a
   thread where the
-  assistant looked into a problem by itself settles when that problem went away (`resolved`). Never while a turn of
+  assistant looked into a problem by itself settles when that problem went away, and the thread of a tracker's finding
+  an automation found nothing to do about when its run ends, in a channel too (`resolved`). Never while a turn of
   the agent is queued or running in it or it waits for the person (a pending approval card, an unanswered question, an
   open guide card nobody has written under since), though the person's own Settle, of one or all, goes through when only the agent's question waits,
   and tells their Inbox and the assistant's status at once; quiet days leave a Looks ahead finding's thread until its

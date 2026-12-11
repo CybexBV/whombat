@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- An automation that watches a report tracker for problems settles a thread by itself when it finds nothing to do.
+  Real problems and fixes stay open.
 - Reading or settling a chat clears its notification on your phone, and switching between Whombats no longer clears
   another Whombat's waiting notifications or leaves a stale count on the app icon after signing out.
 - On iPhone, opening a screen or another sheet from a menu or closing sheet now opens reliably, long action menus scroll

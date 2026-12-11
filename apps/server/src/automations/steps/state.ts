@@ -1,5 +1,6 @@
 import { type JsonObject, trackerAccessAsked } from '@whombat/core';
 import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { settleResolvedThreads } from '../../chats/settle';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { automationRunSteps, automationRuns, automations } from '../../db/schema/index';
@@ -111,11 +112,31 @@ export async function stopRun(
         .set({ messageIds: withStepMessages([notice]), updatedAt: ctx.now })
         .where(and(eq(automationRunSteps.runId, run.id), eq(automationRunSteps.idx, o.noticeOn)));
   }
-  // A customer's bug it set out to fix and didn't: its thread says why and the person's Inbox has it (TA-61).
   // Once, when the run first ends: a run finished again says nothing more.
-  if (finished && !run.finishedAt)
-    await noticeUnlandedFix(ctx, run, await loadStepRows(ctx.tx, run.id), status);
+  if (finished && !run.finishedAt) {
+    const steps = await loadStepRows(ctx.tx, run.id);
+    // A customer's bug it set out to fix and didn't: its thread says why and the person's Inbox has it (TA-61).
+    await noticeUnlandedFix(ctx, run, steps, status);
+    if (status === 'succeeded') await settleNothingToDo(ctx, run, steps);
+  }
   await publishAutomation(ctx, ctx.burrow.id, run.automationId);
+}
+
+/**
+ * A tracker's finding the agent found nothing to do about (it reported `closes`, recommending no change) is put away:
+ * the run's thread settles at once. One that needs someone, the organization's setup or a fix, stays open.
+ */
+async function settleNothingToDo(
+  ctx: ApplyContext,
+  run: AutomationRunRow,
+  steps: readonly { output: unknown }[],
+): Promise<void> {
+  if (!run.threadRootId || scopeReport(run.scope)?.type !== 'finding') return;
+  const nothingToDo = steps.some((s) => {
+    const out = s.output as { closes?: unknown; assessment?: { recommends?: unknown } } | null;
+    return out?.closes === true && out.assessment?.recommends !== 'change';
+  });
+  if (nothingToDo) await settleResolvedThreads(ctx, run.conversationId, [run.threadRootId]);
 }
 
 /**
