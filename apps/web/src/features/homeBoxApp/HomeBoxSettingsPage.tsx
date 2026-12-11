@@ -30,6 +30,7 @@ import {
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
 import { useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
+import { accountPageWords } from '@whombat/client/managed';
 import { House } from 'lucide-react';
 import { useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
@@ -44,10 +45,12 @@ import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
-import { type HomeBoxHere, useHomeBoxHere } from './context';
+import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
+import { openAccountPage, useHomeFrameAccount } from './frameAccount';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomePeoplePage.module.css';
+import { canRenameHome, HomeRenameButton } from './HomeRename';
 import { HomeVoiceCard, homeVoiceShown } from './HomeVoice';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
 import { pageHomePasskeyRpId } from './passkey';
@@ -97,6 +100,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 {version ? fillWords(w.aboutLine, { version, key }) : fillWords(w.aboutNoVersion, { key })}
               </small>
             </span>
+            {/* Owners and admins rename the home here; the name menu shows the new name at once. */}
+            {canRenameHome(here) ? <HomeRenameButton here={here} name={homeBoxName(here.entry)} /> : null}
           </div>
           <dl className={hb.rows}>
             {/* The owner's Control switch pauses all control on the Home box at once, first as on a Whombat's own. */}
@@ -118,6 +123,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 </dd>
               </div>
             ) : null}
+            <YourPasskeyRow here={here} />
             {/* Its own Link is the owner's: on, the Home box is reached from anywhere at its own address. */}
             {powers.decide && here.state.phase === 'open' ? <OwnLinkRows here={here} /> : null}
             {powers.setUp && rows && settings.data ? (
@@ -151,6 +157,36 @@ function Settings({ here }: { here: HomeBoxHere }) {
         {powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
           <HomeRemoteHelp here={here} />
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Your passkey is the person's, not the home's: one row here, opening it on the account page, where it is set up and
+ * removed for every box at once.
+ */
+function YourPasskeyRow({ here }: { here: HomeBoxHere }) {
+  const { tag } = useWebI18n();
+  const a = useMemo(() => accountPageWords(tag).passkey, [tag]);
+  const account = useHomeFrameAccount();
+  const whombats = useHomeFrameSwitch();
+  const homes = useHomeBoxEntries(here.hub).length;
+  if (!account) return null;
+  return (
+    <div className={cx(hb.row, hb.rowWithAction)} data-home-box-row="passkey">
+      <dt className={hb.rowLabel}>{a.section}</dt>
+      <dd className={hb.rowText}>{a.opens({ whombats: whombats?.snapshots().length ?? 0, homes })}</dd>
+      <div className={hb.rowActions}>
+        <button
+          type="button"
+          className={hb.rowAction}
+          aria-label={a.manageLabel}
+          data-home-your-passkey=""
+          onClick={() => openAccountPage('passkey')}
+        >
+          {a.manage}
+        </button>
       </div>
     </div>
   );

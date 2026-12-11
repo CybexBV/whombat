@@ -13,6 +13,7 @@ import {
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HomeFrameAccountProvider } from '../features/homeBoxApp/frameAccount';
 import { HOME_JOIN_PATH, isHomeOnlyPath } from '../features/homeBoxApp/homeOnlyPath';
 import { AccountMobilePage } from '../features/mobile';
 import { isAllPath } from '../features/unified/allContext';
@@ -23,6 +24,7 @@ import { wipeAllBrowserCache } from './browserCache';
 import type { DirectEnvironment, ManagedEnvironment } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
 import { AccountFlow, HomeFlow } from './Home';
+import { HomeOnlyFramed, siteHomeAccount } from './HomeOnlyFramed';
 import {
   AccountFreeEntryScreen,
   findEnrolledForIntent,
@@ -33,7 +35,7 @@ import {
 import { forgetHeld } from './held';
 import type { EndpointKey } from './keys';
 import { LinkCodeFlow } from './LinkAccount';
-import { HomeOnlyApp } from './lazyManaged';
+import { webHomeAtOpen } from './lastBox';
 import { PasskeyMigrationPage } from './migration/PasskeyMigrationPage';
 import { PERSONAL_LIST } from './personalPasskey';
 import { reconcileLinkBoxes } from './reconcileLinkBoxes';
@@ -211,53 +213,57 @@ export function DirectUnifiedEntry({
 
   const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
   return (
-    <UnifiedApp
-      env={directEnv}
-      registry={registry}
-      appliances={enrolled}
-      keyPair={keyPair}
-      orgId=""
-      orgName={null}
-      accountScope="direct"
-      {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
-      onAddWhombat={() => setAddingDirect(true)}
-      onAccount={() => navigate('/login')}
-      onMigrate={() => navigate('/migrate')}
-      onSignOut={() => {
-        if (!window.confirm(unifiedWords(locale).signIn.signOutConfirm)) return;
-        registry.clear();
-        void wipeAllBrowserCache();
-        PERSONAL_LIST.clear();
-        clearPushWhombatNames();
-        // Messages from Whombat Home boxes stop reaching this browser too.
-        void import('../features/homeBoxApp/homeNotify').then((m) => m.forgetHomeWebPushes()).catch(() => {});
-        setLocalIntent(null);
-        onClearIntent();
-        void rekey().finally(() => {
+    <HomeFrameAccountProvider value={siteHomeAccount(navigate)}>
+      <UnifiedApp
+        env={directEnv}
+        registry={registry}
+        appliances={enrolled}
+        keyPair={keyPair}
+        orgId=""
+        orgName={null}
+        accountScope="direct"
+        {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
+        onAddWhombat={() => setAddingDirect(true)}
+        onAccount={() => navigate('/login')}
+        onMigrate={() => navigate('/migrate')}
+        onSignOut={() => {
+          if (!window.confirm(unifiedWords(locale).signIn.signOutConfirm)) return;
+          registry.clear();
+          void wipeAllBrowserCache();
+          PERSONAL_LIST.clear();
+          clearPushWhombatNames();
+          // Messages from Whombat Home boxes stop reaching this browser too.
+          void import('../features/homeBoxApp/homeNotify')
+            .then((m) => m.forgetHomeWebPushes())
+            .catch(() => {});
+          setLocalIntent(null);
+          onClearIntent();
+          void rekey().finally(() => {
+            notifyChanged();
+            navigate('/');
+          });
+        }}
+        onSwitchToList={() => navigate('/whombats')}
+        onNotEnrolled={(device) => {
+          const cur = registry.get(device);
+          if (cur) registry.put({ ...cur, enrolled: false });
+          notifyChanged();
+        }}
+        onForget={(device) => {
+          registry.remove(device);
           notifyChanged();
           navigate('/');
-        });
-      }}
-      onSwitchToList={() => navigate('/whombats')}
-      onNotEnrolled={(device) => {
-        const cur = registry.get(device);
-        if (cur) registry.put({ ...cur, enrolled: false });
-        notifyChanged();
-      }}
-      onForget={(device) => {
-        registry.remove(device);
-        notifyChanged();
-        navigate('/');
-      }}
-      onGone={(device) => {
-        registry.remove(device);
-        notifyChanged();
-        navigate('/');
-      }}
-      onSetUpAgain={async () => {
-        await rekey();
-      }}
-    />
+        }}
+        onGone={(device) => {
+          registry.remove(device);
+          notifyChanged();
+          navigate('/');
+        }}
+        onSetUpAgain={async () => {
+          await rekey();
+        }}
+      />
+    </HomeFrameAccountProvider>
   );
 }
 
@@ -343,40 +349,42 @@ export function LinkUnifiedEntry({
 
   const matchedOpen = intent ? findEnrolledForIntent(enrolled, intent) : null;
   return (
-    <UnifiedApp
-      env={env}
-      registry={registry}
-      appliances={enrolled}
-      keyPair={keyPair}
-      orgId=""
-      orgName={null}
-      accountScope={accountId}
-      {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
-      onAddWhombat={() => navigate('/add')}
-      onAccount={() => navigate('/account')}
-      onMigrate={() => navigate('/migrate')}
-      onSignOut={signOut}
-      onSwitchToList={() => navigate('/whombats')}
-      onNotEnrolled={(device) => {
-        const cur = registry.get(device);
-        if (cur) registry.put({ ...cur, enrolled: false });
-        notifyChanged();
-        navigate('/');
-      }}
-      onForget={(device) => {
-        registry.remove(device);
-        notifyChanged();
-        navigate('/');
-      }}
-      onGone={(device) => {
-        registry.remove(device);
-        notifyChanged();
-        navigate('/');
-      }}
-      onSetUpAgain={async () => {
-        await rekey();
-      }}
-    />
+    <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
+      <UnifiedApp
+        env={env}
+        registry={registry}
+        appliances={enrolled}
+        keyPair={keyPair}
+        orgId=""
+        orgName={null}
+        accountScope={accountId}
+        {...(matchedOpen && { initialSelection: { kind: 'box' as const, device: matchedOpen.device } })}
+        onAddWhombat={() => navigate('/add')}
+        onAccount={() => navigate('/account')}
+        onMigrate={() => navigate('/migrate')}
+        onSignOut={signOut}
+        onSwitchToList={() => navigate('/whombats')}
+        onNotEnrolled={(device) => {
+          const cur = registry.get(device);
+          if (cur) registry.put({ ...cur, enrolled: false });
+          notifyChanged();
+          navigate('/');
+        }}
+        onForget={(device) => {
+          registry.remove(device);
+          notifyChanged();
+          navigate('/');
+        }}
+        onGone={(device) => {
+          registry.remove(device);
+          notifyChanged();
+          navigate('/');
+        }}
+        onSetUpAgain={async () => {
+          await rekey();
+        }}
+      />
+    </HomeFrameAccountProvider>
   );
 }
 
@@ -423,32 +431,34 @@ export function OrgUnifiedEntry({
   onSetUpAgain: (device: string, then: 'pair' | 'recover') => Promise<void>;
 }) {
   return (
-    <UnifiedApp
-      env={env}
-      registry={registry}
-      appliances={appliances}
-      keyPair={keyPair}
-      orgId={orgId}
-      orgName={orgName}
-      accountScope={accountScope}
-      initialSelection={isAllPath(path) ? { kind: 'all' } : { kind: 'box', device: activeDevice }}
-      onAddWhombat={() => navigate('/add')}
-      onAccount={() => navigate('/account')}
-      onSignOut={signOut}
-      onSwitchToList={() => navigate('/whombats')}
-      onNotEnrolled={(device) => {
-        const cur = registry.get(device);
-        if (cur) registry.put({ ...cur, enrolled: false });
-        bump();
-      }}
-      onKit={onKit}
-      onBringBack={onBringBack}
-      {...(onMigrate && { onMigrate })}
-      onForget={onForget}
-      onGone={onGone}
-      whombats={whombats}
-      onSetUpAgain={onSetUpAgain}
-    />
+    <HomeFrameAccountProvider value={siteHomeAccount(navigate, signOut)}>
+      <UnifiedApp
+        env={env}
+        registry={registry}
+        appliances={appliances}
+        keyPair={keyPair}
+        orgId={orgId}
+        orgName={orgName}
+        accountScope={accountScope}
+        initialSelection={isAllPath(path) ? { kind: 'all' } : { kind: 'box', device: activeDevice }}
+        onAddWhombat={() => navigate('/add')}
+        onAccount={() => navigate('/account')}
+        onSignOut={signOut}
+        onSwitchToList={() => navigate('/whombats')}
+        onNotEnrolled={(device) => {
+          const cur = registry.get(device);
+          if (cur) registry.put({ ...cur, enrolled: false });
+          bump();
+        }}
+        onKit={onKit}
+        onBringBack={onBringBack}
+        {...(onMigrate && { onMigrate })}
+        onForget={onForget}
+        onGone={onGone}
+        whombats={whombats}
+        onSetUpAgain={onSetUpAgain}
+      />
+    </HomeFrameAccountProvider>
   );
 }
 
@@ -616,6 +626,10 @@ export function signedOutDirectGate({
   navigate: (to: string) => void;
   rekey: () => Promise<void>;
 }) {
+  // Opened at `/` by someone who used a home last in this browser: that home, which needs no account.
+  const startHome =
+    path === '/' && !search && !hash && !pendingIntent ? webHomeAtOpen(createRegistry('direct'), true) : null;
+  if (startHome) return <ReplaceTo to={startHome} />;
   const hasDirectWork =
     !isAccountOnlyPath(path) &&
     (pendingIntent !== null ||
@@ -814,8 +828,16 @@ export function AccountOnly({
   // app below, which holds the person's Whombats as the Home box's last way in.
   if (!hasEnrolled && !hasIntent && isHomeOnlyPath(path))
     return (
-      <HomeOnlyApp onLeave={() => navigate('/whombats')} pushVapidKey={() => env.control.pushVapidKey()} />
+      <HomeOnlyFramed
+        navigate={navigate}
+        signOut={signOut}
+        onLeave={() => navigate('/whombats')}
+        pushVapidKey={() => env.control.pushVapidKey()}
+      />
     );
+  // Opened at `/` with fewer than two Whombats, by someone who used a home last (or has only homes): that home.
+  const startHome = path === '/' && !search && !hasIntent ? webHomeAtOpen(registry) : null;
+  if (startHome) return <ReplaceTo to={startHome} />;
   if (hasEnrolled || hasIntent) {
     return (
       <LinkUnifiedEntry
