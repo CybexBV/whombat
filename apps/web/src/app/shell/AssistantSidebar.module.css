@@ -201,6 +201,15 @@
   font: 400 13px var(--font-sans);
 }
 
+/* A home's line can say two things (“Only on your home network · Open it on your phone”): it takes two lines. */
+.whombatText small.whombatLineTwo {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .whombatTick {
   flex: none;
   color: var(--ink2);
