@@ -6,6 +6,7 @@ import {
   homeText,
   type KnownAppliance,
   type LinkAccount,
+  linkHomeRow,
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import { describe, expect, it } from 'vitest';
@@ -110,14 +111,16 @@ describe('how a row opens on this phone', () => {
     });
     expect(view.line).toEqual({ tone: 'ok', text: unifiedWords().signIn.lockedOnPhone });
   });
-  it('a Whombat Home box in Link opens inline: Unlock when locked, Home when joined, Claim when unclaimed', () => {
+  it('a Whombat Home box in Link opens from its row: Unlock when locked, Home when joined, Claim when unclaimed', () => {
     const homeLink = box({
       device: 'dev_hb',
       name: 'Linden',
       kind: 'homebox',
       host: 'linden.whombat.app',
     });
-    const locked = only({ account: account([homeLink]), homeKeyOf: () => null });
+    // Homes are listed apart (Your homes); a home's Link row opens the same way a Whombat's does.
+    expect(homeRows({ account: account([homeLink]), hosted: [], known: [], lastOpened: null })).toEqual([]);
+    const locked = linkHomeRow(homeLink, null, { now });
     expect(rowOpenWay(locked, joined)).toEqual({
       kind: 'unlock',
       host: 'linden.whombat.app',
@@ -128,16 +131,15 @@ describe('how a row opens on this phone', () => {
       unlock: true,
       claim: false,
     });
-    const opened = only({ account: account([homeLink]), homeKeyOf: () => '12D3KooWHomeBox1' });
+    const opened = linkHomeRow(homeLink, '12D3KooWHomeBox1', { now });
     expect(rowOpenWay(opened, joined)).toEqual({ kind: 'home', box: '12D3KooWHomeBox1' });
     expect(phoneRowView(opened, undefined, joined).actions).toMatchObject({
       open: true,
       unlock: false,
       claim: false,
     });
-    const unclaimed = only({
-      account: account([{ ...homeLink, claimUrl: 'https://linden.whombat.app/c/abcdef' }]),
-      homeKeyOf: () => null,
+    const unclaimed = linkHomeRow({ ...homeLink, claimUrl: 'https://linden.whombat.app/c/abcdef' }, null, {
+      now,
     });
     expect(rowOpenWay(unclaimed, joined)).toEqual({ kind: 'claimHome', device: 'dev_hb' });
     expect(phoneRowView(unclaimed, undefined, joined).actions).toMatchObject({
@@ -207,6 +209,17 @@ describe('what a row says and offers', () => {
     expect(away.line.text).not.toBe(homeText().online);
     expect(away.actions).toMatchObject({ open: true, settings: true, rename: false, look: false });
   });
+  it('what it said of its backups and updates, only while the connection is open', () => {
+    const row = only({ account: account([box()]), known: [rec()] });
+    const health = {
+      backup: { state: 'failing' as const, lastGoodAt: null, awayFailing: false },
+      update: { waiting: true, version: '0.400.0' },
+    };
+    expect(phoneRowView(row, reach({ health }), joined).health.map((h) => h.tone)).toEqual(['bad', 'mut']);
+    expect(phoneRowView(row, reach({ open: false, health }), joined).health).toEqual([]);
+    // A Whombat that said nothing shows nothing.
+    expect(phoneRowView(row, reach(), joined).health).toEqual([]);
+  });
   it('a member sees neither Rename nor Purpose and colour', () => {
     const row = only({ account: account([box()]), known: [rec()] });
     expect(phoneRowView(row, reach({ owner: false }), joined).actions).toMatchObject({
@@ -255,6 +268,8 @@ describe('the menus', () => {
       ['forget', 'remove'],
     ]);
     expect(all?.sections[1]?.[1]?.destructive).toBe(true);
+    // Remove says what it ends.
+    expect(all?.sections[1]?.[1]?.subtitle).toBe(homeText('en').removeMeta);
     expect(all?.title).toBe('Home');
     expect(ids(rowMenuSpec('Home', { rename: false, look: false, forget: false, remove: true }))).toEqual([
       ['remove'],
@@ -297,7 +312,7 @@ describe('the page', () => {
   it('a reach that didn’t change keeps its object', () => {
     const all = { dev_home: { ...NO_REACH, open: true } };
     expect(mergeReach(all, 'dev_home', { open: true })).toBe(all);
-    expect(mergeReach(all, 'dev_home', { owner: true }).dev_home).toEqual({
+    expect(mergeReach(all, 'dev_home', { owner: true }).dev_home).toMatchObject({
       open: true,
       owner: true,
       burrow: null,

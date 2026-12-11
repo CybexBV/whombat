@@ -1,11 +1,27 @@
 /**
- * Mobile Your Whombats (`ManageWhombatsScreen`) render tests:
- * - Migration banner card (`needsMigration`), Open-all bar (`openAllPasskey`), inline Whombat Home box rows.
+ * Mobile Manage your boxes (`ManageWhombatsScreen`) render tests:
+ * - Migration banner card (`needsMigration`), Open-all bar (`openAllPasskey`), homes under Your homes.
  * - Tapping Unlock opens the native Unlock sheet, runs passkey unlock or alternative ways, stays open on cancel, and
  *   auto-closes once the Whombat unlocks.
+ * - Add a box offers a Whombat or a Whombat Home; a Home-only person reads “Your home”.
  */
-import type { HomeRow, KnownAppliance, LinkAccount, LinkedBox } from '@whombat/client/managed';
+import {
+  homeBoxAppWords,
+  homeBoxHandleOf,
+  memoryOwnHomeBoxStore,
+  type OwnHomeBox,
+} from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
+import {
+  type HomeRow,
+  homeText,
+  type KnownAppliance,
+  type LinkAccount,
+  type LinkedBox,
+  whombatLinkText,
+} from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
+import { Pressable } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../test/render';
 import { type ManageWhombatsProps, ManageWhombatsScreen } from './ManageWhombatsScreen';
@@ -29,10 +45,32 @@ vi.mock('../ui/sheet', () => ({
   Sheet: ({ visible, children }: { visible: boolean; children?: unknown }) => (visible ? children : null),
   useAfterSheet: () => ({ later: (fn: () => void) => fn(), onDismissed: () => {} }),
 }));
+// The ⋯ menu as the sheet a phone without iOS's menu draws: each choice a button.
 vi.mock('../ui/nativeMenu', () => ({
-  hasNativeMenu: () => false,
+  hasNativeMenu: false,
   NativeMenu: ({ children }: { children?: unknown }) => children,
-  MenuSheet: () => null,
+  MenuSheet: ({
+    spec,
+    onPick,
+    onClose,
+  }: {
+    spec: { sections: { id: string; title: string }[][] } | null;
+    onPick: (id: string) => void;
+    onClose: () => void;
+  }) =>
+    spec
+      ? spec.sections.flat().map((item) => (
+          <Pressable
+            key={item.id}
+            accessibilityRole="button"
+            accessibilityLabel={item.title}
+            onPress={() => {
+              onClose();
+              onPick(item.id);
+            }}
+          />
+        ))
+      : null,
 }));
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 vi.mock('../ui/whombatButton', () => ({
@@ -67,6 +105,32 @@ const homeBox: LinkedBox = {
   lastSeenAt: now - 30,
 };
 
+const linden: OwnHomeBox = {
+  box: FAKE_HOME_BOX.key,
+  fingerprint: FAKE_HOME_BOX.fingerprint,
+  name: 'Linden Lane',
+  handle: homeBoxHandleOf(FAKE_HOME_BOX.fingerprint),
+  address: null,
+  ownLink: true,
+  host: 'linden.whombat.app',
+  device: 'wb-linden',
+  joined: new Date(now * 1000).toISOString(),
+};
+
+const unifiedLink = whombatLinkText('en');
+
+function button(screen: Awaited<ReturnType<typeof renderOnPhone>>, label: string) {
+  const found = screen.buttons().find((b) => b.label === label);
+  if (!found)
+    throw new Error(
+      `no button “${label}” in ${screen
+        .buttons()
+        .map((b) => b.label)
+        .join(' | ')}`,
+    );
+  return found;
+}
+
 const enrolledWork: KnownAppliance = {
   device: 'wb-work',
   orgId: 'org_1',
@@ -93,7 +157,6 @@ function baseProps(overrides: Partial<ManageWhombatsProps> = {}): ManageWhombats
     onForget: vi.fn(),
     onNamed: vi.fn(),
     onAdd: vi.fn(),
-    homeKeyOf: () => null,
     ...overrides,
   };
 }
@@ -187,22 +250,72 @@ describe('ManageWhombatsScreen unified passkey experience', () => {
     await screen.unmount();
   });
 
-  it('opens an unlocked inline Home box via onOpenHomeBox without duplicating it under YOUR HOMES', async () => {
+  it('a home this phone keeps sits under Your homes once: Open and Settings, ⋯ Forget on this phone and Remove', async () => {
+    const w = homeText('en');
+    const own = memoryOwnHomeBoxStore([linden]);
     const onOpenHomeBox = vi.fn();
+    const onRemove = vi.fn(async () => null);
+    const tidyHome = vi.fn(async () => {});
+    const screen = await renderOnPhone(
+      <ManageWhombatsScreen {...baseProps({ ownHomes: own, onOpenHomeBox, onRemove, tidyHome })} />,
+    );
+    // Both kinds: “Your boxes”, each kind under its own label; the home by the name this phone keeps, once.
+    expect(screen.texts()).toContain(w.titleFor({ whombats: 1, homes: 1 }));
+    expect(screen.texts()).toContain(w.whombats.toUpperCase());
+    expect(screen.texts()).toContain(w.titleHomes(2).toUpperCase());
+    expect(screen.texts().filter((t) => t === 'Linden Lane')).toHaveLength(1);
+    expect(screen.texts()).not.toContain('Whombat Home');
+
+    await button(screen, w.openName('Linden Lane')).press();
+    expect(onOpenHomeBox.mock.calls[0]?.[0]).toBe(linden.box);
+    await button(screen, w.settingsName('Linden Lane')).press();
+    expect(onOpenHomeBox).toHaveBeenLastCalledWith(linden.box, 'settings');
+
+    // Remove from Whombat Link, asked first.
+    await button(screen, w.more('Linden Lane')).press();
+    await button(screen, w.remove).press();
+    expect(screen.texts()).toContain(w.homeRow.removeConfirm('Linden Lane'));
+    await button(screen, unifiedLink.removeIt).press();
+    expect(onRemove).toHaveBeenCalledWith('wb-linden');
+
+    // Forget on this phone, asked first: its record goes; the Link still lists it, so the row stays, locked.
+    await button(screen, w.more('Linden Lane')).press();
+    await button(screen, w.device('phone').forget).press();
+    expect(screen.texts()).toContain(w.homeRow.forgetConfirm('phone', 'Linden Lane'));
+    await button(screen, w.forgetIt).press();
+    await screen.settle();
+    expect(own.list()).toEqual([]);
+    expect(tidyHome).toHaveBeenCalledWith(linden.box, null);
+    expect(
+      screen.buttons().some((b) => b.label === unifiedWords('en').signIn.unlockName('Whombat Home')),
+    ).toBe(true);
+    await screen.unmount();
+  });
+
+  it('a Home-only person: “Your home”, no Whombat list, and Add a box offers a Whombat or a Whombat Home', async () => {
+    const w = homeText('en');
+    const words = homeBoxAppWords('en').addBox;
+    const onAdd = vi.fn();
+    const homePages = vi.fn(() => null);
     const screen = await renderOnPhone(
       <ManageWhombatsScreen
         {...baseProps({
-          homeKeyOf: (b) => (b.device === 'wb-linden' ? '12D3KooWHome1' : null),
-          onOpenHomeBox,
+          account: NO_LINK_ACCOUNT,
+          ownHomes: memoryOwnHomeBoxStore([{ ...linden, device: null }]),
+          homePages,
+          onAdd,
         })}
       />,
     );
-
-    const openHomeBtn = screen.buttons().find((b) => b.label.includes('Whombat Home'));
-    expect(openHomeBtn).toBeDefined();
-    await openHomeBtn?.press();
-    expect(onOpenHomeBox).toHaveBeenCalledWith('12D3KooWHome1');
-
+    expect(screen.texts()).toContain(w.titleHomes(1));
+    expect(screen.texts()).not.toContain(w.emptyTitle);
+    expect(screen.texts()).toContain(w.addHintHomes);
+    const add = button(screen, w.add);
+    await add.press();
+    await button(screen, `${words.whombat}. ${words.whombatLine}`).press();
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    await button(screen, `${words.home}. ${words.homeLine}`).press();
+    expect(homePages).toHaveBeenCalledWith({ screen: 'add' }, expect.any(Function));
     await screen.unmount();
   });
 

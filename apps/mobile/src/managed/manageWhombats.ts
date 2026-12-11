@@ -6,8 +6,10 @@
  * draws it, the app opens and forgets.
  */
 
+import type { WhombatHealth } from '@whombat/client/box-health';
 import {
   type ApplianceSummary,
+  type HealthWord,
   type HomeRow,
   type HomeRowActions,
   type HomeTone,
@@ -16,6 +18,7 @@ import {
   homeText,
   type KnownAppliance,
   type LinkAccount,
+  whombatHealthWords,
 } from '@whombat/client/managed';
 import { unifiedWords } from '@whombat/client/unified';
 import type { NativeMenuItem, NativeMenuSpec } from '../data/nativeMenu';
@@ -49,9 +52,11 @@ export interface WhombatReach {
   owner: boolean | null;
   /** Its burrow (a box has one): where a new name goes. */
   burrow: string | null;
+  /** What it said of its backups and updates once the connection opened; null until (or unless) it said. */
+  health?: WhombatHealth | null;
 }
 
-export const NO_REACH: WhombatReach = { open: false, owner: null, burrow: null };
+export const NO_REACH: WhombatReach = { open: false, owner: null, burrow: null, health: null };
 
 /** `patch` over what is known of `device`; the same object when nothing changed, so nothing draws again. */
 export function mergeReach(
@@ -61,7 +66,13 @@ export function mergeReach(
 ): Readonly<Record<string, WhombatReach>> {
   const was = all[device] ?? NO_REACH;
   const next = { ...was, ...patch };
-  if (was.open === next.open && was.owner === next.owner && was.burrow === next.burrow) return all;
+  if (
+    was.open === next.open &&
+    was.owner === next.owner &&
+    was.burrow === next.burrow &&
+    was.health === next.health
+  )
+    return all;
   return { ...all, [device]: next };
 }
 
@@ -116,6 +127,8 @@ export interface PhoneRowView {
   line: { tone: HomeTone; text: string | null };
   /** The mark's dot: null on a retired Whombat. */
   online: boolean | null;
+  /** What it said of its backups and updates, while the page's connection to it is open. */
+  health: readonly HealthWord[];
 }
 
 export function phoneRowView(
@@ -148,7 +161,8 @@ export function phoneRowView(
       ? { tone: 'mut' as const, text: homeText(locale).device('phone').notLetIn }
       : baseLine;
   const online = row.retired ? null : unlock ? row.tone !== 'mut' : line.tone === 'ok';
-  return { actions, way, line, online };
+  const health = reach?.open ? whombatHealthWords(reach.health ?? null, { locale }) : [];
+  return { actions, way, line, online, health };
 }
 
 /** Why a new name didn't reach the Whombat: not reachable now, not its owner, or the box refused. */
@@ -216,7 +230,8 @@ export function rowMenuSpec(
       subtitle: phone.forgetMeta,
       icon: 'rectangle.portrait.and.arrow.right',
     });
-  if (actions.remove) leave.push({ id: 'remove', title: w.remove, icon: 'trash', destructive: true });
+  if (actions.remove)
+    leave.push({ id: 'remove', title: w.remove, subtitle: w.removeMeta, icon: 'trash', destructive: true });
   const sections = [change, leave].filter((s) => s.length > 0);
   return sections.length ? { title: name, reactions: null, more: null, sections } : null;
 }
