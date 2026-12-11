@@ -3,9 +3,8 @@
  *
  * `homeAppApi` makes Home API 2's calls in the person's sealed session. `homeSessionApi` gives the Home screens the
  * same `HomeBoxApi` they had when a Whombat answered for one Home box: the home's calls go into the sealed session
- * unchanged (their shapes are 1.2's), `box.status` comes from what the app knows of its session, and the backups a
- * Whombat keeps come from the Whombat with that job. Nothing here reads the session's bytes; the Whombat that carries
- * them can't either.
+ * unchanged (their shapes are 1.2's) and `box.status` comes from what the app knows of its session. No Whombat keeps a
+ * home's backups, so its backups list is empty here; the home's own backups are its own Settings' business.
  */
 import type {
   BoxStatus,
@@ -23,7 +22,7 @@ import {
 } from '@whombat/home-api/v2';
 import { type HomeBoxApi, HomeBoxError } from '../homeBox/api';
 import type { HomeAppSession } from '../homeBox/v2/session';
-import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { sinceText } from '../managed/updates';
 import { fillWords, homeBoxAppWords } from './words';
 
@@ -53,8 +52,8 @@ export interface HomeSessionApiOptions {
   app: HomeAppApi;
   /** What the Home screens read as `box.status`: the Home box, and whether the session is up. */
   status: () => BoxStatus;
-  /** A Whombat of the person's that keeps this Home box's sealed backups, or null when none does. */
-  backups?: () => { api: WhombatHomeApi; box: string } | null;
+  /** Not read: no Whombat keeps a home's backups. Goes once the apps stop passing it. */
+  backups?: () => null;
 }
 
 /** The calls only a 1.x Whombat answered for its one Home box; Home API 2 has none of them. */
@@ -78,20 +77,8 @@ export function homeSessionApi(options: HomeSessionApiOptions): HomeBoxApi {
     async call<N extends HomeCallName1>(call: N, input: HomeCallInput1<N>): Promise<HomeCallOutput1<N>> {
       try {
         if (call === 'box.status') return options.status() as HomeCallOutput1<N>;
-        if (call === 'backups' || call === 'backups.delete') {
-          const keeper = options.backups?.() ?? null;
-          if (!keeper) {
-            if (call === 'backups') return { backups: [], place: false } as unknown as HomeCallOutput1<N>;
-            return refuse(call);
-          }
-          if (call === 'backups')
-            return (await keeper.api.call('backups', { box: keeper.box })) as unknown as HomeCallOutput1<N>;
-          const name = (input as { name: string }).name;
-          return (await keeper.api.call('backups.delete', {
-            box: keeper.box,
-            name,
-          })) as unknown as HomeCallOutput1<N>;
-        }
+        if (call === 'backups') return { backups: [], place: false } as unknown as HomeCallOutput1<N>;
+        if (call === 'backups.delete') return refuse(call);
         if (ONLY_1X.has(call) || !Object.hasOwn(HOME_CALLS, call)) return refuse(call);
         if (HOME_CALLS[call as HomeCallName].answeredBy !== 'home_box') return refuse(call);
         if (call === 'import.preview') {

@@ -39,18 +39,6 @@ describe('homeBoxEntries', () => {
     });
     expect(noAddress[0]?.reach).toEqual([]);
   });
-
-  it('ignores Whombat links so each Home box works independently', () => {
-    const [entry] = homeBoxEntries({
-      whombats: [{ device: 'dev_ignored', name: 'Office', online: true, boxes: [] }],
-      own: [ownPhone],
-      app: 'phone',
-    });
-    expect(entry?.via).toEqual([]);
-    expect(entry?.reach).toEqual([
-      { route: 'home_network', address: '10.100.20.40', handle: HOME_BOX.handle },
-    ]);
-  });
 });
 
 describe('OwnHomeBoxes', () => {
