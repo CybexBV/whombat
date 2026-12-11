@@ -1,8 +1,8 @@
 /**
  * A Whombat Home box in the hosted app (docs/decisions/home.md, multi-box.md): the fake world's Home box runs in the
  * page, speaks Home API 2 and answers at its own address (`@whombat/client/home-box-app/fake-world-box`), so these
- * journeys run the apps' own code: Link's code at /add and the letters, an invite from away, the name menu, Manage
- * your boxes and People. Mara has one Whombat besides.
+ * journeys run the apps' own code: Link's code at /add and the letters, an invite from away, the name menu, All
+ * Whombats' Inbox, Manage your boxes and People. Mara has one Whombat besides.
  */
 import { expect, type Page, test } from '@playwright/test';
 import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
@@ -51,6 +51,25 @@ test('a new home: added with its Link code, claimed at its own address, listed o
     await expect(row(page, key)).toContainText('Linden Lane');
     await row(page, key).click();
     await expect(page).toHaveURL(new RegExp(`/homebox/${key}`), { timeout: 20_000 });
+  });
+
+  await test.step('All Whombats’ Inbox lists who waits to join it, the sidebar counts it, and the row opens People', async () => {
+    await page.goto('/all/inbox');
+    const inbox = page.locator('[data-all-whombats-sidebar] [data-nav="needsYou"]');
+    const counted = async () => Number(/\d+/.exec((await inbox.getAttribute('aria-label')) ?? '')?.[0] ?? 0);
+    const joins = page.locator(`[data-home-inbox-row="joins"][data-homebox="${key}"]`);
+    await expect(page.locator('[data-screen="inbox"]')).toBeVisible({ timeout: 30_000 });
+    // The home has been read once its devices' row shows (the fresh home has devices that need a look).
+    await expect(page.locator(`[data-home-inbox-row="devices"][data-homebox="${key}"]`)).toHaveCount(1, {
+      timeout: 30_000,
+    });
+    await expect(joins).toHaveCount(0);
+    const before = await counted();
+    await homeBox(page, 'otherJoins', { name: 'Sanne Visser', kind: 'phone' });
+    await expect(joins).toHaveCount(1, { timeout: 30_000 });
+    await expect.poll(counted, { timeout: 20_000 }).toBe(before + 1);
+    await joins.getByRole('link').click();
+    await expect(page).toHaveURL(new RegExp(`/homebox/${key}/people`), { timeout: 20_000 });
   });
 
   await test.step('Manage your boxes lists it under Your homes, seen at its own address; Open opens it', async () => {
