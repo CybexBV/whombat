@@ -1443,7 +1443,7 @@ describe('the cost answers', () => {
       return (res.json().choices as Array<{ answer: string }>).map((c) => c.answer);
     };
     expect(await offered()).toContain('receipt_lost');
-    const gate = vi.spyOn(t.services.newerAutomations, 'financeCostAnswersReady').mockResolvedValue(false);
+    const gate = vi.spyOn(t.services.financeGate, 'costAnswersReady').mockResolvedValue(false);
     try {
       expect(await offered()).not.toContain('receipt_lost');
       expect(await offered()).not.toContain('no_receipt_kind');

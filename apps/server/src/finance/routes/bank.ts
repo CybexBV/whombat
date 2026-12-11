@@ -426,8 +426,8 @@ export const financeBankRoutes: RouteDef[] = [
       params.bankLineId,
       undefined,
       protocolMinor,
-      readsFinanceCostAnswers(protocolMinor) && (await services.newerAutomations.financeCostAnswersReady()),
-      readsFinancePaymentRules(protocolMinor) && (await services.newerAutomations.financeMoneyInReady()),
+      readsFinanceCostAnswers(protocolMinor) && (await services.financeGate.costAnswersReady()),
+      readsFinancePaymentRules(protocolMinor) && (await services.financeGate.moneyInReady()),
     ),
   ),
 

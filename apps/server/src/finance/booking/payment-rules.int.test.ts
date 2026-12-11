@@ -21,8 +21,7 @@ import { FINANCE_SAME_WAY_MAX } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
 import { FINANCE_PAYMENT_RULES_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
-import type { NewerAutomationsGate } from '../../automations/release-gate';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAdministrations,
   financeBankLines,
@@ -123,19 +122,11 @@ const rowOf = (items: TodoItem[], id: string) => items.find((i) => i.bankLine?.i
 
 /** Runs `fn` on a box whose release gate says the money-in answers aren't known to the release it would go back to. */
 async function beforeMoneyIn<R>(fn: () => Promise<R>): Promise<R> {
-  const real = t.services.newerAutomations;
-  const gated = new Proxy(real, {
-    get(target, prop) {
-      if (prop === 'financeMoneyInReady') return async () => false;
-      const value = Reflect.get(target, prop, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-  (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = gated;
+  const gate = vi.spyOn(t.services.financeGate, 'moneyInReady').mockResolvedValue(false);
   try {
     return await fn();
   } finally {
-    (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = real;
+    gate.mockRestore();
   }
 }
 

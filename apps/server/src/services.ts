@@ -11,7 +11,7 @@ import { ApprovalEngine } from './approvals/engine';
 import { registerApprovalExecutors } from './approvals/executors';
 import { grantKeyExecutor } from './approvals/grant-key';
 import { AutomationEngine, type EngineOptions } from './automations/engine';
-import { knownRelease, NewerAutomationsGate, releaseSchema } from './automations/release-gate';
+import { NewerAutomationsGate } from './automations/release-gate';
 import { watchChannelWorking } from './channels/working';
 import { CollabService, type CollabTimings } from './collab/service';
 import { registerCommands } from './commands/index';
@@ -34,6 +34,7 @@ import { DemoDirector } from './demo/director';
 import { LiveActivityBroadcaster } from './domain/live-activity';
 import { FeedbackService } from './feedback/service';
 import { AttachmentFiles } from './files/service';
+import { FinanceReleaseGate } from './finance/release-gate';
 import { GatewayService } from './gateway/service';
 import { GitHubService } from './github/service';
 import { GuideService } from './guides/service';
@@ -46,6 +47,7 @@ import { type Clock, systemClock } from './lib/time';
 import { BoxMail } from './mail/box';
 import { createMailer, type Mailer } from './mail/mailer';
 import { MailTriggerService } from './mail-triggers/index';
+import { ReleaseCompatibility } from './managed/release-compatibility';
 import { PushSender } from './push/sender';
 import { RealtimeBus } from './realtime/bus';
 import { TypingService } from './realtime/typing';
@@ -153,6 +155,10 @@ export interface Services {
   links: { managedBase: string | null };
   /** The agent's services: containers it keeps up (docs/decisions/one-person.md OP-19). */
   agentServices: AgentServices;
+  /** One source of the manager's rollback target and the schema that release recorded. */
+  releaseCompatibility: ReleaseCompatibility;
+  /** Which Finance changes the fallback release can read. */
+  financeGate: FinanceReleaseGate;
   /**
    * Whether automations the release before them can't run (started by mail, changing connected services) may be made,
    * turned on and run: only once the release the box would go back to knows them (automations/release-gate.ts).
@@ -181,10 +187,12 @@ export function createServices(deps: ServiceDeps): Services {
   }
   const bus = new RealtimeBus();
   const clock = deps.clock ?? systemClock;
+  const db = drizzleFor(deps.sql);
+  const releaseCompatibility = ReleaseCompatibility.forDatabase(db, deps.config);
   const services = {
     config: deps.config,
     sql: deps.sql,
-    db: drizzleFor(deps.sql),
+    db,
     schemaAccess: deps.schemaAccess ?? 'read-write',
     log,
     custody,
@@ -196,11 +204,9 @@ export function createServices(deps: ServiceDeps): Services {
     background: new BackgroundWork(() => services.log),
     housekeeping: new Housekeeping(() => services.log),
     links: { managedBase: null },
-    newerAutomations: new NewerAutomationsGate(
-      deps.config,
-      (id) => knownRelease(services.db, id),
-      (id) => releaseSchema(services.db, id),
-    ),
+    releaseCompatibility,
+    financeGate: new FinanceReleaseGate(releaseCompatibility),
+    newerAutomations: new NewerAutomationsGate(releaseCompatibility),
   } as Services;
   // Writes outside the commit pipeline wait at a backup checkpoint's write barrier too (`db/writes.ts`).
   guardWrites(services.db, services.maintenance);

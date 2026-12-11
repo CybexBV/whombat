@@ -46,7 +46,7 @@ export async function todoRootAnswer(
     id,
     query.data,
     SESSION_PROTOCOL.minor,
-    await services.newerAutomations.financeRolesReady(),
+    await services.financeGate.rolesReady(),
     dayIn(now, burrow.timeZone),
     now,
   );

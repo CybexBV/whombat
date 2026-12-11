@@ -1445,9 +1445,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const dossier = await dossierForDocument(docId);
     const { dispatch } = await readOf(dossier.id);
 
-    const gate = t.services.newerAutomations;
-    const ready = gate.financeAiReadingReady.bind(gate);
-    gate.financeAiReadingReady = async () => false;
+    const gate = vi.spyOn(t.services.financeGate, 'aiReadingReady').mockResolvedValue(false);
     let next: FinanceDossier;
     let typed: FinanceDossier;
     let filled: FinanceDossier;
@@ -1528,7 +1526,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       // Nothing starts while it waits.
       expect(await resumeWaitingAiReads(t.services)).toEqual({ resumed: 0 });
     } finally {
-      gate.financeAiReadingReady = ready;
+      gate.mockRestore();
     }
 
     // After the update both start by themselves.

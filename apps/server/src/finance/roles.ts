@@ -26,7 +26,7 @@ export const KNOWN_ACCOUNT_ROLES: ReadonlySet<string> = new Set(AccountRole.opti
 
 /**
  * Release B's and eenmanszaak's non-purchase roles (`transit`, `vat_settlement`, `vpb_payable`, `private_withdrawals`,
- * `private_deposits`), all guarded by the rollback release gate (`financeRolesReady()`), and the later `cash`, written
+ * `private_deposits`), all guarded by the rollback release gate (`financeGate.rolesReady()`), and the later `cash`, written
  * once its own release gate allows too (`RECEIPT_ROLES`) and visible from `FINANCE_RECEIPTS_MINOR`.
  */
 export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set([
@@ -34,7 +34,7 @@ export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set([
   ...RECEIPT_NON_PURCHASE_ROLES,
 ]);
 
-/** The receipts release's own roles (`cash`): written only once its own release gate allows (`financeReceiptsReady()`). */
+/** The receipts release's own roles (`cash`): written only once its own release gate allows (`financeGate.receiptsReady()`). */
 export const RECEIPT_ROLES: ReadonlySet<string> = new Set(RECEIPT_NON_PURCHASE_ROLES);
 
 /**

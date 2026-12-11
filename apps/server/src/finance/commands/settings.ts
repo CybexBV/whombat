@@ -459,7 +459,7 @@ export const financeCreateAdministration = financeCommand({
     if (resolvedSchemes.periods.length > 0) {
       await replaceVatSchemes(tx, burrowId, row.id, resolvedSchemes.periods, ctx.now);
     }
-    const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
+    const rolesReady = await ctx.services.financeGate.rolesReady();
     const accounts =
       chart === 'empty'
         ? []
@@ -657,7 +657,7 @@ export const financeUpdateAdministration = financeCommand({
         .from(financeAccounts)
         .where(eq(financeAccounts.adminId, row.id));
       if (adminAccountsAfterForm.length > 0 || updated.chartTemplate !== null) {
-        const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
+        const rolesReady = await ctx.services.financeGate.rolesReady();
         const allowed = allowedTemplateRoles(formKind, rolesReady);
         const skipped = new Set(updated.skippedRoles ?? []);
         const targetRoles = stripRolesFor(formKind).filter(
@@ -872,7 +872,7 @@ export const financeUpsertAccounts = financeCommand({
       if (a.role === null || (!roleChanged && !typeChanged)) continue;
       if (roleChanged && RECEIPT_ROLES.has(a.role)) {
         // The cash box's role waits for its own release's marker, not release B's.
-        receiptsReady ??= await ctx.services.newerAutomations.financeReceiptsReady();
+        receiptsReady ??= await ctx.services.financeGate.receiptsReady();
         if (!receiptsReady) {
           throw financeError('not_built', 'This role comes with the next update.', {
             reason: 'roles_not_ready',
@@ -882,7 +882,7 @@ export const financeUpsertAccounts = financeCommand({
         }
       }
       if (roleChanged && NEW_RELEASE_B_ROLES.has(a.role)) {
-        rolesReady ??= await ctx.services.newerAutomations.financeRolesReady();
+        rolesReady ??= await ctx.services.financeGate.rolesReady();
         if (!rolesReady) {
           throw financeError('not_built', 'This role comes with the next update.', {
             reason: 'roles_not_ready',
@@ -1090,7 +1090,7 @@ export const financeApplyTemplate = financeCommand({
     // Always resolve from the locked administration's form so an older app sending `nl_small_business` on an
     // eenmanszaak never adds BV-only accounts (0500, 0700, 1800, 9000).
     const resolvedTemplate = templateForForm(formKind);
-    const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
+    const rolesReady = await ctx.services.financeGate.rolesReady();
     const allowed = allowedTemplateRoles(formKind, rolesReady);
     const accounts = await insertAccounts(
       tx,
