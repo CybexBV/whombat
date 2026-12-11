@@ -2,6 +2,7 @@
  * Add a box, in the switcher's sheet (docs/decisions/home.md): one row that opens the choice in place, a Whombat (the
  * way a phone adds one today) or a Whombat Home (joining one by its letters or an invite). Each choice is one button,
  * 44dp at least, read as its name and line. Where the phone can't add a Whombat here (the demo), only Home is offered.
+ * Manage your boxes offers the same two choices (`AddBoxOption`) under its own Add a box row.
  */
 import { homeBoxAppWords } from '@whombat/client/home-box-app';
 import { useEffect, useState } from 'react';
@@ -60,25 +61,30 @@ export function AddBoxChoice({
       </Touchable>
       {choosing ? (
         <View accessibilityLabel={w.lead}>
-          {onWhombat ? <Choice title={w.whombat} line={w.whombatLine} onPress={onWhombat} /> : null}
-          <Choice home title={w.home} line={w.homeLine} onPress={onHome} />
+          {onWhombat ? <AddBoxOption title={w.whombat} line={w.whombatLine} onPress={onWhombat} /> : null}
+          <AddBoxOption home title={w.home} line={w.homeLine} onPress={onHome} />
         </View>
       ) : null}
     </>
   );
 }
 
-/** One of the two cards' choices: the Whombat mark or the house on Home's wood tone, its words and a chevron. */
-function Choice({
+/**
+ * One of the two choices: the Whombat mark or the house on Home's wood tone, its words and a chevron. `inset` lines it up
+ * under the row that opened it (the sheet's icon column by default).
+ */
+export function AddBoxOption({
   home = false,
   title,
   line,
   onPress,
+  inset = 56,
 }: {
   home?: boolean;
   title: string;
   line: string;
   onPress: () => void;
+  inset?: number;
 }) {
   const theme = useTheme();
   const tint = useHomeTint(theme.colors.sf);
@@ -88,13 +94,14 @@ function Choice({
       feedback="wash"
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${line}`}
+      testID={home ? 'add-box-home' : 'add-box-whombat'}
       style={{
         minHeight: 60,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 14,
         paddingVertical: 12,
-        paddingLeft: 56,
+        paddingLeft: inset,
         paddingRight: 22,
         borderTopWidth: 1,
         borderTopColor: theme.colors.line,

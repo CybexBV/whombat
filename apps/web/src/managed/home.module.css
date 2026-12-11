@@ -228,6 +228,28 @@
   font-size: 12.5px;
 }
 
+/* What a box just said of itself (backups, an update, devices that need a look): quiet, its dot carries the tone. */
+.health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 0;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.healthItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A failing backup is the one that reads in its own color. */
+.healthItem[data-tone="bad"] {
+  color: var(--bad);
+}
+
 /* The address gives way first on a narrow screen (its start says which Whombat it is). */
 .meta > .host {
   flex: 0 1 auto;

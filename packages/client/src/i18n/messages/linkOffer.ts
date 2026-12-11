@@ -10,17 +10,20 @@ export const LINK_OFFER_WORDS = treeCatalogs(
   {
     month: '{amount} a month',
     year: '{amount} a year',
-    /** “€4 a month for up to 3 Whombats, €1.50 a month for each one more” */
-    line: '{price} for up to {boxes} Whombats, {extra} for each one more',
+    /** “€4 a month for up to 3 boxes, €1.50 a month for each one more” (a box: a Whombat or a Whombat Home) */
+    line: '{price} for up to {boxes} boxes, {extra} for each one more',
     /** Both ways to pay in one sentence. */
-    both: '{month} or {year} for up to {boxes} Whombats, and {extraMonth} or {extraYear} for each one more',
+    both: '{month} or {year} for up to {boxes} boxes, and {extraMonth} or {extraYear} for each one more',
     offer: '{trial}, then {line}',
+    /** Before adding a box past the ones the price covers: “Your price covers 3 boxes, so this one adds €1.50 a month.” */
+    extraBox: 'Your price covers {boxes} boxes, so this one adds {extra}.',
   },
   {
     month: '{amount} per maand',
     year: '{amount} per jaar',
-    line: '{price} voor maximaal {boxes} Whombats, {extra} voor elke Whombat meer',
-    both: '{month} of {year} voor maximaal {boxes} Whombats, en {extraMonth} of {extraYear} voor elke Whombat meer',
+    line: '{price} voor maximaal {boxes} boxen, {extra} voor elke box meer',
+    both: '{month} of {year} voor maximaal {boxes} boxen, en {extraMonth} of {extraYear} voor elke box meer',
     offer: '{trial}, daarna {line}',
+    extraBox: 'Je prijs dekt {boxes} boxen, dus deze kost {extra} extra.',
   },
 );

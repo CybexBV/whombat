@@ -3,7 +3,6 @@ import type { ApplianceSummary, LinkAccount } from './control';
 import {
   boxHasAccount,
   boxMenuRows,
-  type HomeRow,
   homePlanLine,
   homeRowActions,
   homeRowLine,
@@ -196,64 +195,40 @@ describe('the home’s rows', () => {
       remove: false,
     });
   });
-  it('a Whombat Home box: a house of its kind, opened in its own pages by its key, never at its address', () => {
+  it('a Whombat Home box isn’t one of the Whombats: Your homes lists it', () => {
     const homeBox = box({ device: 'wb-home', name: null, kind: 'homebox', host: 'linden.whombat.app' });
-    const keyed = homeRows({
-      account: account([homeBox]),
+    const rows = homeRows({
+      account: account([homeBox, box()]),
       // A record this device keeps for a Whombat at the same address isn't about the Home box.
       known: [
         { enrolled: true, device: 'peer_x', ownAddress: 'https://linden.whombat.app/' } as KnownAppliance,
       ],
       lastOpened: null,
       now,
-      homeKeyOf: (b) => (b.device === 'wb-home' ? '12D3KooWHome' : null),
     });
-    expect(keyed[0]).toMatchObject({
-      kind: 'homebox',
-      name: 'Your Whombat Home',
-      text: 'Whombat Home',
-      open: { kind: 'home', box: '12D3KooWHome' },
-      known: null,
-    });
-    expect(keyed.map((r) => r.device)).toEqual(['wb-home', 'peer_x']);
-    // Its Link's state follows the kind; without a key nothing opens it.
-    const [starting] = homeRows({
-      account: account([{ ...homeBox, name: 'Linden Lane', state: 'starting', host: null }]),
-      lastOpened: null,
-      now,
-    });
-    expect(starting).toMatchObject({ kind: 'homebox', name: 'Linden Lane', open: null });
-    expect(starting?.text).toMatch(/^Whombat Home · \S/);
-    // Only Open and Remove from Whombat Link.
-    expect(homeRowActions({ ...(keyed[0] as HomeRow) }, { owner: true, opensHere: true })).toEqual({
-      open: true,
-      letIn: false,
-      settings: false,
-      rename: false,
-      look: false,
-      forget: false,
-      remove: true,
-    });
-    // A Home box named "Whombat Home" doesn't repeat "Whombat Home" on the subtitle line.
-    const [namedSame] = homeRows({
-      account: account([{ ...homeBox, name: 'Whombat Home' }]),
-      lastOpened: null,
-      now,
-      homeKeyOf: () => '12D3KooWHome',
-    });
-    expect(namedSame).toMatchObject({ kind: 'homebox', name: 'Whombat Home', text: null });
-    // A Whombat stays a Whombat.
-    expect(homeRows({ account: account([box()]), lastOpened: null, now })[0]?.kind).toBe('whombat');
+    expect(rows.map((r) => [r.device, r.kind])).toEqual([
+      ['dev_home', 'whombat'],
+      ['peer_x', 'whombat'],
+    ]);
   });
   it('“Online” only while this device’s connection is open', () => {
     const row = { tone: 'mut' as const, text: 'Not heard from since 4 hours ago' };
     expect(homeRowLine(row, true)).toEqual({ tone: 'ok', text: 'Online' });
     expect(homeRowLine(row, false)).toEqual(row);
   });
-  it('the plan in one line, with how many Whombats; nothing before the first', () => {
+  it('the plan in one line, counting the boxes by kind; nothing before the first', () => {
     expect(homePlanLine(account([box(), box({ device: 'b' })]))?.text).toBe(
       'Whombat Link · Free for good · 2 Whombats',
     );
+    const home = box({ device: 'h', kind: 'homebox' });
+    expect(homePlanLine(account([box(), box({ device: 'b' }), home]))?.text).toBe(
+      'Whombat Link · Free for good · 2 Whombats and 1 home',
+    );
+    expect(homePlanLine(account([home, { ...home, device: 'h2' }]))?.text).toBe(
+      'Whombat Link · Free for good · 2 homes',
+    );
+    expect(homePlanLine(account([home]))?.text).toBe('Whombat Link · Free for good');
+    expect(homePlanLine(account([box(), home]), undefined, 'nl')?.text).toContain('1 Whombat en 1 huis');
     const none = account([]);
     none.plan = { ...none.plan, state: 'none', discount: null };
     expect(homePlanLine(none)).toBeNull();

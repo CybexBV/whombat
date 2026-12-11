@@ -134,16 +134,19 @@ its owners can, or it couldn't save.
 
 ## AP-10188 Adding one
 
-One row under the list, **Add a Whombat** with “With the code on its screen”, to `/add` (AP-9775). The letters claim of
-a box on the release before Whombat Link stays at `/claim` and `/appliances/claim`, which its screen opens; on the web
-it is no longer offered on a list, and an empty list no longer looks for a Whombat nearby.
+One row after the lists, **Add a box** with “With the code on its screen”, to `/add` (AP-9775), where a Whombat and a
+Whombat Home are added with the same code (MBX-46, MBX-47 in `docs/decisions/multi-box.md`); for a person with only homes
+it is the page's last, quiet row. The letters claim of a box on the release before Whombat Link stays at `/claim` and
+`/appliances/claim`, which its screen opens; on the web it is no longer offered on a list, and an empty list no longer
+looks for a Whombat nearby.
 
 ## AP-10189 The phone, words and checks
 
 The phone's Manage your Whombats (the name menu's, and the signed-in list) is the same page with the same rows, ⋯ and
 rename (“This phone” in place of “This browser”); a Link box this phone isn't in offers Let this phone in, at its own
-address. As the phone has no Whombat Link sign-up (LNK-44), Add a Whombat there opens the claim, and an empty list looks
-for one nearby first as before; the iPhone shows no plan line and no Account and billing (`OFFER_LINK`). Sign out is in
+address. As the phone has no Whombat Link sign-up (LNK-44), **Add a box** there opens the choice of a Whombat (the
+claim) or a Whombat Home (its own Add page), always offered; an empty list, with no home on the phone either, looks for
+a Whombat nearby first as before; the iPhone shows no plan line and no Account and billing (`OFFER_LINK`). Sign out is in
 the account menu at the top, so Delete account stays apart at the bottom. A phone without an account gets the page for
 the Whombats it joined, with Sign in. The words are `HOME_TEXT` (`home.ts`: `actions`, `device(kind)`, `rename`,
 `retired`, `online`, `addHint`, `menu.signIn`, `openAllHint`), English and Dutch. `home.test.ts` covers the rows and
@@ -153,23 +156,23 @@ reach the list at `/whombats`.
 
 ## AP-10190 Your homes
 
-John couldn't find his Whombat Home on the page (2026-12-09): the name menu lists homes after the Whombats (HOM-81),
-the page didn't. Under Add a Whombat, **Your homes** (YOUR HOMES on the phone) lists the person's Whombat Home boxes as
-the name menu does (`manageHomeRows`): those their own Whombats link, which each says to its owner over the page's
-connection (`boxes`, Home API 2), and those this device joined itself, each once, with its house, its state dot, its name
-and its line. **Open** (a tap on the phone) opens it in a Whombat that carries it, at its pages (`/homebox/<key>`, which
-the phone's links open too); else, when its own Link reaches it or the phone finds it on the home network, in the
-Whombat opened last or the first. A join still waiting for the owner's yes, or a home nothing reaches, says so and has
-no Open. No homes, no section. `homeBoxApp.test.ts` covers the rows and where each opens, `manageWhombats.test.tsx`
-the section, and the managed journey `homebox.spec.ts` opens a home from the page.
+*Superseded by MBX-40 … MBX-44 (`docs/decisions/multi-box.md`).*
 
-## AP-10191 Remove a home, also one that is gone
+John couldn't find his Whombat Home on the page (2026-12-09): the name menu lists homes after the Whombats (HOM-81),
+the page didn't. After the Whombats, **Your homes** lists every Whombat Home the person has, once: those the account's
+Whombat Link lists and those this device joined itself, matched by device id or address, the name this device keeps
+winning. Each has its house, its dot and line from the page's own session to it, the devices that need a look, and
+Settings and **Open** to its own pages (`/homebox/<key>` on the web, its pages over Manage on the phone), or Claim, or
+Unlock with the person's passkey for one only the Link lists. No homes, no section. `manageHomes.test.ts` covers the
+rows and what each offers, `manageWhombats.test.tsx` and `ManageWhombatsScreen.render.test.tsx` the section.
+
+## AP-10191 Forget or remove a home, also one that is gone
+
+*Superseded by MBX-41 (`docs/decisions/multi-box.md`).*
 
 John couldn't take an offline Whombat Home off the page (2026-12-09): it said “Can’t reach it now” with nothing to do.
-Each home's ⋯ has **Remove**, asked first in place (a sheet on the phone): every Whombat of the person's that carries
-it, or holds their join to it, unlinks it (`unlink`, Home API 2), and this device forgets its own copy
-(`removeManageHome`). The Whombat drops its link without waiting for the Home box, so a home that is off or gone goes
-too. The person stays on the Home box, and so does everyone else; its backups stay on the Whombat, as Remove on the
-Whombat's own Whombat Home page says. A Whombat that is offline can't unlink it: the page names it and the home stays
-listed through it until it is back. `homeBoxApp.test.ts` covers what Remove does, `manageWhombats.test.tsx` the ask,
-and `homebox.spec.ts` removes a home that is out of reach.
+Each home's ⋯ has two ways off, each asked first in place (a sheet on the phone) and each working on a home that is off
+or gone: **Forget on this browser** (“on this phone”) takes this device's record and stops its messages from the home,
+and **Remove from Whombat Link** takes it out of the account's Link, so no device reaches it from away any more. The
+person stays on the home either way, and so does everyone else. `manageWhombats.test.tsx` and
+`ManageWhombatsScreen.render.test.tsx` cover the asks.
