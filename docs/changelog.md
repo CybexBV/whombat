@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- When the assistant passes an unaccepted argument to a connected service such as T3 Code, Whombat catches it right
+  away and says which arguments it accepts instead of reporting that the service didn’t answer or posting a false
+  “may not have started” note later.
 - An automation’s assistant no longer posts the same answer twice in a run’s thread.
 - An automation that watches a report tracker for problems now reads them: before, it found none.
 - Projects handle newly added benchmark checks cleanly, apply stage changes when redrafting a stopped step and carry
