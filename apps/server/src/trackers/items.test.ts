@@ -10,10 +10,13 @@ import type { TrackerItemFull } from './driver';
 import {
   MIRROR_DESCRIPTION_MAX,
   mirroredReport,
+  scopeItemKind,
+  scopeReport,
   seenOn,
   type TrackerRunItem,
   trackerHeadline,
   trackerItemKey,
+  trackerItemLabel,
   trackerItemScope,
   trackerReplyText,
   trackerTriggerText,
@@ -120,6 +123,17 @@ describe('trigger.* of a report (TA-08)', () => {
       ),
     ).toMatch(/y…\n\nExpected: It finishes\./);
     expect(trackerItemKey('con_dev', 15)).toBe('tracker:con_dev#15');
+    expect(trackerItemKey('con_dev', 15, 'finding')).toBe('tracker:con_dev:finding#15');
+    expect(trackerItemLabel(it0)).toBe('Acme Desk dev #15');
+    expect(trackerItemLabel(item({ type: 'finding' }))).toBe('Acme Desk dev finding #15');
+    expect(scopeItemKind(trackerItemScope(it0))).toBe('bug');
+    expect(scopeItemKind(trackerItemScope(item({ type: 'finding' })))).toBe('finding');
+    expect(scopeItemKind({ item: 'finding' })).toBe('finding');
+    expect(scopeReport(trackerItemScope(item({ type: 'finding' })))).toMatchObject({
+      connection: 'Acme Desk dev',
+      number: 15,
+      type: 'finding',
+    });
     expect(trackerItemScope(it0)).toMatchObject({
       kind: 'tracker',
       event: 'item_opened',

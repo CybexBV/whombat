@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- When you press Fix it on a problem a report tracker found by itself, the fix gets past its review and reaches a pull
+  request instead of going round again.
 - An automation that watches a report tracker for problems settles a thread by itself when it finds nothing to do.
   Real problems and fixes stay open.
 - Reading or settling a chat clears its notification on your phone, and switching between Whombats no longer clears

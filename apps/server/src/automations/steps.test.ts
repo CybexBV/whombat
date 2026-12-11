@@ -11,8 +11,10 @@ import {
   unassessed,
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import type { TrackerRunItem } from '../trackers/items';
 import { assessmentOutput } from './assessment';
 import { agoWords } from './reuse';
+import { sampleRun } from './sample-run';
 import {
   approvalWords,
   checkoutWords,
@@ -468,5 +470,54 @@ describe('an agent step of a run a help desk ticket or an email started', () => 
     if (!posted) throw new Error('no step');
     // Any other step reads the trigger only where it names it.
     expect(readsTriggerIn(posted, 'helpdesk')).toBe(false);
+  });
+});
+
+describe('sampleRun for tracker items', () => {
+  it('labels a monitoring finding sample separately from a customer report sample', () => {
+    const findingDef = AutomationDefinition.parse(
+      recipeDefinition({
+        when: { kind: 'tracker', connectionId: 'con_acme', itemKinds: ['finding'] },
+        job: 'assess',
+        instructions: 'Look into this finding.',
+        conversationId: 'cnv_ops',
+      }),
+    );
+    const baseItem: TrackerRunItem = {
+      connectionId: 'con_acme',
+      connection: 'Acme dev',
+      handle: 'acme',
+      host: 'desk.acme.example',
+      product: 'Acme Desk',
+      reportId: 'fnd_15',
+      number: 15,
+      type: 'finding',
+      title: 'Sync worker stalls',
+      organization: 'Acme Fleet',
+      environment: 'production',
+      version: '1.0.0',
+      page: null,
+      browser: null,
+      status: 'new',
+      priority: 'high',
+      description: 'Worker stalls.',
+      expected: '',
+      hasScreenshot: false,
+      hasDiagnostics: true,
+    };
+    expect(
+      sampleRun(findingDef, {
+        test: true,
+        sample: { reportId: 'fnd_15' },
+        sampleReport: baseItem,
+      }).summary,
+    ).toBe('Tried on Acme dev finding #15');
+    expect(
+      sampleRun(findingDef, {
+        test: true,
+        sample: { reportId: 'rep_15' },
+        sampleReport: { ...baseItem, reportId: 'rep_15', type: 'bug' },
+      }).summary,
+    ).toBe('Tried on Acme dev #15');
   });
 });

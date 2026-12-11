@@ -28,7 +28,7 @@ import { thePerson } from '../domain/the-person';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import type { Services } from '../services';
-import { scopeReport } from './items';
+import { scopeReport, trackerItemLabel } from './items';
 
 type Row = Pick<AutomationStepRow, 'stepId' | 'state' | 'error' | 'output' | 'startedAt'>;
 
@@ -267,9 +267,9 @@ export async function noticeUnlandedFix(
   ctx.after(() => sendUnlanded(services, run, text, messageId, at));
 }
 
-/** The words of a run's needs-you notice (`unlandedReason`), or null when it needs nobody. */
-function unlandedText(
-  run: AutomationRunRow,
+/** The words of a run's needs-you notice, or null when it needs nobody. */
+export function unlandedText(
+  run: Pick<AutomationRunRow, 'scope' | 'test' | 'definition'>,
   rows: readonly Row[],
   status: 'succeeded' | 'failed',
 ): string | null {
@@ -280,9 +280,10 @@ function unlandedText(
   const told = (rows.find((r) => r.stepId === 'reply')?.output as JsonObject | undefined)?.sent === true;
   // A fix that went round again by itself says how many tries it had.
   const tries = againMarkOf(rows.find((r) => r.stepId === 'fix')?.output)?.tries ?? 1;
+  const item = trackerItemLabel(report);
   const what = found.fix
-    ? `The fix for ${report.connection} #${report.number} didn’t land${tries > 1 ? ` after ${tries} tries` : ''}: ${found.reason}`
-    : `${report.connection} #${report.number} wasn’t finished: ${found.reason}`;
+    ? `The fix for ${item} didn’t land${tries > 1 ? ` after ${tries} tries` : ''}: ${found.reason}`
+    : `${item} wasn’t finished: ${found.reason}`;
   return `${what}${told ? ' The customer was told it’s being looked into, so it needs you.' : ' It needs you.'}`;
 }
 
