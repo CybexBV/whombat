@@ -1103,7 +1103,6 @@ export const NL = {
     one: '{n} nieuwe commit op {branch}.',
     other: '{n} nieuwe commits op {branch}.',
   },
-  'automations.savedWhen': '{clock} op {date}',
   'automations.nextRun': 'Volgende uitvoering {when}',
   'reports.contentRemoved':
     'Inhoud verwijderd op {date}. De verwijzing, de statussen en de ondertekende geschiedenis blijven.',

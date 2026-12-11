@@ -5,12 +5,13 @@ import {
   automationListRows,
   automationOverview,
   problemText,
+  savedWhen,
   scheduleText,
   splitConfirm,
 } from '@whombat/client';
 import { useFindMyHome } from '@whombat/client/hosts/react';
 import { useAgentSchedules, useHomeOverview, useScheduleAction, useTheAgent } from '@whombat/client/react';
-import { type AgentScheduleView, formatClock, formatDate, scheduleCopy } from '@whombat/core';
+import { type AgentScheduleView, scheduleCopy } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { writeProblem } from '../../app/problem';
@@ -22,7 +23,7 @@ import { DustyMoment } from '../../components/DustyFigure';
 import { SkeletonRows } from '../../components/ListState';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
-import { currentLocale, useWebI18n, webTranslator } from '../../i18n/provider';
+import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AskBox } from '../chats/AskBox';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
@@ -55,14 +56,6 @@ function usePhoneWidth(): boolean {
     return () => query.removeEventListener('change', change);
   }, []);
   return phone;
-}
-
-/** “11:22 on 23 Sep”: when the list on screen was read. */
-function savedWhen(at: number, now: Date, timeZone: string): string {
-  return webTranslator(currentLocale()).t('automations.savedWhen', {
-    clock: formatClock(at, timeZone),
-    date: formatDate(at, timeZone, { now }, currentLocale()),
-  });
 }
 
 /**
@@ -118,7 +111,9 @@ export function AutomationsScreen({ burrow, asking = false, onAsked }: Automatio
   const problem = error ? (
     <ReadProblem
       title={data ? page.refreshFailed : page.readFailed}
-      text={data ? page.savedAt(savedWhen(dataUpdatedAt, now, viewer.timeZone)) : page.readFailedText}
+      text={
+        data ? page.savedAt(savedWhen(dataUpdatedAt, now, viewer.timeZone, uiLocale)) : page.readFailedText
+      }
       detail={problemText(error, undefined, uiLocale)}
       words={page}
       busy={isRefetching}

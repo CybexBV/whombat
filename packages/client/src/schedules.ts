@@ -16,6 +16,14 @@ import {
 import { formatLocaleOf, resolveLanguage } from '@whombat/core/i18n';
 import { clientTranslator } from './i18n/catalog';
 
+/** When the automation list on screen was read, in the viewer’s time zone. */
+export function savedWhen(at: number, now: Date, timeZone: string, locale?: string | null): string {
+  return clientTranslator(locale).t('automations.savedWhen', {
+    clock: formatClock(at, timeZone),
+    date: formatDate(at, timeZone, { now }, locale),
+  });
+}
+
 /** What a change says. Removing is core's `cancelled`. */
 export const SCHEDULE_TEXT = {
   paused: 'Paused. It won’t run until you resume it.',
