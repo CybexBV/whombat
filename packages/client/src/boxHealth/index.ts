@@ -4,8 +4,49 @@
  * session to that box, never through control, and only while a page that shows it is open
  * (docs/decisions/multi-box.md). Pure readers: the web and the phone bring their own sessions and hooks.
  */
-import type { HomeAppApi } from '../homeBoxApp/api';
+import type { BackupOffsite, BackupState } from '@whombat/protocol/session';
+import { type HomeAppApi, homeAppError } from '../homeBoxApp/api';
+import { type ApplianceStatus, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
+
+/** Default bound on how long a health read waits before giving up quietly. */
+const DEFAULT_DEADLINE_MS = 8_000;
+
+/** Update journal states after an attempt did not go through: nothing waits for the person to install. */
+const NOT_WAITING_UPDATE_STATES: ReadonlySet<string> = new Set([
+  'Failed',
+  'RolledBack',
+  'Quarantined',
+  'ForwardRepairRequired',
+]);
+
+type TimedResult<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** Runs one async read bounded by a wall-clock deadline; never throws and never leaves an unhandled rejection. */
+async function withDeadline<T>(fn: () => Promise<T>, deadlineMs: number): Promise<TimedResult<T>> {
+  if (deadlineMs <= 0) return { ok: false, error: new Error('timeout') };
+  let work: Promise<T>;
+  try {
+    work = fn();
+  } catch (error) {
+    return { ok: false, error };
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race<TimedResult<T>>([
+      work.then(
+        (value): TimedResult<T> => ({ ok: true, value }),
+        (error): TimedResult<T> => ({ ok: false, error }),
+      ),
+      new Promise<TimedResult<T>>((resolve) => {
+        timer = setTimeout(() => resolve({ ok: false, error: new Error('timeout') }), deadlineMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    void work.catch(() => {});
+  }
+}
 
 /** How a Whombat's backups are doing: on time, later than they should be, the last one failed, or none are set up. */
 export type BackupHealth = 'ok' | 'late' | 'failing' | 'off';
@@ -27,15 +68,66 @@ export interface WhombatHealth {
   };
 }
 
+function backupHealthState(state: BackupState): BackupHealth {
+  switch (state) {
+    case 'protected':
+    case 'pending':
+      return 'ok';
+    case 'stale':
+      return 'late';
+    case 'failing':
+      return 'failing';
+    case 'unprotected':
+      return 'off';
+  }
+}
+
+/** True when the copy away from home is failing, read-only (Link Backup ended) or held by Link. */
+function isAwayFailing(offsite: BackupOffsite | null | undefined): boolean {
+  if (!offsite) return false;
+  if (offsite.state === 'failing') return true;
+  if (offsite.link?.readOnly === true) return true;
+  if (offsite.link?.heldUntil != null) return true;
+  return false;
+}
+
+/** True when a release is staged and waiting for the owner's yes or the owner's update hours (not a rollout hold). */
+function updateHealth(update: ApplianceStatus['update']): WhombatHealth['update'] {
+  if (!update || update.paused || NOT_WAITING_UPDATE_STATES.has(update.state)) {
+    return { waiting: false, version: null };
+  }
+  const reason = update.waiting?.reason;
+  const waitingForOwner = reason === 'owner';
+  const waitingForWindow = reason === 'window' && update.waiting?.rollout !== true;
+  if (!waitingForOwner && !waitingForWindow) {
+    return { waiting: false, version: null };
+  }
+  return {
+    waiting: true,
+    version: update.candidate ?? null,
+  };
+}
+
 /**
  * Reads a Whombat's health over its open session. Null when the box can't say (an older box, a refused or timed-out
  * read): the list then says nothing rather than something wrong.
  */
 export async function readWhombatHealth(
-  _session: ApplianceSession,
-  _options: { deadlineMs?: number } = {},
+  session: ApplianceSession,
+  options: { deadlineMs?: number } = {},
 ): Promise<WhombatHealth | null> {
-  return null;
+  const deadlineMs = options.deadlineMs ?? DEFAULT_DEADLINE_MS;
+  const result = await withDeadline(() => sessionOps.applianceStatus(session, { deadlineMs }), deadlineMs);
+  if (!result.ok) return null;
+  const status = result.value;
+  return {
+    backup: {
+      state: backupHealthState(status.backup.state),
+      lastGoodAt: status.backup.lastSuccessAt,
+      awayFailing: isAwayFailing(status.backup.offsite),
+    },
+    update: updateHealth(status.update),
+  };
 }
 
 /** A Whombat Home's health for the list and for All Whombats' Inbox. */
@@ -53,8 +145,36 @@ export interface HomeHealth {
  * refused or timed-out read).
  */
 export async function readHomeHealth(
-  _api: HomeAppApi,
-  _options: { deadlineMs?: number; owner?: boolean } = {},
+  api: HomeAppApi,
+  options: { deadlineMs?: number; owner?: boolean } = {},
 ): Promise<HomeHealth | null> {
-  return null;
+  const deadlineMs = options.deadlineMs ?? DEFAULT_DEADLINE_MS;
+  const deadlineAt = Date.now() + deadlineMs;
+
+  const overview = await withDeadline(() => api.call('overview', {}), deadlineMs);
+  if (!overview.ok) return null;
+
+  const health = overview.value.health;
+  const devices = health ? { notResponding: health.notResponding, batteryLow: health.batteryLow } : null;
+  const pause = overview.value.pause;
+  const paused = pause?.paused ? { since: pause.since ?? null, by: pause.by ?? null } : null;
+
+  let joinsWaiting = 0;
+  if (options.owner === true) {
+    const remaining = deadlineAt - Date.now();
+    const joins = await withDeadline(() => api.call('joins', {}), remaining);
+    if (!joins.ok) {
+      const code = homeAppError(joins.error)?.code;
+      // A non-owner refusal means this session cannot approve joins; keep the overview health with 0 joins.
+      if (code === 'not_allowed' || code === 'only_owner') {
+        joinsWaiting = 0;
+      } else {
+        return null;
+      }
+    } else {
+      joinsWaiting = joins.value.joins.length;
+    }
+  }
+
+  return { devices, joinsWaiting, paused };
 }
