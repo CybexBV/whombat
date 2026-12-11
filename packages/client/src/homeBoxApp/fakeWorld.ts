@@ -67,6 +67,11 @@ export const FAKE_WORLD_HOME_NAME = 'Linden Lane';
 export const FAKE_WORLD_HOME_LETTERS = 'KXQMTR';
 /** Its address on the home network, from the range fixtures use. */
 export const FAKE_WORLD_HOME_ADDRESS = '10.100.20.40';
+/**
+ * Its own address while its own Link is on (`wss://<host>/<channel>`): the fake world answers this host in the page,
+ * so a browser opens the Home box straight there, as it does a real one.
+ */
+export const FAKE_WORLD_HOME_HOST = 'linden-lane.whombat.app';
 
 /**
  * One way in as the fake Home box keeps it: what Home API 2's `OwnWayIn` shows its person, and `device`, the fake
@@ -155,6 +160,8 @@ export const FakeWorldHome = z
     networks: z.array(z.string().min(1).max(64)).max(32),
     /** Whether any Whombat reaches it now (`reachable` in the controls). */
     reachable: z.boolean(),
+    /** Its own Link is on: it answers at `FAKE_WORLD_HOME_HOST`, and its invites name that address. */
+    ownLink: z.boolean().optional(),
     people: z.array(FakeWorldPerson).max(HOME_PEOPLE_MAX),
     joins: z.array(FakeWorldJoin).max(HOME_JOINS_WAITING_MAX),
     invites: z.array(FakeWorldInvite).max(HOME_INVITES_MAX),
@@ -252,6 +259,8 @@ export function fakeWorldHomeScenario(
   const { ines, teo } = FAKE_WORLD_HOME_OTHERS;
   return FakeWorldHome.parse({
     ...base,
+    // Ines turned its own Link on, so it answers away from home.
+    ownLink: true,
     people: [
       {
         ...ines,
@@ -509,6 +518,12 @@ export interface FakeWorldHomeControls {
   otherJoins(input: { name: string; kind: 'phone' | 'browser' }): Promise<string>;
   /** The owner answers the join waiting from the app under test, from their own phone: yes with a role, or no. */
   ownerAnswers(answer: GivenRole | 'no'): void;
+  /**
+   * Someone on the Home box from their phone (added there with `role` when they aren't yet, as joining at home does)
+   * invites a way in for themselves from away, as People does. Returns the invite link (`/home/join#…`) the journey
+   * opens; it names the Home box's own address once its own Link is on.
+   */
+  invite(input: { name: string; role: GivenRole }): Promise<string>;
   /** Takes the Home box out of every Whombat's reach (false) or back (true). */
   reachable(on: boolean): void;
   /** Shadow's good days go on by `n` at once, so a journey reaches “ready to take over” without waiting a week. */

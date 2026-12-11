@@ -52,15 +52,15 @@ test('signed out, the box’s code and an email: the link comes back to /link, w
   await expect(page.getByRole('heading', { name: 'Home is added' })).toBeVisible();
   // Control recorded the Subscription Terms the person ticked.
   expect(await fake<(string | null)[]>(page, 'linkTerms')).toEqual([SUBSCRIPTION_TERMS_VERSION]);
-  await page.getByRole('button', { name: 'Your Whombats' }).click();
-  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
+  await page.getByRole('button', { name: 'Your boxes' }).click();
+  await expect(page.getByRole('heading', { name: 'Your Whombat', exact: true })).toBeVisible();
   await expect(page.getByText(/Whombat Link · Free month · until /)).toBeVisible();
   const row = page.locator('[data-link-state="on"]');
   await expect(row).toContainText('Home');
   await expect(row).toContainText('calm-otter-reef.whombat.app');
   // The account's Link org is in the session now; it is never the hosted list's organization.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Your Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your Whombat', exact: true })).toBeVisible();
 });
 
 test('signed in, a typed code in any case and spacing; a wrong one says so; the same code again is already linked', async ({
@@ -68,7 +68,7 @@ test('signed in, a typed code in any case and spacing; a wrong one says so; the 
 }) => {
   await signInNew(page);
   await page.goto('/add');
-  await expect(page.getByRole('heading', { name: 'Add a Whombat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add a box' })).toBeVisible();
   await page.getByLabel('Code from its screen').fill('ABCD');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Enter the 8 letters from its screen', { exact: false })).toBeVisible();
@@ -186,7 +186,7 @@ test('the free month: Checkout by the year, the code on the payment page; busy s
   await page.getByRole('button', { name: 'Add a card' }).click();
   await expect(page.getByText('You’re subscribed to Whombat Link.')).toBeVisible({ timeout: 20_000 });
   // Still the free month; the yearly price is what follows it. After paying, changes are the portal's.
-  await expect(page.getByTestId('link-price')).toContainText('€40 a year for up to 3 Whombats');
+  await expect(page.getByTestId('link-price')).toContainText('€40 a year for up to 3 boxes');
   await expect(page.locator('[data-row="interval"]')).toHaveCount(0);
   // Stripe has no subscription after all: the portal says so and the card offers Subscribe.
   await fake(page, 'linkStripe', false);

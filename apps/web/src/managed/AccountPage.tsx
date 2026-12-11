@@ -50,6 +50,8 @@ export interface AccountScreenProps extends Omit<AccountFrameProps, 'children' |
   /** The account's Link Backup (control 4.25); absent: no card. */
   linkBackup?: (() => Promise<LinkBackupAccount>) | undefined;
   linkBackupSet?: ((body: LinkBackupSetBody) => Promise<LinkBackupAccount>) | undefined;
+  /** Your passkey, set up and managed here for all your boxes; absent where this page can't reach them. */
+  passkey?: ReactNode;
 }
 
 export function AccountScreen(props: AccountScreenProps) {
@@ -184,6 +186,7 @@ export function AccountScreen(props: AccountScreenProps) {
           </li>
         </ul>
       </section>
+      {props.passkey}
       <div className={styles.foot}>
         <span className={styles.footNote}>{ACCOUNT_TEXT.keepsWorking}</span>
         <Button variant="link" className={styles.danger} onClick={onDeleteAccount}>
@@ -207,6 +210,7 @@ export function AccountFlow({
   onSignOut,
   onWhombats,
   onDeleteAccount,
+  passkey,
 }: {
   control: ControlApi;
   session: ControlSession;
@@ -216,6 +220,7 @@ export function AccountFlow({
   onSignOut: () => void;
   onWhombats?: () => void;
   onDeleteAccount: () => void;
+  passkey?: ReactNode;
 }) {
   const [account, setAccount] = useState<LinkAccount | null | 'error'>(null);
   const [checkout, setCheckout] = useState<'waiting' | 'slow' | 'done' | null>(() =>
@@ -279,6 +284,7 @@ export function AccountFlow({
       onDeleteAccount={onDeleteAccount}
       linkBackup={control.linkBackup}
       linkBackupSet={control.linkBackupSet}
+      passkey={passkey}
     />
   );
 }

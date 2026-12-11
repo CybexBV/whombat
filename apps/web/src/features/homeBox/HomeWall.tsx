@@ -50,7 +50,7 @@ export function HomeWallScreen() {
   if (!here || here.version === null) return null;
   if (!quick) return <Navigate to={here.base as never} replace />;
   const box = status.data?.paired ? (status.data as PairedBox) : null;
-  const me = here.state.phase === 'open' ? (here.state.you?.name ?? null) : (here.entry.you?.name ?? null);
+  const me = here.state.phase === 'open' ? (here.state.you?.name ?? null) : null;
   const pause = box?.mode === 'switching' ? overview.data?.pause : null;
   const page = <Wall name={homeBoxName(here.entry)} />;
   return (

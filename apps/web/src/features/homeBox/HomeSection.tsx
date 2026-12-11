@@ -89,9 +89,7 @@ export function HomeSectionScreen({
   const here = useHomeBoxHere();
   const owner = here ? homePowers(here.role ?? 'member').setUp : false;
   const mayPause = here ? homePowers(here.role ?? 'member').decide : false;
-  const me = here
-    ? ((here.state.phase === 'open' ? here.state.you?.name : null) ?? here.entry.you?.name ?? null)
-    : null;
+  const me = here && here.state.phase === 'open' ? (here.state.you?.name ?? null) : null;
   const box = here && status.data?.paired ? status.data : null;
   const placeSpoken = Boolean(here && here.state.phase === 'open' && homeDiscoverySpoken(here.state.api));
   const place = useHomePlace(here?.app ?? null, placeSpoken);

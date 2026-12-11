@@ -3,15 +3,20 @@
  * address with its own places, its Home pages read it over the person's session, the name's menu lists it once with
  * the Whombat, and a session that drops says so in one line while the last values stay.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxAppWords, homeBoxPath } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
-import { describe, expect, it } from 'vitest';
+import { accountPageWords } from '@whombat/client/managed';
+import { describe, expect, it, vi } from 'vitest';
+import { App } from '../../app/App';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { HomeFrameAccountProvider } from './frameAccount';
 
 const W = homeBoxAppWords('en');
+const A = accountPageWords('en');
 const BASE = homeBoxPath(FAKE_HOME_BOX.key);
 
 const waitForEl = (selector: string) =>
@@ -35,11 +40,57 @@ describe('a shared Home box', () => {
   });
 
   it('shows the owner who waits to join on People, and who they are at its foot', async () => {
+    const user = userEvent.setup();
     renderApp(BASE, fixtureServices({ homeBoxes: 'owner' }));
     expect((await waitForEl('[data-home-join-count]')).getAttribute('data-home-join-count')).toBe('1');
     const me = await waitForEl('[data-homebox-me]');
     expect(me.getAttribute('data-role')).toBe('owner');
-    expect(me.getAttribute('href')).toBe(`${BASE}/people`);
+    // Their name opens a small menu: People with their role, the theme and the language; nothing of an account where
+    // the page around the home gives none.
+    await user.click(me);
+    const menu = await waitForEl('[data-home-account-menu]');
+    expect(menu.querySelector('[data-home-menu="people"]')?.getAttribute('href')).toBe(`${BASE}/people`);
+    expect(within(menu).getByText(A.frame.people(W.roles.owner))).toBeTruthy();
+    expect(within(menu).getByText('Nederlands')).toBeTruthy();
+    expect(menu.querySelector('[data-home-menu="account"]')).toBeNull();
+  });
+
+  it('offers the account and signing out from the person’s menu where the site gives them', async () => {
+    const user = userEvent.setup();
+    const onAccount = vi.fn();
+    const onSignOut = vi.fn();
+    render(
+      <HomeFrameAccountProvider value={{ signedIn: true, onAccount, onSignOut }}>
+        <App
+          services={fixtureServices({ homeBoxes: 'member' })}
+          history={createMemoryHistory({ initialEntries: [BASE] })}
+        />
+      </HomeFrameAccountProvider>,
+    );
+    await user.click(await waitForEl('[data-homebox-me]'));
+    await user.click(await waitForEl('[data-home-menu="account"]'));
+    expect(onAccount).toHaveBeenCalledOnce();
+    await user.click(await waitForEl('[data-homebox-me]'));
+    await user.click(await waitForEl('[data-home-menu="sign-out"]'));
+    expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it('lets the owner rename the home from its Settings, and only them and admins', async () => {
+    const user = userEvent.setup();
+    renderApp(`${BASE}/settings`, fixtureServices({ homeBoxes: 'owner' }));
+    await user.click(await waitForEl('[data-home-rename]'));
+    const form = await waitForEl('[data-home-rename-form]');
+    const field = within(form).getByRole('textbox');
+    await user.clear(field);
+    await user.type(field, 'Linden Cottage');
+    await user.click(within(form).getByRole('button', { name: A.rename.save }));
+    expect(await screen.findByText(A.rename.saved('Linden Cottage'))).toBeTruthy();
+  });
+
+  it('keeps Rename from a member', async () => {
+    renderApp(`${BASE}/settings`, fixtureServices({ homeBoxes: 'member' }));
+    await waitForEl('[data-home-box-row="you"]');
+    expect(document.querySelector('[data-home-rename]')).toBeNull();
   });
 
   it('is listed once in the name’s menu, beside the Whombat, and ticked while open', async () => {

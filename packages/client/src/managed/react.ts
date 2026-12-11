@@ -15,6 +15,15 @@ export {
   type BackupPasskeyTap,
   useOnePasskeySetup,
 } from './backup-passkey-react';
+export {
+  type HeldHomeSession,
+  type HomeReach,
+  type HomeRenameRefusal,
+  homeRenameRefusalOf,
+  type ManageHomeReach,
+  seenOf,
+  useManageHomeReach,
+} from './manage-home-reach';
 
 /** Calls `onGone` when control ends `session` for good because its Whombat can't be opened any more. */
 export function useLeaveWhenGone(session: ApplianceSession | null, onGone: (reason: GoneReason) => void) {

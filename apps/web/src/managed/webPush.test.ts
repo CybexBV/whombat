@@ -6,8 +6,10 @@ import {
   BOX_LINK_PUSH_HANDLE,
   createBoxLinkWebPush,
   createBoxWebPush,
+  HOME_PUSH_ICON,
   hasSavedBoxPush,
   localPushStore,
+  pushBoxNames,
   pushIconPath,
   readPushDeviceMapSync,
   resolvePushFromDevice,
@@ -237,6 +239,24 @@ describe('each Whombat’s agent on its notifications', () => {
     // Nothing about one Whombat alone.
     syncPushWhombatNames(endpoint, [{ device: 'home', name: 'Home', look: 'romy' }], {});
     expect(postMessage).toHaveBeenLastCalledWith({ type: 'whombats', names: {}, icons: {} });
+  });
+
+  it('names a home by its own push address with the house, and counts it as a second box', () => {
+    const endpoint = 'https://push.example/sub';
+    const homeEndpoint = 'https://push.example/home-sub';
+    const maps = pushBoxNames(
+      endpoint,
+      [
+        { device: 'office', name: 'Office', look: 'dusty' },
+        { device: 'hbx_dev', name: 'Linden Lane', home: true, endpoint: homeEndpoint },
+      ],
+      {},
+      () => '/assets/dusty.webp',
+    );
+    const home = pushFromCode(homeEndpoint, 'hbx_dev');
+    expect(maps.names[home]).toBe('Linden Lane');
+    expect(maps.icons[home]).toBe(HOME_PUSH_ICON);
+    expect(maps.names[pushFromCode(endpoint, 'office')]).toBe('Office');
   });
 
   it('uses only a picture served from the page’s own origin, as a path', () => {

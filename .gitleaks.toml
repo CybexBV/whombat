@@ -59,6 +59,7 @@ paths = [
   '''^apps/web/src/features/vault/ssh\.test\.tsx$''',
   '''^apps/web/src/managed/bringBack\.test\.tsx$''',
   '''^apps/web/src/managed/fake/world\.ts$''',
+  '''^apps/web/src/managed/manageWhombats\.test\.tsx$''',
   '''^packages/client/src/connections/setup\.test\.ts$''',
   '''^packages/client/src/host/tailscale-fake\.ts$''',
   '''^packages/client/src/managed/claim\-ceremony\.test\.ts$''',

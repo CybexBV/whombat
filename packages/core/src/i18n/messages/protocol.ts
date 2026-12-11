@@ -13,7 +13,7 @@ export const PROTOCOL = splitPairs({
   'link.price': ['€4 a month', '€4 per maand'],
   'link.trial': ['First month free', 'Eerste maand gratis'],
   'link.offer': [
-    '{trial}, then {price} for up to {boxes} Whombats',
-    '{trial}, daarna {price} voor maximaal {boxes} Whombats',
+    '{trial}, then {price} for up to {boxes} boxes',
+    '{trial}, daarna {price} voor maximaal {boxes} boxen',
   ],
 });

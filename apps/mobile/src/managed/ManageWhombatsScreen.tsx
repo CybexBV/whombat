@@ -1,21 +1,16 @@
 /**
- * Your Whombats on the phone: the page “Manage your Whombats” opens, the same page the account site shows at
- * `/whombats` (docs/app/decisions/account-home.md), drawn natively. Every Whombat the person has (their Whombat Link
- * boxes, an older organization's, the ones this phone is let in to) as the name menu draws it: its letter on its colour
- * with a dot for its state, its name, its line and address, its purpose. Under each, its buttons: Settings, Open (or
- * Let this phone in) and ⋯ with the rest (Rename in the row, Purpose and colour, Forget on this phone, Remove from
- * Whombat Link, each asked first where it can't be undone here). Then one way to add a Whombat (and, with none yet, a
- * Whombat Home), the person's Whombat Home boxes under YOUR HOMES as the name menu lists them, the plan and the account;
- * deleting the account sits apart at the very bottom. A home opens on its own pages over this page, which keeps its
- * Whombats' connections meanwhile: one of them is the last way in when the home's own ways don't answer.
+ * Manage your boxes on the phone: the page “Manage your Whombats” opens, the same page the account site shows at
+ * `/whombats` (docs/app/decisions/account-home.md, docs/decisions/multi-box.md), drawn natively. Every Whombat the
+ * person has (their Whombat Link boxes, an older organization's, the ones this phone is let in to) as the name menu
+ * draws it: its letter on its colour with a dot for its state, its name, its line and address, what it said of its
+ * backups and updates, its purpose. Under each, its buttons: Settings, Open (or Let this phone in) and ⋯ with the rest
+ * (Rename in the row, Purpose and colour, Forget on this phone, Remove from Whombat Link, each asked first where it
+ * can't be undone here). Then every home under Your homes, one row each, whether the account's Link lists it or only
+ * this phone keeps it; then Add a box (a Whombat or a Whombat Home), the plan and the account; deleting the account sits
+ * apart at the very bottom. A home opens on its own pages over this page, which keeps its Whombats' connections
+ * meanwhile: one of them is the last way in when the home's own ways don't answer.
  */
-import {
-  fillWords,
-  homeBoxAppWords,
-  type ManageHomeRow,
-  manageHomeRows,
-  type OwnHomeBoxStore,
-} from '@whombat/client/home-box-app';
+import type { HomeAppApi, OwnHomeBox, OwnHomeBoxStore } from '@whombat/client/home-box-app';
 import {
   type ApplianceSummary,
   type HomeRow,
@@ -24,10 +19,12 @@ import {
   homeText,
   type KnownAppliance,
   type LinkAccount,
-  type LinkedBox,
+  type ManageHome,
+  manageHomes,
   whombatLinkText,
   whombatNameError,
 } from '@whombat/client/managed';
+import { type HeldHomeSession, useManageHomeReach } from '@whombat/client/managed/react';
 import type { ApplianceSession } from '@whombat/client/session';
 import { unifiedWords } from '@whombat/client/unified';
 import { burrowAccentOf } from '@whombat/core';
@@ -36,20 +33,15 @@ import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore 
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { sheetAgentOf } from '../all/model';
 import { HumanAvatar } from '../avatars/Avatars';
-import { type NativeMenuSpec, plainMenu } from '../data/nativeMenu';
 import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 import { HomePagesOver, useHomePagesOver } from '../homeBoxApp/over';
-import { HomeMark } from '../homeBoxApp/parts';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
-import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
-import { textMetrics } from '../theme/type';
 import { tint } from '../ui/glanceColors';
 import { Screen } from '../ui/headers';
-import { ArrowRight, Ellipsis, KeyRound, Plus } from '../ui/icons';
+import { ArrowRight, KeyRound } from '../ui/icons';
 import { KeyboardAvoidingView } from '../ui/keyboard';
-import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { Button, ThemedRefreshControl } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Sheet } from '../ui/sheet';
@@ -57,6 +49,8 @@ import { Touchable } from '../ui/Touchable';
 import { WhombatLogo } from '../ui/WhombatLogo';
 import { Mark, whombatAccentColor } from '../ui/whombatButton';
 import { managedCopy } from './copy';
+import { PhoneYourHomes } from './ManageWhombatsHomes';
+import { AddBoxRow, HealthLine, MoreButton, NameEdit, squareButton, toneColor } from './ManageWhombatsParts';
 import { PasskeyCard, RowButton, UnlockSheet } from './ManageWhombatsPasskey';
 import { type ManageReach, useManageReach } from './manageReach';
 import {
@@ -121,12 +115,17 @@ export interface ManageWhombatsProps {
   /** Unified removal of a Home box (stops geofencing, unregisters push, clears widget, removes local record). */
   onRemoveHome?: (box: string) => Promise<void> | void;
   /**
-   * A Home box's own pages over this page, at `start` (a home, or Add a Whombat Home, which is offered while there is no
-   * Whombat to list); none where the phone opens no home here.
+   * The page's own session to a home this phone keeps, while the page shows (shared with the home's pages when they
+   * open over it); none where the page holds none (then a home's row says what its Link says).
+   */
+  holdHome?: (home: OwnHomeBox) => HeldHomeSession | null;
+  /** What forgetting a home stops on this phone besides its record (its messages, its widget), while still connected. */
+  tidyHome?: (box: string, api: HomeAppApi | null) => Promise<unknown>;
+  /**
+   * A Home box's own pages over this page, at `start` (a home, its Settings, or Add a Whombat Home); none where the
+   * phone opens no home here.
    */
   homePages?: (start: HomeOnlyStart, back: () => void) => ReactNode;
-  /** The key of a Whombat Home box the account lists, from what this phone keeps; null when it doesn't know it. */
-  homeKeyOf?: (box: LinkedBox) => string | null;
   /** Older passkeys are still in use (or none yet): the calm card that starts the guided passkey setup. */
   needsMigration?: boolean;
   /** No passkey anywhere yet: the card welcomes a first one instead of a switch. */
@@ -134,8 +133,8 @@ export interface ManageWhombatsProps {
   onMigrate?: () => void;
   /** “Open all with your passkey”: lets this phone in to every Whombat on the one passkey at once. */
   openAllPasskey?: { busy: boolean; error: string | null; run: () => void };
-  /** Opens a Whombat Home box this phone knows on its own pages. */
-  onOpenHomeBox?: (box: string) => void;
+  /** Opens a Whombat Home box this phone knows on its own pages (`page`: its Settings). */
+  onOpenHomeBox?: (box: string, page?: 'settings') => void;
   /** Claims an unclaimed Whombat Home box in the account. */
   onClaimHome?: (device: string) => void;
   /** Lets this phone in to a locked Whombat another way: 6 letters on its screen, another device, or a recovery kit. */
@@ -144,7 +143,30 @@ export interface ManageWhombatsProps {
 
 const NO_OWN_HOMES: readonly never[] = [];
 
+/** The Home boxes this phone joined itself, under YOUR HOMES, each opening on its own pages (no Whombat here). */
+export function OwnHomes({ store, onOpen }: { store: OwnHomeBoxStore; onOpen: (box: string) => void }) {
+  const { rawLocale } = useI18n();
+  const own = useOwnHomes(store);
+  return (
+    <PhoneYourHomes
+      homes={manageHomes({ account: null, own, locale: rawLocale })}
+      labelled
+      onOpenHome={(box) => onOpen(box)}
+      onUnlock={() => {}}
+      onClaim={() => {}}
+      onForget={(home) => home.box && store.remove(home.box)}
+    />
+  );
+}
+
 type Asking = { kind: 'forget' | 'remove'; row: HomeRow };
+
+/** The Home boxes this phone keeps, in step with its store. */
+function useOwnHomes(store: OwnHomeBoxStore | null | undefined): readonly OwnHomeBox[] {
+  const subscribe = useCallback((listener: () => void) => store?.subscribe(listener) ?? (() => {}), [store]);
+  const read = () => store?.list() ?? NO_OWN_HOMES;
+  return useSyncExternalStore(subscribe, read, read);
+}
 
 export function ManageWhombatsScreen(props: ManageWhombatsProps) {
   const reach = useManageReach({ known: props.known, connect: props.connect });
@@ -166,6 +188,8 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const [unlocking, setUnlocking] = useState<HomeRow | null>(null);
   const loading = props.account === null || props.hosted === null;
   const linked = props.account && props.account !== 'error' ? props.account : null;
+  const own = useOwnHomes(props.ownHomes);
+  const homeReach = useManageHomeReach({ own, hold: props.holdHome });
   const rows = loading
     ? []
     : homeRows({
@@ -174,31 +198,72 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         known: props.known,
         lastOpened: props.lastOpened,
         locale: rawLocale,
-        ...(props.homeKeyOf && { homeKeyOf: props.homeKeyOf }),
       });
+  // Every home once, under Your homes: the account's Link's and this phone's own together.
+  const homes = loading ? [] : manageHomes({ account: linked, own, locale: rawLocale });
+  const counts = { whombats: rows.length, homes: homes.length };
   const plan = linked ? homePlanLine(linked, undefined, rawLocale) : null;
   const viewOf = (row: HomeRow) =>
     phoneRowView(row, row.known ? reach.reach(row.known.device) : undefined, props.joined, rawLocale);
-  // A Home box the list above already shows (its row opens it) isn't listed again under YOUR HOMES.
-  const listedHomes = new Set(rows.flatMap((r) => (r.open?.kind === 'home' ? [r.open.box] : [])));
-  const homes = useManageHomes(props, rawLocale).filter((h) => !listedHomes.has(h.box));
-  // The Unlock sheet closes by itself once its Whombat is let in (or gone from the list).
-  const unlockingRow = unlocking ? (rows.find((r) => r.device === unlocking.device) ?? null) : null;
+  // The Unlock sheet closes by itself once its box is let in (or gone from the list): a Whombat's row, or a home's.
+  const lockable = [...rows, ...homes.flatMap((h) => (h.link && !h.kept ? [h.link] : []))];
+  const unlockingRow = unlocking ? (lockable.find((r) => r.device === unlocking.device) ?? null) : null;
   const stillLocked = unlockingRow ? viewOf(unlockingRow).actions.unlock : false;
   useEffect(() => {
     if (unlocking && !loading && !stillLocked) setUnlocking(null);
   }, [unlocking, loading, stillLocked]);
   // A home opens on its own pages, over this page, whichever way reaches it.
-  const openHome = (home: ManageHomeRow) => {
-    if (home.opens) openPages?.({ screen: 'box', box: home.box });
+  const openHome = (box: string, page?: 'settings') => {
+    if (props.onOpenHomeBox) props.onOpenHomeBox(box, page);
+    else openPages?.({ screen: 'box', box, ...(page && { page }) });
   };
   const addHome = openPages ? () => openPages({ screen: 'add' }) : null;
-  // Remove: forgets this phone's copy of the Home box through the unified forget path (widget, push, geofence, list).
-  const removeHome = async (home: ManageHomeRow) => {
-    if (props.onRemoveHome) await props.onRemoveHome(home.box);
-    else props.ownHomes?.remove(home.box);
-    return [];
+  const claimHome = (device: string) =>
+    props.onClaimHome ? props.onClaimHome(device) : openPages?.({ screen: 'add' });
+  // A home's new name goes to the home itself; this phone's record takes it once the home did.
+  const renameHome = async (home: ManageHome, typed: string): Promise<string | null> => {
+    const words = homeText(rawLocale).rename;
+    const invalid = whombatNameError(typed);
+    if (invalid) return invalid;
+    const name = changedName(typed, home.name);
+    if (name === null) return null;
+    if (!home.box || !home.kept) return words.away(home.name);
+    const done = await homeReach.rename(home.box, name);
+    if ('refused' in done)
+      return done.refused === 'away'
+        ? words.away(home.name)
+        : done.refused === 'owners'
+          ? homeText(rawLocale).homeRow.owners
+          : words.failed;
+    props.ownHomes?.rename(home.box, done.name);
+    return null;
   };
+  const forgetHome = (home: ManageHome) => {
+    const box = home.box;
+    const store = props.ownHomes;
+    if (!box || !store) return;
+    const tidy = props.tidyHome;
+    homeReach.forget(box, {
+      remove: () => store.remove(box),
+      ...(tidy && { tidy: (api: HomeAppApi | null) => tidy(box, api) }),
+    });
+  };
+  const removeHome = props.onRemove
+    ? async (home: ManageHome) => (home.link ? (props.onRemove?.(home.link.device) ?? null) : null)
+    : undefined;
+  const yourHomes = (
+    <PhoneYourHomes
+      homes={homes}
+      labelled={rows.length > 0}
+      reach={homeReach.reach}
+      onOpenHome={openHome}
+      onUnlock={setUnlocking}
+      onClaim={claimHome}
+      onRename={renameHome}
+      {...(props.ownHomes && { onForget: forgetHome })}
+      {...(removeHome && { onRemove: removeHome })}
+    />
+  );
   // Asked again: the lists, and the Whombats this page couldn't reach.
   const refresh = () => {
     reach.retry();
@@ -229,11 +294,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   const openRow = (view: PhoneRowView, path?: string) => {
     const way = view.way;
     if (!way) return;
-    if (way.kind === 'home') {
-      if (props.onOpenHomeBox) props.onOpenHomeBox(way.box);
-      else openPages?.({ screen: 'box', box: way.box });
-      return;
-    }
+    if (way.kind === 'home') return openHome(way.box);
     props.onOpen(way, path);
   };
 
@@ -298,7 +359,15 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
       ) : null}
     </>
   );
-  const add = <AddRow onPress={props.onAdd} />;
+  // Add a box, a Whombat or a Whombat Home: the page's lead with nothing to list, one calm row for a Home-only person.
+  const add = (
+    <AddBoxRow
+      onWhombat={props.onAdd}
+      onHome={addHome}
+      open={rows.length === 0 && homes.length === 0}
+      hint={rows.length === 0 && homes.length > 0 ? w.addHintHomes : w.addHint}
+    />
+  );
   const apart = (
     <>
       {props.onSignIn ? <Button label={w.menu.signIn} variant="quiet" onPress={props.onSignIn} /> : null}
@@ -325,21 +394,19 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
       </View>,
     );
 
-  if (rows.length === 0)
+  if (rows.length === 0 && homes.length === 0)
     return column(
       <>
         <Intro title={w.emptyTitle} sub={w.emptySub} />
         {problems}
         {add}
-        {addHome ? <AddHomeRow onPress={addHome} /> : null}
-        <YourHomes homes={homes} onOpen={openHome} onRemove={removeHome} />
         {apart}
       </>,
     );
 
   return column(
     <>
-      <Intro title={w.title(rows.length)} sub={w.sub(rows.length)} />
+      <Intro title={w.titleFor(counts)} sub={w.subFor(counts)} />
       {problems}
       <PasskeyCard
         needsMigration={props.needsMigration === true}
@@ -347,59 +414,72 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         {...(props.onMigrate && { onMigrate: props.onMigrate })}
         {...(props.openAllPasskey && { openAll: props.openAllPasskey })}
       />
-      <View
-        accessibilityLabel={w.title(rows.length)}
-        style={{
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: theme.colors.line,
-          backgroundColor: theme.colors.sf,
-          overflow: 'hidden',
-        }}
-      >
-        {rows.map((row, i) => {
-          const view = viewOf(row);
-          return (
-            <View
-              key={row.device}
-              testID={`manage-${row.device}`}
-              style={{
-                padding: 14,
-                gap: 14,
-                borderTopWidth: i === 0 ? 0 : 1,
-                borderTopColor: theme.colors.line,
-              }}
-            >
-              {editing === row.device ? (
-                <RowRename
-                  row={row}
-                  view={view}
-                  onSave={(typed) => rename(row, typed)}
-                  onClose={() => setEditing(null)}
-                />
-              ) : (
-                <>
-                  <RowFace row={row} view={view} />
-                  <RowButtons
-                    row={row}
-                    view={view}
-                    lead={i === 0}
-                    onOpen={(path) => openRow(view, path)}
-                    onUnlock={() => setUnlocking(row)}
-                    onClaim={() =>
-                      props.onClaimHome ? props.onClaimHome(row.device) : openPages?.({ screen: 'add' })
-                    }
-                    onForget={() => setAsking({ kind: 'forget', row })}
-                    onPick={(id) => pick(row, view, id)}
+      {rows.length > 0 && homes.length > 0 ? (
+        <Text
+          size={11}
+          weight={500}
+          mono
+          tracking={0.05}
+          color={theme.colors.mut}
+          accessibilityRole="header"
+          style={{ paddingHorizontal: 2, marginBottom: -8 }}
+        >
+          {w.whombats.toUpperCase()}
+        </Text>
+      ) : null}
+      {rows.length > 0 ? (
+        <View
+          accessibilityLabel={w.title(rows.length)}
+          style={{
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: theme.colors.line,
+            backgroundColor: theme.colors.sf,
+            overflow: 'hidden',
+          }}
+        >
+          {rows.map((row, i) => {
+            const view = viewOf(row);
+            return (
+              <View
+                key={row.device}
+                testID={`manage-${row.device}`}
+                style={{
+                  padding: 14,
+                  gap: 14,
+                  borderTopWidth: i === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.line,
+                }}
+              >
+                {editing === row.device ? (
+                  <NameEdit
+                    mark={<RowMark row={row} view={view} />}
+                    name={row.name}
+                    onSave={(typed) => rename(row, typed)}
+                    onClose={() => setEditing(null)}
                   />
-                </>
-              )}
-            </View>
-          );
-        })}
-      </View>
+                ) : (
+                  <>
+                    <RowFace row={row} view={view} />
+                    <RowButtons
+                      row={row}
+                      view={view}
+                      lead={i === 0}
+                      onOpen={(path) => openRow(view, path)}
+                      onUnlock={() => setUnlocking(row)}
+                      onClaim={() => claimHome(row.device)}
+                      onForget={() => setAsking({ kind: 'forget', row })}
+                      onPick={(id) => pick(row, view, id)}
+                    />
+                  </>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+      {yourHomes}
       {add}
-      <YourHomes homes={homes} onOpen={openHome} onRemove={removeHome} />
       {plan || props.you?.onBilling ? (
         <View
           style={{
@@ -449,191 +529,6 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
   );
 }
 
-/** The person's Whombat Home boxes on this phone, each opening on its own pages. */
-function useManageHomes(props: Pick<ManageWhombatsProps, 'ownHomes'>, locale: string): ManageHomeRow[] {
-  const store = props.ownHomes ?? null;
-  const subscribe = useCallback((listener: () => void) => store?.subscribe(listener) ?? (() => {}), [store]);
-  const read = () => store?.list() ?? NO_OWN_HOMES;
-  const own = useSyncExternalStore(subscribe, read, read);
-  return manageHomeRows({ own, app: 'phone', locale });
-}
-
-/** The Home boxes this phone joined itself, under YOUR HOMES, each opening on its own pages (no Whombat here). */
-export function OwnHomes({ store, onOpen }: { store: OwnHomeBoxStore; onOpen: (box: string) => void }) {
-  const { rawLocale } = useI18n();
-  const homes = useManageHomes({ ownHomes: store }, rawLocale);
-  return (
-    <YourHomes
-      homes={homes}
-      onOpen={(home) => home.opens && onOpen(home.box)}
-      onRemove={async (home) => {
-        store.remove(home.box);
-        return [];
-      }}
-    />
-  );
-}
-
-/**
- * The person's Whombat Home boxes after the Whombats, under YOUR HOMES as the name menu lists them: each with its house
- * and state dot, its name and its line (“On your home network”, “Through Burrow HQ”, “Waiting for the owner’s yes”). A
- * tap opens it on its own pages; a join still waiting, or a home nothing reaches, has nothing to open.
- * Its ⋯ has Remove, asked first, which works on a home that is gone or out of reach too.
- */
-function YourHomes({
-  homes,
-  onOpen,
-  onRemove,
-}: {
-  homes: readonly ManageHomeRow[];
-  onOpen: (home: ManageHomeRow) => void;
-  /** Resolves to the Whombats that couldn't unlink it now. */
-  onRemove: (home: ManageHomeRow) => Promise<string[]>;
-}) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const [removing, setRemoving] = useState<ManageHomeRow | null>(null);
-  if (homes.length === 0) return null;
-  const words = homeBoxAppWords(rawLocale).manage;
-  return (
-    <View style={{ gap: 10 }}>
-      <Text
-        size={11}
-        weight={500}
-        mono
-        tracking={0.05}
-        color={theme.colors.mut}
-        accessibilityRole="header"
-        style={{ paddingHorizontal: 2 }}
-      >
-        {homeBoxAppWords(rawLocale).menu.kicker}
-      </Text>
-      <View
-        style={{
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: theme.colors.line,
-          backgroundColor: theme.colors.sf,
-          overflow: 'hidden',
-        }}
-      >
-        {homes.map((home, i) => (
-          <View
-            key={home.box}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              paddingRight: 6,
-              borderTopWidth: i === 0 ? 0 : 1,
-              borderTopColor: theme.colors.line,
-            }}
-          >
-            <Touchable
-              onPress={() => onOpen(home)}
-              disabled={!home.opens}
-              feedback="wash"
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !home.opens }}
-              accessibilityLabel={home.label}
-              testID={`manage-home-${home.box}`}
-              style={{
-                flex: 1,
-                minHeight: 72,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 14,
-                padding: 14,
-                paddingRight: 8,
-              }}
-            >
-              <HomeMark size={44} dot={home.dot} ring={theme.colors.sf} />
-              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                <Text size={15.5} weight={600} numberOfLines={1}>
-                  {home.name}
-                </Text>
-                <Text size={13.5} color={theme.colors.mut} numberOfLines={1}>
-                  {home.line}
-                </Text>
-              </View>
-              {home.opens ? <ArrowRight size={15} color={theme.colors.mut} strokeWidth={2} /> : null}
-            </Touchable>
-            {home.kept || home.linkedBy.length > 0 ? (
-              <MoreButton
-                spec={plainMenu(
-                  [[{ id: 'remove', title: words.remove, icon: 'trash', destructive: true }]],
-                  home.name,
-                )}
-                label={fillWords(words.more, { home: home.name })}
-                onPick={(id) => id === 'remove' && setRemoving(home)}
-                face={<Ellipsis size={17} color={theme.colors.mut} strokeWidth={2} />}
-              />
-            ) : null}
-          </View>
-        ))}
-      </View>
-      <RemoveHomeSheet home={removing} onClose={() => setRemoving(null)} onRemove={onRemove} />
-    </View>
-  );
-}
-
-/** Remove, asked first: says which Whombat couldn't unlink it while that one is offline. */
-function RemoveHomeSheet({
-  home,
-  onClose,
-  onRemove,
-}: {
-  home: ManageHomeRow | null;
-  onClose: () => void;
-  onRemove: (home: ManageHomeRow) => Promise<string[]>;
-}) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const w = homeBoxAppWords(rawLocale).manage;
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const close = () => {
-    if (busy) return;
-    setProblem(null);
-    onClose();
-  };
-  const yes = async () => {
-    if (!home) return;
-    setBusy(true);
-    setProblem(null);
-    const left = await onRemove(home);
-    setBusy(false);
-    if (left.length > 0) setProblem(fillWords(w.removeAway, { whombats: left.join(', ') }));
-    else onClose();
-  };
-  const question = home ? fillWords(w.removeConfirm, { home: home.name }) : '';
-  return (
-    <Sheet visible={home !== null} onClose={close} label={question} surface="sf" maxHeight="60%">
-      <View style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 12, gap: 12 }}>
-        <Text size={15.5} lh={1.5} color={theme.colors.ink2}>
-          {question}
-        </Text>
-        <ErrorLine text={problem} />
-        <View style={{ gap: 10, marginTop: 6 }}>
-          <Button label={busy ? w.removing : w.removeIt} size="lg" busy={busy} onPress={() => void yes()} />
-          <Button label={w.cancel} variant="quiet" size="lg" onPress={close} />
-        </View>
-      </View>
-    </Sheet>
-  );
-}
-
-type Theme = ReturnType<typeof useTheme>;
-
-function toneColor(theme: Theme, tone: 'ok' | 'warn' | 'bad' | 'mut'): string {
-  return tone === 'ok'
-    ? theme.colors.ok
-    : tone === 'warn'
-      ? theme.colors.warn
-      : tone === 'bad'
-        ? theme.colors.bad
-        : theme.colors.mut;
-}
-
 function Intro({ title, sub }: { title: string; sub: string }) {
   const theme = useTheme();
   return (
@@ -658,8 +553,6 @@ function accentOf(k: KnownAppliance | null) {
 function RowMark({ row, view }: { row: HomeRow; view: PhoneRowView }) {
   const theme = useTheme();
   const k = row.known;
-  if (row.kind === 'homebox')
-    return <HomeMark size={44} dot={view.online ? 'on' : 'off'} ring={theme.colors.sf} />;
   return (
     <Mark
       name={row.name}
@@ -743,6 +636,7 @@ function RowFace({ row, view }: { row: HomeRow; view: PhoneRowView }) {
             ) : null}
           </View>
         ) : null}
+        <HealthLine words={view.health} />
         {purpose && !row.retired ? (
           <View style={{ flexDirection: 'row', marginTop: 3 }}>
             <PurposePill label={purpose} color={whombatAccentColor(accent, theme)} />
@@ -857,66 +751,6 @@ function RowButtons({
   );
 }
 
-function squareButton(theme: Theme) {
-  return {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.line2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  } as const;
-}
-
-/** A ⋯ (44dp): iOS's own menu from the button on iPhone, the same choices in a sheet elsewhere. */
-function MoreButton({
-  spec,
-  label,
-  onPick,
-  face,
-}: {
-  spec: NativeMenuSpec;
-  label: string;
-  onPick: (id: string) => void;
-  face?: ReactNode;
-}) {
-  const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  const box = face
-    ? ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' } as const)
-    : squareButton(theme);
-  const look = face ?? <Ellipsis size={17} color={theme.colors.mut} strokeWidth={2} />;
-  if (hasNativeMenu)
-    return (
-      <NativeMenu spec={spec} onPick={onPick} trigger="tap" label={label} style={box}>
-        <View style={box}>{look}</View>
-      </NativeMenu>
-    );
-  return (
-    <>
-      <Touchable
-        onPress={() => setOpen(true)}
-        feedback="wash"
-        ringRadius={10}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded: open }}
-        style={box}
-      >
-        {look}
-      </Touchable>
-      <MenuSheet
-        spec={open ? spec : null}
-        visible={open}
-        label={label}
-        onClose={() => setOpen(false)}
-        onPick={onPick}
-      />
-    </>
-  );
-}
-
 /** The account's button at the top: its initial; its menu has Account and billing (not on iPhone) and Sign out. */
 function AccountButton({ you }: { you: NonNullable<ManageWhombatsProps['you']> }) {
   const theme = useTheme();
@@ -939,181 +773,6 @@ function AccountButton({ you }: { you: NonNullable<ManageWhombatsProps['you']> }
         else if (picked === 'signOut') you.onSignOut();
       }}
     />
-  );
-}
-
-/** A Whombat's name typed in its row, beside its mark: Save takes it to the Whombat, Cancel leaves it as it was. */
-function RowRename({
-  row,
-  view,
-  onSave,
-  onClose,
-}: {
-  row: HomeRow;
-  view: PhoneRowView;
-  onSave: (typed: string) => Promise<string | null>;
-  onClose: () => void;
-}) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const w = homeText(rawLocale).rename;
-  const [typed, setTyped] = useState(row.name);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const metrics = textMetrics({ size: 15, family: 'sans' });
-  const save = async () => {
-    if (busy) return;
-    setBusy(true);
-    setProblem(null);
-    const failed = await onSave(typed);
-    setBusy(false);
-    if (failed) setProblem(failed);
-    else onClose();
-  };
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
-      <RowMark row={row} view={view} />
-      <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
-        <Text size={11} weight={500} mono tracking={0.05} color={theme.colors.mut}>
-          {w.label.toUpperCase()}
-        </Text>
-        {/* The field's focus ring: a wash of the brand colour around its border. */}
-        <View
-          style={{
-            padding: 3,
-            margin: -3,
-            borderRadius: 15,
-            backgroundColor: tint(theme.colors.brand, 0.22),
-          }}
-        >
-          <TextInput
-            value={typed}
-            onChangeText={(v) => {
-              setTyped(v);
-              setProblem(null);
-            }}
-            accessibilityLabel={w.labelFor(row.name)}
-            placeholder={w.placeholder}
-            placeholderTextColor={theme.colors.placeholder}
-            selectionColor={theme.colors.brand}
-            autoFocus
-            selectTextOnFocus
-            autoCapitalize="words"
-            returnKeyType="done"
-            editable={!busy}
-            onSubmitEditing={() => void save()}
-            style={{
-              minHeight: 44,
-              paddingHorizontal: 12,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: theme.colors.brand,
-              backgroundColor: theme.colors.bg,
-              color: theme.colors.ink,
-              fontFamily: metrics.fontFamily,
-              fontSize: metrics.fontSize,
-              includeFontPadding: false,
-            }}
-          />
-        </View>
-        <ErrorLine text={problem} />
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <RowButton label={busy ? w.saving : w.save} primary busy={busy} onPress={() => void save()} />
-          <RowButton label={w.cancel} quiet onPress={onClose} />
-        </View>
-      </View>
-    </View>
-  );
-}
-
-/** Add a Whombat: the one way to add one, on a dashed row. */
-function AddRow({ onPress }: { onPress: () => void }) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const w = homeText(rawLocale);
-  return (
-    <Touchable
-      onPress={onPress}
-      feedback="wash"
-      ringRadius={16}
-      accessibilityRole="button"
-      accessibilityLabel={w.add}
-      accessibilityHint={w.addHint}
-      style={{
-        minHeight: 70,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 14,
-        paddingVertical: 13,
-        paddingHorizontal: 18,
-        borderRadius: 16,
-        borderWidth: 1.5,
-        borderStyle: 'dashed',
-        borderColor: theme.colors.line2,
-      }}
-    >
-      <View
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 22,
-          borderWidth: 1,
-          borderColor: theme.colors.line2,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Plus size={18} color={theme.colors.ink2} strokeWidth={2} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text size={15} weight={500}>
-          {w.add}
-        </Text>
-        <Text size={13} color={theme.colors.mut}>
-          {w.addHint}
-        </Text>
-      </View>
-    </Touchable>
-  );
-}
-
-/** “Add a Whombat Home”: the same dashed row as adding a Whombat, for a person with no Whombat yet. */
-function AddHomeRow({ onPress }: { onPress: () => void }) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const s = homeBoxAppWords(rawLocale).standalone.phone;
-  return (
-    <Touchable
-      onPress={onPress}
-      feedback="wash"
-      ringRadius={16}
-      accessibilityRole="button"
-      accessibilityLabel={s.addHome}
-      accessibilityHint={s.addHomeLine}
-      testID="manage-add-home"
-      style={{
-        minHeight: 70,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 14,
-        paddingVertical: 13,
-        paddingHorizontal: 18,
-        borderRadius: 16,
-        borderWidth: 1.5,
-        borderStyle: 'dashed',
-        borderColor: theme.colors.line2,
-      }}
-    >
-      <HomeMark size={44} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text size={15} weight={500}>
-          {s.addHome}
-        </Text>
-        <Text size={13} color={theme.colors.mut}>
-          {s.addHomeLine}
-        </Text>
-      </View>
-    </Touchable>
   );
 }
 

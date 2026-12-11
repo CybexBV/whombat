@@ -18,6 +18,7 @@ import {
   type HomeConnection,
   type HomeIdentityStore,
   type HomeInvite,
+  type HomeSeen,
   homeAppApi,
   homeRouteOpener,
   type InviteThroughOutcome,
@@ -46,6 +47,15 @@ export interface HomeBoxHub {
   entries(): readonly HomeBoxEntry[];
   /** The browser's own session with a Home box, made the first time it is asked for. */
   connection(box: string): HomeConnection | null;
+  /**
+   * What the browser just saw of a home, from the session it already holds (none is opened for this), and when it last
+   * had one open; null when it holds none and never saw it. Stable between changes; `subscribeSeen` tells when. A hub
+   * without it (a made-up one) is read through `connection`.
+   */
+  seen?(box: string): HomeSeen | null;
+  subscribeSeen?(listener: () => void): () => void;
+  /** Opens the browser's session with each home a way may reach, so the name menu can say how each one is. */
+  look?(): void;
   /** Use an owner's invite straight at the Home box's own address. */
   inviteDirect(input: HomeInviteDirectInput): Promise<InviteThroughOutcome>;
   /** The owner read or switched the Home box's own Link: this browser keeps whether it's on and its address. */
@@ -54,6 +64,8 @@ export interface HomeBoxHub {
   joinCode(): Promise<string>;
   /** This browser joined a Home box (or stops listing it). */
   remember(box: OwnHomeBox): void;
+  /** The name a home has now, kept in this browser's list where the home stands. */
+  rename(box: string, name: string): void;
   forget(box: string): void;
   /** Ask subscribers to re-read the list. */
   refresh(): void;
@@ -97,6 +109,18 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
   const own = options.own ?? memoryOwnHomeBoxStore();
   const listeners = new Set<() => void>();
   const connections = new Map<string, HomeConnection>();
+  const seenListeners = new Set<() => void>();
+  // When each home's session was last open, and the rows' view of it, made again only when its session changes.
+  const lastOpen = new Map<string, string>();
+  const seenCache = new Map<string, HomeSeen>();
+  const nowIso = () => (options.now?.() ?? new Date()).toISOString();
+  const watch = (box: string, connection: HomeConnection) => {
+    connection.subscribe(() => {
+      if (connection.state().phase === 'open') lastOpen.set(box, nowIso());
+      seenCache.delete(box);
+      for (const l of [...seenListeners]) l();
+    });
+  };
   let cache: readonly HomeBoxEntry[] | null = null;
   let haCache: {
     sources: readonly HaWhombatSource[];
@@ -156,7 +180,35 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
         ...(options.now && { now: options.now }),
       });
       connections.set(box, made);
+      watch(box, made);
       return made;
+    },
+    seen(box) {
+      const cached = seenCache.get(box);
+      if (cached) return cached;
+      const held = connections.get(box);
+      const lastSeen = lastOpen.get(box) ?? null;
+      if (!held && !lastSeen) return null;
+      const st = held?.state() ?? null;
+      if (st?.phase === 'open') lastOpen.set(box, nowIso());
+      const view: HomeSeen = {
+        phase: st?.phase ?? null,
+        route: st?.phase === 'open' ? (st.reach?.route ?? null) : null,
+        lastSeen: lastOpen.get(box) ?? null,
+      };
+      seenCache.set(box, view);
+      return view;
+    },
+    subscribeSeen(listener) {
+      seenListeners.add(listener);
+      return () => {
+        seenListeners.delete(listener);
+      };
+    },
+    look() {
+      for (const entry of read()) {
+        if (entry.state === 'ready' && entry.reach.length > 0) hub.connection(entry.box);
+      }
     },
     async inviteDirect(input) {
       const host = ownLinkHostOf(input.invite.host);
@@ -187,10 +239,13 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       return joinCodeOf(await options.identity.get());
     },
     remember: (box) => own.put(box),
+    rename: (box, name) => own.rename(box, name),
     forget(box) {
       own.remove(box);
       const connection = connections.get(box);
       connections.delete(box);
+      lastOpen.delete(box);
+      seenCache.delete(box);
       changed();
       // This browser's messages from it stop first, while the session is still up.
       const session = connection?.session() ?? null;

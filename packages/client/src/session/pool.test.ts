@@ -802,9 +802,6 @@ describe('createSessionPool', () => {
     expect(ownerV2.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
     expect(memberV2.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
     expect(ownerV1.invoked.some((x) => x.op === 'homeBox.call')).toBe(false);
-    expect(pool.snapshotOf('owner-v2')?.homeBoxes).toBeNull();
-    expect(pool.snapshotOf('member-v2')?.homeBoxes).toBeNull();
-    expect(pool.snapshotOf('owner-v1')?.homeBoxes).toBeNull();
     expect(boxesCalls).toBe(0);
     pool.close();
   });

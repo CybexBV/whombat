@@ -13,7 +13,7 @@
  */
 
 import { createClient } from '@whombat/client';
-import { homeBoxOfPath, homeBoxPath } from '@whombat/client/home-box-app';
+import { homeBoxName, homeBoxOfPath, homeBoxPath } from '@whombat/client/home-box-app';
 import {
   type ApplianceRegistry,
   fingerprintOf,
@@ -70,6 +70,7 @@ import {
   createManagedWebPush,
   hasSavedBoxPush,
   localPushStore,
+  type PushBoxName,
   readPushTap,
   readSavedPushSync,
   registerBoxLinkWebPush,
@@ -77,6 +78,7 @@ import {
   syncPushWhombatNames,
 } from '../../managed/webPush';
 import { HomeOnlyApp } from '../homeBoxApp/HomeOnlyApp';
+import { readHomePushes } from '../homeBoxApp/homeNotify';
 import { createHomeBoxHub, type HomeBoxHub } from '../homeBoxApp/hub';
 import { webHubBasics } from '../homeBoxApp/webHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
@@ -195,6 +197,18 @@ function initialSelectionFromUrl(
     return { kind: 'box', device: appliances[0].device };
   }
   return { kind: 'all' };
+}
+
+/** The homes whose pushes this browser takes, by the id control knows each by, with their names. */
+function pushHomeNames(hub: HomeBoxHub | null): PushBoxName[] {
+  if (!hub) return [];
+  const saved = readHomePushes();
+  return hub.entries().flatMap((e) => {
+    const push = saved[e.box];
+    return push?.device
+      ? [{ device: push.device, name: homeBoxName(e), home: true, endpoint: push.endpoint }]
+      : [];
+  });
 }
 
 function pushSelectionUrl(next: RailSelection, targetPath?: string): void {
@@ -681,6 +695,8 @@ export function UnifiedApp({
   );
   const pushSnapshotsRef = useRef(displaySnapshots);
   pushSnapshotsRef.current = displaySnapshots;
+  // The person's homes, so their pushes are named too (the hub is made further down, once).
+  const homeBoxesRef = useRef<HomeBoxHub | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `pushKey` stands for the snapshots' parts read here.
   useEffect(() => {
     if (pushSnapshotsRef.current.length === 0) return;
@@ -688,10 +704,10 @@ export function UnifiedApp({
       const saved = readSavedPushSync();
       if (!saved?.address) return;
       const boxes = pushSnapshotsRef.current;
-      syncPushWhombatNames(
-        saved.address,
-        boxes.map((b) => ({ device: b.device, name: b.name, look: b.assistantLook ?? null })),
-      );
+      syncPushWhombatNames(saved.address, [
+        ...boxes.map((b) => ({ device: b.device, name: b.name, look: b.assistantLook ?? null })),
+        ...pushHomeNames(homeBoxesRef.current),
+      ]);
       if (!pool || !saved.handle) return;
       const boxLink = !env.control && saved.handle === BOX_LINK_PUSH_HANDLE;
       if (!env.control && !boxLink) return;
@@ -904,6 +920,28 @@ export function UnifiedApp({
       },
     });
   }, []);
+  homeBoxesRef.current = homeBoxes;
+  // A home joined or forgotten changes which boxes the browser's notifications name (the hub also says when only a
+  // Whombat's count changed: those are told above, once their names change).
+  useEffect(() => {
+    let told = JSON.stringify(pushHomeNames(homeBoxes));
+    return homeBoxes.subscribe(() => {
+      const homes = pushHomeNames(homeBoxes);
+      const key = JSON.stringify(homes);
+      if (key === told) return;
+      told = key;
+      const saved = readSavedPushSync();
+      if (!saved?.address) return;
+      syncPushWhombatNames(saved.address, [
+        ...pushSnapshotsRef.current.map((b) => ({
+          device: b.device,
+          name: b.name,
+          look: b.assistantLook ?? null,
+        })),
+        ...homes,
+      ]);
+    });
+  }, [homeBoxes]);
 
   // All Whombats and focused Whombat views share one isolated per-session AppServices + ScopeGuard bundle so
   // switching between Whombats or All Whombats never re-handshakes or drops warm in-memory caches while keeping

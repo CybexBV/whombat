@@ -2,7 +2,7 @@ import { HOME_BOX } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
 import { homeSince } from '../homeBox/when';
-import { homeBoxFrame, manageHomeRows } from './menu';
+import { homeBoxOpens } from './menu';
 import {
   homeBoxHandleOf,
   homeBoxOwnHost,
@@ -26,7 +26,7 @@ const known: OwnHomeBox = {
   joined: '2026-12-09T10:00:00+01:00',
 };
 const entryOf = (own: OwnHomeBox): HomeBoxEntry => {
-  const [entry] = homeBoxEntries({ whombats: [], own: [own], app: 'web' });
+  const [entry] = homeBoxEntries({ own: [own], app: 'web' });
   if (!entry) throw new Error('no entry');
   return entry;
 };
@@ -135,28 +135,9 @@ describe('invites and frames', () => {
     expect(inviteWithHost(invite, null)).toEqual(invite);
   });
 
-  it('frames a Home box on its own pages even when the person has Whombats, never inside one', () => {
+  it('opens a Home box on its own pages while a way may reach it, and not when none does', () => {
     const entry = entryOf({ ...known, ownLink: true, host: 'linden.whombat.app' });
-    expect(homeBoxFrame(entry, 'dev_office', ['dev_home', 'dev_office'])).toEqual({ kind: 'home' });
-    expect(homeBoxFrame(entry, null, ['dev_home', 'dev_office'])).toEqual({ kind: 'home' });
-    expect(homeBoxFrame(entryOf(known), 'dev_office', ['dev_office'])).toBeNull();
-  });
-
-  it('gives a Home box its own frame when the person has no Whombat, and none when nothing reaches it', () => {
-    const entry = entryOf({ ...known, ownLink: true, host: 'linden.whombat.app' });
-    expect(homeBoxFrame(entry, null, [])).toEqual({ kind: 'home' });
-    expect(homeBoxFrame(entry, 'dev_gone', [])).toEqual({ kind: 'home' });
-    expect(homeBoxFrame(entryOf(known), null, [])).toBeNull();
-    const rows = manageHomeRows({
-      whombats: [],
-      own: [{ ...known, ownLink: true, host: 'linden.whombat.app' }],
-      app: 'web',
-      prefer: null,
-    });
-    expect(rows[0]).toMatchObject({ box: HOME_BOX.key, opens: true, openIn: null, reach: 'own_link' });
-    expect(manageHomeRows({ whombats: [], own: [known], app: 'web', prefer: null })[0]).toMatchObject({
-      opens: false,
-      openIn: null,
-    });
+    expect(homeBoxOpens(entry)).toBe(true);
+    expect(homeBoxOpens(entryOf(known))).toBe(false);
   });
 });

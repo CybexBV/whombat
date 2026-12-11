@@ -33,7 +33,6 @@ import {
   passkeyCopy,
   passkeyErrorOf,
   pinnedRecord,
-  recoverAppliance,
   type SetupLink,
   screenSignedInRecord,
   screenSignInPeer,
@@ -42,7 +41,6 @@ import {
 } from '@whombat/client/managed';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
 import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
-import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
@@ -106,13 +104,16 @@ import {
 import { documentTextFile } from './expoStores';
 import { HomeOnlyPages } from './HomeOnlyPages';
 import { signedInHomeLink, useSignedOutHomeLinks } from './homeLinkOpen';
+import { lastHomeStart, useOnlyHomesStart } from './homeStart';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
+import { keepPhoneLastBoxIn, notePhoneLastBox, readPhoneLastBox } from './lastBox';
 import { AccountWhombats, type JoinedWays, JoinedWhombats } from './ManageWhombats';
 import { unlockInSignedInAccount } from './MobilePersonalSignIn';
 import { MobileMigrationRoute } from './migration/MobileMigrationRoute';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { type PhoneFrame, PhoneFrameContext } from './phoneFrame';
 import { wipeForAnotherAccount } from './phoneParts';
 import { accountPasskeyNext, type OpenPersonalEnroll, phonePasskeySignIn } from './phonePasskeySignIn';
 import {
@@ -124,20 +125,17 @@ import {
   redeemPhoneToken,
   runPhoneHandoff,
 } from './phoneSignIn';
+import { documentKitPicker, RecoverFlow } from './RecoverFlow';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
 import {
   CreateOrgScreen,
   DeleteAccountScreen,
   GateScreen,
-  type IdentityStop,
   IdentityStopScreen,
-  type KitInput,
-  type KitPicker,
   type KitSaver,
   PairScreen,
   PasskeyProgressScreen,
   PasskeyStopScreen,
-  RecoverScreen,
   RecoveryKitScreen,
   SetupScreen,
   SignInScreen,
@@ -336,10 +334,15 @@ export function ManagedApp() {
    * Community Whombats this phone joined with a link (AP-5471): no cloud account, so a registry of their own. The last
    * one used opens at start, before control answers (it has nothing to say about them).
    */
-  const communityRegistry = useMemo(() => createRegistry(COMMUNITY_REGISTRY, storage()), []);
+  const communityRegistry = useMemo(() => {
+    keepPhoneLastBoxIn(storage());
+    return createRegistry(COMMUNITY_REGISTRY, storage());
+  }, []);
   const [community, setCommunity] = useState<CommunityRoute | null>(() => {
     const last = communityRegistry.lastUsed();
-    return last && communityRegistry.get(last)?.enrolled ? { name: 'open' } : null;
+    return last && communityRegistry.get(last)?.enrolled && readPhoneLastBox()?.kind !== 'home'
+      ? { name: 'open' }
+      : null;
   });
   // The session kept from the last run first (AP-921), while control is asked. `unreachable`: control didn't answer at
   // start and nothing was kept — the saved sign-in stays; this is not a sign-out.
@@ -353,8 +356,8 @@ export function ManagedApp() {
   const [manageJoined, setManageJoined] = useState(false);
   // The demo world from the first screen (look-around.md); Leave comes back here.
   const [lookAround, setLookAround] = useState(false);
-  /** The Home-only pages without an account: a Whombat Home this phone adds or joined itself. */
-  const [homes, setHomes] = useState<HomeOnlyStart | null>(null);
+  /** The Home-only pages without an account: a Whombat Home this phone adds or joined itself; the one used last at start. */
+  const [homes, setHomes] = useState<HomeOnlyStart | null>(() => lastHomeStart());
   const [verifying, setVerifying] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const taps = useMemo(() => createPushTaps(), []);
@@ -580,6 +583,27 @@ export function ManagedApp() {
     setCloud(null);
   }, [env, start]);
 
+  // What is the person's, for the Account screen and a home's Settings, wherever they open.
+  const account = cloud && typeof cloud === 'object' ? cloud.account : null;
+  const frame = useMemo<PhoneFrame>(
+    () => ({
+      account: account ? { email: account.email, control: env.control, signOut: () => void signOut() } : null,
+      onSignIn: () => {
+        setHomes(null);
+        setCloudSignIn(true);
+      },
+    }),
+    [account, env, signOut],
+  );
+  useEffect(() => {
+    if (community?.name === 'open') notePhoneLastBox(null);
+  }, [community?.name]);
+  // Signed out with only homes: the first one, once per run.
+  const onlyHomes = !homes && !community && !communityRegistry.list().some((a) => a.enrolled);
+  useOnlyHomesStart(cloud !== 'loading', cloud === null && onlyHomes, (box) =>
+    setHomes((now) => now ?? { screen: 'box', box }),
+  );
+
   // Set up again after this phone was removed (AP-39): the revoked key is discarded and a new one made.
   const rekey = useCallback(async () => {
     setKey(await replaceEndpointKey());
@@ -769,7 +793,11 @@ export function ManagedApp() {
     );
   // A Whombat Home needs no Whombat and no account: its pages, from the first screen, the joined list or a link.
   if (!cloud && homes)
-    return <HomeOnlyPages start={homes} control={null} name={null} onBack={() => setHomes(null)} />;
+    return (
+      <PhoneFrameContext.Provider value={frame}>
+        <HomeOnlyPages start={homes} control={null} name={null} onBack={() => setHomes(null)} />
+      </PhoneFrameContext.Provider>
+    );
   // A new install starts with “Join a Whombat” (LNK-44): no cloud sign-in is needed to use one. A phone signed in
   // through the cloud kept its session and never sees this; signing in that way stays one tap away.
   if (!cloud && !cloudSignIn && lookAround) return <LookAround onLeave={() => setLookAround(false)} />;
@@ -821,33 +849,35 @@ export function ManagedApp() {
       />
     );
   return (
-    <SignedIn
-      // Another account or a new key (set up again) starts afresh (its first route comes from the registry).
-      key={`${cloud.account.accountId}|${key.peerId}|${passkeyEpoch}`}
-      env={env}
-      cloud={cloud}
-      orgId={org.orgId}
-      keyPair={key}
-      taps={taps}
-      tapped={tapped.count}
-      tappedFrom={tapped.from}
-      signOut={() => void signOut()}
-      addSignOutTask={addSignOutTask}
-      rekey={rekey}
-      linkIn={linkIn}
-      onLinkTaken={() => setLinkIn(null)}
-      links={links}
-      handoff={handoff}
-      onHandoffTaken={() => setHandoff(null)}
-      onPhoneLink={startPhone}
-      onCommunity={setCommunity}
-      joined={joined}
-      note={passkeyNote}
-      onNoteSeen={() => setPasskeyNote(null)}
-      homes={homes}
-      onHomesTaken={() => setHomes(null)}
-      {...(PASSKEYS && { onPasskey: yourPasskey.run })}
-    />
+    <PhoneFrameContext.Provider value={frame}>
+      <SignedIn
+        // Another account or a new key (set up again) starts afresh (its first route comes from the registry).
+        key={`${cloud.account.accountId}|${key.peerId}|${passkeyEpoch}`}
+        env={env}
+        cloud={cloud}
+        orgId={org.orgId}
+        keyPair={key}
+        taps={taps}
+        tapped={tapped.count}
+        tappedFrom={tapped.from}
+        signOut={() => void signOut()}
+        addSignOutTask={addSignOutTask}
+        rekey={rekey}
+        linkIn={linkIn}
+        onLinkTaken={() => setLinkIn(null)}
+        links={links}
+        handoff={handoff}
+        onHandoffTaken={() => setHandoff(null)}
+        onPhoneLink={startPhone}
+        onCommunity={setCommunity}
+        joined={joined}
+        note={passkeyNote}
+        onNoteSeen={() => setPasskeyNote(null)}
+        homes={homes}
+        onHomesTaken={() => setHomes(null)}
+        {...(PASSKEYS && { onPasskey: yourPasskey.run })}
+      />
+    </PhoneFrameContext.Provider>
   );
 }
 
@@ -918,12 +948,23 @@ function SignedIn({
     if (handoff) return { name: 'phone', handoff };
     const pending = pendingRoute.take();
     if (pending) return pending;
+    const home = lastHomeStart();
+    if (home) return { name: 'homes', start: home };
     const last = registry.lastUsed();
     const known = last ? registry.get(last) : undefined;
     if (!known) return { name: 'appliances' };
     return known.enrolled ? { name: 'open' } : { name: 'pair', device: known.device };
   });
   const [, bump] = useState(0);
+  // A Whombat opening is the box used last; someone with only homes starts in theirs, once the phone's list is read.
+  useEffect(() => {
+    if (route.name === 'open') notePhoneLastBox(null);
+  }, [route.name]);
+  const [firstRoute] = useState(route);
+  const onlyHomes = firstRoute.name === 'appliances' && !registry.list().some((a) => a.enrolled);
+  useOnlyHomesStart(true, onlyHomes, (box) =>
+    setRoute((now) => (now === firstRoute ? { name: 'homes', start: { screen: 'box', box } } : now)),
+  );
 
   // Why the list opened in place of a Whombat (AP-696): shown until the list is left.
   const [gone, setGone] = useState<{ device: string; reason: GoneReason; name: string | null } | null>(null);
@@ -2024,121 +2065,5 @@ function LinkTrustFlow({
     <Screen>
       <Loading />
     </Screen>
-  );
-}
-
-/** The saved kit through the system's document picker (Files, a drive…), read as text (AP-41). */
-const documentKitPicker: KitPicker = async () => {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: ['text/plain', '*/*'],
-    copyToCacheDirectory: true,
-    multiple: false,
-  });
-  const asset = result.canceled ? null : result.assets[0];
-  if (!asset) return null;
-  const file = new File(asset.uri);
-  try {
-    if ((asset.size ?? 0) > 64 * 1024) return { name: asset.name, text: '' };
-    return { name: asset.name, text: await file.text() };
-  } finally {
-    // The picker's cache copy goes at once; the kit never stays on the phone.
-    try {
-      file.delete();
-    } catch {
-      // already gone
-    }
-  }
-};
-
-/**
- * Recovery with the kit (AP-41, AP-65), with this phone's (new) key. The kit (or the typed key) is checked against this
- * phone's pin and the directory first; only then does an enrollment session open, pinned to the identity this phone
- * had or the kit names. A version 1 kit or a typed key needs a pin already.
- */
-function RecoverFlow({
-  env,
-  orgId,
-  keyPair,
-  device,
-  known,
-  onBack,
-  onForget,
-  onRecovered,
-}: {
-  env: ManagedEnvironment;
-  orgId: string;
-  keyPair: EndpointKey;
-  device: string;
-  known: KnownAppliance | null;
-  onBack: () => void;
-  onForget: () => void;
-  onRecovered: (k: KnownAppliance) => void;
-}) {
-  const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
-
-  const entry = useDirectoryEntry(env, orgId, device);
-  const [stop, setStop] = useState<IdentityStop | null>(null);
-  if (entry === null)
-    return (
-      <Screen>
-        <Loading />
-      </Screen>
-    );
-  // Not this organization's, or retired (AP-696): no kit lets a phone in there.
-  if (entry === 'missing' || entry === 'unreachable' || isRetired(entry))
-    return (
-      <GateScreen
-        title={managedCopyHere.recover.title}
-        text={
-          typeof entry === 'object' ? goneNotice('retired', entry.name) : managedCopyHere.recover.notInOrg
-        }
-        actions={
-          <Button label={managedCopyHere.connection.back} variant="secondary" size="lg" onPress={onBack} />
-        }
-      />
-    );
-  const shown = stop ?? (known && known.peerId !== entry.contentPeerId ? 'changed' : null);
-  if (shown)
-    return (
-      <IdentityStopScreen
-        stop={shown}
-        onBack={onBack}
-        {...(known && shown === 'changed' ? { onForget } : {})}
-      />
-    );
-
-  const submit = async (input: KitInput): Promise<string | null> => {
-    const result = await recoverAppliance({
-      device,
-      orgId,
-      known,
-      name: entry.name,
-      directoryPeerId: entry.contentPeerId,
-      namedPeerId: input.kit?.appliancePeerId ?? null,
-      secretKeyHex: input.secretKeyHex,
-      accountId: input.accountId,
-      endpointPeerId: keyPair.peerId,
-      endpoint: { label: phoneLabel(rawLocale), platform: PHONE_PLATFORM },
-      openSession: (peerId) => openEnrollSession(env, keyPair, { orgId, device, peerId }),
-    });
-    if (result.kind === 'changed' || result.kind === 'mismatch') {
-      setStop(result.kind === 'changed' ? 'changed' : 'kit');
-      return null;
-    }
-    if (result.kind === 'missing')
-      return input.kit ? managedCopyHere.recover.oldKit : managedCopyHere.recover.typedUnknown;
-    if (result.kind === 'error') return managedCopyHere.recover.errors[result.error];
-    if (result.kind === 'recovered') onRecovered(result.known);
-    return null;
-  };
-  return (
-    <RecoverScreen
-      device={device}
-      knownAccountId={known?.accountId ?? null}
-      pickKit={documentKitPicker}
-      onSubmit={submit}
-      onBack={onBack}
-    />
   );
 }

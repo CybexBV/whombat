@@ -43,15 +43,30 @@ device is lost, and the person's own profile.
 - The apps: the unified web app at app.whombat.com and the Android and iPhone apps. Every Whombat opens inside
   app.whombat.com through its own end-to-end encrypted connection (each box's `<name>.whombat.app` address redirects
   back to app.whombat.com, keeping an emergency direct option).
-- Several Whombats: the name at the top of the sidebar opens the name menu. “All Whombats” shows every Whombat's
-  Chat and Inbox together; then each Whombat with what waits there; then “Add a Whombat” and “Manage your Whombats”.
-  Each Whombat can have a purpose and a colour, so it stands out.
-- Manage your Whombats (app.whombat.com/whombats, and the same page in the phone app) lists every Whombat of the
-  person: Open (or Unlock in-app if this browser isn't signed in yet) and Settings on each, and ⋯ for Rename and Purpose
-  and colour (owners), Open box’s own page (emergency fallback), Forget on this browser (or phone), and Remove from
-  Whombat Link. “Add a Whombat” under the list takes the code on the new one's screen right inside app.whombat.com.
-  Under it, “Your homes” lists their Whombat Home boxes, each with Open, and ⋯ with Remove: their Whombats stop carrying
-  it and the browser or phone forgets it, also when the Home box is off or gone. They stay on the Home box.
+- Several boxes (Whombats and Whombat Homes, “homes”): the name at the top of the sidebar (on the phone, the name
+  button at the top, also on a home's pages) opens the name menu: “All Whombats” (with two or more Whombats), then
+  Your Whombats and Your homes, each with what waits there, then “Add a box”, “Manage your boxes” (“Manage your
+  Whombats” with Whombats only) and Account & billing. A count beside the name adds up what waits on the other boxes.
+  A home's line says what the app just saw: Online, On your home network, Only on your home network (its own Link is
+  off, so a browser can't reach it), or Can't reach it · last seen. Each Whombat can have a purpose and a colour; any
+  box can be renamed by its owner (a home also by its admins).
+- All Whombats shows every Whombat's Chat, Inbox, Automations and Search together (Search on the phone too), each row
+  naming its Whombat. Its Inbox also shows a home's problems, one row each: devices that need a look, people waiting
+  to join (the owner's), control that's paused; a tap opens that home. A home's backup and update problems come as
+  that home's own notifications instead.
+- Manage your boxes (app.whombat.com/whombats, and the same page in the phone app) lists Your Whombats and Your homes.
+  A Whombat: Open (or Unlock) and Settings, its backups (“Backed up today 03:12”, “Backups failing”) and “Update
+  waiting”, and ⋯ for Rename and Purpose and colour (owners), its own page (emergency), Forget on this browser (or
+  phone) and Remove from Whombat Link. A home: Settings and Open, “2 devices need a look” when any do, and ⋯ for Rename
+  (owners and admins), Forget on this browser/phone and Remove from Whombat Link (then no device reaches it from away).
+  “Add a box” takes the code on the new box's screen, a Whombat or a home alike, and says what one more box adds to
+  the Link price before the person confirms (not on an iPhone).
+- The account page (app.whombat.com/account; the phone's Settings → Account) holds what is the person's: their email,
+  Whombat Link and Link Backup, and Your passkey (set up, add or remove the one passkey that opens all their boxes;
+  each box's Settings has a row that opens it there). Inside a home, the name at the bottom (web) or Settings → You
+  (phone) has theme, language, the account and Sign out.
+- The apps open where the person was last: All Whombats with two or more Whombats, otherwise the box used last; a
+  person with only homes lands in their home.
 - Profile (`you.profile`): name, title and photo, seen by everyone here. Look and language (`you.look`): theme
   (light, dark or auto) and language (English or Dutch), which the app, you, notifications and emails use. Their time
   zone sets the times they see, else this Whombat's.

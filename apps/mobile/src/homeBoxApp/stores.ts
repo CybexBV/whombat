@@ -11,6 +11,7 @@ import {
   type OwnHomeBoxStore,
   readOwnHomeBoxes,
   withOwnHomeBox,
+  withOwnHomeBoxName,
   writeOwnHomeBoxes,
 } from '@whombat/client/home-box-app';
 import {
@@ -128,6 +129,12 @@ export function secretOwnHomeBoxStore(store: SecretStore): OwnHomeBoxStore & { r
     list: () => list,
     put(box) {
       apply((boxes) => withOwnHomeBox(boxes, box));
+    },
+    rename(box, name) {
+      apply((boxes) => {
+        const next = withOwnHomeBoxName(boxes, box, name);
+        return next === boxes ? boxes : [...next];
+      });
     },
     remove(box) {
       apply((boxes) => {

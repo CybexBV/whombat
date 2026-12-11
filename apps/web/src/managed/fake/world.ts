@@ -169,7 +169,7 @@ import type { ConnectTarget } from '../connect';
 import { createFakeAi, FAKE_AI_OPS, type FakeAi, type FakeAiSnapshot, sessionAnswer } from './ai';
 import { createFakeCollabHub } from './collab';
 import { createFakeConsoles } from './console';
-import { createFakeWorldHome } from './homeBox';
+import { createFakeWorldHome, FAKE_WORLD_HOME_DEVICE, FAKE_WORLD_HOME_LABEL } from './homeBox';
 import {
   backupEligible,
   clientData,
@@ -578,7 +578,15 @@ interface FakeLink {
   plan: LinkAccount['plan'];
   boxes: LinkedBox[];
   /** Codes boxes show (`link.begin`): the box's device and name, when it ends, used or not. */
-  codes: { code: string; device: string; name: string | null; expiresAt: number; used: boolean }[];
+  codes: {
+    code: string;
+    device: string;
+    name: string | null;
+    expiresAt: number;
+    used: boolean;
+    /** The fake world's Home box's code; a Whombat's without it. */
+    kind?: 'homebox';
+  }[];
   /** The account's Link org exists (made by the first confirm): the session lists it. */
   org: boolean;
   /** Checkout opened (by the month or the year, with a typed code): Stripe's webhook arrives `lagMs` later. */
@@ -1113,8 +1121,8 @@ export interface FakeFaults {
   billing(patch: Partial<FakeBilling>): void;
   /** The account already has an organization from before Whombat Link (the e2e journeys' starting point). */
   existingOrg(name?: string): void;
-  /** A box turns Whombat Link on (`link.begin`): the code its screen shows. */
-  linkCode(name?: string | null): string;
+  /** A box turns Whombat Link on (`link.begin`): the code its screen shows (`homebox`: the fake world's Home box). */
+  linkCode(name?: string | null, kind?: 'whombat' | 'homebox'): string;
   /** Change the account's Link plan (as Stripe, the trial job or an operator would), its earlier price too. */
   linkPlan(patch: Partial<LinkAccount['plan']> & { manual?: boolean }): void;
   /** Change the account's Link Backup (as control would): its state, delete date and spaces, a gone box's too. */
@@ -3874,7 +3882,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
     // says the discount (null: none).
     return structuredClone({
       plan: { cardOnFile: l.card === true, discount: null, ...l.plan },
-      boxes: l.boxes,
+      boxes: l.boxes.map((b) => (b.kind === 'homebox' ? home.linked(b) : b)),
     });
   };
   /**
@@ -4387,6 +4395,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         name: c.name,
         expiresAt: c.expiresAt,
         linked: c.used,
+        ...(c.kind && { kind: c.kind }),
         trial: !linkRuns(l) && l.plan.trialAvailable,
         termsVersion: SUBSCRIPTION_TERMS_VERSION,
         chooseName: !c.used,
@@ -4446,9 +4455,13 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           label: null,
           host: null,
           lastSeenAt: nowS(),
+          ...(c.kind && { kind: c.kind }),
         };
+        // The Home box's own address is the one its own Link answers at.
+        if (c.kind === 'homebox') l.wanted = { ...l.wanted, [c.device]: FAKE_WORLD_HOME_LABEL };
         l.boxes.unshift(box);
         if (linkRuns(l)) linkOn(box);
+        if (c.kind === 'homebox') home.linkOn();
         c.used = true;
         l.org = true;
       }
@@ -5256,7 +5269,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         state.billing ??= newBilling(null);
         save();
       },
-      linkCode(name = null) {
+      linkCode(name = null, kind = 'whombat') {
         const l = linkNow();
         const letters = () =>
           Array.from({ length: 4 }, () => LINK_LETTERS[Math.floor(Math.random() * LINK_LETTERS.length)]).join(
@@ -5265,10 +5278,11 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         const code = `${letters()}-${letters()}`;
         l.codes.push({
           code,
-          device: `dev_${hex(4).toUpperCase()}`,
+          device: kind === 'homebox' ? FAKE_WORLD_HOME_DEVICE : `dev_${hex(4).toUpperCase()}`,
           name,
           expiresAt: nowS() + 900,
           used: false,
+          ...(kind === 'homebox' && { kind }),
         });
         save();
         return code;

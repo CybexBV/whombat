@@ -35,6 +35,11 @@ class WhombatLiveModule : Module() {
       LiveLocale.set(context, locale)
     }
 
+    /** The person's boxes by the code their pushes carry, for the box's name before a preview's title. */
+    Function("setPushNames") { namesJson: String ->
+      PushNames.save(context, namesJson)
+    }
+
     /** Tone colors from `@whombat/tokens`, kept for pushes that arrive while the app is closed. */
     Function("configure") { colorsJson: String ->
       LiveColors.save(context, colorsJson)

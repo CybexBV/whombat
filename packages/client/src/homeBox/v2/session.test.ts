@@ -2,11 +2,10 @@
  * Client-side Home API 2 tests (`@whombat/client/home-box/v2`):
  * - `openWhombatTunnelPipe` over an `ApplianceSession` (tunnel open, topic subscription, pipelined 32 KiB chunks,
  *   in-order sealed delivery, session disconnect teardown, topic denial).
- * - `openHomeAppSession` & `openHomeAppSessionOverPipe`: route failover (`home_network` -> `whombat` -> `own_link`),
+ * - `openHomeAppSession` & `openHomeAppSessionOverPipe`: route failover (`home_network` -> `own_link`),
  *   sealed call/result, `live` delivery + `read_again` (`gap`), unknown live kind skipped, `bye` close, `app_refused`.
  * - `joinHomeBoxOverPipe` & `joinHomeBoxByInviteOverPipe`: pure-JS CPace against a real Noise XX responder.
- * - `whombatLinksFromPool` & `SessionPool` per-person Home link list (owners fetch `boxes` on >= HOME_V2_MINOR;
- *   members never fetch another person's Whombat links).
+ * - `whombatSpeaksHomeV2` and the link file's examples.
  */
 import {
   AppFrame,
@@ -19,7 +18,6 @@ import {
   homePasskeyEndpointMessage,
   homeTunnelTopic,
   JoinFrame,
-  LinkedBox,
   type PeerIdString,
   type TunnelClosedWhy,
   type TunnelId,
@@ -50,7 +48,6 @@ import {
   openHomeAppSessionOverPipe,
   openWhombatTunnelPipe,
   pipeByteStream,
-  whombatLinksFromPool,
   whombatSpeaksHomeV2,
 } from './index';
 
@@ -352,7 +349,7 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
       appVersion: '3.270.0',
       reach: [
         { route: 'home_network', address: '10.100.20.40', handle: HOME_BOX.handle },
-        { route: 'whombat', device: 'wb_home' },
+        { route: 'own_link', host: 'linden.example.com' },
       ],
       openRoute: async (_box, reach) => {
         tried.push(reach.route);
@@ -361,7 +358,7 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
       },
     });
 
-    expect(tried).toEqual(['home_network', 'whombat']);
+    expect(tried).toEqual(['home_network', 'own_link']);
     expect(session.state()).toMatchObject({
       state: 'open',
       route: 'whombat',
@@ -449,35 +446,11 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
     });
   });
 
-  it('maps SessionPool snapshots to per-person WhombatLinks (owners only) and checks HOME_V2_MINOR', () => {
+  it('checks HOME_V2_MINOR', () => {
     expect(whombatSpeaksHomeV2({ major: 5, minor: HOME_V2_MINOR })).toBe(true);
     expect(whombatSpeaksHomeV2({ major: 5, minor: HOME_V2_MINOR - 1 })).toBe(false);
     expect(whombatSpeaksHomeV2(null)).toBe(false);
 
-    const linked = LinkedBox.parse(CALL_EXAMPLES.boxes.output.boxes[0]);
-    const links = whombatLinksFromPool([
-      { device: 'wb_owner', name: 'Home Whombat', status: 'open', viewerRole: 'owner', homeBoxes: [linked] },
-      {
-        device: 'wb_member',
-        name: 'Partner Whombat',
-        status: 'open',
-        viewerRole: 'member',
-        homeBoxes: [linked],
-      },
-      {
-        device: 'wb_offline',
-        name: 'Office Whombat',
-        status: 'offline',
-        viewerRole: 'owner',
-        homeBoxes: [linked],
-      },
-    ]);
-    expect(links).toEqual([
-      { device: 'wb_owner', name: 'Home Whombat', online: true, boxes: [linked] },
-      // Member snapshots never expose another person's Whombat links.
-      { device: 'wb_member', name: 'Partner Whombat', online: true, boxes: null },
-      { device: 'wb_offline', name: 'Office Whombat', online: false, boxes: [linked] },
-    ]);
     expect(LINK_FILE_EXAMPLES.teoHome.v).toBe(1);
     expect(HOME_LETTERS_PROLOGUE).toBe('whombat-home-pair/1');
   });
@@ -675,8 +648,8 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
   it('does not let a superseded open attempt overwrite the winning attempt reach in createHomeConnection', async () => {
     const boxId = await generateIdentity();
     const appId = await generateIdentity();
-    const reachA = { route: 'whombat' as const, device: 'wb_old' };
-    const reachB = { route: 'whombat' as const, device: 'wb_new' };
+    const reachA = { route: 'own_link' as const, host: 'old.example.com' };
+    const reachB = { route: 'own_link' as const, host: 'new.example.com' };
 
     let resolveOldRoute!: (pipe: HomeSealedPipe) => void;
     let attemptNum = 0;

@@ -1,8 +1,8 @@
 /**
  * Unified Search across All Whombats (`/all/search`, `⌘K` / `Ctrl+K`): searches chats across every reachable Whombat
- * (merged by timestamp newest-first, since scores aren't comparable across boxes) and combines client-side Things
- * (`servers` and `connections`) from each Whombat's `home.overview` without duplicating Settings or Places. Asking an
- * assistant runs only on one explicitly selected Whombat, never fanned out across the fleet.
+ * and combines client-side Things (`servers` and `connections`) from each Whombat's `home.overview` without duplicating
+ * Settings or Places, put together by `allSearchView` as the phone's does. Asking an assistant runs only on one
+ * explicitly selected Whombat, never fanned out across the fleet.
  */
 
 import { useRouterState } from '@tanstack/react-router';
@@ -11,7 +11,7 @@ import { BrandMark } from '@whombat/brand/react';
 import { appPath } from '@whombat/client';
 import { licenceRefusalText } from '@whombat/client/managed';
 import { useBootstrap, useHomeOverview, useTheAgent } from '@whombat/client/react';
-import { unifiedWords } from '@whombat/client/unified';
+import { allSearchView, askDeviceOf, type BoxSearchRead, unifiedWords } from '@whombat/client/unified';
 import {
   type AgentLook,
   type AnswerAction,
@@ -41,16 +41,11 @@ import { BOX_ATTR, isReady, type ReadyBox, useAllWhombats } from './allContext';
 import unifiedStyles from './unified.module.css';
 import { WhombatTag } from './WhombatMark';
 
-interface BoxSearchState {
-  device: string;
+interface BoxSearchState extends BoxSearchRead<CatalogEntry> {
   agentName: string;
   /** Its agent's look, as its bootstrap says it. */
   look: AgentLook;
   principals: ReadonlyMap<string, Principal>;
-  results: readonly SearchResult[];
-  things: readonly CatalogEntry[];
-  loading: boolean;
-  failed: boolean;
 }
 
 /** Runs debounced search and thing-catalog matching for one reachable Whombat while `/all/search` is open. */
@@ -174,8 +169,13 @@ export function AllSearchScreen() {
   }, []);
 
   // Single-Whombat Ask target: defaults to the user's preferred new-chat Whombat, never fanned out.
-  const [askDevice, setAskDevice] = useState<string>(() => all.newChatBox);
-  const askBox = byDevice.get(askDevice) ?? ready[0] ?? null;
+  const [askDevice, setAskDevice] = useState<string | null>(null);
+  const askAt = askDeviceOf(
+    ready.map((b) => b.device),
+    askDevice,
+    all.newChatBox,
+  );
+  const askBox = (askAt && byDevice.get(askAt)) || null;
   // Each Whombat's agent by its own name and look; its default name only until its Whombat said it.
   const agentNameOf = (b: ReadyBox) => reads.get(b.device)?.agentName || b.assistant || DEFAULT_AGENT_NAME;
   const lookOf = (b: ReadyBox) => reads.get(b.device)?.look ?? b.look ?? DEFAULT_AGENT_LOOK;
@@ -216,45 +216,33 @@ export function AllSearchScreen() {
     [askBox, askAgentName, asking, toast, uiLocale],
   );
 
-  // Merge chat results newest-first across all reachable boxes.
-  const mergedChats = useMemo(() => {
-    const out: { box: ReadyBox; result: SearchResult; author: Principal | undefined; ts: number }[] = [];
-    for (const box of ready) {
-      const st = reads.get(box.device);
-      if (!st) continue;
-      for (const result of st.results) {
-        const parsed = Date.parse(result.createdAt);
-        out.push({
-          box,
-          result,
-          author: st.principals.get(result.authorId),
-          ts: Number.isNaN(parsed) ? 0 : parsed,
-        });
-      }
-    }
-    out.sort((a, b) => b.ts - a.ts);
-    return out;
-  }, [ready, reads]);
-
-  // Merge Things (servers & connections) across all reachable boxes.
-  const mergedThings = useMemo(() => {
-    const out: { box: ReadyBox; entry: CatalogEntry }[] = [];
-    for (const box of ready) {
-      const st = reads.get(box.device);
-      if (!st) continue;
-      for (const entry of st.things) out.push({ box, entry });
-    }
-    return out;
-  }, [ready, reads]);
+  // Chats newest first across the Whombats and their things in the Whombats' order, each with its Whombat.
+  const found = useMemo(
+    () =>
+      allSearchView({
+        q,
+        order: ready.map((b) => b.device),
+        reads,
+        keyOf: (entry: CatalogEntry) => entry.key,
+      }),
+    [q, ready, reads],
+  );
+  const mergedChats = found.chats.flatMap(({ device, result, key }) => {
+    const box = byDevice.get(device);
+    return box ? [{ box, result, key, author: reads.get(device)?.principals.get(result.authorId) }] : [];
+  });
+  const mergedThings = found.things.flatMap(({ device, thing, key }) => {
+    const box = byDevice.get(device);
+    return box ? [{ box, entry: thing, key }] : [];
+  });
 
   const typed = q.trim();
-  const anyLoading = Boolean(typed) && ready.some((b) => reads.get(b.device)?.loading);
-  const unreachable = ready
-    .filter((b) => reads.get(b.device)?.failed)
-    .map((b) => b.name)
+  const anyLoading = Boolean(typed) && found.loading;
+  const unreachable = found.failed
+    .flatMap((device) => byDevice.get(device)?.name ?? [])
     .concat(all.boxes.filter((b) => !isReady(b) && b.status !== 'connecting').map((b) => b.name));
   const note = w.unreachable(unreachable);
-  const total = mergedChats.length + mergedThings.length;
+  const total = found.total;
   const activeAnswer = askedAnswer && askedAnswer.q === typed ? askedAnswer : null;
   const answerBox = activeAnswer ? byDevice.get(activeAnswer.device) : undefined;
 
@@ -388,12 +376,8 @@ export function AllSearchScreen() {
                     {SEARCH_WORDS.groups.chats}
                   </h2>
                   <div className={styles.list}>
-                    {mergedChats.map(({ box, result, author }) => (
-                      <div
-                        key={`${box.device}:${result.id}`}
-                        className={styles.chatRow}
-                        {...{ [BOX_ATTR]: box.device }}
-                      >
+                    {mergedChats.map(({ box, result, author, key }) => (
+                      <div key={key} className={styles.chatRow} {...{ [BOX_ATTR]: box.device }}>
                         {/* The row's author may be that Whombat's agent: its own look. */}
                         <AgentLookProvider value={lookOf(box)}>
                           <SearchResultRow
@@ -419,9 +403,9 @@ export function AllSearchScreen() {
                     {SEARCH_WORDS.groups.things}
                   </h2>
                   <div className={styles.list}>
-                    {mergedThings.map(({ box, entry }) => (
+                    {mergedThings.map(({ box, entry, key }) => (
                       <a
-                        key={`${box.device}:${entry.key}`}
+                        key={key}
                         href={entry.href}
                         className={styles.row}
                         {...{ [BOX_ATTR]: box.device }}

@@ -1,12 +1,13 @@
 /**
  * A Home box of its own against its mock (docs/design-handoff/home-box/index.html), light and dark, 1440×900: the name
  * menu inside a Home box with the frame's foot and People's count, People for the owner (with a Whombat's jobs open)
- * and for a member, Make an invite, Add a box and Add a Whombat Home. The mock draws its own made-up home (Sanne
- * waiting, Burrow HQ and Riverside as Mara's ways in), not fixture mode's, so the pictures can't be diffed pixel by
- * pixel. Instead each screen's parts are found in both and measured: size, place, spacing, type and colour must match.
+ * and for a member, and Make an invite. The mock draws its own made-up home (Sanne waiting, Burrow HQ and Riverside as
+ * Mara's ways in), not fixture mode's, so the pictures can't be diffed pixel by pixel. Instead each screen's parts are
+ * found in both and measured: size, place, spacing, type and colour must match.
  * Left out on purpose: the people's face tones (the app gives each person a tone from their id), and where the
  * frame's foot and a mark's state ring sit, which are the Whombat's own frame's as the app draws them, so moving
- * between a Whombat and a Home box nothing shifts.
+ * between a Whombat and a Home box nothing shifts. Also the mock's Whombat carrying the home in the menu and the
+ * invite's choice of a phone or a Whombat: a Whombat no longer links a home, so the app draws neither.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -146,12 +147,6 @@ for (const theme of THEMES) {
       ],
       ['home name', '.menu .mrow.here b', `${menu} [data-homebox] b`, [...TYPE, 'text']],
       ['home line', '.menu .mrow.here small', `${menu} [data-homebox] small`, [...TYPE, 'text']],
-      [
-        'the Whombat carrying it',
-        '.menu .mrow:has-text("Burrow HQ") small',
-        `${menu} button:has-text("Burrow HQ") small`,
-        [...TYPE, 'text'],
-      ],
       [
         'People count',
         '.side .navRow .badge',
@@ -392,18 +387,6 @@ for (const theme of THEMES) {
       ['dialog line', '.dlg p', '[role="dialog"] h2 + p', [...TYPE, 'line-height', 'text']],
       ['field label', '.dlg .flabel', '[role="dialog"] label', [...TYPE, 'height']],
       ['for', '.dlg .fsel', '[data-home-invite-for]', [...BOX_SIZE, 'font-size', 'font-weight', ...SURFACE]],
-      [
-        'to add',
-        '.dlg .seg',
-        '[role="dialog"] fieldset',
-        [...BOX_SIZE, 'background-color', 'border-top-color'],
-      ],
-      [
-        'to add, picked',
-        '.dlg .seg span.on',
-        '[role="dialog"] fieldset label:has(:checked)',
-        ['height', 'font-size', 'font-weight', 'color', 'background-color'],
-      ],
       ['lasts', '.dlg .fsel[style*="160"]', '[data-home-invite-days]', [...BOX_SIZE, 'font-size']],
       [
         'make the invite',
@@ -418,104 +401,5 @@ for (const theme of THEMES) {
         ['height', 'font-size'],
       ],
     ]);
-  });
-
-  test(`Add a box, then Add a Whombat Home (${theme})`, async ({ page, context }) => {
-    const mock = await context.newPage();
-    await openMock(mock, 'add', theme);
-    await openHomeApp(page, '/', theme);
-    await page.locator('[data-whombat-switcher]').first().click();
-    await page.getByRole('button', { name: 'Add a box' }).click();
-    await page.locator('[data-add-box="choose"]').waitFor();
-    await settle(page);
-    await compare(mock, page, [
-      ...DIALOG,
-      [
-        'a Whombat',
-        '.choice',
-        '[data-add-box-choice="whombat"]',
-        [...BOX_SIZE, 'padding-top', 'padding-left', ...SURFACE],
-      ],
-      [
-        'its mark',
-        '.choice .ci',
-        '[data-add-box-choice="whombat"] > span:first-child',
-        [...BOX_SIZE, 'background-color'],
-      ],
-      ['a Whombat Home', '.choice:nth-child(2)', '[data-add-box-choice="home"]', BOX_SIZE],
-      [
-        'its house',
-        '.choice .ci.home',
-        '[data-add-box-choice="home"] > span:first-child',
-        [...BOX_SIZE, 'background-color', 'color'],
-      ],
-      [
-        'choice title',
-        '.choice b',
-        '[data-add-box-choice] > span:nth-child(2) > span:first-child',
-        [...TYPE, 'text'],
-      ],
-      [
-        'choice line',
-        '.choice small',
-        '[data-add-box-choice] > span:nth-child(2) > span:nth-child(2)',
-        [...TYPE, 'line-height'],
-      ],
-      ['go on', '.choice .go svg', '[data-add-box-choice] > svg', [...BOX_SIZE, 'color', 'left']],
-    ]);
-
-    await openMock(mock, 'add-home', theme);
-    await page.locator('[data-add-box-choice="home"]').click();
-    await page.locator('[data-add-box-found]').waitFor();
-    await settle(page);
-    const letters = 'div:has(> [data-add-box-letters]) > span';
-    await compare(mock, page, [
-      ...DIALOG,
-      ['found', '.dlg .found', '[data-add-box-found]', [...BOX_SIZE, 'padding-left', ...SURFACE]],
-      [
-        'found mark',
-        '.dlg .found .mark',
-        '[data-add-box-found] > span:first-child',
-        [...BOX_SIZE, 'background-color', 'color'],
-      ],
-      ['found where', '.dlg .found b', '[data-add-box-found] b', [...TYPE, 'text']],
-      ['found owner', '.dlg .found small', '[data-add-box-found] small', [...TYPE, 'text']],
-      [
-        'letters label',
-        '.dlg .field:has(.letters) .flabel',
-        'label[for]:has-text("six letters")',
-        [...TYPE, 'text'],
-      ],
-      ['a letter', '.dlg .letter', letters, [...BOX_SIZE, 'font-size', ...SURFACE]],
-      ['the fourth letter', '.dlg .letter.gap', `${letters} >> nth=3`, ['width']],
-      [
-        'note',
-        '.dlg .note',
-        '[role="dialog"] p:has-text("only carries them")',
-        [
-          'padding-top',
-          'padding-left',
-          'font-size',
-          'line-height',
-          'color',
-          'background-color',
-          'border-top-left-radius',
-        ],
-      ],
-      ['invite link', '.dlg .txtbtn', '[data-add-box-invite]', [...TYPE, 'height']],
-      [
-        'join',
-        '.dlg .foot .btn.p',
-        '[role="dialog"] button[type="submit"]',
-        ['height', 'font-size', 'font-weight'],
-      ],
-    ]);
-    // The fourth letter sits a group's gap after the third, as the Home box shows them (KXQ MTR).
-    const gap = async (p: Page, all: string) =>
-      p.locator(all).evaluateAll((els) => {
-        const [c, d] = [els[2]?.getBoundingClientRect(), els[3]?.getBoundingClientRect()];
-        return c && d ? d.left - c.right : -1;
-      });
-    expect.soft(await gap(page, letters)).toBe(await gap(mock, '.dlg .letter'));
   });
 }

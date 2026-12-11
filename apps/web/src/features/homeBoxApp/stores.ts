@@ -10,6 +10,7 @@ import {
   type OwnHomeBoxStore,
   readOwnHomeBoxes,
   withOwnHomeBox,
+  withOwnHomeBoxName,
   writeOwnHomeBoxes,
 } from '@whombat/client/home-box-app';
 import { type EndpointKey, loadOrCreateEndpointKey } from '../../managed/keys';
@@ -115,6 +116,11 @@ export function webOwnHomeBoxes(storage: Storage | null = pageStorage()): OwnHom
   const store: OwnHomeBoxStore = {
     list: () => sync(),
     put: (box) => save(withOwnHomeBox(sync(), box)),
+    rename(box, name) {
+      const cur = sync();
+      const next = withOwnHomeBoxName(cur, box, name);
+      if (next !== cur) save([...next]);
+    },
     remove(box) {
       const cur = sync();
       if (!cur.some((b) => b.box === box)) return;

@@ -220,7 +220,6 @@ describe('own_link pipes (own address & relay)', () => {
   it('falls back from a failing own address to the relay in openHomeOwnLinkPipe and homeRouteOpener', async () => {
     const attempted: string[] = [];
     const opener = homeRouteOpener({
-      whombat: () => null,
       ownLink: {
         resolve: () => ({
           host: 'linden.whombat.app',

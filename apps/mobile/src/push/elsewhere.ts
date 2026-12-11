@@ -1,9 +1,10 @@
 /**
- * What waits on this phone’s other Whombats (docs/app/decisions/whombat-switcher.md): the notifications in the shade that another
- * Whombat sent. Control marks each push with `from`, this phone's code for the Whombat that sent it (`pushFromCode`:
- * the Whombat's id keyed with the phone's push address), so the app knows the open Whombat's code and, for the
- * switcher's rows, each other's. A notification without a code (an older control, a self-hosted push) or read before
- * the phone knows its address counts as the open Whombat's, as every notification did before. Pure.
+ * What waits on this phone’s other boxes (docs/decisions/multi-box.md): the notifications in the shade that another
+ * Whombat or a home sent. Control marks each push with `from`, this phone's code for the box that sent it
+ * (`pushFromCode`: the box's id keyed with the phone's push address), so the app knows the open box's code and, for the
+ * sheet's rows, each other's: a home's by the id the phone saved when it gave the home its token. A notification
+ * without a code (an older control, a self-hosted push) or read before the phone knows its address counts as the open
+ * Whombat's, as every notification did before. Pure.
  */
 import { type ApplianceRegistry, type KnownAppliance, pushFromCode } from '@whombat/client/managed';
 import type { ShadeNotification } from '../../modules/whombat-live';
@@ -44,6 +45,88 @@ export function totalWaiting(waiting: ReadonlyMap<string, Waiting>): number {
   let total = 0;
   for (const w of waiting.values()) total += w.count;
   return total;
+}
+
+/** A home that sends to this phone: its key and the id control knows it by (saved when the phone gave it its token). */
+export interface HomeSender {
+  box: string;
+  device: string;
+}
+
+/** What waits on every box but the open one, each kept apart. */
+export interface ElsewhereCounts {
+  /** The open box's code (null: the phone's push address is unknown, and nothing counts as elsewhere). */
+  here: string | null;
+  /** What waits on a Whombat that isn't open, by its device id. */
+  of(device: string): Waiting | null;
+  /** What waits on a home that isn't open, by its key. */
+  ofHome(box: string): Waiting | null;
+  /** Everything that waits on the other boxes: the rows the button counts, added up. */
+  total: number;
+  /** What waits on the homes alone: All Whombats lists every Whombat's own and counts only these. */
+  homes: number;
+  /** The id control knows a home by, as this phone saved it; null for a home that doesn't send here. */
+  homeDevice(box: string): string | null;
+}
+
+/** Stands for an open box that sends nothing with a code (a home whose own Link is off): every code is another box's. */
+const NO_CODE = '';
+
+/**
+ * What waits where, seen from the open place: a Whombat (`whombat`), or a home's pages (`home`) over the Whombat they
+ * opened from. Inside a home, the Whombat under it is one of the other boxes: what it sent counts too.
+ */
+export function elsewhereCounts(input: {
+  address: string | null;
+  shade: readonly ShadeNotification[];
+  whombat: string | null;
+  home?: string | null;
+  senders: readonly HomeSender[];
+}): ElsewhereCounts {
+  const { address } = input;
+  const homeDevice = (box: string) => input.senders.find((s) => s.box === box)?.device ?? null;
+  if (!address) return { here: null, of: () => null, ofHome: () => null, total: 0, homes: 0, homeDevice };
+  const homeCode = (box: string) => {
+    const sender = input.senders.find((s) => s.box === box);
+    return sender ? pushFromCode(address, sender.device) : null;
+  };
+  const home = input.home ?? null;
+  const here =
+    home !== null
+      ? (homeCode(home) ?? NO_CODE)
+      : input.whombat
+        ? pushFromCode(address, input.whombat)
+        : NO_CODE;
+  const waiting = waitingElsewhere(input.shade, here);
+  const at = (code: string | null) => (code && code !== here ? (waiting.get(code) ?? null) : null);
+  let homes = 0;
+  for (const s of input.senders) homes += at(homeCode(s.box))?.count ?? 0;
+  return {
+    here: here === NO_CODE ? null : here,
+    of: (device) => at(pushFromCode(address, device)),
+    ofHome: (box) => at(homeCode(box)),
+    total: totalWaiting(waiting),
+    homes,
+    homeDevice,
+  };
+}
+
+/**
+ * Which box sent a notification, by its code, for the phone to put the box's name before the title when the person has
+ * more than one box (Android draws them itself, `WhombatLive.setPushNames`). Empty with one box, or before the phone
+ * knows its push address. Names only: nothing leaves the phone.
+ */
+export function pushNamesOf(
+  address: string | null,
+  boxes: readonly { device: string; name: string }[],
+): Record<string, string> {
+  const names: Record<string, string> = {};
+  if (!address || boxes.length < 2) return names;
+  for (const box of boxes) {
+    const name = box.name.trim();
+    if (name) names[pushFromCode(address, box.device)] = name;
+  }
+  return names;
 }
 
 /**

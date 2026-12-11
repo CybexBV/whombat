@@ -13,7 +13,6 @@ import {
   type HomeCallOutput,
   type HomeError,
   homeAnswerOutput,
-  type LinkedBox,
 } from '@whombat/home-api/v2';
 import {
   HOME_HA_OWN_WHOMBATS_MINOR,
@@ -23,8 +22,6 @@ import {
 } from '@whombat/protocol/session';
 import { sessionOps } from '../../session/managed-ops';
 import type { ApplianceSession, CallOptions } from '../../session/types';
-import type { WhombatPoolSnapshot } from '../../unified/types';
-import type { WhombatLinks } from './boxes';
 
 /** The Home API 2 calls answered by a Whombat itself (never forwarded to a Home box for a person). */
 export type WhombatHomeCallName =
@@ -139,18 +136,4 @@ export function whombatHomeApi(
       return parseHomeV2Output(call, answer);
     },
   };
-}
-
-/** Maps a person's multi-Whombat session pool snapshots into `WhombatLinks[]` for `homeBoxEntries`. */
-export function whombatLinksFromPool(
-  snapshots: readonly (Pick<WhombatPoolSnapshot, 'device' | 'name' | 'status' | 'viewerRole'> & {
-    readonly homeBoxes?: readonly LinkedBox[] | null;
-  })[],
-): WhombatLinks[] {
-  return snapshots.map((s) => ({
-    device: s.device,
-    name: s.name,
-    online: s.status === 'open',
-    boxes: s.viewerRole === 'owner' ? (s.homeBoxes ?? null) : null,
-  }));
 }

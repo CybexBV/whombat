@@ -1,10 +1,12 @@
 /**
- * Manage your Whombats' own connections (docs/app/decisions/account-home.md): while the page is open it holds one
- * session to each Whombat this browser is let in to. That is how the page knows a Whombat is online (it only says so
- * when it does), whether the person owns it (renaming and its purpose are the owner's), and how it renames one (the box
- * owns its name and passes it on to its screen and its account). Every session closes when the page goes.
+ * Manage your boxes' own connections to the Whombats (docs/app/decisions/account-home.md): while the page is open it
+ * holds one session to each Whombat this browser is let in to. That is how the page knows a Whombat is online (it only
+ * says so when it does), whether the person owns it (renaming and its purpose are the owner's), what it says of its
+ * backups and updates, and how it renames one (the box owns its name and passes it on to its screen and its account).
+ * Every session closes when the page goes.
  */
 import { ApiError, createClient, myRoleIn } from '@whombat/client';
+import { readWhombatHealth, type WhombatHealth } from '@whombat/client/box-health';
 import type { ApplianceRegistry, KnownAppliance } from '@whombat/client/managed';
 import { type ApplianceSession, createSecureSession } from '@whombat/client/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,6 +21,8 @@ export interface WhombatReach {
   owner: boolean | null;
   /** Its burrow (a box has one): where a new name goes. */
   burrow: string | null;
+  /** What it said of its backups and updates in this session; null until (or unless) it said. */
+  health?: WhombatHealth | null;
 }
 
 /** Why a rename didn't happen: not reachable now, not the owner, or the box refused. */
@@ -49,7 +53,13 @@ export function useManageReach(input: {
     setReach((all) => {
       const was = all[device] ?? { open: false, owner: null, burrow: null };
       const next = { ...was, ...patch };
-      if (was.open === next.open && was.owner === next.owner && was.burrow === next.burrow) return all;
+      if (
+        was.open === next.open &&
+        was.owner === next.owner &&
+        was.burrow === next.burrow &&
+        was.health === next.health
+      )
+        return all;
       return { ...all, [device]: next };
     });
   }, []);
@@ -102,6 +112,11 @@ export function useManageReach(input: {
               asked = false;
             },
           );
+        // Its backups and updates, once per session: an older box or a read that fails says nothing.
+        void readWhombatHealth(session, { deadlineMs: 8_000 }).then(
+          (health) => set(k.device, { health }),
+          () => {},
+        );
       });
       held.set(k.device, {
         session,

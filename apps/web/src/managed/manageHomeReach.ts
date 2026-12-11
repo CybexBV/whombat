@@ -1,0 +1,38 @@
+/**
+ * The web's way to Manage your boxes' own sessions to the person's homes (the shared `useManageHomeReach` holds them
+ * while the page shows): straight at each home's own address through its own Link, since a browser never reaches a home
+ * network, with this browser's own key for Home.
+ */
+import { homeBoxEntries, homeV2Lang } from '@whombat/client/home-box/v2';
+import {
+  createHomeConnection,
+  type HomeConnection,
+  homeRouteOpener,
+  type OwnHomeBox,
+  type PeerIdString,
+} from '@whombat/client/home-box-app';
+import type { HeldHomeSession } from '@whombat/client/managed/react';
+import { webHubBasics } from '../features/homeBoxApp/webHub';
+import { currentLocale } from '../i18n/provider';
+
+export type { HomeReach } from '@whombat/client/managed/react';
+
+/** The person's own sealed session to a home this browser keeps. */
+export function webHomeConnection(home: OwnHomeBox): HomeConnection {
+  const basics = webHubBasics();
+  return createHomeConnection({
+    box: home.box as PeerIdString,
+    reach: () => homeBoxEntries({ own: [home], app: 'web' })[0]?.reach ?? [],
+    openRoute: homeRouteOpener({}),
+    identity: () => basics.identity.get(),
+    appKind: 'browser',
+    appVersion: basics.appVersion,
+    lang: () => homeV2Lang(currentLocale()),
+  });
+}
+
+/** Manage holds its own session to each home: nothing else on the page shares it, so letting go closes it. */
+export function holdWebHome(home: OwnHomeBox): HeldHomeSession {
+  const connection = webHomeConnection(home);
+  return { connection, release: () => connection.close() };
+}

@@ -12,9 +12,12 @@ import { createFakeBackupPlaces } from '@whombat/client/backup-places/fake';
 import type { DeskApi } from '@whombat/client/desk';
 import type { FakeDesk } from '@whombat/client/desk/fake';
 import {
+  createFakeApplianceStatus,
   createFakeBackupLook,
   createFakeSession,
   type FakeHandler,
+  type FakeWhombatHealthScenario,
+  isFakeWhombatHealthScenario,
   restHandler,
   restResources,
 } from '@whombat/client/fake';
@@ -38,7 +41,23 @@ import {
   settleSeeded,
   type WebFixtureOptions,
 } from './fixtureFetch';
-import { fixtureHomeBoxHub, homeBoxesFixturePerson } from './homeBoxAppFixtures';
+import { BOX_HEALTH_FIXTURE_KEY, fixtureHomeBoxHub, homeBoxesFixturePerson } from './homeBoxAppFixtures';
+
+export { BOX_HEALTH_FIXTURE_KEY };
+
+/** Whombat health scenario in fixture mode (`fine` by default; `attention` for failing away copy + update waiting). */
+function boxHealthFixtureScenario(): FakeWhombatHealthScenario {
+  const env = (import.meta.env as Record<string, string | undefined>).VITE_FIXTURE_BOX_HEALTH;
+  if (isFakeWhombatHealthScenario(env)) return env;
+  try {
+    const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(BOX_HEALTH_FIXTURE_KEY);
+    if (isFakeWhombatHealthScenario(stored)) return stored;
+  } catch {
+    // Ignore storage access errors in restricted environments.
+  }
+  return 'fine';
+}
+
 import { homeBoxFixture } from './homeBoxFixtures';
 import { hostMetricsFixture, hostPowerFixture } from './hostFixtures';
 import { type MachineFixture, machineFixture } from './machineFixtures';
@@ -123,12 +142,19 @@ function fixtureSession(
         : { id: 'acc_mara', name: 'Mara Okafor' };
   // Whombat Home (home.md): a made-up Home box on the made-up home network, `waiting` with its letters by default.
   const homeBox = homeBoxFixture(options.homeBox, account.name);
+  // Box health (`appliance.status`): all-fine by default so existing screens stay unchanged; `attention` opts into
+  // a failing away copy and a waiting update.
+  const applianceStatus = createFakeApplianceStatus({ scenario: boxHealthFixtureScenario() });
   const handle: FakeHandler = (op, input, context) => {
     const member = people?.call(op, input);
     if (member) return Promise.resolve(member);
     if (op === 'homeBox.call') return homeBox.call(input);
     return (
-      places.call(op, input) ?? backups.call(op, input) ?? look.call(op, input) ?? rest(op, input, context)
+      places.call(op, input) ??
+      backups.call(op, input) ??
+      look.call(op, input) ??
+      applianceStatus.call(op, input) ??
+      rest(op, input, context)
     );
   };
   const downloads = restResources(fetch, FIXTURE_BASE_URL);

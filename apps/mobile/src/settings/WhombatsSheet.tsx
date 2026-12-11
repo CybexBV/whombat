@@ -1,17 +1,18 @@
 /**
- * The switcher's sheet (docs/app/decisions/whombat-switcher.md, “All Whombats in the phone's own tabs”), opened from the
- * Whombat button in a tab's top row and from Settings. Under YOUR WHOMBATS: All Whombats first (Chat and Inbox of every
- * Whombat in the app's own tabs) with what waits on all of them, then each Whombat with its letter mark, where it
- * stands and what waits there, the open one ticked; then the person's Whombat Home boxes, each once with a house
- * (docs/decisions/home.md) under YOUR HOMES; then Add a box (a Whombat or a Whombat Home) and Manage your Whombats, as the
- * Home box mock's phone sheet draws them. Rows run edge to edge between hairlines, 60dp with 36dp marks, on the raised
- * surface. While a Home box is open, the Whombat that carries it isn't ticked and says its state, never “This
- * Whombat”. While All Whombats is on its pool says each Whombat's state and count; otherwise the
- * directory's words do, the open Whombat's Inbox and the phone's shade count what waits (no session is opened just for
- * a count). Each mark wears its agent's small head, as the phone last saw that agent, so the person sees whose it is.
+ * The sheet of the person's boxes (docs/decisions/multi-box.md, docs/app/decisions/whombat-switcher.md), opened from the
+ * name button in a tab's top row, from Settings and from a home's pages. Under YOUR WHOMBATS: All Whombats first (Chat
+ * and Inbox of every Whombat in the app's own tabs), then each Whombat with its letter mark, where it stands and what
+ * waits there, the open one ticked; then the person's homes, each once with a house under YOUR HOMES, its line from what
+ * the phone just saw of it and what it sent as a count; then Add a box (a Whombat or a home) and Manage (“Manage your
+ * boxes” with both kinds). Rows run edge to edge between hairlines, 60dp with 36dp marks, on the raised surface. While a
+ * home's pages are open, the home is ticked and every Whombat is one of the others, the one under the pages included.
+ * While All Whombats is on its pool says each Whombat's state and count; otherwise the directory's words do, the open
+ * Whombat's Inbox and the phone's shade count what waits (no session is opened just for a count). One model decides
+ * the rows and the counts (`boxMenu`, through `sheetView`). Each mark wears its agent's small head, as the phone last
+ * saw that agent, so the person sees whose it is.
  */
 import { useQuery } from '@tanstack/react-query';
-import { homeSwitchRows } from '@whombat/client/home-box-app';
+import { homeBoxAppWords, homeSwitchRows } from '@whombat/client/home-box-app';
 import { type SwitcherRow, switcherRows } from '@whombat/client/managed';
 import { useWhombat } from '@whombat/client/react';
 import { unifiedWords } from '@whombat/client/unified';
@@ -29,10 +30,10 @@ import { useHomeDevice } from '../homeBoxApp/device';
 import { useHomeBoxes } from '../homeBoxApp/entries';
 import { useHomeBoxScope } from '../homeBoxApp/here';
 import { useOpenHomePages } from '../homeBoxApp/over';
-import { HomeBoxSwitchRows } from '../homeBoxApp/SwitchRows';
+import { HomeBoxSwitchRows, phoneHomeSeen, WaitingPill } from '../homeBoxApp/SwitchRows';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
-import { useElsewhere } from '../push/useElsewhere';
+import { type Elsewhere, sendPushNames, useElsewhere } from '../push/elsewhereStore';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Check, LayoutGrid } from '../ui/icons';
@@ -59,41 +60,60 @@ function useWaitingHere(): number {
   );
 }
 
-export function WhombatsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export interface WhombatsSheetProps {
+  visible: boolean;
+  onClose: () => void;
+  /** The home whose pages are open, when the place under them draws the sheet; else the scope's home, if any. */
+  home?: string | null;
+  /** Closes the home's pages, so a Whombat picked here shows. */
+  back?: () => void;
+}
+
+export function WhombatsSheet({ visible, onClose, home, back }: WhombatsSheetProps) {
   const managed = useManaged();
   const demo = useHomeDevice()?.demo ?? null;
-  if (managed) return <SheetBody visible={visible} onClose={onClose} />;
-  return demo ? <DemoSheetBody visible={visible} onClose={onClose} /> : null;
+  const scoped = useHomeBoxScope()?.box ?? null;
+  const open = home !== undefined ? home : scoped;
+  if (managed) return <SheetBody visible={visible} onClose={onClose} home={open} back={back} />;
+  if (demo) return <DemoSheetBody visible={visible} onClose={onClose} />;
+  return <HomesSheetBody visible={visible} onClose={onClose} home={open} />;
 }
 
 /**
- * The person's Home boxes after their Whombats, each once (docs/decisions/home.md): a tap opens one on its own pages
- * over the Whombat, once the sheet is down. And Add a box, a Whombat or a Whombat Home.
+ * The person's homes and what opens them: a tap opens a home's own pages over this place, once the sheet is down; Add
+ * a box offers a Whombat or a home. What a home sent waits on its row.
  */
-function useHomeRows(onClose: () => void, current: string | null) {
+function useHomeRows(onClose: () => void, open: string | null, elsewhere: Elsewhere) {
   const { rawLocale } = useI18n();
   const homes = useHomeBoxes();
   const openPages = useOpenHomePages();
   const { later, onDismissed } = useAfterSheet();
-  const openBox = useHomeBoxScope()?.box ?? null;
-  const rows = homeSwitchRows(homes.entries, openBox, rawLocale, current);
-  const open = (then: () => void) => {
+  const rows = homeSwitchRows(homes.entries, open, rawLocale, {
+    app: 'phone',
+    seen: phoneHomeSeen,
+    waiting: (box) => elsewhere.ofHome(box)?.count ?? 0,
+  });
+  const after = (then: () => void) => {
     onClose();
     later(then);
   };
   return {
+    entries: homes.entries,
     rows,
-    /** A Home box is open: no Whombat is “This Whombat” then. */
-    inHome: openBox !== null,
     onDismissed,
     /** Closes the sheet and runs `then` once it is down. */
-    open,
-    openHome: (box: string) => open(() => openPages({ screen: 'box', box })),
-    addHome: () => open(() => openPages({ screen: 'add' })),
+    after,
+    openHome: (box: string) => (box === open ? onClose() : after(() => openPages({ screen: 'box', box }))),
+    addHome: () => after(() => openPages({ screen: 'add' })),
   };
 }
 
-function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+function SheetBody({
+  visible,
+  onClose,
+  home,
+  back,
+}: Omit<WhombatsSheetProps, 'home'> & { home: string | null }) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const { t: tMobile } = useMobileT();
@@ -103,12 +123,12 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
   const pool = useAllSnapshots();
   const current = managed?.applianceId ?? '';
   const whombats = managed?.whombats ?? null;
-  const elsewhere = useElsewhere(current || null);
+  const elsewhere = useElsewhere(current || null, home);
   const waitingHere = useWaitingHere();
   const agent = useBurrowAgent();
   const agentName = agent?.name ?? null;
   const agentLook = agent ? agentLookOf(agent) : null;
-  const homes = useHomeRows(onClose, current || null);
+  const homes = useHomeRows(onClose, home, elsewhere);
   const [rows, setRows] = useState<SwitcherRow[] | null>(null);
   // The list didn't come: said so with Try again, rather than an empty list.
   const [failed, setFailed] = useState(false);
@@ -151,16 +171,48 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
             waitingOther: (device) => elsewhere.of(device)?.count ?? 0,
             known: (device) => whombats.known(device),
             agentHere: agentName && agentLook ? { name: agentName, look: agentLook } : null,
+            homes: homes.entries,
+            home,
+            homeWaiting: (box) => elsewhere.ofHome(box)?.count ?? 0,
+            seen: phoneHomeSeen,
             locale: rawLocale,
           })
         : null,
-    [rows, whombats, on, pool, waitingHere, elsewhere, rawLocale, current, agentName, agentLook],
+    [
+      rows,
+      whombats,
+      on,
+      pool,
+      waitingHere,
+      elsewhere,
+      rawLocale,
+      current,
+      agentName,
+      agentLook,
+      homes.entries,
+      home,
+    ],
   );
+  // Android names the box a notification came from when there is more than one: the list it just read says the names.
+  useEffect(() => {
+    if (!view) return;
+    sendPushNames(
+      view.rows.filter((r) => !r.setUp).map((r) => ({ device: r.device, name: r.name })),
+      homes.entries.flatMap((e) => {
+        const device = elsewhere.homeDevice(e.box);
+        return device && e.name ? [{ device, name: e.name }] : [];
+      }),
+    );
+  }, [view, homes.entries, elsewhere]);
   if (!managed || !whombats) return null;
 
   // What a row opens (another Whombat, its pages, Manage) waits until the sheet is down: iOS shows nothing new under a
-  // sheet it still shows, and a Whombat opened under it would leave the sheet behind.
-  const go = homes.open;
+  // sheet it still shows, and a Whombat opened under it would leave the sheet behind. A home's pages close first.
+  const go = (then: () => void) =>
+    homes.after(() => {
+      back?.();
+      then();
+    });
   // Leaving this Whombat: messages it hasn't sent yet are asked about first, with the sheet still up (they'd be lost).
   const leave = (then: () => void) => leaveChecked(() => go(then));
   // A Whombat of its own: All Whombats closes, and another Whombat opens in place of this one.
@@ -218,38 +270,33 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
                 <RowEnd here={view.all.here} waiting={0} />
               </Touchable>
             ) : null}
-            {view.rows.map((r) => {
-              // While a Home box is open, the Whombat that carries it says its state.
-              const here = r.here && !homes.inHome;
-              const line = r.here && homes.inHome ? (r.online ? w.online : w.offline) : r.line;
-              return (
-                <Touchable
-                  key={r.device}
-                  onPress={() => pick(r)}
-                  feedback="wash"
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: here }}
-                  accessibilityLabel={r.here && homes.inHome ? `${r.name}, ${line}` : r.label}
-                  testID={`whombat-${r.device}`}
-                  style={row}
-                >
-                  <Mark
-                    name={r.name}
-                    accent={r.tint}
-                    size={36}
-                    soft
-                    online={r.setUp ? null : r.online}
-                    agent={r.agent}
-                    ring={theme.colors.sf}
-                  />
-                  <RowWords title={r.name} line={line} />
-                  <RowEnd here={here} waiting={r.waiting} />
-                </Touchable>
-              );
-            })}
+            {view.rows.map((r) => (
+              <Touchable
+                key={r.device}
+                onPress={() => pick(r)}
+                feedback="wash"
+                accessibilityRole="button"
+                accessibilityState={{ selected: r.here }}
+                accessibilityLabel={r.label}
+                testID={`whombat-${r.device}`}
+                style={row}
+              >
+                <Mark
+                  name={r.name}
+                  accent={r.tint}
+                  size={36}
+                  soft
+                  online={r.setUp ? null : r.online}
+                  agent={r.agent}
+                  ring={theme.colors.sf}
+                />
+                <RowWords title={r.name} line={r.line} />
+                <RowEnd here={r.here} waiting={r.waiting} />
+              </Touchable>
+            ))}
           </>
         )}
-        <HomeBoxSwitchRows rows={homes.rows} onOpen={homes.openHome} />
+        <HomeBoxSwitchRows rows={view?.homes ?? homes.rows} onOpen={homes.openHome} />
         <AddBoxChoice open={visible} onWhombat={() => leave(whombats.claim)} onHome={homes.addHome} />
         <Touchable
           onPress={() => leave(() => managed.switchAppliance())}
@@ -259,9 +306,40 @@ function SheetBody({ visible, onClose }: { visible: boolean; onClose: () => void
         >
           <LayoutGrid size={20} color={theme.colors.mut} strokeWidth={2} />
           <Text size={16} weight={500} color={theme.colors.ink2}>
-            {w.manage}
+            {view?.manage ?? w.manage}
           </Text>
         </Touchable>
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+/**
+ * A person with homes and no Whombat on this phone (a home's pages opened by themselves): their homes, the open one
+ * ticked, and Add a box's home.
+ */
+function HomesSheetBody({
+  visible,
+  onClose,
+  home,
+}: Omit<WhombatsSheetProps, 'home' | 'back'> & { home: string | null }) {
+  const { rawLocale } = useI18n();
+  const words = homeBoxAppWords(rawLocale).menu;
+  const elsewhere = useElsewhere(null, home);
+  const homes = useHomeRows(onClose, home, elsewhere);
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={homes.onDismissed}
+      title={words.kicker}
+      label={words.homes}
+      maxHeight="80%"
+      surface="sf"
+    >
+      <ScrollView>
+        <HomeBoxSwitchRows rows={homes.rows} onOpen={homes.openHome} kicker={false} />
+        <AddBoxChoice open={visible} onHome={homes.addHome} />
       </ScrollView>
     </Sheet>
   );
@@ -276,7 +354,9 @@ function DemoSheetBody({ visible, onClose }: { visible: boolean; onClose: () => 
   const { rawLocale } = useI18n();
   const w = unifiedWords(rawLocale).switcher;
   const name = useBurrowName() ?? '';
-  const homes = useHomeRows(onClose, null);
+  const inHome = useHomeBoxScope()?.box ?? null;
+  const elsewhere = useElsewhere(null, inHome);
+  const homes = useHomeRows(onClose, inHome, elsewhere);
   return (
     <Sheet
       visible={visible}
@@ -292,13 +372,13 @@ function DemoSheetBody({ visible, onClose }: { visible: boolean; onClose: () => 
           onPress={onClose}
           feedback="wash"
           accessibilityRole="button"
-          accessibilityState={{ selected: !homes.inHome }}
-          accessibilityLabel={`${name}, ${homes.inHome ? w.online : w.thisWhombat}`}
+          accessibilityState={{ selected: inHome === null }}
+          accessibilityLabel={`${name}, ${inHome !== null ? w.online : w.thisWhombat}`}
           style={sheetRow(theme)}
         >
           <Mark name={name} accent={null} size={36} soft online={null} agent={null} ring={theme.colors.sf} />
-          <RowWords title={name} line={homes.inHome ? w.online : w.thisWhombat} />
-          <RowEnd here={!homes.inHome} waiting={0} />
+          <RowWords title={name} line={inHome !== null ? w.online : w.thisWhombat} />
+          <RowEnd here={inHome === null} waiting={0} />
         </Touchable>
         <HomeBoxSwitchRows rows={homes.rows} onOpen={homes.openHome} />
         <AddBoxChoice open={visible} onHome={homes.addHome} />
@@ -347,31 +427,4 @@ function RowEnd({ here, waiting }: { here: boolean; waiting: number }) {
   const theme = useTheme();
   if (here) return <Check size={18} color={theme.colors.ink2} strokeWidth={2.25} />;
   return waiting > 0 ? <WaitingPill count={waiting} /> : null;
-}
-
-/**
- * How much waits there, on an `ink` pill in Chat's unread colours: news, not trouble (red says something is broken).
- * Decorative: the row's name says it.
- */
-function WaitingPill({ count }: { count: number }) {
-  const theme = useTheme();
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        minWidth: 22,
-        minHeight: 22,
-        paddingHorizontal: 7,
-        borderRadius: 999,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: theme.colors.ink,
-      }}
-    >
-      <Text size={12} weight={700} mono color={theme.colors.btnfg} maxFontSizeMultiplier={1.3}>
-        {count > 99 ? '99+' : String(count)}
-      </Text>
-    </View>
-  );
 }

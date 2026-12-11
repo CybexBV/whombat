@@ -23,6 +23,7 @@ import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
+import { notePhoneLastBox } from '../managed/lastBox';
 import { useAppNavigation } from '../navigation/hooks';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
@@ -59,6 +60,10 @@ export function connectHomeBox(
 /** The Home box's pages: its session, its cache and what the person may do there. */
 export function HomeBoxScope({ box, children }: { box: string; children: ReactNode }) {
   const device = useHomeDevice();
+  // A home of the person's opening is the box used last on this phone (never the demo world's made-up one).
+  useEffect(() => {
+    if (device && !device.demo) notePhoneLastBox({ kind: 'home', box });
+  }, [device, box]);
   const boxes = useHomeBoxes();
   const { rawLocale } = useI18n();
   const entry = boxes.entries.find((e) => e.box === box) ?? null;
@@ -99,9 +104,8 @@ function Here({
 }) {
   const { rawLocale } = useI18n();
   const state = useHomeConnectionState(held.connection);
-  const linked = boxes.linkedOf(held.box);
-  const latest = useRef({ entry, boxes, linked });
-  latest.current = { entry, boxes, linked };
+  const latest = useRef({ entry });
+  latest.current = { entry };
 
   // The list came after the first try found no way: try now rather than at the next turn.
   const ways = entry?.reach.length ?? 0;
@@ -116,27 +120,21 @@ function Here({
         app,
         status: () =>
           homeBoxStatus(
-            latest.current.entry ?? { box: held.box, fingerprint: '', you: null, name: null },
+            latest.current.entry ?? { box: held.box, fingerprint: '', name: null },
             held.connection.state(),
             {
               openedAt: held.openedAt(),
-              version: latest.current.linked?.state === 'linked' ? latest.current.linked.version : null,
             },
           ),
-        backups: () => null,
       }),
     [app, held],
   );
 
-  const name = entry
-    ? homeBoxName(entry)
-    : linked?.state === 'linked'
-      ? linked.name
-      : homeBoxName({ name: null, fingerprint: linked?.fingerprint ?? held.box });
-  const role: HomeRole | null = state.phase === 'open' ? state.you.role : (entry?.you?.role ?? null);
+  const name = entry ? homeBoxName(entry) : homeBoxName({ name: null, fingerprint: held.box });
+  const role: HomeRole | null = state.phase === 'open' ? state.you.role : null;
   const view = homeConnectionView(
     state,
-    { home: name, viaName: boxes.nameOf, hadOpen: held.hadOpen(), ways, app: 'phone' },
+    { home: name, hadOpen: held.hadOpen(), ways, app: 'phone' },
     rawLocale,
   );
   const open = state.phase === 'open' ? state : null;
@@ -171,7 +169,6 @@ function Here({
   const value: HomeBoxHere = {
     box: held.box,
     entry,
-    linked,
     name,
     connection: held.connection,
     state,
@@ -180,7 +177,6 @@ function Here({
     api,
     role,
     powers: role ? homePowers(role) : { setUp: false, decide: false },
-    viaName: boxes.nameOf,
     forget: () => {
       forgetHomeOnPhone(held.box, { device, app });
       boxes.refresh();

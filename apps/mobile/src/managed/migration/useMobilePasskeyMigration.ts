@@ -114,7 +114,6 @@ function openMobileHomeConnection(
     box,
     reach: () => routes,
     openRoute: homeRouteOpener({
-      whombat: () => null,
       ...(device.webSocket && { webSocket: device.webSocket }),
       lang: () => locale,
     }),

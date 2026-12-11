@@ -28,6 +28,7 @@ import {
   type LinkLookup,
   linkAccountErrorKey,
   linkAccountErrorText,
+  linkAddBoxLine,
   linkBoxClaimUrl,
   linkCheckoutBusyText,
   linkCountryGuess,
@@ -370,6 +371,8 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
   if (step.kind === 'found') {
     const { lookup, plan, offer } = step;
     const after = lookup.trial ? T.trial : linkJoinLine(plan, undefined, currentLocale(), offer);
+    // One box past what the price covers: what it adds, from control's offer, before the person says yes.
+    const extra = linkAddBoxLine(lookup, plan, offer, currentLocale());
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
     // A box nobody set up yet (it has no name): linking it is the setup's first step.
@@ -422,8 +425,8 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
           />
         )}
         {!lookup.linked && (
-          <p className={styles.status} data-testid="link-terms">
-            {after}
+          <p className={styles.status} data-testid="link-terms" data-extra-box={extra ? '' : undefined}>
+            {extra ? `${after} ${extra}` : after}
           </p>
         )}
         {askTerms && (
@@ -459,7 +462,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
     );
   }
   return (
-    <AuthLayout kicker={ADD_TEXT.kicker} title={ADD_TEXT.title} sub={T.linkSub} tip={T.tip}>
+    <AuthLayout kicker={ADD_TEXT.kicker} title={ADD_TEXT.title} sub={ADD_TEXT.sub} tip={T.tip}>
       <form
         className={styles.form}
         onSubmit={(e) => {

@@ -7,14 +7,9 @@ import { type HomeBoxEntry, homeBoxEntries } from '@whombat/client/home-box/v2';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useManaged } from '../managed/context';
 import { useHomeDevice } from './device';
-import type { LinkedHomeBox } from './here';
 
 export interface HomeBoxes {
   entries: HomeBoxEntry[];
-  /** Always null: Home boxes work independently of any Whombat. */
-  current: string | null;
-  nameOf(device: string): string | null;
-  linkedOf(box: string): LinkedHomeBox | null;
   refresh(): void;
 }
 
@@ -41,9 +36,6 @@ export function useHomeBoxes(): HomeBoxes {
 
   return {
     entries,
-    current: null,
-    nameOf: () => null,
-    linkedOf: () => null,
     refresh: () => {},
   };
 }
