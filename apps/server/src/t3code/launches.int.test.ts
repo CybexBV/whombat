@@ -54,7 +54,12 @@ type Json = Record<string, any>;
 let t3: T3CodeStub;
 let proxy: http.Server;
 let proxyPort = 0;
-let failNextTool: { name: string; status: number; remaining: number } | null = null;
+let failNextTool: {
+  name: string;
+  status: number;
+  remaining: number;
+  jsonRpcError?: { code: number; message: string };
+} | null = null;
 let mara = '';
 let connectionId = '';
 let baseTime = new Date('2026-12-03T10:00:00Z');
@@ -137,13 +142,20 @@ beforeAll(async () => {
     if (failNextTool && failNextTool.remaining > 0 && req.url === '/mcp') {
       try {
         const parsed = JSON.parse(body.toString('utf8')) as {
+          id?: string | number;
           method?: string;
           params?: { name?: string };
         };
         if (parsed.method === 'tools/call' && parsed.params?.name === failNextTool.name) {
           failNextTool.remaining--;
           res.writeHead(failNextTool.status, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'transient' }));
+          res.end(
+            JSON.stringify(
+              failNextTool.jsonRpcError
+                ? { jsonrpc: '2.0', id: parsed.id ?? null, error: failNextTool.jsonRpcError }
+                : { error: 'transient' },
+            ),
+          );
           return;
         }
       } catch {
@@ -443,6 +455,36 @@ describe('idempotent clientRequestId, launch_sent and launch_answered', () => {
     });
     expect(sendRes.status).toBe('failed');
     expect(t3.calls.filter((c) => c.name === 't3_thread_send').length).toBe(sendsBefore);
+    await turn.end();
+  });
+
+  it('does not retry a launch rejected with MCP invalid params and marks the launch refused', async () => {
+    const turn = await openTurn({ attempts: 1 });
+    const expectedLaunchId = t3ClientRequestId({
+      burrowId: t.burrowId,
+      dispatchId: turn.id,
+      tool: 't3_thread_launch',
+      target: 'mcp:project-1',
+      ordinal: 1,
+    });
+    failNextTool = {
+      name: 't3_thread_launch',
+      status: 200,
+      remaining: 2,
+      jsonRpcError: { code: -32602, message: 'Unknown argument "envMode".' },
+    };
+    const res = await turn.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Bad params launch',
+      message: 'Fix it.',
+    });
+    expect(res).toMatchObject({ status: 'failed', reason: 'invalid_arguments' });
+    expect(res.message).toContain('connection_tools');
+    expect(res.message).not.toContain('envMode');
+    // Only sent once: invalid arguments are never retried.
+    expect(failNextTool.remaining).toBe(1);
+    // Refused launches are marked answered so the unanswered-launch sweep never posts a false notice.
+    expect((await launchRow(expectedLaunchId))?.answeredAt).not.toBeNull();
     await turn.end();
   });
 

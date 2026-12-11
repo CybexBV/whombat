@@ -505,6 +505,13 @@ export function failureOf(err: unknown): { reason: CallFailure; message: string;
         return { reason: 'unreachable', message: 'Couldn’t reach it.', outcome: 'failed' };
       case 'too_large':
         return { reason: 'service_error', message: 'Its answer was too large.', outcome: 'failed' };
+      case 'invalid_request':
+        return {
+          reason: 'invalid_arguments',
+          message:
+            'The service rejected the arguments for this tool. Check its accepted arguments with connection_tools and try again.',
+          outcome: 'refused',
+        };
       default:
         return {
           reason: 'service_error',

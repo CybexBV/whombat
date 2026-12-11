@@ -5,7 +5,8 @@
  */
 import { CATALOG, CONNECTION_TOOLS_MAX, catalogEntry, FILES_TOOLS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { callTier } from './call';
+import { VaultCallError } from '../vault/net';
+import { callTier, failureOf } from './call';
 import { canonicalPath, dockerStreamText, normaliseRequestArgs, renderBody, requestToolDef } from './request';
 import {
   mcpDefinition,
@@ -15,7 +16,14 @@ import {
   toolHash,
   toolRowAlwaysAsks,
 } from './sync';
-import { afterYesOf, missingArgsText, pendingApprovalText, textRepeatsStructured, toolViewAt } from './tools';
+import {
+  afterYesOf,
+  missingArgsText,
+  pendingApprovalText,
+  textRepeatsStructured,
+  toolViewAt,
+  unknownArgsText,
+} from './tools';
 import type { ConnectionToolRow } from './types';
 
 const entry = (id: string) => {
@@ -455,5 +463,71 @@ describe('a call that leaves out a required argument', () => {
     const mcp = { ...command, origin: 'mcp' as const };
     expect(missingArgsText(mcp, { server: 'a', command: 'b', reason: '' })).toBeNull();
     expect(missingArgsText(mcp, { server: 'a', command: 'b' })).toMatch(/^reason: /);
+  });
+});
+
+describe('a call that passes an unknown MCP argument', () => {
+  const launch = {
+    name: 't3_thread_launch',
+    origin: 'mcp' as const,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        title: { type: 'string' },
+        workspaceStrategy: { type: 'object' },
+      },
+      required: ['title'],
+    },
+  };
+
+  it('is refused before anything is sent, naming the unknown and accepted arguments', () => {
+    const text = unknownArgsText(launch, { projectId: 'p1', title: 'Fix', envMode: 'worktree' });
+    expect(text).toContain('t3_thread_launch');
+    expect(text).toContain('envMode');
+    expect(text).toContain('workspaceStrategy');
+    expect(
+      unknownArgsText(launch, { projectId: 'p1', title: 'Fix', workspaceStrategy: { type: 'worktree' } }),
+    ).toBeNull();
+    expect(unknownArgsText(launch, { projectId: 'p1', title: 'Fix', envMode: undefined })).toBeNull();
+  });
+
+  it('refuses arguments on a zero-argument tool when additionalProperties is false', () => {
+    const noArgs = {
+      name: 't3_environment_read',
+      origin: 'mcp' as const,
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    };
+    const text = unknownArgsText(noArgs, { extra: true });
+    expect(text).toContain('t3_environment_read');
+    expect(text).toContain('extra');
+    expect(unknownArgsText(noArgs, {})).toBeNull();
+  });
+
+  it('skips open schemas, composed schemas and non-MCP tools', () => {
+    expect(
+      unknownArgsText(
+        { ...launch, inputSchema: { ...launch.inputSchema, additionalProperties: true } },
+        { title: 'Fix', envMode: 'worktree' },
+      ),
+    ).toBeNull();
+    expect(
+      unknownArgsText({ ...launch, inputSchema: { type: 'object', properties: {} } }, { extra: 1 }),
+    ).toBeNull();
+    expect(
+      unknownArgsText(
+        { ...launch, inputSchema: { ...launch.inputSchema, anyOf: [{ required: ['title'] }] } },
+        { title: 'Fix', envMode: 'worktree' },
+      ),
+    ).toBeNull();
+    expect(
+      unknownArgsText({ ...launch, origin: 'adapter' }, { title: 'Fix', envMode: 'worktree' }),
+    ).toBeNull();
+  });
+
+  it('maps a remote invalid_request MCP failure to invalid_arguments', () => {
+    const mapped = failureOf(new VaultCallError('invalid_request'));
+    expect(mapped).toMatchObject({ reason: 'invalid_arguments', outcome: 'refused' });
+    expect(mapped.message).toContain('connection_tools');
   });
 });
