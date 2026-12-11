@@ -80,6 +80,7 @@ import {
   type ReadyBox,
   useAllWhombats,
 } from './allContext';
+import { useAllHomeInboxCount } from './allHomes';
 import unifiedStyles from './unified.module.css';
 import type { UnifiedSwitch } from './unifiedSwitch';
 import { labelWithAgent, markAgentOf, WhombatMark, WhombatTag } from './WhombatMark';
@@ -503,7 +504,8 @@ function AllSidebar({ place }: { place: 'chat' | 'inbox' | 'automations' | 'sear
     [snapshots, uiLocale],
   );
   const unread = snapshots.reduce((sum, b) => sum + b.unreadChatCount, 0);
-  const waiting = waitingTotal(snapshots);
+  // The homes' rows count while the Inbox shows them, so the badge says what Needs you lists.
+  const waiting = waitingTotal(snapshots) + useAllHomeInboxCount();
   const ready = all.boxes.filter(isReady);
   const places = appPlaceWords('');
   const signOut = useSignOut();
