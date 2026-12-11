@@ -5,14 +5,18 @@
  * characters a register, the first in the high byte. The GX answers 0 for a value it doesn't have, so 0 alone never
  * proves anything: a reading is only used when its device was found.
  */
+import {
+  decodeVictronRaw,
+  normalizeVictronUnit,
+  parseVictronChoices,
+  scaleVictronValue,
+  VICTRON_MAX_REGISTERS_PER_READ,
+  type VictronChoice,
+} from '@whombat/core/devices/victron';
 import { VICTRON_REGISTER_ROWS, type VictronRegisterRow } from './registers.gen';
 
 export type VictronType = VictronRegisterRow[3];
-
-export interface VictronChoice {
-  value: number;
-  label: string;
-}
+export type { VictronChoice };
 
 export interface VictronRegister {
   service: string;
@@ -31,53 +35,6 @@ export interface VictronRegister {
   choices: readonly VictronChoice[] | null;
 }
 
-const UNITS: Readonly<Record<string, string | null>> = {
-  'V AC': 'V',
-  'V DC': 'V',
-  V: 'V',
-  'A AC': 'A',
-  'A DC': 'A',
-  A: 'A',
-  W: 'W',
-  VA: 'VA',
-  kWh: 'kWh',
-  Wh: 'Wh',
-  Ah: 'Ah',
-  '%': '%',
-  Hz: 'Hz',
-  'Degrees celsius': '°C',
-  Degrees: '°',
-  'Decimal degrees': '°',
-  s: 's',
-  seconds: 's',
-  Seconds: 's',
-  hour: 'h',
-  day: 'days',
-  'm/s': 'm/s',
-  'W/m2': 'W/m²',
-  'm3/h': 'm³/h',
-  m3: 'm³',
-  count: null,
-  timestamp: null,
-  config_idx: null,
-};
-
-function parseChoices(words: string): VictronChoice[] | null {
-  if (!/^\s*-?\d+\s*=/.test(words)) return null;
-  const out: VictronChoice[] = [];
-  for (const part of words.split(';')) {
-    const m = /^\s*(-?\d+)\s*=\s*(.+?)\s*$/.exec(part);
-    if (m) out.push({ value: Number(m[1]), label: m[2] as string });
-  }
-  return out.length ? out : null;
-}
-
-function unitOf(words: string): string | null {
-  const w = words.trim();
-  if (!w || parseChoices(w)) return null;
-  return Object.hasOwn(UNITS, w) ? (UNITS[w] ?? null) : w.length <= 8 ? w : null;
-}
-
 /** Every register block, by service, in address order. */
 const BY_SERVICE = new Map<string, VictronRegister[]>();
 for (const [service, path, address, type, size, scale, writable, words] of VICTRON_REGISTER_ROWS) {
@@ -90,9 +47,11 @@ for (const [service, path, address, type, size, scale, writable, words] of VICTR
     size,
     scale,
     writable: writable === 1,
-    unit: unitOf(words),
+    unit: normalizeVictronUnit(words),
     // A relay's state is on or off: its contacts are open or closed by how it is set (normally open or closed).
-    choices: /^\/Relay\/\d+\/State$/.test(path) ? parseChoices('0=Off;1=On') : parseChoices(words),
+    choices: /^\/Relay\/\d+\/State$/.test(path)
+      ? parseVictronChoices('0=Off;1=On')
+      : parseVictronChoices(words),
   });
   BY_SERVICE.set(service, list);
 }
@@ -151,46 +110,12 @@ export type VictronRaw = number | string;
 
 /** The raw value of a register from its words (high word first). */
 export function rawOf(reg: VictronRegister, words: readonly number[]): VictronRaw | null {
-  if (words.length < reg.size) return null;
-  switch (reg.type) {
-    case 'uint16':
-      return words[0] as number;
-    case 'int16': {
-      const w = words[0] as number;
-      return w >= 0x8000 ? w - 0x10000 : w;
-    }
-    case 'uint32':
-      return (words[0] as number) * 0x10000 + (words[1] as number);
-    case 'int32': {
-      const v = (words[0] as number) * 0x10000 + (words[1] as number);
-      return v >= 0x80000000 ? v - 0x100000000 : v;
-    }
-    case 'uint64': {
-      let v = 0n;
-      for (let i = 0; i < 4; i++) v = (v << 16n) | BigInt(words[i] as number);
-      return Number(v);
-    }
-    case 'string': {
-      const bytes: number[] = [];
-      for (const w of words.slice(0, reg.size)) bytes.push(w >> 8, w & 0xff);
-      const end = bytes.indexOf(0);
-      return Buffer.from(end >= 0 ? bytes.slice(0, end) : bytes)
-        .toString('latin1')
-        .replace(/[^\x20-\x7e -ÿ]/g, '')
-        .trim();
-    }
-    default:
-      return null;
-  }
+  return decodeVictronRaw(reg.type, words, 0, reg.size);
 }
 
 /** A raw value as the value it stands for (divided by the scale, rounded to what the scale can say). */
 export function scaledValue(reg: VictronRegister, raw: VictronRaw | null): VictronRaw | null {
-  if (raw === null || typeof raw === 'string') return raw;
-  if (reg.scale === 1) return raw;
-  const value = raw / reg.scale;
-  const places = Math.max(0, Math.ceil(Math.log10(Math.abs(reg.scale))));
-  return Number(value.toFixed(Math.min(places, 6)));
+  return scaleVictronValue(raw, reg.scale);
 }
 
 /** A coded value the register says nothing about (the GX's 0xFFFF filler where a device lacks it): unknown. */
@@ -239,7 +164,7 @@ function formatStep(step: number): string {
 /* Reading in spans --------------------------------------------------------------------------------- */
 
 /** At most this many registers in one request (the GX's own limit is 125). */
-export const SPAN_MAX = 120;
+export const SPAN_MAX = VICTRON_MAX_REGISTERS_PER_READ;
 
 /**
  * Consecutive blocks of one service that can be read in one request: the GX refuses a request that touches an address

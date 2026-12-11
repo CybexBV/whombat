@@ -10,6 +10,7 @@
  * When no connected runner advertises Digger (for example an older runner, a runner with Digger disabled, or a
  * not-ready Digger), the server falls back to dormant Hermes on a fresh Hermes session automatically.
  */
+import { isScriptedHermes } from '@whombat/agent-runtime';
 import {
   type AgentEngine,
   type AgentProvider,
@@ -24,9 +25,9 @@ import {
   type RunnerStatus,
   type UnrunnableCause,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { clientJustInstalled } from '../clients/service';
-import { dispatches, principals } from '../db/schema/index';
+import { burrows, dispatches, principals } from '../db/schema/index';
 import { type GatewayRoute, gatewayRoute, recordGatewayRoute, sessionOnOtherRoute } from '../gateway/claim';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -100,6 +101,7 @@ export function diggerEligible(input: DiggerEligibilityInput): boolean {
 }
 
 export interface RunnerCapability {
+  status?: RunnerStatus | null;
   providers: readonly AgentProvider[];
   engines: readonly AgentEngine[];
 }
@@ -152,12 +154,37 @@ export function unrunnableEngineCause(input: {
   return { kind: 'no_provider' };
 }
 
+// A switch anywhere on a box can make the runner advertise a gateway-only provider.
+// A personal ChatGPT login needs Hermes. A personal Claude login needs Claude Code.
+// Older runners without CLI status still make their own decision.
+export function ownSignInProviders(runner: RunnerCapability): readonly AgentProvider[] {
+  const { status, providers, engines } = runner;
+  const claude = status?.providers.find((p) => p.provider === 'claude');
+  const scripted = status?.hermes.ready && isScriptedHermes(status.hermes.version);
+  return providers.filter((p) => {
+    if (p === 'codex') return engines.includes('hermes');
+    if (p === 'claude' && claude && !scripted)
+      return claude.state === 'ready' || claude.state === 'logged_out';
+    return true;
+  });
+}
+
+export function runnersForRoute(
+  runners: readonly RunnerCapability[],
+  provider: string,
+  switches: { claude: boolean; codex: boolean } | null,
+) {
+  if ((provider !== 'claude' && provider !== 'codex') || switches?.[provider]) return runners;
+  return runners.map((runner) => ({ ...runner, providers: ownSignInProviders(runner) }));
+}
+
 /** SQL filter applied only for a Digger-only runner so unsupported turns cannot starve its claim window. */
 export function diggerCandidateSql() {
   return and(
     inArray(dispatches.mode, [...DIGGER_PARITY_MODES]),
     inArray(dispatches.trigger, [...DIGGER_PARITY_TRIGGERS]),
     inArray(turnProviderSql, [...DIGGER_PARITY_PROVIDERS]),
+    sql`(${turnProviderSql} <> 'codex' OR ${burrows.aiGateway}->>'codex' = 'true')`,
   );
 }
 
@@ -168,6 +195,7 @@ export type ClaimRouteOutcome =
       gatewayFallback: GatewayFallbackContext | null;
       diggerStage?: DiggerRouteStage;
     }
+  | { kind: 'requeue' }
   | { kind: 'refused'; code: GatewayRefusalCode; text: string };
 
 /**
@@ -178,9 +206,12 @@ export async function resolveClaimRouteAndEngine(
   services: Services,
   row: DispatchRow,
   providers: readonly AgentProvider[],
-  _claimingEngines: readonly AgentEngine[],
+  claimingEngines: readonly AgentEngine[],
+  status?: RunnerStatus | null,
 ): Promise<ClaimRouteOutcome> {
-  const route: GatewayRoute = await gatewayRoute(services, services.db, row, providers);
+  const ownProviders = ownSignInProviders({ providers, engines: claimingEngines, status });
+  const route: GatewayRoute = await gatewayRoute(services, services.db, row, ownProviders);
+  if (route.kind === 'requeue') return route;
   if (route.kind === 'refused') return route;
 
   const gateway = route.kind === 'gateway' ? route.context : null;
@@ -240,8 +271,10 @@ export async function findUnrunnableDispatches(
     .select({
       d: dispatches,
       provider: turnProviderSql,
+      aiGateway: burrows.aiGateway,
     })
     .from(dispatches)
+    .innerJoin(burrows, eq(burrows.id, dispatches.burrowId))
     .innerJoin(principals, eq(principals.id, dispatches.agentId))
     .where(
       and(
@@ -256,7 +289,7 @@ export async function findUnrunnableDispatches(
     const provider = row.provider as AgentProvider;
     const eligible = diggerEligible({ mode: row.d.mode, trigger: row.d.trigger, provider });
     const cause = unrunnableEngineCause({
-      runners,
+      runners: runnersForRoute(runners, provider, row.aiGateway),
       provider,
       eligible,
       hermesProblem,

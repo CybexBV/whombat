@@ -477,8 +477,8 @@ export const boxNetwork = pgTable('box_network', {
 /**
  * The runtime releases that ran on this database, each recorded at its first start on a managed box (its
  * `WHOMBAT_RELEASE_ID`). Recording began with the release that brought automations started by mail, so every release
- * here knows them: the box turns them on only when the release it would go back to after a failed update is here
- * (automations/release-gate.ts).
+ * here knows them; later modules check the recorded `schema` through `managed/release-compatibility.ts` before writing
+ * data the fallback release can't read.
  */
 export const runtimeReleases = pgTable('runtime_releases', {
   releaseId: text('release_id').primaryKey(),

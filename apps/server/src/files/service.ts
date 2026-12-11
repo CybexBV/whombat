@@ -14,12 +14,13 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Attachment } from '@whombat/core';
-import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, not, or, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Tx } from '../db/client';
 import { accounts, attachments, uploadReservations } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { hostPaths } from '../lib/host-paths';
+import { mailTriggerRetainsAttachment } from '../mail-triggers/store';
 import type { Services } from '../services';
 import { removePreviews, sweepPreviews } from './previews';
 import { blobKey, type FileStore, LocalFileStore } from './store';
@@ -181,7 +182,7 @@ export class AttachmentFiles {
               sql`not exists (select 1 from project_shots s join projects p on p.id = s.project_id where ${attachments.id} in (s.before_id, s.after_id, s.compare_id) and (p.ended_at is null or p.ended_at > ${new Date(now.getTime() - 86_400_000).toISOString()}::timestamptz))`,
               // Handed-over attachments from matched emails wait until their dedup row is pruned, and while a run they
               // started hasn't ended: one waiting for the next update, or for a person's yes, may wait longer than that.
-              sql`not exists (select 1 from mail_trigger_items m where ${attachments.id} = any(m.attachment_ids))`,
+              not(mailTriggerRetainsAttachment(attachments.id)),
               sql`not exists (select 1 from automation_runs r
               where r.status in ('queued', 'running', 'waiting', 'paused', 'needs_review')
               and r.scope -> 'attachmentIds' @> jsonb_build_array(${attachments.id}))`,

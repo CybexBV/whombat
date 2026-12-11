@@ -1,5 +1,6 @@
 # Host baseline: Nix policy (the device never builds or evaluates), no remote login, logging caps,
-# no core dumps, time sync. NX-03, NX-09, NX-10, NX-16.
+# no core dumps, time sync. NX-03, NX-09, NX-10, NX-16. The store and login policy both products keep is the
+# platform's (../platform/host.nix); Whombat's signing keys, journal, clock and console stay here.
 {
   config,
   lib,
@@ -66,44 +67,19 @@ in
     system.stateVersion = "26.05";
 
     # ---- Nix: receive prebuilt closures only (NX-09) -------------------------------------------
-    nix = {
-      channel.enable = false;
-      nixPath = lib.mkForce [ ];
-      registry = lib.mkForce { };
-      # The manager owns retention: after every update the helper prunes runtime generations and collects the store
-      # (UP-X18…UP-X20); profiles are the GC roots of known-good.
-      gc.automatic = false;
-      optimise.automatic = false;
-      settings = {
-        # Nothing may be built on the device and nothing is substituted from the network.
-        max-jobs = 0;
-        substituters = lib.mkForce [ ];
-        trusted-substituters = lib.mkForce [ ];
-        trusted-public-keys = lib.mkForce cfg.nix.trustedPublicKeys;
-        require-sigs = true;
-        # Only root (the update helper) talks to the store; the manager and runtime never do.
-        allowed-users = lib.mkForce [ "root" ];
-        trusted-users = lib.mkForce [ "root" ];
-        experimental-features = lib.mkForce [ ];
-        allow-import-from-derivation = false;
-        # Keep builds impossible even if max-jobs were overridden on the command line.
-        builders = lib.mkForce "";
-      };
+    # The platform keeps the store offline and root-only (../platform/host.nix, shared with Whombat Home); the manager
+    # owns retention: after every update the helper prunes runtime generations and collects the store (UP-X18…UP-X20).
+    # Which signatures count is Whombat's own.
+    appliancePlatform.host.enable = true;
+    nix.settings = {
+      trusted-public-keys = lib.mkForce cfg.nix.trustedPublicKeys;
+      require-sigs = true;
     };
 
     # ---- No remote login, no hidden accounts (NX-10) --------------------------------------------
-    # No vendor login that works without an owner's grant (NX-411): remote help (support.nix) lets Whombat support in only
-    # while an owner allows it, over the box's own outgoing relay line, never through a daemon here.
-    services.openssh.enable = lib.mkForce false;
-    users.mutableUsers = false;
-    # Deliberate: nobody logs in to the appliance (NX-10, NX-411); recovery is the signed recovery UKI.
-    users.allowNoPasswordLogin = true;
-    users.users.root = {
-      hashedPassword = lib.mkDefault "!"; # no password login, not even on the console
-      openssh.authorizedKeys.keys = lib.mkForce [ ];
-    };
-    security.sudo.enable = false;
-    security.sudo-rs.enable = false;
+    # The platform turns off SSH, passwords and sudo. No vendor login that works without an owner's grant (NX-411):
+    # remote help (support.nix) lets Whombat support in only while an owner allows it, over the box's own outgoing relay
+    # line, never through a daemon here.
     # The console shows a status banner only; recovery is the signed recovery environment (NX-13). The tty1 console
     # says the same in one plain line (whombat.console.footer, NX-32).
     services.getty.helpLine = lib.mkForce ("\n" + config.whombat.console.banner);
@@ -144,8 +120,7 @@ in
         RateLimitBurst = toString cfg.journal.rateLimitBurst;
       };
     };
-    # Core dumps can contain decrypted content: never write them.
-    systemd.coredump.enable = false;
+    # Core dumps can contain decrypted content: never write them (the platform turns systemd's off).
     boot.kernel.sysctl = {
       "kernel.core_pattern" = "|/run/current-system/sw/bin/false";
       "fs.suid_dumpable" = 0;

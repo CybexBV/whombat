@@ -5,8 +5,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 ## The box and the encrypted session (`apps/server/src/managed/`, `packages/box-link/`)
 
 The relay client, relay stream, door stream/TLS termination, own-address certificate/CT checks and WebAuthn passkey
-verification live in `@whombat/box-link` (`packages/box-link/`: `./outage`, `./relay`, `./door`, `./own-address`,
-`./passkeys`) with no database or backup-key derivation dependency, so Whombat and Whombat Home share them. Whombat's
+verification and push delivery live in `@whombat/box-link` (`packages/box-link/`: `./outage`, `./relay`, `./door`, `./own-address`,
+`./passkeys`, `./push`) with no database or backup-key derivation dependency, so Whombat and Whombat Home share them. Whombat's
 `apps/server/src/managed/` wires its Postgres state, A3 claim link, backup-key envelopes and Noise session endpoint
 around them.
 
@@ -167,8 +167,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   owner's app hears `principal.created`. A wrong, used, withdrawn or expired invitation is refused (`invite_invalid`,
   `invite_used`, `invite_expired`) and counts toward ten failed tries per device an hour; it is judged under the members'
   lock. Inviting and joining wait (`members_later`) while the release the box would go back to after a failed update
-  doesn't know members (`NewerAutomationsGate.membersReady`, `runtime_releases` from `0051_members_channels`): that
-  release takes every enrolled device for the owner's, so no member exists on a database it may run on again. The
+  doesn't know members (`members/release-gate.ts` `membersReady`, checking `runtime_releases` from
+  `0051_members_channels` through `managed/release-compatibility.ts`): that release takes every enrolled device for the
+  owner's, so no member exists on a database it may run on again. Setting a member's channels or naming a picked
+  channel in an invitation waits likewise while that release lacks `0055_channel_access` (`channelAccessReady`). The
   owner and admins list members (each with their role and picked channels) and open invitations (`members.list`),
   withdraw an invitation (an admin only their own) and set which picked channels a member who isn't an admin sees
   (`members.setChannels`, held at once, a signed `channel.updated` per channel changed and `channels.changed` to the
@@ -247,7 +249,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 ## Push, remote help and the desk screen
 
 - **Push** goes through the manager to control as requests with opaque references and at most a short preview the
-  person can turn off (`managed/push.ts`). A `security` push (a new device, the recovery kit) says what happened in
+  person can turn off (`managed/push.ts`). Whombat and Whombat Home build and send them with the same code
+  (`@whombat/box-link/push`): the ref and collapse key are keyed hashes, each device goes once and at most 50 to a
+  request, the preview is cleaned to the contract's two lines and left out for whoever turned previews off, and only
+  the handles control says it no longer knows, from that request, are forgotten. Who gets a push, and whether Link may
+  send it, each box decides itself. A `security` push (a new device, the recovery kit) says what happened in
   fixed words and its tap opens the page it is about (`managed/security-push.ts`,
   [push-words.md](../decisions/push-words.md)); a remote help visit pushes once per visitor per 12 hours. A quarantined box
   sends nothing but one `backup` push that a restore is done and waits for the person.
@@ -262,9 +268,13 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (`finance/todo-root.ts`, reads only, refused as `finance_off` while Finance is off), and a setting the person asked support to change
   (a new Finance business, a business's addresses and whether its address decides, the mail folders Finance reads),
   saved as the person through the commit pipeline; the screens' Software page, put on the box's screen and given
-  its build feed through the desk's own operations as the person (`desk/software-root.ts`); and read-only chat thread
+  its build feed through the desk's own operations as the person (`desk/software-root.ts`); mirrored tracker findings
+  (`GET /trackers/findings`, read through `trackers/root-reads.ts` and `connections/store.ts`); confirming an already-landed
+  project step (`POST /projects/<id>/landed`, loading open projects through `projects/root-reads.ts` and verifying
+  through `projects/landed.ts`); read-only chat thread
   inspection (`GET /chat/threads/<msgId>`, `managed/chat-root.ts`) returning one thread's messages, dispatches and
-  linked project, plan and launches; and an agent's ask read or answered as the person when they asked support to
+  linked project, plan, launches, T3 Code watches and councils (read through `projects/root-reads.ts`,
+  `t3code/root-reads.ts` and `council/root-reads.ts`); and an agent's ask read or answered as the person when they asked support to
   (`/chat/approvals/<id>`, `managed/approval-root.ts`: “Yes, now” or “No” through the commit pipeline).
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'

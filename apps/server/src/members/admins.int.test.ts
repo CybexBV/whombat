@@ -5,15 +5,17 @@
  * owner makes admins and removes people. An invitation carries the role and the channels. Needs Postgres: sessions,
  * people, invitations and channel rows are read on every request.
  */
+
 import { newId, topics } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CHANNEL_ACCESS_SCHEMA, NewerAutomationsGate } from '../automations/release-gate';
 import { PICKED_CHANNELS_LATER_TEXT } from '../channels/commands';
 import { conversations, memberInvites, principals } from '../db/schema/index';
 import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
+import { withRollbackSchema } from '../test/release';
+import { CHANNEL_ACCESS_SCHEMA } from './release-gate';
 
 const m = useManagedRuntime({ seed: true });
 let owner: TestSessionClient;
@@ -270,24 +272,6 @@ describe('an admin', () => {
 });
 
 describe('while the release the box would go back to doesn’t know who sees which channel', () => {
-  /** A gate as on a box updated from a release with `schema`: production, with a release to go back to. */
-  const gateFor = (schema: string) => {
-    const gate = new NewerAutomationsGate(
-      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
-      async () => true,
-      async () => schema,
-    );
-    gate.follow(() => ({
-      state: 'Healthy',
-      current: 'rel-now',
-      candidate: null,
-      lastCheckedAt: null,
-      deferredReason: null,
-      failure: null,
-      lastUpdate: { release: 'rel-now', from: 'rel-before', at: new Date().toISOString() },
-    }));
-    return gate;
-  };
   const params = { burrow: 'burrow-hq' };
   const later = { t: 'error', code: 'conflict', details: { code: 'members_later' } };
   let pia: Person;
@@ -297,9 +281,9 @@ describe('while the release the box would go back to doesn’t know who sees whi
   });
 
   it('nobody makes a channel for only some people, so going back never opens one to everyone', async () => {
-    const opened = m.t.services.newerAutomations;
+    const opened = m.t.services.releaseCompatibility;
     // A box updated from the release before who sees which channel (0052 runs in Production).
-    m.t.services.newerAutomations = gateFor('0052_t3_watch_repo');
+    m.t.services.releaseCompatibility = withRollbackSchema('0052_t3_watch_repo');
     try {
       const picked = await owner.request('channels.create', {
         params,
@@ -342,7 +326,7 @@ describe('while the release the box would go back to doesn’t know who sees whi
       expect(await channelIds(pia.c)).not.toContain(board);
 
       // The next release, whose way back knows who sees which channel, lets the owner pick.
-      m.t.services.newerAutomations = gateFor(CHANNEL_ACCESS_SCHEMA);
+      m.t.services.releaseCompatibility = withRollbackSchema(CHANNEL_ACCESS_SCHEMA);
       expect(
         await owner.request('channels.update', {
           params: at,
@@ -350,7 +334,7 @@ describe('while the release the box would go back to doesn’t know who sees whi
         }),
       ).toMatchObject({ t: 'result', output: { channel: { visibility: 'picked' } } });
     } finally {
-      m.t.services.newerAutomations = opened;
+      m.t.services.releaseCompatibility = opened;
     }
   });
 });

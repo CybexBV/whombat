@@ -5,10 +5,10 @@
  * keys, only a token for its own space that also reads the account's other spaces (to bring a box back on a new one).
  * Cross-language.
  */
-import { hostTextSchema } from '@whombat/protocol/session';
-import { EpochSeconds } from '@whombat/release';
+import { displayLine } from '@whombat/core/domain';
+import { EpochSeconds } from '@whombat/protocol';
 import { z } from 'zod';
-import { BoxKind, ByteCount, DeviceLinkBackup } from './link.js';
+import { BoxKind, ByteCount, DeviceLinkBackup } from './box.js';
 
 /**
  * The kind of space: `repo`, a restic repository for a Whombat's backups (restic's REST protocol v2 at
@@ -54,7 +54,7 @@ export const LinkBackupOther = z.object({
   url: LinkBackupUrl,
   kind: LinkBackupKind,
   /** The box's name as its owner gave it; null before it had one. */
-  deviceName: hostTextSchema(80).nullable(),
+  deviceName: displayLine(80).nullable(),
   boxKind: BoxKind,
   bytes: ByteCount,
   lastWriteAt: EpochSeconds.nullable(),

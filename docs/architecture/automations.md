@@ -61,7 +61,10 @@ published automation details read their definition and publisher from one versio
   100 per email (recording how many were left out) and attachments that cannot be handed over (too large, unknown type,
   download failed, too many) are marked on the run scope so both the prompt and the run page say they didn't come along. High-water marks (`mail_cursors`) and deduplicated matched items (`mail_trigger_items`, which keep the provider's
   link to the email when it gives one (`web_url`, Outlook's; a Gmail run's link is built from the mailbox and thread), and whose
-  cached body and snippet are cleared when the trigger cursor consumes the event, with a mail poll sweep for old consumed rows, rows skipped by the cursor and the rows of a mailbox no live rule watches any more, and whose rows are pruned after 30 days) commit through the
+  cached body and snippet are cleared through `mail-triggers` (`consumeMailTriggerContent`) inside the trigger cursor's
+  transaction even when no run starts, with a mail poll sweep for old consumed rows, rows skipped by the cursor and the
+  rows of a mailbox no live rule watches any more, and whose rows are pruned after 30 days; the attachment sweep queries
+  retention through `mailTriggerRetainsAttachment`) commit through the
   pipeline with content-free signed `mail.received` events. Mail-triggered runs execute as outsiders' turns (queued for
   nobody, never reading the person's mailbox or connections directly, with messages from mail and tracker outsiders'
   runs marked in `messages.outsiders_run`, a column apps never get, so message and reaction triggers skip them): mail
@@ -106,7 +109,8 @@ published automation details read their definition and publisher from one versio
   minor 3 (an older app) gets a mail run's trigger as a message, a `connection_actions` step as an earlier step and such
   an automation without its definition (`automations/older-apps.ts`).
   A box makes, turns on and runs automations started by mail, or that change things in connected services, only while
-  the release it would go back to after a failed update knows them (`automations/release-gate.ts`): from the manager's
+  the release it would go back to after a failed update knows them (`automations/release-gate.ts`, checking
+  `managed/release-compatibility.ts` and sharing `hosts/release-gate.ts` `findMyReady` for Find My): from the manager's
   update facts, the box's current release while this one is being tried, else the release its own last update came
   from, looked up in `runtime_releases`, where each release records itself at its first start on a managed box. Until
   then they wait, kept as they are: no mailbox is read, their runs don't start or move on (a run's time counts from when
@@ -205,7 +209,8 @@ published automation details read their definition and publisher from one versio
   their `source` (`tickets.ts`); a ticket the help desk won't show in full (a refused later page, or a 403 on it) is tried again apart, the oldest due one first each cycle with a bounded share (`retries.ts`). What keeps the automations from starting is kept on the cursor (`problem`, a notice for a day) and shown on the connection's page (`views.ts`). The budget
   counts Freshworks' credits (`budget.ts`). At most 20
   new tickets and answers commit a cycle, each mirrored once into `helpdesk_items` with a content-free signed
-  `helpdesk.ticket_created` or `helpdesk.requester_replied`; a ticket whose group's name can't be read yet waits. Runs
+  `helpdesk.ticket_created` or `helpdesk.requester_replied` (its cached `excerpt` is cleared through `helpdesk-triggers`'s
+  `consumeHelpdeskItemContent` inside the trigger cursor's transaction even when no run starts); a ticket whose group's name can't be read yet waits. Runs
   execute as outsiders' turns like mail runs: the ticket's words reach the agent only inside `[[ticket …]] …
   [[/ticket]]` fences and leave the run's scope as mail text does; an agent step whose prompt names nothing of the
   trigger gets the ticket's title, link and fenced text at its end (and a mail run's step the email's id, mailbox, link and
@@ -304,7 +309,8 @@ published automation details read their definition and publisher from one versio
   resolves (weekly check-ups, bugs and fixes stay open). When a finding's fix goes live where the organization is (or in
   that environment for a platform finding), `trackers/fixes.ts` tells the person in one line in the run's thread — never
   the customer, and `releaseFor` never applies; if the finding later comes back, the new run's look is told which fix
-  went live and when. Maintainers can inspect mirrored findings (`GET /trackers/findings?connectionId=…`) and draft a
+  went live and when. Maintainers can inspect mirrored findings (`GET /trackers/findings?connectionId=…`, read through
+  `trackers/root-reads.ts`, which checks the connection through `connections/store.ts`) and draft a
   recipe's plan card as the box owner (`POST /automations/plans`) on the root socket (`managed/root-socket.ts`). Apps
   below session minor 131 have finding definitions and `yes: 'fix'` steps hidden, default `yes` stripped from readable
   definitions and approvals, and `TrackerItemView.finding` sanitized (`older-apps.ts`).

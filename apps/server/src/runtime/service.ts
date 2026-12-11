@@ -396,7 +396,14 @@ export class RunnerRuntime {
       if (row) {
         const unsent = this.borrowed.delete(row.id) ? 'borrowed' : true;
         if (signal?.aborted) return this.giveBack(row, unsent);
-        const outcome = await resolveClaimRouteAndEngine(this.services, row, body.providers, engines);
+        const outcome = await resolveClaimRouteAndEngine(
+          this.services,
+          row,
+          body.providers,
+          engines,
+          this.runners.get(body.runnerId)?.status,
+        );
+        if (outcome.kind === 'requeue') return this.giveBack(row, unsent);
         if (outcome.kind === 'refused') {
           // A Finance document read the gateway can't take ends now, saying so, rather than at the next tidy pass.
           if (row.trigger === 'finance_read')
@@ -524,6 +531,7 @@ export class RunnerRuntime {
       providers,
       claimingEngines,
       connectedRunners: this.connectedRunners(),
+      status: this.runners.get(runnerId)?.status,
     });
     if (!picked) return null;
     const claimed = picked.choose

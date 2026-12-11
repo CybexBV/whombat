@@ -591,7 +591,7 @@ async function cardStillTrue<I>(ask: FinanceAsk<I>, input: I, rctx: RequirementC
       burrowId: rctx.burrow.id,
       locale: await ownerLocale(rctx.db, owner),
       agent: rctx.actor.shortName,
-      rolesReady: () => rctx.services.newerAutomations.financeRolesReady(),
+      rolesReady: () => rctx.services.financeGate.rolesReady(),
     });
     if (card && cardFactsDigest(card) === asked) return;
   }
@@ -629,7 +629,7 @@ async function financeRequirement<I>(
     burrowId: rctx.burrow.id,
     locale: await ownerLocale(rctx.db, owner),
     agent: rctx.actor.shortName,
-    rolesReady: () => rctx.services.newerAutomations.financeRolesReady(),
+    rolesReady: () => rctx.services.financeGate.rolesReady(),
   });
   if (!card) return null;
   const attempt = clip(card.attempt, 80);

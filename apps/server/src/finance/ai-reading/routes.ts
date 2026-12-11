@@ -31,7 +31,7 @@ export const financeAiReadingRoutes = [
     const readsShared = readsFinanceAiSharedMail(protocolMinor);
     const [listed, gateOpen, waitingInfo] = await Promise.all([
       listFinanceAiModels(services, access.burrow.id, access.principal),
-      services.newerAutomations.financeAiReadingReady(),
+      services.financeGate.aiReadingReady(),
       readsShared
         ? collectWaitingAiReads(services, access.burrow.id, access.principal)
         : Promise.resolve(null),
@@ -74,8 +74,7 @@ export const financeAiReadingRoutes = [
 
   financeRoute(f.aiReadingReadWaiting, async (ctx) => {
     const { services, access, body } = ctx;
-    if (!(await services.newerAutomations.financeAiReadingReady()))
-      throw financeError('ai_not_yet', AI_NOT_YET);
+    if (!(await services.financeGate.aiReadingReady())) throw financeError('ai_not_yet', AI_NOT_YET);
     const { candidates } = await collectWaitingAiReads(services, access.burrow.id, access.principal, {
       administrationId: body.administrationId,
     });
@@ -139,7 +138,7 @@ export const financeAiReadingRoutes = [
       agent
         ? providerReadiness(services, agent, consent.provider, access.principal).then((r) => r.ok)
         : false,
-      services.newerAutomations.financeAiReadingReady(),
+      services.financeGate.aiReadingReady(),
     ]);
 
     const result = await commitAs(ctx, financeStartAiRead, {

@@ -9,9 +9,14 @@
  * didn't load say so under Only tells you, with Try again, over the rows already read.
  */
 
-import { automationListRows, automationOverview, problemText, scheduleText } from '@whombat/client';
+import {
+  automationListRows,
+  automationOverview,
+  problemText,
+  savedWhen,
+  scheduleText,
+} from '@whombat/client';
 import { useAgentSchedules, useAutomations } from '@whombat/client/react';
-import { formatClock, formatDate } from '@whombat/core';
 import { type ReactNode, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { DustyMoment } from '../avatars/DustyMoment';
@@ -19,7 +24,7 @@ import { automationListText, onlyTellsYouRows } from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { useAutomationNames } from '../data/useAutomationNames';
-import { mobileTranslator, useI18n, useMobileT } from '../i18n';
+import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { isBeside, useBeside } from '../navigation/panes';
 import { Text } from '../theme/Text';
@@ -38,14 +43,6 @@ import { NewChatSheet } from './NewChatSheet';
 
 /** A finger's target here: 44pt on iOS, 48dp on Android. */
 const TARGET = ROW_TARGET;
-
-/** “11:22 on 23 Sep”: when the list on screen was read. */
-function savedWhen(at: number, now: Date, timeZone: string, locale?: string | null): string {
-  return mobileTranslator(locale).t('screens2.automations.savedWhen', {
-    clock: formatClock(at, timeZone),
-    date: formatDate(at, timeZone, { now }, locale),
-  });
-}
 
 export function AutomationsScreen() {
   const { rawLocale } = useI18n();

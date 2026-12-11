@@ -17,19 +17,33 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
   inside the person's pod (never in the runner), started on demand by the first Digger turn and restarted after a crash
   by the pod supervisor (`pod-init`). `DiggerServer` (`packages/digger/src/server.ts`) serves the pod Unix socket and
   delegates turns and `session.forget` to `DiggerTurnRunner` (`packages/digger/src/turn-runner.ts`).
-- **Readiness**: `apps/runner/src/registry.ts` runs `checkDiggerReadiness` (`packages/digger/src/readiness.ts`) at
-  startup and on `recheck`, checking engine files (in a release the bundle and Whombat's own skills beside it), Node
-  24+ and profile storage writability (without requiring Claude Code globally, while reporting Claude Code's version
-  when available so ChatGPT, API-key and local-model boxes stay on Digger). The runner advertises `digger` in
-  `ClaimBody.engines` only when ready (and `WHOMBAT_DIGGER` is enabled), logs its status beside Hermes's, and reports
-  it in `RunnerStatus.digger` and `AgentSetupStatus.digger`.
+- **Readiness and independent engine claims**: `apps/runner/src/registry.ts` runs `checkDiggerReadiness`
+  (`packages/digger/src/readiness.ts`) at startup and on `recheck`, checking engine files (in a release the bundle and
+  Whombat's own skills beside it), Node 24+ and profile storage writability (without requiring Claude Code globally,
+  while reporting Claude Code's version when available so ChatGPT, API-key and local-model boxes stay on Digger).
+  Engine readiness and provider availability are evaluated independently: the runner advertises engines that can run every claimed provider in
+  `ClaimBody.engines` (`['hermes', 'digger']`, `['digger']`, `['hermes']`, or `[]` when neither is ready), logs
+  Digger's status beside Hermes's, and reports it in `RunnerStatus.digger` and `AgentSetupStatus.digger`. When Digger
+  is ready without Hermes, the runner advertises `engines: ['digger']` and claims only routes that truly run without
+  Hermes — `local`, `claude` when Claude Code is installed, and `codex` when the HTTP ChatGPT AI gateway switch is on
+  — while keeping Claude without Claude Code and non-gateway ChatGPT unclaimed because Claude routes require Claude
+  Code and ChatGPT still relies on Hermes's helper for outsider token lending and model discovery.
+  The server checks gateway switches in the turn’s own burrow when assigning work and checking for
+  stranded turns. A Digger-only runner cannot fall back to a personal ChatGPT sign-in. If the switch
+  goes off during assignment, the turn goes back to the queue without costing an attempt.
+  The server can pair any advertised engine with any claimed provider. With the Claude gateway on,
+  Hermes ready and Claude Code absent, the runner offers only Hermes until the CLI is available or
+  the gateway turns off. The runner logs this restriction once. Its heartbeat reports Digger’s
+  actual readiness and Claude Code availability, which also gates personal Claude sign-ins on fallback.
 - **Shared pod with Hermes and concurrency**: Digger and Hermes share the same person pod and pod shape
-  (`apps/runner/src/pods.ts`), so fallback never restarts the pod. A pod opened for a Digger turn leaves Hermes's
-  gateway and spare `hermes acp` unstarted until a Hermes turn arrives. `PodManager` and `DiggerServer` mirror Hermes's
-  pod concurrency: up to `WHOMBAT_POD_TURNS` (default 4, configurable up to 16 via `WHOMBAT_POD_DIGGER_TURNS`) Digger
-  turns run concurrently in one pod. `CdpBrowserDriver` (`packages/digger/src/browser/cdp.ts`) isolates concurrent
-  browser turns inside a pod by serializing target selection per `cdpUrl`, claiming each turn's active tab, skipping
-  other turns' claimed tabs in `focusOrigin`, and closing tabs it created when the turn ends.
+  (`apps/runner/src/pods.ts`), so fallback never restarts the pod. `personPodNeeds` and `DiggerProvider.sandboxNeeds`
+  mount Hermes's install and `PATH` only when the Hermes binary exists on the host, so a Digger-only pod starts cleanly
+  without Hermes and `pod-init` refuses ACP requests if Hermes is unconfigured. A pod opened for a Digger turn leaves
+  Hermes's gateway and spare `hermes acp` unstarted until a Hermes turn arrives. `PodManager` and `DiggerServer` mirror
+  Hermes's pod concurrency: up to `WHOMBAT_POD_TURNS` (default 4, configurable up to 16 via `WHOMBAT_POD_DIGGER_TURNS`)
+  Digger turns run concurrently in one pod. `CdpBrowserDriver` (`packages/digger/src/browser/cdp.ts`) isolates
+  concurrent browser turns inside a pod by serializing target selection per `cdpUrl`, claiming each turn's active tab,
+  skipping other turns' claimed tabs in `focusOrigin`, and closing tabs it created when the turn ends.
 - **Home steps**: profile-level steps from the runner's Hermes-home service (memory edits, session deletes, backups,
   restores) keep the stop-and-lock path — the pod quiesces and stops, the step runs under the profile lock, and Digger
   starts again on the next turn.

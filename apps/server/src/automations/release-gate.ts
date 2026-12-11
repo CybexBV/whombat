@@ -5,24 +5,12 @@
  * run them as the person, read past the outsiders' mark and send them unchanged to older phones, which then refuse the
  * whole Automations list. A box makes, turns on and runs them only when the release it would go back to after a
  * failed update knows them too: that is what this gate tells.
- *
- * The release it would go back to comes from the manager's update facts: while this release is being tried, the one
- * the box runs as its current release; once it is the current one, the release its last update came from. A release
- * knows them when it is in `runtime_releases`, where every release since this one records itself at its first start.
- * So the first release with them, on a box updated from an older one, keeps them off, and the next turns them on.
- * Development boxes and tests have them on; a box with nothing to go back to (it never updated, or no update helper
- * started its runtime) too.
  */
-import type { UpdateFacts } from '@whombat/control-contracts/local';
 import { hasDirectParts } from '@whombat/core';
-import { eq } from 'drizzle-orm';
-import type { Config } from '../config';
-import type { Database } from '../db/client';
 import { migrationTag } from '../db/migrate';
-import { runtimeReleases } from '../db/schema/index';
-import { dbWrite } from '../db/writes';
+import { findMyReady } from '../hosts/release-gate';
 import { conflict } from '../lib/errors';
-import { buildInfo } from '../version';
+import type { ReleaseCompatibility } from '../managed/release-compatibility';
 
 /** What the person and the assistant are told instead, about an automation started by mail. */
 export const MAIL_AUTOMATIONS_LATER = 'Mail automations come with the next update.';
@@ -44,12 +32,6 @@ export const QUIET_AUTOMATIONS_LATER =
   'Automations that stay quiet until they have something to say come with the next update.';
 
 /**
- * The first schema of a release that runs findmy automations (`runtime_releases.schema`): a release the box would go
- * back to knows them when it recorded this migration or a later one.
- */
-export const FIND_MY_SCHEMA = '0017_findmy_places';
-
-/**
  * The first schema of a release that runs automations started by something going down or coming back (`thing`
  * triggers); the release before it can't read their definitions, yet would go on with a run one of them started.
  */
@@ -63,66 +45,11 @@ export const THING_SCHEMA = '0027_incident_automation_watches';
 export const DIRECT_SCHEMA = '0047_direct_automations';
 
 /**
- * The first schema of a release that knows a care plan's weekly app updates and restore tests (`apps` with an
- * automation, `restore_test`): the release before it can't read a plan that has them, and would turn an `apps` step into
- * a weekly backup of the machines on *Go ahead*.
- */
-export const CARE_STEPS_SCHEMA = '0048_restore_tests';
-
-/**
- * The first schema of a release that knows members: the release before it takes every device enrolled on the box for
- * the owner's, so a member would be let in as the owner.
- */
-export const MEMBERS_SCHEMA = '0051_members_channels';
-
-/**
- * The first schema of a release that knows who sees which channel: the release before it shows every channel to
- * everyone, so a channel for only some people would be open to all on the way back.
- */
-export const CHANNEL_ACCESS_SCHEMA = '0055_channel_access';
-
-/**
  * The first schema of a release that runs automations started by a help desk (`helpdesk` triggers): the release before
  * it can't read their definitions, yet would go on with a run one of them started, as the person's own turn rather than
  * an outsiders' one.
  */
 export const HELPDESK_SCHEMA = '0061_helpdesk_triggers';
-
-/**
- * The first schema of a release whose VAT gates and role masking know release B's account roles (`transit`,
- * `vat_settlement`, `vpb_payable`, `private_withdrawals`, `private_deposits`): release B writes them only when the
- * release the box would go back to recorded this migration or a later one in `runtime_releases`.
- */
-export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
-
-/**
- * The first schema of the release whose VAT gates and role masking know Finance's `cash` role (receipts with their
- * payment): the release before it reads an account with that role as a purchase account, so the role is written only
- * while the release the box would go back to recorded this migration or a later one.
- */
-export const FINANCE_RECEIPTS_SCHEMA = '0097_finance_receipts';
-
-/**
- * The first schema of a release with Finance's double check on costs (`finance_purchase_pairs`): the cost answers
- * (*Receipt lost*, *No receipt for this kind*) are offered only when the release the box would go back to recorded this
- * migration or a later one, so a box that goes back never has the answers without the check.
- */
-export const FINANCE_COST_CHECK_SCHEMA = '0099_finance_purchase_pairs';
-
-/**
- * The first schema of a release with Finance's payment rules (`finance_bank_rules`): the money-in answers (*A customer
- * paid*, *A refund from a supplier*) are offered only when the release the box would go back to recorded this migration
- * or a later one, so a box that goes back never holds an answer its release can't read.
- */
-export const FINANCE_BANK_RULES_SCHEMA = '0119_finance_bank_rules';
-
-/**
- * The first schema of a release that reads Finance documents with AI (`finance_read` turns, suggestions kept apart from
- * a dossier's fields): the release before it doesn't know such a turn, and would run one still waiting as an ordinary
- * turn of the assistant, with its memory and tools. Found by its name in this build's migrations; a build without it
- * never starts such a read in production.
- */
-export const financeAiReadingSchema = (): string | null => migrationTag('finance_ai_reading');
 
 /**
  * The first schema of a release that runs quiet agent steps (`quiet` on a step or a recipe, `messages.quiet`): the
@@ -230,189 +157,21 @@ function proposesActions(definition: Json): boolean {
   );
 }
 
-/**
- * The release the box would go back to if this one failed, from the manager's update facts: `none` when it has nothing
- * to go back to (it never updated, or no update helper started this runtime), `unknown` when the facts don't say (none
- * yet, this runtime started before its release was recorded, or this release came back another way than an update,
- * such as a fallback at boot).
- */
-export type RollbackTarget = { kind: 'none' } | { kind: 'unknown' } | { kind: 'release'; id: string };
-
-/** `WHOMBAT_RELEASE_ID` of a runtime that started before the update helper recorded the box's release: not a release. */
-export const BEFORE_FIRST_RELEASE = 'factory';
-
-export function rollbackTarget(update: UpdateFacts | null | undefined, me: string | null): RollbackTarget {
-  // Every runtime the appliance starts names its release (`runtime.nix`). One that names none wasn't started by the
-  // update helper, so no manager rolls it back after a failed update: nothing to go back to.
-  if (!me) return { kind: 'none' };
-  if (!update) return { kind: 'unknown' };
-  // Being tried: a failure goes back to the release the box runs as its current one.
-  if (update.candidate === me && update.current !== me) return { kind: 'release', id: update.current };
-  if (update.current !== me) return { kind: 'unknown' };
-  if (!update.lastUpdate) return { kind: 'none' };
-  if (update.lastUpdate.release !== me) return { kind: 'unknown' };
-  return update.lastUpdate.from ? { kind: 'release', id: update.lastUpdate.from } : { kind: 'none' };
-}
-
-/**
- * Records the running release in `runtime_releases` (once, at its first start), on a managed box that names it. A
- * runtime that started before the box's release was recorded names none yet: it is restarted once it is
- * (`provisioning.nix`), and records itself then.
- */
-export async function recordRuntimeRelease(
-  db: Database,
-  config: Pick<Config, 'WHOMBAT_RELEASE_ID'>,
-  now: Date,
-): Promise<void> {
-  const releaseId = config.WHOMBAT_RELEASE_ID?.trim();
-  if (!releaseId || releaseId === BEFORE_FIRST_RELEASE) return;
-  const build = buildInfo();
-  await dbWrite(db, (w) =>
-    w
-      .insert(runtimeReleases)
-      .values({ releaseId, version: build.version, schema: build.schema, firstStartedAt: now })
-      .onConflictDoNothing(),
-  );
-}
-
-/** Whether `releaseId` recorded itself in `runtime_releases`. */
-export async function knownRelease(db: Database, releaseId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: runtimeReleases.releaseId })
-    .from(runtimeReleases)
-    .where(eq(runtimeReleases.releaseId, releaseId));
-  return !!row;
-}
-
-/** The newest migration `releaseId` had when it recorded itself, or null (not recorded, or it didn't say). */
-export async function releaseSchema(db: Database, releaseId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ schema: runtimeReleases.schema })
-    .from(runtimeReleases)
-    .where(eq(runtimeReleases.releaseId, releaseId));
-  return row?.schema ?? null;
-}
-
-/** Whether a recorded schema (`0017_findmy_places`) is `FIND_MY_SCHEMA` or later: migrations are numbered in order. */
-export const schemaKnowsFindMy = (schema: string | null): boolean =>
-  schema !== null && schema >= FIND_MY_SCHEMA;
-
-/** Whether a recorded schema is `THING_SCHEMA` or later. */
-export const schemaKnowsThings = (schema: string | null): boolean =>
-  schema !== null && schema >= THING_SCHEMA;
-
-/** Whether a recorded schema is `DIRECT_SCHEMA` or later. */
-export const schemaKnowsDirect = (schema: string | null): boolean =>
-  schema !== null && schema >= DIRECT_SCHEMA;
-
-/** Whether a recorded schema is `MEMBERS_SCHEMA` or later. */
-export const schemaKnowsMembers = (schema: string | null): boolean =>
-  schema !== null && schema >= MEMBERS_SCHEMA;
-
-/** Whether a recorded schema is `CHANNEL_ACCESS_SCHEMA` or later. */
-export const schemaKnowsChannelAccess = (schema: string | null): boolean =>
-  schema !== null && schema >= CHANNEL_ACCESS_SCHEMA;
-
-/** Whether a recorded schema is `HELPDESK_SCHEMA` or later. */
-export const schemaKnowsHelpdesk = (schema: string | null): boolean =>
-  schema !== null && schema >= HELPDESK_SCHEMA;
-
-/** Whether a recorded schema is `CARE_STEPS_SCHEMA` or later. */
-export const schemaKnowsCareSteps = (schema: string | null): boolean =>
-  schema !== null && schema >= CARE_STEPS_SCHEMA;
-
-/** Whether a recorded schema is `FINANCE_RECEIPTS_SCHEMA` or later. */
-export const schemaKnowsFinanceReceipts = (schema: string | null): boolean =>
-  schema !== null && schema >= FINANCE_RECEIPTS_SCHEMA;
-
-/** Whether a recorded schema is `FINANCE_ROLES_SCHEMA` or later. */
-export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
-  schema !== null && schema >= FINANCE_ROLES_SCHEMA;
-
-/** Whether a recorded schema is `FINANCE_COST_CHECK_SCHEMA` or later. */
-export const schemaKnowsFinanceCostCheck = (schema: string | null): boolean =>
-  schema !== null && schema >= FINANCE_COST_CHECK_SCHEMA;
-
-/** Whether a recorded schema is `FINANCE_BANK_RULES_SCHEMA` or later. */
-export const schemaKnowsFinanceBankRules = (schema: string | null): boolean =>
-  schema !== null && schema >= FINANCE_BANK_RULES_SCHEMA;
-
-/** Whether a recorded schema has the migration of quiet agent steps or a later one. */
-export const schemaKnowsQuiet = (schema: string | null): boolean => {
-  const first = quietSchema();
-  return schema !== null && first !== null && schema >= first;
-};
-
-/** Whether a recorded schema has the migration of Finance's AI reading or a later one. */
-export const schemaKnowsFinanceAiReading = (schema: string | null): boolean => {
-  const first = financeAiReadingSchema();
-  return schema !== null && first !== null && schema >= first;
-};
-
-/**
- * Whether this box may make, turn on and run automations the release before them can't run. Off in production until
- * the managed runtime follows the manager's update facts (`follow`) and they name a release that knows them.
- */
 export class NewerAutomationsGate {
-  #facts: (() => UpdateFacts | null) | null = null;
-  /** Releases found in `runtime_releases`: a recorded one stays recorded. */
-  readonly #known = new Set<string>();
-  /** Releases found there with a schema that runs findmy automations. */
-  readonly #knowsFindMy = new Set<string>();
-  /** Releases found there with a schema that runs thing automations. */
-  readonly #knowsThings = new Set<string>();
-  /** Releases found there with a schema that runs automations that act without AI. */
-  readonly #knowsDirect = new Set<string>();
-  /** Releases found there with a schema that runs help desk automations. */
-  readonly #knowsHelpdesk = new Set<string>();
-  /** Releases found there with a schema that knows a care plan's app updates and restore tests. */
-  readonly #knowsCareSteps = new Set<string>();
-  /** Releases found there with a schema that knows members. */
-  readonly #knowsMembers = new Set<string>();
-  /** Releases found there with a schema that knows who sees which channel. */
-  readonly #knowsChannelAccess = new Set<string>();
-  /** Releases found there with a schema that masks and gates release B's Finance account roles. */
-  readonly #knowsFinanceRoles = new Set<string>();
-  /** Releases found there with a schema that knows Finance's `cash` role. */
-  readonly #knowsFinanceReceipts = new Set<string>();
-  /** Releases found there with a schema that holds Finance's double check on costs. */
-  readonly #knowsFinanceCostCheck = new Set<string>();
-  readonly #knowsFinanceBankRules = new Set<string>();
-  /** Releases found there with a schema that knows Finance's AI reads. */
-  readonly #knowsFinanceAiReading = new Set<string>();
-  /** Releases found there with a schema that runs quiet agent steps. */
-  readonly #knowsQuiet = new Set<string>();
+  constructor(private readonly releases: ReleaseCompatibility) {}
 
-  constructor(
-    private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
-    /** Whether a release is in `runtime_releases` (`knownRelease`). */
-    private readonly known: (releaseId: string) => Promise<boolean>,
-    /** The schema a release recorded there (`releaseSchema`); absent: none is known to run findmy automations. */
-    private readonly schemaOf: (releaseId: string) => Promise<string | null> = async () => null,
-  ) {}
-
-  /** The managed runtime's update facts, as the manager last pushed them. */
-  follow(facts: () => UpdateFacts | null): void {
-    this.#facts = facts;
-  }
-
-  async ready(): Promise<boolean> {
-    if (this.config.NODE_ENV !== 'production') return true;
-    const target = rollbackTarget(this.#facts?.() ?? null, this.config.WHOMBAT_RELEASE_ID?.trim() || null);
-    if (target.kind !== 'release') return target.kind === 'none';
-    if (this.#known.has(target.id)) return true;
-    if (!(await this.known(target.id))) return false;
-    this.#known.add(target.id);
-    return true;
+  /** Mail and proposed actions need a fallback release that recorded itself. */
+  ready(): Promise<boolean> {
+    return this.releases.recorded();
   }
 
   /**
-   * Whether findmy automations may be made, turned on and run, and their connections keep places: as `ready`, with a
-   * release to go back to that recorded a schema from `FIND_MY_SCHEMA` on (the release before them would refuse the
-   * whole definition of one, and send it unchanged to phones that can't read it).
+   * Whether findmy automations may be made, turned on and run: checks the shared Find My readiness in
+   * `hosts/release-gate.ts` (the release before them would refuse the whole definition of one, and send it unchanged
+   * to phones that can't read it).
    */
-  async findMyReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsFindMy, this.#knowsFindMy);
+  findMyReady(): Promise<boolean> {
+    return findMyReady(this.releases);
   }
 
   /**
@@ -420,110 +179,32 @@ export class NewerAutomationsGate {
    * `findMyReady`, with `THING_SCHEMA` (the release before them can't read such a definition, yet would advance a run
    * one of them started, shutdown steps and all).
    */
-  async thingsReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsThings, this.#knowsThings);
+  thingsReady(): Promise<boolean> {
+    return this.releases.schemaReady(THING_SCHEMA);
   }
 
   /**
    * Whether automations that act without AI (or start on Home Assistant or UniFi Protect) may be made, turned on and
    * run: as `thingsReady`, with `DIRECT_SCHEMA`.
    */
-  async directReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsDirect, this.#knowsDirect);
+  directReady(): Promise<boolean> {
+    return this.releases.schemaReady(DIRECT_SCHEMA);
   }
 
   /**
    * Whether automations started by a help desk may be made, turned on and run, and the box reads help desks for them:
    * as `directReady`, with `HELPDESK_SCHEMA`.
    */
-  async helpdeskReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsHelpdesk, this.#knowsHelpdesk);
-  }
-
-  /**
-   * Whether a care plan may offer (and so store) its weekly app updates and restore tests: as `directReady`, with
-   * `CARE_STEPS_SCHEMA`. Until then the plan offers what the release before them knows.
-   */
-  async careStepsReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsCareSteps, this.#knowsCareSteps);
-  }
-
-  /**
-   * Whether people may be invited and join (the members' gate, beside the automations' ones): only while the release
-   * the box would go back to after a failed update knows members (`MEMBERS_SCHEMA`), so no member ever exists on a
-   * database a release that would let them in as the owner may run on again.
-   */
-  async membersReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsMembers, this.#knowsMembers);
-  }
-
-  /**
-   * Whether a channel may be for only some people (made or changed to that, who sees it set, an invitation naming such
-   * a channel): only while the release the box would go back to knows who sees which channel
-   * (`CHANNEL_ACCESS_SCHEMA`), as that release shows every channel to everyone.
-   */
-  async channelAccessReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsChannelAccess, this.#knowsChannelAccess);
-  }
-
-  /**
-   * Whether release B's Finance account roles may be written: only while the release the box would go back to recorded
-   * `FINANCE_ROLES_SCHEMA` or later in `runtime_releases`, so a rollback keeps them out of VAT purchase gates and
-   * masks them instead of failing or wiping them.
-   */
-  async financeRolesReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsFinanceRoles, this.#knowsFinanceRoles);
-  }
-
-  /**
-   * Whether the `cash` role may be written: only while the release the box would go back to recorded
-   * `FINANCE_RECEIPTS_SCHEMA` or later, as `financeRolesReady` for release B's roles.
-   */
-  async financeReceiptsReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsFinanceReceipts, this.#knowsFinanceReceipts);
-  }
-
-  /**
-   * Whether Finance may offer and take the cost answers: only while the release the box would go back to recorded
-   * `FINANCE_COST_CHECK_SCHEMA` or later, so its drafts stay held by the double check after a rollback.
-   */
-  async financeCostAnswersReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsFinanceCostCheck, this.#knowsFinanceCostCheck);
-  }
-
-  /**
-   * Whether Finance may offer and take the money-in answers: only while the release the box would go back to recorded
-   * `FINANCE_BANK_RULES_SCHEMA` or later, which reads them.
-   */
-  async financeMoneyInReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsFinanceBankRules, this.#knowsFinanceBankRules);
-  }
-
-  /**
-   * Whether a Finance AI read may start (its quiet `finance_read` turn queued): only while the release the box would go
-   * back to after a failed update knows such reads, so none is left waiting for a release that would run it as an
-   * ordinary turn.
-   */
-  async financeAiReadingReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsFinanceAiReading, this.#knowsFinanceAiReading);
+  helpdeskReady(): Promise<boolean> {
+    return this.releases.schemaReady(HELPDESK_SCHEMA);
   }
 
   /**
    * Whether automations with a quiet agent step may be made, turned on and run: as `helpdeskReady`, with the quiet
    * steps' schema (`quietSchema`).
    */
-  async quietReady(): Promise<boolean> {
-    return this.#schemaReady(schemaKnowsQuiet, this.#knowsQuiet);
-  }
-
-  async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {
-    if (this.config.NODE_ENV !== 'production') return true;
-    const target = rollbackTarget(this.#facts?.() ?? null, this.config.WHOMBAT_RELEASE_ID?.trim() || null);
-    if (target.kind !== 'release') return target.kind === 'none';
-    if (found.has(target.id)) return true;
-    if (!knows(await this.schemaOf(target.id))) return false;
-    found.add(target.id);
-    return true;
+  quietReady(): Promise<boolean> {
+    return this.releases.schemaReady(quietSchema);
   }
 
   /** Whether `definition` waits for the next update now: such an automation isn't made, turned on or run. */

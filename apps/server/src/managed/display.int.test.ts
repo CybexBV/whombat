@@ -599,11 +599,11 @@ describe('a screen sees its own screen and nothing else', () => {
     const db = m.t.services.db;
     await db
       .update(applianceEndpoints)
-      .set({ pushHandle: 'h-screen' })
+      .set({ pushHandle: 'hhhhhhhhhhhhhhhhhhhhhhscreen' })
       .where(eq(applianceEndpoints.id, key.id));
     await db
       .update(applianceEndpoints)
-      .set({ pushHandle: 'h-mara' })
+      .set({ pushHandle: 'hhhhhhhhhhhhhhhhhhhhhhhhmara' })
       .where(eq(applianceEndpoints.id, mara.endpointId));
     const screen = await m.client(tablet);
     expect(await screen.request('push.handles.set', { handle: 'h-screen-2' })).toMatchObject({
@@ -612,7 +612,7 @@ describe('a screen sees its own screen and nothing else', () => {
     const before = m.manager.pushes.length;
     await m.runtime.trust.push?.forAccounts([mara.accountId], 'security', 'test');
     const handles = m.manager.pushes.slice(before).flatMap((p) => p.handles);
-    expect(handles).toEqual(['h-mara']);
+    expect(handles).toEqual(['hhhhhhhhhhhhhhhhhhhhhhhhmara']);
     await db
       .update(applianceEndpoints)
       .set({ pushHandle: null })

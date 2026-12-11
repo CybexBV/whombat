@@ -6,6 +6,7 @@
  * the address, and half an hour after a device it knew stopped answering.
  */
 import { createHash } from 'node:crypto';
+import { VICTRON_GX_SERIAL_PATTERN } from '@whombat/core/devices/victron';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import type { Services } from '../services';
 import { GX_UNIT, kindRank, VICTRON_KINDS, victronKind } from './devices';
@@ -53,7 +54,7 @@ export interface ListedAs {
 export const deviceKey = (d: { unit: number; service: string }) => `${d.service}:${d.unit}`;
 
 /** A GX serial (its VRM portal id): twelve hex digits. */
-export const GX_SERIAL = /^[0-9a-f]{12}$/i;
+export const GX_SERIAL = VICTRON_GX_SERIAL_PATTERN;
 
 /** Every kind the register list has, the known ones first. */
 const SERVICES: readonly string[] = [

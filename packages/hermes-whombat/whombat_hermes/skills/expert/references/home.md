@@ -38,6 +38,8 @@ Whombat appliance, shared by the people in the home from their own phones and br
   sets thermostats, from a room's rows, a device's Set it here and Energy (the car charger, the Victron). A change shows
   only once the device confirms it (“Waiting…” until then). Home Assistant still runs beside it during a move, so its
   automations may change something back; the row then says who set what and that something else changed it.
+- A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
+  it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
   the sun, the battery, the car and the gas, with the cost from the home's tariff (parts without a meter don't show).
   Owners and admins open Energy settings there to say which device is the grid, the solar panels, the home battery, the
@@ -101,11 +103,14 @@ Whombat appliance, shared by the people in the home from their own phones and br
   needs Home 2.8; an older Home box gets no widget. Empty → open the Home box in the app once.
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
+  Restoring a Home backup pauses control even when the backup was made with control on. Check that the
+  previous box has stopped controlling the devices before the owner turns Control back on.
 - Phone messages (from Home 2.8, everyone's own, in the Home box's Settings): turn them on for this phone or browser,
   see your phones and browsers there with Remove, and choose what you hear about (automation messages, device
   problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
   to notify; a browser only when you switch it on. Messages go out only while the Home box's own Link is on. Tapping
-  one opens the automation, the device or Settings it is about.
+  one opens the automation, the device or Settings it is about. Join requests, remote help and Link Backup
+  warnings go only to registered owners with box alerts on. Open the box to read the details.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
   Team in for an hour, a day or a week, to Look or to Look and fix, and confirms with their passkey (or in a dialog
   when they have none on that device). A Home box always shows a help code, which the person gives support. Support

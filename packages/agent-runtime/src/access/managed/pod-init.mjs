@@ -112,7 +112,7 @@ const gateway = { child: null, starts: 0, quick: 0, gaveUp: false };
 let hermesStarted = false;
 
 function ensureHermes() {
-  if (hermesStarted || stopping) return;
+  if (hermesStarted || stopping || !config.hermes) return;
   hermesStarted = true;
   startGateway();
   fillSpares();
@@ -319,9 +319,14 @@ function folder(cwd) {
 function status() {
   return {
     ok: true,
-    gateway: config.gateway
-      ? { up: Boolean(gateway.child && alive(gateway.child)), starts: gateway.starts, gaveUp: gateway.gaveUp }
-      : null,
+    gateway:
+      config.hermes && config.gateway
+        ? {
+            up: Boolean(gateway.child && alive(gateway.child)),
+            starts: gateway.starts,
+            gaveUp: gateway.gaveUp,
+          }
+        : null,
     spares: spares.filter(alive).length,
     viewers: live.size,
     digger: config.digger
@@ -336,6 +341,10 @@ function status() {
 }
 
 function handOver(conn, cwd, rest) {
+  if (!config.hermes) {
+    conn.end(`${JSON.stringify({ ok: false, error: 'Hermes isn’t configured in this pod' })}\n`);
+    return;
+  }
   const why = folder(cwd);
   if (why) {
     conn.end(`${JSON.stringify({ ok: false, error: `the turn’s folder: ${why}` })}\n`);

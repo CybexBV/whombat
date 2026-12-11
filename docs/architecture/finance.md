@@ -36,10 +36,13 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
 - The server: `apps/server/src/finance/`. It holds:
-  - `module.ts`: the switch, the owner checks, the owner's own turn, the owner's card, `financeRoute`,
-    `financeCommand` and `financeError`;
+  - `module.ts`: the switch (`financeEnabled`, `financeExisted`, `financeWasHere`), the owner checks, the owner's own
+    turn, the owner's card, `financeRoute`, `financeCommand` and `financeError`;
   - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
     accounts, months, the ledger, open items);
+  - `root-reads.ts`: the Finance reads and row projections used by the runtime's root socket (`financeBurrowId`,
+    `listFinanceBusinessesForRoot`, `financeBusinessForRoot`, `mailTrialSettingsFromSources`), keeping all `finance_*`
+    table queries inside Finance;
   - `roles.ts`: masking account roles a caller's session minor or this runtime doesn't know, and keeping them on saves;
   - `assistant/`: the assistant's tools (`tools.ts`), the words of the owner's cards (`cards.ts`) and its help with To
     do (`money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`);
@@ -128,6 +131,15 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
   `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-deadlines.ts`, `en-finance-link.ts`,
   `en-finance-year-end.ts`, `en-finance-ai-reading.ts`, `en-finance-setup.ts`, `en-finance-start.ts` and their `nl-` twins.
 
+## Compatibility after an update
+
+Finance owns the minimum schema for account roles, cash receipts, cost answers, money-in answers and AI reading
+(`finance/release-gate.ts`, exposed as `services.financeGate`). Finance, automations, care plans, members and channel
+access, and Find My check the same fallback release through `managed/release-compatibility.ts`. The manager identifies
+that release and the server looks up
+the schema it recorded at first start in `runtime_releases`. Each feature waits if the fallback is unknown or its
+schema is missing or too old. The checks pass in development, in tests and on boxes with no release to go back to.
+
 ## The switch and the owner
 
 `finance_module` holds one row per burrow, saying whether Finance is on. Every Finance route is written with
@@ -192,7 +204,7 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   those Finance books to by itself: bank, receivables, payables, VAT, transit, VAT settlement, corporate tax, suspense,
   rounding, the wage accounts and the rest), keeping only the roles `rolesFor(formKind)` allows and writing gated roles
   (`transit`, `vat_settlement`, `vpb_payable`, `private_withdrawals`, `private_deposits`) only when the rollback release
-  gate (`newerAutomations.financeRolesReady()`) is open. The administration keeps the template's name (`chartTemplate`);
+  gate (`financeGate.rolesReady()`) is open. The administration keeps the template's name (`chartTemplate`);
   a chart that started empty takes the name of the template applied to it later, and *Apply template* passes
   `protocolMinor` into `checkVersion` so stale 409 conflicts mask hidden roles. Assistant `add_administration` cards
   leave `chart` unset in stored command input so a rollback replays cleanly onto the chart the previous runtime knows.
@@ -265,7 +277,7 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   account already plays stays with that account. Setting or changing a role is checked against `roleFitsAccountType`,
   `rolesFor(formKind)` (`role_account_type`, `role_not_for_form`), form confirmation for form-specific roles
   (`form_unconfirmed` for `vpb_payable`, `current_account`, `private_withdrawals` and `private_deposits`), and
-  `financeRolesReady()` (`not_built`, `roles_not_ready`) for `transit`, `vat_settlement`, `vpb_payable`,
+  `financeGate.rolesReady()` (`not_built`, `roles_not_ready`) for `transit`, `vat_settlement`, `vpb_payable`,
   `private_withdrawals` and `private_deposits`; keeping an account's stored role is never
   refused, and assigning a skipped role clears it from `skippedRoles`. Reports read an account's
   type and role as they are now, so a save that would change what they already show is refused (`in_use`, with the
@@ -1136,7 +1148,8 @@ it answers again. Finance's log line for a file it couldn't fetch carries the pr
 and for a rate limit Google's own reason, the quota that ran out and its retry time, never its message. Nothing is written: no document, supplier, dossier, message record or event; only
 counts are logged. A run is kept in memory for 30 minutes after it ends (at most 3 per box; a restart forgets them),
 stops by itself after 10 minutes, and lists at most 200 documents (`more` counts the rest). Beside its view a run keeps
-its settings and where each listed file came from, for root on the box: the root socket (`managed/root-socket.ts`)
+its settings and where each listed file came from, for root on the box: the root socket (`managed/root-socket.ts`,
+reading Finance through `finance/root-reads.ts`, `finance/todo-root.ts` and `finance/bank-link/pilot.ts`)
 lists the runs, starts one the same way as another, as the newest or with the saved folders, and reads one file of a
 run again from the mailbox, answering everything Finance reads from it (fields, evidence, pages, the rows the field
 reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked. It also lists
@@ -2108,7 +2121,7 @@ answered *There is no invoice* (a cost answer), or set aside on suspense with *T
 where the owner keeps the books), both `for_accountant`. The accountant's period package writes it as `accountant/missing-invoices.csv` (`readPackageMissingInvoices`).
 **Money in** (`booking/answers-money-in.ts`, from minor 107): money in that isn't from an own account, another business
 on the box or the tax office, and that nobody paid for another, gets two answers first in the menu, offered only while
-the release the box would go back to recorded migration `0119` (`financeMoneyInReady`); before that the command refuses
+the release the box would go back to recorded migration `0119` (`financeGate.moneyInReady`); before that the command refuses
 with a note that they come with the next update. *A customer paid (the invoice isn't in Whombat)* (`customer_paid`)
 asks the VAT on it: at 21 %, 9 % or 0 % it is split (`customerPaidSplit`) into turnover, on the account this customer's
 sales usually go to or else the turnover account of that rate, and the VAT due on the VAT payable account, so the
@@ -2122,7 +2135,7 @@ the draft without its origin. Neither is ever a sure answer or a group's one-pre
 `booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
 own account or another business on the box, right before *To sort out with my accountant* / *Decide later* (first of all
 for a company, as above), and only while the release gate allows them
-(`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
+(`financeGate.costAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
 check's migration). Each lists every cost account open on the line's day (an expense account without a role or with
 `bank_costs`; never a balance account) and starts at the account the line's party usually books on (the one
 counterparty holding its IBAN, else, when nobody holds it or the line has none, the one with its name), else at the
@@ -2619,7 +2632,7 @@ answers (`finance.itemAnswer`, owner only, `receipts/items.ts`) read the questio
   first one gives the role to the chart's open asset `1000 Kas` without a role when the chart editor would (no bank
   account books on it, nothing with VAT is booked on it, no closed month shows a booking on it); else it adds a `Kas` (at `1000` or the next free code) with the role, raising the
   chart's version and recording the change in its history. Writing the role waits for this release's own schema
-  (`financeReceiptsReady`, `not_built` before); the chart editor offers it from minor 62. The template's `1000 Kas` has
+  (`financeGate.receiptsReady`, `not_built` before); the chart editor offers it from minor 62. The template's `1000 Kas` has
   no role until then.
 - *Not a receipt* (receipts only, when nothing but its own booking is on the item after pending drafts) reverses the
   receipt's entry and marks the dossier not an invoice.
@@ -2702,7 +2715,7 @@ is checked the same way (`dossierNeedsAutoAiRead`); the owner's own *Read with A
 (`aiRead.askedByOwner`, omitted below minor 95, a 409's stale dossier included). A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
 the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
-(`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
+(`financeGate.aiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
 it once the gate opens, or tells it as stopped when it isn't needed any more (`finance_forget_waiting_ai_read`); a
 save that leaves the dossier needing no reading (the owner typed or filled it in) takes the notice away. The owner's own
 ask (including `finance.aiReadingReadWaiting`) is refused (`ai_not_yet`), and Settings says AI reading starts after the next update

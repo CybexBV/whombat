@@ -2,12 +2,12 @@
  * Members of a shared Whombat (docs/decisions/members-channels.md): the owner's invitations, joining by one, and what a
  * member's session may do, follow and open; what an owner's app from before channels is never sent.
  */
+
 import { randomBytes } from 'node:crypto';
 import { MEMBERS_MAX, newId, topics } from '@whombat/core';
 import { parseLocalLink } from '@whombat/protocol/session';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { MEMBERS_SCHEMA, NewerAutomationsGate } from '../automations/release-gate';
 import {
   accounts,
   applianceEndpoints,
@@ -27,6 +27,8 @@ import { TEST_WAYS, TestSessionClient, testIdentity } from '../managed/testing';
 import { presenceFor } from '../realtime/presence-tracker';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
+import { withRollbackSchema } from '../test/release';
+import { MEMBERS_SCHEMA } from './release-gate';
 import { MEMBERS_LATER, membersFor } from './service';
 
 const m = useManagedRuntime({ seed: true });
@@ -746,45 +748,28 @@ describe('what a member may and may not ask for besides channels', () => {
 });
 
 describe('while the release the box would go back to doesn’t know members', () => {
-  /** A gate as on a box updated from a release with `schema`: production, with a release to go back to. */
-  const gateFor = (schema: string) => {
-    const gate = new NewerAutomationsGate(
-      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
-      async () => true,
-      async () => schema,
-    );
-    gate.follow(() => ({
-      state: 'Healthy',
-      current: 'rel-now',
-      candidate: null,
-      lastCheckedAt: null,
-      deferredReason: null,
-      failure: null,
-      lastUpdate: { release: 'rel-now', from: 'rel-before', at: new Date().toISOString() },
-    }));
-    return gate;
-  };
-
   it('nobody is invited and nobody joins, so going back never lets a member in as the owner', async () => {
     const secret = await invite('Cas');
-    const opened = m.t.services.newerAutomations;
-    m.t.services.newerAutomations = gateFor('0049_update_notes');
+    const opened = m.t.services.releaseCompatibility;
     try {
-      const refused = (await owner.request('members.invite', {
-        name: 'Dee',
-        access: 'ask',
-      })) as unknown as Err;
-      expect(refused).toMatchObject({ t: 'error', details: { code: 'members_later' } });
-      expect((refused as unknown as { message: string }).message).toBe(MEMBERS_LATER);
-      const joined = await join(secret, 'Cas');
-      expect(joined.answer).toMatchObject({ t: 'error', details: { code: 'members_later' } });
+      for (const schema of [null, '0049_update_notes'] as const) {
+        m.t.services.releaseCompatibility = withRollbackSchema(schema);
+        const refused = (await owner.request('members.invite', {
+          name: 'Dee',
+          access: 'ask',
+        })) as unknown as Err;
+        expect(refused).toMatchObject({ t: 'error', details: { code: 'members_later' } });
+        expect((refused as unknown as { message: string }).message).toBe(MEMBERS_LATER);
+        const joined = await join(secret, 'Cas');
+        expect(joined.answer).toMatchObject({ t: 'error', details: { code: 'members_later' } });
+      }
       const [row] = await m.t.services.db.select().from(memberInvites).where(eq(memberInvites.name, 'Cas'));
       expect(row?.usedAt).toBeNull();
       // The next release, whose way back knows members, lets them in.
-      m.t.services.newerAutomations = gateFor(MEMBERS_SCHEMA);
+      m.t.services.releaseCompatibility = withRollbackSchema(MEMBERS_SCHEMA);
       expect((await join(secret, 'Cas')).answer).toMatchObject({ t: 'result' });
     } finally {
-      m.t.services.newerAutomations = opened;
+      m.t.services.releaseCompatibility = opened;
     }
   });
 });

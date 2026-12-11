@@ -53,6 +53,7 @@ import {
 import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
 import { publishFilesChanged } from '../files/space-commands';
 import { ApiError, badRequest, notFound } from '../lib/errors';
+import { channelAccessReady, membersReady } from '../members/release-gate';
 import { endSchedule } from '../schedules/commands';
 import type { Services } from '../services';
 import {
@@ -83,8 +84,10 @@ export const PICKED_CHANNELS_LATER_TEXT =
  * who sees which channel: that release would show it to everyone. The apps word it by the members' code, “that comes
  * with the next update”, which they know already.
  */
-export async function refusePickedChannelsLater(services: Pick<Services, 'newerAutomations'>): Promise<void> {
-  if (!(await services.newerAutomations.channelAccessReady()))
+export async function refusePickedChannelsLater(
+  services: Pick<Services, 'releaseCompatibility'>,
+): Promise<void> {
+  if (!(await channelAccessReady(services.releaseCompatibility)))
     throw new ApiError('conflict', PICKED_CHANNELS_LATER_TEXT, { details: { code: 'members_later' } });
 }
 
@@ -269,7 +272,7 @@ export const createChannel = defineCommand({
   async apply(tx, ctx, input) {
     await requireChannelManager(ctx);
     // A channel is where members talk: none is made while the release the box would go back to doesn't know members.
-    if (!(await ctx.services.newerAutomations.membersReady()))
+    if (!(await membersReady(ctx.services.releaseCompatibility)))
       throw new ApiError('conflict', CHANNELS_LATER_TEXT, { details: { code: 'members_later' } });
     const picked = input.visibility === 'picked';
     if (picked) await refusePickedChannelsLater(ctx.services);

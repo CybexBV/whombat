@@ -18,6 +18,25 @@ export interface SecurityNotice {
   words?: (locale: string) => { title: string; body: string };
 }
 
+/** Decide privacy once per phone before grouping by language. A null language means generic text only. */
+export function noticeHandleGroups(
+  targets: readonly { handle: string | null; locale: string; previews: boolean }[],
+) {
+  const phones = new Map<string, string | null>();
+  for (const { handle, locale, previews } of targets) {
+    if (!handle) continue;
+    if (!previews) phones.set(handle, null);
+    else if (!phones.has(handle)) phones.set(handle, locale);
+  }
+  const groups = new Map<string | null, string[]>();
+  for (const [handle, locale] of phones) {
+    const group = groups.get(locale);
+    if (group) group.push(handle);
+    else groups.set(locale, [handle]);
+  }
+  return groups;
+}
+
 const THIS_WHOMBAT = '/settings?tab=appliance';
 const DEVICES = '/settings?tab=appliance&section=devices';
 const ABOUT = '/settings?tab=appliance&section=about';

@@ -24,6 +24,7 @@ import {
 import { findMyPlacesFor } from './findmy-places';
 import { findMyTimelineFor, timelineConnectionIds } from './findmy-timeline';
 import { findMyWatcherFor, paceWithWatch, watchedConnections } from './findmy-watch';
+import { findMyReady } from './release-gate';
 import { hostsFor, WHOMBAT_ACTOR } from './service';
 
 /** A Find My connection that reads in the background now. */
@@ -183,7 +184,7 @@ async function plansOf(services: Services): Promise<FindMyPlan[]> {
   }
   const rows = await findMyConnections(services.db);
   // Automations the release a box would go back to can't run wait: nothing listens meanwhile, and what they keep stays.
-  const ready = await services.newerAutomations.findMyReady();
+  const ready = await findMyReady(services.releaseCompatibility);
   const listened = ready ? await listenedFindMyConnections(services.db) : new Map<string, string>();
   if (ready) await findMyPlacesFor(services).clearUnlistened(listened);
   if (!rows.length) {

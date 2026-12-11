@@ -23,7 +23,7 @@ export const financeTodoRoutes: RouteDef[] = [
       access.burrow.id,
       query,
       protocolMinor,
-      await services.newerAutomations.financeRolesReady(),
+      await services.financeGate.rolesReady(),
       dayIn(now, access.burrow.timeZone),
       now,
     );

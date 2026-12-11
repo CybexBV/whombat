@@ -386,7 +386,9 @@ export class DiggerProvider implements AgentProvider {
     const env = this.#env();
     const cfg = resolveDiggerPodConfig(env);
     const cli = this.#needsClaudeCli(input) ? this.#cli() : null;
-    const bin = realCommand(this.#hermesBin(), env);
+    const hermesDir = resolveCommand(this.#hermesBin(), env.PATH)
+      ? dirname(realCommand(this.#hermesBin(), env))
+      : null;
     const node = this.#options.node ?? cfg?.node ?? process.execPath;
     return {
       stateDirs: [profile],
@@ -403,7 +405,7 @@ export class DiggerProvider implements AgentProvider {
         HERMES_HOME: profile,
         ...(cli ? { CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND: cli } : {}),
       },
-      ...(input.browser ? { path: [dirname(bin)] } : {}),
+      ...(input.browser && hermesDir ? { path: [hermesDir] } : {}),
     };
   }
 

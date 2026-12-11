@@ -1083,7 +1083,6 @@ export const EN_BOOT = {
     one: '{n} new commit on {branch}.',
     other: '{n} new commits on {branch}.',
   },
-  'automations.savedWhen': '{clock} on {date}',
   'automations.nextRun': 'Next run {when}',
   'reports.contentRemoved': 'Content removed {date}. The reference, its states and the signed history stay.',
   'ha.title': 'High availability',

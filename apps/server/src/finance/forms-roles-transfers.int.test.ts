@@ -6,7 +6,7 @@
  *   assistant `finance_report`, and `learnDefaults`.
  * - New roles (`transit`, `vat_settlement`, `vpb_payable`), template stripping per form, VAT-return asset role guard,
  *   amended closed-month rule, left-behind balances, skipped roles, answers following chart, assistant card facts & stale
- *   check, and the release gate (`NewerAutomationsGate`).
+ *   check, and the release gate (`FinanceReleaseGate`).
  * - Own transfers: owner-only `finance.bankAnswer` (no assistant MCP tool), `expectedDraft`, superseding unedited
  *   `fallback`, other-business IBAN refusal, `ignoredAt`, and "already booked through its other leg" both ways.
  * - Previous runtime (minor 38) on a seeded copy with B's roles: reads as none, preserves on saves, refuses replacement
@@ -28,13 +28,6 @@ import { FINANCE_FORMS_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
-import {
-  FINANCE_ROLES_SCHEMA,
-  knownRelease,
-  NewerAutomationsGate,
-  recordRuntimeRelease,
-  releaseSchema,
-} from '../automations/release-gate';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import {
@@ -55,11 +48,13 @@ import {
 } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
 import { runApiHandler } from '../managed/dispatcher';
+import { recordRuntimeRelease } from '../managed/release-compatibility';
 import { callTool } from '../mcp/server';
 import { ROUTES } from '../routes/index';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { withRollbackRelease } from '../test/release';
 import { agentTokenFor } from '../test/tokens';
 import { financeDraftDossiers } from './booking/dossiers';
 import {
@@ -72,6 +67,7 @@ import {
 import { financeClosePeriod } from './commands/periods';
 import { financeSetEnabled, financeUpsertAccounts } from './commands/settings';
 import { normalizeCounterpartyName } from './counterparties';
+import { FINANCE_ROLES_SCHEMA, FinanceReleaseGate } from './release-gate';
 import { financeCsv } from './reports/csv';
 
 const t = useTestServer({ seed: true });
@@ -1608,28 +1604,12 @@ describe('3. Roles, templates, VAT-return guard, amended closed-month rule, answ
         },
       ])
       .onConflictDoNothing();
-    const gateFor = (from: string) => {
-      const g = new NewerAutomationsGate(
-        { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: b },
-        (id) => knownRelease(db(), id),
-        (id) => releaseSchema(db(), id),
-      );
-      g.follow(() => ({
-        state: 'Healthy',
-        current: b,
-        candidate: null,
-        lastCheckedAt: null,
-        deferredReason: null,
-        failure: null,
-        lastUpdate: { release: b, from, at: '2026-12-04T06:00:00Z' },
-      }));
-      return g;
-    };
+    const gateFor = (from: string) => new FinanceReleaseGate(withRollbackRelease(db(), b, from));
     const gated = gateFor(prev);
-    expect(await gated.financeRolesReady()).toBe(false);
+    expect(await gated.rolesReady()).toBe(false);
 
-    const prevGate = t.services.newerAutomations;
-    (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = gated;
+    const prevGate = t.services.financeGate;
+    t.services.financeGate = gated;
     try {
       // Creating a BV on a gated box adds accounts WITHOUT new B roles!
       const biz = await apiCall('finance.administrationsCreate', {
@@ -1714,12 +1694,12 @@ describe('3. Roles, templates, VAT-return guard, amended closed-month rule, answ
       // Once rollback release has B0's schema, gate opens and strip offers the roles!
       await recordRuntimeRelease(db(), { WHOMBAT_RELEASE_ID: b0 }, new Date('2026-12-03T06:00:00Z'));
       const openGate = gateFor(b0);
-      expect(await openGate.financeRolesReady()).toBe(true);
-      (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = openGate;
+      expect(await openGate.rolesReady()).toBe(true);
+      t.services.financeGate = openGate;
       const todoOpen = await apiCall('finance.todo', { query: { administrationId: adminId, limit: 20 } });
       expect(todoOpen.strips[0]?.rolesReady).toBe(true);
     } finally {
-      (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = prevGate;
+      t.services.financeGate = prevGate;
     }
   });
 });

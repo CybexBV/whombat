@@ -1,6 +1,8 @@
 /** The last-seen burrow kept between launches (AP-717): what is kept, and for whom. */
 import { defaultCrypto } from '@libp2p/noise/crypto';
-import { QueryClient, QueryObserver } from '@tanstack/query-core';
+import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/query-core';
+import { ApiError, NetworkError } from '@whombat/client';
+import { SAVED_READ_ENDPOINTS } from '@whombat/client/query';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createQueryPersister,
@@ -8,6 +10,7 @@ import {
   KEPT_WIDGET_POINTS,
   MAX_AGE_MS,
   MAX_CHARS,
+  PERSISTED_ENDPOINTS,
   type PersistedQueries,
   QUERY_CACHE_NAME,
   SAVE_EVERY_MS,
@@ -65,24 +68,125 @@ describe('the last-seen burrow (AP-717)', () => {
     expect(shouldPersistQuery({ queryKey: ['other'], state: { status: 'success' } } as never)).toBe(false);
   });
 
-  it('keeps a read whose refresh failed while live updates kept it current, as an answer', async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData(key('conversations.bootstrap'), { sidebar: { channels: ['general'] } });
-    await qc
-      .fetchQuery({
-        queryKey: key('conversations.bootstrap'),
-        queryFn: () => Promise.reject(new Error('lost')),
-      })
-      .catch(() => {});
-    expect(qc.getQueryState(key('conversations.bootstrap'))?.status).toBe('error');
-    const kept = snapshotQueries(qc, 'acc', 1000)?.state.queries.find(
-      (q) => q.queryKey[1] === 'conversations.bootstrap',
-    );
-    expect(kept?.state).toMatchObject({
-      status: 'success',
-      error: null,
-      data: { sidebar: { channels: ['general'] } },
+  it('keeps the phone’s own list, never more than the shared one, and nothing of a Home box', () => {
+    for (const id of PERSISTED_ENDPOINTS) expect(SAVED_READ_ENDPOINTS.has(id)).toBe(true);
+    const qc = seeded();
+    qc.setQueryData(key('hosts.status'), { servers: [{ id: 'srv_web' }] });
+    qc.setQueryData(key('channels.list'), { channels: [{ id: 'ch_1' }] });
+    qc.setQueryData(['whombat', 'homeBox', { call: 'devices' }, {}], { devices: [{ id: 'heat-pump' }] });
+    const json = snapshotJson(qc, 'acc', 1) ?? '';
+    for (const left of ['srv_web', 'ch_1', 'heat-pump']) expect(json).not.toContain(left);
+  });
+
+  it('leaves out archived chats and a thread still on its way', () => {
+    const qc = seeded();
+    qc.setQueryData(key('chats.list', { burrow: 'burrow-hq' }, { archived: true }), {
+      chats: [{ id: 'cv_old', archivedAt: '2026-11-01T00:00:00Z' }],
     });
+    qc.setQueryData(key('messages.thread', { burrow: 'burrow-hq', messageId: 'msg_local-abc' }), {
+      messages: [{ id: 'msg_local-abc' }],
+    });
+    const json = snapshotJson(qc, 'acc', 1) ?? '';
+    expect(json).not.toContain('cv_old');
+    expect(json).not.toContain('msg_local-abc');
+  });
+
+  it('a refresh that failed: the copy keeps what it held when the box couldn’t be reached, and drops it when refused', async () => {
+    vi.useFakeTimers();
+    try {
+      const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      qc.setQueryData(key('conversations.bootstrap'), { sidebar: { channels: ['general'] } });
+      qc.setQueryData(key('agent.get'), { agent: { handle: 'neo' } });
+      const persister = createQueryPersister({ qc, box, scope: 's', account: () => 'acc', throttleMs: 5 });
+      await persister.flush();
+      const stop = persister.start();
+      const fail = (k: unknown[], error: unknown) =>
+        qc.fetchQuery({ queryKey: k, queryFn: () => Promise.reject(error) }).catch(() => {});
+      const bootstrapOf = async () =>
+        (await box.load<PersistedQueries>('s', QUERY_CACHE_NAME))?.state.queries.find(
+          (q) => q.queryKey[1] === 'conversations.bootstrap',
+        );
+      // Offline: the copy keeps the bootstrap it held while something else changes.
+      await fail(key('conversations.bootstrap'), new NetworkError('conversations.bootstrap', null));
+      qc.setQueryData(key('agent.get'), { agent: { handle: 'trinity' } });
+      await persister.flush();
+      expect((await bootstrapOf())?.state).toMatchObject({
+        status: 'success',
+        data: { sidebar: { channels: ['general'] } },
+      });
+      // The box refuses it now (access lost): it leaves the copy soon, with no other change needed.
+      await fail(
+        key('conversations.bootstrap'),
+        new ApiError(403, 'forbidden', 'No.', null, 'conversations.bootstrap'),
+      );
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await bootstrapOf()).toBeUndefined();
+      expect(await box.load('s', QUERY_CACHE_NAME)).toMatchObject({
+        state: { queries: [{ state: { data: { agent: { handle: 'trinity' } } } }] },
+      });
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets a refused read even while an unrelated change is waiting for the box', async () => {
+    const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+    const qc = seeded();
+    const persister = createQueryPersister({ qc, box, scope: 's', account: () => 'acc' });
+    await persister.flush();
+    const stop = persister.start();
+    let confirmChange: () => void = () => {};
+    const pending = new Promise<void>((ok) => (confirmChange = ok));
+    const done = new MutationObserver(qc, { mutationFn: () => pending }).mutate();
+    const fail = (error: unknown) =>
+      qc.fetchQuery({ queryKey: key('agent.get'), queryFn: () => Promise.reject(error) }).catch(() => {});
+    try {
+      await fail(new ApiError(403, 'forbidden', 'No.', null, 'agent.get'));
+      await persister.flush();
+      expect(await box.load('s', QUERY_CACHE_NAME)).toBeNull();
+      await fail(new NetworkError('agent.get', null));
+      confirmChange();
+      await done;
+      await persister.flush();
+      const saved = await box.load<PersistedQueries>('s', QUERY_CACHE_NAME);
+      expect(saved?.state.queries.map((q) => q.queryKey[1])).toContain('notifications.inbox');
+      expect(saved?.state.queries.map((q) => q.queryKey[1])).not.toContain('agent.get');
+    } finally {
+      confirmChange();
+      await done;
+      stop();
+    }
+  });
+
+  it('waits for a change made here to be answered before it saves', async () => {
+    vi.useFakeTimers();
+    try {
+      const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+      const saves = vi.spyOn(box, 'saveJson');
+      const qc = new QueryClient();
+      const persister = createQueryPersister({ qc, box, scope: 's', account: () => 'acc', throttleMs: 5 });
+      const stop = persister.start();
+      let answer: () => void = () => {};
+      const answered = new Promise<void>((ok) => (answer = ok));
+      const done = new MutationObserver(qc, { mutationFn: () => answered }).mutate();
+      // The pin shows at once, before the box said yes.
+      qc.setQueryData(key('agent.get'), { agent: { handle: 'pinned, unconfirmed' } });
+      await vi.advanceTimersByTimeAsync(30);
+      await persister.flush();
+      expect(saves).not.toHaveBeenCalled();
+      qc.setQueryData(key('agent.get'), { agent: { handle: 'confirmed' } });
+      answer();
+      await done;
+      await vi.advanceTimersByTimeAsync(30);
+      expect(saves).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(await box.load('s', QUERY_CACHE_NAME))).toContain('confirmed');
+      expect(JSON.stringify(await box.load('s', QUERY_CACHE_NAME))).not.toContain('unconfirmed');
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('discards a saved copy in an old language and restores after it has been replaced', async () => {
@@ -442,7 +546,7 @@ describe('a copy that can’t be kept or comes late', () => {
     await qc
       .fetchQuery({
         queryKey: key('conversations.bootstrap'),
-        queryFn: () => Promise.reject(new Error('lost')),
+        queryFn: () => Promise.reject(new ApiError(403, 'forbidden', 'No.', null, 'conversations.bootstrap')),
       })
       .catch(() => {});
     qc.setQueryData(key('agent.get'), { agent: { handle: 'fresh' } });
@@ -453,6 +557,7 @@ describe('a copy that can’t be kept or comes late', () => {
     });
     expect(await createQueryPersister({ qc, box, scope: 's', account: () => null }).restore()).toBe('acc');
     expect(qc.getQueryState(key('conversations.bootstrap'))?.status).toBe('error');
+    await vi.waitFor(async () => expect(await box.load('s', QUERY_CACHE_NAME)).toBeNull());
     expect(qc.getQueryData(key('agent.get'))).toEqual({ agent: { handle: 'fresh' } });
     expect(qc.getQueryData(key('notifications.inbox'))).toEqual({ sections: [{ items: [{ id: 'nt_1' }] }] });
     answer({ sections: [] });
@@ -462,6 +567,74 @@ describe('a copy that can’t be kept or comes late', () => {
 });
 
 describe('a copy read back', () => {
+  it('from an earlier version: what this one leaves out stays unread and leaves the phone with the next save', async () => {
+    vi.useFakeTimers();
+    try {
+      const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
+      const entry = (queryKey: unknown[], data: unknown, state: object = {}) => ({
+        queryKey,
+        queryHash: JSON.stringify(queryKey),
+        state: {
+          data,
+          dataUpdatedAt: 100,
+          errorUpdatedAt: 0,
+          status: 'success',
+          fetchStatus: 'idle',
+          ...state,
+        },
+      });
+      await box.saveJson(
+        's',
+        QUERY_CACHE_NAME,
+        JSON.stringify({
+          v: 1,
+          savedAt: 1,
+          account: 'acc',
+          state: {
+            mutations: [],
+            queries: [
+              entry(key('agent.get'), { agent: { handle: 'neo' } }),
+              // Saved as an answer after its refresh failed, perhaps refused.
+              entry(key('conversations.bootstrap'), { sidebar: 'refused' }, { errorUpdatedAt: 200 }),
+              entry(key('chats.list', { burrow: 'burrow-hq' }, { archived: true }), { chats: ['archived'] }),
+              entry(key('messages.thread', { burrow: 'burrow-hq', messageId: 'msg_local-x' }), {
+                messages: ['unsent'],
+              }),
+              entry(['whombat', 'homeBox', { call: 'overview' }, {}], { rooms: ['home-box'] }),
+            ],
+          },
+        }),
+      );
+      const qc = new QueryClient();
+      const log: string[] = [];
+      const persister = createQueryPersister({
+        qc,
+        box,
+        scope: 's',
+        account: () => 'acc',
+        throttleMs: 5,
+        log: (t) => log.push(t),
+        now: () => 1000,
+      });
+      expect(await persister.restore()).toBe('acc');
+      expect(
+        qc
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.queryKey[1]),
+      ).toEqual(['agent.get']);
+      expect(log.at(-1)).toContain('4 left out');
+      const stop = persister.start();
+      await vi.advanceTimersByTimeAsync(10);
+      const json = JSON.stringify(await box.load('s', QUERY_CACHE_NAME));
+      expect(json).toContain('neo');
+      for (const left of ['refused', 'archived', 'unsent', 'home-box']) expect(json).not.toContain(left);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is owed a read however recently it was read before it was saved', async () => {
     const box = createSecureBox(memoryBoxDeps(defaultCrypto as unknown as BoxCrypto));
     // Saved a moment after it was read (live updates kept changing it): still the phone's copy, not an answer.

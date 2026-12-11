@@ -15,12 +15,16 @@ import { addTestMember } from '../../channels/testing';
 import { storeGoogleConnection } from '../../connectors/store';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
 import {
+  burrows,
+  connections,
   events,
+  financeAdministrations,
   financeCounterparties,
   financeDocumentSources,
   financeDocuments,
   financeDossiers,
   financeMailItems,
+  financeMailSources,
   principals,
 } from '../../db/schema/index';
 import { rootAnswer } from '../../managed/root-socket';
@@ -32,6 +36,7 @@ import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
 import { testMailbox } from '../assistant/mail-test';
 import { readWaitingDocuments } from '../documents/process';
+import { financeBurrowId, mailTrialSettingsFromSources } from '../root-reads';
 import { FinanceMailIntake } from './intake';
 import { financeMailTrialsFor } from './trial';
 
@@ -158,6 +163,7 @@ beforeAll(async () => {
   fake = t.services.google.workspace as FakeGoogleWorkspace;
   label = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Invoices');
   expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
+  await expect(financeBurrowId(t.services.db)).rejects.toMatchObject({ code: 'not_found' });
   const made = await call('POST', '/administrations', {
     name: 'Holding',
     legalName: 'Voorbeeld Holding B.V.',
@@ -581,5 +587,115 @@ describe('a mailbox’s test run', () => {
     await expect(root('POST', '/finance/businesses', facts)).rejects.toMatchObject({
       message: expect.any(String),
     });
+
+    // Root-socket reads preserve creation order and single-business lookup, while member access stays refused.
+    const listed = await root<{ businesses: { id: string; name: string }[] }>('GET', '/finance/businesses');
+    expect(listed.body.businesses.map((b) => b.id)).toEqual([holding, added.body.id]);
+    const single = await root<{ id: string; name: string }>('GET', `/finance/businesses/${added.body.id}`);
+    expect(single).toMatchObject({ status: 200, body: { id: added.body.id, name: 'Tweede' } });
+    expect((await root('GET', '/finance/businesses/fad_nobody')).status).toBe(404);
+    expect((await call('GET', '/administrations', undefined, member)).statusCode).toBe(403);
+    expect((await call('POST', '/administrations', facts, member)).statusCode).toBe(403);
+  });
+
+  it('resolves Finance burrow and saved-source trial settings behind Finance, preserving ordering and error cases', async () => {
+    // 2 burrows -> bad_request (0 burrows is verified in beforeAll before creating the first business).
+    await expect(
+      t.services.db.transaction(async (tx) => {
+        const now = new Date('2027-01-01T10:00:00Z');
+        await tx.insert(burrows).values({
+          id: 'bur_other_fin',
+          slug: 'other-fin',
+          name: 'Other Finance Burrow',
+        });
+        await tx.insert(financeAdministrations).values({
+          id: 'fad_other_burrow',
+          burrowId: 'bur_other_fin',
+          name: 'Other BV',
+          legalName: 'Other BV',
+          country: 'NL',
+          baseCurrency: 'EUR',
+          fiscalYearStartMonth: 1,
+          startDate: '2027-01-01',
+          vatPeriod: 'quarter',
+          officialFiler: 'accountant',
+          createdAt: now,
+          updatedAt: now,
+        });
+        await financeBurrowId(tx);
+      }),
+    ).rejects.toMatchObject({ code: 'bad_request' });
+
+    // `mailTrialSettingsFromSources`: skips disabled rows, picks the connection with most enabled folders, newest first.
+    await expect(
+      t.services.db.transaction(async (tx) => {
+        const accountId = (await tx.select().from(principals).where(eq(principals.id, IDS.mara)))[0]
+          ?.accountId as string;
+        const secondConnId = 'con_second_fin';
+        await tx.insert(connections).values({
+          id: secondConnId,
+          accountId,
+          provider: 'microsoft',
+          externalId: 'ms-second',
+          email: 'second@example.com',
+          services: ['mail'],
+          refreshTokenEnc: 'enc-second',
+        });
+        const t1 = new Date('2027-01-01T10:00:00Z');
+        const t2 = new Date('2027-01-01T11:00:00Z');
+        const t3 = new Date('2027-01-01T12:00:00Z');
+        await tx.insert(financeMailSources).values([
+          {
+            id: 'fms_disabled',
+            burrowId: TEST_BURROW_ID,
+            connectionId,
+            provider: 'google',
+            folderId: 'Label_disabled',
+            folderName: 'Disabled',
+            adminIds: [holding],
+            activeFrom: '2027-01-01',
+            enabled: false,
+            createdAt: t3,
+            updatedAt: t3,
+          },
+          {
+            id: 'fms_second_older',
+            burrowId: TEST_BURROW_ID,
+            connectionId: secondConnId,
+            provider: 'microsoft',
+            folderId: 'Label_older',
+            folderName: 'Older',
+            adminIds: [holding],
+            activeFrom: '2027-01-01',
+            enabled: true,
+            createdAt: t1,
+            updatedAt: t1,
+          },
+          {
+            id: 'fms_second_newer',
+            burrowId: TEST_BURROW_ID,
+            connectionId: secondConnId,
+            provider: 'microsoft',
+            folderId: 'Label_newer',
+            folderName: 'Newer',
+            adminIds: [holding],
+            activeFrom: '2027-01-01',
+            enabled: true,
+            createdAt: t2,
+            updatedAt: t2,
+          },
+        ]);
+        const picked = await mailTrialSettingsFromSources(tx, TEST_BURROW_ID);
+        expect(picked).toEqual({
+          connectionId: secondConnId,
+          folders: [
+            { folderId: 'Label_newer', administrationIds: [holding] },
+            { folderId: 'Label_older', administrationIds: [holding] },
+          ],
+        });
+        await tx.update(financeMailSources).set({ enabled: false });
+        await mailTrialSettingsFromSources(tx, TEST_BURROW_ID);
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
   });
 });

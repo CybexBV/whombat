@@ -14,6 +14,7 @@ them. How the split was made: `docs.md`.
 
 ## Foundations
 
+- `shared-platform.md` — code shared by independent boxes, module ownership and saved reads.
 - `one-person.md` — a Whombat is one person's device; outsiders' turns; no computer, commands in wrappers, Podman.
 - `membership.md` — no conversation membership: every room is the person's with the agent; outsiders' turns stay in theirs (*in part*).
 - `members-channels.md` — the owner invites members; shared channels with threads; what the assistant does for each member.

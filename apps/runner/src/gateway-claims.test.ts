@@ -1,20 +1,28 @@
-/**
- * What a runner claims for (hermes-engine.md HE-32; ai-gateway.md AIG-16; hermes-native.md HN-04): every turn runs on
- * Hermes, so nothing while Hermes isn't ready; then `claude` while Claude Code is installed here (signed in or not: a
- * turn signs in with the person's sign-in) or the burrow's AI gateway is switched on for it (a gateway turn needs no CLI), `codex`
- * (ChatGPT, Hermes's own) and `local` always. The switches come with every heartbeat, and a change ends the waiting
- * claim so the next one asks for what this runner can run now (SUB-53).
- */
-import type { Availability } from '@whombat/agent-runtime';
-import type { HermesCheck } from '@whombat/core';
+/** Claims list providers and engines independently. Every advertised pair must resolve on this runner. */
+import type { Availability, DiggerReadiness } from '@whombat/agent-runtime';
+import type { AgentEngine, HermesCheck } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { RunnerApi } from './api';
-import { createRegistry } from './registry';
+import { createRegistry, type RegistryOptions } from './registry';
 import { Runner } from './runner';
 import { testPolicy } from './test-sandbox';
 
 const HERMES_READY: HermesCheck = { ready: true, version: '0.22.5', problem: null, detail: null };
 const HERMES_MISSING: HermesCheck = { ready: false, version: null, problem: 'missing', detail: 'not there' };
+const DIGGER_READY: DiggerReadiness = {
+  ready: true,
+  reason: null,
+  problem: null,
+  nodeVersion: '24.0.0',
+  claudeVersion: null,
+};
+const DIGGER_MISSING: DiggerReadiness = {
+  ready: false,
+  reason: 'Digger bundle missing.',
+  problem: 'missing_files',
+  nodeVersion: '24.0.0',
+  claudeVersion: null,
+};
 
 const LOGGED_OUT: Availability = {
   ok: false,
@@ -24,12 +32,17 @@ const LOGGED_OUT: Availability = {
 const MISSING: Availability = { ok: false, reason: 'spawn claude ENOENT', kind: 'missing' };
 const READY: Availability = { ok: true, version: '2.1.302 (Claude Code)' };
 
-/** A registry whose Hermes and Claude Code answer what the test says. */
-function registryWith(claude: Availability, hermes = HERMES_READY) {
+/** A registry whose Hermes, Digger and Claude Code answer what the test says. */
+function registryWith(
+  claude: Availability,
+  hermes = HERMES_READY,
+  extra: Pick<RegistryOptions, 'digger' | 'diggerCheck' | 'log'> = {},
+) {
   return createRegistry({
     hermesCheck: async () => hermes,
     cliCheck: async () => claude,
     listModels: async () => null,
+    ...extra,
   });
 }
 
@@ -81,18 +94,97 @@ describe('a runner’s claims on Hermes (HE-32, AIG-16)', () => {
     expect(real.hermesScripted?.()).toBe(false);
   });
 
-  it('claims nothing and runs nothing while Hermes isn’t ready', async () => {
-    const registry = await registryWith(READY, HERMES_MISSING);
-    expect(registry.status?.().providers.find((p) => p.provider === 'codex')?.state).toBe('missing');
-    expect(registry.claims()).toEqual([]);
-    expect(registry.for('claude')).toBeNull();
-    expect(registry.for('local')).toBeNull();
-    expect(registry.status?.().hermes).toMatchObject({ ready: false, problem: 'missing' });
+  it('resolves every claimed engine and provider when only Hermes can use the Claude gateway', async () => {
+    const logs: string[] = [];
+    const registry = await registryWith(MISSING, HERMES_READY, {
+      diggerCheck: async () => DIGGER_READY,
+      log: (line) => logs.push(line),
+    });
+    expect(registry.engines?.()).toEqual(['hermes', 'digger']);
+    expect(registry.setGateway?.({ claude: true, codex: false })).toBe(true);
+    expect(registry.claims()).toContain('claude');
+    for (const engine of registry.engines?.() ?? []) {
+      for (const kind of registry.claims()) {
+        expect(registry.for(kind, { engine, gateway: kind === 'claude' })?.kind).toBe(kind);
+      }
+    }
+    expect(registry.engines?.()).toEqual(['hermes']);
+    expect(logs.filter((line) => line.includes('only Hermes'))).toHaveLength(1);
+    expect(registry.setGateway?.(null)).toBe(true);
+    expect(registry.engines?.()).toEqual(['hermes', 'digger']);
+    const installed = await registryWith(READY, HERMES_READY, { diggerCheck: async () => DIGGER_READY });
+    installed.setGateway?.({ claude: true, codex: false });
+    expect(installed.engines?.()).toEqual(['hermes', 'digger']);
+  });
+
+  it('claims nothing and runs nothing while neither Hermes nor Digger is ready', async () => {
+    for (const extra of [{ digger: false as const }, { diggerCheck: async () => DIGGER_MISSING }]) {
+      const registry = await registryWith(READY, HERMES_MISSING, extra);
+      expect(registry.status?.().providers.find((p) => p.provider === 'codex')?.state).toBe('missing');
+      expect(registry.engines?.()).toEqual([]);
+      expect(registry.claims()).toEqual([]);
+      expect(registry.for('claude')).toBeNull();
+      expect(registry.for('claude', { engine: 'digger' })).toBeNull();
+      expect(registry.for('codex', { engine: 'digger', gateway: true })).toBeNull();
+      expect(registry.for('local')).toBeNull();
+      expect(registry.for('local', { engine: 'digger' })).toBeNull();
+      expect(registry.status?.().hermes).toMatchObject({ ready: false, problem: 'missing' });
+    }
+  });
+
+  it('separates Digger readiness from Hermes and claims only routes that truly run without Hermes', async () => {
+    // Digger ready + Hermes missing + Claude CLI installed: claims claude + local on Digger only (not codex).
+    const withClaude = await registryWith(READY, HERMES_MISSING, { diggerCheck: async () => DIGGER_READY });
+    expect(withClaude.engines?.()).toEqual(['digger']);
+    expect(withClaude.claims()).toEqual(['claude', 'local']);
+    expect(withClaude.for('claude', { engine: 'digger' })?.kind).toBe('claude');
+    expect(withClaude.for('claude', { engine: 'digger', gateway: true })?.kind).toBe('claude');
+    expect(withClaude.for('local', { engine: 'digger' })?.kind).toBe('local');
+    expect(withClaude.for('codex', { engine: 'digger' })).toBeNull();
+    // Hermes engine is refused for every provider while Hermes is not ready.
+    expect(withClaude.for('claude')).toBeNull();
+    expect(withClaude.for('codex')).toBeNull();
+    expect(withClaude.for('local')).toBeNull();
+    expect(withClaude.status?.().providers.find((p) => p.provider === 'codex')?.state).toBe('missing');
+
+    // Logged-out Claude CLI still lets Digger claim claude (turn checks person sign-in).
+    const loggedOut = await registryWith(LOGGED_OUT, HERMES_MISSING, {
+      diggerCheck: async () => DIGGER_READY,
+    });
+    expect(loggedOut.engines?.()).toEqual(['digger']);
+    expect(loggedOut.claims()).toEqual(['claude', 'local']);
+
+    // Digger ready + Hermes missing + Claude CLI missing: only local; never claims unusable Claude gateway!
+    const localOnly = await registryWith(MISSING, HERMES_MISSING, { diggerCheck: async () => DIGGER_READY });
+    expect(localOnly.engines?.()).toEqual(['digger']);
+    expect(localOnly.claims()).toEqual(['local']);
+    expect(localOnly.for('local', { engine: 'digger' })?.kind).toBe('local');
+    expect(localOnly.for('claude', { engine: 'digger' })).toBeNull();
+    expect(localOnly.for('claude', { engine: 'digger', gateway: true })).toBeNull();
+    expect(localOnly.for('codex', { engine: 'digger' })).toBeNull();
+
+    // Claude gateway requires Claude Code on Digger: switching it on without Claude CLI must NOT claim claude.
+    expect(localOnly.setGateway?.({ claude: true, codex: false })).toBe(false);
+    expect(localOnly.claims()).toEqual(['local']);
+    expect(localOnly.for('claude', { engine: 'digger', gateway: true })).toBeNull();
+
+    // ChatGPT AI gateway runs over HTTP without Hermes: switching codex gateway on claims codex for gateway only.
+    expect(localOnly.setGateway?.({ claude: false, codex: true })).toBe(true);
+    expect(localOnly.claims()).toEqual(['codex', 'local']);
+    expect(localOnly.for('codex', { engine: 'digger', gateway: true })?.kind).toBe('codex');
+    expect(localOnly.for('codex', { engine: 'digger' })).toBeNull();
+    expect(localOnly.for('codex', { gateway: true })).toBeNull();
+
+    // Switching gateway off drops codex from claims while an already-claimed gateway turn still resolves.
+    expect(localOnly.setGateway?.(null)).toBe(true);
+    expect(localOnly.claims()).toEqual(['local']);
+    expect(localOnly.for('codex', { engine: 'digger', gateway: true })?.kind).toBe('codex');
   });
 });
 
 interface Claim {
   providers: string[];
+  engines: AgentEngine[] | undefined;
   signal: AbortSignal | undefined;
   answered: boolean;
 }
@@ -102,7 +194,12 @@ class Api implements RunnerApi {
   claims: Claim[] = [];
   gateway: { claude: boolean; codex: boolean } | undefined;
   async claim(body: Parameters<RunnerApi['claim']>[0], signal?: AbortSignal) {
-    const claim: Claim = { providers: [...body.providers], signal, answered: false };
+    const claim: Claim = {
+      providers: [...body.providers],
+      engines: body.engines ? [...body.engines] : undefined,
+      signal,
+      answered: false,
+    };
     this.claims.push(claim);
     await new Promise<void>((resolve) => {
       if (signal?.aborted) return resolve();
@@ -175,6 +272,61 @@ describe('a runner’s claims follow the AI gateway’s switches (AIG-16, SUB-53
       const third = await until(() => api.claims[2]);
       expect(second.answered).toBe(true);
       expect(third.providers.sort()).toEqual(['codex', 'local']);
+    } finally {
+      await runner.stop(1_000);
+    }
+  });
+
+  it('reclaims cleanly as engines come and go independently (Digger alone, both, Hermes alone, neither)', async () => {
+    let hermesState: HermesCheck = HERMES_MISSING;
+    let diggerState: DiggerReadiness = DIGGER_READY;
+    const api = new Api();
+    const registry = await createRegistry({
+      hermesCheck: async () => hermesState,
+      diggerCheck: async () => diggerState,
+      cliCheck: async () => MISSING,
+      listModels: async () => null,
+      retryMs: 0,
+      refreshMs: 0,
+    });
+    const runner = new Runner({
+      api,
+      registry,
+      serverUrl: 'http://127.0.0.1:1',
+      workspacesRoot: '/nonexistent',
+      managed: testPolicy(),
+      waitMs: 60_000,
+      heartbeatMs: 3_600_000,
+    });
+    runner.start();
+    try {
+      // 1. Digger alone without Claude CLI: claims ['local'] with engines: ['digger'].
+      const first = await until(() => api.claims[0]);
+      expect(first.providers).toEqual(['local']);
+      expect(first.engines).toEqual(['digger']);
+
+      // 2. Hermes becomes ready: immediately reclaims with ['codex', 'local'] and ['hermes', 'digger'].
+      hermesState = HERMES_READY;
+      await runner.beat();
+      const second = await until(() => api.claims[1]);
+      expect(first.answered).toBe(true);
+      expect(second.providers.sort()).toEqual(['codex', 'local']);
+      expect(second.engines).toEqual(['hermes', 'digger']);
+
+      // 3. Digger breaks while Hermes stays ready: falls back to engines: ['hermes'].
+      diggerState = DIGGER_MISSING;
+      await runner.beat();
+      const third = await until(() => api.claims[2]);
+      expect(second.answered).toBe(true);
+      expect(third.providers.sort()).toEqual(['codex', 'local']);
+      expect(third.engines).toEqual(['hermes']);
+
+      // 4. Hermes also breaks: cancels the waiting claim and sends no further claim.
+      hermesState = HERMES_MISSING;
+      await runner.beat();
+      await until(() => (third.answered ? true : undefined));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(api.claims).toHaveLength(3);
     } finally {
       await runner.stop(1_000);
     }

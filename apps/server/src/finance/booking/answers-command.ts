@@ -406,7 +406,7 @@ export async function applyBankLineAnswer(
       if (await isOtherBusinessPayment(tx, ctx.burrow.id, line)) {
         throw conflict('Money between your own businesses goes to your accountant, not to costs.');
       }
-      if (!(await ctx.services.newerAutomations.financeCostAnswersReady())) {
+      if (!(await ctx.services.financeGate.costAnswersReady())) {
         throw conflict(COST_ANSWERS_LATER);
       }
       const setup = await readCostAnswerSetup(tx, ctx.burrow.id, line.adminId, line, chart);

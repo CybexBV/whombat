@@ -7,6 +7,10 @@ beside it (`apps/`, `packages/` and `hosts/`). Paths below start at this folder.
 
 - `nix/`, `flake.nix`: the NixOS modules, packages, profiles and the images built from them (a dedicated machine or a
   VM, the installers, the recovery environment).
+- `nix/platform/`: what Whombat shares with Whombat Home, which uses these files unchanged: the host policy
+  (`host.nix`: an offline Nix store, no logins) and boot with a way back (`boot.nix`: boot counting, the boot
+  assessment, the reboot after it fails, the watchdogs). They read no option of either product: each product's
+  `base.nix` and `boot.nix` pass them its names, health check and limits, and keep what is its own.
 - `manager/`: the device manager (updates, backups, the runtime's admin socket); `helper/`: the restricted
   update helper that activates a verified release.
 - `console/`: the box's own screen and its setup; `provisioning/`, `recovery/`, `backup/`: first start, recovery and

@@ -26,13 +26,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { AgentAuth } from '../auth/agent-tokens';
-import {
-  FINANCE_ROLES_SCHEMA,
-  knownRelease,
-  NewerAutomationsGate,
-  recordRuntimeRelease,
-  releaseSchema,
-} from '../automations/release-gate';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import {
@@ -52,10 +45,12 @@ import {
   runtimeReleases,
 } from '../db/schema/index';
 import { runApiHandler } from '../managed/dispatcher';
+import { recordRuntimeRelease } from '../managed/release-compatibility';
 import { callTool } from '../mcp/server';
 import { ROUTES } from '../routes/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { withRollbackRelease } from '../test/release';
 import { agentTokenFor } from '../test/tokens';
 import { storeDraftProposal } from './booking/drafts';
 import {
@@ -70,6 +65,7 @@ import { normalizeCounterpartyName } from './counterparties';
 import { dayIn } from './dates';
 import { approveAndPost } from './ledger/approve';
 import { cardFactsDigest, financeCommand } from './module';
+import { FINANCE_ROLES_SCHEMA, FinanceReleaseGate } from './release-gate';
 import { financeCsv } from './reports/csv';
 
 const t = useTestServer({ seed: true });
@@ -612,27 +608,11 @@ describe('1. Eenmanszaak chart template, Apply template, assistant card, and rel
         },
       ])
       .onConflictDoNothing();
-    const gateFor = (from: string) => {
-      const g = new NewerAutomationsGate(
-        { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: cur },
-        (id) => knownRelease(db(), id),
-        (id) => releaseSchema(db(), id),
-      );
-      g.follow(() => ({
-        state: 'Healthy',
-        current: cur,
-        candidate: null,
-        lastCheckedAt: null,
-        deferredReason: null,
-        failure: null,
-        lastUpdate: { release: cur, from, at: '2026-12-04T06:00:00Z' },
-      }));
-      return g;
-    };
+    const gateFor = (from: string) => new FinanceReleaseGate(withRollbackRelease(db(), cur, from));
     const gated = gateFor(prev);
 
-    const prevGate = t.services.newerAutomations;
-    (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = gated;
+    const prevGate = t.services.financeGate;
+    t.services.financeGate = gated;
     try {
       const biz = await apiCall('finance.administrationsCreate', {
         body: adminBody('GatedEenmanszaak'),
@@ -685,11 +665,11 @@ describe('1. Eenmanszaak chart template, Apply template, assistant card, and rel
 
       await recordRuntimeRelease(db(), { WHOMBAT_RELEASE_ID: b0 }, new Date('2026-12-03T06:00:00Z'));
       const openGate = gateFor(b0);
-      (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = openGate;
+      t.services.financeGate = openGate;
       const todoOpen = await apiCall('finance.todo', { query: { administrationId: adminId, limit: 20 } });
       expect(todoOpen.strips[0]?.rolesReady).toBe(true);
     } finally {
-      (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = prevGate;
+      t.services.financeGate = prevGate;
     }
   });
 });

@@ -5,19 +5,17 @@
  * the generic text for the kind.
  *
  * Every line passes `PushPreview` (`PUSH_PREVIEW_TITLE_RE` / `PUSH_PREVIEW_BODY_RE`): one line, no control, format
- * or surrogate code points, no separator but U+0020, at most 80 / 160 code points.
+ * or surrogate code points, no separator but U+0020, at most 80 / 160 code points. The lines are made the way Whombat
+ * Home makes its own (`@whombat/box-link/push`); what they say is Whombat's.
  */
-import {
-  PUSH_PREVIEW_BODY_MAX,
-  PUSH_PREVIEW_TITLE_MAX,
-  type PushKind,
-  type PushPreview,
-} from '@whombat/control-contracts/device';
+import { GENERIC_PUSH_TITLE, previewBody, previewTitle } from '@whombat/box-link/push';
+import type { PushKind, PushPreview } from '@whombat/control-contracts/device';
 import type { PushPayload } from '@whombat/core';
 import { isEnglish, type ServerMessageKey, tServer } from '../i18n/catalog';
 
-/** The title when there is nothing else to say (previews off, or a title that sanitized to nothing). */
-export const GENERIC_PUSH_TITLE = 'Whombat';
+// The lines' cleaning, and “Whombat” as the title when there is nothing else to say (previews off, or a title that
+// cleaned to nothing).
+export { GENERIC_PUSH_TITLE, previewBody, previewLine, previewTitle } from '@whombat/box-link/push';
 
 /**
  * The phone's generic line per control `PushKind` (the app's `PUSH_TEXT`, `LiveNotifications.GENERIC_TEXT`): what a
@@ -58,53 +56,6 @@ export function genericPushText(kind: PushPayload['kind'], locale?: string | nul
   const generic = pushKind(kind);
   if (isEnglish(locale)) return GENERIC_PUSH_TEXT[generic];
   return tServer(locale, `managed.push.generic.${generic}` as ServerMessageKey);
-}
-
-const DROPPED = /[\p{Cf}\p{Cs}]/u;
-const SPACE = /[\p{Cc}\p{Z}\s]/u;
-const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
-
-/**
- * One preview line of at most `max` code points: whitespace, separators and controls (newlines, tabs, NBSP) become
- * one space, format characters (zero-width joiners, bidi marks, BOM) and lone surrogates go, spaces collapse and the
- * ends are trimmed. A longer line is cut at a character boundary with “…” as its last code point.
- */
-export function previewLine(text: string, max: number): string {
-  let out = '';
-  // `for…of` walks code points; a lone surrogate comes as itself.
-  for (const ch of text) {
-    if (DROPPED.test(ch)) continue;
-    out += SPACE.test(ch) ? ' ' : ch;
-  }
-  out = out.replace(/ {2,}/g, ' ').trim();
-  if (countCodePoints(out) <= max) return out;
-  let kept = '';
-  let size = 0;
-  for (const { segment } of graphemes.segment(out)) {
-    const n = countCodePoints(segment);
-    if (size + n > max - 1) break;
-    kept += segment;
-    size += n;
-  }
-  // A single grapheme longer than the line (a run of combining marks): cut by code point.
-  if (kept === '') kept = [...out].slice(0, max - 1).join('');
-  return `${kept.trimEnd()}…`;
-}
-
-function countCodePoints(s: string): number {
-  let n = 0;
-  for (const _ of s) n++;
-  return n;
-}
-
-/** The title line (never empty: “Whombat” when nothing is left). */
-export function previewTitle(text: string): string {
-  return previewLine(text, PUSH_PREVIEW_TITLE_MAX) || GENERIC_PUSH_TITLE;
-}
-
-/** The text line (may be empty). */
-export function previewBody(text: string): string {
-  return previewLine(text, PUSH_PREVIEW_BODY_MAX);
 }
 
 /** The notification kinds an inbox row has. */

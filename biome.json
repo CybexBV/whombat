@@ -68,6 +68,170 @@
   },
   "overrides": [
     {
+      "includes": ["packages/core/src/**", "packages/home-api/src/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["node:*", "@whombat/**", "**/apps/**", "**/packages/**"],
+                    "message": "Keep these definitions standalone and usable on the box, web and phone."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/box-link/src/**",
+        "packages/secure-channel/src/**",
+        "packages/control-contracts/src/**",
+        "packages/protocol/src/**",
+        "!**/*.test.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/apps/**",
+                      "@whombat/{server,runner,agent-net,client,digger,agent-runtime}",
+                      "@whombat/{server,runner,agent-net,client,digger,agent-runtime}/**"
+                    ],
+                    "message": "Keep box connections and contracts independent of the applications using them."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/server/src/**",
+        "!apps/server/src/db/**",
+        "!apps/server/src/test/**",
+        "!**/testing/**",
+        "!**/*.test.ts",
+        "!apps/server/src/finance/**",
+        "!apps/server/src/mail-triggers/**",
+        "!apps/server/src/helpdesk-triggers/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/db/schema", "**/db/schema/**"],
+                    "importNamePattern": "(finance[A-Z].*|mailCursors|mailTriggerItems|helpdeskCursors|helpdeskItems|\\*)",
+                    "message": "Ask Finance, mail triggers or help desk triggers for this operation. Pass the caller's transaction for atomic work."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/server/src/helpdesk-triggers/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/db/schema", "**/db/schema/**"],
+                    "importNamePattern": "(finance[A-Z].*|mailCursors|mailTriggerItems|\\*)",
+                    "message": "Ask Finance, mail triggers or help desk triggers for this operation. Pass the caller's transaction for atomic work."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/server/src/mail-triggers/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/db/schema", "**/db/schema/**"],
+                    "importNamePattern": "(finance[A-Z].*|helpdeskCursors|helpdeskItems|\\*)",
+                    "message": "Ask Finance, mail triggers or help desk triggers for this operation. Pass the caller's transaction for atomic work."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/server/src/finance/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/db/schema", "**/db/schema/**"],
+                    "importNamePattern": "(mailCursors|mailTriggerItems|helpdeskCursors|helpdeskItems|\\*)",
+                    "message": "Ask Finance, mail triggers or help desk triggers for this operation. Pass the caller's transaction for atomic work."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/server/src/managed/root-socket.ts", "apps/server/src/managed/chat-root.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/db/schema", "**/db/schema/**"],
+                    "importNamePattern": "(finance[A-Z].*|mailCursors|mailTriggerItems|helpdeskCursors|helpdeskItems|projects|projectLaunches|t3Watches|councils|trackerCursors|trackerItems|catalogConnections|\\*)",
+                    "message": "Call the owning module's root read instead of querying its tables in a socket handler."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "apps/web/**",
         "apps/mobile/**",

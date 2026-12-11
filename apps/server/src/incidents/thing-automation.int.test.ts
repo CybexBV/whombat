@@ -3,7 +3,7 @@
  * Drive the incident writer directly so the clock can cross a deadline without waiting on health passes; a
  * connection's stored glance says which of its lines count when a delayed start reaches its deadline.
  */
-import type { UpdateFacts } from '@whombat/control-contracts/local';
+
 import {
   type AutomationDefinitionInput,
   type AutomationTriggerInput,
@@ -34,6 +34,7 @@ import { callTool } from '../mcp/server';
 import { loadMessages } from '../read/messages';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
+import { withRollbackSchema } from '../test/release';
 import type { GlanceLine } from '../things/quiet/glance';
 import { thingWatchTool } from './agent';
 import { periodUptime } from './history';
@@ -509,21 +510,7 @@ it('neither claims an incident nor runs a thing automation while the release to 
   expect(run?.status).toBe('waiting');
   // The box was updated from a release that runs mail and Find My automations but not these.
   const opened = w.services.newerAutomations;
-  const update: UpdateFacts = {
-    state: 'Healthy',
-    current: 'rel-now',
-    candidate: null,
-    lastCheckedAt: null,
-    deferredReason: null,
-    failure: null,
-    lastUpdate: { release: 'rel-now', from: 'rel-before', at: w.now().toISOString() },
-  };
-  const gate = new NewerAutomationsGate(
-    { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
-    async () => true,
-    async () => '0026_quiet_windows',
-  );
-  gate.follow(() => update);
+  const gate = new NewerAutomationsGate(withRollbackSchema('0026_quiet_windows'));
   w.services.newerAutomations = gate;
   try {
     expect([await gate.ready(), await gate.findMyReady(), await gate.thingsReady()]).toEqual([

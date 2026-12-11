@@ -286,6 +286,7 @@ export const CLIENT_EN = {
   'notifications.overnight': ' (until the next morning)',
 
   // Schedules
+  'automations.savedWhen': '{clock} on {date}',
   'schedules.paused': 'Paused. It won’t run until you resume it.',
   'schedules.resumed': 'Resumed.',
   'schedules.failed': 'That didn’t work. Try again in a moment.',
@@ -1422,6 +1423,7 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'notifications.overnight': ' (tot de volgende ochtend)',
 
   // Schedules
+  'automations.savedWhen': '{clock} op {date}',
   'schedules.paused': 'Gepauzeerd. Dit draait pas weer als je het hervat.',
   'schedules.resumed': 'Hervat.',
   'schedules.failed': 'Dat lukte niet. Probeer het zo opnieuw.',

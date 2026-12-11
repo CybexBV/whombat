@@ -6,7 +6,6 @@
  */ import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { turnPrompt } from '@whombat/agent-runtime';
-import type { UpdateFacts } from '@whombat/control-contracts/local';
 import {
   type AutomationPlanCard,
   MAIL_TEXT_REMOVED,
@@ -45,8 +44,9 @@ import { indexAutomationRun, indexMessage } from '../domain/search-index';
 import { registerFileRoutes } from '../files/routes';
 import { blobKey } from '../files/store';
 import { ApiError } from '../lib/errors';
-import { mailPrincipal, recordMailReceived } from '../mail-triggers/index';
+import { consumeMailTriggerContent, mailPrincipal, recordMailReceived } from '../mail-triggers/index';
 import { listenedMailConnections } from '../mail-triggers/store';
+import { BEFORE_FIRST_RELEASE, knownRelease, recordRuntimeRelease } from '../managed/release-compatibility';
 import { callTool, mcpToolList } from '../mcp/server';
 import { loadMessage, loadMessageRow, loadMessages } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
@@ -59,6 +59,7 @@ import { loadShareThread } from '../shares/snapshot';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection, setConnectionKeys } from '../test/connections';
 import { FAKE_ACCESS_TOKEN, type PersonalSetup } from '../test/personal';
+import { withRollbackRelease } from '../test/release';
 import { useVaultNetForTests } from '../vault/net';
 import {
   controlAutomationRun,
@@ -70,13 +71,7 @@ import {
   setAutomationEnabled,
 } from './commands';
 import { acceptAutomationPlan, proposeAutomationPlan } from './plans';
-import {
-  BEFORE_FIRST_RELEASE,
-  knownRelease,
-  MAIL_AUTOMATIONS_LATER,
-  NewerAutomationsGate,
-  recordRuntimeRelease,
-} from './release-gate';
+import { MAIL_AUTOMATIONS_LATER, NewerAutomationsGate } from './release-gate';
 import { PREVIOUS_RELEASE_STOPS_AT, previousReleaseStops, runDeadline } from './runs';
 import { loadAutomationRow, loadRunRow, toAutomation } from './store';
 import { mailKit } from './testing/mail';
@@ -1145,6 +1140,122 @@ describe('mail-arrives automations', () => {
       expect(await runsOf(autoId)).toHaveLength(0);
     } finally {
       await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+    }
+  });
+
+  it('clears consumed mail text even with no matching run, rolls back with its transaction, and retains handed-over attachments until pruned', async () => {
+    const autoId = await w.publish(
+      {
+        version: 1,
+        conversationId: maraChat.dmId,
+        triggers: [
+          {
+            kind: 'mail',
+            connectionId,
+            from: 'example.com',
+            subjectContains: ['cap-test'],
+          },
+        ],
+        steps: [{ id: 'ask', kind: 'dispatch_agent', prompt: 'Inspect {{trigger.subject}}' }],
+        limits: { runTimeoutMinutes: 60, maxConcurrentRuns: 2, maxRunsPerDay: 1 },
+      },
+      { name: 'Daily cap mail test' },
+    );
+    try {
+      await pollAndSettle();
+      // First email starts the one allowed run for the day.
+      w.advance(10_000);
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id: 'msg_cap_one',
+        from: 'Billing <billing@example.com>',
+        to: ['you@example.com'],
+        subject: 'cap-test first',
+        body: 'First email body',
+        messageId: '<cap-one@example.com>',
+        date: w.now(),
+        labelIds: ['INBOX'],
+        attachments: [],
+      });
+      expect(await pollAndSettle()).toBe(1);
+      expect(await runsOf(autoId)).toHaveLength(1);
+
+      // Second email hits the daily cap: mirrored with an attachment, then consumed with NO matching run.
+      const pdfBytes = Buffer.from('%PDF-1.4\n%%cap-test-attachment\n');
+      w.advance(10_000);
+      fake.deliverMail(FAKE_ACCESS_TOKEN, {
+        id: 'msg_cap_two',
+        from: 'Billing <billing@example.com>',
+        to: ['you@example.com'],
+        subject: 'cap-test second',
+        body: 'SECRET_NO_RUN_BODY',
+        messageId: '<cap-two@example.com>',
+        date: w.now(),
+        labelIds: ['INBOX'],
+        attachments: [
+          {
+            id: 'att_cap_pdf',
+            name: 'retained.pdf',
+            mimeType: 'application/pdf',
+            size: pdfBytes.length,
+            contentBase64: pdfBytes.toString('base64'),
+          },
+        ],
+      });
+      expect(await w.services.mailTriggers.pollOnce()).toBe(1);
+      const loadSecond = async () =>
+        (
+          await w.services.db
+            .select()
+            .from(mailTriggerItems)
+            .where(
+              and(
+                eq(mailTriggerItems.connectionId, connectionId),
+                eq(mailTriggerItems.externalId, 'msg_cap_two'),
+              ),
+            )
+        )[0];
+      const mirrored = await loadSecond();
+      expect(mirrored?.body).toContain('SECRET_NO_RUN_BODY');
+      expect(mirrored?.attachmentIds).toHaveLength(1);
+      const attId = mirrored?.attachmentIds[0] as string;
+
+      // Rolling back a transaction that calls consumeMailTriggerContent leaves the cached text intact.
+      await expect(
+        w.services.db.transaction(async (tx) => {
+          await consumeMailTriggerContent(tx, w.burrowId, [mirrored?.id as string]);
+          throw new Error('rollback check');
+        }),
+      ).rejects.toThrow('rollback check');
+      expect((await loadSecond())?.body).toContain('SECRET_NO_RUN_BODY');
+
+      // Wrong burrow or empty list leaves the row untouched.
+      await w.services.db.transaction(async (tx) => {
+        await consumeMailTriggerContent(tx, 'bur_other', [mirrored?.id as string]);
+        await consumeMailTriggerContent(tx, w.burrowId, []);
+      });
+      expect((await loadSecond())?.body).toContain('SECRET_NO_RUN_BODY');
+
+      // Scanning advances the cursor without starting a run, and still clears body and snippet.
+      await w.settle();
+      expect(await runsOf(autoId)).toHaveLength(1);
+      expect(await loadSecond()).toMatchObject({ body: '', snippet: '' });
+
+      // Attachment retention predicate keeps the unsent attachment past the orphan window until its dedup row is pruned.
+      const staleAt = new Date(w.now().getTime() - 48 * 3_600_000);
+      await w.services.db.update(attachments).set({ createdAt: staleAt }).where(eq(attachments.id, attId));
+      await w.services.files.sweep();
+      expect(
+        await w.services.db.select({ id: attachments.id }).from(attachments).where(eq(attachments.id, attId)),
+      ).toHaveLength(1);
+
+      await w.services.db.delete(mailTriggerItems).where(eq(mailTriggerItems.id, mirrored?.id as string));
+      await w.services.files.sweep();
+      expect(
+        await w.services.db.select({ id: attachments.id }).from(attachments).where(eq(attachments.id, attId)),
+      ).toHaveLength(0);
+    } finally {
+      await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+      await pollAndSettle();
     }
   });
 
@@ -2549,19 +2660,7 @@ describe('mail-arrives automations', () => {
 
     // This release on a box updated from one that doesn't know them.
     const open = w.services.newerAutomations;
-    const update: UpdateFacts = {
-      state: 'Healthy',
-      current: ME,
-      candidate: null,
-      lastCheckedAt: null,
-      deferredReason: null,
-      failure: null,
-      lastUpdate: { release: ME, from: OLD, at: w.now().toISOString() },
-    };
-    const gate = new NewerAutomationsGate({ NODE_ENV: 'production', WHOMBAT_RELEASE_ID: ME }, (id) =>
-      knownRelease(w.services.db, id),
-    );
-    gate.follow(() => update);
+    const gate = new NewerAutomationsGate(withRollbackRelease(w.services.db, ME, OLD));
     w.services.newerAutomations = gate;
     try {
       // Nothing new of them is made, turned on or run: each says so in one line.

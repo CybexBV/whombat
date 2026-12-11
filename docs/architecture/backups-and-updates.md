@@ -172,6 +172,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`from`), and a change locks the passkey's copies again. Three failed tries, or newer backups waiting two days, are
   one Inbox item (`box.offsite_copy`); `whombat_backup`'s status names the copy for the assistant.
   [offsite-copy.md](../decisions/offsite-copy.md)
+- **Shared contracts.** `packages/control-contracts/src/device/backup.ts` defines Link backup access,
+  limits and state for both boxes. The shared box kind in `device/box.ts` selects the product. Each
+  box manages its own keys, archive format and restore. Home pins the definitions with Box Link.
 - **Whombat Link as the copy** (Link Backup, provider `link`): the account's own space at Whombat Link, chosen by the
   owner from an app at minor 127 or later while Link runs (on or grace) and control offers it; the assistant reads a
   Link copy but is refused when it would choose one (the terms are the owner's). The runtime turns Link Backup on for

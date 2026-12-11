@@ -1,11 +1,12 @@
 /**
  * Encrypted, scope-bound browser cache for instant reopening and second tabs.
  *
- * Mirrors the mobile app's strict allowlist: only safe startup/navigation reads (Chat threads,
- * Home overview, bootstrap, rooms, channels, recent messages), matching conditional ETags, and
- * immutable raster image attachments are stored. Vault items, secrets, API keys, settings,
- * devices, finance documents, mail content, search results, mutations, and optimistic messages
- * are never written to disk.
+ * Which reads are kept, and in what form, is the shared saved-read policy (`@whombat/client/query`,
+ * `savedReads.ts`), the same the phone applies, checked again on restore: only safe startup/navigation
+ * reads (Chat threads, Home overview, bootstrap, rooms, channels, recent messages) answered by the box,
+ * the ETags of exactly those reads, and immutable raster image attachments are stored. Vault items,
+ * secrets, API keys, settings, devices, finance documents, mail content, search results, Home box data,
+ * archived lists, failed refreshes, mutations, and optimistic messages are never written to disk.
  *
  * Every entry is sealed with a non-extractable AES-GCM-256 WebCrypto key stored in IndexedDB,
  * authenticated with additional data binding the record kind and Whombat storage scope. On
@@ -14,14 +15,24 @@
  * entries are wiped immediately.
  */
 
+import { type DehydratedState, hydrate, type Query, type QueryClient } from '@tanstack/react-query';
 import {
-  type DehydratedState,
-  dehydrate,
-  hydrate,
-  type Query,
-  type QueryClient,
-} from '@tanstack/react-query';
-import { isOptimisticMessage, parseKey } from '@whombat/client/query';
+  changesUnconfirmed,
+  collectSavedReads,
+  etagEndpoint,
+  parseKey,
+  restorableSavedReads,
+  SAVED_CONVERSATIONS,
+  SAVED_WIDGET_POINTS,
+  type SavedReadPart,
+  savedReadEtagKey,
+  savedReadKey,
+  savedReadPolicy,
+  savedReadsSize,
+  savedReadVerdict,
+  shouldSaveRead,
+  trimSavedReads,
+} from '@whombat/client/query';
 import {
   type ApplianceSession,
   type CacheScope,
@@ -47,9 +58,9 @@ export const BROWSER_CACHE_MAX_AGE_MS = 7 * 24 * 3600_000;
 /** Upper bound on serialized snapshot JSON characters before trimming lower-priority queries. */
 export const BROWSER_CACHE_MAX_CHARS = 450_000;
 /** Number of recent conversations/threads whose newest page of messages is persisted. */
-export const BROWSER_CACHE_KEPT_CONVERSATIONS = 6;
+export const BROWSER_CACHE_KEPT_CONVERSATIONS = SAVED_CONVERSATIONS;
 /** Maximum widget readings retained per widget inside a persisted overview snapshot. */
-export const BROWSER_CACHE_WIDGET_POINTS = 96;
+export const BROWSER_CACHE_WIDGET_POINTS = SAVED_WIDGET_POINTS;
 /** Maximum conditional ETag entries persisted per Whombat. */
 export const BROWSER_CACHE_MAX_ETAGS = 48;
 /** Maximum aggregate bytes of persisted ETag values per Whombat. */
@@ -60,6 +71,7 @@ export const BROWSER_CACHE_MAX_BLOB_BYTES = 32 * 1024 * 1024;
 /**
  * Allowlist of read endpoints safe to persist encrypted on disk for instant startup.
  * Vault, secrets, settings, tokens, devices, finance, mail, and search are intentionally excluded.
+ * The shared policy never keeps more than its `SAVED_READ_ENDPOINTS`, whatever this list names.
  */
 export const PERSISTED_WEB_ENDPOINTS: ReadonlySet<string> = new Set([
   'me.get',
@@ -79,7 +91,9 @@ export const PERSISTED_WEB_ENDPOINTS: ReadonlySet<string> = new Set([
   'hosts.status',
 ]);
 
-const TAB_READS = ['home.overview', 'chats.threads', 'chats.unread', 'chats.list', 'hosts.status'] as const;
+const POLICY = savedReadPolicy(PERSISTED_WEB_ENDPOINTS);
+
+type DehydratedQuery = DehydratedState['queries'][number];
 
 export interface PersistedWebSnapshot {
   v: 1;
@@ -109,7 +123,11 @@ interface EncryptedBlobRecord {
   savedAt: number;
 }
 
-type WipeMessage = ({ type: 'wipe_all' } | { type: 'clear_box'; storageScope: string }) & { sender?: string };
+type WipeMessage = (
+  | { type: 'wipe_all' }
+  | { type: 'clear_box'; storageScope: string }
+  | { type: 'refused_read'; storageScope: string; endpoint: string }
+) & { sender?: string };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -148,6 +166,9 @@ let wipeAllEpoch = 0;
 const clearBoxEpochs = new Map<string, number>();
 /** Synchronous same-tab listeners invoked on `wipeAllBrowserCache()` so active savers stop immediately. */
 const localWipeAllListeners = new Set<() => void>();
+// Only the endpoint name crosses tabs. Keep query arguments and answers private.
+const refusalListeners = new Set<(scope: string, endpoint: string) => void>();
+const awaitingRefresh = new WeakSet<Query>();
 let pendingWipe: Promise<void> = Promise.resolve();
 /** Short-lived one-shot handoff so `readBrowserCachedScope` and `hydrateBrowserSnapshot` don't decrypt twice. */
 const PREFETCH_TTL_MS = 5_000;
@@ -182,9 +203,17 @@ function deletePrefetchedSnapshot(storageScope: string): void {
   prefetchedSnapshots.delete(storageScope);
 }
 
-function clearPrefetchedSnapshots(): void {
+/**
+ * The reads each Whombat's stored snapshot holds as this tab last wrote or restored them (by storage scope, then query
+ * hash): a read whose refresh can't reach the box keeps that version in the next snapshot instead of leaving it.
+ */
+const heldReads = new Map<string, Map<string, DehydratedQuery>>();
+
+/** Forget every decrypted snapshot this tab holds in memory (a full wipe). */
+function clearDecryptedState(): void {
   for (const entry of prefetchedSnapshots.values()) clearTimeout(entry.timer);
   prefetchedSnapshots.clear();
+  heldReads.clear();
 }
 
 function boxEpoch(storageScope: string): number {
@@ -194,6 +223,7 @@ function boxEpoch(storageScope: string): number {
 function bumpBoxEpoch(storageScope: string): void {
   clearBoxEpochs.set(storageScope, boxEpoch(storageScope) + 1);
   deletePrefetchedSnapshot(storageScope);
+  heldReads.delete(storageScope);
 }
 
 function ensureKeyInvalidationListener(): void {
@@ -205,9 +235,16 @@ function ensureKeyInvalidationListener(): void {
       if (ev.data.type === 'wipe_all') {
         wipeAllEpoch += 1;
         cachedKeyPromise = null;
-        clearPrefetchedSnapshots();
+        clearDecryptedState();
       } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
         bumpBoxEpoch(ev.data.storageScope);
+      } else if (
+        ev.data.type === 'refused_read' &&
+        typeof ev.data.storageScope === 'string' &&
+        POLICY.endpoints.has(ev.data.endpoint)
+      ) {
+        bumpBoxEpoch(ev.data.storageScope);
+        for (const listener of refusalListeners) listener(ev.data.storageScope, ev.data.endpoint);
       }
     };
     activeWipeListener = ch;
@@ -357,7 +394,7 @@ async function openBytes(
   }
 }
 
-function broadcastWipe(msg: { type: 'wipe_all' } | { type: 'clear_box'; storageScope: string }): void {
+function broadcastWipe(msg: WipeMessage): void {
   try {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(WIPE_CHANNEL);
@@ -384,7 +421,7 @@ export function watchBrowserCacheWipe(
       if (ev.data.type === 'wipe_all') {
         wipeAllEpoch += 1;
         cachedKeyPromise = null;
-        clearPrefetchedSnapshots();
+        clearDecryptedState();
         onWipe({ type: 'wipe_all' });
       } else if (ev.data.type === 'clear_box' && typeof ev.data.storageScope === 'string') {
         bumpBoxEpoch(ev.data.storageScope);
@@ -405,7 +442,7 @@ export function watchBrowserCacheWipe(
 export async function wipeAllBrowserCache(): Promise<void> {
   wipeAllEpoch += 1;
   cachedKeyPromise = null;
-  clearPrefetchedSnapshots();
+  clearDecryptedState();
   for (const fn of [...localWipeAllListeners]) {
     try {
       fn();
@@ -441,6 +478,7 @@ export async function wipeAllBrowserCache(): Promise<void> {
 /** Delete persisted snapshot and image blob entries for one scope locally without wiping other healthy tabs. */
 async function deleteLocalBoxBrowserCache(storageScope: string): Promise<void> {
   deletePrefetchedSnapshot(storageScope);
+  heldReads.delete(storageScope);
   if (typeof indexedDB === 'undefined') return;
   const run = openDataDb()
     .then(
@@ -489,123 +527,33 @@ export function whenBrowserCacheWipesSettled(): Promise<void> {
 /** Reset cached key promise in tests that delete IndexedDB databases directly. */
 export function resetBrowserCacheKeyForTests(): void {
   cachedKeyPromise = null;
-  clearPrefetchedSnapshots();
+  clearDecryptedState();
 }
 
 /* Query & ETag allowlist / trimming ------------------------------------------------------------------ */
 
+/** True for a read the shared saved-read policy lets this browser write from the cache as it is now. */
 export function shouldPersistWebQuery(query: Pick<Query, 'queryKey' | 'state'>): boolean {
-  const key = parseKey(query.queryKey);
-  if (!key || !PERSISTED_WEB_ENDPOINTS.has(key.endpointId)) return false;
-  if (
-    key.endpointId === 'chats.threads' &&
-    (key.query.state !== 'open' || key.query.subjectKind !== undefined)
-  ) {
-    return false;
-  }
-  if (key.endpointId === 'channels.list' && key.query.archived) return false;
-  if (
-    key.endpointId === 'messages.thread' &&
-    typeof key.params.messageId === 'string' &&
-    isOptimisticMessage({ id: key.params.messageId })
-  ) {
-    return false;
-  }
-  // Never persist errored queries (e.g. 403 after losing channel access) even when old data sits in state.data.
-  return query.state.status === 'success' && query.state.data !== undefined;
+  return shouldSaveRead(POLICY, query);
 }
 
+/** True for an ETag entry of an endpoint this browser may keep (its read must also be in the snapshot). */
 export function isPersistedEtagKey(etagKey: string): boolean {
-  const sep = etagKey.indexOf('\n');
-  const op = sep === -1 ? etagKey : etagKey.slice(0, sep);
-  return PERSISTED_WEB_ENDPOINTS.has(op);
+  return POLICY.endpoints.has(etagEndpoint(etagKey));
 }
 
-function firstPageOnly(data: unknown): unknown {
-  const d = data as { pages?: unknown[]; pageParams?: unknown[] } | undefined;
-  if (!d || !Array.isArray(d.pages) || d.pages.length <= 1) return data;
-  return { ...d, pages: d.pages.slice(0, 1), pageParams: (d.pageParams ?? []).slice(0, 1) };
-}
-
-function thinned<T>(points: readonly T[], most: number): readonly T[] {
-  if (points.length <= most) return points;
-  const step = (points.length - 1) / (most - 1);
-  return Array.from({ length: most }, (_, i) => points[Math.round(i * step)] as T);
-}
-
-function slimOverview(data: unknown): unknown {
-  const d = data as { widgets?: { points?: unknown[] }[] } | undefined;
-  if (!d || !Array.isArray(d.widgets)) return data;
-  if (!d.widgets.some((w) => Array.isArray(w.points) && w.points.length > BROWSER_CACHE_WIDGET_POINTS))
-    return data;
-  return {
-    ...d,
-    widgets: d.widgets.map((w) =>
-      Array.isArray(w.points) && w.points.length > BROWSER_CACHE_WIDGET_POINTS
-        ? { ...w, points: thinned(w.points, BROWSER_CACHE_WIDGET_POINTS) }
-        : w,
-    ),
-  };
-}
-
-const isOverview = (queryKey: readonly unknown[]) => parseKey(queryKey)?.endpointId === 'home.overview';
-const isMessages = (queryKey: readonly unknown[]) => {
-  const id = parseKey(queryKey)?.endpointId;
-  return id === 'messages.list' || id === 'messages.thread';
-};
-
-const isOptimistic = (v: unknown) => {
-  if (!v || typeof v !== 'object') return false;
-  const rec = v as { id?: unknown; rootId?: unknown };
-  return (
-    (typeof rec.id === 'string' && isOptimisticMessage({ id: rec.id })) ||
-    (typeof rec.rootId === 'string' && isOptimisticMessage({ id: rec.rootId }))
-  );
-};
-
-function withoutOptimistic(value: unknown, depth = 0): unknown {
-  if (depth > 4 || value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) {
-    let out: unknown[] | null = null;
-    for (let i = 0; i < value.length; i++) {
-      const v: unknown = value[i];
-      const drop = isOptimistic(v);
-      const next = drop ? v : withoutOptimistic(v, depth + 1);
-      if (!out && (drop || next !== v)) out = value.slice(0, i);
-      if (out && !drop) out.push(next);
-    }
-    return out ?? value;
-  }
-  const record = value as Record<string, unknown>;
-  let out: Record<string, unknown> | null = null;
-  for (const k of Object.keys(record)) {
-    const next = withoutOptimistic(record[k], depth + 1);
-    if (next === record[k]) continue;
-    out ??= { ...record };
-    out[k] = next;
-  }
-  return out ?? value;
-}
-
-function selectKeptConversations(queries: readonly Query[]): Set<string> {
-  const ranked = queries
-    .filter((q) => isMessages(q.queryKey))
-    .sort((a, b) => {
-      const active = Number(b.getObserversCount() > 0) - Number(a.getObserversCount() > 0);
-      return active || b.state.dataUpdatedAt - a.state.dataUpdatedAt;
-    })
-    .slice(0, BROWSER_CACHE_KEPT_CONVERSATIONS);
-  return new Set(ranked.map((q) => q.queryHash));
-}
-
-function selectAllowedEtags(session: ApplianceSession | undefined): PersistedEtagEntry[] {
+/** The session's ETag entries of the snapshot's reads, most recently used first, within the ETag budgets. */
+function selectAllowedEtags(
+  session: ApplianceSession | undefined,
+  reads: ReadonlySet<string>,
+): PersistedEtagEntry[] {
   const raw = session?.exportEtags?.() ?? [];
   const out: PersistedEtagEntry[] = [];
   let bytes = 0;
   // Prefer most recently used entries (Map insertion order puts MRU last).
   for (let i = raw.length - 1; i >= 0; i--) {
     const e = raw[i];
-    if (!e || !isPersistedEtagKey(e.key)) continue;
+    if (!e || !isPersistedEtagKey(e.key) || !reads.has(e.key)) continue;
     if (e.bytes > 256 * 1024) continue;
     if (out.length >= BROWSER_CACHE_MAX_ETAGS || bytes + e.bytes > BROWSER_CACHE_MAX_ETAG_BYTES) continue;
     out.push(e);
@@ -614,83 +562,93 @@ function selectAllowedEtags(session: ApplianceSession | undefined): PersistedEta
   return out.reverse();
 }
 
+/** The ETag keys of the reads a snapshot holds: an answer kept with its ETag is always one of them. */
+function etagKeysOf(queries: readonly { queryKey: readonly unknown[] }[]): Set<string> {
+  const keys = new Set<string>();
+  for (const q of queries) {
+    const k = savedReadEtagKey(q.queryKey);
+    if (k) keys.add(k);
+  }
+  return keys;
+}
+
+function buildWebSnapshot(input: {
+  queryClient: QueryClient;
+  session?: ApplianceSession;
+  scope: CacheScope;
+  now?: number;
+  locale?: string;
+  previous?: ReadonlyMap<string, DehydratedQuery>;
+}): { json: string | null; kept: Map<string, DehydratedQuery> } {
+  const none = { json: null, kept: new Map<string, DehydratedQuery>() };
+  const now = input.now ?? Date.now();
+  const parts = collectSavedReads(input.queryClient, POLICY, { previous: input.previous, awaitingRefresh });
+  if (parts.length === 0) return none;
+  // The snapshot around its reads: `{"v":1,…,"state":{"mutations":[],"queries":[` … `]},"etags":` … `}`.
+  const meta = JSON.stringify({
+    v: 1,
+    savedAt: now,
+    scope: input.scope,
+    ...(input.locale ? { locale: input.locale } : {}),
+  } satisfies Omit<PersistedWebSnapshot, 'state' | 'etags'>);
+  const head = `${meta.slice(0, -1)},"state":{"mutations":[],"queries":[`;
+  const middle = ']},"etags":';
+  const tail = '}';
+  const shellChars = head.length + middle.length + tail.length;
+
+  // ETags go first when over budget, then lower-priority tab reads, then the least important conversations.
+  let etags = selectAllowedEtags(input.session, etagKeysOf(parts.map((p) => p.entry)));
+  let kept: SavedReadPart[] | null = parts;
+  if (shellChars + savedReadsSize(parts) + JSON.stringify(etags).length > BROWSER_CACHE_MAX_CHARS) {
+    etags = [];
+    kept = trimSavedReads(parts, BROWSER_CACHE_MAX_CHARS - shellChars - 2);
+  }
+  if (!kept?.length) return none;
+  const serialized = `${head}${kept.map((p) => p.json).join(',')}${middle}${JSON.stringify(etags)}${tail}`;
+  if (serialized.length > BROWSER_CACHE_MAX_CHARS) return none;
+  return { json: serialized, kept: new Map(kept.map((p) => [p.hash, p.entry])) };
+}
+
+/**
+ * The snapshot JSON the shared saved-read policy writes for this cache now, or null when there is nothing to keep (or
+ * it is too large). `previous` holds the entries the stored snapshot has: a read whose refresh couldn't reach the box
+ * keeps that version.
+ */
 export function buildWebSnapshotJson(input: {
   queryClient: QueryClient;
   session?: ApplianceSession;
   scope: CacheScope;
   now?: number;
   locale?: string;
+  previous?: ReadonlyMap<string, DehydratedQuery>;
 }): string | null {
-  const now = input.now ?? Date.now();
-  const eligible = input.queryClient.getQueryCache().getAll().filter(shouldPersistWebQuery);
-  if (eligible.length === 0) return null;
-  const keptConv = selectKeptConversations(eligible);
-  const state = dehydrate(input.queryClient, {
-    shouldDehydrateQuery: (q) =>
-      shouldPersistWebQuery(q) && (!isMessages(q.queryKey) || keptConv.has(q.queryHash)),
-    shouldDehydrateMutation: () => false,
-  });
-  if (state.queries.length === 0) return null;
-
-  const cleanedQueries = state.queries.map((q) => {
-    const page = firstPageOnly(q.state.data);
-    const data = withoutOptimistic(isOverview(q.queryKey) ? slimOverview(page) : page);
-    const next = data === q.state.data ? q : { ...q, state: { ...q.state, data } };
-    const ep = parseKey(q.queryKey)?.endpointId ?? '';
-    return {
-      query: next,
-      chars: JSON.stringify(next).length + 1,
-      isMessage: isMessages(q.queryKey),
-      tabIdx: (TAB_READS as readonly string[]).indexOf(ep),
-    };
-  });
-
-  let etags = selectAllowedEtags(input.session);
-  const shellChars = JSON.stringify({
-    v: 1,
-    savedAt: now,
-    scope: input.scope,
-    ...(input.locale ? { locale: input.locale } : {}),
-    state: { mutations: [], queries: [] },
-    etags: [],
-  } satisfies PersistedWebSnapshot).length;
-  let etagChars = etags.length > 0 ? JSON.stringify(etags).length : 0;
-  let kept = cleanedQueries;
-  let queryChars = kept.reduce((sum, q) => sum + q.chars, 0);
-  const totalChars = () => shellChars + queryChars + etagChars;
-
-  // Trim ETags first if over budget, then lower-priority tab reads, then older conversation transcripts.
-  if (totalChars() > BROWSER_CACHE_MAX_CHARS && etags.length > 0) {
-    etags = [];
-    etagChars = 0;
-  }
-  for (let i = 0; i < TAB_READS.length && totalChars() > BROWSER_CACHE_MAX_CHARS; i++) {
-    kept = kept.filter((q) => {
-      if (q.tabIdx !== i) return true;
-      queryChars -= q.chars;
-      return false;
-    });
-  }
-  while (totalChars() > BROWSER_CACHE_MAX_CHARS && kept.some((q) => q.isMessage)) {
-    const dropIdx = kept.findLastIndex((q) => q.isMessage);
-    if (dropIdx === -1) break;
-    queryChars -= kept[dropIdx]?.chars ?? 0;
-    kept = kept.filter((_, idx) => idx !== dropIdx);
-  }
-  if (kept.length === 0) return null;
-  const serialized = JSON.stringify({
-    v: 1,
-    savedAt: now,
-    scope: input.scope,
-    ...(input.locale ? { locale: input.locale } : {}),
-    state: { mutations: [], queries: kept.map((x) => x.query) },
-    etags,
-  } satisfies PersistedWebSnapshot);
-  if (serialized.length > BROWSER_CACHE_MAX_CHARS) return null;
-  return serialized;
+  return buildWebSnapshot(input).json;
 }
 
-/** Encrypt and write the current allowlisted query & ETag snapshot to IndexedDB. */
+/** Delete one Whombat's stored snapshot (not its images) unless a wipe started since `startWipe`/`startBox`. */
+async function removeStoredSnapshot(
+  storageScope: string,
+  startWipe: number,
+  startBox: number,
+): Promise<boolean> {
+  const current = () => wipeAllEpoch === startWipe && boxEpoch(storageScope) === startBox;
+  if (!current() || typeof indexedDB === 'undefined') return false;
+  try {
+    await runTx(openDataDb, SNAPSHOT_STORE, 'readwrite', (s) => s.delete(storageScope));
+  } catch {
+    return false;
+  }
+  if (!current()) return false;
+  deletePrefetchedSnapshot(storageScope);
+  heldReads.delete(storageScope);
+  return true;
+}
+
+/**
+ * Encrypt and write the current snapshot of the reads the saved-read policy keeps to IndexedDB. With nothing to keep
+ * (every read left out, or too large) the stored snapshot is removed, rather than opening every start with older data.
+ * Waits (false) while a change made here waits for the box: it would be saved as if confirmed.
+ */
 export async function saveBrowserSnapshot(input: {
   storageScope: string;
   queryClient: QueryClient;
@@ -702,9 +660,10 @@ export async function saveBrowserSnapshot(input: {
 }): Promise<boolean> {
   const startWipe = input.expectedWipeEpoch ?? wipeAllEpoch;
   if (wipeAllEpoch !== startWipe) return false;
+  if (changesUnconfirmed(input.queryClient)) return false;
   const startBox = boxEpoch(input.storageScope);
-  const json = buildWebSnapshotJson(input);
-  if (!json) return false;
+  const { json, kept } = buildWebSnapshot({ ...input, previous: heldReads.get(input.storageScope) });
+  if (!json) return removeStoredSnapshot(input.storageScope, startWipe, startBox);
   const key = await getOrCreateCacheKey(true, startWipe);
   if (!key || wipeAllEpoch !== startWipe || boxEpoch(input.storageScope) !== startBox) return false;
   const savedAt = input.now ?? Date.now();
@@ -725,6 +684,8 @@ export async function saveBrowserSnapshot(input: {
           tx.objectStore(SNAPSHOT_STORE).put(rec, input.storageScope);
           tx.oncomplete = () => {
             db.close();
+            if (wipeAllEpoch === startWipe && boxEpoch(input.storageScope) === startBox)
+              heldReads.set(input.storageScope, kept);
             resolve(true);
           };
           tx.onabort = tx.onerror = () => {
@@ -905,34 +866,36 @@ export async function hydrateBrowserSnapshot(input: {
     if (verdict === 'skip') return null;
   }
 
-  // Defense in depth: re-verify every hydrated query against the allowlist (skipping optimistic local threads)
-  // and mark stale (`dataUpdatedAt: 1`) so fresh data is always fetched once the live session connects.
-  const safeQueries = (parsed.state?.queries ?? [])
-    .filter((q) => {
-      const k = parseKey(q.queryKey);
-      if (!k || !PERSISTED_WEB_ENDPOINTS.has(k.endpointId)) return false;
-      if (
-        k.endpointId === 'messages.thread' &&
-        typeof k.params.messageId === 'string' &&
-        isOptimisticMessage({ id: k.params.messageId })
-      ) {
-        return false;
-      }
-      return true;
-    })
-    .map((q) => ({
-      ...q,
-      state: {
-        ...q.state,
-        dataUpdatedAt: 1,
-      },
-    }));
-
-  if (safeQueries.length === 0) return null;
-  hydrate(input.queryClient, { mutations: [], queries: safeQueries });
+  // The shared saved-read policy again, whatever version wrote the snapshot: an earlier one's archived, unsent, failed
+  // or no longer allowed reads stay unread. Each read is marked stale (`dataUpdatedAt: 1`, no failure since) so fresh
+  // data is always fetched once the live session connects.
+  const allowed = restorableSavedReads(POLICY, parsed.state?.queries ?? []);
+  // A live refusal can arrive before this tab starts persisting. Never hydrate over it.
+  const refused = allowed.some((entry) => {
+    const current = input.queryClient.getQueryCache().get(entry.queryHash);
+    return (
+      current &&
+      current.state.status !== 'pending' &&
+      (awaitingRefresh.has(current) || savedReadVerdict(POLICY, current) === 'drop')
+    );
+  });
+  if (refused || !allowed.length) {
+    await removeStoredSnapshot(input.storageScope, startWipe, startBox);
+    return null;
+  }
+  const kept = allowed;
+  hydrate(input.queryClient, {
+    mutations: [],
+    queries: kept.map((q) => ({ ...q, state: { ...q.state, dataUpdatedAt: 1, errorUpdatedAt: 0 } })),
+  });
+  heldReads.set(input.storageScope, new Map(kept.map((q) => [q.queryHash, q])));
 
   if (Array.isArray(parsed.etags) && parsed.etags.length > 0 && input.session?.hydrateEtags) {
-    const safeEtags = parsed.etags.filter((e) => e && typeof e.key === 'string' && isPersistedEtagKey(e.key));
+    // Only the answers of the reads just restored.
+    const reads = etagKeysOf(kept);
+    const safeEtags = parsed.etags.filter(
+      (e) => e && typeof e.key === 'string' && isPersistedEtagKey(e.key) && reads.has(e.key),
+    );
     input.session.hydrateEtags(safeEtags);
   }
 
@@ -1181,6 +1144,8 @@ export function startBrowserSnapshotPersistence(input: {
     if (stopped || wipeAllEpoch !== createdWipeEpoch || inFlight || dirtyRev === savedRev) return;
     const scope = input.getScope();
     if (!scope) return;
+    // A change made here still waits for the box: saved once it is answered (`offChanges`), not as if confirmed.
+    if (changesUnconfirmed(input.queryClient)) return;
     const targetRev = dirtyRev;
     pendingPrimary = false;
     inFlight = true;
@@ -1225,10 +1190,58 @@ export function startBrowserSnapshotPersistence(input: {
     }, delayMs);
   };
 
+  // If a write is already underway or an edit prevents a safe rewrite, remove the old
+  // snapshot immediately. An in-flight transaction finishes before the queued deletion.
+  const forgetStoredRead = (cold: boolean) => {
+    dirtyRev += 1;
+    if (!cold && !inFlight && !changesUnconfirmed(input.queryClient) && input.getScope()) {
+      flush();
+      return;
+    }
+    const scope = input.storageScope;
+    bumpBoxEpoch(scope);
+    const removed = removeStoredSnapshot(scope, createdWipeEpoch, boxEpoch(scope));
+    pendingWipe = pendingWipe.then(async () => {
+      await removed;
+    });
+  };
+
+  ensureKeyInvalidationListener();
+  const onRefusal = (scope: string, endpoint: string) => {
+    if (scope !== input.storageScope || wipeAllEpoch !== createdWipeEpoch) return;
+    let affected = false;
+    for (const q of input.queryClient.getQueryCache().getAll()) {
+      if (parseKey(q.queryKey)?.endpointId !== endpoint) continue;
+      awaitingRefresh.add(q);
+      affected = true;
+    }
+    input.session.clearEtags?.();
+    if (affected || inFlight) forgetStoredRead(false);
+  };
+  refusalListeners.add(onRefusal);
+
   const offCache = input.queryClient.getQueryCache().subscribe((ev) => {
     if (stopped || wipeAllEpoch !== createdWipeEpoch) return;
-    if (ev.type !== 'updated' || ev.action.type !== 'success') return;
-    if (!shouldPersistWebQuery(ev.query)) return;
+    if (ev.type !== 'updated' || (ev.action.type !== 'success' && ev.action.type !== 'error')) return;
+    if (ev.action.type === 'success' && !ev.action.manual) awaitingRefresh.delete(ev.query);
+    const verdict = savedReadVerdict(POLICY, ev.query);
+    if (verdict === 'drop') {
+      const key = savedReadKey(POLICY, ev.query.queryKey);
+      if (!key) return;
+      const scope = input.storageScope;
+      const held = heldReads.get(scope)?.delete(ev.query.queryHash);
+      // A refused answer may live only in another tab. An archived answer that was
+      // never saved here does not revoke anyone's access to the rest of that endpoint.
+      if (ev.action.type === 'error') {
+        awaitingRefresh.add(ev.query);
+        broadcastWipe({ type: 'refused_read', storageScope: scope, endpoint: key.endpointId });
+      } else if (!held && !inFlight) {
+        return;
+      }
+      forgetStoredRead(!held);
+      return;
+    }
+    if (verdict !== 'answer') return;
     if (firstSuccessAt === null) firstSuccessAt = Date.now();
     dirtyRev += 1;
     const ep = parseKey(ev.query.queryKey)?.endpointId ?? '';
@@ -1245,6 +1258,13 @@ export function startBrowserSnapshotPersistence(input: {
     }
   });
 
+  // A save that waited for the box to answer a change made here goes once every such change is answered.
+  const offChanges = input.queryClient.getMutationCache().subscribe((ev) => {
+    if (stopped || wipeAllEpoch !== createdWipeEpoch || ev.type !== 'updated') return;
+    if (dirtyRev !== savedRev && !changesUnconfirmed(input.queryClient))
+      schedule(isBootWindow() ? 40 : 5_000, false);
+  });
+
   const onHide = () => {
     if (document.visibilityState === 'hidden') flush();
   };
@@ -1256,7 +1276,9 @@ export function startBrowserSnapshotPersistence(input: {
     if (stopped) return;
     stopped = true;
     localWipeAllListeners.delete(stop);
+    refusalListeners.delete(onRefusal);
     offCache();
+    offChanges();
     if (timer) {
       clearTimeout(timer);
       timer = null;

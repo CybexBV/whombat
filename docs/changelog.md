@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 11 December 2026
 
+- Your phone and browser keep your last saved conversations when the box is offline and remove a saved answer when the box refuses access.
+- After a Whombat Home update, owners with phone alerts on hear about join requests, remote help and Link Backup problems.
+- Restoring a Whombat Home backup pauses control until an owner turns it back on.
+- Whombat Home checks your Victron car charger for faults before sending a command and changes the current only in Manual mode.
 - Signing in with an external service on the web returns to the right place, and signing out clears your session on
   this device straight away even when the connection is slow or offline.
 - Approving a GitHub action now covers only the exact commands shown on the card, and tapping Approve twice cannot send

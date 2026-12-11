@@ -2555,21 +2555,11 @@
               lib.hasInfix "start whombat-manager.service whombat-runtime.target\n"
                 hw.systemd.services.whombat-factory-provision.script
               && !(lib.hasInfix "whombat-hosts.service" hw.systemd.services.whombat-factory-provision.script);
-            # NX-189: the watchdogs of machines and VMs on both platforms; the Intel TCO is skipped beside an i6300esb.
-            assert lib.all
-              (
-                cfg:
-                lib.all (m: lib.elem m cfg.boot.kernelModules) [
-                  "i6300esb"
-                  "iTCO_wdt"
-                ]
-                && !(lib.elem "iTCO_wdt" cfg.boot.blacklistedKernelModules)
-                && lib.hasInfix "install iTCO_wdt /nix/store/" cfg.boot.extraModprobeConfig
-              )
-              [
-                c
-                hw
-              ];
+            assert import ./nix/checks/platform.nix {
+              inherit lib mkBare system lanzaboote;
+              installed = c;
+              factory = hw;
+            };
             assert
               c.whombat.helper.tufRoot != null && c.whombat.clients.channelKeys != null;
             assert failed [ pm ] == [ ];

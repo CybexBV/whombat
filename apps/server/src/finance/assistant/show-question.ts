@@ -126,7 +126,7 @@ export async function waitingQuestion(
 ): Promise<{ dossierIds: string[] } | null> {
   const kind = questionEntryKind(entry);
   if (kind === null) return null;
-  const rolesReady = await r.services.newerAutomations.financeRolesReady();
+  const rolesReady = await r.services.financeGate.rolesReady();
   const read = (group: TodoGroup, cursor: string | null) =>
     financeTodo(
       r.services.db,

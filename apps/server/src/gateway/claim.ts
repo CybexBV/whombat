@@ -29,6 +29,8 @@ import { fallbackProvider, fallsBack, gatewayRefusal, type OwnSignIn } from './l
 import { gatewayKeyOf, gatewayName, gatewayUsageOf, isGatewayCatalogId, switchedGateway } from './store';
 
 export type GatewayRoute =
+  /** The gateway was switched off during claim and this runner cannot use the personal sign-in. */
+  | { kind: 'requeue' }
   /** The agent's own sign-in (no switch on for its provider). */
   | { kind: 'own' }
   | { kind: 'gateway'; context: GatewayDispatchContext }
@@ -71,8 +73,8 @@ export async function ownSignIns(services: Services): Promise<Partial<Record<Gat
 
 /**
  * The route of a dispatch whose agent is about to start (AIG-07, AIG-12, AIG-22), by the provider the turn runs on (its
- * Chat thread's choice, else its agent's; chat-runtime-server.md CR-S03). `claimable`: the providers the claiming runner
- * runs, which a fallback must be one of. Reads only.
+ * Chat thread's choice, else its agent's; chat-runtime-server.md CR-S03). `claimable`: the providers this runner can
+ * run on a personal sign-in, including a fallback. Reads only.
  */
 export async function gatewayRoute(
   services: Services,
@@ -83,7 +85,7 @@ export async function gatewayRoute(
   const agent = await loadPrincipalRow(db, dispatch.agentId);
   const provider = turnProvider(agent?.runtime, { runtime: dispatch.runtime ?? null });
   const switched = await switchedGateway(db, dispatch.burrowId, provider);
-  if (!switched) return { kind: 'own' };
+  if (!switched) return claimable.includes(provider) ? { kind: 'own' } : { kind: 'requeue' };
   const connection =
     switched.connection && isGatewayCatalogId(switched.connection.catalogId) ? switched.connection : null;
   const usage = connection ? await gatewayUsageOf(db, connection.id) : null;

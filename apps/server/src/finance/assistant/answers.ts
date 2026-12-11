@@ -215,7 +215,7 @@ class Waiting {
   }
 
   costAnswers(): Promise<boolean> {
-    this.costs ??= this.services.newerAutomations.financeCostAnswersReady();
+    this.costs ??= this.services.financeGate.costAnswersReady();
     return this.costs;
   }
 
@@ -232,7 +232,7 @@ class Waiting {
   setupOf(administrationId: string) {
     let found = this.setup.get(administrationId);
     if (!found) {
-      this.roles ??= this.services.newerAutomations.financeRolesReady();
+      this.roles ??= this.services.financeGate.rolesReady();
       found = this.roles.then((rolesReady) =>
         financeTodo(
           this.db,

@@ -24,7 +24,7 @@ import {
 } from '@whombat/core';
 import { FINANCE_AI_SHARED_MAIL_MINOR } from '@whombat/protocol/session';
 import { desc, eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import { addTestMember } from '../../channels/testing';
@@ -798,15 +798,13 @@ describe('Finance shared-source AI reading and waiting tap', () => {
     expect(memberTap.statusCode).toBe(403);
 
     // Update gate blocks read-waiting with `ai_not_yet`.
-    const gate = t.services.newerAutomations;
-    const origReady = gate.financeAiReadingReady.bind(gate);
-    gate.financeAiReadingReady = async () => false;
+    const gate = vi.spyOn(t.services.financeGate, 'aiReadingReady').mockResolvedValue(false);
     try {
       const blocked = await call('POST', '/ai-reading/read-waiting', {});
       expect(blocked.statusCode).toBe(409);
       expect(blocked.json().error.details.code).toBe('ai_not_yet');
     } finally {
-      gate.financeAiReadingReady = origReady;
+      gate.mockRestore();
     }
 
     // Owner taps Read waiting -> starts ONLY the 3 eligible A documents.

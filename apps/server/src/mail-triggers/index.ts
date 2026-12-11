@@ -9,7 +9,9 @@ export {
 export { mailPrincipal } from './principal';
 export { MailTriggerService } from './service';
 export {
+  consumeMailTriggerContent,
   mailConnectionRow,
+  mailTriggerRetainsAttachment,
   mirroredMailItem,
   personMailConnections,
 } from './store';

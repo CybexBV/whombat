@@ -17,6 +17,7 @@ behind the code around it. `docs/decisions/README.md` says which decision file c
 
 | Part | Read |
 |---|---|
+| Sharing platform code between products | [Migration plan](platform/plan.md), `shared-platform.md` |
 | The box, the encrypted session, enrolment, Whombat Link, the own address | [box-and-sessions.md](architecture/box-and-sessions.md), `managed-runtime.md`, `whombat-link.md`, `own-address.md` |
 | Updates and backups | [backups-and-updates.md](architecture/backups-and-updates.md), `ask-before-updating.md`, `update-window.md`, `backup-options.md`, `backup-passkey.md` |
 | Writes: the commit pipeline, keys, approvals, the audit log | [commit-pipeline.md](architecture/commit-pipeline.md), `server-core.md`, `write-lock.md`, `tidy-writes.md` |
