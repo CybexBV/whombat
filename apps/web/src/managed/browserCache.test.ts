@@ -756,6 +756,30 @@ describe('the shared saved-read policy on the web', () => {
     }
   });
 
+  it('does not wipe another tab’s copy for an archived answer it never saved', async () => {
+    const other = new QueryClient();
+    other.setQueryData(ME_KEY, { accountId: 'acc_mara' });
+    await saveBrowserSnapshot({ storageScope: STORAGE_A, queryClient: other, scope: SCOPE_A });
+    resetBrowserCacheKeyForTests();
+    const qc = new QueryClient();
+    const stop = startBrowserSnapshotPersistence({
+      storageScope: STORAGE_A,
+      queryClient: qc,
+      session: fakeSessionWithEtags().session,
+      getScope: () => SCOPE_A,
+      getLocale: () => undefined,
+    });
+    try {
+      qc.setQueryData(['whombat', 'conversations.get', { burrow: 'hq', conversationId: 'conv_hidden' }, {}], {
+        conversation: { id: 'conv_hidden', archived: true },
+      });
+      await whenBrowserCacheWipesSettled();
+      expect((await restore()).qc.getQueryData(ME_KEY)).toBeDefined();
+    } finally {
+      stop();
+    }
+  });
+
   it('does not save the stale in-memory answer again after a refusal arrives from a second tab', async () => {
     const qc = new QueryClient();
     const session = fakeSessionWithEtags().session;
@@ -768,11 +792,13 @@ describe('the shared saved-read policy on the web', () => {
       getScope: () => SCOPE_A,
       getLocale: () => undefined,
     });
+    await saveBrowserSnapshot(input);
     const second = new BroadcastChannel('whombat:browser-cache');
     try {
       second.postMessage({ type: 'refused_read', storageScope: STORAGE_A, endpoint: 'me.get' });
       await flushBroadcastChannel();
-      await saveBrowserSnapshot(input);
+      // The receiving tab must replace any late write without needing another query event.
+      await expect.poll(async () => (await restore()).qc.getQueryData(ME_KEY)).toBeUndefined();
       const stored = (await restore()).qc;
       expect(stored.getQueryData(ME_KEY)).toBeUndefined();
       expect(stored.getQueryData(AGENT_KEY)).toBeDefined();

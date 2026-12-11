@@ -1190,13 +1190,33 @@ export function startBrowserSnapshotPersistence(input: {
     }, delayMs);
   };
 
+  // If a write is already underway or an edit prevents a safe rewrite, remove the old
+  // snapshot immediately. An in-flight transaction finishes before the queued deletion.
+  const forgetStoredRead = (cold: boolean) => {
+    dirtyRev += 1;
+    if (!cold && !inFlight && !changesUnconfirmed(input.queryClient) && input.getScope()) {
+      flush();
+      return;
+    }
+    const scope = input.storageScope;
+    bumpBoxEpoch(scope);
+    const removed = removeStoredSnapshot(scope, createdWipeEpoch, boxEpoch(scope));
+    pendingWipe = pendingWipe.then(async () => {
+      await removed;
+    });
+  };
+
   ensureKeyInvalidationListener();
   const onRefusal = (scope: string, endpoint: string) => {
-    if (scope !== input.storageScope) return;
+    if (scope !== input.storageScope || wipeAllEpoch !== createdWipeEpoch) return;
+    let affected = false;
     for (const q of input.queryClient.getQueryCache().getAll()) {
-      if (parseKey(q.queryKey)?.endpointId === endpoint) awaitingRefresh.add(q);
+      if (parseKey(q.queryKey)?.endpointId !== endpoint) continue;
+      awaitingRefresh.add(q);
+      affected = true;
     }
     input.session.clearEtags?.();
+    if (affected || inFlight) forgetStoredRead(false);
   };
   refusalListeners.add(onRefusal);
 
@@ -1210,20 +1230,15 @@ export function startBrowserSnapshotPersistence(input: {
       if (!key) return;
       const scope = input.storageScope;
       const held = heldReads.get(scope)?.delete(ev.query.queryHash);
-      // The copy may have been written by another tab. A refusal invalidates even a write
-      // already sealing it. Never clear another tab's drafts or wait for a pending edit.
-      if (ev.action.type === 'error') awaitingRefresh.add(ev.query);
-      broadcastWipe({ type: 'refused_read', storageScope: scope, endpoint: key.endpointId });
-      dirtyRev += 1;
-      if (!held || inFlight || changesUnconfirmed(input.queryClient) || !input.getScope()) {
-        bumpBoxEpoch(scope);
-        const removed = removeStoredSnapshot(scope, createdWipeEpoch, boxEpoch(scope));
-        pendingWipe = pendingWipe.then(async () => {
-          await removed;
-        });
-      } else {
-        flush();
+      // A refused answer may live only in another tab. An archived answer that was
+      // never saved here does not revoke anyone's access to the rest of that endpoint.
+      if (ev.action.type === 'error') {
+        awaitingRefresh.add(ev.query);
+        broadcastWipe({ type: 'refused_read', storageScope: scope, endpoint: key.endpointId });
+      } else if (!held && !inFlight) {
+        return;
       }
+      forgetStoredRead(!held);
       return;
     }
     if (verdict !== 'answer') return;
