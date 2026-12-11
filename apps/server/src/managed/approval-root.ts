@@ -39,7 +39,12 @@ export async function approvalRootAnswer(
   body: unknown,
 ): Promise<RootAnswer> {
   if (rest.length !== 1) return problem(404, 'not_found', 'No such path.');
-  const id = decodeURIComponent(rest[0] ?? '');
+  let id: string;
+  try {
+    id = decodeURIComponent(rest[0] ?? '');
+  } catch {
+    return problem(400, 'bad_request', 'That isn’t an approval id.');
+  }
   if (!APPROVAL_ID_RE.test(id)) return problem(400, 'bad_request', 'That isn’t an approval id.');
   const row = await approvalRow(services, id);
   if (!row) return problem(404, 'not_found', 'There is no such ask.');
@@ -61,7 +66,7 @@ export async function approvalRootAnswer(
   } catch (err) {
     if (err instanceof ApiError && err.code === 'conflict')
       return problem(409, 'decided', 'This was already decided.');
-    if (err instanceof ApiError) return problem(403, err.code, err.message);
+    if (err instanceof ApiError) return problem(err.status, err.code, err.message);
     throw err;
   }
   services.log.info(

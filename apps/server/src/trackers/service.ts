@@ -131,6 +131,8 @@ export class TrackerService {
   readonly #unreadDeeper = new Map<string, number>();
   /** When a connection's current run of failed polls began, as this process saw it. */
   readonly #failingSince = new Map<string, number>();
+  /** Multi-page or retried findings baseline progress until the initial scan finishes. */
+  readonly #baseline = new Map<string, { after: string | null; fired: number }>();
   /** The notices to the person this process has handled already, by key. */
   readonly #told = new Set<string>();
   /** `performance.now()` of the last sweep of settled steps' access. */
@@ -361,22 +363,24 @@ export class TrackerService {
         problem: `${row.label} needs a new token: the tracker refused the one it has.`,
       });
       // The connection's repair message tells the person, not the failing notice.
-      this.#failingSince.delete(row.id);
+      this.#clearFailing(row.id);
       return { ...result, skipped: 'needs_token', problem: 'refused' };
     }
-    try {
-      const driver = this.driverFor(row);
-      // What the tracker erased since the last look is forgotten first (never fails the cycle).
-      const erased = await this.#erasures(row, driver, cursor);
-      if (erased) result.erased = erased;
-      // When a report automation listens on this connection while no finding automation does, still forget
-      // withdrawn findings for any mirrored findings or unblanked finding runs kept here.
-      if (!listened.findings && driver.findings && (await keepsFindings(this.services.db, row.id))) {
-        const withdrawn = await this.#findingsWithdrawals(row, driver, cursor);
-        if (withdrawn) result.findingsWithdrawn = withdrawn;
-      }
-      let reportBacklog = false;
-      if (listened.reports) {
+    const driver = this.driverFor(row);
+    // What the tracker erased since the last look is forgotten first (never fails the cycle).
+    const erased = await this.#erasures(row, driver, cursor);
+    if (erased) result.erased = erased;
+    // When a report automation listens on this connection while no finding automation does, still forget
+    // withdrawn findings for any mirrored findings or unblanked finding runs kept here.
+    if (!listened.findings && driver.findings && (await keepsFindings(this.services.db, row.id))) {
+      const withdrawn = await this.#findingsWithdrawals(row, driver, cursor);
+      if (withdrawn) result.findingsWithdrawn = withdrawn;
+    }
+
+    let reportBacklog = false;
+    let reportProblem: { code: string; message: string } | null = null;
+    if (listened.reports) {
+      try {
         if (cursor.since === null || cursor.after === null) {
           // The baseline (TA-06): nothing that exists now is new.
           const page = await driver.poll({ after: null, watch: [] });
@@ -392,9 +396,8 @@ export class TrackerService {
             problemCode: null,
             problem: null,
           });
-          this.#failingSince.delete(row.id);
+          this.#failingSince.delete(this.#failKey(row.id, 'reports'));
           result.baseline = true;
-          if (!listened.findings) return result;
         } else {
           const after = cursor.after;
           // The reports an automation ran for that are still open: read as far down as the lowest (TA-31).
@@ -402,7 +405,7 @@ export class TrackerService {
           const read = await driver.poll({ after, watch: watched.map((w) => w.number) });
           // Never past a report it didn't read: when even a catch-up doesn't reach the cursor, nothing moves and the
           // connection says so (TA-59).
-          this.#failingSince.delete(row.id);
+          this.#failingSince.delete(this.#failKey(row.id, 'reports'));
           if (read.backlog) {
             reportBacklog = true;
             await this.#set(row.id, {
@@ -416,7 +419,6 @@ export class TrackerService {
               where: row.label,
               text: backlogText(row.label),
             });
-            if (!listened.findings) return result;
           } else {
             const from = cursor.since.getTime() - CLOCK_SLACK_MS;
             const parsed: TrackerItem[] = read.items;
@@ -517,53 +519,88 @@ export class TrackerService {
             result.closedRequests = await this.#closedRequests(row);
           }
         }
+      } catch (err) {
+        reportProblem = await this.#recordPartFailure(row, cursor, 'reports', err, now);
       }
-      if (listened.findings && driver.findings) {
-        const f = await this.#findings(row, driver, cursor, now, reportBacklog);
+    }
+
+    let findingsProblem: { code: string; message: string } | null = null;
+    if (listened.findings && driver.findings) {
+      try {
+        const f = await this.#findings(row, driver, cursor, now, reportBacklog || reportProblem !== null);
         if (f.fired) result.findings = f.fired;
         if (f.resolved) result.findingsResolved = f.resolved;
         if (f.settled) result.findingsSettled = f.settled;
         if (f.withdrawn) result.findingsWithdrawn = f.withdrawn;
+      } catch (err) {
+        findingsProblem = await this.#recordPartFailure(row, cursor, 'findings', err, now);
       }
-      if (result.mirrored || result.answers || result.findings) this.services.automations.nudge();
-      // Which installation it is and what it runs (TA-32), at most once a minute.
-      await healthOf(this.services, row, () => driver);
-      return result;
-    } catch (err) {
-      const problem =
-        err instanceof SourceProblem
-          ? { code: err.code, message: err.message }
-          : { code: 'unreachable', message: `${row.label} couldn’t be read.` };
-      if (!(err instanceof SourceProblem))
-        this.services.log.warn(
-          { connectionId: row.id, err: String(err).slice(0, 300) },
-          'tracker: the poll failed',
-        );
-      await this.#set(row.id, { problemCode: problem.code, problem: problem.message.slice(0, 500) });
-      // A refused token marks the connection when the entry's check is refused too; its repair message tells the
-      // person then. Any other failure that lasts an hour is the failing notice's.
-      const marked = problem.code === 'refused' && (await tokenRefused(this.services, row.id));
-      if (marked) this.#failingSince.delete(row.id);
-      else await this.#failing(row, cursor, problem.code, now);
-      return { ...result, problem: problem.code };
     }
+
+    if (result.mirrored || result.answers || result.findings) this.services.automations.nudge();
+    const problem = reportProblem ?? findingsProblem;
+    if (problem) return { ...result, problem: problem.code };
+    // Which installation it is and what it runs (TA-32), at most once a minute.
+    if (!result.baseline && !reportBacklog) await healthOf(this.services, row, () => driver);
+    return result;
+  }
+
+  #failKey(connectionId: string, part: 'reports' | 'findings'): string {
+    return `${connectionId}:${part}`;
+  }
+
+  #clearFailing(connectionId: string): void {
+    this.#failingSince.delete(this.#failKey(connectionId, 'reports'));
+    this.#failingSince.delete(this.#failKey(connectionId, 'findings'));
+  }
+
+  async #recordPartFailure(
+    row: CatalogConnectionRow,
+    cursor: CursorRow,
+    part: 'reports' | 'findings',
+    err: unknown,
+    now: Date,
+  ): Promise<{ code: string; message: string }> {
+    const problem =
+      err instanceof SourceProblem
+        ? { code: err.code, message: err.message }
+        : { code: 'unreachable', message: `${row.label} couldn’t be read.` };
+    if (!(err instanceof SourceProblem))
+      this.services.log.warn(
+        { connectionId: row.id, part, err: String(err).slice(0, 300) },
+        'tracker: the poll failed',
+      );
+    await this.#set(row.id, { problemCode: problem.code, problem: problem.message.slice(0, 500) });
+    // A refused token marks the connection when the entry's check is refused too; its repair message tells the
+    // person then. Any other failure that lasts an hour is the failing notice's.
+    const marked = problem.code === 'refused' && (await tokenRefused(this.services, row.id));
+    if (marked) this.#clearFailing(row.id);
+    else await this.#failing(row, cursor, part, problem.code, now);
+    return problem;
   }
 
   /**
-   * A failed poll: once the connection's polls have failed for `FAILING_NOTICE_MS` in a row, the person hears
+   * A failed poll: once a feed's polls have failed for `FAILING_NOTICE_MS` in a row, the person hears
    * it, once per streak — a streak runs from the last success, so its key is that success's time. The streak's start
    * is what this process saw; after a restart in the middle of one, the last success.
    */
-  async #failing(row: CatalogConnectionRow, cursor: CursorRow, code: string, now: Date): Promise<void> {
-    let since = this.#failingSince.get(row.id);
+  async #failing(
+    row: CatalogConnectionRow,
+    cursor: CursorRow,
+    part: 'reports' | 'findings',
+    code: string,
+    now: Date,
+  ): Promise<void> {
+    const key = this.#failKey(row.id, part);
+    let since = this.#failingSince.get(key);
     if (since === undefined) {
       const failedBefore = !!cursor.problemCode && cursor.problemCode !== 'backlog';
       since = failedBefore && cursor.succeededAt ? cursor.succeededAt.getTime() : now.getTime();
-      this.#failingSince.set(row.id, since);
+      this.#failingSince.set(key, since);
     }
     if (now.getTime() - since < FAILING_NOTICE_MS) return;
     await this.#notice(row, {
-      key: `tracker_failing:${row.id}:${cursor.succeededAt?.getTime() ?? 'never'}`,
+      key: `tracker_failing:${row.id}:${part}:${cursor.succeededAt?.getTime() ?? 'never'}`,
       where: row.label,
       text: failingText(row.label, code),
     });
@@ -730,15 +767,24 @@ export class TrackerService {
 
     let after = cursor.findingsAfter;
     if (cursor.findingsSince === null) {
-      after = null;
+      // Track baseline continuation and fired budget across >20-page scans and mid-batch retries without
+      // reusing a paused withdrawal cursor (which resets `#baseline` so resuming scans from the start).
+      const progress = this.#baseline.get(row.id) ?? { after: null, fired: 0 };
+      this.#baseline.set(row.id, progress);
+      after = progress.after;
       const byId = new Map<string, TrackerFinding>();
+      let hasMore = false;
       for (let page = 0; page < FINDING_PAGES_PER_CYCLE; page++) {
         const read = await readFindings({ after });
         for (const item of read.items) byId.set(item.id, item);
         const next = read.next;
         const moved = next !== null && next !== after;
         if (moved) after = next;
-        if (!read.more || !moved) break;
+        if (!read.more || !moved) {
+          hasMore = false;
+          break;
+        }
+        hasMore = true;
       }
       const all = [...byId.values()];
       await forgetWithdrawn(all.filter((f) => f.state === 'withdrawn').map((f) => f.id));
@@ -751,17 +797,27 @@ export class TrackerService {
             b.number - a.number,
         );
       for (const item of open) {
-        await recordFinding(item, fired < FINDING_FIRST_READ_CAP);
+        const before = fired;
+        await recordFinding(item, progress.fired < FINDING_FIRST_READ_CAP);
+        if (fired > before) progress.fired++;
       }
       for (const item of all.filter((f) => f.state === 'resolved')) {
         await recordFinding(item, false);
       }
-      await this.#set(row.id, {
-        findingsSince: now,
-        findingsAfter: after,
-        ...(!reportBacklog ? { succeededAt: now, problemCode: null, problem: null } : {}),
-      });
-      if (!reportBacklog) this.#failingSince.delete(row.id);
+      if (hasMore) {
+        progress.after = after;
+        await this.#set(row.id, {
+          ...(!reportBacklog ? { succeededAt: now, problemCode: null, problem: null } : {}),
+        });
+      } else {
+        this.#baseline.delete(row.id);
+        await this.#set(row.id, {
+          findingsSince: now,
+          findingsAfter: after,
+          ...(!reportBacklog ? { succeededAt: now, problemCode: null, problem: null } : {}),
+        });
+      }
+      this.#failingSince.delete(this.#failKey(row.id, 'findings'));
     } else {
       for (let page = 0; page < FINDING_PAGES_PER_CYCLE; page++) {
         const read = await readFindings({ after });
@@ -780,8 +836,8 @@ export class TrackerService {
       }
       if (!reportBacklog) {
         await this.#set(row.id, { succeededAt: now, problemCode: null, problem: null });
-        this.#failingSince.delete(row.id);
       }
+      this.#failingSince.delete(this.#failKey(row.id, 'findings'));
     }
 
     if (fired || resolved || settled || withdrawn) {
@@ -810,6 +866,7 @@ export class TrackerService {
     let after = cursor.findingsAfter;
     let withdrawn = 0;
     try {
+      this.#baseline.delete(row.id);
       if (cursor.findingsSince !== null) await this.#set(row.id, { findingsSince: null });
       for (let page = 0; page < FINDING_PAGES_PER_CYCLE; page++) {
         const read = await readFindings({ after });

@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { HA_TOKEN_ICON } from '../connections/provision/homeassistant';
 import { type CatalogConnectionRow, ConnectionAuthError } from '../connections/types';
+import { principals } from '../db/schema/index';
 import type { SessionPrincipal } from '../managed/trust';
 import { RealtimeBus } from '../realtime/bus';
 import type { Services } from '../services';
@@ -87,25 +88,50 @@ function extractEqValue(cond: unknown): string | null {
   return null;
 }
 
-function makeServices(rows: CatalogConnectionRow[]) {
+function extractColumnStrings(cond: unknown, columnName: string): string[] | null {
+  const values: string[] = [];
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    const enc = rec.encoder as { name?: unknown } | undefined;
+    if (enc?.name === columnName && typeof rec.value === 'string') {
+      values.push(rec.value);
+      return;
+    }
+    if (Array.isArray(rec.queryChunks)) walk(rec.queryChunks);
+  };
+  walk(cond);
+  return values.length ? values : null;
+}
+
+function makeServices(rows: CatalogConnectionRow[], ownerBurrows: string[] = ['bur_test']) {
   const bus = new RealtimeBus();
   const logs: Array<{ level: string; args: unknown[] }> = [];
   const db = {
     select: () => ({
-      from: () => ({
+      from: (table: unknown) => ({
         where: (cond: unknown) => {
-          const allHa = rows.filter((r) => r.catalogId === 'homeassistant');
+          if (table === principals) {
+            return Promise.resolve(ownerBurrows.map((burrowId) => ({ burrowId })));
+          }
+          const allowedBurrows = extractColumnStrings(cond, 'burrow_id');
+          const scoped = allowedBurrows ? rows.filter((r) => allowedBurrows.includes(r.burrowId)) : rows;
+          const allHa = scoped.filter((r) => r.catalogId === 'homeassistant');
           return {
             orderBy: () => ({
               limit: async (n: number) => allHa.slice(0, n),
             }),
             limit: async () => {
-              const wanted = extractEqValue(cond);
+              const wanted = extractColumnStrings(cond, 'id')?.[0] ?? extractEqValue(cond);
               if (wanted) {
-                const match = rows.find((r) => r.id === wanted);
+                const match = scoped.find((r) => r.id === wanted);
                 return match ? [match] : [];
               }
-              return rows.slice(0, 1);
+              return scoped.slice(0, 1);
             },
           };
         },
@@ -383,6 +409,36 @@ describe('answerHaHandOver', () => {
       options,
     );
     expect(handed.ok && HaHandOver.parse(handed.output).tokenName).toBe(`${HA_TOKEN_NAME_PREFIX}Linden Lane`);
+  });
+
+  it('scopes candidates and hand-over to the owner’s own burrows', async () => {
+    const { services } = makeServices(
+      [
+        makeRow({ id: 'con_mine', burrowId: 'bur_mine' }),
+        makeRow({ id: 'con_other', burrowId: 'bur_other' }),
+      ],
+      ['bur_mine'],
+    );
+    const sock = adminSocket(true, {
+      'auth/refresh_tokens': () => ({ success: true, result: [] }),
+      'auth/long_lived_access_token': () => ({ success: true, result: `eyJ_${'c'.repeat(40)}` }),
+    });
+    const options: HaHandoverOptions = { openSocket: async () => sock };
+    const listed = await answerHaHandOver(services, makeOwnerPrincipal(), ask('ha.candidates', {}), options);
+    expect(listed.ok && HaCandidates.parse(listed.output).candidates.map((c) => c.connection)).toEqual([
+      'con_mine',
+    ]);
+    const refused = await answerHaHandOver(
+      services,
+      makeOwnerPrincipal(),
+      ask('ha.handOver', { connection: 'con_other', box: BOX_PEER, home: 'Linden Lane' }),
+      options,
+    );
+    expect(refused).toEqual({
+      ok: false,
+      api: HOME_API,
+      error: { code: 'home_assistant', problem: 'not_connected' },
+    });
   });
 
   it('refuses members, assistants, askers below 2.4 and the calls Whombat no longer answers', async () => {

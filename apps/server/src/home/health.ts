@@ -190,11 +190,11 @@ const onlyRead =
     !read.includes(check);
 
 /** The burrow's time zone (which log errors still come in today). */
-async function zoneOf(services: Services, row: CatalogConnectionRow): Promise<string> {
+async function readBurrowZone(services: Services, burrowId: string): Promise<string> {
   const [b] = await services.db
     .select({ timeZone: burrows.timeZone })
     .from(burrows)
-    .where(eq(burrows.id, row.burrowId));
+    .where(eq(burrows.id, burrowId));
   return b?.timeZone ?? 'UTC';
 }
 
@@ -207,10 +207,11 @@ async function seenOf(
   services: Services,
   row: CatalogConnectionRow,
   now: Date,
+  zone: () => Promise<string>,
   quiet?: Awaited<ReturnType<typeof thingQuiet>>,
 ): Promise<KindSeen | null> {
   const seen = kindFor(row)?.seen;
-  return seen ? seen(services, row, now, await zoneOf(services, row), quiet) : null;
+  return seen ? seen(services, row, now, await zone(), quiet) : null;
 }
 
 /**
@@ -251,6 +252,8 @@ export interface HealthPass {
   quiet: PassQuiet;
   /** The person a burrow's `home.changed` is for (`homeAudience`), read once per burrow in the pass. */
   audience(burrowId: string): Promise<string[]>;
+  /** The burrow's time zone, read once per burrow in the pass. */
+  zone?(burrowId: string): Promise<string>;
 }
 
 /** The pass's shared reads for `rows`; null when they can't be read, and each connection reads its own as alone. */
@@ -264,6 +267,7 @@ async function healthPass(
   ).catch(() => null);
   if (!quiet) return null;
   const people = new Map<string, Promise<string[]>>();
+  const zones = new Map<string, Promise<string>>();
   return {
     quiet,
     audience(burrowId) {
@@ -275,6 +279,18 @@ async function healthPass(
           if (people.get(burrowId) === made) people.delete(burrowId);
         });
         people.set(burrowId, made);
+        read = made;
+      }
+      return read;
+    },
+    zone(burrowId) {
+      let read = zones.get(burrowId);
+      if (!read) {
+        const made = readBurrowZone(services, burrowId);
+        made.catch(() => {
+          if (zones.get(burrowId) === made) zones.delete(burrowId);
+        });
+        zones.set(burrowId, made);
         read = made;
       }
       return read;
@@ -297,6 +313,12 @@ export async function checkConnectionHealth(
   const previous = row.glance as ConnectionGlance | null;
   const thing = thingId('connection', row.id);
   const burrowId = row.burrowId;
+  let localZone: Promise<string> | null = null;
+  const zone = () => {
+    if (pass?.zone) return pass.zone(burrowId);
+    if (!localZone) localZone = readBurrowZone(services, burrowId);
+    return localZone;
+  };
   const kept = pass
     ? Promise.resolve([pass.quiet.of(burrowId, thing), pass.quiet.states(thing)] as const)
     : Promise.all([thingQuiet(services.db, burrowId, thing), thingStates(services.db, thing)]);
@@ -343,7 +365,7 @@ export async function checkConnectionHealth(
     if (outcome.unseen) points = {};
     if (outcome.uptime !== undefined) {
       up = uptimePoint(outcome.uptime);
-      const seen = uptimeSeen(outcome.uptime, row, now, await zoneOf(services, row));
+      const seen = uptimeSeen(outcome.uptime, row, now, await zone());
       if (!outcome.unseen) points = seen.points;
       glance = { ...seen.glance, status: outcome.unseen ? 'unknown' : 'ok' };
       // The causes job needs the raw outcome even while a cause quiets the line.
@@ -382,7 +404,7 @@ export async function checkConnectionHealth(
       // What the answer filled (Nextcloud's user id, connection-signin.md SG-15a), for the next calls.
       const filled = await recordFromCheck(services, row, outcome);
       const quiet = (await kept.catch(() => null))?.[0];
-      const seen = await seenOf(services, row, now, quiet).catch(() => undefined);
+      const seen = await seenOf(services, row, now, zone, quiet).catch(() => undefined);
       lines = genericNotices({ ...row, glance: null }, 0, null);
       if (seen === undefined) {
         // The check answered but the reader didn't: what showed stays, and none of the kind's checks were read.
@@ -393,12 +415,7 @@ export async function checkConnectionHealth(
           readFailedSince: previous?.readFailedSince ?? now.toISOString(),
           ...(previous?.hostname ? { hostname: previous.hostname } : {}),
         };
-        const readFailed = readFailedNotice(
-          row.label,
-          glance.readFailedSince,
-          now,
-          await zoneOf(services, row),
-        );
+        const readFailed = readFailedNotice(row.label, glance.readFailedSince, now, await zone());
         if (readFailed) lines.push(readFailed);
         skipped = (check) => !check.startsWith('conn.');
       } else {
@@ -421,13 +438,7 @@ export async function checkConnectionHealth(
             if (older) lines.push(older);
           }
           // A settings copy that keeps failing (outside-changes.md); nothing for a service Whombat doesn't copy.
-          const copy = await settingsCopyOf(
-            services,
-            row,
-            now,
-            await zoneOf(services, row),
-            await burrowLocale(services),
-          )
+          const copy = await settingsCopyOf(services, row, now, await zone(), await burrowLocale(services))
             .then((c) => c?.line ?? null)
             .catch(() => null);
           if (copy) lines.push(copy);
@@ -457,15 +468,13 @@ export async function checkConnectionHealth(
         skipped = (check) => check === 'machine.backup_old' || isSkipped(before, check);
       }
       // Whether it really works (service-works.md): a watched test runs when due, whatever its page's read did.
-      const works = await worksPass(services, filled, quiet, now, await zoneOf(services, row)).catch(
-        (err: unknown) => {
-          services.log.warn(
-            { err: err instanceof Error ? err.name : 'error' },
-            'connection health: test failed',
-          );
-          return { lines: [], skipped: true };
-        },
-      );
+      const works = await worksPass(services, filled, quiet, now, await zone()).catch((err: unknown) => {
+        services.log.warn(
+          { err: err instanceof Error ? err.name : 'error' },
+          'connection health: test failed',
+        );
+        return { lines: [], skipped: true };
+      });
       lines.push(...works.lines);
       const read = skipped;
       skipped = (check) => (check === SERVICE_TEST_CHECK ? works.skipped : isSkipped(read, check));

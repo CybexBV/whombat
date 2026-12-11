@@ -92,6 +92,20 @@ export interface ReadToRecord {
  */
 export async function recordRead(services: Services, read: ReadToRecord): Promise<number> {
   const { burrowId, thing, source, state, drafts, since, now } = read;
+  if (!drafts.length) {
+    // An unchanged read only advances the baseline, never colliding with commits; guard against out-of-order writes.
+    await dbWrite(services.db, (db) =>
+      db
+        .insert(changeBaselines)
+        .values({ burrowId, thingId: thing, source, state, readAt: now })
+        .onConflictDoUpdate({
+          target: [changeBaselines.burrowId, changeBaselines.thingId, changeBaselines.source],
+          set: { state, readAt: now },
+          setWhere: lte(changeBaselines.readAt, now),
+        }),
+    );
+    return 0;
+  }
   return (
     await services.pipeline.transact(burrowId, async (session) => {
       const tx = session.tx;
@@ -101,8 +115,8 @@ export async function recordRead(services: Services, read: ReadToRecord): Promis
         .onConflictDoUpdate({
           target: [changeBaselines.burrowId, changeBaselines.thingId, changeBaselines.source],
           set: { state, readAt: now },
+          setWhere: lte(changeBaselines.readAt, now),
         });
-      if (!drafts.length) return 0;
       const from = new Date((since ?? now).getTime() - OWN_LEAD_MS);
       const own = await whombatChanged(tx, burrowId, [thing, ...(read.alsoThings ?? [])], from, now);
       const by: ThingChangeBy = own ? 'whombat' : 'outside';

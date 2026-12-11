@@ -727,16 +727,43 @@ export const writeBrief = defineCommand({
           repo: input.place.repo,
         }
       : {};
+    // An active milestone inheriting the project's default repo/T3 project keeps the destination it started under
+    // (PRJ-61) rather than being retargeted mid-flight when the project's default changes.
+    const placeChanged =
+      !!input.place && (input.place.repo !== project.repo || input.place.t3ProjectId !== project.t3ProjectId);
+    const frozenMilestones =
+      placeChanged && project.milestones.some((m) => AT_WORK.includes(m.state) && (!m.repo || !m.t3ProjectId))
+        ? project.milestones.map((m) =>
+            AT_WORK.includes(m.state)
+              ? {
+                  ...m,
+                  repo: m.repo ?? project.repo ?? null,
+                  t3ProjectId: m.t3ProjectId ?? project.t3ProjectId ?? null,
+                }
+              : m,
+          )
+        : undefined;
     const plan =
       project.fingerprint && project.planId ? await lockPlanRow(tx, ctx.burrow.id, project.planId) : null;
     if (plan) {
       // A drafted roadmap was approved with this brief and repository: a change asks for Go ahead again.
-      const next = await settleRoadmap(tx, ctx, project, { brief, ...place }, plan.steps);
+      const next = await settleRoadmap(
+        tx,
+        ctx,
+        project,
+        { brief, ...place, ...(frozenMilestones ? { milestones: frozenMilestones } : {}) },
+        plan.steps,
+      );
       await syncPlan(ctx, plan, next);
     } else {
       await tx
         .update(projects)
-        .set({ brief, ...place, updatedAt: ctx.now })
+        .set({
+          brief,
+          ...place,
+          ...(frozenMilestones ? { milestones: frozenMilestones } : {}),
+          updatedAt: ctx.now,
+        })
         .where(eq(projects.id, project.id));
     }
     return { missing: missingOf({ ...project, ...place, brief }) };

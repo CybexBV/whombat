@@ -25,7 +25,6 @@ import type {
   VatFiling,
 } from '@whombat/core';
 import { itemRefFor, MoneyRangeError, normalizeIban } from '@whombat/core/finance';
-import { FINANCE_NUMBERLESS_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -140,10 +139,6 @@ export class LookTimeoutError extends Error {
     this.name = 'LookTimeoutError';
   }
 }
-
-/** Whether a caller's session minor knows the A1b numberless-document `look` reasons (`pending_twin`). */
-export const readsFinanceNumberless = (minor: number | undefined): boolean =>
-  minor === undefined || minor >= FINANCE_NUMBERLESS_MINOR;
 
 /** Filters out `DraftLookReason` codes a caller's session minor doesn't know. */
 export function filterDraftLookReasons(

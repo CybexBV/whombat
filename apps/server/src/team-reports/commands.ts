@@ -192,10 +192,11 @@ export const keepTeamReport = defineCommand({
       .from(teamReportCopies)
       .where(and(eq(teamReportCopies.burrowId, ctx.burrow.id), eq(teamReportCopies.reportId, r.id)))
       .for('update');
-    if (input.read) await settleTeamReportNotices(ctx, [r.id], 'read');
     if (had && teamReportOlderThanCopy(had, r)) {
       const shown = keptShown(had, r);
-      const readRevision = input.read ? Math.max(had.readRevision, (shown ?? r).revision) : had.readRevision;
+      const shownRevision = (shown ?? r).revision;
+      if (input.read) await settleTeamReportNotices(ctx, [r.id], 'read', shownRevision);
+      const readRevision = input.read ? Math.max(had.readRevision, shownRevision) : had.readRevision;
       if (readRevision !== had.readRevision)
         await tx
           .update(teamReportCopies)
@@ -203,6 +204,7 @@ export const keepTeamReport = defineCommand({
           .where(and(eq(teamReportCopies.burrowId, ctx.burrow.id), eq(teamReportCopies.reportId, r.id)));
       return { ...nothing, older: true, kept: shown !== null };
     }
+    if (input.read) await settleTeamReportNotices(ctx, [r.id], 'read', r.revision);
     const readRevision = input.read ? Math.max(had?.readRevision ?? 0, r.revision) : (had?.readRevision ?? 0);
     // Control's revision only grows: an answer that crossed a newer list doesn't move it back.
     const revision = Math.max(had?.revision ?? 0, r.revision);
@@ -362,6 +364,7 @@ async function settleTeamReportNotices(
   ctx: ApplyContext,
   reportIds: readonly string[] | 'all',
   how: 'read' | 'remove',
+  maxRevision?: number,
 ): Promise<number> {
   if (reportIds !== 'all' && !reportIds.length) return 0;
   const about: SQL | undefined =
@@ -372,10 +375,15 @@ async function settleTeamReportNotices(
             (id) => sql`starts_with(${notifications.dedupKey}, ${teamReportNoticePrefix(id)})`,
           ),
         );
+  // When settling by read of a specific revision, leave any newer unread revision's notice untouched.
+  const revGuard: SQL | undefined =
+    how === 'read' && maxRevision !== undefined
+      ? sql`substring(${notifications.dedupKey} from ':([0-9]+)$')::int <= ${maxRevision}`
+      : undefined;
   const read = await ctx.tx
     .update(notifications)
     .set({ readAt: ctx.now })
-    .where(and(eq(notifications.burrowId, ctx.burrow.id), about, isNull(notifications.readAt)))
+    .where(and(eq(notifications.burrowId, ctx.burrow.id), about, revGuard, isNull(notifications.readAt)))
     .returning({
       id: notifications.id,
       principalId: notifications.principalId,
@@ -389,30 +397,48 @@ async function settleTeamReportNotices(
   for (const [principalId, ids] of byPerson) await publishNotificationsRead(ctx, principalId, { ids });
   const control = ctx.services.push.control;
   if (control) {
+    // Only clear a phone push group when no newer unread notice remains for that report.
+    const stillUnread =
+      how === 'read' && maxRevision !== undefined
+        ? new Set(
+            (
+              await ctx.tx
+                .select({ principalId: notifications.principalId, dedupKey: notifications.dedupKey })
+                .from(notifications)
+                .where(and(eq(notifications.burrowId, ctx.burrow.id), about, isNull(notifications.readAt)))
+            ).map((r) => {
+              const key = r.dedupKey ?? '';
+              return `${r.principalId}|${key.slice(0, key.lastIndexOf(':'))}`;
+            }),
+          )
+        : new Set<string>();
     const slug = ctx.burrow.slug;
     const clears = new Set(
-      read.map((r) => {
-        const key = r.dedupKey ?? '';
-        return `${r.principalId}|${key.slice(0, key.lastIndexOf(':'))}`;
-      }),
+      read
+        .map((r) => {
+          const key = r.dedupKey ?? '';
+          return `${r.principalId}|${key.slice(0, key.lastIndexOf(':'))}`;
+        })
+        .filter((entry) => !stillUnread.has(entry)),
     );
-    ctx.background('team report push cleared', async () => {
-      for (const clear of clears) {
-        const [principalId = '', group = ''] = clear.split('|');
-        await control(
-          [principalId],
-          {
-            burrow: slug,
-            notificationId: null,
-            kind: 'needs_you',
-            title: GENERIC_PUSH_TITLE,
-            body: '',
-            path: `/${slug}`,
-          },
-          { group, clear: true },
-        );
-      }
-    });
+    if (clears.size > 0)
+      ctx.background('team report push cleared', async () => {
+        for (const clear of clears) {
+          const [principalId = '', group = ''] = clear.split('|');
+          await control(
+            [principalId],
+            {
+              burrow: slug,
+              notificationId: null,
+              kind: 'needs_you',
+              title: GENERIC_PUSH_TITLE,
+              body: '',
+              path: `/${slug}`,
+            },
+            { group, clear: true },
+          );
+        }
+      });
   }
   return read.length;
 }

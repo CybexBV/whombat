@@ -69,7 +69,7 @@ export async function answerPicnicCartCard(
     throw badRequest('Couldn’t add those items to Picnic right now. Try again in a moment.');
   }
 
-  bumpPicnicGeneration(row.id);
+  bumpPicnicGeneration(row.id, services);
 
   return {
     outcome: 'added',

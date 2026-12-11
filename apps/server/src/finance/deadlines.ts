@@ -7,7 +7,6 @@
 import type {
   FinanceDate,
   FinanceDeadlineItem,
-  FinanceDeadlineReminder,
   FinanceObligation,
   FinanceOverdueInvoice,
   FormKind,
@@ -18,7 +17,6 @@ import type {
 } from '@whombat/core';
 import type { FinanceBusinessDeadlines, FinanceDeadlinesResponse } from '@whombat/core/contracts';
 import {
-  activeDeadlineReminders,
   capDeadlineList,
   type DeadlineAdminFacts,
   daysBetween,
@@ -292,17 +290,6 @@ export async function loadBusinessDeadlines(
   }
 
   return { today, businesses, byAdmin, admins };
-}
-
-/** Loads active deadline reminders across the scoped administrations as of `today`. */
-export async function loadActiveDeadlineReminders(
-  db: Reader,
-  burrowId: string,
-  today: FinanceDate,
-  administrationId?: string,
-): Promise<FinanceDeadlineReminder[]> {
-  const loaded = await loadBusinessDeadlines(db, burrowId, today, administrationId);
-  return [...loaded.byAdmin.values()].flatMap((b) => activeDeadlineReminders(b.deadlines));
 }
 
 /** Filters open items to unpaid sales invoices strictly past their due date on `today`. */

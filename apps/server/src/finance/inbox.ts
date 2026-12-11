@@ -298,8 +298,8 @@ export interface VatThresholdGroup {
 export function financeVatThresholdInboxItem(group: VatThresholdGroup, locale?: string | null): NeedsYouItem {
   const href = financeOverviewHref(group.adminId);
   return {
-    id: `finance:${group.adminId}:vat_threshold`,
-    ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}:vat_threshold` },
+    id: `finance:${group.adminId}${VAT_THRESHOLD_SUFFIX}`,
+    ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}${VAT_THRESHOLD_SUFFIX}` },
     kind: 'alert',
     severity: 'info',
     nature: 'you',
@@ -793,7 +793,7 @@ const isBankLinkItem = (item: NeedsYouItem) =>
   item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(BANK_LINK_SUFFIX);
 
 const isThresholdItem = (i: NeedsYouItem) =>
-  i.ref?.kind === FINANCE_REF_KIND && i.ref.id.endsWith(':vat_threshold');
+  i.ref?.kind === FINANCE_REF_KIND && i.ref.id.endsWith(VAT_THRESHOLD_SUFFIX);
 
 function dropThresholdItems(overview: HomeOverview): HomeOverview {
   return {

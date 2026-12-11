@@ -401,12 +401,20 @@ async function cashSalesVat(
         billed += moved;
         add(out, period, -share);
       } else paid -= moved;
-      const now = billed > 0 ? Math.round((vat * Math.min(Math.max(paid, 0), billed)) / billed) : 0;
+      const now = proratedCashVat(vat, paid, billed);
       add(out, period, now - due);
       due = now;
     }
   }
   return out;
+}
+
+/** Sign-symmetric half-cent rounding for cash-scheme VAT due on a partially paid invoice or credit note. */
+export function proratedCashVat(vat: number, paid: number, billed: number): number {
+  if (billed <= 0) return 0;
+  const abs = Math.round((Math.abs(vat) * Math.min(Math.max(paid, 0), billed)) / billed);
+  if (abs === 0) return 0;
+  return vat < 0 ? -abs : abs;
 }
 
 /**

@@ -216,6 +216,8 @@ export async function startConnectionOAuth(
         scope: scopeParam,
       };
       authorize = new URL(meta.authorizationEndpoint);
+      if (authorize.protocol !== 'https:' && authorize.protocol !== 'http:')
+        throw new OAuthFlowError('discovery', 'That server gave an invalid sign-in address.');
       authorize.searchParams.set('client_id', client.clientId);
       authorize.searchParams.set('resource', resource.resource);
       if (scopeParam) authorize.searchParams.set('scope', scopeParam);

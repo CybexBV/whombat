@@ -44,6 +44,7 @@ import { type CatalogConnectionRow, ConnectionAuthError } from '../../connection
 import { OutboundError, type OutboundPolicy, outboundRequest } from '../../lib/outbound';
 import type { Services } from '../../services';
 import { resolveHost } from '../../vault/net';
+import { isPrivateIpv4 } from '../hub';
 import { QnapPlaceDriver } from './qnap';
 import { SynologyPlaceDriver } from './synology';
 import { TrueNasCallError, TrueNasPlaceDriver, type TrueNasRpc } from './truenas';
@@ -64,14 +65,6 @@ const RPC_CALL_MS = 60_000;
 /** Answers are read up to this much (a Synology build's output can be long; only its end matters). */
 const ANSWER_MAX = 2 * 1024 * 1024;
 
-/** A private IPv4 address (the home network): what a plain-http repository may point at. */
-export function privateIpv4(address: string): boolean {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
-
 /** The NAS's numeric LAN address: its connection's address as it is, or what its name resolves to now. */
 export async function nasAddress(
   services: Services,
@@ -83,8 +76,8 @@ export async function nasAddress(
   } catch {
     host = '';
   }
-  if (privateIpv4(host)) return host;
-  const found = (await resolveHost(services, row.baseUrl)).find(privateIpv4);
+  if (isPrivateIpv4(host)) return host;
+  const found = (await resolveHost(services, row.baseUrl)).find(isPrivateIpv4);
   if (found) return found;
   throw new NasPlaceError('unreachable', `Whombat can’t find ${row.label}’s address on your network.`);
 }

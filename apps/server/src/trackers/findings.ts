@@ -161,7 +161,7 @@ async function threadHasPullRequest(
  * no pending card, no fix started, no pull request), posts localized “It’s sorted now.” in its thread and settles
  * the thread as `resolved`.
  */
-async function settleResolvedSetupRuns(
+export async function settleResolvedSetupRuns(
   ctx: ApplyContext,
   connectionId: string,
   findingId: string,
