@@ -5,14 +5,15 @@
   "private": true,
   "type": "module",
   "sideEffects": false,
-  "description": "Shared Whombat Link stack for Whombat and Whombat Home: relay client, door streams and TLS termination, own-address certificate and CT checks, and WebAuthn passkey verification without backup-key derivation.",
+  "description": "Shared Whombat Link stack for Whombat and Whombat Home: relay client, door streams and TLS termination, own-address certificate and CT checks, WebAuthn passkey verification without backup-key derivation, and the push requests a box sends control.",
   "exports": {
     ".": "./src/index.ts",
     "./outage": "./src/outage.ts",
     "./relay": "./src/relay/index.ts",
     "./door": "./src/door/index.ts",
     "./own-address": "./src/own-address/index.ts",
-    "./passkeys": "./src/passkeys/index.ts"
+    "./passkeys": "./src/passkeys/index.ts",
+    "./push": "./src/push.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

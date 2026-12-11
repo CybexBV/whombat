@@ -4,13 +4,21 @@
  * an opaque ref and collapse key (hashes, not ids), the recipients' opaque push handles (`push.handles.set`) and,
  * since contracts 0.51, a short preview (who and the start of the text, NT-14) unless the person turned previews
  * off. The collapse key keeps one notification per thread or approval on the phone (NT-15); `clear` removes a
- * decided approval's (NT-16). The app fetches the rest through its session.
+ * decided approval's (NT-16). The app fetches the rest through its session. The requests are built and sent the way
+ * Whombat Home does it (`@whombat/box-link/push`); who gets one, and whether Link may send, are decided here.
  */
 import { hkdfSync, randomBytes } from 'node:crypto';
-import type { PushKind, PushRequest } from '@whombat/control-contracts/device';
+import {
+  PUSH_TTL_S,
+  type PushHashPurpose,
+  pushHash,
+  pushRequests,
+  sendPushRequests,
+} from '@whombat/box-link/push';
+import type { PushKind } from '@whombat/control-contracts/device';
 import { type LinkRef, notificationPreferencesOf, type PushPayload } from '@whombat/core';
 import { formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
-import { PushRef, pushRefFor } from '@whombat/protocol/session';
+import { PushRef } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { managedAppOrigin } from '../config';
 import {
@@ -31,11 +39,10 @@ import { linkEmailOf } from './link/mail';
 import { ManagerCallError, type ManagerPort } from './ports';
 import { appPageTarget, noticeIn, type SecurityNotice, SecurityPushes } from './security-push';
 
-export const PUSH_MAX_HANDLES = 50;
-export const PUSH_TTL_S = 3_600;
+export { PUSH_TTL_S };
 
 /**
- * The push ref (CT-32 `PushRef`): HMAC-SHA256 with an appliance-local key (`pushRefFor`), so what reaches Apple and
+ * The push ref (CT-32 `PushRef`): HMAC-SHA256 with an appliance-local key (`pushHash`), so what reaches Apple and
  * Google is neither an id nor an unkeyed derivation. The key comes from `WHOMBAT_MASTER_KEY` (HKDF, its own label);
  * without one (development) a random key of this process.
  */
@@ -48,8 +55,8 @@ function pushRefKey(masterKey: string | undefined): Uint8Array {
   return refKey;
 }
 
-export function opaqueRef(salt: string, value: string, masterKey?: string): string {
-  return PushRef.parse(pushRefFor(pushRefKey(masterKey), `${salt}:${value}`));
+export function opaqueRef(purpose: PushHashPurpose, value: string, masterKey?: string): string {
+  return pushHash(pushRefKey(masterKey), purpose, value);
 }
 
 /** What the push is about, without content: the notification, else the run or approval behind a live activity. */
@@ -222,62 +229,55 @@ export class ControlPush {
       );
     // The handle this box registered for the phone's own token (push through the box, whombat-link.md LNK-36) wins
     // over one the phone registered through its Whombat account, so a phone with both is woken once.
-    const handles = [...new Set(rows.map((r) => (r.boxHandle ?? r.handle) as string))];
-    for (let i = 0; i < handles.length; i += PUSH_MAX_HANDLES) {
-      const batch = handles.slice(i, i + PUSH_MAX_HANDLES);
-      const key = this.services.config.WHOMBAT_MASTER_KEY;
-      const request: PushRequest = {
+    const handles = rows.map((r) => r.boxHandle ?? r.handle);
+    const requests = pushRequests(
+      pushRefKey(this.services.config.WHOMBAT_MASTER_KEY),
+      {
         kind,
-        ref: opaqueRef('ref', what, key),
-        handles: batch,
-        collapseKey: opaqueRef('collapse', options.group ?? what, key),
+        what,
+        ...(options.group ? { group: options.group } : {}),
+        ...(options.preview ? { preview: options.preview } : {}),
+        ...(options.clear ? { clear: true } : {}),
         ttlS: PUSH_TTL_S,
-        ...(options.clear ? { clear: true } : options.preview ? { preview: options.preview } : {}),
-      };
-      try {
-        const result = await this.send(request);
-        if (!result) continue;
-        // Handles control no longer knows are dropped.
-        for (const handle of result.invalidHandles) {
-          await dbWrite(db, (w) =>
-            w
-              .update(applianceEndpoints)
-              .set({ pushHandle: null })
-              .where(eq(applianceEndpoints.pushHandle, handle)),
-          );
-          // The phone's token stays: it is registered again with the next Link change or sweep.
-          await dbWrite(db, (w) =>
-            w
-              .update(applianceEndpoints)
-              .set({ pushTokenHandle: null })
-              .where(eq(applianceEndpoints.pushTokenHandle, handle)),
-          );
-        }
-      } catch (err) {
-        this.services.log.warn({ err: String(err) }, 'push request failed');
-      }
-    }
-  }
-
-  /**
-   * One request; a manager on contracts 0.50 refuses `preview` and `clear` (strict schemas, NT-18): the request goes
-   * again without its preview, a clear is dropped (null).
-   */
-  private async send(request: PushRequest) {
-    try {
-      return await this.manager.push(request);
-    } catch (err) {
-      if (!(request.preview || request.clear) || !refusedAsUnknown(err)) throw err;
-      if (!this.olderManagerSaid) {
+      },
+      [{ handles }],
+    );
+    const outcome = await sendPushRequests(requests, (request) => this.manager.push(request), {
+      // A manager on contracts 0.50 refuses `preview` and `clear` (strict schemas): the request goes again without
+      // its preview, a clear is dropped, so a box midway through an update still wakes its people.
+      refusedAsUnknown,
+      onOlderReader: (err) => {
+        if (this.olderManagerSaid) return;
         this.olderManagerSaid = true;
         this.services.log.warn(
           { err: String(err) },
           'the manager refused a push preview (contracts before 0.51?): sending without previews',
         );
+      },
+      onFailure: (err) => this.services.log.warn({ err: String(err) }, 'push request failed'),
+    });
+    // Handles control no longer knows are dropped.
+    for (const handle of outcome.invalidHandles) {
+      try {
+        await dbWrite(db, (w) =>
+          w
+            .update(applianceEndpoints)
+            .set({ pushHandle: null })
+            .where(eq(applianceEndpoints.pushHandle, handle)),
+        );
+        // The phone's token stays: it is registered again with the next Link change or sweep.
+        await dbWrite(db, (w) =>
+          w
+            .update(applianceEndpoints)
+            .set({ pushTokenHandle: null })
+            .where(eq(applianceEndpoints.pushTokenHandle, handle)),
+        );
+      } catch (err) {
+        this.services.log.warn(
+          { err: String(err) },
+          'push: a handle control no longer knows wasn’t forgotten',
+        );
       }
-      if (request.clear) return null;
-      const { preview: _preview, ...plain } = request;
-      return await this.manager.push(plain);
     }
   }
 }

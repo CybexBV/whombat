@@ -759,4 +759,32 @@ describe('manager socket client', () => {
       m.manager.before051 = false;
     }
   });
+
+  it('a handle control no longer knows is forgotten', async () => {
+    const mara = await m.enroll(IDS.mara);
+    const viaAccount = 'hhhhhhhhhhhhhhhhhhhhhhhhhhgone';
+    const viaBox = 'hhhhhhhhhhhhhhhhhhhhhhhhboxgone';
+    await m.t.services.db
+      .update(applianceEndpoints)
+      .set({ pushHandle: viaAccount, pushTokenHandle: viaBox })
+      .where(eq(applianceEndpoints.id, mara.endpointId));
+    const answer = vi.spyOn(m.manager, 'push').mockImplementation(async (request) => ({
+      accepted: 0,
+      invalidHandles: request.handles,
+      rateLimited: false,
+    }));
+    try {
+      await notify(m.t.services, [marasMention('hello')]);
+      await m.t.services.background.settle();
+      expect(answer.mock.calls.some(([request]) => request.handles.includes(viaBox))).toBe(true);
+    } finally {
+      answer.mockRestore();
+    }
+    const [row] = await m.t.services.db
+      .select({ handle: applianceEndpoints.pushHandle, boxHandle: applianceEndpoints.pushTokenHandle })
+      .from(applianceEndpoints)
+      .where(eq(applianceEndpoints.id, mara.endpointId));
+    // The box's handle wins, so only it was sent; the one the phone gave through its account stays for now.
+    expect(row).toEqual({ handle: viaAccount, boxHandle: null });
+  });
 });
