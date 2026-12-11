@@ -6,13 +6,21 @@
  * Everything the customer wrote stays plain text: the screen never renders it as Markdown or links. From 0.75
  * (`automations.tracker_replies`) it says where the report's fix is.
  */
-import { ApiError, fixFollowUp, fixLine, trackerItemText } from '@whombat/client';
+import {
+  ApiError,
+  fixFollowUp,
+  fixLine,
+  type TrackerFindingTone,
+  trackerFindingFacts,
+  trackerItemText,
+} from '@whombat/client';
 import {
   formatRecent,
   type TrackerItemView,
   TrackerUpdateStatus,
   type TrackerWords,
   trackerAssessmentLabels,
+  trackerFindingLabel,
   trackerPriorityLabels,
   trackerStatusLabels,
   UNKNOWN_TRACKER_WORDS,
@@ -73,8 +81,18 @@ export interface TrackerItemModel {
   heading: string;
   /** “Acme Desk dev · HollowMere College · Production”: organization and environment left out when unknown. */
   place: string;
-  /** The type first (“Bug report”), the status, the priority (“High priority”) and the assessment (“Likely bug”). */
+  /**
+   * The type first (“Bug report”), the status, the priority (“High priority”) and the assessment (“Likely bug”); a
+   * finding's kind, severity and where it stands.
+   */
   tags: string[];
+  /** Each tag's colour, in order: the type in ink, a finding's severity in the status colours, the rest as every tag. */
+  tagTones: TrackerFindingTone[];
+  /**
+   * A problem the tracker found: where and when it saw it and how often, shown in place of the reporter, the
+   * conversation and the answers (it has no customer); null for a customer's report.
+   */
+  finding: { rows: { label: string; value: string }[] } | null;
   /** “Anna de Vries · anna@hollowmere.example”, the name or the email alone, or “Not given”. */
   reporter: string;
   filed: string;
@@ -133,6 +151,11 @@ export function screenshotOf(value: string | null): string | null {
   return value && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(value) ? value : null;
 }
 
+/** The section's label: “TRACKER REPORT”, or for a problem the tracker found its kind (“FINDING”). */
+export function trackerSectionText(finding: boolean, locale?: string): string {
+  return finding ? trackerFindingLabel(locale).toLocaleUpperCase(locale) : trackerReportText(locale).section;
+}
+
 export function trackerItemModel(
   report: TrackerItemView,
   can: { update: boolean },
@@ -140,16 +163,19 @@ export function trackerItemModel(
   timeZone: string,
   locale?: string,
 ): TrackerItemModel {
-  const text = trackerItemText(report.words, locale);
+  const facts = trackerFindingFacts(report, now, timeZone, locale);
+  const text = trackerItemText(report.words, locale, facts !== null);
   const own = trackerReportText(locale);
   const priorities: Readonly<Record<string, string>> = trackerPriorityLabels(locale);
   const assessments: Readonly<Record<string, string>> = trackerAssessmentLabels(locale);
   const title = report.title.trim();
   const heading = title ? `#${report.number} · ${title}` : `#${report.number}`;
-  const place = [report.connection, report.organization?.trim() || null, environmentWords(report.environment)]
-    .filter(Boolean)
-    .join(' · ');
-  const tags = [
+  const place =
+    facts?.place ??
+    [report.connection, report.organization?.trim() || null, environmentWords(report.environment)]
+      .filter(Boolean)
+      .join(' · ');
+  const tags = facts?.tags.map((t) => t.text) ?? [
     report.type === 'bug' ? own.bug : own.feature,
     trackerStatusText(report.status, locale),
     ...(report.priority
@@ -176,6 +202,10 @@ export function trackerItemModel(
     heading,
     place,
     tags,
+    tagTones: facts?.tags.map((t) => t.tone) ?? tags.map((_, i) => (i === 0 ? 'ink' : null)),
+    finding: facts
+      ? { rows: facts.rows.map((r) => ({ label: r.label.toLocaleUpperCase(locale), value: r.value })) }
+      : null,
     reporter,
     filed: formatRecent(report.createdAt, now, timeZone, locale),
     description: report.description.trim() ? report.description : own.nothingWritten,
@@ -200,7 +230,8 @@ export function trackerItemModel(
     statusNote: text.statusNote,
     status: report.status,
     statusLabel: trackerStatusText(report.status, locale),
-    canUpdate: can.update,
+    // A finding has no customer: nothing to send whatever the Whombat says.
+    canUpdate: can.update && !facts,
     accessibilityLabel: [heading, place, tags.join(', ')].map(sentence).join(' '),
   };
 }
@@ -215,15 +246,20 @@ export function serverMessage(error: unknown): string | null {
 
 /**
  * Why the report didn't load: the server's words when it gave them, else to try again. `words`: the tracker's as the
- * automation keeps them (the report hasn't said its own).
+ * automation keeps them (the report hasn't said its own); `finding`: the automation watches the tracker's findings.
  */
 export function trackerItemErrorText(
   error: unknown,
   words: TrackerWords = UNKNOWN_TRACKER_WORDS,
   locale?: string,
+  finding = false,
 ): string {
   const message = serverMessage(error);
-  const text = trackerItemText(words === UNKNOWN_TRACKER_WORDS ? unknownTrackerWords(locale) : words, locale);
+  const text = trackerItemText(
+    words === UNKNOWN_TRACKER_WORDS ? unknownTrackerWords(locale) : words,
+    locale,
+    finding,
+  );
   return message ? text.failedWith(message) : text.failed;
 }
 

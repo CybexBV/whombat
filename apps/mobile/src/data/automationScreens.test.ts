@@ -69,6 +69,21 @@ describe('the approval screen for an automation (AP-999)', () => {
     expect(model.lasting).toBeNull();
   });
 
+  it('asks a fix card Fix it or Not now, never tonight', () => {
+    const tonight = '2026-09-24T01:00:00.000Z';
+    const everyday = approvalScreen(asked, context(), '#incidents', tonight);
+    expect(everyday.footer.kind === 'answers' && everyday.footer.answers.map((a) => a.id)).toEqual([
+      'now',
+      'later',
+      'no',
+    ]);
+    const model = approvalScreen({ ...asked, yes: 'fix' }, context(), '#incidents', tonight);
+    expect(model.footer.kind === 'answers' && model.footer.answers.map((a) => [a.id, a.label])).toEqual([
+      ['now', 'Fix it'],
+      ['no', 'Not now'],
+    ]);
+  });
+
   it('reads the same before its principal is in the bootstrap', () => {
     const model = approvalScreen(asked, context(false), '#incidents');
     expect(model.automation?.name).toBe('Assess and fix new issues on whombat/web');

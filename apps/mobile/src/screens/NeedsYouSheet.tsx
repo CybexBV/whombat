@@ -63,7 +63,7 @@ import {
   type NeedsYouItem,
   thingId,
 } from '@whombat/core';
-import { approvalCardWords } from '@whombat/core/approvals';
+import { approvalCardWords, approvalFixWords } from '@whombat/core/approvals';
 import { api } from '@whombat/core/contracts';
 import { formatClock } from '@whombat/core/text';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
@@ -188,12 +188,14 @@ function useServerAction(): (item: NeedsYouItem, intent: NeedsYouIntent) => Prom
             feedback.onResult(result);
             return false;
           }
+          // A fix card's answers say what they did in its own words.
+          const fix = intent.type !== 'approveLater' && intent.fix ? approvalFixWords(rawLocale) : null;
           showNotice(
             intent.type === 'approveLater'
               ? tMobile('screens2.approval.runsAt', { time: formatClock(intent.executeAt, timeZone) })
               : intent.type === 'decline'
-                ? tMobile('screens2.approval.declined')
-                : tMobile('screens2.approval.runsNow'),
+                ? (fix?.notNow ?? tMobile('screens2.approval.declined'))
+                : (fix?.fixing ?? tMobile('screens2.approval.runsNow')),
           );
           return true;
         }

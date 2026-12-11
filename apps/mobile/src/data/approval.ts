@@ -27,11 +27,11 @@
 import {
   type AutomationAsker,
   agentFaceOf,
+  approvalOffersTonight,
   approveToastFor,
   automationAsker,
   automationAskerWords,
   canManageAgent,
-  isFinanceCard,
   OutcomeRedactedError,
   OutcomeUnknownError,
   teamReportDraftOf,
@@ -44,7 +44,6 @@ import {
   agentLookOf,
   alwaysAllowConfirm,
   alwaysAllowRow,
-  approvalAskWords,
   approvalView,
   type CommandScope,
   formatClock,
@@ -55,6 +54,7 @@ import {
 import {
   type ApprovalTonightView,
   type ApprovalUnmetView,
+  approvalAnswerChoices,
   approvalCardWords,
   approvalPermissionText,
   approvalTonight,
@@ -213,15 +213,15 @@ export function approvalScreen(
       : null);
   const lasting =
     always && words ? lastingWordsAt(words, lastingWhere(server, ctx.locale), ctx.locale) : null;
-  const W = approvalAskWords(ctx.locale);
   const editDraft = view.ask && view.canApprove ? teamReportDraftOf(approval) : null;
-  // The assistant's draft report and a Finance step run now or not at all.
-  const later = Boolean(view.ask && tonight && view.canApprove && !editDraft && !isFinanceCard(approval));
-  const answers: ApprovalAnswerButton[] = [
-    { id: 'now', label: later ? W.now : W.yes, filled: false },
-    ...(later ? [{ id: 'later' as const, label: W.later, filled: false as const }] : []),
-    { id: 'no', label: W.no, filled: false },
-  ];
+  // The assistant's draft report, a Finance step and a fix card run now or not at all.
+  const later = Boolean(view.ask && tonight && view.canApprove && approvalOffersTonight(approval));
+  // The web's answers in its order and words: Yes, now · Yes, tonight · No, or a fix card's Fix it · Not now.
+  const answers: ApprovalAnswerButton[] = approvalAnswerChoices(later, ctx.locale, view.yes).map((c) => ({
+    id: c.key,
+    label: c.label,
+    filled: false,
+  }));
   return {
     number: approval.number,
     requesterFace: agent ? agentFaceOf(agent) : null,
