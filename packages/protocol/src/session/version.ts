@@ -304,7 +304,7 @@ export const BOX_WEBPUSH_MINOR = 89;
 // (`HOME_HA_OWN_WHOMBATS_MINOR`).
 // Minor 130 adds the battery's charge limit: `host.battery.set` and `HostPower.chargeControl` (`BATTERY_CARE_MINOR`).
 // Minor 131 adds watching tracker findings: `TrackerItemKind` `'finding'`, `TrackerItemView.finding`,
-// `RequestApprovalStep.yes` and `Approval.yes` (`TRACKER_FINDINGS_MINOR`).
+// `RequestApprovalStep.yes`, `Approval.yes` and `NeedsYouItem.approvalYes` (`TRACKER_FINDINGS_MINOR`).
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 131 };
 
@@ -450,7 +450,8 @@ export const BATTERY_CARE_MINOR = 130;
 
 /**
  * Session protocol minor (major 5) for watching tracker organizations' findings: `TrackerItemKind` `'finding'`,
- * `TrackerItemView.finding`, `RequestApprovalStep.yes` and `Approval.yes` (`'fix'` shows “Fix it” / “Not now”).
+ * `TrackerItemView.finding`, `RequestApprovalStep.yes`, `Approval.yes` (`'fix'` shows “Fix it” / “Not now”) and
+ * `NeedsYouItem.approvalYes` (which an older app's non-strict item simply leaves out).
  * Older apps parse definitions and tracker item types strictly, so the server hides definitions using `'finding'` or
  * `yes: 'fix'`, strips `yes: 'approve'` from `request_approval` steps and `Approval.yes`, and omits finding details
  * below this minor.

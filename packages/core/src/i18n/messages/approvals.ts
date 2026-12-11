@@ -430,6 +430,8 @@ export const APPROVALS = splitPairs({
   ],
   'approval.toast.decline': ['Declined. {sentence}', 'Afgewezen. {sentence}'],
   'approval.toast.always': ['Approved.{sentence}', 'Goedgekeurd.{sentence}'],
+  'approval.toast.fix': ['Starting on the fix.', 'Aan de slag met de oplossing.'],
+  'approval.toast.notNow': ['Not now. Nothing changes.', 'Niet nu. Er verandert niets.'],
   'approval.actionNote': ['What actually runs: {runs}.', 'Wat er echt gebeurt: {runs}.'],
   'approval.kicker': ['{agent} IS ASKING', '{agent} VRAAGT'],
   'approval.cta.approveAnd': ['Approve and {base}', 'Goedkeuren en {base}'],

@@ -1062,8 +1062,10 @@ export function approvalView(approval: Approval, ctx: ApprovalViewContext): Appr
       label: planLabels[phase],
     },
     toasts: {
-      approve: approveToast,
-      decline: tr.t('approval.toast.decline', { sentence: declinedSentence }),
+      approve: fixCard ? tr.t('approval.toast.fix') : approveToast,
+      decline: fixCard
+        ? tr.t('approval.toast.notNow')
+        : tr.t('approval.toast.decline', { sentence: declinedSentence }),
       ...(offersAlways && riskRow
         ? { always: tr.t('approval.toast.always', { sentence: mayNow(riskRow) }) }
         : offersStopAsking && askServer

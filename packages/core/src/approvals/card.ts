@@ -150,20 +150,43 @@ export interface ApprovalAnswerChoice {
   label: string;
 }
 
+/** A fix card's words (`yes: 'fix'`): its two answers, and what each says once pressed. */
+export interface ApprovalFixWords {
+  /** “Fix it” */
+  yes: string;
+  /** “Not now” */
+  no: string;
+  /** After *Fix it*: “Starting on the fix.” */
+  fixing: string;
+  /** After *Not now*: “Not now. Nothing changes.” */
+  notNow: string;
+}
+
+export function approvalFixWords(locale?: string | null): ApprovalFixWords {
+  const tr = coreTranslator(locale);
+  return {
+    yes: tr.t('approval.cta.fix'),
+    no: tr.t('approval.cta.notNow'),
+    fixing: tr.t('approval.toast.fix'),
+    notNow: tr.t('approval.toast.notNow'),
+  };
+}
+
 /**
  * The answers in the one order every place uses, all of equal weight: *Yes, now* · *Yes, tonight* · *No* where a later
- * time is offered, *Yes, do it* · *No* where it isn't — or *Fix it* · *Not now* when `yes === 'fix'`.
+ * time is offered, *Yes, do it* · *No* where it isn't — or *Fix it* · *Not now* when `yes === 'fix'`, which never waits
+ * for tonight: a fix is a reviewed pull request, nothing to hold for the quiet hours.
  */
 export function approvalAnswerChoices(
   offersLater: boolean,
   locale?: string | null,
   yes?: ApprovalYes,
 ): ApprovalAnswerChoice[] {
-  if (yes === 'fix' && !offersLater) {
-    const tr = coreTranslator(locale);
+  if (yes === 'fix') {
+    const W = approvalFixWords(locale);
     return [
-      { key: 'now', label: tr.t('approval.cta.fix') },
-      { key: 'no', label: tr.t('approval.cta.notNow') },
+      { key: 'now', label: W.yes },
+      { key: 'no', label: W.no },
     ];
   }
   const W = locale ? approvalAskWords(locale) : APPROVAL_ASK_WORDS;
