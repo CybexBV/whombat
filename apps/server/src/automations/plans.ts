@@ -32,6 +32,7 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { applyContext } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
@@ -39,7 +40,7 @@ import { automationPlans, automations, dispatches } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
-import { loadPrincipalRow } from '../read/principals';
+import { loadAgentRow, loadPrincipalRow, toActor } from '../read/principals';
 import { askedByMember } from '../runtime/asker';
 import { outsidersTurn } from '../runtime/person';
 import {
@@ -165,8 +166,13 @@ async function createAutomationPlan(
     createdByDispatchId: args.createdByDispatchId,
     createdAt: ctx.now,
   });
-  // The card in the conversation/thread: server-made, by reference, wakes nobody.
-  const posted = await postMessage(ctx, {
+  // The card in the conversation/thread: server-made, by reference, wakes nobody. It is always the agent's
+  // proposal, also when support drafts it for the owner through the root socket, so the owner never sees it as theirs.
+  const agent = ctx.actor.kind === 'agent' ? null : await loadAgentRow(tx, ctx.burrow.id);
+  const postCtx = agent
+    ? applyContext(ctx, { ...ctx, actor: toActor(agent), decision: null, requirement: null })
+    : ctx;
+  const posted = await postMessage(postCtx, {
     conversation: args.conversation,
     text: args.message?.trim() || planMessageText(change),
     card: { kind: 'automation_plan', planId },
