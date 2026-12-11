@@ -11,19 +11,24 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { createPlan } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import { threadCouncilsForRoot } from '../council/root-reads';
 import {
   burrows,
   catalogConnections,
+  councils,
   dispatches,
   messages,
   type ProjectMilestone,
   plans,
+  projectLaunches,
   projects,
+  t3Watches,
   vaultNetworks,
 } from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
+import { threadWatchesForRoot } from '../t3code/root-reads';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
@@ -33,6 +38,7 @@ import { createProject, stageStalled, wakeProject } from './commands';
 import { projectCommit } from './launch';
 import { bundleOf } from './questions';
 import { DAY_CAPS, newMilestone, RESERVED_EVENT_WAKES } from './record';
+import { openProjectById, projectLaunchesForRoot, threadProjectForRoot } from './root-reads';
 import { projectsPass } from './sweep';
 import { PROGRESS_WAKE_MS, STALL_MS } from './wake';
 
@@ -435,6 +441,168 @@ describe('root socket chat thread read', () => {
 
     const missing = await rootAnswer(t.services, 'GET', '/chat/threads/msg_missing_999', {});
     expect(missing.status).toBe(404);
+  });
+
+  it('reads open projects, newest thread project, launches, watches and councils in order via owning modules', async () => {
+    const t0 = t.services.clock();
+    const t1 = new Date(t0.getTime() + 1_000);
+    const t2 = new Date(t0.getTime() + 2_000);
+
+    const { projectId: olderId } = await aProject(
+      { state: 'landing', approvedCommit: 'a'.repeat(40) },
+      { createdAt: t0 },
+    );
+    expect((await openProjectById(db(), olderId))?.id).toBe(olderId);
+    expect(await openProjectById(db(), 'prj_missing_000')).toBeNull();
+
+    // Ending a project hides it from openProjectById and POST /projects/<id>/landed.
+    await db().update(projects).set({ state: 'withdrawn', endedAt: t1 }).where(eq(projects.id, olderId));
+    expect(await openProjectById(db(), olderId)).toBeNull();
+    const endedRes = await rootAnswer(t.services, 'POST', `/projects/${olderId}/landed`, {
+      commit: 'abcdef1',
+      why: 'Already ended',
+    });
+    expect(endedRes.status).toBe(404);
+
+    // Newer project in the same thread wins threadProjectForRoot.
+    const { projectId: newerId, stepId } = await aProject(
+      { state: 'landing', approvedCommit: 'b'.repeat(40) },
+      { createdAt: t2 },
+    );
+    expect((await threadProjectForRoot(db(), ROOT))?.id).toBe(newerId);
+
+    // Project launches order by sentAt ASC and project call title / modelSelection.
+    await db()
+      .insert(projectLaunches)
+      .values([
+        {
+          requestId: 'req_root_second',
+          burrowId: t.burrowId,
+          projectId: newerId,
+          milestoneId: stepId,
+          stage: 'backend',
+          attempt: 2,
+          kind: 'review',
+          connectionId,
+          credentialVersion: 1,
+          state: 'started',
+          call: { title: 42 },
+          threadId: 'mcp:t-second',
+          sentAt: t2,
+        },
+        {
+          requestId: 'req_root_first',
+          burrowId: t.burrowId,
+          projectId: newerId,
+          milestoneId: stepId,
+          stage: 'backend',
+          attempt: 1,
+          kind: 'lead',
+          connectionId,
+          credentialVersion: 1,
+          state: 'ended',
+          call: { title: 'Lead run', modelSelection: { provider: 'anthropic', model: 'opus' } },
+          threadId: 'mcp:t-first',
+          sentAt: t1,
+        },
+      ]);
+
+    const launches = await projectLaunchesForRoot(db(), newerId);
+    expect(launches.map((l) => l.requestId)).toEqual(['req_root_first', 'req_root_second']);
+    expect(launches[0]).toMatchObject({
+      title: 'Lead run',
+      modelSelection: { provider: 'anthropic', model: 'opus' },
+    });
+    expect(launches[1]).toMatchObject({ title: null, modelSelection: null });
+
+    // T3 watches order by armedAt ASC, councils order by createdAt ASC.
+    await db()
+      .insert(t3Watches)
+      .values([
+        {
+          burrowId: t.burrowId,
+          connectionId,
+          threadId: 'mcp:watch-2',
+          title: 'Second watch',
+          conversationId: IDS.dmDusty,
+          threadRootId: ROOT,
+          agentId: IDS.dusty,
+          armedAt: t2,
+        },
+        {
+          burrowId: t.burrowId,
+          connectionId,
+          threadId: 'mcp:watch-1',
+          title: 'First watch',
+          conversationId: IDS.dmDusty,
+          threadRootId: ROOT,
+          agentId: IDS.dusty,
+          armedAt: t1,
+        },
+      ]);
+
+    await db()
+      .insert(councils)
+      .values([
+        {
+          id: 'cnl_root_second',
+          burrowId: t.burrowId,
+          conversationId: IDS.dmDusty,
+          threadRootId: ROOT,
+          agentId: IDS.dusty,
+          connectionId,
+          kind: 'research',
+          seats: [],
+          title: 'Second council',
+          question: 'Second?',
+          stage: 'agree',
+          roundsMax: 2,
+          createdAt: t2,
+          updatedAt: t2,
+        },
+        {
+          id: 'cnl_root_first',
+          burrowId: t.burrowId,
+          conversationId: IDS.dmDusty,
+          threadRootId: ROOT,
+          agentId: IDS.dusty,
+          connectionId,
+          kind: 'research',
+          seats: [],
+          title: 'First council',
+          question: 'First?',
+          stage: 'agree',
+          roundsMax: 2,
+          createdAt: t1,
+          updatedAt: t1,
+        },
+      ]);
+
+    try {
+      expect((await threadWatchesForRoot(db(), ROOT)).map((w) => w.threadId)).toEqual([
+        'mcp:watch-1',
+        'mcp:watch-2',
+      ]);
+      expect((await threadCouncilsForRoot(db(), ROOT)).map((c) => c.id)).toEqual([
+        'cnl_root_first',
+        'cnl_root_second',
+      ]);
+
+      const ans = await rootAnswer(t.services, 'GET', `/chat/threads/${ROOT}`, {});
+      expect(ans.status).toBe(200);
+      const body = ans.body as {
+        project: { id: string; launches: { requestId: string; title: string | null }[] } | null;
+        t3Watches: { threadId: string }[];
+        councils: { id: string }[];
+      };
+      expect(body.project?.id).toBe(newerId);
+      expect(body.project?.launches.map((l) => l.requestId)).toEqual(['req_root_first', 'req_root_second']);
+      expect(body.t3Watches.map((w) => w.threadId)).toEqual(['mcp:watch-1', 'mcp:watch-2']);
+      expect(body.councils.map((c) => c.id)).toEqual(['cnl_root_first', 'cnl_root_second']);
+    } finally {
+      await db().delete(t3Watches).where(eq(t3Watches.threadRootId, ROOT));
+      await db().delete(councils).where(eq(councils.threadRootId, ROOT));
+    }
   });
 });
 

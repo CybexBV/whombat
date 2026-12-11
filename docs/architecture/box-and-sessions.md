@@ -266,9 +266,13 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (`finance/todo-root.ts`, reads only, refused as `finance_off` while Finance is off), and a setting the person asked support to change
   (a new Finance business, a business's addresses and whether its address decides, the mail folders Finance reads),
   saved as the person through the commit pipeline; the screens' Software page, put on the box's screen and given
-  its build feed through the desk's own operations as the person (`desk/software-root.ts`); and read-only chat thread
+  its build feed through the desk's own operations as the person (`desk/software-root.ts`); mirrored tracker findings
+  (`GET /trackers/findings`, read through `trackers/root-reads.ts` and `connections/store.ts`); confirming an already-landed
+  project step (`POST /projects/<id>/landed`, loading open projects through `projects/root-reads.ts` and verifying
+  through `projects/landed.ts`); read-only chat thread
   inspection (`GET /chat/threads/<msgId>`, `managed/chat-root.ts`) returning one thread's messages, dispatches and
-  linked project, plan and launches; and an agent's ask read or answered as the person when they asked support to
+  linked project, plan, launches, T3 Code watches and councils (read through `projects/root-reads.ts`,
+  `t3code/root-reads.ts` and `council/root-reads.ts`); and an agent's ask read or answered as the person when they asked support to
   (`/chat/approvals/<id>`, `managed/approval-root.ts`: “Yes, now” or “No” through the commit pipeline).
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'

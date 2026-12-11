@@ -82,11 +82,9 @@ import {
   PROJECT_MILESTONES_MAX,
   ProjectId,
 } from '@whombat/core';
-import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
-import { catalogConnections, projects, trackerCursors, trackerItems } from '../db/schema/index';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -107,9 +105,10 @@ import {
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
 import { confirmStepLanded } from '../projects/landed';
+import { openProjectById } from '../projects/root-reads';
 import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
-import { TRACKER_CATALOG_ID } from '../trackers/connection';
+import { trackerFindingsForRoot } from '../trackers/root-reads';
 import { approvalRootAnswer } from './approval-root';
 import { chatRootAnswer } from './chat-root';
 
@@ -364,53 +363,13 @@ async function trackerRootAnswer(
   const parsed = ConnectionId.safeParse(raw);
   if (!parsed.success) return problem(400, 'bad_request', 'Give a connectionId (con_…).');
   const connectionId = parsed.data;
-  const [conn] = await services.db
-    .select({ id: catalogConnections.id, catalogId: catalogConnections.catalogId })
-    .from(catalogConnections)
-    .where(
-      and(eq(catalogConnections.id, connectionId), eq(catalogConnections.catalogId, TRACKER_CATALOG_ID)),
-    );
-  if (!conn) return problem(404, 'not_found', 'There is no such tracker connection.');
-  const [cursor] = await services.db
-    .select()
-    .from(trackerCursors)
-    .where(eq(trackerCursors.connectionId, connectionId));
-  const rows = await services.db
-    .select()
-    .from(trackerItems)
-    .where(and(eq(trackerItems.connectionId, connectionId), eq(trackerItems.kind, 'finding')))
-    .orderBy(desc(trackerItems.number));
-  services.log.info({ connectionId, findings: rows.length }, 'root socket: read mirrored tracker findings');
-  return ok({
-    connectionId,
-    cursor: {
-      since: cursor?.findingsSince ? cursor.findingsSince.toISOString() : null,
-      after: cursor?.findingsAfter ?? null,
-      checkedAt: cursor?.checkedAt ? cursor.checkedAt.toISOString() : null,
-      succeededAt: cursor?.succeededAt ? cursor.succeededAt.toISOString() : null,
-      problemCode: cursor?.problemCode ?? null,
-      problem: cursor?.problem ?? null,
-    },
-    findings: rows.map((r) => ({
-      id: r.id,
-      externalId: r.externalId,
-      number: r.number,
-      title: r.title,
-      summary: r.description,
-      organization: r.organization,
-      organizationId: r.organizationId,
-      environment: r.environment,
-      version: r.version,
-      severity: r.findingSeverity,
-      source: r.findingSource,
-      state: r.findingState ?? r.seenStatus ?? r.status,
-      firstSeenAt: r.findingFirstSeenAt?.toISOString() ?? r.reportedAt?.toISOString() ?? null,
-      lastSeenAt: r.findingLastSeenAt?.toISOString() ?? r.seenUpdatedAt?.toISOString() ?? null,
-      occurrences: r.findingOccurrences,
-      reopened: r.findingReopened ?? 0,
-      mirroredAt: r.mirroredAt.toISOString(),
-    })),
-  });
+  const result = await trackerFindingsForRoot(services.db, connectionId);
+  if (!result) return problem(404, 'not_found', 'There is no such tracker connection.');
+  services.log.info(
+    { connectionId, findings: result.findings.length },
+    'root socket: read mirrored tracker findings',
+  );
+  return ok(result);
 }
 
 /** `POST /automations/plans`: drafts a recipe as the box owner and posts its plan card in the named conversation. */
@@ -479,8 +438,8 @@ async function projectRootAnswer(
   const parsed = ProjectLandedBody.safeParse(body);
   if (!parsed.success)
     return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'Give commit and why.');
-  const [project] = await services.db.select().from(projects).where(eq(projects.id, projectId.data));
-  if (!project || project.endedAt) return problem(404, 'not_found', 'There is no such open project.');
+  const project = await openProjectById(services.db, projectId.data);
+  if (!project) return problem(404, 'not_found', 'There is no such open project.');
   const out = await confirmStepLanded(services, project, parsed.data, {
     burrowId: project.burrowId,
     actorId: project.agentId,

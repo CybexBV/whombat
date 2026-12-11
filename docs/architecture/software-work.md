@@ -77,6 +77,9 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   GitHub and against this Whombat's own build (`buildInfo().gitSha`) and update facts, keeps where it stands on
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
   state it found at the end (`finishAtEnd`).
+- **Root-socket reads** (`t3code/root-reads.ts`, `council/root-reads.ts`, `projects/root-reads.ts`): read-only thread
+  inspection and open-project lookups for the runtime's root socket (`managed/root-socket.ts`, `managed/chat-root.ts`)
+  stay inside their owning modules (`t3_watches`, `councils`, `projects`, `project_launches`).
 
 ## Software development (`apps/server/src/software/`)
 

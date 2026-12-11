@@ -36,11 +36,13 @@ import {
 import { tServer } from '../i18n/catalog';
 import { rootAnswer } from '../managed/root-socket';
 import { callTool } from '../mcp/server';
+import { insertConnection } from '../test/connections';
 import { trackerDispatchContext, trackerToolsInTurn } from './access';
 import { FINDING_WITHDRAWN, keepingConnections, keepsFindings } from './erase';
 import { FINDING_FIRST_READ_CAP, FINDING_RESOLVED_LINE } from './findings';
 import { trackerItemOp, trackerUpdateOp } from './people';
 import { trackerReplyPlan } from './reply';
+import { trackerFindingsForRoot } from './root-reads';
 import { bug, hasLine, IDS, PROD_HOST, REPO, step, useTrackerReplies } from './testing/replies-world';
 import { trackerWritePlan } from './write';
 
@@ -832,5 +834,108 @@ describe('proactive tracker findings', () => {
     expect(published?.status).toBe('published');
     // Clean up autoId from earlier too
     expect(autoId).toBeTruthy();
+  });
+
+  it('trackerFindingsForRoot enforces tracker catalog type, filters to findings, and orders newest-number first', async () => {
+    // Unknown connection returns null (and 404 via root socket).
+    expect(await trackerFindingsForRoot(w.services.db, 'con_missing0001')).toBeNull();
+    expect(
+      (await rootAnswer(w.services, 'GET', '/trackers/findings?connectionId=con_missing0001', undefined))
+        .status,
+    ).toBe(404);
+
+    // A non-tracker catalog connection is rejected too.
+    const nonTrackerId = await insertConnection(w.services, {
+      catalogId: 'custom_api',
+      burrowId: w.burrowId,
+      label: 'Not a tracker',
+      handle: 'not-a-tracker',
+      fields: { url: 'https://example.com' },
+      secret: 'token-not-a-tracker',
+    });
+    try {
+      expect(await trackerFindingsForRoot(w.services.db, nonTrackerId)).toBeNull();
+      expect(
+        (await rootAnswer(w.services, 'GET', `/trackers/findings?connectionId=${nonTrackerId}`, undefined))
+          .status,
+      ).toBe(404);
+    } finally {
+      await w.services.db.delete(catalogConnections).where(eq(catalogConnections.id, nonTrackerId));
+    }
+
+    // A tracker connection with no cursor row yet returns null cursor fields and no findings.
+    const empty = await trackerFindingsForRoot(w.services.db, tr.prodId);
+    expect(empty).toEqual({
+      connectionId: tr.prodId,
+      cursor: {
+        since: null,
+        after: null,
+        checkedAt: null,
+        succeededAt: null,
+        problemCode: null,
+        problem: null,
+      },
+      findings: [],
+    });
+
+    // Findings are ordered by number DESC and exclude customer bug reports on the same connection.
+    const now = w.now();
+    await w.services.db.insert(trackerItems).values([
+      {
+        id: 'trp_root_bug_1',
+        burrowId: w.burrowId,
+        connectionId: tr.prodId,
+        externalId: 'bug-1',
+        number: 50,
+        kind: 'bug',
+        title: 'Customer bug should be excluded',
+        status: 'open',
+        mirroredAt: now,
+      },
+      {
+        id: 'trp_root_find_1',
+        burrowId: w.burrowId,
+        connectionId: tr.prodId,
+        externalId: 'finding-low',
+        number: 10,
+        kind: 'finding',
+        title: 'Older finding',
+        status: 'open',
+        findingSeverity: 'warning',
+        findingSource: 'monitor',
+        findingState: 'open',
+        findingOccurrences: 2,
+        findingReopened: 1,
+        reportedAt: now,
+        seenUpdatedAt: now,
+        mirroredAt: now,
+      },
+      {
+        id: 'trp_root_find_2',
+        burrowId: w.burrowId,
+        connectionId: tr.prodId,
+        externalId: 'finding-high',
+        number: 25,
+        kind: 'finding',
+        title: 'Newer finding',
+        status: 'open',
+        seenStatus: 'resolved',
+        findingSeverity: 'critical',
+        findingSource: 'alert',
+        mirroredAt: now,
+      },
+    ]);
+
+    const ordered = await trackerFindingsForRoot(w.services.db, tr.prodId);
+    expect(
+      ordered?.findings.map((f) => ({ number: f.number, externalId: f.externalId, state: f.state })),
+    ).toEqual([
+      { number: 25, externalId: 'finding-high', state: 'resolved' },
+      { number: 10, externalId: 'finding-low', state: 'open' },
+    ]);
+    expect(ordered?.findings[0]?.reopened).toBe(0);
+    expect(ordered?.findings[1]?.reopened).toBe(1);
+    expect(ordered?.findings[1]?.firstSeenAt).toBe(now.toISOString());
+    expect(ordered?.findings[1]?.lastSeenAt).toBe(now.toISOString());
   });
 });
