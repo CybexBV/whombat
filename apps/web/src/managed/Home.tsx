@@ -21,7 +21,6 @@ import {
   homePlanLine,
   homeRows,
   type KnownAppliance,
-  keptWithName,
   knownFor,
   type LinkAccount,
   type LinkedBox,
@@ -747,8 +746,7 @@ export function HomeFlow({
         : done.refused === 'owners'
           ? HOME_TEXT.homeRow.owners
           : R.failed;
-    const now = own.list.find((b) => b.box === home.box) ?? home.kept;
-    own.store.put(keptWithName(now, done.name));
+    own.store.rename(home.box, done.name);
     return null;
   };
 

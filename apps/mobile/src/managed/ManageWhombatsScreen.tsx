@@ -18,7 +18,6 @@ import {
   homeRows,
   homeText,
   type KnownAppliance,
-  keptWithName,
   type LinkAccount,
   type ManageHome,
   manageHomes,
@@ -234,8 +233,7 @@ function ManagePage(props: ManageWhombatsProps & { reach: ManageReach }) {
         : done.refused === 'owners'
           ? homeText(rawLocale).homeRow.owners
           : words.failed;
-    const kept = own.find((b) => b.box === home.box) ?? home.kept;
-    props.ownHomes?.put(keptWithName(kept, done.name));
+    props.ownHomes?.rename(home.box, done.name);
     return null;
   };
   const forgetHome = (home: ManageHome) => {

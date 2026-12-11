@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { OwnHomeBox } from '../homeBox/v2/boxes';
 import { homeBoxHandleOf } from '../homeBoxApp/ownLink';
 import type { LinkAccount } from './control';
-import { keptWithName, manageHomeActions, manageHomeLine, manageHomes } from './manageHomes';
+import { manageHomeActions, manageHomeLine, manageHomes } from './manageHomes';
 
 const now = 1_790_000_000_000;
 const s = now / 1000;
@@ -102,10 +102,6 @@ describe('Your homes', () => {
       kind: 'home',
       box: HOME_BOX.key,
     });
-  });
-
-  it('keeps the new name in this device’s record', () => {
-    expect(keptWithName(ownHome(), '  Beach house ').name).toBe('Beach house');
   });
 });
 

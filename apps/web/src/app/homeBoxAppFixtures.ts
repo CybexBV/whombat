@@ -6,7 +6,7 @@
  */
 
 import { HomeBoxV2Error, type WhombatHomeApi } from '@whombat/client/home-box/v2';
-import { joinCodeOf } from '@whombat/client/home-box-app';
+import { type HomeSeen, joinCodeOf } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
   type FakeHomeApp,
@@ -138,12 +138,22 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
   });
   const listeners = new Set<() => void>();
   let kept = true;
+  // A name given in its Settings or on Manage, as the browser's own list would keep it.
+  let named: string | null = null;
   let cache: { entries: ReturnType<HomeBoxHub['entries']> } | null = null;
   const changed = () => {
     cache = null;
     for (const l of [...listeners]) l();
   };
-  app.connection.subscribe(changed);
+  // What the name menu's home row says: the made-up home's session, as the browser's own sessions say it.
+  const seenListeners = new Set<() => void>();
+  let seen: HomeSeen | null = null;
+  let lastSeen: string | null = null;
+  app.connection.subscribe(() => {
+    seen = null;
+    changed();
+    for (const l of [...seenListeners]) l();
+  });
   const identity = { peerId: KEYS.maraBrowser };
   // The fixture Whombat, the person's own when they own the Home box: it reaches the made-up Home Assistant.
   const whombatApi: WhombatHomeApi = {
@@ -171,9 +181,25 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
       };
     },
     entries() {
-      if (!cache) cache = { entries: kept ? [app.entry()] : [] };
+      if (!cache) cache = { entries: kept ? [named ? { ...app.entry(), name: named } : app.entry()] : [] };
       return cache.entries;
     },
+    seen(box) {
+      if (!kept || box !== app.box) return null;
+      if (seen) return seen;
+      const st = app.connection.state();
+      if (st.phase === 'open') lastSeen = now().toISOString();
+      seen = { phase: st.phase, route: st.phase === 'open' ? (st.reach?.route ?? null) : null, lastSeen };
+      return seen;
+    },
+    subscribeSeen(listener) {
+      seenListeners.add(listener);
+      return () => {
+        seenListeners.delete(listener);
+      };
+    },
+    // The made-up home's session is open from the start: nothing to open for the menu.
+    look: () => {},
     connection: (box) => (kept && box === app.box ? app.connection : null),
     async inviteDirect() {
       await wait(options.joinMs ?? 600);
@@ -183,6 +209,12 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     joinCode: async () => joinCodeOf(identity as never),
     remember: () => {
       kept = true;
+      changed();
+    },
+    rename: (box, name) => {
+      const next = name.trim();
+      if (box !== app.box || !next || next === (named ?? app.entry().name)) return;
+      named = next;
       changed();
     },
     forget: () => {
