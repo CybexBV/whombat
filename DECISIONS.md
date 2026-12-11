@@ -412,6 +412,9 @@ decision gets a row in the section it belongs to.
 | HOM-161 | With a Home box's own Link off its remote help card says to turn that on first, with no Turn on; the made-up Home boxes answer remote help. (`home.md`) |
 | HOM-185 | Owners and admins make and change automations in the apps' own editor, with modes, presence and messages from 2.8; the Home box drafts each change live. (`home.md`) |
 | HOM-186 | Scenes are made and changed from a room's Scenes card, from picked values or how the room is now, drafted by the Home box before saving. (`home.md`) |
+| HOM-162…HOM-166 | A Home box runs Whombat's own remote help service as a prod image, reached only through its own Link; box-manager serves its tickets and the owner's passkey confirms. (`home.md`) |
+| HOM-201…HOM-224 | How a Home box's core and drivers keep and restore 2.8's devices, health, pushes, modes, favourites, energy, voice, colour and Zigbee, Matter and Hue state. (`home.md`) |
+| HOM-225…HOM-233 | A Home box learns devices itself: one connector contract, descriptions first, sandboxed AI-written Python second, the owner's own AI, Ask me, an opt-in catalog. (`home.md`) |
 
 ## Conversations and behaviour
 
