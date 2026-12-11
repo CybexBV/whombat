@@ -12,7 +12,8 @@ import { contentText, jsonObject, makeToolResult } from './output';
 import type { DiggerTool, JsonSchema, ToolResult } from './types';
 
 const MAX_TOOL_LIST_PAGES = 50;
-const DEFAULT_CALL_TIMEOUT_MS = 120_000;
+const DEFAULT_CALL_TIMEOUT_MS = 300_000;
+const TERMINATE_TIMEOUT_MS = 2_000;
 
 export interface TurnMcpTarget {
   url: string;
@@ -33,7 +34,7 @@ export interface ConnectTurnMcpOptions {
   serverName?: string;
   /** Abort signal for the initial connect and tools/list handshake. */
   signal?: AbortSignal;
-  /** Default timeout for individual tool calls in milliseconds (default 120,000). */
+  /** Default timeout for individual tool calls in milliseconds (default 300,000). */
   callTimeoutMs?: number;
 }
 
@@ -188,12 +189,23 @@ export async function connectTurnMcp(
       if (closingPromise) return closingPromise;
       closed = true;
       closingPromise = (async () => {
-        if (transport.sessionId) {
-          // Best-effort session teardown; stateless servers reply 405 Method Not Allowed.
-          await transport.terminateSession().catch(() => {});
+        try {
+          if (transport.sessionId) {
+            // Best-effort bounded session teardown; stateless servers reply 405 Method Not Allowed.
+            let timer: NodeJS.Timeout | undefined;
+            await Promise.race([
+              transport.terminateSession().catch(() => {}),
+              new Promise<void>((resolve) => {
+                timer = setTimeout(resolve, TERMINATE_TIMEOUT_MS);
+                timer.unref?.();
+              }),
+            ]);
+            clearTimeout(timer);
+          }
+        } finally {
+          await client.close().catch(() => {});
+          await transport.close().catch(() => {});
         }
-        await client.close().catch(() => {});
-        await transport.close().catch(() => {});
       })();
       return closingPromise;
     },

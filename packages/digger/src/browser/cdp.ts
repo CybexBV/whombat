@@ -93,10 +93,10 @@ function formatRemoteObject(arg: Record<string, unknown>): string {
 }
 
 /**
- * Page targets currently claimed by live drivers in this process (`${cdpUrl}\0${targetId}`), so concurrent turns in
- * the same pod never attach to each other's tab.
+ * Page targets currently claimed by live drivers in this process (`${cdpUrl}\0${targetId}` -> owning driver), so
+ * concurrent turns in the same pod never attach to or release each other's tab.
  */
-const claimedTargets = new Set<string>();
+const claimedTargets = new Map<string, CdpBrowserDriver>();
 const targetPickQueues = new Map<string, Promise<void>>();
 
 function claimKey(cdpUrl: string, targetId: string): string {
@@ -142,7 +142,7 @@ export class CdpBrowserDriver implements BrowserDriver {
   #client: CdpClient | null = null;
   #targetId: string | null = null;
   #claimedTargetKey: string | null = null;
-  #createdTargetId: string | null = null;
+  readonly #createdTargetIds = new Set<string>();
   #sessionId: string | null = null;
   #connecting: Promise<void> | null = null;
   #closed = false;
@@ -259,7 +259,10 @@ export class CdpBrowserDriver implements BrowserDriver {
         // A blank page nobody else in this pod holds, and never one of the turn's own windows: the watch on new windows
         // holds those for the check again, or closes one it can't hold. Chromium can list a window that has just loaded
         // with no address yet, so it looks blank here.
-        const isFree = (id: string) => !claimedTargets.has(claimKey(this.#cdpUrl, id));
+        const isFree = (id: string) => {
+          const owner = claimedTargets.get(claimKey(this.#cdpUrl, id));
+          return !owner || owner === this;
+        };
         let picked = pages.find(
           (p) =>
             (!p.url || p.url === 'about:blank') && !this.#ownTargets.has(p.targetId) && isFree(p.targetId),
@@ -276,14 +279,15 @@ export class CdpBrowserDriver implements BrowserDriver {
             picked = created.targetId;
             if (picked) createdTarget = true;
           } catch {
-            picked = pages.find((p) => isFree(p.targetId))?.targetId ?? pages[0]?.targetId;
+            // Never steal a tab claimed by another concurrent turn; fail instead if none is free.
+            picked = pages.find((p) => isFree(p.targetId))?.targetId;
           }
         }
         if (!picked) throw new Error('No browser page target is available.');
         const key = claimKey(this.#cdpUrl, picked);
-        claimedTargets.add(key);
+        claimedTargets.set(key, this);
         this.#claimedTargetKey = key;
-        if (createdTarget) this.#createdTargetId = picked;
+        if (createdTarget) this.#createdTargetIds.add(picked);
         return picked;
       });
       this.#client = client;
@@ -1049,8 +1053,8 @@ export class CdpBrowserDriver implements BrowserDriver {
     );
     const candidates = targetInfos.filter((t): t is TargetInfo & { targetId: string; url: string } => {
       if (t.type !== 'page' || typeof t.targetId !== 'string' || typeof t.url !== 'string') return false;
-      if (t.targetId !== this.#targetId && claimedTargets.has(claimKey(this.#cdpUrl, t.targetId)))
-        return false;
+      const owner = claimedTargets.get(claimKey(this.#cdpUrl, t.targetId));
+      if (owner && owner !== this) return false;
       const candidateOrigin = normalizeOrigin(t.url);
       if (!candidateOrigin) return false;
       return !origin || candidateOrigin === origin;
@@ -1063,38 +1067,50 @@ export class CdpBrowserDriver implements BrowserDriver {
         if (!probeJs) return candidateOrigin;
         continue;
       }
-      if (probeJs) {
-        let probeSessionId: string | undefined;
-        try {
-          const attached = await client.send<{ sessionId?: string }>(
-            'Target.attachToTarget',
-            { targetId: candidate.targetId, flatten: true },
-            undefined,
-            options,
-          );
-          probeSessionId = attached.sessionId;
-          if (!probeSessionId) continue;
-          const res = await client.send<{ result?: { value?: unknown } }>(
-            'Runtime.evaluate',
-            { expression: probeJs, returnByValue: true, awaitPromise: false },
-            probeSessionId,
-            options,
-          );
-          if (res.result?.value !== true) continue;
-        } catch {
-          continue;
-        } finally {
-          if (probeSessionId) {
-            await client.send('Target.detachFromTarget', { sessionId: probeSessionId }).catch(() => {});
+      const nextKey = claimKey(this.#cdpUrl, candidate.targetId);
+      const existingOwner = claimedTargets.get(nextKey);
+      if (existingOwner && existingOwner !== this) continue;
+      // Atomically reserve before probing/attaching so a concurrent turn cannot pick the same tab mid-probe.
+      claimedTargets.set(nextKey, this);
+      let switched = false;
+      try {
+        if (probeJs) {
+          let probeSessionId: string | undefined;
+          try {
+            const attached = await client.send<{ sessionId?: string }>(
+              'Target.attachToTarget',
+              { targetId: candidate.targetId, flatten: true },
+              undefined,
+              options,
+            );
+            probeSessionId = attached.sessionId;
+            if (!probeSessionId) continue;
+            const res = await client.send<{ result?: { value?: unknown } }>(
+              'Runtime.evaluate',
+              { expression: probeJs, returnByValue: true, awaitPromise: false },
+              probeSessionId,
+              options,
+            );
+            if (res.result?.value !== true) continue;
+          } catch {
+            continue;
+          } finally {
+            if (probeSessionId) {
+              await client.send('Target.detachFromTarget', { sessionId: probeSessionId }).catch(() => {});
+            }
           }
         }
+        await this.#attachToTarget(client, candidate.targetId, options);
+        this.#releaseClaim();
+        claimedTargets.set(nextKey, this);
+        this.#claimedTargetKey = nextKey;
+        switched = true;
+        return candidateOrigin;
+      } finally {
+        if (!switched && claimedTargets.get(nextKey) === this && this.#claimedTargetKey !== nextKey) {
+          claimedTargets.delete(nextKey);
+        }
       }
-      await this.#attachToTarget(client, candidate.targetId, options);
-      this.#releaseClaim();
-      const nextKey = claimKey(this.#cdpUrl, candidate.targetId);
-      claimedTargets.add(nextKey);
-      this.#claimedTargetKey = nextKey;
-      return candidateOrigin;
     }
     return current && (!origin || current === origin) ? current : null;
   }
@@ -1110,9 +1126,9 @@ export class CdpBrowserDriver implements BrowserDriver {
     this.#ownTargets.clear();
     const client = this.#client;
     const sessionId = this.#sessionId;
-    const createdTargetId = this.#createdTargetId;
-    this.#createdTargetId = null;
-    if (client && !client.closed && createdTargetId) {
+    const createdTargetIds = [...this.#createdTargetIds];
+    this.#createdTargetIds.clear();
+    if (client && !client.closed && createdTargetIds.length > 0) {
       const cleanupOps: Promise<unknown>[] = [];
       if (sessionId) {
         cleanupOps.push(
@@ -1121,11 +1137,13 @@ export class CdpBrowserDriver implements BrowserDriver {
             .catch(() => {}),
         );
       }
-      cleanupOps.push(
-        client
-          .send('Target.closeTarget', { targetId: createdTargetId }, undefined, { timeoutMs: 1_000 })
-          .catch(() => {}),
-      );
+      for (const createdTargetId of createdTargetIds) {
+        cleanupOps.push(
+          client
+            .send('Target.closeTarget', { targetId: createdTargetId }, undefined, { timeoutMs: 1_000 })
+            .catch(() => {}),
+        );
+      }
       this.#dropConnection({ closeClient: false });
       void Promise.allSettled(cleanupOps).finally(() => {
         if (!client.closed) client.close();
@@ -1140,7 +1158,9 @@ export class CdpBrowserDriver implements BrowserDriver {
 
   #releaseClaim(): void {
     if (!this.#claimedTargetKey) return;
-    claimedTargets.delete(this.#claimedTargetKey);
+    if (claimedTargets.get(this.#claimedTargetKey) === this) {
+      claimedTargets.delete(this.#claimedTargetKey);
+    }
     this.#claimedTargetKey = null;
   }
 

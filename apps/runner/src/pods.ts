@@ -181,7 +181,7 @@ export interface PodManagerDeps {
   log: Log;
   /** Live turns at once across the pod (default 4). */
   cap?: number;
-  /** Live Digger turns at once per pod (default 1, configurable up to `MAX_DIGGER_POD_TURNS` = 4). */
+  /** Live Digger turns at once per pod (default 4, configurable up to `MAX_DIGGER_POD_TURNS` = 16). */
   diggerCap?: number;
   /** Keep one prewarmed credential-free spare `claude` per pod in Digger (default true). */
   diggerClaudeSpare?: boolean;
@@ -989,7 +989,10 @@ export class PodManager {
       env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: process.env.LANG ?? 'C.UTF-8' },
     });
     init.stdin.end();
-    pod.exited = new Promise<void>((r) => init.once('exit', () => r()));
+    pod.exited = new Promise<void>((r) => {
+      init.once('exit', () => r());
+      init.once('error', () => r());
+    });
     init.stderr.setEncoding('utf8');
     init.stderr.on('data', (chunk: string) => {
       for (const line of chunk.split('\n')) {
@@ -1000,6 +1003,11 @@ export class PodManager {
         deps.log('debug', `pod ${pod.name}: ${text.slice(0, 500)}`);
       }
     });
+    init.on('error', (err) => {
+      if (pod.state !== 'running') return;
+      deps.log('warn', `pod ${pod.name}: pod-init error (${err.message})`);
+      void this.#stop(pod);
+    });
     init.on('exit', (code, sig) => {
       // While the pod starts, the wait for its readiness below reports the exit and the start's failure stops it.
       if (pod.state !== 'running') return;
@@ -1009,11 +1017,15 @@ export class PodManager {
     });
     await new Promise<void>((resolve, reject) => {
       let buf = '';
+      let settled = false;
       const halt = pod.halt.signal;
       const settle = (err: Error | null) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         init.stdout.off('data', onData);
         init.off('exit', onExit);
+        init.off('error', onError);
         halt.removeEventListener('abort', onHalt);
         init.stdout.resume();
         if (err) reject(err);
@@ -1030,10 +1042,12 @@ export class PodManager {
         settle(buf.startsWith('{"ready":true}') ? null : new Error(`the pod said ${buf.slice(0, 200)}`));
       };
       const onExit = (code: number | null) => settle(new Error(`pod-init exited (${code})`));
+      const onError = (err: Error) => settle(new Error(`pod-init couldn’t start (${err.message})`));
       // A stop while `pod-init` comes up ends the wait at once: the stop then ends it and its sandbox.
       const onHalt = () => settle(new Error('the pod stopped while it started'));
       init.stdout.on('data', onData);
       init.once('exit', onExit);
+      init.once('error', onError);
       if (halt.aborted) onHalt();
       else halt.addEventListener('abort', onHalt, { once: true });
     });

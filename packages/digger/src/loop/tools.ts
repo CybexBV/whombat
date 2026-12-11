@@ -792,6 +792,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
           input,
           inputDigest,
           ...(tool.writeLabel ? { label: tool.writeLabel } : {}),
+          ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
           attempt,
         });
       }

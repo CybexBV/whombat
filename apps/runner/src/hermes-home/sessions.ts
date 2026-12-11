@@ -184,11 +184,26 @@ export class SessionDeleter {
     dispatches?: Readonly<Record<string, readonly string[]>>,
   ): Promise<number> {
     const unique = [...new Set(ids)];
+    // Capture dispatch ids from any on-disk Digger session log before `forgetSession` removes the file, so the
+    // queued delete pass never loses track of per-dispatch write journals.
+    const logDispatches = new Map<string, string[]>();
+    const sessionsDir = join(this.ctx.profileDir(home), 'digger', 'sessions');
+    for (const id of unique) {
+      if (!isDiggerSessionId(id)) continue;
+      const bare = id.slice(DIGGER_SESSION_PREFIX.length);
+      if (!SAFE_FILE_ID.test(bare)) continue;
+      try {
+        const fromLog = await dispatchesInSessionLog(join(sessionsDir, `${bare}.jsonl`));
+        if (fromLog.length > 0) logDispatches.set(id, fromLog);
+      } catch {
+        // Best-effort snapshot; `deleteDiggerOne` still reads the log under lock if it remains on disk.
+      }
+    }
     const added = await this.update(home, (list) => {
       const byId = new Map(list.map((p) => [p.id, p]));
       let fresh = 0;
       for (const id of unique) {
-        const extra = dispatches?.[id];
+        const extra = mergeDispatches(dispatches?.[id], logDispatches.get(id));
         const existing = byId.get(id);
         if (existing) {
           const merged = mergeDispatches(existing.dispatches, extra);
