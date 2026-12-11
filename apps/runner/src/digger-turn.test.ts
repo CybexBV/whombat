@@ -8,6 +8,8 @@
  * - Session planning and preflight keep `digger:` and `hermes:` sessions strictly separated by engine.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -426,5 +428,245 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
       id: 'owner-only',
       messages: ['private'],
     });
+  }, 30_000);
+
+  it('claims and runs real local HTTP provider turns on Digger alone when Hermes is missing (pod + outsider isolation)', async () => {
+    const hermesRoot = join(root, 'hermes');
+    const missingHermesBin = join(root, 'no-such-hermes');
+    const outsideProfile = hermesFeedbackProfile(hermesRoot);
+    mkdirSync(join(hermesRoot, 'memories'), { recursive: true });
+    mkdirSync(join(hermesRoot, 'digger', 'sessions'), { recursive: true });
+    const ownerMemory = join(hermesRoot, 'memories', 'MEMORY.md');
+    writeFileSync(ownerMemory, 'owner secret memory\n');
+
+    // Real HTTP server handling both Whombat's /mcp endpoint and proxied OpenAI Chat Completions requests.
+    const modelRequests: { url: string; model: string }[] = [];
+    const httpServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        if ((req.url ?? '').startsWith('/mcp')) {
+          if (req.method !== 'POST') {
+            res.writeHead(405, { allow: 'POST' }).end();
+            return;
+          }
+          const rpc = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id?: unknown; method?: string };
+          if (rpc.method === 'notifications/initialized') {
+            res.writeHead(202).end();
+            return;
+          }
+          const result =
+            rpc.method === 'initialize'
+              ? {
+                  protocolVersion: '2024-11-05',
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'whombat', version: '1.0.0' },
+                }
+              : { tools: [] };
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id ?? null, result }));
+          return;
+        }
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model?: string };
+        modelRequests.push({ url: req.url ?? '', model: String(parsed.model ?? '') });
+        const reply =
+          modelRequests.length === 1
+            ? 'Answered over real local HTTP in pod without Hermes.'
+            : 'Answered outsider over real local HTTP without Hermes.';
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(
+          [
+            `data: ${JSON.stringify({ id: `chatcmpl_${modelRequests.length}`, choices: [{ index: 0, delta: { content: reply }, finish_reason: null }] })}`,
+            `data: ${JSON.stringify({ id: `chatcmpl_${modelRequests.length}`, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 6 } })}`,
+            'data: [DONE]',
+            '',
+          ].join('\n\n'),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+    const proxyPort = (httpServer.address() as AddressInfo).port;
+    const proxyUrl = `http://127.0.0.1:${proxyPort}`;
+    httpServer.on('connect', (_req, clientSocket, head) => {
+      const upstream = connect(proxyPort, '127.0.0.1', () => {
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head.length) upstream.write(head);
+        upstream.pipe(clientSocket);
+        clientSocket.pipe(upstream);
+      });
+      upstream.on('error', () => clientSocket.destroy());
+      clientSocket.on('error', () => upstream.destroy());
+    });
+
+    try {
+      const env: NodeJS.ProcessEnv = {
+        ...(await diggerEnv()),
+        HTTP_PROXY: proxyUrl,
+        http_proxy: proxyUrl,
+        NO_PROXY: '127.0.0.1,localhost,::1',
+        no_proxy: '127.0.0.1,localhost,::1',
+        NODE_USE_ENV_PROXY: '1',
+      };
+      // Real checkHermes against the nonexistent binary: Hermes is genuinely missing.
+      const registry = await createRegistry({
+        hermes: { bin: missingHermesBin, root: hermesRoot, settleMs: 0, env },
+        cliCheck: async () => ({ ok: false, kind: 'missing', reason: 'Claude Code isn’t installed.' }),
+        listModels: async () => null,
+      });
+      expect(registry.status?.().hermes).toMatchObject({ ready: false, problem: 'missing' });
+      expect(registry.status?.().digger).toMatchObject({ ready: true, problem: null });
+      expect(registry.hermesScripted?.()).toBe(false);
+      expect(registry.engines?.()).toEqual(['digger']);
+      expect(registry.claims()).toEqual(['local']);
+
+      // Preflight refuses Hermes dispatches and non-gateway codex dispatches while Hermes is missing.
+      expect(
+        preflight(
+          testContext({
+            dispatch: { ...testContext().dispatch, engine: 'hermes' },
+            agent: { ...testContext().agent, runtime: { provider: 'local' } },
+          }),
+          { registry },
+        ),
+      ).toEqual({ ok: false, error: 'No local provider on this runner' });
+      expect(
+        preflight(
+          testContext({
+            dispatch: { ...testContext().dispatch, engine: 'digger' },
+            agent: { ...testContext().agent, runtime: { provider: 'codex' } },
+          }),
+          { registry },
+        ),
+      ).toEqual({ ok: false, error: 'No codex provider on this runner (digger)' });
+
+      const tasks: SandboxTask[] = [];
+      const baseSandbox = unwalledSandbox();
+      const sandboxes = {
+        ...baseSandbox,
+        async open(task: SandboxTask): Promise<SandboxSession> {
+          tasks.push(task);
+          return baseSandbox.open({
+            ...task,
+            env: {
+              ...(task.env ?? {}),
+              HTTP_PROXY: proxyUrl,
+              http_proxy: proxyUrl,
+              NO_PROXY: '127.0.0.1,localhost,::1',
+              no_proxy: '127.0.0.1,localhost,::1',
+              NODE_USE_ENV_PROXY: '1',
+            },
+          });
+        },
+      };
+      pods = new PodManager({
+        sandboxes,
+        hermes: () => ({ gateway: ['gateway', 'run', '--quiet'], acp: ['acp'] }),
+        digger: () => resolveDiggerPodConfig(env),
+        stateDir: join(root, 'pods'),
+        hermesRoot,
+        roots: () => [join(root, 'workspaces')],
+        serverUrl: proxyUrl,
+        log: () => {},
+        lingerMs: 0,
+      });
+
+      const api = new QueueApi();
+      const mcp = new RecordingMcp();
+      const localModel = {
+        v: 1 as const,
+        baseUrl: 'http://10.100.0.10:11434/v1',
+        model: 'qwen-test',
+        defaultModel: 'qwen-test',
+        apiKey: null,
+      };
+      const personLocalCtx: DispatchContext = {
+        ...testContext({
+          dispatch: { ...testContext().dispatch, id: 'dsp_digger_local_pod', engine: 'digger' },
+          diggerStage: 'parity',
+          agent: { ...testContext().agent, runtime: { provider: 'local', model: 'qwen-test' } },
+          localModel,
+        }),
+        credential: null,
+      };
+      const outsideLocalCtx: DispatchContext = {
+        ...testContext({
+          dispatch: {
+            ...testContext().dispatch,
+            id: 'dsp_digger_local_outside',
+            trigger: 'automation',
+            engine: 'digger',
+          },
+          outside: true,
+          diggerStage: 'parity',
+          agent: { ...testContext().agent, runtime: { provider: 'local', model: 'qwen-test' } },
+          localModel,
+        }),
+        credential: null,
+      };
+
+      const outcomes = new Map<string, TurnOutcome>();
+      runner = new Runner({
+        api,
+        registry,
+        serverUrl: proxyUrl,
+        workspacesRoot: join(root, 'workspaces'),
+        host: {
+          home: root,
+          whombatHome: join(root, 'whombat'),
+          agentHome: join(root, 'agent-home'),
+          env,
+        },
+        managed: { ...testPolicy(), sandbox: sandboxes },
+        pods,
+        connectMcp: async () => mcp,
+        waitMs: 50,
+        heartbeatMs: 60_000,
+        progressMs: 60_000,
+        onTurn: (id, outcome) => {
+          outcomes.set(id, outcome);
+        },
+      });
+      runner.start();
+
+      // 1. Person's pod turn runs over real HTTP ChatCompletionsModelTransport with zero Hermes binary.
+      api.queue.push(personLocalCtx);
+      await vi.waitFor(() => expect(outcomes.has('dsp_digger_local_pod')).toBe(true), {
+        timeout: 20_000,
+        interval: 15,
+      });
+      const podOutcome = outcomes.get('dsp_digger_local_pod');
+      expect({ outcome: podOutcome?.outcome, error: podOutcome?.error }).toEqual({ outcome: 'done' });
+      expect(isDiggerSessionId(podOutcome?.providerSessionId)).toBe(true);
+      expect(api.claims[0]).toMatchObject({ providers: ['local'], engines: ['digger'] });
+      expect(mcp.posts[0]?.text).toContain('Answered over real local HTTP in pod without Hermes.');
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]?.path).toEqual([]);
+      expect(tasks[0]?.installs).not.toContain('/');
+      expect(tasks[0]?.denied).toEqual(
+        expect.arrayContaining([join(hermesRoot, 'locks'), join(hermesRoot, 'profiles')]),
+      );
+
+      // 2. Outsider turn runs in a separate task sandbox with only `_feedback`, never entering the person's pod.
+      api.queue.push(outsideLocalCtx);
+      await vi.waitFor(() => expect(outcomes.has('dsp_digger_local_outside')).toBe(true), {
+        timeout: 20_000,
+        interval: 15,
+      });
+      const outOutcome = outcomes.get('dsp_digger_local_outside');
+      expect({ outcome: outOutcome?.outcome, error: outOutcome?.error }).toEqual({ outcome: 'done' });
+      expect(isDiggerSessionId(outOutcome?.providerSessionId)).toBe(true);
+      expect(mcp.posts[1]?.text).toContain('Answered outsider over real local HTTP without Hermes.');
+      expect(tasks).toHaveLength(2);
+      expect(tasks[1]?.stateDirs).toEqual([outsideProfile]);
+      expect(tasks[1]?.stateDirs).not.toContain(hermesRoot);
+      expect(modelRequests).toHaveLength(2);
+      expect(
+        modelRequests.every((r) => r.url.endsWith('/v1/chat/completions') && r.model === 'qwen-test'),
+      ).toBe(true);
+      expect(readFileSync(ownerMemory, 'utf8')).toBe('owner secret memory\n');
+    } finally {
+      httpServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
   }, 30_000);
 });

@@ -164,15 +164,15 @@ export class Runner {
         if (capacityReason) this.log('info', 'capacity available; resuming queued work');
         capacityReason = '';
         const providers = this.options.registry.claims();
-        if (providers.length === 0) {
-          // Live mode with neither Claude Code nor Codex ready: nothing to claim until a re-check finds one.
+        const engines = this.options.registry.engines?.();
+        if (providers.length === 0 || (engines !== undefined && engines.length === 0)) {
+          // Neither engine ready, or no claimable provider: nothing to claim until a re-check finds one.
           await sleep(2_000, this.stopping.signal);
           continue;
         }
         // The server learns what this runner can run from its claims only, and a claim waits up to `waitMs`:
         // a re-check that changes the list ends this one (`reclaimIfChanged`), so a provider that just became
         // ready (a client the manager installed) is claimable at once, not after the wait (SUB-53).
-        const engines = this.options.registry.engines?.();
         if (beatFirst) beatFirst = !(await this.beat());
         claim = {
           key: claimKey(providers, engines),

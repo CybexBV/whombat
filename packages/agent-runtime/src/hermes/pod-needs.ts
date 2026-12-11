@@ -37,17 +37,21 @@ export async function personPodNeeds(
   const profile = hermesPersonProfile(options.root);
   await prepareHermesProfile(options.root, profile);
   const { env } = options;
-  const bin = realCommand(options.bin, env);
+  const hasHermes = Boolean(resolveCommand(options.bin, env.PATH));
+  const bin = hasHermes ? realCommand(options.bin, env) : '';
   const claude = resolveCommand(providerExecutable('claude', env), env.PATH)
     ? realCommand(providerExecutable('claude', env), env)
     : null;
   return {
     profile,
     bin,
-    installs: [...(claude ? commandInstall(claude, env.PATH) : []), ...hermesInstalls(bin)],
+    installs: [
+      ...(claude ? commandInstall(claude, env.PATH) : []),
+      ...(hasHermes ? hermesInstalls(bin) : []),
+    ],
     readable: [dirname(HERMES_MCP_BRIDGE)],
     denied: HERMES_PRIVATE_DIRS.map((d) => join(profile, d)),
-    path: [dirname(bin)],
+    path: hasHermes ? [dirname(bin)] : [],
     env: {
       HERMES_HOME: profile,
       ...(claude ? { CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND: claude } : {}),
