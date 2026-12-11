@@ -1,11 +1,13 @@
 /**
  * The phone's Account screen (docs/decisions/multi-box.md): what is the person's and not one box's, the same from a
  * Whombat's Settings and a home's: their email, Whombat Link's line (and on Android the account site for billing; an
- * iPhone shows no prices and no way to pay), your passkey where a Whombat is open to set it up over, and signing out.
+ * iPhone shows no prices and no way to pay), your passkey (over the open Whombat, or the home's own session inside a
+ * home's pages), and signing out.
  */
 import { accountPageWords, accountSiteUrl, homePlanLine, type LinkAccount } from '@whombat/client/managed';
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
+import { HomeAccountPasskeyCard } from '../homeBoxApp/AccountPasskeyPart';
 import { useI18n } from '../i18n';
 import { SettingsPage } from '../settings/SettingsPages';
 import { useSignOut } from '../settings/useSignOut';
@@ -80,7 +82,8 @@ export function AccountScreen() {
           ) : null}
         </Card>
       ) : null}
-      {managed ? <YourPasskeyCard /> : null}
+      {/* Over the open Whombat's session; inside a home's pages, over the home's own. */}
+      {managed ? <YourPasskeyCard /> : <HomeAccountPasskeyCard control={account.control} />}
       <Button label={words.signOut} variant="secondary" size="lg" busy={signOut.busy} onPress={signOut.ask} />
     </SettingsPage>
   );
