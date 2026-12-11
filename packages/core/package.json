@@ -30,7 +30,8 @@
     "./i18n": "./src/i18n/index.ts",
     "./i18n/locale": "./src/i18n/locale.ts",
     "./i18n/engine": "./src/i18n/engine.ts",
-    "./i18n/schema": "./src/i18n/schema.ts"
+    "./i18n/schema": "./src/i18n/schema.ts",
+    "./devices/victron": "./src/devices/victron.ts"
   },
   "files": [
     "dist"
@@ -136,6 +137,10 @@
       "./i18n/schema": {
         "types": "./dist/i18n/schema.d.ts",
         "default": "./dist/i18n/schema.js"
+      },
+      "./devices/victron": {
+        "types": "./dist/devices/victron.d.ts",
+        "default": "./dist/devices/victron.js"
       }
     }
   },

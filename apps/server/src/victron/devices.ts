@@ -4,6 +4,8 @@
  * (`system`, `settings`, `hub4`, `platform`) answer only at unit 100 and are never listed as devices.
  */
 
+import { VICTRON_GX_SYSTEM_UNIT } from '@whombat/core/devices/victron';
+
 export interface VictronKind {
   service: string;
   /** “Inverter/charger”, “Battery”. */
@@ -280,4 +282,4 @@ export function kindRank(service: string): number {
 }
 
 /** The unit id the GX answers its own services at (unit 0 is the same instance; many clients can't send 0). */
-export const GX_UNIT = 100;
+export const GX_UNIT = VICTRON_GX_SYSTEM_UNIT;
