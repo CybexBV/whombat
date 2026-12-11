@@ -28,7 +28,6 @@ export async function phoneHomeSignIn(
     identity: device.identity,
     endpointKey,
     openRoute: homeRouteOpener({
-      whombat: () => null,
       ...(device.webSocket && { webSocket: device.webSocket }),
       lang: () => locale,
     }),

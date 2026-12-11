@@ -14,8 +14,9 @@ import type { FigureName } from '@whombat/avatars/figures';
 import { threadRows } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { useChatRooms, useChatThreads, useHomeOverview, useHostInfo } from '@whombat/client/react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { useAllOn } from '../all/host';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { placeRoute, placeWords } from '../data/places';
@@ -56,7 +57,16 @@ const SETTING_ICONS: Record<SearchSetting['icon'], LucideIcon> = { ...PAGE_ICONS
 
 /** What this page is called in the “‹ …” of what it opens. */
 
-export function SearchScreen({ navigation, route }: Props) {
+/** Search: across the person's Whombats while All Whombats is on (`all/AllSearch.tsx`), else the open Whombat's. */
+export function SearchScreen(props: Props) {
+  if (useAllOn()) {
+    const { AllSearchScreen } = require('../all/AllSearch') as typeof import('../all/AllSearch');
+    return <AllSearchScreen {...props} />;
+  }
+  return <OneSearchScreen {...props} />;
+}
+
+function OneSearchScreen({ navigation, route }: Props) {
   const { rawLocale } = useI18n();
   const searchCopyHere = searchCopy(rawLocale);
 
@@ -165,7 +175,6 @@ export function SearchScreen({ navigation, route }: Props) {
           : view.kind === 'failed'
             ? searchCopyHere.failedStatus
             : '';
-  const field = textMetrics({ size: 16, family: 'sans', lineHeight: 1.3 });
 
   return (
     <Screen>
@@ -195,66 +204,14 @@ export function SearchScreen({ navigation, route }: Props) {
               {searchCopyHere.intro}
             </Text>
           </View>
-          <View
-            style={{
-              minHeight: 52,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              paddingLeft: 14,
-              paddingRight: 4,
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: theme.colors.line2,
-              backgroundColor: theme.colors.sf,
-            }}
-          >
-            <Search size={20} color={theme.colors.ink2} strokeWidth={1.75} />
-            <TextInput
-              ref={input}
-              value={query}
-              onChangeText={setQuery}
-              autoFocus={!route.params?.q}
-              placeholder={searchCopyHere.field}
-              accessibilityLabel={searchCopyHere.field}
-              placeholderTextColor={theme.colors.placeholder}
-              selectionColor={theme.colors.brand}
-              cursorColor={theme.colors.ink}
-              returnKeyType="search"
-              autoCorrect={false}
-              autoCapitalize="none"
-              style={{
-                flex: 1,
-                minHeight: SHELL_TARGET,
-                paddingVertical: 10,
-                color: theme.colors.ink,
-                fontFamily: field.fontFamily,
-                fontSize: field.fontSize,
-                includeFontPadding: false,
-              }}
-            />
-            {query ? (
-              <Touchable
-                onPress={() => {
-                  setQuery('');
-                  input.current?.focus();
-                }}
-                feedback="wash"
-                ringRadius={SHELL_TARGET / 2}
-                accessibilityRole="button"
-                accessibilityLabel={searchCopyHere.clear}
-                style={{
-                  width: SHELL_TARGET,
-                  height: SHELL_TARGET,
-                  borderRadius: SHELL_TARGET / 2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={18} color={theme.colors.ink2} strokeWidth={1.75} />
-              </Touchable>
-            ) : null}
-          </View>
+          <SearchField
+            ref={input}
+            value={query}
+            onChange={setQuery}
+            autoFocus={!route.params?.q}
+            label={searchCopyHere.field}
+            clearLabel={searchCopyHere.clear}
+          />
           <Text size={13} color={theme.colors.mut} accessibilityLiveRegion="polite">
             {status}
           </Text>
@@ -326,8 +283,97 @@ export function SearchScreen({ navigation, route }: Props) {
   );
 }
 
-/** A result, the whole row a button: its icon or logo, its name over its line, a chevron. */
-function ResultRow({ entry, first, onPress }: { entry: SearchEntry; first: boolean; onPress: () => void }) {
+/** Search's field: the magnifier, the words, and Clear while there are some. */
+export const SearchField = forwardRef<
+  TextInput,
+  { value: string; onChange: (text: string) => void; autoFocus: boolean; label: string; clearLabel: string }
+>(function SearchField({ value, onChange, autoFocus, label, clearLabel }, ref) {
+  const theme = useTheme();
+  const own = useRef<TextInput>(null);
+  useImperativeHandle(ref, () => own.current as TextInput);
+  const field = textMetrics({ size: 16, family: 'sans', lineHeight: 1.3 });
+  return (
+    <View
+      style={{
+        minHeight: 52,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingLeft: 14,
+        paddingRight: 4,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+        backgroundColor: theme.colors.sf,
+      }}
+    >
+      <Search size={20} color={theme.colors.ink2} strokeWidth={1.75} />
+      <TextInput
+        ref={own}
+        value={value}
+        onChangeText={onChange}
+        autoFocus={autoFocus}
+        placeholder={label}
+        accessibilityLabel={label}
+        placeholderTextColor={theme.colors.placeholder}
+        selectionColor={theme.colors.brand}
+        cursorColor={theme.colors.ink}
+        returnKeyType="search"
+        autoCorrect={false}
+        autoCapitalize="none"
+        style={{
+          flex: 1,
+          minHeight: SHELL_TARGET,
+          paddingVertical: 10,
+          color: theme.colors.ink,
+          fontFamily: field.fontFamily,
+          fontSize: field.fontSize,
+          includeFontPadding: false,
+        }}
+      />
+      {value ? (
+        <Touchable
+          onPress={() => {
+            onChange('');
+            own.current?.focus();
+          }}
+          feedback="wash"
+          ringRadius={SHELL_TARGET / 2}
+          accessibilityRole="button"
+          accessibilityLabel={clearLabel}
+          style={{
+            width: SHELL_TARGET,
+            height: SHELL_TARGET,
+            borderRadius: SHELL_TARGET / 2,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <X size={18} color={theme.colors.ink2} strokeWidth={1.75} />
+        </Touchable>
+      ) : null}
+    </View>
+  );
+});
+
+/**
+ * A result, the whole row a button: its icon or logo, its name over its line, a chevron. In All Whombats its Whombat
+ * (`tag`) comes under its line.
+ */
+export function ResultRow({
+  entry,
+  first,
+  onPress,
+  tag = null,
+  label,
+}: {
+  entry: SearchEntry;
+  first: boolean;
+  onPress: () => void;
+  tag?: ReactNode;
+  /** What a screen reader says, when it isn't the title and the line. */
+  label?: string;
+}) {
   const theme = useTheme();
   const Icon =
     entry.group === 'chats'
@@ -343,7 +389,7 @@ function ResultRow({ entry, first, onPress }: { entry: SearchEntry; first: boole
       feedback="wash"
       ringRadius={0}
       accessibilityRole="button"
-      accessibilityLabel={`${entry.title}, ${entry.line}`}
+      accessibilityLabel={label ?? `${entry.title}, ${entry.line}`}
       style={{
         minHeight: Math.max(60, SHELL_TARGET),
         flexDirection: 'row',
@@ -372,6 +418,7 @@ function ResultRow({ entry, first, onPress }: { entry: SearchEntry; first: boole
             {entry.line}
           </Text>
         ) : null}
+        {tag}
       </View>
       <ChevronRight size={16} color={theme.colors.mut} strokeWidth={1.75} />
     </Touchable>
@@ -382,7 +429,7 @@ function ResultRow({ entry, first, onPress }: { entry: SearchEntry; first: boole
  * The card of a state with no results: the magnifier (or Dusty searching under his paw, when nothing was found), a
  * title, a line and its buttons.
  */
-function StateCard({
+export function StateCard({
   title,
   body,
   icon = false,
@@ -429,7 +476,7 @@ function StateCard({
 }
 
 /** A small outlined button (a suggestion, Try again, Clear search), as tall as a target. */
-function SmallButton({ label, onPress }: { label: string; onPress: () => void }) {
+export function SmallButton({ label, onPress }: { label: string; onPress: () => void }) {
   const theme = useTheme();
   return (
     <Touchable

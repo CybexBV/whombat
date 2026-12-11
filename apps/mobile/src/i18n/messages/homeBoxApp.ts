@@ -7,7 +7,6 @@ import type { MessageValue } from '@whombat/core/i18n';
 export const HOME_BOX_APP_EN = {
   'homeBoxApp.inviteDone': 'This phone is now one of your ways into {home}.',
   'homeBoxApp.share': 'Share the link',
-  'homeBoxApp.version': 'Version',
   'homeBoxApp.key': 'Its key',
   'homeBoxApp.role': 'Your role',
 };
@@ -15,7 +14,6 @@ export const HOME_BOX_APP_EN = {
 export const HOME_BOX_APP_NL: Record<keyof typeof HOME_BOX_APP_EN, MessageValue> = {
   'homeBoxApp.inviteDone': 'Deze telefoon is nu een van je toegangen tot {home}.',
   'homeBoxApp.share': 'Link delen',
-  'homeBoxApp.version': 'Versie',
   'homeBoxApp.key': 'Zijn sleutel',
   'homeBoxApp.role': 'Je rol',
 };

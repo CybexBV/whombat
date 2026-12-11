@@ -22,6 +22,7 @@ vi.mock('../ui/headers', () => ({
 }));
 vi.mock('@react-navigation/native', () => ({ StackActions: { popTo: vi.fn() } }));
 vi.mock('../navigation/hooks', () => ({ openHref: vi.fn() }));
+vi.mock('../all/host', () => ({ useAllOn: () => false }));
 vi.mock('../settings/useSettingsFacts', () => ({ useSettingsPagesHere: () => ['notifications', 'look'] }));
 vi.mock('../ui/places', () => ({
   PlacesButton: () => null,

@@ -1,0 +1,16 @@
+/* A home's rows in All Whombats' Inbox (multi-box.md): the Inbox's own row, with a calm amber tile for what needs a look. */
+
+.row {
+  position: relative;
+}
+
+.warnTile {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+
+/* The house of a home's tag, in Home's wood tone as on its mark. */
+.house {
+  flex: none;
+  color: color-mix(in srgb, var(--room-wall) 72%, var(--ink));
+}

@@ -50,6 +50,32 @@ import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteH
 export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
 export type FakeHomePerson = (typeof FAKE_HOME_PEOPLE)[number];
 
+/** Named health scenarios for fixture mode and box health tests. */
+export const FAKE_HOME_HEALTH_PRESETS = ['fine', 'attention', 'paused', 'legacy'] as const;
+export type FakeHomeHealthPreset = (typeof FAKE_HOME_HEALTH_PRESETS)[number];
+
+export function isFakeHomeHealthPreset(value: unknown): value is FakeHomeHealthPreset {
+  return typeof value === 'string' && (FAKE_HOME_HEALTH_PRESETS as readonly string[]).includes(value);
+}
+
+/**
+ * Overrides what the fake Home box reports for health reads (`overview.health`, `overview.pause`, `joins`):
+ * - `fine`: all devices fine, control on, no joins waiting;
+ * - `attention`: 2 devices not responding and 1 person waiting to join;
+ * - `paused`: all devices fine, control paused by the owner, no joins waiting;
+ * - `legacy`: simulates Home API 2.7 (no `overview.health`), control on, no joins waiting.
+ */
+export type FakeHomeHealthOption =
+  | FakeHomeHealthPreset
+  | {
+      /** Override `overview.health` counts; `null` simulates a Home box below Home API 2.8 (no `health` field). */
+      devices?: { notResponding: number; batteryLow: number } | null;
+      /** Start with control paused, or specify exact `since`/`by` values. */
+      paused?: boolean | { since: string | null; by: string | null };
+      /** Number of people waiting to join (0–4). */
+      joinsWaiting?: number;
+    };
+
 /** The letters the made-up Home box shows, for joining it in the demo. */
 export const FAKE_HOME_LETTERS = 'KXQMTR';
 /** The made-up Home box's own address while its own Link is on. */
@@ -59,7 +85,7 @@ export interface FakeHomeAppOptions {
   /** Whose app this is. */
   as?: FakeHomePerson;
   now?: () => Date;
-  /** The Whombat the made-up session goes through: its device in the pool, and its name. */
+  /** The person's Whombat the move from Home Assistant names (its device in the pool, and its name). */
   via?: { device: string; name: string };
   /**
    * Where the move from Home Assistant starts (Home API 2.4). Without it the move hasn't started and the Home box keeps
@@ -68,6 +94,8 @@ export interface FakeHomeAppOptions {
   migration?: FakeMigrationScenario;
   /** `none`: a home with no energy meter, for the Energy tab's calm page (Home API 2.8). */
   energy?: 'some' | 'none';
+  /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
+  health?: FakeHomeHealthOption;
 }
 
 export interface FakeHomeApp {
@@ -104,20 +132,76 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+interface ResolvedHomeHealthOverride {
+  devices?: { notResponding: number; batteryLow: number } | null;
+  paused?: boolean | { since: string | null; by: string | null };
+  joinsWaiting?: number;
+  legacyApi?: boolean;
+}
+
+function resolveHealthOption(option: FakeHomeHealthOption | undefined): ResolvedHomeHealthOverride | null {
+  if (!option) return null;
+  if (typeof option === 'object') {
+    return {
+      ...(option.devices !== undefined && { devices: option.devices }),
+      ...(option.paused !== undefined && { paused: option.paused }),
+      ...(option.joinsWaiting !== undefined && { joinsWaiting: option.joinsWaiting }),
+      ...(option.devices === null && { legacyApi: true }),
+    };
+  }
+  switch (option) {
+    case 'fine':
+      return { devices: { notResponding: 0, batteryLow: 0 }, paused: false, joinsWaiting: 0 };
+    case 'attention':
+      return { devices: { notResponding: 2, batteryLow: 0 }, paused: false, joinsWaiting: 1 };
+    case 'paused':
+      return { devices: { notResponding: 0, batteryLow: 0 }, paused: true, joinsWaiting: 0 };
+    case 'legacy':
+      return { devices: null, paused: false, joinsWaiting: 0, legacyApi: true };
+  }
+}
+
+function initialJoins(base: readonly JoinRow[], count: number | undefined): JoinRow[] {
+  if (count === undefined) return clone(base as JoinRow[]);
+  const target = Math.max(0, Math.min(4, Math.floor(count)));
+  if (target === 0) return [];
+  const first = base[0];
+  if (!first) return [];
+  const rows: JoinRow[] = [clone(first)];
+  for (let i = 1; i < target; i++) {
+    rows.push({
+      ...clone(first),
+      join: `hj_fakejoin${String(i).padStart(8, 'a')}` as JoinRow['join'],
+      name: `Guest ${i + 1}`,
+    });
+  }
+  return rows;
+}
+
 /** A Home box shared by three people, from Home API 2's examples, seen by one of them. */
 export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp {
   const now = options.now ?? (() => new Date());
   const as = options.as ?? 'owner';
   const via = options.via ?? { device: 'fixture-whombat', name: 'Home Whombat' };
-  const home = createFakeHomeBox({ world: 'paired', now, owner: PEOPLE.mara.name });
+  const healthOverride = resolveHealthOption(options.health);
+  const startPaused = healthOverride?.paused === true || typeof healthOverride?.paused === 'object';
+  const home = createFakeHomeBox({
+    world: startPaused ? 'paused' : 'paired',
+    now,
+    owner: PEOPLE.mara.name,
+  });
   const energy = createFakeHomeEnergy({ now, meters: options.energy ?? 'some' });
+  const reportedApi = healthOverride?.legacyApi ? { major: 2, minor: 7 } : HOME_API;
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
   let people: PersonRow[] = clone(examplePeople);
   const maraYou = clone(CALL_EXAMPLES.me.output) as unknown as You;
   let invites: InviteRow[] = clone(CALL_EXAMPLES.invites.output.invites) as unknown as InviteRow[];
-  let joins: JoinRow[] = clone(CALL_EXAMPLES.joins.output.joins) as unknown as JoinRow[];
+  let joins: JoinRow[] = initialJoins(
+    CALL_EXAMPLES.joins.output.joins as unknown as JoinRow[],
+    healthOverride?.joinsWaiting,
+  );
   let ownLink = {
     on: false,
     state: 'off' as 'off' | 'connecting' | 'connected' | 'unreachable',
@@ -205,7 +289,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           you: { person: youPerson, name: you().name, role: role() },
           way: 'hw_fakeway',
           route: 'whombat',
-          api: HOME_API,
+          api: reportedApi,
         }
       : { state: 'closed', why: 'unreachable' };
   const emit = (message: HomeLiveMessage) => {
@@ -256,6 +340,33 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     read: async (call, input) =>
       ((await home.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
   });
+  const decorateHealth = (call: string, output: unknown): unknown => {
+    const decorated = health.decorate(call, output);
+    if (call !== 'overview' || !healthOverride || !decorated || typeof decorated !== 'object') {
+      return decorated;
+    }
+    const overview = { ...(decorated as Record<string, unknown>) };
+    if (healthOverride.devices === null) {
+      delete overview.health;
+    } else if (healthOverride.devices) {
+      const total = typeof overview.devices === 'number' ? overview.devices : 0;
+      const { notResponding, batteryLow } = healthOverride.devices;
+      overview.health = {
+        ok: Math.max(0, total - notResponding - batteryLow),
+        notResponding,
+        batteryLow,
+        unknown: 0,
+      };
+    }
+    if (typeof healthOverride.paused === 'object') {
+      overview.pause = {
+        paused: true,
+        since: healthOverride.paused.since,
+        by: healthOverride.paused.by,
+      };
+    }
+    return overview;
+  };
   // Zigbee, Hue, Matter and voice assistants (2.8) on the made-up home, its joined devices arriving over time.
   const deviceSetup = home.homeState ? createFakeDeviceSetup({ home: home.homeState, now, emit }) : null;
   const rules: FakeHomeRules = createFakeHomeRules({
@@ -592,7 +703,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const out = await moved;
         if (!out.ok) refuse(out.error);
         // Its overview carries the devices' health too (2.8).
-        return health.decorate(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
+        return decorateHealth(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
       }
       const quickly = quick.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         person: youPerson,
@@ -619,7 +730,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       const answer = body as { ok: boolean; output?: unknown; error?: HomeError };
       if (!answer.ok) refuse(answer.error as HomeError);
       // From 2.8 each device says how it is.
-      answer.output = health.decorate(call, answer.output);
+      answer.output = decorateHealth(call, answer.output);
       // From 2.8 energy has periods and sources, and history reaches a week, a month or a year.
       const asked = (parsed.data ?? {}) as Record<string, unknown>;
       if (call === 'energy') return energy.energy(answer.output, asked) as HomeCallOutput<N>;
@@ -663,9 +774,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       return {
         phase: 'open',
         you: st.you,
-        route: 'whombat',
+        route: 'own_link',
         api: st.api,
-        reach: { route: 'whombat', device: via.device },
+        reach: { route: 'own_link', host: FAKE_HOME_OWN_HOST },
       };
     if (st.state === 'closed') {
       const removed = !people.some((p) => p.person === youPerson);
@@ -720,7 +831,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       fingerprint: HOME_BOX.fingerprint,
       name: HOME_BOX.name,
       version: HOME_BOX.version,
-      api: HOME_API,
+      api: reportedApi,
       link: {
         state: reachable ? 'connected' : 'unreachable',
         since: iso(new Date(now().getTime() - 3_600_000)),
@@ -735,28 +846,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     box: HOME_BOX.key,
     connection,
     session,
-    entry: () => {
-      const l = linked();
-      return {
-        kind: 'homebox',
-        box: HOME_BOX.key,
-        fingerprint: HOME_BOX.fingerprint,
-        name: HOME_BOX.name,
-        state: 'ready',
-        until: null,
-        you: l.state === 'linked' ? l.you : null,
-        via: [
-          {
-            device: via.device,
-            name: via.name,
-            link: reachable ? 'connected' : 'unreachable',
-            since: l.state === 'linked' ? l.link.since : null,
-            jobs: l.state === 'linked' ? l.jobs : [],
-          },
-        ],
-        reach: reachable ? [{ route: 'whombat', device: via.device }] : [],
-      };
-    },
+    entry: () => ({
+      kind: 'homebox',
+      box: HOME_BOX.key,
+      fingerprint: HOME_BOX.fingerprint,
+      name: HOME_BOX.name,
+      state: 'ready',
+      until: null,
+      reach: reachable ? [{ route: 'own_link', host: FAKE_HOME_OWN_HOST }] : [],
+    }),
     linked,
     home,
     rules,

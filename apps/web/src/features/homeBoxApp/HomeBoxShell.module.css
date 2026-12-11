@@ -130,3 +130,8 @@
   color: var(--ink);
   text-decoration: none;
 }
+
+/* The menu's languages: English · Nederlands, two equal parts on the theme's soft track. */
+.language {
+  grid-template-columns: repeat(2, 1fr);
+}

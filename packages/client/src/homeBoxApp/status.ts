@@ -10,7 +10,7 @@ import { fillWords, homeBoxAppWords } from './words';
 
 /** The Home box as the Home screens read `box.status`. */
 export function homeBoxStatus(
-  entry: Pick<HomeBoxEntry, 'box' | 'fingerprint' | 'you' | 'name'>,
+  entry: Pick<HomeBoxEntry, 'box' | 'fingerprint' | 'name'>,
   state: HomeConnectionState,
   options: { openedAt: string | null; version?: string | null; now?: () => Date } = { openedAt: null },
 ): BoxStatus {
@@ -21,7 +21,7 @@ export function homeBoxStatus(
     : state.phase === 'closed'
       ? state.since
       : (options.openedAt ?? now().toISOString());
-  const you = state.phase === 'open' ? state.you : entry.you;
+  const you = state.phase === 'open' ? state.you : null;
   return {
     paired: true,
     homeBox: {
@@ -59,16 +59,15 @@ export interface HomeConnectionView {
 }
 
 /**
- * The connection in a line: connecting, through which Whombat, can't reach it (and trying again), or why the Home box
- * turned the person away. `viaName` names a Whombat of the person's by its device.
+ * The connection in a line: connecting, which way it came, can't reach it (and trying again), or why the Home box
+ * turned the person away.
  */
 export function homeConnectionView(
   state: HomeConnectionState,
   input: {
     home: string;
-    viaName: (device: string) => string | null;
     hadOpen: boolean;
-    /** How many ways the app has to try now: none means none of the person's Whombats reaches it. */
+    /** How many ways the app has to try now: none means neither the home network nor its own Link reaches it. */
     ways: number;
     /** The app it runs in, so it names the device: this phone, or this browser. */
     app: 'phone' | 'web';
@@ -89,13 +88,7 @@ export function homeConnectionView(
     case 'open': {
       const reach = state.reach;
       const line =
-        reach?.route === 'whombat'
-          ? fillWords(w.throughWhombat, { whombat: input.viaName(reach.device) ?? home })
-          : reach?.route === 'home_network'
-            ? w.homeNetwork
-            : reach?.route === 'own_link'
-              ? w.ownLink
-              : '';
+        reach?.route === 'home_network' ? w.homeNetwork : reach?.route === 'own_link' ? w.ownLink : '';
       return { tone: 'ok', line, retry: false, readable: true, ...BELONGS };
     }
     case 'refused': {

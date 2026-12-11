@@ -35,6 +35,7 @@ import { useWebI18n } from '../i18n/provider';
 import { type ConnectTarget, type ManagedEnvironment, WEB_CLIENT } from './connect';
 import type { HostedOpenIntent } from './HostedDirectEnroll';
 import { browserLabel, type EndpointKey } from './keys';
+import { webStartPath } from './lastBox';
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
 import { PERSONAL_LIST } from './personalPasskey';
@@ -314,11 +315,11 @@ export function WebPersonalResultScreen({
     <AuthLayout kicker={COPY.signIn.kicker} title={title} sub={sub} tip={COPY.signIn.tip}>
       <ul className={styles.card} data-testid="personal-passkey-results">
         {result.outcomes.map((o) => {
+          // A home that didn't answer is named as a home, never by its address.
           const name =
             (o.kind === 'open' && o.homeBox ? o.homeName : null) ||
             nameOf(o.appliance) ||
-            o.host ||
-            w.unnamedWhombat;
+            (o.homeBox ? w.unnamedHome : o.host || w.unnamedWhombat);
           const text = outcomeStatusText(o, locale);
           const canSignInDirectly = o.kind !== 'open' && o.needsBoxTouch && o.host && onSignInBox;
           return (
@@ -405,7 +406,7 @@ export function renderPersonalResult({
         openedCount > 0
           ? () => {
               onClear();
-              navigate(openedCount >= 2 ? '/all' : '/');
+              navigate(webStartPath(registry));
             }
           : null
       }

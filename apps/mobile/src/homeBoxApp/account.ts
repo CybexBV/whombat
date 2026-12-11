@@ -6,7 +6,7 @@
  */
 import { homeSince } from '@whombat/client/home-box';
 import { fillWords, homeBoxAppWords, type OwnLinkRead } from '@whombat/client/home-box-app';
-import type { ControlApi, LinkLookup } from '@whombat/client/managed';
+import type { ControlApi, LinkAccount, LinkLookup } from '@whombat/client/managed';
 import { createContext, useContext, useMemo } from 'react';
 import { useManaged } from '../managed/context';
 
@@ -15,18 +15,21 @@ export interface HomeAccount {
   lookup(code: string): Promise<LinkLookup>;
   /** Adds the code's box to the account's Link (`link.confirm`), with the terms the person ticked. */
   confirm(code: string, terms?: { version: string }): Promise<unknown>;
+  /** The account's Link plan and control's offer, to say what one more box adds; absent on an older control. */
+  plan?(): Promise<Pick<LinkAccount, 'plan' | 'offer'>>;
 }
 
 export const HomeAccountContext = createContext<HomeAccount | null>(null);
 
 /** The account's calls from control's, or null where this control can't look up or confirm a code. */
 export function homeAccountOf(
-  control: Pick<ControlApi, 'linkLookup' | 'linkConfirm'> | null | undefined,
+  control: Pick<ControlApi, 'linkLookup' | 'linkConfirm' | 'linkAccount'> | null | undefined,
 ): HomeAccount | null {
   const lookup = control?.linkLookup?.bind(control);
   const confirm = control?.linkConfirm?.bind(control);
+  const plan = control?.linkAccount?.bind(control);
   if (!lookup || !confirm) return null;
-  return { lookup, confirm: (code, terms) => confirm(code, terms) };
+  return { lookup, confirm: (code, terms) => confirm(code, terms), ...(plan && { plan }) };
 }
 
 /** The person's account here: the one the Home-only pages were given, else the open Whombat's. */

@@ -17,8 +17,10 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeOwnLink, useHomeOwnLinkSet } from '@whombat/client/home-box-app/react';
 import {
+  type LinkAccount,
   type LinkLookup,
   linkAccountErrorText,
+  linkAddBoxLine,
   SUBSCRIPTION_TERMS_VERSION,
   whombatLinkText,
 } from '@whombat/client/managed';
@@ -237,8 +239,9 @@ export function OwnLinkOffer({
 
 /**
  * The code that adds the Home box's own Link to the person's Whombat account, as its screen shows it; with an account,
- * “Add to my account” confirms it there (the Subscription Terms ticked first when the account asks for them), and the
- * part asks the Home box again until its Link connects.
+ * “Add to my account” confirms it there (the Subscription Terms ticked first when the account asks for them, and what
+ * one more box adds to the price said first, as the account site's Add does), and the part asks the Home box again
+ * until its Link connects. Only where the phone may sell Link: elsewhere `account` is null.
  */
 function PendingCode({
   code,
@@ -255,6 +258,7 @@ function PendingCode({
   const { rawLocale } = useI18n();
   const w = homeBoxAppWords(rawLocale).standalone.phone;
   const [lookup, setLookup] = useState<LinkLookup | null>(null);
+  const [plan, setPlan] = useState<Pick<LinkAccount, 'plan' | 'offer'> | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState(false);
@@ -268,6 +272,11 @@ function PendingCode({
       (found) => live && setLookup(found),
       (e: unknown) => live && setProblem(linkAccountErrorText(e, rawLocale)),
     );
+    // The plan only adds the price line: without it the code is still added.
+    account.plan?.().then(
+      (got) => live && setPlan(got),
+      () => {},
+    );
     return () => {
       live = false;
     };
@@ -280,6 +289,7 @@ function PendingCode({
     return () => clearInterval(timer);
   }, [added, again]);
   const askTerms = lookup !== null && !lookup.linked && lookup.termsVersion !== undefined;
+  const extra = lookup && !lookup.linked ? linkAddBoxLine(lookup, plan?.plan, plan?.offer, rawLocale) : null;
   const add = async () => {
     if (!account || !lookup) return;
     setBusy(true);
@@ -328,6 +338,11 @@ function PendingCode({
           {lookup?.trial ? (
             <Text size={13} lh={1.4} color={theme.colors.mut}>
               {w.trial}
+            </Text>
+          ) : null}
+          {extra ? (
+            <Text size={13} lh={1.4} color={theme.colors.mut} testID="homebox-own-link-extra">
+              {extra}
             </Text>
           ) : null}
           {askTerms ? <SubscriptionTermsCheck checked={agreed} onChange={setAgreed} /> : null}

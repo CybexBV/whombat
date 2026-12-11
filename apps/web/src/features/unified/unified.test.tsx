@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRegistry, type KnownAppliance } from '@whombat/client/managed';
-import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import { type WhombatPoolSnapshot, whyMultipleWhombats } from '@whombat/client/unified';
 import { describe, expect, it, vi } from 'vitest';
 import { UnifiedSwitcher } from '../../app/shell/WhombatSwitcher';
 import { WebI18nProvider } from '../../i18n/provider';
@@ -60,7 +60,7 @@ describe('Unified web shell components', () => {
     const unified = makeSwitch(boxes);
     render(
       <WebI18nProvider>
-        <UnifiedSwitcher unified={unified} current="home" burrowName="Home" />
+        <UnifiedSwitcher unified={unified} place={{ kind: 'whombat', device: 'home' }} burrowName="Home" />
       </WebI18nProvider>,
     );
     // What waits in the other Whombats, beside the open one's name.
@@ -94,7 +94,11 @@ describe('Unified web shell components', () => {
     ];
     render(
       <WebI18nProvider>
-        <UnifiedSwitcher unified={makeSwitch(boxes)} current="home" burrowName="Home" />
+        <UnifiedSwitcher
+          unified={makeSwitch(boxes)}
+          place={{ kind: 'whombat', device: 'home' }}
+          burrowName="Home"
+        />
       </WebI18nProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: /^Home\. Your Whombats\./ }));
@@ -117,13 +121,59 @@ describe('Unified web shell components', () => {
     ];
     render(
       <WebI18nProvider>
-        <UnifiedSwitcher unified={makeSwitch(boxes)} current={null} />
+        <UnifiedSwitcher unified={makeSwitch(boxes)} place={{ kind: 'all' }} />
       </WebI18nProvider>,
     );
     const button = screen.getByRole('button', { name: /^All Whombats\. Your Whombats\.$/ });
     expect(button.querySelector('[data-whombat-elsewhere]')).toBeNull();
     fireEvent.click(button);
     expect(screen.getByRole('button', { name: /^All Whombats/, current: true })).toBeTruthy();
+  });
+
+  it('in a home, ticks no Whombat and counts what waits on every one of them', () => {
+    const boxes = [
+      makeBox('home', { name: 'Home', waitingCount: 1 }),
+      makeBox('support', { name: 'Support', waitingCount: 2 }),
+    ];
+    const unified = makeSwitch(boxes);
+    render(
+      <WebI18nProvider>
+        <UnifiedSwitcher
+          unified={unified}
+          place={{ kind: 'home', box: 'hbx_linden' }}
+          burrowName="Linden Lane"
+          under="home"
+        />
+      </WebI18nProvider>,
+    );
+    const button = screen.getByRole('button', { name: /^Linden Lane\./ });
+    expect(button.querySelector('[data-whombat-elsewhere]')?.textContent).toBe('3');
+    fireEvent.click(button);
+    const list = screen.getByRole('list', { name: 'Your Whombats' });
+    expect(within(list).queryAllByRole('button', { current: true })).toHaveLength(0);
+    fireEvent.click(list.querySelector('[data-whombat="home"]') as HTMLElement);
+    expect(unified.open).toHaveBeenCalledWith('home', '/');
+  });
+
+  it('says once, under the name, where to switch between Whombats', () => {
+    window.localStorage.removeItem('whombat:switch-hint-seen');
+    const boxes = [makeBox('home', { name: 'Home' }), makeBox('support', { name: 'Support' })];
+    const { unmount } = render(
+      <WebI18nProvider>
+        <UnifiedSwitcher unified={makeSwitch(boxes)} place={{ kind: 'all' }} />
+      </WebI18nProvider>,
+    );
+    const hint = document.querySelector('[data-switch-hint]') as HTMLElement;
+    expect(hint).toBeTruthy();
+    fireEvent.click(within(hint).getByRole('button'));
+    expect(document.querySelector('[data-switch-hint]')).toBeNull();
+    unmount();
+    render(
+      <WebI18nProvider>
+        <UnifiedSwitcher unified={makeSwitch(boxes)} place={{ kind: 'all' }} />
+      </WebI18nProvider>,
+    );
+    expect(document.querySelector('[data-switch-hint]')).toBeNull();
   });
 
   it('renders PurposePicker, WhyMultipleWhombats, PurposePromptBanner, SplitNudgeBanner, and BoxAppHandoffBanner', async () => {
@@ -140,7 +190,7 @@ describe('Unified web shell components', () => {
     fireEvent.click(screen.getByRole('button', { name: /Helpdesk/i }));
     expect(onChange).toHaveBeenCalledWith({ purpose: 'helpdesk', accent: 'amber' });
 
-    expect(screen.getByText(/Why run separate Whombats/i)).toBeTruthy();
+    expect(screen.getByText(whyMultipleWhombats('en').title)).toBeTruthy();
     expect(screen.getByText(/Consider a separate Helpdesk Whombat/i)).toBeTruthy();
 
     const appLink = screen.getByRole('link', { name: /Open in app\.whombat\.com/i });

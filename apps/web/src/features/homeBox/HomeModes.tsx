@@ -48,7 +48,7 @@ export function HomeModes({ here, o }: { here: HomeBoxHere; o: HomeViewOptions }
   const modes = homeModesSpoken(api);
   const presence = homePresenceSpoken(api);
   if (!modes && !presence) return null;
-  const person = here.state.phase === 'open' ? here.state.you.person : (here.entry.you?.person ?? null);
+  const person = here.state.phase === 'open' ? here.state.you.person : null;
   return (
     <div className={styles.two} data-home-modes="">
       {modes ? <ModeCard here={here} o={o} person={person} /> : null}

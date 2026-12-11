@@ -2,9 +2,8 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Whombat Home 2 in the apps (docs/decisions/home.md): a Home box as a box of its own. Its rows in the name menu and All
- * Whombats, Add a box, joining a Home box by its letters or an invite, the person's own session with it, the People
- * page, and the Home boxes a Whombat carries for its owner. The box is the Home box (“Home-box”); the place inside it
- * keeps Home's own words (`homeBox.ts`).
+ * Whombats, Add a box, joining a Home box by its letters or an invite, the person's own session with it, and the People
+ * page. The box is the Home box (“Home-box”); the place inside it keeps Home's own words (`homeBox.ts`).
  */
 export const HOME_BOX_APP_WORDS = treeCatalogs(
   'homeBoxApp',
@@ -14,9 +13,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       kicker: 'YOUR HOMES',
       kind: 'Whombat Home',
       here: 'This home',
-      through: 'Through {whombat}',
+      online: 'Online',
+      connecting: 'Connecting…',
+      homeOnly: 'Only on your home network',
+      homeOnlyWeb: 'Only on your home network · Open it on your phone',
       waiting: 'Waiting for the owner’s yes',
       unreachable: 'Can’t reach it now',
+      unreachableSince: 'Can’t reach it · last seen {ago}',
+      lastSeen: 'Last seen {ago}',
+      countOne: '1 waiting for you',
+      countMany: '{count} waiting for you',
       spoken: '{name}, Whombat Home, {line}',
       add: 'Add a box',
     },
@@ -41,10 +47,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
     },
     join: {
       title: 'Add a Whombat Home',
-      through: 'Look through',
-      throughLine: '{whombat} looks for the Home box on its home network.',
       looking: 'Looking for the Home box…',
-      none: 'No Home box shows letters on {whombat}’s network. Is it on, and on the same network?',
       which: 'More than one Home box shows letters. Which one is it?',
       boxAt: 'Home box at {address}',
       hasOwner: 'Has an owner: they say yes after you join',
@@ -53,7 +56,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       letters: 'The six letters on its screen',
       yourName: 'Your name',
       yourNameHint: 'How the others on this Home box see you.',
-      note: 'The letters stay between you and the Home box: {whombat} only carries them, sealed.',
       submit: 'Join',
       busy: 'Joining…',
       lookAgain: 'Look again',
@@ -76,8 +78,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       inviteNoRoute:
         'None of your Whombats sees this Home box on its network. Use the invite at home, through a Whombat on the same network.',
       inviteDone: 'This browser is now one of your ways into {home}.',
-      needsWhombat: 'To add a Whombat Home here, first add a Whombat on the same home network.',
-      oldWhombat: '{whombat} needs an update before it can carry Whombat Home.',
       demoLetters: 'In the demo world the Home box shows {letters}.',
     },
     errors: {
@@ -130,7 +130,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
     },
     session: {
       connecting: 'Connecting to {home}…',
-      throughWhombat: 'Through {whombat}',
       homeNetwork: 'On your home network',
       ownLink: 'Through its own Link',
       unreachable: 'Can’t reach {home} now. Trying again…',
@@ -294,27 +293,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLinkFinish: 'Finish on the Home box’s screen: it shows where to add it to your Whombat account.',
       ownLinkFailed: 'Couldn’t switch its own Link. Try again.',
     },
-    whombat: {
-      title: 'Whombat Home',
-      lead: 'The Home boxes {whombat} carries for you.',
-      none: '{whombat} carries no Home box for you yet.',
-      add: 'Add a Whombat Home',
-      open: 'Open',
-      connected: 'Connected',
-      unreachable: 'Can’t reach it since {when}',
-      waiting: 'Waits for the owner’s yes until {time}',
-      does: 'Does: {jobs}',
-      unlink: 'Remove from {whombat}',
-      unlinkTitle: 'Remove {home} from {whombat}?',
-      unlinkLine:
-        '{whombat} stops carrying {home} for you. You stay on {home}, and so does everyone else. Its backups stay here until you delete them.',
-      unlinkConfirm: 'Remove',
-      cancel: 'Cancel',
-      ownersOnly: 'Each person links their own Whombat. Only the owner of {whombat} sees what it carries.',
-      update: '{whombat} needs an update before it can carry Whombat Home.',
-      loadError: 'Couldn’t read the Home boxes. Try again.',
-      retry: 'Try again',
-    },
     standalone: {
       phone: {
         addHome: 'Add a Whombat Home',
@@ -374,9 +352,16 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       kicker: 'JE HUIZEN',
       kind: 'Whombat Home',
       here: 'Dit huis',
-      through: 'Via {whombat}',
+      online: 'Online',
+      connecting: 'Verbinden…',
+      homeOnly: 'Alleen op je thuisnetwerk',
+      homeOnlyWeb: 'Alleen op je thuisnetwerk · Open het op je telefoon',
       waiting: 'Wacht op het ja van de eigenaar',
       unreachable: 'Nu niet bereikbaar',
+      unreachableSince: 'Niet bereikbaar · laatst gezien {ago}',
+      lastSeen: 'Laatst gezien {ago}',
+      countOne: '1 wacht op je',
+      countMany: '{count} wachten op je',
       spoken: '{name}, Whombat Home, {line}',
       add: 'Box toevoegen',
     },
@@ -401,10 +386,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
     },
     join: {
       title: 'Een Whombat Home toevoegen',
-      through: 'Zoeken via',
-      throughLine: '{whombat} zoekt de Home-box op zijn thuisnetwerk.',
       looking: 'Home-box zoeken…',
-      none: 'Geen Home-box toont letters op het netwerk van {whombat}. Staat hij aan, en op hetzelfde netwerk?',
       which: 'Meer dan één Home-box toont letters. Welke is het?',
       boxAt: 'Home-box op {address}',
       hasOwner: 'Heeft een eigenaar: die zegt ja nadat je meedoet',
@@ -413,7 +395,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       letters: 'De zes letters op het scherm',
       yourName: 'Je naam',
       yourNameHint: 'Zo zien de anderen op deze Home-box je.',
-      note: 'De letters blijven tussen jou en de Home-box: {whombat} geeft ze alleen verzegeld door.',
       submit: 'Meedoen',
       busy: 'Bezig…',
       lookAgain: 'Opnieuw zoeken',
@@ -437,9 +418,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       inviteNoRoute:
         'Geen van je Whombats ziet deze Home-box op zijn netwerk. Gebruik de uitnodiging thuis, via een Whombat op hetzelfde netwerk.',
       inviteDone: 'Deze browser is nu een van je toegangen tot {home}.',
-      needsWhombat:
-        'Voeg eerst een Whombat op hetzelfde thuisnetwerk toe om hier een Whombat Home toe te voegen.',
-      oldWhombat: '{whombat} heeft eerst een update nodig voordat hij Whombat Home kan doorgeven.',
       demoLetters: 'In de demowereld toont de Home-box {letters}.',
     },
     errors: {
@@ -492,7 +470,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
     },
     session: {
       connecting: 'Verbinden met {home}…',
-      throughWhombat: 'Via {whombat}',
       homeNetwork: 'Op je thuisnetwerk',
       ownLink: 'Via zijn eigen Link',
       unreachable: '{home} is nu niet bereikbaar. We proberen het opnieuw…',
@@ -661,28 +638,6 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
       ownLinkFinish:
         'Maak het af op het scherm van de Home-box: daar staat waar je hem aan je Whombat-account toevoegt.',
       ownLinkFailed: 'Kon zijn eigen Link niet omzetten. Probeer het opnieuw.',
-    },
-    whombat: {
-      title: 'Whombat Home',
-      lead: 'De Home-boxen die {whombat} voor je doorgeeft.',
-      none: '{whombat} geeft nog geen Home-box voor je door.',
-      add: 'Een Whombat Home toevoegen',
-      open: 'Openen',
-      connected: 'Verbonden',
-      unreachable: 'Niet bereikbaar sinds {when}',
-      waiting: 'Wacht tot {time} op het ja van de eigenaar',
-      does: 'Doet: {jobs}',
-      unlink: 'Van {whombat} halen',
-      unlinkTitle: '{home} van {whombat} halen?',
-      unlinkLine:
-        '{whombat} geeft {home} niet meer voor je door. Jij blijft op {home}, en iedereen anders ook. De back-ups blijven hier tot je ze verwijdert.',
-      unlinkConfirm: 'Weghalen',
-      cancel: 'Annuleren',
-      ownersOnly:
-        'Iedereen koppelt zijn eigen Whombat. Alleen de eigenaar van {whombat} ziet wat hij doorgeeft.',
-      update: '{whombat} heeft eerst een update nodig voordat hij Whombat Home kan doorgeven.',
-      loadError: 'Kon de Home-boxen niet lezen. Probeer het opnieuw.',
-      retry: 'Opnieuw proberen',
     },
     standalone: {
       phone: {

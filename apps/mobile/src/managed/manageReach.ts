@@ -2,10 +2,12 @@
  * Your Whombats' own connections on the phone (as the account site's manage page holds them): while the page shows it
  * holds one session to each Whombat this phone is let in to. That is how the page knows a Whombat is online (it only
  * says so while the connection is open), whether the person owns it (renaming and its purpose are the owner's), and
- * how it renames one: the box owns its name and passes it on to its screen and its account. The sessions rest while
+ * how it renames one: the box owns its name and passes it on to its screen and its account. Once open, each says how its
+ * backups and updates are, for the row's health line. The sessions rest while
  * the app is in the background, and every one closes when the page goes.
  */
 import { createClient, myRoleIn } from '@whombat/client';
+import { readWhombatHealth } from '@whombat/client/box-health';
 import type { KnownAppliance } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -80,6 +82,11 @@ export function useManageReach(input: {
               asked = false;
             },
           );
+        // Its backups and updates, once per session; a Whombat that can't say says nothing.
+        void readWhombatHealth(session, { deadlineMs: 8_000 }).then(
+          (health) => set(k.device, { health }),
+          () => {},
+        );
       });
       held.set(k.device, {
         session,

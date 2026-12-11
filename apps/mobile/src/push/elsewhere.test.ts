@@ -1,7 +1,14 @@
 import { type KnownAppliance, pushFromCode } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import type { ShadeNotification } from '../../modules/whombat-live';
-import { pickApplianceForPushTap, sentHere, totalWaiting, waitingElsewhere } from './elsewhere';
+import {
+  elsewhereCounts,
+  pickApplianceForPushTap,
+  pushNamesOf,
+  sentHere,
+  totalWaiting,
+  waitingElsewhere,
+} from './elsewhere';
 
 const HERE = 'hereHereHereHereHere01';
 const OFFICE = 'officeOfficeOfficeOff1';
@@ -67,5 +74,50 @@ describe('pickApplianceForPushTap', () => {
       (await pickApplianceForPushTap(registry, pushFromCode(token, 'box-c'), async () => token))?.device,
     ).toBe('box-a');
     expect((await pickApplianceForPushTap(registry, 'unknown-code', async () => null))?.device).toBe('box-a');
+  });
+});
+
+describe('what waits on each box, homes kept apart', () => {
+  const address = 'fcm-token-of-this-phone';
+  const code = (device: string) => pushFromCode(address, device);
+  const senders = [{ box: 'hbx_linden', device: 'wb-home-linden' }];
+  const shade = [
+    n('a', { from: code('dev_burrow') }),
+    n('b', { from: code('dev_office') }),
+    n('c', { from: code('wb-home-linden') }),
+    n('d', { from: code('wb-home-linden') }),
+  ];
+
+  it('puts a home’s notifications on the home’s row, not on a Whombat’s', () => {
+    const counts = elsewhereCounts({ address, shade, whombat: 'dev_burrow', senders });
+    expect(counts.of('dev_office')?.count).toBe(1);
+    expect(counts.ofHome('hbx_linden')?.count).toBe(2);
+    expect(counts.of('dev_burrow')).toBeNull();
+    expect(counts.total).toBe(3);
+    expect(counts.homes).toBe(2);
+  });
+
+  it('inside a home counts every Whombat, the one under its pages too, and not the home', () => {
+    const counts = elsewhereCounts({ address, shade, whombat: 'dev_burrow', home: 'hbx_linden', senders });
+    expect(counts.of('dev_burrow')?.count).toBe(1);
+    expect(counts.ofHome('hbx_linden')).toBeNull();
+    expect(counts.total).toBe(2);
+  });
+
+  it('with no box open (a home’s own pages) counts every box’s, for the app icon', () => {
+    expect(elsewhereCounts({ address, shade, whombat: null, senders }).total).toBe(4);
+  });
+
+  it('names each box for the phone’s notifications only with more than one box', () => {
+    const boxes = [
+      { device: 'dev_burrow', name: 'Burrow HQ' },
+      { device: 'wb-home-linden', name: 'Linden Lane' },
+    ];
+    expect(pushNamesOf(address, boxes)).toEqual({
+      [code('dev_burrow')]: 'Burrow HQ',
+      [code('wb-home-linden')]: 'Linden Lane',
+    });
+    expect(pushNamesOf(address, boxes.slice(0, 1))).toEqual({});
+    expect(pushNamesOf(null, boxes)).toEqual({});
   });
 });

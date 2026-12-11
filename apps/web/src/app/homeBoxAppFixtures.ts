@@ -6,13 +6,16 @@
  */
 
 import { HomeBoxV2Error, type WhombatHomeApi } from '@whombat/client/home-box/v2';
-import { joinCodeOf } from '@whombat/client/home-box-app';
+import { type HomeSeen, joinCodeOf } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
   type FakeHomeApp,
+  type FakeHomeHealthOption,
+  type FakeHomeHealthPreset,
   type FakeHomePerson,
   type FakeMigrationScenario,
   fakeWhombatHomeCall,
+  isFakeHomeHealthPreset,
   isFakeMigrationScenario,
   FAKE_HOME_KEYS as KEYS,
 } from '@whombat/client/home-box-app/fake';
@@ -30,6 +33,18 @@ export const HOME_MIGRATION_FIXTURE_KEY = 'whombat:fixture-home-migration';
 
 /** Where a reviewer picks a home without any energy meter (`none`) for the Energy tab's calm page. */
 export const HOME_ENERGY_FIXTURE_KEY = 'whombat:fixture-home-energy';
+
+/**
+ * Unified opt-in health scenario for fixture mode (`fine` or `attention`): `attention` gives the fixture Whombat a
+ * failing away copy and a waiting update, and the fixture Home box 2 devices not responding and 1 person waiting.
+ */
+export const BOX_HEALTH_FIXTURE_KEY = 'whombat:fixture-box-health';
+
+/**
+ * Home-only health scenario override for fixture mode (`fine`, `attention`, `paused`, `legacy`); falls back to
+ * `BOX_HEALTH_FIXTURE_KEY` when unset, or keeps the default fixture Home box unchanged when neither is set.
+ */
+export const HOME_HEALTH_FIXTURE_KEY = 'whombat:fixture-home-health';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -73,6 +88,28 @@ export function homeMigrationFixtureScenario(): FakeMigrationScenario {
   return isFakeMigrationScenario(stored) ? stored : 'not_started';
 }
 
+/** Health scenario override for the shared Home box in fixture mode, or undefined to keep the default fixture. */
+export function homeHealthFixture(): FakeHomeHealthPreset | undefined {
+  const env = import.meta.env as Record<string, string | undefined>;
+  if (isFakeHomeHealthPreset(env.VITE_FIXTURE_HOME_HEALTH)) return env.VITE_FIXTURE_HOME_HEALTH;
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_HEALTH_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  if (isFakeHomeHealthPreset(stored)) return stored;
+  const shared = env.VITE_FIXTURE_BOX_HEALTH;
+  if (shared === 'fine' || shared === 'attention') return shared;
+  let sharedStored: string | null = null;
+  try {
+    sharedStored = typeof localStorage === 'undefined' ? null : localStorage.getItem(BOX_HEALTH_FIXTURE_KEY);
+  } catch {
+    sharedStored = null;
+  }
+  return sharedStored === 'fine' || sharedStored === 'attention' ? sharedStored : undefined;
+}
+
 export interface FixtureHomeBoxHubOptions {
   as: FakeHomePerson;
   /** The fixture Whombat's name. */
@@ -84,25 +121,39 @@ export interface FixtureHomeBoxHubOptions {
   joinMs?: number;
   /** Where the move from Home Assistant stands; `HOME_MIGRATION_FIXTURE_KEY` by default. */
   migration?: FakeMigrationScenario;
+  /** Health scenario override; `HOME_HEALTH_FIXTURE_KEY` / `BOX_HEALTH_FIXTURE_KEY` by default. */
+  health?: FakeHomeHealthOption;
 }
 
 /** The shared Home box's hub in fixture mode, with the made-up standalone Home box. */
 export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub & { app: FakeHomeApp } {
   const now = options.now ?? (() => new Date());
+  const health = options.health ?? homeHealthFixture();
   const app = createFakeHomeApp({
     as: options.as,
     now,
     migration: options.migration ?? homeMigrationFixtureScenario(),
     energy: homeEnergyFixture(),
+    ...(health !== undefined && { health }),
   });
   const listeners = new Set<() => void>();
   let kept = true;
+  // A name given in its Settings or on Manage, as the browser's own list would keep it.
+  let named: string | null = null;
   let cache: { entries: ReturnType<HomeBoxHub['entries']> } | null = null;
   const changed = () => {
     cache = null;
     for (const l of [...listeners]) l();
   };
-  app.connection.subscribe(changed);
+  // What the name menu's home row says: the made-up home's session, as the browser's own sessions say it.
+  const seenListeners = new Set<() => void>();
+  let seen: HomeSeen | null = null;
+  let lastSeen: string | null = null;
+  app.connection.subscribe(() => {
+    seen = null;
+    changed();
+    for (const l of [...seenListeners]) l();
+  });
   const identity = { peerId: KEYS.maraBrowser };
   // The fixture Whombat, the person's own when they own the Home box: it reaches the made-up Home Assistant.
   const whombatApi: WhombatHomeApi = {
@@ -130,9 +181,25 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
       };
     },
     entries() {
-      if (!cache) cache = { entries: kept ? [app.entry()] : [] };
+      if (!cache) cache = { entries: kept ? [named ? { ...app.entry(), name: named } : app.entry()] : [] };
       return cache.entries;
     },
+    seen(box) {
+      if (!kept || box !== app.box) return null;
+      if (seen) return seen;
+      const st = app.connection.state();
+      if (st.phase === 'open') lastSeen = now().toISOString();
+      seen = { phase: st.phase, route: st.phase === 'open' ? (st.reach?.route ?? null) : null, lastSeen };
+      return seen;
+    },
+    subscribeSeen(listener) {
+      seenListeners.add(listener);
+      return () => {
+        seenListeners.delete(listener);
+      };
+    },
+    // The made-up home's session is open from the start: nothing to open for the menu.
+    look: () => {},
     connection: (box) => (kept && box === app.box ? app.connection : null),
     async inviteDirect() {
       await wait(options.joinMs ?? 600);
@@ -142,6 +209,12 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     joinCode: async () => joinCodeOf(identity as never),
     remember: () => {
       kept = true;
+      changed();
+    },
+    rename: (box, name) => {
+      const next = name.trim();
+      if (box !== app.box || !next || next === (named ?? app.entry().name)) return;
+      named = next;
       changed();
     },
     forget: () => {

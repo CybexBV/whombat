@@ -25,7 +25,7 @@ import {
   FAKE_HOME_OWN_HOST,
   type FakeHomePerson,
 } from '@whombat/client/home-box-app/fake';
-import { remoteHelpText, remoteHelpWords } from '@whombat/client/managed';
+import { accountPageWords, type ControlApi, remoteHelpText, remoteHelpWords } from '@whombat/client/managed';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
@@ -33,6 +33,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
 import { useI18n } from '../i18n';
+import { type PhoneFrame, PhoneFrameContext } from '../managed/phoneFrame';
 import { renderOnPhone } from '../test/render';
 import { HomeBoxAddPage } from './AddPage';
 import { type HomeDevice, HomeDeviceContext } from './device';
@@ -138,15 +139,10 @@ function hereFor(as: FakeHomePerson): HomeBoxHere {
   return {
     box: fake.box,
     entry,
-    linked: null,
     name,
     connection: fake.connection,
     state,
-    view: homeConnectionView(
-      state,
-      { home: name, viaName: () => HOME_WHOMBAT.name, hadOpen: true, ways: 1, app: 'phone' },
-      'en',
-    ),
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
     app,
     api: homeSessionApi({
       app,
@@ -154,7 +150,6 @@ function hereFor(as: FakeHomePerson): HomeBoxHere {
     }),
     role: as,
     powers: homePowers(as),
-    viaName: () => HOME_WHOMBAT.name,
     forget: () => {},
   };
 }
@@ -193,6 +188,31 @@ describe('Whombat Home on the phone', () => {
     pool.snapshots = [];
   });
 
+  it('shows what waits on a home beside its row, and the tick on the open one', async () => {
+    const base = {
+      name: 'Linden Lane',
+      state: 'ready' as const,
+      reachable: false,
+      reach: 'unknown' as const,
+      dot: 'off' as const,
+      opens: true,
+      line: 'Whombat Home',
+      label: 'Linden Lane, Whombat Home, 3 waiting for you',
+    };
+    const screen = await renderOnPhone(
+      <HomeBoxSwitchRows
+        rows={[
+          { ...base, box: 'hbx-one', here: false, waiting: 3 },
+          { ...base, box: 'hbx-two', here: true, waiting: 5 },
+        ]}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.texts()).toContain('3');
+    // The open home has its tick, not a count.
+    expect(screen.texts()).not.toContain('5');
+  });
+
   it('doesn’t open a Home box whose join waits for the owner’s yes', async () => {
     const waiting: HomeSwitchRow = {
       box: 'hbx-waiting',
@@ -205,7 +225,7 @@ describe('Whombat Home on the phone', () => {
       opens: false,
       line: W.menu.waiting,
       label: `Linden Lane, ${W.menu.waiting}`,
-      via: null,
+      waiting: 0,
     };
     const screen = await renderOnPhone(<HomeBoxSwitchRows rows={[waiting]} onOpen={() => {}} />);
     const row = screen.all('Pressable').find((n) => n.props.testID === 'homebox-hbx-waiting');
@@ -431,8 +451,15 @@ describe('Whombat Home on the phone', () => {
 
   it('lets a Home box’s owner choose Production or Beta updates; an admin reads which', async () => {
     const choice = homeBoxChannelChoice({ locale: 'en' });
+    // The updates' choice, not the theme's beside it in You.
     const radios = (screen: Awaited<ReturnType<typeof renderOnPhone>>) =>
-      screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'radio');
+      screen
+        .all('Pressable')
+        .filter(
+          (n) =>
+            n.props.accessibilityRole === 'radio' &&
+            ['Production', 'Beta'].includes(n.props.accessibilityLabel),
+        );
     const owner = await renderOnPhone(
       <InWhombat>
         <HomeBoxHereProvider value={hereFor('owner')}>
@@ -467,6 +494,36 @@ describe('Whombat Home on the phone', () => {
     await admin.settle();
     expect(radios(admin)).toHaveLength(0);
     expect(admin.texts().some((t) => t.startsWith('Production updates.'))).toBe(true);
+  });
+
+  it('keeps what is the person’s in a home’s Settings: the theme, their account and signing out', async () => {
+    const words = accountPageWords('en');
+    const settings = (frame: PhoneFrame) =>
+      renderOnPhone(
+        <PhoneFrameContext.Provider value={frame}>
+          <InWhombat>
+            <HomeBoxHereProvider value={hereFor('member')}>
+              <HomeBoxSettingsPage />
+            </HomeBoxHereProvider>
+          </InWhombat>
+        </PhoneFrameContext.Provider>,
+        { inner: createFixtureFetch() },
+      );
+    const signedIn = await settings({
+      account: { email: 'mara@example.com', control: {} as ControlApi, signOut: vi.fn() },
+      onSignIn: null,
+    });
+    await signedIn.settle();
+    expect(signedIn.texts()).toEqual(
+      expect.arrayContaining([words.screen.theme, words.screen.row, words.screen.signOut]),
+    );
+    await signedIn.unmount();
+    // Someone with only homes and no account here: signing in, never signing out.
+    const signedOut = await settings({ account: null, onSignIn: vi.fn() });
+    await signedOut.settle();
+    expect(signedOut.texts()).toContain(words.frame.signIn);
+    expect(signedOut.texts()).not.toContain(words.screen.signOut);
+    await signedOut.unmount();
   });
 
   it('uses an invite straight at the Home box’s own address when no Whombat sees it at home', async () => {

@@ -1,10 +1,13 @@
 /**
  * The managed fake world's Whombat Home box (docs/decisions/home.md): absent unless a journey picks a scenario, then
  * kept in `localStorage` beside the world's own record, so a reload keeps who joined. The Home box runs in the page
- * (`@whombat/client/home-box-app/fake-world-box`), the world's Whombats answer their own Home calls and carry its
- * tunnels (`…/fake-world-whombat`), and `window.__WHOMBAT_FAKE__.homeBox` drives it (`FakeWorldHomeControls`).
+ * (`@whombat/client/home-box-app/fake-world-box`) and answers at its own address while its own Link is on: the page's
+ * WebSockets to that host reach it here, so the apps open it as they open a real one. The world's Whombats still
+ * answer their own Home calls (`…/fake-world-whombat`), and `window.__WHOMBAT_FAKE__.homeBox` drives it
+ * (`FakeWorldHomeControls`).
  */
 import {
+  FAKE_WORLD_HOME_HOST,
   FAKE_WORLD_HOME_STORAGE_KEY,
   FakeWorldHome,
   type FakeWorldHomeControls,
@@ -20,7 +23,19 @@ import {
   type FakeWorldWhombatAsker,
 } from '@whombat/client/home-box-app/fake-world-whombat';
 import { deriveSeedKeypair, hexToBytes } from '@whombat/core/audit';
-import { fingerprint, peerIdFromEd25519PublicKey } from '@whombat/secure-channel';
+import {
+  type ByteStream,
+  fingerprint,
+  memoryByteStreamPair,
+  peerIdFromEd25519PublicKey,
+} from '@whombat/secure-channel';
+
+/** Its device id at Whombat's account service, which its Link code names (`linkCode(name, 'homebox')`). */
+export const FAKE_WORLD_HOME_DEVICE = 'dev_4C1DE7A5';
+/** The name its own address takes when the account service gives it one: `FAKE_WORLD_HOME_HOST`. */
+export const FAKE_WORLD_HOME_LABEL = FAKE_WORLD_HOME_HOST.split('.')[0] as string;
+/** The claim secret its screen shows while nobody claimed it (`https://<host>/c/<secret>`). */
+const CLAIM_SECRET = 'kxqmtr';
 
 /** Its key, the same on every load and in every journey, from a seed of the fake world's own. */
 const KEYPAIR = deriveSeedKeypair('linden-lane', 'whombat-fake-world-home');
@@ -41,6 +56,10 @@ export interface FakeWorldHomeHost {
   controls: FakeWorldHomeControls;
   /** A fake Whombat's answer to `homeBox.call`; null while there is no Home box, so the world answers as before. */
   call(asker: FakeWorldWhombatAsker, input: unknown): unknown | null;
+  /** Its own Link goes on, as when the account service adds its code; false while there is no Home box. */
+  linkOn(): boolean;
+  /** Its box on the account's Link as control lists it: with its claim link while nobody claimed it. */
+  linked<T extends { host: string | null; claimUrl?: string }>(box: T): T;
   /** The world starts over: no Home box from the next load. */
   reset(): void;
 }
@@ -90,6 +109,8 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
   };
   const current = () => box?.home() ?? load();
 
+  installOwnAddress(() => box);
+
   const controls: FakeWorldHomeControls = {
     scenario(name, scenarioOptions) {
       // This page's Home box stops keeping its record: the next load starts from the scenario.
@@ -115,7 +136,9 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
       // Out of reach: every tunnel ends as the Whombats lose it, then the Whombats say their links are down.
       if (!on) whombats.closeAll('unreachable');
       home.setReachable(on);
+      if (!on) ownAddressSockets.closeAll();
     },
+    invite: (input) => need().invite(input),
     goodDays: (n) => need().migration.goodDays(n),
     migration: () => box?.migration.migration() ?? null,
   };
@@ -123,9 +146,129 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
   return {
     controls,
     call: (asker, input) => (box ? whombats.call(asker, input) : null),
+    linkOn() {
+      box?.linkOn();
+      return box !== null;
+    },
+    linked(linked) {
+      const unclaimed = box !== null && box.home().people.length === 0;
+      return unclaimed && linked.host
+        ? { ...linked, claimUrl: `https://${linked.host}/c/${CLAIM_SECRET}` }
+        : linked;
+    },
     reset() {
       box?.stop();
       store(null);
     },
   };
+}
+
+/* Its own address ------------------------------------------------------------------------------------------------- */
+
+const OPEN = 1;
+const CLOSED = 3;
+
+/** The page's sockets to the Home box's own address that are open now, so taking it out of reach ends them. */
+const ownAddressSockets = {
+  open: new Set<FakeOwnAddressSocket>(),
+  closeAll() {
+    for (const socket of [...this.open]) socket.drop(1006);
+  },
+};
+
+/**
+ * A WebSocket to `wss://<FAKE_WORLD_HOME_HOST>/<channel>` that the Home box in the page answers: each message one chunk
+ * of the stream its channel reads, as a real Home box's own address carries them. It fails as a real one does when the
+ * Home box doesn't answer there (its own Link off, or out of reach).
+ */
+class FakeOwnAddressSocket extends EventTarget {
+  binaryType = 'arraybuffer';
+  readyState = 0;
+  readonly bufferedAmount = 0;
+  private end: ByteStream | null = null;
+
+  constructor(
+    readonly url: string,
+    reach: (channel: 'letters' | 'app', stream: ByteStream) => boolean,
+  ) {
+    super();
+    const channel = new URL(url).pathname.replace(/^\//, '');
+    setTimeout(() => {
+      const [mine, theirs] = memoryByteStreamPair();
+      if ((channel !== 'app' && channel !== 'letters') || !reach(channel, theirs)) {
+        this.readyState = CLOSED;
+        this.dispatchEvent(new Event('error'));
+        this.dispatchEvent(new CloseEvent('close', { code: 1006 }));
+        return;
+      }
+      this.end = mine;
+      this.readyState = OPEN;
+      ownAddressSockets.open.add(this);
+      this.dispatchEvent(new Event('open'));
+      void this.pump(mine);
+    }, 0);
+  }
+
+  private async pump(end: ByteStream) {
+    try {
+      for (;;) {
+        const chunk = await end.read();
+        if (chunk === null) return this.drop(1000);
+        const data = chunk.slice().buffer;
+        this.dispatchEvent(new MessageEvent('message', { data }));
+      }
+    } catch {
+      this.drop(1006);
+    }
+  }
+
+  send(data: Uint8Array<ArrayBuffer>) {
+    if (this.readyState !== OPEN || !this.end) throw new Error('WebSocket is not open');
+    this.end.write(new Uint8Array(data));
+  }
+
+  close(code = 1000) {
+    if (this.readyState === CLOSED) return;
+    void this.end?.close().catch(() => {});
+    this.drop(code);
+  }
+
+  /** Ends it from either side, once, as the browser says it. */
+  drop(code: number) {
+    if (this.readyState === CLOSED) return;
+    this.readyState = CLOSED;
+    ownAddressSockets.open.delete(this);
+    if (code !== 1000) this.end?.abort(new Error('Out of reach'));
+    this.dispatchEvent(new CloseEvent('close', { code }));
+  }
+}
+
+let installed = false;
+
+/**
+ * Makes the page's WebSockets to the Home box's own address reach the Home box in the page (any other address still
+ * gets the browser's own), so every part of the apps that opens a Home box at its own address works unchanged.
+ */
+function installOwnAddress(box: () => FakeWorldHomeBox | null): void {
+  if (installed || typeof globalThis.WebSocket !== 'function') return;
+  installed = true;
+  const Browser = globalThis.WebSocket;
+  const reach = (channel: 'letters' | 'app', stream: ByteStream) => {
+    const home = box();
+    if (!home?.answers()) return false;
+    home.accept(channel, stream, 'app', 'own_link');
+    return true;
+  };
+  const Fake = function (this: unknown, url: string | URL, protocols?: string | string[]) {
+    const href = String(url);
+    try {
+      if (new URL(href).host === FAKE_WORLD_HOME_HOST) return new FakeOwnAddressSocket(href, reach);
+    } catch {
+      // Not a URL the fake knows: the browser's own says so.
+    }
+    return new Browser(href, protocols);
+  } as unknown as typeof WebSocket;
+  Object.assign(Fake, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  Fake.prototype = Browser.prototype;
+  globalThis.WebSocket = Fake;
 }

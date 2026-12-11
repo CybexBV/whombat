@@ -6,7 +6,9 @@
  * of its own for a member (`YourPasskeySection`).
  */
 import {
+  accountPageWords,
   ago,
+  type ControlApi,
   classifyBoxPasskeys,
   isPersonalPasskey,
   passkeyErrorText,
@@ -18,11 +20,12 @@ import { type ApplianceSession, type PasskeysList, sessionOps } from '@whombat/c
 import { unifiedWords } from '@whombat/client/unified';
 import {
   HOSTED_APP_RP_ID,
+  type ProtocolVersion,
   personalPasskeyRpIdFor,
   protocolAtLeast,
   UNIFIED_APP_MINOR,
 } from '@whombat/protocol/session';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button, ButtonLink } from '../../components/Button';
 import { Icon } from '../../components/Icon';
@@ -32,12 +35,29 @@ import { OWN_ADDRESS_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18
 import { useWebI18n } from '../../i18n/provider';
 import { personalPasskeyHere, usePersonalPasskeySetup } from '../../managed/personalPasskey';
 import { useWebLinkEverywhere } from '../../managed/webLinkEverywhere';
+import { openAccountPage } from '../homeBoxApp/frameAccount';
+import type { HomeBoxHub } from '../homeBoxApp/hub';
+import type { UnifiedSwitch } from '../unified/unifiedSwitch';
 import styles from './SettingsScreen.module.css';
 
 /** The account this session acts as on the Whombat. */
 function accountOf(session: ApplianceSession): string | null {
   const s = typeof session.state === 'function' ? session.state() : null;
   return s?.status === 'open' ? (s.info.account?.id ?? null) : null;
+}
+
+/**
+ * The personal passkey RP ID usable at `host` with a Whombat speaking `protocol`: `app.whombat.com` on the hosted app
+ * (a Whombat of minor 88 or later), `whombat.app` on a box's own address; null where none is.
+ */
+export function pagePasskeyRpId(
+  host: string | null | undefined,
+  protocol: ProtocolVersion | null,
+): string | null {
+  if (!personalPasskeyHere(host ?? null)) return null;
+  const rpId = personalPasskeyRpIdFor(host ?? null);
+  if (rpId === HOSTED_APP_RP_ID && !protocolAtLeast(protocol, UNIFIED_APP_MINOR)) return null;
+  return rpId;
 }
 
 /** The personal passkey RP ID usable on this browser page (`app.whombat.com` on the hosted app for minor >= 88, `whombat.app` on a box's own address). */
@@ -49,10 +69,7 @@ export function usePersonalPasskeyPageRpId(): string | null {
     : !managed?.page && typeof window !== 'undefined'
       ? window.location.hostname
       : null;
-  if (!personalPasskeyHere(host)) return null;
-  const rpId = personalPasskeyRpIdFor(host);
-  if (rpId === HOSTED_APP_RP_ID && !protocolAtLeast(protocol, UNIFIED_APP_MINOR)) return null;
-  return rpId;
+  return pagePasskeyRpId(host, protocol);
 }
 
 /** Whether this page can set your passkey up: `app.whombat.com` or a Whombat's own address, in a browser with WebAuthn. */
@@ -68,29 +85,79 @@ export function myPersonalPasskeys(session: ApplianceSession, list: PasskeysList
   return personal.filter((p) => p.accountId === me);
 }
 
-export function YourPasskeyRows({
-  list,
-  onChanged,
-  member = false,
-}: {
+/**
+ * What your passkey's rows work with: one of the person's Whombats over a session, and what the page knows around it.
+ * A Whombat's Settings take it from the app; the account page from the Whombat it opened for it.
+ */
+export interface PasskeyHere {
+  session: ApplianceSession;
+  /** The Whombat's PeerId. */
+  appliance: string;
+  name: string | null;
+  /** This browser's key (its PeerId). */
+  endpoint: string | null;
+  control: ControlApi | null;
+  /** Where the signed list goes without an account behind the page. */
+  personalPasskeys: Pick<ControlApi, 'personalPasskeyPut'> | null;
+  /** The person's other Whombats, linked with the same touch. */
+  unified?: UnifiedSwitch;
+  /** The person's homes, linked with the same touch. */
+  hub: HomeBoxHub | null;
+  pageRpId: string | null;
+  /**
+   * The account page's own words, which name the Whombat a removal is from and what the passkey opens (homes too);
+   * a Whombat's Settings say “this Whombat”.
+   */
+  words?: { opens: string; none: string; removeConfirm: string; removeLabel: string };
+}
+
+/** Your passkey's rows in a Whombat's Settings: the Whombat the app has open. */
+export function YourPasskeyRows(props: {
   list: PasskeysList | null;
   /** The list changed: read it again. */
   onChanged: () => void;
   member?: boolean;
 }) {
   const { session, managed, homeBoxes } = useAppServices();
+  const pageRpId = usePersonalPasskeyPageRpId();
+  const here: PasskeyHere = {
+    session,
+    appliance: managed?.appliancePeerId ?? '',
+    name: managed?.applianceName ?? null,
+    endpoint: managed?.devicePeerId ?? null,
+    control: managed?.control ?? null,
+    personalPasskeys: managed?.personalPasskeys ?? null,
+    ...(managed?.unified && { unified: managed.unified }),
+    hub: homeBoxes,
+    pageRpId,
+  };
+  return <PasskeyRows here={here} {...props} />;
+}
+
+export function PasskeyRows({
+  here,
+  list,
+  onChanged,
+  member = false,
+}: {
+  here: PasskeyHere;
+  list: PasskeysList | null;
+  /** The list changed: read it again. */
+  onChanged: () => void;
+  member?: boolean;
+}) {
+  const { session, pageRpId } = here;
   const { locale } = useWebI18n();
   const toast = useToast();
   const P = PERSONAL_PASSKEY_TEXT.settings;
   const signInWords = unifiedWords(locale).signIn;
-  const pageRpId = usePersonalPasskeyPageRpId();
   const canCreateHere = pageRpId === HOSTED_APP_RP_ID;
   const [note, setNote] = useState<string | null>(null);
   const [yourKey, setYourKey] = useState<YourKeyHint | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    if (canCreateHere && managed?.control?.yourKey) {
-      void managed.control.yourKey().then(
+    if (canCreateHere && here.control?.yourKey) {
+      void here.control.yourKey().then(
         (k) => live && setYourKey(k),
         () => live && setYourKey(null),
       );
@@ -100,15 +167,15 @@ export function YourPasskeyRows({
     return () => {
       live = false;
     };
-  }, [canCreateHere, managed?.control]);
+  }, [canCreateHere, here.control]);
   const ps = usePersonalPasskeySetup({
     session,
-    appliance: managed?.appliancePeerId ?? '',
-    endpoint: managed?.devicePeerId ?? null,
+    appliance: here.appliance,
+    endpoint: here.endpoint,
     armBackups: !member,
     hasExistingKey: yourKey === undefined ? null : yourKey !== null,
     credentialId: yourKey?.credentialId ?? null,
-    control: managed?.control ?? null,
+    control: here.control,
     onDone: () => {
       setNote(PERSONAL_PASSKEY_TEXT.done.linked);
       onChanged();
@@ -121,26 +188,26 @@ export function YourPasskeyRows({
   const mine = myPersonalPasskeys(session, list);
   const hasHere = pageRpId ? mine.some((p) => p.rpId === pageRpId) : mine.length > 0;
   const everywhere = useWebLinkEverywhere({
-    ...(managed?.unified && { unified: managed.unified }),
+    ...(here.unified && { unified: here.unified }),
     session,
-    appliance: managed?.appliancePeerId ?? '',
-    name: managed?.applianceName ?? null,
-    endpoint: managed?.devicePeerId ?? null,
+    appliance: here.appliance,
+    name: here.name,
+    endpoint: here.endpoint,
     owner: !member,
     linkedHere: pageRpId === HOSTED_APP_RP_ID && hasHere,
-    control: managed?.control ?? managed?.personalPasskeys ?? null,
-    hub: homeBoxes,
+    control: here.control ?? here.personalPasskeys,
+    hub: here.hub,
   });
   const missingNames = [
     ...everywhere.missing.map((m) => m.name ?? signInWords.unnamedWhombat),
     ...everywhere.homes.map((h) => h.name),
   ];
   const remove = async (id: string) => {
-    if (!window.confirm(P.removeConfirm)) return;
+    if (!window.confirm(here.words?.removeConfirm ?? P.removeConfirm)) return;
     try {
       await sessionOps.passkeyRemove(session, id);
       if (yourKey?.credentialId === id && yourKey.appliancesCount <= 1) {
-        void managed?.control?.clearYourKey?.().catch(() => {});
+        void here.control?.clearYourKey?.().catch(() => {});
         setYourKey(null);
       }
       toast.show(P.removed);
@@ -160,7 +227,9 @@ export function YourPasskeyRows({
           <span className={styles.rowTitle}>
             {mine.length > 0 && pageRpId === HOSTED_APP_RP_ID ? P.setUp : P.none}
           </span>
-          <span className={styles.rowMeta}>{make ? PERSONAL_PASSKEY_TEXT.here.noneText : P.noneMeta}</span>
+          <span className={styles.rowMeta}>
+            {make ? PERSONAL_PASSKEY_TEXT.here.noneText : (here.words?.none ?? P.noneMeta)}
+          </span>
           {ps.prompt || ps.problem || note ? (
             <span className={styles.rowMeta} role="status">
               {ps.problem ?? ps.prompt ?? note}
@@ -209,7 +278,9 @@ export function YourPasskeyRows({
             <span className={styles.rowTitle}>
               {pageRpId && p.rpId && p.rpId !== pageRpId ? signInWords.earlierPasskey : P.title}
             </span>
-            <span className={styles.rowMeta}>{`${P.meta} · ${passkeyMeta(p, ago)}`}</span>
+            <span
+              className={styles.rowMeta}
+            >{`${here.words?.opens ?? P.meta} · ${passkeyMeta(p, ago)}`}</span>
             {note ? (
               <span className={styles.rowMeta} role="status">
                 {note}
@@ -220,7 +291,7 @@ export function YourPasskeyRows({
             variant="secondary"
             size="sm"
             onClick={() => void remove(p.id)}
-            aria-label={`${PASSKEY_COPY.remove} ${P.title}`}
+            aria-label={here.words?.removeLabel ?? `${PASSKEY_COPY.remove} ${P.title}`}
           >
             {PASSKEY_COPY.remove}
           </Button>
@@ -268,7 +339,11 @@ export function YourPasskeyRows({
   );
 }
 
-/** A member's or owner's PASSKEYS section for personal passkeys. */
+/**
+ * A member's or owner's PASSKEYS section for personal passkeys. On app.whombat.com, where the account page is one step
+ * away, your passkey is the person's and not this Whombat's: one row that opens it there. A box's own page and a
+ * browser without an account keep it here, as nowhere else is theirs.
+ */
 export function YourPasskeySection({
   member = true,
   onChanged,
@@ -276,13 +351,17 @@ export function YourPasskeySection({
   member?: boolean;
   onChanged?: () => void;
 } = {}) {
-  const { session } = useAppServices();
+  const { session, managed } = useAppServices();
+  const onPage = usePersonalPasskeyPage();
+  const atAccount = Boolean(managed?.control && !managed.page);
   const [list, setList] = useState<PasskeysList | null>(null);
   const load = useCallback(() => {
+    if (atAccount) return;
     sessionOps.passkeysList(session).then(setList, () => setList(null));
-  }, [session]);
+  }, [session, atAccount]);
   useEffect(load, [load]);
-  if (!usePersonalPasskeyPage() && myPersonalPasskeys(session, list).length === 0) return null;
+  if (atAccount) return <YourPasskeyOnAccount />;
+  if (!onPage && myPersonalPasskeys(session, list).length === 0) return null;
   return (
     <section
       className={styles.section}
@@ -300,6 +379,57 @@ export function YourPasskeySection({
           }}
           member={member}
         />
+      </div>
+    </section>
+  );
+}
+
+const NO_SNAPSHOTS: readonly unknown[] = [];
+const NO_SUBSCRIBE = () => () => {};
+
+/** “Your passkey · Opens all your boxes”, and Manage, which opens it on the account page. */
+function YourPasskeyOnAccount() {
+  const { managed, homeBoxes } = useAppServices();
+  const { locale } = useWebI18n();
+  const a = useMemo(() => accountPageWords(locale).passkey, [locale]);
+  const unified = managed?.unified;
+  const whombats = useSyncExternalStore(
+    unified ? unified.subscribe : NO_SUBSCRIBE,
+    () => (unified ? unified.snapshots() : NO_SNAPSHOTS),
+    () => NO_SNAPSHOTS,
+  ).length;
+  const homes = useSyncExternalStore(
+    homeBoxes ? homeBoxes.subscribe : NO_SUBSCRIBE,
+    () => (homeBoxes ? homeBoxes.entries() : NO_SNAPSHOTS),
+    () => NO_SNAPSHOTS,
+  ).length;
+  return (
+    <section
+      className={styles.section}
+      aria-label={OWN_ADDRESS_TEXT.settings.passkeys}
+      id="passkeys"
+      data-personal-passkeys="account"
+    >
+      <SectionLabel as="h2">{OWN_ADDRESS_TEXT.settings.passkeys}</SectionLabel>
+      <div className={styles.card}>
+        <div className={styles.row} data-row="personal-passkey">
+          <span className={styles.passkeySet} aria-hidden="true">
+            <Icon name="key" size={18} />
+          </span>
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle}>{a.section}</span>
+            <span className={styles.rowMeta}>{a.opens({ whombats: Math.max(whombats, 1), homes })}</span>
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={a.manageLabel}
+            data-your-passkey-manage=""
+            onClick={() => openAccountPage('passkey')}
+          >
+            {a.manage}
+          </Button>
+        </div>
       </div>
     </section>
   );

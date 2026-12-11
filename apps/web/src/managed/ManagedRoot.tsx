@@ -14,7 +14,6 @@
  * a pin connects with the directory's PeerId for that exchange only, and pins it once the box's tag proved it (BX-03).
  */
 
-import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   ADD_DEVICE_PATH,
   APPLIANCE_TERMS_VERSION,
@@ -91,6 +90,7 @@ import { ApplianceApp } from './ApplianceApp';
 import { wipeAllBrowserCache } from './browserCache';
 import { type ManagedEnvironment, WEB_CLIENT } from './connect';
 import { forgetOnThisBrowser } from './forgetHere';
+import { HomeOnlyFramed } from './HomeOnlyFramed';
 import { findEnrolledForIntent, type HostedOpenIntent, parseHostedOpenIntent } from './HostedDirectEnroll';
 import { forgetHeld, held } from './held';
 import {
@@ -101,13 +101,13 @@ import {
   loadOrCreateEndpointKey,
 } from './keys';
 import { registryAgents } from './knownAgents';
+import { noteWebLastBox, webHomeAtOpen, webHomeAtStart, webStartPath } from './lastBox';
 import {
   AccountMobilePage,
   BringBackFlow,
   cloudSessionCache,
   DemoWorld,
   HomeFlow,
-  HomeOnlyApp,
   LazyLegalRoute,
   LEGAL_PATHS,
   LinkSignedOutScreen,
@@ -257,7 +257,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       (s) => {
         cloudSessionCache.write(s);
         setCloud(s);
-        navigate(verify.next);
+        navigate((verify.next === '/' && webHomeAtStart(createRegistry(s.account.accountId))) || verify.next);
         setVerify(null);
         setVerifying(false);
       },
@@ -336,10 +336,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
           return;
         }
         setPersonalResult(null);
-        // Only Home boxes opened: one opens on its own pages, several are listed with the Whombats.
-        if (kept.opened.length === 0 && kept.homes[0])
-          return navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
-        return navigate(kept.opened.length >= 2 ? '/all' : '/');
+        return navigate(webStartPath(activeReg()));
       }
       setPersonalResult(null);
       cloudSessionCache.write(outcome.session);
@@ -397,11 +394,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
         return;
       }
       setPersonalResult(null);
-      if (kept.opened.length === 0 && kept.homes[0]) {
-        navigate(kept.homes.length === 1 ? homeBoxPath(kept.homes[0]) : WHOMBATS);
-        return;
-      }
-      navigate(kept.opened.length >= 2 ? '/all' : '/');
+      navigate(webStartPath(directReg));
     } catch (error) {
       preparedMemberPasskey.refresh();
       throw error;
@@ -411,6 +404,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
   useEffect(() => {
     if (url.pathname !== WHOMBATS) setPasskeyNote(null);
   }, [url.pathname]);
+  useEffect(() => noteWebLastBox(url.pathname, url.search), [url.pathname, url.search]);
 
   const signOut = useCallback(async () => {
     cloudSessionCache.clearLocal();
@@ -526,7 +520,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
     });
     if (directGate) return directGate;
     // A Whombat Home box's pages and its invites need no account: the browser's own key opens the Home box.
-    if (isHomeOnlyPath(url.pathname)) return <HomeOnlyApp onLeave={() => navigate('/')} />;
+    if (isHomeOnlyPath(url.pathname)) return <HomeOnlyFramed navigate={navigate} />;
     // The demo world: its own chunks, loaded only now.
     if (lookAround)
       return (
@@ -1138,7 +1132,10 @@ function SignedIn({
   // A Whombat Home box's own pages (and its invites) never sit inside a Whombat's: with no Whombat in this browser they
   // open on their own; with one, the app holding the person's Whombats opens them, its Whombats the last way in.
   const homePage = isHomeBoxPagePath(path);
-  if (enrolledAll.length === 0 && isHomeOnlyPath(path)) return <HomeOnlyApp onLeave={() => navigate('/')} />;
+  if (enrolledAll.length === 0 && isHomeOnlyPath(path))
+    return <HomeOnlyFramed navigate={navigate} signOut={leaveAccount} />;
+  const startHome = path === '/' && !search ? webHomeAtOpen(registry) : null;
+  if (startHome) return <ReplaceTo to={startHome} />;
   // “Mobile app” without a Whombat open: the QR code signs the phone in to the account only.
   if (path === '/mobile' && !active)
     return <AccountMobilePage control={env.control} onBack={() => navigate('/')} />;

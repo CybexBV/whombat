@@ -4,13 +4,7 @@
  */
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  fillWords,
-  homeBoxAppWords,
-  homeBoxHandleOf,
-  type ManageHomeRow,
-  type OwnHomeBox,
-} from '@whombat/client/home-box-app';
+import { homeBoxHandleOf, type OwnHomeBox } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import type {
   ApplianceRegistry,
@@ -24,10 +18,11 @@ import { HOSTED_APP_RP_ID, passkeyEnrollChallengeBase64url } from '@whombat/prot
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OWN_HOME_BOXES_KEY } from '../features/homeBoxApp/stores';
 import { MOBILE_TEXT } from '../features/mobile/copy';
-import { HOME_TEXT } from '../i18n/clientWords/managed';
+import { HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords/managed';
 import type { ManagedEnvironment } from './connect';
 import { HomeFlow, HomeScreen } from './Home';
 import type { EndpointKey } from './keys';
+import type { HomeReach } from './manageHomeReach';
 import type { WhombatReach } from './manageReach';
 
 afterEach(cleanup);
@@ -282,73 +277,174 @@ describe('around the list', () => {
   });
 });
 
-describe('Whombat Home boxes', () => {
-  const home = (box: string, name: string, over: Partial<ManageHomeRow> = {}): ManageHomeRow => ({
-    box,
-    name,
-    state: 'ready',
-    reachable: true,
-    here: false,
-    reach: 'whombat',
-    dot: 'on',
-    opens: true,
-    line: 'Through New Whombat',
-    label: name,
-    via: 'dev_new',
-    openIn: null,
-    linkedBy: [{ device: 'dev_new', name: 'New Whombat' }],
-    kept: false,
-    ...over,
+describe('homes beside the Whombats', () => {
+  const own = (patch: Partial<OwnHomeBox> = {}): OwnHomeBox => ({
+    box: FAKE_HOME_BOX.key,
+    fingerprint: FAKE_HOME_BOX.fingerprint,
+    name: 'Linden Lane',
+    handle: homeBoxHandleOf(FAKE_HOME_BOX.fingerprint),
+    address: null,
+    ownLink: true,
+    host: FAKE_HOME_OWN_HOST,
+    device: 'wb-linden',
+    joined: '2026-12-09T10:00:00+01:00',
+    ...patch,
   });
+  const linkedHome = (patch: Partial<LinkAccount['boxes'][number]> = {}): LinkAccount['boxes'][number] => ({
+    device: 'wb-linden',
+    name: 'Linden Lane',
+    state: 'on',
+    since: now - 86_400,
+    graceEndsAt: null,
+    label: 'linden',
+    host: FAKE_HOME_OWN_HOST,
+    lastSeenAt: now - 7200,
+    kind: 'homebox',
+    ...patch,
+  });
+  const homes = () => screen.getByTestId('your-homes');
+  const homeRow = (id: string) => document.querySelector(`[data-home="${id}"]`) as HTMLElement;
 
-  it('a section of their own after the Whombats; Open opens one, a join still waiting has no Open', async () => {
-    const user = userEvent.setup({ delay: null });
-    const onOpenHome = vi.fn();
+  it('both kinds: “Your boxes”, the Whombats, then one row per home, whichever way this browser knows it', () => {
     page({
       hosted: [live],
-      onOpenBox: vi.fn(),
-      onOpenHome,
-      homes: [
-        home('hbx_cabin', 'Cabin'),
-        home('hbx_lake', 'Lake House', {
-          state: 'waiting',
-          reach: 'waiting',
-          dot: null,
-          opens: false,
-          via: null,
-        }),
+      account: { ...noLink, boxes: [linkedHome()] },
+      ownHomes: [
+        own(),
+        own({ box: '12D3KooWCabin', name: 'Cabin', device: null, host: null, ownLink: false }),
       ],
     });
-    const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      HOME_TEXT.titleFor({ whombats: 1, homes: 2 }),
+    );
+    expect(screen.getByRole('region', { name: HOME_TEXT.whombats })).toBeTruthy();
+    const section = screen.getByRole('region', { name: HOME_TEXT.titleHomes(2) });
     expect(rowOf('dev_new').compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await user.click(within(section).getByRole('button', { name: HOME_TEXT.openName('Cabin') }));
-    expect(onOpenHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin' }));
-    expect(within(section).getByText('Lake House')).toBeTruthy();
-    expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Lake House') })).toBeNull();
+    // The Link's home and this browser's record of it are one row; the device-only one follows.
+    expect(
+      within(section)
+        .getAllByRole('listitem')
+        .map((r) => r.dataset.home),
+    ).toEqual([FAKE_HOME_BOX.key, '12D3KooWCabin']);
+    // A browser never reaches a home network: a home with its own Link off says to open it on the phone.
+    expect(homeRow('12D3KooWCabin').textContent).toContain(HOME_TEXT.homeRow.onPhone);
+    expect(
+      within(homeRow('12D3KooWCabin')).queryByRole('link', { name: HOME_TEXT.openName('Cabin') }),
+    ).toBeNull();
   });
 
-  it('⋯ Remove asks first, and says which Whombat couldn’t unlink it while that one is offline', async () => {
+  it('a home this browser keeps: Open and Settings on the row; ⋯ Forget on this browser and Remove, each asked', async () => {
     const user = userEvent.setup({ delay: null });
-    const onRemoveHome = vi.fn(async () => ['New Whombat']);
-    const words = homeBoxAppWords('en').manage;
-    page({
+    const onOpenHome = vi.fn();
+    const onForgetHome = vi.fn();
+    const { onRemove } = page({
       hosted: [live],
-      onRemoveHome,
-      homes: [home('hbx_cabin', 'Cabin', { reach: 'unreachable', dot: 'off', opens: false, openIn: null })],
+      account: { ...noLink, boxes: [linkedHome()] },
+      ownHomes: [own()],
+      onOpenHome,
+      onForgetHome,
     });
-    const section = screen.getByRole('region', { name: homeBoxAppWords('en').menu.homes });
-    await user.click(within(section).getByRole('button', { name: fillWords(words.more, { home: 'Cabin' }) }));
-    await user.click(within(section).getByRole('button', { name: words.remove }));
-    expect(onRemoveHome).not.toHaveBeenCalled();
-    const ask = within(section).getByRole('dialog');
-    await user.click(within(ask).getByRole('button', { name: words.removeIt }));
-    expect(onRemoveHome).toHaveBeenCalledWith(expect.objectContaining({ box: 'hbx_cabin' }));
-    expect((await within(ask).findByRole('alert')).textContent).toContain('New Whombat');
+    const row = homeRow(FAKE_HOME_BOX.key);
+    await user.click(within(row).getByRole('link', { name: HOME_TEXT.openName('Linden Lane') }));
+    expect(onOpenHome).toHaveBeenLastCalledWith(FAKE_HOME_BOX.key, undefined);
+    await user.click(within(row).getByRole('button', { name: HOME_TEXT.settingsName('Linden Lane') }));
+    expect(onOpenHome).toHaveBeenLastCalledWith(FAKE_HOME_BOX.key, '/settings');
+
+    const menu = await more(user, 'Linden Lane');
+    // Not renamed while the page’s session to it hasn’t answered.
+    expect(within(menu).queryByRole('button', { name: HOME_TEXT.actions.rename })).toBeNull();
+    await user.click(within(menu).getByRole('button', { name: forgetHere }));
+    expect(within(row).getByRole('dialog').textContent).toContain('Linden Lane');
+    await user.click(within(row).getByRole('button', { name: HOME_TEXT.forgetIt }));
+    expect(onForgetHome).toHaveBeenCalledWith(expect.objectContaining({ box: FAKE_HOME_BOX.key }));
+
+    const again = await more(user, 'Linden Lane');
+    await user.click(within(again).getByRole('button', { name: new RegExp(`^${HOME_TEXT.remove}`) }));
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(within(row).getByRole('dialog').textContent).toContain(
+      HOME_TEXT.homeRow.removeConfirm('Linden Lane'),
+    );
+    await user.click(within(row).getByRole('button', { name: T.removeIt }));
+    expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ device: 'wb-linden', kind: 'homebox' }));
   });
 
-  it('none: no section', () => {
-    page({ hosted: [live], homes: [] });
-    expect(screen.queryByRole('region', { name: homeBoxAppWords('en').menu.homes })).toBeNull();
+  it('a home only the Link lists: Unlock here, Remove; nothing to forget on this browser', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onOpen } = page({ hosted: [live], account: { ...noLink, boxes: [linkedHome()] } });
+    const row = homeRow('wb-linden');
+    await user.click(within(row).getByRole('button', { name: /^(?!More).*Linden Lane/ }));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ device: 'wb-linden', kind: 'homebox' }));
+    const menu = await more(user, 'Linden Lane');
+    expect(within(menu).queryByRole('button', { name: forgetHere })).toBeNull();
+    expect(within(menu).getByRole('button', { name: new RegExp(`^${HOME_TEXT.remove}`) })).toBeTruthy();
+  });
+
+  it('Online, its devices and Rename once the page’s session to it answers; owners and admins rename', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onRenameHome = vi.fn(async () => null);
+    const homeReach = vi.fn(
+      (): HomeReach => ({
+        seen: 'open',
+        role: 'admin',
+        health: { devices: { notResponding: 2, batteryLow: 0 }, joinsWaiting: 0, paused: null },
+      }),
+    );
+    page({ hosted: [live], ownHomes: [own()], homeReach, onRenameHome });
+    const row = homeRow(FAKE_HOME_BOX.key);
+    expect(within(row).getByText(HOME_TEXT.online)).toBeTruthy();
+    expect(within(row).getByTestId('box-health').textContent).toContain('2');
+    await user.click(
+      within(await more(user, 'Linden Lane')).getByRole('button', { name: HOME_TEXT.actions.rename }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: HOME_TEXT.rename.labelFor('Linden Lane') }),
+      ' 2{Enter}',
+    );
+    expect(onRenameHome).toHaveBeenCalledWith(
+      expect.objectContaining({ box: FAKE_HOME_BOX.key }),
+      'Linden Lane 2',
+    );
+  });
+
+  it('a Whombat’s row says what it just said of its backups and updates', () => {
+    const reach = (): WhombatReach => ({
+      open: true,
+      owner: true,
+      burrow: 'bur_home',
+      health: {
+        backup: { state: 'failing', lastGoodAt: null, awayFailing: false },
+        update: { waiting: true, version: '0.400.0' },
+      },
+    });
+    page({ hosted: [live, whombat('dev_two', 'Studio', 'claimed')], known: [known('dev_new')], reach });
+    const health = within(rowOf('dev_new')).getByTestId('box-health');
+    expect(health.querySelectorAll('[data-tone="bad"]')).toHaveLength(1);
+    expect(within(rowOf('dev_two')).queryByTestId('box-health')).toBeNull();
+  });
+
+  it('a Home-only person: “Your home”, its row, and adding a box as one quiet row at the end', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onAdd } = page({ ownHomes: [own()] });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(HOME_TEXT.titleHomes(1));
+    expect(screen.queryByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeNull();
+    expect(screen.queryByRole('region', { name: HOME_TEXT.addHome.label })).toBeNull();
+    const add = screen.getByRole('button', { name: new RegExp(`^${HOME_TEXT.add}`) });
+    expect(add.textContent).toContain(HOME_TEXT.addHintHomes);
+    expect(homes().compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(add);
+    expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it('the plan line counts the boxes by kind', () => {
+    page({
+      hosted: [],
+      account: {
+        ...noLink,
+        plan: { ...noLink.plan, state: 'active', boxes: 2 },
+        boxes: [linkedHome(), { ...linkedHome(), device: 'wb-work', name: 'Work', kind: 'whombat' }],
+      },
+    });
+    expect(screen.getByText(/1 Whombat and 1 home/)).toBeTruthy();
   });
 });
 
@@ -369,7 +465,7 @@ describe('a Whombat Home without a Whombat', () => {
   const kept = (): OwnHomeBox[] =>
     JSON.parse(window.localStorage.getItem(OWN_HOME_BOXES_KEY) ?? '{}').boxes ?? [];
   afterEach(() => window.localStorage.removeItem(OWN_HOME_BOXES_KEY));
-  const homesTitle = homeBoxAppWords('en').menu.homes;
+  const homesTitle = HOME_TEXT.titleHomes(1);
   const flow = (control: Partial<ControlApi> | undefined, onOpenHomePage = vi.fn()) => {
     render(
       <HomeFlow
@@ -387,10 +483,10 @@ describe('a Whombat Home without a Whombat', () => {
 
   it('no box yet: adding a Whombat, and a Whombat Home claimed with the phone app, with both apps', async () => {
     const user = userEvent.setup({ delay: null });
-    const { onPhone } = page({ homes: [] });
+    const { onPhone } = page({});
     expect(screen.getByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeTruthy();
     const section = screen.getByRole('region', { name: HOME_TEXT.addHome.label });
-    // Explains Link-first code entry above, and phone-app fallback on Wi-Fi for an offline box.
+    // One code story: the code on its screen above; a home without Link shows letters for the phone app on its Wi-Fi.
     expect(section.textContent).toMatch(/Whombat Link/);
     expect(section.textContent).toMatch(/phone/);
     expect(section.textContent).toMatch(/Wi-Fi/);
@@ -405,18 +501,18 @@ describe('a Whombat Home without a Whombat', () => {
     expect(screen.queryByRole('region', { name: homesTitle })).toBeNull();
   });
 
-  it('only a Home box this browser joined: listed with Open to its own pages, both ways to add still there', async () => {
+  it('only a Home box this browser joined: “Your home”, Open to its own pages, Add a box as a quiet row', async () => {
     const user = userEvent.setup({ delay: null });
     keep([own()]);
     const go = flow(undefined);
     const section = await screen.findByRole('region', { name: homesTitle });
-    await user.click(within(section).getByRole('button', { name: HOME_TEXT.openName('Linden Lane') }));
+    await user.click(within(section).getByRole('link', { name: HOME_TEXT.openName('Linden Lane') }));
     expect(go).toHaveBeenCalledWith(`/homebox/${encodeURIComponent(FAKE_HOME_BOX.key)}`);
-    expect(screen.getByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeTruthy();
-    expect(screen.getByRole('region', { name: HOME_TEXT.addHome.label })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: HOME_TEXT.emptyTitle })).toBeNull();
+    expect(screen.getByRole('button', { name: new RegExp(`^${HOME_TEXT.add}`) })).toBeTruthy();
   });
 
-  it('a Home box in the account: a house of its kind that opens its own pages, listed once, its device noted', async () => {
+  it('a Home box in the account: under Your homes, opening its own pages, listed once, its device noted', async () => {
     const user = userEvent.setup({ delay: null });
     keep([own()]);
     const homeBox: LinkAccount['boxes'][number] = {
@@ -434,32 +530,31 @@ describe('a Whombat Home without a Whombat', () => {
     const open = await screen.findByRole('link', { name: HOME_TEXT.openName('Linden Lane') });
     const path = `/homebox/${encodeURIComponent(FAKE_HOME_BOX.key)}`;
     expect(open.getAttribute('href')).toBe(path);
-    const row = rowOf('wb-linden');
-    expect(row.dataset.kind).toBe('homebox');
-    expect(row.querySelector('.lucide-house')).toBeTruthy();
-    expect(row.textContent).toContain(HOME_TEXT.homeBox.kind);
-    // Its Settings, look and Forget are the Home box's own; only Remove from Whombat Link is here.
-    expect(screen.queryByRole('button', { name: HOME_TEXT.settingsName('Linden Lane') })).toBeNull();
+    // One row, with its house, under Your homes; none among the Whombats.
+    const section = screen.getByRole('region', { name: homesTitle });
+    expect(within(section).getAllByRole('listitem')).toHaveLength(1);
+    expect(section.querySelector('.lucide-house')).toBeTruthy();
+    expect(rowOf('wb-linden')).toBeNull();
+    // Its Settings are its own pages'.
+    await user.click(screen.getByRole('button', { name: HOME_TEXT.settingsName('Linden Lane') }));
+    expect(go).toHaveBeenLastCalledWith(`${path}/settings`);
     await user.click(open);
-    expect(go).toHaveBeenCalledWith(path);
-    // Not listed a second time under Your homes.
-    expect(screen.queryByRole('region', { name: homesTitle })).toBeNull();
+    expect(go).toHaveBeenLastCalledWith(path);
     // Found by its address: its device id is kept from now on.
     await waitFor(() => expect(kept()[0]?.device).toBe('wb-linden'));
   });
 
-  it('one nothing reaches any more: Remove takes it off, and this browser forgets it', async () => {
+  it('one nothing reaches from a browser: Forget on this browser takes it off this browser’s list', async () => {
     const user = userEvent.setup({ delay: null });
-    const words = homeBoxAppWords('en').manage;
     keep([own({ ownLink: false, host: null })]);
     flow(undefined);
     const section = await screen.findByRole('region', { name: homesTitle });
-    expect(within(section).queryByRole('button', { name: HOME_TEXT.openName('Linden Lane') })).toBeNull();
+    expect(within(section).queryByRole('link', { name: HOME_TEXT.openName('Linden Lane') })).toBeNull();
+    await user.click(within(section).getByRole('button', { name: HOME_TEXT.more('Linden Lane') }));
     await user.click(
-      within(section).getByRole('button', { name: fillWords(words.more, { home: 'Linden Lane' }) }),
+      within(section).getByRole('button', { name: new RegExp(`^${HOME_TEXT.device('browser').forget}`) }),
     );
-    await user.click(within(section).getByRole('button', { name: words.remove }));
-    await user.click(within(section).getByRole('button', { name: words.removeIt }));
+    await user.click(within(section).getByRole('button', { name: HOME_TEXT.forgetIt }));
     await waitFor(() => expect(screen.queryByRole('region', { name: homesTitle })).toBeNull());
     expect(kept()).toEqual([]);
   });
@@ -581,7 +676,8 @@ describe('a Whombat Home without a Whombat', () => {
           onOpenHomePage={vi.fn()}
         />,
       );
-      await screen.findByRole('link', { name: HOME_TEXT.openName('Whombat Home') });
+      // The name this browser keeps for it wins: the home gave it last.
+      await screen.findByRole('link', { name: HOME_TEXT.openName('Linden Lane') });
       expect(screen.queryByTestId('home-open-all-passkey')).toBeNull();
       unmount2();
 

@@ -12,9 +12,11 @@ Whombat appliance, shared by the people in the home from their own phones and br
   the home network; elsewhere phones and browsers connect straight to the Home box's own address through Whombat Link.
   A Home box always opens on its own pages (`/homebox/<key>`), never inside a Whombat appliance's pages, and is never
   linked to or carried by a Whombat appliance.
-- In the apps the Home box appears as its own row with a house in the switcher menu and on the account's home page.
-  Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as the Home
-  box knows them, their name and role there, which opens People. The owner sees a red count on People while someone
+- In the apps the Home box is a “home”: its own row with a house under Your homes in the name menu and on Manage your
+  boxes. Opening it shows Home (rooms, devices, energy, Compare), People and Settings; at the bottom is the person as
+  the Home box knows them, their name and role there, which opens a menu with People, theme, language, the account and
+  Sign out (on the phone: the home's Settings → You). Owners and admins rename it in its Settings or on Manage your
+  boxes. Its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox. The owner sees a red count on People while someone
   waits to join.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
   offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
@@ -128,7 +130,7 @@ Whombat appliance, shared by the people in the home from their own phones and br
 
 - Adding a Home box: `app.whombat.com/add` (enter the 8-letter code from the box's screen), or Add a box in the phone
   app on the same Wi-Fi for an offline box.
-- The Home box's own pages: the switcher menu → its row; People for invites, joins, roles and removing; Settings for its
+- The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key, own Link, updates, Home Assistant migration and remote help.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Home Assistant row (Change connects
   another, only while nothing is taken over: hand everything back first) and the Migrate from Home Assistant row (where
