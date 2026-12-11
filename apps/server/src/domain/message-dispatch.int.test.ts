@@ -307,14 +307,15 @@ describe('durable message dispatch', () => {
 
 describe('an agent’s question with quick replies (dusty-replies.md)', () => {
   /** A turn of Dusty's for Mara in her Chat, and its posting tools. */
-  async function dustyTurn() {
+  /** A turn of Dusty's in a thread of Mara's Chat; `outsiders`: a run with nobody's account behind it. */
+  async function dustyTurn(outsiders = false) {
     const root = await t.commit(IDS.mara, sendMessage, {
       conversationId: IDS.dmDusty,
       text: 'Is the dentist in my calendar?',
     });
     if (root.status !== 'ok') throw new Error(root.status);
     const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
-      onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
+      onBehalfOfAccountId: outsiders ? null : await accountOf(t.services, IDS.mara),
       threadRootId: root.result.id,
     });
     const auth = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
@@ -417,6 +418,22 @@ describe('an agent’s question with quick replies (dusty-replies.md)', () => {
     } finally {
       off();
     }
+  });
+
+  it('takes the same answer said again in a run outsiders started as the one message, still without buttons', async () => {
+    const turn = await dustyTurn(true);
+    const reply = (text: string) => turn.call('reply_in_thread', { messageId: turn.root, text });
+    const first = await reply(
+      'Nothing to fix: the lab computers are switched off.\nMORE: which ones and since when',
+    );
+    expect(first.row).toMatchObject({ outsidersRun: true, more: null, suggestions: [] });
+    const again = await reply(
+      'Nothing to fix: the lab computers are switched off.\nMORE: which ones and since when',
+    );
+    expect(again.out.messageId).toBe(first.out.messageId);
+    expect(again.row).toMatchObject({ more: null, suggestions: [], asks: false });
+    const thread = await t.services.db.select().from(messages).where(eq(messages.threadRootId, turn.root));
+    expect(thread).toHaveLength(1);
   });
 });
 
