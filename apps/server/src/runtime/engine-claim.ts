@@ -10,6 +10,7 @@
  * When no connected runner advertises Digger (for example an older runner, a runner with Digger disabled, or a
  * not-ready Digger), the server falls back to dormant Hermes on a fresh Hermes session automatically.
  */
+import { isScriptedHermes } from '@whombat/agent-runtime';
 import {
   type AgentEngine,
   type AgentProvider,
@@ -100,6 +101,7 @@ export function diggerEligible(input: DiggerEligibilityInput): boolean {
 }
 
 export interface RunnerCapability {
+  status?: RunnerStatus | null;
   providers: readonly AgentProvider[];
   engines: readonly AgentEngine[];
 }
@@ -152,22 +154,28 @@ export function unrunnableEngineCause(input: {
   return { kind: 'no_provider' };
 }
 
-// A runner without Hermes can take ChatGPT through the HTTP gateway only. Its heartbeat
-// reports switches across the box, so use this turn's burrow for scheduling and the sweep.
+// A switch anywhere on a box can make the runner advertise a gateway-only provider.
+// A personal ChatGPT login needs Hermes. A personal Claude login needs Claude Code.
+// Older runners without CLI status still make their own decision.
+export function ownSignInProviders(runner: RunnerCapability): readonly AgentProvider[] {
+  const { status, providers, engines } = runner;
+  const claude = status?.providers.find((p) => p.provider === 'claude');
+  const scripted = status?.hermes.ready && isScriptedHermes(status.hermes.version);
+  return providers.filter((p) => {
+    if (p === 'codex') return engines.includes('hermes');
+    if (p === 'claude' && claude && !scripted)
+      return claude.state === 'ready' || claude.state === 'logged_out';
+    return true;
+  });
+}
+
 export function runnersForRoute(
   runners: readonly RunnerCapability[],
   provider: string,
-  codexGateway: boolean,
+  switches: { claude: boolean; codex: boolean } | null,
 ) {
-  if (provider !== 'codex' || codexGateway) return runners;
-  return runners.map((runner) =>
-    runner.engines.includes('hermes')
-      ? runner
-      : {
-          ...runner,
-          providers: runner.providers.filter((p) => p !== 'codex'),
-        },
-  );
+  if ((provider !== 'claude' && provider !== 'codex') || switches?.[provider]) return runners;
+  return runners.map((runner) => ({ ...runner, providers: ownSignInProviders(runner) }));
 }
 
 /** SQL filter applied only for a Digger-only runner so unsupported turns cannot starve its claim window. */
@@ -199,10 +207,9 @@ export async function resolveClaimRouteAndEngine(
   row: DispatchRow,
   providers: readonly AgentProvider[],
   claimingEngines: readonly AgentEngine[],
+  status?: RunnerStatus | null,
 ): Promise<ClaimRouteOutcome> {
-  const ownProviders = claimingEngines.includes('hermes')
-    ? providers
-    : providers.filter((p) => p !== 'codex');
+  const ownProviders = ownSignInProviders({ providers, engines: claimingEngines, status });
   const route: GatewayRoute = await gatewayRoute(services, services.db, row, ownProviders);
   if (route.kind === 'requeue') return route;
   if (route.kind === 'refused') return route;
@@ -282,7 +289,7 @@ export async function findUnrunnableDispatches(
     const provider = row.provider as AgentProvider;
     const eligible = diggerEligible({ mode: row.d.mode, trigger: row.d.trigger, provider });
     const cause = unrunnableEngineCause({
-      runners: runnersForRoute(runners, provider, row.aiGateway?.codex === true),
+      runners: runnersForRoute(runners, provider, row.aiGateway),
       provider,
       eligible,
       hermesProblem,

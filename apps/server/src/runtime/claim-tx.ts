@@ -13,6 +13,7 @@ import {
   decideClaimEngine,
   diggerCandidateSql,
   diggerEligible,
+  ownSignInProviders,
   type RunnerCapability,
   runnersForRoute,
 } from './engine-claim';
@@ -33,6 +34,7 @@ export interface ClaimTxParams {
   providers: readonly AgentProvider[];
   claimingEngines: readonly AgentEngine[];
   connectedRunners: readonly RunnerCapability[];
+  status: RunnerCapability['status'];
 }
 
 export interface ClaimedPick {
@@ -46,11 +48,15 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
   return services.pipeline.transactAccount(async (tx, txSession) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${CLAIM_LOCK})`);
     const now = services.clock();
+    const ownProviders = ownSignInProviders({ providers, engines: claimingEngines, status: params.status });
     const baseWhere = [
       eq(dispatches.state, 'queued'),
       or(isNull(dispatches.notBefore), lte(dispatches.notBefore, now)),
       inArray(turnProviderSql, [...providers]),
       ...(claimingEngines.includes('hermes') ? [] : [diggerCandidateSql()]),
+      ...(providers.includes('claude') && !ownProviders.includes('claude')
+        ? [sql`(${turnProviderSql} <> 'claude' OR ${burrows.aiGateway}->>'claude' = 'true')`]
+        : []),
       sql`not exists (select 1 from ${dispatches} as inflight
             where inflight.agent_id = ${dispatches.agentId}
               and inflight.conversation_id = ${dispatches.conversationId}
@@ -160,7 +166,7 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
           eligible,
           provider: provider as AgentProvider,
           claimingEngines,
-          connectedRunners: runnersForRoute(connectedRunners, provider, aiGateway?.codex === true),
+          connectedRunners: runnersForRoute(connectedRunners, provider, aiGateway),
         });
         if (!engine) continue;
         const ctx = { tx, services, background: txSession.background.bind(txSession), now };

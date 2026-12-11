@@ -36,7 +36,7 @@ const READY: Availability = { ok: true, version: '2.1.302 (Claude Code)' };
 function registryWith(
   claude: Availability,
   hermes = HERMES_READY,
-  extra: Pick<RegistryOptions, 'digger' | 'diggerCheck'> = {},
+  extra: Pick<RegistryOptions, 'digger' | 'diggerCheck' | 'log'> = {},
 ) {
   return createRegistry({
     hermesCheck: async () => hermes,
@@ -95,7 +95,11 @@ describe('a runner’s claims on Hermes (HE-32, AIG-16)', () => {
   });
 
   it('resolves every claimed engine and provider when only Hermes can use the Claude gateway', async () => {
-    const registry = await registryWith(MISSING, HERMES_READY, { diggerCheck: async () => DIGGER_READY });
+    const logs: string[] = [];
+    const registry = await registryWith(MISSING, HERMES_READY, {
+      diggerCheck: async () => DIGGER_READY,
+      log: (line) => logs.push(line),
+    });
     expect(registry.engines?.()).toEqual(['hermes', 'digger']);
     expect(registry.setGateway?.({ claude: true, codex: false })).toBe(true);
     expect(registry.claims()).toContain('claude');
@@ -105,6 +109,7 @@ describe('a runner’s claims on Hermes (HE-32, AIG-16)', () => {
       }
     }
     expect(registry.engines?.()).toEqual(['hermes']);
+    expect(logs.filter((line) => line.includes('only Hermes'))).toHaveLength(1);
     expect(registry.setGateway?.(null)).toBe(true);
     expect(registry.engines?.()).toEqual(['hermes', 'digger']);
     const installed = await registryWith(READY, HERMES_READY, { diggerCheck: async () => DIGGER_READY });

@@ -513,10 +513,16 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     if (configured === 'claude') return installed('claude') || scripted();
     return installed('codex') || viaGateway || scripted();
   };
+  let reportedClaudeFallback = false;
   const engines = (): AgentEngine[] => {
     // Without Claude Code only Hermes can handle the Claude gateway. The two lists in a
     // claim are independent, so offering Digger too would let the server choose it for Claude.
-    if (hermes.ready && gateway.claude && !engineCanRun('digger', 'claude', true)) return ['hermes'];
+    const claudeFallback =
+      hermes.ready && gateway.claude && diggerIsReady() && !engineCanRun('digger', 'claude', true);
+    if (claudeFallback && !reportedClaudeFallback)
+      options.log?.('Claiming only Hermes while the Claude gateway is on and Claude Code is unavailable.');
+    reportedClaudeFallback = claudeFallback;
+    if (claudeFallback) return ['hermes'];
     const ready: AgentEngine[] = [];
     if (hermes.ready) ready.push('hermes');
     if (diggerIsReady()) ready.push('digger');

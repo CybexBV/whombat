@@ -887,6 +887,24 @@ describe('Digger pilot server behavior', () => {
     },
   );
 
+  it('leaves personal Claude turns for a runner with Claude Code when a different burrow uses the gateway', async () => {
+    await clearQueuedDispatches();
+    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
+    const runnerId = 'rnr_claude_gateway';
+    t.services.runtime.seen(runnerId, {
+      status: {
+        hermes: { ready: true, version: '0.22.5', problem: null, detail: null },
+        providers: [{ provider: 'claude', state: 'missing', version: null, detail: 'Missing Claude Code' }],
+        checkedAt: new Date().toISOString(),
+      },
+    });
+    const root = await say(IDS.mara, IDS.dmDusty, 'A personal Claude turn');
+    expect(await claim({ runnerId, providers: ['claude'], engines: ['hermes'] })).toBeNull();
+    const turn = await mustClaim({ runnerId: 'rnr_cli', providers: ['claude'], engines: ['hermes'] });
+    expect(turn.dispatch.threadRootId).toBe(root);
+    await complete(turn, { outcome: 'done' });
+  });
+
   it('handles 529 retry backoff and limits, 429 usage_limit honest failure, and multi-session Clear chats with late-report suppression', async () => {
     await clearQueuedDispatches();
     await setDiggerSwitch(true);

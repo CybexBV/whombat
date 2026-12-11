@@ -28,12 +28,13 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
   Hermes — `local`, `claude` when Claude Code is installed, and `codex` when the HTTP ChatGPT AI gateway switch is on
   — while keeping Claude without Claude Code and non-gateway ChatGPT unclaimed because Claude routes require Claude
   Code and ChatGPT still relies on Hermes's helper for outsider token lending and model discovery.
-  The server checks the ChatGPT switch in the turn’s own burrow when assigning work and checking for
+  The server checks gateway switches in the turn’s own burrow when assigning work and checking for
   stranded turns. A Digger-only runner cannot fall back to a personal ChatGPT sign-in. If the switch
   goes off during assignment, the turn goes back to the queue without costing an attempt.
   The server can pair any advertised engine with any claimed provider. With the Claude gateway on,
   Hermes ready and Claude Code absent, the runner offers only Hermes until the CLI is available or
-  the gateway turns off. The heartbeat still reports Digger’s actual readiness.
+  the gateway turns off. The runner logs this restriction once. Its heartbeat reports Digger’s
+  actual readiness and Claude Code availability, which also gates personal Claude sign-ins on fallback.
 - **Shared pod with Hermes and concurrency**: Digger and Hermes share the same person pod and pod shape
   (`apps/runner/src/pods.ts`), so fallback never restarts the pod. `personPodNeeds` and `DiggerProvider.sandboxNeeds`
   mount Hermes's install and `PATH` only when the Hermes binary exists on the host, so a Digger-only pod starts cleanly
