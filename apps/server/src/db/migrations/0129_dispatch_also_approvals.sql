@@ -1,0 +1,1 @@
+ALTER TABLE "dispatches" ADD COLUMN "also_approval_ids" text[] DEFAULT '{}'::text[] NOT NULL;

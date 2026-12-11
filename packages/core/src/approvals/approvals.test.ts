@@ -13,6 +13,7 @@ import { alwaysAllowRow } from '../keys/actions.js';
 import {
   actionCopy,
   allConditionsMet,
+  approvalAnswer,
   approvalInboxText,
   approvalPhase,
   approvalView,
@@ -27,7 +28,10 @@ import {
   startExecution,
   stopAskingConfirm,
   type TransitionResult,
+  takenBack,
   undo,
+  undoBlock,
+  withdraw,
 } from './index.js';
 
 const MARA = { id: mara.id, kind: 'person' as const };
@@ -568,5 +572,63 @@ describe('the assistant’s draft report to the Whombat Team', () => {
     );
     // Nothing to show when it carries no text.
     expect(draftCard({ draftId: 'trd_A' }).content).toBeNull();
+  });
+});
+
+describe('the agent taking back its own ask', () => {
+  const back = () => ok(withdraw(deployApproval(), DUSTY, NOW));
+
+  it('takes back only a waiting ask, and only by the agent that asked', () => {
+    expect(back()).toMatchObject({ state: 'declined', decidedById: dusty.id });
+    expect(takenBack(back())).toBe(true);
+    expect(withdraw(deployApproval(), MARA, NOW)).toMatchObject({ ok: false, error: 'not_requester' });
+    expect(withdraw(ok(approve(deployApproval(), MARA, NOW)), DUSTY, NOW)).toMatchObject({
+      ok: false,
+      error: 'not_pending',
+    });
+    // The person's no is still a no, not taken back.
+    expect(takenBack(ok(decline(deployApproval(), MARA, NOW)))).toBe(false);
+  });
+
+  it('can’t be undone: a yes then would run what nobody wants', () => {
+    expect(undoBlock(back())).toBe('taken_back');
+    expect(undo(back(), MARA, NOW)).toMatchObject({ ok: false, error: 'taken_back' });
+    expect(approvalView(back(), ctx()).canUndo).toBe(false);
+  });
+
+  it('reads as taken back by the agent everywhere, never as the person’s no', () => {
+    const v = approvalView(back(), ctx());
+    expect(v.phase).toBe('declined');
+    expect(v.label).toBe('TAKEN BACK');
+    expect(v.tone).toBe('neutral');
+    expect(v.short).toContain('Dusty');
+    expect(v.inboxDone).toBe('Taken back');
+    expect(v.logPill).toMatchObject({ text: expect.stringContaining('DUSTY'), tone: 'neutral' });
+    expect(v.logDecided.text).toContain('Dusty');
+    expect(v.planStep.label).toBe('Taken back');
+    for (const text of [
+      v.label,
+      v.message,
+      v.mobileMessage,
+      v.short,
+      v.inboxDone,
+      v.logPill.text,
+      v.planStep.label,
+    ])
+      expect(text).not.toMatch(/declin/i);
+    const answer = approvalAnswer(back(), { ...ctx(), locale: null });
+    expect(answer).toMatchObject({ state: 'declined', tone: 'mut' });
+    expect(answer?.text).toContain('Dusty');
+    expect(answer?.text).not.toMatch(/said no/);
+    // Mara's own no keeps its words.
+    expect(approvalView(ok(decline(deployApproval(), MARA, NOW)), ctx()).label).toBe('DECLINED');
+  });
+
+  it('has its own Dutch words', () => {
+    const v = approvalView(back(), { ...ctx(), locale: 'nl' });
+    expect(v.label).toBe('INGETROKKEN');
+    expect(v.inboxDone).toBe('Ingetrokken');
+    expect(v.short).toContain('Dusty');
+    expect(v.message).not.toMatch(/afgewezen/i);
   });
 });

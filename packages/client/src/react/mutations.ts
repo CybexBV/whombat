@@ -52,6 +52,7 @@ import {
   applyOptimisticPinChange,
   applyReactionToggle,
   confirmOptimisticMessage,
+  findCachedApproval,
   findCachedMessage,
   findMessageConversationId,
   invalidateSnapshot,
@@ -585,19 +586,25 @@ export function useDecideApproval(
   options?: MutationOptions<CommitResult<ApprovalResponse>, DecideVariables, { snapshot: Snapshot | null }>,
 ) {
   const { client } = useWhombat();
+  const qc = useQueryClient();
   return useApprovalMutation<DecideVariables>(
     burrow,
     (v) => v.decision,
-    (v) =>
-      client.approvals.decide({
+    (v) => {
+      // The card as it is shown: a card that grew since (more of an agent's commands on it) refuses the yes, and the
+      // person looks again. Deciding never changes it, so the optimistic copy still has the one that was shown.
+      const seen = findCachedApproval(qc, v.number)?.actionHash;
+      return client.approvals.decide({
         params: { burrow, number: v.number },
         body: {
           decision: v.decision,
           note: v.note,
           ...(v.scope ? { scope: v.scope } : {}),
           ...(v.executeAt ? { executeAt: v.executeAt } : {}),
+          ...(seen ? { seen } : {}),
         },
-      }),
+      });
+    },
     options,
     (v) => v.scope,
   );

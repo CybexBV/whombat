@@ -2055,6 +2055,24 @@ describe('optimistic mutations', () => {
     expect(queryClient.getQueryState(inbox)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(audit)?.isInvalidated).toBe(true);
   });
+
+  it('approval decide: says which version of the card the person saw', async () => {
+    const bodies: unknown[] = [];
+    const { wrapper, queryClient } = setup((_url, init) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return json({ error: { code: 'conflict', message: 'This card just changed.' } }, 409);
+    });
+    const shown = 'a'.repeat(64);
+    const modal = queryKeys.approvals.get({ params: { ...B, number: 12 } });
+    queryClient.setQueryData(modal, {
+      approval: { ...approval(), actionHash: shown },
+      eventId: null,
+    } satisfies ApprovalResponse);
+    const { result } = renderHook(() => useDecideApproval(BURROW), { wrapper });
+    act(() => result.current.mutate({ number: 12, decision: 'approve' }));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(bodies[0]).toMatchObject({ decision: 'approve', seen: shown });
+  });
 });
 
 describe('Save to Files on a message’s file (CT-312, AP-834)', () => {

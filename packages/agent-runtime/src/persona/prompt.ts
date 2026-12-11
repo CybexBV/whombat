@@ -335,6 +335,10 @@ function commandLines(ctx: DispatchContext, options: TurnPromptOptions): string[
   lines.push(
     `Start a command that needs a person’s yes (a deploy, a push to main, a merge, changing or removing things on another machine, a message to someone outside) with a line # why: <what it is for, in one plain sentence>, which the person reads on its card.`,
   );
+  // One look first spares the person a pile of cards for a change that turns out not to be needed.
+  lines.push(
+    'Before you ask for a yes, check that the change is needed and what it gains (what it frees, fixes or costs), then ask once for all of it, not item by item.',
+  );
   lines.push('whombat notify "<what happened>" at the end of a background job wakes you when it is done.');
   lines.push(
     'Keep investigations bounded: start with the measurements already available, then narrow slow disk scans to the directories that matter. Do not wait minutes with sleep or repeat whole-disk scans. Run a long job in the background with whombat notify when it finishes; tell the person what you found and what is still running before you end this turn.',
@@ -647,7 +651,28 @@ function windowLines(ctx: DispatchContext): string[] {
     );
   else if (ctx.window.length)
     lines.push(heading(ctx, 'Recent messages (oldest first):'), ...ctx.window.map((m) => line(ctx, m)));
+  const waiting = ownWaitingAsks(ctx);
+  if (waiting.length)
+    lines.push(
+      `${waiting.length === 1 ? `Your ask #${waiting[0]} above still waits` : `Your asks #${waiting.join(', #')} above still wait`}: when you no longer need one, take it back with withdraw_approval instead of asking ${personName(ctx, 'the person')} to decline it.`,
+    );
   return lines;
+}
+
+/**
+ * The numbers of the asks this agent made that still wait, among the messages the turn shows: where it may find it no
+ * longer needs them. Not in a turn that can't take them back (strangers' input, a member who may only ask).
+ */
+function ownWaitingAsks(ctx: DispatchContext): number[] {
+  if (isOutsideTurn(ctx) || ctx.askedBy?.capped) return [];
+  const numbers = shownMessages(ctx).flatMap((m) =>
+    m.card?.kind === 'approval' &&
+    m.card.approval.state === 'pending' &&
+    m.card.approval.requesterId === ctx.agent.id
+      ? [m.card.approval.number]
+      : [],
+  );
+  return [...new Set(numbers)];
 }
 
 /** A run turn (run-checkout.md RC-11, RC-15): which run, where it stands, and a stalled one's last call. */

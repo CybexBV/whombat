@@ -15,7 +15,7 @@ Automations. Code finds it by kind
 [one person](../decisions/one-person.md).
 
 - **What wakes it**: the person's message in their Chat (or one that mentions it in any room), a message in a channel (below), a search
-  question, a yes or no on its approval, a schedule, Whombat's own signers (GitHub's checks, automations,
+  question, a yes or no on its approval (yeses to its plain asks given together wake it once), a schedule, Whombat's own signers (GitHub's checks, automations,
   Feedback, the report trackers), a server task or a T3 Code thread it handed work to that finished or asks something, a member of
   a council it started whose lead thread is done, a task of a delegation that needs a decision, a look
   Whombat sees on a server, connection or device, and a plan, a mail or a matter of the person's Whombat has it check

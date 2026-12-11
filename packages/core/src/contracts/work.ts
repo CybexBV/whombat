@@ -186,6 +186,15 @@ export const DecideApprovalBody = z.object({
    * runtime ignores it and runs the action at once, so clients offer it only with the feature `shell.assistant`.
    */
   executeAt: z.iso.datetime({ offset: true }).optional(),
+  /**
+   * The card as the person saw it (the approval's `actionHash`): a card can still grow while it waits (an agent's
+   * commands of one kind on one card), so a yes to an older version is refused as `conflict` and the app shows the
+   * card again. Absent: an older app's yes, refused only right after the card changed.
+   */
+  seen: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
 });
 export type DecideApprovalBody = z.input<typeof DecideApprovalBody>;
 

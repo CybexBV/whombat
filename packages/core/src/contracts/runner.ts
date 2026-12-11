@@ -782,6 +782,8 @@ export type DeskDispatchContext = z.infer<typeof DeskDispatchContext>;
 /** At most this many logins in one turn, and sites in one turn's browser (0.125, CT-1230, CT-1233). */
 export const DISPATCH_LOGINS_MAX = 32;
 export const DISPATCH_BROWSER_SITES_MAX = 32;
+/** At most this many more yeses go with one turn (`alsoApproved`); the next one wakes a turn of its own. */
+export const ALSO_APPROVED_MAX = 50;
 
 /**
  * A website login of the person a turn is for, switched on for the agent (0.125, CT-1230; Whombat hermes-engine.md
@@ -999,6 +1001,12 @@ export const DispatchContext = z.object({
    * the agent may now do it (push `action.params.branch`, carry on with a `custom` ask). Null or absent otherwise.
    */
   grantedApproval: Approval.nullable().optional(),
+  /**
+   * More of the agent's plain asks (`custom`) a person said yes to while this turn waited, besides `grantedApproval`:
+   * yeses given together wake the agent once, and it does them all in this turn. Only approvals still approved. Absent
+   * or empty otherwise.
+   */
+  alsoApproved: z.array(Approval).max(ALSO_APPROVED_MAX).optional(),
   /**
    * With `grantedApproval` for an approved `connection_call` (0.91, CT-407): what the call returned. Null or
    * absent otherwise.

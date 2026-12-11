@@ -5,6 +5,7 @@
  */
 import type { DispatchContext } from '@whombat/core/contracts';
 import { AGENT_FACES, type AgentFace, TALK_FACES } from '@whombat/core/domain';
+import { deployApproval } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { WHOMBAT_MD_MAX } from '../hermes/config';
 import { mention, message, personal } from '../testing/contexts';
@@ -157,6 +158,8 @@ describe('the preface', () => {
     expect(commands).toContain('Your commands run');
     // What a command that needs a yes is for, on its card.
     expect(commands).toContain('# why:');
+    // Look first, then one ask for all of it.
+    expect(commands).toContain('ask once for all of it');
     expect(commands).toContain('192.168.50.0/24');
     expect(commands).toContain('acme/web');
     expect(commands).not.toContain('computer');
@@ -480,5 +483,46 @@ describe('what the agent changed in its other threads of the Chat (chat-channel.
     const prompt = turnPrompt({ ...threaded, outside: true, onBehalfOf: null, changedElsewhere });
     expect(prompt).not.toContain('[[elsewhere');
     expect(prompt).not.toContain('never guess who did');
+  });
+});
+
+describe('the agent’s own asks that still wait', () => {
+  const withCard = (approval: ReturnType<typeof deployApproval>) =>
+    turnPrompt({
+      ...mention,
+      window: [
+        ...mention.window,
+        message('msg_ask', 'prn_dusty', '11:10', 'I need a yes first.', {
+          card: { kind: 'approval', approval },
+        }),
+      ],
+    });
+
+  it('points at taking one back when it shows one of its own still waiting', () => {
+    const prompt = withCard(deployApproval({ state: 'pending', requesterId: mention.agent.id }));
+    expect(prompt).toContain('withdraw_approval');
+    expect(prompt).toContain('#12');
+  });
+
+  it('says nothing for an answered ask, someone else’s, or a member who may only ask', () => {
+    expect(withCard(deployApproval({ state: 'declined', requesterId: mention.agent.id }))).not.toContain(
+      'withdraw_approval',
+    );
+    expect(withCard(deployApproval({ state: 'pending', requesterId: 'prn_mara' }))).not.toContain(
+      'withdraw_approval',
+    );
+    const capped = turnPrompt({
+      ...mention,
+      askedBy: { id: 'prn_noor', name: 'Noor', access: 'ask', capped: true },
+      window: [
+        message('msg_ask', 'prn_dusty', '11:10', 'I need a yes first.', {
+          card: {
+            kind: 'approval',
+            approval: deployApproval({ state: 'pending', requesterId: mention.agent.id }),
+          },
+        }),
+      ],
+    });
+    expect(capped).not.toContain('withdraw_approval');
   });
 });

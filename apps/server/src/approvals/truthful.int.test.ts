@@ -5,20 +5,20 @@
  * - refund, an outside message, a deploy without a workflow: refused up front (`request_approval`, `perform_action`)
  *   with a sentence the agent can act on; an old approval of such a type that gets approved fails and says nothing
  *   happened;
- * - custom: a yes is a person's agreement (“Mara approved: …”), never “done”;
+ * - custom: a yes is a person's agreement (“Mara approved: …”), never “done”; yeses given together wake the agent once;
  * - create_channel: the real channel, with the people it named;
  * - merge_pr: merged by the person who approved, with the merge rules kept (and a refusal is a failure);
  * - push_shared_branch: a yes lets exactly that push through; the credential handed out completes it; unused, it lapses.
  */
 import { turnPrompt } from '@whombat/runner';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { openPr, performAction } from '../commands/agent-tools';
 import { decideApproval, requestApproval } from '../commands/approvals';
 import { recordChecks, reviewPr } from '../commands/prs';
 import { defineCommand } from '../commit/types';
-import { approvals, dispatches, events, pullRequests } from '../db/schema/index';
+import { approvals, dispatches, events, messages, pullRequests } from '../db/schema/index';
 import { approvalForViewer, toApproval } from '../read/work';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
@@ -241,6 +241,59 @@ describe('custom', () => {
       .update(dispatches)
       .set({ state: 'done' })
       .where(eq(dispatches.approvalId, approvalId));
+  });
+
+  it('yeses given together wake the agent once; a push keeps a turn of its own', async () => {
+    const plain = (name: string) => ({ type: 'custom', params: { name, keyId: 'deploy.staging', data: {} } });
+    const push = (branch: string) => ({
+      type: 'push_shared_branch',
+      params: { repo: REPO, branch, sha: 'feed1234567890feed1234567890feed12345678' },
+    });
+    const first = await asked(IDS.dusty, plain('delete old-report.pdf'));
+    const second = await asked(IDS.dusty, plain('delete draft.pdf'));
+    const pushFirst = await asked(IDS.dusty, push('release/3.1'));
+    const pushLater = await asked(IDS.dusty, push('release/3.2'));
+    // Every card in one thread, as a turn asking for them one after another puts them.
+    await t.services.db
+      .update(messages)
+      .set({ threadRootId: first.messageId })
+      .where(inArray(messages.id, [second.messageId, pushFirst.messageId, pushLater.messageId]));
+    const turnOf = async (approvalId: string) => {
+      const rows = await t.services.db.select().from(dispatches).where(eq(dispatches.approvalId, approvalId));
+      expect(rows).toHaveLength(1);
+      return rows[0] as NonNullable<(typeof rows)[number]>;
+    };
+
+    // A push waiting for its turn takes no plain yes with it.
+    expect((await approve(pushFirst.number)).status).toBe('ok');
+    expect((await approve(first.number)).status).toBe('ok');
+    expect((await approve(second.number)).status).toBe('ok');
+    const together = await turnOf(first.approvalId);
+    expect(together).toMatchObject({
+      state: 'queued',
+      threadRootId: first.messageId,
+      alsoApprovalIds: [second.approvalId],
+    });
+    expect((await turnOf(pushFirst.approvalId)).alsoApprovalIds).toEqual([]);
+    // Waking again for the second yes answers with the turn that took it.
+    const again = await t.commit(IDS.mara, wakeForApproval, { approvalId: second.approvalId });
+    expect(again.status === 'ok' && again.result).toEqual({ dispatchId: together.id, created: false });
+    // A push's yes never joins the turn carrying plain yeses.
+    expect((await approve(pushLater.number)).status).toBe('ok');
+    const later = await turnOf(pushLater.approvalId);
+    expect(later.id).not.toBe(together.id);
+    expect(later.alsoApprovalIds).toEqual([]);
+
+    const ctx = await buildDispatchContext(t.services, together);
+    expect(ctx.grantedApproval).toMatchObject({ id: first.approvalId });
+    expect(ctx.alsoApproved?.map((a) => a.id)).toEqual([second.approvalId]);
+    const prompt = turnPrompt(ctx);
+    expect(prompt).toContain('Mara also approved');
+    expect(prompt).toContain(`(#${second.number})`);
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done' })
+      .where(inArray(dispatches.id, [together.id, later.id, (await turnOf(pushFirst.approvalId)).id]));
   });
 });
 
