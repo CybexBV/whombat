@@ -78,8 +78,7 @@ describe('the Home-only pages', () => {
 });
 
 describe('Your Whombats’ homes', () => {
-  const rows = (list: OwnHomeBox[]) =>
-    manageHomeRows({ own: list, app: 'phone', locale: 'en' });
+  const rows = (list: OwnHomeBox[]) => manageHomeRows({ own: list, app: 'phone', locale: 'en' });
 
   it('opens a home the phone reaches on the home network or through its own Link, on its own pages', () => {
     expect(rows([own()]).map((r) => [r.box, r.opens])).toEqual([[BOX, true]]);
