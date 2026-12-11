@@ -68,6 +68,20 @@ import type { Services } from '../services';
 import { TRACKER_CATALOG_ID, tokenRefused, trackerConnectionRow, trackerWords } from './connection';
 import { type BoundDriver, driverIdOf } from './drivers';
 import { SourceProblem, TrackerConflict, TrackerNotFound, TrackerRefusal } from './errors';
+import {
+  FINDING_MARKER_RE,
+  findingClosedLine,
+  findingGitHubErrorText,
+  findingLiveLine,
+  findingMergePatch,
+  findingNotLiveText,
+  findingStagePatch,
+  findingStoppedLine,
+} from './fix-findings';
+import { FIX_WORDS, type NotTold, notToldText, prLink } from './fix-words';
+
+export { FIX_WORDS, type NotTold, prLink } from './fix-words';
+
 import { scopeReport, trackerItemKey } from './items';
 import {
   hasReleaseTargets,
@@ -280,182 +294,6 @@ export async function replyKey(
   return decision.outcome === 'allow' ? 'can' : decision.outcome === 'ask' ? 'ask' : 'off';
 }
 
-/* The thread's words (TA-36; RN-S4, RN-S5 without replies) -------------------------------------------------- */
-
-/** “[PR #52](…)”, or “PR #52” without its address. */
-export function prLink(prNumber: number, url: string | null): string {
-  return url ? `[PR #${prNumber}](${url})` : `PR #${prNumber}`;
-}
-
-/** “Acme Desk 2.4” in brackets, when the version is known. */
-function versionOf(version: string | null, product: string): string {
-  return version?.trim() ? ` (${product} ${version.trim()})` : '';
-}
-
-/** Why the customer wasn't told, in the thread's words (TA-36). */
-export type NotTold =
-  | { why: 'asks' }
-  | { why: 'off' }
-  | { why: 'resolved'; label: string; product: string }
-  | { why: 'refused'; text: string; product: string };
-
-function notToldText(n: NotTold): string {
-  switch (n.why) {
-    case 'asks':
-      return 'The customer wasn’t told: this automation asks before replying to customers, so tell them on the run page.';
-    case 'off':
-      return 'The customer wasn’t told: this automation doesn’t reply to customers, so tell them on the run page.';
-    case 'resolved':
-      return `The customer wasn’t told: the report is ${n.label} in ${n.product}.`;
-    case 'refused':
-      return `The customer wasn’t told: ${n.product} refused it (${n.text.replace(/[.\s]+$/, '')}), so tell them on the run page.`;
-  }
-}
-
-export const FIX_WORDS = {
-  /** RN-S4 with replies: “Opened [PR #52](…). The customer hears once the fix is live on dev.tracker.com.” */
-  opened(link: string, alreadyOpen: boolean, developmentHost: string | null): string {
-    const where = alreadyOpen ? `${link} was already open.` : `Opened ${link}.`;
-    return developmentHost
-      ? `${where} The customer hears once the fix is live on ${developmentHost}.`
-      : `${where} The customer hears once it’s merged.`;
-  },
-  /** RN-S5 with replies: “[PR #52](…) was merged. The customer hears once it’s live on dev.tracker.com.” */
-  merged(link: string, developmentHost: string): string {
-    return `${link} was merged. The customer hears once it’s live on ${developmentHost}.`;
-  },
-  /** RN-S5 without replies: “… set Acme Desk #16 to …”. */
-  mergedQuiet(link: string, number: number, product: string): string {
-    return `${link} was merged. If the customer should hear, set ${product} #${number} to “Fixed, waiting for a release” on the run page.`;
-  },
-  /**
-   * Where the fix went live and what the customer heard: “The fix is live on dev.tracker.com (Acme Desk 0.1.176), so
-   * the customer was told and asked to try it.” (`where` is a merge for a production report without development).
-   */
-  live(
-    where: { host: string; version: string | null; product: string } | { merged: string },
-    told: 'try' | 'coming' | NotTold,
-    ready = false,
-  ): string {
-    const head =
-      'merged' in where
-        ? `${where.merged} was merged`
-        : ready
-          ? `The fix is ready for customers’ computers on ${where.host}${versionOf(where.version, where.product)}`
-          : `The fix is live on ${where.host}${versionOf(where.version, where.product)}`;
-    if (told === 'try')
-      return ready
-        ? `${head}, so the customer was told how to get it and asked to try it.`
-        : `${head}, so the customer was told and asked to try it.`;
-    if (told === 'coming')
-      return `${head}, so the customer was told it’s fixed and comes with the next update.`;
-    return `${head}. ${notToldText(told)}`;
-  },
-  closed(link: string, replies: boolean): string {
-    return replies
-      ? `${link} was closed without merging, so the customer isn’t told it’s fixed.`
-      : `${link} was closed without merging.`;
-  },
-  deviceAgent(link: string, told: 'told' | NotTold): string {
-    const head = `${link} changes what reaches customers with a release of its own`;
-    return told === 'told'
-      ? `${head}, so the customer was told it’s fixed and comes with a coming update.`
-      : `${head}. ${notToldText(told)}`;
-  },
-  stopped(connection: string, number: number): string {
-    return `Stopped waiting for the fix of ${connection} #${number} to go live after 90 days: tell the customer on the run page once it is.`;
-  },
-  /** A fix that went live with another fix of the same report: the customer heard about both in that one's notice. */
-  toldWith(
-    where: { host: string; version: string | null; product: string },
-    other: string,
-    ready: boolean,
-  ): string {
-    const what = ready ? 'ready for customers’ computers' : 'live';
-    return `The fix is ${what} on ${where.host}${versionOf(where.version, where.product)}. The customer was told once, with ${other}’s fix.`;
-  },
-  /** A fix told at its merge that it comes with a release of its own, now in such a release. */
-  separateArrived(host: string, version: string | null, product: string): string {
-    return `The fix is ready for customers’ computers on ${host}${versionOf(version, product)}. The customer heard at its merge that it comes with an update, so the report was only marked as released.`;
-  },
-  releasing(host: string, version: string | null, product: string, allReporters = false): string {
-    const who = allReporters ? 'Bug fixes for this tracker' : 'This reporter’s fixes';
-    return `The fix is live on ${host}${versionOf(version, product)}. ${who} go straight to production, so T3 Code is releasing it now. The customer hears once it’s live there.`;
-  },
-  /** Starting a straight-to-production release directly from a merged commit before development runs it. */
-  releasingFromMerge(host: string, allReporters: boolean, link?: string): string {
-    const head = link ? `${link} was merged.` : `${host} doesn’t run the fix yet.`;
-    const who = allReporters ? 'Bug fixes for this tracker' : 'This reporter’s fixes';
-    return `${head} ${who} go straight to production, so T3 Code is running the release procedure now. The customer hears once it’s live there.`;
-  },
-  /** A chosen reporter's fix live on development while another release of the repository is under way. */
-  releaseWaits(host: string, version: string | null, product: string): string {
-    return `The fix is live on ${host}${versionOf(version, product)}. Another production release is under way, so T3 Code releases this one once that’s done. The customer hears once it’s live there.`;
-  },
-  releaseWaitsFromMerge(host: string, link?: string): string {
-    const head = link ? `${link} was merged.` : `${host} doesn’t run the fix yet.`;
-    return `${head} Another production release is under way, so T3 Code releases this one once that’s done. The customer hears once it’s live there.`;
-  },
-  /** A chosen reporter's fix live on development while other reports going straight to production are being fixed. */
-  releaseHeld(host: string, version: string | null, product: string, numbers: number[]): string {
-    const which =
-      numbers.length === 1
-        ? `Report #${numbers[0]} also goes straight to production and is`
-        : `Reports ${numbers
-            .slice(0, -1)
-            .map((n) => `#${n}`)
-            .join(', ')} and #${numbers.at(-1)} also go straight to production and are`;
-    // Two hours: RELEASE_HOLD_MS.
-    return `The fix is live on ${host}${versionOf(version, product)}. ${which} still being fixed, so T3 Code releases them together, or this one alone after two hours. The customer hears once it’s live there.`;
-  },
-  releaseHeldFromMerge(host: string, numbers: number[], link?: string): string {
-    const head = link ? `${link} was merged.` : `${host} doesn’t run the fix yet.`;
-    const which =
-      numbers.length === 1
-        ? `Report #${numbers[0]} also goes straight to production and is`
-        : `Reports ${numbers
-            .slice(0, -1)
-            .map((n) => `#${n}`)
-            .join(', ')} and #${numbers.at(-1)} also go straight to production and are`;
-    return `${head} ${which} still being fixed, so T3 Code releases them together, or this one alone after two hours. The customer hears once it’s live there.`;
-  },
-  /** A held fix the release for another such report takes along. */
-  releaseJoins(number: number): string {
-    return `T3 Code is releasing report #${number}’s fix to production now, and this one goes along.`;
-  },
-  /** A held fix whose release starts: nothing else is being fixed, or the others took too long. */
-  releasingAfterHold(late: boolean): string {
-    return late
-      ? 'The other reports are taking longer than two hours, so T3 Code is releasing this fix to production now. Theirs follow in a later release.'
-      : 'No other report that goes straight to production is being fixed now, so T3 Code is releasing this fix.';
-  },
-  /** The release it waited for is done and production still lacks this fix. */
-  releasingAfterWait(): string {
-    return 'The other production release is done and production doesn’t have this fix yet, so T3 Code is releasing it now.';
-  },
-  /** A stopped release goes again for what development runs now. */
-  releasingAgain(host: string, version: string | null, product: string): string {
-    return `${host} now runs a newer version with the fix${versionOf(version, product)}, so T3 Code is trying the production release again.`;
-  },
-  releasingAgainFromMerge(): string {
-    return 'T3 Code is trying the production release again.';
-  },
-  /** A stopped release's thread went on after the stop. */
-  releaseGoesOn(): string {
-    return 'The production release went on in T3 Code after it stopped, so Whombat follows it again.';
-  },
-  /** The release stopped, and what the customer heard instead. */
-  releaseStopped(why: string, told: 'told' | NotTold): string {
-    const head = `The production release stopped before production ran the fix: ${why}.`;
-    return told === 'told'
-      ? `${head} The customer was told it’s fixed and comes with the next update.`
-      : `${head} ${notToldText(told)}`;
-  },
-  releaseStoppedFromMerge(why: string): string {
-    return `The production release stopped before production ran the fix: ${why}.`;
-  },
-};
-
 /** The RN-S4 line of a tracker run's pull request (TA-36 when the automation replies at Can, else RN-S4's words). */
 export async function openedLine(
   db: Db,
@@ -465,7 +303,7 @@ export async function openedLine(
   alreadyOpen: boolean,
 ): Promise<string | null> {
   const report = scopeReport(run.scope);
-  if (!report) return null;
+  if (!report || report.type === 'finding') return null;
   if ((await replyKey(db, run.automationId, report.connectionId)) !== 'can') return null;
   const connection = await trackerConnectionRow(db, run.burrowId, report.connectionId);
   if (!connection) return null;
@@ -541,7 +379,7 @@ export async function followFix(
       repo: pr.repo,
       prNumber: pr.number,
       prUrl: pr.url,
-      kind: scope.type === 'feature' ? 'feature' : 'bug',
+      kind: report.type === 'finding' ? 'finding' : scope.type === 'feature' ? 'feature' : 'bug',
       language: voice.language,
       signature: voice.signature,
       state: 'open',
@@ -670,7 +508,7 @@ export const updateFix = defineCommand({
         await ctx.emit({
           type: 'tracker.fix_changed',
           kind: 'System',
-          text: `The fix of report #${row.number} is ${input.set.state} now`,
+          text: `The fix of ${row.kind === 'finding' ? 'finding' : 'report'} #${row.number} is ${input.set.state} now`,
           where: row.repo,
           payload: {
             fixId: row.id,
@@ -1020,6 +858,7 @@ async function notify(
   notice: { text: string | null; status: 'available' | 'awaiting_release'; evidence: string | null },
   version: string | null,
 ): Promise<'told' | NotTold> {
+  if (fix.kind === 'finding') return { why: 'off' };
   const key = await replyKey(c.services.db, fix.automationId, fix.connectionId);
   if (key === 'ask') return { why: 'asks' };
   if (key === 'off') return { why: 'off' };
@@ -1213,12 +1052,11 @@ function notLiveAfter(fix: FixRow, connection: CatalogConnectionRow, reportEnv: 
 async function tellNotLive(c: Context, fix: FixRow, host: string): Promise<void> {
   const label =
     (await trackerConnectionRow(c.services.db, fix.burrowId, fix.connectionId))?.label ?? 'the tracker';
-  await tellPerson(
-    c,
-    fix,
-    `The fix for ${label} #${fix.number} was merged over an hour ago, but as far as Whombat can see ${host} doesn’t run it yet, so the customer hasn’t heard. It needs you.`,
-    `tracker_not_live:${fix.id}`,
-  );
+  const text =
+    fix.kind === 'finding'
+      ? findingNotLiveText(label, fix.number, host)
+      : `The fix for ${label} #${fix.number} was merged over an hour ago, but as far as Whombat can see ${host} doesn’t run it yet, so the customer hasn’t heard. It needs you.`;
+  await tellPerson(c, fix, text, `tracker_not_live:${fix.id}`);
 }
 
 /** The person's Inbox item about a fix (`needs_you`, once per `dedupKey`), pointing at its run's thread. */
@@ -1770,6 +1608,7 @@ async function followOne(c: Context, fix: FixRow): Promise<void> {
     await change(c, fix, FOLLOWED_STATES, { state: 'stopped', note: 'Its tracker connection is gone.' });
     return;
   }
+  const isFinding = fix.kind === 'finding';
   const since = fix.mergedAt ?? fix.createdAt;
   if (c.now.getTime() - since.getTime() > FIX_STOP_AFTER_MS) {
     await change(
@@ -1777,7 +1616,9 @@ async function followOne(c: Context, fix: FixRow): Promise<void> {
       fix,
       FOLLOWED_STATES,
       { state: 'stopped', note: 'It wasn’t live after 90 days.' },
-      FIX_WORDS.stopped(connection.label, fix.number),
+      isFinding
+        ? findingStoppedLine(connection.label, fix.number)
+        : FIX_WORDS.stopped(connection.label, fix.number),
     );
     return;
   }
@@ -1786,14 +1627,14 @@ async function followOne(c: Context, fix: FixRow): Promise<void> {
     const pr = await pullRequestNow(c, fix);
     if (!pr || pr.state === 'open') return;
     const link = prLink(fix.prNumber, pr.url ?? fix.prUrl);
-    const key = await replyKey(db, fix.automationId, fix.connectionId);
+    const key = isFinding ? 'off' : await replyKey(db, fix.automationId, fix.connectionId);
     if (pr.state === 'closed') {
       await change(
         c,
         fix,
         ['open'],
         { state: 'closed', prUrl: pr.url ?? fix.prUrl },
-        FIX_WORDS.closed(link, key === 'can'),
+        isFinding ? findingClosedLine(link) : FIX_WORDS.closed(link, key === 'can'),
       );
       return;
     }
@@ -1830,7 +1671,9 @@ async function followOne(c: Context, fix: FixRow): Promise<void> {
           await tellPerson(
             c,
             fix,
-            `The fix for ${connection.label} #${fix.number} was merged over an hour ago, but GitHub keeps not answering about it, so the customer hasn’t heard. It needs you.`,
+            isFinding
+              ? findingGitHubErrorText(connection.label, fix.number)
+              : `The fix for ${connection.label} #${fix.number} was merged over an hour ago, but GitHub keeps not answering about it, so the customer hasn’t heard. It needs you.`,
             `tracker_not_live:${fix.id}`,
           );
         throw err;
@@ -1842,6 +1685,19 @@ async function followOne(c: Context, fix: FixRow): Promise<void> {
       prUrl: pr.url ?? fix.prUrl,
       ...(separate ? { separate } : {}),
     };
+    if (isFinding) {
+      const development = deviceAgent ? null : await developmentConnection(db, connection, fix.repo);
+      const patch = findingMergePatch({
+        merged,
+        deviceAgent,
+        separateNote: SEPARATE_NOTE,
+        hasDevelopment: !!development,
+        link,
+        saidMerge: deviceAgent ? false : await runSaidMerge(db, fix),
+      });
+      await change(c, fix, ['open'], patch.set as z.input<typeof FixPatch>, patch.line, true);
+      return;
+    }
     if (deviceAgent) {
       // A chosen reporter's fix goes straight to production, but Whombat doesn't follow a release of its own: the
       // person hears first (before the customer's notice and the fix's end, so neither can lose it) and it doesn't wait
@@ -2026,6 +1882,18 @@ async function followOne(c: Context, fix: FixRow): Promise<void> {
       return notLive();
     }
     const host = hostOf(where.baseUrl);
+    if (isFinding) {
+      const patch = findingStagePatch({
+        stage,
+        final,
+        host,
+        version: health.version,
+        product: await productOf(c, fix, connection),
+        at: c.now.toISOString(),
+      });
+      await change(c, fix, [fix.state], patch.set as z.input<typeof FixPatch>, patch.line);
+      return;
+    }
     // Ready for the customer's computers: the notice says so, with the tracker's words for getting it right away.
     const ready = !!need.separate;
     // An eligible bug fix on development goes straight to production: either a release already started from merge
@@ -2171,6 +2039,25 @@ async function reviveSeparate(c: Context, fix: FixRow): Promise<void> {
   }
   const host = hostOf(connection.baseUrl);
   const product = await productOf(c, fix, connection);
+  const at = c.now.toISOString();
+  if (fix.kind === 'finding') {
+    const patch = findingStagePatch({
+      stage: reportEnv,
+      final: true,
+      host,
+      version: health.version,
+      product,
+      at,
+    });
+    await change(
+      c,
+      fix,
+      ['stopped'],
+      { ...patch.set, separate: 'only' } as z.input<typeof FixPatch>,
+      findingLiveLine(host, health.version, product),
+    );
+    return;
+  }
   const { evidence } = trackerFixNotice({
     report: reportEnv,
     live: reportEnv,
@@ -2190,7 +2077,6 @@ async function reviveSeparate(c: Context, fix: FixRow): Promise<void> {
     { text: null, status: 'available', evidence },
     health.version,
   );
-  const at = c.now.toISOString();
   await change(
     c,
     fix,
@@ -2233,30 +2119,37 @@ function likeLiteral(text: string): string {
 }
 
 /**
- * The reports a merged pull request's description names: by Whombat's marker (a connection and a number), or by a line
- * a tracker's driver reads (`prMatch`: the tracker's host and a number), on the burrow's tracker connections.
+ * The reports or findings a merged pull request's description names: by Whombat's marker (a connection and a number),
+ * or by a line a tracker's driver reads (`prMatch`: the tracker's host and a number), on the burrow's tracker connections.
  */
 async function namedReports(
   c: Context,
   burrowId: string,
   body: string,
-): Promise<{ connection: CatalogConnectionRow; number: number }[]> {
+): Promise<{ connection: CatalogConnectionRow; number: number; kind: 'report' | 'finding' }[]> {
   const connections = await c.services.db
     .select()
     .from(catalogConnections)
     .where(
       and(eq(catalogConnections.burrowId, burrowId), eq(catalogConnections.catalogId, TRACKER_CATALOG_ID)),
     );
-  const out: { connection: CatalogConnectionRow; number: number }[] = [];
-  const add = (connection: CatalogConnectionRow | undefined, number: number) => {
+  const out: { connection: CatalogConnectionRow; number: number; kind: 'report' | 'finding' }[] = [];
+  const add = (connection: CatalogConnectionRow | undefined, number: number, kind: 'report' | 'finding') => {
     if (!connection || !Number.isSafeInteger(number) || number < 1) return;
-    if (!out.some((o) => o.connection.id === connection.id && o.number === number))
-      out.push({ connection, number });
+    if (!out.some((o) => o.connection.id === connection.id && o.number === number && o.kind === kind))
+      out.push({ connection, number, kind });
   };
   for (const m of body.matchAll(MARKER_RE))
     add(
       connections.find((x) => x.id === m[1]),
       Number(m[2]),
+      'report',
+    );
+  for (const m of body.matchAll(FINDING_MARKER_RE))
+    add(
+      connections.find((x) => x.id === m[1]),
+      Number(m[2]),
+      'finding',
     );
   for (const driver of c.services.tracker.drivers.list()) {
     if (!driver.prMatch) continue;
@@ -2273,6 +2166,7 @@ async function namedReports(
             driverIdOf(x) === driver.info.id && hostOf(x.baseUrl) === String(n?.host ?? '').toLowerCase(),
         ),
         Number(n?.number),
+        'report',
       );
   }
   return out;
@@ -2280,15 +2174,16 @@ async function namedReports(
 
 /**
  * People's own fixes (TA-29, best effort): a merged pull request of the last week, in the mirror, whose description
- * names a report of one of the burrow's tracker connections an automation ran for (Whombat's marker, or the tracker's
- * own line its driver reads), and that no fix follows yet. Followed from the latest such run (its thread hears about it).
+ * names a report or finding of one of the burrow's tracker connections an automation ran for, and that no fix follows
+ * yet. Followed from the latest such run (its thread hears about it).
  */
 async function findPeoplesFixes(c: Context): Promise<number> {
   const db = c.services.db;
   const since = new Date(c.now.getTime() - PEOPLE_PR_WINDOW_MS);
-  // A cheap filter first: the marker, or a driver's literal prefix of its own line.
+  // A cheap filter first: the markers, or a driver's literal prefix of its own line.
   const prefixes = [
     '<!-- whombat-tracker:',
+    '<!-- whombat-tracker-finding:',
     ...c.services.tracker.drivers
       .list()
       .map((d) => d.info.prPrefix)
@@ -2331,14 +2226,17 @@ async function followNamed(
 ): Promise<number> {
   const db = c.services.db;
   let found = 0;
-  for (const { connection, number } of await namedReports(c, burrowId, pr.body ?? '')) {
+  for (const { connection, number, kind } of await namedReports(c, burrowId, pr.body ?? '')) {
     const [run] = await db
       .select()
       .from(automationRuns)
       .where(
         and(
           eq(automationRuns.burrowId, burrowId),
-          eq(automationRuns.itemKey, trackerItemKey(connection.id, number)),
+          eq(
+            automationRuns.itemKey,
+            trackerItemKey(connection.id, number, kind === 'finding' ? 'finding' : 'bug'),
+          ),
           eq(automationRuns.test, false),
           // A run skipped at a limit has no thread to follow a fix in.
           ne(automationRuns.status, 'skipped'),
@@ -2350,7 +2248,13 @@ async function followNamed(
     const [report] = await db
       .select({ id: trackerItems.id })
       .from(trackerItems)
-      .where(and(eq(trackerItems.connectionId, connection.id), eq(trackerItems.number, number)));
+      .where(
+        and(
+          eq(trackerItems.connectionId, connection.id),
+          eq(trackerItems.number, number),
+          kind === 'finding' ? eq(trackerItems.kind, 'finding') : ne(trackerItems.kind, 'finding'),
+        ),
+      );
     if (!report) continue;
     const [automation] = await db
       .select({ principalId: automations.principalId })

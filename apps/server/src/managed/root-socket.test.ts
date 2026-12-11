@@ -71,6 +71,16 @@ describe('the root socket', () => {
     expect((await ask(path, 'POST', '/chat/threads/msg_123')).status).toBe(405);
     expect((await ask(path, 'GET', '/chat/threads/not-a-msg')).status).toBe(400);
     expect((await ask(path, 'GET', '/chat/other')).status).toBe(404);
+    expect((await ask(path, 'POST', '/trackers/findings')).status).toBe(405);
+    expect((await ask(path, 'GET', '/trackers/findings')).status).toBe(400);
+    expect((await ask(path, 'GET', '/trackers/findings?connectionId=bad')).status).toBe(400);
+    expect((await ask(path, 'GET', '/trackers/other')).status).toBe(404);
+    expect((await ask(path, 'GET', '/automations/plans')).status).toBe(405);
+    expect((await ask(path, 'POST', '/automations/plans', '{}')).status).toBe(400);
+    expect(
+      (await ask(path, 'POST', '/automations/plans', '{"recipe":{},"conversationId":"bad"}')).status,
+    ).toBe(400);
+    expect((await ask(path, 'POST', '/automations/other')).status).toBe(404);
     expect((await ask(path, 'GET', '/vault/items')).status).toBe(404);
   });
 });

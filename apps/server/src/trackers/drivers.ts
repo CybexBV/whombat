@@ -19,6 +19,8 @@ import {
   type TrackerErasures,
   TrackerErasures as TrackerErasuresSchema,
   TrackerFailure,
+  type TrackerFindings,
+  TrackerFindings as TrackerFindingsSchema,
   type TrackerGrant,
   TrackerGrant as TrackerGrantSchema,
   type TrackerHealth,
@@ -77,6 +79,8 @@ export interface BoundDriver {
   prLine(number: number): string | null;
   /** Null: the tracker doesn't say which items it erased. */
   erasures: ((input: { after: string | null }) => Promise<TrackerErasures>) | null;
+  /** Null: the tracker doesn't expose monitoring findings. */
+  findings: ((input: { after: string | null }) => Promise<TrackerFindings>) | null;
 }
 
 /** What a failed call is, in the workflow's terms. */
@@ -254,6 +258,12 @@ export function bindDriver(driver: TrackerDriver, conn: TrackerConnection): Boun
               product,
               'list of deleted reports',
             ),
+          )
+      : null,
+    findings: driver.findings
+      ? (input) =>
+          call(DRIVER_TIMEOUTS.poll, async () =>
+            checked(TrackerFindingsSchema, await driver.findings?.(conn, input), product, 'list of findings'),
           )
       : null,
   };

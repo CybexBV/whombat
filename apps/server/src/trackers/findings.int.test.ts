@@ -1,0 +1,502 @@
+/**
+ * Proactive monitoring findings end to end on a real Postgres database:
+ * - findings poll & cursor (never polled without a live finding-listening automation)
+ * - first-read cap of 10 open findings newest first, rest kept as seen
+ * - new open finding and reopened finding firing once, deduplicated by (finding, reopened)
+ * - resolved while waiting on "Fix it" card posts one line and keeps the card pending
+ * - withdrawn finding erases mirrored row/scope and ends waiting card with "The organization turned this off."
+ * - grants (`tracker_grants` + `tracker_read`) and `tracker_item` for org & platform findings
+ * - server refuses write/send for findings (`tracker.update`, `trackerWritePlan`, `trackerReplyPlan`)
+ * - live fix tells the person in one line in the run's thread, never the customer, and `releaseFor` never applies
+ * - recurrence after a live fix tells the new run's look which fix went live and when
+ * - root socket `GET /trackers/findings` and `POST /automations/plans`
+ */
+import { type AutomationRecipeInput, type AutomationRun, recipeInstructions } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createAutomation, deleteAutomation } from '../automations/commands';
+import { acceptAutomationPlan } from '../automations/plans';
+import { loadRunRow } from '../automations/store';
+import {
+  automationPlans,
+  automations,
+  catalogConnections,
+  dispatches,
+  events,
+  messages,
+  trackerCursors,
+  trackerFixes,
+  trackerGrants,
+  trackerItems,
+} from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
+import { callTool } from '../mcp/server';
+import { trackerDispatchContext } from './access';
+import { FINDING_WITHDRAWN } from './erase';
+import { FINDING_FIRST_READ_CAP, FINDING_RESOLVED_LINE } from './findings';
+import { trackerItemOp, trackerUpdateOp } from './people';
+import { trackerReplyPlan } from './reply';
+import { bug, hasLine, IDS, PROD_HOST, REPO, step, useTrackerReplies } from './testing/replies-world';
+import { trackerWritePlan } from './write';
+
+const tr = useTrackerReplies();
+const { w, dev, prod, poll, follow, assess, access, thread, card, fixIt, merge, deploy, fixRow } = tr;
+
+const createdAutomations: string[] = [];
+
+async function watchRecipe(connectionId: string, over: Partial<AutomationRecipeInput> = {}): Promise<string> {
+  const when = {
+    kind: 'tracker' as const,
+    connectionId,
+    itemKinds: ['finding' as const],
+  };
+  const { automationId } = await w.ok(IDS.mara, createAutomation, {
+    name: 'Watch Acme Desk findings',
+    source: {
+      kind: 'recipe',
+      recipe: {
+        when,
+        job: 'assess',
+        instructions: recipeInstructions('assess', when),
+        conversationId: IDS.billing,
+        repo: REPO,
+        fix: { mode: 'ask' },
+        ...over,
+      },
+    },
+    publish: true,
+  });
+  createdAutomations.push(automationId);
+  return automationId;
+}
+
+afterEach(async () => {
+  for (const id of createdAutomations.splice(0)) {
+    await w.ok(IDS.mara, deleteAutomation, { automationId: id }).catch(() => {});
+  }
+  prod.findings.clear();
+  prod.findingPolls.length = 0;
+  dev.findings.clear();
+  dev.findingPolls.length = 0;
+  await w.services.db.delete(trackerFixes);
+  await w.services.db.delete(trackerGrants);
+  await w.services.db.delete(trackerItems);
+  await w.services.db.delete(trackerCursors);
+});
+
+async function runScope(runId: string) {
+  return (await loadRunRow(w.services.db, runId)).scope as Record<string, unknown>;
+}
+
+async function runForFinding(autoId: string, findingId: string): Promise<AutomationRun> {
+  const runs = await w.runs(autoId);
+  for (const r of runs) {
+    if ((await runScope(r.id)).reportId === findingId) return r;
+  }
+  throw new Error(`no run for finding ${findingId}`);
+}
+
+describe('proactive tracker findings', () => {
+  it('never polls findings without a live finding-listening automation, even when a report automation listens', async () => {
+    prod.addFinding({ title: 'Should not be read yet' });
+    await poll(tr.prodId);
+    expect(prod.findingPolls).toHaveLength(0);
+
+    // A report-only automation on the same connection still never asks for findings
+    const reportAuto = await tr.recipe(tr.prodId);
+    createdAutomations.push(reportAuto);
+    await poll(tr.prodId);
+    expect(prod.findingPolls).toHaveLength(0);
+  });
+
+  it('caps first read at 10 newest open findings, keeps the rest as seen, and fires new and reopened findings once', async () => {
+    // 13 open findings (oldest first) plus 1 already-resolved finding
+    const opened = Array.from({ length: 13 }, (_, i) =>
+      prod.addFinding(
+        {
+          title: `Finding ${i + 1}`,
+          lastSeenAt: new Date(w.now().getTime() - (20 - i) * 60_000).toISOString(),
+          firstSeenAt: new Date(w.now().getTime() - (30 - i) * 60_000).toISOString(),
+        },
+        20 - i,
+      ),
+    );
+    const alreadyResolved = prod.addFinding({ title: 'Already over', state: 'resolved' }, 25);
+
+    const autoId = await watchRecipe(tr.prodId);
+    const first = await poll(tr.prodId);
+    expect(first.findings).toBe(FINDING_FIRST_READ_CAP);
+    expect(prod.findingPolls).toEqual([null]);
+
+    // Cursor saved on tracker_cursors
+    const [cursor] = await w.services.db
+      .select()
+      .from(trackerCursors)
+      .where(eq(trackerCursors.connectionId, tr.prodId));
+    expect(cursor?.findingsSince).toBeInstanceOf(Date);
+    expect(cursor?.findingsAfter).toBeTruthy();
+
+    // Only the 10 newest open findings (4..13) fired runs; all 14 rows are kept as seen
+    const runsAfterFirst = await w.runs(autoId);
+    expect(runsAfterFirst).toHaveLength(FINDING_FIRST_READ_CAP);
+    const startedNumbers = (
+      await Promise.all(runsAfterFirst.map(async (r) => Number((await runScope(r.id)).number)))
+    ).sort((a, b) => a - b);
+    expect(startedNumbers).toEqual(opened.slice(3).map((f) => f.number));
+
+    const kept = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(and(eq(trackerItems.connectionId, tr.prodId), eq(trackerItems.kind, 'finding')));
+    expect(kept).toHaveLength(14);
+    expect(kept.find((r) => r.externalId === alreadyResolved.id)?.findingState).toBe('resolved');
+
+    // Re-polling with no changes starts nothing
+    const quiet = await poll(tr.prodId);
+    expect(quiet.findings ?? 0).toBe(0);
+    expect(await w.runs(autoId)).toHaveLength(FINDING_FIRST_READ_CAP);
+
+    // Updating occurrences on an open finding without reopening does not refire
+    const oldest = opened[0];
+    if (!oldest) throw new Error('expected oldest finding');
+    prod.updateFinding(oldest.id, (f) => {
+      f.occurrences += 5;
+    });
+    expect((await poll(tr.prodId)).findings ?? 0).toBe(0);
+    expect(await w.runs(autoId)).toHaveLength(FINDING_FIRST_READ_CAP);
+
+    // Reopening a seen finding (`reopened` grew) fires once and deduplicates on repeat
+    prod.resolveFinding(oldest.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(oldest.id);
+    expect((await poll(tr.prodId)).findings).toBe(1);
+    expect(await w.runs(autoId)).toHaveLength(FINDING_FIRST_READ_CAP + 1);
+
+    // Touching the reopened finding again with the same `reopened` count does not fire again
+    prod.updateFinding(oldest.id, (f) => {
+      f.occurrences += 1;
+    });
+    expect((await poll(tr.prodId)).findings ?? 0).toBe(0);
+    expect(await w.runs(autoId)).toHaveLength(FINDING_FIRST_READ_CAP + 1);
+  });
+
+  it('posts a single line when resolved while waiting on a Fix it card (leaving the card pending) and erases withdrawn findings', async () => {
+    const autoId = await watchRecipe(tr.prodId);
+    await poll(tr.prodId); // establish cursor with 0 findings
+
+    const f1 = prod.addFinding({ title: 'Sync timeout on lab PCs' });
+    const f2 = prod.addFinding({ title: 'Disk alert in withdrawn org' });
+    await poll(tr.prodId);
+    const run1 = await runForFinding(autoId, f1.id);
+    const run2 = await runForFinding(autoId, f2.id);
+
+    // Assess both as software problems so both wait on a Fix it approval card (`yes: 'fix'`)
+    await assess(run1.id, bug({ summary: 'Timeout bug in sync loop.' }));
+    await assess(run2.id, bug({ summary: 'Alert handler leaks sockets.' }));
+    const waiting1 = await w.run(run1.id);
+    const waiting2 = await w.run(run2.id);
+    const card1 = await card(step(waiting1, 'approve').approvalId as string);
+    const card2 = await card(step(waiting2, 'approve').approvalId as string);
+    expect(card1.approval.yes).toBe('fix');
+    expect(card1.approval.state).toBe('pending');
+    expect(card2.approval.state).toBe('pending');
+
+    // Resolve f1: posts "This has stopped for now." once, card stays pending
+    prod.resolveFinding(f1.id);
+    const resolvedPoll = await poll(tr.prodId);
+    expect(resolvedPoll.findingsResolved).toBe(1);
+    const texts1 = (await thread(run1.id)).map((m) => m.text);
+    expect(texts1.filter((t) => t === FINDING_RESOLVED_LINE)).toHaveLength(1);
+    expect((await card(card1.approval.id)).approval.state).toBe('pending');
+
+    // Touching resolved f1 again does not duplicate the resolved line
+    prod.updateFinding(f1.id, (f) => {
+      f.summary = 'Still resolved.';
+    });
+    await poll(tr.prodId);
+    expect((await thread(run1.id)).filter((m) => m.text === FINDING_RESOLVED_LINE)).toHaveLength(1);
+
+    // Withdraw f2: erases mirrored item, cancels run, declines waiting card with "The organization turned this off."
+    prod.withdrawFinding(f2.id);
+    const withdrawnPoll = await poll(tr.prodId);
+    expect(withdrawnPoll.findingsWithdrawn).toBe(1);
+    const [goneItem] = await w.services.db
+      .select()
+      .from(trackerItems)
+      .where(and(eq(trackerItems.connectionId, tr.prodId), eq(trackerItems.externalId, f2.id)));
+    expect(goneItem).toBeUndefined();
+    const cancelled2 = await loadRunRow(w.services.db, run2.id);
+    expect(cancelled2.status).toBe('cancelled');
+    expect(cancelled2.error).toBe(FINDING_WITHDRAWN);
+    expect((cancelled2.scope as { title?: string; text?: string }).title).toBe('');
+    expect((cancelled2.scope as { text?: string }).text).toBe(FINDING_WITHDRAWN);
+    expect((await card(card2.approval.id)).approval.state).toBe('declined');
+    const [declineEvent] = await w.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.type, 'approval.declined'), eq(events.approvalId, card2.approval.id)));
+    expect(declineEvent?.payload).toMatchObject({ withdrawn: true, note: FINDING_WITHDRAWN });
+    expect(
+      hasLine(
+        (await thread(run2.id)).map((m) => m.text),
+        FINDING_WITHDRAWN,
+      ),
+    ).toBe(true);
+  });
+
+  it('supports grants, tracker_item, tracker_read, and refuses tracker write/send for findings', async () => {
+    const autoId = await watchRecipe(tr.prodId);
+    await poll(tr.prodId);
+
+    const orgFinding = prod.addFinding({
+      title: 'Agent crash on Acme Fleet',
+      severity: 'critical',
+      source: 'log',
+      occurrences: 7,
+    });
+    const platformFinding = prod.addFinding({
+      title: 'Queue lag on platform',
+      organization: { id: null, name: null },
+      severity: 'warning',
+      source: 'alert',
+    });
+    await poll(tr.prodId);
+    const orgRun = await runForFinding(autoId, orgFinding.id);
+    const platRun = await runForFinding(autoId, platformFinding.id);
+
+    // Org finding: grant minted for finding id, tracker_item and tracker_read work
+    const orgDispatchId = step(orgRun, 'ask').dispatchId as string;
+    await w.services.db.update(dispatches).set({ state: 'running' }).where(eq(dispatches.id, orgDispatchId));
+    const orgTracker = await trackerDispatchContext(w.services, orgDispatchId);
+    expect(orgTracker?.kind).toBe('finding');
+    expect(orgTracker?.access?.state).toBe('granted');
+    const itemRes = await callTool(
+      w.services,
+      { dispatchId: orgDispatchId, agentId: IDS.dusty, burrowId: w.burrowId },
+      'tracker_item',
+      {},
+    );
+    expect(itemRes.isError).not.toBe(true);
+    expect(JSON.stringify(itemRes.structuredContent)).toContain('Agent crash on Acme Fleet');
+    expect(JSON.stringify(itemRes.structuredContent)).toContain('critical');
+
+    const readRes = await callTool(
+      w.services,
+      { dispatchId: orgDispatchId, agentId: IDS.dusty, burrowId: w.burrowId },
+      'tracker_read',
+      { path: '/v1/devices' },
+    );
+    expect(readRes.isError).not.toBe(true);
+    expect(JSON.stringify(readRes.structuredContent)).toContain('Lab PC 1');
+
+    // Platform finding: 409 no_access handled cleanly as unavailable; tracker_item renders "<product> itself"
+    const platDispatchId = step(platRun, 'ask').dispatchId as string;
+    await w.services.db.update(dispatches).set({ state: 'running' }).where(eq(dispatches.id, platDispatchId));
+    const platTracker = await trackerDispatchContext(w.services, platDispatchId);
+    expect(platTracker?.kind).toBe('finding');
+    expect(platTracker?.access?.state).toBe('unavailable');
+    const platItem = await callTool(
+      w.services,
+      { dispatchId: platDispatchId, agentId: IDS.dusty, burrowId: w.burrowId },
+      'tracker_item',
+      {},
+    );
+    expect(platItem.isError).not.toBe(true);
+    expect(JSON.stringify(platItem.structuredContent)).toContain('Acme Desk itself');
+
+    // People's tracker.item view has finding metadata and can.update === false
+    const maraAccess = await access(IDS.mara);
+    const view = await trackerItemOp(w.services, maraAccess, orgRun.id);
+    expect(view.can.update).toBe(false);
+    expect(view.report.type).toBe('finding');
+    expect(view.report.finding).toMatchObject({
+      severity: 'critical',
+      source: 'log',
+      state: 'open',
+      occurrences: 7,
+    });
+
+    // Server refuses write/send for findings everywhere
+    await expect(
+      trackerUpdateOp(w.services, maraAccess, orgRun.id, {
+        requestId: 'req_refuse_finding',
+        message: 'Hello?',
+      }),
+    ).rejects.toThrow(/finding|customer/i);
+    expect(prod.posts).toHaveLength(0);
+
+    const orgRow = await loadRunRow(w.services.db, orgRun.id);
+    const writePlan = await trackerWritePlan(
+      w.services.db,
+      orgRow,
+      [{ stepId: 'ask', output: { assessment: bug() } }],
+      {
+        id: 'write',
+        kind: 'tracker_update',
+        connectionId: tr.prodId,
+        report: '{{trigger.reportId}}',
+        from: 'ask',
+        otherwise: 'skip',
+        retries: 0,
+      },
+      { trigger: orgRow.scope },
+    );
+    expect(writePlan).toMatchObject({ ok: false, fatal: true });
+
+    const replyPlan = await trackerReplyPlan(
+      w.services.db,
+      orgRow,
+      [{ stepId: 'ask', output: { assessment: bug() } }],
+      {
+        id: 'reply',
+        kind: 'tracker_reply',
+        connectionId: tr.prodId,
+        report: '{{trigger.reportId}}',
+        from: 'ask',
+        otherwise: 'skip',
+        retries: 0,
+      },
+      { trigger: orgRow.scope },
+    );
+    expect(replyPlan).toMatchObject({ ok: false, fatal: true });
+  });
+
+  it('tells the person in one line when a finding fix goes live, never the customer or releaseFor, and tells recurrence runs about the prior fix', async () => {
+    // Enable releaseFor: '*' on prod to verify findings never trigger automatic releases
+    const [prodConn] = await w.services.db
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.id, tr.prodId));
+    await w.services.db
+      .update(catalogConnections)
+      .set({ fields: { ...(prodConn?.fields ?? {}), releaseFor: '*' } })
+      .where(eq(catalogConnections.id, tr.prodId));
+
+    const autoId = await watchRecipe(tr.prodId);
+    await poll(tr.prodId);
+
+    const finding = prod.addFinding({ title: 'Webhook worker stalls', environment: 'production' });
+    await poll(tr.prodId);
+    const run1 = (await w.runs(autoId))[0];
+    if (!run1) throw new Error('expected initial run');
+    await assess(run1.id, bug({ summary: 'Worker deadlocks under retries.' }));
+    const { pr } = await fixIt(run1.id, finding.number, 'Removed deadlock in webhook worker.');
+
+    // PR carries the finding marker, not the report marker
+    const prBody = tr.fake().repos.get(REPO)?.prs.get(pr.number)?.body ?? '';
+    expect(prBody).toContain(`whombat-tracker-finding:${tr.prodId}:${finding.number}`);
+
+    await merge(pr.number);
+    await follow();
+    const afterMerge = await fixRow(finding.id);
+    expect(afterMerge).toMatchObject({ kind: 'finding', release: null });
+
+    // Deploy production with the fix and follow
+    await deploy(prod, '2.5.0', 'production');
+    // If dev connection shares the repo, advance dev too or deploy both
+    await deploy(dev, '2.5.0-dev', 'development');
+    await follow();
+    await follow();
+
+    const liveFix = await fixRow(finding.id);
+    expect(liveFix).toMatchObject({
+      kind: 'finding',
+      state: 'live',
+      productionHost: PROD_HOST,
+      productionVersion: '2.5.0',
+      release: null,
+    });
+    // Never sends anything to the customer
+    expect(prod.posts).toHaveLength(0);
+    // Person is told in one line in the run's thread
+    const lines = (await thread(run1.id)).map((m) => m.text);
+    expect(hasLine(lines, 'live on', PROD_HOST, '2.5.0')).toBe(true);
+
+    // Recurrence: finding comes back after its fix went live -> new run's look is told which fix went live and when
+    prod.resolveFinding(finding.id);
+    await poll(tr.prodId);
+    prod.reopenFinding(finding.id);
+    await poll(tr.prodId);
+    const runs = await w.runs(autoId);
+    const run2 = runs[runs.length - 1];
+    if (!run2) throw new Error('expected reopened run');
+    expect(run2.id).not.toBe(run1.id);
+    const scopeText = String((await runScope(run2.id)).text ?? '');
+    expect(scopeText).toContain(`${REPO} #${pr.number}`);
+    expect(scopeText).toContain(PROD_HOST);
+    expect(scopeText).toContain('2.5.0');
+  });
+
+  it('exposes GET /trackers/findings and POST /automations/plans on the root socket', async () => {
+    const autoId = await watchRecipe(tr.prodId);
+    const f = prod.addFinding({
+      title: 'Root socket visible finding',
+      severity: 'critical',
+      source: 'alert',
+    });
+    await poll(tr.prodId);
+
+    const read = await rootAnswer(
+      w.services,
+      'GET',
+      `/trackers/findings?connectionId=${tr.prodId}`,
+      undefined,
+    );
+    expect(read.status).toBe(200);
+    const body = read.body as {
+      connectionId: string;
+      cursor: { since: string | null; after: string | null };
+      findings: { externalId: string; title: string; severity: string; source: string }[];
+    };
+    expect(body.connectionId).toBe(tr.prodId);
+    expect(body.cursor.since).toBeTruthy();
+    expect(body.cursor.after).toBeTruthy();
+    expect(body.findings).toHaveLength(1);
+    expect(body.findings[0]).toMatchObject({
+      externalId: f.id,
+      title: 'Root socket visible finding',
+      severity: 'critical',
+      source: 'alert',
+    });
+
+    // POST /automations/plans drafts the recipe as the box owner and posts its plan card in the channel
+    const drafted = await rootAnswer(w.services, 'POST', '/automations/plans', {
+      recipe: {
+        when: { kind: 'tracker', connectionId: tr.devId, itemKinds: ['finding'] },
+        job: 'assess',
+        repo: REPO,
+        fix: { mode: 'ask' },
+      },
+      conversationId: IDS.billing,
+    });
+    expect(drafted.status).toBe(200);
+    const { automationId, planId } = drafted.body as { automationId: string; planId: string };
+    expect(automationId).toBeTruthy();
+    expect(planId).toBeTruthy();
+    createdAutomations.push(automationId);
+
+    // Still a draft until the owner turns it on with the card
+    const [auto] = await w.services.db.select().from(automations).where(eq(automations.id, automationId));
+    expect(auto?.status).toBe('draft');
+    expect(auto?.createdById).toBe(IDS.mara);
+
+    const [plan] = await w.services.db.select().from(automationPlans).where(eq(automationPlans.id, planId));
+    expect(plan?.status).toBe('waiting');
+    expect(plan?.conversationId).toBe(IDS.billing);
+    const [cardMsg] = plan?.messageId
+      ? await w.services.db.select().from(messages).where(eq(messages.id, plan.messageId))
+      : [];
+    expect(cardMsg?.card).toEqual({ kind: 'automation_plan', planId });
+
+    // Owner accepts the plan card -> automation publishes and runs
+    const accepted = await w.ok(IDS.mara, acceptAutomationPlan, { planId });
+    expect(accepted.automationId).toBe(automationId);
+    const [published] = await w.services.db
+      .select()
+      .from(automations)
+      .where(eq(automations.id, automationId));
+    expect(published?.status).toBe('published');
+    // Clean up autoId from earlier too
+    expect(autoId).toBeTruthy();
+  });
+});

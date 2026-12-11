@@ -16,9 +16,11 @@ import {
   trackerWriteOf,
   UNKNOWN_TRACKER_WORDS,
 } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
 import { reportedAssessment } from '../automations/assessment';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db } from '../db/client';
+import { trackerItems } from '../db/schema/index';
 import { loadAgentRow } from '../read/principals';
 import { trackerConnectionRow } from './connection';
 import type { BoundDriver } from './drivers';
@@ -63,6 +65,28 @@ export async function trackerWritePlan(
   if (!reportId) return { ok: false, reason: NO_REPORT };
   if (!TrackerItemId.safeParse(reportId).success)
     return { ok: false, reason: `Nothing to write: “${reportId.slice(0, 60)}” isn’t a report id.` };
+  const trigger = scope.trigger as {
+    kind?: unknown;
+    item?: unknown;
+    type?: unknown;
+    reportId?: unknown;
+    connectionId?: unknown;
+    number?: unknown;
+  };
+  const sameTrigger =
+    trigger?.kind === 'tracker' &&
+    trigger.reportId === reportId &&
+    trigger.connectionId === step.connectionId;
+  const [mirrored] = await db
+    .select({ number: trackerItems.number, kind: trackerItems.kind })
+    .from(trackerItems)
+    .where(and(eq(trackerItems.connectionId, step.connectionId), eq(trackerItems.externalId, reportId)));
+  if (
+    (sameTrigger && (trigger.type === 'finding' || trigger.item === 'finding')) ||
+    mirrored?.kind === 'finding'
+  ) {
+    return { ok: false, reason: 'Findings can’t be written back to the tracker.', fatal: true };
+  }
   const row = await trackerConnectionRow(db, run.burrowId, step.connectionId);
   if (!row) return { ok: false, reason: 'Its tracker connection is gone.', fatal: true };
   const from = run.definition.steps.find((s) => s.id === step.from);
@@ -73,19 +97,10 @@ export async function trackerWritePlan(
   const words = wordsOf(row);
   if ('skip' in mapped)
     return { ok: false, reason: trackerNothingToWriteText(mapped.skip, agent, words.product) };
-  const trigger = scope.trigger as {
-    kind?: unknown;
-    reportId?: unknown;
-    connectionId?: unknown;
-    number?: unknown;
-  };
   const number =
-    trigger?.kind === 'tracker' &&
-    trigger.reportId === reportId &&
-    trigger.connectionId === step.connectionId &&
-    typeof trigger.number === 'number'
+    sameTrigger && typeof trigger.number === 'number'
       ? trigger.number
-      : ((await mirroredNumber(db, step.connectionId, reportId)) ?? 0);
+      : (mirrored?.number ?? (await mirroredNumber(db, step.connectionId, reportId)) ?? 0);
   const title = trackerWriteLine(row.label, number, mapped.write);
   return {
     ok: true,

@@ -68,6 +68,26 @@ export interface FakeTrackerGrant {
   revoked: boolean;
 }
 
+export interface FakeTrackerFinding {
+  id: string;
+  number: number;
+  state: 'open' | 'resolved' | 'withdrawn';
+  severity: 'critical' | 'warning' | 'info' | string;
+  source: 'alert' | 'failure' | 'log' | 'checkup' | string;
+  title: string;
+  summary: string;
+  evidence: string;
+  organization: { id: string | null; name: string | null };
+  environment: 'production' | 'development' | null;
+  version: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  occurrences: number;
+  reopened: number;
+  updatedAt: string;
+  seq: number;
+}
+
 /** The scopes the fake grants (the tracker's read scopes of an organization). */
 export const FAKE_GRANT_SCOPES = [
   'devices:read',
@@ -114,6 +134,10 @@ export class FakeTracker {
   /** Every organization read: its path and the token it came with. */
   readonly orgGets: { path: string; token: string }[] = [];
   readonly reports = new Map<string, FakeTrackerItem>();
+  readonly findings = new Map<string, FakeTrackerFinding>();
+  /** Every `GET /v1/integrations/findings` poll cursor. */
+  readonly findingPolls: (string | null)[] = [];
+  findingsPageSize = 50;
   /** Diagnostics packages reports link (`GET …/reports/{id}/diagnostics/{package}`), by `<reportId>:<package>`. */
   readonly packages = new Map<string, unknown>();
   token = 'tracker-reports-token';
@@ -130,6 +154,8 @@ export class FakeTracker {
   readonly gets: string[] = [];
   readonly #receipts = new Set<string>();
   #number = 100;
+  #findingNumber = 0;
+  #findingSeq = 0;
   #server: Server | null = null;
   url = '';
 
@@ -195,6 +221,64 @@ export class FakeTracker {
     return report;
   }
 
+  /** A new monitoring finding (its own number sequence), `minutesOld` minutes ago. */
+  addFinding(over: Partial<Omit<FakeTrackerFinding, 'seq'>> = {}, minutesOld = 5): FakeTrackerFinding {
+    const at = new Date(Date.now() - minutesOld * 60_000).toISOString();
+    const finding: FakeTrackerFinding = {
+      id: randomUUID(),
+      number: ++this.#findingNumber,
+      state: 'open',
+      severity: 'warning',
+      source: 'failure',
+      title: 'Device sync keeps failing',
+      summary: 'Three devices failed to sync with HTTP 500.',
+      evidence: 'Recent failures:\n- Lab PC 1: HTTP 500 on /v1/sync',
+      organization: { id: '00000000-0000-4000-8000-000000000001', name: 'Acme Fleet' },
+      environment: 'production',
+      version: '2026.10.1',
+      firstSeenAt: at,
+      lastSeenAt: at,
+      occurrences: 3,
+      reopened: 0,
+      updatedAt: at,
+      ...over,
+      seq: ++this.#findingSeq,
+    };
+    this.findings.set(finding.id, finding);
+    return finding;
+  }
+
+  /** Mutates a monitoring finding and advances its change sequence for the findings cursor. */
+  updateFinding(id: string, edit: (f: FakeTrackerFinding) => void): FakeTrackerFinding {
+    const f = this.findings.get(id);
+    if (!f) throw new Error(`no finding ${id}`);
+    edit(f);
+    f.updatedAt = new Date().toISOString();
+    f.seq = ++this.#findingSeq;
+    return f;
+  }
+
+  resolveFinding(id: string): FakeTrackerFinding {
+    return this.updateFinding(id, (f) => {
+      f.state = 'resolved';
+    });
+  }
+
+  reopenFinding(id: string): FakeTrackerFinding {
+    return this.updateFinding(id, (f) => {
+      f.state = 'open';
+      f.reopened++;
+      f.occurrences++;
+      f.lastSeenAt = new Date().toISOString();
+    });
+  }
+
+  withdrawFinding(id: string): FakeTrackerFinding {
+    return this.updateFinding(id, (f) => {
+      f.state = 'withdrawn';
+    });
+  }
+
   /** A change made in the tracker (its team, its release tooling, the reporter): the revision moves. */
   change(id: string, edit: (r: FakeTrackerItem) => void): FakeTrackerItem {
     const r = this.reports.get(id);
@@ -255,6 +339,29 @@ export class FakeTracker {
       return this.#error(res, 401, 'invalid API token');
     const access = /^\/v1\/integrations\/reports\/([0-9a-f-]{36})\/assessment-access$/.exec(url.pathname);
     if (access?.[1]) return this.#access(req, res, access[1]);
+    if (url.pathname === '/v1/integrations/findings' && req.method === 'GET') {
+      const after = url.searchParams.get('after');
+      this.findingPolls.push(after);
+      const afterSeq = after !== null ? Number(after) : 0;
+      const rows = [...this.findings.values()].filter((f) => f.seq > afterSeq).sort((a, b) => a.seq - b.seq);
+      const page = rows.slice(0, this.findingsPageSize);
+      const more = rows.length > this.findingsPageSize;
+      const next = page.length ? String(page[page.length - 1]?.seq) : after;
+      return this.#send(res, 200, {
+        items: page.map(({ seq: _seq, evidence: _evidence, ...rest }) => rest),
+        next,
+        more,
+      });
+    }
+    const findingOne = /^\/v1\/integrations\/findings\/([0-9a-f-]{36})$/.exec(url.pathname);
+    if (findingOne?.[1]) {
+      const finding = this.findings.get(findingOne[1]);
+      if (!finding || finding.state === 'withdrawn') return this.#error(res, 404, 'finding not found');
+      if (req.method !== 'GET') return this.#error(res, 405, 'method');
+      this.gets.push(finding.id);
+      const { seq: _seq, ...rest } = finding;
+      return this.#send(res, 200, rest);
+    }
     const pkg = /^\/v1\/integrations\/reports\/([0-9a-f-]{36})\/diagnostics\/([A-Za-z0-9._-]+)$/.exec(
       url.pathname,
     );
@@ -381,10 +488,11 @@ export class FakeTracker {
     return this.#send(res, 200, report);
   }
 
-  /** `POST` mints a grant for the report's organization; `DELETE` revokes every grant of the report (204). */
+  /** `POST` mints a grant for the report or finding's organization; `DELETE` revokes every grant (204). */
   #access(req: IncomingMessage, res: ServerResponse, id: string) {
     const report = this.reports.get(id);
-    if (!report) return this.#error(res, 404, 'report not found');
+    const finding = report ? undefined : this.findings.get(id);
+    if (!report && !finding) return this.#error(res, 404, 'report not found');
     if (req.method === 'DELETE') {
       this.revocations.push(id);
       for (const g of this.grants.values()) if (g.reportId === id) g.revoked = true;
@@ -394,10 +502,30 @@ export class FakeTracker {
     }
     if (req.method !== 'POST') return this.#error(res, 405, 'method');
     if (!this.assess) return this.#error(res, 403, 'API token lacks reports:assess');
+    if (finding) {
+      if (!finding.organization?.id || finding.state !== 'open')
+        return this.#error(res, 409, 'This finding has no organization access.');
+      const grant: FakeTrackerGrant = {
+        token: `tgr_${randomUUID().replace(/-/g, '')}`,
+        reportId: id,
+        organizationId: finding.organization.id,
+        expiresAt: Date.now() + this.grantTtlMs,
+        revoked: false,
+      };
+      this.grants.set(grant.token, grant);
+      return this.#send(res, 201, {
+        token: grant.token,
+        expires_at: new Date(grant.expiresAt).toISOString(),
+        scopes: FAKE_GRANT_SCOPES,
+        organization_id: finding.organization.id,
+        organization_name: finding.organization.name,
+      });
+    }
+    const target = report as FakeTrackerItem;
     const grant: FakeTrackerGrant = {
       token: `tgr_${randomUUID().replace(/-/g, '')}`,
       reportId: id,
-      organizationId: report.organization_id,
+      organizationId: target.organization_id,
       expiresAt: Date.now() + this.grantTtlMs,
       revoked: false,
     };
@@ -406,8 +534,8 @@ export class FakeTracker {
       token: grant.token,
       expires_at: new Date(grant.expiresAt).toISOString(),
       scopes: FAKE_GRANT_SCOPES,
-      organization_id: report.organization_id,
-      organization_name: report.organization_name,
+      organization_id: target.organization_id,
+      organization_name: target.organization_name,
     });
   }
 

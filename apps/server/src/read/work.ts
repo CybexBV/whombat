@@ -233,6 +233,7 @@ export function toApproval(row: ApprovalRow): Approval {
     ...(row.actionHash ? { actionHash: row.actionHash } : {}),
     // Approve later (one-whombat.md ONE-10, CT-338): when the approved action runs.
     ...(row.executeAt ? { executeAt: iso(row.executeAt) } : {}),
+    ...(row.yes ? { yes: row.yes } : {}),
     createdAt: iso(row.createdAt),
   };
 }

@@ -23,7 +23,7 @@ import {
   thingTriggerSummary,
   thingWatchResultText,
 } from '@whombat/core';
-import { and, eq, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
   automationRunSteps,
@@ -33,6 +33,7 @@ import {
   type events,
   messages,
   repos,
+  trackerFixes,
 } from '../../db/schema/index';
 import { isFeedbackPrincipal, isReportThread } from '../../feedback/principal';
 import {
@@ -56,7 +57,12 @@ import {
 import { actorKind, loadPrincipalRow } from '../../read/principals';
 import { financeMarked } from '../../runtime/finance-mark';
 import { decisionNote } from '../../trackers/features';
-import { trackerHeadline, trackerItemKey, trackerItemScope } from '../../trackers/items';
+import {
+  type PreviousFindingFix,
+  trackerHeadline,
+  trackerItemKey,
+  trackerItemScope,
+} from '../../trackers/items';
 import { replyOf } from '../../trackers/replies';
 import { mirroredItem } from '../../trackers/store';
 import {
@@ -110,6 +116,8 @@ export interface EventFacts {
   threadRootId: string | null;
   /** The GitHub issue or pull request the event is about (`itemKeyOf`), else null. */
   itemKey: string | null;
+  /** Optional dedup key overriding `evt:<id>` (e.g. finding id + reopened count). */
+  triggerKey?: string;
   /**
    * When an incoming mail message was received by the provider, or a help desk's ticket made or answer written (used to
    * skip what came before an automation listened).
@@ -206,11 +214,45 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
       }),
     };
   }
-  // A new tracker report (report-trackers.md TA-07, TA-08): its mirrored row is the run's scope.
+  // A new tracker report or monitoring finding: its mirrored row is the run's scope.
   if (event.type === 'tracker.item_opened') {
     const rowId = typeof payload.rowId === 'string' ? payload.rowId : null;
     const item = rowId ? await mirroredItem(tx, rowId) : null;
     if (!item) return null;
+    let previousFix: PreviousFindingFix | null = null;
+    if (item.type === 'finding') {
+      const [liveFix] = await tx
+        .select()
+        .from(trackerFixes)
+        .where(
+          and(
+            eq(trackerFixes.burrowId, event.burrowId),
+            eq(trackerFixes.connectionId, item.connectionId),
+            eq(trackerFixes.reportId, item.reportId),
+            eq(trackerFixes.state, 'live'),
+          ),
+        )
+        .orderBy(
+          desc(
+            sql`coalesce(${trackerFixes.productionAt}, ${trackerFixes.developmentAt}, ${trackerFixes.updatedAt})`,
+          ),
+        )
+        .limit(1);
+      if (liveFix) {
+        const at = liveFix.productionAt ?? liveFix.developmentAt ?? liveFix.updatedAt;
+        previousFix = {
+          repo: liveFix.repo,
+          prNumber: liveFix.prNumber,
+          at: at.toISOString(),
+          host: liveFix.productionHost ?? liveFix.developmentHost ?? null,
+          version: liveFix.productionVersion ?? liveFix.developmentVersion ?? null,
+        };
+      }
+    }
+    const reopened =
+      typeof payload.reopened === 'number' && Number.isInteger(payload.reopened)
+        ? payload.reopened
+        : (item.reopened ?? 0);
     return {
       facts: {
         kind: 'tracker',
@@ -220,8 +262,11 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
       },
       conversationId: null,
       threadRootId: null,
-      itemKey: trackerItemKey(item.connectionId, item.number),
-      scope: trackerItemScope(item),
+      itemKey: trackerItemKey(item.connectionId, item.number, item.type),
+      ...(item.type === 'finding'
+        ? { triggerKey: `finding:${item.connectionId}:${item.reportId}:${reopened}` }
+        : {}),
+      scope: trackerItemScope(item, undefined, { previousFix }),
       info: (e) => ({
         kind: 'tracker',
         summary: trackerHeadline(item).slice(0, 200),

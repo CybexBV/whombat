@@ -132,6 +132,7 @@ async function duplicateOriginal(
         eq(trackerItems.connectionId, connectionId),
         eq(trackerItems.number, number),
         eq(trackerItems.organizationId, own.organizationId),
+        ne(trackerItems.kind, 'finding'),
         ne(trackerItems.externalId, reportId),
       ),
     );
@@ -389,6 +390,36 @@ export async function trackerReplyPlan(
   if (!reportId) return { ok: false, reason: NO_REPORT_TO_ANSWER };
   if (!TrackerItemId.safeParse(reportId).success)
     return { ok: false, reason: `Nothing to send: “${reportId.slice(0, 60)}” isn’t a report id.` };
+  const trigger = scope.trigger as {
+    kind?: unknown;
+    item?: unknown;
+    type?: unknown;
+    reportId?: unknown;
+    connectionId?: unknown;
+    number?: unknown;
+    status?: unknown;
+    organization?: unknown;
+  } | null;
+  const same =
+    trigger?.kind === 'tracker' &&
+    trigger.reportId === reportId &&
+    trigger.connectionId === step.connectionId;
+  const [mirrored] = await db
+    .select({
+      kind: trackerItems.kind,
+      number: trackerItems.number,
+      status: trackerItems.status,
+      organization: trackerItems.organization,
+      product: trackerItems.product,
+    })
+    .from(trackerItems)
+    .where(and(eq(trackerItems.connectionId, step.connectionId), eq(trackerItems.externalId, reportId)));
+  if (
+    (same && (trigger?.type === 'finding' || trigger?.item === 'finding')) ||
+    mirrored?.kind === 'finding'
+  ) {
+    return { ok: false, reason: 'Findings have no customer to reply to.', fatal: true };
+  }
   const row = await trackerConnectionRow(db, run.burrowId, step.connectionId);
   if (!row) return { ok: false, reason: 'Its tracker connection is gone.', fatal: true };
   const { agent, signature } = await replyAgent(
@@ -411,27 +442,6 @@ export async function trackerReplyPlan(
   ).trim();
   if (!reply) return { ok: false, reason: nothingToSend(agent) };
   const asks = decision ? decision.choice === 'ask' : assessment.replyAsks;
-  const trigger = scope.trigger as {
-    kind?: unknown;
-    reportId?: unknown;
-    connectionId?: unknown;
-    number?: unknown;
-    status?: unknown;
-    organization?: unknown;
-  } | null;
-  const same =
-    trigger?.kind === 'tracker' &&
-    trigger.reportId === reportId &&
-    trigger.connectionId === step.connectionId;
-  const [mirrored] = await db
-    .select({
-      number: trackerItems.number,
-      status: trackerItems.status,
-      organization: trackerItems.organization,
-      product: trackerItems.product,
-    })
-    .from(trackerItems)
-    .where(and(eq(trackerItems.connectionId, step.connectionId), eq(trackerItems.externalId, reportId)));
   const number =
     same && typeof trigger?.number === 'number'
       ? trigger.number

@@ -1,4 +1,5 @@
 import {
+  type Approval,
   type Automation,
   AutomationDefinition,
   AutomationGlance,
@@ -10,9 +11,11 @@ import {
   AutomationStep,
   AutomationTrigger,
   AutomationTriggerInfo,
+  type InboxItem,
   type RealtimeEvent,
   RecipeWhen,
   recipeDefinition,
+  type TrackerItemView,
 } from '@whombat/core';
 import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
@@ -30,6 +33,7 @@ import {
   runFor,
   T3_REVIEW_MORE_ROUNDS_AUTOMATIONS_MINOR,
   T3_REVIEW_ROUNDS_AUTOMATIONS_MINOR,
+  TRACKER_FINDINGS_AUTOMATIONS_MINOR,
 } from './older-apps';
 
 /* The contracts an app below minor 3 decodes with: the release before mail triggers had none of these. */
@@ -358,6 +362,22 @@ describe('review rounds an app reads', () => {
     draft: ThreeRoundsDefinition.nullable(),
     definition: ThreeRoundsDefinition.nullable(),
   });
+  const stripYes = (d: AutomationDefinition): AutomationDefinition => ({
+    ...d,
+    steps: d.steps.map((s) => {
+      if (s.kind !== 'request_approval' || !('yes' in s)) return s;
+      const { yes: _yes, ...rest } = s;
+      return rest as typeof s;
+    }),
+  });
+  const stripped = (a: Automation, minor: number | undefined): Automation =>
+    minor !== undefined && minor < TRACKER_FINDINGS_AUTOMATIONS_MINOR
+      ? {
+          ...a,
+          definition: a.definition ? stripYes(a.definition) : null,
+          draft: a.draft ? stripYes(a.draft) : null,
+        }
+      : a;
   const get = (a: Automation, minor: number | undefined) =>
     (answerFor('automations.get', { automation: a }, minor) as { automation: Automation }).automation;
   const updated = (a: Automation, minor: number | undefined) =>
@@ -378,9 +398,13 @@ describe('review rounds an app reads', () => {
 
   it('shows an app at minor 18 or 19 up to three rounds and hides more', () => {
     for (const minor of [T3_REVIEW_ROUNDS_AUTOMATIONS_MINOR, T3_REVIEW_MORE_ROUNDS_AUTOMATIONS_MINOR - 1]) {
-      expect(get(auto(three), minor)).toEqual(auto(three));
-      expect(updated(auto(three), minor)).toEqual({ type: 'automation.updated', automation: auto(three) });
-      expect(answerFor('automations.export', { definition: three }, minor)).toEqual({ definition: three });
+      const threeOld = stripYes(three);
+      expect(get(auto(three), minor)).toEqual(stripped(auto(three), minor));
+      expect(updated(auto(three), minor)).toEqual({
+        type: 'automation.updated',
+        automation: stripped(auto(three), minor),
+      });
+      expect(answerFor('automations.export', { definition: three }, minor)).toEqual({ definition: threeOld });
       for (const more of [four, ten]) {
         expect(get(auto(more), minor)).toMatchObject({
           definition: null,
@@ -391,13 +415,13 @@ describe('review rounds an app reads', () => {
         expect(() => answerFor('automations.export', { definition: more }, minor)).toThrow(/Update the app/);
       }
       // A draft with more rounds is hidden on its own; the published definition stays.
-      expect(get(auto(three, ten), minor)).toMatchObject({ definition: three, draft: null });
-      expect(get(auto(ten, three), minor)).toMatchObject({ definition: null, draft: three });
+      expect(get(auto(three, ten), minor)).toMatchObject({ definition: threeOld, draft: null });
+      expect(get(auto(ten, three), minor)).toMatchObject({ definition: null, draft: threeOld });
       const list = answerFor('automations.list', { automations: [auto(three), auto(ten)] }, minor) as {
         automations: Automation[];
       };
       expect(list.automations.map((a) => [a.definition, a.draft])).toEqual([
-        [three, three],
+        [threeOld, threeOld],
         [null, null],
       ]);
       // What it is sent, it decodes.
@@ -423,9 +447,13 @@ describe('review rounds an app reads', () => {
   it('shows every round to an app at minor 20 and outside a session', () => {
     for (const minor of [T3_REVIEW_MORE_ROUNDS_AUTOMATIONS_MINOR, undefined])
       for (const d of [three, four, ten]) {
-        expect(get(auto(d), minor)).toEqual(auto(d));
-        expect(updated(auto(d), minor)).toEqual({ type: 'automation.updated', automation: auto(d) });
-        expect(answerFor('automations.export', { definition: d }, minor)).toEqual({ definition: d });
+        const expected = minor === undefined ? d : stripYes(d);
+        expect(get(auto(d), minor)).toEqual(stripped(auto(d), minor));
+        expect(updated(auto(d), minor)).toEqual({
+          type: 'automation.updated',
+          automation: stripped(auto(d), minor),
+        });
+        expect(answerFor('automations.export', { definition: d }, minor)).toEqual({ definition: expected });
       }
   });
 });
@@ -580,6 +608,204 @@ describe('quiet agent steps, for an app below minor 122', () => {
       expect(get(checks, minor)).toEqual(checks);
       expect(answerFor('automations.export', { definition: quietly }, minor)).toEqual({
         definition: quietly,
+      });
+    }
+  });
+});
+
+describe('tracker findings and approval yes, for an app below minor 131', () => {
+  const watchDef = AutomationDefinition.parse(
+    recipeDefinition({
+      when: { kind: 'tracker', connectionId: 'con_acme', itemKinds: ['finding'] },
+      job: 'assess',
+      instructions: 'Look into this monitoring finding.',
+      repo: 'acme/desk',
+      fix: { mode: 'ask' },
+      conversationId: 'cnv_chat',
+    }),
+  );
+  const reportFixDef = AutomationDefinition.parse(
+    recipeDefinition({
+      when: { kind: 'tracker', connectionId: 'con_acme', itemKinds: ['bug', 'feature'] },
+      job: 'assess',
+      instructions: 'Assess this report.',
+      repo: 'acme/desk',
+      fix: { mode: 'ask' },
+      conversationId: 'cnv_chat',
+    }),
+  );
+  const watchAuto: Automation = { ...automation, definition: watchDef, draft: watchDef, glance: null };
+  const reportAuto: Automation = {
+    ...automation,
+    definition: reportFixDef,
+    draft: reportFixDef,
+    glance: null,
+  };
+  const older = TRACKER_FINDINGS_AUTOMATIONS_MINOR - 1;
+
+  const sampleApproval: Approval = {
+    id: 'apr_1',
+    number: 9,
+    burrowId: 'brw_1',
+    requesterId: 'aut_1',
+    keyId: 'approvals.decide',
+    action: { type: 'custom', params: { name: 'continue', keyId: 'approvals.decide', data: {} } },
+    title: 'Fix finding #12?',
+    question: 'Fix finding #12?',
+    target: 'Watch · run #1',
+    whatHappens: ['Fix finding #12.'],
+    explainer: 'Waits for you.',
+    summary: 'Fix finding #12.',
+    conditions: [],
+    state: 'pending',
+    decidedById: null,
+    decidedAt: null,
+    execution: {
+      state: 'idle',
+      startedAt: null,
+      finishedAt: null,
+      durationMs: null,
+      resultUrl: null,
+      error: null,
+    },
+    executedAt: null,
+    conversationId: 'cnv_chat',
+    messageId: 'msg_1',
+    involvedIds: [],
+    eventId: 'evt_1',
+    yes: 'fix',
+    createdAt: '2026-12-10T10:00:00.000Z',
+  };
+
+  const findingReport: TrackerItemView = {
+    connectionId: 'con_acme',
+    connection: 'Acme Desk',
+    words: { product: 'Acme Desk', team: 'Acme team' },
+    reportId: 'fnd_1',
+    number: 12,
+    title: 'Sync fails',
+    type: 'finding',
+    organization: null,
+    environment: 'production',
+    status: 'new',
+    priority: 'urgent',
+    assessment: null,
+    createdAt: '2026-12-10T10:00:00.000Z',
+    reporter: { name: null, email: null },
+    description: 'Sync failed.',
+    expected: '',
+    screenshot: null,
+    messages: [],
+    release: null,
+    fix: null,
+    finding: {
+      severity: 'critical',
+      source: 'failure',
+      state: 'open',
+      firstSeenAt: '2026-12-10T10:00:00.000Z',
+      lastSeenAt: '2026-12-10T10:10:00.000Z',
+      occurrences: 3,
+      reopened: 0,
+    },
+  };
+
+  it('hides finding/yes=fix definitions, strips default yes on readable ones, and sanitizes approvals and tracker items below minor 131', () => {
+    const gotWatch = (
+      answerFor('automations.get', { automation: watchAuto }, older) as { automation: Automation }
+    ).automation;
+    expect(gotWatch.definition).toBeNull();
+    expect(gotWatch.draft).toBeNull();
+    expect(() => answerFor('automations.export', { definition: watchDef }, older)).toThrow(/Update the app/);
+
+    const gotReport = (
+      answerFor('automations.get', { automation: reportAuto }, older) as { automation: Automation }
+    ).automation;
+    expect(gotReport.definition).not.toBeNull();
+    const approveStep = gotReport.definition?.steps.find((s) => s.kind === 'request_approval');
+    expect(approveStep).toBeDefined();
+    expect(approveStep && 'yes' in approveStep).toBe(false);
+
+    const list = answerFor('approvals.list', { approvals: [sampleApproval], before: null }, older) as {
+      approvals: Approval[];
+    };
+    expect('yes' in (list.approvals[0] ?? {})).toBe(false);
+    const liveApproval = eventFor({ type: 'approval.updated', approval: sampleApproval }, older) as {
+      approval: Approval;
+    };
+    expect('yes' in liveApproval.approval).toBe(false);
+    const inboxItem: InboxItem = {
+      id: 'ntf_1',
+      burrowId: 'brw_1',
+      principalId: 'prc_1',
+      kind: 'needs_you',
+      actorId: 'aut_1',
+      where: '#ops',
+      text: 'Fix finding #12?',
+      link: { type: 'approval', number: 9, in: { type: 'chat', id: 'cnv_chat' } },
+      approvalId: 'apr_1',
+      readAt: null,
+      createdAt: '2026-12-10T10:00:00.000Z',
+      approval: sampleApproval,
+    };
+    const inbox = answerFor(
+      'notifications.inbox',
+      { sections: [{ kind: 'needs_you', title: 'Needs you', items: [inboxItem] }] },
+      older,
+    ) as { sections: { items: InboxItem[] }[] };
+    expect('yes' in (inbox.sections[0]?.items[0]?.approval ?? {})).toBe(false);
+
+    const item = answerFor('tracker.item', { report: findingReport, can: { update: false } }, older) as {
+      report: TrackerItemView;
+    };
+    expect(item.report.type).toBe('bug');
+    expect('finding' in item.report).toBe(false);
+
+    const samples = answerFor(
+      'automations.samples',
+      {
+        samples: [
+          {
+            kind: 'report',
+            connectionId: 'con_acme',
+            reportId: 'fnd_1',
+            number: 12,
+            title: 'Sync fails',
+            type: 'finding',
+            organization: null,
+            openedAt: '2026-12-10T10:00:00.000Z',
+          },
+          {
+            kind: 'report',
+            connectionId: 'con_acme',
+            reportId: 'rep_1',
+            number: 5,
+            title: 'Bug',
+            type: 'bug',
+            organization: 'Acme',
+            openedAt: '2026-12-10T10:00:00.000Z',
+          },
+        ],
+      },
+      older,
+    ) as { samples: { reportId: string }[] };
+    expect(samples.samples.map((s) => s.reportId)).toEqual(['rep_1']);
+  });
+
+  it('passes everything through untouched at minor 131 and outside a session', () => {
+    for (const minor of [TRACKER_FINDINGS_AUTOMATIONS_MINOR, undefined]) {
+      expect(answerFor('automations.get', { automation: watchAuto }, minor)).toEqual({
+        automation: watchAuto,
+      });
+      expect(answerFor('approvals.get', { approval: sampleApproval }, minor)).toEqual({
+        approval: sampleApproval,
+      });
+      expect(answerFor('tracker.item', { report: findingReport, can: { update: false } }, minor)).toEqual({
+        report: findingReport,
+        can: { update: false },
+      });
+      expect(eventFor({ type: 'approval.updated', approval: sampleApproval }, minor)).toEqual({
+        type: 'approval.updated',
+        approval: sampleApproval,
       });
     }
   });

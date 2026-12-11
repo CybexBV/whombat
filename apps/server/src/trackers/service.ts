@@ -20,11 +20,12 @@ import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { revokeSettledGrants } from './access';
 import { tokenRefused, trackerConnectionRow, trackerDriver } from './connection';
-import type { TrackerItem } from './driver';
+import type { TrackerFinding, TrackerItem } from './driver';
 import { type BoundDriver, TrackerDrivers } from './drivers';
 import { ERASE_PER_COMMIT, eraseTrackerItems, keepingBurrow, keepingConnections, keptReports } from './erase';
 import { SourceProblem, TrackerNotFound } from './errors';
 import { closedReportRequests, endClosedReportRequests } from './features';
+import { FINDING_FIRST_READ_CAP, FINDING_PAGES_PER_CYCLE, mirrorTrackerFinding } from './findings';
 import { customerSaid, followFixes, healthOf } from './fixes';
 import { mirroredReport } from './items';
 import { mirrorTrackerItem, noteReportOrganizations, ORGANIZATIONS_PER_CYCLE } from './mirror';
@@ -95,6 +96,12 @@ export interface PollResult {
   closedRequests?: number;
   /** Mirrored reports forgotten because the tracker erased them. */
   erased?: number;
+  /** Open findings that fired runs now. */
+  findings?: number;
+  /** Waiting runs told their finding has stopped for now. */
+  findingsResolved?: number;
+  /** Withdrawn findings forgotten now. */
+  findingsWithdrawn?: number;
   problem?: string;
 }
 
@@ -179,8 +186,9 @@ export class TrackerService {
   async tick(): Promise<void> {
     if (this.#closed || this.#paused()) return;
     const listened = await listenedConnections(this.services.db);
-    // Nothing listens any more: the next listener starts with a new baseline (TA-06).
+    // Nothing listens to reports any more: the next report listener starts with a new baseline (TA-06).
     const ids = [...listened.keys()];
+    const reportIds = [...listened.entries()].filter(([, v]) => v.reports).map(([id]) => id);
     // A connection nothing listens to that still keeps mirrored reports is read for its tracker's erasures only.
     const keeping = await keepingConnections(this.services.db, ids);
     await dbWrite(this.services.db, (w) =>
@@ -190,7 +198,7 @@ export class TrackerService {
         .where(
           and(
             isNotNull(trackerCursors.since),
-            ids.length ? notInArray(trackerCursors.connectionId, ids) : undefined,
+            reportIds.length ? notInArray(trackerCursors.connectionId, reportIds) : undefined,
           ),
         ),
     );
@@ -332,143 +340,156 @@ export class TrackerService {
       // What the tracker erased since the last look is forgotten first (never fails the cycle).
       const erased = await this.#erasures(row, driver, cursor);
       if (erased) result.erased = erased;
-      if (cursor.since === null || cursor.after === null) {
-        // The baseline (TA-06): nothing that exists now is new.
-        const page = await driver.poll({ after: null, watch: [] });
-        const after = Math.max(
-          0,
-          ...page.items.map((i) => i.number),
-          ...page.unreadable.map((u) => u.number).filter((n): n is number => n !== null),
-        );
-        await this.#set(row.id, {
-          since: now,
-          after,
-          succeededAt: now,
-          problemCode: null,
-          problem: null,
-        });
-        this.#failingSince.delete(row.id);
-        return { ...result, baseline: true };
-      }
-      const after = cursor.after;
-      // The reports an automation ran for that are still open: read as far down as the lowest (TA-31).
-      const watched = await watchedReports(this.services.db, row.id, now);
-      const read = await driver.poll({ after, watch: watched.map((w) => w.number) });
-      // Never past a report it didn't read: when even a catch-up doesn't reach the cursor, nothing moves and the
-      // connection says so (TA-59).
-      this.#failingSince.delete(row.id);
-      if (read.backlog) {
-        await this.#set(row.id, {
-          succeededAt: now,
-          problemCode: 'backlog',
-          problem: `${row.label} has more new reports than Whombat reads at once, so none were taken yet.`,
-        });
-        // It doesn't clear by itself (the cursor stays where it is): the person hears it, once while it lasts.
-        await this.#notice(row, {
-          key: `tracker_backlog:${row.id}:${cursor.since.getTime()}:${after}`,
-          where: row.label,
-          text: backlogText(row.label),
-        });
-        return result;
-      }
-      const from = cursor.since.getTime() - CLOCK_SLACK_MS;
-      const parsed: TrackerItem[] = read.items;
-      const watchedNumbers = new Set(watched.map((x) => x.number));
-      for (const r of read.unreadable) {
-        const n = r.number;
-        // A new report it can't read isn't taken, and a watched one's customer answers go unread: the person hears,
-        // once a report (TA-64's notice; a report without a number by its id).
-        const isNew = n === null || n > after;
-        if (isNew) result.invalid++;
-        if (isNew || watchedNumbers.has(n))
-          await this.#notice(row, {
-            key: `tracker_unreadable:${row.id}:${n ?? r.id ?? 'unknown'}`,
-            where: row.label,
-            text: unreadableText(row.label, n, !isNew),
-          });
-      }
-      const later = parsed.filter((r) => r.number > after).sort((a, b) => a.number - b.number);
-      const fresh = later.filter((r) => {
-        const created = Date.parse(r.createdAt);
-        return !Number.isNaN(created) && created >= from;
-      });
-      const handled = fresh.slice(0, MAX_NEW);
-      let moved = after;
-      if (handled.length) {
-        const signer = await this.#signer(row.burrowId);
-        for (const report of handled) {
-          const seen = seenOf(report);
-          const res = await this.services.pipeline.commit(
-            mirrorTrackerItem,
-            {
-              connectionId: row.id,
-              product: driver.words.product,
-              report: mirroredReport(report),
-              seen: {
-                status: seen.status,
-                updatedAt: seen.updatedAt.toISOString(),
-                reporterMessages: seen.reporterMessages,
-                reporterAt: seen.reporterAt?.toISOString() ?? null,
-              },
-            },
-            { burrowId: row.burrowId, actorId: signer },
+      let reportBacklog = false;
+      if (listened.reports) {
+        if (cursor.since === null || cursor.after === null) {
+          // The baseline (TA-06): nothing that exists now is new.
+          const page = await driver.poll({ after: null, watch: [] });
+          const after = Math.max(
+            0,
+            ...page.items.map((i) => i.number),
+            ...page.unreadable.map((u) => u.number).filter((n): n is number => n !== null),
           );
-          if (res.status !== 'ok') throw new Error(`tracker.item_opened: ${res.status}`);
-          if (res.result.created) result.mirrored++;
-          moved = Math.max(moved, report.number);
-        }
-      }
-      // Everything listed past the cursor was handled (or is history): the cursor moves past it. With more new ones
-      // than a cycle mirrors, it stops at the last one handled and the rest come next time.
-      if (fresh.length <= MAX_NEW) for (const r of later) moved = Math.max(moved, r.number);
-      await this.#set(row.id, { after: moved, succeededAt: now, problemCode: null, problem: null });
-      // Rows mirrored before Whombat kept the organization's id get it from what this cycle read.
-      result.organizations = await this.#organizations(row, parsed);
-      if (result.mirrored)
-        this.services.log.info(
-          { connectionId: row.id, mirrored: result.mirrored },
-          'tracker: new reports for automations',
-        );
-      // What the customers of the watched reports did since the last look (TA-31).
-      // Watched reports deeper than the pages read this cycle are read one by one, a few each cycle in turn, so a
-      // customer's answer on an older report is never left unread (TA-31).
-      const listed = new Set(parsed.map((r) => r.id));
-      const deeper = watched.filter((w) => !listed.has(w.externalId));
-      const extra: TrackerItem[] = [];
-      if (deeper.length) {
-        const turn = (this.#deeperTurn.get(row.id) ?? 0) % deeper.length;
-        const picked = [...deeper.slice(turn), ...deeper.slice(0, turn)].slice(0, DEEPER_PER_CYCLE);
-        this.#deeperTurn.set(row.id, turn + picked.length);
-        for (const w of picked) {
-          let gone = false;
-          let understood = true;
-          const one = await driver.item(w.externalId).catch((err: unknown) => {
-            gone = err instanceof TrackerNotFound;
-            understood = !(err instanceof SourceProblem && err.code === 'invalid_answer');
-            return null;
+          await this.#set(row.id, {
+            since: now,
+            after,
+            succeededAt: now,
+            problemCode: null,
+            problem: null,
           });
-          if (one) {
-            extra.push(one);
-            this.#unreadDeeper.delete(w.externalId);
-            continue;
-          }
-          // Read but not understood, or not read three turns running: its customer's answers can't be followed, and
-          // the person hears, once a report (TA-64).
-          const misses = (this.#unreadDeeper.get(w.externalId) ?? 0) + 1;
-          this.#unreadDeeper.set(w.externalId, misses);
-          if (!understood || misses >= DEEPER_MISSES)
-            await this.#notice(row, {
-              key: `tracker_unreadable:${row.id}:${w.number}`,
-              where: row.label,
-              // The tracker saying it has no such report: it was deleted there, not unreadable.
-              text: gone ? goneText(row.label, w.number) : unreadableText(row.label, w.number, true),
+          this.#failingSince.delete(row.id);
+          result.baseline = true;
+          if (!listened.findings) return result;
+        } else {
+          const after = cursor.after;
+          // The reports an automation ran for that are still open: read as far down as the lowest (TA-31).
+          const watched = await watchedReports(this.services.db, row.id, now);
+          const read = await driver.poll({ after, watch: watched.map((w) => w.number) });
+          // Never past a report it didn't read: when even a catch-up doesn't reach the cursor, nothing moves and the
+          // connection says so (TA-59).
+          this.#failingSince.delete(row.id);
+          if (read.backlog) {
+            reportBacklog = true;
+            await this.#set(row.id, {
+              succeededAt: now,
+              problemCode: 'backlog',
+              problem: `${row.label} has more new reports than Whombat reads at once, so none were taken yet.`,
             });
+            // It doesn't clear by itself (the cursor stays where it is): the person hears it, once while it lasts.
+            await this.#notice(row, {
+              key: `tracker_backlog:${row.id}:${cursor.since.getTime()}:${after}`,
+              where: row.label,
+              text: backlogText(row.label),
+            });
+            if (!listened.findings) return result;
+          } else {
+            const from = cursor.since.getTime() - CLOCK_SLACK_MS;
+            const parsed: TrackerItem[] = read.items;
+            const watchedNumbers = new Set(watched.map((x) => x.number));
+            for (const r of read.unreadable) {
+              const n = r.number;
+              // A new report it can't read isn't taken, and a watched one's customer answers go unread: the person hears,
+              // once a report (TA-64's notice; a report without a number by its id).
+              const isNew = n === null || n > after;
+              if (isNew) result.invalid++;
+              if (isNew || watchedNumbers.has(n))
+                await this.#notice(row, {
+                  key: `tracker_unreadable:${row.id}:${n ?? r.id ?? 'unknown'}`,
+                  where: row.label,
+                  text: unreadableText(row.label, n, !isNew),
+                });
+            }
+            const later = parsed.filter((r) => r.number > after).sort((a, b) => a.number - b.number);
+            const fresh = later.filter((r) => {
+              const created = Date.parse(r.createdAt);
+              return !Number.isNaN(created) && created >= from;
+            });
+            const handled = fresh.slice(0, MAX_NEW);
+            let moved = after;
+            if (handled.length) {
+              const signer = await this.#signer(row.burrowId);
+              for (const report of handled) {
+                const seen = seenOf(report);
+                const res = await this.services.pipeline.commit(
+                  mirrorTrackerItem,
+                  {
+                    connectionId: row.id,
+                    product: driver.words.product,
+                    report: mirroredReport(report),
+                    seen: {
+                      status: seen.status,
+                      updatedAt: seen.updatedAt.toISOString(),
+                      reporterMessages: seen.reporterMessages,
+                      reporterAt: seen.reporterAt?.toISOString() ?? null,
+                    },
+                  },
+                  { burrowId: row.burrowId, actorId: signer },
+                );
+                if (res.status !== 'ok') throw new Error(`tracker.item_opened: ${res.status}`);
+                if (res.result.created) result.mirrored++;
+                moved = Math.max(moved, report.number);
+              }
+            }
+            // Everything listed past the cursor was handled (or is history): the cursor moves past it. With more new ones
+            // than a cycle mirrors, it stops at the last one handled and the rest come next time.
+            if (fresh.length <= MAX_NEW) for (const r of later) moved = Math.max(moved, r.number);
+            await this.#set(row.id, { after: moved, succeededAt: now, problemCode: null, problem: null });
+            // Rows mirrored before Whombat kept the organization's id get it from what this cycle read.
+            result.organizations = await this.#organizations(row, parsed);
+            if (result.mirrored)
+              this.services.log.info(
+                { connectionId: row.id, mirrored: result.mirrored },
+                'tracker: new reports for automations',
+              );
+            // What the customers of the watched reports did since the last look (TA-31).
+            // Watched reports deeper than the pages read this cycle are read one by one, a few each cycle in turn, so a
+            // customer's answer on an older report is never left unread (TA-31).
+            const listed = new Set(parsed.map((r) => r.id));
+            const deeper = watched.filter((w) => !listed.has(w.externalId));
+            const extra: TrackerItem[] = [];
+            if (deeper.length) {
+              const turn = (this.#deeperTurn.get(row.id) ?? 0) % deeper.length;
+              const picked = [...deeper.slice(turn), ...deeper.slice(0, turn)].slice(0, DEEPER_PER_CYCLE);
+              this.#deeperTurn.set(row.id, turn + picked.length);
+              for (const w of picked) {
+                let gone = false;
+                let understood = true;
+                const one = await driver.item(w.externalId).catch((err: unknown) => {
+                  gone = err instanceof TrackerNotFound;
+                  understood = !(err instanceof SourceProblem && err.code === 'invalid_answer');
+                  return null;
+                });
+                if (one) {
+                  extra.push(one);
+                  this.#unreadDeeper.delete(w.externalId);
+                  continue;
+                }
+                // Read but not understood, or not read three turns running: its customer's answers can't be followed, and
+                // the person hears, once a report (TA-64).
+                const misses = (this.#unreadDeeper.get(w.externalId) ?? 0) + 1;
+                this.#unreadDeeper.set(w.externalId, misses);
+                if (!understood || misses >= DEEPER_MISSES)
+                  await this.#notice(row, {
+                    key: `tracker_unreadable:${row.id}:${w.number}`,
+                    where: row.label,
+                    // The tracker saying it has no such report: it was deleted there, not unreadable.
+                    text: gone ? goneText(row.label, w.number) : unreadableText(row.label, w.number, true),
+                  });
+              }
+            }
+            result.answers = await this.#answers(row, watched, [...parsed, ...extra]);
+            // A card still waiting for a report that is closed now can't be answered any more.
+            result.closedRequests = await this.#closedRequests(row);
+          }
         }
       }
-      result.answers = await this.#answers(row, watched, [...parsed, ...extra]);
-      // A card still waiting for a report that is closed now can't be answered any more.
-      result.closedRequests = await this.#closedRequests(row);
-      if (result.mirrored || result.answers) this.services.automations.nudge();
+      if (listened.findings && driver.findings) {
+        const f = await this.#findings(row, driver, cursor, now, reportBacklog);
+        if (f.fired) result.findings = f.fired;
+        if (f.resolved) result.findingsResolved = f.resolved;
+        if (f.withdrawn) result.findingsWithdrawn = f.withdrawn;
+      }
+      if (result.mirrored || result.answers || result.findings) this.services.automations.nudge();
       // Which installation it is and what it runs (TA-32), at most once a minute.
       await healthOf(this.services, row, () => driver);
       return result;
@@ -616,6 +637,120 @@ export class TrackerService {
         'tracker: reports the tracker deleted forgotten',
       );
     return erased;
+  }
+
+  /**
+   * Proactive monitoring findings for a connection a live automation watches with `'finding'`.
+   * First read (`findingsSince === null`): runs for at most `FINDING_FIRST_READ_CAP` open findings, newest first,
+   * and keeps the rest as seen. Subsequent reads fire new open findings and reopened findings (`reopened` grew),
+   * post a one-line notice when a finding resolves while its card waits, and erase withdrawn findings.
+   */
+  async #findings(
+    row: CatalogConnectionRow,
+    driver: BoundDriver,
+    cursor: CursorRow,
+    now: Date,
+    reportBacklog: boolean,
+  ): Promise<{ fired: number; resolved: number; withdrawn: number }> {
+    const readFindings = driver.findings;
+    if (!readFindings) return { fired: 0, resolved: 0, withdrawn: 0 };
+    const burrowId = row.burrowId as string;
+    let signer: string | null = null;
+    const getSigner = async () => {
+      signer ??= await this.#signer(burrowId);
+      return signer;
+    };
+    let fired = 0;
+    let resolved = 0;
+    let withdrawn = 0;
+
+    const forgetWithdrawn = async (ids: readonly string[]) => {
+      const unique = [...new Set(ids)];
+      if (!unique.length) return;
+      const kept = await keptReports(this.services.db, burrowId, row.id, unique);
+      for (let i = 0; i < kept.length; i += ERASE_PER_COMMIT) {
+        const res = await this.services.pipeline.commit(
+          eraseTrackerItems,
+          { connectionId: row.id, reportIds: kept.slice(i, i + ERASE_PER_COMMIT), reason: 'withdrawn' },
+          { burrowId, actorId: await getSigner() },
+        );
+        if (res.status !== 'ok') throw new Error(`tracker.items_erased: ${res.status}`);
+        withdrawn += res.result.erased;
+      }
+    };
+
+    const recordFinding = async (finding: TrackerFinding, fire: boolean) => {
+      const res = await this.services.pipeline.commit(
+        mirrorTrackerFinding,
+        { connectionId: row.id, product: driver.words.product, finding, fire },
+        { burrowId, actorId: await getSigner() },
+      );
+      if (res.status !== 'ok') throw new Error(`tracker.finding_seen: ${res.status}`);
+      if (res.result.fired) fired++;
+      resolved += res.result.resolvedNotified;
+    };
+
+    let after = cursor.findingsAfter;
+    if (cursor.findingsSince === null) {
+      const byId = new Map<string, TrackerFinding>();
+      for (let page = 0; page < FINDING_PAGES_PER_CYCLE; page++) {
+        const read = await readFindings({ after });
+        for (const item of read.items) byId.set(item.id, item);
+        const next = read.next;
+        if (next !== null) after = next;
+        if (!read.more || next === null) break;
+      }
+      const all = [...byId.values()];
+      await forgetWithdrawn(all.filter((f) => f.state === 'withdrawn').map((f) => f.id));
+      const open = all
+        .filter((f) => f.state === 'open')
+        .sort(
+          (a, b) =>
+            Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt) ||
+            Date.parse(b.firstSeenAt) - Date.parse(a.firstSeenAt) ||
+            b.number - a.number,
+        );
+      for (let i = 0; i < open.length; i++) {
+        await recordFinding(open[i] as TrackerFinding, i < FINDING_FIRST_READ_CAP);
+      }
+      for (const item of all.filter((f) => f.state === 'resolved')) {
+        await recordFinding(item, false);
+      }
+      await this.#set(row.id, {
+        findingsSince: now,
+        findingsAfter: after,
+        ...(!reportBacklog ? { succeededAt: now, problemCode: null, problem: null } : {}),
+      });
+      if (!reportBacklog) this.#failingSince.delete(row.id);
+    } else {
+      for (let page = 0; page < FINDING_PAGES_PER_CYCLE; page++) {
+        const read = await readFindings({ after });
+        await forgetWithdrawn(read.items.filter((f) => f.state === 'withdrawn').map((f) => f.id));
+        for (const item of read.items) {
+          if (item.state === 'withdrawn') continue;
+          await recordFinding(item, item.state === 'open');
+        }
+        const next = read.next;
+        const moved = next !== null && next !== after;
+        if (moved) {
+          after = next;
+          await this.#set(row.id, { findingsAfter: after });
+        }
+        if (!read.more || !moved) break;
+      }
+      if (!reportBacklog) {
+        await this.#set(row.id, { succeededAt: now, problemCode: null, problem: null });
+        this.#failingSince.delete(row.id);
+      }
+    }
+
+    if (fired || resolved || withdrawn) {
+      this.services.log.info(
+        { connectionId: row.id, fired, resolved, withdrawn },
+        'tracker: monitoring findings processed',
+      );
+    }
+    return { fired, resolved, withdrawn };
   }
 
   /** A connection nothing listens to that keeps mirrored reports: only its tracker's erasures are read. */

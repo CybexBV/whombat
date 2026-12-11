@@ -4,7 +4,7 @@
  * a test run on a sample read live —, the readable `trigger.text` a recipe's prompt embeds, the run's headline and its
  * item key (`tracker:<connectionId>#<number>`: one thread per report). Pure.
  */
-import { cleanText, type JsonObject, TrackerItemKind } from '@whombat/core';
+import { cleanText, fenceFindingContent, type JsonObject, TrackerItemKind } from '@whombat/core';
 import { z } from 'zod';
 import type { TrackerItem } from './driver';
 
@@ -39,6 +39,12 @@ export const TrackerRunItemSchema = z.object({
   expected: z.string().max(MIRROR_EXPECTED_MAX),
   hasScreenshot: z.boolean(),
   hasDiagnostics: z.boolean(),
+  severity: z.string().max(40).nullable().optional(),
+  source: z.string().max(40).nullable().optional(),
+  firstSeenAt: z.string().max(64).nullable().optional(),
+  lastSeenAt: z.string().max(64).nullable().optional(),
+  occurrences: z.number().int().positive().nullable().optional(),
+  reopened: z.number().int().nonnegative().nullable().optional(),
 });
 
 /** A report as a run sees it: a `tracker_items` row, or a report read live for a test run. */
@@ -67,6 +73,21 @@ export interface TrackerRunItem {
   expected: string;
   hasScreenshot: boolean;
   hasDiagnostics: boolean;
+  severity?: string | null;
+  source?: string | null;
+  firstSeenAt?: string | null;
+  lastSeenAt?: string | null;
+  occurrences?: number | null;
+  reopened?: number | null;
+}
+
+/** A fix that went live for a finding before it came back. */
+export interface PreviousFindingFix {
+  repo: string;
+  prNumber: number;
+  at: string;
+  host: string | null;
+  version: string | null;
 }
 
 /** The fields of a report the mirror keeps (TA-07): no reporter, the long texts cut. */
@@ -79,9 +100,9 @@ export type MirroredReport = Omit<
   organizationId?: string | null;
 };
 
-/** A stored `kind` as a report kind: anything but `feature` is a bug report. */
+/** A stored `kind` as a tracker item kind: `finding`, `feature`, else `bug`. */
 export function itemKindOf(kind: string): TrackerItemKind {
-  return kind === 'feature' ? 'feature' : 'bug';
+  return kind === 'finding' ? 'finding' : kind === 'feature' ? 'feature' : 'bug';
 }
 
 function opt(value: string | null | undefined, max: number): string | null {
@@ -113,14 +134,18 @@ export function mirroredReport(report: TrackerItem): MirroredReport {
   };
 }
 
-/** What a run remembers the report by (TA-08): later runs of the automation about it continue its thread. */
-export function trackerItemKey(connectionId: string, number: number): string {
-  return `tracker:${connectionId}#${number}`;
+/** What a run remembers the item by: later runs of the automation about it continue its thread. */
+export function trackerItemKey(connectionId: string, number: number, kind: TrackerItemKind = 'bug'): string {
+  return kind === 'finding'
+    ? `tracker:${connectionId}:finding#${number}`
+    : `tracker:${connectionId}#${number}`;
 }
 
-/** `<connection handle>-<number>`: `acme-15` (a fix's branch is `feat/acme-15`, TA-18). */
-export function trackerRef(item: Pick<TrackerRunItem, 'handle' | 'number'>): string {
-  return `${item.handle}-${item.number}`;
+/** `<connection handle>-<number>` for reports (`acme-15`), `<handle>-f<number>` for findings (`acme-f15`). */
+export function trackerRef(
+  item: Pick<TrackerRunItem, 'handle' | 'number'> & { type?: TrackerItemKind },
+): string {
+  return item.type === 'finding' ? `${item.handle}-f${item.number}` : `${item.handle}-${item.number}`;
 }
 
 function quoted(title: string): string {
@@ -132,8 +157,12 @@ function clip(text: string, max: number): string {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 
-/** “New bug report #15 in Acme Desk dev from HollowMere College: “The rollout never finishes”” (TA-08). */
+/** Headline for a new report or monitoring finding. */
 export function trackerHeadline(item: TrackerRunItem): string {
+  if (item.type === 'finding') {
+    const target = item.organization ? ` for ${item.organization}` : ` (${item.product} itself)`;
+    return `Finding #${item.number} in ${item.connection}${target}: ${quoted(item.title)}`;
+  }
   const what = item.type === 'feature' ? 'New feature request' : 'New bug report';
   const from = item.organization ? ` from ${item.organization}` : '';
   return `${what} #${item.number} in ${item.connection}${from}: ${quoted(item.title)}`;
@@ -156,7 +185,41 @@ export function seenOn(
  * `trigger.text` of a report (TA-08): the headline, the description (≤ 1 500), “Expected: …” (≤ 600), where it was seen,
  * and what else it came with — `tracker_item` reads the whole report.
  */
-export function trackerTriggerText(item: TrackerRunItem): string {
+export function trackerTriggerText(
+  item: TrackerRunItem,
+  opts?: { previousFix?: PreviousFindingFix | null },
+): string {
+  if (item.type === 'finding') {
+    const target = item.organization ?? `${item.product} itself`;
+    const fenced = fenceFindingContent({
+      heading: `${item.connection} finding #${item.number}`,
+      severity: item.severity ?? 'warning',
+      source: item.source ?? 'alert',
+      target,
+      environment: item.environment,
+      version: item.version,
+      occurrences: item.occurrences ?? undefined,
+      firstSeenAt: item.firstSeenAt ?? undefined,
+      lastSeenAt: item.lastSeenAt ?? undefined,
+      title: item.title,
+      summary: item.description,
+    });
+    const lines = [trackerHeadline(item), '', fenced];
+    if (opts?.previousFix) {
+      const f = opts.previousFix;
+      const where = f.host
+        ? ` on ${f.host}${f.version ? ` (${f.version})` : ''}`
+        : f.version
+          ? ` (${f.version})`
+          : '';
+      lines.push(
+        '',
+        `A previous fix (${f.repo} #${f.prNumber}) went live on ${f.at}${where}, and this finding came back.`,
+      );
+    }
+    lines.push('', 'tracker_item reads the full finding and its evidence.');
+    return lines.join('\n');
+  }
   const lines = [trackerHeadline(item)];
   const description = item.description.trim();
   if (description) lines.push('', clip(description, TEXT_DESCRIPTION_MAX));
@@ -214,13 +277,15 @@ export function trackerReplyText(
 export function trackerItemScope(
   item: TrackerRunItem,
   reply?: { event: 'wrote' | 'reopened'; text: string },
+  opts?: { previousFix?: PreviousFindingFix | null },
 ): JsonObject {
+  const isFinding = item.type === 'finding';
   return {
     kind: 'tracker',
     event: reply ? 'reporter_replied' : 'item_opened',
     // Which answer it is: “Still happening” reopened it, or they wrote (report-trackers.md TA-70 reads it).
     ...(reply ? { answer: reply.event } : {}),
-    item: 'report',
+    item: isFinding ? 'finding' : 'report',
     connection: item.connection,
     connectionId: item.connectionId,
     host: item.host,
@@ -236,18 +301,33 @@ export function trackerItemScope(
     priority: item.priority,
     description: item.description,
     expected: item.expected,
-    // A customer's report: no author with access to the repository, nobody assigned, no pull request (TA-08, TA-18).
+    ...(isFinding
+      ? {
+          severity: item.severity ?? null,
+          source: item.source ?? null,
+          firstSeenAt: item.firstSeenAt ?? null,
+          lastSeenAt: item.lastSeenAt ?? null,
+          occurrences: item.occurrences ?? null,
+          reopened: item.reopened ?? 0,
+          ...(opts?.previousFix ? { previousFix: { ...opts.previousFix } } : {}),
+        }
+      : {}),
+    // A customer's report or monitoring finding: no trusted repo author, nobody assigned, no pull request.
     trusted: false,
     assigned: false,
     linkedPr: false,
-    text: reply ? trackerReplyText(item, reply) : trackerTriggerText(item),
+    text: reply ? trackerReplyText(item, reply) : trackerTriggerText(item, opts),
   };
 }
 
-/** A run's report as its scope has it (null when the run didn't start from a tracker report). */
-export function scopeReport(
-  scope: unknown,
-): { connectionId: string; reportId: string; number: number; connection: string } | null {
+/** A run's tracker item as its scope has it (null when the run didn't start from a tracker item). */
+export function scopeReport(scope: unknown): {
+  connectionId: string;
+  reportId: string;
+  number: number;
+  connection: string;
+  type: TrackerItemKind;
+} | null {
   const s = scope as Record<string, unknown> | null;
   if (s?.kind !== 'tracker') return null;
   if (typeof s.connectionId !== 'string' || typeof s.reportId !== 'string') return null;
@@ -256,5 +336,6 @@ export function scopeReport(
     reportId: s.reportId,
     number: typeof s.number === 'number' ? s.number : 0,
     connection: typeof s.connection === 'string' ? s.connection : 'the tracker',
+    type: itemKindOf(typeof s.type === 'string' ? s.type : s.item === 'finding' ? 'finding' : 'bug'),
   };
 }

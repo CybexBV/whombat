@@ -452,7 +452,7 @@ export async function reportsBeingFixed(
         sql`${automationRuns.scope}->>'kind' = 'tracker'`,
         sql`${automationRuns.scope}->>'connectionId' = ${fix.connectionId}`,
         sql`${automationRuns.scope}->>'reportId' <> ${fix.reportId}`,
-        sql`coalesce(${automationRuns.scope}->>'type', '') <> 'feature'`,
+        sql`coalesce(${automationRuns.scope}->>'type', '') not in ('feature', 'finding')`,
         sql`coalesce(lower(${automationRuns.definition}->'recipe'->>'repo'), ${repo}) = ${repo}`,
         // A run waiting for a person's yes waits on them, not on its fix: the person decides when that comes.
         sql`not exists (select 1 from ${automationRunSteps} s where s.run_id = ${automationRuns.id}

@@ -55,6 +55,16 @@ export async function mirroredItem(db: Db | Tx, rowId: string): Promise<TrackerR
     expected: r.expected,
     hasScreenshot: r.hasScreenshot,
     hasDiagnostics: r.hasDiagnostics,
+    ...(r.kind === 'finding'
+      ? {
+          severity: r.findingSeverity,
+          source: r.findingSource,
+          firstSeenAt: r.findingFirstSeenAt?.toISOString() ?? null,
+          lastSeenAt: r.findingLastSeenAt?.toISOString() ?? null,
+          occurrences: r.findingOccurrences,
+          reopened: r.findingReopened ?? 0,
+        }
+      : {}),
   };
 }
 
@@ -116,11 +126,19 @@ export async function connectionLabels(db: Db | Tx, ids: readonly string[]): Pro
   return map;
 }
 
+export interface ListenedTracker {
+  burrowId: string;
+  /** At least one live automation listens for bug/feature reports (or omits `itemKinds`). */
+  reports: boolean;
+  /** At least one live automation listens for monitoring findings (`itemKinds` includes `'finding'`). */
+  findings: boolean;
+}
+
 /**
- * The tracker connections a live automation listens to (TA-05): named by a `tracker` trigger of the current version of
- * an automation that is published and not deleted. With each, the report kinds any of them wants.
+ * The tracker connections a live automation listens to: named by a `tracker` trigger of the current version of an
+ * automation that is published and not deleted, split by whether any live trigger wants reports and/or findings.
  */
-export async function listenedConnections(db: Db): Promise<Map<string, { burrowId: string }>> {
+export async function listenedConnections(db: Db): Promise<Map<string, ListenedTracker>> {
   const rows = await db
     .select({ burrowId: automations.burrowId, definition: automationVersions.definition })
     .from(automations)
@@ -139,8 +157,19 @@ export async function listenedConnections(db: Db): Promise<Map<string, { burrowI
           where t ->> 'kind' = 'tracker')`,
       ),
     );
-  const out = new Map<string, { burrowId: string }>();
-  for (const { burrowId, definition } of rows)
-    for (const t of trackerTriggers(definition)) out.set(t.connectionId, { burrowId });
+  const out = new Map<string, ListenedTracker>();
+  for (const { burrowId, definition } of rows) {
+    for (const t of trackerTriggers(definition)) {
+      const prev = out.get(t.connectionId) ?? { burrowId, reports: false, findings: false };
+      const kinds = t.itemKinds;
+      const wantsFindings = kinds?.includes('finding') ?? false;
+      const wantsReports = kinds === undefined || kinds.some((k) => k !== 'finding');
+      out.set(t.connectionId, {
+        burrowId,
+        reports: prev.reports || wantsReports,
+        findings: prev.findings || wantsFindings,
+      });
+    }
+  }
   return out;
 }

@@ -88,7 +88,7 @@ export const TrackerItem = z.object({
   id: z.string().min(1).max(100),
   /** The number people say (“#15”): one sequence per tracker installation. */
   number: z.number().int().positive(),
-  kind: z.enum(['bug', 'feature']),
+  kind: z.enum(['bug', 'feature', 'finding']),
   title: z.string().max(300).nullable(),
   description: z.string().max(100_000).default(''),
   expected: z.string().max(100_000).default(''),
@@ -199,6 +199,44 @@ export const TrackerErasures = z.object({
   more: z.boolean().default(false),
 });
 export type TrackerErasures = z.infer<typeof TrackerErasures>;
+
+/** A problem the tracker found by itself in an organization that allows it, or in its own installation (`findings`). */
+export const TrackerFinding = z.object({
+  /** The tracker's id of the finding, as `item`, `grant` and `revoke` take it: never the same as a report's id. */
+  id: z.string().min(1).max(100),
+  /** The number the tracker gives findings: its own sequence, apart from its reports'. */
+  number: z.number().int().positive(),
+  title: z.string().min(1).max(300),
+  /** What was seen, since when and how often: plain text the tracker scrubbed. */
+  summary: z.string().max(8_000).default(''),
+  /** The organization it is about; `id` null: the tracker's own installation. */
+  organization: z.object({ id: z.string().max(200).nullable(), name: z.string().max(200).nullable() }),
+  environment: z.enum(['production', 'development']).nullable(),
+  version: z.string().max(100).nullable(),
+  /** `critical`, `warning` or `info`; another value is kept as said. */
+  severity: z.string().min(1).max(40),
+  /** Where the tracker saw it (`alert`, `failure`, `log`, `checkup`); kept as said. */
+  source: z.string().min(1).max(40),
+  /** `open`, `resolved`, or `withdrawn` (the organization stopped allowing it: forget it). */
+  state: z.enum(['open', 'resolved', 'withdrawn']),
+  firstSeenAt: z.string().max(40),
+  lastSeenAt: z.string().max(40),
+  occurrences: z.number().int().min(0),
+  /** How often it came back after it had stopped. */
+  reopened: z.number().int().min(0),
+  updatedAt: z.string().max(40),
+});
+export type TrackerFinding = z.infer<typeof TrackerFinding>;
+
+/** What a read of findings answers: those changed past the cursor, oldest change first, and where to read on. */
+export const TrackerFindings = z.object({
+  items: z.array(TrackerFinding).max(500),
+  /** The cursor to read on from next time. Null: nothing new, the same cursor again. */
+  next: z.string().min(1).max(200).nullable(),
+  /** More changed past `next` already: read on now. */
+  more: z.boolean().default(false),
+});
+export type TrackerFindings = z.infer<typeof TrackerFindings>;
 
 /** The connection's check: whether its token works. */
 export const TrackerCheck = z.object({
@@ -342,6 +380,13 @@ export interface TrackerDriver {
    * nothing, or doesn't say, and Whombat keeps its reports as before.
    */
   erasures?(conn: TrackerConnection, input: { after: string | null }): Promise<TrackerErasures>;
+  /**
+   * The findings changed past `after` (null: from the start of what the tracker lists), oldest change first, a page at
+   * a time. Whombat reads them only for a connection a live automation watches findings on. `item`, `grant` and
+   * `revoke` take a finding's id as they take a report's; `write` and `send` are never called for one. Absent: the
+   * tracker finds nothing by itself.
+   */
+  findings?(conn: TrackerConnection, input: { after: string | null }): Promise<TrackerFindings>;
 }
 
 /** Why a call failed, as a driver says it. */

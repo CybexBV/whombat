@@ -9,6 +9,7 @@
 import {
   TRACKER_REPLY_MAX,
   TRACKER_SCREENSHOT_MAX_BYTES,
+  type TrackerFindingView,
   type TrackerFixView,
   type TrackerItemView,
   type TrackerUpdateBody,
@@ -16,14 +17,14 @@ import {
   trackerStatusLabel,
   UNKNOWN_TRACKER_WORDS,
 } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BurrowAccess } from '../auth/request';
 import { loadRunRow } from '../automations/store';
 import { defineCommand } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db } from '../db/client';
-import { trackerUpdates } from '../db/schema/index';
+import { trackerItems, trackerUpdates } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -97,12 +98,41 @@ function screenshotOf(item: TrackerItemFull): string | null {
   return bytes <= TRACKER_SCREENSHOT_MAX_BYTES ? url.replace(/\s+/g, '') : null;
 }
 
-/** A report as people read it on the run page (TA-14), with the fix Whombat follows for it (TA-29). */
+/** Finding details for the run page, merged from the mirrored finding row and the live item. */
+function findingViewOf(
+  report: TrackerItemFull,
+  mirrored: typeof trackerItems.$inferSelect | undefined,
+): TrackerFindingView | null {
+  if (report.kind !== 'finding') return null;
+  const severity =
+    mirrored?.findingSeverity ??
+    (report.priority === 'urgent' ? 'critical' : report.priority === 'high' ? 'warning' : 'info');
+  const state: TrackerFindingView['state'] =
+    mirrored?.findingState === 'resolved' || mirrored?.findingState === 'withdrawn'
+      ? mirrored.findingState
+      : report.status === 'closed' || report.status === 'resolved'
+        ? 'resolved'
+        : 'open';
+  const created = new Date(Date.parse(report.createdAt) || 0).toISOString();
+  const updated = new Date(Date.parse(report.updatedAt) || Date.parse(report.createdAt) || 0).toISOString();
+  return {
+    severity,
+    source: mirrored?.findingSource ?? 'alert',
+    state,
+    firstSeenAt: mirrored?.findingFirstSeenAt?.toISOString() ?? created,
+    lastSeenAt: mirrored?.findingLastSeenAt?.toISOString() ?? updated,
+    occurrences: Math.max(1, mirrored?.findingOccurrences ?? 1),
+    reopened: Math.max(0, mirrored?.findingReopened ?? 0),
+  };
+}
+
+/** A report or monitoring finding as people read it on the run page, with the fix Whombat follows for it. */
 export function reportView(
   connection: CatalogConnectionRow,
   report: TrackerItemFull,
   fix: TrackerFixView | null = null,
   words: TrackerWords = UNKNOWN_TRACKER_WORDS,
+  finding: TrackerFindingView | null = null,
 ): TrackerItemView {
   const created = Date.parse(report.createdAt);
   const release = report.release;
@@ -112,7 +142,9 @@ export function reportView(
     words,
     reportId: report.id,
     number: Math.max(1, report.number),
-    title: (report.title ?? '').slice(0, 300) || `Report #${report.number}`,
+    title:
+      (report.title ?? '').slice(0, 300) ||
+      (report.kind === 'finding' ? `Finding #${report.number}` : `Report #${report.number}`),
     type: report.kind,
     organization: opt(report.organization.name, 200),
     environment: report.environment,
@@ -140,6 +172,7 @@ export function reportView(
         }
       : null,
     fix,
+    ...(finding ? { finding } : {}),
   };
 }
 
@@ -165,9 +198,21 @@ export async function trackerItemOp(
   const { report, connection } = await runReport(services, access, runId);
   const live = await readReport(services, connection, report.reportId);
   const fix = await latestFix(services.db, connection.id, report.reportId);
+  const isFinding = live.kind === 'finding' || report.type === 'finding';
+  const mirrored = isFinding
+    ? (
+        await services.db
+          .select()
+          .from(trackerItems)
+          .where(
+            and(eq(trackerItems.connectionId, connection.id), eq(trackerItems.externalId, report.reportId)),
+          )
+      )[0]
+    : undefined;
+  const finding = findingViewOf(live, mirrored);
   return {
-    report: reportView(connection, live, fix, trackerWords(services, connection)),
-    can: { update: mayUpdate(access) },
+    report: reportView(connection, live, fix, trackerWords(services, connection), finding),
+    can: { update: isFinding ? false : mayUpdate(access) },
   };
 }
 
@@ -199,6 +244,12 @@ export async function trackerUpdateOp(
   if (!mayUpdate(access))
     throw forbidden('Only people who may publish automations can reply to the reporter or set the status.');
   const { report, connection } = await runReport(services, access, runId);
+  if (report.type === 'finding') throw badRequest('Findings have no customer to reply to.');
+  const [mirrored] = await services.db
+    .select({ kind: trackerItems.kind })
+    .from(trackerItems)
+    .where(and(eq(trackerItems.connectionId, connection.id), eq(trackerItems.externalId, report.reportId)));
+  if (mirrored?.kind === 'finding') throw badRequest('Findings have no customer to reply to.');
   const words = trackerWords(services, connection);
   try {
     await services.tracker.driverFor(connection).send(report.reportId, {

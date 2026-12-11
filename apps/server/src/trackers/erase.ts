@@ -50,7 +50,7 @@ import { toApproval } from '../read/work';
 import { dropSessions, finishedAutomationSessions } from '../runtime/sessions';
 import { trackerConnectionRow } from './connection';
 import { FOLLOWED_STATES } from './fixes';
-import { trackerItemKey } from './items';
+import { itemKindOf, trackerItemKey } from './items';
 import { isTrackerPrincipal } from './principal';
 
 /** Erased reports one commit forgets at most (a page of the driver's answer is split into these). */
@@ -58,13 +58,15 @@ export const ERASE_PER_COMMIT = 50;
 
 /** Why a run about an erased report stopped, in its thread and on its page. */
 export const REPORT_ERASED = 'The customer’s report was deleted, so Whombat deleted its copy too.';
+/** Why a run about a withdrawn finding stopped, and how its waiting card ends. */
+export const FINDING_WITHDRAWN = 'The organization turned this off.';
 /** What an erased report's fix says, on the run page, when Whombat stops following it. */
 export const FIX_REPORT_ERASED = 'The customer’s report was deleted.';
 /** What an erased report's feature request card's message (and its notification) says instead of the report's words. */
 export const FEATURE_REQUEST_ERASED = 'Feature request: the customer’s report was deleted.';
 
 /** A run whose words were blanked already. */
-const blanked = sql`coalesce(${automationRuns.scope}->>'text', '') = ${REPORT_ERASED}`;
+const blanked = sql`coalesce(${automationRuns.scope}->>'text', '') in (${REPORT_ERASED}, ${FINDING_WITHDRAWN})`;
 
 /** The run matches an erased report: by its item key, or by its scope (a test run on a sample has no item key). */
 function namesReports(connectionId: string, reportIds: readonly string[], keys: readonly string[]) {
@@ -107,23 +109,24 @@ export async function keptReports(
   return reportIds.filter((id) => kept.has(id));
 }
 
-/** The words a run about an erased report keeps: its ids, number and kinds stay, the customer's words go. */
-function erasedScope(scope: JsonObject): JsonObject {
+/** The words a run about an erased report or withdrawn finding keeps: ids, number and kinds stay, untrusted words go. */
+function erasedScope(scope: JsonObject, why: string): JsonObject {
   return {
     ...scope,
     title: '',
     organization: null,
     description: '',
     expected: '',
-    text: REPORT_ERASED,
+    text: why,
   };
 }
 
-/** “Deleted report #15 in Acme dev”: an erased report's run, as its trigger says it. */
-function erasedSummary(scope: JsonObject): string {
+/** “Deleted report #15 in Acme dev” or “Turned off finding #15 in Acme dev”. */
+function erasedSummary(scope: JsonObject, reason: 'erased' | 'withdrawn'): string {
   const number = typeof scope.number === 'number' ? ` #${scope.number}` : '';
   const where = typeof scope.connection === 'string' && scope.connection ? ` in ${scope.connection}` : '';
-  return `Deleted report${number}${where}`.slice(0, 200);
+  const prefix = reason === 'withdrawn' ? 'Turned off finding' : 'Deleted report';
+  return `${prefix}${number}${where}`.slice(0, 200);
 }
 
 /**
@@ -131,7 +134,11 @@ function erasedSummary(scope: JsonObject): string {
  * reads as declined by Whombat's tracker signer, with a signed `approval.declined` saying why; nobody is woken (its run
  * stopped already).
  */
-async function withdrawRunApprovals(ctx: ApplyContext, runId: string): Promise<number> {
+async function withdrawRunApprovals(
+  ctx: ApplyContext,
+  runId: string,
+  reason: 'erased' | 'withdrawn',
+): Promise<number> {
   const rows = await ctx.tx
     .select()
     .from(approvals)
@@ -165,12 +172,20 @@ async function withdrawRunApprovals(ctx: ApplyContext, runId: string): Promise<n
     const event = await ctx.emit({
       type: 'approval.declined',
       kind: 'Asks',
-      text: `Withdrew request #${row.number}: the customer’s report was deleted`,
+      text:
+        reason === 'withdrawn'
+          ? `Withdrew request #${row.number}: ${FINDING_WITHDRAWN}`
+          : `Withdrew request #${row.number}: the customer’s report was deleted`,
       where: conversation ? conversationLabel(conversation) : null,
       aboutId: row.requesterId,
       approvalId: row.id,
       ref: { type: 'approval', number: row.number },
-      payload: { approvalId: row.id, decision: 'decline', withdrawn: true, note: null },
+      payload: {
+        approvalId: row.id,
+        decision: 'decline',
+        withdrawn: true,
+        note: reason === 'withdrawn' ? FINDING_WITHDRAWN : null,
+      },
     });
     if (fresh) {
       const approval = toApproval(fresh);
@@ -318,19 +333,27 @@ export const eraseTrackerItems = defineCommand({
   schema: z.object({
     connectionId: z.string(),
     reportIds: z.array(z.string().min(1).max(100)).min(1).max(ERASE_PER_COMMIT),
+    reason: z.enum(['erased', 'withdrawn']).default('erased'),
   }),
   async apply(tx, ctx, input): Promise<{ erased: number; stopped: number }> {
     if (!isTrackerPrincipal(await loadPrincipalRow(tx, ctx.actor.id)))
       throw forbidden('Only Whombat’s tracker signer forgets a report its tracker erased.');
     const connection = await trackerConnectionRow(tx, ctx.burrow.id, input.connectionId);
     if (!connection) throw notFound('Tracker connection');
+    const reason = input.reason;
+    const why = reason === 'withdrawn' ? FINDING_WITHDRAWN : REPORT_ERASED;
+    const fixNote = reason === 'withdrawn' ? FINDING_WITHDRAWN : FIX_REPORT_ERASED;
     const reportIds = [...new Set(input.reportIds)];
-    // The report and, by the foreign key, its customer's answers.
+    // The item and, by the foreign key, any customer answers.
     const gone = await tx
       .delete(trackerItems)
       .where(and(eq(trackerItems.connectionId, connection.id), inArray(trackerItems.externalId, reportIds)))
-      .returning({ externalId: trackerItems.externalId, number: trackerItems.number });
-    const keys = gone.map((g) => trackerItemKey(connection.id, g.number));
+      .returning({
+        externalId: trackerItems.externalId,
+        number: trackerItems.number,
+        kind: trackerItems.kind,
+      });
+    const keys = gone.map((g) => trackerItemKey(connection.id, g.number, itemKindOf(g.kind)));
     const runs = await tx
       .select()
       .from(automationRuns)
@@ -351,8 +374,13 @@ export const eraseTrackerItems = defineCommand({
     for (const run of runs) {
       if ((ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status)) {
         // Its agents' turns stop, its unfinished steps and feature request cards end, its thread hears why.
-        await cancelRunFor(ctx, run, REPORT_ERASED, { reportErased: true });
-        await withdrawRunApprovals(ctx, run.id);
+        await cancelRunFor(
+          ctx,
+          run,
+          why,
+          reason === 'withdrawn' ? { findingWithdrawn: true } : { reportErased: true },
+        );
+        await withdrawRunApprovals(ctx, run.id, reason);
         automationIds.add(run.automationId);
         stopped++;
       }
@@ -360,8 +388,8 @@ export const eraseTrackerItems = defineCommand({
       await tx
         .update(automationRuns)
         .set({
-          scope: erasedScope(scope),
-          trigger: { ...run.trigger, summary: erasedSummary(scope) },
+          scope: erasedScope(scope, why),
+          trigger: { ...run.trigger, summary: erasedSummary(scope, reason) },
           updatedAt: ctx.now,
         })
         .where(eq(automationRuns.id, run.id));
@@ -369,7 +397,7 @@ export const eraseTrackerItems = defineCommand({
       const words = await forgetRunWords(ctx, run, steps);
       for (const id of words.changed) rewritten.add(id);
       for (const id of words.reindex) reindex.add(id);
-      // The Hermes sessions its agents' turns ran in hold the report as they read it: forgotten, as a mail run's are.
+      // The Hermes sessions its agents' turns ran in hold the item as they read it: forgotten, as a mail run's are.
       await dropSessions(ctx, await finishedAutomationSessions(tx, await turnThreads(tx, run, steps)));
     }
     // Its feature request cards: what the agent made of the report and the replies it drafted.
@@ -383,10 +411,10 @@ export const eraseTrackerItems = defineCommand({
         ),
       )
       .returning({ id: featureRequests.id, messageId: featureRequests.messageId });
-    // Its fixes are followed no further, so the customer hears nothing more.
+    // Its fixes are followed no further.
     const fixes = await tx
       .update(trackerFixes)
-      .set({ state: 'stopped', note: FIX_REPORT_ERASED, updatedAt: ctx.now })
+      .set({ state: 'stopped', note: fixNote, updatedAt: ctx.now })
       .where(
         and(
           eq(trackerFixes.burrowId, ctx.burrow.id),
@@ -417,7 +445,10 @@ export const eraseTrackerItems = defineCommand({
     await ctx.emit({
       type: 'tracker.items_erased',
       kind: 'System',
-      text: `Forgot ${forgot === 1 ? 'a report' : `${forgot} reports`} deleted in ${connection.label}`,
+      text:
+        reason === 'withdrawn'
+          ? `Forgot ${forgot === 1 ? 'a finding' : `${forgot} findings`} turned off in ${connection.label}`
+          : `Forgot ${forgot === 1 ? 'a report' : `${forgot} reports`} deleted in ${connection.label}`,
       where: connection.label,
       payload: {
         connectionId: connection.id,
@@ -425,6 +456,7 @@ export const eraseTrackerItems = defineCommand({
         runIds: runs.map((r) => r.id),
         stopped,
         fixes: fixes.length,
+        ...(reason === 'withdrawn' ? { withdrawn: true } : {}),
       },
     });
     const services = ctx.services;

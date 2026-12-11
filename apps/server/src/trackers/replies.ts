@@ -10,7 +10,7 @@
  * report's thread. “It works” starts nothing: the thread says so and the fix is `confirmed` (`customerSaid`).
  */
 import { randomIdBody } from '@whombat/core';
-import { and, desc, eq, gt, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
@@ -132,6 +132,7 @@ export async function watchedReports(
     .where(
       and(
         eq(trackerItems.connectionId, connectionId),
+        ne(trackerItems.kind, 'finding'),
         or(
           isNull(trackerItems.seenStatus),
           notInArray(trackerItems.seenStatus, UNWATCHED_STATUSES),

@@ -5,6 +5,7 @@ import type {
   ApprovalCondition,
   ApprovalExecution,
   ApprovalState,
+  ApprovalYes,
   CommandScope,
   DiffStat,
   JsonObject,
@@ -223,6 +224,8 @@ export const approvals = pgTable(
      * agent woken after the yes reads it (`DispatchContext.grantedResult`) and answers in its own words. Null otherwise.
      */
     resultEnc: text('result_enc'),
+    /** Button wording for this card (`'fix'` shows “Fix it” / “Not now”; null means ordinary `'approve'`). */
+    yes: text('yes').$type<ApprovalYes>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },

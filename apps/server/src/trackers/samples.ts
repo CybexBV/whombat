@@ -4,7 +4,9 @@
  * run is made (its scope is what a mirrored report would give).
  */
 import type { AutomationReportSample, TrackerItemKind, TrackerTrigger } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
+import { trackerItems } from '../db/schema/index';
 import { ApiError, badRequest, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import { tokenRefused } from './connection';
@@ -38,8 +40,30 @@ export async function reportSamples(
   kinds: readonly TrackerItemKind[] = ['bug', 'feature'],
 ): Promise<AutomationReportSample[]> {
   const out: AutomationReportSample[] = [];
+  const onlyFindings = kinds.length === 1 && kinds[0] === 'finding';
   try {
-    const read = await services.tracker.driverFor(row).poll({ after: null, watch: [], pages: 3 });
+    const driver = services.tracker.driverFor(row);
+    if (onlyFindings) {
+      if (!driver.findings) return [];
+      const read = await driver.findings({ after: null });
+      const open = read.items
+        .filter((f) => f.state === 'open')
+        .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt) || b.number - a.number);
+      for (const f of open.slice(0, SAMPLES_MAX)) {
+        out.push({
+          kind: 'report',
+          connectionId: row.id,
+          reportId: f.id,
+          number: f.number,
+          title: f.title || `Finding #${f.number}`,
+          type: 'finding',
+          organization: f.organization?.name ?? null,
+          openedAt: f.firstSeenAt,
+        });
+      }
+      return out;
+    }
+    const read = await driver.poll({ after: null, watch: [], pages: 3 });
     for (const item of read.items) {
       const m = mirroredReport(item);
       if (!TRACKER_OPEN_STATUSES.includes(m.status) || !kinds.includes(m.type)) continue;
@@ -86,11 +110,24 @@ export async function sampleReportItem(
   const kinds = trigger.itemKinds ?? ['bug', 'feature'];
   if (!kinds.includes(m.type))
     throw badRequest(
-      m.type === 'feature'
-        ? `#${m.number} is a feature request, and this automation starts from bug reports.`
-        : `#${m.number} is a bug report, and this automation starts from feature requests.`,
+      m.type === 'finding'
+        ? `#${m.number} is a finding, and this automation starts from reports.`
+        : kinds.length === 1 && kinds[0] === 'finding'
+          ? `#${m.number} is a report, and this automation watches findings.`
+          : m.type === 'feature'
+            ? `#${m.number} is a feature request, and this automation starts from bug reports.`
+            : `#${m.number} is a bug report, and this automation starts from feature requests.`,
     );
   const { reportedAt: _reportedAt, ...rest } = m;
+  const mirrored =
+    m.type === 'finding'
+      ? (
+          await services.db
+            .select()
+            .from(trackerItems)
+            .where(and(eq(trackerItems.connectionId, row.id), eq(trackerItems.externalId, m.reportId)))
+        )[0]
+      : undefined;
   return {
     ...rest,
     connectionId: row.id,
@@ -98,5 +135,15 @@ export async function sampleReportItem(
     handle: row.handle,
     host: addressHost(row.baseUrl),
     product: driver.words.product,
+    ...(m.type === 'finding' && mirrored
+      ? {
+          severity: mirrored.findingSeverity,
+          source: mirrored.findingSource,
+          firstSeenAt: mirrored.findingFirstSeenAt?.toISOString() ?? null,
+          lastSeenAt: mirrored.findingLastSeenAt?.toISOString() ?? null,
+          occurrences: mirrored.findingOccurrences,
+          reopened: mirrored.findingReopened ?? 0,
+        }
+      : {}),
   };
 }
