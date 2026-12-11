@@ -211,6 +211,27 @@
       }
     },
     {
+      "includes": ["apps/server/src/managed/root-socket.ts", "apps/server/src/managed/chat-root.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/db/schema", "**/db/schema/**"],
+                    "importNamePattern": "(finance[A-Z].*|mailCursors|mailTriggerItems|helpdeskCursors|helpdeskItems|projects|projectLaunches|t3Watches|councils|trackerCursors|trackerItems|catalogConnections|\\*)",
+                    "message": "Call the owning module's root read instead of querying its tables in a socket handler."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "apps/web/**",
         "apps/mobile/**",
