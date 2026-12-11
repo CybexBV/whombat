@@ -4,6 +4,7 @@ import {
   agentFallbackName,
   appPath,
   approvalLine,
+  approvalOffersTonight,
   approveToastFor,
   assessmentLine,
   automationAsker,
@@ -13,7 +14,6 @@ import {
   deploySettledLine,
   deviceSkillLine,
   findMyWatchLine,
-  isFinanceCard,
   namesWithAsker,
   nextAt,
   planLine,
@@ -1259,7 +1259,7 @@ function useApprovalActions(
   const burrowZone = boot?.burrow.timeZone ?? timeZone;
   const tonight = nextAt(now, burrowZone, quiet.start);
   const approveLater =
-    look === 'chat' && !draftId && !isFinanceCard(approval)
+    look === 'chat' && approvalOffersTonight(approval)
       ? {
           label: `Tonight at ${formatClock(tonight, timeZone)}`,
           at: tonight,

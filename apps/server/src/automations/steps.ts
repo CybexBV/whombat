@@ -1033,7 +1033,7 @@ async function announcePr(
     replies ??
       [
         alreadyOpen ? `${link} was already open.` : `Opened ${link}.`,
-        ...(report
+        ...(report && report.type !== 'finding'
           ? [
               `${product.charAt(0).toUpperCase()}${product.slice(1)} isn’t told about it; you can set #${report.number}’s status on the run page.`,
             ]

@@ -10,6 +10,7 @@
 import {
   type AgentWords,
   agentWords,
+  approvalAnswerWords,
   type InboxGroup,
   type LookResearchView,
   lookThreadHref,
@@ -39,7 +40,6 @@ import {
   type HomeSeverity,
   quietWords,
 } from '@whombat/core';
-import { approvalAskWords } from '@whombat/core/approvals';
 import { resolveDisplayLanguage } from '@whombat/core/i18n';
 import { formatClock } from '@whombat/core/text';
 import { mobileTranslator } from '../i18n/translate';
@@ -275,7 +275,7 @@ export function phoneInboxRow(
 ): NeedsYouListRow {
   if (resolveDisplayLanguage(locale) === 'en') return row;
   const copy = needsYouWords(locale);
-  const approval = approvalAskWords(locale);
+  const approval = approvalAnswerWords(row.item, locale);
   const ahead = aheadWords(locale);
   const { item } = row;
   const later = row.buttons.some((button) => button.action?.kind === 'approve_later');

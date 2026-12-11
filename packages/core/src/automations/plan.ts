@@ -330,7 +330,12 @@ function threadLine(definition: AutomationDefinition, names: PlanNames, tr: Core
             : 'plan.item.push',
     );
   }
-  if (kinds.has('tracker') && kinds.size === 1) return per('plan.item.report');
+  if (kinds.has('tracker') && kinds.size === 1) {
+    const findingsOnly = definition.triggers.every(
+      (t) => t.kind === 'tracker' && trackerItemKind(t.itemKinds) === 'finding',
+    );
+    return per(findingsOnly ? 'plan.item.finding' : 'plan.item.report');
+  }
   if (kinds.has('mail') && kinds.size === 1) return per('plan.item.email');
   if ([...kinds].every((k) => k === 'message_posted' || k === 'reaction_added'))
     return tr.t('plan.thread.underMessage');

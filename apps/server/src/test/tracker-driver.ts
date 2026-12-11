@@ -12,6 +12,7 @@ import {
   type TrackerConnection,
   type TrackerDriver,
   TrackerFailure,
+  TrackerFinding,
   type TrackerItem,
   type TrackerItemFull,
 } from '../trackers/driver';
@@ -311,8 +312,75 @@ export function fakeTrackerDriver(fakes: readonly FakeTracker[]): TrackerDriver 
       }
       return { ...sort(raw), backlog: !reached && !exhausted };
     },
+    async findings(conn, { after }) {
+      const res = await send(
+        conn,
+        'GET',
+        `/v1/integrations/findings${after !== null ? `?after=${encodeURIComponent(after)}` : ''}`,
+      );
+      const page = res.json as { items?: unknown[]; next?: string | null; more?: boolean } | null;
+      if (res.status !== 200 || !Array.isArray(page?.items))
+        fail('invalid_answer', 'Acme Desk’s findings list wasn’t understood.');
+      return {
+        items: page.items.map((raw) => TrackerFinding.parse(raw)),
+        next: typeof page.next === 'string' ? page.next : null,
+        more: page.more === true,
+      };
+    },
     async item(conn, id) {
-      return fullOf(await get(conn, id));
+      const res = await send(conn, 'GET', `/v1/integrations/reports/${encodeURIComponent(id)}`);
+      if (res.status === 200) {
+        const raw = Raw.safeParse(res.json);
+        if (!raw.success)
+          fail('invalid_answer', 'Acme Desk’s answer for the report wasn’t what this Whombat understands.');
+        return fullOf(raw.data);
+      }
+      if (res.status !== 404)
+        fail('invalid_answer', 'Acme Desk’s answer for the report wasn’t what this Whombat understands.');
+      const fres = await send(conn, 'GET', `/v1/integrations/findings/${encodeURIComponent(id)}`);
+      if (fres.status === 404) fail('not_found', `Acme Desk has no report or finding ${id}.`);
+      const f = fres.json as {
+        id?: string;
+        number?: number;
+        state?: string;
+        severity?: string;
+        title?: string;
+        summary?: string;
+        evidence?: string;
+        organization?: { id: string | null; name: string | null } | null;
+        environment?: 'production' | 'development' | null;
+        version?: string | null;
+        firstSeenAt?: string;
+        updatedAt?: string;
+      } | null;
+      if (!f?.id || typeof f.number !== 'number')
+        fail('invalid_answer', 'Acme Desk’s answer for the finding wasn’t understood.');
+      return {
+        id: f.id,
+        number: f.number,
+        kind: 'finding',
+        title: f.title ?? null,
+        description: f.summary ?? '',
+        expected: '',
+        organization: f.organization ?? { id: null, name: null },
+        environment: f.environment ?? null,
+        version: f.version ?? null,
+        page: null,
+        browser: null,
+        status: f.state === 'open' ? 'new' : 'closed',
+        priority: f.severity === 'critical' ? 'urgent' : f.severity === 'warning' ? 'high' : 'normal',
+        assessment: null,
+        duplicateOf: null,
+        createdAt: f.firstSeenAt ?? new Date(0).toISOString(),
+        updatedAt: f.updatedAt ?? f.firstSeenAt ?? new Date(0).toISOString(),
+        messages: [],
+        hasScreenshot: false,
+        hasDiagnostics: true,
+        release: null,
+        reporter: { name: null, email: null },
+        screenshot: null,
+        evidence: f.evidence ?? '',
+      };
     },
     async diagnostics(conn, id, pkg, maxBytes) {
       const res = await send(
@@ -326,6 +394,7 @@ export function fakeTrackerDriver(fakes: readonly FakeTracker[]): TrackerDriver 
       return { text: res.text.slice(0, maxBytes), cut: res.text.length > maxBytes };
     },
     async write(conn, id, input) {
+      if (fakeOf(conn).findings.has(id)) fail('rejected', 'A finding has no customer.');
       for (let attempt = 0; ; attempt++) {
         const now = await get(conn, id);
         const sent = {
@@ -351,6 +420,7 @@ export function fakeTrackerDriver(fakes: readonly FakeTracker[]): TrackerDriver 
       }
     },
     async send(conn, id, input) {
+      if (fakeOf(conn).findings.has(id)) fail('rejected', 'A finding has no customer.');
       for (let attempt = 0; ; attempt++) {
         const now = await get(conn, id);
         if ((now.messages ?? []).some((m) => m.id === input.requestId))
@@ -393,6 +463,8 @@ export function fakeTrackerDriver(fakes: readonly FakeTracker[]): TrackerDriver 
           'access_refused',
           `The Acme Desk token lacks reports:assess (Acme Desk: ${errorText(res.json) ?? 'forbidden'}).`,
         );
+      if (res.status === 409)
+        fail('rejected', errorText(res.json) ?? 'Acme Desk has no organization access for this finding.');
       if (res.status !== 200 && res.status !== 201)
         fail('access_refused', `Acme Desk refused the access (HTTP ${res.status}).`);
       const g = res.json as {

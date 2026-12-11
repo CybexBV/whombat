@@ -7,7 +7,7 @@
  * retry of the same words never emails the reporter twice.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { trackerItemText } from '@whombat/client';
+import { type TrackerFindingTone, trackerItemText } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { queryHook, useApiMutation } from '@whombat/client/react';
 import type { TrackerWords } from '@whombat/core';
@@ -25,6 +25,7 @@ import {
   trackerItemModel,
   trackerReportText,
   trackerRequest,
+  trackerSectionText,
 } from '../data/trackerItem';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
@@ -44,12 +45,15 @@ export function TrackerItemSection({
   burrow,
   runId,
   words,
+  finding = false,
 }: {
   query: ReturnType<typeof useTrackerItem>;
   burrow: string;
   runId: string;
   /** The tracker's words as the automation keeps them, until the report says its own. */
   words: TrackerWords;
+  /** The automation watches the tracker's findings: until it loads, the item is a finding. */
+  finding?: boolean;
 }) {
   const { rawLocale } = useI18n();
   const copy = trackerReportText(rawLocale);
@@ -60,14 +64,15 @@ export function TrackerItemSection({
     () => (data ? trackerItemModel(data.report, data.can, now, timeZone, rawLocale) : null),
     [data, now, timeZone, rawLocale],
   );
+  const isFinding = model ? model.finding !== null : finding;
   return (
-    <Section title={copy.section}>
+    <Section title={trackerSectionText(isFinding, rawLocale)}>
       {model ? (
         <Report model={model} burrow={burrow} runId={runId} />
       ) : query.error ? (
         <Block>
           <Text size={14} lh={1.42} color={theme.colors.ink2} accessibilityLiveRegion="polite">
-            {trackerItemErrorText(query.error, words, rawLocale)}
+            {trackerItemErrorText(query.error, words, rawLocale, finding)}
           </Text>
           <Button
             label={copy.tryAgain}
@@ -80,7 +85,7 @@ export function TrackerItemSection({
       ) : (
         <Block>
           <Text size={14} lh={1.42} color={theme.colors.mut}>
-            {trackerItemText(words, rawLocale).loading}
+            {trackerItemText(words, rawLocale, finding).loading}
           </Text>
         </Block>
       )}
@@ -157,7 +162,7 @@ function Report({ model, burrow, runId }: { model: TrackerItemModel; burrow: str
                 mono
                 tracking={0.04}
                 uppercase
-                color={i === 0 ? theme.colors.ink : theme.colors.ink2}
+                color={tagColor(theme, model.tagTones[i] ?? null)}
               >
                 {tag}
               </Text>
@@ -165,8 +170,15 @@ function Report({ model, burrow, runId }: { model: TrackerItemModel; burrow: str
           ))}
         </View>
       </View>
-      <Field label={copy.reporter} value={model.reporter} />
-      <Field label={copy.filed} value={model.filed} />
+      {model.finding ? (
+        // A problem the tracker found: where and when it saw it, in place of who sent it.
+        model.finding.rows.map((row) => <Field key={row.label} label={row.label} value={row.value} />)
+      ) : (
+        <>
+          <Field label={copy.reporter} value={model.reporter} />
+          <Field label={copy.filed} value={model.filed} />
+        </>
+      )}
       {model.fix ? <Field label={copy.fix} value={model.fix} /> : null}
       <Field label={copy.happened} value={model.description} />
       {model.expected ? <Field label={copy.expected} value={model.expected} /> : null}
@@ -197,35 +209,37 @@ function Report({ model, burrow, runId }: { model: TrackerItemModel; burrow: str
           </Touchable>
         </Block>
       ) : null}
-      <Block>
-        <Label>{copy.conversation}</Label>
-        {model.messages.length === 0 ? (
-          <Text size={15} lh={1.42} color={theme.colors.mut}>
-            {copy.noReplies}
-          </Text>
-        ) : (
-          model.messages.map((m) => (
-            <View key={m.key} accessible accessibilityLabel={m.accessibilityLabel} style={{ gap: 2 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-                <Text size={13.5} weight={600}>
-                  {m.author}
-                </Text>
-                <Text size={11.5} mono color={theme.colors.mut}>
-                  {m.time}
+      {model.finding ? null : (
+        <Block>
+          <Label>{copy.conversation}</Label>
+          {model.messages.length === 0 ? (
+            <Text size={15} lh={1.42} color={theme.colors.mut}>
+              {copy.noReplies}
+            </Text>
+          ) : (
+            model.messages.map((m) => (
+              <View key={m.key} accessible accessibilityLabel={m.accessibilityLabel} style={{ gap: 2 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                  <Text size={13.5} weight={600}>
+                    {m.author}
+                  </Text>
+                  <Text size={11.5} mono color={theme.colors.mut}>
+                    {m.time}
+                  </Text>
+                </View>
+                <Text size={15} lh={1.42} color={theme.colors.ink2} selectable>
+                  {m.body}
                 </Text>
               </View>
-              <Text size={15} lh={1.42} color={theme.colors.ink2} selectable>
-                {m.body}
-              </Text>
-            </View>
-          ))
-        )}
-        {model.release ? (
-          <Text size={14} lh={1.42} color={theme.colors.ink2}>
-            {model.release}
-          </Text>
-        ) : null}
-      </Block>
+            ))
+          )}
+          {model.release ? (
+            <Text size={14} lh={1.42} color={theme.colors.ink2}>
+              {model.release}
+            </Text>
+          ) : null}
+        </Block>
+      )}
       {model.canUpdate ? (
         <Block>
           <Button label={copy.reply} variant="secondary" onPress={() => setSheet('reply')} />
@@ -254,6 +268,14 @@ function Report({ model, burrow, runId }: { model: TrackerItemModel; burrow: str
       ) : null}
     </>
   );
+}
+
+/** A tag's text colour: the type in ink, a finding's severity in the status words' colours, the rest in ink2. */
+function tagColor(theme: ReturnType<typeof useTheme>, tone: TrackerFindingTone): string {
+  if (tone === 'ink') return theme.colors.ink;
+  if (tone === 'bad') return theme.colors.bad;
+  if (tone === 'warn') return theme.colors.warnText;
+  return theme.colors.ink2;
 }
 
 /** A part of the report's card: padding 12 16 and the rows' hairline under it. */

@@ -6,9 +6,19 @@
  */
 import {
   type Automation,
+  formatRecent,
+  isFindingWhen,
   type TrackerFixView,
+  type TrackerItemView,
   type TrackerWords,
   type TrackerWrite,
+  trackerFindingFieldLabels,
+  trackerFindingLabel,
+  trackerFindingOccurrencesText,
+  trackerFindingSeverityLabel,
+  trackerFindingSourceLabel,
+  trackerFindingStateLabel,
+  trackerFindingTargetLabel,
   trackerStatusLabel,
   trackerWriteLine,
   UNKNOWN_TRACKER_WORDS,
@@ -45,25 +55,134 @@ const capitalised = (text: string): string => `${text.charAt(0).toUpperCase()}${
 /**
  * The report's lines that name the tracker, on the web and the phone alike: “Reading the report from Acme Desk…”, the
  * team's messages as “Acme team”, “Acme Desk emails the reporter what you send.” A tracker whose driver isn't known
- * reads “the tracker” and “the team”, never “the the”.
+ * reads “the tracker” and “the team”, never “the the”. `finding`: the run started from a problem the tracker found
+ * (“Reading the finding from Acme Desk…”).
  */
-export function trackerItemText(words: TrackerWords = UNKNOWN_TRACKER_WORDS, locale?: string | null) {
+export function trackerItemText(
+  words: TrackerWords = UNKNOWN_TRACKER_WORDS,
+  locale?: string | null,
+  finding = false,
+) {
   const w = own(locale);
   const product = words.product.trim() || UNKNOWN_TRACKER_WORDS.product;
   const known = !unknownTracker({ product });
   const team = words.team.trim() || UNKNOWN_TRACKER_WORDS.team;
   const Product = capitalised(product);
   return {
-    loading: interpolate(w.loading, { product }),
+    loading: interpolate(finding ? w.findingLoading : w.loading, { product }),
     /** The server's words, ending in one full stop. */
     failedWith: (message: string) =>
-      interpolate(w.failedWith, { product, message: message.replace(/\.$/, '') }),
-    failed: interpolate(w.failed, { product }),
+      interpolate(finding ? w.findingFailedWith : w.failedWith, {
+        product,
+        message: message.replace(/\.$/, ''),
+      }),
+    failed: interpolate(finding ? w.findingFailed : w.failed, { product }),
     /** Who wrote a message the team sent (a person's reply, or Whombat's): “Acme team”. */
     teamAuthor: capitalised(team),
     emails: interpolate(w.emails, { product: Product }),
     replyNote: interpolate(w.replyNote, { product: Product, team: known ? `“${team}”` : team }),
     statusNote: interpolate(w.statusNote, { product: Product }),
+  };
+}
+
+/* A problem the tracker found ------------------------------------------------------------------------------------ */
+
+/**
+ * Whether an automation watches the problems its tracker finds by itself rather than its customers' reports (its
+ * tracker trigger lists only `finding`): its run's page reads a finding.
+ */
+export function automationWatchesFindings(
+  automation: Pick<Automation, 'definition' | 'draft'> | null | undefined,
+): boolean {
+  for (const d of [automation?.definition, automation?.draft]) {
+    if (!d) continue;
+    if (d.recipe?.when.kind === 'tracker') return isFindingWhen(d.recipe.when);
+    const trigger = d.triggers.find((t) => t.kind === 'tracker');
+    if (trigger?.kind === 'tracker')
+      return !!trigger.itemKinds?.length && trigger.itemKinds.every((k) => k === 'finding');
+  }
+  return false;
+}
+
+/** How a finding's tag is drawn: what it is in ink, its severity in the status colours, the rest as every tag. */
+export type TrackerFindingTone = 'ink' | 'bad' | 'warn' | null;
+
+export interface TrackerFindingTag {
+  text: string;
+  tone: TrackerFindingTone;
+}
+
+export interface TrackerFindingRow {
+  id: 'source' | 'firstSeen' | 'lastSeen' | 'occurrences';
+  /** The tracker's field in words (“First seen”); each page writes its labels in its own case. */
+  label: string;
+  value: string;
+}
+
+/** A finding as the run page shows it in place of the reporter and the conversation, on the web and the phone alike. */
+export interface TrackerFindingFacts {
+  /** “Finding” first, its severity (critical in bad, warning in warn) and where it stands (“Open”, “Resolved”). */
+  tags: TrackerFindingTag[];
+  /** What it is about: the organization's name, or “Acme Desk itself” for the tracker's own installation. */
+  target: string;
+  /** “Acme Desk dev · Acme Desk itself · Production”: the connection, what it is about and the environment. */
+  place: string;
+  /** Where the tracker saw it, when it first and last did, and how often. */
+  rows: TrackerFindingRow[];
+}
+
+const SEVERITY_TONES: Readonly<Record<string, TrackerFindingTone>> = { critical: 'bad', warning: 'warn' };
+
+/** `production` → “Production”; whatever else the tracker says, capitalised. */
+const environmentWords = (environment: string): string => capitalised(environment.replace(/_/g, ' ').trim());
+
+/**
+ * A finding's facts (null for a customer's report): its tags, what it is about, where and when the tracker saw it. A
+ * finding without its details (an older Whombat sent none) keeps its kind and status, as a report's tags have them.
+ * Times read as the report's “Filed” does (`formatRecent`).
+ */
+export function trackerFindingFacts(
+  report: Pick<
+    TrackerItemView,
+    'type' | 'connection' | 'organization' | 'environment' | 'status' | 'words' | 'finding'
+  >,
+  now: Date,
+  timeZone: string,
+  locale?: string | null,
+): TrackerFindingFacts | null {
+  if (report.type !== 'finding') return null;
+  const f = report.finding ?? null;
+  const target = trackerFindingTargetLabel(report, locale);
+  const place = [
+    report.connection,
+    target,
+    ...(report.environment ? [environmentWords(report.environment)] : []),
+  ]
+    .filter((p) => p.trim())
+    .join(' · ');
+  const kind: TrackerFindingTag = { text: trackerFindingLabel(locale), tone: 'ink' };
+  if (!f)
+    return { tags: [kind, { text: trackerStatusLabel(report.status), tone: null }], target, place, rows: [] };
+  const L = trackerFindingFieldLabels(locale);
+  const when = (at: string) => formatRecent(at, now, timeZone, locale);
+  return {
+    tags: [
+      kind,
+      { text: trackerFindingSeverityLabel(f.severity, locale), tone: SEVERITY_TONES[f.severity] ?? null },
+      { text: trackerFindingStateLabel(f.state, locale), tone: null },
+    ],
+    target,
+    place,
+    rows: [
+      { id: 'source', label: L.source, value: trackerFindingSourceLabel(f.source, locale) },
+      { id: 'firstSeen', label: L.firstSeen, value: when(f.firstSeenAt) },
+      { id: 'lastSeen', label: L.lastSeen, value: when(f.lastSeenAt) },
+      {
+        id: 'occurrences',
+        label: L.occurrences,
+        value: trackerFindingOccurrencesText(f.occurrences, locale),
+      },
+    ],
   };
 }
 

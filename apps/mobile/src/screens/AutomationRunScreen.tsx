@@ -10,7 +10,7 @@
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { automationRunLabel, automationTrackerWords } from '@whombat/client';
+import { automationRunLabel, automationTrackerWords, automationWatchesFindings } from '@whombat/client';
 import { useApiMutation, useAutomationRun } from '@whombat/client/react';
 import { missingAttachmentsText } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -195,7 +195,13 @@ export function AutomationRunScreen({ route, navigation }: Props) {
               </View>
             ) : null}
             {reportRun ? (
-              <TrackerItemSection query={report} burrow={slug} runId={reportRun} words={words} />
+              <TrackerItemSection
+                query={report}
+                burrow={slug}
+                runId={reportRun}
+                words={words}
+                finding={automationWatchesFindings(data?.automation)}
+              />
             ) : null}
             <Section title={tMobile('screens.steps')}>
               {steps.steps.map((s) => (

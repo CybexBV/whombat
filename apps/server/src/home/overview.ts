@@ -13,6 +13,7 @@
  */
 
 import {
+  type ApprovalYes,
   type AutomationToday,
   catalogEntry,
   chatHref,
@@ -40,7 +41,7 @@ import {
   type WatchItem,
   type WorkingTask,
 } from '@whombat/core';
-import { APPROVAL_ASK_WORDS, approvalAskWords } from '@whombat/core/approvals';
+import { APPROVAL_ASK_WORDS, approvalAskWords, approvalFixWords } from '@whombat/core/approvals';
 import { UNIFIED_APP_MINOR, WIRE_EFFICIENCY_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { financeCardHref, financeCardWaits, isFinanceData } from '../approvals/finance-card';
@@ -182,8 +183,9 @@ async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow
     action_name: string | null;
     action_data: unknown;
     own_lines: string[] | null;
+    yes: ApprovalYes | null;
   }>(sql`
-    select a.id, a.number, a.title, a.question, a.explainer, a.summary, a.conversation_id, a.created_at,
+    select a.id, a.number, a.title, a.question, a.explainer, a.summary, a.conversation_id, a.created_at, a.yes,
            case when a.action->>'type' = 'custom' then a.action->'params'->>'name' end as action_name,
            case when a.action->>'type' = 'custom' then a.action->'params'->'data' end as action_data,
            case when a.action->>'type' = 'connection_call'
@@ -229,7 +231,9 @@ async function approvalItems(
       body: clip(body, BODY_MAX),
       at: new Date(r.created_at).toISOString(),
       approvalNumber: r.number,
-      actions: inboxApprovalActions(body, later, locale),
+      // A fix card asks Fix it · Not now and never offers tonight (`approvalActions`).
+      ...(r.yes === 'fix' ? { approvalYes: 'fix' as const } : {}),
+      actions: inboxApprovalActions(body, later, locale, r.yes ?? undefined),
     };
     return {
       conversationId: r.conversation_id,
@@ -286,18 +290,23 @@ export function inboxApprovalActions(
   body: string,
   later: Date | null,
   locale?: string,
+  yes?: ApprovalYes,
 ): NeedsYouItem['actions'] {
-  const actions = approvalActions(later, locale);
+  const actions = approvalActions(later, locale, yes);
   return body.length <= BODY_MAX ? actions : actions.filter((a) => a.kind === 'decline');
 }
 
 /**
  * The approval's words everywhere (needs-you-list.md): a yes, a yes for `later` (tonight), a no; without a later
- * time a yes and a no.
+ * time a yes and a no; a fix card's *Fix it* and *Not now*.
  */
-function approvalActions(later: Date | null, locale?: string): NeedsYouItem['actions'] {
+function approvalActions(tonight: Date | null, locale?: string, yes?: ApprovalYes): NeedsYouItem['actions'] {
   const ask = locale ? approvalAskWords(locale) : APPROVAL_ASK_WORDS;
-  const words = { yes: ask.now, yesOnly: ask.yes, tonight: ask.later, no: ask.no };
+  const fix = yes === 'fix' ? approvalFixWords(locale) : null;
+  const later = fix ? null : tonight;
+  const words = fix
+    ? { yes: fix.yes, yesOnly: fix.yes, tonight: ask.later, no: fix.no }
+    : { yes: ask.now, yesOnly: ask.yes, tonight: ask.later, no: ask.no };
   return [
     {
       id: 'approve',

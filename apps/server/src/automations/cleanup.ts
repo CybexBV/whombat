@@ -68,13 +68,29 @@ export const recordBranchCleanup = defineCommand({
         ? await postInRunThread(
             ctx,
             run,
-            await mergedLine(
-              tx,
-              run.burrowId,
-              input,
-              report.number,
-              await reportProduct(ctx.services, tx, report.connectionId, report.reportId),
-            ),
+            report.type === 'finding'
+              ? await (async () => {
+                  const [pr] = await tx
+                    .select({ url: pullRequests.url })
+                    .from(pullRequests)
+                    .innerJoin(repos, eq(repos.id, pullRequests.repoId))
+                    .where(
+                      and(
+                        eq(pullRequests.burrowId, run.burrowId),
+                        eq(repos.fullName, input.repo),
+                        eq(pullRequests.number, input.prNumber),
+                      ),
+                    );
+                  const link = pr?.url ? `[PR #${input.prNumber}](${pr.url})` : `PR #${input.prNumber}`;
+                  return `${link} was merged.`;
+                })()
+              : await mergedLine(
+                  tx,
+                  run.burrowId,
+                  input,
+                  report.number,
+                  await reportProduct(ctx.services, tx, report.connectionId, report.reportId),
+                ),
           )
         : null;
     await tx

@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { ChangeId, ConversationId, MessageId, PrincipalId, WidgetId } from '../ids.js';
 import { OnePasswordRemovalsBody } from '../vault/onepassword-view.js';
+import { ApprovalYes } from './approval.js';
 import { AutomationId } from './automation.js';
 import { Count, JsonObject, Timestamp } from './common.js';
 import { CHAT_ROOMS, type ChatRoom } from './conversation.js';
@@ -199,6 +200,11 @@ export const NeedsYouItem = z.object({
     .optional(),
   /** An approval's number (`approvals.decide`), when `kind` is `approval`. */
   approvalNumber: z.number().int().positive().optional(),
+  /**
+   * How an approval's answers read, when `kind` is `approval`: `fix` asks *Fix it* · *Not now* (`Approval.yes`). Absent:
+   * the ordinary answers, as from an older Whombat.
+   */
+  approvalYes: ApprovalYes.optional(),
   /**
    * Problem or Only you (0.122, CT-1064; Whombat quiet-notices.md QN-01, QN-02): a problem keeps “Look into it”, an
    * only-you leads to where it is done. A heads-up (`fyi`) is only in `needsYouList`, folded (3.11). Absent: neither

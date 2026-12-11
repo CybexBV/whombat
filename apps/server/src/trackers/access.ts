@@ -153,6 +153,7 @@ export async function trackerDispatchContext(
     connection: turn.report.connection.slice(0, 80),
     product: await reportProduct(services, services.db, turn.report.connectionId, turn.report.reportId),
     number: turn.report.number,
+    kind: turn.report.type,
     access: asks ? await stepAccess(services, turn) : null,
   };
 }
@@ -207,7 +208,7 @@ async function stepAccess(services: Services, turn: TrackerTurn): Promise<Tracke
     grant = await driver.grant(turn.report.reportId);
   } catch (err) {
     return refuse(
-      err instanceof AccessRefused || err instanceof SourceProblem
+      err instanceof AccessRefused || err instanceof TrackerRefusal || err instanceof SourceProblem
         ? scrubSecrets(err.message, [connectionToken(services, row)])
         : `${row.label}’s answer to the access request couldn’t be read.`,
     );
@@ -272,13 +273,45 @@ function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+export interface FindingTextMeta {
+  severity?: string | null;
+  source?: string | null;
+  state?: string | null;
+  firstSeenAt?: string | null;
+  lastSeenAt?: string | null;
+  occurrences?: number | null;
+}
+
 /**
- * A report as `tracker_item` gives it (TA-09): what the customer wrote, the page, browser and versions, what its
- * tracker attached (its driver's `evidence`: recent actions and requests, audit, device diagnostics, linked packages)
- * and the conversation with “The reporter” and the team as authors. Never the reporter's name or email.
+ * A report or monitoring finding as `tracker_item` gives it: what happened/summary, metadata, driver evidence,
+ * and (for reports) conversation. Never the reporter's name or email.
  */
-export function reportText(report: TrackerItemFull, words: TrackerWords = UNKNOWN_TRACKER_WORDS): string {
+export function reportText(
+  report: TrackerItemFull,
+  words: TrackerWords = UNKNOWN_TRACKER_WORDS,
+  finding?: FindingTextMeta | null,
+): string {
   const lines: string[] = [];
+  if (report.kind === 'finding') {
+    lines.push(`Finding #${report.number}: ${report.title ?? '(no title yet)'}`);
+    const facts = [
+      report.organization.name
+        ? `Organization: ${report.organization.name}`
+        : `Scope: ${words.product} itself`,
+      finding?.severity ? `Severity: ${finding.severity}` : null,
+      finding?.source ? `Source: ${finding.source}` : null,
+      `Status: ${finding?.state ?? report.status}`,
+      finding?.occurrences ? `Occurrences: ${finding.occurrences}` : null,
+      finding?.firstSeenAt ? `First seen: ${finding.firstSeenAt}` : `First seen: ${report.createdAt}`,
+      finding?.lastSeenAt ? `Last seen: ${finding.lastSeenAt}` : null,
+      report.environment ? `Environment: ${report.environment}` : null,
+      report.version ? `${words.product} version: ${report.version}` : null,
+    ].filter((l): l is string => !!l);
+    lines.push(...facts);
+    if (report.description?.trim()) lines.push('', 'Summary:', report.description.trim());
+    if (report.evidence.trim()) lines.push('', report.evidence.trim());
+    return withoutReporter(lines.join('\n'), report);
+  }
   const kind = report.kind === 'feature' ? 'Feature request' : 'Bug report';
   lines.push(`${kind} #${report.number}: ${report.title ?? '(no title yet)'}`);
   const facts = [
@@ -348,6 +381,7 @@ export async function sameOrganizationReports(
       and(
         eq(trackerItems.connectionId, connectionId),
         eq(trackerItems.organizationId, organization),
+        ne(trackerItems.kind, 'finding'),
         ne(trackerItems.externalId, report.id),
         inArray(sql`coalesce(${trackerItems.seenStatus}, ${trackerItems.status})`, OPEN_STATUSES),
       ),
@@ -410,9 +444,31 @@ export async function trackerItemTool(
   } catch (err) {
     return toolFailure(services, row, err);
   }
-  const full = scrubSecrets(reportText(report, words), secrets);
-  // The organization's other open reports, so a duplicate can be told as one (TA-60); always whole, the report is cut.
-  const others = await sameOrganizationReports(services.db, turn.report.connectionId, report);
+  let findingMeta: FindingTextMeta | null = null;
+  if (report.kind === 'finding') {
+    const [mirrored] = await services.db
+      .select()
+      .from(trackerItems)
+      .where(
+        and(eq(trackerItems.connectionId, turn.report.connectionId), eq(trackerItems.externalId, report.id)),
+      );
+    if (mirrored) {
+      findingMeta = {
+        severity: mirrored.findingSeverity,
+        source: mirrored.findingSource,
+        state: mirrored.findingState,
+        firstSeenAt: mirrored.findingFirstSeenAt?.toISOString() ?? null,
+        lastSeenAt: mirrored.findingLastSeenAt?.toISOString() ?? null,
+        occurrences: mirrored.findingOccurrences,
+      };
+    }
+  }
+  const full = scrubSecrets(reportText(report, words, findingMeta), secrets);
+  // The organization's other open reports, so a duplicate can be told as one (TA-60); skipped for findings.
+  const others =
+    report.kind === 'finding'
+      ? null
+      : await sameOrganizationReports(services.db, turn.report.connectionId, report);
   const room = TRACKER_ITEM_TEXT_MAX - (others ? others.length + 2 : 0);
   services.log.info(
     { runId: turn.run.id, stepId: turn.row.stepId, chars: full.length },

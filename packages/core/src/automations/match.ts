@@ -93,7 +93,7 @@ export function triggerMatches(trigger: AutomationTrigger, facts: TriggerFacts):
         facts.kind === 'tracker' &&
         facts.event === trigger.event &&
         facts.connectionId === trigger.connectionId &&
-        (!trigger.itemKinds || trigger.itemKinds.includes(facts.itemKind))
+        (trigger.itemKinds ? trigger.itemKinds.includes(facts.itemKind) : facts.itemKind !== 'finding')
       );
     case 'mail':
       return facts.kind === 'mail' && mailTriggerMatches(trigger, facts);

@@ -1,5 +1,6 @@
-/** The commands of tracker reports through automations (docs/decisions/report-trackers.md), for the registry. */
+/** The commands of tracker reports and monitoring findings, for the registry. */
+import { mirrorTrackerFinding } from './findings';
 import { mirrorTrackerItem } from './mirror';
 import { reportUpdated } from './people';
 
-export const TRACKER_COMMANDS = [mirrorTrackerItem, reportUpdated];
+export const TRACKER_COMMANDS = [mirrorTrackerItem, mirrorTrackerFinding, reportUpdated];

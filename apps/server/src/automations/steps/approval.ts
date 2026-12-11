@@ -1,4 +1,4 @@
-import type { AutomationStep, JsonObject, KeyId } from '@whombat/core';
+import type { ApprovalYes, AutomationStep, JsonObject, KeyId } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { asQuestion, createApproval } from '../../approvals/create';
 import type { ApplyContext } from '../../commit/types';
@@ -37,6 +37,8 @@ export async function requestStepApproval(
     whatHappens?: string[];
     /** The short summary (mobile); else the start of the details. */
     summary?: string;
+    /** What the yes/no buttons say ('fix': "Fix it" / "Not now"; default 'approve'). */
+    yes?: ApprovalYes;
   },
 ) {
   const [automation] = await ctx.tx.select().from(automations).where(eq(automations.id, run.automationId));
@@ -78,6 +80,7 @@ export async function requestStepApproval(
     // What it continues is the run's work: the person's, or apart for outsiders' input (OP-17).
     onBehalfOfAccountId: await runPersonOf(ctx.tx, run),
     outsidersRun: outsidersRun(run.trigger),
+    ...(copy.yes === 'fix' ? { yes: copy.yes } : {}),
     command,
     binding,
   });

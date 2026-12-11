@@ -14,6 +14,7 @@ import {
   trackerItemErrorText,
   trackerItemModel,
   trackerRequest,
+  trackerSectionText,
   trackerSend,
 } from './trackerItem';
 
@@ -51,6 +52,52 @@ const report = (over: Partial<TrackerItemView> = {}): TrackerItemView => ({
 
 const model = (over: Partial<TrackerItemView> = {}, update = true) =>
   trackerItemModel(report(over), { update }, NOW, TZ);
+
+describe('a problem the tracker found, on the run page', () => {
+  const finding = (over: Partial<TrackerItemView> = {}) =>
+    report({
+      type: 'finding',
+      title: 'The hub’s root disk is almost full',
+      status: 'new',
+      priority: 'high',
+      assessment: null,
+      reporter: { name: null, email: null },
+      expected: '',
+      screenshot: null,
+      finding: {
+        severity: 'critical',
+        source: 'alert',
+        state: 'open',
+        firstSeenAt: '2026-10-09T07:00:00.000Z',
+        lastSeenAt: '2026-10-09T09:10:00.000Z',
+        occurrences: 14,
+        reopened: 0,
+      },
+      ...over,
+    });
+
+  it('reads as a finding: its kind, severity and state, where and when it was seen, nothing to answer', () => {
+    const m = trackerItemModel(finding(), { update: true }, NOW, TZ);
+    expect(m.tags).toEqual(['Finding', 'Critical', 'Open']);
+    expect(m.tagTones).toEqual(['ink', 'bad', null]);
+    expect(m.finding?.rows.map((r) => r.label)).toEqual(['SOURCE', 'FIRST SEEN', 'LAST SEEN', 'OCCURRENCES']);
+    expect(m.canUpdate).toBe(false);
+    expect(trackerSectionText(true)).toBe('FINDING');
+    expect(trackerSectionText(false)).toBe(trackerSectionText(false, 'en'));
+  });
+
+  it('names the tracker itself when it is about no organization', () => {
+    const m = trackerItemModel(finding({ organization: null }), { update: false }, NOW, TZ);
+    expect(m.place.startsWith('Acme Desk dev · Acme Desk')).toBe(true);
+    // A customer's report keeps its own colours: the type in ink, the rest as every tag.
+    expect(model().tagTones).toEqual(['ink', null, null, null]);
+    expect(model().finding).toBeNull();
+  });
+
+  it('says “finding” when one doesn’t load', () => {
+    expect(trackerItemErrorText(new Error('gone'), ACME, 'en', true)).toContain('finding');
+  });
+});
 
 describe('the report on the run page (TA-14)', () => {
   it('heads it with its number and title, then where it came from, leaving out what it doesn’t know', () => {

@@ -279,7 +279,24 @@ published automation details read their definition and publisher from one versio
   scope, their agent steps' instructions, the report's title in their requests to the agents in the thread), forgets
   their agents' Hermes sessions, stops the runs still working on it (turns, waiting cards and approvals, a line in
   their thread) and stops following its fixes, so the customer hears nothing more. The rest of the run's thread in Chat
-  and of its step outputs, approvals already answered, T3 Code threads and pull requests keep what they said.
+  and of its step outputs, approvals already answered, T3 Code threads and pull requests keep what they said. A driver
+  may also expose monitoring findings from organizations that allow it and from the tracker's own installation (optional
+  `findings` on interface version 1, polled on its own cursor on `tracker_cursors` only while a live automation watches
+  `itemKinds: ['finding']`). The first read starts runs for at most ten open findings, newest first, and keeps the rest
+  as seen; new open findings and reopened ones (`reopened` grew) fire `item_opened` once per `(finding, reopened)`. A
+  finding that resolves while a run waits on its card posts one line in that thread (“This has stopped for now.”) and
+  leaves the card pending; a withdrawn finding runs through `trackers/erase.ts` and ends any waiting card with “The
+  organization turned this off.” A watch recipe keeps `itemKinds: ['finding']`, refuses write-back, customer replies,
+  feature decisions and unattended fixing, fences monitoring data in `[[finding …]] … [[/finding]]`, reads the finding
+  with `tracker_item` and the organization with `tracker_read` when granted (refusing tracker writes and customer replies
+  on findings), asks with a “Fix it” / “Not now” approval card (`request_approval.yes: 'fix'`), and names the finding in
+  its pull request marker (`whombat-tracker-finding`). When a finding's fix goes live where the organization is (or in
+  that environment for a platform finding), `trackers/fixes.ts` tells the person in one line in the run's thread — never
+  the customer, and `releaseFor` never applies; if the finding later comes back, the new run's look is told which fix
+  went live and when. Maintainers can inspect mirrored findings (`GET /trackers/findings?connectionId=…`) and draft a
+  recipe's plan card as the box owner (`POST /automations/plans`) on the root socket (`managed/root-socket.ts`). Apps
+  below session minor 131 have finding definitions and `yes: 'fix'` steps hidden, default `yes` stripped from readable
+  definitions and approvals, and `TrackerItemView.finding` sanitized (`older-apps.ts`).
 - **Where a run posts** (`automations/rooms.ts`, decided when the run is made): in its room when that is the
   publisher's Chat or Feedback room or a channel that isn't archived; anything else (an archived or gone channel, a
   task chat) falls back to the publisher's Feedback room for a recipe that assesses, else their Chat. Each run starts a

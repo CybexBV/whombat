@@ -897,6 +897,13 @@
       "when": 1796839567043,
       "tag": "0127_channel_deleted",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0128_tracker_findings",
+      "breakpoints": true
     }
   ]
 }

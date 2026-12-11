@@ -99,6 +99,7 @@ import {
   TASK_TITLE_MAX,
   TaskEndState,
 } from '../domain/task-card.js';
+import { TrackerItemKind } from '../domain/tracker.js';
 import { UpdateNoteFacts } from '../domain/update-note.js';
 import {
   USAGE_ERROR_MAX,
@@ -271,8 +272,10 @@ export const TrackerDispatchContext = z.object({
   connection: z.string().max(80),
   /** What the tracker is called (its driver's `words.product`): “a report an Acme Desk customer sent”. */
   product: z.string().max(40).default('the tracker'),
-  /** The report's number in its tracker. */
+  /** The report's or finding's number in its tracker. */
   number: z.number().int().positive(),
+  /** What kind of tracker item started the run (`finding` for monitoring findings; absent means a customer report). */
+  kind: TrackerItemKind.optional(),
   /**
    * The step's access to the reporting organization: granted (scopes, until when) or unavailable (why, e.g. “The
    * token lacks the scope to look inside an organization”). Null: the step didn't ask — a step that writes code or gives a verdict

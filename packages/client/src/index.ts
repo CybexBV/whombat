@@ -12,6 +12,7 @@ export * from './agentLook';
 export * from './agentManage';
 export * from './agentName';
 export * from './agentPermissions';
+export * from './approvalTonight';
 export * from './assessment';
 export * from './automationAsker';
 export * from './automationView';

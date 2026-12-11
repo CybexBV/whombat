@@ -286,7 +286,10 @@ export async function scanBurrow(
           publishedById: v.publishedById,
           trigger: facts.info(event),
           triggerKey:
-            facts.facts.kind === 'thing' ? `incident:${facts.facts.incident.incidentId}` : `evt:${event.id}`,
+            facts.triggerKey ??
+            (facts.facts.kind === 'thing'
+              ? `incident:${facts.facts.incident.incidentId}`
+              : `evt:${event.id}`),
           scope: facts.scope,
           conversationId,
           threadRootId,

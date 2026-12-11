@@ -7,7 +7,16 @@
  */
 
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, fixFollowUp, fixLine, fixPullRequest, trackerItemText } from '@whombat/client';
+import {
+  ApiError,
+  fixFollowUp,
+  fixLine,
+  fixPullRequest,
+  type TrackerFindingFacts,
+  type TrackerFindingTone,
+  trackerFindingFacts,
+  trackerItemText,
+} from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { useApiMutation } from '@whombat/client/react';
 import {
@@ -15,10 +24,11 @@ import {
   TRACKER_REPLY_MAX,
   type TrackerItemView,
   type TrackerWords,
+  trackerFindingLabel,
   trackerStatusLabel,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { type MutableRefObject, useId, useRef, useState } from 'react';
+import { Fragment, type MutableRefObject, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { ErrorNote } from '../../components/ListState';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
@@ -59,12 +69,15 @@ export function TrackerItemSection({
   runId,
   timeZone,
   words,
+  finding = false,
 }: {
   burrow: string;
   runId: string;
   timeZone: string;
   /** The tracker's words as the automation keeps them, until the report says its own. */
   words: TrackerWords;
+  /** The automation watches the tracker's findings: until it loads, the item is a finding. */
+  finding?: boolean;
 }) {
   const params = { burrow, runId };
   const { data, error, isPending, refetch } = useTrackerItem({ params }, { retry: false });
@@ -75,11 +88,20 @@ export function TrackerItemSection({
   const request = useRef<UpdateRequest | null>(null);
   const now = new Date();
   const report = data?.report;
-  const text = trackerItemText(report?.words ?? words);
+  const locale = currentLocale();
+  // A problem the tracker found reads as a finding: its facts in place of the reporter, and nothing to answer.
+  const facts = report ? trackerFindingFacts(report, now, timeZone, locale) : null;
+  const isFinding = report ? facts !== null : finding;
+  const text = trackerItemText(report?.words ?? words, locale, isFinding);
   return (
-    <section className={styles.section} aria-labelledby="run-tracker" data-tracker-report="">
+    <section
+      className={styles.section}
+      aria-labelledby="run-tracker"
+      data-tracker-report=""
+      {...(isFinding ? { 'data-tracker-finding': '' } : {})}
+    >
       <SectionLabel as="h2" id="run-tracker">
-        {TRACKER_TEXT.section}
+        {isFinding ? findingSection(locale) : TRACKER_TEXT.section}
       </SectionLabel>
       <div className={styles.card} aria-busy={isPending || undefined}>
         {!report ? (
@@ -95,6 +117,8 @@ export function TrackerItemSection({
               onRetry={() => void refetch()}
             />
           )
+        ) : facts ? (
+          <FindingFacts report={report} facts={facts} />
         ) : (
           <>
             <div className={styles.reportBlock}>
@@ -217,6 +241,67 @@ export function TrackerItemSection({
         </Modal>
       )}
     </section>
+  );
+}
+
+/** A finding's tag colours: its severity in the status words' colours (warn as text on a tag's fill). */
+const FINDING_TONE: Record<
+  Exclude<TrackerFindingTone, null>,
+  { tone?: 'ink' | 'bad'; className?: string }
+> = {
+  ink: { tone: 'ink' },
+  bad: { tone: 'bad' },
+  warn: { className: styles.findingWarn },
+};
+
+/** “FINDING”: the section's label for a problem the tracker found. */
+const findingSection = (locale?: string): string => trackerFindingLabel(locale).toLocaleUpperCase(locale);
+
+/**
+ * A problem the tracker found, as a report reads: its heading, what it is about, its tags (its severity in the status
+ * colours), where and when the tracker saw it and how often, where its fix is, and what the tracker wrote about it. No
+ * reporter, no conversation and nothing to send: it has no customer.
+ */
+function FindingFacts({ report, facts }: { report: TrackerItemView; facts: TrackerFindingFacts }) {
+  const locale = currentLocale();
+  return (
+    <>
+      <div className={styles.reportBlock}>
+        <h3 className={styles.reportTitle}>{reportHeading(report)}</h3>
+        <span className={styles.rowMetaWrap}>{facts.place}</span>
+        <ul className={styles.assessmentLine} aria-label={facts.tags.map((t) => t.text).join(', ')}>
+          {facts.tags.map((tag) => (
+            <li key={tag.text}>
+              <Tag {...(tag.tone ? FINDING_TONE[tag.tone] : {})}>{tag.text}</Tag>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {(facts.rows.length > 0 || report.fix) && (
+        <div className={styles.reportBlock}>
+          <dl className={styles.reportFacts}>
+            {facts.rows.map((row) => (
+              <Fragment key={row.id}>
+                <dt>{row.label.toLocaleUpperCase(locale)}</dt>
+                <dd>{row.value}</dd>
+              </Fragment>
+            ))}
+            {report.fix && (
+              <>
+                <dt>{TRACKER_TEXT.fix}</dt>
+                <dd data-tracker-fix="">
+                  <FixLine fix={report.fix} words={report.words} />
+                </dd>
+              </>
+            )}
+          </dl>
+        </div>
+      )}
+      <div className={styles.reportBlock}>
+        <span className={styles.fieldLabel}>{TRACKER_TEXT.happened}</span>
+        <p className={styles.reportText}>{report.description.trim() || TRACKER_TEXT.nothingWritten}</p>
+      </div>
+    </>
   );
 }
 

@@ -6,7 +6,9 @@
  * replayed for a known request id as a tracker does). Report #17 is a bug below the fixing threshold that the agent suggests fixing anyway (0.71,
  * automation-recipes.md AP-1056); the agent answered its customer, signed (0.75, AP-1113). Report #15's fix is live on
  * development and waits for production (TA-29). Two customers' feature requests were put to Mara (3.12):
- * #21 waits for her answer, #19 she declined. Served by `automationFixtures.ts`.
+ * #21 waits for her answer, #19 she declined. Acme Desk also finds problems by itself (its findings): finding #8, a
+ * rollout timing out at HollowMere College, is what run #52 of “Watch Acme Desk organizations” looked into, and its fix
+ * waits for Mara's Fix it. Served by `automationFixtures.ts`.
  */
 import type {
   AutomationAssessmentInput,
@@ -68,6 +70,9 @@ export const TRACKER_CONNECTIONS: ConnectionView[] = [
 ];
 
 export const trackerConnectionLabel = (id: string) => TRACKER_CONNECTIONS.find((c) => c.id === id)?.label;
+
+/** Finding #8's id in the tracker: its own sequence, never a report's. */
+export const FINDING_ID = 'finding:7c2e4a91-5d3b-4e8f-a1c6-0b9d2e4f6a08';
 
 /** The reports' ids in the tracker (UUIDs; people say their numbers). */
 export const REPORT_ID = {
@@ -131,7 +136,7 @@ const SCREENSHOT = `data:image/svg+xml;utf8,${encodeURIComponent(
   ].join(''),
 )}`;
 
-/** The reports three runs started from, as `tracker.item` reads them; keyed by the run's id. */
+/** The reports three runs started from and finding #8 (run #52), as `tracker.item` reads them; by run id. */
 export function trackerItemsByRun(): Map<string, TrackerItemView> {
   return new Map<string, TrackerItemView>([
     [
@@ -200,6 +205,44 @@ export function trackerItemsByRun(): Map<string, TrackerItemView> {
           development: { host: new URL(TRACKER_DEV_URL).host, version: '0.1.176', at: at('11:52') },
           production: null,
           note: null,
+        },
+      },
+    ],
+    [
+      'arn_52',
+      {
+        connectionId: TRACKER_PROD,
+        connection: 'Acme Desk',
+        words: TRACKER_WORDS,
+        reportId: FINDING_ID,
+        number: 8,
+        // i18n-ignore: demo data, the tracker's own English title for the finding
+        title: 'Rollouts to Lab B keep timing out',
+        type: 'finding',
+        organization: 'HollowMere College',
+        environment: 'production',
+        // As the driver maps a finding: new while open, its severity as the priority.
+        status: 'new',
+        priority: 'high',
+        assessment: null,
+        createdAt: at('08:40'),
+        reporter: { name: null, email: null },
+        // i18n-ignore: demo data, what the tracker saw, in its own English
+        description:
+          'Rollouts to Lab B fail with “Device session ended” since 08:40, 23 times so far on 4 devices. Lab A rolls out fine.',
+        expected: '',
+        screenshot: null,
+        messages: [],
+        release: null,
+        fix: null,
+        finding: {
+          severity: 'warning',
+          source: 'failure',
+          state: 'open',
+          firstSeenAt: at('08:40'),
+          lastSeenAt: at('11:02'),
+          occurrences: 23,
+          reopened: 0,
         },
       },
     ],
@@ -323,6 +366,24 @@ export const ASSESSMENT_14 = assessed({
 });
 export const ANSWER_14 =
   'This isn’t a bug: the organization’s time zone is set to Hawaii, so the dashboard starts a new day ten hours late. Setting it to Amsterdam under Organization → Settings fixes it; nothing needs to change in Acme Desk.';
+
+/** The agent on finding #8: a bug in Acme Desk itself, so the card asks Mara to fix it. */
+export const ASSESSMENT_FINDING_8 = assessed({
+  kind: 'bug',
+  importance: 'high',
+  confidence: 'high',
+  size: 'small',
+  recommends: 'change',
+  summary:
+    'A device that restarts during a rollout is dropped from it instead of being asked again, so Lab B’s rollouts time out.',
+  fixPlan: 'Ask a device again when its session ends mid-rollout, in console/rollouts/queue.ts, with a test.',
+  // i18n-ignore: demo data, the agent's own English title for its change
+  title: 'Ask a device again when it restarts mid-rollout',
+  details:
+    '- `nextDevice()` in `console/rollouts/queue.ts:72–90` drops a device whose session ends, and nothing adds it back.\n- Lab B’s devices restart after an update of their own, which Lab A’s don’t.\n- To check: `pnpm test rollouts` passes today; a test that ends a session mid-rollout would fail.',
+});
+export const ANSWER_FINDING_8 =
+  'This is a bug in Acme Desk: when a device restarts in the middle of a rollout, it is dropped instead of asked again, so Lab B’s rollouts time out. The fix is small.';
 
 /** How the agent signs what a customer reads (0.75, TA-26): its name. */
 export const AGENT_SIGNATURE = customerSignature(ASSISTANT_NAME);

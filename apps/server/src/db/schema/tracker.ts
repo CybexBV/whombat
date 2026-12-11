@@ -5,7 +5,12 @@
  * through the tracker (deduped by the client's request id, so a retry posts its thread line once), and the feature
  * requests put to the person (TA-44).
  */
-import type { FeatureDecisionChoice, FeatureRequestState, TrackerFixState } from '@whombat/core';
+import type {
+  FeatureDecisionChoice,
+  FeatureRequestState,
+  TrackerFindingState,
+  TrackerFixState,
+} from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -57,6 +62,10 @@ export const trackerCursors = pgTable('tracker_cursors', {
    * what the tracker keeps). Kept when nothing listens, unlike the baseline: erasures are read on regardless.
    */
   erasedAfter: text('erased_after'),
+  /** When the findings poller initialized its baseline for this connection; null until first read. */
+  findingsSince: ts('findings_since'),
+  /** Opaque findings cursor from `TrackerFindings.next`; null until first page yields a cursor. */
+  findingsAfter: text('findings_after'),
   updatedAt: ts('updated_at').notNull(),
 });
 
@@ -80,7 +89,7 @@ export const trackerItems = pgTable(
     /** What the tracker is called (its driver's `words.product` when it was mirrored): its runs' words name it. */
     product: text('product').notNull().default('the tracker'),
     number: bigint('number', { mode: 'number' }).notNull(),
-    /** `bug` or `feature`. */
+    /** `bug`, `feature`, or `finding`. */
     kind: text('kind').notNull(),
     title: text('title').notNull(),
     organization: text('organization'),
@@ -109,6 +118,14 @@ export const trackerItems = pgTable(
     seenUpdatedAt: ts('seen_updated_at'),
     seenReporterMessages: integer('seen_reporter_messages'),
     seenReporterAt: ts('seen_reporter_at'),
+    /** Monitoring finding fields (null for customer reports). */
+    findingSeverity: text('finding_severity'),
+    findingSource: text('finding_source'),
+    findingState: text('finding_state').$type<TrackerFindingState>(),
+    findingFirstSeenAt: ts('finding_first_seen_at'),
+    findingLastSeenAt: ts('finding_last_seen_at'),
+    findingOccurrences: integer('finding_occurrences'),
+    findingReopened: integer('finding_reopened'),
   },
   (t) => [
     uniqueIndex('tracker_items_connection_idx').on(t.connectionId, t.externalId),

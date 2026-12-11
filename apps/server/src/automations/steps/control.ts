@@ -139,7 +139,13 @@ export async function executeRequestApproval({
       name: CONTINUE_STEP,
       input: { runId: run.id, stepId: step.id, attempt, proposal: { title, details } },
     },
-    { title, details, keyId: 'approvals.decide', question: ownQuestion(step.details, details) },
+    {
+      title,
+      details,
+      keyId: 'approvals.decide',
+      question: ownQuestion(step.details, details),
+      ...(step.yes === 'fix' ? { yes: step.yes } : {}),
+    },
   );
   await updateStep(
     tx,

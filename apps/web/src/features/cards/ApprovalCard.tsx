@@ -131,7 +131,8 @@ export function ApprovalCard({
   if (isEverydayAsk(approval)) {
     const answer = approvalAnswer(approval, { names, viewer, now, timeZone });
     const later = view.canApprove ? approveLater : undefined;
-    const choices = view.canApprove && view.canDecline ? approvalAnswerChoices(!!later, currentLocale()) : [];
+    const choices =
+      view.canApprove && view.canDecline ? approvalAnswerChoices(!!later, currentLocale(), view.yes) : [];
     const run: Record<ApprovalAnswerKey, (() => void) | undefined> = {
       now: onApprove,
       later: later?.onSelect,

@@ -62,6 +62,18 @@ const item = (over: Partial<NeedsYouItem> = {}): NeedsYouItem => ({
 describe('Needs you (AP-1266)', () => {
   it('turns each button into what it does', () => {
     expect(needsYouIntent(item(), { kind: 'approve' }, NOW, TZ)).toEqual({ type: 'approve', number: 901 });
+    // A fix card's answers say so, for the note after them.
+    const fix = item({ approvalYes: 'fix' });
+    expect(needsYouIntent(fix, { kind: 'approve' }, NOW, TZ)).toEqual({
+      type: 'approve',
+      number: 901,
+      fix: true,
+    });
+    expect(needsYouIntent(fix, { kind: 'decline' }, NOW, TZ)).toEqual({
+      type: 'decline',
+      number: 901,
+      fix: true,
+    });
     expect(
       needsYouIntent(item(), { kind: 'approve_later', at: '2026-09-27T01:00:00.000Z' }, NOW, TZ),
     ).toEqual({

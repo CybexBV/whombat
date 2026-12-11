@@ -53,6 +53,7 @@ export const AUTOMATION_VIEWS = splitPairs({
     'A new feature request in {connection}',
     'Een nieuw functieverzoek in {connection}',
   ],
+  'plan.when.tracker.finding': ['A problem found in {connection}', 'Een gevonden probleem in {connection}'],
   'plan.when.webhook': ['Someone calls its webhook', 'Iemand roept de webhook aan'],
   'plan.when.manual': ['Only when you start it', 'Alleen als jij het start'],
   'plan.unknownStart': ['Something this Whombat no longer knows', 'Iets wat deze Whombat niet meer kent'],
@@ -110,6 +111,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'plan.item.pr': ['pull request', 'pull request'],
   'plan.item.push': ['push', 'push'],
   'plan.item.report': ['report', 'melding'],
+  'plan.item.finding': ['problem', 'probleem'],
   'plan.item.email': ['email', 'e-mail'],
   'plan.thread.underMessage': ['In a thread under the message', 'In een thread onder het bericht'],
   'plan.thread.eachRun': [
@@ -310,6 +312,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'glance.tracker.report': ['New report · {connection}', 'Nieuwe melding · {connection}'],
   'glance.tracker.bug': ['New bug report · {connection}', 'Nieuwe bugmelding · {connection}'],
   'glance.tracker.feature': ['New feature request · {connection}', 'Nieuw functieverzoek · {connection}'],
+  'glance.tracker.finding': ['Problems found · {connection}', 'Gevonden problemen · {connection}'],
   'glance.messageWith': ['Message with “{word}”{more}', 'Bericht met “{word}”{more}'],
   'glance.anyMessage': ['Any message', 'Elk bericht'],
   'glance.manual': ['Started by hand', 'Handmatig gestart'],
@@ -337,6 +340,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'trigger.tracker.report': ['New reports', 'Nieuwe meldingen'],
   'trigger.tracker.bug': ['New bug reports', 'Nieuwe bugmeldingen'],
   'trigger.tracker.feature': ['New feature requests', 'Nieuwe functieverzoeken'],
+  'trigger.tracker.finding': ['Problems found', 'Gevonden problemen'],
 
   // A mail trigger
   'mailWhen.mail': ['mail', 'mail'],

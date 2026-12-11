@@ -20,7 +20,7 @@ import {
   MessageId,
   PrincipalId,
 } from '../ids.js';
-import { MergeMethod } from './approval.js';
+import { ApprovalYes, MergeMethod } from './approval.js';
 import { AutomationId, AutomationRunId, AutomationStepId, DstPolicy, StepBase } from './automation-common.js';
 import { HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
@@ -196,8 +196,8 @@ export const TrackerTrigger = z
     /** The shared tracker connection (Settings → Connections) whose reports it listens to. */
     connectionId: ConnectionId,
     event: TrackerTriggerEvent,
-    /** Only these kinds of report; both when absent. */
-    itemKinds: z.array(TrackerItemKind).min(1).max(2).optional(),
+    /** Only these kinds of item; bug reports and feature requests when absent (never findings). */
+    itemKinds: z.array(TrackerItemKind).min(1).max(3).optional(),
   })
   .strict();
 export type TrackerTrigger = z.infer<typeof TrackerTrigger>;
@@ -583,6 +583,8 @@ export const RequestApprovalStep = z
       .strict()
       .optional(),
     onDecline: z.enum(['stop', 'continue']).default('stop'),
+    /** How the card labels its yes/no buttons: `'fix'` shows “Fix it” / “Not now”. */
+    yes: ApprovalYes.default('approve'),
   })
   .strict();
 
@@ -943,8 +945,8 @@ export const RecipeWhen = z.discriminatedUnion('kind', [
       kind: z.literal('tracker'),
       /** The tracker connection whose new reports start it (TA-17). */
       connectionId: ConnectionId,
-      /** Which reports: bug reports, feature requests or both. */
-      itemKinds: z.array(TrackerItemKind).min(1).max(2).default(['bug', 'feature']),
+      /** Which items: bug reports, feature requests, both, or `['finding']` to watch monitoring findings. */
+      itemKinds: z.array(TrackerItemKind).min(1).max(3).default(['bug', 'feature']),
       /** The tracker's words, as its driver gave them when the automation was made (the server fills them in). */
       words: TrackerRecipeWords.optional(),
     })

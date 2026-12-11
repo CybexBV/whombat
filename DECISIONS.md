@@ -569,7 +569,7 @@ decision gets a row in the section it belongs to.
 | AR-78 | An automation run's time limit counts from its first start, not from when it joined the line for a place. (`automation-recipes.md`) |
 | QS-01…QS-07 | A quiet agent step leaves nothing in Chat when its agent has nothing to say; every run stays in the run list. (`quiet-runs.md`) |
 | AR-61…AR-63, AR-65, AR-67…AR-76, BP-C44 | Automations can start on incoming mail in a connected mailbox. (`automation-recipes.md`, `bp-automations.md`) |
-| TA-* | Customers' reports in a report tracker come in through automations and tracker plugins. (`report-trackers.md`) |
+| TA-* | Customers' reports and monitoring findings in a report tracker come in through automations and tracker plugins. (`report-trackers.md`) |
 | DAU-01…DAU-19 | Automations can act without AI through a `run_action` step from a short list. (`direct-automations.md`) |
 | FW-16…FW-21, FW-23 | Automations can start on a new help desk ticket or a customer's answer; such a run may only propose a private note. (`freshworks.md`) |
 | FB-*, FD-* | Whombat Feedback: a widget for the person's websites whose reports become threads in Feedback. (`feedback.md`, `feedback-drop.md`) |

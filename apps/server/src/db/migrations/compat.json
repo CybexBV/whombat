@@ -777,6 +777,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A channel deleted for good (docs/decisions/members-channels.md): conversations.channel_deleted_at, null for every conversation until the owner deletes an archived channel. The release before it reads and writes past it; it shows a deleted channel to the owner and admins as an empty archived one. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0128_tracker_findings": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Watching a report tracker’s findings (docs/decisions/report-trackers.md): nullable findings cursor columns on tracker_cursors (findings_since, findings_after), nullable finding metadata columns on tracker_items (finding_severity, finding_source, finding_state, finding_first_seen_at, finding_last_seen_at, finding_occurrences, finding_reopened), and nullable approvals.yes. The release before it reads and writes past all of them. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -7,7 +7,18 @@
  * them (the definition's members are strict). So such an app gets a form it reads — the run's trigger as a message, such a step as an earlier step, the automation without that
  * definition (its summary and glance still say what it does) — and a newer app gets everything.
  */
-import type { Automation, AutomationExport, AutomationRun, Message, RealtimeEvent } from '@whombat/core';
+import type {
+  Approval,
+  Automation,
+  AutomationDefinition,
+  AutomationExport,
+  AutomationRun,
+  AutomationSample,
+  InboxItem,
+  Message,
+  RealtimeEvent,
+  TrackerItemView,
+} from '@whombat/core';
 import { hasDirectParts } from '@whombat/core';
 import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
@@ -17,6 +28,7 @@ import {
   T3_REVIEW_MORE_ROUNDS_MINOR,
   T3_REVIEW_ROUNDS_MINOR,
   THING_AUTOMATIONS_MINOR,
+  TRACKER_FINDINGS_MINOR,
 } from '@whombat/protocol/session';
 import { ApiError } from '../lib/errors';
 import { newerDefinition, setsQuiet, startedByFindMy } from './release-gate';
@@ -69,6 +81,64 @@ export const readsHelpdeskAutomations = (minor: number | undefined) =>
 export const readsQuietAutomations = (minor: number | undefined) =>
   minor === undefined || minor >= QUIET_AUTOMATIONS_MINOR;
 
+/** The protocol minor that reads monitoring findings (`itemKinds: ['finding']`, `TrackerItemView.finding`, approval `yes`). */
+export const TRACKER_FINDINGS_AUTOMATIONS_MINOR = TRACKER_FINDINGS_MINOR;
+
+/** Whether a session at `minor` reads monitoring findings and approval `yes`; outside a session, it does. */
+export const readsTrackerFindings = (minor: number | undefined) =>
+  minor === undefined || minor >= TRACKER_FINDINGS_AUTOMATIONS_MINOR;
+
+/** Whether a definition (or draft) listens for monitoring findings. */
+function hasTrackerFinding(definition: unknown): boolean {
+  const def = definition as {
+    triggers?: { kind?: string; itemKinds?: unknown[] }[];
+    recipe?: { when?: { kind?: string; itemKinds?: unknown[] } };
+  } | null;
+  if (
+    Array.isArray(def?.triggers) &&
+    def.triggers.some(
+      (t) => t?.kind === 'tracker' && Array.isArray(t.itemKinds) && t.itemKinds.includes('finding'),
+    )
+  )
+    return true;
+  const when = def?.recipe?.when;
+  return when?.kind === 'tracker' && Array.isArray(when.itemKinds) && when.itemKinds.includes('finding');
+}
+
+/** Whether a definition (or draft) has a `request_approval` step with `yes: 'fix'`. */
+function hasFixApprovalYes(definition: unknown): boolean {
+  const steps = (definition as { steps?: { kind?: string; yes?: unknown }[] } | null)?.steps;
+  return Array.isArray(steps) && steps.some((s) => s?.kind === 'request_approval' && s.yes === 'fix');
+}
+
+/** Older apps' strict `RequestApprovalStep` rejects `yes`, so strip the default `yes: 'approve'` below minor 131. */
+function stripDefaultApprovalYes(definition: AutomationDefinition | null): AutomationDefinition | null {
+  if (!definition) return null;
+  if (!definition.steps.some((s) => s.kind === 'request_approval' && 'yes' in s)) return definition;
+  return {
+    ...definition,
+    steps: definition.steps.map((s) => {
+      if (s.kind !== 'request_approval' || !('yes' in s)) return s;
+      const { yes: _yes, ...rest } = s;
+      return rest as typeof s;
+    }),
+  };
+}
+
+/** Older apps below minor 131 don't know `Approval.yes`. */
+function stripApprovalYes(approval: Approval): Approval {
+  if (approval.yes === undefined) return approval;
+  const { yes: _yes, ...rest } = approval;
+  return rest;
+}
+
+/** Older apps below minor 131 don't know `TrackerItemView.finding` or `type: 'finding'`. */
+function trackerItemFor(report: TrackerItemView): TrackerItemView {
+  if (report.finding === undefined && report.type !== 'finding') return report;
+  const { finding: _finding, ...rest } = report;
+  return rest.type === 'finding' ? { ...rest, type: 'bug' } : rest;
+}
+
 /** Whether a definition (or draft) has a help desk trigger. */
 function hasHelpdeskTrigger(definition: unknown): boolean {
   const triggers = (definition as { triggers?: { kind?: string }[] } | null)?.triggers;
@@ -85,6 +155,8 @@ function unreadableRounds(definition: unknown, minor: number | undefined): boole
 
 /** Whether an app at `minor` can't read this definition (or draft). */
 function unreadable(definition: unknown, minor: number | undefined): boolean {
+  if (!readsTrackerFindings(minor) && (hasTrackerFinding(definition) || hasFixApprovalYes(definition)))
+    return true;
   if (!readsQuietAutomations(minor) && setsQuiet(definition)) return true;
   if (!readsHelpdeskAutomations(minor) && hasHelpdeskTrigger(definition)) return true;
   if (unreadableRounds(definition, minor)) return true;
@@ -100,31 +172,21 @@ function unreadable(definition: unknown, minor: number | undefined): boolean {
 
 /** An automation as an app at `minor` reads it. */
 export function automationFor(automation: Automation, minor: number | undefined): Automation {
-  if (readsQuietAutomations(minor)) return automation;
-  if (readsHelpdeskAutomations(minor))
-    return {
-      ...automation,
-      ...(unreadable(automation.definition, minor) ? { definition: null } : {}),
-      ...(unreadable(automation.draft, minor) ? { draft: null } : {}),
-    };
+  if (readsTrackerFindings(minor)) return automation;
+  const definition = unreadable(automation.definition, minor)
+    ? null
+    : stripDefaultApprovalYes(automation.definition);
+  const draft = unreadable(automation.draft, minor) ? null : stripDefaultApprovalYes(automation.draft);
+  if (readsQuietAutomations(minor)) return { ...automation, definition, draft };
+  if (readsHelpdeskAutomations(minor)) return { ...automation, definition, draft };
   // Its glance's source is a tracker's, which every app reads: only the definition is new to it.
-  if (readsDirectAutomations(minor))
-    return {
-      ...automation,
-      ...(unreadable(automation.definition, minor) ? { definition: null } : {}),
-      ...(unreadable(automation.draft, minor) ? { draft: null } : {}),
-    };
+  if (readsDirectAutomations(minor)) return { ...automation, definition, draft };
   // An older app knows no `act` tag: the glance says the rest.
   const glance = automation.glance
     ? { ...automation.glance, does: automation.glance.does.filter((d) => d.id !== 'act') }
     : automation.glance;
   automation = glance ? { ...automation, glance } : automation;
-  if (readsMoreT3ReviewRounds(minor))
-    return {
-      ...automation,
-      ...(unreadable(automation.definition, minor) ? { definition: null } : {}),
-      ...(unreadable(automation.draft, minor) ? { draft: null } : {}),
-    };
+  if (readsMoreT3ReviewRounds(minor)) return { ...automation, definition, draft };
   const source = automation.glance?.source;
   const older =
     (source === 'thing' && !readsThingAutomations(minor)) ||
@@ -132,8 +194,8 @@ export function automationFor(automation: Automation, minor: number | undefined)
     (source === 'mail' && !readsMailAutomations(minor));
   return {
     ...automation,
-    ...(unreadable(automation.definition, minor) ? { definition: null } : {}),
-    ...(unreadable(automation.draft, minor) ? { draft: null } : {}),
+    definition,
+    draft,
     ...(older && automation.glance ? { glance: { ...automation.glance, source: 'message' } } : {}),
   };
 }
@@ -189,7 +251,17 @@ function messagesFor(op: string, body: Answer): Answer {
 const withRun = (body: Answer, minor: number | undefined) =>
   body.run ? { ...body, run: runFor(body.run as AutomationRun, minor) } : body;
 
-/** Each automation op's answer, as an app at `minor` reads it. */
+const withApproval = (body: Answer, minor: number | undefined) =>
+  !readsTrackerFindings(minor) && body.approval
+    ? { ...body, approval: stripApprovalYes(body.approval as Approval) }
+    : body;
+
+const withReport = (body: Answer, minor: number | undefined) =>
+  !readsTrackerFindings(minor) && body.report
+    ? { ...body, report: trackerItemFor(body.report as TrackerItemView) }
+    : body;
+
+/** Each automation, approval and tracker op's answer, as an app at `minor` reads it. */
 const ANSWERS: Record<string, (body: Answer, minor: number | undefined) => Answer> = {
   'automations.list': (body, minor) => ({
     ...body,
@@ -199,10 +271,46 @@ const ANSWERS: Record<string, (body: Answer, minor: number | undefined) => Answe
     ...body,
     runs: (body.runs as AutomationRun[]).map((r) => runFor(r, minor)),
   }),
+  'automations.samples': (body, minor) =>
+    readsTrackerFindings(minor) || !Array.isArray(body.samples)
+      ? body
+      : {
+          ...body,
+          samples: (body.samples as AutomationSample[]).filter(
+            (s) => !(s.kind === 'report' && s.type === 'finding'),
+          ),
+        },
   'automations.export': (body, minor) => {
-    if (unreadable((body as unknown as AutomationExport).definition, minor))
+    const exp = body as unknown as AutomationExport;
+    if (unreadable(exp.definition, minor))
       throw new ApiError('conflict', 'Update the app to export this automation.');
+    if (!readsTrackerFindings(minor)) return { ...body, definition: stripDefaultApprovalYes(exp.definition) };
     return body;
+  },
+  'tracker.item': withReport,
+  'tracker.update': withReport,
+  'approvals.list': (body, minor) =>
+    readsTrackerFindings(minor) || !Array.isArray(body.approvals)
+      ? body
+      : { ...body, approvals: (body.approvals as Approval[]).map(stripApprovalYes) },
+  'approvals.get': withApproval,
+  'approvals.decide': withApproval,
+  'approvals.undo': withApproval,
+  'prs.list': (body, minor) =>
+    !readsTrackerFindings(minor) && body.staging
+      ? { ...body, staging: stripApprovalYes(body.staging as Approval) }
+      : body,
+  'notifications.inbox': (body, minor) => {
+    if (readsTrackerFindings(minor) || !Array.isArray(body.sections)) return body;
+    return {
+      ...body,
+      sections: (body.sections as { items: InboxItem[]; [k: string]: unknown }[]).map((section) => ({
+        ...section,
+        items: section.items.map((item) =>
+          item.approval ? { ...item, approval: stripApprovalYes(item.approval) } : item,
+        ),
+      })),
+    };
   },
 };
 for (const op of [
@@ -229,15 +337,7 @@ for (const op of [
 
 /** An op's answer as an app at `minor` reads it (every other op's as it is). */
 export function answerFor(op: string, body: unknown, minor: number | undefined): unknown {
-  if (readsQuietAutomations(minor) || !body || typeof body !== 'object') return body;
-  if (readsDirectAutomations(minor)) {
-    const to = ANSWERS[op];
-    return to ? to(body as Answer, minor) : body;
-  }
-  if (readsMoreT3ReviewRounds(minor)) {
-    const to = ANSWERS[op];
-    return to ? to(body as Answer, minor) : body;
-  }
+  if (readsTrackerFindings(minor) || !body || typeof body !== 'object') return body;
   const to = ANSWERS[op];
   return to
     ? to(body as Answer, minor)
@@ -248,13 +348,10 @@ export function answerFor(op: string, body: unknown, minor: number | undefined):
 
 /** A live update as an app at `minor` reads it. */
 export function eventFor(event: RealtimeEvent, minor: number | undefined): RealtimeEvent {
-  if (readsQuietAutomations(minor)) return event;
-  if (readsMoreT3ReviewRounds(minor)) {
-    if (event.type === 'automation.updated')
-      return { ...event, automation: automationFor(event.automation, minor) };
-    if (event.type === 'automation.run.updated') return { ...event, run: runFor(event.run, minor) };
-    return event;
-  }
+  if (readsTrackerFindings(minor)) return event;
+  if (event.type === 'approval.updated') return { ...event, approval: stripApprovalYes(event.approval) };
+  if (event.type === 'notification.created' && event.item.approval)
+    return { ...event, item: { ...event.item, approval: stripApprovalYes(event.item.approval) } };
   if (!readsThingAutomations(minor) && (event.type === 'message.created' || event.type === 'message.updated'))
     return { ...event, message: messageFor(event.message) };
   if (event.type === 'automation.updated')

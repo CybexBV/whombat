@@ -53,12 +53,22 @@
  *                                               may only look through it
  *   GET  /chat/threads/<msgId>                  read one chat thread: messages, dispatches, T3 watches, councils and
  *                                               linked project/plan/launches (read only)
+ *   GET  /trackers/findings?connectionId=con_…  the mirrored monitoring findings and the connection's findings cursor
+ *   POST /automations/plans                     draft an automation recipe as the box owner and post its plan card in
+ *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
 import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import {
+  AUTOMATION_PLAN_MESSAGE_MAX,
+  AUTOMATION_PLAN_THINKING_LINE_MAX,
+  AUTOMATION_PLAN_THINKING_MAX,
+  AutomationId,
+  AutomationKey,
+  ConnectionId,
+  ConversationId,
   FINANCE_MAIL_TRIAL_FOLDERS_MAX,
   FinanceAdministrationCreateBody,
   FinanceAdministrationInput,
@@ -68,7 +78,15 @@ import {
 } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { financeAdministrations, financeMailSources } from '../db/schema/index';
+import { proposeAutomationPlanFromRoot } from '../automations/plans';
+import { archivedRoomText } from '../automations/visibility';
+import {
+  catalogConnections,
+  financeAdministrations,
+  financeMailSources,
+  trackerCursors,
+  trackerItems,
+} from '../db/schema/index';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -81,7 +99,9 @@ import { financeMailTrialsFor } from '../finance/mail/trial';
 import { receiptTyping } from '../finance/receipts/typing';
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
+import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
+import { TRACKER_CATALOG_ID } from '../trackers/connection';
 import { chatRootAnswer } from './chat-root';
 
 const MAX_BODY = 64 * 1024;
@@ -105,6 +125,21 @@ const StartBody = z.union([
   FinanceMailTrialBody.extend({ burrowId: z.string().min(1).max(64).optional() }),
   z.strictObject({}),
 ]);
+
+/** What support may pass to draft an automation recipe and post its plan card as the box owner. */
+const AutomationPlanBody = z.strictObject({
+  recipe: z.record(z.string(), z.unknown()),
+  conversationId: ConversationId,
+  automationId: AutomationId.optional(),
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().trim().max(500).optional(),
+  message: z.string().trim().max(AUTOMATION_PLAN_MESSAGE_MAX).optional(),
+  thinking: z
+    .array(z.string().trim().min(1).max(AUTOMATION_PLAN_THINKING_LINE_MAX))
+    .max(AUTOMATION_PLAN_THINKING_MAX)
+    .optional(),
+  asks: z.array(AutomationKey).max(16).optional(),
+});
 
 interface Answer {
   status: number;
@@ -167,6 +202,8 @@ export async function rootAnswer(
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] === 'desk') return softwareRootAnswer(services, desk(), method, parts.slice(1), body);
   if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
+  if (parts[0] === 'trackers') return trackerRootAnswer(services, method, parts.slice(1), searchParams);
+  if (parts[0] === 'automations') return automationRootAnswer(services, method, parts.slice(1), body);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
@@ -347,6 +384,120 @@ async function mailSourceAnswer(
     'root socket: saved a mail source as the owner',
   );
   return ok({ source });
+}
+
+/** `GET /trackers/findings?connectionId=con_…`: mirrored findings and the connection's findings cursor. */
+async function trackerRootAnswer(
+  services: Services,
+  method: string,
+  rest: string[],
+  searchParams: URLSearchParams,
+): Promise<Answer> {
+  if (rest.length !== 1 || rest[0] !== 'findings') return problem(404, 'not_found', 'No such path.');
+  if (method !== 'GET') return problem(405, 'method_not_allowed', 'GET.');
+  const raw = searchParams.get('connectionId');
+  const parsed = ConnectionId.safeParse(raw);
+  if (!parsed.success) return problem(400, 'bad_request', 'Give a connectionId (con_…).');
+  const connectionId = parsed.data;
+  const [conn] = await services.db
+    .select({ id: catalogConnections.id, catalogId: catalogConnections.catalogId })
+    .from(catalogConnections)
+    .where(
+      and(eq(catalogConnections.id, connectionId), eq(catalogConnections.catalogId, TRACKER_CATALOG_ID)),
+    );
+  if (!conn) return problem(404, 'not_found', 'There is no such tracker connection.');
+  const [cursor] = await services.db
+    .select()
+    .from(trackerCursors)
+    .where(eq(trackerCursors.connectionId, connectionId));
+  const rows = await services.db
+    .select()
+    .from(trackerItems)
+    .where(and(eq(trackerItems.connectionId, connectionId), eq(trackerItems.kind, 'finding')))
+    .orderBy(desc(trackerItems.number));
+  services.log.info({ connectionId, findings: rows.length }, 'root socket: read mirrored tracker findings');
+  return ok({
+    connectionId,
+    cursor: {
+      since: cursor?.findingsSince ? cursor.findingsSince.toISOString() : null,
+      after: cursor?.findingsAfter ?? null,
+      checkedAt: cursor?.checkedAt ? cursor.checkedAt.toISOString() : null,
+      succeededAt: cursor?.succeededAt ? cursor.succeededAt.toISOString() : null,
+      problemCode: cursor?.problemCode ?? null,
+      problem: cursor?.problem ?? null,
+    },
+    findings: rows.map((r) => ({
+      id: r.id,
+      externalId: r.externalId,
+      number: r.number,
+      title: r.title,
+      summary: r.description,
+      organization: r.organization,
+      organizationId: r.organizationId,
+      environment: r.environment,
+      version: r.version,
+      severity: r.findingSeverity,
+      source: r.findingSource,
+      state: r.findingState ?? r.seenStatus ?? r.status,
+      firstSeenAt: r.findingFirstSeenAt?.toISOString() ?? r.reportedAt?.toISOString() ?? null,
+      lastSeenAt: r.findingLastSeenAt?.toISOString() ?? r.seenUpdatedAt?.toISOString() ?? null,
+      occurrences: r.findingOccurrences,
+      reopened: r.findingReopened ?? 0,
+      mirroredAt: r.mirroredAt.toISOString(),
+    })),
+  });
+}
+
+/** `POST /automations/plans`: drafts a recipe as the box owner and posts its plan card in the named conversation. */
+async function automationRootAnswer(
+  services: Services,
+  method: string,
+  rest: string[],
+  body: unknown,
+): Promise<Answer> {
+  if (rest.length !== 1 || rest[0] !== 'plans') return problem(404, 'not_found', 'No such path.');
+  if (method !== 'POST') return problem(405, 'method_not_allowed', 'POST.');
+  const parsed = AutomationPlanBody.safeParse(body);
+  if (!parsed.success)
+    return problem(
+      400,
+      'bad_request',
+      parsed.error.issues[0]?.message ?? 'Give a recipe and conversationId.',
+    );
+  const conversation = await loadConversationRow(services.db, parsed.data.conversationId);
+  if (!conversation || conversation.channelDeletedAt)
+    return problem(404, 'not_found', 'There is no such conversation.');
+  const archived = archivedRoomText(conversation);
+  if (archived) return problem(409, 'conflict', archived);
+  const owner = await thePerson(services.db, conversation.burrowId);
+  if (!owner) return problem(404, 'not_found', 'This burrow has no owner.');
+  const res = await services.pipeline.commit(
+    proposeAutomationPlanFromRoot,
+    {
+      conversationId: conversation.id,
+      recipe: parsed.data.recipe,
+      ...(parsed.data.automationId ? { automationId: parsed.data.automationId } : {}),
+      ...(parsed.data.name ? { name: parsed.data.name } : {}),
+      ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+      ...(parsed.data.message !== undefined ? { message: parsed.data.message } : {}),
+      ...(parsed.data.thinking ? { thinking: parsed.data.thinking } : {}),
+      ...(parsed.data.asks ? { asks: parsed.data.asks } : {}),
+    },
+    { burrowId: conversation.burrowId, actorId: owner.id },
+  );
+  if (res.status !== 'ok') return problem(409, res.status, 'The automation plan wasn’t drafted.');
+  if (res.result.problems.length || !res.result.automationId || !res.result.planId) {
+    return problem(400, 'bad_request', res.result.problems.join(' ') || 'That recipe couldn’t be drafted.');
+  }
+  services.log.info(
+    {
+      automationId: res.result.automationId,
+      planId: res.result.planId,
+      conversationId: conversation.id,
+    },
+    'root socket: drafted an automation plan as the owner',
+  );
+  return ok({ automationId: res.result.automationId, planId: res.result.planId });
 }
 
 export class RootSocket {

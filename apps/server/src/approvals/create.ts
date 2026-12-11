@@ -9,6 +9,7 @@ import {
   type Approval,
   type ApprovalAction,
   type ApprovalCondition,
+  type ApprovalYes,
   actionCopy,
   actionHash,
   approvalInboxText,
@@ -95,6 +96,8 @@ export interface NewApproval {
   outsidersRun?: boolean;
   /** A command that can only be allowed once (a capped turn's): its card offers no wider yes. */
   onlyOnce?: boolean;
+  /** What the yes/no buttons say ('fix': "Fix it" / "Not now"; default 'approve'). */
+  yes?: ApprovalYes;
 }
 
 /**
@@ -262,6 +265,7 @@ export async function createApproval(
     actionBinding: a.binding ?? null,
     onBehalfOfAccountId: forAccountId,
     ...(a.onlyOnce ? { scope: 'once' as const } : {}),
+    ...(a.yes === 'fix' ? { yes: 'fix' as const } : {}),
     createdAt: ctx.now,
   });
 

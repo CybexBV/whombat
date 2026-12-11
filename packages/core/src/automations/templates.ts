@@ -147,6 +147,7 @@ export function buildTemplate(params: TemplateParams): AutomationExport {
             title: `Fix the suspected bug in ${p.repo}`,
             details: `The agent fixes it on ${branch} in its own workspace, reviews the fix in a fresh turn, and a pull request is opened. Nothing is merged: that stays with a person.`,
             approverIds: [],
+            yes: 'approve',
             onDecline: 'stop',
             retries: 0,
           },
