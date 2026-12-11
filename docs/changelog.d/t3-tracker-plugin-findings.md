@@ -1,1 +1,0 @@
-- An automation that watches a report tracker for problems now reads them: before, it found none.
