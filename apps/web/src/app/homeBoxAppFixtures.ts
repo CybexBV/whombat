@@ -10,9 +10,12 @@ import { joinCodeOf } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
   type FakeHomeApp,
+  type FakeHomeHealthOption,
+  type FakeHomeHealthPreset,
   type FakeHomePerson,
   type FakeMigrationScenario,
   fakeWhombatHomeCall,
+  isFakeHomeHealthPreset,
   isFakeMigrationScenario,
   FAKE_HOME_KEYS as KEYS,
 } from '@whombat/client/home-box-app/fake';
@@ -30,6 +33,18 @@ export const HOME_MIGRATION_FIXTURE_KEY = 'whombat:fixture-home-migration';
 
 /** Where a reviewer picks a home without any energy meter (`none`) for the Energy tab's calm page. */
 export const HOME_ENERGY_FIXTURE_KEY = 'whombat:fixture-home-energy';
+
+/**
+ * Unified opt-in health scenario for fixture mode (`fine` or `attention`): `attention` gives the fixture Whombat a
+ * failing away copy and a waiting update, and the fixture Home box 2 devices not responding and 1 person waiting.
+ */
+export const BOX_HEALTH_FIXTURE_KEY = 'whombat:fixture-box-health';
+
+/**
+ * Home-only health scenario override for fixture mode (`fine`, `attention`, `paused`, `legacy`); falls back to
+ * `BOX_HEALTH_FIXTURE_KEY` when unset, or keeps the default fixture Home box unchanged when neither is set.
+ */
+export const HOME_HEALTH_FIXTURE_KEY = 'whombat:fixture-home-health';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -73,6 +88,28 @@ export function homeMigrationFixtureScenario(): FakeMigrationScenario {
   return isFakeMigrationScenario(stored) ? stored : 'not_started';
 }
 
+/** Health scenario override for the shared Home box in fixture mode, or undefined to keep the default fixture. */
+export function homeHealthFixture(): FakeHomeHealthPreset | undefined {
+  const env = import.meta.env as Record<string, string | undefined>;
+  if (isFakeHomeHealthPreset(env.VITE_FIXTURE_HOME_HEALTH)) return env.VITE_FIXTURE_HOME_HEALTH;
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_HEALTH_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  if (isFakeHomeHealthPreset(stored)) return stored;
+  const shared = env.VITE_FIXTURE_BOX_HEALTH;
+  if (shared === 'fine' || shared === 'attention') return shared;
+  let sharedStored: string | null = null;
+  try {
+    sharedStored = typeof localStorage === 'undefined' ? null : localStorage.getItem(BOX_HEALTH_FIXTURE_KEY);
+  } catch {
+    sharedStored = null;
+  }
+  return sharedStored === 'fine' || sharedStored === 'attention' ? sharedStored : undefined;
+}
+
 export interface FixtureHomeBoxHubOptions {
   as: FakeHomePerson;
   /** The fixture Whombat's name. */
@@ -84,16 +121,20 @@ export interface FixtureHomeBoxHubOptions {
   joinMs?: number;
   /** Where the move from Home Assistant stands; `HOME_MIGRATION_FIXTURE_KEY` by default. */
   migration?: FakeMigrationScenario;
+  /** Health scenario override; `HOME_HEALTH_FIXTURE_KEY` / `BOX_HEALTH_FIXTURE_KEY` by default. */
+  health?: FakeHomeHealthOption;
 }
 
 /** The shared Home box's hub in fixture mode, with the made-up standalone Home box. */
 export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub & { app: FakeHomeApp } {
   const now = options.now ?? (() => new Date());
+  const health = options.health ?? homeHealthFixture();
   const app = createFakeHomeApp({
     as: options.as,
     now,
     migration: options.migration ?? homeMigrationFixtureScenario(),
     energy: homeEnergyFixture(),
+    ...(health !== undefined && { health }),
   });
   const listeners = new Set<() => void>();
   let kept = true;
