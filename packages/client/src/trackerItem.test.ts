@@ -1,9 +1,17 @@
-import { type TrackerFixView, UNKNOWN_TRACKER_WORDS } from '@whombat/core';
+import {
+  type Automation,
+  type TrackerFindingView,
+  type TrackerFixView,
+  type TrackerItemView,
+  UNKNOWN_TRACKER_WORDS,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  automationWatchesFindings,
   fixFollowUp,
   fixLine,
   fixPullRequest,
+  trackerFindingFacts,
   trackerItemText,
   trackerReplyOutcome,
   trackerWriteOutcome,
@@ -172,5 +180,91 @@ describe('the report’s lines that name the tracker', () => {
     expect(plain.teamAuthor).toBe('The team');
     expect(plain.replyNote).toContain('as from the team.');
     expect(lines(trackerItemText())).not.toMatch(/the the/i);
+  });
+});
+
+describe('a problem the tracker found', () => {
+  const NOW = new Date('2026-12-11T10:00:00.000Z');
+  const TZ = 'Europe/Amsterdam';
+  const finding = (over: Partial<TrackerItemView> = {}): TrackerItemView => ({
+    connectionId: 'con_tracker-dev',
+    connection: 'Acme Desk dev',
+    words: ACME,
+    reportId: 'finding:6f1c2a4e',
+    number: 12,
+    title: 'The hub’s root disk is almost full',
+    type: 'finding',
+    organization: 'HollowMere College',
+    environment: 'production',
+    status: 'new',
+    priority: 'high',
+    assessment: null,
+    createdAt: '2026-12-11T08:00:00.000Z',
+    reporter: { name: null, email: null },
+    description: 'Seen 14 times since 08:00.',
+    expected: '',
+    screenshot: null,
+    messages: [],
+    release: null,
+    fix: null,
+    finding: {
+      severity: 'warning',
+      source: 'alert',
+      state: 'open',
+      firstSeenAt: '2026-12-11T08:00:00.000Z',
+      lastSeenAt: '2026-12-11T09:10:00.000Z',
+      occurrences: 14,
+      reopened: 0,
+    },
+    ...over,
+  });
+
+  it('tags its kind, its severity in the status colours and where it stands', () => {
+    const facts = trackerFindingFacts(finding(), NOW, TZ);
+    expect(facts?.tags).toEqual([
+      { text: 'Finding', tone: 'ink' },
+      { text: 'Warning', tone: 'warn' },
+      { text: 'Open', tone: null },
+    ]);
+    const seen = finding().finding as TrackerFindingView;
+    const critical = finding({ finding: { ...seen, severity: 'critical' } });
+    expect(trackerFindingFacts(critical, NOW, TZ)?.tags[1]?.tone).toBe('bad');
+    const info = finding({ finding: { ...seen, severity: 'info', state: 'resolved' } });
+    expect(trackerFindingFacts(info, NOW, TZ)?.tags.map((t) => t.tone)).toEqual(['ink', null, null]);
+  });
+
+  it('says what it is about, the tracker itself when no organization, and where and when it was seen', () => {
+    const facts = trackerFindingFacts(finding(), NOW, TZ);
+    expect(facts?.target).toBe('HollowMere College');
+    expect(facts?.place).toBe('Acme Desk dev · HollowMere College · Production');
+    expect(facts?.rows.map((r) => r.id)).toEqual(['source', 'firstSeen', 'lastSeen', 'occurrences']);
+    expect(facts?.rows.find((r) => r.id === 'occurrences')?.value).toContain('14');
+    const itself = trackerFindingFacts(finding({ organization: null, environment: null }), NOW, TZ);
+    expect(itself?.target).toContain('Acme Desk');
+    expect(itself?.place).toBe(`Acme Desk dev · ${itself?.target}`);
+    // Dutch: the tracker's words, the catalog's own.
+    expect(trackerFindingFacts(finding(), NOW, TZ, 'nl')?.tags[0]?.text).toBe('Bevinding');
+  });
+
+  it('is nothing for a customer’s report, and keeps kind and status without its details', () => {
+    expect(trackerFindingFacts(finding({ type: 'bug', finding: null }), NOW, TZ)).toBeNull();
+    const bare = trackerFindingFacts(finding({ finding: undefined }), NOW, TZ);
+    expect(bare?.tags.map((t) => t.text)).toEqual(['Finding', 'New']);
+    expect(bare?.rows).toEqual([]);
+  });
+
+  it('knows a run page of an automation that watches findings, and says “finding” while it reads one', () => {
+    const watching = (itemKinds: ('bug' | 'feature' | 'finding')[]) =>
+      ({
+        definition: {
+          triggers: [{ kind: 'tracker', connectionId: 'con_tracker-dev', event: 'item_opened', itemKinds }],
+        },
+        draft: null,
+      }) as unknown as Pick<Automation, 'definition' | 'draft'>;
+    expect(automationWatchesFindings(watching(['finding']))).toBe(true);
+    expect(automationWatchesFindings(watching(['bug', 'feature']))).toBe(false);
+    expect(automationWatchesFindings(null)).toBe(false);
+    expect(trackerItemText(ACME, 'en', true).loading).toContain('finding');
+    expect(trackerItemText(ACME, 'en').loading).toContain('report');
   });
 });

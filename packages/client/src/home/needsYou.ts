@@ -18,9 +18,11 @@ import { type LookResearchView, lookResearchView } from './lookResearch';
 import { needsYouWhen, tomorrowMorning } from './time';
 
 export type NeedsYouIntent =
-  | { type: 'approve'; number: number }
+  /** `fix`: a fix card's *Fix it* (`approvalYes`), whose note says so. */
+  | { type: 'approve'; number: number; fix?: true }
   | { type: 'approveLater'; number: number; executeAt: string }
-  | { type: 'decline'; number: number }
+  /** `fix`: a fix card's *Not now*. */
+  | { type: 'decline'; number: number; fix?: true }
   | { type: 'snooze'; ref: HomeRef; until: string }
   | { type: 'open'; href: string }
   | { type: 'investigate'; text: string; subject: ChatSubject | null }
@@ -34,19 +36,20 @@ export type NeedsYouIntent =
  * without a time is not offered (the server always says when).
  */
 export function needsYouIntent(
-  item: Pick<NeedsYouItem, 'ref' | 'title' | 'body' | 'subject' | 'approvalNumber'>,
+  item: Pick<NeedsYouItem, 'ref' | 'title' | 'body' | 'subject' | 'approvalNumber' | 'approvalYes'>,
   action: Pick<NeedsYouAction, 'kind' | 'at' | 'href' | 'text' | 'removals'>,
   now: Date | number,
   timeZone: string,
 ): NeedsYouIntent {
   const number = item.approvalNumber;
+  const fix = item.approvalYes === 'fix' ? { fix: true as const } : {};
   switch (action.kind) {
     case 'approve':
-      return number ? { type: 'approve', number } : { type: 'none' };
+      return number ? { type: 'approve', number, ...fix } : { type: 'none' };
     case 'approve_later':
       return number && action.at ? { type: 'approveLater', number, executeAt: action.at } : { type: 'none' };
     case 'decline':
-      return number ? { type: 'decline', number } : { type: 'none' };
+      return number ? { type: 'decline', number, ...fix } : { type: 'none' };
     case 'snooze':
       return { type: 'snooze', ref: item.ref, until: action.at ?? tomorrowMorning(now, timeZone) };
     case 'open':

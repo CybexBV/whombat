@@ -354,7 +354,8 @@ function triggerEvent(t: AutomationTrigger, locale?: string | null): string | nu
     case 'github':
       return e[t.event];
     case 'tracker':
-      return t.event === 'item_opened' ? e.newReport : e.customerReply;
+      if (t.event !== 'item_opened') return e.customerReply;
+      return t.itemKinds?.length && t.itemKinds.every((k) => k === 'finding') ? e.newFinding : e.newReport;
     case 'helpdesk':
       return t.event === 'ticket_created' ? e.newTicket : e.customerReply;
     case 'mail':

@@ -5,6 +5,7 @@
 import type { LookResearch, NeedsYouItem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  approvalAnswerWords,
   askText,
   inboxGroupOf,
   needsYouApprovalCard,
@@ -217,6 +218,25 @@ describe('needsYouListView', () => {
     ]);
     const noLater = { ...approval, actions: approval.actions.filter((a) => a.kind !== 'approve_later') };
     expect(labels(noLater)?.map(([label]) => label)).toEqual(['Yes, do it', 'No']);
+  });
+
+  it('answers a fix card Fix it or Not now, in the phone’s language too', () => {
+    const fix: NeedsYouItem = {
+      ...approval,
+      approvalYes: 'fix',
+      actions: approval.actions.filter((a) => a.kind !== 'approve_later'),
+    };
+    const row = needsYouListView(
+      { needsYou: [], needsYouList: [fix] },
+      { now: NOW, timeZone: TZ, assistant: 'Neo' },
+    ).groups[0]?.rows[0];
+    expect(row?.buttons.filter((b) => b.kind === 'action').map((b) => b.label)).toEqual([
+      'Fix it',
+      'Not now',
+    ]);
+    expect(approvalAnswerWords(fix, 'nl')).toMatchObject({ yes: 'Oplossen', no: 'Niet nu' });
+    // An older Whombat sends no `approvalYes`: the everyday words.
+    expect(approvalAnswerWords({}, 'en')).toMatchObject({ yes: 'Yes, do it', no: 'No' });
   });
 
   it('makes an older Whombat’s “Not now” on an approval the quiet Remind me tomorrow, not an answer', () => {

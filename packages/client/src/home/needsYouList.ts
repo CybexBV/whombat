@@ -29,6 +29,7 @@ import {
 import {
   type ApprovalTonightView,
   approvalAskWords,
+  approvalFixWords,
   approvalPermissionText,
   approvalTonight,
 } from '@whombat/core/approvals';
@@ -217,11 +218,30 @@ const actionButton = (a: NeedsYouAction, look?: NeedsYouButton['look']): NeedsYo
 });
 
 /**
- * An approval's answers in the one order and words every place uses (core's `APPROVAL_ASK_WORDS`): Yes, now · Yes,
- * tonight · No where it offers a later time, Yes, do it · No where it doesn't, whatever an older Whombat called them.
+ * The words of an approval row's answers: core's everyday ones (Yes, now · Yes, tonight · Yes, do it · No), or a fix
+ * card's Fix it · Not now in their place.
  */
-function approvalAnswers(actions: readonly NeedsYouAction[], locale?: string | null): NeedsYouAction[] {
+export function approvalAnswerWords(
+  item: Pick<NeedsYouItem, 'approvalYes'>,
+  locale?: string | null,
+): { now: string; later: string; yes: string; no: string } {
   const W = approvalAskWords(locale);
+  if (item.approvalYes !== 'fix') return W;
+  const fix = approvalFixWords(locale);
+  return { ...W, now: fix.yes, yes: fix.yes, no: fix.no };
+}
+
+/**
+ * An approval's answers in the one order and words every place uses (core's `APPROVAL_ASK_WORDS`): Yes, now · Yes,
+ * tonight · No where it offers a later time, Yes, do it · No where it doesn't, whatever an older Whombat called them;
+ * a fix card's Fix it · Not now (`approvalYes`).
+ */
+function approvalAnswers(
+  item: Pick<NeedsYouItem, 'actions' | 'approvalYes'>,
+  locale?: string | null,
+): NeedsYouAction[] {
+  const { actions } = item;
+  const W = approvalAnswerWords(item, locale);
   const later = actions.some((a) => a.kind === 'approve_later');
   const rank = (a: NeedsYouAction) =>
     a.kind === 'approve' ? 0 : a.kind === 'approve_later' ? 1 : a.kind === 'decline' ? 2 : 3;
@@ -268,6 +288,7 @@ export function needsYouButtons(
     | 'replies'
     | 'state'
     | 'snoozedUntil'
+    | 'approvalYes'
   >,
   group: InboxGroup,
   words: Pick<AgentWords, 'name'>,
@@ -346,7 +367,7 @@ export function needsYouButtons(
     ];
   if (item.kind === 'question') return [...questionAnswers(item), snooze];
   if (isNeedsYouWaiting(item)) {
-    const own = item.kind === 'approval' ? approvalAnswers(item.actions, locale) : ownActions(item);
+    const own = item.kind === 'approval' ? approvalAnswers(item, locale) : ownActions(item);
     // An approval is reminded of only where its Whombat offers that (inbox.md IBX-04).
     const remind = item.kind !== 'approval' || item.actions.some((a) => a.kind === 'snooze');
     return [...own.map((a) => actionButton(a)), ...talk, ...(remind ? [snooze] : [])];

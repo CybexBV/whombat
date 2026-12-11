@@ -181,6 +181,23 @@ describe('a tracker automation’s tile', () => {
       'Report tracker',
     );
   });
+
+  it('waits for a problem found when it watches the tracker’s findings', () => {
+    const watch = AutomationDefinition.parse(
+      recipeDefinition({
+        when: { kind: 'tracker', connectionId: 'con_tracker', itemKinds: ['finding'] },
+        job: 'assess',
+        instructions: 'Look at it',
+        conversationId: 'cnv_chat',
+      }),
+    );
+    const row = automationListRow(automation({ definition: watch }), now, zone, names);
+    expect(row.tile.source).toBe('tracker');
+    expect(row.state.next).toContain('problem found');
+    expect(automationListRow(automation({ definition: made() }), now, zone, names).state.next).toContain(
+      'report',
+    );
+  });
 });
 
 describe('a mail-triggered automation', () => {
