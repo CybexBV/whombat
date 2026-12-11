@@ -262,6 +262,8 @@ export type RootStackParamList = {
   SettingsNotifications: undefined;
   SettingsLook: undefined;
   SettingsSecurity: { at?: 'passkeys' } | undefined;
+  /** The person's account (docs/decisions/multi-box.md): email, your passkey, Whombat Link, signing out. */
+  Account: undefined;
   /** Settings → People, the owner's (members-channels.md): invitations and members. */
   SettingsPeople: undefined;
   SettingsAi: undefined;
@@ -676,6 +678,7 @@ export const LINKING_SCREENS = {
   SettingsNotifications: 'settings/notifications',
   SettingsLook: 'settings/look',
   SettingsSecurity: 'settings/security',
+  Account: 'account',
   SettingsPeople: 'settings/people',
   SettingsAi: 'settings/ai',
   SettingsMay: 'settings/may',

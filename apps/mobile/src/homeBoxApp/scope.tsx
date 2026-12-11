@@ -24,6 +24,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { WhombatLive } from '../../modules/whombat-live';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
+import { notePhoneLastBox } from '../managed/lastBox';
 import { useAppNavigation } from '../navigation/hooks';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
@@ -59,6 +60,10 @@ export function connectHomeBox(
 /** The Home box's pages: its session, its cache and what the person may do there. */
 export function HomeBoxScope({ box, children }: { box: string; children: ReactNode }) {
   const device = useHomeDevice();
+  // A home of the person's opening is the box used last on this phone (never the demo world's made-up one).
+  useEffect(() => {
+    if (device && !device.demo) notePhoneLastBox({ kind: 'home', box });
+  }, [device, box]);
   const boxes = useHomeBoxes();
   const { rawLocale } = useI18n();
   const entry = boxes.entries.find((e) => e.box === box) ?? null;

@@ -40,10 +40,13 @@ import { HomeMigrateSettingsRows } from './migrateSettings';
 import { HomeNotifyPart } from './NotifyPart';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
+import { useKeepHomeName } from './useKeepHomeName';
 import { HomeVoicePart, homeVoiceShown } from './VoicePart';
+import { HomeYouPart } from './YouPart';
 
 export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const here = useHomeBoxScope();
+  useKeepHomeName(here);
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
@@ -98,6 +101,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       {here.powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
         <HomeRemoteHelpPart here={here} />
       ) : null}
+      <HomeYouPart />
       <Card label={w.about}>
         <Row first title={here.name} meta={version ? `${t('homeBoxApp.version')} ${version}` : null} />
         {fingerprint ? (

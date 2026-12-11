@@ -11,6 +11,7 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { matchSettingsPages, settingsListWords, settingsPageWords } from '@whombat/client';
+import { accountPageWords } from '@whombat/client/managed';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { PersonAvatar, WhombatAvatar } from '../avatars/Avatars';
@@ -20,6 +21,7 @@ import { useTheAgentHere } from '../data/useAgent';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
+import { usePhoneFrame } from '../managed/phoneFrame';
 import { dotColor } from '../managed/ui';
 import { useUpdateCheck } from '../managed/useAppUpdate';
 import { useAppNavigation } from '../navigation/hooks';
@@ -29,7 +31,7 @@ import { TextInput } from '../theme/TextInput';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { Screen } from '../ui/headers';
-import { Search, Settings as SettingsIcon, X } from '../ui/icons';
+import { Search, Settings as SettingsIcon, User, X } from '../ui/icons';
 import { KeyboardAvoidingView } from '../ui/keyboard';
 import { PLACE_SIDE, PlaceCard, PlaceRow, PlaceSection, PlaceState } from '../ui/place';
 import { SHELL_TARGET } from '../ui/places';
@@ -58,6 +60,9 @@ export function SettingsScreen() {
   const list = useSettingsList();
   const [switching, setSwitching] = useState(false);
   const signOut = useSignOut(managed ? () => managed.signOut() : null, rawLocale);
+  // Your passkey, Whombat Link and signing out: the person's, on the Account screen.
+  const account = usePhoneFrame()?.account ?? null;
+  const accountWords = accountPageWords(rawLocale).screen;
   const [query, setQuery] = useState('');
   const input = useRef<TextInput>(null);
 
@@ -261,6 +266,18 @@ export function SettingsScreen() {
             ones this phone joined. The demo world has nothing to sign out of or switch. */}
           {managed && !searching ? (
             <>
+              {account ? (
+                <PlaceCard>
+                  <PlaceRow
+                    first
+                    icon={User}
+                    title={accountWords.row}
+                    line={accountWords.rowMeta}
+                    label={accountWords.row}
+                    onPress={() => navigation.navigate('Account')}
+                  />
+                </PlaceCard>
+              ) : null}
               <Button
                 label={tClient('managed.appliances.signOut')}
                 variant="secondary"

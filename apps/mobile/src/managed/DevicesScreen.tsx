@@ -59,10 +59,12 @@ import { useManagedOrThrow } from './context';
 import { managedCopy, managedText } from './copy';
 import { NeedsNewerApp } from './NeedsNewerApp';
 import { PASSKEYS } from './passkeyEnv';
+import { usePhoneFrame } from './phoneFrame';
 import type { DevicesAt } from './thisWhombat';
 import { Card, Field, LinkRow, Note, Row } from './ui';
 import { useApplianceStatus } from './useApplianceStatus';
 import { myPersonalPasskeys, YourPasskeyCard, YourPasskeyRows } from './YourPasskey';
+import { YourPasskeyAccountRow } from './YourPasskeyAccountRow';
 
 /**
  * Opening at a section (`at`, AP-1247): the screen scrolls to it and follows it while what is above it loads
@@ -99,6 +101,7 @@ function useScrollToSection(at: DevicesAt | undefined) {
 
 export function DevicesScreen() {
   const { rawLocale } = useI18n();
+  const account = usePhoneFrame()?.account ?? null;
   const navigation = useAppNavigation();
   // Both addresses, Sign-in and security's and the older Devices', open this page with the same `at`.
   const route = useRoute<RouteProp<RootStackParamList, 'Devices' | 'SettingsSecurity'>>();
@@ -285,7 +288,14 @@ export function DevicesScreen() {
               Whombat you're in, does: there it is PASSKEYS on its own. */}
           {community || !owner ? (
             <View onLayout={place.section('passkeys')}>
-              <YourPasskeyCard />
+              {/* Signed in to an account, your passkey is on the Account screen; this Whombat keeps one row to it. */}
+              {account ? (
+                <Card>
+                  <YourPasskeyAccountRow first />
+                </Card>
+              ) : (
+                <YourPasskeyCard />
+              )}
             </View>
           ) : (
             <View onLayout={place.section('passkeys')}>
@@ -396,6 +406,7 @@ function PasskeysCard({
   const { rawLocale } = useI18n();
   const passkeyCopyHere = passkeyCopy(rawLocale);
   const { session, control, appliancePeerId, connection } = useManagedOrThrow();
+  const account = usePhoneFrame()?.account ?? null;
   const theme = useTheme();
   const tap = useBackupPasskeyTap();
   const touching = tap?.busy ?? false;
@@ -486,17 +497,18 @@ function PasskeysCard({
       )
     : [];
   // Shown where this phone can set it up, or where one of yours is linked here (Remove).
-  const yours =
-    list && (PASSKEYS || myPersonalPasskeys(list, me).length > 0) ? (
-      <YourPasskeyRows
-        list={list}
-        onChanged={() => {
-          load();
-          void tap?.refresh();
-          onChanged();
-        }}
-      />
-    ) : null;
+  const yours = account ? (
+    <YourPasskeyAccountRow first />
+  ) : list && (PASSKEYS || myPersonalPasskeys(list, me).length > 0) ? (
+    <YourPasskeyRows
+      list={list}
+      onChanged={() => {
+        load();
+        void tap?.refresh();
+        onChanged();
+      }}
+    />
+  ) : null;
   return (
     <Card label={t.section}>
       {error ? <Row first title={t.loadError} /> : null}
