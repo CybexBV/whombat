@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { decideApproval, requestApproval, undoDecision } from '../commands/approvals';
 import { recordChecks, reviewPr } from '../commands/prs';
 import { approvals, dispatches, events, messages, notifications, plans } from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
 import { toApproval } from '../read/work';
 import { IDS } from '../seed/test-world';
 import { simulateExecutors } from '../test/approvals';
@@ -205,5 +206,32 @@ describe('the agent asking and the person declining', () => {
     expect(notice?.text.match(/@Dusty/g)).toHaveLength(1);
     expect(notice?.text).not.toContain('@Mara');
     expect(notice?.mentions).toEqual([IDS.dusty]);
+  });
+});
+
+describe('support answering an ask the owner asked it to (root socket)', () => {
+  it('says yes as the owner through the pipeline, then refuses a second answer', async () => {
+    const asked = await t.commit(IDS.dusty, requestApproval, {
+      conversationId: IDS.billing,
+      action: {
+        type: 'deploy',
+        params: { environment: 'staging', service: 'billing-api', ref: 'feat/support-yes', sha: null },
+      },
+      whatHappens: ['Roll billing-api to staging'],
+      explainer: 'Dusty holds a staging key that only turns when a person approves.',
+      summary: '',
+      conditions: [],
+    });
+    if (asked.status !== 'ok') throw new Error('not asked');
+    const path = `/chat/approvals/${asked.result.approvalId}`;
+    expect((await rootAnswer(t.services, 'GET', path, {})).body).toMatchObject({ state: 'pending' });
+    const yes = await rootAnswer(t.services, 'POST', path, { decision: 'approve' });
+    expect(yes.status).toBe(200);
+    const decided = await approval(asked.result.approvalId);
+    expect(decided.state).not.toBe('pending');
+    expect(decided.decidedById).toBe(IDS.mara);
+    const again = await rootAnswer(t.services, 'POST', path, { decision: 'approve' });
+    expect(again.status).toBe(409);
+    expect((await rootAnswer(t.services, 'POST', path, { decision: 'later' })).status).toBe(400);
   });
 });
