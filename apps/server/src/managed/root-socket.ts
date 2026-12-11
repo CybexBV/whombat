@@ -74,7 +74,6 @@ import {
   AutomationKey,
   ConnectionId,
   ConversationId,
-  FINANCE_MAIL_TRIAL_FOLDERS_MAX,
   FinanceAdministrationCreateBody,
   FinanceAdministrationInput,
   FinanceMailSourceUpsertBody,
@@ -87,14 +86,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
-import {
-  catalogConnections,
-  financeAdministrations,
-  financeMailSources,
-  projects,
-  trackerCursors,
-  trackerItems,
-} from '../db/schema/index';
+import { catalogConnections, projects, trackerCursors, trackerItems } from '../db/schema/index';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -105,6 +97,13 @@ import { saveMailSource } from '../finance/mail/save-source';
 import { listMailSources } from '../finance/mail/sources';
 import { financeMailTrialsFor } from '../finance/mail/trial';
 import { receiptTyping } from '../finance/receipts/typing';
+import {
+  financeBurrowId,
+  financeBusinessForRoot,
+  listFinanceBusinessesForRoot,
+  mailTrialSettingsFromSources,
+  toRootFinanceBusiness,
+} from '../finance/root-reads';
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
 import { confirmStepLanded } from '../projects/landed';
@@ -172,44 +171,6 @@ const problem = (status: number, code: string, message: string): Answer => ({
   body: { error: { code, message } },
 });
 
-/** The one burrow that has Finance businesses, for a request that names none. */
-async function financeBurrow(services: Services): Promise<string> {
-  const rows = await services.db
-    .selectDistinct({ burrowId: financeAdministrations.burrowId })
-    .from(financeAdministrations)
-    .limit(2);
-  const [only, other] = rows;
-  if (!only) throw new ApiError('not_found', 'No burrow on this box has Finance businesses.');
-  if (other)
-    throw new ApiError('bad_request', 'Several burrows have Finance businesses: name one (burrowId).');
-  return only.burrowId;
-}
-
-/** A test run's settings from the saved mail folders that are on: the mailbox with the most, each with its businesses. */
-async function fromSources(services: Services, burrowId: string): Promise<FinanceMailTrialBody> {
-  const rows = await services.db
-    .select({
-      connectionId: financeMailSources.connectionId,
-      folderId: financeMailSources.folderId,
-      adminIds: financeMailSources.adminIds,
-    })
-    .from(financeMailSources)
-    .where(and(eq(financeMailSources.burrowId, burrowId), eq(financeMailSources.enabled, true)))
-    .orderBy(desc(financeMailSources.createdAt));
-  const byConnection = new Map<string, typeof rows>();
-  for (const r of rows) byConnection.set(r.connectionId, [...(byConnection.get(r.connectionId) ?? []), r]);
-  const [connectionId, folders] =
-    [...byConnection.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
-  if (!connectionId || !folders?.length)
-    throw new ApiError('not_found', 'This burrow has no saved mail folders.');
-  return FinanceMailTrialBody.parse({
-    connectionId,
-    folders: folders
-      .slice(0, FINANCE_MAIL_TRIAL_FOLDERS_MAX)
-      .map((f) => ({ folderId: f.folderId, administrationIds: f.adminIds })),
-  });
-}
-
 /** Answers one request; exported for tests, which call it without a socket. */
 export async function rootAnswer(
   services: Services,
@@ -233,7 +194,7 @@ export async function rootAnswer(
     return mailSourceAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'todo' && parts.length === 2) {
     const named = searchParams.get('burrowId');
-    return todoRootAnswer(services, method, searchParams, async () => named ?? financeBurrow(services));
+    return todoRootAnswer(services, method, searchParams, async () => named ?? financeBurrowId(services.db));
   }
   if (parts[0] === 'finance' && parts[1] === 'receipt-typing' && parts.length === 2)
     return method === 'GET'
@@ -246,7 +207,7 @@ export async function rootAnswer(
       services,
       method,
       parts.slice(2),
-      async () => named ?? financeBurrow(services),
+      async () => named ?? financeBurrowId(services.db),
       body,
     );
   }
@@ -273,10 +234,10 @@ export async function rootAnswer(
       burrowId = like.burrowId;
       settings = like.settings;
     } else {
-      burrowId = start.burrowId ?? (await financeBurrow(services));
+      burrowId = start.burrowId ?? (await financeBurrowId(services.db));
       settings =
         'sources' in start
-          ? await fromSources(services, burrowId)
+          ? await mailTrialSettingsFromSources(services.db, burrowId)
           : { connectionId: start.connectionId, folders: start.folders };
     }
     const trialId = await trials.start(burrowId, settings);
@@ -315,29 +276,15 @@ async function businessAnswer(
 ): Promise<Answer> {
   const [, , id, ...extra] = parts;
   if (extra.length > 0) return problem(404, 'not_found', 'No such path.');
-  const burrowId = await financeBurrow(services);
-  const rows = await services.db
-    .select()
-    .from(financeAdministrations)
-    .where(eq(financeAdministrations.burrowId, burrowId))
-    .orderBy(financeAdministrations.createdAt);
-  const shown = (r: (typeof rows)[number]) => ({
-    id: r.id,
-    name: r.name,
-    legalName: r.legalName,
-    registrationId: r.registrationId,
-    addresses: r.addresses,
-    matchByAddress: r.matchByAddress,
-    version: r.version,
-  });
-  if (!id && method === 'POST') return addBusiness(services, burrowId, body, shown);
+  const burrowId = await financeBurrowId(services.db);
+  if (!id && method === 'POST') return addBusiness(services, burrowId, body);
   if (!id)
     return method === 'GET'
-      ? ok({ businesses: rows.map(shown) })
+      ? ok({ businesses: await listFinanceBusinessesForRoot(services.db, burrowId) })
       : problem(405, 'method_not_allowed', 'GET or POST.');
-  const row = rows.find((r) => r.id === id);
+  const row = await financeBusinessForRoot(services.db, burrowId, id);
   if (!row) return problem(404, 'not_found', 'There is no such business.');
-  if (method === 'GET') return ok(shown(row));
+  if (method === 'GET') return ok(row);
   if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
   const parsed = BusinessBody.safeParse(body);
   if (!parsed.success)
@@ -354,16 +301,11 @@ async function businessAnswer(
     { administrationId: row.id, fields: Object.keys(parsed.data) },
     'root socket: changed how invoices find a business',
   );
-  return ok(shown(res.result.administration));
+  return ok(toRootFinanceBusiness(res.result.administration));
 }
 
 /** Adds a business as the owner, from the facts the business form sends. */
-async function addBusiness<R>(
-  services: Services,
-  burrowId: string,
-  body: unknown,
-  shown: (row: typeof financeAdministrations.$inferSelect) => R,
-): Promise<Answer> {
+async function addBusiness(services: Services, burrowId: string, body: unknown): Promise<Answer> {
   const parsed = FinanceAdministrationCreateBody.safeParse(body);
   if (!parsed.success)
     return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'That isn’t a business.');
@@ -375,7 +317,7 @@ async function addBusiness<R>(
   });
   if (res.status !== 'ok') return problem(409, res.status, 'The business wasn’t added.');
   services.log.info({ administrationId: res.result.id }, 'root socket: added a business as the owner');
-  return ok(shown(res.result));
+  return ok(toRootFinanceBusiness(res.result));
 }
 
 /** The mail sources' paths (see the header). */
@@ -386,7 +328,7 @@ async function mailSourceAnswer(
   body: unknown,
 ): Promise<Answer> {
   if (parts.length > 2) return problem(404, 'not_found', 'No such path.');
-  const burrowId = await financeBurrow(services);
+  const burrowId = await financeBurrowId(services.db);
   if (method === 'GET') return ok({ sources: await listMailSources(services.db, burrowId) });
   if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
   const parsed = MailSourceBody.safeParse(body);

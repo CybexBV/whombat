@@ -17,6 +17,7 @@ import {
   helpdeskItems,
   messages,
 } from '../db/schema/index';
+import { consumeHelpdeskItemContent } from '../helpdesk-triggers/items';
 import { HelpdeskTriggers, helpdeskTriggersFor } from '../helpdesk-triggers/service';
 import { callTool, mcpToolList } from '../mcp/server';
 import { buildDispatchContext } from '../runtime/context';
@@ -447,6 +448,64 @@ describe('help desk automations', () => {
       expect(run.steps[0]?.error).toContain(
         'help desk automation can’t give the agent a repository checkout',
       );
+    } finally {
+      await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+      await pass();
+    }
+  });
+
+  it('clears consumed ticket excerpt even with no matching run and rolls back with its transaction', async () => {
+    const autoId = await w.publish(
+      {
+        ...definition([draftReply]),
+        limits: { runTimeoutMinutes: 60, maxConcurrentRuns: 2, maxRunsPerDay: 1 },
+      },
+      { name: 'Daily cap helpdesk test' },
+    );
+    try {
+      await pass();
+      // First ticket starts the one allowed run for the day.
+      w.advance(5_000);
+      desk.open(++ticket, w.now(), { subject: 'First', description: 'First body' });
+      await pass();
+      expect(await runsOf(autoId)).toHaveLength(1);
+
+      // Second ticket mirrors its excerpt, then the cursor consumes it with NO new run due to the daily cap.
+      w.advance(60_000);
+      const secondId = ++ticket;
+      desk.open(secondId, w.now(), { subject: 'Second', description: 'SECRET_HELPDESK_EXCERPT' });
+      await poller.tick();
+      await poller.idle();
+      const loadSecond = async () =>
+        (
+          await w.services.db
+            .select()
+            .from(helpdeskItems)
+            .where(eq(helpdeskItems.ticketId, String(secondId)))
+        )[0];
+      const mirrored = await loadSecond();
+      expect(mirrored?.excerpt).toContain('SECRET_HELPDESK_EXCERPT');
+
+      // Rolling back a transaction calling consumeHelpdeskItemContent leaves the excerpt intact.
+      await expect(
+        w.services.db.transaction(async (tx) => {
+          await consumeHelpdeskItemContent(tx, w.burrowId, [mirrored?.id as string]);
+          throw new Error('rollback check');
+        }),
+      ).rejects.toThrow('rollback check');
+      expect((await loadSecond())?.excerpt).toContain('SECRET_HELPDESK_EXCERPT');
+
+      // Wrong burrow or empty list leaves the row untouched.
+      await w.services.db.transaction(async (tx) => {
+        await consumeHelpdeskItemContent(tx, 'bur_other', [mirrored?.id as string]);
+        await consumeHelpdeskItemContent(tx, w.burrowId, []);
+      });
+      expect((await loadSecond())?.excerpt).toContain('SECRET_HELPDESK_EXCERPT');
+
+      // Trigger scan consumes the event with no matching run and clears the excerpt in the cursor transaction.
+      await w.settle();
+      expect(await runsOf(autoId)).toHaveLength(1);
+      expect((await loadSecond())?.excerpt).toBe('');
     } finally {
       await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
       await pass();

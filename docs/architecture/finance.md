@@ -36,10 +36,13 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
 - The server: `apps/server/src/finance/`. It holds:
-  - `module.ts`: the switch, the owner checks, the owner's own turn, the owner's card, `financeRoute`,
-    `financeCommand` and `financeError`;
+  - `module.ts`: the switch (`financeEnabled`, `financeExisted`, `financeWasHere`), the owner checks, the owner's own
+    turn, the owner's card, `financeRoute`, `financeCommand` and `financeError`;
   - `reads.ts`: the reads the routes and the assistant's tools share (dossiers, a document's text, bank lines,
     accounts, months, the ledger, open items);
+  - `root-reads.ts`: the Finance reads and row projections used by the runtime's root socket (`financeBurrowId`,
+    `listFinanceBusinessesForRoot`, `financeBusinessForRoot`, `mailTrialSettingsFromSources`), keeping all `finance_*`
+    table queries inside Finance;
   - `roles.ts`: masking account roles a caller's session minor or this runtime doesn't know, and keeping them on saves;
   - `assistant/`: the assistant's tools (`tools.ts`), the words of the owner's cards (`cards.ts`) and its help with To
     do (`money.ts`, `digest.ts`, `answers.ts`, `add-document.ts`);
@@ -1136,7 +1139,8 @@ it answers again. Finance's log line for a file it couldn't fetch carries the pr
 and for a rate limit Google's own reason, the quota that ran out and its retry time, never its message. Nothing is written: no document, supplier, dossier, message record or event; only
 counts are logged. A run is kept in memory for 30 minutes after it ends (at most 3 per box; a restart forgets them),
 stops by itself after 10 minutes, and lists at most 200 documents (`more` counts the rest). Beside its view a run keeps
-its settings and where each listed file came from, for root on the box: the root socket (`managed/root-socket.ts`)
+its settings and where each listed file came from, for root on the box: the root socket (`managed/root-socket.ts`,
+reading Finance through `finance/root-reads.ts`, `finance/todo-root.ts` and `finance/bank-link/pilot.ts`)
 lists the runs, starts one the same way as another, as the newest or with the saved folders, and reads one file of a
 run again from the mailbox, answering everything Finance reads from it (fields, evidence, pages, the rows the field
 reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked. It also lists

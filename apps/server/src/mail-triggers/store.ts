@@ -2,7 +2,7 @@
  * Reading mail connections, listened mail triggers and mirrored mail items for automations.
  */
 import type { AutomationDefinition, ConnectorProvider, MailTrigger } from '@whombat/core';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import { normalizeRfcMessageId } from '../connectors/types';
 import type { Db, Tx } from '../db/client';
 import {
@@ -193,4 +193,29 @@ export function consumedMailText() {
       and e.seq <= c.seq
       and e.payload->>'rowId' = ${mailTriggerItems.id}
   )`;
+}
+
+/**
+ * Clears cached email text (`body`, `snippet`) for mirrored mail items whose signed `mail.received` events were
+ * consumed by the automation cursor. Runs inside the caller's transaction so clearing commits or rolls back atomically
+ * with the cursor, even when no run started. No-ops without touching the database when `rowIds` is empty.
+ */
+export async function consumeMailTriggerContent(
+  tx: Tx,
+  burrowId: string,
+  rowIds: readonly string[],
+): Promise<void> {
+  if (!rowIds.length) return;
+  await tx
+    .update(mailTriggerItems)
+    .set({ body: '', snippet: '' })
+    .where(and(eq(mailTriggerItems.burrowId, burrowId), inArray(mailTriggerItems.id, [...rowIds])));
+}
+
+/**
+ * SQL predicate that holds while an attachment id is still referenced by a retained `mail_trigger_items` dedup row.
+ * Callers sweeping unsent attachments compose it directly into their delete query without extra database calls.
+ */
+export function mailTriggerRetainsAttachment(attachmentId: SQLWrapper): SQL {
+  return sql`exists (select 1 from ${mailTriggerItems} where ${attachmentId} = any(${mailTriggerItems.attachmentIds}))`;
 }
