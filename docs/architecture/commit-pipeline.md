@@ -91,7 +91,8 @@ answer is lost retain the redacted-result behavior.
 ## Approvals (`@whombat/core/approvals`, `apps/server/src/approvals/`)
 
 - Conditions are evaluated from live state: checks on the head commit, the pull request's review, the person's
-  decision. The person decides every approval, in the room it was asked in.
+  decision. The person decides every approval, in the room it was asked in; the agent that asked can only take its own
+  back while it waits.
 - “Approve in advance” sets `approved`; the executor runs the action once all conditions hold. Undo returns it to
   `pending` until it has executed.
 - Executors are a registry by action type (merge a pull request as the person, let exactly one push through, run a
@@ -109,6 +110,10 @@ answer is lost retain the redacted-result behavior.
   carries where the call goes and as whom when it was asked (`connections/call-target.ts`: the connection's base
   address, settings, sign-in, sealed secrets and credential version), so the yes is bound to it; the call is sent only
   while the connection row the request is made with still has it, and otherwise nothing is sent and the agent hears why.
+- The agent that asked takes back its own waiting asks (`withdraw_approval` → `withdraw_approvals`, no key): each is
+  declined with the agent as decider and signed as `approval.withdrawn`, so the card, Inbox, live activity and plan
+  steps follow as for any no, without a notice in the thread or a wake. `decidedById === requesterId` marks it
+  (`takenBack` in core): every surface says “taken back”, and it can't be undone.
 - Approvals retain their asking dispatch and run. A yes wakes the agent that asked in the card's thread with the
   approval in its context; a decline tells it too. A live run continues in run mode; a pause or take over holds the
   continuation. Approval changes advance linked activity revisions and publish their derived state to open feeds.

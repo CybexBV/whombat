@@ -1,8 +1,11 @@
-/** Approvals: approve in advance, undo, execute when conditions are met, decline with notice. */
-import { ApprovalResponse, approvalPhase, approvalView } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+/**
+ * Approvals: approve in advance, undo, execute when conditions are met, decline with notice, the agent taking its own
+ * asks back.
+ */
+import { ApprovalResponse, approvalPhase, approvalView, takenBack } from '@whombat/core';
+import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { decideApproval, requestApproval, undoDecision } from '../commands/approvals';
+import { decideApproval, requestApproval, undoDecision, withdrawApprovals } from '../commands/approvals';
 import { recordChecks, reviewPr } from '../commands/prs';
 import { approvals, dispatches, events, messages, notifications, plans } from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
@@ -233,5 +236,85 @@ describe('support answering an ask the owner asked it to (root socket)', () => {
     const again = await rootAnswer(t.services, 'POST', path, { decision: 'approve' });
     expect(again.status).toBe(409);
     expect((await rootAnswer(t.services, 'POST', path, { decision: 'later' })).status).toBe(400);
+  });
+});
+
+describe('the agent taking back its own asks', () => {
+  const db = () => t.services.db;
+
+  async function ask(ref: string) {
+    const asked = await t.commit(IDS.dusty, requestApproval, {
+      conversationId: IDS.billing,
+      action: { type: 'deploy', params: { environment: 'staging', service: 'billing-api', ref, sha: null } },
+      whatHappens: ['Roll billing-api to staging'],
+      explainer: 'Dusty holds a staging key that only turns when a person approves.',
+      summary: '',
+      conditions: [],
+    });
+    if (asked.status !== 'ok') throw new Error('not asked');
+    return approval(asked.result.approvalId);
+  }
+
+  it('takes back both, as declined by itself, without a notice or a wake', async () => {
+    const first = await ask('feat/take-back-1');
+    const second = await ask('feat/take-back-2');
+    const turnsBefore = (await db().select({ id: dispatches.id }).from(dispatches)).length;
+    const res = await t.commit(IDS.dusty, withdrawApprovals, {
+      numbers: [first.number, second.number],
+      reason: 'Not needed after all.',
+    });
+    expect(res).toMatchObject({
+      status: 'ok',
+      result: { withdrawn: [first.number, second.number], refused: [] },
+    });
+    for (const asked of [first, second]) {
+      const now = await approval(asked.id);
+      expect(now).toMatchObject({ state: 'declined', decidedById: IDS.dusty });
+      expect(takenBack(now)).toBe(true);
+      // Nothing posted under the card: the agent did it itself.
+      const under = await db()
+        .select({ id: messages.id })
+        .from(messages)
+        .where(eq(messages.threadRootId, asked.messageId ?? ''));
+      expect(under).toEqual([]);
+    }
+    const signed = await db()
+      .select()
+      .from(events)
+      .where(and(eq(events.type, 'approval.withdrawn'), inArray(events.approvalId, [first.id, second.id])));
+    expect(signed.map((e) => [e.actorId, e.kind])).toEqual([
+      [IDS.dusty, 'Asks'],
+      [IDS.dusty, 'Asks'],
+    ]);
+    expect(signed[0]?.payload).toMatchObject({ note: 'Not needed after all.' });
+    expect((await db().select({ id: dispatches.id }).from(dispatches)).length).toBe(turnsBefore);
+    // Nothing to undo: a yes then would run what nobody wants any more.
+    await expect(t.commit(IDS.mara, undoDecision, { number: first.number })).rejects.toMatchObject({
+      code: 'conflict',
+    });
+  });
+
+  it('refuses one that isn’t its own, one answered already and one that doesn’t exist, and takes back the rest', async () => {
+    const mine = await ask('feat/take-back-3');
+    const theirs = await ask('feat/take-back-4');
+    await db().update(approvals).set({ requesterId: IDS.mara }).where(eq(approvals.id, theirs.id));
+    const answered = await ask('feat/take-back-5');
+    await t.commit(IDS.mara, decideApproval, { number: answered.number, decision: 'decline' });
+    const res = await t.commit(IDS.dusty, withdrawApprovals, {
+      numbers: [mine.number, theirs.number, answered.number, 99_999],
+    });
+    if (res.status !== 'ok') throw new Error(`withdraw: ${res.status}`);
+    expect(res.result.withdrawn).toEqual([mine.number]);
+    expect(res.result.refused.map((r) => r.number)).toEqual([theirs.number, answered.number, 99_999]);
+    for (const r of res.result.refused) expect(r.why.length).toBeGreaterThan(0);
+    expect((await approval(theirs.id)).state).toBe('pending');
+    expect((await approval(answered.id)).decidedById).toBe(IDS.mara);
+  });
+
+  it('is the agent’s alone', async () => {
+    const asked = await ask('feat/take-back-6');
+    await expect(t.commit(IDS.mara, withdrawApprovals, { numbers: [asked.number] })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
   });
 });

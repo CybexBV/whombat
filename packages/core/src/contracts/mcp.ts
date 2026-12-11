@@ -323,6 +323,9 @@ export const CanvasEdit = z.discriminatedUnion('op', [
 ]);
 export type CanvasEdit = z.infer<typeof CanvasEdit>;
 
+/** How many asks `withdraw_approval` takes back in one call: enough for a burst of cards, short enough to read back. */
+export const WITHDRAW_APPROVALS_MAX = 50;
+
 export const ApprovalConditionInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('checks_pass'), prNumber: z.number().int().positive().optional() }),
   z.object({
@@ -577,6 +580,26 @@ export const MCP_TOOLS = {
       messageId: MessageId,
     }),
     requiredKey: 'by_input',
+    readOnly: false,
+  }),
+  withdraw_approval: tool({
+    name: 'withdraw_approval',
+    title: 'Take back your asks',
+    description:
+      'Take back approval requests you made that still wait for a person, by their numbers, when you no longer need them: each card then says you took it back, and nothing runs. Never ask the person to decline them for you. Only your own waiting asks; any other number comes back with why, and the rest still go.',
+    input: z.object({
+      numbers: z
+        .array(z.number().int().positive())
+        .min(1)
+        .max(WITHDRAW_APPROVALS_MAX)
+        .describe('The approval numbers (the # on each card)'),
+      reason: z.string().max(300).optional().describe('Why, in a few plain words: kept in the log'),
+    }),
+    output: commitOutcome({
+      withdrawn: z.array(z.number().int().positive()),
+      refused: z.array(z.object({ number: z.number().int().positive(), why: z.string() })),
+    }),
+    requiredKey: null,
     readOnly: false,
   }),
   perform_action: tool({

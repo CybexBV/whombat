@@ -42,7 +42,7 @@ import {
 } from '../commands/agent-runs';
 import { setAgentStatus } from '../commands/agent-status';
 import { agentSearch, deliverAnswer, openPr, performAction, postCard } from '../commands/agent-tools';
-import { requestApproval } from '../commands/approvals';
+import { NO_SUCH_ASK, requestApproval, withdrawApprovals } from '../commands/approvals';
 import { createCanvas } from '../commands/content';
 import { sendMessage } from '../commands/messages';
 import { createPlan, createPlanCanvas, updatePlanByAgent } from '../commands/plans';
@@ -98,7 +98,7 @@ import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import { messagePage, threadView } from '../read/views';
-import { loadPlan } from '../read/work';
+import { approvalByNumber, loadPlan } from '../read/work';
 import { canvasDetail, readableCanvas } from '../read/work-views';
 import { checkoutBlocker, startRunRefusalText } from '../runtime/checkout-access';
 import { completionEvidence } from '../runtime/completion-evidence';
@@ -631,6 +631,24 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       approvalId: r.approvalId,
       number: r.number,
       messageId: r.messageId,
+    }));
+  },
+
+  // The agent takes back its own waiting asks. One in a channel the member who asked for this turn doesn't see reads as
+  // no such ask, as everything there does in their turn.
+  withdraw_approval: async (ctx, input) => {
+    const hidden = await hiddenFromAsker(ctx);
+    const unseen: { number: number; why: string }[] = [];
+    const numbers: number[] = [];
+    for (const number of new Set(input.numbers)) {
+      const row = hidden.length ? await approvalByNumber(ctx.services.db, ctx.burrowId, number) : undefined;
+      if (row && hidden.includes(row.conversationId)) unseen.push({ number, why: NO_SUCH_ASK });
+      else numbers.push(number);
+    }
+    if (!numbers.length) return { status: 'ok', withdrawn: [], refused: unseen };
+    return run(ctx, withdrawApprovals, { numbers, reason: input.reason }, (r) => ({
+      withdrawn: r.withdrawn,
+      refused: [...r.refused, ...unseen],
     }));
   },
 

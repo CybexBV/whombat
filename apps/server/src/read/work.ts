@@ -278,7 +278,12 @@ export async function approvalByNumber(
   return row;
 }
 
-const DECISION_EVENT_TYPES = ['approval.approved', 'approval.declined', 'approval.undone'];
+const DECISION_EVENT_TYPES = [
+  'approval.approved',
+  'approval.declined',
+  'approval.undone',
+  'approval.withdrawn',
+];
 
 /** The signed event of the approval's *last decision* (approve/decline/undo) — `null` before any decision.
  * Distinct from `Approval.eventId` (the `Asks` event that *created* the approval, always non-null once

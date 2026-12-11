@@ -71,6 +71,7 @@ export const EVENT_TYPES = {
   'approval.approved': 'Asks',
   'approval.declined': 'Asks',
   'approval.undone': 'Asks',
+  'approval.withdrawn': 'Asks',
   'approval.executed': 'Asks',
   'approval.failed': 'Asks',
   'action.blocked': 'Blocked',
