@@ -156,6 +156,36 @@ describe('tracker reports', () => {
   });
 });
 
+describe('a problem the tracker found', () => {
+  it('run #52 shows the finding, nothing to send, and its card asks Fix it or Not now', async () => {
+    const user = userEvent.setup();
+    const { fetch, calls } = recordingWorld({ automations: true });
+    renderApp('/automation-runs/52', mockedServices(fetch));
+    expect(
+      await screen.findByRole('heading', { name: '#8 · Rollouts to Lab B keep timing out' }),
+    ).toBeTruthy();
+    expect(document.querySelector('[data-tracker-finding]')).toBeTruthy();
+    expect(screen.getByText('Acme Desk · HollowMere College · Production')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Finding, Warning, Open' })).toBeTruthy();
+    expect(screen.getByText('SOURCE')).toBeTruthy();
+    expect(screen.getByText('23 times')).toBeTruthy();
+    // No reporter, no conversation, nothing to send.
+    expect(screen.queryByText('REPORTER')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reply to the reporter…' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Review request #34' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Fix it' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: /tonight/i })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Not now' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === `${B}/approvals/34/decide`)?.body).toMatchObject({
+        decision: 'decline',
+      }),
+    );
+  });
+});
+
 describe('what the agent suggests (AP-1050…AP-1056)', () => {
   it('run #48: the agent suggests a change, a person decides, and the card waits', async () => {
     const user = userEvent.setup();

@@ -517,6 +517,11 @@
   margin-top: 4px;
 }
 
+/* A warning finding's tag: the status words' readable warn on the tag's fill. */
+.findingWarn {
+  color: var(--warn-text);
+}
+
 .reportTitle {
   margin: 0;
   font-size: 15px;

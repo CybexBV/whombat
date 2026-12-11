@@ -3,6 +3,7 @@ import type { CommitResult } from '@whombat/client';
 import {
   automationRunLabel,
   automationTrackerWords,
+  automationWatchesFindings,
   problemText,
   trackerReplyOutcome,
   trackerWriteOutcome,
@@ -451,7 +452,13 @@ export function AutomationRunScreen({ burrow, number }: AutomationRunScreenProps
         ) : null}
 
         {fromTrackerItem(run) && (
-          <TrackerItemSection burrow={burrow} runId={run.id} timeZone={viewer.timeZone} words={words} />
+          <TrackerItemSection
+            burrow={burrow}
+            runId={run.id}
+            timeZone={viewer.timeZone}
+            words={words}
+            finding={automationWatchesFindings(automation)}
+          />
         )}
 
         <section className={styles.section} aria-labelledby="run-steps">

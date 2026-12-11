@@ -28,6 +28,7 @@ import {
   useUndoChange,
 } from '@whombat/client/react';
 import type { ChangeEntry, HomeOverview, HomeRef, LookResearch } from '@whombat/core';
+import { approvalFixWords } from '@whombat/core/approvals';
 import { api } from '@whombat/core/contracts';
 import { formatClock } from '@whombat/core/text';
 import { useCallback, useState } from 'react';
@@ -98,12 +99,14 @@ export function useNeedsYouActions(burrow: string, timeZone: string) {
           }
           leave(ref);
           void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview') });
+          // A fix card's answers say what they did in its own words.
+          const fix = intent.type !== 'approveLater' && intent.fix ? approvalFixWords(uiLocale) : null;
           toast.show(
             intent.type === 'approveLater'
               ? liveT('actionText.home.approvedAt', { time: formatClock(intent.executeAt, timeZone) })
               : intent.type === 'decline'
-                ? liveT('automations.outcome.declined')
-                : liveT('actionText.home.approvedNow'),
+                ? (fix?.notNow ?? liveT('automations.outcome.declined'))
+                : (fix?.fixing ?? liveT('actionText.home.approvedNow')),
           );
           return;
         }

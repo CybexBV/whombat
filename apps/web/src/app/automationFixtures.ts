@@ -70,6 +70,7 @@ import {
   type FeatureRequestView,
   FINISHED_RUN_STATUSES,
   featureValueText,
+  isFindingWhen,
   type JsonObject,
   type Message,
   type MessageCard,
@@ -96,9 +97,11 @@ import {
   ANSWER_14,
   ANSWER_15,
   ANSWER_17,
+  ANSWER_FINDING_8,
   ASSESSMENT_14,
   ASSESSMENT_15,
   ASSESSMENT_17,
+  ASSESSMENT_FINDING_8,
   FEATURE_REQUEST_IDS,
   featureRequestViews,
   REPLY_17,
@@ -106,6 +109,7 @@ import {
   sampleReport,
   TRACKER_CONNECTIONS,
   TRACKER_DEV,
+  TRACKER_PROD,
   TRACKER_SAMPLES,
   TRACKER_WORDS,
   trackerConnectionLabel,
@@ -306,6 +310,26 @@ const TRACKER_RECIPE: AutomationRecipeInput = {
   replyToCustomer: true,
 };
 const TRACKER_NAME = 'Assess new reports in Acme Desk dev';
+
+/**
+ * Watches the problems Acme Desk finds by itself in the organizations that allow it, and in Acme Desk itself: Banjo
+ * looks into each, and a problem in the software waits for a person's Fix it before it is fixed in whombat/web.
+ */
+const WATCH_WHEN = {
+  kind: 'tracker' as const,
+  connectionId: TRACKER_PROD,
+  itemKinds: ['finding' as const],
+  words: TRACKER_WORDS,
+};
+const WATCH_RECIPE: AutomationRecipeInput = {
+  when: WATCH_WHEN,
+  job: 'assess',
+  instructions: recipeInstructions('assess', WATCH_WHEN),
+  conversationId: CHAT,
+  repo: 'whombat/web',
+  fix: { mode: 'ask' },
+};
+const WATCH_NAME = 'Watch Acme Desk organizations';
 
 /**
  * Assess whombat/docs's new issues and fix them once a person says yes, made before 0.71 (AP-1056): the chain took up
@@ -542,6 +566,7 @@ const ANSWER_214 =
 /** The fixing recipes' definitions, as the server keeps them. */
 const FIX_DEF = recipeDef(FIX_WEB);
 const TRACKER_DEF = recipeDef(TRACKER_RECIPE);
+const WATCH_DEF = recipeDef(WATCH_RECIPE);
 
 /**
  * A recipe's request for a person's yes, as the server words it (0.71, AR-52): the approve step's title and paragraphs
@@ -651,11 +676,35 @@ const TRACKER_APPROVAL = recipeApproval({
   createdAt: at('11:05'),
 });
 
+/** Run #52's: a problem Acme Desk found that Banjo can fix, on a card that asks Fix it or Not now. */
+const FINDING_APPROVAL: Approval = {
+  ...recipeApproval({
+    id: 'apr_finding-8',
+    number: 34,
+    definition: WATCH_DEF,
+    automationId: 'aut_watch-acme',
+    automationName: WATCH_NAME,
+    run: 52,
+    trigger: {
+      number: 8,
+      // i18n-ignore: demo data, the tracker's own English title for the finding
+      title: 'Rollouts to Lab B keep timing out',
+      connection: 'Acme Desk',
+      ref: 'finding-8',
+    },
+    assessment: ASSESSMENT_FINDING_8 as JsonObject,
+    createdAt: at('11:08'),
+  }),
+  yes: 'fix',
+};
+
 /** Run #44's thread in Chat (AP-997): the automation asks the agent, it answers, the automation asks a person. */
 const FIX_ROOT = 'msg_auto-fix-212';
 /** Runs #48's and #49's threads in Chat (AP-1056). */
 const SUGGEST_ROOT = 'msg_auto-fix-214';
 const TRACKER_ROOT = 'msg_auto-tracker-17';
+/** Run #52's thread in Chat: the finding Banjo looked into, and its Fix it card. */
+const FINDING_ROOT = 'msg_auto-finding-8';
 
 function threadMessage(
   id: string,
@@ -1070,6 +1119,15 @@ export function createAutomationFixtures(
       recentRuns: history(runSummary(49, 'waiting', at('11:00'), 'approval'), ['succeeded', 'succeeded']),
     }),
   );
+  // Watching Acme Desk's findings: run #52 waits for Fix it.
+  const watchDef = WATCH_DEF;
+  add(
+    makeAutomation('aut_watch-acme', WATCH_NAME, watchDef, {
+      grants: [{ keyId: 'pr.open', tier: 'can', repos: ['whombat/web'] }],
+      lastRun: runSummary(52, 'waiting', at('11:06'), 'approval'),
+      recentRuns: history(runSummary(52, 'waiting', at('11:06'), 'approval'), ['succeeded']),
+    }),
+  );
   // Made before 0.71 (AP-1056): its page offers “Update”.
   const docsDef = before071(recipeDef(FIX_DOCS));
   add(
@@ -1230,7 +1288,10 @@ export function createAutomationFixtures(
   ): JsonObject => {
     const fresh = { trusted: true, assigned: facts.assigned ?? false, linkedPr: false };
     const scope = {
-      trigger: { item: recipe.when.kind === 'tracker' ? 'report' : 'issue', ...fresh },
+      trigger: {
+        item: recipe.when.kind === 'tracker' ? (isFindingWhen(recipe.when) ? 'finding' : 'report') : 'issue',
+        ...fresh,
+      },
       steps: { ask: { assessment } },
       run: { test: false, today: { fix: facts.fixesToday ?? 0 } },
     };
@@ -1375,6 +1436,70 @@ export function createAutomationFixtures(
         },
       },
     ),
+  ];
+  // Finding #8: Banjo found a bug in Acme Desk, and the card waits for Mara's Fix it.
+  const finding8 = trackerItems.get('arn_52') as TrackerItemView;
+  const watchRuns: AutomationRun[] = [
+    run({
+      number: 52,
+      automationId: 'aut_watch-acme',
+      automationName: WATCH_NAME,
+      conversationId: CHAT,
+      status: 'waiting',
+      trigger: {
+        kind: 'tracker',
+        summary: `Finding #${finding8.number} in ${finding8.connection} for ${finding8.organization}: “${finding8.title}”`,
+        actorId: null,
+        eventId: null,
+        messageId: null,
+        scheduledFor: null,
+      },
+      createdAt: at('11:06'),
+      startedAt: at('11:06'),
+      finishedAt: null,
+      tokens: 8_940,
+      threadRootId: FINDING_ROOT,
+      steps: watchDef.steps.map((s, index) =>
+        step({
+          stepId: s.id,
+          kind: s.kind,
+          name: s.name ?? stepKindLabel(s.kind),
+          index,
+          state: 'pending',
+          ...(s.id === 'ask'
+            ? {
+                state: 'succeeded',
+                startedAt: at('11:06'),
+                finishedAt: at('11:08'),
+                inputSummary: asked(ASSISTANT_NAME),
+                output: { text: ANSWER_FINDING_8, agentId: AGENT_ID, assessment: ASSESSMENT_FINDING_8 },
+              }
+            : s.id === 'worth_fixing' && s.kind === 'condition'
+              ? {
+                  state: 'succeeded',
+                  finishedAt: at('11:08'),
+                  inputSummary: stepInput(s.if),
+                  output: checked(
+                    'worth_fixing',
+                    true,
+                    ASSESSMENT_FINDING_8 as JsonObject,
+                    {},
+                    watchDef.recipe as AutomationRecipe,
+                  ),
+                }
+              : s.id === 'approve'
+                ? {
+                    state: 'waiting',
+                    startedAt: at('11:08'),
+                    inputSummary: `Asked a person to approve (request #${FINDING_APPROVAL.number})`,
+                    output: { title: FINDING_APPROVAL.title },
+                    approvalId: FINDING_APPROVAL.id,
+                    approvalNumber: FINDING_APPROVAL.number,
+                  }
+                : {}),
+        }),
+      ),
+    }),
   ];
   const fixRuns: AutomationRun[] = [
     // Fixed on its own and reviewed; now it waits for the pull request's checks before it merges (AP-1047).
@@ -1751,6 +1876,17 @@ export function createAutomationFixtures(
       answerAt: at('11:04'),
       branch: 'feat/tracker-17',
     },
+    {
+      approval: FINDING_APPROVAL,
+      run: 52,
+      root: FINDING_ROOT,
+      principal: 'prn_auto-watch-acme',
+      rootText: `@${ASSISTANT_NAME} Look into this: finding #8 in Acme Desk, “Rollouts to Lab B keep timing out”.`,
+      rootAt: at('11:06'),
+      answer: ANSWER_FINDING_8,
+      answerAt: at('11:08'),
+      branch: 'feat/finding-8',
+    },
   ];
   /** A person decided a request: the approval, and its run going on to the fix or change, or stopping. */
   const decide = (a: Asking, decision: 'approve' | 'decline'): Response => {
@@ -1832,6 +1968,7 @@ export function createAutomationFixtures(
     porchRun(51, '11:05', { kind: 'noop', already: 'on' }),
     porchRun(50, '10:52', { kind: 'done', result: null }),
     ...suggestionRuns,
+    ...watchRuns,
     ...trackerRuns,
     ...fixRuns,
     run({
@@ -2488,7 +2625,7 @@ export function createAutomationFixtures(
       const missing = () => refuse('No such automation.', 404, 'not_found');
       const body = async <T>() =>
         req.method === 'GET' || req.method === 'DELETE' ? ({} as T) : ((await req.json()) as T);
-      // Requests #31, #32 and #33 are the automations' (AP-995, AP-1056); every other approval is the shared world's.
+      // Requests #31 to #34 are the automations'; every other approval is the shared world's.
       const request = asking.find((a) => a.approval.number === Number(ep.params.number));
       const thread = asking.find((a) => a.root === ep.params.messageId);
       const planThreadRoot = Object.values(PLAN_THREADS).find((r) => r === ep.params.messageId);
@@ -2518,8 +2655,9 @@ export function createAutomationFixtures(
           return json({ connections: TRACKER_CONNECTIONS, count: TRACKER_CONNECTIONS.length });
         case 'tracker.item': {
           const report = trackerItems.get(String(ep.params.runId));
+          // A finding has no customer: nothing to reply to or set.
           return report
-            ? json({ report, can: { update: true } })
+            ? json({ report, can: { update: report.type !== 'finding' } })
             : refuse('This run didn’t start from a tracker’s report.', 404, 'not_found');
         }
         case 'tracker.update':

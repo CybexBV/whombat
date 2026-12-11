@@ -17,6 +17,7 @@ import {
   TrackerUpdateStatus,
   type TrackerWords,
   trackerAssessmentLabels,
+  trackerFindingLabel,
   trackerPriorityLabels,
   trackerStatusLabel,
 } from '@whombat/core';
@@ -84,7 +85,9 @@ export function reportTags(
   const label = (labels: Readonly<Record<string, string>>, value: string) =>
     labels[value] ?? environmentLabel(value);
   return [
-    liveT(r.type === 'bug' ? 'actionText.tracker.bug' : 'actionText.tracker.feature'),
+    r.type === 'finding'
+      ? trackerFindingLabel(currentLocale())
+      : liveT(r.type === 'bug' ? 'actionText.tracker.bug' : 'actionText.tracker.feature'),
     trackerStatusLabel(r.status),
     ...(r.priority
       ? [liveT('actionText.tracker.priority', { priority: label(TRACKER_PRIORITY_LABELS, r.priority) })]
