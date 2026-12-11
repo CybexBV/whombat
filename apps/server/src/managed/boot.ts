@@ -9,7 +9,6 @@
 import { readFileSync } from 'node:fs';
 import { HOSTED_APP_ORIGIN } from '@whombat/protocol/session';
 import { z } from 'zod';
-import { recordRuntimeRelease } from '../automations/release-gate';
 import { startKeepPlaceRight } from '../backup-places/keep-right';
 import { looksFor } from '../backups/look/service';
 import { type Config, useBoxPageAsApp, webDistDir } from '../config';
@@ -54,6 +53,7 @@ import { registerBoxNetworkSource } from './network-watch';
 import type { ManagerPort, SecureResponder } from './ports';
 import { providerLogins } from './providers/service';
 import { listenSignInSocket } from './providers/signin-socket';
+import { recordRuntimeRelease } from './release-compatibility';
 import { startRemoteHelpInbox } from './remote-help-inbox';
 import { startRestoreNotice } from './restore-notice';
 import { RootSocket } from './root-socket';
@@ -171,9 +171,8 @@ export async function startManaged(
   const stopUpdateNotes = startUpdateNotes(services, () => runtime.dispatcher.facts.update);
   // Who is in this Whombat through remote help, as a heads-up in the Inbox while the visit lasts (remote-help.md).
   const stopRemoteHelpInbox = runtime.remoteHelp ? startRemoteHelpInbox(services, runtime.remoteHelp) : null;
-  // Which release the box would go back to says whether automations the release before them can't run may run here
-  // (automations/release-gate.ts); this release says it knows them for the releases after it.
-  services.newerAutomations.follow(() => runtime.dispatcher.facts.update);
+  // Every module checks the same fallback release. Later releases need this one's schema if they roll back to it.
+  services.releaseCompatibility.follow(() => runtime.dispatcher.facts.update);
   if (services.schemaAccess === 'read-write')
     await recordRuntimeRelease(services.db, config, services.clock()).catch((err) =>
       services.log.warn({ err: String(err) }, 'this release could not be recorded'),

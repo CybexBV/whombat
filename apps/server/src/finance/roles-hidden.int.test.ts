@@ -24,13 +24,6 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
-import {
-  FINANCE_ROLES_SCHEMA,
-  knownRelease,
-  NewerAutomationsGate,
-  recordRuntimeRelease,
-  releaseSchema,
-} from '../automations/release-gate';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import {
@@ -46,13 +39,16 @@ import {
   runtimeReleases,
 } from '../db/schema/index';
 import { runApiHandler } from '../managed/dispatcher';
+import { recordRuntimeRelease, releaseSchema } from '../managed/release-compatibility';
 import { callTool } from '../mcp/server';
 import { ROUTES } from '../routes/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
 import { useTestServer } from '../test/harness';
+import { withRollbackRelease } from '../test/release';
 import { agentTokenFor } from '../test/tokens';
 import { financeCreateAdministration, financeSetEnabled } from './commands/settings';
+import { FINANCE_ROLES_SCHEMA, FinanceReleaseGate } from './release-gate';
 import { ACCOUNT_ROLE_MINOR } from './roles';
 
 /** An app from before release B: it knows none of B's roles. */
@@ -1333,25 +1329,9 @@ describe('the release gate marker for release B roles', () => {
     const recorded = await releaseSchema(db(), b0);
     expect(recorded !== null && recorded >= FINANCE_ROLES_SCHEMA).toBe(true);
 
-    const gateFor = (from: string) => {
-      const g = new NewerAutomationsGate(
-        { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: b },
-        (id) => knownRelease(db(), id),
-        (id) => releaseSchema(db(), id),
-      );
-      g.follow(() => ({
-        state: 'Healthy',
-        current: b,
-        candidate: null,
-        lastCheckedAt: null,
-        deferredReason: null,
-        failure: null,
-        lastUpdate: { release: b, from, at: '2026-12-04T06:00:00Z' },
-      }));
-      return g;
-    };
+    const gateFor = (from: string) => new FinanceReleaseGate(withRollbackRelease(db(), b, from));
 
-    expect(await gateFor(prev).financeRolesReady()).toBe(false);
-    expect(await gateFor(b0).financeRolesReady()).toBe(true);
+    expect(await gateFor(prev).rolesReady()).toBe(false);
+    expect(await gateFor(b0).rolesReady()).toBe(true);
   });
 });

@@ -381,7 +381,7 @@ export async function financeReadContextOf(
   row: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId' | 'engine'>,
   binding: FinanceReadBinding,
 ): Promise<{ financeRead: FinanceReadDispatchContext; attachments: AttachmentRef[] }> {
-  if (!(await services.newerAutomations.financeAiReadingReady())) throw new FinanceReadRefused('not_yet');
+  if (!(await services.financeGate.aiReadingReady())) throw new FinanceReadRefused('not_yet');
   const consent = await consentedRead(services, db, row, binding);
   if ('refused' in consent) throw new FinanceReadRefused(consent.refused);
   const readRow = consent.read;

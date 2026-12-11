@@ -1,19 +1,15 @@
 import { readFileSync } from 'node:fs';
-import type { UpdateFacts } from '@whombat/control-contracts/local';
 import { describe, expect, it } from 'vitest';
+import { ReleaseCompatibility } from '../managed/release-compatibility';
+import { withRollbackSchema } from '../test/release';
 import {
   ACTION_AUTOMATIONS_LATER,
-  BEFORE_FIRST_RELEASE,
   CARE_STEPS_SCHEMA,
   CHANNEL_ACCESS_SCHEMA,
   DIRECT_AUTOMATIONS_LATER,
   DIRECT_SCHEMA,
-  FINANCE_COST_CHECK_SCHEMA,
-  FINANCE_RECEIPTS_SCHEMA,
-  FINANCE_ROLES_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
   FIND_MY_SCHEMA,
-  financeAiReadingSchema,
   HELPDESK_AUTOMATIONS_LATER,
   HELPDESK_SCHEMA,
   laterWords,
@@ -24,136 +20,19 @@ import {
   newerRun,
   QUIET_AUTOMATIONS_LATER,
   quietSchema,
-  rollbackTarget,
   THING_AUTOMATIONS_LATER,
   THING_SCHEMA,
 } from './release-gate';
-
-const OLD = 'whombat-20261121.4';
-const ME = 'whombat-20261122.1';
-const NEXT = 'whombat-20261123.2';
-
-const facts = (over: Partial<UpdateFacts>): UpdateFacts => ({
-  state: 'Healthy',
-  current: ME,
-  candidate: null,
-  lastCheckedAt: null,
-  deferredReason: null,
-  failure: null,
-  ...over,
-});
-
-/** `runtime_releases` holding `known`, counting the reads. */
-function releases(known: string[]) {
-  const reads = { n: 0 };
-  const lookup = async (id: string) => {
-    reads.n++;
-    return known.includes(id);
-  };
-  return { lookup, reads };
-}
 
 /** The migration numbered just before or after `marker`. */
 const shifted = (marker: string, by: number) =>
   `${String(Number(marker.slice(0, 4)) + by).padStart(4, '0')}_${by < 0 ? 'earlier' : 'later'}`;
 
-const at = '2026-11-22T06:00:00Z';
-
-describe('rollbackTarget', () => {
-  it.each([
-    [
-      'this release being tried: the current one',
-      facts({ state: 'Verifying', current: OLD, candidate: ME }),
-      ME,
-      { kind: 'release', id: OLD },
-    ],
-    [
-      'current: where its last update came from',
-      facts({ lastUpdate: { release: ME, from: OLD, at } }),
-      ME,
-      { kind: 'release', id: OLD },
-    ],
-    // A newer release being staged meanwhile doesn't change where this one goes back to.
-    [
-      'current, a newer one staged',
-      facts({ lastUpdate: { release: ME, from: OLD, at }, candidate: NEXT }),
-      ME,
-      { kind: 'release', id: OLD },
-    ],
-    ['never updated', facts({}), ME, { kind: 'none' }],
-    ['an update from nowhere', facts({ lastUpdate: { release: ME, from: null, at } }), ME, { kind: 'none' }],
-    // No update helper started this runtime, so no manager rolls it back.
-    [
-      'a runtime naming no release',
-      facts({ lastUpdate: { release: ME, from: OLD, at } }),
-      null,
-      { kind: 'none' },
-    ],
-    ['no facts yet', null, ME, { kind: 'unknown' }],
-    // Started before the update helper recorded the box's release: it is restarted with its own id once it did.
-    ['before the box’s release was recorded', facts({}), BEFORE_FIRST_RELEASE, { kind: 'unknown' }],
-    // Back after a failed update of the next release, or a fallback at boot: the last update isn't its own.
-    [
-      'back after the next release failed',
-      facts({ lastUpdate: { release: NEXT, from: ME, at } }),
-      ME,
-      { kind: 'unknown' },
-    ],
-    ['another release current', facts({ current: OLD }), ME, { kind: 'unknown' }],
-  ] as const)('%s', (_, update, me, target) => {
-    expect(rollbackTarget(update, me)).toEqual(target);
-  });
-});
-
 describe('NewerAutomationsGate', () => {
-  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: ME };
-
-  it('is off on a box updated from a release that doesn’t know them, on once it would go back to one that does', async () => {
-    const { lookup, reads } = releases([ME]);
-    const gate = new NewerAutomationsGate(production, lookup);
-    // No facts yet from the manager.
-    expect(await gate.ready()).toBe(false);
-    let update = facts({ lastUpdate: { release: ME, from: OLD, at } });
-    gate.follow(() => update);
-    expect(await gate.ready()).toBe(false);
-    // The next release, being tried and then current, goes back to this one, which recorded itself.
-    const next = new NewerAutomationsGate({ ...production, WHOMBAT_RELEASE_ID: NEXT }, lookup);
-    next.follow(() => update);
-    update = facts({ state: 'Verifying', current: ME, candidate: NEXT });
-    expect(await next.ready()).toBe(true);
-    update = facts({ current: NEXT, lastUpdate: { release: NEXT, from: ME, at } });
-    expect(await next.ready()).toBe(true);
-    // A recorded release is read once.
-    const before = reads.n;
-    expect(await next.ready()).toBe(true);
-    expect(reads.n).toBe(before);
-    // Back on this release after the next one failed: they wait again.
-    update = facts({ current: ME, lastUpdate: { release: NEXT, from: ME, at } });
-    expect(await gate.ready()).toBe(false);
-  });
-
-  it('is on in development, tests and with nothing to go back to; waits before the box’s release was recorded', async () => {
-    const { lookup } = releases([]);
-    expect(await new NewerAutomationsGate({ NODE_ENV: 'development' }, lookup).ready()).toBe(true);
-    expect(await new NewerAutomationsGate({ NODE_ENV: 'test' }, lookup).ready()).toBe(true);
-    const gate = new NewerAutomationsGate(production, lookup);
-    gate.follow(() => facts({}));
-    expect(await gate.ready()).toBe(true);
-    // A production runtime no update helper started never hears the manager's update facts, and is on all the same.
-    expect(await new NewerAutomationsGate({ NODE_ENV: 'production' }, lookup).ready()).toBe(true);
-    expect(
-      await new NewerAutomationsGate({ NODE_ENV: 'production', WHOMBAT_RELEASE_ID: ' ' }, lookup).ready(),
-    ).toBe(true);
-    const early = new NewerAutomationsGate(
-      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: BEFORE_FIRST_RELEASE },
-      lookup,
-    );
-    early.follow(() => facts({}));
-    expect(await early.ready()).toBe(false);
-  });
-
   it('refuses a newer definition with the person’s line while off, and lets the rest through', async () => {
-    const gate = new NewerAutomationsGate(production, releases([]).lookup);
+    const gate = new NewerAutomationsGate(
+      new ReleaseCompatibility({ NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'new' }, async () => false),
+    );
     await expect(gate.refuse({ triggers: [{ kind: 'mail' }], steps: [] })).rejects.toThrow(
       MAIL_AUTOMATIONS_LATER,
     );
@@ -221,13 +100,7 @@ it('newer definitions and runs are told apart, each refused with the words that 
 });
 
 describe('gates that wait until the release a box would go back to recorded a schema that knows them', () => {
-  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
-  const update = facts({ current: NEXT, lastUpdate: { release: NEXT, from: ME, at } });
-  const gate = (schema: string | null) => {
-    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
-    g.follow(() => update);
-    return g;
-  };
+  const gate = (schema: string | null) => new NewerAutomationsGate(withRollbackSchema(schema));
   type Ready = (g: NewerAutomationsGate) => Promise<boolean>;
 
   it.each([
@@ -318,25 +191,17 @@ describe('gates that wait until the release a box would go back to recorded a sc
       CHANNEL_ACCESS_SCHEMA,
       (g: NewerAutomationsGate) => g.channelAccessReady(),
     ],
-    ['Finance’s account roles', FINANCE_ROLES_SCHEMA, (g: NewerAutomationsGate) => g.financeRolesReady()],
-    ['Finance’s cash role', FINANCE_RECEIPTS_SCHEMA, (g: NewerAutomationsGate) => g.financeReceiptsReady()],
-    [
-      'Finance’s cost answers',
-      FINANCE_COST_CHECK_SCHEMA,
-      (g: NewerAutomationsGate) => g.financeCostAnswersReady(),
-    ],
-    [
-      'Finance’s AI reading',
-      financeAiReadingSchema() ?? '',
-      (g: NewerAutomationsGate) => g.financeAiReadingReady(),
-    ],
   ])('%s', async (_, marker, ready: Ready) => {
     expect(await ready(gate(shifted(marker, -1)))).toBe(false);
     expect(await ready(gate(null))).toBe(false);
     expect(await ready(gate(marker))).toBe(true);
     expect(await ready(gate(shifted(marker, 1)))).toBe(true);
     // Development boxes and tests have them.
-    expect(await ready(new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup))).toBe(true);
+    expect(
+      await ready(
+        new NewerAutomationsGate(new ReleaseCompatibility({ NODE_ENV: 'test' }, async () => false)),
+      ),
+    ).toBe(true);
   });
 
   it('name migrations the journal has, so a migration renumbered before it lands fails here', () => {
@@ -352,10 +217,6 @@ describe('gates that wait until the release a box would go back to recorded a sc
       MEMBERS_SCHEMA,
       CHANNEL_ACCESS_SCHEMA,
       HELPDESK_SCHEMA,
-      FINANCE_ROLES_SCHEMA,
-      FINANCE_RECEIPTS_SCHEMA,
-      FINANCE_COST_CHECK_SCHEMA,
-      financeAiReadingSchema(),
       quietSchema(),
     ])
       expect(tags.has(schema ?? ''), String(schema)).toBe(true);

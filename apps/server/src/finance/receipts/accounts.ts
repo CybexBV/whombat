@@ -233,7 +233,7 @@ export async function cashAccount(
   if (held) return { account: held as ChartAccount, added: false };
   if (chart.accounts.some((a) => a.role === 'cash'))
     throw receiptRefusal('cash_box_closed', { problems: [], missing: ['role:cash'] });
-  if (!(await ctx.services.newerAutomations.financeReceiptsReady()))
+  if (!(await ctx.services.financeGate.receiptsReady()))
     throw financeError('not_built', 'Paying from the cash box comes with the next update of this Whombat.');
   const open = (a: ChartAccount) =>
     (a.activeFrom === null || a.activeFrom <= day) && (a.activeUntil === null || a.activeUntil >= day);

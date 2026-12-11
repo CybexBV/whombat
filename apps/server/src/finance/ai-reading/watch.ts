@@ -55,7 +55,7 @@ export async function maybeStartAiReadForDossier(
   // until it does, the read waits (`not_yet`) and starts once it does (`resumeWaitingAiReads`).
   const [ready, gateOpen] = await Promise.all([
     owner && agent ? providerReadiness(services, agent, consent.provider, owner).then((r) => r.ok) : false,
-    services.newerAutomations.financeAiReadingReady(),
+    services.financeGate.aiReadingReady(),
   ]);
 
   const actorId = await financePrincipal.ensure(services, burrowId);
@@ -91,7 +91,7 @@ export function listenForAiReadDossiers(): () => void {
  * dossier never keeps saying it waits.
  */
 export async function resumeWaitingAiReads(services: Services): Promise<{ resumed: number }> {
-  if (!(await services.newerAutomations.financeAiReadingReady())) return { resumed: 0 };
+  if (!(await services.financeGate.aiReadingReady())) return { resumed: 0 };
   const waiting = await services.db
     .select({ id: financeDossiers.id, burrowId: financeDossiers.burrowId })
     .from(financeDossiers)

@@ -9,7 +9,7 @@
  *   without VAT: the refund's VAT, if any, is the accountant's to correct, and its draft's origin says it was a refund
  *   so the accountant's list can find it.
  *
- * Both are offered only once the release the box would go back to knows them (`financeMoneyInReady`), so an older
+ * Both are offered only once the release the box would go back to knows them (`financeGate.moneyInReady`), so an older
  * release never reads an answer it can't parse.
  */
 import type {
@@ -82,7 +82,7 @@ export async function moneyInDraft(
     throw conflict('Money from the tax office is a tax refund, not a customer or a supplier.');
   }
   if (input.ownOrOther) throw conflict('This money came from one of your own accounts.');
-  if (!(await ctx.services.newerAutomations.financeMoneyInReady())) throw conflict(MONEY_IN_LATER);
+  if (!(await ctx.services.financeGate.moneyInReady())) throw conflict(MONEY_IN_LATER);
 
   if (body.answer === 'supplier_refund') {
     const setup = await readCostAnswerSetup(tx, ctx.burrow.id, line.adminId, line, chart);

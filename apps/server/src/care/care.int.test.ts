@@ -8,6 +8,7 @@
  * are read and moved, and the turn and Tonight use them. Postgres because every step is a signed commit and a queued
  * turn.
  */
+
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../auth/agent-tokens';
@@ -33,6 +34,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { addPersonalAgent } from '../test/personal';
+import { withRollbackSchema } from '../test/release';
 import { sessionFor } from '../test/tokens';
 import { careOfferFor } from './facts';
 import { careBurrow } from './watch';
@@ -304,20 +306,7 @@ describe('older servers’ hints get the same plan', () => {
 
   it('leaves out restore tests while the release the box would go back to doesn’t know them', async () => {
     const opened = t.services.newerAutomations;
-    const closed = new NewerAutomationsGate(
-      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
-      async () => true,
-      async () => DIRECT_SCHEMA,
-    );
-    closed.follow(() => ({
-      state: 'Healthy',
-      current: 'rel-now',
-      candidate: null,
-      lastCheckedAt: null,
-      deferredReason: null,
-      failure: null,
-      lastUpdate: { release: 'rel-now', from: 'rel-before', at: new Date().toISOString() },
-    }));
+    const closed = new NewerAutomationsGate(withRollbackSchema(DIRECT_SCHEMA));
     hostsFor(t.services).forget();
     expect((await careOfferFor(t.services, TEST_BURROW_ID, 'shale'))?.steps.map((s) => s.care)).toContain(
       'restore_test',

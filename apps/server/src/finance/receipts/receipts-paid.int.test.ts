@@ -10,8 +10,7 @@
  */
 import { newId, type VatCode } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { NewerAutomationsGate } from '../../automations/release-gate';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAccounts,
   financeAdminChanges,
@@ -50,19 +49,11 @@ let stop: () => void = () => {};
 
 /** Runs `fn` on a box whose release gate says this release's schema isn't known yet. */
 async function beforeReceiptsRelease<R>(fn: () => Promise<R>): Promise<R> {
-  const real = t.services.newerAutomations;
-  const gated = new Proxy(real, {
-    get(target, prop) {
-      if (prop === 'financeReceiptsReady') return async () => false;
-      const value = Reflect.get(target, prop, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-  (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = gated;
+  const gate = vi.spyOn(t.services.financeGate, 'receiptsReady').mockResolvedValue(false);
   try {
     return await fn();
   } finally {
-    (t.services as { newerAutomations: NewerAutomationsGate }).newerAutomations = real;
+    gate.mockRestore();
   }
 }
 

@@ -6,7 +6,6 @@
  */ import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { turnPrompt } from '@whombat/agent-runtime';
-import type { UpdateFacts } from '@whombat/control-contracts/local';
 import {
   type AutomationPlanCard,
   MAIL_TEXT_REMOVED,
@@ -47,6 +46,7 @@ import { blobKey } from '../files/store';
 import { ApiError } from '../lib/errors';
 import { consumeMailTriggerContent, mailPrincipal, recordMailReceived } from '../mail-triggers/index';
 import { listenedMailConnections } from '../mail-triggers/store';
+import { BEFORE_FIRST_RELEASE, knownRelease, recordRuntimeRelease } from '../managed/release-compatibility';
 import { callTool, mcpToolList } from '../mcp/server';
 import { loadMessage, loadMessageRow, loadMessages } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
@@ -59,6 +59,7 @@ import { loadShareThread } from '../shares/snapshot';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection, setConnectionKeys } from '../test/connections';
 import { FAKE_ACCESS_TOKEN, type PersonalSetup } from '../test/personal';
+import { withRollbackRelease } from '../test/release';
 import { useVaultNetForTests } from '../vault/net';
 import {
   controlAutomationRun,
@@ -70,13 +71,7 @@ import {
   setAutomationEnabled,
 } from './commands';
 import { acceptAutomationPlan, proposeAutomationPlan } from './plans';
-import {
-  BEFORE_FIRST_RELEASE,
-  knownRelease,
-  MAIL_AUTOMATIONS_LATER,
-  NewerAutomationsGate,
-  recordRuntimeRelease,
-} from './release-gate';
+import { MAIL_AUTOMATIONS_LATER, NewerAutomationsGate } from './release-gate';
 import { PREVIOUS_RELEASE_STOPS_AT, previousReleaseStops, runDeadline } from './runs';
 import { loadAutomationRow, loadRunRow, toAutomation } from './store';
 import { mailKit } from './testing/mail';
@@ -2665,19 +2660,7 @@ describe('mail-arrives automations', () => {
 
     // This release on a box updated from one that doesn't know them.
     const open = w.services.newerAutomations;
-    const update: UpdateFacts = {
-      state: 'Healthy',
-      current: ME,
-      candidate: null,
-      lastCheckedAt: null,
-      deferredReason: null,
-      failure: null,
-      lastUpdate: { release: ME, from: OLD, at: w.now().toISOString() },
-    };
-    const gate = new NewerAutomationsGate({ NODE_ENV: 'production', WHOMBAT_RELEASE_ID: ME }, (id) =>
-      knownRelease(w.services.db, id),
-    );
-    gate.follow(() => update);
+    const gate = new NewerAutomationsGate(withRollbackRelease(w.services.db, ME, OLD));
     w.services.newerAutomations = gate;
     try {
       // Nothing new of them is made, turned on or run: each says so in one line.

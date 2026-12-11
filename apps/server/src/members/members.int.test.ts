@@ -2,6 +2,7 @@
  * Members of a shared Whombat (docs/decisions/members-channels.md): the owner's invitations, joining by one, and what a
  * member's session may do, follow and open; what an owner's app from before channels is never sent.
  */
+
 import { randomBytes } from 'node:crypto';
 import { MEMBERS_MAX, newId, topics } from '@whombat/core';
 import { parseLocalLink } from '@whombat/protocol/session';
@@ -27,6 +28,7 @@ import { TEST_WAYS, TestSessionClient, testIdentity } from '../managed/testing';
 import { presenceFor } from '../realtime/presence-tracker';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
+import { withRollbackSchema } from '../test/release';
 import { MEMBERS_LATER, membersFor } from './service';
 
 const m = useManagedRuntime({ seed: true });
@@ -746,24 +748,7 @@ describe('what a member may and may not ask for besides channels', () => {
 });
 
 describe('while the release the box would go back to doesn’t know members', () => {
-  /** A gate as on a box updated from a release with `schema`: production, with a release to go back to. */
-  const gateFor = (schema: string) => {
-    const gate = new NewerAutomationsGate(
-      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
-      async () => true,
-      async () => schema,
-    );
-    gate.follow(() => ({
-      state: 'Healthy',
-      current: 'rel-now',
-      candidate: null,
-      lastCheckedAt: null,
-      deferredReason: null,
-      failure: null,
-      lastUpdate: { release: 'rel-now', from: 'rel-before', at: new Date().toISOString() },
-    }));
-    return gate;
-  };
+  const gateFor = (schema: string) => new NewerAutomationsGate(withRollbackSchema(schema));
 
   it('nobody is invited and nobody joins, so going back never lets a member in as the owner', async () => {
     const secret = await invite('Cas');

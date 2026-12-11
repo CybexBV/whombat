@@ -1,11 +1,39 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { DIRECT_SCHEMA, NewerAutomationsGate } from './automations/release-gate';
+import { FINANCE_ROLES_SCHEMA, FinanceReleaseGate } from './finance/release-gate';
 import { validationError, zodFields } from './lib/errors';
 import { newSecret, safeEqual, sha256 } from './lib/secrets';
 import { normalizeIso } from './lib/time';
+import { ReleaseCompatibility } from './managed/release-compatibility';
 import { decodeCursor, encodeCursor } from './read/views';
 import { RealtimeBus } from './realtime/bus';
 import { TypingService } from './realtime/typing';
+import { afterUpdate } from './test/release';
+
+it('Finance and automations check their own features against the same rollback target', async () => {
+  const releases = new ReleaseCompatibility(
+    { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'current' },
+    async () => true,
+    async (id) => (id === 'first' ? DIRECT_SCHEMA : FINANCE_ROLES_SCHEMA),
+  );
+  const finance = new FinanceReleaseGate(releases);
+  const automations = new NewerAutomationsGate(releases);
+  expect(await finance.rolesReady()).toBe(false);
+  expect(await automations.directReady()).toBe(false);
+
+  let update = afterUpdate('current', 'first');
+  releases.follow(() => update);
+  expect(await automations.directReady()).toBe(true);
+  expect(await finance.rolesReady()).toBe(false);
+  update = afterUpdate('current', 'second');
+  expect(await finance.rolesReady()).toBe(true);
+  expect(await finance.receiptsReady()).toBe(false);
+  expect(await automations.directReady()).toBe(true);
+  update = afterUpdate('other', 'second');
+  expect(await finance.rolesReady()).toBe(false);
+  expect(await automations.directReady()).toBe(false);
+});
 
 describe('helpers', () => {
   it('round-trips message cursors and rejects garbage', () => {

@@ -5,6 +5,7 @@
  * owner makes admins and removes people. An invitation carries the role and the channels. Needs Postgres: sessions,
  * people, invitations and channel rows are read on every request.
  */
+
 import { newId, topics } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -14,6 +15,7 @@ import { conversations, memberInvites, principals } from '../db/schema/index';
 import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
+import { withRollbackSchema } from '../test/release';
 
 const m = useManagedRuntime({ seed: true });
 let owner: TestSessionClient;
@@ -270,24 +272,7 @@ describe('an admin', () => {
 });
 
 describe('while the release the box would go back to doesn’t know who sees which channel', () => {
-  /** A gate as on a box updated from a release with `schema`: production, with a release to go back to. */
-  const gateFor = (schema: string) => {
-    const gate = new NewerAutomationsGate(
-      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
-      async () => true,
-      async () => schema,
-    );
-    gate.follow(() => ({
-      state: 'Healthy',
-      current: 'rel-now',
-      candidate: null,
-      lastCheckedAt: null,
-      deferredReason: null,
-      failure: null,
-      lastUpdate: { release: 'rel-now', from: 'rel-before', at: new Date().toISOString() },
-    }));
-    return gate;
-  };
+  const gateFor = (schema: string) => new NewerAutomationsGate(withRollbackSchema(schema));
   const params = { burrow: 'burrow-hq' };
   const later = { t: 'error', code: 'conflict', details: { code: 'members_later' } };
   let pia: Person;

@@ -75,7 +75,7 @@ export async function readChoices(
   r: TodoReader,
   administrationId: string | undefined,
 ): Promise<{ first: FinanceTodoList; items: FinanceTodoItem[]; complete: boolean }> {
-  const rolesReady = await r.services.newerAutomations.financeRolesReady();
+  const rolesReady = await r.services.financeGate.rolesReady();
   const scope = administrationId ? { administrationId } : {};
   const first = await todoPage(r, { ...scope, group: 'choice', limit: PAGE }, rolesReady);
   const items = [...first.items];
@@ -386,7 +386,7 @@ export async function todoDigest(
   r: TodoReader,
   input: FinanceTodoDigestInput,
 ): Promise<FinanceTodoDigestOutput> {
-  const rolesReady = await r.services.newerAutomations.financeRolesReady();
+  const rolesReady = await r.services.financeGate.rolesReady();
   const scope = input.administrationId ? { administrationId: input.administrationId } : {};
   const [choices, ready, look, businesses] = await Promise.all([
     readChoices(r, input.administrationId),
