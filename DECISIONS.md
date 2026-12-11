@@ -629,6 +629,7 @@ decision gets a row in the section it belongs to.
 | PSH-01…PSH-08 | The phone's final shell: four tabs, each with Places, its title and Search in one top row. (`phone-shell-final.md`) | `docs/decisions/phone-shell-final.md` |
 | AP-6500…AP-6506 | The phone uses the system's cipher and hash. (`docs/app/decisions/ios-crypto-speed.md`) | `docs/app/decisions/ios-crypto-speed.md` |
 | AP-6520…AP-6530 | Phone chat opens at its end and redraws only what changed. (`docs/app/decisions/chat-speed.md`) | `docs/app/decisions/chat-speed.md` |
+| AP-10212…AP-10214 | Phone chat draws every row when it opens and fetches a picture when its row comes near the screen. (`docs/app/decisions/chat-every-row.md`) | `docs/app/decisions/chat-every-row.md` |
 | AP-9010…AP-9017 | The screen holds still: lists never move under the reader's finger. (`docs/app/decisions/ui-jumps.md`) | `docs/app/decisions/ui-jumps.md` |
 | AP-6540…AP-6555 | The phone app fits the iPhone Duo. (`docs/app/decisions/duo-polish.md`) | `docs/app/decisions/duo-polish.md` |
 | AP-6560…AP-6574 | Live data, calmly: coming back refetches only what live updates couldn't resume. (`docs/app/decisions/live-data-calm.md`) | `docs/app/decisions/live-data-calm.md` |
