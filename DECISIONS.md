@@ -65,17 +65,18 @@ decision gets a row in the section it belongs to.
 | DGR-66 | A Digger turn on a signed-out own Claude plan ends as a sign-in error, only when Claude Code's own status confirms no login. (`digger.md`) |
 | DGR-67, DGR-68 | Digger is its one name: people, the assistant and the code all call it Digger. (`digger.md`) |
 | DGR-69, DGR-70 | A release ships Digger Whombat's own skills beside its bundle; the review's budget counts only uncached input, as Hermes's. (`digger.md`) |
+| DGR-71…DGR-73 | Digger is the default engine for everyone (up to 4 concurrent turns per pod, no Beta toggle); Hermes stays dormant as automatic fallback. (`digger.md`) |
 | EA-13 | A rate limit ends a turn as a passing failure that is tried again, never as a used-up plan, for Hermes and Digger alike. (`essentials-agents.md`) |
 | EA-14 | The agent takes back its own waiting asks with `withdraw_approval`; each card then reads “taken back”, with no notice and no wake. (`essentials-agents.md`) |
 | EA-15 | Yeses to the agent's plain asks given while its turn still waits join that turn, so approving a row of cards wakes it once. (`essentials-agents.md`) |
 | HU-01…HU-07, HU-09, HU-10 | Hermes updates only to versions Whombat tested, inside a release; there is no update button. (`hermes-updates.md`) |
-| CDS-01…CDS-03 | Claude subscriptions use Nous's DirectSDK on unpatched Hermes, or Digger's TypeScript port on both Claude forms behind `diggerNewChats`. (`claude-directsdk.md`, `digger.md`) |
+| CDS-01…CDS-03 | Claude subscriptions use Digger's TypeScript DirectSDK port (default) or Nous's DirectSDK on dormant Hermes. (`claude-directsdk.md`, `digger.md`) |
 | CDS-05, HU-11 | DirectSDK is the version the pinned Hermes release names; the Hermes job moves both together. (`claude-directsdk.md`) |
 | CDS-06 | Claude runs as on anyone's computer: its own caller name, its reporting on, and never paid extra usage. (`claude-directsdk.md`) |
 | HN-02, HN-03 | **ChatGPT runs on Hermes's built-in `openai-codex`** with Hermes's own login in the person's profile; there is no Codex CLI. (`hermes-native.md`) |
-| HN-07 | **A thread keeps its provider and engine** (Hermes or `digger:`); an unsupported route or `diggerNewChats` off continues on a fresh Hermes session. (`hermes-native.md`, `digger.md`) |
+| HN-07 | **A thread keeps its provider and runs on Digger** (moving Hermes threads silently); absent a Digger runner it falls back to a fresh Hermes session. (`hermes-native.md`, `digger.md`) |
 | ME-01…ME-10 | The person picks the agent's model, an optional background model and effort, or a custom AI model. (`model-effort.md`) |
-| OP-08, HN-09 | One person profile and one shared pod for Hermes (up to 4 turns) and warm Digger (1 turn in the pilot; Hermes starts lazily). (`one-person.md`, `hermes-native.md`, `digger.md`) |
+| OP-08, HN-09 | One person profile and one shared pod for warm Digger (up to 4 turns, up to 16) and lazy dormant Hermes (up to 4 turns). (`one-person.md`, `hermes-native.md`, `digger.md`) |
 | OP-04, OP-07 | No computer: each command runs in its own bubblewrap wrapper, its network through `whombat-agent-net`. (`one-person.md`) |
 | NOC-01…NOC-05 | Every opening in the commands' wall has a time limit and closes by itself. (`net-openings.md`) |
 | OP-13 | **Tools come with the image**; the agent installs only in user space and says when a tool is missing. (`one-person.md`) |
@@ -332,7 +333,7 @@ decision gets a row in the section it belongs to.
 | HOM-22…HOM-24, HOM-26 | Home's section: Rooms, Devices, Energy and Compare at `/home`, with controls that show what the device reports, drawn alike on web and phone. (`home.md`) |
 | HOM-27…HOM-29, HOM-31 | Room screens: Home widgets are `homebox:` panels asked per screen (with real id, lock state and shown widgets), controlled via `screen.control`. (`home.md`) |
 | HOM-32, HOM-34…HOM-37 | A Home box is set up from Whombat; backups open with a recovery code and outlive unlinking. (`home.md`) |
-| HOM-38…HOM-40 | Whombat keeps the Home box's backups unread at its backup place and relays its updates. (`home.md`) |
+| HOM-38, HOM-39 | Whombat's legacy Home backup records live in a folder of their own at its backup place until cleared. (`home.md`) |
 | HOM-43 | Support runs Bring in's and Compare's Home Assistant reads on the box through the root socket, read only, never a token. (`home.md`) |
 | HOM-44…HOM-46 | Home API 1.2: control within each value's range; one owner's pause stops all control; every control is written down on the Home box. (`home.md`) |
 | HOM-48…HOM-51 | Screens control what they show; Home Assistant runs beside Home, last writer wins; devices only directly; floor heating valves are valves. (`home.md`) |

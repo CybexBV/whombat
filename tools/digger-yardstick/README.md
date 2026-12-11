@@ -56,7 +56,9 @@ pnpm --filter @whombat/digger-yardstick run \
 
 Re-run the same command the next day; completed `(task, engine, rep)` files are skipped automatically. Between every
 run the harness resets workspace files, `MEMORY.md` / `USER.md`, kept browser sites, burrow settings and grants, and
-switches new private chats between Hermes and Digger through `src/engine-adapter.ts` (`diggerNewChats`).
+verifies via `src/engine-adapter.ts` (`host.agents`) and `dispatches.engine` that each turn actually ran on the
+requested engine. Because Digger is the default whenever a Digger-capable runner is connected, run `--engine digger`
+against `pnpm dev` and `--engine hermes` against `WHOMBAT_DIGGER=0 pnpm dev` into the same `--out` directory.
 
 ## 4. Blind A/B reading
 

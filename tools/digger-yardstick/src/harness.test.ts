@@ -5,8 +5,13 @@ import type { ApplianceSession } from '@whombat/client/session';
 import type { AgentEngine } from '@whombat/core/domain';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runCli } from './cli.js';
-import type { BoxDriver, BoxRunInput, BoxRunOutput } from './dev-box.js';
-import { createDiggerSettingAdapter } from './engine-adapter.js';
+import {
+  type BoxDriver,
+  type BoxRunInput,
+  type BoxRunOutput,
+  resolveActualDispatchEngine,
+} from './dev-box.js';
+import { createRunnerEngineAdapter } from './engine-adapter.js';
 import { buildRunPlan, loadRecordedRuns, runYardstickSuite } from './harness.js';
 import { readMemorySnapshot, resetMemoryFiles, resetWorkspaceFiles, seedTaskFiles } from './reset.js';
 
@@ -205,32 +210,52 @@ describe('yardstick harness pacing, resumption and adapters', () => {
     expect(await readMemorySnapshot(hermesRoot)).toEqual({ memoryText: '', userText: '' });
   });
 
-  it('toggles diggerNewChats through the single engine adapter', async () => {
-    let stored = false;
+  it('checks the live runner engine via host.agents and rejects mismatched engines', async () => {
+    let status: {
+      runner: { connected: boolean };
+      hermes: { ready: boolean } | null;
+      digger?: { ready: boolean } | null;
+    } = {
+      runner: { connected: true },
+      hermes: { ready: true },
+      digger: { ready: true },
+    };
     const mockSession = {
-      async invoke(op: string, input: { body?: { diggerNewChats?: boolean } }) {
-        if (op === 'burrows.setDiggerNewChats') {
-          stored = Boolean(input.body?.diggerNewChats);
-          return { status: 200, requestId: 'req_1', body: { burrow: { diggerNewChats: stored } } };
+      async invoke(op: string) {
+        if (op === 'host.agents') {
+          return { status: 200, requestId: 'req_1', body: status };
         }
-        if (op === 'burrows.get') {
-          return { status: 200, requestId: 'req_2', body: { burrow: { diggerNewChats: stored } } };
-        }
-        return { status: 404, requestId: 'req_3', body: null };
+        return { status: 404, requestId: 'req_2', body: null };
       },
     } as unknown as ApplianceSession;
 
-    const adapter = createDiggerSettingAdapter({
+    const adapter = createRunnerEngineAdapter({
       session: mockSession,
       burrowSlug: 'burrow-hq',
-      burrowId: 'bur_burrow-hq',
     });
 
-    expect(await adapter.getEngineForNewChats()).toBe('hermes');
-    await adapter.setEngineForNewChats('digger');
     expect(await adapter.getEngineForNewChats()).toBe('digger');
-    await adapter.setEngineForNewChats('hermes');
+    await expect(adapter.setEngineForNewChats('digger')).resolves.toBeUndefined();
+    await expect(adapter.setEngineForNewChats('hermes')).rejects.toThrow(/WHOMBAT_DIGGER=0/);
+
+    status = { runner: { connected: true }, hermes: { ready: true }, digger: null };
     expect(await adapter.getEngineForNewChats()).toBe('hermes');
+    await expect(adapter.setEngineForNewChats('hermes')).resolves.toBeUndefined();
+    await expect(adapter.setEngineForNewChats('digger')).rejects.toThrow(/WHOMBAT_DIGGER=1/);
+
+    status = { runner: { connected: false }, hermes: { ready: true }, digger: { ready: true } };
+    await expect(adapter.getEngineForNewChats()).rejects.toThrow(/No runner is connected/);
+  });
+
+  it('verifies actual dispatch engine against the requested engine', () => {
+    expect(resolveActualDispatchEngine('digger', 'digger', 'dsp_1')).toBe('digger');
+    expect(resolveActualDispatchEngine('hermes', 'hermes', 'dsp_2')).toBe('hermes');
+    expect(() => resolveActualDispatchEngine('hermes', 'digger', 'dsp_3')).toThrow(
+      /ran on "digger", but yardstick requested "hermes"/,
+    );
+    expect(() => resolveActualDispatchEngine('digger', null, 'dsp_4')).toThrow(
+      /cannot verify requested engine/,
+    );
   });
 
   it('runs CLI validate, blind, unblind and report end-to-end on recorded runs', async () => {

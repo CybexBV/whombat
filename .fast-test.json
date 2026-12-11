@@ -168,6 +168,40 @@
       "retry": false
     },
     {
+      "name": "notices",
+      "inFull": true,
+      "about": "THIRD_PARTY_NOTICES.md matches the tree, pinned Hermes/agent-browser, Go modules and production packages (scripts/third-party-notices.ts).",
+      "when": [
+        "THIRD_PARTY_NOTICES.md",
+        "pnpm-lock.yaml",
+        "patches/**",
+        "{appliance,hosts,contracts/go}/go.{mod,sum}",
+        "packages/agent-runtime/src/hermes/pin.ts",
+        "packages/hermes-whombat/agent-browser.json",
+        "packages/hermes-whombat/vendor/**",
+        "packages/brand/assets/marks/**",
+        "scripts/notices/**",
+        "scripts/third-party-notices.ts",
+        "scripts/victron/registers.ts"
+      ],
+      "run": "pnpm notices --check",
+      "retry": false
+    },
+    {
+      "name": "hermes",
+      "where": "beast",
+      "timeout": 15,
+      "about": "Whombat's Hermes Python plugin tests against the pinned Hermes Agent release (packages/hermes-whombat/scripts/test.py --hermes pin).",
+      "when": [
+        "packages/hermes-whombat/**/*.py",
+        "packages/hermes-whombat/pyproject.toml",
+        "packages/hermes-whombat/vendor/**",
+        "packages/agent-runtime/src/hermes/pin.ts"
+      ],
+      "run": "scripts/ci/fast-test-prepare.sh hermes && python3 packages/hermes-whombat/scripts/test.py --hermes pin",
+      "retry": false
+    },
+    {
       "name": "scanner-allowlists",
       "about": "The secret scanners' allowlists at the root carry the two folders' own (scripts/ci/scanner_allowlists.py), and the appliance's still name its vendored contracts release (a second).",
       "when": [
@@ -220,7 +254,7 @@
         "pnpm-workspace.yaml",
         "patches/**",
         "appliance/console/ui/{package.json,pnpm-lock.yaml,pnpm-workspace.yaml}",
-        "{appliance,hosts}/go.{mod,sum}",
+        "{appliance,hosts,contracts/go}/go.{mod,sum}",
         "appliance/flake.lock",
         "appliance/nix/fixed-hashes.json",
         "appliance/scripts/ci/*fixed[-_]hashes*"
@@ -352,6 +386,8 @@
   "wideUnless": [
     "packages/*/src/**",
     "packages/*/scripts/**",
+    "packages/{home-api,secure-channel}/test/**",
+    "packages/hermes-whombat/{tests,scripts}/**",
     "packages/**/*.md",
     "contracts/vectors/**",
     "contracts/schema/**",

@@ -355,7 +355,7 @@ Setup and operation: `docs/github.md`.
   is refused).
   A turn whose council or checklist tool went through (its contract's success status: `started`, `told`, `offered`,
   `finished` or `ok`) posts none of its own final words: the runner leaves the card as its answer (`CARD_ANSWER_TOOLS` in
-  `runner/turn/reply.ts`). `councils.stop`, and a finish while the lead still works, tell the lead to stop and to cancel
+  `apps/runner/src/turn/reply.ts`). `councils.stop`, and a finish while the lead still works, tell the lead to stop and to cancel
   its reviewers (`t3_thread_send` with `restart`; an interrupt only when it can't be told, tried again until T3 Code
   answers); a council that finished with its lead done settles the lead thread in T3 Code once it is quiet. A council without a lead
   thread (one from before it, or one whose lead never started) is ended by the sweep.

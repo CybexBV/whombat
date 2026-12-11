@@ -137,8 +137,8 @@ Automations. Code finds it by kind
 
 - **Claim**: the runner long-polls `POST /internal/runner/claim` and receives a `DispatchContext` (the turn's person
   or `outside`, the window or thread, attachments, workspace, the keys and Vault entries it holds, connections,
-  notes) and a per-dispatch agent token that slides with the turn's progress beats. `runner/turn.ts` coordinates the
-  turn's phases; `runner/turn/` holds each phase's work.
+  notes) and a per-dispatch agent token that slides with the turn's progress beats. `apps/runner/src/turn.ts`
+  coordinates the turn's phases; `apps/runner/src/turn/` holds each phase's work.
 - **One turn per thread**: the claim never runs two turns in one conversation and thread at once (the top level
   counts as one place), except a run's turn beside the turn that started it, and never two outsiders' turns at once
   anywhere on the box (they share one Hermes profile). Messages during a turn coalesce into
