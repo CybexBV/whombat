@@ -55,7 +55,9 @@ and erase it with that product's own installer, or choose another disk.
    ```
 
    Add `--home-iso auto` when Whombat Home's installer is on the second stick, or `--home-iso FILE` for an ISO file.
-   `--home-size 128G` gives Whombat Home more room (64 GiB by default).
+   The same option applies when reinstalling the host or resetting a guest. Use a Home installer with guest setup.
+   `--home-size 128G` gives Whombat Home more room (64 GiB by default). Clearing the guest volumes can take
+   several minutes on a large disk.
 4. Remove the sticks and restart. The host starts both installers by itself. Each installs its product and switches
    off, and the host starts the product. This takes a few minutes.
 5. Set each product up as you would alone: Whombat's claim code is on its screen (Ctrl+Alt+F1), Whombat Home's setup
@@ -95,7 +97,10 @@ and erase it with that product's own installer, or choose another disk.
 
 ## 5. Building the installer
 
+From the Whombat repository, run
+
 ```sh
+cd appliance
 nix build .#installer-iso-combined
 ```
 

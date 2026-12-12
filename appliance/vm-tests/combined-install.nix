@@ -242,7 +242,7 @@ in
               dev = sh(installer, f"lsblk -nrpo PATH,PARTLABEL {TARGET} | awk '$2 == \"combined-{g}\" {{ print $1 }}'")
               size = int(sh(installer, f"blockdev --getsize64 {dev}"))
               installer.succeed(f"cmp -n 8388608 {dev} /dev/zero")
-              installer.succeed(f"dd if={dev} bs=1M skip={size // 1048576 - 8} count=8 status=none | cmp -n 8388608 - /dev/zero")
+              installer.succeed(f"cmp -n 8388608 {dev} /dev/zero {size - 8388608}")
           installer.succeed(f"mount {TARGET}-part2 /mnt && mount {TARGET}-part3 /mnt{STATE}")
           for g in G:
               installer.succeed(f"jq -e '.v == 1 and .memoryMiB == {MEM[g]}' /mnt{STATE}/{g}/budget.json")
@@ -257,6 +257,11 @@ in
       with subtest("each guest boots its own installer, which installs onto its own volume, then starts from it"):
           host.start(allow_reboot=True)
           host.wait_for_unit("multi-user.target")
+          # A last sector beyond the last whole MiB still belongs to the disk.
+          host.succeed("truncate -s 2097664 /run/uneven")
+          assert sh(host, "whombat-combined disk-state home /run/uneven") == "blank"
+          host.succeed("printf X | dd of=/run/uneven bs=1 seek=2097663 conv=notrunc")
+          assert sh(host, "whombat-combined disk-state home /run/uneven") == "foreign"
           print("nested KVM:", host.succeed("test -c /dev/kvm && echo yes || echo 'no, emulated'"))
           for g in G:
               wait_running(g)
@@ -405,7 +410,17 @@ in
           installer.start()
           installer.wait_for_unit("multi-user.target")
           refused(f"--disk {TARGET} --yes-erase-disk --home-iso {HOME_ISO}", "already holds Whombat and Whombat Home")
-          print(install(f"--disk {TARGET} --keep-guests --reset-guest home --home-iso {HOME_ISO}"))
+          reset = f"--disk {TARGET} --keep-guests --reset-guest home --home-iso {HOME_ISO}"
+          # Simulate old data far from either edge of the volume being reset. Check the
+          # state file before touching this volume or the host's own filesystems.
+          marker = f"{TARGET}-part4"
+          installer.succeed(f"printf X | dd of={marker} bs=1M seek=512 conv=notrunc,fsync")
+          installer.succeed(f"mount {TARGET}-part3 /mnt && mv /mnt/layout.json /mnt/saved && umount /mnt")
+          refused(reset, "state partition")
+          installer.succeed(f"test \"$(dd if={marker} bs=1 skip=536870912 count=1 status=none)\" = X")
+          installer.succeed(f"mount {TARGET}-part3 /mnt && mv /mnt/saved /mnt/layout.json && umount /mnt")
+          print(install(reset))
+          installer.succeed(f"cmp -n 1048576 {marker} /dev/zero 536870912")
           installer.shutdown()
           host.start(allow_reboot=True)
           host.wait_for_unit("multi-user.target")

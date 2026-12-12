@@ -150,7 +150,7 @@ let
         label=$(blkid -p -o value -s LABEL "$iso" 2>/dev/null || true)
         [ "$type" = iso9660 ] || { echo "$iso isn't an ISO image" >&2; return 1; }
         grep -qxF -- "$label" <<<"$labels" || { echo "$iso is labelled '$label', not $name's installer" >&2; return 1; }
-        isoinfo -R -f -i "$iso" 2>/dev/null | grep -qix '/EFI/BOOT/BOOTX64.EFI' ||
+        isoinfo -R -f -i "$iso" 2>/dev/null | grep -ix '/EFI/BOOT/BOOTX64.EFI' >/dev/null ||
           { echo "$iso doesn't start with UEFI" >&2; return 1; }
       }
       # A file's size; on a stick, the ISO's own volume or the last partition after it (a hybrid ISO carries its UEFI
@@ -214,13 +214,14 @@ let
         [ -b "$path" ] || return 1
         echo "$path"
       }
-      # Zeros at both ends of a guest's volume: its product's installer installs only on a blank disk, and nothing the
-      # disk held before shows through.
+      # Newly allocated and reset volumes must read as zeros throughout. Old files may otherwise
+      # show up inside a guest after a change of layout. An ordinary discard makes no such promise.
       blank_volume() {
         local dev=$1 size
         size=$(blockdev --getsize64 "$dev")
-        dd if=/dev/zero of="$dev" bs=$mib count=8 conv=fsync status=none
-        dd if=/dev/zero of="$dev" bs=$mib seek=$((size / mib - 8)) count=8 conv=fsync status=none
+        echo "== clearing $dev ($size bytes)"
+        blkdiscard --zeroout "$dev" ||
+          dd if=/dev/zero of="$dev" bs=4M iflag=count_bytes count="$size" conv=fsync status=progress
       }
 
       layout="combined-esp combined-root combined-state ${
@@ -229,7 +230,19 @@ let
       if [ "$keep" = 1 ]; then
         for l in $layout; do
           grep -qxF "$l" <<<"$labels" || { echo "$disk holds no combined installation (no $l): install with --yes-erase-disk" >&2; exit 1; }
+          part "$l" >/dev/null || { echo "can't identify $l on $disk" >&2; exit 1; }
         done
+        # Check the existing layout before formatting the host or resetting either guest.
+        state_check=$(mktemp -d)
+        mount -t ext4 -o ro,noload "$(part combined-state)" "$state_check"
+        valid=0
+        jq -e '.v == 1' "$state_check/layout.json" >/dev/null 2>&1 && valid=1
+        umount "$state_check"
+        rmdir "$state_check"
+        [ "$valid" = 1 ] || { echo "the state partition isn't a combined host's" >&2; exit 1; }
+        if [ "$(blockdev --getsize64 "$(part combined-root)")" -lt $((total + whombat_bytes + home_bytes + 1073741824)) ]; then
+          echo "the existing host partition is too small for this system and both installers" >&2; exit 2
+        fi
       else
         if grep -q '^combined-' <<<"$labels" && [ "$erase_guests" = 0 ]; then
           echo "$disk already holds Whombat and Whombat Home side by side. --keep-guests installs the host again and keeps both;" >&2
@@ -279,10 +292,6 @@ let
       mkdir -p "$mnt/boot" "$mnt${combined.stateDir}" "$mnt${combined.mediaDir}"
       mount -o umask=0077 "$(part combined-esp)" "$mnt/boot"
       mount "$(part combined-state)" "$mnt${combined.stateDir}"
-      if [ "$keep" = 1 ]; then
-        jq -e '.v == 1' "$mnt${combined.stateDir}/layout.json" >/dev/null 2>&1 ||
-          { echo "the state partition isn't a combined host's" >&2; exit 1; }
-      fi
 
       echo "== installing the host"
       nixos-install --system ${system} --root "$mnt" --no-root-passwd --no-channel-copy

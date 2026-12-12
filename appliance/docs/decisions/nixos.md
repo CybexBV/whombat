@@ -7118,8 +7118,9 @@ disk with the Whombat installer's own check (not the installer stick, not in use
 - **The host again** (`--keep-guests`) writes the host's two partitions only: the guests' volumes, identities and data
   stay. This is how the host updates: it has no update service of its own, so it never needs a signing root of its
   own.
-- **One product again** (`--keep-guests --reset-guest <guest>`) blanks that volume only; its installer installs it at
-  the next start.
+- **One product again** (`--keep-guests --reset-guest <guest>`) checks the host state before any erase, then clears
+  the selected guest's entire volume. A fresh install clears both guest volumes. This prevents old file contents
+  from appearing in a new guest even if the partition boundaries change.
 - **Whombat Home's ISO** is given at build time (`lib.combinedInstaller { homeIso }`) or install time (`--home-iso`,
   `auto` for a second stick): the public flake builds without anything from Whombat Home.
 

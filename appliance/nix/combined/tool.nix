@@ -92,8 +92,9 @@ writeShellApplication {
         return
       fi
       blkid -p "$dev" >/dev/null 2>&1 || rc=$?
-      if [ "$rc" = 2 ] && cmp -s -n "$mib" "$dev" /dev/zero &&
-        cmp -s -n "$mib" <(dd if="$dev" bs="$mib" skip=$((size / mib - 1)) count=1 status=none) /dev/zero; then
+      if [ "$rc" = 2 ] && [ "$size" -ge $((2 * mib)) ] &&
+        cmp -s -n "$mib" "$dev" /dev/zero &&
+        cmp -s -n "$mib" "$dev" /dev/zero "$((size - mib))"; then
         echo blank
       else
         echo foreign
