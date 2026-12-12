@@ -216,9 +216,10 @@ the review). Active lead/reviewer reads note recent T3 Code steps on the milesto
 whenever a stage commit, review or landing transition finishes, and what a lead says it built is kept for the word when
 its step lands (`leadSaid`).
 
-While a project runs or is paused, its thread ends with one live card in the T3 Code card's look and place
-(`projects/card.ts`, web `ProjectCard.tsx`, phone `ui/projectCard.tsx`). It is listed beside the conversation's
-hand-overs as `projects` (`ProjectWork` in `@whombat/core`, at most five per conversation) on `conversations.handoffs`
+While a project runs or is paused, its work sits on top of its thread, under the thread's head (`projects/card.ts`,
+web `ProjectCard.tsx` in `ThreadView`'s state line, phone `ui/projectCard.tsx` under `ThreadScreen`'s header), so the
+chat with the assistant runs below it and nothing comes between the last message and the message box. It is listed
+beside the conversation's hand-overs as `projects` (`ProjectWork` in `@whombat/core`, at most five per conversation) on `conversations.handoffs`
 and the `conversation.handoffs` frame, so an app that doesn't know it never sees it; a conversation shows the running
 projects before the paused ones, each the newest first (`shownProjects`). The card shows the step at work (else the one
 an ask waits on, one waiting for its repository, the one it stopped at, or the newest landed one waiting for Beta), the
@@ -235,8 +236,21 @@ last, and once more when a project ended or projects were switched off, so the c
 read, `publishHandoffs` sends the hand-overs and `conversations.handoffs` answers without `projects` (the apps keep the
 cards they show, from the frame as from a read again: the client's `withKeptProjects`) and the pass counts
 that conversation as not sent, so the next pass tries again. A member's frame leaves out the activity, what it waits for
-(it can name another project) and the page, as for a hand-over. The thread's head and the phone's thread row say
-“Project · step n of N · label” (`threadWorkLine`).
+(it can name another project), the page and the tasks, helpers and checks, as for a hand-over. The thread rows say
+“Project · step n of N · label” (`threadWorkLine`); the thread's head leaves it out, as the work above says it.
+
+Folded, the work is one line: the task at work, “GitHub’s checks are running” or why it waits for the person, and under
+it the step, its label and how many helpers work beside it (`projectCard` in `@whombat/client`). It opens on wide web
+screens and folds on narrow ones and on the phone, which folds it when the keyboard shows; the person's choice is kept
+per thread. Open, it shows the thread at work with its AI and Open link, the builder's or reviewer's own task list (done,
+now, still to do) and its helpers at work while that one works (`tasks`, `helpers`), or GitHub's checks one by one while
+the step waits for them (`checks`), what comes after the phase (`phase`), the next step to start (`next`) and a link to
+the plan card's steps (`planId`: the web scrolls to the plan card, the phone opens the plan). The project pass reads the
+task list and helpers from the thread at work when it has new items, the way a job's watch does (`t3code/progress.ts`,
+the whole plan item through `t3code/plan-item.ts`; a first read starts about fifty items before the thread's end), and
+the checks from its check verdict; `projects/live.ts` keeps both in memory only, so after a restart the next pass reads
+them again. The builder's and reviewer's briefs ask for a task list in plain words in the Whombat's language
+(`taskListLine`), and the assistant's project summary carries the tasks (`projectContext`).
 
 A lead's brief carries a picture link on the box's direct listener (`projects/upload.ts`,
 `/project-shots/<request id>/<key>`, the key Whombat's signature of the launch's request id). The lead sends a

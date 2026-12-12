@@ -19,6 +19,8 @@ import {
   projectLaunches,
 } from '../db/schema/index';
 import { SHOT_SIZE, SHOTS_DIR } from '../delegate/briefs';
+import { languageOf } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { chooseModel, modelWords, t3Caps } from '../software/choose';
@@ -42,6 +44,7 @@ import {
 import { councilsPending } from './councils';
 import { followLanding, landingOnMain, runGate, sensitiveFor } from './gate';
 import { answerQuestions, launchProjectThread, projectCommit, send, stillWorking } from './launch';
+import { readWorkOf, taskListLine } from './live';
 import { modelNoted } from './model-note';
 import { stageSetup } from './models';
 import { sendBundle } from './questions';
@@ -148,6 +151,7 @@ export function leadBrief(
   stepTitle: string,
   attempt: number,
   pictures: PictureLink | null = null,
+  language: 'en' | 'nl' = 'en',
 ): string {
   const sensitive = sensitiveFor(project, m);
   const stage = m.stage ?? m.stages[0] ?? 'backend';
@@ -200,6 +204,7 @@ export function leadBrief(
     ...(sensitive.rules.length
       ? ['- These rules always hold:', ...sensitive.rules.map((r) => `  - ${r}`)]
       : []),
+    taskListLine(language),
     "- If you can't finish, say why in a few lines and end without a stage line.",
     '- Before each stage line, say in two or three plain sentences what you built and what the person can try, and what is left for them by hand, if anything.',
     ...(pictureLines(pictures).length ? ['', ...pictureLines(pictures)] : []),
@@ -287,6 +292,8 @@ async function readLead(
       services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: a lead’s question'),
     );
   if (needs.kind !== 'ended') {
+    // Its task list and helpers, for the work on top of the project's thread.
+    await readWorkOf(services, connection, launch.threadId, state.items);
     // Work going on is a job event: a long run isn't a stall. Noted at most every few minutes.
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
     const activity = activitySummary(raw);
@@ -534,6 +541,7 @@ async function lead(
         title,
         attempt,
         pictureLink(services, connection, project, m, stage, attempt),
+        languageOf(await burrowLocale(services, project.burrowId)),
       ),
       // Nobody is there to approve its commands: a narrower mode stalls on the first one.
       runtimeMode: 'full-access',

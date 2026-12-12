@@ -615,8 +615,11 @@ export interface ThreadViewProps {
   burrow?: string;
   /** In the head before the close button: a Chat thread's “Settle” (chat-settle.md AP-6150). */
   headAction?: ReactNode;
-  /** Between the head and the messages: the stage track of a job handed to T3 Code, a settled thread's Open again. */
-  stateLine?: ReactNode;
+  /**
+   * Between the head and the messages: a settled thread's Open again, the work of a project run from the thread. As a
+   * function it gets `show`, which scrolls to a message of the thread and highlights it.
+   */
+  stateLine?: ReactNode | ((show: (messageId: string) => void) => ReactNode);
   /** Under the reply box: “A reply opens it again.” on a settled thread (AP-6154). */
   replyHint?: ReactNode;
   /** Opened by Answer: the newest card with a button to press gets focus, scrolled into view, once it shows. */
@@ -965,7 +968,7 @@ export function ThreadView({
             </div>
           </div>
         )}
-      {stateLine}
+      {typeof stateLine === 'function' ? stateLine(scroll.toMessage) : stateLine}
       <div className={styles.listArea}>
         <div ref={listRef} className={styles.list} onScroll={scroll.onScroll} data-thread-scroll="">
           <div ref={contentRef} data-thread-content="" style={CONTENT_STYLE}>

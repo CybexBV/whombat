@@ -81,7 +81,7 @@ import {
   requestOf,
   T3Failure,
 } from '../things/kinds/business/t3code';
-import { list, rec, str } from '../things/words';
+import { rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
 import { isPlanWait, stripPlanWait } from './brief';
 import { finishAtEnd, followFinishLines } from './finish';
@@ -98,15 +98,14 @@ import { publishHandoffs } from './handoffs';
 import { sweepLaunches } from './launches';
 import { enrichHelpers, pollViewedWatches, resolveProjectTitle, T3_ACTIVE_WATCH_EVERY_MS } from './live';
 import { mergePromptJobs } from './merge';
+import { withPlan } from './plan-item';
 import {
   checksOf,
   closeStages,
   githubDue,
   githubProgress,
-  isPlanItem,
   JOB_ANSWER_READ_MAX,
   jobAnswerOf,
-  planOf,
   progressOf,
   questionOf,
   questionsOf,
@@ -927,29 +926,12 @@ export class T3Watcher {
       }).catch(() => null);
       if (qBody !== null) p = { ...p, queued: queuedOf(qBody) };
     }
-    const plan = list(rec(body).items).map(rec).filter(isPlanItem).at(-1);
-    const planKey = plan ? `${str(plan.itemId) ?? str(plan.position)}@${str(plan.updatedAt) ?? ''}` : null;
-    if (plan && planKey !== p.planKey) {
-      const full =
-        plan.textTruncated === true && str(plan.itemId)
-          ? await callT3(services, connection, 't3_thread_read', {
-              threadId: watch.threadId,
-              view: 'activity',
-              itemId: str(plan.itemId),
-              limit: 1,
-              maxCharsPerItem: 8000,
-            })
-              .then(
-                (b) =>
-                  list(rec(b).items)
-                    .map(rec)
-                    .find((i) => str(i.itemId) === str(plan.itemId)) ?? null,
-              )
-              .catch(() => null)
-          : plan;
-      const steps = full ? planOf(full) : [];
-      p = { ...p, planKey, ...(steps.length ? { plan: steps } : {}) };
-    }
+    p = await withPlan(
+      (args) => callT3(services, connection, 't3_thread_read', args),
+      watch.threadId,
+      body,
+      p,
+    );
     const endedAt = runEndedOf(body);
     if (ended) p = closeStages(p, (endedAt ?? now).toISOString());
     if (githubDue(p, now)) p = await this.#github(watch, p);

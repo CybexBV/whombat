@@ -101,5 +101,25 @@ export const AccessibilityInfo = {
   addEventListener: () => ({ remove: () => {} }),
 };
 
+type KeyboardListener = (event: unknown) => void;
+const keyboardListeners = new Map<string, Set<KeyboardListener>>();
+
+/** The software keyboard: down until a test raises it (`raiseKeyboard`). */
+export const Keyboard = {
+  isVisible: () => false,
+  dismiss: () => {},
+  addListener: (event: string, listener: KeyboardListener) => {
+    const set = keyboardListeners.get(event) ?? new Set<KeyboardListener>();
+    keyboardListeners.set(event, set);
+    set.add(listener);
+    return { remove: () => set.delete(listener) };
+  },
+};
+
+/** A test's keyboard coming up: what listens hears it as on the stand-in's Android, once it is there. */
+export function raiseKeyboard() {
+  for (const listener of keyboardListeners.get('keyboardDidShow') ?? []) listener({});
+}
+
 /** Android's toast: shown to nobody in a test. */
 export const ToastAndroid = { show: () => {}, SHORT: 0, LONG: 1 };

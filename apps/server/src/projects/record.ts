@@ -3,6 +3,7 @@
  * and plain reads; every write goes through `projects/commands.ts`.
  */
 import { createHash } from 'node:crypto';
+import type { ProjectPhase } from '@whombat/core';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
@@ -394,17 +395,7 @@ export function reviewStarted(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>): 
  * started or under way, the repository's checks, today's launch limit, the gate, the landing, or a landed step waiting
  * for Beta. Null for a step not at work. Pure.
  */
-export type MilestonePhase =
-  | 'repo'
-  | 'building'
-  | 'fixing'
-  | 'reviewStart'
-  | 'review'
-  | 'checks'
-  | 'capped'
-  | 'gate'
-  | 'landing'
-  | 'beta';
+export type MilestonePhase = ProjectPhase;
 
 export function phaseOf(
   m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails' | 'approvedCommit'>,

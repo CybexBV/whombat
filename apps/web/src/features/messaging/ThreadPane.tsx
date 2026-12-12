@@ -93,7 +93,7 @@ import { channelMentionables } from './mentionList';
 import { useMessageUrl } from './messageLink';
 import { foldMessages } from './model';
 import { awaitOptimisticThread, isPendingOptimisticThread } from './optimisticThreads';
-import { ProjectCard } from './ProjectCard';
+import { ProjectWorks } from './ProjectCard';
 import { usePendingDeletes } from './pendingDeletes';
 import { QuestionCard } from './QuestionCard';
 import { QuickReplies } from './QuickReplies';
@@ -573,7 +573,7 @@ function ThreadPaneBody({
     [allHandoffs, threadId, lastAt],
   );
   const handedBy = handoffs[0] ? lookup(handoffs[0].agentId) : undefined;
-  // A project Whombat runs from here: its live card at the thread's end while it runs or is paused.
+  // A project Whombat runs from here: its work on top of the thread while it runs or is paused.
   const allProjects = useProjectWorks(burrow, conversationId, !inChannel);
   const projectsHere = useMemo(() => threadProjects(allProjects, threadId), [allProjects, threadId]);
   // The latest job handed to T3 Code from here, ended too while the box still lists it (its receipt).
@@ -660,7 +660,8 @@ function ThreadPaneBody({
         settled,
       })
     : null;
-  const workLine = threaded ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag, projectsHere) : null;
+  // A project's work shows on top of the thread, so its head doesn't say it again.
+  const workLine = threaded ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag) : null;
   const replies = useMemo(() => messages.slice(1), [messages]);
   // A copied reply link (`?thread=<root>#msg_…`) opens the thread at that reply.
   const [target] = useState(() =>
@@ -894,17 +895,24 @@ function ThreadPaneBody({
                 ) : null}
               </>
             }
-            stateLine={
-              threaded && settled ? (
-                <div className={viewStyles.settledLine} data-settled-line="">
-                  <Icon icon={CircleCheck} size={15} />
-                  <span className={viewStyles.settledWhen}>{settledLine(settled.at, now, timeZone)}</span>
-                  <button type="button" className={viewStyles.openAgain} onClick={() => openAgain(threadId)}>
-                    {SETTLE_WORDS.openAgain}
-                  </button>
-                </div>
-              ) : null
-            }
+            stateLine={(show) => (
+              <>
+                {threaded && settled ? (
+                  <div className={viewStyles.settledLine} data-settled-line="">
+                    <Icon icon={CircleCheck} size={15} />
+                    <span className={viewStyles.settledWhen}>{settledLine(settled.at, now, timeZone)}</span>
+                    <button
+                      type="button"
+                      className={viewStyles.openAgain}
+                      onClick={() => openAgain(threadId)}
+                    >
+                      {SETTLE_WORDS.openAgain}
+                    </button>
+                  </div>
+                ) : null}
+                <ProjectWorks works={projectsHere} agent={words.name} messages={messages} show={show} />
+              </>
+            )}
             replyHint={settled ? SETTLE_WORDS.replyOpens : (channel?.hint ?? null)}
             focusCard={focusCard}
             aboveReply={
@@ -943,15 +951,9 @@ function ThreadPaneBody({
             viewer={me}
             renderTyping={renderTyping}
             handoffs={
-              homeThread ||
-              projectsHere.length ||
-              extraHandoffs.length ||
-              (jobAtEnd && jobHandoff && conversationId) ? (
+              homeThread || extraHandoffs.length || (jobAtEnd && jobHandoff && conversationId) ? (
                 <>
                   {homeThread ? <HomeSuggestion key={homeThread.root.id} thread={homeThread} /> : null}
-                  {projectsHere.map((p) => (
-                    <ProjectCard key={p.id} work={p} />
-                  ))}
                   {extraHandoffs.length ? (
                     <HandoffLines
                       handoffs={extraHandoffs}
@@ -969,9 +971,7 @@ function ThreadPaneBody({
                 </>
               ) : null
             }
-            handoffCount={
-              (homeThread ? 1 : 0) + projectsHere.length + extraHandoffs.length + (jobAtEnd ? 1 : 0)
-            }
+            handoffCount={(homeThread ? 1 : 0) + extraHandoffs.length + (jobAtEnd ? 1 : 0)}
             earlier={
               pages.more ? (
                 <button

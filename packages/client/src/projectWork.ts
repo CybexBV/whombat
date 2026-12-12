@@ -3,7 +3,7 @@
  * in words the web and the phone draw alike. The card only shows: the project's T3 Code threads are Whombat's to drive,
  * so it has none of a job card's controls. Pure, no DOM and no React Native.
  */
-import type { ProjectWork } from '@whombat/core';
+import type { HandoffPlanStep, ProjectPhase, ProjectWork, ProjectWorkCheck } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { handoffMinutes } from './handoff';
 import { clientTree } from './i18n/catalog';
@@ -11,6 +11,9 @@ import { WORK_AREA_WORDS } from './i18n/messages/chatWork/work';
 import { type JobMaker, jobMaker, shortModelLabel } from './job';
 
 const words = (locale?: string | null) => clientTree(locale, WORK_AREA_WORDS).project;
+
+/** The project work's own words (Show the work, All steps, …) in a locale, for the apps' buttons. */
+export const projectWorkWords = words;
 
 const ms = (iso: string | null | undefined): number | null => {
   if (!iso) return null;
@@ -70,10 +73,68 @@ export interface ProjectCardView {
   thread: ProjectCardThread | null;
   /** Every word a screen reader needs, once. */
   spoken: string;
+  /**
+   * The work on top of the thread, folded to one line: what is being done now (the task at work, the checks, why it
+   * waits for the person), else the step's title.
+   */
+  headline: string;
+  /** Under it: “Step 3 of 6 · Building · 2 more at work”. */
+  sub: string;
+  /** The task list of whoever works on the step now; null when there is none, or every task on it is done. */
+  tasks: ProjectTaskRow[] | null;
+  /** Its subagents and background commands that still work. */
+  helpers: ProjectHelperRow[];
+  /** GitHub's checks while the step waits for them; null otherwise. */
+  checks: ProjectCheckRow[] | null;
+  /** What comes after the phase it is in (“Then GitHub’s checks.”); null when nothing needs saying. */
+  after: string | null;
+  /** “Next: Time limits for guests”; null when no step is left to start. */
+  next: string | null;
+  /** The project's plan, whose card in the thread lists every step. */
+  planId: string | null;
 }
 
-/** A project's card, in a locale (English when none). `nowMs`: the clock the “ago” counts from. */
-export function projectCard(p: ProjectWork, nowMs: number, locale?: string | null): ProjectCardView {
+export interface ProjectTaskRow {
+  text: string;
+  state: HandoffPlanStep['state'];
+  /** “Show the password, now”. */
+  spoken: string;
+}
+
+export interface ProjectHelperRow {
+  title: string;
+  kind: 'subagent' | 'shell';
+  /** How long it has worked (“4m”); null when T3 Code didn't say. */
+  time: string | null;
+}
+
+export interface ProjectCheckRow {
+  name: string;
+  state: ProjectWorkCheck['state'];
+  /** “running”, “passed”, “running again”. */
+  word: string;
+}
+
+/** What comes after each phase, in the words' keys; the other phases need no line. */
+const THEN: Partial<Record<ProjectPhase, 'build' | 'review' | 'checks' | 'landing'>> = {
+  building: 'build',
+  fixing: 'build',
+  reviewStart: 'review',
+  review: 'review',
+  checks: 'checks',
+  landing: 'landing',
+};
+
+/**
+ * A project's card, in a locale (English when none). `nowMs`: the clock the “ago” counts from; `agent`: the assistant's
+ * name, for what to do when it waits for the person.
+ */
+export function projectCard(
+  p: ProjectWork,
+  nowMs: number,
+  locale?: string | null,
+  agent?: string | null,
+): ProjectCardView {
   const w = words(locale);
   const stepLine = projectStepLine(p, locale);
   const tone = projectTone(p);
@@ -89,6 +150,52 @@ export function projectCard(p: ProjectWork, nowMs: number, locale?: string | nul
         program: p.thread.program,
       }
     : null;
+  const list = p.tasks ?? [];
+  // A list with every task done says nothing of what goes on now (a fix round often keeps the old list).
+  const tasks =
+    tone === 'live' && list.some((x) => x.state !== 'done')
+      ? list.map((x) => ({ text: x.text, state: x.state, spoken: `${x.text}, ${w.task[x.state]}` }))
+      : null;
+  const helpers =
+    tone === 'live'
+      ? (p.helpers ?? [])
+          .filter((h) => h.state === 'working')
+          .map((h) => {
+            const since = ms(h.since);
+            return {
+              title: h.title,
+              kind: h.kind,
+              time: since === null ? null : handoffMinutes(since, nowMs),
+            };
+          })
+      : [];
+  const checkList = p.state === 'running' && p.phase === 'checks' ? (p.checks ?? []) : [];
+  const checks = checkList.length
+    ? checkList.map((c) => ({ name: c.name, state: c.state, word: w.check[c.state] }))
+    : null;
+  const doing = tasks?.find((x) => x.state === 'now') ?? tasks?.find((x) => x.state === 'next') ?? null;
+  const parts = (...xs: (string | null | undefined)[]) => xs.filter(Boolean).join(' · ');
+  let headline: string;
+  let sub: string;
+  if (tone === 'warn') {
+    headline = p.waiting || label || w.needsYou;
+    sub = parts(stepLine, agent ? interpolate(w.tellAgent, { agent }) : null);
+  } else if (checks) {
+    const done = checkList.filter((c) => c.state === 'passed').length;
+    headline = w.checksRunning;
+    sub = parts(stepLine, label, interpolate(w.checksDone, { done, total: checkList.length }));
+  } else if (doing) {
+    headline = doing.text;
+    sub = parts(
+      stepLine,
+      label,
+      helpers.length ? interpolate(w.moreAtWork, { count: helpers.length }) : null,
+    );
+  } else {
+    headline = (tone === 'live' ? p.activity : null) ?? p.step?.title ?? p.title;
+    sub = parts(stepLine, label);
+  }
+  const afterKey = p.state === 'running' && p.phase ? THEN[p.phase] : undefined;
   return {
     title: p.title,
     stepLine,
@@ -107,6 +214,14 @@ export function projectCard(p: ProjectWork, nowMs: number, locale?: string | nul
     spoken: p.step
       ? interpolate(w.spoken, { title: p.title, n: p.step.n, of: Math.max(p.steps, p.step.n), label })
       : [p.title, label].filter(Boolean).join(', '),
+    headline,
+    sub,
+    tasks,
+    helpers,
+    checks,
+    after: afterKey ? w.after[afterKey] : null,
+    next: p.next ? interpolate(w.next, { title: p.next.title }) : null,
+    planId: p.planId ?? null,
   };
 }
 
