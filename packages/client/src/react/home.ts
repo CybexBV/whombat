@@ -13,6 +13,7 @@ import type {
   Conversation,
   DeviceActionChoice,
   DeviceSkillCard,
+  FinanceChatStart,
   HomeOverview,
   HomeRef,
   InboxLine,
@@ -386,9 +387,12 @@ export function useStartChat(burrow: string) {
       subject,
       runtime,
       reuseThread,
+      finance,
     }: {
       text: string;
       subject?: ChatSubject | null;
+      /** A thread about Finance's To do kept to the owner's selection there (`FINANCE_FOCUSED_REVIEW_MINOR`). */
+      finance?: FinanceChatStart | null;
       /** What answers in the new thread (contracts 0.96, CT-461; chat-runtime.md CR-02): `chatStartRuntime`. */
       runtime?: ChatRuntime | null;
       /** Into the newest thread about `subject` when there is one (Whombat needs-you-list.md NYL-06). */
@@ -401,6 +405,7 @@ export function useStartChat(burrow: string) {
           ...(subject ? { subject } : {}),
           ...(runtime ? { runtime } : {}),
           ...(subject && reuseThread ? { reuseThread: true } : {}),
+          ...(finance ? { finance } : {}),
         },
       }),
     onSuccess: (result) => {

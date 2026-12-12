@@ -67,6 +67,8 @@ export const FinanceTodoQuery = z.object({
    * (from FINANCE_TODO_SETUP_MINOR); the counts stay over everything.
    */
   period: PeriodKey.optional(),
+  /** Keep a period review to its own rows and counts, without choices that update a supplier across periods. */
+  individual: QueryBool.optional(),
   ...Page,
 });
 export const FinanceTodoList = z.object({

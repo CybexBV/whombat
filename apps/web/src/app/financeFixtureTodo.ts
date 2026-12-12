@@ -483,7 +483,8 @@ export function todoAnswer(
   const inGroup = (i: FinanceTodoItem) =>
     !only && i.question?.reason === 'choose_administration' && !!i.dossier && grouped.has(i.dossier.id);
   const standIn = !onlyFilter && !period && (!reasonFilter || reasonFilter === 'choose_administration');
-  const counted = scoped.filter((i) => !(standIn && inGroup(i)));
+  const focused = period && query.get('individual') === 'true';
+  const counted = (focused ? scopedIn(period) : scoped).filter((i) => !(standIn && inGroup(i)));
   const counts: FinanceTodoCounts = {
     ready: counted.filter((i) => i.group === 'ready').length,
     choice: counted.filter((i) => i.group === 'choice').length,
@@ -549,19 +550,18 @@ export function todoAnswer(
     items: rows.slice(start, start + limit),
     nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
     counts,
-    strips,
-    yearEnd: fixtureYearEndTodo(world, only, staging, today),
+    ...(focused ? {} : { strips, yearEnd: fixtureYearEndTodo(world, only, staging, today) }),
     // Documents from before the books book in none of its returns: not beside the filter to one.
     ...(beforeStart.length > 0 && !period ? { beforeStart } : {}),
     // A bank link that needs the owner, on the first page of a business's or every business's list.
-    ...(links && !staging && start === 0 ? { bankLinks: fixtureTodoLinks(links, only) } : {}),
+    ...(!focused && links && !staging && start === 0 ? { bankLinks: fixtureTodoLinks(links, only) } : {}),
     // Suppliers waiting for one plain choice, on the first page too. The fixture world keeps no invoices behind a card,
     // so none books in a period: beside the filter to one there are none.
     ...(suppliers && start === 0
       ? { supplierCards: period ? [] : fixtureSupplierCardsAnswer(suppliers, only, staging) }
       : {}),
     // What is missing from the books and the next VAT returns, on the first page too.
-    ...(!staging && start === 0
+    ...(!focused && !staging && start === 0
       ? fixtureTodoTop(world, scopedIn, only, today, dismissed, deadlines, links)
       : {}),
   };

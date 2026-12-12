@@ -87,9 +87,13 @@ export function ImportTab({
     null;
   return (
     <div className={fin.body}>
-      <TabLink tab="overview" search={admin ? { admin: admin.id } : {}} className={fin.back}>
+      <TabLink
+        tab={search.needs ? 'todo' : 'overview'}
+        search={admin ? { admin: admin.id, ...(search.needs ? { needs: search.needs } : {}) } : {}}
+        className={fin.back}
+      >
         <Icon icon={ChevronLeft} size={16} />
-        {t('fin.place')}
+        {t(search.needs ? 'fin.dos.backTodo' : 'fin.place')}
       </TabLink>
       {/* Another business starts with nothing chosen: what was dropped for one is never imported into another. */}
       {admin ? (
@@ -272,9 +276,22 @@ function ImportPage({
   };
 
   const imp = current.data?.import ?? preview.data?.import ?? null;
+  const requested =
+    kind === 'camt053' && search.bank
+      ? banks.data?.bankAccounts.find((a) => a.id === search.bank)
+      : undefined;
 
   return (
     <div className={pg.inside} data-finance-import={kind}>
+      {requested && search.since && search.until ? (
+        <p className={fin.hint} data-requested-statement="">
+          {t('fin.focus.checkBalances', {
+            account: requested.name,
+            from: fmt.day(search.since),
+            to: fmt.day(search.until),
+          })}
+        </p>
+      ) : null}
       <section className={fin.card}>
         <div className={fin.ch}>
           <h3>{t('fin.imp.what')}</h3>

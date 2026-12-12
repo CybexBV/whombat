@@ -14,6 +14,7 @@ import {
   FINANCE_LIST_MAX,
   FINANCE_QUESTION_CARD_DOCUMENTS_MAX,
   FINANCE_QUESTION_CARDS_PER_TURN,
+  type FinanceChatScope,
   FinanceQuestionCard,
   type FinanceTodoItem,
   type FinanceTodoList,
@@ -42,6 +43,7 @@ import { loadConversationRow } from '../../read/conversations';
 import { financeCommand, financeError } from '../module';
 import { financeTodo } from '../todo';
 import type { TodoReader } from './digest';
+import { type TodoScope, todoFilter } from './scope';
 
 /** To do's parts a question is found among: the first page's cards and the rows read. */
 type TodoParts = Pick<
@@ -123,6 +125,8 @@ const ROW_PAGES_MAX = 5;
 export async function waitingQuestion(
   r: TodoReader,
   entry: string,
+  /** Within the selection the thread keeps to, as To do reads it with that business and period picked. */
+  scope: TodoScope = {},
 ): Promise<{ dossierIds: string[] } | null> {
   const kind = questionEntryKind(entry);
   if (kind === null) return null;
@@ -131,7 +135,7 @@ export async function waitingQuestion(
     financeTodo(
       r.services.db,
       r.burrowId,
-      { group, limit: FINANCE_LIST_MAX, ...(cursor ? { cursor } : {}) },
+      { ...todoFilter(scope), group, limit: FINANCE_LIST_MAX, ...(cursor ? { cursor } : {}) },
       SESSION_PROTOCOL.minor,
       rolesReady,
       r.today,
@@ -159,6 +163,8 @@ function refusal(code: 'not_waiting' | 'cards_per_turn', message: string): ApiEr
 
 const NOT_WAITING =
   'That question doesn’t wait in To do any more: it was answered or changed. Read finance_todo_digest again.';
+const NOT_WAITING_HERE =
+  'That question doesn’t wait in the business or VAT period this chat is about: it was answered, changed, or belongs elsewhere. Read finance_todo_digest again.';
 const PER_TURN = `You showed ${FINANCE_QUESTION_CARDS_PER_TURN} questions in this turn already. End it with one short line, and show more when the owner asks for them.`;
 
 /** How many question cards this turn posted. */
@@ -221,13 +227,15 @@ export async function showQuestion(
   ctx: ToolContext,
   input: { entry: string; question: string },
   reader: TodoReader,
+  /** The selection the turn's thread keeps to: the question must wait there, and the card reads it there. */
+  thread: FinanceChatScope | null = null,
 ) {
   if (questionEntryKind(input.entry) === null)
     throw badRequest('That isn’t one of To do’s questions: show one by its card from finance_todo_digest.');
   if ((await cardsInTurn(ctx.services.db, ctx.dispatch.id)) >= FINANCE_QUESTION_CARDS_PER_TURN)
     throw refusal('cards_per_turn', PER_TURN);
-  const found = await waitingQuestion(reader, input.entry);
-  if (!found) throw refusal('not_waiting', NOT_WAITING);
+  const found = await waitingQuestion(reader, input.entry, thread ?? {});
+  if (!found) throw refusal('not_waiting', thread ? NOT_WAITING_HERE : NOT_WAITING);
   return ctx.services.pipeline.commit(
     financeShowQuestion,
     {
@@ -236,7 +244,12 @@ export async function showQuestion(
       // Where the turn's final reply goes: the turn's thread, else the top of the conversation.
       threadRootId: ctx.dispatch.threadRootId ?? null,
       question: input.question,
-      card: { kind: 'finance_question', entry: input.entry, dossierIds: found.dossierIds },
+      card: {
+        kind: 'finance_question',
+        entry: input.entry,
+        dossierIds: found.dossierIds,
+        ...(thread ? { scope: thread } : {}),
+      },
     },
     { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },
   );

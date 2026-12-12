@@ -12,8 +12,12 @@
  * - `cardShopName`, `groupName`, `groupMonths`: a card payment's shop, a group's party, the months it spans.
  * - `invoiceAsks`, `rememberOffered`: whether the two weeks for an invoice are over; whether an answer can be kept as
  *   the owner's rule.
+ * - `invoiceFit`, `likelyInvoices`, `invoiceUploadStep`: *Add the invoice* on a payment: how a document fits it, which
+ *   documents already in Finance could be its invoice, and where an invoice added for it stands.
  */
 import type {
+  BankPayItemChoice,
+  DossierStatus,
   FinanceBankAnswerBody,
   FinanceBankAnswerGroupBody,
   FinanceBankLine,
@@ -21,7 +25,12 @@ import type {
   FinancePaymentHint,
   FinanceSameWayAnswer,
 } from '@whombat/core';
-import { readCardShop, ruleAnswerAllowed } from '@whombat/core/finance';
+import {
+  counterpartyNamesMatch,
+  normalizeInvoiceNumber,
+  readCardShop,
+  ruleAnswerAllowed,
+} from '@whombat/core/finance';
 
 /**
  * Which of To do's payment groups show: only beside everything or one business, as the box sends them only there; never
@@ -206,4 +215,137 @@ export function groupOneTap(
     },
     remember: canRemember,
   };
+}
+
+/**
+ * The payment a missing invoice is asked for, kept as the clues *Add the invoice* checks a document against: its amount
+ * (signed, minor units) and currency, who the bank names, its words, and the supplier Whombat expects the invoice from.
+ */
+export interface PaymentClues {
+  amount: number;
+  currency: string;
+  counterpartyName: string | null;
+  description: string | null;
+  /** The supplier the payment's invoice probably comes from (`paymentHint.invoice.name`). */
+  expectedName?: string | null | undefined;
+}
+
+/** One clue against the payment: the same, different, or not known on one side. */
+export type ClueFit = 'same' | 'differs' | 'unknown';
+
+/** What a document says that can be checked against a payment. */
+export interface InvoiceFacts {
+  counterpartyName: string | null;
+  invoiceNumber: string | null;
+  paymentReference?: string | null | undefined;
+  /** What it asks to be paid, minor units (either sign); null when not read. */
+  amount: number | null;
+  /** Null when it is the payment's own (a choice's amounts are in the business's currency). */
+  currency?: string | null | undefined;
+}
+
+/**
+ * How a document fits a payment: its supplier (the bank's name or the expected supplier's), its reference (an invoice
+ * number or payment reference the payment's words carry; a reference the bank leaves out is never a difference) and its
+ * amount.
+ */
+export function invoiceFit(
+  doc: InvoiceFacts,
+  payment: PaymentClues,
+): { supplier: ClueFit; reference: ClueFit; amount: ClueFit } {
+  const names = [payment.counterpartyName, payment.expectedName].filter((n): n is string => !!n?.trim());
+  const supplier: ClueFit =
+    !doc.counterpartyName || names.length === 0
+      ? 'unknown'
+      : names.some((n) => counterpartyNamesMatch(doc.counterpartyName, n))
+        ? 'same'
+        : 'differs';
+  const words = normalizeInvoiceNumber(payment.description);
+  const refs = [doc.invoiceNumber, doc.paymentReference]
+    .map((r) => normalizeInvoiceNumber(r))
+    // A reference of three characters or fewer is found in too many payments' words to say anything.
+    .filter((r): r is string => !!r && r.length >= 4 && /\d/.test(r));
+  const reference: ClueFit = words && refs.some((r) => words.includes(r)) ? 'same' : 'unknown';
+  const amount: ClueFit =
+    doc.amount === null || (doc.currency && doc.currency !== payment.currency)
+      ? 'unknown'
+      : Math.abs(doc.amount) === Math.abs(payment.amount)
+        ? 'same'
+        : 'differs';
+  return { supplier, reference, amount };
+}
+
+/**
+ * The documents already in Finance that could be a payment's invoice, likeliest first: one whose reference the payment
+ * carries, or one of its amount from its supplier (or a supplier nobody named). One taken by another draft is left out.
+ * `ask`: more than one could be it, so the owner chooses; one is never chosen for them.
+ */
+export function likelyInvoices(
+  choices: readonly BankPayItemChoice[],
+  payment: PaymentClues,
+): { likely: BankPayItemChoice[]; ask: boolean } {
+  const scored = choices
+    .filter((c) => c.takenByDraft === null)
+    .map((choice, at) => {
+      const fit = invoiceFit(
+        {
+          counterpartyName: choice.counterpartyName,
+          invoiceNumber: choice.invoiceNumber,
+          amount: choice.open,
+        },
+        payment,
+      );
+      const likely = fit.reference === 'same' || (fit.amount === 'same' && fit.supplier !== 'differs');
+      const rank = (fit.reference === 'same' ? 0 : 2) + (fit.supplier === 'same' ? 0 : 1);
+      return { choice, likely, rank, at };
+    })
+    .filter((s) => s.likely)
+    .sort((a, b) => a.rank - b.rank || a.at - b.at);
+  const likely = scored.map((s) => s.choice);
+  return { likely, ask: likely.length > 1 };
+}
+
+/**
+ * Where an invoice added for a payment stands, from what the box says of it:
+ *
+ * - `sending`: still going up; `reading`: Whombat reads it;
+ * - `pick`: booked, and the payment can pay it: the owner says so (`choice`), Whombat never pairs it for them here;
+ * - `approve`: read, and its booking waits for the owner's approval (or a question of its own); for a copy of an
+ *   invoice Finance had, that invoice's;
+ * - `booked`: booked, and not open for this payment (paired already, or another amount);
+ * - `not_invoice`: it doesn't read as an invoice; `problem`: it couldn't be read.
+ *
+ * `already`: the box had this file, or the invoice in it, before (nothing new was added).
+ */
+export type InvoiceUploadStep =
+  | { step: 'sending' | 'reading' | 'approve' | 'booked' | 'not_invoice' | 'problem'; already: boolean }
+  | { step: 'pick'; already: boolean; choice: BankPayItemChoice };
+
+export function invoiceUploadStep(input: {
+  /** Null while the file goes up. */
+  sent: { duplicate: boolean } | null;
+  dossier: { id: string; status: DossierStatus; duplicateOf: string | null } | null;
+  /** What the payment can pay, as read now. */
+  choices: readonly BankPayItemChoice[] | null;
+}): InvoiceUploadStep {
+  const { sent, dossier } = input;
+  const already = !!sent?.duplicate || !!dossier?.duplicateOf || dossier?.status === 'duplicate';
+  if (!sent) return { step: 'sending', already: false };
+  if (!dossier) return { step: 'reading', already };
+  // The invoice Finance had already: its own dossier is the one that can be paid.
+  const own = dossier.duplicateOf ?? dossier.id;
+  const choice = input.choices?.find((c) => c.dossierId === own && c.takenByDraft === null);
+  if (choice) return { step: 'pick', already, choice };
+  switch (dossier.status) {
+    case 'new':
+      return { step: 'reading', already };
+    case 'booked':
+      return { step: 'booked', already };
+    case 'not_invoice':
+      return { step: 'not_invoice', already };
+    case 'error':
+      return { step: 'problem', already };
+    default:
+      return { step: 'approve', already };
+  }
 }

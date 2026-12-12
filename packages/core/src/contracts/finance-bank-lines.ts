@@ -10,6 +10,7 @@ import {
   FinanceAdministrationId,
   FinanceBankAccountId,
   FinanceBankLine,
+  FinanceBankLineId,
   FinanceProposal,
   FinanceStatementId,
 } from '../domain/finance.js';
@@ -21,6 +22,7 @@ const Page = { cursor: Cursor.optional(), limit: limitQuery(50, FINANCE_LIST_MAX
 export const FinanceBankLinesQuery = z.object({
   administrationId: FinanceAdministrationId.optional(),
   bankAccountId: FinanceBankAccountId.optional(),
+  bankLineId: FinanceBankLineId.optional(),
   statementId: FinanceStatementId.optional(),
   status: BankLineStatus.optional(),
   /** Only lines not booked yet (waiting, or set aside): the page is taken from those, with their counts and drafts. */

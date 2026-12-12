@@ -49,7 +49,7 @@ export const NL_FINANCE_SETUP = {
   'fin.vatLine.bankLines': { one: '1 betaling', other: '{n} betalingen' },
   'fin.vatLine.others': { one: '1 ander punt', other: '{n} andere punten' },
   'fin.vatLine.before': 'Nog {what} te doen voor deze aangifte',
-  'fin.vatLine.clear': 'Niets meer te doen voor deze aangifte',
+  'fin.vatLine.clear': 'Geen vragen meer in Te doen',
   'fin.vatLine.only': 'Alleen wat {period} nodig heeft',
   'fin.quarterOnly': 'K{n}',
   'fin.vatLine.chip': 'Btw',

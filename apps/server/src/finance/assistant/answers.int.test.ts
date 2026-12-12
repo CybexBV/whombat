@@ -5,7 +5,8 @@
  * command left as it was and named while the rest are saved; a call naming an item twice, one that doesn't wait or a
  * payment something may be paired with saves nothing and names each; only a turn the owner's own message started may
  * save; *Private* for a supplier takes out the invoices waiting now; the payroll answer that can't be used says why and
- * what to give instead; and a file the owner sent in Chat goes into Finance as their own upload.
+ * what to give instead; a file the owner sent in Chat goes into Finance as their own upload; and a thread started from
+ * To do with a business and VAT period picked keeps its digest, question cards and answers to them.
  * Needs Postgres: bank lines, drafts, uploads and the savepoint each answer runs in are real rows.
  */
 import { newId } from '@whombat/core';
@@ -14,6 +15,7 @@ import { FINANCE_ASSISTANT_HELP_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../../auth/agent-tokens';
+import { startChat } from '../../chats/commands';
 import { sendMessage } from '../../commands/messages';
 import {
   approvals,
@@ -26,6 +28,7 @@ import {
   financeQuestions,
   financeSetupDismissals,
   financeUploads,
+  messages,
 } from '../../db/schema/index';
 import { callTool } from '../../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
@@ -605,5 +608,97 @@ describe('a file from Chat', () => {
     const { auth, attachmentId } = await turnWithPicture(IDS.dusty);
     const refused = await call(auth, 'finance_add_document', { attachmentId });
     expect(refused.isError).toBe(true);
+  });
+});
+
+describe('a thread started from To do with a business and a VAT period picked', () => {
+  const PARTY = 'Voorbeeld Hosting B.V.';
+  const Q1 = '2026-Q1';
+
+  /** The owner asks from To do with the selection; the assistant's turn on that first message. */
+  async function scopedTurn(scope: Record<string, string>): Promise<{ auth: AgentAuth; root: string }> {
+    const started = await t.commit(IDS.mara, startChat, {
+      text: 'Can you go through my To do with me?',
+      finance: { scope, label: 'Answers Biz · Q1 2026' },
+    });
+    if (started.status !== 'ok') throw new Error(started.status);
+    const root = started.result.messageId;
+    const { dispatchId } = await agentTokenFor(
+      t.services,
+      t.burrowId,
+      IDS.dusty,
+      started.result.conversationId,
+      {
+        trigger: 'dm',
+        messageId: root,
+        threadRootId: root,
+      },
+    );
+    return { auth: { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId }, root };
+  }
+
+  it('keeps the digest, its questions and the answers to that business and period', async () => {
+    const inside = await kit.seedBankLine({
+      adminId: biz,
+      bankAccountId: bank,
+      amount: -4_200,
+      bookingDate: '2026-02-11',
+      counterpartyName: PARTY,
+      description: `${PARTY} hosting`,
+    });
+    const outside = await kit.seedBankLine({
+      adminId: biz,
+      bankAccountId: bank,
+      amount: -4_300,
+      bookingDate: '2026-05-11',
+      counterpartyName: PARTY,
+      description: `${PARTY} hosting`,
+    });
+    const { auth, root } = await scopedTurn({ administrationId: biz, period: Q1 });
+    const [first] = await db().select().from(messages).where(eq(messages.id, root));
+    expect(first?.finance).toBe(true);
+    expect(first?.card).toMatchObject({ kind: 'pill', financeScope: { administrationId: biz, period: Q1 } });
+
+    const digest = await call(auth, 'finance_todo_digest', {});
+    expect(digest.isError, digest.text).toBe(false);
+    expect(digest.body.scope).toMatchObject({ administrationId: biz, period: Q1, thread: true });
+    expect(digest.body.readiness).toMatchObject({ period: Q1, ready: false });
+    expect(digest.body.setup).toEqual([]);
+    const lines = (digest.body.payments.groups as { bankLineIds: string[] }[]).flatMap((g) => g.bankLineIds);
+    expect(lines).toContain(inside);
+    expect(lines).not.toContain(outside);
+    // Every question card it names asks one row: nothing that gathers other periods.
+    for (const g of digest.body.payments.groups as { card: string | null }[])
+      expect(g.card === null || !g.card.startsWith('payment_group:')).toBe(true);
+
+    const elsewhere = await call(auth, 'finance_todo_digest', { period: '2026-Q2' });
+    expect(elsewhere.isError).toBe(true);
+
+    const refused = await call(auth, 'finance_propose_answers', {
+      answers: [payment(outside, 'for_accountant')],
+    });
+    expect(refused.isError).toBe(true);
+    expect(await answerOf(outside)).toBeNull();
+
+    const shown = await call(auth, 'finance_show_question', {
+      entry: `b:${outside}`,
+      question: 'What was this?',
+    });
+    expect(shown.isError).toBe(true);
+
+    const done = saved(
+      await call(auth, 'finance_propose_answers', { answers: [payment(inside, 'for_accountant')] }),
+    );
+    expect(done.done).toBe(1);
+    expect(await answerOf(inside)).toBe('for_accountant');
+  });
+
+  it('starts only for one of the box’s own businesses', async () => {
+    await expect(
+      t.commit(IDS.mara, startChat, {
+        text: 'Can you go through my To do with me?',
+        finance: { scope: { administrationId: newId('financeAdministration') }, label: 'Elsewhere' },
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
   });
 });

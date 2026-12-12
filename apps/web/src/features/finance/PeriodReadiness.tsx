@@ -4,6 +4,9 @@
  * accountant package, and as a compact section on Overview's business card when a VAT return is due within 30 days,
  * with that button and a link to the period's VAT return.
  */
+
+import { useFinanceVatFiling } from '@whombat/client/finance/react';
+import { waitingOnlyForBank } from '@whombat/client/finance/review';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinancePeriodReadiness, PackagePeriodKey } from '@whombat/core';
 import { periodKind, periodRange } from '@whombat/core/finance';
@@ -17,6 +20,40 @@ import { fin, StatusChip, TabLink } from './parts';
 import { packageRange } from './periodPackage';
 import { accountantListOf } from './search';
 import { usePackageDownload } from './usePackageDownload';
+
+/** Read the same checklist as Reports after the last question. An empty queue alone says nothing
+ * about missing statements, documents still being read or differences with the accountant. */
+export function ReviewResult({
+  burrow,
+  admin,
+  period,
+  fmt,
+}: {
+  burrow: string;
+  admin: FinanceAdministration;
+  period: string;
+  fmt: FinanceFormat;
+}) {
+  const view = useFinanceVatFiling({ params: { burrow }, query: { administrationId: admin.id, period } });
+  const { t } = fmt;
+  const check = view.error ? undefined : view.data?.readiness;
+  if (view.isFetching)
+    return (
+      <p className={fin.hint} role="status">
+        {t('fin.focus.checking')}
+      </p>
+    );
+  if (!check || check.filed)
+    return (
+      <p className={fin.only} role="status">
+        {check?.filed ? t('fin.ready.filed') : t('fin.focus.checklist', { period: fmt.period(period) })}
+        <TabLink tab="reports" search={{ admin: admin.id, report: 'vat', period }} className={fin.linkish}>
+          {t('fin.ready.openVatReturn')}
+        </TabLink>
+      </p>
+    );
+  return <PeriodReadiness burrow={burrow} admin={admin} readiness={check} fmt={fmt} compact />;
+}
 
 export function PeriodReadiness({
   burrow,
@@ -59,8 +96,26 @@ export function PeriodReadiness({
   const periodName = fmt.period(readiness.period);
   // An owner who files from these books has no accountant to get it ready for.
   const ownBooks = admin.officialFiler === 'whombat';
-  const title = t(ownBooks ? 'fin.ready.titleOwn' : 'fin.ready.title', { period: periodName });
+  const title = t(
+    readiness.ready ? (ownBooks ? 'fin.ready.titleOwn' : 'fin.ready.title') : 'fin.focus.checklist',
+    { period: periodName },
+  );
   // Nor a comparison with an accountant's figures, unless they imported some or a difference is open.
+  const missing = readiness.missingStatement;
+  const gap = missing ? { bank: missing.bankAccountId, since: missing.from, until: missing.to } : null;
+  const waiting = readiness.waitingForBank;
+  const waitingOnly = waitingOnlyForBank(readiness, forAccountant);
+  const status = (
+    <StatusChip tone={readiness.ready ? 'ok' : waitingOnly ? 'plain' : 'warn'}>
+      {t(
+        readiness.ready
+          ? 'fin.ready.statusReady'
+          : waitingOnly
+            ? 'fin.focus.waitBank'
+            : 'fin.ready.statusNotReady',
+      )}
+    </StatusChip>
+  );
   const showDifferences = !ownBooks || readiness.hasAccountantFigures || readiness.differencesOpen > 0;
   const subtitle = readiness.filed
     ? t('fin.ready.filed')
@@ -97,20 +152,33 @@ export function PeriodReadiness({
           data-readiness-item="statements"
           data-readiness-ok={readiness.statementsCovered ? '1' : '0'}
         >
-          <span className={cx(css.itemIcon, readiness.statementsCovered ? css.iconOk : css.iconWarn)}>
-            <Icon icon={readiness.statementsCovered ? Check : AlertCircle} size={15} />
+          <span
+            className={cx(
+              css.itemIcon,
+              readiness.statementsCovered ? css.iconOk : waiting ? css.iconInfo : css.iconWarn,
+            )}
+          >
+            <Icon icon={readiness.statementsCovered ? Check : waiting ? Info : AlertCircle} size={15} />
           </span>
-          <span className={cx(css.itemText, !readiness.statementsCovered && css.itemWarn)}>
+          <span className={cx(css.itemText, !readiness.statementsCovered && !waiting && css.itemWarn)}>
             {readiness.noBankAccounts
               ? t('fin.ready.noBank')
               : readiness.statementsCovered
                 ? t('fin.ready.statementsOk', { day: fmt.dayShort(readiness.to) })
-                : t('fin.ready.statementsMissing', { day: fmt.dayShort(readiness.to) })}
+                : gap && missing
+                  ? t(missing.checkBalances ? 'fin.focus.checkBalances' : 'fin.focus.statement', {
+                      account: missing.name,
+                      from: fmt.day(gap.since),
+                      to: fmt.day(gap.until),
+                    })
+                  : waiting
+                    ? t('fin.focus.waitBank')
+                    : t('fin.ready.statementsMissing', { day: fmt.dayShort(readiness.to) })}
           </span>
-          {!readiness.statementsCovered && !readiness.noBankAccounts ? (
+          {!readiness.statementsCovered && !readiness.noBankAccounts && !waiting ? (
             <TabLink
               tab="import"
-              search={{ admin: admin.id, kind: 'camt053' }}
+              search={{ admin: admin.id, kind: 'camt053', needs: readiness.period, ...gap }}
               className={cx(fin.linkish, css.itemLink)}
             >
               {t('fin.ready.openImport')}
@@ -340,9 +408,7 @@ export function PeriodReadiness({
             {subtitle ? <small className={css.sub}>{subtitle}</small> : null}
           </div>
           <div className={css.acts}>
-            <StatusChip tone={readiness.ready ? 'ok' : 'warn'}>
-              {t(readiness.ready ? 'fin.ready.statusReady' : 'fin.ready.statusNotReady')}
-            </StatusChip>
+            {status}
             {downloadBtn}
           </div>
         </div>
@@ -353,12 +419,12 @@ export function PeriodReadiness({
 
   return (
     <section
-      className={cx(fin.card, !readiness.ready && fin.qcard)}
+      className={cx(fin.card, !readiness.ready && !waitingOnly && fin.qcard)}
       data-period-readiness={readiness.period}
       data-readiness-ready={readiness.ready ? '1' : '0'}
     >
       <div className={cx(fin.ch, css.cardHead)}>
-        <span className={cx(fin.ic, !readiness.ready && fin.icWarn)}>
+        <span className={cx(fin.ic, !readiness.ready && !waitingOnly && fin.icWarn)}>
           <Icon icon={ClipboardCheck} size={18} />
         </span>
         <div>
@@ -366,9 +432,7 @@ export function PeriodReadiness({
           {subtitle ? <small>{subtitle}</small> : null}
         </div>
         <div className={cx(fin.chRight, css.acts)}>
-          <StatusChip tone={readiness.ready ? 'ok' : 'warn'}>
-            {t(readiness.ready ? 'fin.ready.statusReady' : 'fin.ready.statusNotReady')}
-          </StatusChip>
+          {status}
           {downloadBtn}
         </div>
       </div>

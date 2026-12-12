@@ -82,6 +82,7 @@ import { financeAnswerBatch, readyAnswers } from './answers';
 import { todoDigest } from './digest';
 import { testMailbox } from './mail-test';
 import { moneySummary } from './money';
+import { answerInScope, outsideThread, scopeFor, scopeWaiting, threadScope } from './scope';
 import { showQuestion } from './show-question';
 
 type In<N extends FinanceToolName> = z.output<(typeof MCP_TOOLS)[N]['input']>;
@@ -753,9 +754,19 @@ async function todoNow(
 ): Promise<Out<'finance_todo_digest'>> {
   await ownTurn(ctx);
   const now = ctx.services.clock();
-  const day = dayIn(now, await burrowTimeZone(ctx));
-  return todoDigest({ services: ctx.services, burrowId: ctx.burrowId, today: day, now }, input);
+  const timeZone = await burrowTimeZone(ctx);
+  const day = dayIn(now, timeZone);
+  const thread = await threadScope(ctx.services.db, ctx.dispatch);
+  return todoDigest(
+    { services: ctx.services, burrowId: ctx.burrowId, today: day, now, timeZone },
+    input,
+    thread,
+  );
 }
+
+/** An answer outside the selection the thread keeps to, in words the assistant reads. */
+const OUTSIDE_SELECTION =
+  'that isn’t in the business or VAT period this chat is about; leave it out, or tell the owner they can ask from To do.';
 
 /**
  * Many of To do's answers on one card: each is checked against what waits now first, and a call with any that can't go
@@ -768,6 +779,19 @@ async function proposeAnswers(
   await ownTurn(ctx);
   const now = ctx.services.clock();
   const day = dayIn(now, await burrowTimeZone(ctx));
+  const thread = await threadScope(ctx.services.db, ctx.dispatch);
+  // In a thread kept to a business or period, only what waits there can be answered: one row at a time within a period.
+  if (thread) {
+    const waiting = await scopeWaiting(
+      { services: ctx.services, burrowId: ctx.burrowId, today: day, now },
+      scopeFor(thread, {}),
+    );
+    const outside = input.answers.flatMap((a, at) => (answerInScope(a, waiting) ? [] : [at]));
+    if (outside.length > 0) {
+      const named = outside.map((at) => `answer ${at + 1}: ${OUTSIDE_SELECTION}`).join(' ');
+      throw outsideThread(`Some answers can’t go on the card. ${named}`.slice(0, 4000));
+    }
+  }
   const { answers, problems } = await readyAnswers(ctx.services, ctx.burrowId, { today: day, now }, input);
   if (problems.length > 0) {
     // Each by its place in the call (the first is 1), in the words an error's text carries to the assistant.
@@ -802,12 +826,13 @@ async function showQuestionCard(
   await ownTurn(ctx);
   const now = ctx.services.clock();
   const day = dayIn(now, await burrowTimeZone(ctx));
-  const res = await showQuestion(ctx, input, {
-    services: ctx.services,
-    burrowId: ctx.burrowId,
-    today: day,
-    now,
-  });
+  const thread = await threadScope(ctx.services.db, ctx.dispatch);
+  const res = await showQuestion(
+    ctx,
+    input,
+    { services: ctx.services, burrowId: ctx.burrowId, today: day, now },
+    thread,
+  );
   return outcome(res, (r) => ({ messageId: r.messageId }));
 }
 

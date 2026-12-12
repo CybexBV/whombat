@@ -12,10 +12,12 @@ import { useFinanceAdministrations, useFinanceOverview, useFinanceTodo } from '@
 import { todoCountsShown, todoTotal } from '@whombat/client/finance/review';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
-import { FINANCE_LIST_MAX } from '@whombat/core';
+import { FINANCE_LIST_MAX, type FinanceBusinessFigures } from '@whombat/core';
+import { FINANCE_FOCUSED_REVIEW_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useMemo, useState } from 'react';
 import { Linking, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
+import { financeDay, financePeriod } from '../../data/financeFormat';
 import {
   financeCardOn,
   financeInvoiceGroupsOn,
@@ -204,9 +206,31 @@ export function FinanceScreen({ navigation, route }: Props) {
                 />
               ) : cards.length ? (
                 <View style={{ gap: 12 }}>
-                  {cards.map((card) => (
-                    <BusinessMoney key={card.administrationId} card={card} />
-                  ))}
+                  {cards.map((card) => {
+                    const admin = card.administrationId;
+                    const figures = overview.data?.businesses.find((b) => b.administrationId === admin);
+                    const check = figures?.periodReadiness;
+                    const period =
+                      check?.period ?? todo.data?.vatLines?.find((l) => l.administrationId === admin)?.period;
+                    return (
+                      <View key={admin} style={{ gap: 6 }}>
+                        <BusinessMoney card={card} />
+                        {figures?.nextAction ? <NextAction figures={figures} /> : null}
+                        {period &&
+                        !check?.filed &&
+                        protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR) ? (
+                          <Button
+                            variant="secondary"
+                            wrap
+                            label={t('finance.review.period', { period: financePeriod(period, rawLocale) })}
+                            onPress={() =>
+                              navigation.navigate('FinanceQuestions', { admin, needs: period, back: title })
+                            }
+                          />
+                        ) : null}
+                      </View>
+                    );
+                  })}
                 </View>
               ) : (
                 <Text size={14} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
@@ -329,6 +353,30 @@ function QuietLink({ line, link, onPress }: { line: string; link: string; onPres
       </View>
     </Touchable>
   );
+}
+
+function NextAction({ figures }: { figures: FinanceBusinessFigures }) {
+  const { t } = useMobileT();
+  const { rawLocale } = useI18n();
+  const { administrationId: admin, nextAction: action, completeUpTo } = figures;
+  const blocker = completeUpTo?.blocker;
+  if (!action || action.kind === 'wait_bank' || !blocker) return null;
+  const day = 'firstDay' in blocker ? financeDay(blocker.firstDay, rawLocale) : '';
+  const label =
+    action.kind === 'statement'
+      ? t(action.checkBalances ? 'finance.review.balances' : 'finance.review.add', {
+          account: 'accountName' in blocker ? (blocker.accountName ?? '') : '',
+          from: financeDay(action.from, rawLocale),
+          to: financeDay(action.to, rawLocale),
+        })
+      : t(action.kind === 'payment' ? 'finance.review.payment' : 'finance.review.document', { day });
+  const path =
+    action.kind === 'statement'
+      ? `/finance/import?${new URLSearchParams({ admin, kind: 'camt053', bank: action.bankAccountId, since: action.from, until: action.to })}`
+      : action.kind === 'payment'
+        ? `/finance/bank?admin=${admin}&payment=${action.bankLineId}`
+        : `/finance/documents/${action.dossierId}?admin=${blocker.kind === 'unrouted_documents' ? 'staging' : admin}&from=todo`;
+  return <Button variant="quiet" wrap label={label} onPress={() => openFinanceWeb(path)} />;
 }
 
 /**

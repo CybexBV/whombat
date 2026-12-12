@@ -37,6 +37,7 @@ import { api } from '@whombat/core/contracts';
 import { bankLineName, extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_FOCUSED_REVIEW_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
@@ -93,13 +94,19 @@ export function BankTab({
     params: { burrow },
     query: { ...scope, latest: true, limit: 200 },
   });
+  const protocol = useSessionProtocol();
+  const payment =
+    admin && protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR) ? search.payment : undefined;
   const lines = useFinancePages(
     api.finance.bankLines,
-    { params: { burrow }, query: { ...scope, open: true, limit: PAGE } },
+    {
+      params: { burrow },
+      query: { ...scope, open: true, limit: PAGE, ...(payment ? { bankLineId: payment } : {}) },
+    },
     (page) => page.nextCursor,
   );
   // A line whose invoice waits for the owner is To do's to tell (`related`), on a box that keeps To do.
-  const protocol = useSessionProtocol();
+
   const todoOn = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
   const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
@@ -147,32 +154,46 @@ export function BankTab({
 
   return (
     <div className={fin.body} data-finance-bank="">
-      <div className={fin.two}>
-        {(accounts.data?.bankAccounts ?? []).map((a) => {
-          const last = (statements.data?.statements ?? []).find((s) => s.bankAccountId === a.id) ?? null;
-          return (
-            <AccountCard
-              key={a.id}
-              account={a}
-              business={adminName(a.administrationId)}
-              last={last}
-              waiting={waiting.find((w) => w.bankAccountId === a.id)?.count ?? 0}
-              links={bankLinks.data?.links}
-              fmt={fmt}
-            />
-          );
-        })}
-      </div>
+      {payment ? (
+        <TabLink
+          tab={search.needs ? 'todo' : 'bank'}
+          search={admin ? { admin, ...(search.needs ? { needs: search.needs } : {}) } : {}}
+          className={fin.back}
+        >
+          {t(search.needs ? 'fin.dos.backTodo' : 'fin.focus.allPayments')}
+        </TabLink>
+      ) : (
+        <div className={fin.two}>
+          {(accounts.data?.bankAccounts ?? []).map((a) => {
+            const last = (statements.data?.statements ?? []).find((s) => s.bankAccountId === a.id) ?? null;
+            return (
+              <AccountCard
+                key={a.id}
+                account={a}
+                business={adminName(a.administrationId)}
+                last={last}
+                waiting={waiting.find((w) => w.bankAccountId === a.id)?.count ?? 0}
+                links={bankLinks.data?.links}
+                fmt={fmt}
+              />
+            );
+          })}
+        </div>
+      )}
       {lines.error && !lines.loaded ? (
         <EmptyCard title={t('fin.loadFailed')} />
       ) : pages[0] && pages[0].lines.length === 0 ? (
-        <EmptyCard title={t('fin.bank.emptyTitle')} line={t('fin.bank.emptyLine')} />
+        payment ? (
+          <EmptyCard title={t('fin.focus.paymentGone')} />
+        ) : (
+          <EmptyCard title={t('fin.bank.emptyTitle')} line={t('fin.bank.emptyLine')} />
+        )
       ) : (
         <section className={fin.card}>
           <div className={fin.ch}>
             <h3>{t('fin.bank.lines')}</h3>
             <div className={fin.chRight}>
-              <span>{waiting.reduce((n, w) => n + w.count, 0)}</span>
+              <span>{payment ? pages[0]?.lines.length : waiting.reduce((n, w) => n + w.count, 0)}</span>
             </div>
           </div>
           <div className={fin.tableWrap}>
@@ -452,7 +473,10 @@ function BankRow({
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const [paying, setPaying] = useState(false);
   const [answering, setAnswering] = useState(false);
-  const [receipting, setReceipting] = useState(false);
+  // Open with the line's missing invoice asked for (*Add the invoice*), or a receipt.
+  const [receipting, setReceipting] = useState<{ invoice?: { from: string | null } | undefined } | null>(
+    null,
+  );
   const accountName = useAccountLabel();
   const ignored = line.status === 'ignored';
   const refused = proposal?.refuses === true;
@@ -523,7 +547,7 @@ function BankRow({
       case 'pays_item':
         return setPaying(true);
       case 'add_receipt':
-        return setReceipting(true);
+        return setReceipting({ invoice: a.invoice });
       case 'quick_answer':
         return setAnswering(true);
       case 'suspense_answer':
@@ -623,7 +647,11 @@ function BankRow({
           </div>
         ) : invoice ? (
           <div className={fin.match} data-probably={invoice.id}>
-            <DossierLink id={invoice.id} className={fin.linkish}>
+            <DossierLink
+              id={invoice.id}
+              search={{ admin: line.administrationId, payment: line.id, from: 'todo' }}
+              className={fin.linkish}
+            >
               {t(paysItemOn ? 'fin.bank.probablyPays' : 'fin.bank.probably', {
                 number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
               })}
@@ -731,9 +759,10 @@ function BankRow({
           <ReceiptModal
             burrow={burrow}
             bankLine={line}
+            invoice={receipting.invoice}
             admin={admin}
             fmt={fmt}
-            onClose={() => setReceipting(false)}
+            onClose={() => setReceipting(null)}
           />
         ) : null}
       </td>

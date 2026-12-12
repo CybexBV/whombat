@@ -3,6 +3,7 @@ import { financeRefusal } from './index';
 import {
   financeFileSource,
   financePhotoType,
+  invoiceFileAllowed,
   receiptFileAllowed,
   sniffPhoto,
   stripPhotoMetadata,
@@ -164,6 +165,18 @@ describe('photo metadata', () => {
     expect(receiptFileAllowed('IMG_0001.heic', 'image/heic')).toBe(true);
     expect(receiptFileAllowed('bon', '')).toBe(true);
     expect(receiptFileAllowed('notes.txt', 'text/plain')).toBe(false);
+  });
+});
+
+describe('a payment’s missing invoice', () => {
+  it('takes an e-invoice as well as a PDF or a photo, as the Add menu does', () => {
+    expect(receiptFileAllowed('factuur.xml', 'application/xml')).toBe(false);
+    expect(invoiceFileAllowed('factuur.xml', 'application/xml')).toBe(true);
+    expect(invoiceFileAllowed('UBL-2026-114.XML', '')).toBe(true);
+    expect(invoiceFileAllowed('factuur.xml', 'text/xml')).toBe(true);
+    expect(invoiceFileAllowed('factuur.pdf', 'application/pdf')).toBe(true);
+    expect(invoiceFileAllowed('bon.jpg', 'image/jpeg')).toBe(true);
+    expect(invoiceFileAllowed('notes.txt', 'text/plain')).toBe(false);
   });
 });
 

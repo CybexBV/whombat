@@ -72,3 +72,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* An invoice added for a payment, followed in the payment's card. */
+.added {
+  display: grid;
+  gap: 8px;
+}

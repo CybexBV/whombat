@@ -39,6 +39,7 @@ import {
   FINANCE_DOCUMENT_STANDING_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_FOCUSED_REVIEW_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_ICP_MINOR,
@@ -276,6 +277,9 @@ export const readsFinanceDocumentStanding = (minor: number | undefined): boolean
 /** Whether the caller reads a business's `endedOn` date (stopping a business from a day). */
 export const readsFinanceBusinessStop = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_BUSINESS_STOP_MINOR;
+
+export const readsFinanceFocusedReview = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_FOCUSED_REVIEW_MINOR;
 
 /**
  * Whether the caller reads To do's setup list, the next return's line and its period filter, a payment under its

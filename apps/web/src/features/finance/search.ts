@@ -8,7 +8,16 @@
  */
 import { notFound, redirect } from '@tanstack/react-router';
 import { FINANCE_VIEWS, type FinanceView } from '@whombat/client/finance';
-import { AccountCode, FinanceAdministrationId, ImportKind, PeriodKey, QuestionReason } from '@whombat/core';
+import {
+  AccountCode,
+  FinanceAdministrationId,
+  FinanceBankAccountId,
+  FinanceBankLineId,
+  FinanceDate,
+  ImportKind,
+  PeriodKey,
+  QuestionReason,
+} from '@whombat/core';
 import { FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 
 type Raw = Record<string, unknown>;
@@ -41,6 +50,11 @@ export interface FinanceSearch {
   only?: 'bank' | 'overdue' | 'deadlines';
   /** To do: only what the VAT return of this period needs (a period key). */
   needs?: string;
+  /** A payment opened from the business status, or a statement requested by a checklist. */
+  payment?: string;
+  bank?: string;
+  since?: string;
+  until?: string;
   /** Documents: the filter chip (All without). */
   filter?: Exclude<DocumentFilter, 'all'>;
   /** Documents: what was typed in the search box. */
@@ -88,6 +102,20 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   const reason = QuestionReason.safeParse(raw.reason);
   if (reason.success) out.reason = reason.data;
   if (raw.only === 'bank' || raw.only === 'overdue' || raw.only === 'deadlines') out.only = raw.only;
+  if (admin && admin !== STAGING) {
+    if (FinanceBankLineId.safeParse(raw.payment).success) out.payment = raw.payment as string;
+    if (FinanceBankAccountId.safeParse(raw.bank).success) {
+      out.bank = raw.bank as string;
+      if (
+        FinanceDate.safeParse(raw.since).success &&
+        FinanceDate.safeParse(raw.until).success &&
+        String(raw.since) <= String(raw.until)
+      ) {
+        out.since = raw.since as string;
+        out.until = raw.until as string;
+      }
+    }
+  }
   if (PeriodKey.safeParse(raw.needs).success) out.needs = raw.needs as string;
   if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not' || raw.filter === 'aside')
     out.filter = raw.filter;

@@ -164,7 +164,7 @@ export function DossierScreen({
   const reasonsOn = protocolAtLeast(protocol, FINANCE_DOCUMENT_GUESSES_MINOR);
   const [typing, setTyping] = useState(false);
   // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
-  const sameOn = useSameSupplierOn();
+  const sameOn = useSameSupplierOn() && !search.needs;
   const [same, setSame] = useState<SameSupplierAsk | null>(null);
   // A newer box lets Whombat's own untouched draft go with *Private*, takes *Private* for an invoice already in a
   // business (it leaves it), and tells the payment of an invoice that waits for “Which business?”.

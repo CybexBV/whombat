@@ -10,10 +10,30 @@
  * cancelled or replaced before saving is dropped with its reading, so it doesn't wait in To do. The bank line's total
  * and day stay as they are. From a receipt document (*Type receipt*) it types that document's receipt, in its own
  * currency, with what AI read filled in: this form is where a receipt's AI suggestion is confirmed.
+ *
+ * From a payment whose invoice is missing (*Add the invoice*) the same form asks for the invoice: first the documents
+ * already in Finance that could be it (its reference, or its amount from its supplier), the owner choosing when two
+ * could be; then a new one, an e-invoice or PDF going up as an invoice in the payment's business and a photo typed as a
+ * receipt here. The card follows an invoice it sent up: what Whombat read, how it fits the payment, and once it is
+ * booked the payment's tap to pay it. Nothing is paired or booked without the owner's press.
  */
 
-import { financeFileSource, RECEIPT_FILE_ACCEPT, receiptFileAllowed } from '@whombat/client/finance/photo';
 import {
+  type InvoiceUploadStep,
+  invoiceFit,
+  invoiceUploadStep,
+  likelyInvoices,
+  type PaymentClues,
+} from '@whombat/client/finance/payments';
+import {
+  financeFileSource,
+  INVOICE_FILE_ACCEPT,
+  invoiceFileAllowed,
+  RECEIPT_FILE_ACCEPT,
+  receiptFileAllowed,
+} from '@whombat/client/finance/photo';
+import {
+  type FinanceUploaded,
   useFinanceBankPayItems,
   useFinanceChange,
   useFinanceDocument,
@@ -21,13 +41,14 @@ import {
   useFinanceUpload,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol, useWhombat } from '@whombat/client/react';
-import type {
-  BankPayItemChoice,
-  FinanceAdministration,
-  FinanceAiReadState,
-  FinanceDossier,
-  ReceiptPaidWith,
-  ReceiptRate,
+import {
+  type BankPayItemChoice,
+  FINANCE_DOCUMENT_MAX_BYTES,
+  type FinanceAdministration,
+  type FinanceAiReadState,
+  type FinanceDossier,
+  type ReceiptPaidWith,
+  type ReceiptRate,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { bankLineName, CURRENCY_EXPONENTS } from '@whombat/core/finance';
@@ -47,7 +68,7 @@ import {
   receiptSuggestionArrived,
 } from './aiReadingModel';
 import type { FinanceFormat } from './format';
-import { BusinessSelect, FinanceModal, fin, Notice, Refusal } from './parts';
+import { BusinessSelect, DossierLink, FinanceModal, fin, Notice, Refusal, useRefusalWords } from './parts';
 import css from './ReceiptModal.module.css';
 import {
   changeReceiptForm,
@@ -61,12 +82,17 @@ import {
   receiptOutcomeKey,
   receiptQuestions,
 } from './receiptModel';
+import { useReviewSearch } from './reviewSearch';
+
+import { isPhotoFile } from './uploadPurpose';
+import { useUploadedInvoice } from './useUploadedInvoice';
 
 const f = api.finance;
 
 export function ReceiptModal({
   burrow,
   bankLine,
+  invoice,
   dossierId,
   admin,
   admins,
@@ -76,6 +102,8 @@ export function ReceiptModal({
   burrow: string;
   /** *Add receipt* on this money-out line. */
   bankLine?: ReceiptBankLine | undefined;
+  /** *Add the invoice* on that line instead: `from` is the supplier Whombat expects it from. */
+  invoice?: { from: string | null } | undefined;
   /** *Type receipt* on this receipt document. */
   dossierId?: string | undefined;
   /** The business the receipt is in, when known. */
@@ -89,9 +117,20 @@ export function ReceiptModal({
   const read = useFinanceDossier(dossierId ? { params: { burrow, dossierId } } : null);
   const dossier = read.data?.dossier;
   return (
-    <FinanceModal title={t(bankLine ? 'fin.rc.title.add' : 'fin.rc.title.type')} onClose={onClose} width="md">
+    <FinanceModal
+      title={t(bankLine ? (invoice ? 'fin.inv.title' : 'fin.rc.title.add') : 'fin.rc.title.type')}
+      onClose={onClose}
+      width="md"
+    >
       {bankLine ? (
-        <LineReceipt burrow={burrow} bankLine={bankLine} admin={admin} fmt={fmt} onClose={onClose} />
+        <LineReceipt
+          burrow={burrow}
+          bankLine={bankLine}
+          invoice={invoice}
+          admin={admin}
+          fmt={fmt}
+          onClose={onClose}
+        />
       ) : dossier ? (
         <DossierReceipt
           burrow={burrow}
@@ -108,25 +147,43 @@ export function ReceiptModal({
   );
 }
 
-/** *Add receipt* on a bank line: the receipts it may pay, then a new one. */
+/**
+ * *Add receipt* on a bank line: the receipts it may pay, then a new one. As *Add the invoice* (`invoice`): the documents
+ * that could be its invoice, then a new one, an invoice file followed in place and a photo typed as a receipt.
+ */
 function LineReceipt({
   burrow,
   bankLine,
+  invoice,
   admin,
   fmt,
   onClose,
 }: {
   burrow: string;
   bankLine: ReceiptBankLine;
+  invoice?: { from: string | null } | undefined;
   admin: FinanceAdministration | undefined;
   fmt: FinanceFormat;
   onClose: () => void;
 }) {
   const { t } = fmt;
+  const refusal = useRefusalWords();
+  // A receipt is only one of the line's amount; an invoice may be any open item the payment could pay.
   const choices = useFinanceBankPayItems({
     params: { burrow, bankLineId: bankLine.id },
-    query: { receipts: true },
+    query: invoice ? {} : { receipts: true },
   });
+  // The payment as the clues an invoice is checked against, kept while the owner looks or adds one.
+  const clues: PaymentClues = {
+    amount: bankLine.amount,
+    currency: bankLine.currency,
+    counterpartyName: bankLine.counterpartyName,
+    description: bankLine.description,
+    expectedName: invoice?.from ?? null,
+  };
+  // An invoice file sent up from here: followed in this card until the owner closes it or picks another file.
+  const [sentInvoice, setSentInvoice] = useState<{ sent: FinanceUploaded | null } | null>(null);
+  const invoicePick = useRef<File | null>(null);
   const pay = useFinanceChange(burrow, f.bankPayItem);
   const type = useFinanceChange(burrow, f.receiptType);
   const { upload } = useFinanceUpload(burrow);
@@ -191,7 +248,9 @@ function LineReceipt({
   );
   const data = choices.data;
   const party = bankLineName(bankLine) ?? t('fin.bank.unknownWho');
-  const items = (data?.items ?? []).filter((i) => i.takenByDraft === null);
+  const open = (data?.items ?? []).filter((i) => i.takenByDraft === null);
+  const shown = invoice ? likelyInvoices(open, clues) : { likely: open, ask: false };
+  const items = shown.likely;
 
   const pick = (item: BankPayItemChoice) => {
     if (!data || pay.isPending) return;
@@ -216,11 +275,17 @@ function LineReceipt({
     setFileProblem(null);
     picked.current = null;
     earlyUpload.current = null;
+    invoicePick.current = null;
     if (early) {
       dropEarly(early);
       setEarly(null);
     }
     if (!next) return;
+    // As *Add the invoice*, an e-invoice or PDF is read as an invoice in the payment's business; a photo is typed below.
+    if (invoice && !isPhotoFile(next)) {
+      if (!invoiceFileAllowed(next.name, next.type)) return setFileProblem(t('fin.inv.fileWrong'));
+      return sendInvoice(next);
+    }
     if (!receiptFileAllowed(next.name, next.type)) return setFileProblem(t('fin.rc.fileWrong'));
     // A photo this browser can't draw (HEIC outside Safari) is refused now, before the receipt is typed.
     const source = financeFileSource(next);
@@ -230,6 +295,27 @@ function LineReceipt({
     });
     setFile(source);
     if (aiOn) uploadEarly(source);
+  };
+
+  // The invoice goes up with the payment's business as its hint; the card then follows it. The same file sent again is
+  // the document Finance has, so it is never booked twice.
+  const sendInvoice = (next: File) => {
+    if (next.size > FINANCE_DOCUMENT_MAX_BYTES) return setFileProblem(t('fin.err.too_large'));
+    invoicePick.current = next;
+    setError(null);
+    setSentInvoice({ sent: null });
+    financeFileSource(next)
+      .then((source) => upload(source, { purpose: 'dossier', administrationId: bankLine.administrationId }))
+      .then(
+        (sent) => {
+          if (invoicePick.current === next) setSentInvoice({ sent });
+        },
+        (e) => {
+          if (invoicePick.current !== next) return;
+          setSentInvoice(null);
+          setFileProblem(refusal(e));
+        },
+      );
   };
 
   // The picked photo goes up at once, so its reading starts; saving awaits this upload and only retries if it failed.
@@ -347,7 +433,10 @@ function LineReceipt({
       {summary}
       {items.length > 0 ? (
         <div className={css.existing} data-receipt-existing={items.length}>
-          <p className={css.section}>{t('fin.rc.existing')}</p>
+          <p className={css.section}>
+            {invoice ? t(shown.ask ? 'fin.inv.which' : 'fin.inv.existing') : t('fin.rc.existing')}
+          </p>
+          {shown.ask ? <p className={fin.hint}>{t('fin.inv.whichHint')}</p> : null}
           <div className={fin.paysList}>
             {items.map((item) => (
               <button
@@ -362,7 +451,9 @@ function LineReceipt({
                   <span className={fin.paysItemTitle}>
                     <b>{item.counterpartyName ?? t('fin.docs.unnamed')}</b>
                     <span className={fin.paysItemSub}>
-                      {fmt.dayShort(item.documentDate ?? item.entryDate)}
+                      {[item.invoiceNumber, fmt.dayShort(item.documentDate ?? item.entryDate)]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </span>
                   <span className={fin.paysItemAmt}>{fmt.money(Math.abs(item.open), data?.currency)}</span>
@@ -373,44 +464,236 @@ function LineReceipt({
           <Refusal error={pay.error} />
         </div>
       ) : null}
-      <p className={css.section}>{t('fin.rc.new')}</p>
-      <div className={cx(fin.fld, css.full)}>
-        <label htmlFor="fin-rc-file">{t('fin.rc.file')}</label>
-        <input
-          id="fin-rc-file"
-          type="file"
-          accept={RECEIPT_FILE_ACCEPT}
-          className={css.file}
-          data-receipt-file=""
-          onChange={(e) => choose(e.target.files?.[0] ?? null)}
+      {sentInvoice ? (
+        <InvoiceAdded
+          burrow={burrow}
+          bankLine={bankLine}
+          sent={sentInvoice.sent}
+          clues={clues}
+          choices={data?.items ?? null}
+          picking={pay.isPending}
+          error={pay.error}
+          fmt={fmt}
+          onPick={pick}
+          onAnother={() => {
+            invoicePick.current = null;
+            setSentInvoice(null);
+          }}
+          onClose={onClose}
         />
-        {fileProblem ? (
-          <p className={fin.formError} role="alert" data-receipt-file-problem="">
-            {fileProblem}
+      ) : (
+        <>
+          <p className={css.section}>
+            {t(invoice ? (items.length ? 'fin.inv.newOr' : 'fin.inv.new') : 'fin.rc.new')}
           </p>
-        ) : (
-          <p className={fin.hint}>{t('fin.rc.fileHint')}</p>
-        )}
-      </div>
-      <ReceiptFields
-        initial={receiptFormFrom({ bankLine })}
-        held={LINE_HELD}
-        lineCurrency={bankLine.currency}
-        readFor={photo?.documentId ?? null}
-        arriving={aiRead}
-        aiModelLabel={aiRead?.modelLabel ?? aiRead?.model ?? null}
-        aiReading={aiRead?.status === 'reading'}
-        vatFiling={admin?.vatFiling}
-        vatSchemes={admin?.vatSchemes}
-        baseCurrency={admin?.baseCurrency}
-        busy={busy}
-        error={error}
-        fmt={fmt}
-        onCancel={onClose}
-        onSave={(receipt) => void save(receipt)}
-      />
+          <div className={cx(fin.fld, css.full)}>
+            <label htmlFor="fin-rc-file">{t(invoice ? 'fin.inv.file' : 'fin.rc.file')}</label>
+            <input
+              id="fin-rc-file"
+              type="file"
+              accept={invoice ? INVOICE_FILE_ACCEPT : RECEIPT_FILE_ACCEPT}
+              className={css.file}
+              data-receipt-file=""
+              onChange={(e) => choose(e.target.files?.[0] ?? null)}
+            />
+            {fileProblem ? (
+              <p className={fin.formError} role="alert" data-receipt-file-problem="">
+                {fileProblem}
+              </p>
+            ) : (
+              <p className={fin.hint}>{t(invoice ? 'fin.inv.fileHint' : 'fin.rc.fileHint')}</p>
+            )}
+          </div>
+        </>
+      )}
+      {sentInvoice || (invoice && !file) ? (
+        invoice && !sentInvoice ? (
+          <div className={fin.modalActions}>
+            <button type="button" className={fin.btn} onClick={onClose}>
+              {t('fin.cancel')}
+            </button>
+          </div>
+        ) : null
+      ) : (
+        <ReceiptFields
+          initial={receiptFormFrom({ bankLine })}
+          held={LINE_HELD}
+          lineCurrency={bankLine.currency}
+          readFor={photo?.documentId ?? null}
+          arriving={aiRead}
+          aiModelLabel={aiRead?.modelLabel ?? aiRead?.model ?? null}
+          aiReading={aiRead?.status === 'reading'}
+          vatFiling={admin?.vatFiling}
+          vatSchemes={admin?.vatSchemes}
+          baseCurrency={admin?.baseCurrency}
+          busy={busy}
+          error={error}
+          fmt={fmt}
+          onCancel={onClose}
+          onSave={(receipt) => void save(receipt)}
+        />
+      )}
     </div>
   );
+}
+
+/**
+ * An invoice sent up for a payment, followed in the payment's card: going up, read, what it says against the payment
+ * (supplier, reference, amount), and the next step: approve it where it waits, or, once booked, the payment's tap to
+ * pay it. Finance having the file or the invoice already is said, and that invoice is the one offered.
+ */
+function InvoiceAdded({
+  bankLine,
+  burrow,
+  sent,
+  clues,
+  choices,
+  picking,
+  error,
+  fmt,
+  onPick,
+  onAnother,
+  onClose,
+}: {
+  burrow: string;
+  bankLine: ReceiptBankLine;
+  sent: FinanceUploaded | null;
+  clues: PaymentClues;
+  choices: readonly BankPayItemChoice[] | null;
+  picking: boolean;
+  error: unknown;
+  fmt: FinanceFormat;
+  onPick: (item: BankPayItemChoice) => void;
+  onAnother: () => void;
+  onClose: () => void;
+}) {
+  const { t } = fmt;
+  const { dossier, delayed } = useUploadedInvoice(burrow, sent);
+  const { needs } = useReviewSearch();
+  const step = invoiceUploadStep({ sent, dossier, choices });
+  const fields = dossier && dossier.status !== 'new' ? dossier.fields : null;
+  const fit = fields
+    ? invoiceFit(
+        {
+          counterpartyName: fields.supplier.name,
+          invoiceNumber: fields.invoiceNumber,
+          paymentReference: fields.paymentReference,
+          amount: fields.totalGross ?? fields.amountDue,
+          currency: fields.currency,
+        },
+        clues,
+      )
+    : null;
+  const readLine = fields
+    ? [
+        fields.supplier.name,
+        fields.invoiceNumber,
+        fields.totalGross !== null ? fmt.money(fields.totalGross, fields.currency ?? clues.currency) : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
+  const notes = fit && fields ? fitNotes(fit, fields.supplier.name, clues, fmt) : [];
+  return (
+    <div className={css.added} data-invoice-added={step.step} role="status">
+      <p className={css.section}>{t(delayed ? 'fin.inv.readLater' : stepTitle(step))}</p>
+      {step.already ? <p className={fin.hint}>{t('fin.inv.already')}</p> : null}
+      {readLine ? (
+        <p className={css.outcome} data-invoice-read="">
+          {readLine}
+        </p>
+      ) : null}
+      {notes.map((note) => (
+        <p key={note} className={fin.hint} data-invoice-fit="">
+          {note}
+        </p>
+      ))}
+      {step.step === 'approve' && dossier ? (
+        <p className={fin.hint}>
+          {t('fin.inv.approveLine')}{' '}
+          <DossierLink
+            id={dossier.duplicateOf ?? dossier.id}
+            search={{
+              from: 'todo',
+              admin: bankLine.administrationId,
+              payment: bankLine.id,
+              ...(needs ? { needs } : {}),
+            }}
+            className={fin.linkish}
+          >
+            {t('fin.inv.approve')}
+          </DossierLink>
+        </p>
+      ) : step.step === 'not_invoice' || step.step === 'problem' || step.step === 'booked' ? (
+        <p className={fin.hint}>{t(`fin.inv.line.${step.step}`)}</p>
+      ) : null}
+      <Refusal error={error} />
+      <div className={fin.modalActions}>
+        {step.step === 'pick' ? null : (
+          <button type="button" className={fin.btn} onClick={onAnother}>
+            {t('fin.inv.another')}
+          </button>
+        )}
+        {step.step === 'pick' ? (
+          <button
+            type="button"
+            className={cx(fin.btn, fin.primary)}
+            disabled={picking}
+            data-invoice-pays=""
+            onClick={() => onPick(step.choice)}
+          >
+            {t('fin.inv.pays')}
+          </button>
+        ) : (
+          <button type="button" className={cx(fin.btn, fin.primary)} onClick={onClose}>
+            {t('fin.close')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The card's heading for where an added invoice stands. */
+function stepTitle(step: InvoiceUploadStep) {
+  switch (step.step) {
+    case 'sending':
+      return 'fin.inv.step.sending' as const;
+    case 'reading':
+      return 'fin.inv.step.reading' as const;
+    case 'pick':
+      return 'fin.inv.step.pick' as const;
+    case 'approve':
+      return 'fin.inv.step.approve' as const;
+    case 'booked':
+      return 'fin.inv.step.booked' as const;
+    case 'not_invoice':
+      return 'fin.inv.step.not_invoice' as const;
+    case 'problem':
+      return 'fin.inv.step.problem' as const;
+  }
+}
+
+/** What doesn't fit the payment, in a line each: another supplier, another amount. What fits says nothing. */
+function fitNotes(
+  fit: ReturnType<typeof invoiceFit>,
+  supplier: string | null,
+  clues: PaymentClues,
+  fmt: FinanceFormat,
+): string[] {
+  const { t } = fmt;
+  const out: string[] = [];
+  if (fit.supplier === 'differs' && supplier)
+    out.push(
+      t('fin.inv.fit.supplier', {
+        name: supplier,
+        party: clues.expectedName ?? clues.counterpartyName ?? '',
+      }),
+    );
+  if (fit.amount === 'differs')
+    out.push(t('fin.inv.fit.amount', { amount: fmt.money(Math.abs(clues.amount), clues.currency) }));
+  if (fit.reference === 'same') out.push(t('fin.inv.fit.reference'));
+  return out;
 }
 
 /** *Type receipt* on a receipt document. */

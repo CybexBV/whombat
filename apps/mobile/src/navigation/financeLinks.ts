@@ -6,7 +6,7 @@
  * navigator, as the box's version and Finance's status are known; until then, and on an older box, links go to the web.
  */
 import { splitBurrowPath } from '@whombat/client';
-import { QuestionReason } from '@whombat/core';
+import { PeriodKey, QuestionReason } from '@whombat/core';
 import { APP_SCHEME } from './routes';
 
 let shown = false;
@@ -25,6 +25,7 @@ export interface FinanceQuestionsParams {
   admin?: string;
   reason?: QuestionReason;
   only?: 'bank';
+  needs?: string;
 }
 
 const ADMIN = /^(fad_[A-Za-z0-9_-]{1,64}|staging)$/;
@@ -40,8 +41,12 @@ export function financeQuestionsOf(path: string): FinanceQuestionsParams | null 
   // Overdue invoices and deadlines are followed up on the web.
   if (only && only !== 'bank') return null;
   const admin = query.get('admin');
+  const needs = PeriodKey.safeParse(query.get('needs'));
+  if (query.has('needs') && (!needs.success || !admin || admin === 'staging' || !ADMIN.test(admin)))
+    return null;
   const reason = QuestionReason.safeParse(query.get('reason'));
   return {
+    ...(needs.success ? { needs: needs.data } : {}),
     ...(admin && ADMIN.test(admin) ? { admin } : {}),
     ...(reason.success ? { reason: reason.data } : {}),
     ...(only === 'bank' ? { only } : {}),
@@ -59,4 +64,17 @@ export function financeAppUrl(path: string): string | null {
 /** Where `openHref` sends a Finance link: the phone's questions while the phone shows Finance, else null (the web). */
 export function phoneFinanceUrl(path: string): string | null {
   return shown ? financeAppUrl(path) : null;
+}
+
+/** A document or the selected list when the phone hands a VAT question to the web. */
+export function reviewWebPath(path: string, admin?: string, needs?: string) {
+  if (!needs) return path;
+  const [base, query] = path.split('?');
+  const document = base?.startsWith('/finance/documents/');
+  const bank = base === '/finance/bank' && !!new URLSearchParams(query).get('payment');
+  const params = new URLSearchParams(document || bank ? query : undefined);
+  if (document) params.set('from', 'todo');
+  if (admin) params.set('admin', admin);
+  params.set('needs', needs);
+  return `${document || bank ? base : '/finance/todo'}?${params}`;
 }

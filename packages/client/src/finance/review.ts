@@ -21,6 +21,7 @@ import type {
   FinanceInvoiceGroup,
   FinanceItemAsk,
   FinancePaymentGroup,
+  FinancePeriodReadiness,
   FinanceReceiptGroup,
   FinanceSetupFact,
   FinanceSupplierCard,
@@ -33,6 +34,31 @@ import type {
   TodoGroup,
 } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
+
+/** Only tell the owner to wait for the bank when the rest of the return is clear. */
+export function waitingOnlyForBank(
+  check: Pick<
+    FinancePeriodReadiness,
+    | 'waitingForBank'
+    | 'unexplainedPayments'
+    | 'setAsidePayments'
+    | 'waitingDocuments'
+    | 'unroutedDocuments'
+    | 'reviewLines'
+    | 'differencesOpen'
+  >,
+  forAccountant: boolean,
+): boolean {
+  return (
+    !!check.waitingForBank &&
+    !check.unexplainedPayments &&
+    (forAccountant || !check.setAsidePayments) &&
+    !check.waitingDocuments &&
+    !check.unroutedDocuments &&
+    !check.reviewLines &&
+    !check.differencesOpen
+  );
+}
 
 /** The parts of To do's first page the count reads. */
 export type TodoCountParts = Pick<FinanceTodoList, 'counts'> &
@@ -420,7 +446,12 @@ export type ReviewEvent =
   /** The lists were read again: the keys of every card still waiting, in the walk's order. */
   | { type: 'live'; keys: readonly string[] }
   /** Go through the skipped ones again. */
-  | { type: 'again' };
+  | { type: 'again' }
+  /**
+   * Rows the owner left out of a *Book all* wait for later as skipped ones, each as its own card. They may not be in
+   * the walk yet (they were inside the *Book all* card): they join its order, and the shown one moves on.
+   */
+  | { type: 'later'; keys: readonly string[] };
 
 /** The walk at its start: the first card of `order`. */
 export function reviewStart(order: readonly string[]): ReviewState {
@@ -460,6 +491,13 @@ export function reviewStep(state: ReviewState, event: ReviewEvent): ReviewState 
         ...state.order.filter((k) => !skipped.has(k)),
       ];
       return { ...state, order, skipped: [], at: order.find((k) => skipped.has(k)) ?? null };
+    }
+    case 'later': {
+      const known = new Set(state.order);
+      const order = [...state.order, ...event.keys.filter((k) => !known.has(k))];
+      const skipped = [...state.skipped, ...event.keys.filter((k) => !state.skipped.includes(k))];
+      const next = { ...state, order, skipped };
+      return state.at !== null && event.keys.includes(state.at) ? { ...next, at: nextOf(next, null) } : next;
     }
     case 'live': {
       const live = new Set(event.keys);

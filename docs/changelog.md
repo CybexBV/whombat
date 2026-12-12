@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 12 December 2026
 
+- Finance shows what holds up your books and lets you review one VAT return on the web, on your phone or in Chat.
+- Add an invoice during setup or from its payment, and leave individual invoices and their payments out of Book all.
 - Teach Home explains when it stops because the Claude download doesn’t match the version approved for your Home box.
 - Once the owner sets up Claude, they and home admins can teach Home a new device and check what it reads before adding it.
 - A software project’s progress now sits at the top of its thread, so you can keep chatting with Dusty below it. It

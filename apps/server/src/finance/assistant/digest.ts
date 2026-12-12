@@ -8,6 +8,7 @@
  */
 import type {
   FinanceBusinessGroup,
+  FinanceChatScope,
   FinanceDigestCardSample,
   FinanceDigestDocument,
   FinanceDigestGroupDocument,
@@ -22,6 +23,7 @@ import type {
   FinanceTodoItem,
   FinanceTodoList,
   QuestionReason,
+  TodoGroup,
 } from '@whombat/core';
 import {
   FINANCE_DIGEST_ABOUT_MAX,
@@ -36,6 +38,7 @@ import {
   invoiceGroupEntryKey,
   likelyCostOf,
   paymentGroupEntryKey,
+  periodRange,
   readCardPayment,
   receiptGroupEntryKey,
   sameWayParty,
@@ -49,6 +52,19 @@ import type { Db } from '../../db/client';
 import { financeAdministrations, financeDossiers } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { financeTodo } from '../todo';
+import { vatFilingView } from '../vat-filing/view';
+import { scoped, scopeFor, type TodoScope, todoFilter } from './scope';
+
+/** What a scoped digest says it keeps to, with the period's days as To do's filter reads them. */
+function digestScope(scope: TodoScope, thread: boolean): NonNullable<FinanceTodoDigestOutput['scope']> {
+  const days = scope.period ? periodRange(scope.period) : null;
+  return {
+    ...(scope.administrationId ? { administrationId: scope.administrationId } : {}),
+    ...(scope.period ? { period: scope.period } : {}),
+    ...(days ? { from: days.from, to: days.to } : {}),
+    thread,
+  };
+}
 
 /** To do's sections are read a page of 50 at a time; past this many pages the digest stops and says what it counted. */
 const PAGES_MAX = 10;
@@ -70,22 +86,32 @@ async function todoPage(
   return financeTodo(r.services.db, r.burrowId, query, SESSION_PROTOCOL.minor, rolesReady, r.today, r.now);
 }
 
-/** The first page of the choice group (with what To do shows above its sections) and every item of it after. */
-export async function readChoices(
+/**
+ * The first page of a group (for the choices, with what To do shows above its sections) and every item of it after,
+ * within the scope.
+ */
+export async function readGroup(
   r: TodoReader,
-  administrationId: string | undefined,
+  scope: TodoScope,
+  group: TodoGroup,
+  rolesReady?: boolean,
 ): Promise<{ first: FinanceTodoList; items: FinanceTodoItem[]; complete: boolean }> {
-  const rolesReady = await r.services.financeGate.rolesReady();
-  const scope = administrationId ? { administrationId } : {};
-  const first = await todoPage(r, { ...scope, group: 'choice', limit: PAGE }, rolesReady);
+  const ready = rolesReady ?? (await r.services.financeGate.rolesReady());
+  const filter = todoFilter(scope);
+  const first = await todoPage(r, { ...filter, group, limit: PAGE }, ready);
   const items = [...first.items];
   let cursor = first.nextCursor;
   for (let page = 1; cursor && page < PAGES_MAX; page++) {
-    const next = await todoPage(r, { ...scope, group: 'choice', limit: PAGE, cursor }, rolesReady);
+    const next = await todoPage(r, { ...filter, group, limit: PAGE, cursor }, ready);
     items.push(...next.items);
     cursor = next.nextCursor;
   }
   return { first, items, complete: cursor === null };
+}
+
+/** The choice group within the scope: its first page and every item. */
+export function readChoices(r: TodoReader, scope: TodoScope) {
+  return readGroup(r, scope, 'choice');
 }
 
 /** A payment question: a bank line on its own, not a document's. */
@@ -383,20 +409,47 @@ export function cardDocuments(
 
 /** What waits in To do, by kind, for the assistant. */
 export async function todoDigest(
-  r: TodoReader,
+  r: TodoReader & { timeZone: string },
   input: FinanceTodoDigestInput,
+  /** The selection the turn's thread keeps to, when it keeps to one. */
+  thread: FinanceChatScope | null = null,
 ): Promise<FinanceTodoDigestOutput> {
   const rolesReady = await r.services.financeGate.rolesReady();
-  const scope = input.administrationId ? { administrationId: input.administrationId } : {};
+  const scope = scopeFor(thread, input);
+  const filter = todoFilter(scope);
+  // Focused To do already counts the whole period. Read its checklist as Reports does, even
+  // when this is not the next return, and keep general setup reminders outside the review.
   const [choices, ready, look, businesses] = await Promise.all([
-    readChoices(r, input.administrationId),
-    todoPage(r, { ...scope, group: 'ready', limit: 5 }, rolesReady),
-    todoPage(r, { ...scope, group: 'look', limit: PAGE }, rolesReady),
+    readChoices(r, scope),
+    todoPage(r, { ...filter, group: 'ready', limit: 5 }, rolesReady),
+    todoPage(r, { ...filter, group: 'look', limit: PAGE }, rolesReady),
     r.services.db
-      .select({ id: financeAdministrations.id, officialFiler: financeAdministrations.officialFiler })
+      .select()
       .from(financeAdministrations)
-      .where(eq(financeAdministrations.burrowId, r.burrowId)),
+      .where(
+        and(
+          eq(financeAdministrations.burrowId, r.burrowId),
+          scope.administrationId ? eq(financeAdministrations.id, scope.administrationId) : undefined,
+        ),
+      ),
   ]);
+  const business = businesses.find((b) => b.id === scope.administrationId);
+  const readiness =
+    scope.period && business
+      ? (
+          await vatFilingView(
+            r.services.db,
+            {
+              burrowId: r.burrowId,
+              timeZone: r.timeZone,
+              today: r.today,
+              protocolMinor: SESSION_PROTOCOL.minor,
+            },
+            business,
+            scope.period,
+          )
+        ).readiness
+      : undefined;
   // Where the owner keeps the books, a supplier's choice left to sort out is theirs to decide later, as their card says.
   const ownBooks = new Set(
     businesses.filter((b) => suspenseAnswerFor(b.officialFiler) === 'decide_later').map((b) => b.id),
@@ -435,10 +488,13 @@ export async function todoDigest(
     const reason = item.question?.reason ?? 'other';
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
   }
+  const counts = first.counts;
   return {
-    counts: first.counts,
+    ...(readiness ? { readiness } : {}),
+    ...(scoped(scope) ? { scope: digestScope(scope, thread !== null) } : {}),
+    counts,
     ready: {
-      waiting: first.counts.ready,
+      waiting: counts.ready,
       samples: ready.items.flatMap((item) => (item.dossier ? [documentOf(item.dossier)] : [])).slice(0, 5),
     },
     payments: {
@@ -505,14 +561,24 @@ export async function todoDigest(
       kind: s.kind,
       card: setupEntryKey(s),
     })),
-    vatReturns: (first.vatLines ?? []).map((v) => ({
-      administrationId: v.administrationId,
-      period: v.period,
-      due: v.due,
-      waiting: v.documents + v.bankLines + v.others,
-    })),
+    vatReturns:
+      readiness && business
+        ? [
+            {
+              administrationId: business.id,
+              period: readiness.period,
+              due: readiness.due,
+              waiting: counts.ready + counts.choice + counts.look,
+            },
+          ]
+        : (first.vatLines ?? []).map((v) => ({
+            administrationId: v.administrationId,
+            period: v.period,
+            due: v.due,
+            waiting: v.documents + v.bankLines + v.others,
+          })),
     look: {
-      waiting: first.counts.look,
+      waiting: counts.look,
       reasons: [...reasons].map(([reason, count]) => ({ reason, count })),
     },
   };

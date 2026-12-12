@@ -48,7 +48,7 @@ export function shownBusiness(
 export function keptSearch(view: FinanceView, search: FinanceSearch): FinanceSearch {
   if (!search.admin || view === 'setup') return {};
   if (search.admin === STAGING) return pickerRules(view).staging ? { admin: STAGING } : {};
-  return { admin: search.admin };
+  return { admin: search.admin, ...(view === 'todo' && search.needs ? { needs: search.needs } : {}) };
 }
 
 /** A menu that closes on Escape and on a press anywhere else. */
@@ -120,7 +120,17 @@ export function FinanceHeader({
           params: { tab: 'documents' },
           search: admin ? { admin } : {},
         } as never)
-      : onSearch({ ...search, admin, reason: undefined, needs: undefined, vatYear: undefined });
+      : onSearch({
+          ...search,
+          admin,
+          reason: undefined,
+          needs: undefined,
+          vatYear: undefined,
+          payment: undefined,
+          bank: undefined,
+          since: undefined,
+          until: undefined,
+        });
   const picker = (className?: string) =>
     admins.length > 0 && view !== 'setup' ? (
       <span className={className}>

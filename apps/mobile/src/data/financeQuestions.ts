@@ -61,6 +61,7 @@ import type {
   FinanceAnswerGroupBody,
   FinanceBankAnswerBody,
   FinanceBankAnswerGroupBody,
+  FinanceBankPayItemBody,
   FinanceItemAnswerBody,
   FinanceItemAnswersBody,
   FinanceSameSupplierBody,
@@ -70,6 +71,7 @@ import type {
 import { readCardShop, sureAnswerBody } from '@whombat/core/finance';
 import { mobileTranslator } from '../i18n/translate';
 import { financeDate, financeDay, financeMoney, financeMonth, financePeriod } from './financeFormat';
+import { type InvoiceAsk, type InvoiceSource, invoiceAskOf } from './financeInvoiceAsk';
 import { invoiceGroupCard, receiptGroupCard } from './financeItemGroups';
 import type { PhoneBusiness } from './financePhone';
 import { tradesOn } from './financePhone';
@@ -103,6 +105,11 @@ export type PhoneAnswer =
   | { kind: 'bank_group'; bankLineId: string; body: FinanceBankAnswerGroupBody; name: string | null }
   | { kind: 'same_way'; bankLineId: string; body: FinanceSameWayBody }
   | { kind: 'same_supplier'; dossierId: string; body: FinanceSameSupplierBody }
+  /** *Add the invoice* of a payment: what could be it, or a new one (`invoiceAskCard`); a file from `from` for it. */
+  | { kind: 'add_invoice'; ask: InvoiceAsk }
+  | { kind: 'invoice_file'; from: InvoiceSource; ask: InvoiceAsk }
+  /** The payment pays this document (`finance.bankPayItem`), on the owner's press. */
+  | { kind: 'pay_item'; bankLineId: string; body: FinanceBankPayItemBody }
   /** *No* to an offer: nothing is sent or remembered. */
   | { kind: 'no' }
   | { kind: 'web'; path: string };
@@ -136,6 +143,8 @@ export type QuestionKind =
   | 'payment'
   | 'same_way'
   | 'same_supplier'
+  | 'invoice'
+  | 'invoice_added'
   | 'web';
 
 /** One thing a card lists: a receipt by its shop and day, a payment by its day and what the bank says of it. */
@@ -216,6 +225,8 @@ export interface QuestionInput {
   cardOn?: boolean | undefined;
   /** The box asks a supplier's invoices together (`financeInvoiceGroupsOn`). */
   invoiceGroupsOn?: boolean | undefined;
+  /** The box takes receipts with their payment, so a payment's missing invoice can be added from its card. */
+  receiptsOn?: boolean | undefined;
   businesses: readonly (PhoneBusiness & { officialFiler?: OfficialFiler | undefined })[];
   /** Today on the box's calendar (`YYYY-MM-DD`). */
   today: string;
@@ -392,6 +403,7 @@ function knownFirst(answers: readonly AnswerButton[], suggested: string | undefi
   const known = (a: AnswerButton) =>
     a.id === 'sure' ||
     a.id === 'pair' ||
+    a.id === 'invoice' ||
     (!!suggested && (a.id === 'last' || (a.answer.kind === 'bank' && a.answer.body.answer === suggested)));
   return answers.map((a, i) => ({ ...a, main: i === 0 && known(a) }));
 }
@@ -406,7 +418,7 @@ export function withQuickAnswers(
   locale?: string | null,
 ): QuestionCard {
   if (card.kind !== 'payment' || card.bankLineId !== answers.bankLineId) return card;
-  const first = card.answers.filter((a) => a.id === 'sure' || a.id === 'pair');
+  const first = card.answers.filter((a) => a.id === 'sure' || a.id === 'pair' || a.id === 'invoice');
   const sure = first.find((a) => a.id === 'sure')?.answer;
   const sureKind = sure?.kind === 'bank' ? sure.body.answer : null;
   // The party's last answer stays next while the box still offers it for this payment, against its draft as read.
@@ -1237,6 +1249,15 @@ export function itemCard(
       return answers.length
         ? { ...web(), answers: knownFirst([...answers, ...web().answers], undefined) }
         : web();
+    // Paid to a supplier that sends invoices, and two weeks on there is none: adding it comes first, as on the web.
+    const asks = item.paymentHint?.invoice;
+    if (input.receiptsOn && asks && invoiceAsks(asks, input.today) && line.amount < 0 && !item.sureAnswer)
+      answers.push({
+        id: 'invoice',
+        label: t('finance.inv.add'),
+        answer: { kind: 'add_invoice', ask: invoiceAskOf(line, asks.name) },
+        main: answers.length === 0,
+      });
     if (item.sureAnswer)
       answers.push({
         id: 'sure',

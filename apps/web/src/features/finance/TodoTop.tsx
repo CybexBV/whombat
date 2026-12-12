@@ -344,7 +344,15 @@ export function VatReturnTodo({
                     ? t('fin.todo.everything')
                     : t('fin.vatLine.only', { period: periodShort(line.period, fmt) })}
                 </button>
-              ) : null}
+              ) : (
+                <TabLink
+                  tab="reports"
+                  search={{ admin: line.administrationId, report: 'vat', period: line.period }}
+                  className={fin.linkish}
+                >
+                  {t('fin.ready.openVatReturn')}
+                </TabLink>
+              )}
             </div>
           </div>
         );

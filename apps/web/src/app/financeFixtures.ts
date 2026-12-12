@@ -1192,11 +1192,13 @@ export function createFinanceFixtures(
       }
       case f.bankLines.id: {
         const only = q('administrationId');
+        const lineId = q('bankLineId');
         const st = q('status');
         const open = q('open') === 'true';
         const lines = world.lines.filter(
           (l) =>
             (!only || l.administrationId === only) &&
+            (!lineId || l.id === lineId) &&
             (!st || l.status === st) &&
             (!open || l.status !== 'booked'),
         );

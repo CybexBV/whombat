@@ -190,6 +190,42 @@ describe('To do one card at a time', () => {
     await waitFor(() => expect(card()?.dataset.reviewCard).toBe('book_all'));
   });
 
+  it('opens Book all in place, books the rest without the one left out and keeps that one for later', async () => {
+    const user = userEvent.setup();
+    const { calls } = open('/finance/todo/review');
+    await waitFor(() => expect(card()?.dataset.reviewCard).toBe('book_all'));
+    const all = card() as HTMLElement;
+    const before = Number(all.querySelector<HTMLElement>('[data-book-all]')?.dataset.bookAll);
+    await user.click(all.querySelector('[data-book-all-open]') as HTMLElement);
+    const rows = [...all.querySelectorAll<HTMLElement>('[data-book-row]')];
+    expect(rows.length).toBeGreaterThan(1);
+    // Every row shows with a tick, all ticked: one press still books them all.
+    expect(all.querySelectorAll('input[type="checkbox"]:checked').length).toBe(rows.length);
+    const last = rows.at(-1) as HTMLElement;
+    const key = last.dataset.bookRow;
+    await user.click(within(last).getByRole('checkbox'));
+    const book = all.querySelector<HTMLElement>('[data-book-all]') as HTMLElement;
+    const n = Number(book.dataset.bookAll);
+    expect(n).toBeLessThan(before);
+    expect(book.textContent).toMatch(new RegExp(`^\\D*${n}\\D*$`));
+    expect(all.querySelector<HTMLElement>('[data-book-all-ticked]')?.dataset.bookAllTicked).toBe(
+      String(rows.length - 1),
+    );
+    await user.click(book);
+    await waitFor(() => expect(card()?.dataset.reviewCard).not.toBe('book_all'));
+    expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(n);
+    // The one left out waits for later: not shown on the way, counted at the end, back with the skipped ones.
+    for (let i = 0; i < 40 && !document.querySelector('[data-review-done]'); i += 1) {
+      expect(card()?.dataset.todoRow).not.toBe(key);
+      await user.click(document.querySelector('[data-review-skip]') as HTMLElement);
+    }
+    await waitFor(() => expect(document.querySelector('[data-review-again]')).not.toBeNull());
+    await user.click(document.querySelector('[data-review-again]') as HTMLElement);
+    for (let i = 0; i < 40 && card() && card()?.dataset.todoRow !== key; i += 1)
+      await user.click(document.querySelector('[data-review-skip]') as HTMLElement);
+    expect(card()?.dataset.todoRow).toBe(key);
+  });
+
   it('answers a question in place and moves on', async () => {
     const user = userEvent.setup();
     const { calls } = open('/finance/todo/review');

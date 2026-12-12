@@ -454,10 +454,11 @@ describe('Overview money picture, foreign bank balances, tax estimates, complete
     const now = new Date('2026-03-21T10:00:00Z');
 
     // One unexplained bank line on 2026-03-15 caps completeUpTo at 2026-03-14 and shows in Q1 readiness.
+    const paymentId = newId('financeBankLine');
     await db()
       .insert(financeBankLines)
       .values({
-        id: newId('financeBankLine'),
+        id: paymentId,
         burrowId: TEST_BURROW_ID,
         adminId: admin,
         bankAccountId: bank,
@@ -528,6 +529,7 @@ describe('Overview money picture, foreign bank balances, tax estimates, complete
       upTo: '2026-03-14',
       blocker: { kind: 'unexplained_payments', count: 1, firstDay: '2026-03-15' },
     });
+    expect(ov?.nextAction).toEqual({ kind: 'payment', bankLineId: paymentId });
     expect(ov?.hasEuB2bSales).toBe(true);
     expect(ov?.periodReadiness).toMatchObject({
       period: '2026-Q1',
@@ -750,6 +752,7 @@ describe('everything counted before the books are complete or ready', () => {
       upTo: '2026-03-02',
       blocker: { kind: 'unrouted_documents', count: 2, firstDay: '2026-03-03' },
     });
+    expect(ov?.nextAction).toEqual({ kind: 'document', dossierId: ids[0] });
     expect(ov?.periodReadiness).toMatchObject({ waitingDocuments: 0, unroutedDocuments: 2, ready: false });
     // They count apart from the business's own documents, and leave the other tests' businesses alone.
     await db().delete(financeDossiers).where(inArray(financeDossiers.id, ids));
@@ -760,9 +763,34 @@ describe('everything counted before the books are complete or ready', () => {
     const bank = await addBank(admin, 'NL15INGB0001234570', 'Main account');
     await insertStatement(admin, bank, '2026-01-01', '2026-02-28', 0, 10_000);
     const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-10', admin)).businesses[0];
+    expect(ov?.nextAction).toEqual({
+      kind: 'statement',
+      bankAccountId: bank,
+      from: '2026-03-01',
+      to: '2026-04-09',
+    });
+    expect(ov?.periodReadiness?.missingStatement).toEqual({
+      bankAccountId: bank,
+      name: 'Main account',
+      from: '2026-03-01',
+      to: '2026-03-31',
+    });
     expect(ov?.completeUpTo).toEqual({
       upTo: '2026-02-28',
       blocker: { kind: 'statements_end', accountName: 'Main account', day: '2026-02-28' },
+    });
+  });
+
+  it('waits for recent statements until the period has ended, then names only the missing days', async () => {
+    const admin = await createBusiness('RecentStatement');
+    const bank = await addBank(admin, 'NL26INGB0001234560', 'Current');
+    await insertStatement(admin, bank, '2026-01-01', '2026-03-24', 0, 100);
+    const ov = (await financeOverview(db(), TEST_BURROW_ID, '2026-03-28', admin)).businesses[0];
+    expect(ov?.nextAction).toEqual({ kind: 'wait_bank' });
+    const later = (await financeOverview(db(), TEST_BURROW_ID, '2026-04-01', admin)).businesses[0];
+    expect(later?.periodReadiness).toMatchObject({
+      ready: false,
+      missingStatement: { bankAccountId: bank, from: '2026-03-25', to: '2026-03-31' },
     });
   });
 

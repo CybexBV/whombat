@@ -66,6 +66,22 @@ export const NL_FINANCE_START = {
   'fin.start.s2.manualHint':
     'Je kunt altijd pdf’s of foto’s in Financiën neerzetten, of later een mailbox koppelen.',
   'fin.start.s2.continue': 'Verder',
+  // Stap 3 · een eerste factuur als je zelf bestanden toevoegt (mag ook later)
+  'fin.start.first.title': 'Voeg je eerste factuur toe',
+  'fin.start.first.line': 'Niet verplicht. Zie wat Whombat uit één factuur leest voordat de rest binnenkomt.',
+  'fin.start.first.add': 'Kies een bestand',
+  'fin.start.first.reading': 'Whombat leest de factuur nu…',
+  'fin.start.first.business': 'Bedrijf',
+  'fin.start.first.noBusiness': 'Nog geen bedrijf',
+  'fin.start.first.whichBusiness': 'Whombat wil van je weten voor welk bedrijf de factuur is.',
+  'fin.start.first.questions': { one: 'Er wacht 1 vraag op je.', other: 'Er wachten {n} vragen op je.' },
+  'fin.start.first.check': 'Kijk na wat Whombat las en boek de factuur dan.',
+  'fin.start.first.booked': 'De factuur is geboekt.',
+  'fin.start.first.unreadable':
+    'Whombat kon de factuur niet goed lezen. Op de pagina zie je wat je kunt doen.',
+  'fin.start.first.duplicate': 'Deze had je al eerder toegevoegd.',
+  'fin.start.first.notInvoice': 'Dit lijkt geen factuur.',
+  'fin.start.first.open': 'Openen',
   'fin.trial.byBusiness': 'Per bedrijf',
   'fin.trial.perBusiness': '{business}: {n}',
   // Stap 3 · Je bank

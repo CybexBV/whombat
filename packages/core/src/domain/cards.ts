@@ -18,7 +18,7 @@ import { TURN_FAILURE_REASON_MAX, TurnFailureCode } from './dispatch.js';
 import { FeatureRequestCard, StoredFeatureRequestCard } from './feature-request.js';
 import { AssessmentCard, StoredAssessmentCard } from './feedback-assessment.js';
 import { ReportCard, StoredReportCard } from './feedback-card.js';
-import { FinanceQuestionCard } from './finance-question-card.js';
+import { FinanceChatScope, FinanceQuestionCard } from './finance-question-card.js';
 import { FindMyWatchCard, StoredFindMyWatchCard } from './findmy-watch.js';
 import { GuideCard } from './guides.js';
 import { HomeProposal, HomeTopic } from './home-question.js';
@@ -130,6 +130,11 @@ export const PillCard = z.object({
   // Older apps show the plain pill. Only the server marks the root of a private Home thread.
   homeQuestion: HomeTopic.optional(),
   homeProposal: HomeProposal.optional(),
+  /**
+   * Only the server marks the first message of a thread the owner started from To do with a business or period picked
+   * (`chats.start`'s `finance`): the assistant's Finance help in that thread keeps to it. Older apps show the pill.
+   */
+  financeScope: FinanceChatScope.optional(),
 });
 
 /** RECEIPTS block under an agent answer; `query` adds "Open in search". */
@@ -358,7 +363,7 @@ export const PostableCard = z.discriminatedUnion('kind', [
   ResearchCard,
   ReviewCard,
   CommitsCard,
-  PillCard.omit({ homeQuestion: true, homeProposal: true }),
+  PillCard.omit({ homeQuestion: true, homeProposal: true, financeScope: true }),
   AnswerCard,
   DigestCard,
 ]);

@@ -4,25 +4,30 @@
  * accountant) with clear done/now/later states, a ready-to-copy email to the accountant shared with To do's setup
  * rows, and an end state telling the owner what Whombat is reading.
  */
+
 import { Link, useNavigate } from '@tanstack/react-router';
+import { financeFileSource } from '@whombat/client/finance/photo';
 import {
+  type FinanceUploaded,
   useFinanceBankAccounts,
   useFinanceChange,
   useFinanceMailSources,
   useFinanceStatements,
   useFinanceTodo,
+  useFinanceUpload,
 } from '@whombat/client/finance/react';
 import { todoTotal } from '@whombat/client/finance/review';
 import { useConnectors, useSessionProtocol } from '@whombat/client/react';
-import type {
-  FinanceAdministration,
-  FinanceAdministrationInput,
-  FinanceSetupFact,
-  FinanceTodoCounts,
-  OfficialFiler,
-  PeriodKey,
-  VatFiling,
-  VatPeriod,
+import {
+  FINANCE_DOCUMENT_MAX_BYTES,
+  type FinanceAdministration,
+  type FinanceAdministrationInput,
+  type FinanceSetupFact,
+  type FinanceTodoCounts,
+  type OfficialFiler,
+  type PeriodKey,
+  type VatFiling,
+  type VatPeriod,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
@@ -41,11 +46,12 @@ import {
 import {
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   FINANCE_TODO_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Check, ChevronDown, ChevronRight, Copy, Mail } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { copyText } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -56,8 +62,21 @@ import stripCss from './BusinessStrip.module.css';
 import { settingsShows } from './bankLinkModel';
 import { type FinanceFormat, ibanGroups } from './format';
 import s from './GuidedStart.module.css';
-import { ChoiceList, ChoiceOption, fin, Notice, Refusal, StatusChip, TabLink, today } from './parts';
+import {
+  ChoiceList,
+  ChoiceOption,
+  DossierLink,
+  fin,
+  Notice,
+  Refusal,
+  StatusChip,
+  TabLink,
+  today,
+  useRefusalWords,
+} from './parts';
 import { BankAccountModal, MailSourceModal, mailFolderName } from './SettingsModals';
+import { addedFilePurpose } from './uploadPurpose';
+import { useUploadedInvoice } from './useUploadedInvoice';
 
 const f = api.finance;
 
@@ -476,6 +495,7 @@ export function GuidedStart({
                         primary={primary}
                         bankLinksData={guide.bankLinksData}
                         bankLinkOn={guide.bankLinkOn}
+                        firstInvoice={guide.mailSelf && guide.sources.length === 0}
                         fmt={fmt}
                         onNext={() => setSelected('accountant')}
                       />
@@ -998,6 +1018,7 @@ function StepBank({
   primary,
   bankLinksData,
   bankLinkOn,
+  firstInvoice,
   fmt,
   onNext,
 }: {
@@ -1006,6 +1027,8 @@ function StepBank({
   primary: FinanceAdministration;
   bankLinksData: ReturnType<typeof useGuidedStart>['bankLinksData'];
   bankLinkOn: boolean;
+  /** The owner adds files themselves: offer their first invoice here, to see what Whombat makes of it. */
+  firstInvoice: boolean;
   fmt: FinanceFormat;
   onNext: () => void;
 }) {
@@ -1019,6 +1042,7 @@ function StepBank({
 
   return (
     <>
+      {firstInvoice ? <FirstInvoice burrow={burrow} admins={admins} fmt={fmt} /> : null}
       {list.length === 0 ? (
         <p className={fin.txt}>{t('fin.start.s3.noAccount')}</p>
       ) : (
@@ -1113,6 +1137,158 @@ function StepBank({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * An optional first invoice, for an owner who adds files themselves: the same file choice as Finance's Add menu, then
+ * what Whombat read from it, the business it is in and what is left for the owner, with a link to its page. Nothing is
+ * booked here: its page keeps every check before booking. Skipping it is just going on with the step.
+ */
+function FirstInvoice({
+  burrow,
+  admins,
+  fmt,
+}: {
+  burrow: string;
+  admins: readonly FinanceAdministration[];
+  fmt: FinanceFormat;
+}) {
+  const { t, tp } = fmt;
+  const input = useRef<HTMLInputElement>(null);
+  const { upload } = useFinanceUpload(burrow);
+  const refusal = useRefusalWords();
+  const receiptsOn = protocolAtLeast(useSessionProtocol(), FINANCE_RECEIPTS_MINOR);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [sent, setSent] = useState<FinanceUploaded | null>(null);
+  const { dossier, waiting: reading, delayed } = useUploadedInvoice(burrow, sent);
+  const send = (file: File | undefined) => {
+    if (!file) return;
+    setFailed(null);
+    if (file.size > FINANCE_DOCUMENT_MAX_BYTES) {
+      setFailed(t('fin.add.failed', { name: file.name, why: t('fin.err.too_large') }));
+      return;
+    }
+    setSending(true);
+    // With one business it goes there; with more, Whombat picks the business from what the invoice says.
+    const only = admins.length === 1 ? admins[0]?.id : undefined;
+    financeFileSource(file)
+      .then((source) =>
+        upload(source, { purpose: addedFilePurpose(file, receiptsOn), administrationId: only }),
+      )
+      .then(
+        (done) => setSent(done),
+        (error) => setFailed(t('fin.add.failed', { name: file.name, why: refusal(error) })),
+      )
+      .finally(() => setSending(false));
+  };
+
+  // An older box may not say which document it stored: then this only says it was added.
+  const fields = dossier && !reading ? dossier.fields : null;
+  const party = fields
+    ? dossier?.kind === 'sales_invoice' || dossier?.kind === 'sales_credit_note'
+      ? fields.buyer.name
+      : fields.supplier.name
+    : null;
+  const readLine = fields
+    ? [
+        party,
+        fields.invoiceNumber,
+        fields.totalGross !== null ? fmt.money(fields.totalGross, fields.currency) : null,
+        fields.issueDate ? fmt.day(fields.issueDate) : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
+  const business = dossier?.administrationId
+    ? (admins.find((a) => a.id === dossier.administrationId)?.name ?? null)
+    : null;
+  const open = dossier ? dossier.questions.filter((q) => q.status === 'open').length : 0;
+  const left = !dossier
+    ? null
+    : dossier.problem
+      ? t('fin.start.first.unreadable')
+      : dossier.status === 'duplicate' || sent?.duplicate
+        ? t('fin.start.first.duplicate')
+        : dossier.status === 'not_invoice'
+          ? t('fin.start.first.notInvoice')
+          : dossier.status === 'booked'
+            ? t('fin.start.first.booked')
+            : !dossier.administrationId
+              ? t('fin.start.first.whichBusiness')
+              : open > 0
+                ? tp('fin.start.first.questions', open)
+                : t('fin.start.first.check');
+
+  return (
+    <div
+      className={s.bankBox}
+      data-start-first-invoice={reading ? 'reading' : dossier ? 'read' : sent ? 'sent' : 'offer'}
+    >
+      <h4>{t('fin.start.first.title')}</h4>
+      {sent === null ? (
+        <>
+          <p className={s.bankText}>{t('fin.start.first.line')}</p>
+          <div className={s.actions}>
+            <button
+              type="button"
+              className={fin.btn}
+              disabled={sending}
+              data-start-first-add=""
+              onClick={() => input.current?.click()}
+            >
+              {sending ? tp('fin.add.sending', 1) : t('fin.start.first.add')}
+            </button>
+          </div>
+          <input
+            ref={input}
+            type="file"
+            accept="application/pdf,.pdf,application/xml,text/xml,.xml,image/*"
+            className={fin.hiddenInput}
+            tabIndex={-1}
+            aria-hidden="true"
+            data-start-first-input=""
+            onChange={(e) => {
+              send(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </>
+      ) : reading ? (
+        <p className={s.bankText} role="status">
+          {t(delayed ? 'fin.inv.readLater' : 'fin.start.first.reading')}
+        </p>
+      ) : dossier ? (
+        <>
+          <ul className={s.quietList} role="status">
+            <li className={s.quietItem} data-start-first-read="">
+              <b>{readLine || t(`fin.kind.${dossier.kind}`)}</b>
+              <small>{t(`fin.kind.${dossier.kind}`)}</small>
+            </li>
+            <li className={s.quietItem} data-start-first-business={dossier.administrationId ?? ''}>
+              <b>{business ?? t('fin.start.first.noBusiness')}</b>
+              <small>{t('fin.start.first.business')}</small>
+            </li>
+          </ul>
+          <p className={s.bankText} data-start-first-left="">
+            {left}{' '}
+            <DossierLink id={dossier.id} className={fin.linkish}>
+              {t('fin.start.first.open')}
+            </DossierLink>
+          </p>
+        </>
+      ) : (
+        <p className={s.bankText} role="status">
+          {tp('fin.add.sent', 1)}
+        </p>
+      )}
+      {failed ? (
+        <p className={fin.rowError} role="alert">
+          {failed}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
