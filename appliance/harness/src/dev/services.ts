@@ -38,7 +38,6 @@ import {
   relayConnectUrl,
 } from '../lib/paths.ts';
 import { alive, httpGet, must, run, spawnService, waitFor } from '../lib/proc.ts';
-import { flakeHasInput } from '../lib/source.ts';
 import { loadPins } from '../manifest/pins.ts';
 import { contractsAtLeast } from '../manifest/version.ts';
 import { billingEnv, ensureOperatorPermissions, preparePanel } from './billing.ts';
@@ -1619,7 +1618,9 @@ export function runnerSummary(text: string): { ready: boolean; lines: string[] }
     .split('\n')
     .map((l) => l.replace(/^\[runner\]\s*/, '').trim())
     .filter((l) =>
-      /^provider (hermes|claude|codex): |^managed · (generation|sandbox)|^hermes · |^\S+ → http/.test(l),
+      /^provider (digger|hermes|claude|codex): |^managed · (generation|sandbox)|^(Digger|hermes) · |^\S+ → http/.test(
+        l,
+      ),
     );
   return { ready: lines.some((l) => /^\S+ → http/.test(l)), lines };
 }
@@ -1629,6 +1630,11 @@ export function runnerProblems(lines: readonly string[]): string[] {
   const out: string[] = [];
   if (lines.some((l) => /^managed · sandbox unavailable/.test(l)))
     out.push('the managed sandbox is unavailable: every turn is refused');
+  const digger = lines.find((l) => /^provider digger: /.test(l));
+  if (digger) {
+    if (digger.includes('not ready')) out.push(digger);
+    return out;
+  }
   const hermes = lines.find((l) => /^provider hermes: not ready/.test(l));
   if (hermes) out.push(`Hermes isn’t ready, so no turn runs (${hermes.replace(/^provider hermes: /, '')})`);
   return out;
@@ -1706,24 +1712,10 @@ export async function startAgentNet(state: EnvState, src: SourceState, log: Log)
   log(`agent-net: the commands' network on ${socket} (service ports ${AGENT_SERVICE_PORTS})`);
 }
 
-/**
- * The Hermes every turn runs on (Whombat HE-01, HE-33; IN-403). Live: the image's package (`nix/packages/hermes`,
- * NX-430) built on this host with the Whombat plugin and patches of the runtime the environment runs: from that
- * runtime's own commit when it holds the appliance (the one repository), else from this checkout's flake with the
- * runtime as its `whombat` input (`--override-input whombat`, NX-432: copied by content, so the image's own pin gives
- * the same store path); its `bin/hermes` in the store, which every task sandbox sees. Scripted: the runtime's scripted Hermes
- * (`scripted-hermes.ts`, HE-S100), executable as it is, at the mock's pace, as the demo runs it (HE-S107).
- */
-export async function hermesFor(state: EnvState, src: SourceState, log: Log): Promise<string> {
-  if (agentsOf(state) === 'scripted') return join(src.path, SCRIPTED_HERMES);
-  const link = join(paths.bin, `whombat-hermes@${src.commit.slice(0, 12)}`);
-  // In the one repository the runtime's commit holds the appliance too: its own flake builds Hermes with its own
-  // plugin and patches, so the Hermes that is tested is that commit's, whatever this checkout is at. Before, the
-  // appliance was another repository and took the runtime's commit as its `whombat` input.
-  const own = existsSync(join(src.path, 'appliance', 'flake.nix'));
-  log(
-    `runner: Hermes from ${own ? `${src.id}@${src.commit.slice(0, 12)}'s appliance/nix/packages/hermes` : `nix/packages/hermes with ${src.id}@${src.commit.slice(0, 12)}'s plugin`} (nix build${src.dirty ? '; the tree’s uncommitted changes are not in it' : ''})`,
-  );
+/** Live checks use the same immutable catalogs as the appliance, without installing another engine. */
+async function catalogFor(src: SourceState, log: Log): Promise<string> {
+  const link = join(paths.bin, 'whombat-skill-catalog');
+  log('runner: building the release skill catalog');
   await must(
     'nix',
     [
@@ -1733,23 +1725,11 @@ export async function hermesFor(state: EnvState, src: SourceState, log: Log): Pr
       '--no-write-lock-file',
       '--out-link',
       link,
-      ...(own
-        ? [`git+file://${src.path}?rev=${src.commit}&dir=appliance#whombat-hermes`]
-        : [
-            `${REPO_DIR}#whombat-hermes`,
-            // A flake that reads Whombat from its own commit has no such input to override.
-            ...(flakeHasInput(readFileSync(join(REPO_DIR, 'flake.lock'), 'utf8'), 'whombat')
-              ? ['--override-input', 'whombat', `git+file://${src.path}?rev=${src.commit}`]
-              : []),
-          ]),
+      `git+file://${src.path}?rev=${src.commit}&dir=appliance#whombat-skill-catalog`,
     ],
-    { cwd: REPO_DIR, logFile: logFile('build-hermes'), timeoutMs: 3_600_000 },
+    { cwd: REPO_DIR, logFile: logFile('build-skill-catalog'), timeoutMs: 3_600_000 },
   );
-  // Older links are other commits' plugins: the newest is enough to keep from the store's garbage collection.
-  for (const old of readdirSync(paths.bin))
-    if (old.startsWith('whombat-hermes@') && join(paths.bin, old) !== link)
-      rmSync(join(paths.bin, old), { force: true });
-  return join(realpathSync(link), 'bin', 'hermes');
+  return realpathSync(link);
 }
 
 /** The scripted Hermes in a runtime checkout (Whombat HE-S100). */
@@ -1763,7 +1743,7 @@ export const SCRIPTED_HERMES = 'packages/agent-runtime/src/hermes/testing/script
 export function runnerAgentEnv(hermesBin: string, agentNet: boolean): Record<string, string> {
   return {
     ...runnerSandboxEnv(),
-    WHOMBAT_HERMES_BIN: hermesBin,
+    ...(hermesBin ? { WHOMBAT_HERMES_BIN: hermesBin } : {}),
     WHOMBAT_HERMES_ROOT: persistLayout().hermes,
     WHOMBAT_AGENT_HOME: persistLayout().agentHome,
     ...(agentNet ? { WHOMBAT_AGENT_NET_SOCKET: agentNetSocket() } : {}),
@@ -1775,8 +1755,10 @@ export async function startRunner(state: EnvState, src: SourceState, log: Log): 
   const env = runtimeEnv(state);
   const runner = join(src.path, 'apps/runner');
   const live = agentsOf(state) === 'live';
-  const hermes = await hermesFor(state, src, log);
-  state.hermes = { bin: hermes, root: persistLayout().hermes };
+  const hermes = live ? '' : join(src.path, SCRIPTED_HERMES);
+  const catalog = live ? await catalogFor(src, log) : null;
+  if (live) delete state.hermes;
+  else state.hermes = { bin: hermes, root: persistLayout().hermes };
   mkdirSync(persistLayout().agentHome, { recursive: true, mode: 0o700 });
   const offset = logOffset('runner');
   const pid = spawnService('pnpm', ['exec', 'tsx', 'src/index.ts'], {
@@ -1787,6 +1769,7 @@ export async function startRunner(state: EnvState, src: SourceState, log: Log): 
       WHOMBAT_SERVER_URL: `http://127.0.0.1:${ports.runtime}`,
       RUNNER_NAME: 'harness-runner',
       ...runnerAgentEnv(hermes, running(state, 'agent-net')),
+      ...(catalog ? { WHOMBAT_SKILL_CATALOG: catalog } : {}),
     },
     logFile: logFile('runner'),
   });
@@ -1794,7 +1777,7 @@ export async function startRunner(state: EnvState, src: SourceState, log: Log): 
     pid,
     log: logFile('runner'),
     status: 'running',
-    command: `tsx src/index.ts (${live ? 'Hermes' : 'the scripted Hermes'})`,
+    command: `tsx src/index.ts (${live ? 'Digger' : 'the scripted Hermes'})`,
     cwd: runner,
   });
   const text = () =>
@@ -1812,7 +1795,7 @@ export async function startRunner(state: EnvState, src: SourceState, log: Log): 
   const { lines } = runnerSummary(text());
   log(
     live
-      ? 'runner: live agents (Hermes with the installed clients, each person’s own sign-in; real model calls)'
+      ? 'runner: live agents (Digger with the installed clients, each person’s own sign-in; real model calls)'
       : 'runner: the scripted Hermes (deterministic, no model)',
   );
   for (const l of lines) log(`runner:   ${l}`);

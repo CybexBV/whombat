@@ -34,7 +34,7 @@ Home validates each confirmed change and keeps running through a Whombat restart
               loopback HTTP: /internal/runner/* (runner token) · /mcp (agent token)
                              /ai-gateway/* (a turn's model calls) · /internal/demo/*
               unix sockets: admin (manager, backups), sign-in (runner), desk screen
-   runner     claims turns and runs them in Hermes Agent or Digger inside a sandbox (one long-lived pod)
+   runner     claims turns and runs them in Digger inside a sandbox (one long-lived pod)
    agent-net  the network proxy for the agent's commands (its own user)
    Postgres   all durable state, full-text search, canvas documents
    beside it  (from appliance/ and hosts/) the manager, rootless Podman for the agent's
@@ -44,7 +44,7 @@ Home validates each confirmed change and keeps running through a Whombat restart
  server ── the person's GitHub sign-in, polled ──► github.com
 ```
 
-The server is the only writer to the database, the runner runs the agent's turns in Hermes or Digger inside a sandbox, and
+The server is the only writer to the database, the runner runs the agent's turns in Digger inside a sandbox, and
 agent-net is the proxy for the agent's commands. More: [Processes, layout and data](docs/architecture/processes.md).
 
 ## The areas
@@ -55,8 +55,8 @@ agent-net is the proxy for the agent's commands. More: [Processes, layout and da
 | The box and the encrypted session: Whombat Link, the own address, enrolment, requests, the manager, the box's network, push, remote help, the desk screen | [box-and-sessions.md](docs/architecture/box-and-sessions.md) |
 | Updates (asking first, when, the note, checking now) and backups (places, options, bringing back, the passkey, the copy elsewhere, what's protected, the backup file) | [backups-and-updates.md](docs/architecture/backups-and-updates.md) |
 | Writes: the commit pipeline, signing and the audit log, the keys engine, approvals, realtime | [commit-pipeline.md](docs/architecture/commit-pipeline.md) |
-| The agent, whose turn it is, turns, memory, skills and Hermes's homes | [agent-and-turns.md](docs/architecture/agent-and-turns.md) |
-| Digger, Whombat's own engine beside Hermes: pod, protocol, loop, sessions, Claude client, timing | [digger.md](docs/architecture/digger.md) |
+| The agent, whose turn it is, turns, memory, skills and profiles | [agent-and-turns.md](docs/architecture/agent-and-turns.md) |
+| Digger, Whombat's agent engine: pod, protocol, loop, sessions, Claude client, timing | [digger.md](docs/architecture/digger.md) |
 | The agent's commands, the sandbox and the browser; the box's way out, what is open to the internet, outbound requests | [sandbox-and-network.md](docs/architecture/sandbox-and-network.md) |
 | Automations: made by talking, recipes, triggers, mail and smart home triggers, runs, report trackers | [automations.md](docs/architecture/automations.md) |
 | The person's prompts, GitHub, the council, delegations and one Chat | [software-work.md](docs/architecture/software-work.md) |

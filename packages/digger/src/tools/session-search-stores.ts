@@ -770,6 +770,7 @@ interface SqliteCapabilities {
   hasMessages: boolean;
   hasFts: boolean;
   hasTrigram: boolean;
+  hasLocalReceipts: boolean;
   sessionCols: ReadonlySet<string>;
   messageCols: ReadonlySet<string>;
 }
@@ -791,6 +792,7 @@ function inspectSqlite(db: DatabaseSync): SqliteCapabilities {
     hasMessages: tables.has('messages'),
     hasFts: tables.has('messages_fts'),
     hasTrigram: tables.has('messages_fts_trigram'),
+    hasLocalReceipts: tables.has('state_meta'),
     sessionCols: colsOf('sessions'),
     messageCols: colsOf('messages'),
   };
@@ -857,13 +859,32 @@ export class HermesSqliteSessionReader {
   #leftOutOf(db: DatabaseSync, caps: SqliteCapabilities): ReadonlySet<string> {
     if (this.#leftOut) return this.#leftOut;
     const out = new Set(this.#forgotten);
+    // A reset may be detached from its creation row. Use the same lineage as the runner's conversation list.
+    if (out.size && caps.hasLocalReceipts) {
+      const receipts = db.prepare(`SELECT value FROM state_meta WHERE key IN
+        (SELECT 'gateway.local_policy.v1:' || value FROM json_each(?))`);
+      for (const row of receipts.iterate(JSON.stringify([...out]))) {
+        if (typeof row.value !== 'string') continue;
+        const receipt = JSON.parse(row.value) as { session_id?: unknown; lineage?: unknown };
+        if (
+          typeof receipt?.session_id !== 'string' ||
+          !out.has(receipt.session_id) ||
+          !Array.isArray(receipt.lineage)
+        )
+          continue;
+        for (const id of receipt.lineage) {
+          if (typeof id === 'string') out.add(id);
+          if (out.size > LEFT_OUT_MAX) throw new Error('Legacy conversation list too large');
+        }
+      }
+    }
     if (out.size > 0 && caps.sessionCols.has('parent_session_id')) {
       const hasEndReason = caps.sessionCols.has('end_reason');
       const parentOf = db.prepare(
         `SELECT p.id, ${hasEndReason ? 'p.end_reason' : 'NULL AS end_reason'} FROM sessions s
          JOIN sessions p ON p.id = s.parent_session_id WHERE s.id = ?`,
       );
-      for (const id of this.#forgotten) {
+      for (const id of [...out]) {
         let cur = id;
         for (let hops = 0; hops < LEFT_OUT_HOPS_MAX; hops++) {
           const parent = parentOf.get(cur) as { id?: string; end_reason?: string | null } | undefined;

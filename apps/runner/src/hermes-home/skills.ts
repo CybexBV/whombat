@@ -1,19 +1,5 @@
-/**
- * Skills on Hermes, in Hermes's own layout (one-person.md OP-08; hermes-skills.md HSK-01…HSK-10), through the
- * Hermes-home service (`SKILLS_METHODS` in `@whombat/core`): one folder, the person's profile's `skills/`
- * (`ctx.skillsDir`, `$WHOMBAT_HERMES_ROOT/skills`), with Hermes's built-ins (its bundled sync and its
- * `.bundled_manifest`), what the person installed from Hermes's hub (its `.hub/lock.json`) and what the agent learned
- * (Hermes's `skill_manage`, in a turn). Hermes's own code keeps the built-ins and the hub skills (`skills-plugin.ts`:
- * sync, diff, reset, the hub, the scan; without Hermes the scan is Digger's copy of it); listing, reading, editing and
- * on/off are this file's. A skill switched off
- * stays where it is: its name is in the bookkeeping's `off` list, which every turn's `config.yaml` names in
- * `skills.disabled` (HSK-05). Changes hold the folder's lock (`withSkills`, a host lock), which its archive takes too,
- * not the profile's: as Hermes's own CLI, a change doesn't wait for a turn. No two skills there answer to one name.
- *
- * Skills Hermes doesn't offer here (another platform's, one whose toolset a turn never has; HSK-04) aren't listed, nor
- * Hermes's own manual (`hermes-agent`, never seeded). Dot entries are bookkeeping, never skills. Who may do what is the
- * server's to check; the runner does what it is asked.
- */
+/** Settings and Digger share the profile's skills and its existing ownership records. The runner
+ * manages built-ins and downloads under the same lock as archive/restore. */
 import { createHash, randomBytes } from 'node:crypto';
 import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -63,6 +49,7 @@ import {
 } from '@whombat/core';
 import { type HermesHomeContext, HermesHomeError } from './context';
 import type { AreaHandlers } from './handlers';
+import { recoverHubChanges } from './skill-hub-recovery';
 import {
   type FolderFile,
   folderFiles,
@@ -74,7 +61,7 @@ import {
   removeFolder,
 } from './skills-folder';
 import { skillFront } from './skills-front';
-import { type HermesSkillsStep, type HermesSkillsSteps, pluginSteps } from './skills-plugin';
+import { catalogSteps, type HermesSkillsStep, type HermesSkillsSteps } from './skills-plugin';
 import {
   applyDefaultsOff,
   type HubLockEntry,
@@ -82,7 +69,6 @@ import {
   readBundledManifest,
   readHubLock,
   readSkillsStateOf,
-  stagingDir,
   writeSkillsState,
 } from './skills-state';
 
@@ -126,23 +112,21 @@ export async function withSkills<T>(
   }
 }
 
-/* Hermes's steps --------------------------------------------------------------------------------------------------- */
+/* Catalog steps --------------------------------------------------------------------------------------------------- */
 
 const stepsCache = new WeakMap<HermesHomeContext, HermesSkillsSteps>();
 
-/** One of the plugin's skills steps (or the test's stand-in for it). */
+/** One of the catalog's steps (or the test's stand-in for it). */
 function step<T>(ctx: HermesHomeContext, name: HermesSkillsStep, input: Record<string, unknown>): Promise<T> {
   let steps = stepsCache.get(ctx);
   if (!steps) {
-    steps =
-      ctx.skillsSteps ??
-      pluginSteps({ python: ctx.python, state: ctx.skillsState, env: ctx.env, log: ctx.log });
+    steps = ctx.skillsSteps ?? catalogSteps(ctx);
     stepsCache.set(ctx, steps);
   }
   return steps(name, input) as Promise<T>;
 }
 
-/** The plugin's `builtins` row (HSK-S05). */
+/** The catalog's `builtins` row (HSK-S05). */
 interface BuiltinRow {
   name: string;
   path: string;
@@ -169,7 +153,7 @@ const builtinsCache = new WeakMap<
   { key: string; at: number; value: Promise<Builtins | null> }
 >();
 
-/** Hermes's built-ins (the plugin's `builtins`, kept while nothing changed); null without a real Hermes or on failure. */
+/** Hermes's built-ins (the catalog's `builtins`, kept while nothing changed); null if unavailable. */
 async function builtinsOf(ctx: HermesHomeContext): Promise<Builtins | null> {
   const manifest = await stat(join(ctx.skillsDir, '.bundled_manifest')).catch(() => null);
   const key = `${generation(ctx)}:${manifest?.mtimeMs ?? 0}:${manifest?.size ?? 0}`;
@@ -198,7 +182,7 @@ async function builtinsOf(ctx: HermesHomeContext): Promise<Builtins | null> {
     .catch((err: unknown) => {
       // The list still works without it (HSK-S16); a step that failed is asked again next time.
       if (!(err instanceof HermesHomeError && err.code === 'unavailable')) {
-        ctx.log('warn', `skills · Hermes's built-in list failed: ${(err as Error).message}`);
+        ctx.log('warn', `skills · built-in list failed: ${(err as Error).message}`);
         builtinsCache.delete(ctx);
       }
       return null;
@@ -207,7 +191,7 @@ async function builtinsOf(ctx: HermesHomeContext): Promise<Builtins | null> {
   return value;
 }
 
-/** The plugin's `diff` (HSK-S06). */
+/** The catalog's `diff` (HSK-S06). */
 interface DiffAnswer {
   present: boolean;
   diffs: { path: string; status: 'modified' | 'added' | 'removed' | 'binary' }[];
@@ -280,7 +264,7 @@ async function skillFacts(ctx: HermesHomeContext, withBuiltins = true): Promise<
 
 /**
  * Where a skill comes from (HSK-01): Hermes's hub lock has it at this path; Hermes's sync placed it (tracked at a
- * built-in's path, or without a real Hermes to ask, a name its manifest tracks); else the agent learned it.
+ * built-in's path, or without a release catalog, a name its manifest tracks); else the agent learned it.
  */
 function originOf(path: string, name: string, f: SkillFacts): HermesSkillOrigin {
   if (f.hubByPath.has(path)) return 'hub';
@@ -570,7 +554,7 @@ async function exportSkill(
 
 /* The scan (HSK-07) ------------------------------------------------------------------------------------------------ */
 
-/** The plugin's scan answer (HSK-S12; a hub preview's carries the same findings, HSK-S09). */
+/** The catalog's scan answer (HSK-S12; a hub preview's carries the same findings, HSK-S09). */
 interface ScanAnswer {
   verdict: string;
   findings: Record<string, unknown>[];
@@ -613,17 +597,9 @@ export function scanOf(a: ScanAnswer, trust: string): HermesSkillScan {
   };
 }
 
-/**
- * Scans a folder as Hermes scans what an agent wrote: with Hermes's own guard where its plugin runs, else (a Whombat
- * without Hermes) with Digger's copy of it, which Digger's own skill edits use. Only a plain allow passes either way:
- * nobody is there to confirm an `ask`.
- */
+/** Use Digger's scanner for edits too. Only an explicit allow passes. */
 async function scanFolder(ctx: HermesHomeContext, path: string): Promise<ScanAnswer> {
-  try {
-    return await step<ScanAnswer>(ctx, 'scan', { path });
-  } catch (err) {
-    if (!(err instanceof HermesHomeError && err.code === 'unavailable')) throw err;
-  }
+  if (ctx.skillsSteps) return step<ScanAnswer>(ctx, 'scan', { path });
   const result = await scanSkillDirectory(path, { source: 'agent-created' });
   return {
     verdict: result.verdict,
@@ -724,7 +700,7 @@ async function remove(ctx: HermesHomeContext, p: Args<'skills.remove'>): Promise
 async function restore(ctx: HermesHomeContext, p: Args<'skills.restore'>): Promise<Result<'skills.restore'>> {
   return withSkills(ctx, async (shared) => {
     const b = await builtinsOf(ctx);
-    if (!b) throw new HermesHomeError('unavailable', 'Hermes’s skills code isn’t here (no real Hermes).');
+    if (!b) throw new HermesHomeError('unavailable', 'The skill catalog isn’t installed.');
     const row = b.byPath.get(p.path);
     if (!row?.tracked) throw notFound();
     const done = await step<{ path: string }>(ctx, 'reset', { dir: shared, name: row.name });
@@ -738,7 +714,7 @@ async function restore(ctx: HermesHomeContext, p: Args<'skills.restore'>): Promi
   });
 }
 
-/** The plugin's `sync` answer (HSK-S04). */
+/** The catalog's `sync` answer (HSK-S04). */
 interface SyncAnswer {
   added: string[];
   updated: string[];
@@ -756,33 +732,30 @@ const names64 = (v: unknown): string[] =>
         .slice(0, HERMES_SKILLS_MAX)
     : [];
 
-/**
- * The skills folder on Hermes's skills (the runner's start; `skills.sync` after a restore, HSK-02): Hermes's bundled
- * sync, then HSK-04's default-off names applied once each. Without a real Hermes the sync is skipped and answers no
- * names. Hermes's gateway runs the same sync at each start (OP-08), on the same manifest.
- */
+/** Sync before turns start and after restoring a profile. Apply defaults once per name. */
 export function syncSkills(ctx: HermesHomeContext): Promise<Result<'skills.sync'>> {
   return withSkills(
     ctx,
     async (shared) => {
       await mkdir(shared, { recursive: true, mode: 0o755 });
+      await recoverHubChanges(shared);
       let answer: SyncAnswer = { added: [], updated: [], kept: [], removed: [] };
       try {
         answer = await step<SyncAnswer>(ctx, 'sync', { dir: shared });
         changedNow(ctx);
       } catch (err) {
         if (!(err instanceof HermesHomeError && err.code === 'unavailable')) throw err;
-        ctx.log('info', `skills · Hermes's sync skipped: ${err.message}`);
+        ctx.log('info', `skills · sync skipped: ${err.message}`);
       }
       if (answer.not_placed?.length)
-        ctx.log('warn', `skills · not Hermes's, at a built-in's place: ${answer.not_placed.join(', ')}`);
+        ctx.log('warn', `skills · skipped occupied or suppressed built-ins: ${answer.not_placed.join(', ')}`);
       if (answer.duplicates?.length)
         ctx.log(
           'warn',
           `skills · more than one skill named ${answer.duplicates.map((d) => d.name).join(', ')}`,
         );
       await applyDefaults(shared);
-      await rm(stagingDir(shared), { recursive: true, force: true }).catch(() => {});
+
       return {
         added: names64(answer.added),
         updated: names64(answer.updated),
@@ -909,7 +882,7 @@ async function hubInstall(
       if (!HermesSkillPath.safeParse(done.path).success)
         throw new HermesHomeError(
           'failed',
-          `Hermes installed it where Whombat can’t name it (${done.path}).`,
+          `The hub installed it where Whombat can’t name it (${done.path}).`,
         );
       const state = await readSkillsStateOf(shared);
       state.skills[done.path] = { added: { by: p.by, at: now() }, changed: null };

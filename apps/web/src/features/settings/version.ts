@@ -101,7 +101,8 @@ export function useWhombatVersions(read = true): WhombatVersions {
     ? (appliance.data?.appliance.runtimeVersion ?? null)
     : (health.data?.version ?? null);
   // Shown once the box has answered: “Not known yet” is the box's word, not the wait for it.
-  const hermes = managed && appliance.data ? (appliance.data.appliance.hermes?.version ?? null) : undefined;
+  const legacy = managed ? appliance.data?.appliance.hermes : undefined;
+  const hermes = legacy === null ? null : legacy?.version;
   const update = managed ? updateState(appliance.data) : null;
   return { ...appVersions(), runtime, hermes, update };
 }

@@ -1,15 +1,8 @@
-/**
- * What every area of the Hermes-home service shares (hermes-engine.md HE-38, HE-S110…; one-person.md OP-08, OP-17): the
- * person's Hermes home (the root, Hermes's default profile) with its skills folder and the outsiders' beside it
- * (`profiles/_feedback`), the `hermes` executable, the profile lock (HE-S19: never a step while Hermes runs on the
- * profile), and the error a step answers with. The session steps and a profile's archive name the home (contracts 3.0
- * `HermesHome`); memory and skills are the person's.
- */
+/** Digger and the profile service share the existing homes, skill folders and profile lock. */
 import { basename, dirname, join } from 'node:path';
 import {
   hermesFeedbackProfile,
   hermesPersonProfile,
-  hermesPythonBeside,
   LockBusyError,
   lockHermesProfile,
   prepareHermesProfile,
@@ -31,23 +24,17 @@ export class HermesHomeError extends Error {
 export interface HermesHomeOptions {
   /** `WHOMBAT_HERMES_ROOT`: the person's home, with `locks/` and the service's own `transfers/` and `pending/`. */
   root: string;
-  /** The `hermes` executable (`hermesBin`), for its own commands (`hermes sessions delete`). */
-  bin: string;
-  /** Whose `PATH` finds Hermes's interpreter (default `process.env`). */
+  /** Optional scripted development fixture. */
+  bin?: string;
+  /** Runner environment, including the release catalog path. */
   env?: NodeJS.ProcessEnv;
   /** How long a step waits for a turn to let go of the profile before it answers `busy` (default 5 s). */
   lockWaitMs?: number;
   /** The person's skills folder (OP-08), default `<root>/skills`; its archive is `home.export` of `{kind: 'skills'}`. */
   skillsDir?: string;
-  /**
-   * The runner's own state for Hermes's skills steps (hermes-skills.md HSK-S03): the skills home, an empty `gh`
-   * config and the steps' `HOME`. Outside the root (the runner passes `<runner state>/hermes-skills`); default
-   * `<root>-skills` beside it.
-   */
+  /** The runner's private cache, outside the profile and its backups. */
   skillsState?: string;
-  /** The Python with Hermes and the plugin; default the one beside `bin` (`hermesPythonBeside`), none for a stand-in. */
-  python?: string | null;
-  /** The plugin's skills steps; default the plugin through `python`. Tests hand in `fakeHermesSkills`. */
+  /** Alternate catalog for tests. */
   skillsSteps?: HermesSkillsSteps;
   /**
    * The person's pod (hermes-native.md HN-W11): a step quiesces it first — no new turn, the running ones end, the pod
@@ -77,14 +64,12 @@ export interface DiggerSessionForgetter {
 
 export class HermesHomeContext {
   readonly root: string;
-  readonly bin: string;
   readonly env: NodeJS.ProcessEnv;
   readonly lockWaitMs: number;
   /** The person's Hermes home. */
   readonly profile: string;
   readonly skillsDir: string;
   readonly skillsState: string;
-  readonly python: string | null;
   readonly skillsSteps: HermesSkillsSteps | null;
   readonly pods: ProfilePods | null;
   readonly digger: DiggerSessionForgetter | null;
@@ -92,13 +77,11 @@ export class HermesHomeContext {
 
   constructor(options: HermesHomeOptions) {
     this.root = options.root;
-    this.bin = options.bin;
     this.env = options.env ?? process.env;
     this.lockWaitMs = options.lockWaitMs ?? 5_000;
     this.profile = hermesPersonProfile(options.root);
     this.skillsDir = options.skillsDir ?? join(this.profile, 'skills');
     this.skillsState = options.skillsState ?? join(dirname(options.root), `${basename(options.root)}-skills`);
-    this.python = options.python !== undefined ? options.python : hermesPythonBeside(options.bin, this.env);
     this.skillsSteps = options.skillsSteps ?? null;
     this.pods = options.pods ?? null;
     this.digger = options.digger ?? null;
@@ -162,15 +145,5 @@ export class HermesHomeContext {
     } finally {
       lift?.();
     }
-  }
-
-  /** The environment of Hermes's own commands: its interpreter on `PATH`, the home, nothing of the runner's. */
-  hermesEnv(home: string): NodeJS.ProcessEnv {
-    return {
-      PATH: this.env.PATH ?? '/usr/bin:/bin',
-      HOME: join(this.root, 'check'),
-      HERMES_HOME: home,
-      LANG: 'C.UTF-8',
-    };
   }
 }

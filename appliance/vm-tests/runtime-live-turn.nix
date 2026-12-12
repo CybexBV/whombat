@@ -6,11 +6,12 @@
 #     and writable; the server keeps its hardening
 #   - the runner probes the sandbox at start: “sandbox · bubblewrap … (nested)”, never “unavailable”
 #   - the runner has a WHOMBAT_HOME of its own (0700): no EACCES on the server's home, at start or in a turn (NX-76)
-#   - Hermes is the runtime bundle's (NX-483) and passed its activation check (NX-484)
+#   - the engine is the runtime bundle's Digger alone, with the bundle's skill catalog (NX-546), and it passed its
+#     activation check through the host's unit (NX-484)
 #   - a client installed as the manager installs one (whombat-manager, read-only) and announced over the admin socket
 #     (`POST /clients`, as the manager does) becomes the runner's `claude`
 #   - one message to an agent (the server's own seed world and commit pipeline, common/live-turn/world.ts) is claimed by
-#     the runner and run on Hermes in the sandbox, with the CLI as Hermes's model client on the requester's planted
+#     the runner and run on Digger in the sandbox, with the CLI as Digger's model client on the requester's planted
 #     sign-in, and answered: the reply is the CLI's report, posted as the agent's message; the dispatch is done (NX-486)
 #   - the CLI ran inside bubblewrap: pid 1 of its pid namespace is bwrap, its pid namespace isn't the runner's, it sees
 #     only the pod's processes, uid 1000, hostname whombat-task, seccomp and no_new_privs on, none of the appliance's
@@ -25,68 +26,7 @@ let
   real = import ./common/real-runtime.nix { inherit pkgs lib; };
   lt = import ./common/live-turn.nix { inherit pkgs lib; };
   clientVersion = "0.0.0-fake";
-  # Hermes in a jail shaped like the runner's task sandbox (NX-434): the store, the system, the certificates and the
-  # time zone of /etc, fresh /proc, /dev, /tmp and home, one writable profile, no network but loopback, no inherited
-  # environment. The runner's real sandbox adds its generated /etc files, the proxy and the computer.
-  hermesProfile = "/persist/whombat/hermes/profiles/vmtest";
-  hermesJail = pkgs.writeShellScript "hermes-jail" ''
-    exec ${pkgs.bubblewrap}/bin/bwrap --unshare-all --die-with-parent --new-session \
-      --ro-bind /nix/store /nix/store --ro-bind /run/current-system /run/current-system \
-      --dir /etc --ro-bind-try /etc/static /etc/static --ro-bind-try /etc/ssl /etc/ssl --ro-bind-try /etc/localtime /etc/localtime \
-      --proc /proc --dev /dev --tmpfs /tmp --tmpfs /home/whombat-task \
-      --bind ${hermesProfile} ${hermesProfile} \
-      --clearenv --setenv PATH /run/current-system/sw/bin --setenv HOME /home/whombat-task \
-      --setenv HERMES_HOME ${hermesProfile} --setenv TMPDIR /tmp --setenv LANG C.UTF-8 \
-      "$@"
-  '';
-  # The least a runner's config.yaml says (NX-434): a model, Hermes's Codex mode, no update checks.
-  hermesConfig = pkgs.writeText "hermes-config.yaml" ''
-    model:
-      default: gpt-5.5
-      provider: openai-codex
-      openai_runtime: codex_app_server
-    updates:
-      check: false
-  '';
-  # ACP over stdio as the runner speaks it: initialize, then session/new (which starts Hermes's gateway in the jail).
-  hermesProbe = pkgs.writeText "hermes-acp-probe.py" ''
-    import json, select, subprocess, sys, time
-
-    p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
-    t0 = time.time()
-
-    def call(i, method, params, timeout=180):
-        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n")
-        p.stdin.flush()
-        end = time.time() + timeout
-        while time.time() < end:
-            if select.select([p.stdout], [], [], 1)[0]:
-                line = p.stdout.readline()
-                if not line:
-                    break
-                msg = json.loads(line)
-                if msg.get("id") == i:
-                    print(f"{method} after {time.time() - t0:.1f} s", flush=True)
-                    if "result" not in msg:
-                        sys.exit(f"{method}: {msg}")
-                    return msg["result"]
-        sys.exit(f"{method}: no answer")
-
-    init = call(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
-    print("agent", json.dumps(init["agentInfo"]), flush=True)
-    # Its first session/new starts the gateway; in a small VM the gateway may not take the viewer's WebSocket within
-    # Hermes's 10 s open timeout (“Gateway connection failed”). A second one dials the running gateway again.
-    try:
-        session = call(2, "session/new", {"cwd": "/tmp", "mcpServers": []})
-    except SystemExit as e:
-        if "Gateway connection" not in str(e):
-            raise
-        print("session/new again:", e, flush=True)
-        session = call(3, "session/new", {"cwd": "/tmp", "mcpServers": []})
-    print("session", session["sessionId"], flush=True)
-    p.stdin.close()
-    p.wait(60)
-  '';
+  catalog = pkgs.whombat-skill-catalog;
 in
 {
   name = "whombat-runtime-live-turn";
@@ -125,7 +65,7 @@ in
   testScript =
     { nodes, ... }:
     ''
-      import json
+      import json, re
 
       CLIENTS = "/persist/whombat/clients"
       CREDS = "/persist/whombat/credentials"
@@ -197,39 +137,38 @@ in
           assert sh("stat -c '%U %a' /persist/whombat/home") == "whombat 700"
           assert "WHOMBAT_HOME=/persist/whombat/runner/home" in sh(f"tr '\\0' '\\n' < /proc/{sh('systemctl show -P MainPID whombat-runner')}/environ")
 
-      with subtest("Hermes: the runtime's own (NX-483), the runner's paths; `hermes acp` answers in a jail with only the store (NX-431, NX-434)"):
-          hermes = "${nodes.machine.whombat.hermes.package}"
-          assert hermes == "${nodes.machine.whombat.runtime.package.passthru.hermes}"
+      with subtest("the engine: the bundle's Digger alone, the bundle's skill catalog for the runner (NX-546)"):
+          profile = "/nix/var/nix/profiles/whombat-runtime"
           env = sh(f"tr '\\0' '\\n' < /proc/{sh('systemctl show -P MainPID whombat-runner')}/environ").splitlines()
-          # The bundle's runner wrapper names it; the unit doesn't.
-          assert f"WHOMBAT_HERMES_BIN={hermes}/bin/hermes" in env, env
-          assert "WHOMBAT_HERMES_BIN" not in sh("systemctl show -P Environment whombat-runner")
+          # The bundle's runner wrapper names the catalog; the unit doesn't.
+          assert "WHOMBAT_SKILL_CATALOG=${catalog}" in env, env
+          assert "WHOMBAT_SKILL_CATALOG" not in sh("systemctl show -P Environment whombat-runner")
+          assert not [e for e in env if e.startswith("WHOMBAT_HERMES_BIN=")], env
+          assert sh(f"readlink {profile}/skill-catalog") == "${catalog}"
+          for folder in ["skills", "optional-skills"]:
+              assert int(sh(f"find ${catalog}/{folder} -name SKILL.md | wc -l")) > 0, folder
+          skills = "/persist/whombat/hermes/skills"
+          machine.wait_until_succeeds(f"test $(find {skills} -name SKILL.md | wc -l) -gt 40")
+          assert "hermes-agent:" in sh(f"cat {skills}/.bundled_manifest")
+          # Nothing of Hermes Agent's program is on the box: the bundle has none, and its closure no Python of one.
+          machine.fail(f"test -e {profile}/hermes")
+          closure = sh(f"nix-store -qR {profile}")
+          assert not [p for p in closure.splitlines() if "-hermes-agent-env" in p or "-hermes-agent-1" in p], closure
           assert "WHOMBAT_HERMES_ROOT=/persist/whombat/hermes" in env, env
           assert sh("stat -c '%U %a' /persist/whombat/hermes") == "whombat-runner 700"
-          machine.succeed(
-              "install -d -o whombat-runner -g whombat-runner -m 0700 /persist/whombat/hermes/profiles ${hermesProfile}",
-              "install -o whombat-runner -g whombat-runner -m 0600 ${hermesConfig} ${hermesProfile}/config.yaml",
-          )
-          out = sh(f"runuser -u whombat-runner -- ${pkgs.python3}/bin/python3 -I ${hermesProbe} ${hermesJail} {hermes}/bin/hermes acp")
-          print(out)
-          assert '"version": "${nodes.machine.whombat.hermes.package.passthru.hermesVersion}"' in out, out
-          assert "session local-" in out, out
-          # Everything it wrote is in the profile, owned by the runner; its gateway ended with the jail.
-          assert sh("find ${hermesProfile} ! -user whombat-runner | wc -l") == "0"
-          machine.succeed("test -s ${hermesProfile}/state.db")
-          machine.fail("pgrep -f 'hermes_cli.main.*gateway'")
 
-      with subtest("the runtime's Hermes passed its activation check, as a user of its own, and the manager counts it (NX-484)"):
+      with subtest("the engine passed its activation check through the host's unit, as a user of its own, and the manager counts it (NX-484)"):
           machine.wait_until_succeeds("systemctl show -P ActiveState whombat-hermes-check | grep -qx active", timeout=300)
           log = sh("journalctl -u whombat-hermes-check -o cat --no-pager")
           print(log)
-          assert "hermes-check: ok" in log, log
-          assert "acp session/new" in log, log
+          assert re.search(r"^Digger \S+ ready$", log, re.M), log
+          # Its throwaway profile went in the unit's own folder at once (TMPDIR), never a /tmp it can't write to.
+          assert "EACCES" not in log, log
+          assert sh("systemctl show -P ExecStart whombat-hermes-check").find("/nix/var/nix/profiles/whombat-runtime/bin/whombat-hermes-check") >= 0
           assert sh("systemctl show -P DynamicUser whombat-hermes-check") == "yes"
           machine.succeed("grep -qF '\"whombat-hermes-check.service\"' /etc/whombat/manager.json")
-          # Its gateway ended with it; nothing of it is in the person's Hermes home.
-          machine.fail("pgrep -f 'hermes_cli.main.*gateway'")
-          machine.fail("ls /persist/whombat/hermes | grep -q '^config.yaml$'")
+          # Its profile was its own: nothing of the check in the person's home.
+          machine.fail("ls -A /persist/whombat/hermes | grep -q '^engine.sock$'")
 
       with subtest("a client installed as the manager does it becomes the runner's claude"):
           # The manager would replace the status with its own (no client channel here): it stays out of the way.
@@ -300,7 +239,7 @@ in
           seen = json.loads(reply[len("FAKE-CLAUDE-OK "):])
           print("the CLI saw:", seen)
           # Inside bubblewrap: its own pid namespace with bwrap as pid 1, a fresh procfs with the pod's processes only
-          # (Hermes, its gateway and the CLI with their helpers: 11 here).
+          # (Digger, the CLI and its spare with their helpers).
           assert "bwrap" in seen["pid1"], seen
           rpid = sh("systemctl show -P MainPID whombat-runner")
           assert seen["pidns"] != sh(f"readlink /proc/{rpid}/ns/pid"), seen

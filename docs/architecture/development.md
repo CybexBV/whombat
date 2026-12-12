@@ -9,7 +9,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **`pnpm dev`** (`scripts/dev.ts`) runs the server, the runner and agent-net as one development box, with stand-ins
   for what production gets from outside (`managed/dev-standins.ts`): the box's identity made at the first
   start under `$WHOMBAT_HOME/identity/`; a stand-in manager on `$WHOMBAT_HOME/manager.sock` that pushes nothing (no
-  relay); FakeGitHub; the scripted Hermes unless `WHOMBAT_HERMES_BIN` names a real one (`pnpm hermes:install`); and
+  relay), FakeGitHub, a scripted assistant and
   the boot migrating the database. It has no `device.json`, so `WHOMBAT_EDITION=community pnpm dev` plays a box claimed on
   its own page (without it, one control registered); its stand-in manager has no Link.
 - The direct listener is on `PORT + 80`; a browser on the same machine opens `http://localhost:<PORT + 80>/` and is
@@ -66,8 +66,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   These suites, the visual comparison and the Android build are outside `pnpm check`.
 - CI runs on the project's own build server through `ci-platform` (`pnpm ci:check`, `scripts/ci/check.py`: the
   notices check, lint, types, affected or full unit tests, the complete Postgres suite, the CLI's `schema-check` and
-  `migrate` tests and soak, then the contracts' generated files, Go tests, the Hermes plugin's tests on the pinned Hermes
-  (`pnpm hermes:test --hermes pin`) and the CI execution-contract tests). Unit selection is conservative and recorded
+  `migrate` tests and soak, then the contracts' generated files, Go and CI execution-contract tests). Unit selection is conservative and recorded
   ([ci-selection.md](../decisions/ci-selection.md)); local `pnpm check` runs every unit test. The package job builds the
   runtime bundle twice and compares.
   `ci/platform/ci.yml` also defines an `app` job (the web builds, the fake-world journeys and `e2e:runtime` on the job's
@@ -78,7 +77,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`WHOMBAT_MIGRATION_BASELINE` names another, for an `--impure` evaluation). `ci/platform/` is outside `.github/workflows` because GitHub would run self-hosted jobs there; public CI
   (`.github/workflows/public-ci.yml`) runs on GitHub's runners: `pnpm check`, the server's Postgres tests and the
   CLI's against a throwaway Postgres, the server's suites against the real hosts service (the hub and the
-  simulator built from `hosts/`), the Hermes plugin's tests on the pinned Hermes, the contracts' checks, the
+  simulator built from `hosts/`), the contracts' checks, the
   appliance's and the hosts service's checks, the job selector's own tests and a secret scan. A pull request runs the
   jobs of the parts it changes (a change of words only runs just the text checks), a push to `main` all of them, and
   its last job, `public-ci`, is the one a pull request must pass ([tidy-ci.md](../decisions/tidy-ci.md)).

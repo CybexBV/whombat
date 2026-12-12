@@ -40,7 +40,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **The browser** (`apps/runner/src/browser.ts`): the plugin's browser tools (`whombat_hermes/browser.py`:
   `browser_navigate`, `browser_snapshot`, `browser_click`, …) drive one headless Chromium per pod, started as Whombat's
   own command in the commands' network and reached through a CDP relay. Each call is one command of agent-browser
-  (Whombat's pin, `packages/hermes-whombat/agent-browser.json`), handed its arguments as JSON on stdin; the model
+  (Whombat's pin, `packages/agent-runtime/agent-browser.json`), handed its arguments as JSON on stdin; the model
   never writes code that runs beside Hermes, so Hermes's own `browser_exec` is off in every turn. Vault logins switched
   on for the agent are Hermes's login backend `wb` (handles `wb:<entry>`), filled by Hermes's `browser_vault` from the
   runner's logins service without the model seeing them, with a login's current two-step code made on the server. A

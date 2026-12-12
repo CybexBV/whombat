@@ -51,8 +51,6 @@ def phases():
         ('soak', ['pnpm', 'soak:managed', '--minutes', '2', '--max-growth-mb', '40']),
         ('contracts-generated', ['pnpm', 'contracts:gen:check']),
         ('contracts-go', ['pnpm', 'contracts:test:go']),
-        # Our Hermes plugin's tests on the pinned Hermes, installed fresh as the appliance installs it.
-        ('hermes', ['python3', 'packages/hermes-whombat/scripts/test.py', '--hermes', 'pin']),
         ('ci-contract', ['python3', '-m', 'unittest', 'discover', '-s', 'scripts/ci', '-p', 'test_*.py']),
     ]
 

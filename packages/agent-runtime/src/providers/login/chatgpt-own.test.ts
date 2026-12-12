@@ -211,21 +211,14 @@ describe('Whombat’s own ChatGPT steps', () => {
     expect(models?.map((m) => m.id)).toContain('gpt-5.6-terra');
   });
 
-  it('does a step itself when Hermes’s Python can’t run the plugin', async () => {
-    const fallback = { own: {} };
-    const noPython: ChatgptSteps = {
-      command: [join(dir(), 'python'), '-m', 'whombat_hermes.codex_auth'],
-      fallback,
-    };
-    expect(await chatgptModels(noPython, dir())).not.toBeNull();
-    const noPlugin: ChatgptSteps = {
-      command: [
-        process.execPath,
-        '-e',
-        'console.error("ModuleNotFoundError: No module named \'whombat_hermes\'"); process.exit(1)',
-      ],
-      fallback,
-    };
-    expect(await chatgptAccessTokenLogin(noPlugin, dir(), expiringIn(3600))).toEqual({ ok: true });
+  it('installs a token using the same profile format with no external command', async () => {
+    const staging = dir();
+    const profile = dir();
+    const token = expiringIn(3600);
+    expect(await chatgptAccessTokenLogin(own({}), staging, token)).toEqual({ ok: true });
+    await chatgptInstall(own({}), staging, profile);
+    expect(readJson(join(profile, 'auth.json')).credential_pool?.['openai-codex']?.[0]?.access_token).toBe(
+      token,
+    );
   });
 });

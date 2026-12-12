@@ -89,7 +89,7 @@ Read before changing anything:
   Refactors, tests and internal tools get no line.
 - `ARCHITECTURE.md` and its pages in `docs/architecture/` describe the present. When you change how something works,
   change its page in place; never append history (“used to”, “no longer”, “since x.y”): git keeps that.
-- The assistant learns how Whombat works from the `whombat:expert` skill (`packages/hermes-whombat/whombat_hermes/skills/
+- The assistant learns how Whombat works from the `whombat:expert` skill (`packages/agent-runtime/whombat-skills/
   expert/`, one page per part). When you change how a part works or what a person sees there, change its page too.
 - `DECISIONS.md` lists what is in force, one short row each (one sentence, at most 200 characters; `pnpm lint`
   checks). When a decision replaces another, replace its row (keep the id) and mark the old row in its decision file
@@ -150,7 +150,7 @@ pnpm dev:web                    # the web app :5180 (WEB_PORT) and the widget, a
 There is one way Whombat runs, the appliance's (`docs/decisions/hermes-engine.md` HE-48). `pnpm dev` runs it as a
 development box with stand-ins (HE-49): no licence, the box's identity made at the first start, a stand-in manager
 on `$WHOMBAT_HOME/manager.sock` (no relay, no AI client bundles), FakeGitHub, the commands' network daemon
-(`whombat-agent-net`) and the scripted Hermes (`pnpm hermes:install` and `WHOMBAT_HERMES_BIN` for the real one). The
+(`whombat-agent-net`) and a scripted assistant for local development. The
 person's devices reach a box only through the encrypted session; on a development box a browser on the same machine
 gets in at `http://localhost:<PORT+80>/` (the server logs the address; development enrolment). `pnpm db:seed` loads the
 mock world and `pnpm dev:ask "<question>"` asks the agent in the person's Chat and prints the answer. The full

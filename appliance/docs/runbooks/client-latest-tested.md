@@ -9,16 +9,14 @@ tests each new release against Whombat's provider tests and publishes it in the 
 pass. It stops at publishing: it never changes Whombat's committed pins (bumping those stays a person's change, Whombat
 `docs/managed/provider-bundles.md` “Bumping a pin”) and never pushes anything.
 
-**Claude Code only since 2026-10-25 (IN-432).** ChatGPT runs on Hermes's own provider with no client (Whombat
-`docs/decisions/hermes-native.md` HN-04, HN-A01…HN-A04): the job no longer follows, tests or publishes Codex
+**Claude Code only since 2026-10-25 (IN-432).** ChatGPT needs no client (Whombat `docs/decisions/hermes-native.md`
+HN-04, HN-A01…HN-A04; Digger runs it itself, `docs/decisions/digger.md`): the job no longer follows, tests or publishes Codex
 (`--only codex` and `--version codex=…` are refused, `clientchannel latest|fetch --provider codex` too), and the dev
 stack seeds Claude Code's bundle alone. Codex bundles already in a channel stay there, re-signed with it, until someone
 withdraws them; nothing installs them any more (the runtime reports a Codex adapter level no bundle has, refuses Codex
 installs and removes a Codex the manager still has). To drop them from a channel:
 `go run ./release-tools/cmd/clientchannel publish --repo … --withdraw codex/<version>` per version
 (`clientchannel show` lists them); that also removes their artifacts from the repository.
-
-Hermes Agent itself has a job of its own, which pins and ships it: `docs/runbooks/hermes-latest-tested.md` (NX-485).
 
 Script: `release-tools/clients/latest-tested` (with `bump-pins.mjs` and the Go publisher
 `release-tools/cmd/clientchannel`).

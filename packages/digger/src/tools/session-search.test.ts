@@ -737,6 +737,25 @@ describe('session_search across both Digger JSONL and Hermes SQLite', () => {
     expect(beforeStat.size).toBeGreaterThan(0);
   });
 
+  it('hides a detached reset segment while deletion of its original chat is pending', async () => {
+    const db = new DatabaseSync(hermesDbPath);
+    try {
+      db.exec('CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      db.prepare('INSERT INTO state_meta VALUES (?, ?)').run(
+        'gateway.local_policy.v1:removed-owner',
+        JSON.stringify({ session_id: 'removed-owner', lineage: ['removed-owner', 'hermes-echo-1'] }),
+      );
+    } finally {
+      db.close();
+    }
+    const tool = createSessionSearchTool({ profileDir, now: () => new Date(NOW_ISO) });
+    const read = () => tool.run({ session_id: 'hermes-echo-1' }, makeCtx());
+    expect((await read()).ok).toBe(true);
+    await addForgottenHermesSessions(profileDir, ['removed-owner']);
+    expect((await read()).ok).toBe(false);
+    expect((await tool.run({ session_id: 'hermes-parent-1' }, makeCtx())).ok).toBe(true);
+  });
+
   it('leaves out a Hermes conversation deleted while no Hermes could take it out of its store, with what grew from it', async () => {
     const tool = createSessionSearchTool({
       profileDir,

@@ -1,11 +1,9 @@
 # Real runtime bundles for the migration tests (update-migration, restore-drill; NX-103, NX-115, NX-116):
 #
 #   old              the baseline's Whombat (./migration-baseline.nix: a Git address, a commit and its pnpm store's
-#                    hash, or none): the tree's is whombat-20261127.3, schema 118. The oldest it could be is candidate
-#                    0.268.0, the bridge, schema 77 (0076_trackers): the first release that has the pin's floors
-#                    in this chain. 0076_trackers is incompatible (readers and writers
-#                    77), so no older release reads or writes the pin's schema, and from one (schema 62, IN-753) every
-#                    update rightly waits for a checkpoint. Its version is set to 0.0.1-<short commit> so the tests
+#                    hash, or none): the tree's is whombat-20261212.4, schema 207.
+#                    Pick a release that can still run after every migration to the pin, including column drops.
+#                    Its version is set to 0.0.1-<short commit> so the tests
 #                    don't depend on how commit hashes sort. Only update-migration builds it; with an empty baseline
 #                    file that test isn't among the checks (../default.nix).
 #   new              this tree's runtime; its schema check reports target floors (MD-12).
@@ -56,18 +54,38 @@ let
       throw "vm-tests: no migration baseline (vm-tests/common/migration-baseline.json is empty and WHOMBAT_MIGRATION_BASELINE names none)"
     else
       b;
-  oldBase = runtime.override (
-    {
-      fetchedWhombat = builtins.fetchGit {
-        inherit (baseline) url rev;
-        ref = baseline.ref or "main";
-      };
-    }
-    # A runtime package from before the baseline was a file (a candidate's, in the upgrade gates) knows the hash of its
-    # baseline's store itself and takes no other.
-    // lib.optionalAttrs ((lib.functionArgs runtime.override) ? fetchedPnpmDepsHash) {
-      fetchedPnpmDepsHash = baseline.pnpmDepsHash;
-    }
+  # Build the baseline with its own packaging and engine. In particular a rollback to a Hermes release must
+  # really start that release's Hermes and run its check. The current runtime has no such dependency.
+  baselineTree = builtins.fetchGit {
+    inherit (baseline) url rev;
+    ref = baseline.ref or "main";
+  };
+  # Older overrides can name a runtime from before the appliance joined this repository. For those only, use
+  # the pinned bridge package which can build a separate runtime source with its own pnpm store.
+  separate = !builtins.pathExists "${baselineTree}/appliance/flake.nix";
+  packaging =
+    if separate then
+      {
+        url = "https://github.com/CybexBV/whombat.git";
+        rev = "4941c8aaf1c0a23e2cb028c2a0299d081e633bb4";
+      }
+    else
+      baseline;
+  oldFlake = builtins.getFlake "git+${packaging.url}?ref=${packaging.ref or "main"}&rev=${packaging.rev}&dir=appliance";
+  oldBase = oldFlake.packages.${pkgs.stdenv.hostPlatform.system}.whombat-runtime.override (
+    if separate then
+      {
+        fetchedWhombat = baselineTree;
+        fetchedPnpmDepsHash = baseline.pnpmDepsHash;
+      }
+    else
+      {
+        stamp = {
+          inherit (baseline) rev;
+          time = oldFlake.lastModified;
+          date = oldFlake.lastModifiedDate;
+        };
+      }
   );
   withMigrations =
     label: migrations:

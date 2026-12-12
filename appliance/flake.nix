@@ -16,29 +16,12 @@
     # they are the folders beside this one, read through narrow copies (nix/lib/sources.nix). A release is one commit
     # of the repository.
 
-    # Hermes Agent, the engine the runner drives over ACP (Whombat HE-10, NX-430): pinned to a tested release and built
-    # here (nix/packages/hermes) with our nixpkgs' Python 3.14, not through its own flake (whose nixpkgs-unstable,
-    # flake-parts, home-manager and npm inputs would come along). A new pin only after our tests (NX-433).
+    # Hermes Agent's source at a release, for its skills only (NX-546): nix/packages/skill-catalog copies its `skills/`
+    # and `optional-skills/` as data. Nothing of Hermes is built or run. A new revision is a change to that package's
+    # `version` and `pinnedRev` too.
     hermes = {
       url = "github:NousResearch/hermes-agent/750c82d8c6ea29fe0d431cd71d4baef86692eb64"; # v1.0.2
       flake = false;
-    };
-    # The uv2nix tool chain Hermes's own flake builds its locked Python environment with, at the revisions its
-    # flake.lock names for that release, on our nixpkgs (NX-430). Bumped with the Hermes pin, to its lock's revisions.
-    pyproject-nix = {
-      url = "github:pyproject-nix/pyproject.nix/ddc400a6883b042646d0940e65971bb7f7e96107";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    uv2nix = {
-      url = "github:pyproject-nix/uv2nix/0fdaa03ea3c3c16dbb1fe4d69108f07227a4b42d";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.pyproject-nix.follows = "pyproject-nix";
-    };
-    pyproject-build-systems = {
-      url = "github:pyproject-nix/build-system-pkgs/a17819c85163988e063806ffc4f6d2716bc8ead8";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.pyproject-nix.follows = "pyproject-nix";
-      inputs.uv2nix.follows = "uv2nix";
     };
   };
 
@@ -48,9 +31,6 @@
       nixpkgs,
       lanzaboote,
       hermes,
-      pyproject-nix,
-      uv2nix,
-      pyproject-build-systems,
       ...
     }:
     let
@@ -111,24 +91,20 @@
             whombat-vault-wall
             ;
           whombat-standin-runtime = final.callPackage ./nix/packages/standin-runtime { };
-          # The real runtime bundle from this repository (PI-07, NX-41), with its Hermes (NX-483). No release: the fixed
-          # stamp and the version `<package.json>-0.dev` (a release gives it its stamp: `applianceRelease`).
+          # The real runtime bundle from this repository (PI-07, NX-41): Digger is its engine, with the skill catalog
+          # beside it (NX-546). No release: the fixed stamp and the version `<package.json>-0.dev` (a release gives it
+          # its stamp: `applianceRelease`).
           whombat-runtime = final.callPackage ./nix/packages/runtime {
             inherit sources nixpkgsRev;
             # nixpkgs has a package named `stamp`: callPackage would hand it over instead of the default.
             stamp = null;
-            hermes = final.whombat-hermes;
+            skillCatalog = final.whombat-skill-catalog;
           };
-          # Hermes Agent for the runner (Whombat HE-10, NX-430…NX-435): the pinned source with Whombat's plugin and
-          # patches from this repository's packages/hermes-whombat. Part of the runtime bundle, not the host (NX-483).
-          whombat-hermes = final.callPackage ./nix/packages/hermes {
-            agentBrowser = final.whombat-agent-browser;
-            src = hermes;
-            inherit uv2nix pyproject-nix pyproject-build-systems;
-            plugin = sources.hermesPlugin;
-          };
+          # Hermes Agent's skills and optional skills, as data (NX-546): part of the runtime bundle, not the host.
+          whombat-skill-catalog = final.callPackage ./nix/packages/skill-catalog { src = hermes; };
+          # The agent's agent-browser, at the release Whombat pins (NX-491).
           whombat-agent-browser = final.callPackage ./nix/packages/agent-tools/browser.nix {
-            pin = lib.importJSON "${sources.hermesPlugin}/agent-browser.json";
+            pin = lib.importJSON sources.agentBrowserPin;
           };
           # The hosts service's hub and agents from hosts/ (NX-152).
           whombat-hosts = final.callPackage ./nix/packages/hosts { inherit sources nixpkgsRev; };
@@ -302,47 +278,6 @@
             );
           }
         );
-      # The Hermes a runtime source pins (Whombat `packages/agent-runtime/src/hermes/pin.ts`, HE-28): the runner accepts
-      # no other version (its check says `outdated`), so the runtime's Hermes must be that release (NX-433, NX-483). A
-      # source without the file (before Hermes) pins none.
-      whombatHermesPin =
-        src:
-        let
-          # A path below the tree, never a string that names it: the string would carry the whole tree with it.
-          file = src + "/packages/agent-runtime/src/hermes/pin.ts";
-          lines = lib.splitString "\n" (builtins.readFile file);
-          field =
-            key:
-            let
-              m = lib.findFirst (x: x != null) null (map (builtins.match " *${key}: '([^']+)',?") lines);
-            in
-            if m == null then throw "${toString file} names no ${key}" else builtins.head m;
-        in
-        if builtins.pathExists file then
-          {
-            version = field "version";
-            commit = field "commit";
-          }
-        else
-          null;
-      # A runtime whose Hermes isn't its Whombat's pin fails evaluation (NX-483): the job that moves the pin moves both
-      # (NX-485), and a release can't ship a Hermes its runner refuses. Since the pin is in Whombat's source, a new Hermes
-      # is a new Whombat commit, so a new runtime version (TUF refuses other bytes under a published one, NX-71).
-      assertHermesPin =
-        runtime:
-        let
-          h = runtime.passthru.hermes or null;
-          pin = whombatHermesPin runtime.passthru.tree;
-        in
-        lib.assertMsg
-          (
-            h == null
-            || pin == null
-            || (h.passthru.hermesVersion == pin.version && h.passthru.hermesRev == pin.commit)
-          )
-          "the runtime's Hermes is ${h.passthru.hermesVersion} (${h.passthru.hermesRev}), but Whombat ${
-            runtime.passthru.whombatRev or "?"
-          } pins ${pin.version} (${pin.commit}) in packages/agent-runtime/src/hermes/pin.ts: move both (NX-433, NX-485)";
       # A release's Go build (NX-105): the manager and the helper carry the release version of this commit (the same
       # vendored modules: `goModules` is named after the version otherwise).
       releaseGo =
@@ -373,7 +308,11 @@
           "applianceRelease: runtime version ${r.version} is longer than 64 characters (contracts VersionString)";
         assert lib.assertMsg (!lib.hasInfix "+" r.version)
           "applianceRelease: runtime version ${r.version} has a \"+\" (build metadata is ignored when versions are compared; MG-50)";
-        assert assertHermesPin runtime;
+        # Digger alone, with its skill catalog (NX-546): a runtime of this tree that carried an agent besides would be
+        # a release the host's engine check was never meant for.
+        assert lib.assertMsg (
+          !(r.passthru ? hermes) && r.passthru.skillCatalog or null != null
+        ) "applianceRelease: the runtime must carry the skill catalog and no Hermes (NX-546)";
         r;
       # A release's runtime stamp: the commit the bundle says it is, with its commit time as seconds since 1970 and as
       # UTC YYYYMMDDHHMMSS. The release tools choose it once per release and record it (build.json `runtime.stamp`):
@@ -565,7 +504,7 @@
             whombat-vault-wall
             whombat-standin-runtime
             whombat-runtime
-            whombat-hermes
+            whombat-skill-catalog
             whombat-agent-browser
             whombat-hosts
             whombat-hosts-agents
@@ -588,8 +527,6 @@
             whombat-support
             ;
           console-ui = pkgs.whombat-console-ui;
-          # An independently buildable engine profile. Keep the release's dormant fallback in whombat-runtime.
-          whombat-runtime-digger = pkgs.whombat-runtime.override { hermes = null; };
         }
         // lib.optionalAttrs (system == "x86_64-linux") {
         }
@@ -1969,7 +1906,6 @@
             assert rel.helper.package.version == rel.manager.package.version;
             assert devCfg.manager.package.version == "${applianceVersion}-0.dev";
             assert devCfg.helper.package.version == "${applianceVersion}-0.dev";
-            assert assertHermesPin rt;
             assert (prodWith [ ]).config.whombat.runtime.package.outPath == rt.outPath;
             assert devCfg.runtime.package.passthru.whombatStandIn or false;
             assert !(lib.elem standInRefused (failed [ ]));
@@ -1978,9 +1914,16 @@
             ]);
             assert self.nixosConfigurations.self-installed-prod.config.whombat.hosts.package.outPath == pkgs.whombat-hosts.outPath;
             pkgs.runCommand "release-versions-check" { } "touch $out";
-          hermes = import ./nix/checks/engines.nix {
-            inherit self lib pkgs hermes assertHermesPin;
-            chatgptModels = ../packages/agent-runtime/src/providers/login/chatgpt-models.json;
+          # The runtime's engine is Digger alone, with its skill catalog, and the host checks it at every start of the
+          # runtime (NX-484, NX-546).
+          engine = import ./nix/checks/engines.nix {
+            inherit
+              self
+              lib
+              pkgs
+              hermes
+              applianceRelease
+              ;
           };
           # The signed agents (Whombat AU-02, NX-158): nix/packages/hosts/agent-manifest.json is sign-agents' manifest
           # of exactly the agents hosts/ builds (the version of agent-version.json, the committed key's fingerprint,

@@ -12,7 +12,6 @@
 #                      a throwaway Postgres 17
 #   hosts-real         the server's suites against the real hosts service: the headless hub and the simulator built
 #                      from hosts/, for a change to either side
-#   hermes             our Hermes plugin's tests on the pinned Hermes (`pnpm hermes:test --hermes pin`)
 #   contracts          the contracts' generated files and Go tests
 #   appliance-go       the appliance's Go tests (with `jq` and `dbus-daemon`, which some need); also for a change to
 #                      contracts/go, which it builds against
@@ -48,7 +47,6 @@ jobs:
       docs: ${{ steps.parts.outputs.docs }}
       server_int: ${{ steps.parts.outputs.server_int }}
       hosts_real: ${{ steps.parts.outputs.hosts_real }}
-      hermes: ${{ steps.parts.outputs.hermes }}
       contracts: ${{ steps.parts.outputs.contracts }}
       appliance_go: ${{ steps.parts.outputs.appliance_go }}
       appliance_harness: ${{ steps.parts.outputs.appliance_harness }}
@@ -236,17 +234,6 @@ jobs:
           test -x "$WHOMBAT_HOSTS_BIN" && test -x "$WHOMBAT_HOSTS_SIM"
           pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts \
             src/hosts/real.int.test.ts src/hosts/proxmox.real.int.test.ts
-  # The script installs the pinned Hermes fresh, as the appliance does: uv from PyPI, Python 3.14 from uv's downloads.
-  hermes:
-    needs: changes
-    if: needs.changes.outputs.hermes == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - run: python3 packages/hermes-whombat/scripts/test.py --hermes pin
   contracts:
     needs: changes
     if: needs.changes.outputs.contracts == 'true'
@@ -413,7 +400,7 @@ jobs:
   public-ci:
     name: public-ci
     if: always()
-    needs: [changes, check-lint, check-types, check-tests, check-docs, server-int, hosts-real, hermes, contracts, appliance-go, appliance-harness, appliance-console, hosts, fixed-hashes, secrets, file-sizes]
+    needs: [changes, check-lint, check-types, check-tests, check-docs, server-int, hosts-real, contracts, appliance-go, appliance-harness, appliance-console, hosts, fixed-hashes, secrets, file-sizes]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

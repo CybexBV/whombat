@@ -568,7 +568,7 @@ export function ManagedHelp() {
               </Card>
             ) : null}
             <DiagnosticsCard />
-            <VersionCard runtime={s.appliance.runtimeVersion} hermes={s.appliance.hermes ?? null}>
+            <VersionCard runtime={s.appliance.runtimeVersion} hermes={s.appliance.hermes}>
               {s.update ? (
                 // What changed lately, on the web app's page (public, so the browser opens it).
                 <LinkRow

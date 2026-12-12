@@ -1,7 +1,7 @@
 /**
  * The assistant's `whombat:settings` skill (docs/decisions/assistant-settings.md), written from the settings map so it
  * never tells the assistant about a setting that isn't there. `pnpm assistant-settings:gen` writes it into the Hermes
- * plugin (`packages/hermes-whombat/whombat_hermes/skills/settings/`); `apps/server/src/settings/skill-files.test.ts` fails when the
+ * plugin (`packages/agent-runtime/whombat-skills/settings/`); `apps/server/src/settings/skill-files.test.ts` fails when the
  * files there differ from what this writes. Pure.
  */
 import type { OperationName } from '../operations.js';

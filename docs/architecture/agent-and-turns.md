@@ -51,10 +51,10 @@ Automations. Code finds it by kind
   isn't run (`TurnCommands`, `apps/runner`). It asks and acts only in its own conversation. Its cards, those for the
   owner's mail, calendar and files included, go into the channel thread it was asked in (`turnChannel`); a member sees
   only what kind of change such a card is (`members/approval-view.ts`), and only the owner answers them
-  (`approvals.decide` is `owner_only` for a member). Hermes's policy blocks memory and skill writes, file changes, the
+  (`approvals.decide` is `owner_only` for a member). Digger's policy blocks memory and skill writes, file changes, the
   model's own code, its process tool, helpers and the Vault's servers in a capped turn, and turns the post-answer
   review off; reading stays. Capped and uncapped requests never share a queued turn, a running turn, its follow-ups or a
-  Hermes session, and what a capped turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or
+  Digger session, and what a capped turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or
   followed thread's news, a checklist's or council's news, a server task's end, a reminder, a guide's wake, a retry)
   stays capped and keeps who asked (`askedOf`, `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`, read from the card
   the turn posted, which keeps that turn when it moves); More detail on its reply stays capped as the turn of whoever
@@ -88,8 +88,8 @@ Automations. Code finds it by kind
   served a short allowlist and nothing else (`mcp/served.ts` `OUTSIDERS_TOOLS`): read its thread, reply there, read its files,
   check its own work, and its automation step's own tools (the assessment, proposed connection actions for approval, the
   tracker's report, a pull request from the branch its step checked out); a Feedback assessment has its own five. It
-  gets no mail, calendar, files, Vault, connections, notes or memory, and runs in Hermes's separate `_feedback` profile,
-  so instructions hidden in what strangers send reach none of the person's things. One Hermes holds that profile at a time, so outsiders' turns run
+  gets no mail, calendar, files, Vault, connections, notes or memory, and runs in the separate `_feedback` profile,
+  so instructions hidden in what strangers send reach none of the person's things. One Digger turn holds that profile at a time, so outsiders' turns run
   one at a time: the claim keeps the next one queued, oldest first, while another holds its place, a person's turn
   never waits for them, and one that still finds the profile busy on the runner is queued again rather than failed
   (`runtime/service.ts`, [outsiders-turns.md](../decisions/outsiders-turns.md)). An automation step's turn that waits
@@ -150,56 +150,30 @@ Automations. Code finds it by kind
   coordinates the turn's phases; `apps/runner/src/turn/` holds each phase's work.
 - **One turn per thread**: the claim never runs two turns in one conversation and thread at once (the top level
   counts as one place), except a run's turn beside the turn that started it, and never two outsiders' turns at once
-  anywhere on the box (they share one Hermes profile). Messages during a turn coalesce into
+  anywhere on the box (they share the same profile). Messages during a turn coalesce into
   the next one; a follow-up of the same person joins the running turn
   ([steering.md](../decisions/steering.md)).
-- **Digger and Hermes Agent**: [Digger](digger.md) runs turns by default on every Digger-capable runner; Hermes Agent
-  (a pinned `hermes acp` driven over ACP by `HermesProvider`) stays installed and dormant as an automatic fallback when
-  no Digger runner is connected or `WHOMBAT_DIGGER=0` is set. The separate Digger-only build has its own
-  activation check and ChatGPT support. Settings accept either ready engine. In a standard build Hermes and Whombat's
-  plugin ship in the runtime release, so a new Hermes is a runtime update that the box checks (ACP answers, the plugin
-  and its providers load) and goes back from by itself; the appliance's latest-tested job checks for a new Hermes
-  release daily, has an agent review it against Whombat's use of Hermes, installs and uses it in a test, and when it
-  passes pins it on `main` (the runtime's pin and the appliance's in one commit) and brings it to Beta (Production gets it only inside a promoted release), and This Whombat shows the version ([hermes-updates.md](../decisions/hermes-updates.md)). The person's Hermes
-  home is `$WHOMBAT_HERMES_ROOT` itself, Hermes's default profile (`config.yaml`, `memories/`, `sessions/`,
-  `skills/`, the ChatGPT login); `profiles/_feedback` beside it holds every outsiders' turn. Before a session starts
-  the runner writes the profile's `config.yaml`, `SOUL.md` (who the agent is, its way of talking from the stored face,
-  and that a reply is short whatever the way) and `whombat.md`; the per-turn preface opens the prompt and a line on how long the reply may
-  be ends it ([concise-replies.md](../decisions/concise-replies.md)). Whombat's MCP tools reach Hermes as a stdio bridge to `<server>/mcp`, with Hermes's own limit on one call
-  (300 s by default): the plugin takes out the gateway's fixed 30 s, which a backup opened to look inside or a
-  server's snapshot outlasts (`whombat_hermes/editor_mcp.py`). Web search is
-  Hermes's `web_search` on the person's Brave Search key: the plugin's `whombat-brave` backend, named in `config.yaml`
-  only while the runner wrote the key to `whombat-web-search.key` in the profile; Hermes's keyless search stays off
-  ([web-search.md](../decisions/web-search.md)).
-- **The pod** (`apps/runner/src/pods.ts`): one long-lived sandbox hosts the person's turns, sharing one shape between
-  Digger and Hermes. For Digger turns it runs one warm supervised Digger process handling up to `WHOMBAT_POD_TURNS`
-  (default 4, configurable up to 16 via `WHOMBAT_POD_DIGGER_TURNS`) concurrent turns ([Digger](digger.md)), leaving
-  Hermes's gateway and spare `hermes acp` unstarted until a Hermes fallback turn arrives (which also runs up to
-  `WHOMBAT_POD_TURNS` turns at once). The pod starts with the first turn, stops after
-  15 idle minutes, is quiesced for steps on the person's home and retired by any sign-in change. For Hermes, everything
-  that is a turn's own (its commands, logins, MCP token, gateway token, tool policy) is routed by the Hermes session its
-  tool calls run in; for Digger, connections bind to one dispatch attempt. An outsiders' turn gets a sandbox and a
-  Hermes of its own instead.
-- **Where the model runs**, on Hermes's own loop (or Digger's loop and DirectSDK port for Digger threads,
-  [Digger](digger.md)): Claude subscriptions through Nous's DirectSDK provider (the
-  unmodified Claude Code as its model client, under its own caller name and with its reporting on; the version the
-  pinned Hermes release's plugin catalog names, vendored by `pnpm hermes:directsdk` and moved by the Hermes job; a
-  request that would draw paid extra usage is never sent, [claude-directsdk.md](../decisions/claude-directsdk.md));
-  how a subscription is used follows OpenClaw and Hermes ([provider-subscriptions.md](../decisions/provider-subscriptions.md)
-  SUB-60); ChatGPT
-  through Hermes's `openai-codex` on Hermes's own login; an API key, the burrow's AI gateway or a custom OpenAI-compatible AI model (an internet service over HTTPS or a server on the person's network) through Hermes's API clients.
+- **The engine**. [Digger](digger.md) runs every turn. The runner keeps the person’s profile at
+  `$WHOMBAT_HERMES_ROOT`, including memory, skills, history and the ChatGPT sign-in. Outsiders use
+  `profiles/_feedback`. A release checks Digger on activation. The manager can switch back to the
+  previous release and its own engine without moving or converting the profiles.
+- **The pod**. One supervised Digger handles up to four turns by default, configurable up to 16.
+  It starts on demand, stops after 15 idle minutes, quiesces for profile changes and retires on a sign-in
+  change. Each connection belongs to a dispatch attempt. Outsiders run separately.
+- **Where the model runs**. Digger uses Claude Code through its TypeScript DirectSDK implementation for
+  Claude subscriptions, with the extra usage check. It uses its own ChatGPT client with the existing login.
+  Other routes include API keys, the AI gateway and custom OpenAI-compatible models.
   When the agent has an optional `backgroundModel` set ([model-effort.md](../decisions/model-effort.md)), automatic
   Looks, care plans and scheduled automation steps resolve their dispatch runtime to that model of the same provider
   with automatic effort and without fast replies, while chats and person-started work keep the main model or thread
   choice.
-- **Sessions**: one Chat thread is one `digger:` or `hermes:` session, resumed on its own engine, provider and model
-  (an existing Hermes thread moves silently onto a fresh Digger session seeded with its conversation window, and falls
-  back to a fresh Hermes session only when no Digger runner is connected); a turn sends only what
+- **Sessions**. Each Chat thread resumes its Digger session on the same provider and model.
+  An older Hermes thread opens a Digger session with its conversation window. A turn sends only what
   is new since the session's last turn that finished (one that failed or was stopped may never have reached the
   session; a retry is sent only its request when it resumes the session its own earlier attempt ran in, not one its
   claim took from another turn), a new session gets the window (the thread's first message and last 60 replies,
   in a channel after the room's last 30 top-level messages; a flat room's last 30 messages), and a failed resume is
-  retried on a fresh session. Hermes keeps the tools a session began with, so a turn served a tool its session's last
+  retried on a fresh session. A session keeps the tools a session began with, so a turn served a tool its session's last
   turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too, and so does a turn a member
   asked for when someone else's turn ran in the thread's session, or one of theirs from before a channel was taken from
   them (`mayCarryOn`, which a retry's kept session and a run's session pass too). In the person's Chat and Feedback a turn never reads the room's other threads: a new
@@ -208,8 +182,8 @@ Automations. Code finds it by kind
   turn, from the desk too; every reply turn for the person also says never to guess who changed something. Edits, deletes and
   Clear chats forget the sessions that saw them, and a session a turn at work (or stopped, its runner not yet let go)
   names only after an edit (`dispatches.context_forgotten_at`); sessions no turn names are pruned after a week idle.
-- **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and
-  skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
+- **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Digger's memory and
+  skill review carries on after the answer. Successful posting results establish delivery; a distinct
   final answer still goes out after a progress message, and the same words again in the same place only add their
   buttons to the message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
   (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered,
@@ -243,41 +217,39 @@ Automations. Code finds it by kind
   providers' own sign-in flows for the app. Console reports collect adjacent output fragments and join their bytes
   once per bounded report item, preserving offsets, gaps and control events.
 - **The AI gateway** (`apps/server/src/gateway/`): a burrow may connect one gateway (Fusebox or another) and switch
-  Claude and ChatGPT turns onto it. Hermes then calls `/ai-gateway/<provider>/…` with the turn's agent token and the
+  Claude and ChatGPT turns onto it. Digger then calls `/ai-gateway/<provider>/…` with the turn's agent token and the
   server relays the calls, streamed, with the gateway's key. The server reads the gateway every minute; two failed
   reads, or one relayed call that couldn't reach it, make it unreachable. While it is unreachable or gone, the claim
   (`gateway/claim.ts`) runs a turn on the person's own Claude or ChatGPT subscription instead (the turn's own tool
-  first, never an API key) in a fresh Hermes session, and refuses it only when there is none; a used-up pool refuses.
+  first, never an API key) in a fresh Digger session, and refuses it only when there is none; a used-up pool refuses.
   When ChatGPT goes through the gateway, Settings and Chat show its models and check choices against the same
   list. The server reads Fusebox’s Codex catalog with the turn client’s access, or filters an OpenAI model list
   for older and generic gateways. The gateway poll and picker reads refresh it every 15 minutes or on “Check again”.
-  If a read fails, the server uses that connection’s last good list for up to a day, then the runner’s Hermes list.
+  If a read fails, the server uses that connection’s last good list for up to a day, then the runner’s ChatGPT list.
   The runner decides the default. See [ai-gateway.md](../decisions/ai-gateway.md).
-- **Readiness**: the runner checks Hermes and Claude Code (with each CLI's model list) at start and while one isn't
+- **Readiness**: the runner checks Digger and Claude Code (with each CLI's model list) at start and while one isn't
   ready, reports them in its heartbeat and claims only what it can run; a turn no runner can run gets a quiet reply
   saying why. After a claim that failed (the server restarting) it beats before it claims again, so the server knows
   what it runs before it hands it a turn; a server that just started doesn't give that reply while a runner that beat
   hasn't claimed yet (its claims, not its heartbeat, say which providers it runs), nor, for a minute, for a client the
   manager has just installed, which the runners find at their next re-check. A Claude model released after the pinned Claude Code takes the place of the one it follows in that list
-  and in Hermes's Claude catalog (Fable 5.2 for Fable 5.1, [model-effort.md](../decisions/model-effort.md)). Model and effort are the agent's own or automatic, and a Chat thread may choose its own.
+  and in the Claude catalog (Fable 5.2 for Fable 5.1, [model-effort.md](../decisions/model-effort.md)). Model and effort are the agent's own or automatic, and a Chat thread may choose its own.
 - **Usage and spend**: subscription usage is probed on a schedule and read from the turns (`apps/server/src/usage/`),
   with alerts in the Chat near a limit; spend is read-only sums of `dispatches.usage` (`read/spend.ts`). Tests and the
-  demo run a scripted ACP agent in place of Hermes through the same path (`hermes/testing`).
+  demo run a scripted ACP agent as a test fixture through the same path (`hermes/testing`).
 
-## Memory, skills and Hermes's homes
+## Memory, skills and profiles
 
-- **Memory** lives in `memories/MEMORY.md` and `USER.md` in the person's profile (Hermes's format, shared with Digger
-  under Hermes's locks and scan), written in the person's turns (never in a capped turn). The person reads and edits it (`apps/server/src/memory/`; a version refuses a stale edit). The agent's notes
+- **Memory** lives in `memories/MEMORY.md` and `USER.md` in the person's profile in the existing format,
+  under the profile lock and checked by Digger, written in the person's turns (never in a capped turn). The person reads and edits it (`apps/server/src/memory/`; a version refuses a stale edit). The agent's notes
   (`burrows.agent_notes`) are the person's to write and reach the person's turns as a prompt section of their own.
   An outsiders' turn remembers nothing.
 - **The Hermes-home service** (`apps/runner/src/hermes-home/`) is the only thing that touches the two homes
   (`person`, `outside`): the server queues steps (`apps/server/src/hermes-home/`) that the runner long-polls —
   memory edits, deleting sessions, listing sessions, exporting and importing a home, skills. A step that changes the
   person's home quiesces the pod and holds the profile lock.
-- **Skills** are Hermes's: its built-ins (kept by Hermes's own sync), what the person installs from Hermes's hub (its
-  scan and install policy decide) and what the agent learns, all in the profile's one `skills/` folder. Whombat ships
-  its own outside that folder, read-only: the plugin registers `whombat:settings` (`whombat_hermes/skills/settings`,
-  written from the settings map by `pnpm assistant-settings:gen`), `whombat:expert`, `whombat:council`,
-  `whombat:delegate` and `whombat:connection-pages`, and Digger lists the same. Whombat's own bookkeeping (what is switched off, who changed what) is `skills/.whombat/skills.json`; a turn's
-  `config.yaml` lists the switched-off names. Settings → Skills and prompts reads and changes them through the runner's steps
-  (`apps/server/src/skills/`). [hermes-skills.md](../decisions/hermes-skills.md)
+- **Skills**. The runner manages the release's pinned catalog, the hub and learned skills in the profile's
+  `skills/` folder. Settings and Digger use the same files, scanner and on/off choices. The manifest,
+  hub lock and `.whombat/skills.json` go into the skills archive, including edits and removal decisions.
+  The release also carries five read-only skills from `packages/agent-runtime/whombat-skills` beside
+  Digger. Generate `whombat:settings` with `pnpm assistant-settings:gen`.

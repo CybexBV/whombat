@@ -46,18 +46,18 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 |---|---|
-| HE-01, HE-32 | **Digger runs turns by default; Hermes Agent stays dormant** as an automatic fallback (over ACP, on its own loop) when no Digger runner is connected. (`hermes-engine.md`, `digger.md`) |
-| DGR-01, DGR-02, DGR-11, DGR-12, DGR-71 | **Digger** (`@whombat/digger`, Node 24) is the default engine for all supported turns and silently moves Hermes threads onto Digger; Hermes stays dormant as fallback. (`digger.md`) |
-| DGR-03…DGR-06, DGR-72 | One warm supervised Digger runs in the pod beside dormant Hermes, up to 4 turns by default (max 16) with per-turn browser tab isolation; home steps keep stop-and-lock. (`digger.md`) |
-| DGR-07…DGR-10, DGR-13 | Digger speaks Zod JSON-lines over attempt-bound pod sockets; threads store engine apart from provider with `digger:` ids and fall back to Hermes only without a Digger runner. (`digger.md`) |
+| HE-01, HE-32, DGR-79 | **Digger is the only appliance engine.** Roll back with the previous release. (`digger.md`) |
+| DGR-01, DGR-02, DGR-11, DGR-12, DGR-71 | Digger runs every supported turn on Node 24 and opens older threads with their conversation window. (`digger.md`) |
+| DGR-03…DGR-06, DGR-72 | One warm Digger handles four turns by default, up to 16. Browser tabs stay separate and profile changes quiesce the pod. (`digger.md`) |
+| DGR-07…DGR-10, DGR-13 | Digger speaks Zod JSON lines over attempt-bound pod sockets. Threads record engine apart from provider and use `digger:` session ids. (`digger.md`) |
 | DGR-14…DGR-16 | Digger logs writes per dispatch and refuses a retry only for a possible outside change, keeps its session on retry, and forgets sessions durably. (`digger.md`) |
-| DGR-17…DGR-20 | Digger shares Hermes's memory files (with `flock` and scan) and read-only skills, sends tools and effort per request, and uses a `pi-agent-core`-style loop. (`digger.md`) |
+| DGR-17…DGR-20 | Digger reads the existing memory files and skill choices, sends tools and effort per request and runs its own loop. (`digger.md`) |
 | DGR-21…DGR-23 | Digger's Claude client ports DirectSDK for both personal plan (15-minute fail-closed extra-usage check) and AI gateway, with no `pi-ai` dependency. (`digger.md`) |
-| DGR-24…DGR-28 | Digger is judged by shared turn timing, pod memory and the yardstick; tests and dev use an in-process fake transport, while full Hermes removal waits on the next step. (`digger.md`) |
+| DGR-24…DGR-28 | Measure turn timing and pod memory against the yardstick. Development and tests can use a fake transport. (`digger.md`) |
 | DGR-29, DGR-32 | Digger's browser talks CDP to the pod's Chromium directly; its built-in tools use the names Whombat's policy already knows (`Read`, `Bash`, `mcp__whombat__…`). (`digger.md`) |
 | DGR-30, DGR-31 | A thread's engine has its own table (`chat_thread_engines`), recording Digger by default; legacy burrow switch columns stay readable for older apps. (`digger.md`) |
 | DGR-33 | Both engines report the same turn phases (`timing` events, one `turn.timing` line with peak pod memory), so speed is judged by one clock. (`digger.md`) |
-| DGR-34, DGR-35, DGR-73 | Runner readiness checks Digger files, Node 24+ and storage without requiring Claude Code globally; `WHOMBAT_DIGGER=0` forces dormant Hermes fallback. (`digger.md`) |
+| DGR-34, DGR-35, DGR-73 | Readiness checks Digger files, Node 24+ and storage. Only Claude routes that run Claude Code need it installed. (`digger.md`) |
 | DGR-36 | Digger's post-answer review and `skill_manage` follow Hermes's cadence, guards and per-skill locks; the skills hub stays in Settings. (`digger.md`) |
 | DGR-37, DGR-38 | An outsider's Digger runs alone in its task sandbox on `_feedback` only; Digger claims only turns on explicit trigger, mode and provider allowlists. (`digger.md`) |
 | DGR-39 | A Digger session log is only appended to: compactions add checkpoint lines and background model use adds usage lines; old lines are never rewritten. (`digger.md`) |
@@ -71,19 +71,17 @@ decision gets a row in the section it belongs to.
 | DGR-66 | A Digger turn on a signed-out own Claude plan ends as a sign-in error, only when Claude Code's own status confirms no login. (`digger.md`) |
 | DGR-67, DGR-68 | Digger is its one name: people, the assistant and the code all call it Digger. (`digger.md`) |
 | DGR-69, DGR-70 | A release ships Digger Whombat's own skills beside its bundle; the review's budget counts only uncached input, as Hermes's. (`digger.md`) |
-| DGR-71…DGR-73 | Digger is the default engine for everyone (up to 4 concurrent turns per pod, no Beta toggle); Hermes stays dormant as automatic fallback. (`digger.md`) |
-| DGR-74…DGR-78 | Digger can activate, run ChatGPT, check skill edits and hide pending Hermes deletes on its own. The standard release keeps Hermes for fallback. (`digger.md`) |
+| DGR-71…DGR-73 | Digger handles all modes and providers. The appliance has no engine switch. (`digger.md`) |
+| DGR-74…DGR-78, DGR-80 | The runner manages ChatGPT, skills and old session data. The release checks Digger before activation. (`digger.md`) |
 | EA-13 | A rate limit ends a turn as a passing failure that is tried again, never as a used-up plan, for Hermes and Digger alike. (`essentials-agents.md`) |
 | EA-14 | The agent takes back its own waiting asks with `withdraw_approval`; each card then reads “taken back”, with no notice and no wake. (`essentials-agents.md`) |
 | EA-15 | Yeses to the agent's plain asks given while its turn still waits join that turn, so approving a row of cards wakes it once. (`essentials-agents.md`) |
-| HU-01…HU-07, HU-09, HU-10 | Hermes updates only to versions Whombat tested, inside a release; there is no update button. (`hermes-updates.md`) |
-| CDS-01…CDS-03 | Claude subscriptions use Digger's TypeScript DirectSDK port (default) or Nous's DirectSDK on dormant Hermes. (`claude-directsdk.md`, `digger.md`) |
-| CDS-05, HU-11 | DirectSDK is the version the pinned Hermes release names; the Hermes job moves both together. (`claude-directsdk.md`) |
+| CDS-01…CDS-03, CDS-05, DGR-81 | Claude subscriptions and the Claude gateway use Digger’s DirectSDK implementation and the signed Claude Code client. (`digger.md`) |
 | CDS-06 | Claude runs as on anyone's computer: its own caller name, its reporting on, and never paid extra usage. (`claude-directsdk.md`) |
-| HN-02, HN-03 | **ChatGPT runs on Hermes's built-in `openai-codex`** with Hermes's own login in the person's profile; there is no Codex CLI. (`hermes-native.md`) |
-| HN-07 | **A thread keeps its provider and runs on Digger** (moving Hermes threads silently); absent a Digger runner it falls back to a fresh Hermes session. (`hermes-native.md`, `digger.md`) |
+| HN-02, HN-03 | ChatGPT uses the existing profile and sign-in lock. Whombat handles sign-in, model listing and plan usage. (`digger.md`) |
+| HN-07 | A thread keeps its provider when it opens on Digger. (`digger.md`) |
 | ME-01…ME-10 | The person picks the agent's model, an optional background model and effort, or a custom AI model. (`model-effort.md`) |
-| OP-08, HN-09 | One person profile and one shared pod for warm Digger (up to 4 turns, up to 16) and lazy dormant Hermes (up to 4 turns). (`one-person.md`, `hermes-native.md`, `digger.md`) |
+| OP-08, HN-09 | One person profile and one shared pod for warm Digger. (`one-person.md`, `digger.md`) |
 | OP-04, OP-07 | No computer: each command runs in its own bubblewrap wrapper, its network through `whombat-agent-net`. (`one-person.md`) |
 | NOC-01…NOC-05 | Every opening in the commands' wall has a time limit and closes by itself. (`net-openings.md`) |
 | OP-13 | **Tools come with the image**; the agent installs only in user space and says when a tool is missing. (`one-person.md`) |
@@ -91,8 +89,8 @@ decision gets a row in the section it belongs to.
 | OP-09, SUB-01 | Every turn runs on the person's own Claude or ChatGPT sign-in, or an API key they added. (`one-person.md`) |
 | SUB-60 | **Settled**: Whombat uses a person's own subscription the way OpenClaw and Hermes Agent do; not reopened. (`provider-subscriptions.md`) |
 | AIG-22 | When the AI gateway doesn't answer, turns fall back to the person's own subscription, never an API key. (`ai-gateway.md`) |
-| AIG-23 | When ChatGPT runs through an AI gateway, Settings and Chat offer its models and fall back to Hermes’s list if needed. (`ai-gateway.md`) |
-| HSK-01 | The agent's skills are Hermes's own; Whombat ships only its own read-only `whombat:` skills. (`hermes-skills.md`, `assistant-settings.md`) |
+| AIG-23 | For ChatGPT through an AI gateway, Settings and Chat offer its models and fall back to Whombat’s list. (`ai-gateway.md`) |
+| HSK-01, DGR-82 | The release ships a pinned skill catalog and five read-only Whombat skills. The runner manages the hub and profile files. (`digger.md`) |
 | ASG-01…ASG-33 | The assistant reads and changes every setting it can for the owner; secrets are typed on a card, its own permissions only on a yes. (`assistant-settings.md`) |
 | AEX-01…AEX-06 | The `whombat:expert` skill explains how Whombat works from what is true on the box, with What’s new and notification tools. (`assistant-expert.md`) |
 | HE-39 | **Memory lives in `MEMORY.md` and `USER.md`** in Hermes's format, shared by Hermes and Digger with Hermes's locks and scan; the person reads and edits it. (`hermes-engine.md`, `digger.md`) |

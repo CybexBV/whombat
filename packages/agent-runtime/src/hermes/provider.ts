@@ -97,7 +97,7 @@ import { isFinanceReadTurn, isOutsideTurn, runsApart } from '../outside';
 import { notesMd, soulMd, whombatMd } from '../persona/prompt';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { providerExecutable } from '../providers/drift';
-import { type ChatgptSteps, chatgptLend, chatgptSteps } from '../providers/login/chatgpt';
+import { type ChatgptSteps, chatgptLend } from '../providers/login/chatgpt';
 import { CHATGPT_STAGING_DIR } from '../providers/signin-executor';
 import { AsyncQueue } from '../support/async-queue';
 import { listedProviderEnv, MCP_TOKEN_ENV, managedPassEnv } from '../support/env';
@@ -123,7 +123,6 @@ import {
   hermesFinanceProfile,
   hermesInstalls,
   hermesPersonProfile,
-  hermesPythonBeside,
   hermesRoot,
   lockHermesProfile,
   prepareHermesProfile,
@@ -616,11 +615,7 @@ export class HermesProvider implements AgentProvider {
     signal: AbortSignal,
     log: (m: string) => void,
   ): Promise<Extract<TurnEvent, { type: 'error' }> | null> {
-    const env = this.#env();
-    const steps =
-      this.#options.chatgptSteps !== undefined
-        ? this.#options.chatgptSteps
-        : chatgptSteps(hermesPythonBeside(this.bin(), env), env);
+    const steps = this.#options.chatgptSteps;
     if (!steps) return { type: 'error', message: CHATGPT_LEND_UNAVAILABLE, retryable: false };
     const root = this.root();
     const lent = await chatgptLend(steps, {

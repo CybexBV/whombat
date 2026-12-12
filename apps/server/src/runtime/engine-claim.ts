@@ -28,7 +28,7 @@ import {
   type UnrunnableCause,
 } from '@whombat/core';
 import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import { clientJustInstalled } from '../clients/service';
+import { clientJustInstalled, gatewayClientInstalling } from '../clients/service';
 import { burrows, dispatches, principals } from '../db/schema/index';
 import { type GatewayRoute, gatewayRoute, recordGatewayRoute, sessionOnOtherRoute } from '../gateway/claim';
 import { loadPrincipalRow } from '../read/principals';
@@ -322,7 +322,11 @@ export async function findUnrunnableDispatches(
       provider,
       eligible,
       engineDown,
-      clientInstalling: runners.length > 0 && !engineDown && clientJustInstalled(services, provider),
+      clientInstalling:
+        runners.length > 0 &&
+        !engineDown &&
+        (clientJustInstalled(services, provider) ||
+          (provider === 'claude' && row.aiGateway?.claude === true && gatewayClientInstalling(services))),
     });
     if (cause) out.push({ id: row.d.id, cause });
   }

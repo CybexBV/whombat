@@ -78,7 +78,7 @@ import { DIRECT_SESSION_HANDLERS } from './direct/ops';
 import type { TailscaleService } from './direct/tailscale';
 import { PAGE_PASSKEY_OPS, passkeysWorkHere } from './direct/transport';
 import { DISPLAY_SESSION_HANDLERS } from './display';
-import { applianceHermes } from './hermes-version';
+import { legacyVersion } from './hermes-version';
 import { hostBatterySetOp } from './host-battery';
 import {
   type HostBluetoothService,
@@ -334,8 +334,11 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
     ...(await c.trust.applianceStatus()),
     // No licence any more: always null, which older apps read as “no subscription to show”.
     licence: null,
-    // The Hermes Agent the assistant runs on, as its ready runner reported it (null while unknown).
-    appliance: { ...c.facts.appliance, hermes: applianceHermes(c.services.runtime.setupStatus().hermes) },
+    // Only older runners can report a Hermes version. Omit the field for Digger-only appliances.
+    appliance: {
+      ...c.facts.appliance,
+      ...legacyVersion(c.services.runtime.setupStatus().hermes),
+    },
     // Per-account provider sign-ins and their states (managed-providers.md PV-05), when the appliance has them: its own
     // root, or the runner's through the sign-in bridge (SUB-56; the appliance gives the root to the runner alone).
     providers: await applianceProviderRows(c),

@@ -2,8 +2,7 @@
  * A Chat thread's Hermes session (hermes-engine.md HE-18, HE-40, HE-S116…HE-S119), against Postgres: which session a
  * turn resumes (the thread's, the same person's, never after it failed), what a resumed session is sent (only what is
  * new since its last turn), and how a deleted thread, an edited message and Clear chats forget the sessions and have the
- * runner delete them from the person's Hermes profile (the runner's Hermes-home service in this process, the scripted
- * Hermes answering `hermes sessions delete`); in a channel thread several people ask in, a member carries on only a
+ * runner delete them from the person's Hermes profile (the runner's profile service in this process); in a channel thread several people ask in, a member carries on only a
  * session of their own turns from while they saw no more than now: a chat turn, a retry and a run's next turn alike, an
  * admin's and one who sees every channel too, whose engine doesn't search past sessions either; a channel opened to a
  * member during their turn stays shut for it; and a turn they asked in a channel taken from them before it ran doesn't
@@ -14,7 +13,6 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hermesPersonProfile, hermesPolicy } from '@whombat/agent-runtime';
-import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
 import { type DispatchContext, MCP_TOOLS, newId, RUNNER_SHUTDOWN, runnerApi } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
 import { and, eq } from 'drizzle-orm';
@@ -54,7 +52,7 @@ beforeAll(async () => {
   // Private, as the runner makes it: the service refuses a home others can read, whatever the umask.
   root = join(dir, 'root');
   mkdirSync(root, { mode: 0o700 });
-  home = new HermesHomeService({ root, bin: await scriptedHermesLauncher(dir) });
+  home = new HermesHomeService({ root });
   useHermesHome(t.services, home);
 });
 
@@ -109,9 +107,9 @@ async function say(actor: string, conversationId: string, text: string, threadRo
   return res.result.id as string;
 }
 
-/** A session file as the scripted Hermes keeps it, in the person's profile. */
+/** An older transcript in the person’s profile, including when its SQLite entry is already gone. */
 function hermesSession(id: string): string {
-  const dir = join(hermesPersonProfile(root), 'scripted-hermes', 'sessions');
+  const dir = join(hermesPersonProfile(root), 'sessions');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, `${id}.json`);
   writeFileSync(path, JSON.stringify({ id, cwd: '/', history: [] }));
@@ -922,7 +920,7 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
     const housekeeping = hermesHousekeeping(t.services);
     let runningEnded = false;
     try {
-      // Every home was tried when the scripted Hermes answered `unavailable`; the person's is due again now.
+      // The person's profile is due again now.
       housekeeping.pruneSoon('person');
       await housekeeping.run();
       await home.idle();

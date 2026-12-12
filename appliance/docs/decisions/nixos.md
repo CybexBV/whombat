@@ -5219,6 +5219,8 @@ NX-120 says; the Incus DEV box, which has one, is unchanged. Dev only.
 
 ## NX-430 Hermes Agent in the image: the pin and the package (2026-10-23; Whombat HE-10, HE-12, HE-28)
 
+*Superseded by NX-546 (2026-12-12): the image carries no Hermes Agent; the input `hermes` is read for its skills only.*
+
 Whombat's engine becomes Hermes Agent (Whombat `docs/decisions/hermes-engine.md`); step 1 is a trial on the DEV box, the
 runner driving `hermes acp` for the people in `WHOMBAT_HERMES_ACCOUNTS`. Stream N of that step.
 
@@ -5289,6 +5291,8 @@ runner wrapper, not the unit; the unit keeps `WHOMBAT_HERMES_ROOT`.*
 
 ## NX-432 Whombat's plugin and patches come from the runtime source (2026-10-23; Whombat HE-05, HE-17)
 
+*Superseded by NX-546 (2026-12-12): there is no plugin and no patch; Hermes isn't built.*
+
 *Superseded in part by NX-483 (2026-10-28): a plugin or patch change is a runtime change, not a host release.*
 
 The plugin is `packages/hermes-whombat` of the pinned Whombat (flake input `whombat`; stream P's Python package
@@ -5313,6 +5317,9 @@ Proved with a stub package and patch outside the repository
 
 ## NX-433 A new Hermes pin (2026-10-23; Whombat HE-10, HE-28)
 
+*Superseded by NX-546 (2026-12-12): a new `hermes` revision changes only the skill catalog, and nothing moves it by
+itself.*
+
 *Superseded in part by NX-483 and NX-485 (2026-10-28): a new pin is a runtime change, made by the latest-tested
 Hermes job, which also moves Whombat's `pin.ts` (the two must agree).*
 
@@ -5328,6 +5335,8 @@ from Hermes itself. To move it:
 The Whombat side (`WHOMBAT_HERMES_*`, the config writer) must still match the new release's `config.yaml` keys and ACP.
 
 ## NX-434 What Hermes needs inside the task sandbox (2026-10-23; for the runner, stream R; Whombat HE-12, HE-16)
+
+*Superseded by NX-546 (2026-12-12): no Hermes runs in the task sandbox; Digger's turns run there.*
 
 Tried here with bubblewrap: `hermes acp` answers `initialize` (0.7 s) and `session/new` (3.3 s: it starts its gateway)
 in a jail with only `/nix/store` read-only, `/etc/ssl`, fresh `/proc`, `/dev`, tmpfs `/tmp` and home, one writable
@@ -5366,6 +5375,8 @@ whombat-runner. What the runner must provide:
   coverage` `Sources`, `manifest.SourceNames`, a coverage class) with the restore proof (Whombat HE-19).
 
 ## NX-435 What Hermes contacts by itself, and what turns it off (2026-10-23; Whombat HE-10)
+
+*Superseded by NX-546 (2026-12-12): no Hermes runs on the box.*
 
 Hermes's own traffic (not the model's: with Codex mode or the plugin the turn is the CLI's), from v0.22.5's source and
 one real Claude turn (stream P's `acp_e2e.py`, this package with P's plugin) with every outbound connect traced to its
@@ -5650,6 +5661,9 @@ whose first image couldn't reach its repository's port; on both editions.
 
 ## NX-447 Hermes's optional skills are on the box (2026-10-24; Whombat HSK-06, NX-430)
 
+*Superseded in part by NX-546 (2026-12-12): the optional skills are in the runtime's skill catalog
+(`WHOMBAT_SKILL_CATALOG`), not a Hermes package.*
+
 Whombat's skills are Hermes's now (Whombat `docs/decisions/hermes-skills.md`): owners add more from Hermes's hub in
 Settings → Skills, and its `official` source is Hermes's own optional skills, read from the package, not the network.
 The Hermes package copies `optional-skills` into `share/hermes-resources` beside the bundled skills, plugins and
@@ -5870,6 +5884,8 @@ runtime reports Claude Code's client adapter alone (contracts 3.0.0, HN-A02): th
   /persist, image pulls from the internet (the test network has none).
 
 ## NX-469 Hermes's Anthropic client is in the image (2026-10-25; Whombat HE-S297; amends NX-430)
+
+*Superseded by NX-546 (2026-12-12): no Hermes, so no environment of its own; Digger has its own Anthropic client.*
 
 - **The environment of `nix/packages/hermes` gets Hermes's `anthropic` extra** beside `acp` and `mcp` (`anthropic`
   0.87.0 as Hermes's `uv.lock` pins it, with its own dependencies from the same lock). A turn on the person's Anthropic
@@ -6098,6 +6114,9 @@ runtime reports Claude Code's client adapter alone (contracts 3.0.0, HN-A02): th
 
 ## NX-483 Hermes ships with the runtime, not the host (2026-10-28; Whombat HU-04; amends NX-431…NX-433)
 
+*Superseded in part by NX-546 (2026-12-12): the runtime carries no Hermes; what moves with it is Digger and the skill
+catalog. The pin agreement is gone.*
+
 - **Why**: Hermes publishes several stable releases a week (Whombat `docs/decisions/hermes-updates.md`), and with Hermes
   and Whombat's plugin in the host image every new pin, and every plugin change, was a host release: a reboot with boot
   counting, and an image's worth of checks (`hermes-host-delivery.md`).
@@ -6136,11 +6155,10 @@ runtime reports Claude Code's client adapter alone (contracts 3.0.0, HN-A02): th
 
 ## NX-484 A runtime activation checks its bundled engine (2026-10-28; Whombat HU-05; MG-13)
 
-The standard runtime includes Hermes. An independent `whombat-runtime-digger` build keeps the same
-host unit and entry point. Its runner names the absent bundle path so it cannot pick up a host Hermes.
-The entry point runs `digger.mjs --check` with a disposable profile. A missing bundle or skill, storage
-failure or failed versioned socket handshake fails activation. Retrieved migration baselines retain
-their own behaviour.
+*Amended by NX-546 (2026-12-12): every runtime of this tree is Digger alone; its entry point runs `digger.mjs --check`
+in a throwaway profile (its bundled skills, writable temporary storage, the socket's versioned handshake). The unit,
+its name and its sandbox are unchanged, so a go-back to a release from before runs that release's Hermes check through
+it. What follows describes the Hermes check of those releases.*
 
 - **What is checked on a standard build**: `bin/whombat-hermes-check` of the Hermes package (`nix/packages/hermes/check.py`), on Hermes's own
   interpreter, in a throwaway home: `hermes --version` is the package's release; Hermes's plugin discovery, with
@@ -6176,6 +6194,8 @@ their own behaviour.
   its own user, the manager's configuration names it, no gateway left, nothing written to the person's home).
 
 ## NX-485 The latest-tested Hermes job (2026-10-28; Whombat HU-03, HU-06; amends NX-433)
+
+*Superseded by NX-546 (2026-12-12): there is no Hermes to pin; the job is gone.*
 
 *Superseded in part by Whombat one-repo.md OR-66 (2026-11-21): the pins are in one repository and move in one commit,
 pushed once; `--appliance-ref` and the `half` marker are gone, and the job runs from `~/Services/whombat-jobs`, a
@@ -6222,6 +6242,8 @@ day. A new version is reviewed by an agent first (NX-492).*
   (a rehearsal: nothing to pin or ship); `--no-candidate` pins without shipping.
 
 ## NX-486 runtime-live-turn runs again, its turn through Hermes (2026-10-28; amends NX-437; for NX-485)
+
+*Amended by NX-546 (2026-12-12): the turn runs on Digger, with the same fake Claude Code as its model client.*
 
 The latest-tested Hermes job runs `runtime-live-turn`, which hadn't built since the runtime's pnpm store held only its
 own packages and the web app's: its world (`vm-tests/common/live-turn.nix`) installed the whole workspace offline and
@@ -6299,6 +6321,8 @@ couldn't connect. Tailscale's own control connection died the same way.
 
 ## NX-490 The Hermes job tests simply, once a day (2026-11-02; Whombat HU-07; amends NX-485)
 
+*Superseded by NX-546 (2026-12-12): the job is gone.*
+
 John, 2026-11-02: “For dev I want to update Hermes agent daily … It should be tested before applying … a test that
 simply installs the latest version of Hermes Agents and do some basic checks to see if it still behaves as expected.
 Keep it simple, because we do not expect it to break.” Hermes 0.22.6 had just been held back by the plugin's own tests:
@@ -6314,6 +6338,8 @@ named those skills. Nothing a person would notice.
   safety net on the box.
 
 ## NX-491 agent-browser is Whombat's pin; Hermes 0.22.6 (2026-11-02; Whombat HE-S300; amends NX-438)
+
+*Amended by NX-546 (2026-12-12): the pin is `packages/agent-runtime/agent-browser.json`, for the agent's tools only.*
 
 Hermes 0.22.6 removed its built-in `browser_*` tools and agent-browser (`pm/lock.json` has none), so the latest-tested
 job stopped at `.#whombat-hermes` (“attribute 'agent-browser' missing”). Its only browser, `browser_exec`, runs
@@ -6331,6 +6357,8 @@ drive agent-browser on the runner's relay and never runs `browser_exec` (Whombat
   `flake.lock`'s revisions, `version` and `pinnedRev`.
 
 ## NX-492 A new Hermes is reviewed by an agent before the job tests it (2026-11-02; Whombat HU-09; amends NX-485, NX-490)
+
+*Superseded by NX-546 (2026-12-12): the job and its review are gone.*
 
 *Superseded in part by Whombat one-repo.md OR-66 (2026-11-21): the pins are in one repository and move in one commit,
 pushed once; `--appliance-ref` and the `half` marker are gone, and the job runs from `~/Services/whombat-jobs`, a
@@ -7159,3 +7187,44 @@ product's installer label, partition labels, the platform's boot and the shared 
 reading a volume, shares, Home's speed while Whombat is busy, the network, USB to Home, restarts, a hang, a switch-off,
 screens, a clean shutdown, a host reinstall that keeps Whombat and reinstalls Home, and a foreign volume. The stand-ins
 keep the test independent of both products' builds; each product's own install is covered by its own tests.
+
+## NX-546 The image carries no Hermes Agent: Digger alone, with Hermes's skills as data (2026-12-12; Whombat digger.md; supersedes NX-430, NX-432…NX-435, NX-469, NX-485, NX-490, NX-492; amends NX-447, NX-483, NX-484, NX-486, NX-491)
+
+- **What a runtime bundle carries**: Digger (`app/digger.mjs`) is its only engine. No Hermes Agent, no Whombat Python
+  plugin, no Python environment: `nix/packages/hermes` is gone, and with it the flake inputs `pyproject-nix`, `uv2nix`
+  and `pyproject-build-systems`.
+- **The skill catalog**: `nix/packages/skill-catalog` copies the `skills/` and `optional-skills/` folders of the pinned
+  Hermes Agent release (the flake input `hermes`, `flake = false`) as data, with Hermes's MIT `LICENSE` (a skill from
+  elsewhere keeps its own licence file in its folder) and `source.json` (the release and its commit). It names no store
+  path (`allowedReferences = [ ]`), so nothing of Hermes's program or Python comes along. The runtime links it as
+  `skill-catalog`, and its `bin/whombat-runner` sets `WHOMBAT_SKILL_CATALOG` to it with `--set`: the folder that holds
+  `skills/` and `optional-skills/`. The host names none. The catalog moves with a runtime release and goes back with it;
+  every runtime of the same catalog shares its store path, so an update downloads it only when it changed.
+- **A new catalog** is a change to the input's revision and to the package's `version` and `pinnedRev` together (its
+  assertion says so), then `nix flake update hermes`. Nothing moves it by itself: the latest-tested Hermes job, its
+  review, the pin agreement with Whombat's `pin.ts` and the check of Whombat's ChatGPT model list against the plugin's
+  are gone.
+- **The activation's check keeps its unit and name**: `whombat-hermes-check.service` still runs
+  `/nix/var/nix/profiles/whombat-runtime/bin/whombat-hermes-check` at every start of the runtime, in the same sandbox,
+  and the manager still counts it. A Digger bundle's entry point runs `digger.mjs --check`; a go-back to a release from
+  before this runs that release's own Hermes check through the same unit, so a rollback needs nothing new. The unit
+  gives the check a folder of its own (`RuntimeDirectory`, `TMPDIR=/run/whombat-hermes-check`): with `PrivateTmp` and
+  no default dependencies, systemd 262 gives the unit a fresh `/tmp` only root can write and leaves it the host's own
+  `/var/tmp`, which Hermes's Python check quietly used. The runner wrapper names no Hermes, and the runner runs none in
+  production.
+- **The agent's home stays**: `whombat.hermes.enable` and `whombat.hermes.root` (`/persist/whombat/hermes`, given as
+  `WHOMBAT_HERMES_ROOT`, its subvolume, the backup's `hermes` source) are unchanged. Digger keeps its files in `digger/`
+  there, shares the memory files and skills, and reads the sessions a box's Hermes wrote. `whombat.hermes.package` is
+  removed. agent-browser is built from Whombat's `packages/agent-runtime/agent-browser.json`, for the agent's tools.
+- **The migration test builds the old runtime from its own pinned appliance flake.** A rollback runs that release’s
+  engine and activation check. A baseline from before the appliance joined this repository uses the packaging
+  from whombat-20261127.3 with the baseline’s own runtime sources and dependency hash. Only the migration test
+  brings the old release into the test machine. Use whombat-20261212.4 (schema 207, Hermes 1.0.2) for the
+  migration test. Earlier releases that still write the licence columns cannot roll back after migration 0130.
+  The test checks a person's edited and removed skills on the way back and the way forward.
+- Checked: `checks.engine` (the bundle and a release's runtime carry the catalog and no Hermes, nothing of Hermes's
+  program or Python in the runtime's closure, the image's unit and the manager's units, the bundle's check as the unit
+  runs it), the runtime's and the catalog's install checks, `runtime-live-turn` (the runner's catalog, the check's
+  journal, a turn on Digger in the sandbox), `backup-destinations` (Digger's files and the session stores Hermes left,
+  one only in its write-ahead log, back after a restore) and `update-migration` (the unit runs the new runtime's Digger
+  check after an update and the old runtime's own after a go-back).

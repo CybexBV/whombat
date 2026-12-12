@@ -1,6 +1,6 @@
 /**
  * The sign-in executor (docs/decisions/managed-providers.md PV-12): the one component that runs the providers' own
- * sign-ins — Claude Code's console, Hermes's ChatGPT steps (hermes-native.md HN-03), gh — and touches credential homes. On a managed appliance it runs in the runner, as the runner's user, so
+ * sign-ins — Claude Code's console, Whombat's ChatGPT steps (hermes-native.md HN-03), gh — and touches credential homes. On a managed appliance it runs in the runner, as the runner's user, so
  * every home belongs to the user whose sandboxed turns use it; the server keeps the sign-in attempts, the policy and
  * the audit and relays each step over the runner protocol (`RunnerSignInBridge`). In development, tests and
  * self-hosted mode the server runs it in-process. Its requests and answers are plain JSON.
@@ -10,10 +10,10 @@
  *
  * One home per provider, the person's (one-person.md OP-09): `<credentials root>/<provider>`.
  *
- * A ChatGPT sign-in (`codex`: `chatgpt`, `access_token`) is Hermes's own login in the person's Hermes profile: staged in
- * `<hermes root>/signin/.staging-*`, moved into the profile by Hermes's step under Hermes's auth-store lock, and only
+ * A ChatGPT sign-in (`codex`: `chatgpt`, `access_token`) lives in the person's profile: staged in
+ * `<hermes root>/signin/.staging-*`, moved into the profile under the auth-store lock, and only
  * then recorded in the credential home (`whombat-credential.json` alone: no token, no CLI home). Signing out removes both.
- * Without Hermes, Whombat's own steps do the same, into the same files. An OpenAI API key stays a file in the
+ * An OpenAI API key stays a file in the
  * credential home.
  */
 import { randomBytes } from 'node:crypto';
@@ -24,16 +24,7 @@ import { isAbsolute, join } from 'node:path';
 import type { ConsoleSignInEvent } from '@whombat/core/contracts';
 import { onPath } from '../access/sandbox';
 import type { ProcessSpawner } from '../contract';
-import {
-  hermesBin,
-  hermesInstalls,
-  hermesPersonProfile,
-  hermesPythonBeside,
-  hermesRoot,
-  lockHermesProfile,
-  prepareHermesProfile,
-  realCommand,
-} from '../hermes/profile';
+import { hermesPersonProfile, hermesRoot, lockHermesProfile, prepareHermesProfile } from '../hermes/profile';
 import { privateDir } from '../host';
 import { apiKeyObservation, isApiKeyMode, runUsageProbe } from '../usage/probe';
 import type { UsageObservation, UsageProvider } from '../usage/types';
@@ -52,7 +43,6 @@ import {
   chatgptDeviceLogin,
   chatgptInstall,
   chatgptRemove,
-  chatgptStepsOrOwn,
   chatgptUsageProbe,
   isOwnChatgptSteps,
   openaiApiKeyLogin,
@@ -175,11 +165,8 @@ export interface LocalSignInExecutorOptions {
    * plugin's ChatGPT steps (`[python, '-m', 'whombat_hermes.codex_auth']`).
    */
   commands?: { claude?: string; gh?: string; chatgpt?: readonly string[] };
-  /**
-   * Hermes (HN-03): its root, whose profiles get people's ChatGPT logins (default `WHOMBAT_HERMES_ROOT`, `hermesRoot`),
-   * and the `hermes` whose Python runs the plugin's steps (default `hermesBin`).
-   */
-  hermes?: { root?: string; bin?: string };
+  /** The existing profile root for ChatGPT sign-ins. */
+  hermes?: { root?: string };
   /** Whombat's own ChatGPT steps' options, used without Hermes (tests: OpenAI's stand-in and a clock). */
   chatgptOwn?: ChatgptOwnOptions;
   /**
@@ -314,20 +301,11 @@ export class LocalSignInExecutor implements SignInExecutor {
     return this.options.hermes?.root ?? hermesRoot(this.hostEnv());
   }
 
-  /** The `hermes` whose Python runs the plugin's steps. */
-  private hermesBin(): string {
-    return this.options.hermes?.bin ?? hermesBin(this.hostEnv());
-  }
-
-  /** The ChatGPT steps: the plugin's with the Python beside `hermes`, else Whombat's own (a Whombat without Hermes). */
+  /** Tests may supply a process fixture. Live sign-ins use Whombat's profile and lock. */
   private chatgpt(): ChatgptSteps {
     const fixed = this.options.commands?.chatgpt;
     if (fixed) return { command: fixed, ...this.hostEnvOption() };
-    return chatgptStepsOrOwn(
-      hermesPythonBeside(this.hermesBin(), this.hostEnv()),
-      this.hostEnv(),
-      this.options.chatgptOwn,
-    );
+    return { own: this.options.chatgptOwn ?? {} };
   }
 
   /** The person's Hermes profile (the root, Hermes's default profile: OP-08), made private if it isn't there yet. */
@@ -865,7 +843,7 @@ export class LocalSignInExecutor implements SignInExecutor {
           provider: 'codex',
           home: profile,
           authMode,
-          installs: hermesInstalls(realCommand(this.hermesBin(), this.hostEnv())),
+          installs: steps.command.filter(isAbsolute),
         });
       } catch (err) {
         return {

@@ -17,12 +17,18 @@
 #                        downloads none of it again (delta updates). A Whombat from before the app moved into it
 #                        vendors the app's release instead (`vendor/whombat-app/PIN`).
 #   share/whombat/       bundle.json, the release manifest and the third-party notices
-#   hermes               Hermes Agent with Whombat's plugin from this source (`hermes`: nix/packages/hermes, Whombat
-#                        HU-04; NX-483): bin/whombat-runner runs exactly it (WHOMBAT_HERMES_BIN), so Hermes and the
-#                        plugin move with every runtime release (a runner restart, the manager's go-back) and never with
-#                        the host. Its store paths are shared with every runtime that has the same Hermes, so a runtime
-#                        update downloads it only when it changed (delta updates).
-#   bin/whombat-hermes-check  stable host activation entry point for the engine shipped in this bundle
+#   skill-catalog        a link to the upstream skill catalog (`skillCatalog`: nix/packages/skill-catalog, Hermes Agent's
+#                        `skills/` and `optional-skills/` as data), which bin/whombat-runner names as
+#                        WHOMBAT_SKILL_CATALOG: the catalog moves with every runtime release (a runner restart, the
+#                        manager's go-back) and never with the host. Its store path is shared with every runtime of the
+#                        same catalog, so an update downloads it only when it changed (delta updates).
+#   bin/whombat-hermes-check  the activation's check of the engine in this bundle, Digger's (`app/digger.mjs --check`:
+#                        its skills, writable temporary storage, its socket's handshake). The host's
+#                        whombat-hermes-check unit runs this name from the runtime profile in use, so an update and a
+#                        go-back to an older bundle (which carries its Hermes and that Hermes's check under the same
+#                        name) both go through the same unit (nix/modules/hermes.nix).
+#
+# There is no agent here but Digger: no Hermes Agent, no Python, no plugin (NX-546).
 #
 # The wrappers exec the pinned Node (the unit's main PID stays Node: its sd_notify and watchdog are that process's).
 # Nothing of pnpm, the dependency store, node-gyp, Python or the compiler is in the closure (disallowedReferences).
@@ -33,9 +39,6 @@
 # (`stamp`: flake.nix `applianceRelease`'s `runtimeStamp`, chosen once by the release tools), and every other build
 # (VM tests, `nix build .#whombat-runtime`) has the fixed one below and the version `<package.json>-0.dev`. The same
 # files under the same stamp are then the same derivation, whatever commit they are built at.
-#
-# `fetchedWhombat` builds a fetched Whombat commit instead of this tree, whole, with that commit as its stamp: the
-# migration tests' old runtime.
 {
   lib,
   stdenv,
@@ -45,10 +48,6 @@
   nixpkgsRev,
   # { rev; time; date; }: the commit, its time in seconds since 1970 and as UTC YYYYMMDDHHMMSS. null: no release.
   stamp ? null,
-  # A fetched Whombat commit (`rev`, `lastModified`, `lastModifiedDate`) to build instead of this tree, and the hash
-  # of that commit's pnpm store. Both come from the migration test's baseline (vm-tests/common/migration-baseline.nix).
-  fetchedWhombat ? null,
-  fetchedPnpmDepsHash ? null,
   fetchPnpmDeps,
   pnpmConfigHook,
   pnpm_12,
@@ -57,17 +56,13 @@
   python3,
   makeBinaryWrapper,
   gitMinimal,
-  # A current bundle with no Hermes must check Digger. Leave fetched migration baselines unchanged.
-  hermes ? null,
+  skillCatalog,
 }:
 let
   # The Node major Whombat requires (`engines.node` ">=24"), from the pinned nixpkgs; pnpm runs on the same Node.
   nodejs = nodejs-slim_24;
   pnpm = pnpm_12.override { nodejs-slim = nodejs; };
-  fetched = fetchedWhombat != null;
-  src = fetchedWhombat;
-  # Where files are read while evaluating: the fetched commit, or this repository's root.
-  tree = if fetched then "${src}" else sources.root;
+  tree = sources.root;
   rootPkg = lib.importJSON (tree + "/package.json");
   releaseVersion = rootPkg.version;
   # A build that is no release: a fixed commit and time (2000-01-01 UTC; the bundler wants a time after 1970).
@@ -76,24 +71,13 @@ let
     time = 946684800;
     date = "20000101000000";
   };
-  given =
-    if stamp != null then
-      stamp
-    else if fetched then
-      {
-        inherit (src) rev;
-        time = src.lastModified;
-        date = src.lastModifiedDate;
-      }
-    else
-      null;
-  theStamp = if given == null then devStamp else given;
+  theStamp = if stamp == null then devStamp else stamp;
   shortRev = builtins.substring 0 7 theStamp.rev;
   # `<package.json>-<commit time UTC YYYYMMDDHHMMSS>.<shortrev>` (NX-105, UP-A1): the version orders runtimes by
   # their stamp's time, where a bare `<package.json>-<shortrev>` compared revs as text. `<package.json>-0.dev` sorts
   # before every one of them.
   bundleVersion =
-    if given == null then
+    if stamp == null then
       "${releaseVersion}-0.dev"
     else
       "${releaseVersion}-${theStamp.date}.${shortRev}${patchTag}";
@@ -121,14 +105,8 @@ let
   appSource = builtins.pathExists (tree + "/apps/web/package.json");
 
   # The pnpm store: only what the runtime bundle and the web app need, so the mobile app's packages (Expo, React
-  # Native) are never fetched. Whombats from before the apps moved in fetch their whole lockfile, as their pinned hashes
-  # were taken.
-  fetchedWorkspaces = lib.optionals appSource [
-    "@whombat/package..."
-    "@whombat/web..."
-  ];
-  pnpmWorkspaces = if fetched then fetchedWorkspaces else (sources.fixedEntry "runtimePnpm").pnpmWorkspaces;
-  fetcherVersion = if fetched then 4 else (sources.fixedEntry "runtimePnpm").fetcherVersion;
+  # Native) are never fetched.
+  inherit (sources.fixedEntry "runtimePnpm") pnpmWorkspaces fetcherVersion;
   # This tree's store, fetched for the lockfile, the workspace's manifests and the patches and nothing else, so no
   # other change fetches it again. Its hash is in nix/fixed-hashes.json with the digest of exactly these inputs, and
   # its name carries that digest: a changed lockfile is then another store path, which Nix must fetch and compare,
@@ -142,101 +120,14 @@ let
       pnpmWorkspaces = lib.concatStringsSep " " pnpmWorkspaces;
     };
   };
-  pnpmDeps =
-    if fetched then
-      fetchPnpmDeps {
-        pname = "whombat-runtime";
-        version = bundleVersion;
-        inherit
-          src
-          pnpm
-          pnpmWorkspaces
-          fetcherVersion
-          ;
-        # A fetched commit's store is the baseline's own (nothing ships it). This tree's is in nix/fixed-hashes.json.
-        hash =
-          if fetchedPnpmDepsHash != null then
-            fetchedPnpmDepsHash
-          else
-            throw "nix/packages/runtime: no pnpm store hash for the fetched Whombat commit ${src.rev} (fetchedPnpmDepsHash)";
-      }
-    else
-      fetchPnpmDeps {
-        pname = "whombat-runtime-${fixed.tag}";
-        src = sources.pnpm;
-        inherit pnpm pnpmWorkspaces fetcherVersion;
-        inherit (fixed) hash;
-      };
-
-  # The packages under packages/ that only the runtime uses: the web build never reads them, so a change to them
-  # doesn't rebuild the web app.
-  runtimeOnly = [
-    "packages/agent-runtime"
-    "packages/box-link"
-    "packages/commands"
-    "packages/digger"
-    "packages/hermes-whombat"
-    "packages/node-io"
-  ];
-  # The files the web build reads: the workspace's manifests and lockfile, the patches, every workspace package's
-  # package.json (pnpm installs from the whole workspace's lockfile), apps/web with the packages it can import,
-  # without tests, browser suites or stories, and the changelog its What's new page shows.
-  fetchedWebSource = builtins.path {
-    name = "whombat-web-source";
-    path = src;
-    filter =
-      path: type:
-      let
-        rel = lib.removePrefix "${toString src}/" (toString path);
-        parts = lib.splitString "/" rel;
-        depth = builtins.length parts;
-        top = builtins.head parts;
-        tree = lib.concatStringsSep "/" (lib.take 2 parts);
-        name = baseNameOf rel;
-        skipped =
-          builtins.elem name [
-            "node_modules"
-            "dist"
-            "dist-hosted"
-            "test"
-            "__tests__"
-          ]
-          || lib.hasPrefix "e2e-" name
-          || builtins.match ".*\\.(test|spec|stories)\\.tsx?" name != null;
-        webTree =
-          tree == "apps/web" || tree == "tools/visual" || lib.hasPrefix "packages/" tree && !builtins.elem tree runtimeOnly;
-      in
-      if skipped then
-        false
-      else if depth == 1 then
-        type == "directory"
-        && builtins.elem top [
-          "apps"
-          "packages"
-          "tools"
-          "contracts"
-          "scripts"
-          "patches"
-          "docs"
-        ]
-        || builtins.elem top [
-          "package.json"
-          "pnpm-workspace.yaml"
-          "pnpm-lock.yaml"
-          "tsconfig.base.json"
-        ]
-      else if top == "patches" then
-        true
-      else if top == "docs" then
-        rel == "docs/changelog.md"
-      else if depth == 2 then
-        type == "directory"
-      else if depth == 3 && name == "package.json" then
-        true
-      else
-        webTree && rel != "apps/web/visual" && !lib.hasPrefix "apps/web/visual/" rel;
+  pnpmDeps = fetchPnpmDeps {
+    pname = "whombat-runtime-${fixed.tag}";
+    src = sources.pnpm;
+    inherit pnpm pnpmWorkspaces fetcherVersion;
+    inherit (fixed) hash;
   };
-  webSource = if fetched then fetchedWebSource else sources.web;
+
+  webSource = sources.web;
   appVersion = (lib.importJSON (tree + "/apps/web/package.json")).version;
   webFromSource = stdenv.mkDerivation {
     pname = "whombat-web";
@@ -304,14 +195,14 @@ in
 assert lib.assertMsg (
   lib.versions.major pnpm.version == "12"
 ) "Whombat pins pnpm 12 (packageManager ${rootPkg.packageManager})";
-# This tree pins nixpkgs' pnpm exactly; an older release fetched for the migration test pinned the pnpm of its own
-# nixpkgs, and only has to be a pnpm 12.
-assert lib.assertMsg (fetched || lib.hasPrefix "pnpm@${pnpm.version}" rootPkg.packageManager)
+assert lib.assertMsg (lib.hasPrefix "pnpm@${pnpm.version}" rootPkg.packageManager)
   "pnpm ${pnpm.version} from nixpkgs is not Whombat's ${rootPkg.packageManager}";
+assert lib.assertMsg (skillCatalog != null)
+  "nix/packages/runtime: a runtime of this tree needs the skill catalog (skillCatalog = pkgs.whombat-skill-catalog)";
 stdenv.mkDerivation (finalAttrs: {
   pname = "whombat-runtime";
   version = bundleVersion;
-  src = if fetched then fetchedWhombat else sources.runtime;
+  src = sources.runtime;
   inherit patches;
 
   # Fixed-output: the pnpm store for pnpm-lock.yaml (every platform's optional packages, `--force`).
@@ -396,32 +287,22 @@ stdenv.mkDerivation (finalAttrs: {
     # The web app for direct browsers (NX-442): the runtime finds it at $WHOMBAT_APP_DIR/web.
     ${lib.optionalString (web != null) "ln -s ${web} $out/web"}
 
-    ${lib.optionalString (hermes != null) ''
-      ln -s ${hermes} $out/hermes
-      ln -s ${hermes}/bin/whombat-hermes-check $out/bin/whombat-hermes-check
-    ''}
-    ${lib.optionalString (hermes == null && !fetched) ''
-      # Keep the host's entry point stable through both an update and a rollback.
-      makeWrapper ${lib.getExe nodejs} $out/bin/whombat-hermes-check \
-        --add-flags "$out/app/digger.mjs --check"
-    ''}
+    # The activation's check under the name the host's unit runs, through an update and a go-back alike.
+    makeWrapper ${lib.getExe nodejs} $out/bin/whombat-hermes-check \
+      --add-flags "$out/app/digger.mjs --check"
+    ln -s ${skillCatalog} $out/skill-catalog
     # The entry points (NX-20). The units' PATH comes first (systemd-notify for sd_notify, MR-37); git is the
     # workspace manager's (agent-runtime workspace/), appended so it's always there.
-    # The runner runs this bundle's Hermes and nothing else (NX-483): `--set`, so even a host that still names its own
-    # (an image before NX-483) gets the one this runtime was built and tested with.
+    # The runner gets this bundle's skill catalog: `--set`, so the catalog always matches the runtime in use, whatever
+    # the host's unit says.
     for pair in whombat:cli whombat-server:server whombat-runner:runner; do
-      hermesFlags=
-      ${lib.optionalString (hermes != null) ''
-        [ "''${pair%%:*}" != whombat-runner ] || hermesFlags="--set WHOMBAT_HERMES_BIN ${lib.getExe hermes}"
-      ''}
-      ${lib.optionalString (hermes == null && !fetched) ''
-        # Pin the absent path so the runner cannot borrow another version from the host.
-        [ "''${pair%%:*}" != whombat-runner ] || hermesFlags="--set WHOMBAT_HERMES_BIN $out/hermes/bin/hermes"
-      ''}
+      runnerFlags=
+      [ "''${pair%%:*}" != whombat-runner ] ||
+        runnerFlags="--set WHOMBAT_SKILL_CATALOG ${skillCatalog}"
       makeWrapper ${lib.getExe nodejs} $out/bin/''${pair%%:*} \
         --add-flags $out/app/''${pair##*:}.mjs \
         --suffix PATH : ${lib.makeBinPath [ gitMinimal ]} \
-        $hermesFlags
+        $runnerFlags
     done
     # The agent's commands' network daemon (Whombat OP-07, I-4; NX-456), when the bundle has it: the whombat-agent-net
     # unit runs bin/whombat-agent-net from the profile; a runtime without it has none, and the unit is skipped.
@@ -445,21 +326,18 @@ stdenv.mkDerivation (finalAttrs: {
     HOME=$NIX_BUILD_TOP $out/bin/whombat --help | grep -q 'Usage: whombat'
     # The managed sandbox's shim, which the runner opens next to its bundle (Whombat MR-77, NX-77).
     test -f $out/app/shim.mjs
-    ${lib.optionalString (!fetched) "test -f $out/app/digger.mjs"}
+    test -f $out/app/digger.mjs
     ${lib.optionalString (web != null) "test -f $out/web/index.html"}
     (cd $NIX_BUILD_TOP && NODE_ENV=production WHOMBAT_MODE=managed $out/bin/whombat-server 2>&1 || true) \
       | tee server.out | grep -q 'Invalid server configuration' || { cat server.out; exit 1; }
     (cd $NIX_BUILD_TOP && RUNNER_TOKEN_FILE=runner-token $out/bin/whombat-runner 2>&1 || true) \
       | tee runner.out | grep -q 'Invalid runner configuration' || { cat runner.out; exit 1; }
-    ${lib.optionalString (hermes != null) ''
-      grep -qF 'WHOMBAT_HERMES_BIN' $out/bin/whombat-runner
-      grep -qF '${lib.getExe hermes}' $out/bin/whombat-runner
-      test -x $out/bin/whombat-hermes-check
-    ''}
-    ${lib.optionalString (hermes == null && !fetched) ''
-      test ! -e $out/hermes
-      $out/bin/whombat-hermes-check
-    ''}
+    # The activation's check passes as the box runs it (its own temporary folder, no provider, no network needed).
+    $out/bin/whombat-hermes-check
+    test ! -e $out/hermes
+    grep -qF 'WHOMBAT_SKILL_CATALOG' $out/bin/whombat-runner
+    grep -qF '${skillCatalog}' $out/bin/whombat-runner
+    for f in ${toString skillCatalog.passthru.folders}; do test -d $out/skill-catalog/$f; done
     # 1Password's SDK compiles its WASM core as it loads, from beside itself; nothing is requested.
     (cd $out && ${lib.getExe nodejs} --input-type=module -e "await import('@1password/sdk')")
     (cd $out && ${lib.getExe nodejs} --input-type=module -e "
@@ -480,13 +358,13 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   passthru = {
-    inherit nodejs web hermes;
-    # The stamp this bundle carries, and whether it was given one (a release's, or a fetched commit's own).
+    inherit nodejs web skillCatalog;
+    # The stamp this bundle carries, and whether it was given one.
     stamp = theStamp;
-    stamped = given != null;
+    stamped = stamp != null;
     whombatRev = theStamp.rev;
-    # The whole Whombat tree this bundle is of, for what reads its files while evaluating (the schema, the Hermes
-    # pin): this repository's root, or the fetched commit.
+    # The whole Whombat tree this bundle is of, for what reads its files while evaluating (the schema): this
+    # repository's root.
     inherit tree;
     whombatStandIn = false;
   };

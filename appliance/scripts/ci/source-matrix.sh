@@ -23,7 +23,7 @@
 #   release   what an earlier release tool wrote: a manifest, a decision row     nothing
 #   web       the web app and the client package         the web app, the runtime (it links it), the image, the installer
 #   server    the server and the agent runtime           the runtime, the image, the installer
-#   hermes    Whombat's Hermes plugin                    Hermes, the runtime, the image, the installer
+#   skills    one of Whombat's own skills                the runtime, the image, the installer (never the catalog)
 #   hub       the hosts service's hub                    the hub, the image, the installer
 #   agent     the hosts service's agent                  the agents, the hub (it carries them), the image, the installer
 #   manager   the manager                                the manager, the image, the installer
@@ -39,9 +39,9 @@ export NIX_CONFIG="${NIX_CONFIG:-}"$'\n'"experimental-features = nix-command fla
 export TMPDIR="${TMPDIR:-$HOME/.cache/wb-tmp}"
 mkdir -p "$TMPDIR"
 
-things=(runtime web hermes hub agents manager helper consoleUi image installer)
+things=(runtime web catalog hub agents manager helper consoleUi image installer)
 nothing=(docs tests mobile release)
-rows=("${nothing[@]}" web server hermes hub agent manager nixpkgs)
+rows=("${nothing[@]}" web server skills hub agent manager nixpkgs)
 out=
 while [ $# -gt 0 ]; do
   case $1 in
@@ -59,7 +59,7 @@ expected() {
     docs | tests | mobile | release) echo "" ;;
     web) echo "web runtime image installer" ;;
     server) echo "runtime image installer" ;;
-    hermes) echo "hermes runtime image installer" ;;
+    skills) echo "runtime image installer" ;;
     hub) echo "hub image installer" ;;
     agent) echo "agents hub image installer" ;;
     manager) echo "manager image installer" ;;
@@ -147,7 +147,7 @@ row_commit() {
       ;;
     web) commit_of web "$(code 'apps/web/src/*.tsx')" "$(code 'packages/client/src/*.ts')" ;;
     server) commit_of server "$(code 'apps/server/src/*.ts')" "$(code 'packages/agent-runtime/src/*.ts')" ;;
-    hermes) commit_of hermes "$(first 'packages/hermes-whombat/whombat_hermes/*.py')" ;;
+    skills) commit_of skills "$(first 'packages/agent-runtime/whombat-skills/*/SKILL.md')" ;;
     hub) commit_of hub "$(code 'hosts/internal/hub/*.go')" ;;
     agent) commit_of agent "$(code 'hosts/internal/agent/*.go')" ;;
     manager) commit_of manager "$(code 'appliance/manager/internal/**/*.go')" ;;
@@ -183,7 +183,7 @@ answer() {
     in {
       runtime = both rel.runtime;
       web = both rel.runtime.passthru.web;
-      hermes = both p.whombat-hermes;
+      catalog = both p.whombat-skill-catalog;
       hub = both p.whombat-hosts;
       agents = both p.whombat-hosts-agents;
       manager = both p.whombat-manager;

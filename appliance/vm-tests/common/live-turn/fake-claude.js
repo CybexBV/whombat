@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // A stand-in for Claude Code in VM tests (runtime-live-turn, NX-75): the runner installs nothing of a real provider
-// there, so the manager's install root gets this file instead. Hermes runs it as its model client (Claude DirectSDK,
-// NX-486), and it speaks just enough of Claude Code's stream-JSON for one turn (Whombat
-// packages/hermes-whombat/tests/native_directsdk.py, reduced): answers the `initialize` and `get_usage` control
+// there, so the manager's install root gets this file instead. Digger runs it as its model client.
+// It speaks just enough of Claude Code's stream-JSON for one turn. It answers the initialize and get_usage control
 // requests, and on the user message streams an answer whose text is what it saw of the place it runs in, as the
-// assistant message, `message_stop` and one `result`. Hermes answers with it, and the runner posts that as the agent's
+// assistant message, `message_stop` and one `result`. Digger answers with it, and the runner posts that as the agent's
 // reply. No network, no model.
 'use strict';
 const fs = require('node:fs');

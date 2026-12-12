@@ -10,14 +10,15 @@ import {
 } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { hostLockWaiters, lockHermesProfile } from '@whombat/agent-runtime';
 import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
 import type { HermesHomeAnswer } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { HermesHomeService } from './index';
 import { memoryPath, writeMemoryFile } from './memory';
-import { MAX_ATTEMPTS } from './sessions';
+import { hermesStore } from './sessions-legacy-fixture';
 
 async function setup(lockWaitMs = 50) {
   const dir = await mkdtemp(join(tmpdir(), 'wb-hermes-home-'));
@@ -152,44 +153,66 @@ describe('the Hermes-home service: memory (HE-39)', () => {
   });
 });
 
+/** The session ids in a profile's Hermes store. */
+function storedSessions(profile: string): string[] {
+  const db = new DatabaseSync(join(profile, 'state.db'), { readOnly: true });
+  try {
+    return (db.prepare('SELECT id FROM sessions ORDER BY id').all() as { id: string }[]).map((r) => r.id);
+  } finally {
+    db.close();
+  }
+}
+
+/** A profile's Hermes store with these conversations, each with a message. */
+function storeWith(profile: string, ids: readonly string[], version?: number): void {
+  const store = hermesStore(profile, version === undefined ? {} : { version });
+  for (const id of ids) {
+    store.session({ id });
+    store.message(id, `hello from ${id}`);
+  }
+  store.close();
+}
+
 describe('the Hermes-home service: sessions (HE-40)', () => {
-  it('deletes sessions the Hermes way, and keeps them while a turn holds the profile; the outsiders’ in their home', async () => {
+  it('deletes sessions from Hermes’s store, and keeps them while a turn holds the profile; the outsiders’ in their home', async () => {
     const { root, service, ok, warnings } = await setup();
     const profile = root;
-    const one = scriptedSession(profile, 'local-one');
-    const two = scriptedSession(profile, 'local-two');
+    storeWith(profile, ['local-one', 'local-two']);
 
     const lock = await lockHermesProfile(root, profile, { holder: 'turn' });
     expect(await ok('sessions.delete', { home: 'person', sessions: ['local-one', 'local-gone'] })).toEqual({
       queued: 2,
     });
     await service.idle();
-    expect(existsSync(one)).toBe(true);
+    expect(storedSessions(profile)).toEqual(['local-one', 'local-two']);
+    expect(
+      JSON.parse(readFileSync(join(root, 'digger', 'forgotten-hermes-sessions.json'), 'utf8')).ids,
+    ).toContain('local-one');
     expect((await ok<{ sessions: string[] }>('sessions.pending', { home: 'person' })).sessions).toEqual([
       'local-one',
       'local-gone',
     ]);
     await lock.release();
 
-    // The sweep after the turn: deleted, and the one Hermes doesn't know counts as gone.
+    // The sweep after the turn: deleted, and the one the store doesn't have counts as gone.
     await service.sweep();
     await service.idle();
-    expect(existsSync(one), warnings.join('\n')).toBe(false);
-    expect(existsSync(two)).toBe(true);
+    expect(storedSessions(profile), warnings.join('\n')).toEqual(['local-two']);
     expect((await ok<{ sessions: string[] }>('sessions.pending', { home: 'person' })).sessions).toEqual([]);
     // A turn outsiders started ran in their profile (OP-17): its sessions are deleted there, never the person's.
-    const theirs = scriptedSession(join(root, 'profiles', '_feedback'), 'local-two');
+    const theirs = join(root, 'profiles', '_feedback');
+    storeWith(theirs, ['local-two']);
     await ok('sessions.delete', { home: 'outside', sessions: ['local-two'] });
     await service.idle();
-    expect(existsSync(theirs)).toBe(false);
-    expect(existsSync(two)).toBe(true);
+    expect(storedSessions(theirs)).toEqual([]);
+    expect(storedSessions(profile)).toEqual(['local-two']);
   });
 
   it('lets a turn waiting for the profile go before the rest of a long list (HN-K05)', async () => {
     const { root, service, ok, warnings } = await setup();
     const profile = root;
     const ids = ['local-1', 'local-2', 'local-3'];
-    const files = ids.map((id) => scriptedSession(profile, id));
+    storeWith(profile, ids);
     const pending = async () =>
       (await ok<{ sessions: string[] }>('sessions.pending', { home: 'person' })).sessions;
 
@@ -209,12 +232,12 @@ describe('the Hermes-home service: sessions (HE-40)', () => {
     await service.sweep();
     await service.idle();
     expect(await pending(), warnings.join('\n')).toEqual([]);
-    for (const file of files) expect(existsSync(file)).toBe(false);
+    expect(storedSessions(profile)).toEqual([]);
   });
 });
 
-describe('the Hermes-home service on a Whombat without Hermes (Digger alone)', () => {
-  it('keeps Hermes’s conversations waiting for a Hermes, listed for Digger to leave out, and deletes Digger’s', async () => {
+describe('the Hermes-home service after Hermes Agent: old conversations deleted for good', () => {
+  it('deletes what waited for a Hermes and what was only hidden, once, beside Digger’s own sessions', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wb-hermes-home-alone-'));
     const root = join(dir, 'root');
     mkdirSync(root, { mode: 0o700 });
@@ -226,105 +249,73 @@ describe('the Hermes-home service on a Whombat without Hermes (Digger alone)', (
         return () => {};
       },
     };
-    const alone = new HermesHomeService({ root, bin: join(dir, 'no-hermes'), lockWaitMs: 50, pods });
-    const sessionPath = join(root, 'digger', 'sessions', 'sess-alpha.jsonl');
-    mkdirSync(join(root, 'digger', 'sessions'), { recursive: true, mode: 0o700 });
-    writeFileSync(sessionPath, '\n');
-    const asked = await alone.handle({
-      id: 'a',
-      method: 'sessions.delete',
-      params: { home: 'person', sessions: ['local-old', 'digger:sess-alpha'] },
-    });
-    expect(asked.ok).toBe(true);
-    for (let i = 0; i <= MAX_ATTEMPTS; i++) {
-      await alone.sweep();
-      await alone.idle();
-    }
-    expect(existsSync(sessionPath)).toBe(false);
-    // No tries spent and the pod stopped only for Digger's own delete.
-    expect(JSON.parse(readFileSync(join(root, 'pending', 'person.json'), 'utf8'))).toEqual([
-      { id: 'local-old', attempts: 0 },
-    ]);
-    expect(quiesced).toBe(1);
-    const listed = JSON.parse(readFileSync(join(root, 'digger', 'forgotten-hermes-sessions.json'), 'utf8'));
-    expect(listed.ids).toEqual(['local-old']);
-
-    // A Hermes here again (named bare and found on the PATH, as the runner may name it) takes it out of its store.
-    const launcher = await scriptedHermesLauncher(dir);
-    const withHermes = new HermesHomeService({
+    const logs: string[] = [];
+    const service = new HermesHomeService({
       root,
-      bin: basename(launcher),
-      env: { ...process.env, PATH: `${dirname(launcher)}:${process.env.PATH ?? ''}` },
+      bin: join(dir, 'no-hermes'),
       lockWaitMs: 50,
+      pods,
+      log: (_l, m) => logs.push(m),
     });
-    await withHermes.sweep();
-    await withHermes.idle();
+    storeWith(root, ['local-old', 'local-hidden', 'local-kept']);
+    // What an earlier release left: a delete waiting for a Hermes, and conversations only hidden from Digger.
+    mkdirSync(join(root, 'pending'), { mode: 0o700 });
+    writeFileSync(join(root, 'pending', 'person.json'), JSON.stringify([{ id: 'local-old', attempts: 0 }]));
+    mkdirSync(join(root, 'digger', 'sessions'), { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(root, 'digger', 'forgotten-hermes-sessions.json'),
+      JSON.stringify({ version: 1, ids: ['local-old', 'local-hidden', 'local-long-gone'] }),
+    );
+    const sessionPath = join(root, 'digger', 'sessions', 'sess-alpha.jsonl');
+    writeFileSync(sessionPath, '\n');
+    expect(
+      (
+        await service.handle({
+          id: 'a',
+          method: 'sessions.delete',
+          params: { home: 'person', sessions: ['digger:sess-alpha'] },
+        })
+      ).ok,
+    ).toBe(true);
+    await service.idle();
+    await service.sweep();
+    await service.idle();
+
+    expect(storedSessions(root), logs.join('\n')).toEqual(['local-kept']);
+    expect(existsSync(sessionPath)).toBe(false);
     expect(existsSync(join(root, 'pending', 'person.json'))).toBe(false);
+    // Each delete took the profile from the pod; the hidden ones are looked at once, not again every sweep.
+    expect(quiesced).toBe(3);
+    await service.sweep();
+    await service.idle();
+    expect(quiesced).toBe(3);
+  });
+
+  it('gives up at once on a store it doesn’t know, and keeps the conversation hidden from Digger', async () => {
+    const { root, service, ok, warnings } = await setup();
+    storeWith(root, ['local-new'], 36);
+    await ok('sessions.delete', { home: 'person', sessions: ['local-new'] });
+    await service.idle();
+    expect((await ok<{ sessions: string[] }>('sessions.pending', { home: 'person' })).sessions).toEqual([]);
+    expect(storedSessions(root)).toEqual(['local-new']);
+    const listed = JSON.parse(readFileSync(join(root, 'digger', 'forgotten-hermes-sessions.json'), 'utf8'));
+    expect(listed.ids).toEqual(['local-new']);
+    expect(warnings.some((w) => w.includes('local-new'))).toBe(true);
+    // Given up for this release: the next sweeps leave it alone.
+    await service.sweep();
+    await service.idle();
+    expect((await ok<{ sessions: string[] }>('sessions.pending', { home: 'person' })).sessions).toEqual([]);
   });
 });
 
-/**
- * A stand-in for the Python beside `hermes`: records how the plugin's step was run (its arguments, `HERMES_HOME`, its
- * working directory, its input) and answers with `answer.json` and the exit code in `exit`.
- */
-interface FakePython {
-  python: string;
-  answer(body: unknown, exit?: number): void;
-  seen(): { stdin: string; args: string; home: string; cwd: string; cwdFiles: string };
-}
-
-function fakePython(dir: string): FakePython {
-  const record = join(dir, 'python-seen');
-  mkdirSync(record, { recursive: true });
-  const python = join(dir, 'python');
-  writeFileSync(
-    python,
-    [
-      '#!/bin/sh',
-      `cat > '${record}/stdin'`,
-      `printf '%s' "$*" > '${record}/args'`,
-      `printf '%s' "$HERMES_HOME" > '${record}/home'`,
-      `pwd > '${record}/cwd'`,
-      `ls -A > '${record}/cwd-files'`,
-      `cat '${record}/answer.json'`,
-      `exit $(cat '${record}/exit')`,
-      '',
-    ].join('\n'),
-    { mode: 0o755 },
-  );
-  const read = (name: string) => readFileSync(join(record, name), 'utf8').trim();
-  return {
-    python,
-    answer(body, exit = 0) {
-      writeFileSync(join(record, 'answer.json'), typeof body === 'string' ? body : JSON.stringify(body));
-      writeFileSync(join(record, 'exit'), String(exit));
-    },
-    seen: () => ({
-      stdin: read('stdin'),
-      args: read('args'),
-      home: read('home'),
-      cwd: read('cwd'),
-      cwdFiles: read('cwd-files'),
-    }),
-  };
-}
-
 describe('the Hermes-home service: listing a profile’s sessions (hermes-native.md HN-K09)', () => {
-  const listing = (id: string, source = 'acp', lastActiveAt = '2026-10-01T08:00:00.000Z') => ({
-    id,
-    source,
-    lastActiveAt,
-  });
-
-  it('asks Hermes through the plugin without the profile’s lock, the pod or the profile as its home', async () => {
+  it('reads the store without the profile’s lock or the pod, in each home', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wb-hermes-home-list-'));
     const root = join(dir, 'root');
-    const fake = fakePython(dir);
     const events: string[] = [];
     const service = new HermesHomeService({
       root,
-      bin: await scriptedHermesLauncher(dir),
-      python: fake.python,
+      bin: join(dir, 'no-hermes'),
       lockWaitMs: 20,
       pods: {
         busy: () => true,
@@ -334,82 +325,24 @@ describe('the Hermes-home service: listing a profile’s sessions (hermes-native
         },
       },
     });
-    const list = (home: 'person' | 'outside') =>
-      service.handle({ id: 'l', method: 'sessions.list', params: { home } });
+    const list = (home: string) => service.handle({ id: 'l', method: 'sessions.list', params: { home } });
 
     // A profile that isn't there has nothing, and nothing is made for the read.
-    fake.answer({ sessions: [listing('never')], more: false });
     expect(await list('person')).toEqual({ id: 'l', ok: true, result: { sessions: [], more: false } });
     expect(existsSync(root)).toBe(false);
 
-    const profile = root;
-    mkdirSync(profile, { recursive: true });
-    const answered = {
-      sessions: [listing('old-chat'), listing('cli-chat', 'cli'), listing('../escape'), listing('pod-chat')],
-      more: true,
-    };
-    fake.answer(answered);
+    storeWith(root, ['pod-chat']);
     // A turn holds the profile and the person's pod is busy: the read goes ahead anyway.
-    const lock = await lockHermesProfile(root, profile, { holder: 'turn' });
+    const lock = await lockHermesProfile(root, root, { holder: 'turn' });
     try {
-      const a = await list('person');
-      expect(a).toEqual({
-        id: 'l',
-        ok: true,
-        result: {
-          sessions: [listing('old-chat'), listing('cli-chat', 'cli'), listing('pod-chat')],
-          more: true,
-        },
-      });
+      expect(await list('person')).toMatchObject({ ok: true, result: { sessions: [{ id: 'pod-chat' }] } });
     } finally {
       await lock.release();
     }
     expect(events).toEqual([]);
-    const seen = fake.seen();
-    expect(seen.args).toBe('-m whombat_hermes.sessions list');
-    expect(JSON.parse(seen.stdin)).toEqual({ profile });
-    // Hermes's own start-up lands in an empty scratch directory of the step's, gone afterwards.
-    expect(seen.home).not.toBe(profile);
-    expect(seen.cwd).toBe(seen.home);
-    expect(seen.cwdFiles).toBe('');
-    expect(existsSync(seen.home)).toBe(false);
-    // The outsiders' home (OP-17).
-    mkdirSync(join(root, 'profiles', '_feedback'), { recursive: true });
-    fake.answer({ sessions: [], more: false });
-    await list('outside');
-    expect(JSON.parse(fake.seen().stdin)).toEqual({ profile: join(root, 'profiles', '_feedback') });
-  });
-
-  it('says why it couldn’t list: no real Hermes, no plugin, a busy store, a crash', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'wb-hermes-home-list-'));
-    const root = join(dir, 'root');
-    mkdirSync(root, { recursive: true });
-    const bin = await scriptedHermesLauncher(dir);
-    const list = (service: HermesHomeService) =>
-      service.handle({ id: 'l', method: 'sessions.list', params: { home: 'person' } });
-
-    // The scripted Hermes has no Python beside it.
-    expect(await list(new HermesHomeService({ root, bin }))).toMatchObject({
-      ok: false,
-      code: 'unavailable',
-    });
-
-    const fake = fakePython(dir);
-    const service = new HermesHomeService({ root, bin, python: fake.python });
-    fake.answer({ code: 'busy', message: 'store busy' }, 1);
-    expect(await list(service)).toMatchObject({ ok: false, code: 'busy' });
-    fake.answer({ code: 'invalid', message: 'bad input' }, 1);
-    expect(await list(service)).toMatchObject({ ok: false, code: 'failed' });
-    fake.answer('', 3);
-    expect(await list(service)).toMatchObject({ ok: false, code: 'failed' });
-    writeFileSync(
-      fake.python,
-      '#!/bin/sh\ncat >/dev/null\necho "ModuleNotFoundError: No module named \'whombat_hermes\'" >&2\nexit 1\n',
-    );
-    expect(await list(service)).toMatchObject({ ok: false, code: 'unavailable' });
-    expect(
-      await service.handle({ id: 'l', method: 'sessions.list', params: { home: '../x' } }),
-    ).toMatchObject({ ok: false, code: 'invalid' });
+    storeWith(join(root, 'profiles', '_feedback'), ['their-chat']);
+    expect(await list('outside')).toMatchObject({ ok: true, result: { sessions: [{ id: 'their-chat' }] } });
+    expect(await list('../x')).toMatchObject({ ok: false, code: 'invalid' });
   });
 });
 

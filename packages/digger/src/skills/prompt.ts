@@ -9,7 +9,7 @@ import {
   SKILL_PROMPT_DESC_LIMIT,
   type SkillConditions,
   type SkillEntry,
-} from './catalog.ts';
+} from './catalog.js';
 import { hermesTermsFor, hermesToolNameNote } from './hermes-names.js';
 
 export interface RenderSkillsIndexOptions {

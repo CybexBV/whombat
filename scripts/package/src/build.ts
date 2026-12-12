@@ -126,10 +126,10 @@ export const APP_FILES = {
 
 /**
  * Folders a bundle reads beside itself, shipped as they are in `app/`: Whombat's own skills for Digger, which
- * looks for them beside `digger.mjs` (the Hermes plugin ships its own copy to Hermes).
+ * looks for them beside `digger.mjs`.
  */
 export const APP_DIRS = {
-  'whombat-skills': 'packages/hermes-whombat/whombat_hermes/skills',
+  'whombat-skills': 'packages/agent-runtime/whombat-skills',
 } as const;
 
 /** Copies APP_FILES (0644) and APP_DIRS into `<app>` (the bundles' directory). */

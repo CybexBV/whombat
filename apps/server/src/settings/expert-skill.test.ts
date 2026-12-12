@@ -8,7 +8,7 @@ import { MCP_TOOL_NAMES } from '@whombat/core/contracts';
 import { ASSISTANT_SETTINGS, SETTINGS_PAGE_IDS } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 
-const dir = resolve(import.meta.dirname, '../../../../packages/hermes-whombat/whombat_hermes/skills/expert');
+const dir = resolve(import.meta.dirname, '../../../../packages/agent-runtime/whombat-skills/expert');
 const references = readdirSync(join(dir, 'references')).filter((f) => f.endsWith('.md'));
 const files = Object.fromEntries(
   ['SKILL.md', ...references.map((f) => `references/${f}`)].map((f) => [

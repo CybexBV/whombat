@@ -2,14 +2,14 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
-Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat's default agent engine for all supported turns; the apps show the same name. Hermes Agent stays installed and dormant in the runtime as an automatic fallback when no Digger-capable runner is connected (or when `WHOMBAT_DIGGER=0` disables Digger on a runner). Reasons and rules: [digger.md](../decisions/digger.md).
+Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the appliance. See [the decisions](../decisions/digger.md).
 
 ## Engine selection, outsider isolation and thread engines
 
 - **Default engine and allowlists**: every turn matching Digger's explicit trigger, mode and provider allowlists (`DIGGER_PARITY_TRIGGERS`, `DIGGER_PARITY_MODES`, `DIGGER_PARITY_PROVIDERS` in `apps/server/src/runtime/engine-claim.ts`) runs on Digger in `parity` stage — chats, channels, runs, automations, assessments, Looks ahead, update notes, outsiders' turns, and all supported model routes (Claude, ChatGPT, Anthropic/OpenAI API keys, AI gateway including cross-provider fallback, and local models). There is no engine switch in Settings; legacy `diggerNewChats` and `diggerAllTurns` burrow columns and endpoints remain readable and valid for older apps.
 - **Outsider isolation**: outsiders' turns never enter the person's pod. `DiggerProvider` launches an ephemeral Digger inside the turn's task sandbox with only `profiles/_feedback` mounted, and `DiggerTurnRunner` resolves each turn through `resolveTurnProfile` / `createTurnStores` (`packages/digger/src/profile.ts`), failing closed if an outsider turn points at the owner's profile and turning off memory, user profile, owner skills, session search, post-answer review and Vault.
 - **Engine per thread**: `AgentEngine` (`hermes` | `digger` in `packages/core/src/domain/engine.ts`) is stored per thread in `chat_thread_engines` (recording `'digger'` by default) and carried on dispatches (`Dispatch.engine`) apart from the model provider. Runners advertise the engines they handle (`ClaimBody.engines`), and the server claims by both engine and provider.
-- **Seamless switch and Hermes fallback**: an existing thread whose last session was `hermes:` moves silently onto a fresh `digger:` session seeded with its conversation window. If no connected runner advertises `digger` (e.g., an older runner or `WHOMBAT_DIGGER=0`), turns fall back automatically to a fresh Hermes session seeded with the conversation window ([hermes-native.md](../decisions/hermes-native.md)).
+- **Continuity**. A thread with a `hermes:` session opens a `digger:` session with its conversation window. The protocol still understands older runners during upgrades. Recovery uses the manager’s previous release.
 
 ## Pod shape, process, readiness and wire protocol
 
@@ -21,28 +21,15 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
   (`packages/digger/src/readiness.ts`) at startup and on `recheck`, checking engine files (in a release the bundle and
   Whombat's own skills beside it), Node 24+ and profile storage writability (without requiring Claude Code globally,
   while reporting Claude Code's version when available so ChatGPT, API-key and local-model boxes stay on Digger).
-  Engine readiness and provider availability are evaluated independently: the runner advertises engines that can run every claimed provider in
-  `ClaimBody.engines` (`['hermes', 'digger']`, `['digger']`, `['hermes']`, or `[]` when neither is ready), logs
-  Digger's status beside Hermes's, and reports it in `RunnerStatus.digger` and `AgentSetupStatus.digger`. When Digger
-  is ready without Hermes the runner advertises Digger alone. Local models need no provider CLI. Claude needs
-  Claude Code. Personal ChatGPT needs a ready Digger and the profile lock provided by `flock`. The server
-  checks the runner's latest provider report as well as the turn's own gateway settings at assignment and
-  when checking for stranded turns. A route that becomes unavailable goes back to the queue without
-  costing an attempt. Older runners retain their negotiated behaviour.
-  The server can pair any advertised engine with any claimed provider. With the Claude gateway on,
-  Hermes ready and Claude Code absent, the runner offers only Hermes until the CLI is available or
-  the gateway turns off. The runner logs this restriction once. Its heartbeat reports Digger’s
-  actual readiness and Claude Code availability, which also gates personal Claude sign-ins on fallback.
-- **Activation**. The standard release checks its bundled Hermes on activation. The independent
-  `whombat-runtime-digger` build uses the same host entry point to run `digger.mjs --check`. It checks
-  the installed bundle and skills, writes a temporary profile and verifies a real socket handshake.
-  No model request or access to anyone's profile is needed. The browser package belongs to the runner.
-- **Shared pod with Hermes and concurrency**: Digger and Hermes share the same person pod and pod shape
-  (`apps/runner/src/pods.ts`), so fallback never restarts the pod. `personPodNeeds` and `DiggerProvider.sandboxNeeds`
-  mount Hermes's install and `PATH` only when the Hermes binary exists on the host, so a Digger-only pod starts cleanly
-  without Hermes and `pod-init` refuses ACP requests if Hermes is unconfigured. A pod opened for a Digger turn leaves
-  Hermes's gateway and spare `hermes acp` unstarted until a Hermes turn arrives. `PodManager` and `DiggerServer` mirror
-  Hermes's pod concurrency: up to `WHOMBAT_POD_TURNS` (default 4, configurable up to 16 via `WHOMBAT_POD_DIGGER_TURNS`)
+  The runner advertises Digger alone when ready. Local models need no client. Personal ChatGPT needs
+  `flock` for the profile lock. A Claude subscription or the Claude gateway needs Claude Code. When the
+  gateway is enabled the server asks the manager for its signed client and lets work wait during installation.
+  The server checks availability again before assignment. A route that disappears costs no attempt.
+- **Activation**. The host calls `bin/whombat-hermes-check` from the active release. That stable name lets
+  each release check its own engine, including on rollback. Digger's `--check` verifies its bundled skills,
+  temporary storage and a real socket handshake without an account or anyone's profile.
+- **Concurrency**. The person's pod runs one supervised engine. Up to `WHOMBAT_POD_TURNS`
+  (default 4, configurable up to 16 via `WHOMBAT_POD_DIGGER_TURNS`)
   Digger turns run concurrently in one pod. `CdpBrowserDriver` (`packages/digger/src/browser/cdp.ts`) isolates
   concurrent browser turns inside a pod by serializing target selection per `cdpUrl`, claiming each turn's active tab,
   skipping other turns' claimed tabs in `focusOrigin`, and closing tabs it created when the turn ends.
@@ -191,10 +178,11 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
   `USER.md.lock` via util-linux `flock`) and scanning for injected instructions on both write and read. Skills read from
   the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's five own skills
   (`settings`, `council`, `delegate`, `connection-pages`, `expert`; in a release a copy beside `digger.mjs` in
-  `app/whombat-skills`, in a checkout the Hermes plugin's folder), and `SkillManager` handles atomic, scanned, `flock`-locked
+  `app/whombat-skills`, in source `packages/agent-runtime/whombat-skills`), and `SkillManager` handles atomic, scanned, locked
   skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only.
-  The runner can verify an edit with Digger's scanner when the plugin is unavailable. Only a clear
-  allow passes. The skill hub, built-in skill sync, diff and restore still use the plugin. Skill headers are read as
+  Settings uses the runner for catalog sync, comparisons, restore and the skill hub. Digger's scanner
+  checks edits and installs. The runner reads the release's pinned skill files from `WHOMBAT_SKILL_CATALOG`.
+  Skill headers are read as
   YAML, and the index shows a skill only where Hermes would (its `platforms`, `environments`, `requires_*` and
   `fallback_for_*` conditions, Hermes's toolset names read through what Digger's tools stand for), one row per
   top-level skill, with one line translating Hermes's tool names; `skill_view` fills in `${HERMES_SKILL_DIR}` and
@@ -229,10 +217,10 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
   snapshot, deleting `<id>.jsonl` and ignoring late appends for forgotten ids. The delete also takes the write records
   of the turns that ran in the session, so the server hands it to the runner only once every one of those turns ended
   for good. A turn that moved off the session and waits to try again still reads its record.
-  Without Hermes, the runner holds deletes for older Hermes sessions in the queue. Digger searches
-  omit those sessions and their descendants via `digger/forgotten-hermes-sessions.json`. If it cannot
-  read the list, Digger omits all Hermes history. The rows can remain in the database and backups
-  until Hermes runs the deletes. Listing unreferenced Hermes sessions also requires Hermes.
+  The runner lists old sessions from the profile’s SQLite database in read-only mode without stopping the pod.
+  Deleting them takes the profile lock. A busy store is retried. Unsupported stores stay intact.
+  Forgotten sessions and their descendants remain hidden from Digger’s search.
+  Listing and deleting a session require no engine or provider account.
 
 ## Model routes and development stand-in
 
@@ -271,10 +259,8 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
       default; `WHOMBAT_DIGGER_CLAUDE_SPARE=0` (wired through the runner's `PodManager` via `--no-claude-spare`)
       disables it.
   - **ChatGPT subscription** (`packages/digger/src/routes/chatgpt/`): calls `chatgpt.com/backend-api/codex` using the
-    profile's `auth.json` and serializing single-use OAuth refresh-token rotation under `<profile>/auth.lock` beside
-    Hermes. When the plugin can't run, Whombat handles sign-in, refresh, model listing and plan
-    usage with the same profile and lock. The appliance's `hermes` check compares
-    `chatgpt-models.json` to the pinned plugin's offline model list, efforts, default and fast mode.
+    profile's `auth.json`. Whombat handles sign-in, plan usage and refresh under the same `auth.lock`
+    and supplies the model and effort list from `chatgpt-models.json`.
   - **AI gateway (ChatGPT form)** (`packages/digger/src/routes/gateway/`): sends Responses API requests through the
     burrow's loopback relay (`/ai-gateway/codex/v1`) authenticated by the turn's attempt reference.
   - **Anthropic and OpenAI API keys** (`packages/digger/src/routes/anthropic/`, `packages/digger/src/routes/openai/`):

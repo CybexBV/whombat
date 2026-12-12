@@ -926,10 +926,7 @@ export const ApplianceInfo = z.object({
   /** Database schema version the runtime runs against (null while unknown). */
   schemaVersion: z.number().int().min(0).nullable(),
   protocol: z.object({ major: z.number().int().min(1), minor: z.number().int().min(0) }),
-  /**
-   * The Hermes Agent the assistant runs on (contracts 3.8; Whombat hermes-updates.md), as its runner reported it. Null
-   * or absent while no runner has said.
-   */
+  /** Older runners report their Hermes version or null while unknown. Digger-only boxes omit this field. */
   hermes: z
     .object({ version: z.string().min(1).max(64) })
     .nullable()

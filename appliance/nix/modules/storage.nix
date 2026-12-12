@@ -338,8 +338,8 @@ in
       internal = true;
       description = ''
         More subvolumes in Whombat's own qgroup (1/100), created after `subvolumes` and in this order (a nested one after
-        its parent). hermes.nix adds Hermes's root, agent.nix the agent's home (NX-465), hosts.nix the hub's data and
-        `hosts-backup`, where the hub makes its own backup, the backup's `hosts` source (NX-407).
+        its parent). hermes.nix adds the agent's profile home, agent.nix the agent's home (NX-465), hosts.nix the hub's
+        data and `hosts-backup`, where the hub makes its own backup, the backup's `hosts` source (NX-407).
       '';
     };
     qgroups = lib.mkOption {

@@ -8,11 +8,13 @@
 #     adopt with the kit, quarantine prepare, apply (sealed secrets unsealed for root; the btrfs subvolumes
 #     filled in place; the database restored as the runtime's role through the root→postgres peer map),
 #     resolve, release
-#   - the agent's Hermes home (BK-36, NX-466): the person's (Hermes's default profile at the root) and the outsiders'
-#     profile beside it (profiles/_feedback), each with what the agent remembers, a closed session and one a running
-#     turn's Hermes still holds only in its write-ahead log, and the skills, written by the image's Hermes itself; the
-#     checkpoint's atomic snapshot carries them, the fresh box's own home is set aside, and after the restore Hermes
-#     lists both sessions of each (the second only because its log came along); the agent's home comes back too
+#   - the agent's profile home (BK-36, NX-466, NX-546): the person's (the default profile at the root) and the
+#     outsiders' profile beside it (profiles/_feedback), each with what the agent remembers, Digger's own session and
+#     write logs, and the session store a box that ran Hermes Agent left there (`state.db`, which Digger's session search
+#     still reads): a closed session and one a running writer still holds only in its write-ahead log; and the skills.
+#     The checkpoint's atomic snapshot carries them, the fresh box's own home is set aside, and after the restore both
+#     sessions of each store read back (the second only because its log came along), Digger's files are as they were;
+#     the agent's home comes back too
 #   - the backup disk: an empty virtual disk prepared on the owner's request (path unit, root helper),
 #     mounted and seen by the already running API; the status says when it is gone and when it is back
 {
@@ -22,31 +24,39 @@
   ...
 }:
 let
-  # A person's session in their Hermes home, through Hermes's own storage interface: a closed one (`closed`), or one
-  # whose store stays open (`hold`, the seconds), as a running turn's Hermes would, so its rows are only in the
-  # write-ahead log while the backup runs. Hermes checkpoints the log itself only when a store closes and every 50
-  # writes (SQLite at 1000 pages); this writes four. The test checks the rows are in the log alone before the backup.
-  sessionWriter = pkgs.writeText "hermes-session.py" ''
-    import sys, time
-    from persistence_assembly import open_persistence, profile_scope
-    from persistence.conversation.messages import NewMessage
-    from persistence.conversation.sessions import NewSession
-    sid, title, text, mode, ready = sys.argv[1:6]
-    with open_persistence(profile_scope(), eager=True) as store:
-        store.sessions.create(NewSession(session_id=sid, source="acp", model="claude"))
-        store.sessions.set_title(sid, title)
-        store.messages.append(sid, NewMessage.from_live({"role": "user", "content": text}))
-        store.messages.append(sid, NewMessage.from_live({"role": "assistant", "content": "Done."}))
-        open(ready, "w").write("written\n")
-        if mode == "hold":
-            time.sleep(float(sys.argv[6]))
+  # A session in the store Hermes Agent kept in a person's home (`state.db`: its sessions and their messages, in its
+  # write-ahead-log mode), written with SQLite itself as the image no longer has Hermes: a closed one (`closed`), or
+  # one whose store stays open (`hold`, the seconds), as a running writer's would, so its rows are only in the
+  # write-ahead log while the backup runs. SQLite checkpoints the log when the last connection closes, or at 1000
+  # pages; this writes three rows. The test checks the rows are in the log alone before the backup.
+  python = "${pkgs.python3}/bin/python3";
+  sessionWriter = pkgs.writeText "legacy-session.py" ''
+    import sqlite3, sys, time
+    db, sid, title, text, mode, ready = sys.argv[1:7]
+    c = sqlite3.connect(db, isolation_level=None)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL, model TEXT, title TEXT,"
+              " started_at REAL NOT NULL, parent_session_id TEXT, end_reason TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,"
+              " role TEXT NOT NULL, content TEXT, timestamp REAL NOT NULL)")
+    now = time.time()
+    c.execute("BEGIN")
+    c.execute("INSERT INTO sessions (id, source, model, title, started_at) VALUES (?, 'acp', 'claude', ?, ?)",
+              (sid, title, now))
+    c.executemany("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
+                  [(sid, "user", text, now), (sid, "assistant", "Done.", now)])
+    c.execute("COMMIT")
+    open(ready, "w").write("written\n")
+    if mode == "hold":
+        time.sleep(float(sys.argv[7]))
+    c.close()
   '';
   appliance =
     serial: extraDisks:
     { lib, ... }:
     {
       imports = applianceModules ++ [ (import ./common/appliance-vm.nix { inherit serial; }) ];
-      # The image's Hermes and its home's subvolume, as on a box with the real runtime (the stand-in runs no turns); the
+      # The agent's profile home and its subvolume, as on a box with the real runtime (the stand-in runs no turns); the
       # agent's home (NX-465), a backup source.
       whombat.hermes.enable = true;
       whombat.agent.enable = true;
@@ -100,12 +110,7 @@ in
     fresh = appliance "SN-BKD-0002" [ ];
   };
 
-  testScript =
-    { nodes, ... }:
-    let
-      hermes = nodes.machine.whombat.hermes.package;
-    in
-    ''
+  testScript = ''
     import json, re
 
     start_all()
@@ -143,45 +148,59 @@ in
     provision(machine)
     provision(fresh)
 
-    # The Hermes home (BK-36, NX-466): written as the runner, with the image's Hermes and its session store. The
-    # person's is Hermes's default profile, the root itself; the outsiders' is the named profile `_feedback`.
+    # The agent's profile home (BK-36, NX-466, NX-546): written as the runner. The person's is the default profile, the
+    # root itself; the outsiders' is the named profile `_feedback`.
     hermes_root = "/persist/whombat/hermes"
     homes = {"mara": ("Mara deploys on Fridays", "Mara"), "_feedback": ("Reports come from the website", "")}
-    hermes_python = "${hermes.passthru.venv}/bin/python3"
+    python = "${python}"
     agent_home = "/persist/whombat/agent/home"
 
     def home_of(acct):
         return hermes_root if acct == "mara" else f"{hermes_root}/profiles/{acct}"
 
-    def as_runner(acct, cmd):
-        return (f"runuser -u whombat-runner -- env HOME=/tmp/hermes-test-home HERMES_HOME={home_of(acct)} "
-                f"HERMES_PYTHON={hermes_python} {cmd}")
+    def as_runner(cmd):
+        return f"runuser -u whombat-runner -- {cmd}"
+
+    def digger_files(acct):
+        # Digger's own files in the profile: a session's log and a dispatch's write log, one JSON line each.
+        home = home_of(acct)
+        return {f"{home}/digger/sessions/d-{acct}-1.jsonl": f'{{"type":"user","text":"Water the plants","acct":"{acct}"}}',
+                f"{home}/digger/writes/dsp_vmtest{acct.strip('_')}.jsonl": f'{{"tool":"Write","path":"notes/{acct}.md"}}'}
 
     def sessions_in_db_alone(m, acct):
         # The main database file alone, without its write-ahead log: what a copy that left the log behind would hold.
         m.succeed(f"cp {home_of(acct)}/state.db /tmp/{acct}-alone.db")
-        out = m.succeed(f"{hermes_python} -c \"import sqlite3; c = sqlite3.connect('file:/tmp/{acct}-alone.db?immutable=1', uri=True); "
+        out = m.succeed(f"{python} -c \"import sqlite3; c = sqlite3.connect('file:/tmp/{acct}-alone.db?immutable=1', uri=True); "
                         "print(' '.join(r[0] for r in c.execute('select id from sessions order by id')))\"")
         return out.split()
 
-    with subtest("the Hermes home: the person's and the outsiders' memory and sessions, one only in a write-ahead log"):
+    def sessions_in_store(m, acct):
+        # The store as its readers open it, with its write-ahead log, as the runner (Digger's session search reads it so).
+        out = m.succeed(as_runner(f"{python} -c \"import sqlite3; c = sqlite3.connect('file:{home_of(acct)}/state.db?mode=ro', uri=True); "
+                                  "print(' '.join(r[0] for r in c.execute('select id from sessions order by id')))\""))
+        return out.split()
+
+    with subtest("the agent's home: memory, Digger's files and the sessions Hermes left, one only in a write-ahead log"):
         machine.succeed(f"btrfs subvolume show {hermes_root} >/dev/null")
         machine.succeed(f"stat -c '%a %U' {hermes_root} | grep -qx '700 whombat-runner'")
-        machine.succeed("install -d -o whombat-runner -g whombat-runner -m 0700 /tmp/hermes-test-home")
         for acct, (mem, user) in homes.items():
             home = home_of(acct)
-            machine.succeed(f"install -d -o whombat-runner -g whombat-runner -m 0700 {hermes_root}/profiles {home} {home}/memories",
+            machine.succeed(f"install -d -o whombat-runner -g whombat-runner -m 0700 {hermes_root}/profiles {home} {home}/memories"
+                            f" {home}/digger {home}/digger/sessions {home}/digger/writes",
                             f"runuser -u whombat-runner -- sh -c 'printf \"%s\" \"{mem}\" > {home}/memories/MEMORY.md && printf \"%s\" \"{user}\" > {home}/memories/USER.md'")
-            machine.succeed(as_runner(acct, f"{hermes_python} ${sessionWriter} s-{acct}-1 'Deploy the site' 'Deploy the site' closed /tmp/{acct}-1"))
-            # A running turn's Hermes: its second session is still only in the write-ahead log while the backup runs.
-            machine.succeed("setsid " + as_runner(acct, f"{hermes_python} ${sessionWriter} s-{acct}-2 'Check the lights' 'Is the light on?' hold /tmp/{acct}-2 900")
+            for path, line in digger_files(acct).items():
+                machine.succeed(f"cat > /tmp/digger-line <<'EOF'\n{line}\nEOF",
+                                as_runner(f"sh -c 'cat /tmp/digger-line > {path}'"))
+            machine.succeed(as_runner(f"{python} ${sessionWriter} {home}/state.db s-{acct}-1 'Deploy the site' 'Deploy the site' closed /tmp/{acct}-1"))
+            # A running writer: the second session is still only in the write-ahead log while the backup runs.
+            machine.succeed("setsid " + as_runner(f"{python} ${sessionWriter} {home}/state.db s-{acct}-2 'Check the lights' 'Is the light on?' hold /tmp/{acct}-2 900")
                             + " >/dev/null 2>&1 &")
             machine.wait_until_succeeds(f"test -s /tmp/{acct}-2", timeout=60)
             machine.succeed(f"test -s {home}/state.db-wal")
             assert sessions_in_db_alone(machine, acct) == [f"s-{acct}-1"], acct
             # Hermes's own logs (left out) and a gateway's socket a turn left behind.
             machine.succeed(f"runuser -u whombat-runner -- sh -c 'mkdir -p {home}/logs && echo turn > {home}/logs/agent.log'",
-                            f"runuser -u whombat-runner -- {hermes_python} -c \"import socket; socket.socket(socket.AF_UNIX).bind('{home}/gateway.sock')\"")
+                            as_runner(f"{python} -c \"import socket; socket.socket(socket.AF_UNIX).bind('{home}/gateway.sock')\""))
         # A skill the agent learned and a built-in one, both in the home's skills/; the runner's lock holders.
         machine.succeed(f"runuser -u whombat-runner -- sh -c 'mkdir -p {hermes_root}/skills/mine/lights {hermes_root}/skills/ops/deploy {hermes_root}/locks"
                         f" && echo learned > {hermes_root}/skills/mine/lights/SKILL.md && echo builtin > {hermes_root}/skills/ops/deploy/SKILL.md"
@@ -262,8 +281,8 @@ in
         assert status["state"] == "protected" and status["destination"]["kind"] == "sftp", status
         assert status["destination"]["display"] == "nas@control:/home/nas/backups/box", status
         control.succeed("test -e /home/nas/backups/box/config")
-        # The running turns end after the checkpoint.
-        machine.succeed("pkill -f hermes-session.py")
+        # The running writers end after the checkpoint.
+        machine.succeed("pkill -f legacy-session.py")
 
     with subtest("every destination secret is sealed into the root-only directory; no plain copy is left"):
         machine.succeed("stat -c '%a %U' /persist/backup-root | grep -qx '700 root'")
@@ -289,7 +308,7 @@ in
         # The kit's secrets are sealed before the restore: root unseals them for the run.
         fresh.succeed("systemctl start whombat-backup-seal.service")
         fresh.succeed("test ! -e /persist/backup/secrets/repository-password && test ! -e /persist/backup/secrets/ssh-key")
-        # The fresh box's own Hermes root, as its runner left it at its first start: set aside by prepare.
+        # The fresh box's own agent home, as its runner left it at its first start: set aside by prepare.
         fresh.succeed(f"runuser -u whombat-runner -- sh -c 'mkdir -p {hermes_root}/profiles/_unused {hermes_root}/skills/ops/release"
                       f" && echo release > {hermes_root}/skills/ops/release/SKILL.md'")
         print(cli(fresh, "quarantine prepare -admin-dsn 'host=/run/postgresql dbname=postgres user=postgres'"))
@@ -308,8 +327,9 @@ in
         fresh.fail("ls -d /persist/.whombat-restore-*")
         assert machine.succeed("cat /persist/secrets/master.key") == fresh.succeed("cat /persist/secrets/master.key")
         fresh.succeed("runuser -u whombat -- test -r /persist/whombat/home")
-        # The Hermes home is back: memory, both sessions of the person and of the outsiders' profile (the second came
-        # in its write-ahead log), the skills; the runner's lock holders and Hermes's logs stayed behind (BK-36, NX-466).
+        # The agent's home is back: memory, Digger's files, both sessions of the person and of the outsiders' profile
+        # (the second came in its write-ahead log), the skills; the runner's lock holders and the logs stayed behind
+        # (BK-36, NX-466).
         assert marker["hermes"] == "restored", marker
         assert re.search(r" hermes +ok +the Hermes home with \d+ SQLite stores as recorded, 2 skills", out), out
         fresh.succeed(f"stat -c '%a %U' {hermes_root} | grep -qx '700 whombat-runner'")
@@ -319,19 +339,19 @@ in
         # The agent's home is back without its cache.
         fresh.succeed(f"grep -qx page {agent_home}/site/index.html")
         fresh.fail(f"test -e {agent_home}/.cache/pip/x")
-        fresh.succeed("install -d -o whombat-runner -g whombat-runner -m 0700 /tmp/hermes-test-home")
         for acct, (mem, user) in homes.items():
             home = home_of(acct)
             assert fresh.succeed(f"cat {home}/memories/MEMORY.md") == mem, acct
             assert fresh.succeed(f"cat {home}/memories/USER.md") == user, acct
+            for path, line in digger_files(acct).items():
+                assert fresh.succeed(f"cat {path}") == line + "\n", (path, fresh.execute(f"cat {path}")[1])
             fresh.succeed(f"test -z \"$(find {home} ! -user whombat-runner)\"")
             fresh.fail(f"test -e {home}/logs/agent.log")
             fresh.succeed(f"test -s {home}/state.db-wal")
             assert sessions_in_db_alone(fresh, acct) == [f"s-{acct}-1"], acct
-            listed = fresh.succeed(as_runner(acct, "${hermes}/bin/hermes sessions list"))
-            print(listed)
-            for sid in [f"s-{acct}-1", f"s-{acct}-2"]:
-                assert sid in listed, (acct, sid, listed)
+            listed = sessions_in_store(fresh, acct)
+            print(acct, listed)
+            assert listed == [f"s-{acct}-1", f"s-{acct}-2"], (acct, listed)
         # State files the root run wrote stay the backup user's.
         fresh.succeed("stat -c %U /persist/backup/destination.json | grep -qx whombat-backup")
         for f in ["destination.json", "status.json", "run.lock", "keys/adopted-manifest.pub", "quarantine.json"]:

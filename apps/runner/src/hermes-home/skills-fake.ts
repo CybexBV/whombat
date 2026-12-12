@@ -1,11 +1,4 @@
-/**
- * Tests: the plugin's skills steps (hermes-skills.md HSK-S04…HSK-S12) without Python — the same inputs and answers on
- * the shared directory, with a few built-ins and hub skills of the test's own. It keeps Hermes's records the way Hermes
- * does (`.bundled_manifest` `name:hash` lines, `.hub/lock.json`), so the runner reads them as it reads Hermes's; the
- * scan calls a skill holding `DANGEROUS` dangerous and one holding `CAUTION` worth a look. Not a model of Hermes's
- * scanner or hub: the real plugin's own tests are its pytest, and the runner's against it
- * (`skills.plugin.test.ts`, with `WHOMBAT_HERMES_PYTHON`).
- */
+/** A small fixed catalog and scan answers for service tests. The native steps have separate tests. */
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -162,7 +155,7 @@ function policy(trust: string, verdict: string): 'allow' | 'block' {
 
 const dirOf = (input: Record<string, unknown>) => String(input.dir ?? '');
 
-/** The fake plugin (see the file comment). */
+/** Fixed skill steps for service tests. */
 export function fakeHermesSkills(
   options: { builtins?: FakeBuiltin[]; hub?: FakeHubSkill[] } = {},
 ): FakeHermesSkills {

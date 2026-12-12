@@ -1,20 +1,5 @@
-/**
- * The provider registry checks Digger, Hermes and their provider dependencies independently.
- * Readiness is reported with each heartbeat. A claim can offer only engines that can run every
- * advertised provider, because the server can pair any engine with any provider in that claim.
- *
- * - Claude Code (`cliAvailability`): installed → `RunnerStatus.providers`, what Settings → AI shows; the readiness is the
- *   installed client's (`availability`): the person's sign-in is checked per turn. ChatGPT runs no client of its
- *   own: it is ready with Hermes, or with Digger alone, whose ChatGPT sign-ins are Whombat's own steps (they need
- *   util-linux's `flock` for the sign-in's lock).
- * - The models each offers (Whombat model-effort.md ME-04): Claude Code's from the CLI itself once per version — its own
- *   list, without a sign-in, in a throwaway home — ChatGPT's from Hermes's catalog once per Hermes version (the plugin's
- *   `models` step), or Whombat's own copy of it without Hermes; in the background, after a failure again at most every
- *   `modelsRetryMs`. Reported with each check (`ProviderCheck.models`) and kept for the turns.
- *
- * The scripted Hermes runs without a CLI. The server decides whether those turns may run
- * without a sign-in (`WHOMBAT_ALLOW_SCRIPTED`).
- */
+/** Digger claims the providers it can run. Scripted ACP remains available for development
+ * and compatibility tests only. A released runner never looks up an engine on the host. */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -31,8 +16,6 @@ import {
   defaultDiggerEngineFiles,
   HermesProvider,
   type HermesProviderOptions,
-  hermesBin,
-  hermesPythonBeside,
   hermesRoot,
   isScriptedHermes,
   listCliModels,
@@ -40,7 +23,7 @@ import {
   resolveDiggerPodConfig,
   unavailableKind,
 } from '@whombat/agent-runtime';
-import { chatgptModels, chatgptStepsOrOwn } from '@whombat/agent-runtime/providers';
+import { chatgptModels } from '@whombat/agent-runtime/providers';
 import {
   type AgentEngine,
   type AgentProvider as AgentProviderKind,
@@ -231,7 +214,12 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   const retryMs = options.retryMs ?? 30_000;
   const refreshMs = options.refreshMs ?? 600_000;
   const env = options.hermes?.env ?? process.env;
-  const bin = options.hermes?.bin ?? hermesBin(env);
+  const scriptedBin =
+    env.NODE_ENV !== 'production' && env.WHOMBAT_HERMES_BIN?.endsWith('/scripted-hermes.ts')
+      ? env.WHOMBAT_HERMES_BIN
+      : undefined;
+  const bin = options.hermes?.bin ?? scriptedBin;
+  const legacy = Boolean(bin || options.hermesCheck);
   const notes: string[] = [];
   // A ChatGPT turn naming no model runs on the default of the runner's list, on either engine; the scripted Hermes
   // takes any name.
@@ -252,16 +240,18 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     if (entry?.reading) await entry.reading;
     return modelLists.get('codex')?.models?.find((m) => m.isDefault)?.id ?? null;
   };
-  const providers = new Map<AgentProviderKind, HermesProvider>(
-    (['claude', 'codex', 'local'] as const).map((kind) => [
-      kind,
-      new HermesProvider({
-        ...options.hermes,
-        kind,
-        defaultModel: defaultModelOf(kind),
-      }),
-    ]),
-  );
+  const providers = legacy
+    ? new Map<AgentProviderKind, HermesProvider>(
+        (['claude', 'codex', 'local'] as const).map((kind) => [
+          kind,
+          new HermesProvider({
+            ...options.hermes,
+            kind,
+            defaultModel: defaultModelOf(kind),
+          }),
+        ]),
+      )
+    : null;
   const root = options.hermes?.root ?? hermesRoot(env);
   const diggerOptions = options.digger === false ? null : (options.digger ?? {});
   const diggerProviders = diggerOptions
@@ -277,7 +267,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
             ...diggerOptions,
             kind,
             env,
-            hermesBin: bin,
+            ...(bin ? { hermesBin: bin } : {}),
             root,
             allowScriptedFake: () =>
               process.env.NODE_ENV !== 'production' &&
@@ -289,7 +279,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       )
     : null;
   const clis = new Map<CliKind, CliEntry>();
-  let hermes: HermesCheck = { ready: false, version: null, problem: 'broken', detail: 'Not checked yet.' };
+  let hermes: HermesCheck = { ready: false, version: null, problem: 'missing', detail: null };
   let hermesAt = 0;
   let digger: DiggerCheck | null = diggerOptions
     ? {
@@ -311,15 +301,10 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   >();
   const modelsRetryMs = options.modelsRetryMs ?? 600_000;
 
-  /**
-   * Lists a provider's models: Claude Code's from the CLI, ChatGPT's from Hermes's catalog (the plugin's step) while
-   * Hermes is ready, else from Whombat's own copy of it.
-   */
   function listModels(kind: LiveProvider, executable: string | undefined): Promise<ProviderModel[] | null> {
     if (options.listModels) return options.listModels(kind, executable);
     if (kind === 'codex') {
-      const steps = chatgptStepsOrOwn(hermes.ready ? hermesPythonBeside(bin, env) : null, env);
-      return chatgptModels(steps, options.modelsTmpRoot ?? tmpdir());
+      return chatgptModels({ own: {} }, options.modelsTmpRoot ?? tmpdir());
     }
     return listCliModels(kind, {
       env,
@@ -398,20 +383,14 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       detail:
         diggerProviders && digger?.ready
           ? 'ChatGPT on Digger needs flock (util-linux), which isn’t on this Whombat.'
-          : 'ChatGPT runs on Hermes or Digger, and neither is ready on this Whombat.',
+          : 'Digger isn’t ready on this Whombat.',
     };
   };
 
   async function checkEngine(): Promise<string | null> {
-    const next = await (
-      options.hermesCheck ??
-      (() =>
-        checkHermes({
-          bin,
-          root,
-          env,
-        }))
-    )().catch(
+    const check = options.hermesCheck ?? (bin ? () => checkHermes({ bin, root, env }) : null);
+    if (!check) return null;
+    const next = await check().catch(
       (err: unknown): HermesCheck => ({
         ready: false,
         version: null,
@@ -483,8 +462,10 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     return changed ? describeDigger(next) : null;
   }
 
-  await checkEngine();
-  notes.push(describeHermes(hermes));
+  if (legacy) {
+    await checkEngine();
+    notes.push(describeHermes(hermes));
+  }
   for (const kind of CLIS) {
     const entry: CliEntry = {
       check: { provider: kind, state: 'error', version: null, detail: null },
@@ -494,11 +475,11 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     await check(kind, entry);
     notes.push(describe(entry.check));
   }
-  notes.push(describe(chatgptCheck()));
   if (diggerOptions) {
     await checkDiggerEngine();
     if (digger) notes.push(describeDigger(digger));
   }
+  notes.push(describe(chatgptCheck()));
   for (const n of notes) options.log?.(n);
 
   /** Ready to run here, signed in or not (a turn signs in with the person's sign-in, or goes another way). */
@@ -557,7 +538,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     claims,
     engines,
     for(configured, route) {
-      const engine: AgentEngine = route?.engine ?? DEFAULT_AGENT_ENGINE;
+      const engine: AgentEngine = route?.engine ?? (legacy ? DEFAULT_AGENT_ENGINE : 'digger');
       if (!engineCanRun(engine, configured, Boolean(route?.gateway))) return null;
       const map = engine === 'digger' ? diggerProviders : providers;
       return map?.get(configured) ?? null;
@@ -601,7 +582,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       const due = [...clis.entries()].filter(
         ([, e]) => changedInputs || isDue(e.check.state === 'ready', e.checkedAt),
       );
-      const engineDue = isDue(hermes.ready, hermesAt);
+      const engineDue = legacy && isDue(hermes.ready, hermesAt);
       const diggerDue = digger !== null && (changedInputs || due.length > 0 || isDue(digger.ready, diggerAt));
       if (due.length === 0 && !engineDue && !diggerDue) return [];
       const changed = [

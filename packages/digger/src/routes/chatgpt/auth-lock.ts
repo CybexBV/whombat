@@ -1,7 +1,6 @@
 /**
  * Cross-process advisory file lock on `auth.lock` beside `auth.json`, sharing the exact kernel
- * `flock(2)` lock taken by Hermes (`hermes_cli/auth.py`) and Whombat's Hermes plugin
- * (`packages/hermes-whombat/whombat_hermes/codex_auth.py`).
+ * `flock(2)` lock as earlier releases so a restored profile or a rollback uses the same sign-in.
  *
  * Node opens `auth.lock` with `O_NOFOLLOW` and checks that it is a plain regular file with a
  * single link, then invokes util-linux `flock` on that inherited file descriptor so the lock

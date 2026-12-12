@@ -107,7 +107,7 @@ describe('ChatGPT sign-in without Hermes (Digger alone)', () => {
     const executor = new LocalSignInExecutor({
       root: join(base, 'credentials'),
       // No Hermes here: nothing at its path, no Python beside it.
-      hermes: { root: hermes, bin: join(base, 'no-hermes', 'hermes') },
+      hermes: { root: hermes },
       chatgptOwn: openai.own,
       onDeviceDone: (d) => resolveDone(d),
     });

@@ -281,7 +281,7 @@ describe('Settings → You → Profile → CHAT (AP-6156; chat-inbox-web.md)', (
 });
 
 describe('Help and about → VERSION (AP-6159)', () => {
-  const status = (hermes: { version: string } | null) =>
+  const status = (hermes?: { version: string } | null) =>
     ({
       claimed: true,
       claimReported: true,
@@ -322,6 +322,15 @@ describe('Help and about → VERSION (AP-6159)', () => {
     await userEvent.click(within(version).getByRole('button', { name: 'Technical details' }));
     const row = (await within(version).findByText('Hermes Agent')).closest('div') as HTMLElement;
     expect(within(row).getByText('0.24.1')).toBeTruthy();
+  });
+
+  it('omits the old engine on a Digger-only box', async () => {
+    vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status());
+    renderApp('/settings?tab=help', managed());
+    const version = await screen.findByRole('region', { name: 'VERSION' });
+    await userEvent.click(within(version).getByRole('button', { name: 'Technical details' }));
+    expect(await within(version).findByText('0.166.0')).toBeTruthy();
+    expect(within(version).queryByText('Hermes Agent')).toBeNull();
   });
 
   it('says Not known yet until a runner has said', async () => {

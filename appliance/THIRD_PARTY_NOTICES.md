@@ -14,8 +14,8 @@ software by others under their own licences. Every image carries this file and `
 | whombat-hosts, the hosts service (`nix/packages/hosts`; DEV images only for now) | AGPL-3.0-only (ours) | whombat-hosts' `THIRD_PARTY_NOTICES.md` |
 | The contracts' Go module (the Whombat repository's `contracts/go`), linked into the manager, the update helper and the other Go programs here (`go.mod`'s `replace … => ../contracts/go`) | AGPL-3.0-only (ours) | the Whombat repository's `THIRD_PARTY_NOTICES.md` |
 | The Go modules our programs link (`go.mod`) | each module's own (mostly BSD-3-Clause, MIT and Apache-2.0) | per binary, the licence inventory of `release/sbom` |
-| Hermes Agent 0.22.5 (`nix/packages/hermes`), with Whombat's plugin and its patch applied | MIT, below | `share/licenses/hermes-agent/LICENSE` of the package; its Python dependencies (pinned by its `uv.lock`) each under their own licence, in their `dist-info` |
-| agent-browser (beside Hermes) | Apache-2.0 | `share/licenses/agent-browser/LICENSE` of its package |
+| Hermes Agent's skills and optional skills (`nix/packages/skill-catalog`, the runtime's `skill-catalog`), as data: no program of Hermes is in the image | MIT, below; a skill from elsewhere under its own licence (MIT or Apache-2.0) | `LICENSE` of the catalog, and the licence file in such a skill's folder |
+| agent-browser (in the agent's tools) | Apache-2.0 | `share/licenses/agent-browser/LICENSE` of its package |
 | The voice service's engines and models (whisper.cpp, Kokoro, sherpa-onnx, eSpeak NG and what they carry; speech-to-text models and optional Dutch voice Supertonic 3 are not in the image) | MIT, Apache-2.0, GPL-3.0 and others | `share/whombat-voice/NOTICES.md` (`voice/NOTICES.md`) |
 | The presence service's model and libraries (YuNet, ONNX Runtime, libjpeg-turbo) | MIT, IJG/BSD-3-Clause and others | `share/whombat-presence/NOTICES.md` (`presence/NOTICES.md`) |
 
@@ -23,7 +23,7 @@ Not in the image: Claude Code and Codex. On an owner's request the manager insta
 the signed client channel names (`nix/modules/providers.nix`): Claude Code from Anthropic's own download site, Codex
 from the client channel. They come under Anthropic's and OpenAI's own terms.
 
-## Hermes Agent
+## Hermes Agent's skills
 
     MIT License
 

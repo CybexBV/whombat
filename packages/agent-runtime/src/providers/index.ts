@@ -20,8 +20,6 @@ export {
   chatgptModelLabel,
   chatgptModels,
   chatgptRemove,
-  chatgptSteps,
-  chatgptStepsOrOwn,
   isOwnChatgptSteps,
   jwtExpiry,
   openaiApiKeyLogin,

@@ -36,6 +36,11 @@ describe('agents in the dev environment: Hermes, the managed sandbox and the com
     expect(runnerProblems(done.lines)).toEqual([]);
   });
 
+  it('checks the installed Digger on a live runner', () => {
+    expect(runnerProblems(['provider digger: ready', 'provider hermes: not ready'])).toEqual([]);
+    expect(runnerProblems(['provider digger: not ready (missing_files)'])).toHaveLength(1);
+  });
+
   it('names what keeps turns away', () => {
     const problems = runnerProblems([
       'managed · sandbox unavailable: bwrap: setting up uid map: Permission denied — every live turn is refused',

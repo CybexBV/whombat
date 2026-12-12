@@ -34,11 +34,6 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, whombat, whombat-runtime]
     timeout-minutes: 40
-    # The `hermes` phase installs the pinned Hermes fresh (uv from PyPI, Python 3.14 from uv's downloads).
-    env:
-      UV_CACHE_DIR: /srv/whombat-ci/cache/uv
-      UV_PYTHON_INSTALL_DIR: /srv/whombat-ci/cache/uv-python
-      PIP_CACHE_DIR: /srv/whombat-ci/cache/pip
     services:
       postgres:
         image: postgres:17
@@ -136,21 +131,3 @@ jobs:
           # The archive holds the bundle; its unpacked copy stays out of the artifact.
           rm -rf -- whombat-runtime-*/
           /opt/whombat-ci/bin/artifact save whombat-linux-x64 .
-
-  # Our Hermes plugin's tests against Hermes's newest release (docs/decisions/hermes-native.md HN-10): ci-platform runs
-  # it daily on main; it only reports, the pin moves by hand (HE-10). The script needs only python3, git and the
-  # network (uv from PyPI, Python 3.14 from uv's downloads); uv's cache lives in the job's own CI cache.
-  hermes-latest:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, linux, x64, whombat, whombat-runtime]
-    timeout-minutes: 30
-    env:
-      UV_CACHE_DIR: /srv/whombat-ci/cache/uv
-      UV_PYTHON_INSTALL_DIR: /srv/whombat-ci/cache/uv-python
-      PIP_CACHE_DIR: /srv/whombat-ci/cache/pip
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: The plugin's tests on Hermes's newest release
-        run: python3 packages/hermes-whombat/scripts/test.py --hermes latest

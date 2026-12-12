@@ -54,7 +54,6 @@ function devReadablePaths(entry: string): string[] {
     join(repoRoot, 'packages', 'digger'),
     join(repoRoot, 'packages', 'core'),
     join(repoRoot, 'packages', 'agent-runtime'),
-    join(repoRoot, 'packages', 'hermes-whombat', 'whombat_hermes', 'skills'),
     join(repoRoot, 'node_modules'),
     join(repoRoot, 'package.json'),
     join(repoRoot, 'tsconfig.base.json'),

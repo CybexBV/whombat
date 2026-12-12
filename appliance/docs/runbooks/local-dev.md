@@ -6,12 +6,12 @@
 One command starts the whole managed product on this machine from the commit that is checked out (the component
 list, `manifest/components.json`, with control and the relay at the commits production runs):
 cloud control, the relay, a provisioned dev appliance (manager, managed runtime, the commands' network daemon, the
-runner with Hermes — the runtime's deterministic scripted Hermes by default), an append-only restic REST server and the
+runner with the deterministic scripted agent by default), an append-only restic REST server and the
 hosted web app. Decisions: `docs/decisions/integration.md`.
 
 ## Prerequisites
 
-Node 24, pnpm 12, Go 1.26, Docker, `git`, `restic`, Nix (for PostgreSQL 17 client tools and, with live agents, Hermes),
+Node 24, pnpm 12, Go 1.26, Docker, `git`, `restic`, Nix (for PostgreSQL 17 client tools and, with live agents, the skill catalog),
 bubblewrap and `nsenter`, unprivileged user namespaces and a `systemd --user` manager (the runner's managed sandbox and
 the commands' wrapper, IN-403). The shared Mailpit at 127.0.0.1:51025 (SMTP) / 58025 (UI, API) must be
 running — the harness uses it and never starts or stops it. Use `TMPDIR=~/.cache/wb-tmp` on the shared host (the
@@ -46,7 +46,7 @@ and the claim card path, and whether the commands' network daemon runs (`agent-n
 | manager | `env/run/manager.sock` | real `whombat-manager` + dev TUF repo on :4639 (`env/manager/`; its timestamp re-signed every 6 h by `tuf-refresh`, IN-224), or the stand-in; AI clients from the repository's client channel into `WB_MGD_CLIENTS_ROOT` (default: a plain-path link in `$XDG_RUNTIME_DIR` to `env/persist/whombat/clients`, IN-37) |
 | runtime | admin socket `env/run/admin.sock`; loopback :4620 (runner and MCP only); direct listener 127.0.0.1:4621 | `WHOMBAT_MODE=managed`, migrated by `whombat migrate --json --env`; the direct listener (Whombat HE-50, IN-419) is the same Noise session as through the relay, `WHOMBAT_DIRECT_PORT` on `WHOMBAT_DIRECT_INTERFACES=loopback` (a box: 4480 on `lan,tailscale0`) |
 | agent-net | `env/run/agent-net.sock` | the commands' network daemon (Whombat OP-07, NX-456): the runtime checkout's `apps/agent-net` when it has one (else `skipped`), the proxy with the agent's rules every command's network leads to, `WHOMBAT_AGENT_NET_SERVICE_PORTS` 20000–20099; the runner's `WHOMBAT_AGENT_NET_SOCKET`. No container engine here (`WHOMBAT_CONTAINERS_SOCKET` unset): the runtime says Docker and the agent's services aren't available |
-| runner | — | Hermes for every turn in the managed sandbox (IN-403): the runtime's scripted Hermes (deterministic; no provider credentials, no paid calls); `WB_MGD_AGENTS=live`: the image's Hermes with the installed clients, the person's own sign-in (IN-38, below); Hermes's home in `env/persist/whombat/hermes`, the agent's home (`WHOMBAT_AGENT_HOME`) in `env/persist/whombat/agent/home` |
+| runner | — | A scripted test agent by default, or Digger with `WB_MGD_AGENTS=live`. The profile stays in `env/persist/whombat/hermes`, the commands’ home in `env/persist/whombat/agent/home`. |
 | restic | http://127.0.0.1:4630 | `rest-server --append-only --no-auth` (loopback only) |
 | backup | `env/run/backup.sock` | `whombat-backup serve` (appliance `backup/`), destination the rest-server, pg_dump 17 from nixpkgs at the appliance flake's pin (`bin/postgresql-17`), `copy` snapshot driver over `env/persist` (IN-26); the manager's `backupSocket`, the runtime's `WHOMBAT_BACKUP_SOCKET` |
 | web | http://localhost:5190 | the hosted app (`VITE_WHOMBAT_TARGET=hosted`, session transport), control URL above |
@@ -83,24 +83,22 @@ Container names must start with `whombat-mgd-` (the harness refuses to touch any
 
 `WB_MGD_PUBLIC_*` give the environment public origins instead of loopback ones (`harness/src/lib/paths.ts`).
 
-## Agents: Hermes and the commands (IN-38, IN-403)
+## Agents and commands
 
-Hermes runs every turn, in the runner's managed sandbox (task cgroups in a `systemd --user` scope of the slice
-`whombat_mgd_<hash of WB_MGD_HOME>.slice`, one per environment), and its commands in a wrapper of their own whose network
+Turns run in the runner's managed sandbox (task cgroups in a `systemd --user` scope of the slice
+`whombat_mgd_<hash of WB_MGD_HOME>.slice`, one per environment), and commands in a wrapper of their own whose network
 leads to `agent-net`'s proxy (Whombat OP-07; the agent's computer is gone, OP-04).
-Scripted (the default): `WHOMBAT_HERMES_BIN` is the runtime checkout's `scripted-hermes.ts`. A scripted stack's agent
-can't answer a person yet: the runner runs a Claude Code or Codex turn only with the CLI installed and on the asker's
-own sign-in (IN-404). Live: `WB_MGD_AGENTS=live dev/up` builds the image's Hermes with the running runtime's plugin
-(`nix build .#whombat-hermes --override-input whombat …`, `bin/whombat-hermes@<commit>`, log `dev/logs build-hermes`)
-and runs agents on the Claude Code the manager installs from the environment's client channel and on ChatGPT through
-Hermes's own provider (no client, IN-432). Publish a channel into the environment's
+The default uses the runtime checkout's `scripted-hermes.ts` without a provider account.
+For live agents, `WB_MGD_AGENTS=live dev/up` builds `whombat-skill-catalog` from the runtime commit
+(log `dev/logs build-skill-catalog`). Digger uses the manager's Claude Code client and its own ChatGPT route.
+Publish a channel into the environment's
 repository first (`WB_CLIENTS_REPO=$WB_MGD_HOME/env/manager/tuf WB_CLIENTS_STATE=<own dir>
 release-tools/clients/latest-tested`, `docs/runbooks/client-latest-tested.md`), then check it with
 `scenarios/k-live-agents` (it signs nobody in and calls no model). Model calls happen only for people who signed in.
 The mode is recorded in `env.json`; switching needs `dev/down` first. `WB_MGD_EGRESS_ALLOW` adds hosts tasks may
 reach (comma-separated, e.g. package registries).
 
-Hermes's browser (Whombat HE-42, IN-407) drives a Chromium in the commands' own namespace (Whombat OP-07): on a box
+Digger’s browser (Whombat HE-42, IN-407) drives a Chromium in the commands' own namespace (Whombat OP-07): on a box
 the agent's tools' (NX-464), here the host's own, from the host's `PATH` (no `WHOMBAT_AGENT_TOOLS` in development);
 install `chromium` on the host to have it. There is no browser service of the environment's own, and `dev/up`'s
 summary has no `browser` line any more. An environment an older harness started had a `browser` or a `computerd`

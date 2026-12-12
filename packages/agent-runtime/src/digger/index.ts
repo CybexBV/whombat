@@ -7,6 +7,7 @@ export {
   defaultDiggerEngineFiles,
 } from '@whombat/digger/readiness';
 export { addForgottenHermesSessions } from '@whombat/digger/session';
+export { SkillCatalog, skillShouldShow } from '@whombat/digger/skill-catalog';
 export { evaluateSkillInstallPolicy, scanSkillDirectory } from '@whombat/digger/skills-scan';
 export {
   DIGGER_BUNDLE_PATH,

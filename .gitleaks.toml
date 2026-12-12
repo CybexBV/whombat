@@ -85,7 +85,6 @@ paths = [
   '''^packages/digger/src/compress/extras\.test\.ts$''',
   '''^packages/digger/src/turn-runner\.test\.ts$''',
   '''^packages/fixtures/src/community\.ts$''',
-  '''^packages/hermes-whombat/tests/test_directsdk\.py$''',
   '''^packages/protocol/src/bytes\.test\.ts$''',
   '''^packages/protocol/src/claim/claim\.test\.ts$''',
   '''^packages/protocol/src/session/community\.test\.ts$''',

@@ -9,7 +9,7 @@ How to build, run and test Whombat from this repository. What Whombat is and how
 This is the source of Whombat, made by Cybex BV, where its maintainers work in the open. It holds everything that
 runs on a Whombat box and the apps people use it with:
 
-- the **runtime**: the server, the runner that runs the assistant's turns on Hermes Agent, and the network of the
+- the **runtime**: the server, the runner that runs the assistant's turns on Digger, and the network of the
   assistant's commands (`apps/`, `packages/`);
 - the **box's system** in `appliance/`: the NixOS image, the device manager, the update helper and release signing;
 - the **server monitoring service** and its agent in `hosts/`;
@@ -33,8 +33,6 @@ control, that you claim and use in a browser on your own machine.
 - Linux with bubblewrap (`bwrap`), `nsenter` and a systemd user session: every agent turn runs in the runner's
   sandbox, and each of the agent's commands runs in a bubblewrap wrapper of its own
 - Python 3 for the CI driver; C/C++ build tools and Python for the native PTY addon installed by pnpm
-- For the real Hermes instead of the scripted one: `pnpm hermes:install` (Python 3.14 through uv), and Claude Code
-  signed in or a ChatGPT sign-in (Hermes's own)
 
 ### Quick start
 
@@ -59,8 +57,7 @@ folder of its own there.
 development's stand-ins: the box's identity made at the first start (`$WHOMBAT_HOME/identity/content.key`), a
 stand-in manager on `$WHOMBAT_HOME/manager.sock`, a stand-in Tailscale, a fake GitHub, the agent's commands in their
 bubblewrap wrappers, and the scripted Hermes, which answers without any AI account (`WHOMBAT_HERMES_BIN`, with
-`WHOMBAT_ALLOW_SCRIPTED=1`). For a real agent, `pnpm hermes:install` and set `WHOMBAT_HERMES_BIN` to it. Its boot
-migrates the database.
+`WHOMBAT_ALLOW_SCRIPTED=1`). The server migrates the database on boot.
 
 ```sh
 pnpm check                        # lint, typecheck and every package's unit tests
@@ -91,7 +88,7 @@ Building an image or a VM test is heavy: give it a machine with room to spare.
 | path | package |
 |---|---|
 | `apps/server` | `@whombat/server` — the session endpoint, Fastify 5 on loopback (runner protocol, MCP, AI gateway relay), Drizzle + Postgres |
-| `apps/runner` | `@whombat/runner` — runs agent turns on Hermes in its sandbox |
+| `apps/runner` | `@whombat/runner` — runs agent turns on Digger in its sandbox |
 | `apps/agent-net` | `@whombat/agent-net` — the agent's commands' network: their proxy with the wall |
 | `apps/cli` | `@whombat/cli` — the runtime bundle's `bin/whombat` (`schema-check`, `migrate`, `version`) |
 | `apps/web` | `@whombat/web` — the web app: the box's own page and the hosted app (app.whombat.com); the app's version |
@@ -104,11 +101,11 @@ Building an image or a VM test is heavy: give it a machine with room to spare.
 | `packages/fixtures`, `packages/canvas-schema`, `packages/control-contracts`, `packages/release` | the mock world, the canvas schema, control's contracts, release manifests |
 | `contracts/` | the contracts' Go module, JSON Schema, conformance vectors and their generator, and `pnpm contracts:release` |
 | `tools/visual` | `@whombat/visual-tools` — the comparison with the HTML references |
-| `packages/agent-runtime` | `@whombat/agent-runtime` — every turn on Hermes Agent (`hermes/`), Claude Code's checks and sign-ins, ChatGPT's sign-in steps through Hermes, the managed sandbox, workspaces |
+| `packages/agent-runtime` | `@whombat/agent-runtime` — Digger turns, model clients, sign-ins, sandbox, skills and workspaces |
 | `packages/commands` | `@whombat/commands` — the agent's commands: the launcher, the holder and the gh/git/`whombat` helpers |
 | `packages/node-io` | `@whombat/node-io` — Node-only HTTP and tar mechanics (`./http`, `./tar`); caller policy stays in the apps |
 | `packages/screen` | `@whombat/screen` — the screens of widgets: the grid, the widgets' sizes and forms and their drawing (`./react`), pure TypeScript with no zod so the box's console takes the source as it is |
-| `packages/hermes-whombat` | Whombat's plugin for Hermes Agent (Python) |
+| `packages/digger` | Whombat's agent engine |
 | `scripts/package` | `@whombat/package` — the appliance's runtime bundle |
 | `appliance/` | the box's system: its NixOS modules and images, the device manager, the update helper, the box's own screen, backups, recovery and release signing (`appliance/README.md`) |
 | `hosts/` | the server monitoring service the box runs (`whombat-hosts`) and the small agent on each server (`whombat-agent`), in Go (`hosts/README.md`) |
@@ -133,11 +130,7 @@ repository, such as Whombat's cloud services, takes the contracts as releases: `
 | `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` | Unit tests of every workspace package (Vitest projects) |
 | `pnpm test:server` | Server integration tests against Postgres; each test file gets a throwaway `whombat_test_<random>` database and boots the server as `pnpm dev` does |
 | `pnpm test:cli` | `schema-check` and `migrate` against a throwaway database |
-| `pnpm hermes:install` | The pinned Hermes Agent with our plugin, for the real engine (`WHOMBAT_HERMES_BIN`) |
-| `pnpm hermes:test` / `pnpm hermes:e2e` | The plugin's Python tests / `HermesProvider` against the real `hermes acp` on this machine |
-| `pnpm hermes:test --hermes latest\|pin\|<tag>` | The plugin's Python tests on another Hermes release, in a fresh environment under `$TMPDIR` (CI's daily `hermes-latest` job); the pin stays |
-| `pnpm hermes:pod-e2e --env <hermes environment>` | The person's pod with the real Hermes, a stub model and the real managed sandbox: checks what the pod promises, measures a turn's start and prints a JSON report (`pnpm hermes:test --hermes pin --keep` makes the environment) |
-| `pnpm assistant-settings:gen` | Write the assistant's `whombat:settings` skill into the Hermes plugin from the settings map; run it after changing that map (`pnpm check` fails while they differ) |
+| `pnpm assistant-settings:gen` | Update the assistant's settings skill from the settings map |
 | `pnpm whombat <command>` | The runtime bundle's CLI from the checkout: `schema-check`, `migrate`, `version` |
 | `pnpm bundle:runtime` | The appliance's runtime bundle into `dist/` (`--arch`, `--version`, `--verify-reproducible`) |
 | `pnpm contracts:release` | Release the contracts for other repositories: `dist-release/contracts/<version>/` (`docs/contracts/publishing.md`) |

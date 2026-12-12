@@ -34,7 +34,7 @@ verification.json              the full verification report
 database/whombat.pgdump        PostgreSQL custom format (pg_restore -d <db> whombat.pgdump)
 database/whombat.sql           the same as plain SQL (psql -f whombat.sql) — made without a server
 files/home/                    attachments (files/sha256/aa/bb/<sha256>), other runtime files
-files/hermes/                  the agent's Hermes home: what it remembers, sessions in state.db, its skills/; a
+files/hermes/                  the agent's profile home: what it remembers, sessions (digger/, state.db), its skills/; a
                                checkpoint before BK-36 has none
 files/agent/                   the agent's home (its own files and projects; not its .cache); none before NX-466
 workspaces/                    every working tree as it was, with .git (metadata relocated to work in place)
