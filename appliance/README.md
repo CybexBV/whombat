@@ -9,8 +9,12 @@ beside it (`apps/`, `packages/` and `hosts/`). Paths below start at this folder.
   VM, the installers, the recovery environment).
 - `nix/platform/`: what Whombat shares with Whombat Home, which uses these files unchanged: the host policy
   (`host.nix`: an offline Nix store, no logins) and boot with a way back (`boot.nix`: boot counting, the boot
-  assessment, the reboot after it fails, the watchdogs). They read no option of either product: each product's
-  `base.nix` and `boot.nix` pass them its names, health check and limits, and keep what is its own.
+  assessment, the reboot after it fails, the watchdogs), the machine's hardware facts (`hardware.nix`) and an
+  installer's unattended install inside a combined machine (`guest-install.nix`). They read no option of either
+  product: each product's `base.nix` and `boot.nix` pass them its names, health check and limits, and keep what is its
+  own.
+- `nix/combined/`, `nix/profiles/combined-*.nix`: Whombat and Whombat Home side by side on one machine, each in a
+  virtual machine of its own, and the installer that puts them there (`docs/runbooks/install-combined.md`).
 - `manager/`: the device manager (updates, backups, the runtime's admin socket); `helper/`: the restricted
   update helper that activates a verified release.
 - `console/`: the box's own screen and its setup; `provisioning/`, `recovery/`, `backup/`: first start, recovery and

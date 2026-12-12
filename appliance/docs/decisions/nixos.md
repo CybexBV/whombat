@@ -7031,3 +7031,115 @@ its first line, a level 50–100.
   variable), `manager/internal/chargelimit` script tests against a made-up `/sys` and firmware (the start both ways,
   a ThinkPad's ordering, msi-ec's linked pair, LG's two levels, refusals logged once and tried again, a choice made
   during a run, a link or a pipe where the choice is).
+
+## NX-536 Whombat and Whombat Home on one machine: two virtual machines on a small host (2026-12-12; John: offer one install path for Whombat, Home or both on one machine, each still installable alone; Whombat docs/platform/plan.md “Storage and installer”, PLT-01)
+
+The combined host (`nix/combined/`, `nix/profiles/combined-host.nix`, guide `docs/runbooks/install-combined.md`) is a
+small NixOS system that runs each product in a KVM virtual machine of its own and nothing of either product itself.
+It is an option beside each product's own installer, which stays the default and is unchanged.
+
+- **Why virtual machines:** each product keeps its own installation, kernel, updates, rollback, identity, release
+  channel and signing roots exactly as it has alone (PLT-01). Neither product's code learns about the other. Two
+  products on one NixOS system would share a kernel, an update path and a root, and one product's update or crash
+  could take the other with it.
+- **What the host has:** the platform's host policy and boot (`nix/platform/host.nix`, `boot.nix`: no logins, an
+  offline store, boot counting, watchdogs; its assessment is `whombat-combined assess`), QEMU, OVMF and the screens.
+  No product unit, key, database or network address (`checks.combined-config` checks this).
+- **Disk:** `combined-esp` (1 GiB), `combined-root` (32 GiB: the host and both installer ISOs), `combined-state`
+  (1 GiB: identities and shares), `combined-home` (64 GiB by default) and `combined-whombat` (the rest, at least
+  Whombat's own minimum, 110 GiB).
+- **Not done:** no Bluetooth, audio, camera or graphics chip in either guest, no Wi-Fi, no disk encryption beyond each
+  product's own (as a self-installed Whombat: plaintext), and the host updates only by installing it again
+  (NX-542).
+
+## NX-537 Each product installs itself, from its own installer, only onto the disk the host made for it (2026-12-12; NX-536)
+
+While a guest's volume is blank, the host boots that product's installer ISO in the guest with `-no-reboot` and a
+request in fw_cfg (`opt/org.whombat/install`: `{"v":1,"product":…,"serial":"wbc-<guest>"}`).
+`nix/platform/guest-install.nix`, shared and vendored by Whombat Home, installs only when the request names its own
+product, the virtio disk with that serial is a whole disk, and the disk is blank (no partition, no signature, zeros in
+its first and last MiB). It runs the product's own install command (`whombat-install --yes-erase-disk --disk`) and
+switches off; the host checks the volume now holds the product's partition labels and starts it from its disk.
+
+- **Why fw_cfg:** only a hypervisor sets it, so the unit never starts on real hardware, and a USB stick plugged into a
+  standalone machine can't trigger an unattended install. The installer's interactive path is unchanged.
+- **Why blank only:** a disk that ever held anything is never erased unasked. A volume that holds something else
+  leaves its guest off (NX-541) until a person reinstalls it (NX-542).
+- **ISOs are checked by kind, not trusted:** the combined installer takes an ISO for a guest only with that product's
+  volume label (`WHOMBAT-INSTALLER`, `WHOMBAT-HOME-INSTALL`) and a UEFI loader. What the installer installs is the
+  product's own, checked by the product's own keys when it updates. The factory installer has no guest install.
+
+## NX-538 The host never reads what a guest wrote (2026-12-12; NX-536)
+
+A guest's volume is found by its partition name in the host disk's own table (the kernel's `PARTNAME`), never by
+probing it. The udev rule `55-whombat-combined.rules` gives each volume to its guest's user (0600), stops the
+persistent-storage rules (`UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG`) and marks it not ready for systemd, so nothing
+on the host probes, mounts or assembles it; LVM and software RAID are off on the host. The only read of a volume, its
+state (installed, blank, foreign), runs as the guest's own user without privileges (`setpriv`). Each guest's QEMU runs
+as its own user (uids 950, 951) with a device allow-list, no capabilities and its own run folder.
+
+## NX-539 The guests are two machines on the local network; the host has no address (2026-12-12; NX-536)
+
+Each guest gets a macvtap in bridge mode on the wired card, with a locally administered address made once and kept in
+`combined-state`. The guests take their addresses by DHCP, reach the network and each other; the host's card has no
+address (networkd: no DHCP, no link-local, no router advertisements), so nothing reaches the host, and macvtap keeps
+the guests from reaching it even if it had one. Wi-Fi can't carry two machines' addresses on one station: a machine
+needs a wired card (`appliance-platform-hardware check --wired-nic`).
+
+## NX-540 Each guest's share: Whombat Home's is fixed and weighs more, Whombat takes the rest (2026-12-12; NX-536; Whombat docs/platform/plan.md: Home control under assistant load)
+
+Whombat Home gets 2 processor threads and 4 GiB, CPU and IO weight 400; Whombat all threads, the memory that is left
+(after the host's 1 GiB and 512 MiB of QEMU overhead per guest) and weight 100. Each guest has its own slice with
+`MemoryMax` (its memory and overhead) and `MemoryLow` (its memory). The shares are decided by the installer for that
+machine and kept in `combined-state` (`budget.json`), so a guest's memory doesn't change under it; `--keep-guests`
+decides them again (after a memory upgrade). A machine that can't give each its minimum (Whombat 4 GiB, Home 4 GiB,
+4 threads, about 11 GiB of memory in all) is refused by the installer.
+
+## NX-541 Restarts, hangs and failures stay with their guest (2026-12-12; NX-536)
+
+- **Inside a guest:** its reboot is QEMU's reset (the same process); its own i6300esb with `-action watchdog=reset`
+  resets a hung guest only; its boot counting and rollback are its product's own.
+- **The guest's QEMU:** `Restart=on-failure` with a growing delay (10 s to 5 minutes). A guest switched off from inside
+  stays off until the next start of the machine.
+- **A volume that holds something else**, a missing or wrong installer ISO: the guest stays off. Its run exits 78,
+  which is never restarted (`RestartPreventExitStatus`), and the status console says it needs attention. The host's
+  boot assessment counts that as a known reason, not a failed boot.
+- **Stopping:** the guest agent's `guest-shutdown` first (both products allow it), the ACPI power button second (a
+  short press only wakes Whombat's screen), QEMU's `quit` after 120 s.
+
+## NX-542 The combined installer erases no product's data unasked (2026-12-12; NX-536)
+
+`whombat-combined-install` (`nix/profiles/combined-installer-base.nix`, ISO `installer-iso-combined`, label
+`WHOMBAT-COMBINED`) checks the machine first (UEFI, KVM, a wired card, threads, memory, each guest's share) and the
+disk with the Whombat installer's own check (not the installer stick, not in use, internal, big enough).
+
+- **Fresh install** (`--yes-erase-disk`) refuses a disk with a Whombat or a Whombat Home on it, another disk with a
+  combined installation, and a disk that already has one (unless `--erase-guests`).
+- **The host again** (`--keep-guests`) writes the host's two partitions only: the guests' volumes, identities and data
+  stay. This is how the host updates: it has no update service of its own, so it never needs a signing root of its
+  own.
+- **One product again** (`--keep-guests --reset-guest <guest>`) blanks that volume only; its installer installs it at
+  the next start.
+- **Whombat Home's ISO** is given at build time (`lib.combinedInstaller { homeIso }`) or install time (`--home-iso`,
+  `auto` for a second stick): the public flake builds without anything from Whombat Home.
+
+## NX-543 Each guest's screen on a console of its own (2026-12-12; NX-536)
+
+Each guest's display is a SPICE socket in a set-group-id folder only the screen's user reaches; `cage` with
+`remote-viewer --kiosk` shows it on tty1 (Whombat) and tty2 (Whombat Home), drawn in software (`WLR_RENDERER=pixman`):
+the host needs no graphics driver. tty3 shows both guests' state. There is no login prompt on the host.
+
+## NX-544 Hardware facts are one shared tool (2026-12-12; PLT-02)
+
+`nix/platform/hardware.nix` (`appliance-platform-hardware facts|check`) reports the firmware, processors, memory, KVM,
+IOMMU, TPM, network cards and disks as JSON and checks a list of needs. The combined installer and host use it;
+Whombat Home can vendor it unchanged with `guest-install.nix`.
+
+## NX-545 The combined host is tested end to end with stand-ins for both products (2026-12-12; NX-536)
+
+`vm-tests/combined-install.nix` runs the combined installer, the host and a DHCP network, with stand-ins that have each
+product's installer label, partition labels, the platform's boot and the shared guest install
+(`vm-tests/combined/standin.nix`). It covers the installer's refusals, both self-installs, identities, the host never
+reading a volume, shares, Home's speed while Whombat is busy, the network, USB to Home, restarts, a hang, a switch-off,
+screens, a clean shutdown, a host reinstall that keeps Whombat and reinstalls Home, and a foreign volume. The stand-ins
+keep the test independent of both products' builds; each product's own install is covered by its own tests.
