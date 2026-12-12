@@ -157,6 +157,9 @@ describe('reach and Link', () => {
       path: '/settings',
     });
     expect(m.manager.pushes.slice(sent)).toEqual([expect.objectContaining({ kind: 'security' })]);
+    // Anything else would only be refused by control: the box doesn't ask.
+    await m.runtime.controlPush.forAccounts([mara.account?.id as string], 'generic', 'test-ended');
+    expect(m.manager.pushes.slice(sent)).toHaveLength(1);
     expect(await op('remoteHelp.get')).toMatchObject({ type: 'result', output: { available: false } });
     // Policies follow: phone notifications and website feedback need Link.
     expect(await op('appliance.status')).toMatchObject({
@@ -322,6 +325,35 @@ describe('reach and Link', () => {
       expect(manager.pushUnregistered).not.toContain(row?.handle);
     } finally {
       manager.pushRegister = original;
+    }
+  });
+
+  it('a phone enrolled twice keeps its one handle until neither enrolment uses it', async () => {
+    const SHARED = { ...TOKEN, token: 'fcm-token-of-a-phone-enrolled-twice' };
+    const again = await m.enroll(IDS.mara);
+    const handleOf = async (endpointId: string) =>
+      (
+        await m.t.services.db
+          .select({ handle: applianceEndpoints.pushTokenHandle })
+          .from(applianceEndpoints)
+          .where(eq(applianceEndpoints.id, endpointId))
+      )[0]?.handle;
+    try {
+      expect(await m.runtime.pushTokens.set(maraEndpoint, SHARED)).toBe(true);
+      expect(await m.runtime.pushTokens.set(again.endpointId, SHARED)).toBe(true);
+      const shared = await handleOf(maraEndpoint);
+      // Control answers one handle for one token.
+      expect(await handleOf(again.endpointId)).toBe(shared);
+      await m.runtime.pushTokens.forget(again.endpointId);
+      expect(m.manager.pushUnregistered).not.toContain(shared);
+      expect(m.manager.pushHandles.get(shared as string)).toEqual(SHARED);
+      await m.runtime.pushTokens.clear(maraEndpoint);
+      expect(m.manager.pushUnregistered).toContain(shared);
+    } finally {
+      await m.t.services.db
+        .update(applianceEndpoints)
+        .set({ revokedAt: new Date() })
+        .where(eq(applianceEndpoints.id, again.endpointId));
     }
   });
 

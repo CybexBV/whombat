@@ -291,6 +291,11 @@ describe('Whombat Link as the place', () => {
       ),
     ).toMatchObject({ readOnly: true, deleteAt: '2027-01-08T10:00:00Z' });
     expect(linkSpaceOf(null)).toMatchObject({ readOnly: true, quotaBytes: 0 });
+    // The box's own Link ended (or turned off) before its status said so: it only reads, as control refuses new copies.
+    const on = { on: true, quotaBytes: 50_000_000_000, usedBytes: 1 };
+    expect(linkSpaceOf({ ...status(on), state: 'ended' })).toMatchObject({ readOnly: true, deleteAt: null });
+    expect(linkSpaceOf({ ...status(on), state: 'off' })).toMatchObject({ readOnly: true });
+    expect(linkSpaceOf({ ...status(on), state: 'grace' })).toMatchObject({ readOnly: false });
     // The removed copies Link keeps fill the space: new copies wait until then.
     expect(
       linkSpaceOf(

@@ -19,6 +19,7 @@
  * Whombat Link the place: its terms are the owner's to agree to. A Link copy is shown only to an app at
  * `LINK_BACKUP_MINOR` or later: an older one sees no copy (it can't read the place).
  */
+import { linkBackupUse } from '@whombat/box-link/link';
 import type { LocalLinkStatus } from '@whombat/control-contracts/local';
 import { LINK_BACKUP_TRASH_DAYS } from '@whombat/protocol';
 import {
@@ -141,16 +142,17 @@ export function placeOf(repository: string): { endpoint: string; bucket: string;
 }
 
 /**
- * A Link copy's space as the manager last heard it from control (pure): the account's quota and use, read-only once Link
- * Backup is off or ended (its copies are deleted at `deleteAt`), and until when new copies wait while the removed ones
- * Link keeps fill the space (`heldUntil`). Unknown before control said it: nothing used of none.
+ * A Link copy's space as the manager last heard it from control (pure): the account's quota and use, read-only unless
+ * the box may write there now (Link Backup on without a delete date and the box's own Link on or in grace, the rule
+ * Whombat Home follows too: `@whombat/box-link/link`), and until when new copies wait while the removed ones Link keeps
+ * fill the space (`heldUntil`). Unknown before control said it: nothing used of none.
  */
 export function linkSpaceOf(link: LocalLinkStatus | null | undefined): BackupOffsiteLinkSpace {
   const b = link?.backup;
   return {
     quotaBytes: b?.quotaBytes ?? 0,
     usedBytes: b?.usedBytes ?? 0,
-    readOnly: !b?.on || !!b.deleteAt,
+    readOnly: !link || linkBackupUse(link.state, b) !== 'write',
     deleteAt: b?.deleteAt ?? null,
     heldUntil: b?.heldUntil ?? null,
   };

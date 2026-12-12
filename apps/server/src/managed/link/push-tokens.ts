@@ -4,12 +4,17 @@
  * keeps it on the device's endpoint and, while Link runs (starting, on, grace), registers it at control through the
  * manager, which answers a handle bound to this box. Pushes then go to that handle (`push.ts`). A token given while Link
  * is off waits and is registered once Link runs. Clearing the token, or removing the device, unregisters the handle
- * while control knows the box. Handles a phone registered through its Whombat account (`push.handles.set`) keep working.
+ * while control knows the box, unless another device here still uses it (two accounts in one app on one phone share the
+ * token, and control answers one handle for it). Handles a phone registered through its Whombat account
+ * (`push.handles.set`) keep working. When Link allows each step, and what a late answer from control means, are the
+ * rules Whombat Home follows too (`@whombat/box-link`).
  *
  * The token is the phone's secret: never logged, never in an event.
  */
+import { controlKnowsBox, linkActive } from '@whombat/box-link/link';
+import { samePushToken, settlePushHandle } from '@whombat/box-link/push';
 import type { NativePushToken } from '@whombat/protocol';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { applianceEndpoints } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { ManagerCallError, type ManagerPort } from '../ports';
@@ -30,17 +35,17 @@ export class PushTokens {
       .select({ token: applianceEndpoints.pushToken, handle: applianceEndpoints.pushTokenHandle })
       .from(applianceEndpoints)
       .where(eq(applianceEndpoints.id, endpointId));
-    const same = row?.token && sameToken(row.token, token);
+    const same = row?.token && samePushToken(row.token, token);
     if (same && row?.handle) return true;
-    // A new token replaces the old one; its handle goes at control.
-    if (row?.handle && !same) await this.unregister(row.handle);
     await this.services.pipeline.transactAccount(async (tx) => {
       await tx
         .update(applianceEndpoints)
         .set({ pushToken: token, pushTokenHandle: null })
         .where(eq(applianceEndpoints.id, endpointId));
     });
-    if (!this.link.active()) return false;
+    // A new token replaces the old one; its handle goes at control.
+    if (row?.handle && !same) await this.unregister(row.handle, endpointId);
+    if (!linkActive(this.link.state)) return false;
     return this.register(endpointId, token);
   }
 
@@ -56,13 +61,14 @@ export class PushTokens {
       .from(applianceEndpoints)
       .where(eq(applianceEndpoints.id, endpointId));
     if (!row || (!row.handle && !row.token)) return;
-    if (row.handle) await this.unregister(row.handle);
+    // Forgotten here first, so the device is never pushed through a handle it gave up.
     await this.services.pipeline.transactAccount(async (tx) => {
       await tx
         .update(applianceEndpoints)
         .set({ pushToken: null, pushTokenHandle: null })
         .where(eq(applianceEndpoints.id, endpointId));
     });
+    if (row.handle) await this.unregister(row.handle, endpointId);
   }
 
   /**
@@ -77,14 +83,14 @@ export class PushTokens {
   }
 
   private async syncOnce(): Promise<void> {
-    if (this.link.known()) {
+    if (controlKnowsBox(this.link.state)) {
       const removed = await this.services.db
         .select({ id: applianceEndpoints.id })
         .from(applianceEndpoints)
         .where(and(isNotNull(applianceEndpoints.revokedAt), isNotNull(applianceEndpoints.pushTokenHandle)));
       for (const { id } of removed) await this.forget(id);
     }
-    if (!this.link.active()) return;
+    if (!linkActive(this.link.state)) return;
     const waiting = await this.services.db
       .select({ id: applianceEndpoints.id, token: applianceEndpoints.pushToken })
       .from(applianceEndpoints)
@@ -116,33 +122,46 @@ export class PushTokens {
       return false;
     }
     // The token is compared in the same transaction that writes the handle: a late answer for a token the phone
-    // replaced meanwhile must not overwrite the newer token's handle.
-    const kept = await this.services.pipeline.transactAccount(async (tx) => {
+    // replaced meanwhile must not overwrite the newer token's handle, and one for a removed device is nobody's.
+    const settled = await this.services.pipeline.transactAccount(async (tx) => {
       const [row] = await tx
         .select({ token: applianceEndpoints.pushToken, handle: applianceEndpoints.pushTokenHandle })
         .from(applianceEndpoints)
         .where(and(eq(applianceEndpoints.id, endpointId), isNull(applianceEndpoints.revokedAt)))
         .for('update');
-      if (!row?.token || !sameToken(row.token, token)) return { kind: 'stale' as const, held: null };
-      // The same token registered twice at once (a sweep and a `push.token.set`): the first handle stays.
-      if (row.handle) return { kind: 'held' as const, held: row.handle };
-      await tx
-        .update(applianceEndpoints)
-        .set({ pushTokenHandle: handle })
-        .where(eq(applianceEndpoints.id, endpointId));
-      return { kind: 'stored' as const, held: handle };
+      const settlement = settlePushHandle(row ?? null, token, handle);
+      if (settlement.kind === 'store')
+        await tx
+          .update(applianceEndpoints)
+          .set({ pushTokenHandle: handle })
+          .where(eq(applianceEndpoints.id, endpointId));
+      return settlement;
     });
-    if (kept.kind === 'stored') return true;
-    // Removed, given another token meanwhile, or already registered: this handle is nobody's. Control answers the
-    // same handle for the same token, so a second registration of it may have got the very handle the row keeps:
-    // that one stays.
-    if (handle !== kept.held) await this.unregister(handle);
-    return kept.kind === 'held';
+    // The same token registered twice at once (a sweep and a `push.token.set`) keeps its first handle; a handle for a
+    // device removed or given another token meanwhile goes at control.
+    if (settled.unregister) await this.unregister(settled.unregister, endpointId);
+    return settled.kind !== 'stale';
   }
 
-  private async unregister(handle: string): Promise<void> {
+  /**
+   * Control forgets `handle` (`push.unregister`) while it knows the box, unless a device here other than `endpointId`
+   * still uses it: the same token on one phone answers one handle, whichever of its accounts gave it.
+   */
+  private async unregister(handle: string, endpointId: string): Promise<void> {
     const unregister = this.manager.pushUnregister?.bind(this.manager);
-    if (!unregister || !this.link.known()) return;
+    if (!unregister || !controlKnowsBox(this.link.state)) return;
+    const [used] = await this.services.db
+      .select({ id: applianceEndpoints.id })
+      .from(applianceEndpoints)
+      .where(
+        and(
+          ne(applianceEndpoints.id, endpointId),
+          isNull(applianceEndpoints.revokedAt),
+          or(eq(applianceEndpoints.pushTokenHandle, handle), eq(applianceEndpoints.pushHandle, handle)),
+        ),
+      )
+      .limit(1);
+    if (used) return;
     try {
       await unregister({ handle });
     } catch (err) {
@@ -150,15 +169,4 @@ export class PushTokens {
       this.services.log.info({ err: String(err).slice(0, 200) }, 'push: a handle wasn’t unregistered');
     }
   }
-}
-
-function sameToken(a: NativePushToken, b: NativePushToken): boolean {
-  if (a.platform !== b.platform || a.token !== b.token || a.appId !== b.appId) return false;
-  if (!a.webPush && !b.webPush) return true;
-  if (!a.webPush || !b.webPush) return false;
-  return (
-    a.webPush.p256dh === b.webPush.p256dh &&
-    a.webPush.auth === b.webPush.auth &&
-    a.webPush.expirationTime === b.webPush.expirationTime
-  );
 }

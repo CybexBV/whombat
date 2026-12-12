@@ -15,6 +15,8 @@
  * A manager without the Link routes (404, or a stand-in without them) is one from before Link: a box control
  * registered before Link then runs as it did, Link `on`; any other box has none. Nothing here reads the edition.
  */
+
+import { controlKnowsBox, linkActive } from '@whombat/box-link/link';
 import {
   type ConsoleLink,
   type ConsoleReach,
@@ -43,10 +45,11 @@ export interface LinkView {
   assumed: boolean;
 }
 
-/** Link features run (relay tickets, the own address, remote help, shares, push tokens): starting, on, grace. */
-export function linkActive(state: LinkState): boolean {
-  return state === 'starting' || state === 'on' || state === 'grace';
-}
+/**
+ * Link features run (relay tickets, the own address, remote help, shares, push tokens): starting, on, grace. The same
+ * rule as Whombat Home's, with the others that say what each Link state allows (`@whombat/box-link/link`).
+ */
+export { linkActive };
 
 export interface LinkServiceOptions {
   services: Services;
@@ -207,12 +210,12 @@ export class LinkService {
 
   /** Link features may run: starting, on or grace. */
   active(): boolean {
-    return this.#view.enabled && linkActive(this.#view.link.state);
+    return linkActive(this.state);
   }
 
   /** Control knows the box (any state but off): claim and revocation reports, push.send, forgetting a token. */
   known(): boolean {
-    return this.#view.enabled && this.#view.link.state !== 'off';
+    return controlKnowsBox(this.state);
   }
 
   onChange(listener: LinkListener): () => void {
