@@ -224,6 +224,71 @@ describe('a project at work', () => {
     expect(card.thread).toMatchObject({ title: 'Review - Rooms page', model: 'Opus 5.5', maker: 'claude' });
   });
 
+  it('folds to the task at work, with the worker’s list, its helpers and what comes next', () => {
+    const card = projectCard(
+      project({
+        phase: 'review',
+        tasks: [
+          { text: 'Read the rooms page', state: 'done' },
+          { text: 'Check an empty room', state: 'now' },
+          { text: 'Write the review', state: 'next' },
+        ],
+        helpers: [
+          { title: 'Check the Dutch words', kind: 'subagent', state: 'working', since: at(4) },
+          { title: 'Old helper', kind: 'shell', state: 'done', since: at(30) },
+        ],
+        next: { n: 4, title: 'Scenes' },
+        planId: 'pln_1' as never,
+      }),
+      NOW,
+    );
+    expect(card.headline).toBe('Check an empty room');
+    expect(card.sub).toContain('Step 3 of 11');
+    expect(card.sub).toContain('1');
+    expect(card.tasks?.map((t) => t.state)).toEqual(['done', 'now', 'next']);
+    expect(card.helpers).toEqual([{ title: 'Check the Dutch words', kind: 'subagent', time: '4m' }]);
+    expect(card.checks).toBeNull();
+    expect(card.after).toBeTruthy();
+    expect(card.next).toContain('Scenes');
+    expect(card.planId).toBe('pln_1');
+    // A list with every task done says nothing of now: the step's activity instead.
+    const old = projectCard(project({ tasks: [{ text: 'Read the rooms page', state: 'done' }] }), NOW);
+    expect(old).toMatchObject({ tasks: null, headline: 'Reviewer: Running the tests' });
+  });
+
+  it('folds to GitHub’s checks while the step waits for them, and to why it waits for the person', () => {
+    const checks = projectCard(
+      project({
+        live: false,
+        phase: 'checks',
+        checks: [
+          { name: 'e2e', state: 'running' },
+          { name: 'unit', state: 'passed' },
+        ],
+      }),
+      NOW,
+      'nl',
+    );
+    expect(checks.checks?.map((c) => [c.name, c.state])).toEqual([
+      ['e2e', 'running'],
+      ['unit', 'passed'],
+    ]);
+    expect(checks.sub).toContain('1 van 2');
+    const waiting = projectCard(
+      project({ state: 'paused', needsYou: true, live: false, waiting: 'It didn’t pass review.' }),
+      NOW,
+      null,
+      'Dusty',
+    );
+    expect(waiting).toMatchObject({
+      tone: 'warn',
+      headline: 'It didn’t pass review.',
+      tasks: null,
+      after: null,
+    });
+    expect(waiting.sub).toContain('Dusty');
+  });
+
   it('runs no clock and glows no dot while nobody works on the step (its repository, the limit, Beta)', () => {
     const waiting = project({ live: false, label: 'Waiting for repo', activity: null, activityAt: null });
     expect(projectCard(waiting, NOW)).toMatchObject({ tone: 'calm', since: null });
