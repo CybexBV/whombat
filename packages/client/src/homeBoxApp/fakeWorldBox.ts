@@ -281,6 +281,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       ? { on: true, state: 'connected' as const, since: home.since, host: FAKE_WORLD_HOME_HOST }
       : { on: false, state: 'off' as const, since: null };
   /** The owner's update channel (2.2, `updates.channel.set`), while this page lives: a Home box starts on Production. */
+  let internetUpdates = false;
   let channel: 'stable' | 'beta' = 'stable';
   const made = createFakeHomeBox({
     world: 'paired',
@@ -935,6 +936,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         // Everyone's phone messages say whether they can go out.
         live(() => true, { kind: 'changed', what: ['notify'] });
         return { ok: true, output: ownLink() };
+      case 'updates.internet':
+      case 'updates.internet.set':
+        if (call === 'updates.internet.set') {
+          internetUpdates = input.on === true;
+          live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['settings'] });
+        }
+        return { ok: true, output: { on: internetUpdates, available: true } };
       case 'updates.channel.set': {
         channel = input.channel === 'beta' ? 'beta' : 'stable';
         const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'settings', input: {} });

@@ -94,8 +94,10 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
   itself and gets its own address, so phones and browsers reach it from anywhere. It counts as one of the boxes on the
   owner's Whombat Link subscription (€4 a month covers up to 3 boxes, €1.50 a month for each one more). A Home box gets
-  its updates, clock sync, and optional nightly Link Backups while its own Link is on; with Link off, its Settings say
-  “Turn on its own Link to get updates.”
+  its updates, clock sync and optional nightly Link Backups while its own Link is on.
+- To get signed updates at home without Link, open the Home box’s Settings and turn on **Updates without Link**.
+  Only the owner sees it, on Home API 2.10 or later with a download site configured. It starts off. Turning it on
+  leaves remote access off. A linked Whombat can also carry updates. Check the clock if an offline box refuses a release.
 - The phone's Whombat Home widget (Android; on iPhone once the app's shared storage is switched on): the person's
   favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
   A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);

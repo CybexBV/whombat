@@ -375,7 +375,6 @@ decision gets a row in the section it belongs to.
 | HOM-108 | Dusty reads and drafts Home rules and scenes via `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`; a `homebox_draft` card saves only on the person's yes. (`home.md`) |
 | HOM-112 | The Home box answers the letters on its app port too, `ws://<address>:4792/letters`, so a phone claims it without a Whombat. (`home.md`) |
 | HOM-113 | The own Link's account code reaches the owner in `ownLink.pending` and on the Home box's screen. (`home.md`) |
-| HOM-114 | A Home box takes updates and the time itself only while its own Link is on, before any Whombat. (`home.md`) |
 | HOM-115 | The Home box orders and renews its own address's certificate by ACME TLS-ALPN-01, and names the address only once it serves it. (`home.md`) |
 | HOM-116 | The phone claims a Home box straight on Wi-Fi (“This phone”, its first choice), naming no Whombat, then offers its own Link. (`home.md`) |
 | HOM-117 | The phone opens a Home box on Home-only pages with or without a Whombat; “Add a Whombat Home” first, and “Turn on its own Link to get updates.” (`home.md`) |
@@ -423,6 +422,9 @@ decision gets a row in the section it belongs to.
 | HOM-162…HOM-166 | A Home box runs Whombat's own remote help service as a prod image, reached only through its own Link; box-manager serves its tickets and the owner's passkey confirms. (`home.md`) |
 | HOM-201…HOM-224 | How a Home box's core and drivers keep and restore 2.8's devices, health, pushes, modes, favourites, energy, voice, colour and Zigbee, Matter and Hue state. (`home.md`) |
 | HOM-225…HOM-233 | A Home box learns devices itself: one connector contract, descriptions first, sandboxed AI-written Python second, the owner's own AI, Ask me, an opt-in catalog. (`home.md`) |
+| HOM-234…HOM-237 | Home pauses after a restore, checks fallback compatibility and shares push delivery and Victron readings with Whombat. (`home.md`) |
+| HOM-238 | Owners may allow signed Home downloads without Link. Direct time sync needs Link. (`home.md`) |
+| HOM-239 | A Home owner can list backups and check a recovery code in the app’s encrypted session. (`home.md`) |
 
 ## Conversations and behaviour
 

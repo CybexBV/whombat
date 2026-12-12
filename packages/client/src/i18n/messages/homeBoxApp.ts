@@ -310,7 +310,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
           'That isn’t an address on your home network. Type the numbers the Home box’s screen shows.',
         useAddress: 'Use this address',
         note: 'The letters go straight from this phone to the Home box.',
-        getUpdates: 'Turn on its own Link to get updates.',
+        getUpdates: 'With Link on, Home also checks for updates.',
         pendingTitle: 'Add it to your Whombat account',
         pendingLine:
           'Its own Link starts once you add the Home box to your account. Its screen shows this code too.',
@@ -656,7 +656,7 @@ export const HOME_BOX_APP_WORDS = treeCatalogs(
           'Dat is geen adres op je thuisnetwerk. Typ de cijfers die het scherm van de Home-box toont.',
         useAddress: 'Dit adres gebruiken',
         note: 'De letters gaan rechtstreeks van deze telefoon naar de Home-box.',
-        getUpdates: 'Zet zijn eigen Link aan om updates te krijgen.',
+        getUpdates: 'Als Link aanstaat, kijkt Thuis ook of er updates zijn.',
         pendingTitle: 'Voeg hem toe aan je Whombat-account',
         pendingLine:
           'Zijn eigen Link start zodra je de Home-box aan je account toevoegt. Zijn scherm toont deze code ook.',

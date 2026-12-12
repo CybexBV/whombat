@@ -14,6 +14,7 @@ import {
   homeBoxChannelChoice,
   homeBoxSettingsRows,
   homeBoxWords,
+  homeMaintenanceSpoken,
   homeRulesSpoken,
   homeUpdateChannelSpoken,
 } from '@whombat/client/home-box';
@@ -30,7 +31,11 @@ import {
   homeRoleView,
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
-import { useHomePlace, useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
+import {
+  useHomeInternetUpdates,
+  useHomePlace,
+  useHomeUpdatesChannelSet,
+} from '@whombat/client/home-box-app/react';
 import { accountPageWords } from '@whombat/client/managed';
 import { House } from 'lucide-react';
 import { useId, useMemo } from 'react';
@@ -140,6 +145,9 @@ function Settings({ here }: { here: HomeBoxHere }) {
                     <dd className={hb.rowText}>{rows.updates}</dd>
                   </div>
                 )}
+                {powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
+                  <InternetUpdatesRow here={here} />
+                ) : null}
                 {/* The recovery code and restoring a backup are the owner's. */}
                 {powers.decide ? (
                   <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
@@ -219,8 +227,7 @@ function HomeRemoteHelp({ here }: { here: HomeBoxHere }) {
 /**
  * The owner's switch for the Home box's own Link: on, the Home box connects to Whombat's relay itself and gets its own
  * address, where the person's apps and their Whombats elsewhere reach it. While the Link waits to be added to the
- * owner's Whombat account, its code shows under it with a way to the account's Link page, which adds it there; a Home
- * box no Whombat of theirs carries gets its updates only through its own Link, so the row says so while it's off.
+ * owner's Whombat account, its code shows under it with a way to the account's Link page, which adds it there.
  */
 function OwnLinkRows({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
@@ -345,6 +352,34 @@ function UpdatesChannelRow({
           );
         }}
         options={choice.options}
+      />
+    </div>
+  );
+}
+
+function InternetUpdatesRow({ here }: { here: HomeBoxHere }) {
+  const label = useId();
+  const b = useLocaleWords(homeBoxWords).box;
+  const { read, set } = useHomeInternetUpdates(here.app, true);
+  if (!read.data?.available && !read.isError) return null;
+  return (
+    <div className={cx(hb.row, hb.switchRow)} data-home-box-row="internet-updates">
+      <dt id={label} className={hb.rowLabel}>
+        {b.internetUpdates}
+      </dt>
+      <dd className={hb.rowText} aria-live="polite">
+        {b.internetNote}
+        {set.isError || read.isError ? (
+          <small role="alert" className={hb.problem}>
+            {b.channelFailed}
+          </small>
+        ) : null}
+      </dd>
+      <Toggle
+        checked={read.data?.on ?? false}
+        disabled={!read.data?.available || set.isPending || read.isFetching}
+        aria-labelledby={label}
+        onCheckedChange={(on) => set.mutate({ on })}
       />
     </div>
   );

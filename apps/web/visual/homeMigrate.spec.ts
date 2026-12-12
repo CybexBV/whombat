@@ -1114,6 +1114,24 @@ for (const theme of THEMES) {
     ]);
   });
 
+  test(`Home updates without Link (${theme})`, async ({ page }, info) => {
+    await openMigrate(page, `/homebox/${BOX}/settings`, theme, 'shadow');
+    const row = page.locator('[data-home-box-row="internet-updates"]');
+    const toggle = row.getByRole('switch');
+    const link = page.locator('[data-home-own-link]');
+    await expect(toggle).not.toBeChecked();
+    const previous = String(await link.isChecked());
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(link).toHaveAttribute('aria-checked', previous);
+    await settle(page);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`updates-${theme}.png`) });
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+  });
+
   test(`Settings' Home Assistant and Migrate rows (${theme})`, async ({ page, context }) => {
     const mock = await context.newPage();
     await openMock(mock, 'settings', theme);

@@ -201,7 +201,11 @@ and devices, News and weather where it answers them, Help and about). Whombat Ho
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
 Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,
-updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`). While the
+updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`).
+Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
+On 2.10 an owner can allow signed downloads from Home’s configured HTTPS site in Settings → Updates without Link.
+Both apps use `useHomeInternetUpdates`. With Link off the option permits downloads only. Link has its own switch
+and includes updates. The choice starts off, stays on the box and never travels in a backup. While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;

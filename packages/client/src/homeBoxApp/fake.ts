@@ -211,6 +211,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   let ownLinkPending: { code: string; url: string; expiresAt: string } | null = null;
   const ownLinkNow = () => (ownLink.on && ownLinkPending ? { ...ownLink, pending: ownLinkPending } : ownLink);
   /** The owner's update channel (2.2, `updates.channel.set`): a Home box starts on Production. */
+  let internetUpdates = false;
   let channel: 'stable' | 'beta' = 'stable';
   const exampleConnection = CALL_EXAMPLES.homeAssistant.output.connection;
   let seq = 0;
@@ -306,8 +307,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       emit(message as unknown as HomeLiveMessage);
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
-  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify')[]) =>
-    emit({ kind: 'changed', what });
+  const changed = (
+    ...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify' | 'settings')[]
+  ) => emit({ kind: 'changed', what });
   // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
   const notify = createFakeHomeNotify({
     link: () => ownLink.on,
@@ -588,6 +590,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         changed('remote_help', 'notify');
         return ownLinkNow();
       }
+      case 'updates.internet':
+      case 'updates.internet.set':
+        ownerOnly();
+        if (call === 'updates.internet.set') {
+          internetUpdates = input.on === true;
+          changed('settings');
+        }
+        return { on: internetUpdates, available: true };
       case 'updates.channel.set': {
         ownerOnly();
         channel = input.channel === 'beta' ? 'beta' : 'stable';

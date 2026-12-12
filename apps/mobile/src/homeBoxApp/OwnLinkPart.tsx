@@ -3,8 +3,7 @@
  * box connects to Whombat's relay itself and gets its own address, where the person's apps and their Whombats elsewhere
  * reach it. The phone keeps what the Home box says of it, so it opens the next session straight there when it isn't
  * home and no Whombat carries one. While the Link waits to be added to the owner's Whombat account, the code for that
- * shows here, with “Add to my account” where the phone may sign up for Link (elsewhere, where to enter it); a Home box no
- * Whombat carries gets its updates only through its own Link, so the part says so while it's off. Right after a claim
+ * shows here, with “Add to my account” where the phone may sign up for Link (elsewhere, where to enter it). Right after a claim
  * the owner is offered the same Link once, with the same code after it (`OwnLinkOffer`).
  */
 import {

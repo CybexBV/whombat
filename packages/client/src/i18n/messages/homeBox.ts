@@ -364,6 +364,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       updateWentBack: 'The last update didn’t work, so the Home box went back to the one before.',
       updatesFromStable: 'Production updates.',
       updatesFromBeta: 'Beta updates.',
+      internetUpdates: 'Updates without Link',
+      internetNote:
+        'When Link is off, let Home connect to the Whombat download site for signed updates. Remote access stays off.',
       channelLabel: 'Update channel',
       channelStable: 'Production',
       channelBeta: 'Beta',
@@ -922,6 +925,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       updateWentBack: 'De laatste update werkte niet, dus de Home-box ging terug naar de vorige.',
       updatesFromStable: 'Updates van Productie.',
       updatesFromBeta: 'Bèta-updates.',
+      internetUpdates: 'Updates zonder Link',
+      internetNote:
+        'Als Link uitstaat, mag Thuis ondertekende updates ophalen van de downloadsite van Whombat. Toegang op afstand blijft uit.',
       channelLabel: 'Updatekanaal',
       channelStable: 'Productie',
       channelBeta: 'Bèta',

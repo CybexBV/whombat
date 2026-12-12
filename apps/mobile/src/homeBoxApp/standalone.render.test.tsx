@@ -3,7 +3,7 @@
  * address its screen shows) and joins it straight, this phone first even beside a Whombat, keeping it on the phone with
  * its home-network address; the owner is offered its own Link right after, and only the owner; the own Link's part
  * shows the code that adds the Home box to the person's account and confirms it there, terms first (or says where to
- * enter it), and says to turn the Link on for updates while nothing else brings them. With passkeys on the phone, the
+ * enter it), and explains which updates Link includes. With passkeys on the phone, the
  * person is offered their passkey right after joining (skippable), and a Home box on the Wi-Fi whose key the phone knows
  * takes the passkey instead of the letters.
  */
@@ -40,6 +40,7 @@ import type { HomeBoxHere } from './here';
 import type { HomeJoinDeps } from './joinDeps';
 import { OwnLinkOffer, OwnLinkPart } from './OwnLinkPart';
 import { memoryHomeIdentityStore } from './stores';
+import { UpdatesPart } from './UpdatesPart';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 // The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
@@ -63,6 +64,7 @@ vi.mock('../managed/ui', async () => {
   const { createElement } = await import('react');
   const { Text, TextInput } = await import('react-native');
   return {
+    Card: ({ children }: { children: ReactNode }) => children,
     ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
     Field: ({
       label,
@@ -465,7 +467,21 @@ describe('the own Link’s account code', () => {
     await screen.unmount();
   });
 
-  it('says to turn the Link on for updates while it’s off', async () => {
+  it('lets the owner allow internet updates on the phone with Link off', async () => {
+    const here = hereWithLink({ on: false, state: 'off', since: null });
+    const screen = await renderOnPhone(<UpdatesPart here={here} />);
+    await screen.settle();
+    const toggle = () =>
+      screen.all('Switch').find((node) => node.props.testID === 'homebox-internet-updates');
+    expect(toggle()?.props.value).toBe(false);
+    await act(async () => toggle()?.props.onValueChange(true));
+    await screen.settle();
+    expect(toggle()?.props.value).toBe(true);
+    expect(await here.app.call('ownLink', {})).toMatchObject({ on: false });
+    await screen.unmount();
+  });
+
+  it('explains that Link includes updates', async () => {
     const off = { on: false, state: 'off', since: null };
     const alone = await renderOnPhone(<OwnLinkPart here={hereWithLink(off)} offerLink />);
     await alone.settle();

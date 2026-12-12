@@ -44,14 +44,13 @@ export interface OwnLinkAccountView {
   pending: { code: string; until: string } | null;
   /** “Add to my account” is offered: there is a code, an account to add it to, and the phone may sign up for Link. */
   canAdd: boolean;
-  /** Nothing brings the Home box its updates: its own Link is off and none of the person's Whombats carries it. */
+  /** Mention updates when Link is off and none of the person's Whombats carries it. */
   getUpdates: string | null;
 }
 
 /**
  * What the own Link's part says about the person's account. The code shows while the Home box waits for it; adding it
- * is offered only with an account and where the phone may sell Link (never on the iPhone). A Home box with no Whombat
- * carrying it gets its updates only through its own Link, so the part says to turn that on while it's off.
+ * is offered only with an account and where the phone may sell Link (never on the iPhone).
  */
 export function ownLinkAccountView(
   read: OwnLinkRead | undefined,

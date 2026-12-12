@@ -159,6 +159,12 @@ export function useHomeInviteChanges(api: HomeAppApi | null) {
   };
 }
 
+export function useHomeInternetUpdates(api: HomeAppApi | null, enabled: boolean) {
+  const read = useHomeRead(api, 'updates.internet', {}, enabled);
+  const set = useHomeChange(enabled ? api : null, 'updates.internet.set', ['updates.internet']);
+  return { read, set };
+}
+
 /** Turning the Home box's own Link on or off (the owner's). */
 export function useHomeOwnLinkSet(api: HomeAppApi | null) {
   return useHomeChange(api, 'ownLink.set', ['ownLink']);

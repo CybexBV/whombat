@@ -1,0 +1,2 @@
+- In Whombat Home’s Settings, turn on Updates without Link to get signed updates while keeping remote access off.
+- An older app can’t delete a Home device it can’t show.
