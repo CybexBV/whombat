@@ -8,14 +8,18 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   checkPushResult,
+  narrowPushRequest,
   type PushDraft,
+  type PushTokenLike,
   previewBody,
   previewLine,
   previewTitle,
   pushHash,
   pushPreview,
   pushRequests,
+  samePushToken,
   sendPushRequests,
+  settlePushHandle,
 } from './push';
 
 const KEY = new Uint8Array(32).fill(7);
@@ -353,5 +357,108 @@ describe('sendPushRequests', () => {
       failed: 1,
     });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('narrowPushRequest', () => {
+  const preview = { title: 'Dusty', body: 'The secret' };
+  const [withPreview] = pushRequests(KEY, draft({ preview, urgent: true }), [
+    { handles: [handle(1), handle(2), handle(3)] },
+  ]);
+  const request = withPreview as PushRequest;
+
+  it('keeps the request as it is while everyone still takes it', () => {
+    expect(narrowPushRequest(request, [{ handles: [handle(3), handle(2), handle(1), handle(9)] }])).toBe(
+      request,
+    );
+  });
+
+  it('drops devices removed or revoked meanwhile, and never adds one', () => {
+    const narrowed = narrowPushRequest(request, [{ handles: [handle(2), handle(9)] }]);
+    expect(narrowed).toEqual({ ...request, handles: [handle(2)] });
+    expect(PushRequest.safeParse(narrowed).success).toBe(true);
+    expect(narrowPushRequest(request, [{ handles: [handle(9), null, undefined] }])).toBeNull();
+    expect(narrowPushRequest(request, [])).toBeNull();
+  });
+
+  it('a preview only to people who still take previews, urgent only to people who take urgent pushes', () => {
+    expect(
+      narrowPushRequest(request, [
+        { handles: [handle(1), handle(2)] },
+        { handles: [handle(3)], previews: false },
+      ])?.handles,
+    ).toEqual([handle(1), handle(2)]);
+    expect(
+      narrowPushRequest(request, [
+        { handles: [handle(1)], urgent: false },
+        { handles: [handle(2), handle(3)] },
+      ])?.handles,
+    ).toEqual([handle(2), handle(3)]);
+    // A shared device needs both people's yes.
+    expect(
+      narrowPushRequest(request, [
+        { handles: [handle(1), handle(2)] },
+        { handles: [handle(2)], previews: false },
+      ])?.handles,
+    ).toEqual([handle(1)]);
+    // A plain request goes to them all the same.
+    const [plain] = pushRequests(KEY, draft(), [{ handles: [handle(1), handle(2)] }]);
+    expect(
+      narrowPushRequest(plain as PushRequest, [
+        { handles: [handle(1), handle(2)], previews: false, urgent: false },
+      ])?.handles,
+    ).toEqual([handle(1), handle(2)]);
+  });
+});
+
+describe('push tokens', () => {
+  const fcm: PushTokenLike = { platform: 'fcm', token: 'fcm-token-of-a-phone', appId: 'com.whombat.app' };
+  const keys = { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22), expirationTime: null };
+  const web: PushTokenLike = {
+    platform: 'webpush',
+    token: 'https://push.example.com/send/abc',
+    appId: 'webpush',
+    webPush: keys,
+  };
+
+  it('samePushToken: platform, token, app and a browser’s keys', () => {
+    expect(samePushToken(fcm, { ...fcm })).toBe(true);
+    expect(samePushToken(fcm, { ...fcm, token: 'fcm-token-of-another' })).toBe(false);
+    expect(samePushToken(fcm, { ...fcm, appId: 'com.whombat.other' })).toBe(false);
+    expect(samePushToken(fcm, { ...fcm, platform: 'apns' })).toBe(false);
+    expect(samePushToken(fcm, { ...fcm, webPush: undefined })).toBe(true);
+    expect(samePushToken(web, { ...web, webPush: { ...keys, auth: 'b'.repeat(22) } })).toBe(false);
+    expect(samePushToken(web, { ...web, webPush: { ...keys, expirationTime: 1 } })).toBe(false);
+    expect(samePushToken(web, { ...web, webPush: undefined })).toBe(false);
+  });
+
+  it('settlePushHandle: a handle for a device that still has the token and none is kept', () => {
+    expect(settlePushHandle({ token: fcm, handle: null }, fcm, handle(1))).toEqual({
+      kind: 'store',
+      unregister: null,
+    });
+  });
+
+  it('two registrations at once: the first handle stays, another one goes at control', () => {
+    expect(settlePushHandle({ token: fcm, handle: handle(1) }, fcm, handle(1))).toEqual({
+      kind: 'held',
+      unregister: null,
+    });
+    expect(settlePushHandle({ token: fcm, handle: handle(1) }, fcm, handle(2))).toEqual({
+      kind: 'held',
+      unregister: handle(2),
+    });
+  });
+
+  it('a device removed, revoked or given another token meanwhile: the handle is nobody’s', () => {
+    expect(settlePushHandle(null, fcm, handle(1))).toEqual({ kind: 'stale', unregister: handle(1) });
+    expect(settlePushHandle({ token: null, handle: null }, fcm, handle(1))).toEqual({
+      kind: 'stale',
+      unregister: handle(1),
+    });
+    expect(settlePushHandle({ token: web, handle: handle(2) }, fcm, handle(1))).toEqual({
+      kind: 'stale',
+      unregister: handle(1),
+    });
   });
 });

@@ -6,7 +6,8 @@
  * What leaves the box is a generic kind, keyed hashes as the ref and the collapse key (never an id), the devices'
  * opaque handles and at most a short preview, which a person can turn off. This module turns what a box decided (the
  * people, their devices, whether each sees previews and takes urgent pushes) into those requests, and sends them the
- * way the box reaches control. Who gets a push, and whether Link may send at all, stay with each box.
+ * way the box reaches control. It also settles a phone's token registration the same way on both boxes. Who gets a
+ * push stays with each box; whether Link may send at all is `./link`'s rule, which each box applies.
  *
  * It imports only the push contract, so Home can copy it with the contracts' `device/push.ts` and `common.ts`.
  */
@@ -210,6 +211,90 @@ export function pushRequests(
 function pushTtl(ttlS: number | undefined): number {
   if (ttlS === undefined || !Number.isFinite(ttlS)) return PUSH_TTL_S;
   return Math.max(0, Math.min(PUSH_TTL_MAX_S, Math.round(ttlS)));
+}
+
+/**
+ * A request as it may still go, just before it goes: a person, a phone or a choice can change while control handles an
+ * earlier batch, so the box asks again who it would push now (`recipients`, built the way it built the requests). Only
+ * handles still among them stay, and of those a request with a preview keeps only devices of people who still take
+ * previews, an urgent one only devices of people who still take urgent pushes; a device two people share needs both.
+ * Null when no device is left. It never adds a device the request didn't name.
+ */
+export function narrowPushRequest(
+  request: PushRequest,
+  recipients: readonly PushRecipient[],
+): PushRequest | null {
+  const allowed = new Set<string>();
+  const refused = new Set<string>();
+  for (const recipient of recipients) {
+    const refuses =
+      (request.preview !== undefined && recipient.previews === false) ||
+      (request.urgent === true && recipient.urgent === false);
+    for (const handle of recipient.handles) {
+      if (!handle) continue;
+      allowed.add(handle);
+      if (refuses) refused.add(handle);
+    }
+  }
+  const handles = request.handles.filter((handle) => allowed.has(handle) && !refused.has(handle));
+  if (handles.length === 0) return null;
+  return handles.length === request.handles.length ? request : { ...request, handles };
+}
+
+/* Phones' tokens ------------------------------------------------------------------------------------------------ */
+
+/**
+ * A phone's or browser's push token as a box keeps it: the protocol's `NativePushToken` (Whombat) or Home's
+ * `HomePushToken`, the same flat shape the box hands control in `push.register`.
+ */
+export interface PushTokenLike {
+  readonly platform: string;
+  readonly token: string;
+  readonly appId: string;
+  readonly webPush?:
+    | { readonly p256dh: string; readonly auth: string; readonly expirationTime: number | null }
+    | undefined;
+}
+
+/** Whether two tokens are the same registration: control answers the same handle for the same token. */
+export function samePushToken(a: PushTokenLike, b: PushTokenLike): boolean {
+  if (a.platform !== b.platform || a.token !== b.token || a.appId !== b.appId) return false;
+  if (!a.webPush && !b.webPush) return true;
+  if (!a.webPush || !b.webPush) return false;
+  return (
+    a.webPush.p256dh === b.webPush.p256dh &&
+    a.webPush.auth === b.webPush.auth &&
+    a.webPush.expirationTime === b.webPush.expirationTime
+  );
+}
+
+/**
+ * What to do with the handle control answered for a token (`push.register`):
+ * - `store`: the device still has that token and no handle: keep this one;
+ * - `held`: it already has a handle for that token (two registrations at once): keep that one;
+ * - `stale`: the device is gone (removed, revoked, its person removed) or gave another token meanwhile.
+ * `unregister` is the handle that belongs to nobody now, for `push.unregister` while control knows the box: the new one
+ * unless the device keeps that very handle (control answers the same handle for the same token).
+ */
+export type PushHandleSettlement =
+  | { readonly kind: 'store'; readonly unregister: null }
+  | { readonly kind: 'held'; readonly unregister: string | null }
+  | { readonly kind: 'stale'; readonly unregister: string | null };
+
+/**
+ * Settles a registration against the device as the box has it now, read after control answered (in the same
+ * transaction as the write, where the box has one): `current` null when the device is gone.
+ */
+export function settlePushHandle(
+  current: { readonly token: PushTokenLike | null; readonly handle: string | null } | null,
+  registered: PushTokenLike,
+  handle: string,
+): PushHandleSettlement {
+  if (!current?.token || !samePushToken(current.token, registered)) {
+    return { kind: 'stale', unregister: current?.handle === handle ? null : handle };
+  }
+  if (current.handle) return { kind: 'held', unregister: current.handle === handle ? null : handle };
+  return { kind: 'store', unregister: null };
 }
 
 /* Sending ------------------------------------------------------------------------------------------------------- */
