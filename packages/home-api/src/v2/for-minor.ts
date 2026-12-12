@@ -49,10 +49,15 @@ const CHANGED_28 = new Set(['health', 'voice', 'mode', 'presence', 'favourites',
 const NEW_DISCOVERY_VIAS_2_9 = new Set(['ssdp', 'dhcp', 'usb']);
 const CHANGED_29 = new Set(['connectors', 'builder']);
 
+/** Core uses the same limit for live readings, whose public messages carry no maker. */
+export function deviceMinimumMinor(maker: string): number {
+  if (maker === 'connector') return HOME_CONNECTORS_MINOR;
+  return MAKERS_2_7.has(maker) ? 0 : HOME_2_8_MINOR;
+}
+
 /** Whether a device with `maker` can be represented to an asker at `minor` of Home API 2. */
 export function deviceVisibleForMinor(maker: string, minor: number): boolean {
-  if (maker === 'connector') return minor >= HOME_CONNECTORS_MINOR;
-  return minor >= HOME_2_8_MINOR || MAKERS_2_7.has(maker);
+  return minor >= deviceMinimumMinor(maker);
 }
 
 /**
