@@ -342,16 +342,19 @@ function turnFacts(
       return (await unlandedFixOf(db, row)) !== null;
     }),
   };
-  // A shared Home snapshot stays in its own Chat thread. No other tools see it, including on follow-ups.
+  // The thread carries the restriction even when Try again or More detail changes the trigger.
   const home = once(async () => {
     const row = await dispatch();
-    if (!row?.threadRootId || row.agentId !== agentId || row.trigger !== 'dm' || outsidersTurn(row))
-      return null;
+    if (!row?.threadRootId || row.agentId !== agentId) return null;
     const [root] = await db
       .select({ card: messages.card })
       .from(messages)
       .where(and(eq(messages.id, row.threadRootId), eq(messages.conversationId, row.conversationId)));
-    return root?.card?.kind === 'pill' ? (root.card.homeQuestion ?? null) : null;
+    const topic = root?.card?.kind === 'pill' ? root.card.homeQuestion : null;
+    if (!topic) return null;
+    // An unexpected turn in this thread gets neither a proposal nor ordinary tools.
+    if (outsidersTurn(row) || !['dm', 'retry', 'expand'].includes(row.trigger)) return 'restricted' as const;
+    return topic;
   });
   const assessment = once(async () => {
     const row = await dispatch();
@@ -399,10 +402,10 @@ function turnFacts(
     },
     /** Whether the served list has `name`, reading only what the rules need for it. */
     async serves(name: McpToolName): Promise<boolean> {
-      const assessing = await assessment();
-      if (assessing) return assessing.includes(name);
       const topic = await home();
       if (topic) return (topic === 'rule' || topic === 'control') && name === 'post_card';
+      const assessing = await assessment();
+      if (assessing) return assessing.includes(name);
       if ((VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name))
         return (await vault()).some((tool) => tool.name === name);
       return servesToolLazily(name, load);

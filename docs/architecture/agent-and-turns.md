@@ -7,6 +7,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 A Home question starts a new private thread with the default assistant. The server verifies the
 destination and stamps the topic on the root. The turn uses this thread and the approved snapshot.
 The tool policy blocks calls except for a proposal via `post_card` on a control or schedule question.
+The server checks the root on every turn, including Try again and More detail.
 The proposal holds one value and, for a schedule, the time or solar event and chosen days. It carries
 no address or Home authority. [The app](apps.md) handles review and confirmation on the original device.
 

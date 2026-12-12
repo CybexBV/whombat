@@ -11,8 +11,9 @@ import { hermesPolicy, turnPrompt } from '@whombat/agent-runtime';
 import { DispatchContext } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { RUNNER } from '../agent-commands/testing';
 import { requestApproval } from '../commands/approvals';
-import { sendMessage } from '../commands/messages';
+import { requestMore, sendMessage } from '../commands/messages';
 import {
   catalogConnections,
   changes,
@@ -35,7 +36,8 @@ import {
 import { reportChange } from '../home/reports';
 import { callTool, mcpToolList } from '../mcp/server';
 import { buildDispatchContext } from '../runtime/context';
-import { runInDispatchScope } from '../runtime/dispatch-scope';
+import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
+import { retryDispatch } from '../runtime/failure';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
@@ -666,6 +668,40 @@ describe('a private question from the Home app', () => {
       card: { ...post.card, homeProposal: post.homeProposal },
     });
   });
+  it('keeps a retried Home request limited to the original proposal', async () => {
+    const answer = await t.commit(IDS.mara, startChat, {
+      text: 'Turn it off.',
+      homeQuestion: { topic: 'control', chat: mine.dmId, assistant: mine.agentId },
+    });
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const root = answer.result.messageId;
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no turn');
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'running', runnerId: RUNNER, attempts: 9, claimedAt: t.services.clock() })
+      .where(eq(dispatches.id, turn.id));
+    await t.services.runtime.finalize(turn.id, {
+      outcome: 'failed',
+      error: 'offline',
+      failure: { code: 'provider' },
+    });
+    const retry = await t.commit(IDS.mara, retryDispatch, { dispatchId: turn.id });
+    if (retry.status !== 'ok') throw new Error(retry.status);
+    const { dispatchId } = retry.result;
+    const auth = { dispatchId, agentId: mine.agentId, burrowId: t.burrowId };
+    const offered = await mcpToolList(t.services, mine.agentId, dispatchId);
+    expect(offered.map((tool) => tool.name)).toEqual(['post_card']);
+    const post = {
+      conversationId: mine.dmId,
+      threadRootId: root,
+      text: 'Switch off?',
+      card: { kind: 'pill', tone: 'neutral', text: 'Whombat Home' },
+      homeProposal: { kind: 'control', value: false },
+    };
+    expect((await callTool(t.services, auth, 'post_message', post)).isError).toBe(true);
+    expect((await callTool(t.services, auth, 'post_card', post)).isError).not.toBe(true);
+  });
   it('offers no tools on a read-only question or follow-up', async () => {
     const answer = await t.commit(IDS.mara, startChat, {
       text: 'What changed?',
@@ -683,6 +719,22 @@ describe('a private question from the Home app', () => {
     const [next] = await turnsOf(reply);
     if (!next) throw new Error('no reply turn');
     expect(await mcpToolList(t.services, mine.agentId, next.id)).toEqual([]);
+    const [dispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, next.id));
+    if (!dispatch) throw new Error('no dispatch');
+    const short = await runInDispatchScope(dispatchScopeOf(dispatch), () =>
+      send(mine.agentId, 'Gas use fell.', {
+        threadRootId: answer.result.messageId,
+        more: 'Show the daily totals',
+      }),
+    );
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.id, next.id));
+    expect((await t.commit(IDS.mara, requestMore, { messageId: short })).status).toBe('ok');
+    const expand = (await turnsOf(short)).find((turn) => turn.trigger === 'expand');
+    if (!expand) throw new Error('no detail turn');
+    expect(await mcpToolList(t.services, mine.agentId, expand.id)).toEqual([]);
   });
 });
 
