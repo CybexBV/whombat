@@ -391,6 +391,19 @@ async function importAll(
 }
 
 describe('the Hermes-home service: a home’s archive (backups)', () => {
+  it('protects an archive from a concurrent sweep before the export returns its id', async () => {
+    const { service, ok } = await setup();
+    await ok('memory.write', { file: 'memory', entries: ['Keep this'] });
+    const held = service.ctx.withProfile.bind(service.ctx);
+    service.ctx.withProfile = (fn, options) =>
+      held(async (dir) => {
+        const result = await fn(dir);
+        await service.sweep();
+        return result;
+      }, options);
+    expect((await exportAll(ok, { kind: 'profile', home: 'person' })).files).toBe(1);
+  });
+
   it('carries the person’s memory and sessions, never their skills, what the runner writes or Hermes’s logs', async () => {
     const a = await setup();
     const profile = a.root;

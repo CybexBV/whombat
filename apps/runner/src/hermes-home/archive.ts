@@ -119,6 +119,8 @@ interface Transfer {
   at: number;
 }
 
+// A startup or minute sweep can see the file before its first write finishes and its id is handed out.
+const preparing = new Set<string>();
 const transfers = new WeakMap<HermesHomeContext, Map<string, Transfer>>();
 
 function transfersOf(ctx: HermesHomeContext): Map<string, Transfer> {
@@ -165,7 +167,8 @@ export async function sweepTransfers(ctx: HermesHomeContext, now = Date.now()): 
   }
   for (const name of names) {
     const id = name.replace(/\.(tgz|d)$/, '');
-    if (!live.has(id)) await rm(join(ctx.dir('transfers'), name), { recursive: true, force: true });
+    if (!live.has(id) && !preparing.has(id))
+      await rm(join(ctx.dir('transfers'), name), { recursive: true, force: true });
   }
 }
 
@@ -232,6 +235,7 @@ async function exportBegin(
     const files = await listFiles(root, p.home.kind);
     return { files: files.length, ...(await writeArchive(path, p.home.kind, files)) };
   };
+  preparing.add(id);
   try {
     const made =
       p.home.kind === 'profile'
@@ -251,6 +255,8 @@ async function exportBegin(
   } catch (err) {
     await rm(path, { force: true });
     throw err;
+  } finally {
+    preparing.delete(id);
   }
 }
 
@@ -282,18 +288,23 @@ async function importBegin(
   const dir = await transfersDir(ctx);
   const id = newTransferId();
   const path = join(dir, `${id}.tgz`);
-  await writeFile(path, new Uint8Array(0), { mode: 0o600 });
-  transfersOf(ctx).set(id, {
-    id,
-    kind: 'import',
-    home: p.home,
-    path,
-    bytes: p.bytes,
-    sha256: p.sha256,
-    received: 0,
-    at: Date.now(),
-  });
-  return { transfer: id };
+  preparing.add(id);
+  try {
+    await writeFile(path, new Uint8Array(0), { mode: 0o600 });
+    transfersOf(ctx).set(id, {
+      id,
+      kind: 'import',
+      home: p.home,
+      path,
+      bytes: p.bytes,
+      sha256: p.sha256,
+      received: 0,
+      at: Date.now(),
+    });
+    return { transfer: id };
+  } finally {
+    preparing.delete(id);
+  }
 }
 
 async function importChunk(
