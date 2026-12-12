@@ -53,5 +53,7 @@ export {
  * connectors (`connectors`, `connectors.*`), the builder that learns them with the owner's own AI (`builder.ts`:
  * `builder.status`, `builder.learning.set`, `builder.signin.*`, `builder.signout`), the `connector` error, the
  * `connector_build` and `connector_setup` live messages, and `connectors` and `builder` in `changed`.
+ * 2.10 lets an owner choose direct updates without Link, list backups and check a recovery code
+ * before locking it with their passkey in the app.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 9 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 10 };

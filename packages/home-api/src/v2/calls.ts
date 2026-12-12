@@ -40,6 +40,7 @@ import {
   RoomPage,
 } from '../calls.js';
 import {
+  Bytes,
   ConnectorId,
   Count,
   DeviceId,
@@ -64,6 +65,7 @@ import {
   MapInput,
   Mapping,
   MappingInput,
+  RecoveryCode,
   RestoreInput,
   ShadowCheck,
   ShadowWeek,
@@ -490,6 +492,25 @@ const LIGHTS_OFF = HOME_LIGHTS_OFF_MINOR;
 const CONNECTORS = HOME_CONNECTORS_MINOR;
 const owner = { need: 'owner' as const };
 
+/** The owner's direct backup and update choices, negotiated independently of the Whombat session. */
+export const HOME_MAINTENANCE_MINOR = 10;
+const InternetUpdates = z.strictObject({ on: z.boolean(), available: z.boolean() });
+const BackupList = z.object({
+  backups: z
+    .array(
+      z.object({
+        name: HomeBackupName,
+        at: Timestamp,
+        bytes: Bytes,
+        where: z.literal('link').optional(),
+        from: z.string().max(256).optional(),
+      }),
+    )
+    .max(256),
+  placeOffline: z.enum(['nas', 'cloud']).optional(),
+  truncated: z.literal(true).optional(),
+});
+
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
 export const HOME_UPDATE_CHANNEL_MINOR = 2;
 
@@ -665,6 +686,19 @@ export const HOME_CALLS = {
     ...read(Nothing, z.object({ recovery: z.literal('written') })),
     ...owner,
     changes: 'home_records',
+  },
+  'backup.list': { ...read(Nothing, BackupList), ...owner, since: HOME_MAINTENANCE_MINOR },
+  'backup.recovery.check': {
+    ...read(z.strictObject({ recoveryCode: RecoveryCode }), z.strictObject({ valid: z.boolean() })),
+    ...owner,
+    since: HOME_MAINTENANCE_MINOR,
+  },
+  'updates.internet': { ...read(Nothing, InternetUpdates), ...owner, since: HOME_MAINTENANCE_MINOR },
+  'updates.internet.set': {
+    ...read(z.strictObject({ on: z.boolean() }), InternetUpdates),
+    ...owner,
+    changes: 'home_records',
+    since: HOME_MAINTENANCE_MINOR,
   },
   'backup.restore': {
     ...read(RestoreInput, z.object({ restored: z.literal(true), from: Timestamp })),

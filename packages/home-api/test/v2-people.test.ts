@@ -56,6 +56,8 @@ describe('people and roles', () => {
     const ownerOnly = homeBoxCalls.filter((n) => HOME_CALLS[n].need === 'owner').sort();
     expect(ownerOnly).toEqual(
       [
+        'backup.list',
+        'backup.recovery.check',
         'backup.restore',
         'builder.learning.set',
         'builder.signin.cancel',
@@ -87,6 +89,8 @@ describe('people and roles', () => {
         'remoteHelp.transcript',
         'remoteHelp.visits',
         'updates.channel.set',
+        'updates.internet',
+        'updates.internet.set',
         'voice.set',
       ].sort(),
     );

@@ -26,10 +26,10 @@ import {
   BuilderStatus,
   ConnectorId,
   ConnectorSetup,
-  deviceNotFoundForMinor,
   DeviceRow,
   DiscoveredDevice,
   DiscoveryAddManualInput,
+  deviceNotFoundForMinor,
   HOME_API,
   HOME_CALL_NAMES,
   HOME_CALLS,
@@ -106,8 +106,9 @@ describe('Home API 2.9: device connectors and the builder', () => {
     expect(deviceNotFoundForMinor('connector', 9)).toBeNull();
   });
 
-  it('is 2.9, and brings the connectors and builder calls at minor 9', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_CONNECTORS_MINOR });
+  it('brings the connectors and builder calls at minor 9', () => {
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_CONNECTORS_MINOR);
     expect(HOME_CONNECTORS_MINOR).toBe(9);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_CONNECTORS_MINOR).sort()).toEqual(
       [...CONNECTOR_CALLS].sort(),
