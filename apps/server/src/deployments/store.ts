@@ -162,3 +162,16 @@ export async function lastSucceeded(
     .limit(1);
   return row?.id ?? null;
 }
+
+/** Renames recorded deployments for a GitHub repository inside the caller's rename transaction. */
+export async function renameDeploymentRepo(
+  tx: Tx,
+  burrowId: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  await tx
+    .update(deployments)
+    .set({ repo: to })
+    .where(and(eq(deployments.burrowId, burrowId), sql`lower(${deployments.repo}) = lower(${from})`));
+}

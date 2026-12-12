@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { blockedEventFields, type JsonObject, keyLabel, renderTemplate, TrackerItemId } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
-import { automationRuns, trackerItems } from '../../db/schema/index';
+import { eq } from 'drizzle-orm';
+import { automationRuns } from '../../db/schema/index';
 import { trackerConnectionRow, trackerWords } from '../../trackers/connection';
 import {
   alreadyDecided,
@@ -10,6 +10,7 @@ import {
   REPORT_CLOSED,
   replaceWaitingRequests,
 } from '../../trackers/features';
+import { mirroredItemSummary } from '../../trackers/reads';
 import { quoted, replyAgent, trackerReplyPlan } from '../../trackers/reply';
 import { trackerWritePlan } from '../../trackers/write';
 import { reportedAssessment } from '../assessment';
@@ -305,14 +306,7 @@ export async function executeTrackerDecision({
     organization?: unknown;
   } | null;
   const same = trigger?.reportId === reportId && trigger.connectionId === step.connectionId;
-  const [mirrored] = await tx
-    .select({
-      number: trackerItems.number,
-      title: trackerItems.title,
-      organization: trackerItems.organization,
-    })
-    .from(trackerItems)
-    .where(and(eq(trackerItems.connectionId, step.connectionId), eq(trackerItems.externalId, reportId)));
+  const mirrored = await mirroredItemSummary(tx, step.connectionId, reportId);
   const number = same && typeof trigger?.number === 'number' ? trigger.number : (mirrored?.number ?? 0);
   if (!number) return skip('Nothing to decide: Whombat doesn’t know this report.');
   const title =

@@ -21,8 +21,8 @@ import {
   councilMembers,
   councilShots,
   councils,
-  delegationTasks,
 } from '../db/schema/index';
+import { loadDelegationTasks } from '../delegate/reads';
 import { allOver } from '../delegate/state';
 import { latestBuilder, roundMembers, roundStageOf } from './card';
 import { councilDelegation, loadMembers } from './commands';
@@ -115,11 +115,7 @@ export async function councilContext(
   // Its plan's tasks are all over (CNL-61): what they built is ready to be checked.
   const tasksOver =
     !lead && council.stage === 'build' && d?.handedAt
-      ? d.stage !== 'working' ||
-        allOver(
-          await db.select().from(delegationTasks).where(eq(delegationTasks.delegationId, d.id)),
-          d.integrationMode === 'batch',
-        )
+      ? d.stage !== 'working' || allOver(await loadDelegationTasks(db, d.id), d.integrationMode === 'batch')
       : false;
   const event = lead
     ? council.stage === 'approve'

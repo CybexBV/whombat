@@ -31,6 +31,7 @@ import { z } from 'zod';
 import { announceRemoval, removeMessages, threadsHoldingWork } from '../commands/message-edits';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
+import { hasActiveCouncil } from '../council/reads';
 import type { Tx } from '../db/client';
 import {
   agentSchedules,
@@ -42,20 +43,19 @@ import {
   chatThreadEngines,
   chatThreadRuntimes,
   conversations,
-  councils,
-  delegations,
   dispatches,
   principals,
   readStates,
   runs,
-  t3Watches,
 } from '../db/schema/index';
+import { hasActiveDelegation } from '../delegate/reads';
 import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
 import { publishFilesChanged } from '../files/space-commands';
 import { ApiError, badRequest, notFound } from '../lib/errors';
 import { channelAccessReady, membersReady } from '../members/release-gate';
 import { endSchedule } from '../schedules/commands';
 import type { Services } from '../services';
+import { hasWatchingT3Watch } from '../t3code/reads';
 import {
   type ChannelAccessRow,
   channelAudience,
@@ -424,26 +424,9 @@ async function channelHoldsWork(tx: Tx, conversationId: string): Promise<boolean
     )
     .limit(1);
   if (automationRun) return true;
-  const [watch] = await tx
-    .select({ threadId: t3Watches.threadId })
-    .from(t3Watches)
-    .where(and(eq(t3Watches.conversationId, conversationId), eq(t3Watches.state, 'watching')))
-    .limit(1);
-  if (watch) return true;
-  const [council] = await tx
-    .select({ id: councils.id })
-    .from(councils)
-    .where(and(eq(councils.conversationId, conversationId), eq(councils.state, 'active')))
-    .limit(1);
-  if (council) return true;
-  const [delegation] = await tx
-    .select({ id: delegations.id })
-    .from(delegations)
-    .where(
-      and(eq(delegations.conversationId, conversationId), inArray(delegations.stage, ['offer', 'working'])),
-    )
-    .limit(1);
-  if (delegation) return true;
+  if (await hasWatchingT3Watch(tx, conversationId)) return true;
+  if (await hasActiveCouncil(tx, conversationId)) return true;
+  if (await hasActiveDelegation(tx, conversationId)) return true;
   return (await threadsHoldingWork(tx, conversationId)).size > 0;
 }
 

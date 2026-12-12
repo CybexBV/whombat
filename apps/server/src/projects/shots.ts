@@ -6,7 +6,7 @@
  * person: the agent's update carries them (`offerPictures`), else Whombat posts them itself (`postPictures`).
  */
 import { COUNCIL_AREAS_MAX, COUNCIL_SHOT_NOTE_MAX } from '@whombat/core';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -18,6 +18,7 @@ import {
   type ProjectShotRow,
   type ProjectStage,
   projectShots,
+  projects,
 } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { claimAttachments, linkAttachments } from '../files/commands';
@@ -355,4 +356,16 @@ export async function postPictures(
       and(eq(projectShots.projectId, project.id), eq(projectShots.milestoneId, stepId), screensIn(rows)),
     );
   return rows.length;
+}
+
+/**
+ * SQL predicate that holds while an attachment is still retained by an open or recently ended project's pictures.
+ */
+export function projectShotRetainsAttachment(attachmentId: SQLWrapper, endedAfter: Date): SQL {
+  return sql`exists (
+    select 1 from ${projectShots} s
+    join ${projects} p on p.id = s.project_id
+    where ${attachmentId} in (s.before_id, s.after_id, s.compare_id)
+      and (p.ended_at is null or p.ended_at > ${endedAfter.toISOString()}::timestamptz)
+  )`;
 }

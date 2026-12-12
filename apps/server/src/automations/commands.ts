@@ -58,7 +58,6 @@ import {
   grants,
   principals,
   repos,
-  trackerFixes,
 } from '../db/schema/index';
 import { briefAgent } from '../domain/agent-brief';
 import { postMessage } from '../domain/messages';
@@ -76,6 +75,7 @@ import { trackerConnectionRow } from '../trackers/connection';
 import { driverIdOf, noDriverText, recipeWordsOf } from '../trackers/drivers';
 import { stopRunRequests } from '../trackers/features';
 import { scopeReport, TrackerRunItemSchema } from '../trackers/items';
+import { hasLandedFixForRun } from '../trackers/reads';
 import { nextContinueStepId, unlandedReason } from '../trackers/unlanded';
 import { automationAgent, publisherCheck } from './authority';
 import { GitHubItem } from './github-items';
@@ -1477,17 +1477,7 @@ export const continueAutomationRun = defineCommand({
     if (!scopeReport(run.scope)) throw conflict('Only a report automation run can be continued this way.');
     if (run.status !== 'succeeded' && run.status !== 'failed')
       throw conflict('Only a finished unlanded report run can be continued.');
-    const [landed] = await tx
-      .select({ id: trackerFixes.id })
-      .from(trackerFixes)
-      .where(
-        and(
-          eq(trackerFixes.runId, run.id),
-          inArray(trackerFixes.state, ['merged', 'development', 'live', 'confirmed']),
-        ),
-      )
-      .limit(1);
-    if (landed) throw conflict('This report’s fix is already merged.');
+    if (await hasLandedFixForRun(tx, run.id)) throw conflict('This report’s fix is already merged.');
     const stepRows = await loadStepRows(tx, run.id);
     const why = unlandedReason(run.definition.steps, stepRows, run.status);
     if (!why?.fix) throw conflict('This run has no unlanded fix to continue.');

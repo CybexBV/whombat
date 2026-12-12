@@ -54,8 +54,6 @@ import type { Db, Tx } from '../db/client';
 import {
   automationRunSteps,
   catalogConnections,
-  delegations,
-  delegationTasks,
   dispatches,
   type T3WatchFinish,
   type T3WatchRow,
@@ -63,6 +61,7 @@ import {
   t3Watches,
 } from '../db/schema/index';
 import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
+import { delegationOriginOfTask } from '../delegate/reads';
 import { agentBriefOf } from '../domain/agent-brief';
 import { notifyForMessage } from '../domain/message-notify';
 import { type Asked, askedFrom, askedOfTurns, wakeQuietly } from '../domain/wake';
@@ -361,13 +360,7 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
  */
 async function originAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Asked> {
   if (row.originDispatchId) return askedFrom(tx, { dispatchId: row.originDispatchId });
-  const [list] = row.delegationTaskId
-    ? await tx
-        .select({ messageId: delegations.messageId, councilId: delegations.councilId })
-        .from(delegationTasks)
-        .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
-        .where(eq(delegationTasks.id, row.delegationTaskId))
-    : [];
+  const list = row.delegationTaskId ? await delegationOriginOfTask(tx, row.delegationTaskId) : null;
   const card = await askedOfTurns(tx, {
     messageId: list?.messageId,
     councilId: list?.councilId ?? row.councilId,

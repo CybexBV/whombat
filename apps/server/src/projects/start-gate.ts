@@ -14,18 +14,12 @@
  * thread. A draft is only offered: Go ahead on its plan card is the approval.
  */
 
-import { T3ThreadUpdate } from '@whombat/core';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import type { T3ThreadUpdate } from '@whombat/core';
+import { councilWakeOrigin } from '../council/reads';
 import type { Db, Tx } from '../db/client';
-import {
-  councilMembers,
-  councils,
-  dispatches,
-  messages,
-  type ProjectRow,
-  t3Watches,
-} from '../db/schema/index';
+import type { ProjectRow } from '../db/schema/index';
 import { PERSONS_TURN } from '../t3code/brief';
+import { t3WatchOriginsForWake } from '../t3code/reads';
 import { missingOf } from './roadmap';
 
 /** What the gate reads of a turn. */
@@ -68,29 +62,7 @@ export async function councilOriginOf(
   db: Db | Tx,
   wake: { id: string; burrowId: string; conversationId: string },
 ): Promise<CouncilOrigin | null> {
-  const [row] = await db
-    .select({
-      trigger: dispatches.trigger,
-      askedById: dispatches.askedById,
-      onBehalfOfAccountId: dispatches.onBehalfOfAccountId,
-      capped: dispatches.capped,
-      state: councils.state,
-    })
-    .from(councilMembers)
-    .innerJoin(councils, eq(councils.id, councilMembers.councilId))
-    .innerJoin(messages, eq(messages.id, councils.liveMessageId))
-    .innerJoin(dispatches, eq(dispatches.id, messages.dispatchId))
-    .where(
-      and(
-        eq(councilMembers.dispatchId, wake.id),
-        eq(councils.burrowId, wake.burrowId),
-        eq(councils.conversationId, wake.conversationId),
-      ),
-    )
-    .limit(1);
-  if (!row) return null;
-  const { state, ...turn } = row;
-  return { ...turn, finished: state === 'done' };
+  return councilWakeOrigin(db, wake);
 }
 
 /** A turn that handed a T3 Code thread work, as the look's gate reads it. */
@@ -174,32 +146,5 @@ export function mayDraftFromLook(
 
 /** The turns that handed work to the threads a `t3_thread` wake tells of, with what the wake tells of each. */
 export async function lookOriginsOf(db: Db | Tx, wakeId: string): Promise<LookOrigin[]> {
-  const rows = await db
-    .select({
-      trigger: dispatches.trigger,
-      askedById: dispatches.askedById,
-      onBehalfOfAccountId: dispatches.onBehalfOfAccountId,
-      capped: dispatches.capped,
-      conversationId: dispatches.conversationId,
-      threadRootId: dispatches.threadRootId,
-      messageId: dispatches.messageId,
-      handedAt: t3Watches.armedAt,
-      connectionId: t3Watches.connectionId,
-      repo: t3Watches.repo,
-      told: t3Watches.told,
-      finishLine: t3Watches.finishLine,
-      councilId: t3Watches.councilId,
-      delegationTaskId: t3Watches.delegationTaskId,
-    })
-    .from(t3Watches)
-    .innerJoin(dispatches, eq(dispatches.id, t3Watches.originDispatchId))
-    .where(and(eq(t3Watches.dispatchId, wakeId), isNotNull(t3Watches.originDispatchId)));
-  return rows.map(({ told, finishLine, councilId, delegationTaskId, ...look }) => {
-    const update = T3ThreadUpdate.safeParse(told);
-    return {
-      ...look,
-      told: update.success ? update.data : null,
-      job: finishLine !== null || councilId !== null || delegationTaskId !== null,
-    };
-  });
+  return t3WatchOriginsForWake(db, wakeId);
 }

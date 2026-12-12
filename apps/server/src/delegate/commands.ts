@@ -30,14 +30,18 @@ import {
   SUGGESTIONS_MAX,
   Suggestion,
 } from '@whombat/core';
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { councilHandedOver, councilOffered, councilPutAside } from '../council/commands';
+import {
+  councilStateById,
+  hasOtherActiveCouncilInThread,
+  latestFinishedReviewCouncilAt,
+} from '../council/reads';
 import type { Db, Tx } from '../db/client';
 import {
   attachments,
-  councils,
   type DelegationRow,
   type DelegationTaskRow,
   delegationColumns,
@@ -46,7 +50,6 @@ import {
   delegationTasks,
   messages,
   pullRequests,
-  t3Watches,
 } from '../db/schema/index';
 import { cardNews, joinCard, placeCard } from '../domain/card-move';
 import { postMessage } from '../domain/messages';
@@ -55,6 +58,17 @@ import { postUnderCard } from '../domain/under-card';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
+import {
+  idleT3Watches,
+  idleT3WatchInBurrow,
+  rearmDelegationT3Watch,
+  rewatchIdleDelegationWatches,
+  rewatchT3Thread,
+  setT3WatchAfterTaskEnd,
+  t3WatchesForThreads,
+  t3WatchReportedForThread,
+  upsertT3Watch,
+} from '../t3code/reads';
 import { overlapAfter } from './areas';
 import { FINAL_TASK, itemsOf, noteOf, saysMerged, taskBranch } from './briefs';
 import { changedOf, DELEGATION_TEXT, delegationCard, inOrder, itemNumbersOf, numbersOf } from './card';
@@ -129,19 +143,7 @@ export async function loadTasks(db: Db | Tx, delegationId: string): Promise<Dele
 /** The watches of a delegation's task threads (what each does now and waits for). */
 export async function taskWatches(db: Db | Tx, d: DelegationRow, tasks: readonly DelegationTaskRow[]) {
   const threads = tasks.flatMap((t) => (t.threadId ? [t.threadId] : []));
-  if (!threads.length) return [];
-  return db
-    .select({
-      threadId: t3Watches.threadId,
-      pending: t3Watches.pending,
-      steps: t3Watches.steps,
-      program: t3Watches.program,
-      state: t3Watches.state,
-      status: t3Watches.status,
-      progress: t3Watches.progress,
-    })
-    .from(t3Watches)
-    .where(and(eq(t3Watches.connectionId, d.connectionId), inArray(t3Watches.threadId, threads)));
+  return t3WatchesForThreads(db, d.connectionId, threads);
 }
 
 /** Whether a delegation is still live: its checklist waits, or its tasks are handed over. */
@@ -227,20 +229,8 @@ async function conclusionToJoin(
     .orderBy(desc(messages.createdAt), desc(messages.ord))
     .limit(1);
   if (!last || last.authorId !== ctx.actor.id || last.card || !last.text.trim()) return null;
-  const [ended] = await tx
-    .select({ endedAt: councils.endedAt })
-    .from(councils)
-    .where(
-      and(
-        eq(councils.conversationId, conversationId),
-        eq(councils.threadRootId, threadRootId),
-        eq(councils.state, 'done'),
-        inArray(councils.kind, ['review', 'research']),
-      ),
-    )
-    .orderBy(desc(councils.endedAt))
-    .limit(1);
-  const at = ended?.endedAt?.getTime();
+  const endedAt = await latestFinishedReviewCouncilAt(tx, conversationId, threadRootId);
+  const at = endedAt?.getTime();
   if (at === undefined || last.createdAt.getTime() < at || ctx.now.getTime() - at > JOIN_WITHIN_MS)
     return null;
   return { id: last.id, text: last.text.trim() };
@@ -252,20 +242,12 @@ async function conclusionToJoin(
  */
 export async function councilChecking(tx: Tx, d: DelegationRow): Promise<boolean> {
   if (d.stage !== 'offer') return false;
-  const [at] = await tx
-    .select({ id: councils.id })
-    .from(councils)
-    .where(
-      and(
-        eq(councils.burrowId, d.burrowId),
-        eq(councils.conversationId, d.conversationId),
-        d.threadRootId ? eq(councils.threadRootId, d.threadRootId) : isNull(councils.threadRootId),
-        eq(councils.state, 'active'),
-        ...(d.councilId ? [ne(councils.id, d.councilId)] : []),
-      ),
-    )
-    .limit(1);
-  return !!at;
+  return hasOtherActiveCouncilInThread(tx, {
+    burrowId: d.burrowId,
+    conversationId: d.conversationId,
+    threadRootId: d.threadRootId,
+    exceptCouncilId: d.councilId,
+  });
 }
 
 /**
@@ -574,10 +556,7 @@ async function finalAgain(ctx: ApplyContext, d: Pick<DelegationRow, 'id'>, sameW
   const needed = !!(policy?.merge && policy.pullRequests);
   // An obsolete run cannot certify a later set of changes. Keep its thread until its stop is acknowledged.
   if (final.threadId && final.state === 'working')
-    await ctx.tx
-      .update(t3Watches)
-      .set({ state: 'idle' })
-      .where(and(eq(t3Watches.threadId, final.threadId), eq(t3Watches.burrowId, ctx.burrow.id)));
+    await idleT3WatchInBurrow(ctx.tx, ctx.burrow.id, final.threadId);
   await ctx.tx
     .update(delegationTasks)
     .set({
@@ -795,11 +774,7 @@ async function stopTasks(
         ),
       );
   const idle = [...new Set(working.flatMap((t) => (t.threadId ? [t.threadId] : [])))];
-  if (idle.length)
-    await tx
-      .update(t3Watches)
-      .set({ state: 'idle' })
-      .where(and(eq(t3Watches.connectionId, d.connectionId), inArray(t3Watches.threadId, idle)));
+  if (idle.length) await idleT3Watches(tx, d.connectionId, idle);
   return working;
 }
 
@@ -1084,10 +1059,11 @@ export const taskLaunched = defineCommand({
       runEndedAt: null,
       url: input.url,
     };
-    await tx
-      .insert(t3Watches)
-      .values({ burrowId: d.burrowId, connectionId: d.connectionId, threadId: input.threadId, ...watch })
-      .onConflictDoUpdate({ target: [t3Watches.connectionId, t3Watches.threadId], set: watch });
+    await upsertT3Watch(
+      tx,
+      { burrowId: d.burrowId, connectionId: d.connectionId, threadId: input.threadId },
+      watch,
+    );
     await refreshCard(ctx, d.id);
     return { cancelled: false };
   },
@@ -1329,10 +1305,7 @@ export const taskEnded = defineCommand({
         .update(delegationTasks)
         .set({ state: 'failed', mergeState: null })
         .where(inArray(delegationTasks.id, notDone));
-    await tx
-      .update(t3Watches)
-      .set({ state: input.watching ? 'watching' : 'idle', ...(input.watching ? { wakes: false } : {}) })
-      .where(and(eq(t3Watches.connectionId, d.connectionId), eq(t3Watches.threadId, input.threadId)));
+    await setT3WatchAfterTaskEnd(tx, d.connectionId, input.threadId, input.watching);
     // Batch source work is merged by the final thread; only a thread that will itself merge needs keeping.
     const settle = !waits || (d.integrationMode === 'batch' && !final);
     if (d.stage !== 'working') return { handled: true, dispatchId: null, settle };
@@ -1392,16 +1365,10 @@ export const awaitFinalVerification = defineCommand({
         endedAt: null,
       })
       .where(eq(delegationTasks.id, task.id));
-    await tx
-      .update(t3Watches)
-      .set({ state: 'watching', armedAt: ctx.now })
-      .where(
-        and(
-          eq(t3Watches.connectionId, d.connectionId),
-          eq(t3Watches.threadId, input.threadId),
-          eq(t3Watches.delegationTaskId, task.id),
-        ),
-      );
+    await rewatchT3Thread(tx, d.connectionId, input.threadId, {
+      armedAt: ctx.now,
+      delegationTaskId: task.id,
+    });
     if (task.checks !== 'running' || task.note !== input.message) await refreshCard(ctx, d.id);
     // An access or service problem needs judgment once; another read of the same blocker needs no new turn.
     if (input.blocked && task.note !== input.message) await wakeFor(ctx, d, [task.id]);
@@ -1729,8 +1696,8 @@ export const mergeSent = defineCommand({
 /** Whether the council a checklist was made for has ended (null: none). */
 async function councilOver(tx: Tx, councilId: string | null): Promise<boolean> {
   if (!councilId) return false;
-  const [c] = await tx.select({ state: councils.state }).from(councils).where(eq(councils.id, councilId));
-  return !!c && c.state !== 'active';
+  const state = await councilStateById(tx, councilId);
+  return state !== null && state !== 'active';
 }
 
 type ItemSaid = { note: string; done: boolean };
@@ -1739,37 +1706,12 @@ const UNSAID_ITEM: ItemSaid = { note: 'Its thread didn’t say whether it did th
 
 /** The items a lead thread said it finished while it worked (`Item 3 done: …`, kept on its watch), by number. */
 async function reportedOf(tx: Tx, connectionId: string, threadId: string): Promise<Record<string, string>> {
-  const [watch] = await tx
-    .select({ progress: t3Watches.progress })
-    .from(t3Watches)
-    .where(and(eq(t3Watches.connectionId, connectionId), eq(t3Watches.threadId, threadId)));
-  const reported = (watch?.progress as { reported?: unknown } | null | undefined)?.reported;
-  const out: Record<string, string> = {};
-  if (reported && typeof reported === 'object')
-    for (const [n, line] of Object.entries(reported)) if (typeof line === 'string' && line) out[n] = line;
-  return out;
+  return t3WatchReportedForThread(tx, connectionId, threadId);
 }
 
 /** A task's thread gets more work: its watch reads it again from now, for the task. */
 export async function rearmWatch(ctx: ApplyContext, d: DelegationRow, threadId: string, taskId: string) {
-  await ctx.tx
-    .update(t3Watches)
-    .set({
-      state: 'watching',
-      // Its questions wake the agent again: the watch kept only for its pull request after its end didn't.
-      wakes: true,
-      armedAt: ctx.now,
-      // Read first in the watcher's next pass, as a new watch is.
-      checkedAt: null,
-      status: null,
-      pending: null,
-      asks: null,
-      steps: null,
-      runStartedAt: null,
-      runEndedAt: null,
-      delegationTaskId: taskId,
-    })
-    .where(and(eq(t3Watches.connectionId, d.connectionId), eq(t3Watches.threadId, threadId)));
+  await rearmDelegationT3Watch(ctx.tx, d.connectionId, threadId, taskId, ctx.now);
 }
 
 /** What a working task does now or waits for changed (its watch): the card shows it. */
@@ -2423,18 +2365,7 @@ async function watchFinishedThreads(
 ) {
   const ids = tasks.filter((t) => t.state !== 'working' && t.threadId && !t.stopPending).map((t) => t.id);
   if (!ids.length) return;
-  await ctx.tx
-    .update(t3Watches)
-    .set({ state: 'watching', wakes: false, armedAt: ctx.now })
-    .where(
-      and(
-        eq(t3Watches.connectionId, d.connectionId),
-        inArray(t3Watches.delegationTaskId, ids),
-        eq(t3Watches.state, 'idle'),
-        inArray(t3Watches.status, ['completed', 'idle']),
-        or(isNull(t3Watches.checkedAt), lt(t3Watches.checkedAt, d.endedAt ?? ctx.now)),
-      ),
-    );
+  await rewatchIdleDelegationWatches(ctx.tx, d.connectionId, ids, d.endedAt ?? ctx.now, ctx.now);
 }
 
 export const cleanupDelegationThreads = defineCommand({

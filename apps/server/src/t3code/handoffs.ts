@@ -13,7 +13,6 @@ import {
 } from '@whombat/core';
 import type { ConversationHandoffs } from '@whombat/core/contracts';
 import { and, desc, eq, gt, isNull, ne, or } from 'drizzle-orm';
-import { reportThreads } from '../connections/report-turn';
 import type { Db, Tx } from '../db/client';
 import { catalogConnections, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { iso } from '../lib/time';
@@ -21,6 +20,7 @@ import { conversationProjects } from '../projects/card';
 import type { Services } from '../services';
 import { FINISHED, type T3Status } from '../things/kinds/business/t3code';
 import { HANDOFF_RECEIPT_SHOWN_MS, handoffOf } from './handoff';
+import { reportThreads } from './reads';
 
 /** The conversation's hand-overs that show now, the oldest hand-over first. */
 export async function conversationHandoffs(

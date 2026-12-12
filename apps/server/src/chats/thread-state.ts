@@ -7,11 +7,14 @@
  * `coalesce(thread_root_id, id)`.
  */
 import { type ChatThreadJob, QUESTION_LATER_AFTER_MS } from '@whombat/core';
-import { and, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { activeCouncilThreads } from '../council/reads';
 import type { Db } from '../db/client';
-import { dispatches, t3Watches } from '../db/schema/index';
-import { iso } from '../lib/time';
-import { jobEndOf } from '../t3code/status';
+import { dispatches } from '../db/schema/index';
+import { activeDelegationThreads } from '../delegate/reads';
+import { openProjectThreadsInRoom, runningProjectThreads } from '../projects/reads';
+import { endedT3Jobs, watchingT3Threads } from '../t3code/reads';
+import { endedTrackerFixThreads, waitingFeatureRequestThreads } from '../trackers/reads';
 
 /** The room the threads are in, and whose it is. */
 export interface ThreadRoom {
@@ -97,36 +100,32 @@ export async function threadActivity(
   const working = new Set<string>();
   const held = new Set<string>();
   if (rootIds && !rootIds.length) return { working, held };
-  const rows = await db.execute<{ root_id: string; turn: boolean }>(sql`
-    select thread_root_id as root_id, true as turn from dispatches
-     where agent_id = ${room.agentId} and conversation_id = ${room.conversationId}
-       and state in (${sql.join(
-         WORKING_STATES.map((s) => sql`${s}`),
-         sql`, `,
-       )})
-       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
-    union
-    select thread_root_id, false from t3_watches
-     where conversation_id = ${room.conversationId} and agent_id = ${room.agentId} and state = 'watching'
-       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
-    union
-    select thread_root_id, false from councils
-     where conversation_id = ${room.conversationId} and state = 'active'
-       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
-    union
-    select thread_root_id, false from delegations
-     where conversation_id = ${room.conversationId} and stage in ('offer', 'working')
-       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}
-    union
-    select p.thread_root_id, false from projects p
-      join burrows b on b.id = p.burrow_id
-     where p.conversation_id = ${room.conversationId}
-       and p.ended_at is null and p.state = 'running' and b.projects = true
-       and p.thread_root_id is not null and ${among(sql`p.thread_root_id`, rootIds)}`);
-  for (const r of rows) {
-    held.add(r.root_id);
-    if (r.turn) working.add(r.root_id);
+  const [turnRows, t3Roots, councilRoots, delegationRoots, projectRoots] = await Promise.all([
+    db
+      .selectDistinct({ rootId: dispatches.threadRootId })
+      .from(dispatches)
+      .where(
+        and(
+          eq(dispatches.agentId, room.agentId),
+          eq(dispatches.conversationId, room.conversationId),
+          inArray(dispatches.state, [...WORKING_STATES]),
+          rootIds ? inArray(dispatches.threadRootId, [...rootIds]) : isNotNull(dispatches.threadRootId),
+        ),
+      ),
+    watchingT3Threads(db, room, rootIds),
+    activeCouncilThreads(db, room.conversationId, rootIds),
+    activeDelegationThreads(db, room.conversationId, rootIds),
+    runningProjectThreads(db, room.conversationId, rootIds),
+  ]);
+  for (const r of turnRows) {
+    if (!r.rootId) continue;
+    working.add(r.rootId);
+    held.add(r.rootId);
   }
+  for (const id of t3Roots) held.add(id);
+  for (const id of councilRoots) held.add(id);
+  for (const id of delegationRoots) held.add(id);
+  for (const id of projectRoots) held.add(id);
   return { working, held };
 }
 
@@ -139,12 +138,7 @@ export async function openProjectThreads(
   room: Pick<ThreadRoom, 'conversationId'>,
   rootIds: Roots,
 ): Promise<Set<string>> {
-  if (rootIds && !rootIds.length) return new Set();
-  const rows = await db.execute<{ root_id: string }>(sql`
-    select distinct thread_root_id as root_id from projects
-     where conversation_id = ${room.conversationId} and ended_at is null
-       and thread_root_id is not null and ${among(sql`thread_root_id`, rootIds)}`);
-  return new Set(rows.map((r) => r.root_id));
+  return openProjectThreadsInRoom(db, room.conversationId, rootIds);
 }
 
 /**
@@ -158,43 +152,7 @@ export async function endedJobs(
   room: Pick<ThreadRoom, 'conversationId' | 'agentId' | 'personId'>,
   rootIds: readonly string[],
 ): Promise<Map<string, ChatThreadJob>> {
-  if (!rootIds.length) return new Map();
-  const watches = await db
-    .select({
-      threadRootId: t3Watches.threadRootId,
-      state: t3Watches.state,
-      status: t3Watches.status,
-      prs: t3Watches.prs,
-      progress: t3Watches.progress,
-      runEndedAt: t3Watches.runEndedAt,
-      wroteAt: sql<string | Date | null>`(
-        select max(m.created_at) from messages m join principals p on p.id = m.author_id
-         where m.conversation_id = ${room.conversationId} and p.kind = 'person' and m.deleted_at is null
-           and (m.id = ${t3Watches.threadRootId} or m.thread_root_id = ${t3Watches.threadRootId}))`,
-    })
-    .from(t3Watches)
-    .where(
-      and(
-        eq(t3Watches.conversationId, room.conversationId),
-        eq(t3Watches.agentId, room.agentId),
-        inArray(t3Watches.threadRootId, [...rootIds]),
-        isNull(t3Watches.councilId),
-        isNull(t3Watches.delegationTaskId),
-      ),
-    )
-    .orderBy(desc(t3Watches.armedAt));
-  const out = new Map<string, ChatThreadJob>();
-  const seen = new Set<string>();
-  for (const w of watches) {
-    // Newest hand-over first: only each thread's latest job counts.
-    if (!w.threadRootId || seen.has(w.threadRootId)) continue;
-    seen.add(w.threadRootId);
-    const end = jobEndOf(w);
-    if (!end) continue;
-    if (w.wroteAt !== null && new Date(w.wroteAt).getTime() > end.endedAt.getTime()) continue;
-    out.set(w.threadRootId, { outcome: end.outcome, endedAt: iso(end.endedAt) });
-  }
-  return out;
+  return endedT3Jobs(db, room, rootIds);
 }
 
 /**
@@ -246,30 +204,32 @@ export async function waitingThreadSets(
        and not exists (select 1 from messages r join principals p on p.id = r.author_id
              where r.conversation_id = q.conversation_id and p.kind = 'person' and r.ord > q.ord
                and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))`;
-  const rows = await db.execute<{ root_id: string; question: boolean }>(sql`
-    select coalesce(m.thread_root_id, m.id) as root_id, false as question
-      from approvals a join messages m on m.id = a.message_id
-     where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
-       and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
-    ${questions}
-    union
-    select coalesce(f.thread_root_id, f.id), false
-      from feature_requests r join messages f on f.id = r.message_id
-     where r.burrow_id = ${room.burrowId} and r.state = 'waiting' and f.conversation_id = ${room.conversationId}
-       and ${among(sql`coalesce(f.thread_root_id, f.id)`, rootIds)}
-    union
-    select coalesce(g.thread_root_id, g.id), false
-      from messages g
-     where g.conversation_id = ${room.conversationId}
-       and g.card->>'kind' = 'guide' and g.card->>'state' = 'open'
-       and coalesce((g.card->>'standing')::boolean, false) = false
-       and ${among(sql`coalesce(g.thread_root_id, g.id)`, rootIds)}
-       and not exists (select 1 from messages r join principals p on p.id = r.author_id
-             where r.conversation_id = g.conversation_id and p.kind = 'person' and r.ord > g.ord
-               and r.deleted_at is null and r.thread_root_id = coalesce(g.thread_root_id, g.id))`);
+  const [rows, featureRoots] = await Promise.all([
+    db.execute<{ root_id: string; question: boolean }>(sql`
+      select coalesce(m.thread_root_id, m.id) as root_id, false as question
+        from approvals a join messages m on m.id = a.message_id
+       where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
+         and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
+      ${questions}
+      union
+      select coalesce(g.thread_root_id, g.id), false
+        from messages g
+       where g.conversation_id = ${room.conversationId}
+         and g.card->>'kind' = 'guide' and g.card->>'state' = 'open'
+         and coalesce((g.card->>'standing')::boolean, false) = false
+         and ${among(sql`coalesce(g.thread_root_id, g.id)`, rootIds)}
+         and not exists (select 1 from messages r join principals p on p.id = r.author_id
+               where r.conversation_id = g.conversation_id and p.kind = 'person' and r.ord > g.ord
+                 and r.deleted_at is null and r.thread_root_id = coalesce(g.thread_root_id, g.id))`),
+    waitingFeatureRequestThreads(db, room.burrowId, room.conversationId, rootIds),
+  ]);
   for (const r of rows) {
     waiting.add(r.root_id);
     if (!r.question) answerDue.add(r.root_id);
+  }
+  for (const id of featureRoots) {
+    waiting.add(id);
+    answerDue.add(id);
   }
   return { waiting, answerDue };
 }
@@ -322,42 +282,34 @@ export async function dueFindingThreads(
  */
 export async function endedThreads(db: Db, room: ThreadRoom, rootIds: Roots): Promise<Map<string, Date>> {
   if (rootIds && !rootIds.length) return new Map();
-  const rows = await db.execute<{ root_id: string; ended_at: string | Date }>(sql`
-    select x.root_id, max(x.ended_at) as ended_at from (
-      select coalesce(cm.thread_root_id, cm.id) as root_id, coalesce(p.merged_at, p.updated_at) as ended_at
-        from runs u
-        join pull_requests p on p.repo_id = u.repo_id and p.number = u.pr_number
-        join messages cm on cm.id = u.message_id
-       where u.burrow_id = ${room.burrowId} and cm.conversation_id = ${room.conversationId}
-         and p.state in ('merged', 'closed')
-      union all
-      select d.thread_root_id, coalesce(p.merged_at, p.updated_at)
-        from runs u
-        join pull_requests p on p.repo_id = u.repo_id and p.number = u.pr_number
-        join dispatches d on d.id = u.dispatch_id
-       where u.burrow_id = ${room.burrowId} and d.conversation_id = ${room.conversationId}
-         and d.thread_root_id is not null and p.state in ('merged', 'closed')
-      union all
-      select f.root_id, f.ended_at from (
-        select r.thread_root_id as root_id,
-               max(coalesce(t.production_at, t.development_at, t.merged_at, t.updated_at)) as ended_at,
-               bool_and(t.state in ('live', 'confirmed', 'closed')) as over,
-               bool_or(t.state in ('live', 'confirmed')) as live
-          from tracker_fixes t
-          join automation_runs r on r.id = t.run_id
-         where t.burrow_id = ${room.burrowId} and r.conversation_id = ${room.conversationId}
-           and r.thread_root_id is not null
-         group by r.thread_root_id
-      ) f
-       where f.over and f.live
-         and not exists (select 1 from automation_runs g
-               where g.thread_root_id = f.root_id
-                 and g.status not in ('succeeded', 'failed', 'cancelled', 'skipped'))
-    ) x
-     where ${among(sql`x.root_id`, rootIds)}
-       and x.ended_at > coalesce((select max(pm.created_at) from messages pm join principals pp on pp.id = pm.author_id
-             where pm.conversation_id = ${room.conversationId} and pp.kind = 'person'
-               and (pm.id = x.root_id or pm.thread_root_id = x.root_id)), '-infinity'::timestamptz)
-     group by x.root_id`);
-  return new Map(rows.map((r) => [r.root_id, new Date(r.ended_at)]));
+  const [rows, trackerEnds] = await Promise.all([
+    db.execute<{ root_id: string; ended_at: string | Date }>(sql`
+      select x.root_id, max(x.ended_at) as ended_at from (
+        select coalesce(cm.thread_root_id, cm.id) as root_id, coalesce(p.merged_at, p.updated_at) as ended_at
+          from runs u
+          join pull_requests p on p.repo_id = u.repo_id and p.number = u.pr_number
+          join messages cm on cm.id = u.message_id
+         where u.burrow_id = ${room.burrowId} and cm.conversation_id = ${room.conversationId}
+           and p.state in ('merged', 'closed')
+        union all
+        select d.thread_root_id, coalesce(p.merged_at, p.updated_at)
+          from runs u
+          join pull_requests p on p.repo_id = u.repo_id and p.number = u.pr_number
+          join dispatches d on d.id = u.dispatch_id
+         where u.burrow_id = ${room.burrowId} and d.conversation_id = ${room.conversationId}
+           and d.thread_root_id is not null and p.state in ('merged', 'closed')
+      ) x
+       where ${among(sql`x.root_id`, rootIds)}
+         and x.ended_at > coalesce((select max(pm.created_at) from messages pm join principals pp on pp.id = pm.author_id
+               where pm.conversation_id = ${room.conversationId} and pp.kind = 'person'
+                 and (pm.id = x.root_id or pm.thread_root_id = x.root_id)), '-infinity'::timestamptz)
+       group by x.root_id`),
+    endedTrackerFixThreads(db, room.burrowId, room.conversationId, rootIds),
+  ]);
+  const out = new Map(rows.map((r) => [r.root_id, new Date(r.ended_at)]));
+  for (const [rootId, endedAt] of trackerEnds) {
+    const prev = out.get(rootId);
+    if (!prev || endedAt.getTime() > prev.getTime()) out.set(rootId, endedAt);
+  }
+  return out;
 }

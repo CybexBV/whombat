@@ -12,10 +12,10 @@ import {
   type DelegationTaskUpdate,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
+import { isCouncilMemberDispatch } from '../council/reads';
 import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
-  councilMembers,
   type DelegationRow,
   type DelegationTaskRow,
   delegationColumns,
@@ -199,11 +199,7 @@ async function councilsChecklist(
   if (!d?.councilId || !d.handedAt || d.agentId !== row.agentId) return null;
   const tasks = await loadTasks(db, d.id);
   const over = d.stage !== 'working' || allOver(tasks, d.integrationMode === 'batch');
-  const [member] = await db
-    .select({ id: councilMembers.id })
-    .from(councilMembers)
-    .where(eq(councilMembers.dispatchId, row.id))
-    .limit(1);
+  const member = await isCouncilMemberDispatch(db, row.id);
   return delegationContext(
     db,
     d,

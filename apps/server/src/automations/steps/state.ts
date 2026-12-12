@@ -3,12 +3,13 @@ import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { settleResolvedThreads } from '../../chats/settle';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
-import { automationRunSteps, automationRuns, automations, trackerItems } from '../../db/schema/index';
+import { automationRunSteps, automationRuns, automations } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
 import { revokeSettledGrants } from '../../trackers/access';
 import { stopRunRequests } from '../../trackers/features';
 import { settleResolvedSetupRuns } from '../../trackers/findings';
 import { scopeReport } from '../../trackers/items';
+import { mirroredFindingStatus } from '../../trackers/reads';
 import { noticeUnlandedFix } from '../../trackers/unlanded';
 import { assessmentReported } from '../assessment';
 import { cancelOpenSteps, cancelRunDispatches } from '../commands';
@@ -214,13 +215,7 @@ async function settleResolvedSetupAfterAssessment(
   const report = scopeReport(run.scope);
   if (report?.type !== 'finding') return;
   if (!isFindingSetupVerdict({ ...run, status: 'succeeded' }, steps)) return;
-  const [item] = await ctx.tx
-    .select({ findingState: trackerItems.findingState, findingSource: trackerItems.findingSource })
-    .from(trackerItems)
-    .where(
-      and(eq(trackerItems.connectionId, report.connectionId), eq(trackerItems.externalId, report.reportId)),
-    )
-    .limit(1);
+  const item = await mirroredFindingStatus(ctx.tx, report.connectionId, report.reportId);
   if (item?.findingState !== 'resolved' || item.findingSource === 'checkup') return;
   await settleResolvedSetupRuns(ctx, report.connectionId, report.reportId);
 }

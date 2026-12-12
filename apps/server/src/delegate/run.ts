@@ -9,10 +9,11 @@
  */
 import { randomBytes } from 'node:crypto';
 import { kindSetupOf } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, not, or, sql } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import type { CommitOptions } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
+import { councilInactiveSql, councilStatusRows } from '../council/reads';
 import {
   hashToken,
   leadName,
@@ -25,14 +26,12 @@ import {
 import { councilWays } from '../council/ways';
 import {
   catalogConnections,
-  councils,
   type DelegationRow,
   type DelegationTaskRow,
   delegationColumns,
   delegations,
   delegationTasks,
   pullRequests,
-  t3Watches,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { GitHubError } from '../github/adapter';
@@ -42,6 +41,7 @@ import type { Services } from '../services';
 import { softwareFor, t3Caps } from '../software/choose';
 import { withRules } from '../software/handover';
 import { reviewLines, withReviewers } from '../software/review';
+import { t3WatchNeedsCleanupSql, t3WatchWatchingSql } from '../t3code/reads';
 import { launchTitle } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
@@ -888,7 +888,7 @@ export async function sweepDelegations(services: Services): Promise<void> {
         eq(delegationTasks.state, 'working'),
         eq(delegationTasks.mergeState, 'merging'),
         lt(delegationTasks.mergeClaimedAt, new Date(now.getTime() - MERGE_CLAIM_MS)),
-        sql`not exists (select 1 from ${t3Watches} where ${t3Watches.connectionId} = ${delegations.connectionId} and ${t3Watches.threadId} = ${delegationTasks.threadId} and ${t3Watches.state} = 'watching')`,
+        not(t3WatchWatchingSql(delegations.connectionId, delegationTasks.threadId)),
       ),
     )
     .limit(10);
@@ -898,12 +898,29 @@ export async function sweepDelegations(services: Services): Promise<void> {
     );
   // A council that ended takes its checklist with it (its finish, its Stop): one a restart left live between the two
   // ends here, and what still works stops.
-  const orphaned = await services.db
-    .select({ d: delegationColumns, council: councils.state })
+  const orphanedRows = await services.db
+    .select(delegationColumns)
     .from(delegations)
-    .innerJoin(councils, eq(councils.id, delegations.councilId))
-    .where(and(inArray(delegations.stage, ['offer', 'working']), ne(councils.state, 'active')))
+    .where(
+      and(
+        inArray(delegations.stage, ['offer', 'working']),
+        isNotNull(delegations.councilId),
+        councilInactiveSql(delegations.councilId),
+      ),
+    )
     .limit(10);
+  const councilStates = new Map(
+    (
+      await councilStatusRows(
+        services.db,
+        orphanedRows.flatMap((d) => (d.councilId ? [d.councilId] : [])),
+      )
+    ).map((c) => [c.id, c.state]),
+  );
+  const orphaned = orphanedRows.map((d) => ({
+    d,
+    council: councilStates.get(d.councilId as string) ?? 'stopped',
+  }));
   for (const { d, council } of orphaned) {
     try {
       // As the council's finish or Stop ends it: stopped while work was left or the council was stopped, else done.
@@ -948,17 +965,14 @@ export async function sweepDelegations(services: Services): Promise<void> {
   const since = new Date(now.getTime() - DELEGATION_QUIET_DAYS * 86_400_000);
   const cleanup = await services.db
     .selectDistinct({ id: delegations.id, burrowId: delegations.burrowId, agentId: delegations.agentId })
-    .from(t3Watches)
-    .innerJoin(delegationTasks, eq(delegationTasks.id, t3Watches.delegationTaskId))
+    .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(
       and(
         inArray(delegations.stage, ['done', 'stopped']),
         gt(delegations.endedAt, since),
-        eq(t3Watches.state, 'idle'),
-        inArray(t3Watches.status, ['completed', 'idle']),
-        or(isNull(t3Watches.checkedAt), lt(t3Watches.checkedAt, delegations.endedAt)),
         eq(delegationTasks.stopPending, false),
+        t3WatchNeedsCleanupSql(delegationTasks.id, delegations.endedAt),
       ),
     )
     .limit(10);

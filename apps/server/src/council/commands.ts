@@ -23,7 +23,7 @@ import {
   SUGGESTIONS_MAX,
   Suggestion,
 } from '@whombat/core';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { readsRoom } from '../chats/rooms';
 import { type ApplyContext, defineCommand } from '../commit/types';
@@ -36,11 +36,9 @@ import {
   councilMembers,
   councilShots,
   councils,
-  delegationColumns,
-  delegations,
   messages,
-  t3Watches,
 } from '../db/schema/index';
+import { latestDelegationForCouncil } from '../delegate/reads';
 import { cardNews, placeCard } from '../domain/card-move';
 import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
@@ -52,6 +50,7 @@ import { linkCouncil } from '../projects/councils';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
+import { idleT3Watch, idleT3Watches, rewatchT3Thread, upsertT3Watch } from '../t3code/reads';
 import { scoreOf, verdictOf } from './answers';
 import { MEMBER_HOURS } from './briefs';
 import { COUNCIL_TEXT, councilCard, roundMembers, roundResult, roundStageOf } from './card';
@@ -334,15 +333,11 @@ export const councilLaunched = defineCommand({
       runEndedAt: null,
       url: input.url,
     };
-    await tx
-      .insert(t3Watches)
-      .values({
-        burrowId: council.burrowId,
-        connectionId: council.connectionId,
-        threadId: input.threadId,
-        ...watch,
-      })
-      .onConflictDoUpdate({ target: [t3Watches.connectionId, t3Watches.threadId], set: watch });
+    await upsertT3Watch(
+      tx,
+      { burrowId: council.burrowId, connectionId: council.connectionId, threadId: input.threadId },
+      watch,
+    );
     await refreshCard(ctx, council.id);
     return { cancelled: false };
   },
@@ -446,10 +441,7 @@ export const memberEnded = defineCommand({
       .where(eq(councilMembers.id, working.id))
       .returning();
     if (!member) return { handled: true, dispatchId: null };
-    await tx
-      .update(t3Watches)
-      .set({ state: 'idle' })
-      .where(and(eq(t3Watches.connectionId, council.connectionId), eq(t3Watches.threadId, input.threadId)));
+    await idleT3Watch(tx, council.connectionId, input.threadId);
     if (council.state !== 'active') return { handled: true, dispatchId: null };
     if (member.role === 'builder' && council.builderThreadId === input.threadId)
       await addMissingSeats(ctx, council);
@@ -747,15 +739,10 @@ export const councilTold = defineCommand({
         updatedAt: ctx.now,
       })
       .where(eq(councils.id, council.id));
-    await tx
-      .update(t3Watches)
-      .set({ state: 'watching', wakes: true, armedAt: ctx.now })
-      .where(
-        and(
-          eq(t3Watches.connectionId, council.connectionId),
-          eq(t3Watches.threadId, council.builderThreadId),
-        ),
-      );
+    await rewatchT3Thread(tx, council.connectionId, council.builderThreadId, {
+      wakes: true,
+      armedAt: ctx.now,
+    });
     await refreshCard(
       ctx,
       council.id,
@@ -818,13 +805,7 @@ function withLastRound(council: CouncilRow, members: readonly CouncilMemberRow[]
  * The delegation carrying out a council's plan (CNL-60), its latest; null before the plan was offered as one.
  */
 export async function councilDelegation(tx: Tx, councilId: string) {
-  const [d] = await tx
-    .select(delegationColumns)
-    .from(delegations)
-    .where(eq(delegations.councilId, councilId))
-    .orderBy(desc(delegations.createdAt))
-    .limit(1);
-  return d ?? null;
+  return latestDelegationForCouncil(tx, councilId);
 }
 
 /**
@@ -914,11 +895,7 @@ async function endCouncil(
       );
   const ended = await loadMembers(tx, council.id);
   const threads = working.flatMap((m) => (m.threadId ? [m.threadId] : []));
-  if (threads.length)
-    await tx
-      .update(t3Watches)
-      .set({ state: 'idle' })
-      .where(and(eq(t3Watches.connectionId, council.connectionId), inArray(t3Watches.threadId, threads)));
+  if (threads.length) await idleT3Watches(tx, council.connectionId, threads);
   const shots = await tx.select().from(councilShots).where(eq(councilShots.councilId, council.id));
   for (const note of how.notes) {
     const shot = shots.find((s) => s.view === note.view);
