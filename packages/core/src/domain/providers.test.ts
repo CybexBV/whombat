@@ -10,6 +10,7 @@ import {
   type AgentSetupStatus,
   agentsCanReply,
   defaultAgentProvider,
+  engineProblem,
   HERMES_PROBLEMS,
   type HermesCheck,
   PROVIDER_LABELS,
@@ -25,8 +26,8 @@ import {
 const READY: HermesCheck = { ready: true, version: '0.22.5', problem: null, detail: null };
 
 const status = (
-  over: Partial<Pick<AgentSetupStatus, 'runner' | 'hermes' | 'providers'>> = {},
-): Pick<AgentSetupStatus, 'runner' | 'hermes' | 'providers'> => ({
+  over: Partial<Pick<AgentSetupStatus, 'runner' | 'hermes' | 'digger' | 'providers'>> = {},
+): Pick<AgentSetupStatus, 'runner' | 'hermes' | 'digger' | 'providers'> => ({
   runner: { connected: true, seenAt: null },
   hermes: READY,
   providers: [
@@ -64,6 +65,36 @@ describe('AI providers', () => {
     expect(agentsCanReply(status({ hermes: broken }))).toBe(false);
     expect(providerRunnable(status({ hermes: broken }), 'codex')).toBe(false);
     expect(agentsCanReply(status({ hermes: null }))).toBe(false);
+  });
+
+  it('replies on a Whombat with Digger alone, and says Digger’s own problem there', () => {
+    const noHermes: HermesCheck = { ready: false, version: null, problem: 'missing', detail: null };
+    const diggerAlone = status({
+      hermes: noHermes,
+      digger: { ready: true, problem: null, detail: null },
+      providers: [
+        { provider: 'codex', state: 'ready', version: 'Digger', detail: null, sandboxProblem: null },
+      ],
+    });
+    expect(agentsCanReply(diggerAlone)).toBe(true);
+    expect(providerRunnable(diggerAlone, 'codex')).toBe(true);
+    expect(engineProblem(diggerAlone)).toBeNull();
+
+    const full = status({
+      hermes: noHermes,
+      digger: { ready: false, problem: 'storage', detail: 'read-only' },
+    });
+    expect(agentsCanReply(full)).toBe(false);
+    expect(engineProblem(full)).toBe('storage');
+    expect(agentsBlockedNotice(full, 'Dusty')).toBe(
+      agentsBlockedNotice(status({ hermes: { ...noHermes, problem: 'storage' } }), 'Dusty'),
+    );
+    // With Hermes there, its own problem still says it; without Digger's report, Hermes's.
+    const broken: HermesCheck = { ...noHermes, problem: 'broken' };
+    expect(
+      engineProblem(status({ hermes: broken, digger: { ready: false, problem: 'storage', detail: null } })),
+    ).toBe('broken');
+    expect(engineProblem(status({ hermes: noHermes }))).toBe('missing');
   });
 
   it('says why in words people can act on, never the engine’s name', () => {

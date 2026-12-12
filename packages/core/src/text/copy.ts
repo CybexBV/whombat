@@ -6,6 +6,7 @@
 import type { AgentStatus } from '../domain/agent.js';
 import {
   type AgentSetupStatus,
+  engineProblem,
   type HermesProblem,
   type LiveProvider,
   PROVIDER_LABELS,
@@ -371,8 +372,8 @@ export function aiProviderSettingsPath(locale?: string | null): string {
 export const AI_PROVIDER_SETTINGS = aiProviderSettingsPath('en');
 
 /**
- * Why the agent can't start on this Whombat (Hermes isn't ready, CT-1160), in words owners can act on: what to do on
- * this Whombat, never the engine's name (concise-replies.md). Settings → AI and the shell notice show it.
+ * Why the agent can't start on this Whombat (no engine is ready there: `engineProblem`), in words owners can act on:
+ * what to do on this Whombat, never the engine's name (concise-replies.md). Settings → AI and the shell notice show it.
  */
 export function engineProblemCopy(locale?: string | null): Readonly<Record<HermesProblem, string>> {
   const tr = coreTranslator(locale);
@@ -418,15 +419,16 @@ export function unrunnableReply(cause: UnrunnableCause, locale?: string | null):
 
 /** The shell notice while the agent can't reply (`agentsCanReply` is false). */
 export function agentsBlockedNotice(
-  status: Pick<AgentSetupStatus, 'runner' | 'hermes' | 'providers'>,
+  status: Pick<AgentSetupStatus, 'runner' | 'hermes' | 'digger' | 'providers'>,
   agentName: string,
   locale?: string | null,
 ): string {
   const tr = coreTranslator(locale);
   if (!status.runner.connected) return tr.t('copy.blocked.restarting', { agent: agentName });
   if (!status.hermes) return tr.t('copy.blocked.starting', { agent: agentName });
-  if (!status.hermes.ready) {
-    const text = engineProblemCopy(locale)[status.hermes.problem ?? 'broken'];
+  const problem = engineProblem(status);
+  if (problem) {
+    const text = engineProblemCopy(locale)[problem];
     return tr.t('copy.blocked.engine', {
       agent: agentName,
       reason: `${text.charAt(0).toLowerCase()}${text.slice(1)}`,
