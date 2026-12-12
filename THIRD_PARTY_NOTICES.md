@@ -12,7 +12,6 @@ licences below, and uses some that is not open source (“Not open source”).
 
 | What | Where | Licence |
 |---|---|---|
-| Nous Research’s Claude Subscription DirectSDK, the Hermes model provider of NousResearch/hermes-official-plugins (<https://github.com/NousResearch/hermes-official-plugins>), installed with Whombat’s Hermes plugin | `packages/hermes-whombat/vendor/claude-subscription-directsdk/` | MIT; the included `LICENSE` and `UPSTREAM.json` record the licence, the version and exact upstream revision (the one the pinned Hermes release names) and file checksums. |
 | One release of this repository’s own contracts, as the archives `pnpm contracts:release` writes (its `RELEASE.json` names the release and its commit): the appliance’s test harness installs them | `appliance/harness/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
 | A copy of this repository’s `packages/avatars`, `packages/brand` and `packages/tokens` and of the web app’s fonts; its `PIN` names the app’s version and each copied folder’s git object id: the appliance’s console page is built from them | `appliance/console/ui/vendor/whombat-app/` | AGPL-3.0-only (ours); the fonts and the marks as described under Fonts and Service and system marks below, and in the copy’s own `THIRD_PARTY_NOTICES.md` |
 | A copy of some files of this repository’s contracts (`packages/core`, `packages/protocol`); its `PIN` names the contracts’ version and each copied file’s git object id: the console page reads the desk’s wire types from them | `appliance/console/ui/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
@@ -405,20 +404,19 @@ Fetched by the Go toolchain; each module's own licence applies.
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
 | modernc.org/sqlite | v1.60.1 | Apache-2.0 AND BSD-3-Clause AND MIT |
 
-### Hermes Agent and agent-browser
+### Skills and browser
 
-`pnpm hermes:install` installs, for development, Hermes Agent 1.0.2 (Nous Research,
-<https://github.com/NousResearch/hermes-agent>, MIT, below) from its git tag with the Python packages its `uv.lock`
-pins, each under its own licence, and agent-browser 0.26.0 (Vercel, <https://github.com/vercel-labs/agent-browser>,
-Apache-2.0) from the npm registry (`packages/hermes-whombat/agent-browser.json`). The appliance image builds both in
-(`appliance/nix/packages/hermes`), and its notices list them too. The agent’s skills are Hermes’s own: its
-built-in and optional skills come with Hermes under its MIT licence, and each skill an owner installs from Hermes’s
-hub keeps its own licence.
+Whombat includes built-in and optional skills from Hermes Agent 1.0.2
+(<https://github.com/NousResearch/hermes-agent>, MIT). Skills installed through the hub keep their own licences.
+The Digger model client includes a TypeScript adaptation of Nous Research’s Claude Subscription DirectSDK
+(<https://github.com/NousResearch/hermes-official-plugins>, MIT).
+The appliance also includes agent-browser 0.26.0 (Vercel, <https://github.com/vercel-labs/agent-browser>, Apache-2.0).
 
 ```text
 MIT License
 
 Copyright (c) 2025 Nous Research
+Copyright (c) 2026 Nous Research and contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -31,7 +31,12 @@ async function handshake(path: string) {
 }
 
 export async function checkInstalledDigger(): Promise<void> {
-  const profileDir = await mkdtemp(join(tmpdir(), 'dg-'));
+  // Older hosts give the check a private /tmp and /var/tmp. On some images only the latter
+  // is writable by the unit's dynamic user. Keep the throwaway profile inside that namespace.
+  const profileDir = await mkdtemp(join(tmpdir(), 'dg-')).catch((err: NodeJS.ErrnoException) => {
+    if (tmpdir() !== '/tmp' || (err.code !== 'EACCES' && err.code !== 'EROFS')) throw err;
+    return mkdtemp('/var/tmp/dg-');
+  });
   try {
     const result = await checkDiggerReadiness({
       profileDir,

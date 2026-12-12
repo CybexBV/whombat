@@ -17,7 +17,7 @@ import sys
 
 # The contracts' own packages (`pnpm contracts:gen:check` reads them); the rest of the job's inputs is contracts/.
 CONTRACT_PACKAGES = ('core', 'protocol', 'fixtures', 'canvas-schema', 'secure-channel', 'control-contracts', 'release')
-JOBS = ('check', 'docs', 'server_int', 'hosts_real', 'hermes', 'contracts', 'appliance_go', 'appliance_harness',
+JOBS = ('check', 'docs', 'server_int', 'hosts_real', 'contracts', 'appliance_go', 'appliance_harness',
         'appliance_console', 'hosts', 'fixed_hashes')
 # What the fixed hashes of the Nix build's downloads were taken for (appliance/scripts/ci/fixed_hashes.py), the file
 # that holds them and the check itself. The root's own manifest, workspace file and lockfile run every job anyway.
@@ -38,8 +38,6 @@ NOT_THE_SERVER = ('apps/web/', 'apps/mobile/', 'apps/widget/', 'tools/')
 # The server's side of the hosts service, which its suites against the real hub and simulator test, and the shared
 # hosts contracts and client code it is built from.
 SERVER_HOSTS = ('apps/server/src/hosts/', 'packages/core/src/domain/hosts', 'packages/client/src/hosts/')
-# Our Hermes plugin, and the pin of the Hermes it is tested on.
-HERMES = ('packages/hermes-whombat/', 'packages/agent-runtime/src/hermes/pin.ts')
 
 
 def words(path):
@@ -61,7 +59,6 @@ def jobs_for(paths):
         'server_int': any(not p.startswith(('appliance/', 'hosts/') + NOT_THE_SERVER) for p in code),
         # The hub and the simulator these suites build, or the server code they test.
         'hosts_real': any(p.startswith(('hosts/', *SERVER_HOSTS)) for p in code),
-        'hermes': any(p.startswith(HERMES) for p in paths),
         'contracts': any(p.startswith(contracts) for p in paths),
         # The appliance's Go module builds against contracts/go (its go.mod's replace).
         'appliance_go': any(p.startswith(('appliance/', 'contracts/go/')) for p in paths),

@@ -328,12 +328,11 @@
       "match": {
         "nameIn": [
           "rackoon",
-          "rackoon-web",
-          "hermes-whombat"
+          "rackoon-web"
         ]
       },
       "category": "first-party",
-      "note": "ours, AGPL-3.0-only (HE-63): whombat-hosts' Go module and web UI (they keep the names from Rackoon) and Whombat's Hermes plugin (packages/hermes-whombat)"
+      "note": "ours, AGPL-3.0-only (HE-63): whombat-hosts' Go module and web UI (they keep the names from Rackoon)"
     },
     {
       "match": {

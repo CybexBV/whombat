@@ -1,15 +1,16 @@
-# Hermes Agent for the runner (Whombat HE-10, HE-12, HE-16; NX-430…NX-435). Hermes and Whombat's plugin are part of the
-# runtime bundle (Whombat HU-04; NX-483): its bin/whombat-runner names the bundle's own Hermes (WHOMBAT_HERMES_BIN), so a
-# new Hermes arrives with a runtime release and goes back with it; the host names none. The runner starts
-# `$WHOMBAT_HERMES_BIN acp` per turn inside its task sandbox, where /nix/store is bound read-only, so the store path is
-# all it needs to reach it. What stays the host's: the person's Hermes home (HERMES_HOME, Hermes's default profile),
-# `$WHOMBAT_HERMES_ROOT` itself, in Hermes's own layout, with the outsiders' profile beside it in `profiles/_feedback/`
-# (Whombat one-person.md OP-08, OP-17; NX-466). Configuration is the runner's (`config.yaml` before every turn); nothing
-# here configures Hermes.
+# The agent's home and the activation's engine check (NX-466, NX-484, NX-546). The engine is the runtime bundle's own,
+# Digger (`app/digger.mjs`), with the upstream skill catalog beside it: both arrive with a runtime release and go back
+# with it, and the host names neither. What stays the host's:
+#   - the person's agent home, `$WHOMBAT_HERMES_ROOT`, in the layout Hermes Agent gave it (its default profile at the
+#     root, the outsiders' profile in `profiles/_feedback/`; Whombat one-person.md OP-08, OP-17): Digger keeps its own
+#     files in `digger/` there and shares the memory files and skills; the sessions a box's Hermes wrote stay readable.
+#     A subvolume of its own, and the backup's source `hermes` (BK-36);
+#   - the unit that runs the runtime profile's own `bin/whombat-hermes-check` at every start of the runtime. The name
+#     stays: a go-back to a bundle from before Digger alone runs that bundle's Hermes check through the same unit.
+# Nothing here configures the engine; the runner does.
 {
   config,
   lib,
-  pkgs,
   ...
 }:
 let
@@ -24,17 +25,9 @@ in
       default = !(config.whombat.runtime.package.passthru.whombatStandIn or false);
       defaultText = lib.literalExpression "the factory runtime is the real one (not the stand-in)";
       description = ''
-        Give the runner Hermes's home (WHOMBAT_HERMES_ROOT); its executable is the runtime bundle's (NX-483). On with
-        the real runtime; images and VM tests with the stand-in, which runs no turns, leave it out.
-      '';
-    };
-    package = mkOption {
-      type = types.nullOr types.package;
-      default = config.whombat.runtime.package.passthru.hermes or pkgs.whombat-hermes;
-      defaultText = lib.literalExpression "config.whombat.runtime.package.passthru.hermes or pkgs.whombat-hermes";
-      description = ''
-        The factory runtime's Hermes (nix/packages/hermes). The runner never runs it from here: it runs the Hermes of
-        the runtime profile in use (NX-483). Tests use its Python. The agent's tools take the shared browser directly.
+        Give the runner the agent's home (WHOMBAT_HERMES_ROOT) and check the runtime's engine at every start of the
+        runtime (NX-484). On with the real runtime; images and VM tests with the stand-in, which runs no turns, leave it
+        out.
       '';
     };
     root = mkOption {
@@ -42,18 +35,20 @@ in
       default = "${p}/whombat/hermes";
       readOnly = true;
       description = ''
-        WHOMBAT_HERMES_ROOT: the person's Hermes home (memory, sessions, skills/) with the outsiders' profile
-        (profiles/_feedback/), 0700 whombat-runner, kept across activations and updates; the backup's source `hermes`
-        (BK-36, NX-466).
+        WHOMBAT_HERMES_ROOT: the person's agent home (memory, sessions, skills/, Digger's digger/) with the outsiders'
+        profile (profiles/_feedback/), 0700 whombat-runner, kept across activations and updates; the backup's source
+        `hermes` (BK-36, NX-466).
       '';
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    warnings = lib.optional (cfg.package != null && !(cfg.package.passthru.withPlugin or false)) ''
-      whombat.hermes: Hermes is built without Whombat's plugin: the pinned Whombat has no packages/hermes-whombat
-      (NX-432). Turns on Hermes have no Claude Code mode and none of Whombat's tools.'';
+  imports = [
+    (lib.mkRemovedOptionModule [ "whombat" "hermes" "package" ] ''
+      The image carries no Hermes Agent (NX-546): the runtime bundle's engine is Digger, and its skill catalog is the
+      runtime's `passthru.skillCatalog`.'')
+  ];
 
+  config = lib.mkIf cfg.enable {
     # A subvolume of its own in Whombat's qgroup (NX-12): memory, sessions and skills grow inside the space limit that
     # keeps PostgreSQL writable, and the backup snapshots it with home and credentials inside the quiesce (BK-36).
     whombat.storage.extraSubvolumes = [ "whombat/hermes" ];
@@ -64,20 +59,19 @@ in
     };
 
     systemd.services.whombat-runner = {
-      # No WHOMBAT_HERMES_BIN: bin/whombat-runner sets its own bundle's (NX-483).
+      # Nothing of the engine: bin/whombat-runner names its own bundle's skill catalog (NX-546).
       environment.WHOMBAT_HERMES_ROOT = cfg.root;
       # ProtectSystem=strict: the runner writes the profiles and their config.yaml (sandbox.nix has the rest).
       serviceConfig.ReadWritePaths = [ cfg.root ];
     };
 
-    # The activation's Hermes check (Whombat HU-05; NX-484): at every start of the runtime (an update's activation, a
-    # rollback, a boot) the runtime profile's own bin/whombat-hermes-check runs the bundled engine in a throwaway home.
-    # With Hermes it checks its version, plugin, providers and ACP. A Digger-only bundle checks its own skills,
-    # storage and socket handshake instead. The manager counts this unit with the
-    # server and the runner (manager.nix, `runtime.units`), so a release whose engine fails it never turns healthy and the
-    # manager goes back to the known-good one by itself. A runtime without the check
-    # fails it too: this host names no Hermes. Nothing of the person's is reachable from it: its own user, private /tmp,
-    # no network but its own loopback.
+    # The activation's engine check (Whombat HU-05; NX-484, NX-546): at every start of the runtime (an update's
+    # activation, a rollback, a boot) the runtime profile's own bin/whombat-hermes-check checks the bundled engine in a
+    # throwaway profile: Digger's skills, writable temporary storage and its socket's handshake; a bundle from before
+    # Digger alone checks its Hermes the same way. The manager counts this unit with the server and the runner
+    # (manager.nix, `runtime.units`), so a release whose engine fails it never turns healthy and the manager goes back
+    # to the known-good one by itself. A runtime without the check fails it too: the host supplies no engine. Nothing of
+    # the person's is reachable from it: its own user and temporary folder, no network but its own loopback.
     systemd.services.whombat-hermes-check = {
       description = "Check the runtime's assistant engine";
       wantedBy = [ "whombat-runtime.target" ];
@@ -92,12 +86,18 @@ in
       requires = [ "basic.target" ];
       conflicts = [ "shutdown.target" ];
       before = [ "shutdown.target" ];
+      # The throwaway profile goes in a folder of the unit's own. With PrivateTmp and no default dependencies, systemd
+      # (262) gives the unit a fresh /tmp only root can write, and leaves it the host's own /var/tmp (Hermes's Python
+      # check quietly moved there).
+      environment.TMPDIR = "/run/whombat-hermes-check";
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "${config.whombat.runtime.profile}/bin/whombat-hermes-check";
         TimeoutStartSec = "5min";
         DynamicUser = true;
+        RuntimeDirectory = "whombat-hermes-check";
+        RuntimeDirectoryMode = "0700";
         PrivateTmp = true;
         PrivateNetwork = true;
         PrivateDevices = true;

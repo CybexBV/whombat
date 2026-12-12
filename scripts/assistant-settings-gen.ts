@@ -12,7 +12,7 @@ import {
 } from '../packages/protocol/src/session/assistant-settings/index.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const dir = join(repo, 'packages/hermes-whombat/whombat_hermes/skills/settings');
+const dir = join(repo, 'packages/agent-runtime/whombat-skills/settings');
 rmSync(dir, { recursive: true, force: true });
 for (const [path, text] of Object.entries(assistantSettingsSkill(ASSISTANT_SETTINGS))) {
   mkdirSync(dirname(join(dir, path)), { recursive: true });

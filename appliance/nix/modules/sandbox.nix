@@ -213,7 +213,7 @@ in
       # syslog(2) stays outside the allow list (what ProtectKernelLogs= also denied).
       # @pkey (pkey_alloc, pkey_free, pkey_mprotect; NX-512): the agent's Chromium, which the runner starts in the
       # commands' wrapper, calls pkey_alloc at start on a CPU with memory protection keys and was killed with SIGSYS, so
-      # Hermes's browser never started. Keys guard the calling process's own memory only. ptrace (@debug) stays out:
+      # the agent's browser never started. Keys guard the calling process's own memory only. ptrace (@debug) stays out:
       # only Chromium's crash handler wants it.
       # mincore (NX-513): Chromium's memory accounting (MemoryInfra, a renderer under memory pressure) asks which of its
       # own pages are in memory; killed for it, a tab's renderer died and the tab never answered again, and once the

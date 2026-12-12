@@ -50,7 +50,7 @@ in
   manager-units = run ./manager-units.nix;
   sandbox-backup = run ./sandbox-backup.nix;
   # Backup destinations through the real units, and a restore onto a fresh box with the documented commands, the agent's
-  # Hermes homes with it (BK-18…BK-24, BK-36).
+  # profile homes with it: Digger's files and the session stores Hermes left (BK-18…BK-24, BK-36).
   backup-destinations = run ./backup-destinations.nix;
   # The app's restore on btrfs subvolumes: one that fails after the fresh install was set aside is undone, one that
   # works leaves nothing set aside after the release, a power cut is put back at the next boot (BK-39, BK-40…).

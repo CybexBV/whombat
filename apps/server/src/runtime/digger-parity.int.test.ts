@@ -322,7 +322,7 @@ describe('Digger parity boundary (diggerAllTurns)', () => {
     expect(cappedTurn.dispatch.providerSessionId).toBeNull();
     await complete(cappedTurn, { outcome: 'done', providerSessionId: 'digger:chan-capped-1' });
 
-    // 3. When no Digger runner is connected (e.g. WHOMBAT_DIGGER=0), turns fall back cleanly to dormant Hermes
+    // 3. An older runner still connected during an update can claim a turn
     //    on a fresh Hermes session with the full thread window.
     (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
     await say(IDS.mara, chanId, '@Dusty channel with Hermes-only fallback runner', newChanRoot);

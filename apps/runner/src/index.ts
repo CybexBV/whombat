@@ -2,12 +2,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { controlSocketOf } from '@whombat/agent-net';
-import {
-  clearLentLogin,
-  emptyFinanceProfile,
-  hermesBin,
-  resolveDiggerPodConfig,
-} from '@whombat/agent-runtime';
+import { clearLentLogin, emptyFinanceProfile, resolveDiggerPodConfig } from '@whombat/agent-runtime';
 import { privateDir, runnerTmpRoot, sdNotifier } from '@whombat/agent-runtime/host';
 import { checkProviderDrift, clientCommandSync } from '@whombat/agent-runtime/providers';
 import { createRunnerApi } from './api';
@@ -68,7 +63,7 @@ const signIns = new SignInWorker({
   token: config.RUNNER_TOKEN,
   ...(config.WHOMBAT_SIGNIN_SOCKET ? { socketPath: config.WHOMBAT_SIGNIN_SOCKET } : {}),
   root: config.WHOMBAT_CREDENTIALS_ROOT,
-  hermes: { root: hermesRootDir, bin: hermesBin(process.env) },
+  hermes: { root: hermesRootDir },
   resolveClient: (provider) => clientCommandSync(provider, clientOptions),
   usageHost: managedUsageHost(() => managedPolicy),
   // A sign-in changed: the pod lets its Hermes go once idle (hermes-native.md HN-W11).
@@ -158,24 +153,21 @@ log(
     : 'commands · none: they need the task sandbox, which this host can’t build',
 );
 
-// Hermes, which runs every turn (hermes-engine.md HE-01): its profiles under WHOMBAT_HERMES_ROOT, checked with Claude Code
-// (installed, its models: ME-04; ready when its installed client is, SUB-49) and ChatGPT's models from Hermes itself
-// (HN-04); the MCP bridge runs on the sandbox's Node.
+// The installed engine runs inside the managed sandbox. Keep the existing profile path across upgrades.
 const registry = await createRegistry({
   hermes: {
     root: hermesRootDir,
     ...(managed.policy.sandbox ? { node: managed.policy.sandbox.node } : {}),
     log: (m) => log('info', m),
   },
-  // Digger runs inside the person's pod; disable claiming Digger turns without a sandbox or when switched off.
-  ...(managed.policy.sandbox && config.WHOMBAT_DIGGER ? {} : { digger: false }),
+  ...(managed.policy.sandbox ? {} : { digger: false }),
   log: (m) => log('info', `provider ${m}`),
   // The models each CLI offers (ME-04), listed with the executable a turn would run: the installed client.
   modelsExecutable: (kind) => clientCommandSync(kind, clientOptions),
   ...(privateTmp.has(runnerTmpRoot()) ? { modelsTmpRoot: runnerTmpRoot() } : {}),
   ...clients.registryOptions(),
 });
-log('info', `hermes · ${hermesBin(process.env)} · profiles in ${hermesRootDir}`);
+log('info', `Digger · profiles in ${hermesRootDir}`);
 // One pod per person, shared by Hermes and Digger with one pod shape; started by the person's
 // first turn, with the task sandbox's walls.
 const pods = managed.policy.sandbox
@@ -186,7 +178,7 @@ const pods = managed.policy.sandbox
         gateway: registry.hermesScripted?.() ? null : ['gateway', 'run', '--quiet'],
         acp: ['acp'],
       }),
-      ...(config.WHOMBAT_DIGGER ? { digger: () => resolveDiggerPodConfig(process.env) } : {}),
+      digger: () => resolveDiggerPodConfig(process.env),
       stateDir: join(runnerTmpRoot(), 'pods'),
       hermesRoot: hermesRootDir,
       // Where turn folders live: at their own paths in the pod and the commands' holder (OP-07).
@@ -215,20 +207,19 @@ const hermesHomeService = new HermesHomeService({
   ...(pods
     ? { digger: { forgetSession: (id: string) => pods.forgetDiggerSession('person', id).then(() => {}) } }
     : {}),
-  bin: hermesBin(process.env),
-  // Hermes's skills steps run in the runner's own state, outside the Hermes root (hermes-skills.md HSK-S03).
+  // Keep the hub's download cache outside the profile and its backups.
   skillsState: join(config.WHOMBAT_RUNNER_STATE ?? join(config.WHOMBAT_HOME, 'runner'), 'hermes-skills'),
   log: (level, msg) => log(level, msg),
 });
-// The skills every profile reads (HSK-02): Hermes's built-ins synced into the shared directory before any turn.
+// The skills every profile reads (HSK-02): built-ins synced into the shared directory before any turn.
 await syncSkills(hermesHomeService.ctx)
   .then((r) =>
     log(
       'info',
-      `skills · Hermes's built-ins: ${r.added.length} added, ${r.updated.length} updated, ${r.kept.length} kept as changed, ${r.removed.length} gone from Hermes`,
+      `skills · built-ins: ${r.added.length} added, ${r.updated.length} updated, ${r.kept.length} kept as changed, ${r.removed.length} removed`,
     ),
   )
-  .catch((err: unknown) => log('warn', `skills · Hermes's skills couldn’t be synced: ${String(err)}`));
+  .catch((err: unknown) => log('warn', `skills · skills couldn’t be synced: ${String(err)}`));
 const hermesHome = new HermesHomeWorker(hermesHomeService, {
   serverUrl: config.WHOMBAT_SERVER_URL,
   token: config.RUNNER_TOKEN,

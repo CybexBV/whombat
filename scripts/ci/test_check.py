@@ -85,13 +85,11 @@ class CheckContracts(unittest.TestCase):
         self.assertIn('vitest.int.config.ts', gates['server'])
         self.assertIn('--frozen-lockfile', gates['install'])
 
-    def test_cli_database_suite_and_hermes_plugin_on_the_pin_are_checked(self):
+    def test_cli_database_suite_is_checked(self):
         gates = dict(check.phases())
         self.assertEqual(gates['cli'][:3], ['pnpm', '--filter', '@whombat/cli'])
         self.assertIn('vitest.int.config.ts', gates['cli'])
         self.assertTrue((check.ROOT / 'apps/cli/vitest.int.config.ts').exists())
-        self.assertEqual(gates['hermes'][1:], ['packages/hermes-whombat/scripts/test.py', '--hermes', 'pin'])
-        self.assertTrue((check.ROOT / gates['hermes'][1]).exists())
 
     def test_types_check_what_pnpm_typecheck_checks_a_few_packages_at_a_time(self):
         gates = dict(check.phases())

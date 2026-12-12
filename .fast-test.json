@@ -170,35 +170,20 @@
     {
       "name": "notices",
       "inFull": true,
-      "about": "THIRD_PARTY_NOTICES.md matches the tree, pinned Hermes/agent-browser, Go modules and production packages (scripts/third-party-notices.ts).",
+      "about": "THIRD_PARTY_NOTICES.md matches the tree, skills and agent-browser, Go modules and production packages (scripts/third-party-notices.ts).",
       "when": [
         "THIRD_PARTY_NOTICES.md",
         "pnpm-lock.yaml",
         "patches/**",
         "{appliance,hosts,contracts/go}/go.{mod,sum}",
         "packages/agent-runtime/src/hermes/pin.ts",
-        "packages/hermes-whombat/agent-browser.json",
-        "packages/hermes-whombat/vendor/**",
+        "packages/agent-runtime/agent-browser.json",
         "packages/brand/assets/marks/**",
         "scripts/notices/**",
         "scripts/third-party-notices.ts",
         "scripts/victron/registers.ts"
       ],
       "run": "pnpm notices --check",
-      "retry": false
-    },
-    {
-      "name": "hermes",
-      "where": "beast",
-      "timeout": 15,
-      "about": "Whombat's Hermes Python plugin tests against the pinned Hermes Agent release (packages/hermes-whombat/scripts/test.py --hermes pin).",
-      "when": [
-        "packages/hermes-whombat/**/*.py",
-        "packages/hermes-whombat/pyproject.toml",
-        "packages/hermes-whombat/vendor/**",
-        "packages/agent-runtime/src/hermes/pin.ts"
-      ],
-      "run": "scripts/ci/fast-test-prepare.sh hermes && python3 packages/hermes-whombat/scripts/test.py --hermes pin",
       "retry": false
     },
     {
@@ -279,7 +264,7 @@
     },
     {
       "name": "appliance-nix-eval",
-      "about": "Evaluates the appliance's Nix checks without building them (about 2 minutes, in The Beast's Nix container): for a change to the Nix files, and to the few files of the other folders that Nix reads while it evaluates (the runtime's version, the Hermes pin, the schema's numbers, Whombat Helper).",
+      "about": "Evaluates the appliance's Nix checks without building them (about 2 minutes, in The Beast's Nix container): for a change to the Nix files, and to the few files of the other folders that Nix reads while it evaluates (the runtime's version, the skills pin, the schema's numbers, Whombat Helper).",
       "when": [
         "appliance/nix/**",
         "appliance/flake.nix",
@@ -304,7 +289,7 @@
       "about": "A filter of what a build reads changed (appliance/nix/lib/sources.nix): a test commit that changes only a document, a test, the phone app or a release record must still evaluate to the very same builds (appliance/scripts/ci/source-matrix.sh --nothing, about 5 minutes; every row runs in the maintainers' CI).",
       "when": [
         "appliance/nix/lib/sources.nix",
-        "appliance/nix/packages/{go.nix,runtime/default.nix,hosts/default.nix,console-ui/default.nix,hermes/default.nix}",
+        "appliance/nix/packages/{go.nix,runtime/default.nix,hosts/default.nix,console-ui/default.nix,agent-tools/browser.nix,skill-catalog/default.nix}",
         "appliance/scripts/ci/source-matrix.sh"
       ],
       "timeout": 20,
@@ -387,7 +372,6 @@
     "packages/*/src/**",
     "packages/*/scripts/**",
     "packages/{home-api,secure-channel}/test/**",
-    "packages/hermes-whombat/{tests,scripts}/**",
     "packages/**/*.md",
     "contracts/vectors/**",
     "contracts/schema/**",

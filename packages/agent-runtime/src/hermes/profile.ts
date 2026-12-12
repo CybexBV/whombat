@@ -1,7 +1,7 @@
 /**
  * Where Hermes lives, in Hermes's own layout (docs/decisions/one-person.md OP-08; hermes-engine.md HE-16):
  *
- * - `WHOMBAT_HERMES_BIN` (default `hermes` on `PATH`; development: `pnpm hermes:install`'s environment);
+ * - `WHOMBAT_HERMES_BIN` for the scripted development fixture;
  * - `WHOMBAT_HERMES_ROOT` (appliance `/persist/whombat/hermes`, development `$WHOMBAT_HOME/hermes`), private to the
  *   runner: the person's own Hermes home — Hermes's default profile, its `HERMES_HOME`: memory, sessions, the ChatGPT
  *   login (`auth.json`), and `skills/` (Hermes's built-ins, hub installs and what the agent learned, `skills.ts`) — with
@@ -11,14 +11,12 @@
  * - at most one Hermes process per profile at a time (Hermes: “never point two agent processes at the same
  *   profile”): a host-wide lock per profile, held by the pod for its life or a task's Hermes for its turn.
  */
-import { existsSync, readlinkSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { HERMES_FINANCE_READ_PROFILE, HERMES_HOME_PROFILES } from '@whombat/core';
 import { defaultWhombatHome, privateDir } from '../host';
 import { type HostLock, hostLock } from '../workspace/lock';
-import { HERMES_PIN } from './pin';
 import { hermesSkillsDir } from './skills';
 
 export const HERMES_BIN_SETTING = 'WHOMBAT_HERMES_BIN';
@@ -47,24 +45,9 @@ export const HERMES_PRIVATE_DIRS = [
 ] as const;
 export { HERMES_PIN } from './pin';
 
-/** Where `pnpm hermes:install` puts its environment: `$XDG_CACHE_HOME/whombat/hermes/venv-<version>`. */
-export function hermesDevVenv(
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = env.HOME || homedir(),
-): string {
-  const cache = env.XDG_CACHE_HOME?.trim() || join(home, '.cache');
-  return join(cache, 'whombat', 'hermes', `venv-${HERMES_PIN.version}`);
-}
-
-/**
- * The `hermes` executable: `WHOMBAT_HERMES_BIN`, else the development environment `pnpm hermes:install` made, else
- * `hermes` on `PATH`.
- */
+/** ACP fixture path for tests and development. Deployed turns run on Digger. */
 export function hermesBin(env: NodeJS.ProcessEnv = process.env): string {
-  const set = env[HERMES_BIN_SETTING]?.trim();
-  if (set) return set;
-  const dev = join(hermesDevVenv(env), 'bin', 'hermes');
-  return existsSync(dev) ? dev : 'hermes';
+  return env[HERMES_BIN_SETTING]?.trim() || 'hermes';
 }
 
 /** `WHOMBAT_HERMES_ROOT`, else `$WHOMBAT_HOME/hermes`. */
@@ -156,30 +139,7 @@ export function realCommand(command: string, env: NodeJS.ProcessEnv): string {
   return command;
 }
 
-/**
- * The `python` beside `hermes` (a venv's; on the appliance the wrapper with Hermes's environment, HSK-S01), or null when
- * there is none (development's scripted Hermes): the one that runs the plugin's steps (skills, ChatGPT's sign-in).
- */
-export function hermesPythonBeside(bin: string, env: NodeJS.ProcessEnv): string | null {
-  const beside = join(dirname(realCommand(bin, env)), 'python');
-  return existsSync(beside) ? beside : null;
-}
-
-/** The install a venv's `python` links to (`uv`'s Python), at the link's own path and its real one. */
-function venvPython(binDir: string): string[] {
-  try {
-    const link = readlinkSync(join(binDir, 'python'));
-    const target = isAbsolute(link) ? link : join(binDir, link);
-    return [...new Set([dirname(dirname(target)), dirname(dirname(realpathSync(target)))])];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * What a sandbox needs readable to run Hermes's own Python (the `hermes` at `bin`): a venv's own files beside its `bin/`
- * and the Python it links to (development; the image's store paths are mounted anyway).
- */
+/** The scripted development fixture's install root. */
 export function hermesInstalls(bin: string): string[] {
-  return [dirname(dirname(bin)), ...venvPython(dirname(bin))];
+  return [dirname(dirname(bin))];
 }

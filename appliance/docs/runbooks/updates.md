@@ -408,7 +408,7 @@ a release without a floor removes it. Keep floors monotonic across releases you 
 ## AI client channel (Claude Code; MG-33, NX-37, IN-432)
 
 AI clients are not part of a release. The manager installs the clients the box's person chose from the **client channel**.
-Claude Code is the only one since 2026-10-25: ChatGPT runs on Hermes's own provider with no client, the runtime reports a
+Claude Code is the only one since 2026-10-25: ChatGPT needs no client (the engine runs it itself), the runtime reports a
 Codex adapter level no bundle has and removes a Codex it finds installed, and the latest tested job publishes Claude Code
 alone (IN-432; Whombat HN-A01…HN-A04). The channel is the signed document `clients/channel.json`
 (`SignedClientChannel`, CT-74), a TUF target of the delegated `clients` role, next to the bundle artifacts

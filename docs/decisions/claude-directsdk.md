@@ -1,5 +1,7 @@
 # Claude subscription DirectSDK
 
+**DGR-81 supersedes the Hermes plugin and pin in CDS-01 through CDS-05.** Digger implements the client protocol. Claude Code comes from the signed client channel.
+
 ## CDS-01 — Hermes owns Claude subscription turns (2026-10-24)
 
 John asked to fully replace the custom Claude runtime with Nous’s DirectSDK method while preserving onboarding and

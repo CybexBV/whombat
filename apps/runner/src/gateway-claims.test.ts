@@ -348,3 +348,18 @@ describe('a runner’s claims follow the AI gateway’s switches (AIG-16, SUB-53
     }
   });
 });
+
+it('a deployed runner never falls back to another engine, even with an old configuration', async () => {
+  const registry = await createRegistry({
+    hermes: {
+      env: { NODE_ENV: 'production', WHOMBAT_HERMES_BIN: '/old/scripted-hermes.ts', WHOMBAT_DIGGER: '0' },
+    },
+    cliCheck: async () => READY,
+    listModels: async () => null,
+    diggerCheck: async () => DIGGER_READY,
+  });
+  expect(registry.engines?.()).toEqual(['digger']);
+  expect(registry.for('local', { engine: 'hermes' })).toBeNull();
+  expect(registry.for('local')?.kind).toBe('local');
+  expect(registry.status?.().hermes.problem).toBe('missing');
+});

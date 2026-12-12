@@ -1,5 +1,5 @@
-# Both engines drive the same Chromium through the runner's relay. The browser package
-# takes only Whombat's version and digest, so it can also be installed on its own.
+# agent-browser, the agent's command for driving its Chromium from a shell (OP-13). It takes only the version and digest
+# Whombat pins (`packages/agent-runtime/agent-browser.json`) and nothing of any engine.
 {
   lib,
   stdenv,

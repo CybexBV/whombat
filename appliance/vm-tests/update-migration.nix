@@ -4,11 +4,8 @@
 # closure indexes: the bundles are in the VM's store; ./common/migration-runtimes.nix). S is the pinned Whombat's schema,
 # O the old runtime's.
 #
-#   rt-old       the baseline's Whombat (common/migration-baseline.json: whombat-20261127.3, schema O = 118); the pin's
-#                migrations since are all expands whose floors it meets. The oldest it could be is candidate 0.268.0,
-#                the bridge, at 77 (0076_trackers). The bridge's 0076_trackers is
-#                incompatible (floors 77/77), so that is the pin's own schema, O = S (IN-763); before, 85eba417 at 62
-#                (IN-753), and 14057e5a at the baseline before that. The factory release.
+#   rt-old       the baseline's Whombat (common/migration-baseline.json: whombat-20261212.4, schema O = 207); the pin's
+#                migrations since are all expands whose floors it meets. The factory release.
 #   rt-new       the pin, schema S (expands since O, whose floors are at most O).
 #   rt-new-bad   a bundle under a tuple whose runtime version it doesn't report: migrates, activates, fails
 #                verification — a rollback without a broken build. The pin's (to S) when O < S; when O = S, the expanded
@@ -71,6 +68,9 @@ let
   O = rts.oldSchema;
   # O = S when the pin's floors are its own schema (IN-763): step 2's release is then the expand, migrating S → S+1.
   sameSchema = O == S;
+  # This tree's runtimes have Digger alone, checked through the host's unit (NX-546); a candidate's older runtime
+  # package may still carry Hermes.
+  diggerOnly = (migrationRuntime.passthru.skillCatalog or null) != null;
   bad = if sameSchema then rts.badExpanded else rts.bad;
   badVersion = "${if sameSchema then expand.version else new.version}.bad";
   badSchema = if sameSchema then S + 1 else S;
@@ -224,8 +224,8 @@ in
         targetsUrl = lib.mkForce "http://control:8080/targets/";
       };
       # Poll the fake control every 5 s; short health checks. The verification window is 4 min: the known-good
-      # runtime's own start after a rollback (Hermes's check with the plugin) takes over a minute under emulation,
-      # where a host without KVM runs the gates, and a window it outlasts reads as known_good_unhealthy.
+      # runtime's own start after a rollback (with its engine check) takes over a minute under emulation, where a host
+      # without KVM runs the gates, and a window it outlasts reads as known_good_unhealthy.
       whombat.manager.settings = {
         pollSec = 5;
         policy = {
@@ -246,7 +246,7 @@ in
   testScript =
     { nodes, ... }:
     ''
-    import datetime, json, time
+    import datetime, json, re, time
 
     # Plain HTTP to a destination only on a numeric private address (BK-29).
     REST = "rest:http://${nodes.control.networking.primaryIPAddress}:8000/whombat"
@@ -259,6 +259,8 @@ in
     S_BAD = ${toString badSchema}
     FLOORS_BAD = (${toString badFloors.readers}, ${toString badFloors.writers})
     SAME_SCHEMA = ${if sameSchema then "True" else "False"}
+    OLD_DIGGER = ${if (old.passthru.skillCatalog or null) != null then "True" else "False"}
+    DIGGER_ONLY = ${if diggerOnly then "True" else "False"}
     WAITS_FOR_CONTROL = ${if waitsForControl then "True" else "False"}
     ACTIVE = {"Assigned", "Downloading", "Verified", "Staged", "WaitingForSafeBoundary", "Activating", "Verifying"}
 
@@ -278,6 +280,22 @@ in
 
     def health():
         return json.loads(sh("runuser -u whombat-manager -- curl -sf --max-time 10 --unix-socket /run/whombat/admin.sock http://runtime/health"))
+
+    skills = "/persist/whombat/hermes/skills"
+    def check_skills():
+        if DIGGER_ONLY:
+            assert sh(f"sha256sum {skills}/productivity/pdf/SKILL.md") == edited_pdf
+            machine.fail(f"test -e {skills}/productivity/maps")
+            machine.succeed(f"grep -q '^maps:' {skills}/.bundled_manifest")
+
+    def last_engine_check():
+        # The engine check the host's unit ran last, of the runtime profile in use (NX-484, NX-546): "digger" (Digger's
+        # own), "other" (a Hermes check), and whether the unit is active now.
+        out = sh("journalctl -u whombat-hermes-check -o cat --no-pager")
+        kinds = ["digger" if re.match(r"Digger \S+ ready$", l) else "other"
+                 for l in out.splitlines() if re.match(r"Digger \S+ ready$", l) or l.startswith("hermes-check: ")]
+        active = sh("systemctl show -P ActiveState whombat-hermes-check") == "active"
+        return (kinds[-1] if kinds else None), active, out
 
     def journal() -> dict:
         best: dict = {"seq": -1, "state": {}}
@@ -369,6 +387,14 @@ in
         runtime_up(OLD_V)
         assert sh("readlink -f /nix/var/nix/profiles/whombat-runtime") == OLD
         st = wait_journal(lambda s: s.get("current", {}).get("releaseId") == "rt-old", "journal provisioned on rt-old")
+        # Edit a built-in and remove another on the actual old release. Both choices must survive a failed
+        # update, the rollback and the successful update.
+        edited_pdf = ""
+        if DIGGER_ONLY:
+            machine.wait_until_succeeds(f"grep -q '^maps:' {skills}/.bundled_manifest && test -f {skills}/productivity/pdf/SKILL.md")
+            machine.succeed(f"echo 'Keep my instructions.' >> {skills}/productivity/pdf/SKILL.md",
+                            f"rm -r {skills}/productivity/maps")
+            edited_pdf = sh(f"sha256sum {skills}/productivity/pdf/SKILL.md")
         populate("a")
         assert rows("a") == 3
         # No backup destination: the backup service refuses checkpoints as unprotected.
@@ -430,6 +456,12 @@ in
         assert schema() == S_BAD, schema()
         assert sh("readlink -f /nix/var/nix/profiles/whombat-runtime") == OLD
         runtime_up(OLD_V)
+        check_skills()
+        # The go-back ran the known-good runtime's own engine check through the same unit, after rt-new-bad's.
+        kind, active, out = last_engine_check()
+        assert active and kind == ("digger" if OLD_DIGGER else "other"), (kind, active, out)
+        if DIGGER_ONLY:
+            assert re.search(r"^Digger \S+ ready$", out, re.M), out
         h = health()
         print("known-good health:", json.dumps(h))
         m = h["checks"]["migrations"]
@@ -479,6 +511,10 @@ in
         assert schema() == S, schema()
         assert sh("readlink -f /nix/var/nix/profiles/whombat-runtime") == NEW
         runtime_up(NEW_V)
+        check_skills()
+        # The update ran the new runtime's engine check through the same unit, and it passed.
+        kind, active, out = last_engine_check()
+        assert active and kind == ("digger" if DIGGER_ONLY else "other"), (kind, active, out)
         m = health()["checks"]["migrations"]
         assert m["schemaVersion"] == S and m["access"] == "read-write" and m["verdict"] == "current", m
         assert rows("b") == 3

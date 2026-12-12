@@ -119,7 +119,7 @@ export interface SkillEntry {
 }
 
 export interface SkillCatalogOptions {
-  /** Directory holding Whombat's own skills (defaults to `packages/hermes-whombat/whombat_hermes/skills`). */
+  /** Directory holding Whombat's own skills (defaults to `packages/agent-runtime/whombat-skills`). */
   whombatSkillsDir?: string;
   /** Person's profile skills directory (`<profile>/skills`), optional. */
   profileSkillsDir?: string | null;
@@ -183,7 +183,7 @@ export function defaultWhombatSkillsDir(
   if (override) return override;
   const bundled = join(here, BUNDLED_WHOMBAT_SKILLS_DIR);
   if (existsSync(bundled)) return bundled;
-  return resolve(here, '../../../hermes-whombat/whombat_hermes/skills');
+  return resolve(here, '../../../agent-runtime/whombat-skills');
 }
 
 function unquote(value: string): string {

@@ -80,12 +80,7 @@ class ChangedParts(unittest.TestCase):
         self.assertEqual(needed('docs/changelog.md'), ['check', 'server_int'])
         # Not Markdown, or not in docs/ or at the root: the design references, a package's own README.
         self.assertEqual(needed('docs/design-handoff/design/Whombat Desktop.dc.html'), ['check', 'server_int'])
-        self.assertEqual(needed('packages/hermes-whombat/README.md'), ['check', 'hermes', 'server_int'])
-
-    def test_the_hermes_plugin_and_its_pin_run_its_tests(self):
-        self.assertEqual(needed('packages/hermes-whombat/whombat_hermes/a.py'), ['check', 'hermes', 'server_int'])
-        self.assertEqual(needed('packages/agent-runtime/src/hermes/pin.ts'), ['check', 'hermes', 'server_int'])
-        self.assertNotIn('hermes', needed('packages/agent-runtime/src/hermes/policy.ts'))
+        self.assertEqual(needed('packages/agent-runtime/whombat-skills/expert/SKILL.md'), ['check', 'server_int'])
 
     def test_a_push_and_an_unknown_base_run_every_job(self):
         for argv in (['--event', 'push', '--base', 'a' * 40], ['--event', 'pull_request', '--base', ''],

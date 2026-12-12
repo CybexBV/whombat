@@ -362,7 +362,7 @@ function printSummary(state: EnvState, failures: string[]): void {
     `  control   ${state.control?.url ?? '-'}   operator ${state.control?.adminUrl ?? '-'}`,
     `  relay     ${state.relay?.url ?? '-'}   admin ${state.relay?.adminUrl ?? '-'}`,
     `  runtime   ${state.runtime?.url ?? '-'} (loopback, managed) · direct ${state.runtime?.direct ?? '-'} (loopback)`,
-    `  agents    ${state.agents === 'live' ? 'live (the installed Claude Code and ChatGPT through Hermes, each person’s own sign-in)' : 'scripted (deterministic)'}${state.hermes ? ` · Hermes ${state.hermes.bin}` : ''}`,
+    `  agents    ${state.agents === 'live' ? 'live (the installed Claude Code and ChatGPT through Digger, each person’s own sign-in)' : 'scripted (deterministic)'}${state.hermes ? ` · Hermes ${state.hermes.bin}` : ''}`,
     `  agent-net ${state.agentNet && state.services['agent-net']?.status === 'running' ? `${state.agentNet.socket} (the commands' network)` : `- (${state.services['agent-net']?.note ?? 'not running'})`}`,
     `  google    ${state.google === 'fake' ? 'fake (connect completes without Google)' : state.google === 'off' ? 'off' : 'real (each Whombat’s own OAuth client)'}`,
     `  web       ${state.web?.url ?? '-'}`,

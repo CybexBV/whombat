@@ -176,8 +176,8 @@ export function isRuntimePath(rawPath: string): boolean {
   if (RUNTIME_EXACT_FILES.has(p)) return true;
   if (/^tsconfig[^/]*\.json$/.test(p)) return true;
   if (/^(?:apps|packages|tools)\/[^/]+\/package\.json$/.test(p)) return true;
-  // Patches and the Hermes plugin are copied whole into the runtime (nothing skipped).
-  if (p.startsWith('patches/') || p.startsWith('packages/hermes-whombat/')) return true;
+  // Patches and Whombat’s skills are copied whole into the runtime (nothing skipped).
+  if (p.startsWith('patches/') || p.startsWith('packages/agent-runtime/whombat-skills/')) return true;
   if (NON_RUNTIME_PREFIXES.some((prefix) => p.startsWith(prefix))) return false;
   if (p.startsWith('scripts/') && !p.startsWith('scripts/package/')) return false;
   if (p.startsWith('tools/') && !p.startsWith('tools/visual/')) return false;

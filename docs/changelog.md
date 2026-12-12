@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 12 December 2026
 
+- Digger now runs the assistant on its own. You can keep using your chats, skills and AI sign-ins.
 - Required project reviews now send objections back to the builder and check the fixes again before a step can land.
 - The project card explains retries and shows when GitHub billing needs your attention.
 - Changing one coding model keeps your other choices and shows what will change before you approve.

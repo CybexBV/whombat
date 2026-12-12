@@ -194,9 +194,9 @@ export type HermesSessionListing = z.infer<typeof HermesSessionListing>;
 
 export const SESSION_METHODS = {
   /**
-   * Hermes sessions to delete (a deleted thread's, Clear chats'), the Hermes way (`hermes sessions delete`), each under
+   * Sessions to delete (a deleted thread's, Clear chats'), each under
    * the profile's lock. The runner keeps them on disk until done, so a busy profile or a restart only delays them;
-   * `queued` is how many it took. A session Hermes doesn't know is already gone.
+   * `queued` is how many it took. A session the store doesn't know is already gone.
    */
   'sessions.delete': {
     params: z.object({
@@ -218,11 +218,10 @@ export const SESSION_METHODS = {
   /**
    * The conversations in a home's Hermes session store (2.1, CT-1453), so the server can prune the ones no thread
    * names any more (a turn that never reported its session, a home restored from another Whombat; HN-K03) with
-   * `sessions.delete`. The runner lists them the Hermes way — Hermes's own session store, as its ACP `session/list`
-   * reads it — never by reading `state.db` or session files itself. A read: it doesn't take the profile's lock, so a
+   * `sessions.delete`. The runner reads the legacy SQLite store read-only, grouping sessions by conversation. A read: it doesn't take the profile's lock, so a
    * running turn neither waits for it nor makes it `busy`. Least recently active first; `more` when the store has
    * more than `HERMES_SESSIONS_LIST_MAX` (the most recent are then left out, which a prune would keep anyway).
-   * `unavailable` without a real Hermes.
+   * An unsupported store cannot be pruned.
    *
    * A safe prune keeps every conversation a thread names (by `id`), anything active lately (a turn starts its session
    * before it reports it), and what isn't `acp`.

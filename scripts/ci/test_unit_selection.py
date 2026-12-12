@@ -22,7 +22,7 @@ class Policy(unittest.TestCase):
         for path in ('pnpm-lock.yaml', 'package.json', 'tsconfig.base.json', 'ci/platform/ci.yml',
                      'scripts/ci/check.py', 'apps/web/vitest.config.ts', 'apps/server/package.json',
                      'packages/core/src/domain/council.ts', 'packages/client/src/council.ts',
-                     'packages/hermes-whombat/whombat_hermes/skills/council/SKILL.md',
+                     'packages/agent-runtime/whombat-skills/council/SKILL.md',
                      'apps/server/src/db/schema/councils.ts', 'apps/server/src/commit/pipeline.ts',
                      'apps/server/src/test/harness.ts', 'apps/web/src/test/setup.ts',
                      'apps/server/src/config.ts', 'apps/server/src/managed/routes.ts',

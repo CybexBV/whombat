@@ -50,6 +50,7 @@ import { HANDED_OVER_ERROR } from '../automations/handed-over';
 import { forgetLateMailSession } from '../automations/mail-text';
 import { previewsFor } from '../browser/previews';
 import { correctRanOnAfterCommit } from '../chats/ran-on';
+import { reconcileGatewayClient } from '../clients/service';
 import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
 import type { TxSession } from '../commit/types';
@@ -1180,6 +1181,7 @@ export class RunnerRuntime {
     // Which tools go through an AI gateway here (ai-gateway.md AIG-16): the runner claims them without a sign-in.
     // Absent while none does (both off, as from an older server).
     const switches = await gatewaySwitchesAnywhere(this.services.db);
+    reconcileGatewayClient(this.services, switches.claude);
     const gateway = switches.claude || switches.codex ? { gateway: switches } : {};
     if (body.active.length === 0) return { cancel: [], ...recheck, ...gateway };
     const rows = await this.services.db.select().from(dispatches).where(inArray(dispatches.id, body.active));

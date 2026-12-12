@@ -64,12 +64,6 @@ const T3_COPYRIGHT = 'Copyright (c) 2026 T3 Tools Inc.';
 /** Code in `vendor/` folders: every one in the tree must be listed. */
 const VENDORED: { dir: string; what: string; licence: string }[] = [
   {
-    dir: 'packages/hermes-whombat/vendor/claude-subscription-directsdk',
-    what: 'Nous Research’s Claude Subscription DirectSDK, the Hermes model provider of NousResearch/hermes-official-plugins (<https://github.com/NousResearch/hermes-official-plugins>), installed with Whombat’s Hermes plugin',
-    licence:
-      'MIT; the included `LICENSE` and `UPSTREAM.json` record the licence, the version and exact upstream revision (the one the pinned Hermes release names) and file checksums.',
-  },
-  {
     dir: 'appliance/harness/vendor/whombat-contracts',
     what: 'One release of this repository’s own contracts, as the archives `pnpm contracts:release` writes (its `RELEASE.json` names the release and its commit): the appliance’s test harness installs them',
     licence: 'AGPL-3.0-only (ours)',
@@ -650,25 +644,19 @@ nothing in it grants rights in them.
 
 ${NOT_OPEN.map((n) => `### ${n.title}\n\n${n.body.replace('{{packages}}', optionalList(n.match))}`).join('\n\n')}`;
 
-  const agentBrowserPin = 'packages/hermes-whombat/agent-browser.json';
+  const agentBrowserPin = 'packages/agent-runtime/agent-browser.json';
   const agentBrowser = present.has(agentBrowserPin)
     ? (JSON.parse(tree.read(agentBrowserPin)) as { version: string }).version
     : null;
-  const toolsSection = `### Hermes Agent${agentBrowser ? ' and agent-browser' : ''}
+  const toolsSection = `### Skills and browser
 
-\`pnpm hermes:install\` installs, for development, Hermes Agent ${HERMES_PIN.version} (Nous Research,
-<https://github.com/NousResearch/hermes-agent>, MIT, below) from its git tag with the Python packages its \`uv.lock\`
-pins, each under its own licence${
-    agentBrowser
-      ? `, and agent-browser ${agentBrowser} (Vercel, <https://github.com/vercel-labs/agent-browser>,
-Apache-2.0) from the npm registry (\`${agentBrowserPin}\`). The appliance image builds both in`
-      : `. The appliance image builds it in`
-  }
-(\`appliance/nix/packages/hermes\`), and its notices list them too. The agent’s skills are Hermes’s own: its
-built-in and optional skills come with Hermes under its MIT licence, and each skill an owner installs from Hermes’s
-hub keeps its own licence.
+Whombat includes built-in and optional skills from Hermes Agent ${HERMES_PIN.version}
+(<https://github.com/NousResearch/hermes-agent>, MIT). Skills installed through the hub keep their own licences.
+The Digger model client includes a TypeScript adaptation of Nous Research’s Claude Subscription DirectSDK
+(<https://github.com/NousResearch/hermes-official-plugins>, MIT).
+${agentBrowser ? `The appliance also includes agent-browser ${agentBrowser} (Vercel, <https://github.com/vercel-labs/agent-browser>, Apache-2.0).` : ''}
 
-${block(mitLicence('Copyright (c) 2025 Nous Research'))}`;
+${block(mitLicence('Copyright (c) 2025 Nous Research\nCopyright (c) 2026 Nous Research and contributors'))}`;
 
   // What each licence of the dependencies means next to the AGPL, for the ones that need a word.
   const counts = new Map<string, number>();

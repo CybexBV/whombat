@@ -37,6 +37,7 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { reconcileGatewayClient } from '../clients/service';
 import { applyContext } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
@@ -464,6 +465,10 @@ export const setAiGateway = defineCommand({
       { type: 'usage.gateway_updated', connectionId: connection.id },
       { eventId },
     );
+    if (changed.includes('claude')) {
+      const services = ctx.services;
+      ctx.after(async () => reconcileGatewayClient(services, next.claude));
+    }
     return { burrowId: ctx.burrow.id, eventId };
   },
 });

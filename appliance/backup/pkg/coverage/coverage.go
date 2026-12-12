@@ -133,7 +133,7 @@ func Classes(l Layout) []Class {
 		// Hermes keeps memory, sessions and what the agent learns: one home, the person's (Whombat one-person.md OP-08;
 		// BK-36, NX-466). The ID stays `memory`: it is the contract's BackupScope value.
 		{ID: "memory", Title: "Memory and conversations", Covered: true, Sensitive: true,
-			Source:  "`" + l.Hermes() + "`: the agent's Hermes home — what it remembers (`memories/MEMORY.md`, `USER.md`), its sessions (`state.db` with its write-ahead log, `sessions/`) — with the outsiders' profile (`profiles/_feedback/`) and `" + filepath.Join(l.Hermes(), "pending") + "` (session deletes still owed)",
+			Source:  "`" + l.Hermes() + "`: the agent's profile home — what it remembers (`memories/MEMORY.md`, `USER.md`), its sessions (Digger's in `digger/`, those Hermes Agent wrote in `state.db` with its write-ahead log and `sessions/`) — with the outsiders' profile (`profiles/_feedback/`) and `" + filepath.Join(l.Hermes(), "pending") + "` (session deletes still owed)",
 			Method:  "filesystem snapshot of `hermes` taken inside the same quiesce: one atomic snapshot of the home, so each SQLite store and its write-ahead log are as one instant had them (a running turn's too); each store's sha256 in the manifest",
 			Restore: "the home back as it was, each store checked against its sha256; SQLite replays the write-ahead log at the first open. A checkpoint made before the home was backed up has none: the agent starts with an empty memory and new sessions"},
 		{ID: "attachments", Title: "Attachments and files", Covered: true, Sensitive: true,
@@ -151,7 +151,7 @@ func Classes(l Layout) []Class {
 		{ID: "packs", Title: "Skills", Covered: true,
 			Source:  "`" + filepath.Join(l.Hermes(), "skills") + "`: the agent's skills — Hermes's built-ins, what was installed from the hub and what the agent learned — and the ones switched off",
 			Method:  "filesystem snapshot of `hermes`",
-			Restore: "files back; Hermes's own sync brings its built-ins up to date at the next start and keeps the rest"},
+			Restore: "files back, then the runner updates unchanged built-ins at the next start and keeps edits and choices"},
 		{ID: "home", Title: "Other runtime state", Covered: true,
 			Source:  "everything else in `" + l.Home() + "` except the transient names below",
 			Method:  "filesystem snapshot of `home`",

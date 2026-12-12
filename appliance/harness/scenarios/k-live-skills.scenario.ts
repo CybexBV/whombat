@@ -1,11 +1,4 @@
-/**
- * (k, skills) Settings → Skills on Hermes's own skills code (Whombat hermes-skills.md HSK-02…HSK-07, one-person.md
- * OP-08, OP-S82, one-agent.md OA-18; contracts CT-1210…CT-1216, 3.0.0 CT-1570…CT-1581). The built-ins come from Hermes's
- * bundled sync and an edit goes through Hermes's own scan, both run by the runner through the `whombat` plugin's Python
- * beside Hermes: only the image's Hermes has them, so these run in the live-agent environment beside scenario k
- * (`WB_MGD_AGENTS=live`) and are blocked in a scripted one. Until 2026-11-14 they were steps 1, 2 and 4 of scenario s,
- * which runs the scripted Hermes (integration.md IN-751).
- *
+/** Settings → Skills with the release catalog and Digger scanner. This writes only to the private test profile.
  * - K7 Settings → Skills (`skills.library`) has Hermes's built-in skills under Hermes's plain category names
  *   (`software-development`, no `-craft`, OA-18), each once in the profile's `skills/`.
  * - K8 A built-in skill switched off (`skills.librarySwitch`): `off`, among the names off in the skills folder's
@@ -135,7 +128,7 @@ const row = (items: Item[], name: string) => items.find((x) => x.name === name);
 beforeAll(async () => {
   if ((env().agents ?? 'scripted') !== 'live') {
     why =
-      'the environment runs scripted agents, without Hermes’s skills code (start it with WB_MGD_AGENTS=live)';
+      'the environment runs scripted agents, without the release catalog (start it with WB_MGD_AGENTS=live)';
     return;
   }
   if (publicUrls) {
@@ -159,7 +152,7 @@ afterAll(async () => {
   owner?.close('closed');
 }, 120_000);
 
-describe('k live skills: Settings → Skills on Hermes’s own code', () => {
+describe('k live skills: Settings → Skills on the release catalog', () => {
   it('K7 Settings → Skills has Hermes’s built-in skills under plain category names, each in the profile’s skills', async (ctx) => {
     guard(ctx);
     const profile = await ok<{ agent: Agent }>(owner, 'agent.get', 'GET', { params: inBurrow() });
@@ -231,7 +224,7 @@ describe('k live skills: Settings → Skills on Hermes’s own code', () => {
     expect(after).toEqual(before);
   });
 
-  it('K9 an edit of a learned skill goes through Hermes’s scan: a plain change is saved, a dangerous one refused', async (ctx) => {
+  it('K9 an edit of a learned skill goes through Digger’s scan: a plain change is saved, a dangerous one refused', async (ctx) => {
     guard(ctx);
     learnSkill(EDITED, 'Turn the stand-up thread into short notes.', [
       '# Stand-up notes',

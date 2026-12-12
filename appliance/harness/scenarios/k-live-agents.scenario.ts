@@ -1,23 +1,23 @@
 /**
  * (k) Live agents (IN-38, IN-403; Whombat SUB-01…SUB-31, HE-01, contracts CT-69…CT-74) against an environment started
- * with `WB_MGD_AGENTS=live` — the image's Hermes runs every turn — and a client channel the latest tested job published
+ * with `WB_MGD_AGENTS=live` — the image's Digger runs every turn — and a client channel the latest tested job published
  * (docs/runbooks/client-latest-tested.md):
  *
  * - K1 the manager installs the real Claude Code from the signed channel; the runtime's `clients.list` shows it
- *   installed and nothing else: ChatGPT runs on Hermes's own provider with no client, and installing Codex is refused
+ *   installed and nothing else: ChatGPT runs on Digger's own provider with no client, and installing Codex is refused
  *   (IN-432; Whombat HN-A01);
  * - K2 a Claude sign-in console starts on the appliance (`signins.consoleStart`, `claude auth login --claudeai` in the
  *   runner's sign-in executor) and shows Claude's own login URL (`signins.consoleRead`); it is cancelled, never
  *   completed;
- * - K3 a ChatGPT sign-in (`signins.loginStart`, Hermes's own device-code login, Whombat HN-C03) answers with OpenAI's
+ * - K3 a ChatGPT sign-in (`signins.loginStart`, Digger's own device-code login, Whombat HN-C03) answers with OpenAI's
  *   device code; cancelled, never completed;
  * - K4 the Whombat's agent runs on the person's own sign-in (Whombat one-person.md OP-09, contracts CT-1503: no
  *   requester or organisation sources): a turn while they have no Claude sign-in fails with `provider.not_signed_in`
  *   and the agent says why;
  * - K6 the same agent put on ChatGPT (`codex`, `agent.update`, as an owner does in Settings → Agent), ready with
- *   Hermes and nothing installed: its turn is claimed and refused for a person without a ChatGPT sign-in; then back on
+ *   Digger and nothing installed: its turn is claimed and refused for a person without a ChatGPT sign-in; then back on
  *   Claude;
- * - K5 a turn on a planted, empty Claude subscription home runs Hermes, in that person's own profile, and the installed
+ * - K5 a turn on a planted, empty Claude subscription home runs Digger, in that person's own profile, and the installed
  *   Claude Code in the sandbox up to Claude Code's own login check.
  *
  * Nothing signs in and no model is called: no real account is used. Blocked (not failed) in a scripted environment,
@@ -286,11 +286,11 @@ describe('k live agents: the real clients, the sign-in flows and the requester r
     expect(error).toBe('provider.not_signed_in');
   }, 240_000);
 
-  it('K6 the agent on ChatGPT: its turn is claimed with Hermes ready, nothing installed (refused for a person without a ChatGPT sign-in)', async (ctx) => {
+  it('K6 the agent on ChatGPT: its turn is claimed with Digger ready, nothing installed (refused for a person without a ChatGPT sign-in)', async (ctx) => {
     if (why) blocked(ctx, 'whombat-appliance/live-agents', why);
     const s = owner as ApplianceSession;
-    // ChatGPT is ready whenever Hermes is (Whombat HN-C07): the runner says so with Hermes's version, no client.
-    const codexReady = /\[runner\] provider codex: Hermes /;
+    // ChatGPT is ready whenever Digger is (Whombat HN-C07): the runner says so with Digger's version, no client.
+    const codexReady = /\[runner\] provider codex: Digger/;
     const readySince = Date.now();
     while (
       !readFileSync(join(paths.logs, 'runner.log'), 'utf8')
@@ -349,12 +349,12 @@ describe('k live agents: the real clients, the sign-in flows and the requester r
         'Whombat/runner',
         `the ChatGPT dispatch is ${state} ${error} although the runner reported ChatGPT ready: the server learns a runner's providers from its claims only (Whombat SUB-53)`,
       );
-    // ChatGPT runs on Hermes's own provider (Whombat HN-04) with the person's own ChatGPT sign-in, which is missing.
+    // ChatGPT runs on Digger's own provider (Whombat HN-04) with the person's own ChatGPT sign-in, which is missing.
     expect(reply?.text ?? '', `dispatch ${state} ${error}`).toMatch(/haven’t signed in to ChatGPT/);
     expect(error).toBe('provider.not_signed_in');
   }, 240_000);
 
-  it('K5 a turn on a (planted, empty) Claude subscription home runs Hermes in the person’s profile and the installed Claude Code up to its own login check', async (ctx) => {
+  it('K5 a turn on a (planted, empty) Claude subscription home runs Digger in the person’s profile and the installed Claude Code up to its own login check', async (ctx) => {
     if (why) blocked(ctx, 'whombat-appliance/live-agents', why);
     const s = owner as ApplianceSession;
     const { slug, agent } = w as NonNullable<typeof w>;
@@ -414,10 +414,13 @@ describe('k live agents: the real clients, the sign-in flows and the requester r
       });
       expect(error ?? '').not.toMatch(/sandbox_unavailable|client\.|version_drift|provider_missing/);
       expect(reply.text ?? '').not.toMatch(/sandbox can’t start|shell sandbox cannot run/);
-      // The turn went through Hermes, in the person's profile: Hermes's default profile, the root itself (Whombat
-      // one-person.md OP-08), where the runner writes its config before every turn.
-      expect(existsSync(join(persistLayout().hermes, 'config.yaml'))).toBe(true);
-      expect(log.some((l) => /hermes · on Claude/.test(l))).toBe(true);
+      expect(existsSync(join(persistLayout().hermes, 'digger'))).toBe(true);
+      expect(
+        log.some(
+          (l) =>
+            l.includes('turn.timing') && l.includes('"engine":"digger"') && l.includes('"provider":"claude"'),
+        ),
+      ).toBe(true);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

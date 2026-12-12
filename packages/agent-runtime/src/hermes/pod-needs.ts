@@ -21,7 +21,7 @@ export const HERMES_MCP_BRIDGE = fileURLToPath(new URL('./mcp-bridge.mjs', impor
 
 export interface PersonPodNeedsOptions {
   root: string;
-  bin: string;
+  bin?: string;
   env: NodeJS.ProcessEnv;
 }
 
@@ -37,8 +37,8 @@ export async function personPodNeeds(
   const profile = hermesPersonProfile(options.root);
   await prepareHermesProfile(options.root, profile);
   const { env } = options;
-  const hasHermes = Boolean(resolveCommand(options.bin, env.PATH));
-  const bin = hasHermes ? realCommand(options.bin, env) : '';
+  const bin = options.bin && resolveCommand(options.bin, env.PATH) ? realCommand(options.bin, env) : '';
+  const hasHermes = Boolean(bin);
   const claude = resolveCommand(providerExecutable('claude', env), env.PATH)
     ? realCommand(providerExecutable('claude', env), env)
     : null;

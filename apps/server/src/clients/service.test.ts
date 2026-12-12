@@ -6,10 +6,16 @@
 import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Services } from '../services';
 import { durableIO } from '../test/durable-io';
-import { CLIENT_CATCH_UP_MS, ManagerClients, writeClientsFile } from './service';
+import {
+  aiClients,
+  CLIENT_CATCH_UP_MS,
+  gatewayClientInstalling,
+  ManagerClients,
+  writeClientsFile,
+} from './service';
 
 const status = (path: string, n: number) => ({
   clients: [
@@ -141,6 +147,12 @@ describe('an install the manager refuses (SUB-55)', () => {
       await m.install('claude');
       expect((await m.list()).clients[0]).toMatchObject({ state: 'failed' });
       unavailable = false;
+      // A dispatch can hit the unrunnable deadline before the first heartbeat or client status.
+      const startup = { ...services, config: { WHOMBAT_MANAGER_SOCKET: sock } } as Services;
+      const manager = (await aiClients(startup)) as ManagerClients;
+      expect(gatewayClientInstalling(startup)).toBe(true);
+      await manager.reconcileGateway(true);
+      expect((await manager.list()).clients[0]?.state).toBe('installing');
       expect(await m.install('claude')).toMatchObject({ state: 'installing', progress: 0, error: null });
       expect((await m.list()).clients[0]).toMatchObject({ state: 'installing', error: null });
     } finally {
@@ -163,4 +175,31 @@ describe('ManagerClients.installedAt', () => {
     expect(m.installedAt.has('claude')).toBe(false);
     expect(CLIENT_CATCH_UP_MS).toBeGreaterThan(10_000);
   });
+});
+
+it('keeps the signed Claude client available while the gateway is on', async () => {
+  const manager = new ManagerClients(services, 'manager.sock', undefined);
+  const install = vi.spyOn(manager, 'install').mockResolvedValue({
+    provider: 'claude',
+    state: 'installing',
+    installed: null,
+    latest: null,
+    progress: 0,
+    error: null,
+  });
+  await manager.apply({ clients: [], channel: null });
+  await manager.reconcileGateway(false, 0);
+  expect(install).not.toHaveBeenCalled();
+  await Promise.all([manager.reconcileGateway(true, 1), manager.reconcileGateway(true, 2)]);
+  expect(install).toHaveBeenCalledExactlyOnceWith('claude');
+  await manager.apply(status('/persist/whombat/clients/claude/1/claude', 1));
+  await manager.reconcileGateway(true, 3);
+  await manager.apply({ clients: [], channel: null });
+  await manager.reconcileGateway(true, 4);
+  expect(install).toHaveBeenCalledTimes(2);
+  await manager.reconcileGateway(true, 5);
+  await manager.reconcileGateway(false, 400000);
+  expect(install).toHaveBeenCalledTimes(2);
+  await manager.reconcileGateway(true, 400001);
+  expect(install).toHaveBeenCalledTimes(3);
 });

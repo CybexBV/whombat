@@ -25,7 +25,7 @@ import {
   MANAGER_PATHS,
 } from '@whombat/control-contracts/local';
 import type { ClientStatus } from '@whombat/core';
-import { CommandStopped, externalEffect } from '../commit/scope';
+import { CommandStopped, externalEffect, outsideCommandScope } from '../commit/scope';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 
@@ -349,6 +349,53 @@ export class ManagerClients implements ClientsBackend {
     });
   }
 
+  // The chosen Claude gateway runs through the signed client even when nobody signed in here.
+  // Keep the client available while the gateway is enabled. Never delay a runner heartbeat.
+  private gatewayInstall: Promise<void> | null = null;
+  private gatewayRetryAt = 0;
+
+  reconcileGateway(enabled: boolean, now = Date.now()): Promise<void> | null {
+    if (!enabled) {
+      this.gatewayRetryAt = 0;
+      return null;
+    }
+    if (!this.socketPath) return null;
+    if (this.gatewayInstall) return this.gatewayInstall;
+    const client = this.status?.clients.find((c) => c.provider === 'claude');
+    if (client?.installed) {
+      this.gatewayRetryAt = 0;
+      return null;
+    }
+    if (client?.state === 'installing' || client?.state === 'updating' || now < this.gatewayRetryAt)
+      return null;
+    this.gatewayRetryAt = now + 5 * 60_000;
+    // The first queued turn can arrive before the first status push or heartbeat.
+    this.gatewayInstall = (async () => {
+      const current = this.status ?? (await this.refresh());
+      if (!current) return;
+      const claude = current.clients.find((c) => c.provider === 'claude');
+      if (!claude?.installed && claude?.state !== 'installing' && claude?.state !== 'updating')
+        await this.install('claude');
+    })()
+      .then(
+        () => {},
+        (err: unknown) => {
+          this.services.log.warn({ err: String(err) }, 'Could not install Claude Code for the AI gateway');
+        },
+      )
+      .finally(() => {
+        this.gatewayInstall = null;
+      });
+    return this.gatewayInstall;
+  }
+
+  installingClaude(): boolean {
+    return Boolean(
+      this.gatewayInstall ||
+        this.status?.clients.some((c) => c.provider === 'claude' && c.state === 'installing'),
+    );
+  }
+
   install(provider: ClientProviderName): Promise<ClientStatus> {
     return this.change(MANAGER_PATHS.clientsInstall, provider);
   }
@@ -432,6 +479,17 @@ export function clientJustInstalled(services: Services, provider: string, now = 
   const backend = built.get(services);
   const at = backend instanceof ManagerClients ? backend.installedAt.get(provider) : undefined;
   return at !== undefined && now - at < CLIENT_CATCH_UP_MS;
+}
+
+export function reconcileGatewayClient(services: Services, enabled: boolean): void {
+  const backend = built.get(services);
+  if (backend instanceof ManagerClients) outsideCommandScope(() => void backend.reconcileGateway(enabled));
+}
+
+export function gatewayClientInstalling(services: Services): boolean {
+  reconcileGatewayClient(services, true);
+  const backend = built.get(services);
+  return backend instanceof ManagerClients && backend.installingClaude();
 }
 
 /** This Whombat's one clients backend. */

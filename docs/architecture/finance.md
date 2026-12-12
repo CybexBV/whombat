@@ -2751,10 +2751,9 @@ however long it waited in the queue before).
 **What the model sees.** The turn's context carries only that one document and an empty window. The runner runs it apart
 (`runsApart`) in an empty scratch folder removed after the turn, without the shared files cache, on the provider's own
 credential and model (`canFallback` is false). A model on the network is resolved once by the server and the turn
-carries the addresses it checked (`FinanceReadEndpoint`); the runner connects to those only. Hermes runs it in the
-`profiles/_finance` profile, emptied before and after each read under the profile lock, in assessment mode (all
-toolsets off, memory off, blank soul and notes, no MCP servers, no session to resume); Digger runs it on its ephemeral
-engine only, outside, with an empty persona, no toolsets, browser, search key or Vault, in the same emptied profile.
+carries the addresses it checked (`FinanceReadEndpoint`); the runner connects to those only. Digger runs it outside the person's pod in an ephemeral engine
+with an empty persona, no toolsets, browser, search key or Vault. The runner empties the `profiles/_finance` profile
+under the profile lock before and after each read.
 When the turn ends only its own session pointer goes (`forgetAheadSession`).
 
 The archive keeps every photo as it came. A photo goes as it is when a model can take it (JPEG, PNG, WebP or GIF up to
@@ -2766,7 +2765,7 @@ page order with inherited resources, `/Length` held in another object and nested
 page's resources name, telling those its content draws (`Do`, in forms too) from those it doesn't; sends JPEGs as they
 are and deflated bitmaps as PNG (predictors undone) within the runtime's image budgets; leaves out pictures under
 300 px. The PDF itself is planned only where the turn's engine gives the model PDFs with their pages
-(`routeShowsPdfPages`: Digger with Claude; Hermes gives every model pictures and text), and goes when it fits. A PDF's
+(`routeShowsPdfPages`: Digger with Claude), and goes when it fits. A PDF's
 text goes as the read's own file (`att_fin_<run>_text`, at most 40,000 characters, `financeReadText`), fetched under
 the same check as its bytes. A read with no text, no page picture and no PDF to send fails at once
 (`unsupported_file`). How much of the document the model sees (`planScan`) counts what it receives: the whole PDF when
@@ -3936,10 +3935,8 @@ changes.
 
 **Memory.** The engines' memory and skills go into every later prompt, channels and members' turns included, so a
 turn in which a Finance tool ran, or that has a Finance answer in view, writes nothing there. The turn's tool policy names Finance's tools as `privateTools`
-(`FINANCE_PRIVATE_TOOLS` in `hermes/policy.ts`), and each engine decides per call. Once one is let through, `memory`, `skill_manage` and `write_file` or `patch` under the profile's skills are
-refused with a plain reason, and the turn gets no post-answer review. In Hermes the plugin keeps that mark per session
-(`whombat_hermes/policy.py`), and its review wrapper (`review.py`) also skips a review whose conversation called a
-private tool. Digger's compiled policy keeps it for the turn (`withPrivateTools` in `digger/src/tools/policy.ts`). A
+(`FINANCE_PRIVATE_TOOLS` in `hermes/policy.ts`), and Digger decides per call. Once one is let through, `memory`, `skill_manage` and `write_file` or `patch` under the profile's skills are
+refused with a plain reason, and the turn gets no post-answer review. Digger's compiled policy keeps it for the turn (`withPrivateTools` in `digger/src/tools/policy.ts`). A
 turn that calls no Finance tool and has no Finance answer in view keeps memory, also in the owner's Chat with Finance
 served.
 
@@ -3997,19 +3994,14 @@ anything, so the check reads nothing more. Every answer of Whombat's tools in a 
 (`FINANCE_TURN_META`, `whombat/financeTurn`), the answer of the call that marked it included. Any other tool is refused as `forbidden` before its arguments are read, and a post to another
 conversation is refused too. The agent reads that the owner's books are open
 and that anything else needs a new chat. A turn that starts without Finance in view becomes one at its first Finance
-call. The engines keep their own tools to the same list (`hermes/policy.ts`): from the start when the dispatch context
+call. Digger keeps its own tools to the same list (`hermes/policy.ts`): from the start when the dispatch context
 says `financeTurn`, only Whombat's short list and the local reads (`read_file`, `search_files`, Claude Code's `Read`,
 `Glob`, `Grep`, `LS`, the skills' list and pages, `clarify`) run; otherwise the policy's `privateTools.allow` and
-`refused` switch them to it at the first Finance call, per call in Hermes's plugin (`whombat_hermes/policy.py`) and in
-Digger (`withPrivateTools`, which also drops the rest from the model's tool list; helpers share its policy; `turn.start`
+`refused` switch them to it at the first Finance call, in Digger (`withPrivateTools`, which also drops the rest from the model's tool list; helpers share its policy; `turn.start`
 carries `allow` and `refused` in `DiggerToolPolicy`). Commands,
 file writes, the browser, the web, pictures, helpers, to-dos, past sessions and the Vault are refused. A turn that becomes
 one through a read switches the same way before its model reads that answer, from the `_meta` mark: Digger's MCP tool
-(`digger/src/tools/mcp.ts`) marks the shared policy (`markPrivate`) and flags the result (`outcome.financeTurn`);
-Hermes's MCP bridge (`hermes/mcp-bridge.mjs`) first leaves a file in the profile (`whombat-finance/<dispatch>`,
-`hermesFinanceMark` in `hermes/config.ts`), which the policy names as `privateTools.seen` and the plugin reads before each
-call and before the review. An answer the bridge can't mark is held back. The Hermes provider flags every tool result
-once the file is there and removes it when the turn ends; the plugin keeps the switch for the session. Digger's
+(`digger/src/tools/mcp.ts`) marks the shared policy (`markPrivate`) and flags the result (`outcome.financeTurn`). Digger's
 `turn.start` says `financeTurn` when the dispatch context does, and Digger marks the turn's policy before its first call
 (`buildTurnTools` in `digger/src/turn-tools.ts`). It flags every tool result it hands on once its policy has Finance in
 view (`privateInView`), at the one place the loop's events leave for the runner (`toWireEvent` in
@@ -5076,9 +5068,7 @@ chart it showed. `mcp/served.test.ts` checks where the tools are served, and
 `mcp/failure-log.test.ts` what a failure logs. The policy's tests (`hermes/policy.test.ts`, `digger/digger.test.ts`)
 and Digger's (`turn-runner.test.ts`) check that such a turn's `session_search` is refused, and that Digger neither
 offers nor names it; `turn-runner.test.ts` also checks that a turn that ran a Finance tool writes no memory and is not
-reviewed, and one that didn't is. The Hermes plugin's tests (`packages/hermes-whombat/tests/test_policy.py`,
-`test_review.py`) check the same per session, and with Digger's `tools/policy.test.ts` that skill files close too; the
-plugin's also that `session_search` never runs where the policy closes it. `runtime/finance-view.int.test.ts` checks what makes a Finance answer (a reply after a
+reviewed, and one that didn't is. Digger’s `tools/policy.test.ts` covers skill files too. `runtime/finance-view.int.test.ts` checks what makes a Finance answer (a reply after a
 Finance call, a reminder in that thread), that a turn with one in view or after a yes to a Finance card gets
 `memoryWrites: false`, that every turn, the owner's Chat included, gets `pastSessions: false` once Finance was here, and that
 a Finance answer is never indexed, reads as one line from another thread or a channel, and is told by its fixed line,
@@ -5091,11 +5081,10 @@ without words, that a turn with an answer in its window is one from its start an
 after the window moved on (carried on only by a turn served Finance), that its prompt reads a room's answer as one
 line, that a desk follow-up reads a phone's Finance answer in its thread as the line in its prompt and its reads, without
 its file, marked or not, and that its failure keeps no detail and posts no words; `mcp/finance-turn.test.ts` checks the
-list, the code a row keeps, the logs and the stored error. The engines' policy tests and the plugin's check the short
+list, the code a row keeps, the logs and the stored error. Digger's policy tests check the short
 list from the start, from the first Finance call and from the `_meta` mark (Digger's `tools/mcp.test.ts` and
 `turn-runner.test.ts`, which also checks that every result is flagged, the loop's own refusals and a turn's first local
-read included, and `wire-bounds.test.ts`, the bridge's
-`hermes/mcp-bridge.test.ts`, the provider's `hermes/hermes.test.ts`, the plugin's `privateTools.seen`), and the
+read included, and `wire-bounds.test.ts`), and the
 runner's `activity.test.ts` its bare rows, from a flagged result too. `backups/look/look.int.test.ts` brings a chat back from a backup
 whose messages have no Finance column, and `backups/backup-file.int.test.ts` that a file with the mark is schema 9.
 `backups/finance-homes.int.test.ts` checks that a home packed after Finance came on carries the mark and that a restore

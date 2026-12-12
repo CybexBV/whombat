@@ -30,7 +30,7 @@ export const PRUNE_RETRY_MS = 30 * 60_000;
 export const PRUNE_IDLE_MS = 7 * 24 * 60 * 60_000;
 /** Where Whombat's turns begin their sessions, as Hermes names it. */
 export const PRUNE_SOURCE = 'acp';
-/** A listing reads the whole store once: Hermes's start and one query (the runner gives it 2 minutes). */
+/** A listing reads the legacy store, including the lineage of each conversation. */
 const LIST_TIMEOUT_MS = 150_000;
 /** Ids per `IN (…)` list. */
 const CHUNK = 1_000;

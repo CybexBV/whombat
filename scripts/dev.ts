@@ -2,8 +2,7 @@
  * `pnpm dev` (hermes-engine.md HE-49): the server, the runner and the commands' network (`whombat-agent-net`,
  * one-person.md OP-S106) as one development box, in the one runtime
  * mode, with development's stand-ins. What this adds to the root `.env` and the environment (each only when neither sets
- * it): the scripted Hermes as the engine (`WHOMBAT_HERMES_BIN`; `pnpm hermes:install` and `WHOMBAT_HERMES_BIN` for the
- * real one) and `WHOMBAT_ALLOW_SCRIPTED=1`, so its turns run without anyone's sign-in. The rest stands in by itself
+ * it): a development fixture and WHOMBAT_ALLOW_SCRIPTED=1 for Digger. The rest stands in by itself
  * outside production: no licence, the box's identity made at the first start and a stand-in manager under
  * `WHOMBAT_HOME`, no relay, FakeGitHub, a stand-in 1Password for `ops_dev_…` tokens (`pnpm --filter @whombat/server
  * onepassword:dev` changes its items), the agent's commands in the same wrapper as on the appliance (the host's tools
@@ -47,9 +46,6 @@ if (!forceScriptedDigger && !isSet('WHOMBAT_DEV_CLAUDE_CONFIG_DIR') && env.NODE_
   const localClaude = findLocalClaudeSignIn(env);
   if (localClaude) env.WHOMBAT_DEV_CLAUDE_CONFIG_DIR = localClaude;
 }
-console.log(
-  `[dev] engine: ${env.WHOMBAT_HERMES_BIN === SCRIPTED_HERMES ? 'the scripted Hermes' : (env.WHOMBAT_HERMES_BIN ?? dotEnv.WHOMBAT_HERMES_BIN)}`,
-);
 console.log(
   `[dev] digger: ${env.WHOMBAT_DEV_CLAUDE_CONFIG_DIR ? 'Claude Code (local sign-in)' : 'scripted fake model'}`,
 );

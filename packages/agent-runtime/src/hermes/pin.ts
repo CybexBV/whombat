@@ -1,8 +1,4 @@
-/**
- * The pinned Hermes release (HE-28): what `pnpm hermes:install` installs and the runner checks for. A file of its own,
- * without imports, so the scripted Hermes (`testing/scripted-hermes.ts`, run by Node as it is) answers `--version` as
- * the pinned release does.
- */
+/** Skill catalog version and legacy profile format marker. */
 export const HERMES_PIN = {
   version: '1.0.2',
   tag: 'v1.0.2',

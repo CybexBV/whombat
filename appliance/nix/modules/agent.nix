@@ -1,6 +1,6 @@
 # The agent's commands on the appliance itself (Whombat one-person.md OP-04, OP-07, OP-13; the brief's I-1, I-3, I-4;
-# NX-455…NX-466): Hermes runs them through its own terminal, each in a thin wrapper of the runner's inside Hermes's
-# sandbox. The computers are gone (NX-455); what the commands need from the image is here:
+# NX-455…NX-466): the engine runs them, each in a thin wrapper of the runner's inside the turn's task sandbox. The
+# computers are gone (NX-455); what the commands need from the image is here:
 #
 # - Tools (I-1, NX-464): `WHOMBAT_AGENT_TOOLS`, the store path of the agent's tools (nix/packages/agent-tools), whose
 #   bin/ comes first on a command's PATH; `WHOMBAT_AGENT_NIX_LD` and `WHOMBAT_AGENT_NIX_LD_LIBRARY_PATH` (a command's
@@ -70,7 +70,7 @@ in
       type = types.package;
       default = pkgs.whombat-agent-browser;
       defaultText = lib.literalExpression "pkgs.whombat-agent-browser";
-      description = "agent-browser for the tools: the release Whombat pins beside its Hermes plugin.";
+      description = "agent-browser for the tools: the release Whombat pins (packages/agent-runtime/agent-browser.json).";
     };
     home = mkOption {
       type = types.str;

@@ -82,7 +82,12 @@ export function applyDefaultsOff(state: SkillsState, present: ReadonlySet<string
 /** Hermes's bundled sync's manifest (`name:origin-hash` lines; an empty hash is a name Hermes never seeds). */
 export async function readBundledManifest(shared: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const raw = await readFile(join(shared, '.bundled_manifest'), 'utf8').catch(() => '');
+  const raw = await readFile(join(shared, '.bundled_manifest'), 'utf8').catch(
+    (err: NodeJS.ErrnoException) => {
+      if (err.code !== 'ENOENT') throw err;
+      return '';
+    },
+  );
   for (const line of raw.split('\n')) {
     const at = line.indexOf(':');
     const name = (at < 0 ? line : line.slice(0, at)).trim();

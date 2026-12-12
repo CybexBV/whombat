@@ -31,7 +31,7 @@ agent do, and run the Go tests (`go test ./...`, with Go 1.26, git, gcc, `jq` an
 harness's and console's unit tests (`pnpm install --frozen-lockfile && pnpm check` in `harness/` and `console/ui/`,
 Node 24 with `corepack enable`). `flake.nix` builds the Whombat runtime, the contracts and the hosts service from this
 repository's own folders, through narrow copies of them (`nix/lib/sources.nix`), so every input it fetches is a public
-one (nixpkgs, lanzaboote, Hermes Agent and the tools that package it). `scripts/ci/nix-eval.sh` evaluates the configuration checks without building them and
+one (nixpkgs, lanzaboote, and Hermes Agent's source for its skills). `scripts/ci/nix-eval.sh` evaluates the configuration checks without building them and
 `scripts/ci/nix-checks.sh` builds them; the VM tests are `nix build .#checks.x86_64-linux.<name>` (`vm-tests/`, KVM
 needed). Building an image or a VM test is heavy: give it a machine with room to spare. One VM test,
 `update-migration`, updates a box from the earlier public release named in
@@ -54,7 +54,7 @@ to `../SECURITY.md`, privately. The name “Whombat” and its logos aren't cove
 Copyright 2026 Cybex BV. The appliance's code and the image built from it are free software under the GNU Affero
 General Public License, version 3 only (`../LICENSE`, `AGPL-3.0-only`): you may use, study, change and share them, and if
 you let people use a changed version over a network, you must offer them its source code too. The image also contains
-software by others under their own licences, Hermes Agent's MIT notice among them (`THIRD_PARTY_NOTICES.md`); every
+software by others under their own licences, the MIT notice of Hermes Agent's skills among them (`THIRD_PARTY_NOTICES.md`); every
 image carries both files in `/etc/whombat/`. The update service's server is closed and not in this repository; the
 release tooling (`tufrepo`, `clientchannel`) stays here. The licence gives no rights in the name “Whombat” or its
 logos: a fork needs its own (`../TRADEMARKS.md`). Issues and pull requests are welcome, under the contributor agreement

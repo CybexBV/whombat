@@ -1,31 +1,57 @@
 /**
- * Deleting Hermes sessions (hermes-engine.md HE-40, HE-S113): a deleted thread's and Clear chats' sessions go the Hermes
- * way, `hermes sessions delete <id> --yes` with the home's profile as `HERMES_HOME` (the person's, or the outsiders':
- * one-person.md OP-17), under the profile's lock (no Hermes runs on it meanwhile). The runner takes them at once into
- * `pending/<home>.json` and works through them in the background: while a turn holds the profile they are tried again
- * after it (the sweep, every minute), a restart carries on from the file. The lock is taken for one session at a time and never while a turn of the person waits for it, so a long list
- * delays a turn by one delete at most (hermes-native.md HN-K05). A session Hermes doesn't know is gone; one that keeps
- * failing is given up after `MAX_ATTEMPTS`. Listing a profile's sessions (`sessions.list`, HN-K09) is `sessions-list.ts`.
+ * Deleting Hermes sessions (hermes-engine.md HE-40, HE-S113): a deleted thread's and Clear chats' sessions leave the
+ * home's Hermes store (the person's, or the outsiders': one-person.md OP-17) the way Hermes 1.0.2's `hermes sessions
+ * delete <id> --yes` took them, done by the runner itself with Node's own SQLite (`sessions-legacy-delete.ts`), under
+ * the profile's lock (no turn runs on it meanwhile). The runner takes them at once into `pending/<home>.json` and works
+ * through them in the background: while a turn holds the profile they are tried again after it (the sweep, every
+ * minute), a restart carries on from the file. The lock is taken for one session at a time and never while a turn of
+ * the person waits for it, so a long list delays a turn by one delete at most (hermes-native.md HN-K05). A session the
+ * store doesn't have is gone; one that keeps failing is given up after `MAX_ATTEMPTS`, and one in a store this code
+ * doesn't know (a newer Hermes's) at once. Listing a profile's sessions (`sessions.list`, HN-K09) is `sessions-list.ts`.
  *
- * A Whombat without Hermes (Digger alone) can't take Hermes's conversations out of Hermes's store: they wait, spending
- * no tries and never stopping the person's pod for them, until a Hermes runs here again. Meanwhile they, and any given
- * up, are listed in the profile for Digger's search to leave out (`addForgottenHermesSessions`). Digger's own sessions
- * are deleted either way.
+ * What is given up stays listed in the profile for Digger's search to leave out (`addForgottenHermesSessions`), and so
+ * do the conversations an earlier Whombat could only hide (no Hermes to delete them with): when that list changes (an
+ * update to this release, a restore) the ones still in the store are queued again and deleted for good. Digger's own
+ * sessions are deleted the same way, from its files.
  */
-import { execFile } from 'node:child_process';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import {
+  type FileHandle,
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
-import { addForgottenHermesSessions, resolveCommand } from '@whombat/agent-runtime';
+import { addForgottenHermesSessions } from '@whombat/agent-runtime';
 import type { HermesHomeArgs, HermesHomeResult } from '@whombat/core';
-import { DIGGER_SESSION_PREFIX, HERMES_HOMES, type HermesHome, isDiggerSessionId } from '@whombat/core';
+import {
+  DIGGER_SESSION_PREFIX,
+  FORGOTTEN_HERMES_SESSIONS_BYTES_MAX,
+  FORGOTTEN_HERMES_SESSIONS_FILE,
+  ForgottenHermesSessions,
+  HERMES_HOMES,
+  type HermesHome,
+  isDiggerSessionId,
+} from '@whombat/core';
 import { type HermesHomeContext, HermesHomeError } from './context';
 import type { AreaHandlers } from './handlers';
+import { presentLegacySessions } from './sessions-legacy';
+import { deleteLegacySession } from './sessions-legacy-delete';
 import { listSessions } from './sessions-list';
 
 /** Tries of one session's delete before it is given up (a broken store must not be retried forever). */
 export const MAX_ATTEMPTS = 20;
-/** One `hermes sessions delete` at most. */
-const DELETE_TIMEOUT_MS = 60_000;
+/**
+ * Bumped when a release can delete stores an earlier one couldn't: the conversations only hidden so far are looked at
+ * again once.
+ */
+const LEGACY_CLEANUP_VERSION = 1;
 /** Safe filename segment for Digger session logs and per-dispatch write records. */
 const SAFE_FILE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -35,9 +61,6 @@ interface Pending {
   /** Dispatch ids known to belong to a `digger:` session, so their write records go too. */
   dispatches?: string[];
 }
-
-/** Hermes's answer for a session it doesn't have (`hermes_cli/sessions_cmd.py` `_not_found`). */
-const NOT_FOUND = /^No session '/m;
 
 /** The homes, as their pending lists are named in `pending/`. */
 const HOMES: readonly HermesHome[] = HERMES_HOMES;
@@ -119,6 +142,37 @@ async function writesReferencingSession(
   return found;
 }
 
+type Outcome = 'done' | 'retry' | 'unsupported';
+
+/** The forgotten list as it is on disk now (`null` without one): a change means a look at it again. */
+async function forgottenSignature(profileDir: string): Promise<string | null> {
+  const st = await lstat(join(profileDir, FORGOTTEN_HERMES_SESSIONS_FILE)).catch(() => null);
+  return st ? `${LEGACY_CLEANUP_VERSION}:${st.ino}:${st.size}:${st.mtimeMs}` : null;
+}
+
+/** The ids on the profile's forgotten list (no link followed), `null` when it is there but can't be trusted. */
+async function readForgotten(profileDir: string): Promise<string[] | null> {
+  let fh: FileHandle;
+  try {
+    fh = await open(
+      join(profileDir, FORGOTTEN_HERMES_SESSIONS_FILE),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? [] : null;
+  }
+  try {
+    const st = await fh.stat();
+    if (!st.isFile() || st.size > FORGOTTEN_HERMES_SESSIONS_BYTES_MAX) return null;
+    const parsed = ForgottenHermesSessions.safeParse(JSON.parse(await fh.readFile('utf8')));
+    return parsed.success ? parsed.data.ids : null;
+  } catch {
+    return null;
+  } finally {
+    await fh.close().catch(() => {});
+  }
+}
+
 export class SessionDeleter {
   /** The pass working through a home's list now, if one is. */
   private readonly draining = new Map<HermesHome, Promise<void>>();
@@ -167,20 +221,22 @@ export class SessionDeleter {
     await rename(tmp, path);
   }
 
+  private serialize<T>(home: HermesHome, fn: () => Promise<T>): Promise<T> {
+    const next = (this.fileQueue.get(home) ?? Promise.resolve()).catch(() => {}).then(fn);
+    this.fileQueue.set(home, next);
+    return next;
+  }
+
   /** Changes a home's pending list, one change at a time. */
   private update<T>(
     home: HermesHome,
     change: (list: Pending[]) => { list: Pending[]; value: T },
   ): Promise<T> {
-    const next = (this.fileQueue.get(home) ?? Promise.resolve())
-      .catch(() => {})
-      .then(async () => {
-        const { list, value } = change(await this.read(home));
-        await this.write(home, list);
-        return value;
-      });
-    this.fileQueue.set(home, next);
-    return next;
+    return this.serialize(home, async () => {
+      const { list, value } = change(await this.read(home));
+      await this.write(home, list);
+      return value;
+    });
   }
 
   /** Takes sessions for deletion; how many are new. The work starts at once. */
@@ -222,6 +278,7 @@ export class SessionDeleter {
       }
       return { list: [...byId.values()], value: fresh };
     });
+    await this.serialize(home, () => this.leaveOut(home, unique));
     // Tell a running person-pod Digger engine to drop any warm in-memory copy straight away; outsider turns run
     // ephemerally outside the pod, so an outsider delete never touches the person's pod.
     if (home === 'person' && this.ctx.digger) {
@@ -253,14 +310,22 @@ export class SessionDeleter {
     return pass;
   }
 
-  /** Whether this Whombat has a Hermes to delete Hermes's conversations with (its command, found as it is run). */
-  private hermesHere(): boolean {
-    return resolveCommand(this.ctx.bin, this.ctx.env.PATH) !== null;
+  /** The marker of the forgotten list `pending/` saw last (`forgottenSignature`). */
+  private marker(home: HermesHome): string {
+    return join(this.ctx.dir('pending'), `${home}.forgotten`);
   }
 
-  /** Lists Hermes conversations for Digger's search to leave out: `ids`, or all of the home's waiting ones. */
-  private async leaveOut(home: HermesHome, ids?: readonly string[]): Promise<void> {
-    const hermesIds = (ids ?? (await this.pending(home))).filter((id) => !isDiggerSessionId(id));
+  private async writeMarker(home: HermesHome, signature: string): Promise<void> {
+    await mkdir(this.ctx.dir('pending'), { recursive: true, mode: 0o700 });
+    const path = this.marker(home);
+    const tmp = `${path}.${process.pid}.tmp`;
+    await writeFile(tmp, signature, { mode: 0o600 });
+    await rename(tmp, path);
+  }
+
+  /** Lists Hermes conversations for Digger's search to leave out while deletion waits or if it fails. */
+  private async leaveOut(home: HermesHome, ids: readonly string[]): Promise<void> {
+    const hermesIds = ids.filter((id) => !isDiggerSessionId(id));
     if (hermesIds.length === 0) return;
     const dir = this.ctx.profileDir(home);
     // A home never made has no Hermes store to leave anything out of.
@@ -272,7 +337,11 @@ export class SessionDeleter {
     )
       return;
     try {
+      const before = await forgottenSignature(dir);
+      const seen = await readFile(this.marker(home), 'utf8').catch(() => null);
       await addForgottenHermesSessions(dir, hermesIds);
+      // Our own addition isn't news: what was given up isn't queued again until the list changes otherwise.
+      if (seen === before) await this.writeMarker(home, (await forgottenSignature(dir)) ?? '');
     } catch (err) {
       this.ctx.log(
         'warn',
@@ -281,13 +350,52 @@ export class SessionDeleter {
     }
   }
 
+  /**
+   * Queues the conversations the profile's forgotten list names that are still in Hermes's store: deleted by the person
+   * but only hidden so far (an earlier Whombat without Hermes, a delete given up, a home restored from a backup). Once
+   * per change of the list.
+   */
+  private async adoptForgotten(home: HermesHome): Promise<void> {
+    const dir = this.ctx.profileDir(home);
+    const signature = await forgottenSignature(dir);
+    if (signature === null) return;
+    if ((await readFile(this.marker(home), 'utf8').catch(() => null)) === signature) return;
+    const ids = await readForgotten(dir);
+    if (ids === null) {
+      this.ctx.log('warn', 'hermes-home · the list of deleted Hermes conversations can’t be read');
+      return;
+    }
+    const found = await presentLegacySessions(dir, ids);
+    if (found.kind === 'busy') return;
+    if (found.kind === 'unsupported')
+      this.ctx.log(
+        'warn',
+        `hermes-home · Hermes’s ${home} session store can’t be changed here: ${found.why}`,
+      );
+    if (found.kind === 'ok' && found.present.length > 0) {
+      const added = await this.update(home, (list) => {
+        const known = new Set(list.map((p) => p.id));
+        const fresh = found.present.filter((id) => !known.has(id)).map((id) => ({ id, attempts: 0 }));
+        return { list: [...list, ...fresh], value: fresh.length };
+      });
+      if (added > 0)
+        this.ctx.log('info', `hermes-home · ${added} hidden Hermes conversations queued for deletion`);
+    }
+    await this.serialize(home, () => this.writeMarker(home, signature));
+  }
+
   private async pass(home: HermesHome): Promise<void> {
-    const hermes = this.hermesHere();
-    if (!hermes) await this.leaveOut(home);
+    try {
+      // Include deletes that were queued by an older release.
+      await this.serialize(home, async () => this.leaveOut(home, await this.pending(home)));
+      await this.adoptForgotten(home);
+    } catch (err) {
+      this.ctx.log('warn', `hermes-home · looking at hidden Hermes conversations: ${(err as Error).message}`);
+    }
     for (;;) {
-      const next = (await this.read(home)).find((p) => hermes || isDiggerSessionId(p.id));
+      const next = (await this.read(home))[0];
       if (!next) return;
-      let outcome: 'done' | 'retry';
+      let outcome: Outcome;
       try {
         // One session per hold of the lock, never waiting for a turn nor taking it while one waits: the sweep comes
         // back after the turn.
@@ -302,23 +410,26 @@ export class SessionDeleter {
           this.ctx.log('warn', `hermes-home · deleting ${home} sessions: ${(err as Error).message}`);
         return;
       }
+      const givenUp = outcome === 'unsupported' || (outcome === 'retry' && next.attempts + 1 >= MAX_ATTEMPTS);
       await this.update(home, (list) => ({
         list:
-          outcome === 'done' || next.attempts + 1 >= MAX_ATTEMPTS
+          outcome === 'done' || givenUp
             ? list.filter((p) => p.id !== next.id)
             : [...list.filter((p) => p.id !== next.id), { ...next, attempts: next.attempts + 1 }],
         value: null,
       }));
-      if (outcome !== 'done' && next.attempts + 1 >= MAX_ATTEMPTS) {
+      if (givenUp) {
         this.ctx.log('warn', `hermes-home · gave up deleting a session (${next.id})`);
-        await this.leaveOut(home, [next.id]);
       }
       if (outcome === 'retry') return;
     }
   }
 
-  /** `done` (deleted or not there), or `retry` (couldn't delete now: busy/timeout/I/O error). */
-  private deleteOne(which: HermesHome, home: string, entry: Pending): Promise<'done' | 'retry'> {
+  /**
+   * `done` (deleted or not there), `retry` (couldn't delete now: a busy store, an I/O error), or `unsupported` (a store
+   * this code doesn't know: trying again won't help).
+   */
+  private async deleteOne(which: HermesHome, home: string, entry: Pending): Promise<Outcome> {
     if (isDiggerSessionId(entry.id)) {
       return this.deleteDiggerOne(
         which,
@@ -327,23 +438,19 @@ export class SessionDeleter {
         entry.dispatches ?? [],
       );
     }
-    return new Promise((resolve) => {
-      execFile(
-        this.ctx.bin,
-        ['sessions', 'delete', entry.id, '--yes'],
-        { env: this.ctx.hermesEnv(home), cwd: home, timeout: DELETE_TIMEOUT_MS, maxBuffer: 256 * 1024 },
-        (error, stdout) => {
-          if (!error || NOT_FOUND.test(String(stdout))) resolve('done');
-          else {
-            this.ctx.log(
-              'warn',
-              `hermes-home · hermes sessions delete: ${String(stdout).trim().slice(0, 300)}`,
-            );
-            resolve('retry');
-          }
-        },
+    try {
+      const outcome = await deleteLegacySession(home, entry.id, { log: this.ctx.log });
+      if (outcome.kind === 'deleted' || outcome.kind === 'gone') return 'done';
+      if (outcome.kind === 'busy') return 'retry';
+      this.ctx.log(
+        'warn',
+        `hermes-home · Hermes’s ${which} session store can’t be changed here: ${outcome.why}`,
       );
-    });
+      return 'unsupported';
+    } catch (err) {
+      this.ctx.log('warn', `hermes-home · deleting a Hermes session: ${(err as Error).message}`);
+      return 'retry';
+    }
   }
 
   /** Removes a Digger session log and its dispatches' write records, and asks the person pod to drop any warm copy. */
@@ -352,7 +459,7 @@ export class SessionDeleter {
     profileDir: string,
     bareId: string,
     knownDispatches: readonly string[],
-  ): Promise<'done' | 'retry'> {
+  ): Promise<Outcome> {
     if (!SAFE_FILE_ID.test(bareId)) {
       this.ctx.log('warn', `hermes-home · ignoring unsafe digger session id (${bareId})`);
       return 'done';

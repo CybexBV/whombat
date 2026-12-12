@@ -20,12 +20,11 @@ them. How the split was made: `docs.md`.
 - `members-channels.md` — the owner invites members; shared channels with threads; what the assistant does for each member.
 - `outsiders-turns.md` — outsiders' turns are deny by default: an allowlist of tools, their own thread, and every turn calls only what it is served; they run one at a time, queued at the claim.
 - `one-agent.md` — exactly one agent, made with the Whombat; no roles, hiring, delegation or channels (*in part*).
-- `hermes-engine.md` — every turn on Hermes Agent: profiles, ACP, tools, policy, memory, sessions (*in part*).
-- `hermes-native.md` — Hermes's own loop for ChatGPT, one pod, a thread keeps its provider, housekeeping (*in part*).
-- `hermes-skills.md` — the agent's skills are Hermes's: built-ins, the hub, learned skills, Settings → Skills (*in part*).
-- `claude-directsdk.md` — Claude subscriptions through Nous's DirectSDK provider on unpatched Hermes (*in part*).
-- `hermes-updates.md` — how new Hermes versions reach a box, and where Settings shows the version.
-- `digger.md` — Digger, Whombat's default TypeScript engine (with dormant Hermes fallback): pod shape, concurrency, JSON-lines protocol, crash-safe writes, DirectSDK port, timing and yardstick.
+- `hermes-engine.md` — profile layout, tool policy, memory and session compatibility (*in part*).
+- `hermes-native.md` — the pod, provider choice and housekeeping (*in part*).
+- `hermes-skills.md` — catalog, hub, learned skills and Settings → Skills (*in part*).
+- `claude-directsdk.md` — Claude subscriptions and usage checks (*in part*).
+- `digger.md` — Whombat's engine, protocol, profiles, skill management, recovery, timing and yardstick.
 - `managed-runtime.md` — the runtime on the appliance: session endpoint, enrolment, durable commands, events (*in part*).
 - `managed-db.md` — schema compatibility classes and floors, checkpoints, migration authority, the CLI's commands.
 - `write-lock.md` — a write holds the burrow lock briefly: outside calls after the commit, a guard, a one-minute limit.

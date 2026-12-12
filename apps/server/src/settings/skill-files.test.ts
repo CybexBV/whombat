@@ -3,10 +3,7 @@ import { join, relative, resolve } from 'node:path';
 import { ASSISTANT_SETTINGS, assistantSettingsSkill } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 
-const dir = resolve(
-  import.meta.dirname,
-  '../../../../packages/hermes-whombat/whombat_hermes/skills/settings',
-);
+const dir = resolve(import.meta.dirname, '../../../../packages/agent-runtime/whombat-skills/settings');
 
 function onDisk(root: string): Record<string, string> {
   const out: Record<string, string> = {};

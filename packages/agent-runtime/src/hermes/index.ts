@@ -18,7 +18,6 @@ export {
   hermesFeedbackProfile,
   hermesFinanceProfile,
   hermesPersonProfile,
-  hermesPythonBeside,
   hermesRoot,
   lockHermesProfile,
   prepareHermesProfile,

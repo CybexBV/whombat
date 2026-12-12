@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chmod, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,6 @@ import { HermesHomeService } from './index';
 import { findingsOf } from './skills';
 import { type FakeBuiltin, type FakeHubSkill, fakeHermesSkills } from './skills-fake';
 import { skillFront } from './skills-front';
-import { pluginSteps, stepEnv } from './skills-plugin';
 import { applyDefaultsOff } from './skills-state';
 
 const md = (name: string, body = 'Check first.', meta = '') =>
@@ -79,7 +78,7 @@ async function setup(options: { fake?: boolean } = {}) {
     root,
     bin: '/bin/false',
     lockWaitMs: 50,
-    python: null,
+    env: {},
     skillsState: join(dir, 'runner-state', 'hermes-skills'),
     ...(options.fake === false ? {} : { skillsSteps: fake }),
   });
@@ -357,53 +356,7 @@ describe('without a real Hermes (development’s scripted one, or a Whombat with
   });
 });
 
-describe('the plugin’s steps as a process (HSK-S01, HSK-S02)', () => {
-  it('runs with the skills home, an empty gh config and no GitHub token', () => {
-    const env = stepEnv('/state', { PATH: '/bin', GITHUB_TOKEN: 'ghp_x', GH_TOKEN: 'y', HTTPS_PROXY: 'p' });
-    expect(env).toMatchObject({
-      PATH: '/bin',
-      HERMES_HOME: '/state/home',
-      GH_CONFIG_DIR: '/state/gh',
-      HOME: '/state/user',
-      HTTPS_PROXY: 'p',
-    });
-    expect(env.GITHUB_TOKEN).toBeUndefined();
-    expect(env.GH_TOKEN).toBeUndefined();
-  });
-
-  it('maps an answer and the plugin’s codes; a Python without the plugin is unavailable', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'wb-skills-plugin-'));
-    const python = join(dir, 'python');
-    writeFileSync(
-      python,
-      [
-        '#!/bin/sh',
-        'input=$(cat)',
-        'case "$3" in',
-        '  sync) echo "{\\"added\\":[\\"$GH_CONFIG_DIR\\"],\\"in\\":$input}" ;;',
-        '  scan) echo "{\\"code\\":\\"blocked\\",\\"message\\":\\"no\\"}"; exit 1 ;;',
-        '  *) echo "ModuleNotFoundError: No module named \'whombat_hermes\'" >&2; exit 1 ;;',
-        'esac',
-      ].join('\n'),
-    );
-    chmodSync(python, 0o755);
-    const steps = pluginSteps({
-      python,
-      state: join(dir, 'state'),
-      env: { PATH: '/usr/bin:/bin' },
-      log: () => {},
-    });
-    expect(await steps('sync', { dir: '/x' })).toEqual({
-      added: [join(dir, 'state', 'gh')],
-      in: { dir: '/x' },
-    });
-    await expect(steps('scan', { path: '/x' })).rejects.toMatchObject({ code: 'blocked' });
-    await expect(steps('builtins', { dir: '/x' })).rejects.toMatchObject({ code: 'unavailable' });
-    await expect(
-      pluginSteps({ python: null, state: dir, env: {}, log: () => {} })('sync', {}),
-    ).rejects.toMatchObject({ code: 'unavailable' });
-  });
-
+describe('skill scan results', () => {
   it('carries Hermes’s findings with secrets redacted and cut as Hermes cuts them', () => {
     const [f] = findingsOf([
       {

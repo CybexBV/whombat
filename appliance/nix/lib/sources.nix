@@ -88,7 +88,6 @@ let
     "packages/box-link"
     "packages/commands"
     "packages/digger"
-    "packages/hermes-whombat"
     "packages/node-io"
   ];
 
@@ -178,8 +177,8 @@ rec {
       );
   };
 
-  # Whombat's plugin for Hermes (the Hermes package copies it by content).
-  hermesPlugin = root + "/packages/hermes-whombat";
+  # The agent-browser release Whombat pins (version and digest), read while evaluating: no copy of anything.
+  agentBrowserPin = root + "/packages/agent-runtime/agent-browser.json";
 
   # The hosts service (Go, the module in hosts/). Three copies, so a change reaches only what compiles it:
   #   hosts         the hub and the signing tool: every Go package with the files they embed, without tests

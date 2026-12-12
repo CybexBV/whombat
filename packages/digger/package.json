@@ -16,6 +16,7 @@
     "./context": "./src/context/index.ts",
     "./memory": "./src/memory/index.ts",
     "./skills": "./src/skills/index.ts",
+    "./skill-catalog": "./src/skills/available.ts",
     "./skills-scan": "./src/skills/scan.ts",
     "./review": "./src/review/index.ts",
     "./usage": "./src/usage/index.ts",
