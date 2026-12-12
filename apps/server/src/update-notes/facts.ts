@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { release as kernelRelease } from 'node:os';
 import {
+  type AgentSetupStatus,
   type NeedsYouItem,
   UPDATE_NOTE_MAX,
   UPDATE_NOTE_VERSION_MAX,
@@ -18,6 +19,11 @@ import {
 } from '@whombat/core';
 import type { BoxRuns } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
+
+/** Digger ships with the runtime. A runner that reports Digger alone has no separate version to send. */
+export function runsDiggerAlone(status: Pick<AgentSetupStatus, 'runner' | 'hermes' | 'digger'>): boolean {
+  return status.runner.connected && status.hermes?.problem === 'missing' && status.digger?.ready === true;
+}
 
 /** The check behind the item. */
 export const UPDATE_NOTE_CHECK = 'update.note';

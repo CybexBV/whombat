@@ -17,6 +17,7 @@ import type { AppServices } from '../../app/services';
 import type { FakeAiOptions } from '../../managed/fake/ai';
 import { pinMockDate } from '../../test/clock';
 import { mockedServices, renderApp } from '../../test/renderApp';
+import { engineProblemText } from '../agent/AiProviderPanel';
 import { foldSummary, newerVersion, signInsHelp } from './aiSummary';
 
 pinMockDate();
@@ -292,6 +293,22 @@ describe('the folded line (AP-1786)', () => {
     error: null,
   });
   const clients = (...c: ReturnType<typeof client>[]) => ({ clients: c, checkedAt: null });
+
+  it('keeps the AI panel and folded summary calm when Digger is the only engine', () => {
+    const setup: AgentSetupStatus = {
+      ...READY,
+      hermes: { ready: false, version: null, problem: 'missing', detail: null },
+      digger: { ready: true, problem: null, detail: null },
+    };
+    expect(engineProblemText(setup)).toBeNull();
+    expect(foldSummary({ clients: clients(client('claude', '2.1.302')), setup })).toMatchObject({
+      attention: false,
+      tone: 'ok',
+    });
+    const storage = { ...setup, digger: { ready: false, problem: 'storage' as const, detail: null } };
+    expect(engineProblemText(storage)).toBeTruthy();
+    expect(engineProblemText(storage)).not.toBe(engineProblemText({ ...setup, digger: null }));
+  });
 
   it('says what is installed, and whether a newer tested version waits', () => {
     expect(foldSummary({ clients: clients(client('claude', '2.1.302', '2.1.278')), setup: READY })).toEqual({

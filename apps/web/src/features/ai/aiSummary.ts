@@ -4,7 +4,12 @@
  * runner — with whether something there needs the person (then it opens by itself, AP-1753).
  */
 import { CLIENT_NAMES, CLIENT_PROVIDERS, type ClientsList } from '@whombat/client/signins';
-import type { AgentSetupStatus, ClientStatus, LiveProvider } from '@whombat/core/domain';
+import {
+  type AgentSetupStatus,
+  type ClientStatus,
+  engineProblem,
+  type LiveProvider,
+} from '@whombat/core/domain';
 import { formatLocaleList } from '@whombat/core/i18n';
 import { engineProblemCopy } from '@whombat/core/text';
 import { liveT, liveText, liveTranslator } from '../../i18n/live';
@@ -82,9 +87,8 @@ export function foldSummary({
   const ENGINE_PROBLEM_COPY = engineProblemCopy(currentLocale());
   if (setup && !setup.runner.connected)
     return { text: liveT('actionText.ai.restarting'), tone: 'bad', attention: true };
-  const engine =
-    setup?.hermes && !setup.hermes.ready ? ENGINE_PROBLEM_COPY[setup.hermes.problem ?? 'broken'] : null;
-  if (engine) return { text: firstSentence(engine), tone: 'bad', attention: true };
+  const problem = setup && engineProblem(setup);
+  if (problem) return { text: firstSentence(ENGINE_PROBLEM_COPY[problem]), tone: 'bad', attention: true };
 
   const listed = CLIENT_PROVIDERS.map((p): { provider: LiveProvider; client: ClientStatus | null } => ({
     provider: p,
