@@ -10,6 +10,11 @@ verification and push delivery live in `@whombat/box-link` (`packages/box-link/`
 `apps/server/src/managed/` wires its Postgres state, A3 claim link, backup-key envelopes and Noise session endpoint
 around them.
 
+The Link state, backup access and phone registration rules live in `@whombat/core/link`. This module
+has no imports. Home can compare registrations and decide whether a backup can run at startup without
+loading schemas, cryptography or network clients. Box Link exposes those same rules through `./link`
+and `./push`. Home loads push delivery when it has a notification to send.
+
 `managed/boot.ts` starts the session endpoint: a relay client (tickets from the manager's socket, open only while
 Whombat Link runs; a relay that names a lease in its welcome gets a `renew` with a fresh ticket about 90 s before the lease
 would end, on the same connection, and a fresh ticket with another label is a renewal too, while a change of the door
