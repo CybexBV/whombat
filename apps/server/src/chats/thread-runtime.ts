@@ -21,6 +21,7 @@ import {
   chatThreadRuntimes,
   dispatches,
   lookResearches,
+  type StoredAiGateway,
 } from '../db/schema/index';
 import { localModelView } from '../local-model/store';
 import type { ConversationRow } from '../read/conversations';
@@ -102,16 +103,17 @@ export async function isBackgroundDispatch(
 }
 
 /**
- * The models the runner listed for a provider (model-effort.md ME-04), null while none has. For `local` (CT-1173): the
+ * The models the gateway or runner listed for a provider, null while none has. For `local` (CT-1173): the
  * burrow's own model and the ones its last test listed (`localProviderModels`), null without a model on the network.
  */
 export function providerModels(
   services: Pick<Services, 'runtime'>,
   provider: ChatProvider,
   localModel?: Pick<LocalModelView, 'model' | 'label' | 'check'> | null,
+  gateway?: StoredAiGateway | null,
 ): ProviderModel[] | null {
   if (provider === 'local') return localModel ? localProviderModels(localModel) : null;
-  return services.runtime.setupStatus().providers.find((p) => p.provider === provider)?.models ?? null;
+  return services.runtime.setupStatus(gateway).providers.find((p) => p.provider === provider)?.models ?? null;
 }
 
 /** The burrow's model on its network as the person reads it (`Burrow.localModel`), or null. */

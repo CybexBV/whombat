@@ -54,6 +54,7 @@ import {
   parseFuseboxFaults,
 } from './fusebox';
 import { dueGatewayAlerts, fallbackSignIns, type GatewayAlertDue, unreachable } from './logic';
+import { GatewayModels } from './models';
 import {
   type GatewayUsageRow,
   gatewayConnectionOf,
@@ -90,6 +91,7 @@ export interface GatewayPollResult {
 const json = (v: unknown) => canonicalJson(v ?? null);
 
 export class GatewayService {
+  readonly models: GatewayModels;
   #ticker: (() => void) | null = null;
   #closed = false;
   readonly #running = new Map<string, Promise<GatewayPollResult>>();
@@ -97,7 +99,9 @@ export class GatewayService {
   /** Test seam: how a connection is read. */
   readFor: (row: CatalogConnectionRow) => Promise<PollReading> = (row) => this.read(row);
 
-  constructor(private readonly services: Services) {}
+  constructor(private readonly services: Services) {
+    this.models = new GatewayModels(services);
+  }
 
   start(): void {
     if (this.#ticker || this.#closed) return;
@@ -243,7 +247,7 @@ export class GatewayService {
     // Whose own sign-ins take the turns while it doesn't answer, for the alert that says so: read only then.
     const fallback = reading.ok ? undefined : fallbackSignIns(await ownSignIns(this.services), now);
     const db = this.services.db;
-    const { stored, times, ...result } = await this.services.pipeline.transactAccount(async (tx) => {
+    const { stored, times, codex, ...result } = await this.services.pipeline.transactAccount(async (tx) => {
       const stored = await lockUsage(tx, row.id, burrowId);
       const before = withGatewayPollTimes(db, stored);
       const [burrow] = await tx
@@ -261,8 +265,9 @@ export class GatewayService {
           const label = accountLabelOf(row.id, f.accountId, accounts);
           if (f.accountId && label) labels.set(f.accountId, label);
         }
+      const switches = switchesOf(burrow?.aiGateway, row.id);
       const due = dueGatewayAlerts({
-        switches: switchesOf(burrow?.aiGateway ?? null, row.id),
+        switches,
         faults,
         labelOf: (id) => labels.get(id) ?? null,
         reachability: { failures, failingSince },
@@ -299,9 +304,17 @@ export class GatewayService {
         (stored.observedAt === null && next.observedAt !== null);
       if (changed) await tx.update(gatewayUsage).set(next).where(eq(gatewayUsage.connectionId, row.id));
       const times = changed ? null : { observedAt: next.observedAt, checkedAt: now, updatedAt: now };
-      return { stored, times, changed: visibleChanged, alerts: due.alerts, reachable: next.reachable };
+      return {
+        stored,
+        times,
+        codex: switches.codex,
+        changed: visibleChanged,
+        alerts: due.alerts,
+        reachable: next.reachable,
+      };
     });
     rememberGatewayPoll(db, stored, times);
+    if (codex && reading.ok) this.#track(() => this.models.refresh(row));
     if (result.changed) this.publish(burrowId, row.id);
     if (result.alerts.length) this.#track(() => this.postAlerts(row, result.alerts));
     return result;

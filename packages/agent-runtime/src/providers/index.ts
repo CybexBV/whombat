@@ -17,6 +17,7 @@ export {
   chatgptDeviceLogin,
   chatgptInstall,
   chatgptLoginFailure,
+  chatgptModelLabel,
   chatgptModels,
   chatgptRemove,
   chatgptSteps,
