@@ -79,6 +79,7 @@ async function waitingOf(
 
 /** The prune's own state: when each home is listed next (in memory; after a restart every home is due). */
 export class SessionPrune {
+  readonly #failures = new Map<HermesHome, { reason: string; attempts: number }>();
   readonly #nextAt = new Map<string, number>();
 
   constructor(
@@ -103,9 +104,24 @@ export class SessionPrune {
       } catch (err) {
         // `unavailable` too: no real Hermes (the scripted one), or the runner didn't take it.
         this.#nextAt.set(home, now + PRUNE_RETRY_MS);
-        if (!(err instanceof HermesHomeCallError && (err.code === 'unavailable' || err.code === 'busy')))
-          this.services.log.warn({ err: String(err) }, 'hermes sessions not listed');
+        if (err instanceof HermesHomeCallError && (err.code === 'unavailable' || err.code === 'busy'))
+          continue;
+        const reason = String(err);
+        const previous = this.#failures.get(home);
+        if (previous?.reason === reason) previous.attempts++;
+        else {
+          this.#failures.set(home, { reason, attempts: 1 });
+          this.services.log.warn({ home, err: reason }, 'hermes sessions not listed');
+        }
         continue;
+      }
+      const failure = this.#failures.get(home);
+      if (failure) {
+        this.#failures.delete(home);
+        this.services.log.info(
+          { home, failedAttempts: failure.attempts },
+          'hermes session listing recovered',
+        );
       }
       const cutoff = now - PRUNE_IDLE_MS;
       const idle = listed.sessions

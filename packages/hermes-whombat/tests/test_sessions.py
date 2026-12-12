@@ -186,3 +186,22 @@ def test_refuses_what_isnt_a_profile_path_or_a_step(profile: Path):
     assert step({"profile": "profiles/acc_mara"})[1]["code"] == "invalid"
     assert step({})[1]["code"] == "invalid"
     assert step({"profile": str(profile)}, op="delete")[1]["code"] == "invalid"
+
+
+def test_listing_before_the_first_hermes_turn_after_an_upgrade(profile: Path):
+    with store(profile) as db:
+        conversation(db, "older")
+        conversation(db, "keep", "cli")
+    with sqlite3.connect(profile / "state.db") as conn:
+        # A dormant profile still has the schema from before Hermes introduced projects.
+        conn.execute("DROP TRIGGER IF EXISTS sessions_list_revision_update")
+        indexes = conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='sessions' "
+                               "AND lower(sql) LIKE '%project_id%'").fetchall()
+        for (index,) in indexes:
+            conn.execute(f'DROP INDEX "{index}"')
+        conn.execute("ALTER TABLE sessions DROP COLUMN project_id")
+    code, answer = step({"profile": str(profile)})
+    assert code == 0, answer
+    assert {s["id"]: s["source"] for s in answer["sessions"]} == {"older": "acp", "keep": "cli"}
+    with sqlite3.connect(profile / "state.db") as conn:
+        assert "project_id" not in {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
