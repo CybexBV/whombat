@@ -115,6 +115,27 @@ describe('Home API 2.9: device connectors and the builder', () => {
     }
   });
 
+  it('reports an unverified Claude client only to apps that understand the reason', () => {
+    const problem = 'client_unverified';
+    const signin = BuilderSignin.parse({
+      ...CONNECTOR_CALL_EXAMPLES['builder.signin.start'].output,
+      state: 'failed',
+      problem,
+    });
+    const build = Build.parse({ ...BUILDER_STATUS.build, state: 'failed', problem });
+    const status = BuilderStatus.parse({ ...BUILDER_STATUS, build, canCancel: false });
+    const live = HomeLiveMessage.parse({ ...CONNECTOR_LIVE_EXAMPLES.connector_build, problem });
+    for (const minor of [9, 10, 11, 12]) {
+      const expected = minor < 12 ? 'ai_unavailable' : problem;
+      expect(answerForMinor('builder.signin.start', signin, minor).problem).toBe(
+        minor < 12 ? 'unreachable' : problem,
+      );
+      expect(answerForMinor('connectors.build.start', build, minor).problem).toBe(expected);
+      expect(answerForMinor('builder.status', status, minor).build?.problem).toBe(expected);
+      expect(liveForMinor(live, minor)).toMatchObject({ problem: expected });
+    }
+  });
+
   it('brings the connectors and builder calls at minor 9', () => {
     expect(HOME_API.major).toBe(2);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_CONNECTORS_MINOR);

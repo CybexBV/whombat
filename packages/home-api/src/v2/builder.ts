@@ -15,6 +15,9 @@ import { Build } from './connectors.js';
 /** The first minor that tells this person whether they can stop the current build. */
 export const HOME_BUILD_CANCEL_MINOR = 11;
 
+/** Earlier apps recognise only the general sign-in or build failure. */
+export const HOME_CLIENT_CHECK_MINOR = 12;
+
 /** How the owner pays for a build: their Claude subscription, or an Anthropic API key. */
 export const BUILDER_SIGNIN_METHODS = ['subscription', 'api_key'] as const;
 export const BuilderSigninMethod = z.enum(BUILDER_SIGNIN_METHODS);
@@ -62,7 +65,7 @@ export const BuilderStatus = z.object({
   canCancel: z.boolean().optional(),
   /** Null when a build may start now. */
   cannot: BuilderCannot.nullable(),
-  /** The version of the AI client the builder runs, from the Home channel's signed list; null before the first. */
+  /** The version of the AI client the builder runs, pinned in the signed Home release; null before the first. */
   client: Label.nullable(),
 });
 export type BuilderStatus = z.infer<typeof BuilderStatus>;
@@ -84,6 +87,7 @@ export const BUILDER_SIGNIN_PROBLEMS = [
   'no_plan',
   'extra_usage_only',
   'unreachable',
+  'client_unverified',
   'timed_out',
 ] as const;
 export const BuilderSigninProblem = z.enum(BUILDER_SIGNIN_PROBLEMS);

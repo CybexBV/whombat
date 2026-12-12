@@ -89,6 +89,8 @@ export const HOME_TEACHING_WORDS = treeCatalogs(
       low_memory: 'The Home box is short of free memory right now. Try again in a while.',
     },
     signinProblem: {
+      client_unverified:
+        'The Claude file didn’t match this Home update. Home refused to run it. Check for a Home update.',
       wrong_code: 'That code didn’t work. Open Claude’s page again for a new one.',
       wrong_key: 'Claude didn’t accept that key. Check your Anthropic account.',
       no_plan: 'This account needs a Claude Pro or Max plan. You can also use an API key.',
@@ -97,6 +99,8 @@ export const HOME_TEACHING_WORDS = treeCatalogs(
       timed_out: 'Signing in took too long. Start again.',
     },
     problem: {
+      client_unverified:
+        'The Claude file didn’t match this Home update. Home refused to run it. Check for a Home update.',
       not_local: 'This device only works through its maker’s cloud.',
       needs_vendor_account: 'This device needs the maker’s account or app.',
       cannot_read: 'Home couldn’t read from it. Check it is on and try again later.',
@@ -201,6 +205,8 @@ export const HOME_TEACHING_WORDS = treeCatalogs(
       low_memory: 'De Home-box heeft nu te weinig vrij geheugen. Probeer het straks opnieuw.',
     },
     signinProblem: {
+      client_unverified:
+        'Het Claude-bestand komt niet overeen met deze Home-update. Home heeft het niet gestart. Controleer of er een Home-update is.',
       wrong_code: 'Deze code werkt niet. Open de pagina van Claude opnieuw voor een nieuwe code.',
       wrong_key: 'Claude accepteert deze sleutel niet. Controleer je Anthropic-account.',
       no_plan: 'Je hebt een Claude Pro- of Max-abonnement nodig. Je kunt ook een API-sleutel gebruiken.',
@@ -210,6 +216,8 @@ export const HOME_TEACHING_WORDS = treeCatalogs(
       timed_out: 'Het aanmelden duurde te lang. Begin opnieuw.',
     },
     problem: {
+      client_unverified:
+        'Het Claude-bestand komt niet overeen met deze Home-update. Home heeft het niet gestart. Controleer of er een Home-update is.',
       not_local: 'Dit apparaat werkt alleen via de cloud van de fabrikant.',
       needs_vendor_account: 'Dit apparaat heeft een account of app van de fabrikant nodig.',
       cannot_read:

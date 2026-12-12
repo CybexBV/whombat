@@ -223,6 +223,7 @@ export const BUILD_PROBLEMS = [
   'no_room',
   'took_too_long',
   'ai_unavailable',
+  'client_unverified',
 ] as const;
 export const BuildProblem = z.enum(BUILD_PROBLEMS);
 export type BuildProblem = z.infer<typeof BuildProblem>;

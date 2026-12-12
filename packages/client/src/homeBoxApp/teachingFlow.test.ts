@@ -101,6 +101,32 @@ describe('Teach Home on a person’s sealed connection', () => {
     expect(view(signedOut).panel?.kind).toBe('settings');
   });
 
+  it.each([
+    ['en', 'didn’t match'],
+    ['nl', 'niet overeen'],
+  ])('explains a refused Claude file at sign-in and build in %s', async (locale, words) => {
+    const problem = 'client_unverified';
+    const { view } = start(
+      'owner',
+      {
+        'builder.signin.start': {
+          ...examples['builder.signin.start'].output,
+          state: 'failed',
+          problem,
+          url: null,
+        },
+      },
+      locale,
+    );
+    view(signedOut).settings.run();
+    view(signedOut).panel?.settings?.action?.run();
+    await view(signedOut).panel?.primary?.run({});
+    expect(view(signedOut).panel?.error).toContain(words);
+    const failed: BuilderStatus = { ...idle, build: { ...BUILDER_STATUS.build, state: 'failed', problem } };
+    view(failed).current?.run();
+    expect(view(failed).panel?.detail).toContain(words);
+  });
+
   it('explains failure in Dutch and asks for fresh consent on retry', async () => {
     const { view, calls } = start(
       'admin',
