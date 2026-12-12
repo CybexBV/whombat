@@ -7,6 +7,7 @@ import type { HomeCallInput, HomeCallName, HomeCallOutput } from '@whombat/home-
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
+import { readHomeDiscovery } from './discovery';
 import { homeAppQueryKey } from './react';
 
 function retryReadOnce(failureCount: number, error: unknown): boolean {
@@ -35,7 +36,7 @@ function useV2Mutation<N extends HomeCallName>(
 export function useHomeDiscovery(api: HomeAppApi | null, includeIgnored = false, enabled = true) {
   return useQuery({
     queryKey: homeAppQueryKey('discovery', { includeIgnored }),
-    queryFn: () => (api as HomeAppApi).call('discovery', { includeIgnored }),
+    queryFn: () => readHomeDiscovery(api as HomeAppApi, includeIgnored),
     enabled: api !== null && enabled,
     retry: retryReadOnce,
   });

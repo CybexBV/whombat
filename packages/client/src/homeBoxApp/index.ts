@@ -71,4 +71,5 @@ export * from './remoteHelp';
 export * from './routes';
 export * from './rulesCache';
 export * from './status';
+export type { HomeTeaching, TeachingAction, TeachingPanel } from './teaching';
 export * from './words';

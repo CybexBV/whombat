@@ -100,6 +100,8 @@ export interface OpenHomeAppSessionOptions extends Omit<OpenHomeAppSessionOverPi
  */
 export const HOME_CALL_TIMEOUT_MS: Partial<Record<HomeCallName, number>> = {
   'matter.commission': 100_000,
+  // Home allows two minutes to download and check Claude before the first sign-in.
+  'builder.signin.start': 125_000,
   'lights.off': 60_000,
   // Home gives an archive transfer up to half an hour before it opens and applies the backup.
   'backup.restore': 31 * 60_000,

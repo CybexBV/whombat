@@ -68,6 +68,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'updates.internet');
           readAgain(qc, 'backup.list');
         }
+        if (part === 'builder') readAgain(qc, 'builder.status');
         if (part === 'discovery') readAgain(qc, 'discovery');
         if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
@@ -86,6 +87,9 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       }
       return true;
     }
+    case 'connector_build':
+      readAgain(qc, 'builder.status');
+      return true;
     case 'rule_ran':
       // An automation acted (or didn't, and why): its row's last run and its page's runs.
       patchHomeRuleRun(qc, message.rule, message.run);

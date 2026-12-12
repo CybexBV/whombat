@@ -35,6 +35,7 @@ import {
   useHomeDirectUpdatesOn,
   useHomeInternetUpdates,
   useHomePlace,
+  useHomeTeaching,
   useHomeUpdatesChannelSet,
 } from '@whombat/client/home-box-app/react';
 import { accountPageWords } from '@whombat/client/managed';
@@ -51,6 +52,7 @@ import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
+import { LearningRow, TeachingStage } from '../homeBox/HomeTeaching';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
@@ -71,7 +73,11 @@ function shortKey(fingerprint: string): string {
 export function HomeBoxSettingsPage() {
   const here = useHomeBoxHere();
   if (!here) return null;
-  return <Settings here={here} />;
+  return (
+    <div className={s.scroll}>
+      <Settings key={here.box} here={here} />
+    </div>
+  );
 }
 
 function Settings({ here }: { here: HomeBoxHere }) {
@@ -83,6 +89,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
   const powers = role ? homePowers(role) : { setUp: false, decide: false };
   // The Home box's own rows are an admin's: a member never asks for them.
   const settings = useHomeBoxSettings(here.api, powers.setUp && here.state.phase === 'open');
+  const teaching = useHomeTeaching(here.app, here.state, tag, powers.setUp);
   const rows = settings.data ? homeBoxSettingsRows(settings.data, { locale: tag }) : null;
   const version = settings.data?.homeBox.version ?? null;
   const key = shortKey(here.entry.fingerprint);
@@ -90,8 +97,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
   const roleView = role ? homeRoleView(role, tag) : null;
 
   return (
-    <div className={s.scroll}>
-      <div className={s.page} data-home-box-settings="">
+    <div className={s.page} data-home-box-settings="">
+      <TeachingStage teaching={teaching}>
         <header>
           <h1 className={s.title}>{w.title}</h1>
         </header>
@@ -167,6 +174,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
             ) : null}
           </dl>
         </section>
+        {teaching ? <LearningRow teaching={teaching} /> : null}
         {/* Phone messages are everyone's own, from 2.8: this browser, their phones and browsers, what they hear about. */}
         {here.state.phase === 'open' && homeNotifySpoken(here.state.api) ? (
           <HomeNotifySection here={here} home={homeBoxName(here.entry)} />
@@ -177,7 +185,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
         {powers.decide && here.state.phase === 'open' && homeRemoteHelpSpoken(here.state.api) ? (
           <HomeRemoteHelp here={here} />
         ) : null}
-      </div>
+      </TeachingStage>
     </div>
   );
 }

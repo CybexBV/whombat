@@ -9,6 +9,8 @@
  */
 import {
   AppFrame,
+  Build,
+  type BuilderStatus,
   HOME_API,
   HOME_APP_PROLOGUE,
   HOME_LETTERS_PROLOGUE,
@@ -22,7 +24,16 @@ import {
   type TunnelClosedWhy,
   type TunnelId,
 } from '@whombat/home-api/v2';
-import { CALL_EXAMPLES, HOME_BOX, KEYS, LINK_FILE_EXAMPLES } from '@whombat/home-api/v2/examples';
+import {
+  BUILD_READY,
+  BUILDER_STATUS,
+  CALL_EXAMPLES,
+  CONNECTOR_CALL_EXAMPLES,
+  DISCOVERED_2_9,
+  HOME_BOX,
+  KEYS,
+  LINK_FILE_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
 import { base64urlDecode } from '@whombat/protocol';
 import { cpaceResponderRespond } from '@whombat/protocol/claim';
 import { HOME_V2_MINOR } from '@whombat/protocol/session';
@@ -31,6 +42,7 @@ import { describe, expect, it } from 'vitest';
 import { homeAppApi } from '../../homeBoxApp/api';
 import { prepareHomeKit, readHomeKit, reviewHomeRestore } from '../../homeBoxApp/backupKit';
 import { createHomeConnection } from '../../homeBoxApp/connection';
+import { TeachingFlow } from '../../homeBoxApp/teachingFlow';
 import type {
   ApplianceSession,
   ConnectionState,
@@ -447,8 +459,104 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
     }
   });
 
+  it('teaches through the real encrypted app session and waits for consent and Start reading separately', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+    const samples = CONNECTOR_CALL_EXAMPLES;
+    const calls: [string, unknown][] = [];
+    let status: BuilderStatus = samples['builder.learning.set'].output;
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: boxPipe,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      onCall: (call, input) => {
+        if (call === 'builder.status') return { ok: true, output: status };
+        calls.push([call, input]);
+        switch (call) {
+          case 'builder.learning.set':
+            status = { ...status, learning: true, cannot: 'signed_out' };
+            return { ok: true, output: status };
+          case 'builder.signin.status':
+            status = { ...BUILDER_STATUS, build: null, cannot: null };
+            break;
+          case 'connectors.build.start':
+            status = { ...BUILDER_STATUS, canCancel: true };
+            break;
+        }
+        const sample = samples[call as keyof typeof samples];
+        return sample
+          ? { ok: true, output: sample.output }
+          : { ok: false, error: { code: 'unknown_call', call } };
+      },
+    });
+    const session = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: clientPipe,
+      identity: appId,
+      appKind: 'phone',
+      appVersion: '3.270.0',
+    });
+    const api = homeAppApi(() => session);
+    let read = await api.call('builder.status', {});
+    const flow = new TeachingFlow(
+      api,
+      'owner',
+      'en',
+      () => {},
+      async (call) => {
+        if (call === 'builder.status') read = await api.call('builder.status', {});
+      },
+    );
+    const detach = flow.attach();
+    const view = () => flow.view(read);
+    const panel = () => view().panel;
+    try {
+      view().ask(DISCOVERED_2_9.airGradient);
+      expect(panel()?.primary?.disabled).toBe(true);
+      await panel()?.settings?.toggle?.();
+      panel()?.settings?.action?.run();
+      await panel()?.primary?.run({});
+      expect(panel()?.link?.url).toMatch(/^https:\/\/claude\.ai\//);
+      const { code, signin } = samples['builder.signin.submit'].input;
+      await panel()?.primary?.run({ credential: code });
+      expect(flow.checking).toBe(signin);
+      await flow.checkSignin(signin);
+      expect(panel()?.kind).toBe('ask');
+      expect(panel()?.notice).toContain('Claude');
+      expect(panel()?.primary?.disabled).toBe(false);
+      expect(calls.map(([name]) => name)).toEqual([
+        'builder.learning.set',
+        'builder.signin.start',
+        'builder.signin.submit',
+        'builder.signin.status',
+      ]);
+      await panel()?.primary?.run({});
+      expect(calls.at(-1)).toEqual(['connectors.build.start', samples['connectors.build.start'].input]);
+      expect(panel()?.steps?.current).toBe(1);
+      expect(panel()?.secondary).toHaveLength(1);
+      status = {
+        ...status,
+        build: Build.parse(BUILD_READY),
+        canCancel: false,
+        cannot: null,
+      };
+      read = await api.call('builder.status', {});
+      expect(panel()?.kind).toBe('ready');
+      expect(panel()?.groups?.[0]?.rows[0]?.value).toContain('21.4');
+      expect(calls).toHaveLength(5);
+      await panel()?.primary?.run({ name: 'Air quality', room: 'living-room' });
+      expect(calls.at(-1)).toEqual(['connectors.enable', samples['connectors.enable'].input]);
+      expect(panel()?.kind).toBe('done');
+    } finally {
+      detach();
+      await session.close();
+    }
+  });
+
   it('gives a restore, adding a Matter device and lights off longer than other calls', async () => {
     expect(HOME_CALL_TIMEOUT_MS['matter.commission']).toBeGreaterThanOrEqual(95_000);
+    expect(HOME_CALL_TIMEOUT_MS['builder.signin.start']).toBeGreaterThan(120_000);
     expect(HOME_CALL_TIMEOUT_MS['lights.off']).toBeGreaterThanOrEqual(60_000);
     expect(HOME_CALL_TIMEOUT_MS['backup.restore']).toBeGreaterThan(30 * 60_000);
     const boxId = await generateIdentity();

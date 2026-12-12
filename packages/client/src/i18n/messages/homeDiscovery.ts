@@ -9,8 +9,7 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
   {
     title: 'Find devices',
     foundTitle: 'Found on your network',
-    subtitle:
-      'Whombat Home listens locally and never reaches the internet. Devices are added only when you confirm.',
+    subtitle: 'Home listens for devices on your network. It only adds a device when you confirm.',
     scanning: 'Looking at your home network…',
     scanAgain: 'Scan again',
     lastScan: 'Last checked {when}',
@@ -120,7 +119,7 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
     title: 'Apparaten zoeken',
     foundTitle: 'Gevonden op je netwerk',
     subtitle:
-      'Whombat Home luistert lokaal en gaat niet het internet op. Apparaten worden pas toegevoegd als je bevestigt.',
+      'Home luistert naar apparaten op je netwerk. Home voegt een apparaat pas toe als je dat bevestigt.',
     scanning: 'Bezig met kijken op je thuisnetwerk…',
     scanAgain: 'Opnieuw zoeken',
     lastScan: 'Laatst gecontroleerd om {when}',

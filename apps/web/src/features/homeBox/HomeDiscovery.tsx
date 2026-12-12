@@ -17,7 +17,7 @@ import {
   type DiscoveredDevice,
   discoveryBulkAddable,
   discoveryNeedText,
-  groupDiscoveredByBrand,
+  groupDiscoveredForTeaching,
   homeBrandLabel,
   homeDeviceSetupSpoken,
   homeDeviceSetupWords,
@@ -31,6 +31,7 @@ import {
   useHomeDiscoveryAddManual,
   useHomeDiscoveryIgnore,
   useHomeDiscoveryScan,
+  useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
 import { Check, ChevronDown, ChevronRight, Copy, Plus, Radar, RefreshCw } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -43,6 +44,7 @@ import { AddDeviceCard, HomeWizardHelp } from './HomeAddDevice';
 import { HomeBrandMark } from './HomeBrandMark';
 import ds from './HomeDiscovery.module.css';
 import hs from './HomeSection.module.css';
+import { TeachingEntry, TeachingStage } from './HomeTeaching';
 import { BackLink, type Words } from './homeParts';
 
 const SHELLY_KINDS: readonly DeviceKind[] = [
@@ -78,6 +80,7 @@ export function DiscoveryPage({
   const dw = homeDiscoveryWords(o.locale);
   const appApi = here?.app ?? null;
   const overview = useHomeOverview(homeBox);
+  const teaching = useHomeTeaching(appApi, here?.state ?? null, o.locale, owner);
   const rooms = useMemo(
     () => (overview.data?.floors ?? []).flatMap((f) => f.rooms.map((r) => ({ id: r.id, name: r.name }))),
     [overview.data],
@@ -98,7 +101,12 @@ export function DiscoveryPage({
   }, [owner, appApi, scan]);
 
   const list = query.data ?? scan.data ?? null;
-  const grouped = useMemo(() => groupDiscoveredByBrand(list?.items ?? []), [list?.items]);
+  // A learnable device used to be grouped with unsupported brands. It needs a question of its own.
+  const canTeach = teaching !== null;
+  const { grouped, learnable } = useMemo(
+    () => groupDiscoveredForTeaching(list?.items ?? [], canTeach),
+    [list?.items, canTeach],
+  );
   const loadError = scan.error ?? query.error ?? null;
 
   const [selectionOverride, setSelectionOverride] = useState<Record<string, boolean>>({});
@@ -191,7 +199,7 @@ export function DiscoveryPage({
   }
 
   return (
-    <>
+    <TeachingStage teaching={teaching} rooms={rooms} banner={banner}>
       <BackLink target={{ kind: 'tab', tab: 'devices' }} label={w.section.backToDevices} />
       <div className={hs.top}>
         <h1 className={cx(hs.title, hs.titleSmall)}>{dw.foundTitle}</h1>
@@ -224,6 +232,7 @@ export function DiscoveryPage({
 
       <div className={cx(hs.body, ds.stack)} data-home-discovery="">
         {banner}
+        {teaching ? <TeachingEntry teaching={teaching} items={learnable} /> : null}
 
         {canAdd && here ? (
           <AddDeviceCard here={here} rooms={rooms} o={o} flow={flow} onFlow={setFlow} />
@@ -314,6 +323,7 @@ export function DiscoveryPage({
 
         {!scan.isPending &&
         !loadError &&
+        learnable.length === 0 &&
         grouped.supported.length === 0 &&
         grouped.homeAssistants.length === 0 ? (
           <section className={cx(ds.card, ds.cardPad)}>
@@ -394,7 +404,7 @@ export function DiscoveryPage({
           </label>
         </div>
       </div>
-    </>
+    </TeachingStage>
   );
 }
 

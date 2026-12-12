@@ -14,6 +14,7 @@ import {
 } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_DISCOVERY_WORDS } from '../i18n/messages/homeDiscovery';
+import type { HomeAppApi } from './api';
 
 /** Whether a Home box speaks Home API 2.5 (discovery, vendor brands, direct home management). */
 export function homeDiscoverySpoken(api: HomeApiVersion | null | undefined): boolean {
@@ -25,6 +26,7 @@ export function homeDiscoveryWords(locale?: string | null) {
 }
 
 const BRAND_LABELS: Readonly<Record<string, string>> = {
+  airgradient: 'AirGradient',
   shelly: 'Shelly',
   victron: 'Victron Energy',
   'victron-evcs': 'Victron EVCS',
@@ -57,6 +59,7 @@ export function homeBrandLabel(brand?: string | null, maker?: Maker | null): str
  * device needs its setup code, so both keep their own way in and are never added in bulk.
  */
 export function discoveryBulkAddable(item: DiscoveredDevice): boolean {
+  if (item.support === 'can_learn') return false;
   if (item.state !== 'new' && item.state !== 'needs_step') return false;
   return item.maker !== 'hue' && item.maker !== 'matter';
 }
@@ -110,6 +113,35 @@ export function groupDiscoveredByBrand(items: readonly DiscoveredDevice[]): Grou
     .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
 
   return { homeAssistants, supported, unsupported, selectableCount };
+}
+
+/** A learnable device always gets its own question. It can never enter Add selected. */
+export function groupDiscoveredForTeaching(items: readonly DiscoveredDevice[], canTeach: boolean) {
+  const learnable: DiscoveredDevice[] = [];
+  const others: DiscoveredDevice[] = [];
+  for (const item of items) {
+    if (item.support === 'none' || (item.support === 'can_learn' && item.state === 'added')) continue;
+    if (canTeach && item.support === 'can_learn' && (item.state === 'new' || item.state === 'needs_step')) {
+      learnable.push(item);
+    } else others.push(item);
+  }
+  return { grouped: groupDiscoveredByBrand(others), learnable };
+}
+
+/** A scan can fill the first page with built-in devices. Follow Home’s cursor to the learnable ones too. */
+export async function readHomeDiscovery(api: HomeAppApi, includeIgnored: boolean) {
+  const first = await api.call('discovery', { includeIgnored });
+  if (!first.next) return first;
+  const items = new Map(first.items.map((item) => [item.id, item]));
+  const cursors = new Set<string>();
+  let after = first.next;
+  while (after && !cursors.has(after)) {
+    cursors.add(after);
+    const page = await api.call('discovery', { includeIgnored, after });
+    for (const item of page.items) items.set(item.id, item);
+    after = page.next ?? '';
+  }
+  return { ...first, items: [...items.values()], next: null };
 }
 
 export function discoveryNeedText(need: DiscoveryNeed, locale?: string | null): string {
