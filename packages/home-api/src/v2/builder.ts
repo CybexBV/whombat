@@ -1,6 +1,6 @@
 /**
  * Home API 2.9: the builder on the Home box (HOM-226, HOM-227), which learns devices for `connectors.build.start`.
- * It runs only for a build or a sign-in the owner started, with "Let Home learn devices" on (off until the owner
+ * The owner or an admin starts a build. Only the owner signs in, with "Let Home learn devices" on (off until the owner
  * switches it on), and reaches only the AI provider, PyPI and GitHub, never the home network. The owner signs in with
  * their own Claude plan or Anthropic API key; Home never draws paid extra usage. Without an AI signed in, only
  * ready-made connectors can be added.
@@ -11,6 +11,9 @@
 import { z } from 'zod';
 import { Label, Timestamp } from '../common.js';
 import { Build } from './connectors.js';
+
+/** The first minor that tells this person whether they can stop the current build. */
+export const HOME_BUILD_CANCEL_MINOR = 11;
 
 /** How the owner pays for a build: their Claude subscription, or an Anthropic API key. */
 export const BUILDER_SIGNIN_METHODS = ['subscription', 'api_key'] as const;
@@ -55,6 +58,8 @@ export const BuilderStatus = z.object({
   ai: BuilderAi,
   /** The build that runs, or the last one; null before the first. */
   build: Build.nullable(),
+  /** From 2.11, true for the owner and the admin who started the running build. No person id leaves Home. */
+  canCancel: z.boolean().optional(),
   /** Null when a build may start now. */
   cannot: BuilderCannot.nullable(),
   /** The version of the AI client the builder runs, from the Home channel's signed list; null before the first. */

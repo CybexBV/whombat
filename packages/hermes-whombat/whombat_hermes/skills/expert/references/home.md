@@ -141,6 +141,13 @@ the combined installer with `--keep-guests`.
   reaches it only through its own Link, so while that is off the card says “Turn on its own Link first: support
   reaches your Whombat Home through it.” and offers no Turn on. What support did is listed under it, with each visit's
   command line.
+- Teach Home (Home API 2.11). In Settings → Learning devices, only the home owner can turn on Let Home learn
+  devices and sign in to Claude with their subscription or an Anthropic API key. The owner and home admins
+  can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send
+  the device’s readings to Claude. The owner can stop any attempt, an admin only their own. Members cannot teach.
+  Learning only reads. When it finishes, review the readings and choose Start reading to add the device.
+  If Claude is unavailable, check the sign-in and the plan. Home needs an approved, signed Claude client too.
+  Never ask for a code or API key in chat. The owner enters it in Home.
 - Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps. First pick the
   Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
   Whombats reaches (the Whombats the app is signed in to; on the phone the open one, and the others with All Whombats

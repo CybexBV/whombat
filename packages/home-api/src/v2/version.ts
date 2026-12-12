@@ -54,6 +54,6 @@ export {
  * `builder.status`, `builder.learning.set`, `builder.signin.*`, `builder.signout`), the `connector` error, the
  * `connector_build` and `connector_setup` live messages, and `connectors` and `builder` in `changed`.
  * 2.10 lets an owner choose direct updates without Link, list backups and check a recovery code
- * before locking it with their passkey in the app.
+ * before locking it with their passkey in the app. 2.11 tells each person whether they may stop a running build.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 10 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 11 };

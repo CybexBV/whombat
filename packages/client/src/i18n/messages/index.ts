@@ -22,6 +22,7 @@ import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
+import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
@@ -32,6 +33,7 @@ import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RECOVERY_WORDS } from './homeRecovery';
 import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_SETUP_WORDS } from './homeSetup';
+import { HOME_TEACHING_WORDS } from './homeTeaching';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
 import { LINK_OFFER_WORDS } from './linkOffer';
@@ -90,6 +92,8 @@ const AREAS = [
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,
+  HOME_DISCOVERY_WORDS,
+  HOME_TEACHING_WORDS,
   FINANCE_STANDING_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,

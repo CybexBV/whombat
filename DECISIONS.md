@@ -424,7 +424,7 @@ decision gets a row in the section it belongs to.
 | HOM-186 | Scenes are made and changed from a room's Scenes card, from picked values or how the room is now, drafted by the Home box before saving. (`home.md`) |
 | HOM-162…HOM-166 | A Home box runs Whombat's own remote help service as a prod image, reached only through its own Link; box-manager serves its tickets and the owner's passkey confirms. (`home.md`) |
 | HOM-201…HOM-224 | How a Home box's core and drivers keep and restore 2.8's devices, health, pushes, modes, favourites, energy, voice, colour and Zigbee, Matter and Hue state. (`home.md`) |
-| HOM-225…HOM-233 | A Home box learns devices itself: one connector contract, descriptions first, sandboxed AI-written Python second, the owner's own AI, Ask me, an opt-in catalog. (`home.md`) |
+| HOM-225…HOM-233 | The owner sets up learning with Claude. Owners and admins can teach devices. An admin can stop only their own build. Connectors start at Ask me. Sharing is opt-in. (`home.md`) |
 | HOM-234…HOM-237 | Home pauses after a restore, checks fallback compatibility and shares push delivery and Victron readings with Whombat. (`home.md`) |
 | HOM-238 | Owners may allow signed Home downloads without Link. Direct time sync needs Link. (`home.md`) |
 | HOM-239 | A Home owner can list backups and check a recovery code in the app’s encrypted session. (`home.md`) |

@@ -210,6 +210,12 @@ both identities, re-reads controls and pause state, and asks for confirmation. H
 the command or saves its own reviewed automation draft switched off. Uncertain replies are never retried.
 A Home without an assistant uses its usual controls and automation editor.
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
+From Home API 2.11, **Found on your network** offers **Teach Home** for learnable devices. The web and phone
+screens share a flow in `homeBoxApp/teachingFlow.ts` over the person's sealed Home session. Only the owner can
+switch learning on or off and sign in to or out of Claude. The owner and admins confirm sending readings before
+each build and choose whether to start reading after reviewing the result. Home tells each session whether it can
+cancel the running build. The apps refresh that answer on progress and after reconnecting. Codes, API keys and
+device setup answers go directly from the form into the session and stay out of the query cache.
 In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
 restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the
 app encrypts it with a separate key derived from the owner's passkey and source identity. The owner keeps

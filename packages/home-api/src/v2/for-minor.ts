@@ -24,6 +24,7 @@
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
+import { HOME_BUILD_CANCEL_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CONNECTORS_MINOR } from './connectors.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
@@ -713,12 +714,19 @@ function without28(call: HomeCallName, value: Json): Json {
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.9 or later. */
+/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.11 or later. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   output: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (
+    minor < HOME_BUILD_CANCEL_MINOR &&
+    (call === 'builder.status' || call === 'builder.learning.set' || call === 'builder.signout')
+  ) {
+    const { canCancel: _, ...status } = output as HomeCallOutput<'builder.status'>;
+    return status as HomeCallOutput<N>;
+  }
   if (minor >= HOME_CONNECTORS_MINOR) return output;
   const before29 = without29(call, output as Json);
   if (minor >= HOME_2_8_MINOR) return before29 as HomeCallOutput<N>;

@@ -27,6 +27,7 @@ import { homeBoxMe } from '../managed/useHomeBox';
 import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
 import { useAppNavigation } from '../navigation/hooks';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
+import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { ControlPart } from '../settings/HomeControlPart';
 import { SettingsPage } from '../settings/SettingsPages';
 import { Text } from '../theme/Text';
@@ -83,6 +84,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
         <BackupsPart key={here.box} here={here} />
       ) : null}
+      <HomeLearningSettings key={here.box} here={here} />
       <PlaceSettingsCard here={here} />
       <Card>
         <LinkRow

@@ -12,9 +12,11 @@ import {
   discoveryBulkAddable,
   discoveryNeedText,
   groupDiscoveredByBrand,
+  groupDiscoveredForTeaching,
   homeBrandLabel,
   homeDiscoverySpoken,
   manualProbeProblemText,
+  readHomeDiscovery,
 } from './discovery';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 
@@ -43,6 +45,33 @@ describe('Home API 2.6 discovery helpers', () => {
       ['victron', 1],
     ]);
     expect(grouped.selectableCount).toBe(4);
+  });
+
+  it('finds learnable devices on later pages without adding them in bulk or repeating a cursor', async () => {
+    const device = { ...DISCOVERED_UNSUPPORTED, support: 'can_learn' as const };
+    const seen: unknown[] = [];
+    const read = await readHomeDiscovery(
+      {
+        call: async (_, input) => {
+          seen.push(input);
+          return {
+            items: seen.length === 1 ? [DISCOVERED_SHELLY] : [DISCOVERED_SHELLY, device],
+            next: 'again',
+          } as never;
+        },
+      },
+      false,
+    );
+    expect(seen).toEqual([{ includeIgnored: false }, { includeIgnored: false, after: 'again' }]);
+    expect(read.items).toHaveLength(2);
+    const found = groupDiscoveredForTeaching(
+      [...read.items, { ...device, state: 'added' }, { ...device, state: 'ignored' }],
+      true,
+    );
+    expect(found.learnable).toEqual([device]);
+    expect(found.grouped.selectableCount).toBe(1);
+    expect(groupDiscoveredForTeaching(read.items, false).learnable).toEqual([]);
+    expect(discoveryBulkAddable(device)).toBe(false);
   });
 
   it('leaves Hue bridges and Matter devices out of “Add selected”: they pair or take a code instead', () => {

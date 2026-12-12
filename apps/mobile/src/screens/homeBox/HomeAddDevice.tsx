@@ -167,33 +167,38 @@ function useTick(on: boolean): number {
 }
 
 /** A row of rooms to choose from, each 44 tall: none, or one. */
-function RoomChoice({
+export function RoomChoice({
   rooms,
   room,
   onRoom,
-  o,
+  label,
+  none,
+  disabled = false,
 }: {
   rooms: readonly Room[];
   room: string;
   onRoom: (room: string) => void;
-  o: HomeViewOptions;
+  label: string;
+  none: string;
+  disabled?: boolean;
 }) {
   const theme = useTheme();
-  const w = homeDeviceSetupWords(o.locale);
   if (rooms.length === 0) return null;
   return (
     <View style={{ gap: 6 }}>
       <Text size={13} weight={500} color={theme.colors.ink2}>
-        {w.add.room}
+        {label}
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {[{ id: '', name: w.add.noRoom }, ...rooms].map((r) => {
+        {[{ id: '', name: none }, ...rooms].map((r) => {
           const chosen = r.id === room;
           return (
             <Touchable
-              key={r.id || 'none'}
+              key={r.id}
+              disabled={disabled}
+              accessibilityLabel={r.name}
               accessibilityRole="radio"
-              accessibilityState={{ checked: chosen }}
+              accessibilityState={{ checked: chosen, disabled }}
               feedback="wash"
               ringRadius={10}
               onPress={() => onRoom(r.id)}
@@ -361,7 +366,7 @@ function NameRoomCard({
     <HomeCard>
       <View style={{ padding: 14, gap: 10 }}>
         <FormField label={w.add.name} value={name} onChangeText={setName} hint={sub} />
-        <RoomChoice rooms={rooms} room={room} onRoom={setRoom} o={o} />
+        <RoomChoice rooms={rooms} room={room} onRoom={setRoom} label={w.add.room} none={w.add.noRoom} />
         <Button
           variant="secondary"
           size="md"
@@ -590,7 +595,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
             </Text>
           ) : null}
           <FormField label={w.matter.nameOptional} value={name} onChangeText={setName} />
-          <RoomChoice rooms={rooms} room={room} onRoom={setRoom} o={o} />
+          <RoomChoice rooms={rooms} room={room} onRoom={setRoom} label={w.add.room} none={w.add.noRoom} />
           <Button
             variant="secondary"
             size="md"

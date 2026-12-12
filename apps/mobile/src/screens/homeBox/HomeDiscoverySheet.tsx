@@ -13,7 +13,7 @@ import {
   type DiscoveredDevice,
   discoveryBulkAddable,
   discoveryNeedText,
-  groupDiscoveredByBrand,
+  groupDiscoveredForTeaching,
   homeBrandLabel,
   homeDeviceSetupSpoken,
   homeDeviceSetupWords,
@@ -27,6 +27,7 @@ import {
   useHomeDiscoveryAddManual,
   useHomeDiscoveryIgnore,
   useHomeDiscoveryScan,
+  useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Switch, View } from 'react-native';
@@ -44,6 +45,7 @@ import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { AddDeviceCard, AddDeviceFlow, type AddFlow, HomeWizardHelp } from './HomeAddDevice';
 import { HomeBrandMark } from './HomeBrandMark';
+import { HomeTeachingEntry, HomeTeachingPanel } from './HomeTeaching';
 import { HomeCard, HomeSmallButton } from './parts';
 
 /** A built-in family added by its address; a connector's device comes through a connector instead. */
@@ -69,6 +71,7 @@ export function HomeDiscoverySheet({
   const dw = homeDiscoveryWords(o.locale);
   const [showIgnored, setShowIgnored] = useState(false);
   const query = useHomeDiscovery(here.app, showIgnored, visible);
+  const teaching = useHomeTeaching(here.app, here.state, o.locale, visible);
   const scan = useHomeDiscoveryScan(here.app);
   const add = useHomeDiscoveryAdd(here.app);
   const ignore = useHomeDiscoveryIgnore(here.app);
@@ -85,7 +88,11 @@ export function HomeDiscoverySheet({
   }, [visible, scan]);
 
   const list = query.data ?? scan.data ?? null;
-  const grouped = useMemo(() => groupDiscoveredByBrand(list?.items ?? []), [list?.items]);
+  const canTeach = teaching !== null;
+  const { grouped, learnable } = useMemo(
+    () => groupDiscoveredForTeaching(list?.items ?? [], canTeach),
+    [list?.items, canTeach],
+  );
   const loadError = scan.error ?? query.error ?? null;
   const [selectionOverride, setSelectionOverride] = useState<Record<string, boolean>>({});
   const [passwordByItem, setPasswordByItem] = useState<Record<string, string>>({});
@@ -157,15 +164,31 @@ export function HomeDiscoverySheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} label={dw.foundTitle} title={dw.foundTitle} maxHeight="92%">
-      <SheetScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 28 }}>
-        {flow ? (
+    <Sheet
+      visible={visible}
+      onClose={() => {
+        if (teaching?.panel) teaching.close.run();
+        onClose();
+      }}
+      label={teaching?.panel?.title ?? dw.foundTitle}
+      title={teaching?.panel ? undefined : dw.foundTitle}
+      dismissible={!teaching?.busy && !teaching?.close.disabled}
+      maxHeight="92%"
+    >
+      <SheetScrollView
+        key={teaching?.panel ? `${teaching.panel.kind}-${teaching.panel.key}` : undefined}
+        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 28 }}
+      >
+        {teaching?.panel ? (
+          <HomeTeachingPanel here={here} teaching={teaching} panel={teaching.panel} />
+        ) : flow ? (
           <AddDeviceFlow here={here} o={o} flow={flow} onBack={() => setFlow(null)} />
         ) : (
           <>
             <Text size={13.5} lh={1.45} color={theme.colors.mut}>
               {dw.subtitle}
             </Text>
+            {teaching ? <HomeTeachingEntry teaching={teaching} items={learnable} /> : null}
             {canAdd ? <AddDeviceCard o={o} onFlow={setFlow} /> : null}
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Button
@@ -289,6 +312,7 @@ export function HomeDiscoverySheet({
 
             {!scan.isPending &&
             !loadError &&
+            learnable.length === 0 &&
             grouped.supported.length === 0 &&
             grouped.homeAssistants.length === 0 ? (
               <HomeCard>
