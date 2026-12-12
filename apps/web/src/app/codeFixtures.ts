@@ -8,8 +8,8 @@
  * - T3 Code's invoice change in another repository, waiting for the checks on #212;
  * - yesterday's first-start work in a third repository, settled when its pull request merged;
  * - two software projects Neo runs (Whombat projects.md): Whombat Home stage two at step 5 of 8, its frontend with the
- *   second reviewer, and the screens' remote control stopped at step 2 because it didn't pass review and checks, each
- *   with its live card at the thread's end.
+ *   second reviewer (its task list and two helpers at work), and the screens' remote control stopped at step 2 because
+ *   it didn't pass review and checks, each with its work on top of the thread.
  *
  * T3 Code's jobs show their stage track and parts in their threads; `jobs` adds a job in every state of that view.
  * Times count back from when the world was made.
@@ -103,7 +103,7 @@ export interface CodeWorld {
   /** A council's or checklist's progress, by thread. */
   work: Map<string, ThreadWork>;
   handoffs: Handoff[];
-  /** The projects at work, each one's live card (`conversations.handoffs`' `projects`). */
+  /** The projects at work, each one's work on top of its thread (`conversations.handoffs`' `projects`). */
   projects: ProjectWork[];
   settled: [string, ThreadSettle][];
   /** The repository a thread's work is in, by thread: its row's icon. */
@@ -392,6 +392,21 @@ export function codeWorld({
         program: 'Claude · claude-opus-5-5',
         since: ago(22),
       },
+      // What the reviewer does now, shown on top of the thread.
+      phase: 'review',
+      tasks: [
+        { text: 'Read the rooms page change', state: 'done' },
+        { text: 'Check the room cards in light and dark', state: 'done' },
+        { text: 'Check what an empty room shows', state: 'now' },
+        { text: 'Try the page at phone width', state: 'next' },
+        { text: 'Write the review', state: 'next' },
+      ],
+      helpers: [
+        { title: 'Running the web tests', kind: 'shell', state: 'working', since: ago(4) },
+        { title: 'Helper checking the Dutch words', kind: 'subagent', state: 'working', since: ago(1) },
+      ],
+      next: { n: 6, title: 'Scenes on the start page' },
+      planId: null,
     }),
     project({
       id: 'prj_fixturescreens',
