@@ -53,6 +53,7 @@ import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
+import { HomeBackupsRow } from './HomeBackupsRow';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomePeoplePage.module.css';
@@ -149,8 +150,17 @@ function Settings({ here }: { here: HomeBoxHere }) {
                   <InternetUpdatesRow here={here} />
                 ) : null}
                 {/* The recovery code and restoring a backup are the owner's. */}
-                {powers.decide ? (
-                  <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
+                {powers.decide && here.state.phase === 'open' ? (
+                  homeMaintenanceSpoken(here.state.api) ? (
+                    <HomeBackupsRow
+                      key={here.box}
+                      here={here}
+                      settings={settings.data}
+                      last={rows.backupLast}
+                    />
+                  ) : (
+                    <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
+                  )
                 ) : null}
               </>
             ) : null}

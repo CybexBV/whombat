@@ -42,6 +42,7 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
+import { fakeHomeBackups, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
@@ -606,6 +607,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!answer.ok || !answer.output) refuse(answer.error as HomeError);
         return { ...(answer.output as HomeCallOutput<'settings'>).updates, channel };
       }
+      case 'backup.list':
+        return fakeHomeBackups(home);
+      case 'backup.recovery.check':
+        return fakeRecoveryCheck(input);
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return refuse({ code: 'unknown_call', call });
@@ -617,7 +622,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           appliance: HOME_BOX.key,
           host: ownLink.on ? ownLink.host : null,
           user: { name: you().name },
-          excludeCredentialIds: [],
+          excludeCredentialIds: youWays().some((way) => way.way === WAYS.maraPasskey)
+            ? [CALL_EXAMPLES['personalPasskey.record'].output.record.credentialId]
+            : [],
           timeoutMs: 120_000,
         };
       case 'personalPasskey.record':

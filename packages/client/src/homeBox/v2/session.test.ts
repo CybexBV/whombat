@@ -28,6 +28,8 @@ import { cpaceResponderRespond } from '@whombat/protocol/claim';
 import { HOME_V2_MINOR } from '@whombat/protocol/session';
 import { acceptResponder, generateIdentity, type Identity } from '@whombat/secure-channel';
 import { describe, expect, it } from 'vitest';
+import { homeAppApi } from '../../homeBoxApp/api';
+import { prepareHomeKit, readHomeKit, reviewHomeRestore } from '../../homeBoxApp/backupKit';
 import { createHomeConnection } from '../../homeBoxApp/connection';
 import type {
   ApplianceSession,
@@ -387,9 +389,68 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
     expect(session.state()).toEqual({ state: 'closed', why: 'role_changed' });
   });
 
-  it('gives adding a Matter device and lights off longer than other calls', async () => {
+  it('checks, lists and restores backups over the owner’s sealed session without sending any kit or passkey bytes', async () => {
+    const box = await generateIdentity();
+    const identity = await generateIdentity();
+    const [pipe, other] = memoryPipePair();
+    const calls: unknown[] = [];
+    const example = CALL_EXAMPLES;
+    const rpId = 'app.whombat.com';
+    const credentialId = 'AQID';
+    startInMemoryHomeBox({
+      boxIdentity: box,
+      pipe: other,
+      allowAppPeerId: identity.peerId,
+      onCall(call, input) {
+        calls.push([call, input]);
+        if (call === 'personalPasskey.begin')
+          return {
+            ok: true,
+            output: {
+              ...example[call].output,
+              appliance: box.peerId,
+              rpId,
+              excludeCredentialIds: [credentialId],
+            },
+          };
+        if (call === 'backup.recovery.check' || call === 'backup.list' || call === 'backup.restore')
+          return { ok: true, output: example[call].output };
+        return { ok: false, error: { code: 'unknown_call', call } };
+      },
+    });
+    const session = await openHomeAppSessionOverPipe({
+      box: box.peerId,
+      identity,
+      pipe,
+      appKind: 'browser',
+      appVersion: '3.270.0',
+    });
+    try {
+      const app = homeAppApi(() => session);
+      const home = { box: box.peerId, name: 'Linden Lane' };
+      const { recoveryCode } = example['backup.recovery.check'].input;
+      const platform = { prf: async () => ({ credentialId, output: new Uint8Array(32).fill(7) }) };
+      const prepared = await prepareHomeKit(app, home, recoveryCode, rpId);
+      const kit = readHomeKit(await prepared.lock(platform));
+      const [backup] = (await app.call('backup.list', {})).backups;
+      if (!backup) throw new Error('missing backup');
+      const review = await reviewHomeRestore(app, home, backup, { kit, platform });
+      await review.confirm();
+      expect(calls).toEqual([
+        ['personalPasskey.begin', { rpId }],
+        ['backup.recovery.check', { recoveryCode }],
+        ['backup.list', {}],
+        ['backup.restore', { name: backup.name, recoveryCode }],
+      ]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('gives a restore, adding a Matter device and lights off longer than other calls', async () => {
     expect(HOME_CALL_TIMEOUT_MS['matter.commission']).toBeGreaterThanOrEqual(95_000);
     expect(HOME_CALL_TIMEOUT_MS['lights.off']).toBeGreaterThanOrEqual(60_000);
+    expect(HOME_CALL_TIMEOUT_MS['backup.restore']).toBeGreaterThan(30 * 60_000);
     const boxId = await generateIdentity();
     const appId = await generateIdentity();
     const [clientPipe, boxPipe] = memoryPipePair();

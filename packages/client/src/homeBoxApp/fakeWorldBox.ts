@@ -67,6 +67,7 @@ import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { fakeHomeBackups, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
@@ -950,8 +951,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (!res.ok || !res.output) return { ok: false, error: res.error as HomeError };
         return { ok: true, output: { ...res.output.updates, channel } };
       }
-      case 'recovery.written':
-        return { ok: true, output: { recovery: 'written' } };
+      case 'backup.list':
+        return { ok: true, output: await fakeHomeBackups(made) };
+      case 'backup.recovery.check':
+        return { ok: true, output: fakeRecoveryCheck(input) };
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return { ok: false, error: { code: 'unknown_call', call } };
