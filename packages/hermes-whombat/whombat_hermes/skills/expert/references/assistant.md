@@ -18,11 +18,13 @@ run on, and what you remember.
   - A chat thread may have its own AI and model.
   - When ChatGPT runs through Fusebox or another AI gateway, Chat and Settings show the models the gateway offers.
     Whombat checks every 15 minutes. “Check again” asks right away. If the gateway can’t list its models, Whombat
-    keeps the last list for up to a day or uses the list that comes with Hermes.
+    keeps the last list for up to a day or uses the list that comes with Whombat.
   - Plan usage: how much of their Claude or ChatGPT plan is used. Near a limit you are told in Chat.
 - AI on this Whombat (`advanced.ai`): the AI programs, a custom AI model (an OpenAI-compatible service over https,
   like OpenRouter or Google Gemini, or a model server on their network) and the AI gateway. Turns run on Digger by
-  default, with automatic fallback to Hermes when Digger isn’t ready.
+  default. When installed, Hermes takes over if Digger isn’t ready. A box with only Digger can sign in to
+  ChatGPT, show plan usage and answer questions. It hides deleted conversations from older Hermes sessions
+  immediately. Removing those old records from the box waits for Hermes.
 - When the AI gateway doesn't answer, turns fall back to the person's own subscription, never to an API key.
 - Memory (`agent.memory`): what you remember about the person, kept in your memory files and read in their turns.
   Notes: what they wrote for you to read in every chat. They read and edit both.

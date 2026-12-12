@@ -6134,9 +6134,15 @@ runtime reports Claude Code's client adapter alone (contracts 3.0.0, HN-A02): th
   `checks.runtime-pin` (and a Hermes version that disagrees with Whombat's pin fails it), `runtime-live-turn` (the
   runner's environment names the runtime's Hermes, the unit none).
 
-## NX-484 A runtime activation is healthy only when its Hermes works (2026-10-28; Whombat HU-05; MG-13)
+## NX-484 A runtime activation checks its bundled engine (2026-10-28; Whombat HU-05; MG-13)
 
-- **What is checked**: `bin/whombat-hermes-check` of the Hermes package (`nix/packages/hermes/check.py`), on Hermes's own
+The standard runtime includes Hermes. An independent `whombat-runtime-digger` build keeps the same
+host unit and entry point. Its runner names the absent bundle path so it cannot pick up a host Hermes.
+The entry point runs `digger.mjs --check` with a disposable profile. A missing bundle or skill, storage
+failure or failed versioned socket handshake fails activation. Retrieved migration baselines retain
+their own behaviour.
+
+- **What is checked on a standard build**: `bin/whombat-hermes-check` of the Hermes package (`nix/packages/hermes/check.py`), on Hermes's own
   interpreter, in a throwaway home: `hermes --version` is the package's release; Hermes's plugin discovery, with
   Whombat's plugins enabled as the runner's `config.yaml` enables them, loads the general plugin (`whombat`) without an
   error, and Hermes's provider registry returns the plugin's own DirectSDK providers (`claude-subscription-directsdk-
@@ -6150,18 +6156,18 @@ runtime reports Claude Code's client adapter alone (contracts 3.0.0, HN-A02): th
   the manager installs. A fake model endpoint and a provider of our own for it would be new pieces to keep in step with
   Hermes; `session/new` is as far as Hermes goes without one.
 - **Where it runs**: the host's `whombat-hermes-check` unit runs the runtime profile's own copy
-  (`/nix/var/nix/profiles/whombat-runtime/bin/whombat-hermes-check`, a link into that bundle's Hermes) at every start of
+  (`/nix/var/nix/profiles/whombat-runtime/bin/whombat-hermes-check`) at every start of
   `whombat-runtime.target` (`WantedBy`, `PartOf`: an activation, a rollback, a boot). Oneshot, `RemainAfterExit`;
   `DynamicUser`, private `/tmp`, `PrivateNetwork` (its gateway on its own loopback), nothing of the person's
   reachable; `whombat-tasks.slice`, `MemoryMax=1G`, 5 min at most. `DefaultDependencies=no`, so the target has no
   implicit `After=` on it: the helper's `systemctl restart whombat-runtime.target` (inside its 5-minute activation
   limit) doesn't wait for the check; the manager does.
 - **What the manager does**: `whombat-hermes-check.service` is one of the manager's runtime units (`runtime.units`,
-  with the server and the runner) wherever there is Hermes. A unit that isn't active fails local health, so a
-  candidate whose Hermes fails the check never reaches the healthy streak and is rolled back after the verify window
+  with the server and the runner) on real runtime builds. A unit that isn't active fails local health, so a
+  candidate whose engine fails the check never reaches the healthy streak and is rolled back after the verify window
   (10 min, MG-07) with “runtime units not active: whombat-hermes-check.service is failed”; the known-good release's
-  check runs again with its own Hermes. At other times a failed check shows as an unhealthy runtime in status reports.
-  A runtime without its own Hermes or check fails it too: this host names no Hermes (NX-483).
+  check runs again with its own engine. At other times a failed check shows as an unhealthy runtime in status reports.
+  A runtime without its own check also fails. The host supplies no engine.
 - **Also at build time**: the Hermes package's install check runs it, so every build of a new pin (the latest-tested
   job's, NX-485) runs it before anything ships.
 - No Whombat change: the runner keeps its `--version` check (`checkHermes`) for its own heartbeat.

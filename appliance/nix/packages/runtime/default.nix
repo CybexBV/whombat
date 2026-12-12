@@ -22,7 +22,7 @@
 #                        plugin move with every runtime release (a runner restart, the manager's go-back) and never with
 #                        the host. Its store paths are shared with every runtime that has the same Hermes, so a runtime
 #                        update downloads it only when it changed (delta updates).
-#   bin/whombat-hermes-check  that Hermes's activation check (the host's whombat-hermes-check unit runs it, NX-484)
+#   bin/whombat-hermes-check  stable host activation entry point for the engine shipped in this bundle
 #
 # The wrappers exec the pinned Node (the unit's main PID stays Node: its sd_notify and watchdog are that process's).
 # Nothing of pnpm, the dependency store, node-gyp, Python or the compiler is in the closure (disallowedReferences).
@@ -57,8 +57,7 @@
   python3,
   makeBinaryWrapper,
   gitMinimal,
-  # Hermes Agent with Whombat's plugin (pkgs.whombat-hermes; NX-483), or null: a runtime without Hermes (a Whombat from
-  # before it, as the migration tests' baseline).
+  # A current bundle with no Hermes must check Digger. Leave fetched migration baselines unchanged.
   hermes ? null,
 }:
 let
@@ -401,6 +400,11 @@ stdenv.mkDerivation (finalAttrs: {
       ln -s ${hermes} $out/hermes
       ln -s ${hermes}/bin/whombat-hermes-check $out/bin/whombat-hermes-check
     ''}
+    ${lib.optionalString (hermes == null && !fetched) ''
+      # Keep the host's entry point stable through both an update and a rollback.
+      makeWrapper ${lib.getExe nodejs} $out/bin/whombat-hermes-check \
+        --add-flags "$out/app/digger.mjs --check"
+    ''}
     # The entry points (NX-20). The units' PATH comes first (systemd-notify for sd_notify, MR-37); git is the
     # workspace manager's (agent-runtime workspace/), appended so it's always there.
     # The runner runs this bundle's Hermes and nothing else (NX-483): `--set`, so even a host that still names its own
@@ -409,6 +413,10 @@ stdenv.mkDerivation (finalAttrs: {
       hermesFlags=
       ${lib.optionalString (hermes != null) ''
         [ "''${pair%%:*}" != whombat-runner ] || hermesFlags="--set WHOMBAT_HERMES_BIN ${lib.getExe hermes}"
+      ''}
+      ${lib.optionalString (hermes == null && !fetched) ''
+        # Pin the absent path so the runner cannot borrow another version from the host.
+        [ "''${pair%%:*}" != whombat-runner ] || hermesFlags="--set WHOMBAT_HERMES_BIN $out/hermes/bin/hermes"
       ''}
       makeWrapper ${lib.getExe nodejs} $out/bin/''${pair%%:*} \
         --add-flags $out/app/''${pair##*:}.mjs \
@@ -447,6 +455,10 @@ stdenv.mkDerivation (finalAttrs: {
       grep -qF 'WHOMBAT_HERMES_BIN' $out/bin/whombat-runner
       grep -qF '${lib.getExe hermes}' $out/bin/whombat-runner
       test -x $out/bin/whombat-hermes-check
+    ''}
+    ${lib.optionalString (hermes == null && !fetched) ''
+      test ! -e $out/hermes
+      $out/bin/whombat-hermes-check
     ''}
     # 1Password's SDK compiles its WASM core as it loads, from beside itself; nothing is requested.
     (cd $out && ${lib.getExe nodejs} --input-type=module -e "await import('@1password/sdk')")

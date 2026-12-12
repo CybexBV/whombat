@@ -32,7 +32,8 @@ root in their verifier tests. Rollback uses each installation's boot counter and
   (`update.window`) where the manager keeps it.
 - **The note about an update** (`update-notes/`, [update-notes.md](../decisions/update-notes.md)): a one-minute job
   keeps what the box runs with its release (`runtime_releases.runs`: Whombat, the assistant's Hermes once a runner says
-  it, the system's version and build, the kernel). When the manager's last update is to this release, it starts one note
+  it, the system's version and build, the kernel). The wait for a Hermes version ends immediately when
+  a connected runner reports that Hermes is missing and Digger is ready. When the manager's last update is to this release, it starts one note
   (`update_notes`): the parts that changed since the earlier release and the changelog's days from the earlier release's day to this
   one's (`app/changelog.md` in the runtime). With an AI ready the assistant writes it in a quiet turn (trigger `update_note`,
   served only the `update_note` tool, its Hermes policy allowing only that); without one, or after a failed turn or 15

@@ -72,6 +72,7 @@ decision gets a row in the section it belongs to.
 | DGR-67, DGR-68 | Digger is its one name: people, the assistant and the code all call it Digger. (`digger.md`) |
 | DGR-69, DGR-70 | A release ships Digger Whombat's own skills beside its bundle; the review's budget counts only uncached input, as Hermes's. (`digger.md`) |
 | DGR-71…DGR-73 | Digger is the default engine for everyone (up to 4 concurrent turns per pod, no Beta toggle); Hermes stays dormant as automatic fallback. (`digger.md`) |
+| DGR-74…DGR-78 | Digger can activate, run ChatGPT, check skill edits and hide pending Hermes deletes on its own. The standard release keeps Hermes for fallback. (`digger.md`) |
 | EA-13 | A rate limit ends a turn as a passing failure that is tried again, never as a used-up plan, for Hermes and Digger alike. (`essentials-agents.md`) |
 | EA-14 | The agent takes back its own waiting asks with `withdraw_approval`; each card then reads “taken back”, with no notice and no wake. (`essentials-agents.md`) |
 | EA-15 | Yeses to the agent's plain asks given while its turn still waits join that turn, so approving a row of cards wakes it once. (`essentials-agents.md`) |

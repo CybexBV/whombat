@@ -578,6 +578,8 @@
             whombat-support
             ;
           console-ui = pkgs.whombat-console-ui;
+          # An independently buildable engine profile. Keep the release's dormant fallback in whombat-runtime.
+          whombat-runtime-digger = pkgs.whombat-runtime.override { hermes = null; };
         }
         // lib.optionalAttrs (system == "x86_64-linux") {
         }
