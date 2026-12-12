@@ -3,6 +3,10 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 12 December 2026
+
+- Chat and Settings now show new ChatGPT models as your AI gateway makes them available.
+
 ## 11 December 2026
 
 - Your phone and browser keep your last saved conversations when the box is offline and remove a saved answer when the box refuses access.

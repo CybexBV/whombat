@@ -84,6 +84,7 @@ export async function providerFacts(
   agent: PrincipalRow,
   person: PrincipalRow,
   provider: ChatProvider,
+  readModels = false,
 ): Promise<ChatProviderFacts & Omit<ChatRuntimeProvider, 'ready' | 'models' | 'fastBlocked'>> {
   const db = services.db;
   // The model on the person's network (CT-1170, CT-1173): ready once the burrow has one and a runner claims `local`;
@@ -93,7 +94,11 @@ export async function providerFacts(
     const ready = !!view && (await providerReadiness(services, agent, 'local', person)).ok;
     return { provider, ready, models: providerModels(services, 'local', view), gateway: false, usage: null };
   }
-  const gateway = (await switchedGateway(db, agent.burrowId, provider)) !== null;
+  const switched = await switchedGateway(db, agent.burrowId, provider);
+  const gateway = switched !== null;
+  // Only the picker reads over the network. Checking a choice inside a write uses the same saved list.
+  if (readModels && provider === 'codex' && switched?.connection)
+    await services.gateway.models.refresh(switched.connection);
   const ready = (await providerReadiness(services, agent, provider, person)).ok;
   let usage: ChatRuntimeProvider['usage'] = null;
   if (!gateway) {
@@ -107,7 +112,8 @@ export async function providerFacts(
       usage = fiveHourUsage(row);
     }
   }
-  return { provider, ready, models: providerModels(services, provider), gateway, usage };
+  const models = providerModels(services, provider, null, switched?.connection ? switched.stored : null);
+  return { provider, ready, models, gateway, usage };
 }
 
 /** A refused choice: `validation_failed` on `runtime`, in the words of the check (CR-S05). */
@@ -292,7 +298,7 @@ export async function chatRuntimeView(
   }
   const providers = await Promise.all(
     CHAT_PROVIDERS.map(async (provider): Promise<ChatRuntimeProvider> => {
-      const facts = await providerFacts(services, agent, person, provider);
+      const facts = await providerFacts(services, agent, person, provider, true);
       return {
         provider,
         ready: facts.ready,

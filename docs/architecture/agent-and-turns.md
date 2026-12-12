@@ -246,7 +246,11 @@ Automations. Code finds it by kind
   reads, or one relayed call that couldn't reach it, make it unreachable. While it is unreachable or gone, the claim
   (`gateway/claim.ts`) runs a turn on the person's own Claude or ChatGPT subscription instead (the turn's own tool
   first, never an API key) in a fresh Hermes session, and refuses it only when there is none; a used-up pool refuses.
-  See [ai-gateway.md](../decisions/ai-gateway.md).
+  When ChatGPT goes through the gateway, Settings and Chat show its models and check choices against the same
+  list. The server reads Fusebox’s Codex catalog with the turn client’s access, or filters an OpenAI model list
+  for older and generic gateways. The gateway poll and picker reads refresh it every 15 minutes or on “Check again”.
+  If a read fails, the server uses that connection’s last good list for up to a day, then the runner’s Hermes list.
+  The runner decides the default. See [ai-gateway.md](../decisions/ai-gateway.md).
 - **Readiness**: the runner checks Hermes and Claude Code (with each CLI's model list) at start and while one isn't
   ready, reports them in its heartbeat and claims only what it can run; a turn no runner can run gets a quiet reply
   saying why. After a claim that failed (the server restarting) it beats before it claims again, so the server knows

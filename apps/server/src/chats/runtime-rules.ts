@@ -4,6 +4,7 @@
  * post time and at completion, and a provider's 5-hour window. No I/O: the store (`chats/runtime.ts`), the dispatch
  * queue, the claim and the completion call these.
  */
+import { chatgptModelLabel } from '@whombat/agent-runtime/providers';
 import {
   type AgentModelRuntime,
   type AgentRuntime,
@@ -182,8 +183,14 @@ export function checkChoice(choice: ChatRuntime, facts: ChatProviderFacts): Choi
 }
 
 /** A model's label for a reply (“Opus”), or null when not known: no model named and no list saying the default. */
-function labelOf(models: readonly ProviderModel[] | null, id: string | null | undefined): string | null {
+function labelOf(
+  provider: ChatProvider,
+  models: readonly ProviderModel[] | null,
+  id: string | null | undefined,
+): string | null {
   if (!id && !modelOf(models, null)) return null;
+  // A gateway can serve a newer model than the runner lists, even after the connection is switched off.
+  if (provider === 'codex' && id && !modelOf(models, id)) return chatgptModelLabel(id);
   return chatModelLabel(models, id).slice(0, MODEL_LABEL_MAX);
 }
 
@@ -203,7 +210,7 @@ export function ranOnAtPost(
   return {
     provider: runtime.provider,
     model: runtime.model ?? null,
-    modelLabel: labelOf(models, runtime.model),
+    modelLabel: labelOf(runtime.provider, models, runtime.model),
     effort: turnEffort(runtime.effort, 'chat', model?.efforts ?? null),
     fast: !options.gateway && (turnFast(runtime.fast, model?.fast) ?? model?.fast === 'on'),
   };
@@ -226,7 +233,7 @@ export function ranOnAtCompletion(
   return {
     provider: posted.provider,
     model,
-    modelLabel: ran || fallback ? labelOf(models, model) : posted.modelLabel,
+    modelLabel: ran || fallback ? labelOf(posted.provider, models, model) : posted.modelLabel,
     effort: ran ? ran.effort : posted.effort,
     fast: ran ? ran.fast : posted.fast,
     fastSkipped: ran ? (ran.fastSkipped ?? null) : (posted.fastSkipped ?? null),

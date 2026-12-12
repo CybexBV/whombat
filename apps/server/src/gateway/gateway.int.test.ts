@@ -12,6 +12,8 @@ import { request as httpRequest } from 'node:http';
 import { api, buildPath, formatGatewayUntil, RUNNER_PREFIX, runnerApi } from '@whombat/core';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { startChat } from '../chats/commands';
+import { updateAgent } from '../commands/agents';
 import { applyContext, loadBurrowRow } from '../commit/pipeline';
 import { openConnectionSecret } from '../connections/crypto';
 import {
@@ -37,6 +39,7 @@ import { agentTokenFor, sessionFor } from '../test/tokens';
 import { forgetKindReads } from '../things/kinds/read';
 import { readPoints } from '../things/points';
 import { useVaultNetForTests } from '../vault/net';
+import { GatewayModels } from './models';
 import { fuseboxClientId, provisionFusebox } from './provision';
 
 /** A JSON body as the tests read it. */
@@ -417,6 +420,113 @@ describe('the switches (AIG-05, AIG-06, AIG-16)', () => {
     // The runner hears them with every heartbeat.
     const beat = await runner(runnerApi.heartbeat.path, { runnerId: RUNNER, active: [] });
     expect(beat.body.gateway).toEqual({ claude: true, codex: false });
+  });
+});
+
+describe('ChatGPT models through Fusebox', () => {
+  it('uses the plain list on an older gateway and expires only the matching client’s last good list', async () => {
+    const [row] = await t.services.db
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.id, connectionId));
+    if (!row) throw new Error('Missing test gateway');
+    let now = Date.now();
+    const catalog = new GatewayModels(t.services);
+    const clock = vi.spyOn(t.services, 'clock').mockImplementation(() => new Date(now));
+    const saved = fusebox.models;
+    try {
+      fusebox.models = [...saved, { id: 'gpt-6.2-astra' }];
+      await catalog.refresh(row);
+      expect(catalog.known(row.id, undefined)?.map((m) => m.id)).toEqual(['gpt-6.2-astra']);
+      expect(catalog.known('con_elsewhere', undefined)).toBeUndefined();
+      fusebox.models = [{ id: 'gpt-6.3-astra' }];
+      now += 15 * 60_000;
+      await catalog.refresh(row);
+      expect(catalog.known(row.id, undefined)?.[0]?.id).toBe('gpt-6.3-astra');
+      fusebox.refuseModels = true;
+      await catalog.refresh(row, true);
+      expect(catalog.known(row.id, undefined)?.[0]?.id).toBe('gpt-6.3-astra');
+      await catalog.refresh({ ...row, credentialVersion: row.credentialVersion + 1 });
+      expect(catalog.known(row.id, undefined)).toBeUndefined();
+      fusebox.refuseModels = false;
+      await catalog.refresh(row);
+      now += 24 * 60 * 60_000;
+      expect(catalog.known(row.id, undefined)).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+      fusebox.models = saved;
+      fusebox.refuseModels = false;
+    }
+  });
+
+  it('checks both pickers and the next turn against the same client catalog, and refreshes on Check again', async () => {
+    const path = '/backend-api/codex/models';
+    const original = {
+      id: 'gpt-6-sol',
+      label: 'GPT-6 Sol',
+      isDefault: true,
+      description: null,
+      efforts: ['medium'],
+    };
+    const view = async (
+      ep: typeof api.host.agents | typeof api.host.recheckAgents | typeof api.chats.runtime,
+    ) => {
+      const res = await call(IDS.mara, ep.method, buildPath(ep.path, B));
+      expect(res.status).toBe(200);
+      return res.body.providers.find((p: Body) => p.provider === 'codex').models;
+    };
+    await runner(runnerApi.heartbeat.path, {
+      runnerId: RUNNER,
+      active: [],
+      status: {
+        hermes: { ready: true, version: '1.0.2', problem: null, detail: null },
+        providers: [
+          { provider: 'codex', state: 'ready', version: 'Hermes 1.0.2', detail: null, models: [original] },
+        ],
+        checkedAt: new Date().toISOString(),
+      },
+    });
+    await runner(runnerApi.claim.path, { runnerId: RUNNER, providers: ['codex'], waitMs: 0 });
+    const runtime = { provider: 'codex' as const, model: 'gpt-6.3-astra', effort: 'high' as const };
+    fusebox.codexModels = [{ slug: 'gpt-6.2-sol' }, { slug: original.id }];
+    expect(await view(api.host.agents)).toEqual([original]);
+    const before = fusebox.to(path).length;
+    await setSwitch(IDS.mara, { codex: true });
+    try {
+      const [chat, settings] = await Promise.all([view(api.chats.runtime), view(api.host.agents)]);
+      expect(chat).toEqual(settings);
+      expect(chat).toMatchObject([{ id: 'gpt-6.2-sol', isDefault: false }, original]);
+      expect(fusebox.to(path)).toHaveLength(before + 1);
+      expect(fusebox.to(path).at(-1)?.headers.authorization).toMatch(/^Bearer wbgw_/);
+      fusebox.codexModels.unshift({ slug: runtime.model, supported_reasoning_levels: [{ effort: 'high' }] });
+      const fresh = await view(api.host.recheckAgents);
+      expect(fresh[0]).toMatchObject({ label: 'GPT-6.3 Astra', isDefault: false, efforts: ['high'] });
+      expect(await view(api.chats.runtime)).toEqual(fresh);
+      expect((await t.commit(IDS.mara, startChat, { text: 'Hello', runtime })).status).toBe('ok');
+      const claim = await runner(runnerApi.claim.path, { runnerId: RUNNER, providers: ['codex'], waitMs: 0 });
+      const turn = claim.body.dispatch;
+      expect(turn.agent.runtime).toMatchObject(runtime);
+      expect(turn.gateway).toMatchObject({ provider: 'codex', connectionId });
+      await t.services.db
+        .update(dispatches)
+        .set({ state: 'done' })
+        .where(eq(dispatches.id, turn.dispatch.id));
+      expect((await t.commit(IDS.mara, updateAgent, { runtime })).status).toBe('ok');
+      expect(fusebox.to(path)).toHaveLength(before + 2);
+      const [row] = await t.services.db
+        .select()
+        .from(catalogConnections)
+        .where(eq(catalogConnections.id, connectionId));
+      if (!row) throw new Error('Missing test gateway');
+      fusebox.codexModels = [];
+      await t.services.gateway.models.refresh(row, true);
+      expect(await view(api.host.agents)).toEqual(fresh);
+    } finally {
+      fusebox.codexModels = null;
+      await t.commit(IDS.mara, updateAgent, { runtime: { provider: 'claude' } });
+      await setSwitch(IDS.mara, { codex: false });
+    }
+    expect(await view(api.chats.runtime)).toEqual([original]);
   });
 });
 
