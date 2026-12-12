@@ -24,7 +24,7 @@
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
-import { HOME_BUILD_CANCEL_MINOR } from './builder.js';
+import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CONNECTORS_MINOR } from './connectors.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
@@ -714,18 +714,32 @@ function without28(call: HomeCallName, value: Json): Json {
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.11 or later. */
+/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.12 or later. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   output: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (minor >= HOME_CLIENT_CHECK_MINOR) return output;
+  if (call === 'builder.status' || call === 'builder.learning.set' || call === 'builder.signout') {
+    const { canCancel, build, ...status } = output as HomeCallOutput<'builder.status'>;
+    return {
+      ...status,
+      ...(minor >= HOME_BUILD_CANCEL_MINOR && canCancel !== undefined ? { canCancel } : {}),
+      build: build?.problem === 'client_unverified' ? { ...build, problem: 'ai_unavailable' } : build,
+    } as HomeCallOutput<N>;
+  }
   if (
-    minor < HOME_BUILD_CANCEL_MINOR &&
-    (call === 'builder.status' || call === 'builder.learning.set' || call === 'builder.signout')
+    call.startsWith('builder.signin.') &&
+    (output as HomeCallOutput<'builder.signin.start'>).problem === 'client_unverified'
   ) {
-    const { canCancel: _, ...status } = output as HomeCallOutput<'builder.status'>;
-    return status as HomeCallOutput<N>;
+    return { ...output, problem: 'unreachable' } as HomeCallOutput<N>;
+  }
+  if (
+    (call === 'connectors.build.start' || call === 'connectors.build.cancel') &&
+    (output as HomeCallOutput<'connectors.build.start'>).problem === 'client_unverified'
+  ) {
+    return { ...output, problem: 'ai_unavailable' } as HomeCallOutput<N>;
   }
   if (minor >= HOME_CONNECTORS_MINOR) return output;
   const before29 = without29(call, output as Json);
@@ -742,6 +756,14 @@ export function answerForMinor<N extends HomeCallName>(
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (
+    minor >= HOME_CONNECTORS_MINOR &&
+    minor < HOME_CLIENT_CHECK_MINOR &&
+    message.kind === 'connector_build' &&
+    message.problem === 'client_unverified'
+  ) {
+    return { ...message, problem: 'ai_unavailable' };
+  }
   if (minor >= HOME_CONNECTORS_MINOR) return message;
   const before29 = without29Live(message);
   if (before29 === null || minor >= HOME_2_8_MINOR) return before29;

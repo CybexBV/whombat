@@ -1,0 +1,1 @@
+- Teach Home explains when it stops because the Claude download doesn’t match the version approved for your Home box.

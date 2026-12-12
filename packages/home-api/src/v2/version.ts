@@ -55,5 +55,6 @@ export {
  * `connector_build` and `connector_setup` live messages, and `connectors` and `builder` in `changed`.
  * 2.10 lets an owner choose direct updates without Link, list backups and check a recovery code
  * before locking it with their passkey in the app. 2.11 tells each person whether they may stop a running build.
+ * 2.12 explains when Home cannot verify the Claude client for sign-in or a build.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 11 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 12 };

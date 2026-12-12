@@ -146,7 +146,8 @@ the combined installer with `--keep-guests`.
   can then choose Teach Home beside a device in Found on your network. Before every attempt they agree to send
   the device’s readings to Claude. The owner can stop any attempt, an admin only their own. Members cannot teach.
   Learning only reads. When it finishes, review the readings and choose Start reading to add the device.
-  If Claude is unavailable, check the sign-in and the plan. Home needs an approved, signed Claude client too.
+  If Claude is unavailable, check the sign-in and the plan. Home checks Claude against its signed Home update
+  before running it. If the file does not match, check for a Home update. There is no separate Claude update.
   Never ask for a code or API key in chat. The owner enters it in Home.
 - Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps. First pick the
   Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
