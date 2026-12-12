@@ -87,13 +87,13 @@ export function homePushCodes(storage: Storage | null = local()): string[] {
 
 /**
  * Tells the service worker which codes are homes', so a home's push without a preview (its own backups, updates and
- * box problems) reads as a home's, not a Whombat's: whenever what this browser keeps changes, and once per page.
+ * box problems) reads as a home's. Send the list on page load, on a change and when a new worker takes over.
  */
 export function syncHomePushCodes(storage: Storage | null = local()): void {
   try {
     navigator.serviceWorker?.controller?.postMessage({ type: 'homes', homes: homePushCodes(storage) });
   } catch {
-    // No worker in charge yet: the next change, or the next page, tells it.
+    // The browser can block access to service workers.
   }
 }
 

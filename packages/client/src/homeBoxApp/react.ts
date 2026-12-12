@@ -159,6 +159,11 @@ export function useHomeInviteChanges(api: HomeAppApi | null) {
   };
 }
 
+/** Follow the Settings switch in the same Home's cache without asking an older box for a new call. */
+export function useHomeDirectUpdatesOn(api: HomeAppApi) {
+  return useHomeRead(api, 'updates.internet', {}, false).data?.on === true;
+}
+
 export function useHomeInternetUpdates(api: HomeAppApi | null, enabled: boolean) {
   const read = useHomeRead(api, 'updates.internet', {}, enabled);
   const set = useHomeChange(enabled ? api : null, 'updates.internet.set', ['updates.internet']);

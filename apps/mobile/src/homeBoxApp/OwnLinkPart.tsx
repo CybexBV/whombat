@@ -14,7 +14,11 @@ import {
   type OwnLinkRead,
   ownHomeBoxWithLink,
 } from '@whombat/client/home-box-app';
-import { useHomeOwnLink, useHomeOwnLinkSet } from '@whombat/client/home-box-app/react';
+import {
+  useHomeDirectUpdatesOn,
+  useHomeOwnLink,
+  useHomeOwnLinkSet,
+} from '@whombat/client/home-box-app/react';
 import {
   type LinkAccount,
   type LinkLookup,
@@ -50,6 +54,7 @@ export function OwnLinkPart({
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const read = useHomeOwnLink(here.app, here.state.phase === 'open');
+  const directUpdates = useHomeDirectUpdatesOn(here.app);
   const set = useHomeOwnLinkSet(here.app);
   const [problem, setProblem] = useState<string | null>(null);
   const view = homeOwnLinkView(read.data, rawLocale, { offerLink });
@@ -110,7 +115,7 @@ export function OwnLinkPart({
           style={{ minHeight: 44 }}
         />
       </View>
-      {more.getUpdates ? (
+      {more.getUpdates && !directUpdates ? (
         <Text size={13} lh={1.4} color={theme.colors.ink2} testID="homebox-own-link-updates">
           {more.getUpdates}
         </Text>

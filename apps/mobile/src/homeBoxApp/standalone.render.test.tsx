@@ -469,14 +469,21 @@ describe('the own Link’s account code', () => {
 
   it('lets the owner allow internet updates on the phone with Link off', async () => {
     const here = hereWithLink({ on: false, state: 'off', since: null });
-    const screen = await renderOnPhone(<UpdatesPart here={here} />);
+    const screen = await renderOnPhone(
+      <>
+        <OwnLinkPart here={here} offerLink />
+        <UpdatesPart here={here} />
+      </>,
+    );
     await screen.settle();
+    expect(screen.texts()).toContain(S.getUpdates);
     const toggle = () =>
       screen.all('Switch').find((node) => node.props.testID === 'homebox-internet-updates');
     expect(toggle()?.props.value).toBe(false);
     await act(async () => toggle()?.props.onValueChange(true));
     await screen.settle();
     expect(toggle()?.props.value).toBe(true);
+    expect(screen.texts()).not.toContain(S.getUpdates);
     expect(await here.app.call('ownLink', {})).toMatchObject({ on: false });
     await screen.unmount();
   });

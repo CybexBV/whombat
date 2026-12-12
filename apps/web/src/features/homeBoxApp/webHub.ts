@@ -19,10 +19,11 @@ export function webHubBasics(): Pick<
   HomeBoxHubOptions,
   'identity' | 'own' | 'appVersion' | 'deviceName' | 'lang'
 > {
-  // Once per page, the service worker hears which pushes are homes' (a worker from before had no such list).
+  // A new worker may take over after this page opens, including the first time someone enables push.
   if (!homesTold) {
     homesTold = true;
     syncHomePushCodes();
+    navigator.serviceWorker?.addEventListener?.('controllerchange', () => syncHomePushCodes());
   }
   return {
     identity: webHomeIdentity(),

@@ -198,6 +198,7 @@ describe('a Whombat Home box with no Whombat', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await user.click(toggle);
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(document.querySelector('[data-home-own-link-updates]')).toBeNull();
     expect((await hub.app.session.call('ownLink', {})).on).toBe(false);
   });
 

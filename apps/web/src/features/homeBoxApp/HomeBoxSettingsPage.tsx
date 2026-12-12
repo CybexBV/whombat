@@ -32,6 +32,7 @@ import {
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
 import {
+  useHomeDirectUpdatesOn,
   useHomeInternetUpdates,
   useHomePlace,
   useHomeUpdatesChannelSet,
@@ -245,6 +246,7 @@ function OwnLinkRows({ here }: { here: HomeBoxHere }) {
   const toast = useToast();
   const labelId = useId();
   const { hub, box } = here;
+  const directUpdates = useHomeDirectUpdatesOn(here.app);
   const { read, set, view, lines, on } = useOwnLinkSwitch({
     app: here.app,
     hub,
@@ -257,7 +259,7 @@ function OwnLinkRows({ here }: { here: HomeBoxHere }) {
         labelId={labelId}
         view={view}
         on={on}
-        getUpdates={lines.getUpdates}
+        getUpdates={directUpdates ? null : lines.getUpdates}
         disabled={!read.data || set.isPending}
         onChange={(next) =>
           set.mutate({ on: next }, { onError: () => toast.show(words.settings.ownLinkFailed) })
