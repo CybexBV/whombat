@@ -100,6 +100,7 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
           <Text style={{ flex: 1 }}>{form.toggle}</Text>
           <Switch
+            style={{ minHeight: 44 }}
             disabled={form.busy}
             accessibilityLabel={form.toggle}
             value={form.extra}

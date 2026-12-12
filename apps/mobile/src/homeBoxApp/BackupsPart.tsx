@@ -125,6 +125,7 @@ export function BackupsPart({ here }: { here: HomeBoxHere }) {
                   {dialog.acknowledge.label}
                 </Text>
                 <Switch
+                  style={{ minHeight: 44 }}
                   accessibilityLabel={dialog.acknowledge.label}
                   value={dialog.acknowledge.checked}
                   disabled={busy}
