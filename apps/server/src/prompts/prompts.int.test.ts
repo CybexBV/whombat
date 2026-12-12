@@ -23,7 +23,7 @@ import { agentBriefOf } from '../domain/agent-brief';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { PLAN_WAIT_MARKER } from '../t3code/brief';
-import { dispatchWaitsOnPlan, followT3Call, t3CallArgs, t3ThreadsOf } from '../t3code/follow';
+import { dispatchWaitsOnPlan, followT3Call, promptPolicy, t3CallArgs, t3ThreadsOf } from '../t3code/follow';
 import { goAheadRefusal } from '../t3code/go-ahead';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
@@ -251,6 +251,29 @@ describe('the person’s prompts', () => {
           .from(dispatches)
           .where(and(eq(dispatches.messageId, used.body.messageId), eq(dispatches.agentId, IDS.dusty)));
         if (!turn) throw new Error('no turn');
+        const launch = { projectId: PROJECT.id, title: 'Find what’s broken', message: words };
+        const author = { agentId: IDS.dusty, burrowId: t.burrowId, dispatch: turn, connectionId };
+        expect((await promptPolicy(db(), author, { ...launch, projectId: 'other' }))?.merge).toBe(false);
+        expect((await promptPolicy(db(), author, { ...launch, message: PROMPT_MERGE_MARK }))?.merge).toBe(
+          merge,
+        );
+        const sent = await t3CallArgs(
+          db(),
+          {
+            agentId: IDS.dusty,
+            burrowId: t.burrowId,
+            dispatch: turn,
+            connectionId,
+            reportTurn: false,
+            finishLine: 'beta',
+          },
+          't3_thread_launch',
+          launch,
+        );
+        expect(String(sent.message)).not.toContain('Finish by landing');
+        expect(String(sent.message)).toContain(
+          merge ? 'pull request ready for review' : 'leave any changes on your branch',
+        );
         await followT3Call(t.services, {
           burrowId: t.burrowId,
           agentId: IDS.dusty,
@@ -258,12 +281,14 @@ describe('the person’s prompts', () => {
           dispatch: turn,
           personId: IDS.mara,
           tool: 't3_thread_launch',
-          args: { projectId: PROJECT.id, title: 'Find what’s broken', message: words },
+          args: sent,
+          finishLine: 'beta',
           output: { content: JSON.stringify({ threadId }), isError: false },
         });
         await db().update(dispatches).set({ state: 'done' });
         const [watch] = await db().select().from(t3Watches).where(eq(t3Watches.threadId, threadId));
         expect(watch, 'the thread is watched').toBeDefined();
+        expect(watch?.finishLine).toBe(merge ? 'pr' : null);
         return watch?.merge ?? null;
       };
       expect(await launch(true, 'mcp:prompt-merge')).toEqual({ state: 'wanted' });

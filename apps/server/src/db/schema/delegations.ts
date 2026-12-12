@@ -134,6 +134,15 @@ export const delegationTasks = pgTable(
     attempt: integer('attempt').notNull().default(0),
     /** A durable identity for tasks launched together, including while their thread is still starting. */
     groupId: text('group_id'),
+    /** On the lead until T3 Code answers. The saved brief may contain a private picture link. */
+    launch: jsonb('launch').$type<{
+      requestId: string;
+      connectionId: string;
+      credentialVersion: number;
+      callEnc: string;
+    }>(),
+    /** The reviewers who must approve this group's work. */
+    requiredReviews: jsonb('required_reviews').$type<string[]>(),
     /** Its number on the card when its thread got it: the thread reports on it by that number (`Item 3: …`). */
     item: integer('item'),
     /**

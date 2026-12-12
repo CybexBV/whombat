@@ -9,7 +9,7 @@ import {
   type jobQueue,
   jobWords,
 } from '@whombat/client';
-import { useHandoffActivity, useJobActions } from '@whombat/client/react';
+import { useHandoffActivity, useJobActions, useJobQueue } from '@whombat/client/react';
 import type { Handoff } from '@whombat/core';
 import { makerColors } from '@whombat/tokens';
 import { useMemo, useState } from 'react';
@@ -456,32 +456,12 @@ export function QueuePart({
   const { rawLocale } = useI18n();
   const jobWordsHere = jobWords(rawLocale);
   const theme = useTheme();
-  const { queue } = useJobActions(slug, conversationId);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
-
-  const run = async (action: 'promote' | 'edit' | 'cancel', queuedRunId: string, text?: string) => {
-    try {
-      const r = await queue.mutateAsync({
-        handoffId,
-        action,
-        queuedRunId,
-        ...(text !== undefined ? { text } : {}),
-      });
-      if (r.status === 'ok') {
-        if (action === 'edit') setEditingId(null);
-        showToast(
-          action === 'promote'
-            ? jobWordsHere.queue.promoted
-            : action === 'edit'
-              ? jobWordsHere.queue.edited
-              : jobWordsHere.queue.cancelled,
-        );
-      } else showNotThrough(r, jobWordsHere.queue.failed, rawLocale);
-    } catch {
-      showFailure(jobWordsHere.queue.failed, rawLocale);
-    }
-  };
+  const editor = useJobQueue(slug, conversationId, handoffId, {
+    words: jobWordsHere.queue,
+    success: showToast,
+    failure: (message) => showFailure(message, rawLocale),
+    blocked: (result) => showNotThrough(result, jobWordsHere.queue.failed, rawLocale),
+  });
 
   return (
     <View style={{ gap: 8 }}>
@@ -498,14 +478,20 @@ export function QueuePart({
             gap: 8,
           }}
         >
-          {editingId === item.id ? (
+          {editor.editingId === item.id ? (
             <>
               <TextInput
                 autoFocus
-                value={draft}
-                onChangeText={setDraft}
+                multiline
+                accessibilityLabel={jobWordsHere.queue.edit}
+                editable={!editor.busy}
+                value={editor.draft}
+                onChangeText={editor.setDraft}
                 style={{
-                  minHeight: JOB_TARGET,
+                  minHeight: 96,
+                  maxHeight: 240,
+                  textAlignVertical: 'top',
+                  paddingVertical: 10,
                   paddingHorizontal: 10,
                   borderRadius: 8,
                   borderWidth: 1,
@@ -515,9 +501,15 @@ export function QueuePart({
                   fontSize: 14,
                 }}
               />
+              {editor.tooLong && (
+                <Text size={13} color={theme.colors.bad}>
+                  {jobWordsHere.queue.tooLong}
+                </Text>
+              )}
               <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
                 <Touchable
-                  onPress={() => setEditingId(null)}
+                  onPress={editor.close}
+                  disabled={editor.busy}
                   feedback="fade"
                   style={{ minHeight: JOB_TARGET, paddingHorizontal: 12, justifyContent: 'center' }}
                 >
@@ -526,8 +518,8 @@ export function QueuePart({
                   </Text>
                 </Touchable>
                 <Touchable
-                  onPress={() => draft.trim() && void run('edit', item.id, draft.trim())}
-                  disabled={!draft.trim() || queue.isPending}
+                  onPress={() => void editor.run('edit', item.id)}
+                  disabled={!editor.canSave}
                   feedback="wash"
                   style={{
                     minHeight: JOB_TARGET,
@@ -550,8 +542,8 @@ export function QueuePart({
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Touchable
-                  onPress={() => void run('promote', item.id)}
-                  disabled={queue.isPending}
+                  onPress={() => void editor.run('promote', item.id)}
+                  disabled={editor.busy}
                   feedback="wash"
                   accessibilityRole="button"
                   style={{
@@ -569,11 +561,8 @@ export function QueuePart({
                   </Text>
                 </Touchable>
                 <Touchable
-                  onPress={() => {
-                    setEditingId(item.id);
-                    setDraft(item.text);
-                  }}
-                  disabled={queue.isPending}
+                  onPress={() => editor.begin(item.id)}
+                  disabled={editor.busy}
                   feedback="fade"
                   accessibilityRole="button"
                   accessibilityLabel={jobWordsHere.queue.edit}
@@ -587,8 +576,8 @@ export function QueuePart({
                   <Pencil size={14} color={theme.colors.mut} />
                 </Touchable>
                 <Touchable
-                  onPress={() => void run('cancel', item.id)}
-                  disabled={queue.isPending}
+                  onPress={() => void editor.run('cancel', item.id)}
+                  disabled={editor.busy}
                   feedback="fade"
                   accessibilityRole="button"
                   accessibilityLabel={jobWordsHere.queue.cancel}

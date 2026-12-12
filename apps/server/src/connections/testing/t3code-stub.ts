@@ -1016,6 +1016,8 @@ function callTool(
       };
     }
     case 't3_thread_read':
+      if (args.view !== undefined && args.view !== 'activity' && args.view !== 'messages')
+        return failure('invalid_request', 'Unknown thread view.');
       if (thread) return { failed: false, value: threadRead(thread, args.view, args) };
       if (typeof args.threadId === 'string' && args.threadId.startsWith('mcp:thread-'))
         return failure('thread_not_found', 'Thread not found.');
@@ -1094,13 +1096,22 @@ function callTool(
     case 't3_queue': {
       if (!thread) return failure('thread_not_found', 'Thread not found.');
       const items = thread.queued ?? [];
-      if (args.action === 'list') return { failed: false, value: { items, queued: items, nextCursor: null } };
+      const entry = (item: (typeof items)[number], limit: number) => {
+        const chars = Array.from(item.text);
+        return {
+          queuedRunId: item.queuedRunId,
+          text: chars.slice(0, limit).join(''),
+          truncated: chars.length > limit,
+        };
+      };
+      if (args.action === 'list')
+        return { failed: false, value: { items: items.map((item) => entry(item, 1000)), nextCursor: null } };
       const id = String(args.queuedRunId ?? '');
       const idx = items.findIndex((q) => q.queuedRunId === id);
-      if (idx < 0) return failure('not_found', 'Queued run not found.');
+      const cur = items[idx];
+      if (!cur) return failure('not_found', 'Queued run not found.');
+      if (args.action === 'read') return { failed: false, value: entry(cur, 16_000) };
       if (args.action === 'edit') {
-        const cur = items[idx];
-        if (!cur) return failure('not_found', 'Queued run not found.');
         items[idx] = { ...cur, text: String(args.text ?? '') };
         thread.queued = [...items];
         return { failed: false, value: { ok: true, item: items[idx] } };
@@ -1110,10 +1121,19 @@ function callTool(
         return { failed: false, value: { ok: true } };
       }
       if (args.action === 'promote_to_steer') {
-        const [removed] = items.splice(idx, 1);
-        thread.queued = [...items];
-        const runId = sendTo(thread, removed?.text ?? '', 'agent');
-        return { failed: false, value: { ok: true, runId } };
+        if (!args.targetRunId || args.targetRunId !== thread.runs.at(-1) || thread.status !== 'running')
+          return failure('invalid_request', 'A running target is required.');
+        thread.queued = items.filter((q) => q.queuedRunId !== id);
+        // Steering adds a message to the running turn without starting another one.
+        thread.sent ??= [];
+        thread.sent.push({
+          position: thread.items++,
+          text: cur.text,
+          createdBy: 'agent',
+          creationSource: 'mcp',
+          updatedAt: new Date().toISOString(),
+        });
+        return { failed: false, value: { sequence: thread.items } };
       }
       return { failed: false, value: { ok: true } };
     }

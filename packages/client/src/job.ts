@@ -126,6 +126,10 @@ export function jobWords(locale?: string | null) {
       promoted: interpolate(w.queue.promoted, { t3 }),
       edited: w.queue.edited,
       cancelled: w.queue.cancelled,
+      unreadable: interpolate(w.queue.unreadable, { t3 }),
+      tooLong: interpolate(w.queue.tooLong, { t3 }),
+      editFailed: interpolate(w.queue.editFailed, { t3 }),
+      promoteFailed: interpolate(w.queue.promoteFailed, { t3 }),
       failed: w.queue.failed,
     },
     activity: {

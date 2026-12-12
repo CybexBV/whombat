@@ -150,6 +150,10 @@ export const WORK_AREA_WORDS = treeCatalogs(
         promoted: 'Sent to {t3} now.',
         edited: 'Updated queued message.',
         cancelled: 'Removed queued message.',
+        unreadable: 'Couldn’t load the whole message. Edit it in {t3}.',
+        tooLong: 'Shorten the message to 16,000 characters or edit it in {t3}.',
+        editFailed: 'Couldn’t save the message. Check the queue in {t3}.',
+        promoteFailed: 'Couldn’t send it now. Check whether {t3} is still working.',
         failed: 'Couldn’t update the queue. Try again.',
       },
       activity: {
@@ -447,6 +451,10 @@ export const WORK_AREA_WORDS = treeCatalogs(
         promoted: 'Nu naar {t3} gestuurd.',
         edited: 'Bericht in wachtrij bijgewerkt.',
         cancelled: 'Bericht uit wachtrij verwijderd.',
+        unreadable: 'Het hele bericht laden is niet gelukt. Bewerk het in {t3}.',
+        tooLong: 'Kort het bericht in tot 16.000 tekens of bewerk het in {t3}.',
+        editFailed: 'Het bericht opslaan is niet gelukt. Controleer de wachtrij in {t3}.',
+        promoteFailed: 'Nu sturen is niet gelukt. Kijk of {t3} nog bezig is.',
         failed: 'De wachtrij kon niet worden bijgewerkt. Probeer het opnieuw.',
       },
       activity: {

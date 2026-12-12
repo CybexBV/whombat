@@ -5,13 +5,23 @@
  * as a hidden signed event next to the message. Its turn reads the message as the line followed by the brief, wherever
  * that turn sees it, the way an automation's request reads.
  */
+
 import { and, eq, exists, inArray, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { attachments, events, messages } from '../db/schema/index';
 import { financeMessage } from '../runtime/finance-mark';
 
 export const AGENT_BRIEF_EVENT = 'message.agent_brief';
+
+const PromptOptions = z.object({
+  projectId: z.string(),
+  connectionId: z.string(),
+  merge: z.boolean(),
+  goOn: z.boolean(),
+});
+export type PromptOptions = z.infer<typeof PromptOptions>;
 
 /**
  * A brief is for the agent's next turn: short enough not to crowd its prompt, long enough for a person's saved prompt
@@ -22,7 +32,7 @@ export const BRIEF_MAX = 6000;
 /** Records `brief` for `agentId` on the message just posted; never shown to people (no event text). */
 export async function briefAgent(
   ctx: ApplyContext,
-  p: { messageId: string; agentId: string; brief: string },
+  p: { messageId: string; agentId: string; brief: string; prompt?: PromptOptions },
 ): Promise<void> {
   const brief = p.brief.trim().slice(0, BRIEF_MAX);
   if (!brief) return;
@@ -32,7 +42,7 @@ export async function briefAgent(
     text: null,
     where: null,
     aboutId: p.agentId,
-    payload: { messageId: p.messageId, agentId: p.agentId, brief },
+    payload: { messageId: p.messageId, agentId: p.agentId, brief, ...(p.prompt ? { prompt: p.prompt } : {}) },
   });
 }
 
@@ -46,12 +56,7 @@ const isBriefEvent = () => sql`${events.type} = 'message.agent_brief'`;
  * The brief Whombat gave `agentId` with `messageId`; null when there is none. Looked up by the message id
  * (`events_agent_brief_idx`), so it reads one row however long the agent's history is.
  */
-export async function agentBriefOf(
-  db: Pick<Db, 'select'>,
-  burrowId: string,
-  messageId: string,
-  agentId: string,
-): Promise<string | null> {
+async function briefEvent(db: Pick<Db, 'select'>, burrowId: string, messageId: string, agentId: string) {
   const [row] = await db
     .select({ payload: events.payload })
     .from(events)
@@ -64,8 +69,21 @@ export async function agentBriefOf(
       ),
     )
     .limit(1);
-  const brief = (row?.payload as { brief?: unknown; agentId?: unknown } | undefined) ?? undefined;
-  return brief?.agentId === agentId && typeof brief.brief === 'string' ? brief.brief : null;
+  const brief =
+    (row?.payload as { brief?: unknown; agentId?: unknown; prompt?: unknown } | undefined) ?? undefined;
+  return brief?.agentId === agentId && typeof brief.brief === 'string'
+    ? { brief: brief.brief, prompt: brief.prompt }
+    : null;
+}
+
+export async function agentBriefOf(...args: Parameters<typeof briefEvent>) {
+  return (await briefEvent(...args))?.brief ?? null;
+}
+
+/** Only an option recorded with the person's action can authorize an automatic merge. */
+export async function promptOptionsOf(...args: Parameters<typeof briefEvent>) {
+  const event = await briefEvent(...args);
+  return PromptOptions.safeParse(event?.prompt).data ?? null;
 }
 
 /** Which of `messageIds` came with a brief for `agentId`. */

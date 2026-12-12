@@ -414,13 +414,28 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     const commit = 'abcdef1234567890abcdef1234567890abcdef12';
     const until = '2026-09-23T10:22:00.000Z';
     const cases = [
+      ...(
+        [
+          ['pr_open', 'no passing checks'],
+          ['pr_draft', 'still a draft'],
+          ['pr_closed', 'without merging'],
+          ['pr_waiting', 'waiting for checks'],
+          ['pr_failed', 'didn’t pass'],
+          ['wrong_target', 'target needs checking'],
+          ['changed', 'latest changes need checking'],
+          ['unverified', 'couldn’t confirm'],
+        ] as const
+      ).map(([state, expectText]) => ({
+        finish: { line: 'pr' as const, state, commit: null, until: null },
+        expectText,
+      })),
       {
         finish: { line: 'pr' as const, state: 'pr_ready' as const, commit: null, until: null },
         expectText: 'pull request is open',
       },
       {
         finish: { line: 'landed' as const, state: 'not_landed' as const, commit: null, until: null },
-        expectText: 'nothing of it is on main yet',
+        expectText: 'hasn’t found the merge',
       },
       {
         finish: { line: 'landed' as const, state: 'landed' as const, commit, until: null },
@@ -440,7 +455,7 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
       },
       {
         finish: { line: 'beta' as const, state: 'release_late' as const, commit, until: null },
-        expectText: 'still doesn’t run it',
+        expectText: 'still can’t confirm',
       },
     ];
     for (const c of cases) {
@@ -449,6 +464,8 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
         'NO_REPLY',
       ).join('\n');
       expect(onFinished, `finished/${c.finish.state}`).toContain(c.expectText);
+      expect(onFinished).toContain('Whombat’s finish check');
+      expect(onFinished).not.toContain('land on main');
       expect(onFinished, `finished/${c.finish.state}`).toContain(`Finish line (${c.finish.line})`);
 
       const onFinish = t3ThreadTurnLines(

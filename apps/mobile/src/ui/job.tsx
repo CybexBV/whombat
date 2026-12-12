@@ -522,7 +522,13 @@ export function JobPanel({
 
       {queue ? (
         <Section>
-          <QueuePart slug={slug} conversationId={conversationId} handoffId={handoff.id} items={queue} />
+          <QueuePart
+            key={handoff.id}
+            slug={slug}
+            conversationId={conversationId}
+            handoffId={handoff.id}
+            items={queue}
+          />
         </Section>
       ) : null}
 

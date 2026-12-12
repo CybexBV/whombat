@@ -135,6 +135,7 @@ export const WORK_SETTINGS = {
   'conversations.handoffAnswer': NONE,
   'conversations.handoffConfigure': NONE,
   'conversations.handoffQueue': NONE,
+  'conversations.handoffQueueItem': NONE,
   'conversations.handoffSend': NONE,
   'conversations.handoffStop': NONE,
   'conversations.handoffs': NONE,

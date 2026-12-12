@@ -71,6 +71,7 @@ import { githubScope } from '../managed/providers/github-adapter';
 import { projectCouncilIds } from '../projects/councils';
 import { projectsPass } from '../projects/sweep';
 import type { Services } from '../services';
+import { withoutReviewEvidence } from '../software/review-evidence';
 import { rarelyRead, webUrl } from '../things/kinds/business/common';
 import {
   callT3,
@@ -118,6 +119,7 @@ import {
 } from './progress';
 import { sameProgress } from './pull-requests';
 import { type JobReport, reportOf } from './result';
+import { keepReviews } from './reviews';
 import { settleLater, T3_SETTLE_QUIET_MS } from './settle';
 import { settleQuietThreads } from './settle-quiet';
 import { outcomeOf } from './status';
@@ -675,17 +677,27 @@ export class T3Watcher {
     // Pull requests T3 Code still watches for it: it runs again when they move, so this end isn't the last.
     const watching = await this.#watchedPullRequests(connection, watch.threadId);
     await dbWrite(db, (w) => w.update(t3Watches).set({ prs: watching }).where(pk));
+    const reviewStop =
+      !!watch.reviews &&
+      settlesWhenTold(state.status) &&
+      !watching.length &&
+      (await keepReviews(
+        services,
+        watch,
+        progress,
+        await this.#lastAnswer(connection, watch.threadId, state.items, JOB_REPORT_READ_MAX),
+      ));
     // The agent saw the end itself in its turn, or the turn that handed it over is over: nothing to tell.
     if (key === watch.seenKey || !watch.wakes) {
       if (watching.length) return;
       await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
       // A plan that waits for the person's go-ahead isn't read every pass meanwhile, and stays unsettled.
-      if (watch.goAheadSince) return;
+      if (watch.goAheadSince || reviewStop) return;
       return this.#settleLater(watch, state.status);
     }
     const ordinary = !watch.councilId && !watch.delegationTaskId;
-    const answer = await this.#lastAnswer(connection, watch.threadId, state.items);
-    const plan = ordinary && settlesWhenTold(state.status) && isPlanWait(answer);
+    const answer = withoutReviewEvidence(await this.#lastAnswer(connection, watch.threadId, state.items));
+    const plan = reviewStop || (ordinary && settlesWhenTold(state.status) && isPlanWait(answer));
     if (plan)
       await dbWrite(db, (w) =>
         w
@@ -697,12 +709,17 @@ export class T3Watcher {
       await dbWrite(db, (w) => w.update(t3Watches).set({ goAheadSince: null }).where(pk));
     const update = await this.#told(connection, watch, state, {
       event: 'finished',
-      answer: (plan ? stripPlanWait(answer) : answer)?.slice(0, T3_ANSWER_MAX) ?? null,
+      answer: reviewStop
+        ? (
+            'Required review is incomplete. Ask the person before continuing. ' +
+            (stripPlanWait(answer) ?? '')
+          ).slice(0, T3_ANSWER_MAX)
+        : ((plan ? stripPlanWait(answer) : answer)?.slice(0, T3_ANSWER_MAX) ?? null),
       watching,
       personSaid: progress.personSaid,
       plan,
       // A plan that waits did no work yet: its finish line is checked once the work's run ended.
-      finish: plan ? null : await finishAtEnd(services, watch, progress),
+      finish: plan ? null : await finishAtEnd(services, { ...watch, prs: watching }, progress),
     });
     const report = ordinary ? await this.#report(connection, watch, state, body, progress, update.url) : null;
     const moved = await this.#tell(watch, key, !watching.length && !plan, update, report);
@@ -947,7 +964,7 @@ export class T3Watcher {
         ...p,
         receipt: receiptOf(p, answer, state.activity.startedAt ?? watch.armedAt, endedAt),
         receiptRun: state.latestRunId,
-        answer: jobAnswerOf(answer),
+        answer: jobAnswerOf(withoutReviewEvidence(answer)),
       };
     }
     return p;

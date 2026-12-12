@@ -123,6 +123,26 @@ describe('the job view', () => {
     expect(screen.queryByRole('button', { name: JOB_WORDS.answer.read })).toBeNull();
   });
 
+  it('reopens the full queued draft with its line breaks and indentation after saving', async () => {
+    const user = userEvent.setup();
+    open(CODE_JOB_THREADS.editing);
+    await screen.findByText(JOB_WORDS.queue.title);
+    const queue = within(document.querySelector('[data-job-queue]') as HTMLElement);
+    const edit = async () => {
+      await user.click(queue.getByRole('button', { name: JOB_WORDS.queue.edit }));
+      return screen.findByRole('textbox', { name: JOB_WORDS.queue.edit });
+    };
+    const box = await edit();
+    const instruction = `  Test the fix.\n${'    Check the result.\n'.repeat(40)}\nLast step.  `;
+    await user.clear(box);
+    await user.paste(instruction);
+    await user.click(queue.getByRole('button', { name: JOB_WORDS.queue.save }));
+    await screen.findByText(JOB_WORDS.queue.edited);
+    expect(queue.queryByText(/Last step/)).toBeNull();
+    const reopened = await edit();
+    expect((reopened as HTMLTextAreaElement).value).toBe(instruction);
+  });
+
   it('shows active helpers, pre-PR touched files, live activity drawer, queue actions and model switch', async () => {
     const user = userEvent.setup();
     open(CODE_JOB_THREADS.editing);

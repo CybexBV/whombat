@@ -5,6 +5,12 @@ them once they have been tried on Beta.
 
 ## 12 December 2026
 
+- Jobs started with /code respect the Merge switch and check the repository, branch and latest changes before merging.
+- Chat tells you when a pull request is a draft, still waiting for checks or has a failed check.
+- When you ask for a fix after research, the same T3 Code thread takes the builder and reviewers for that kind of work.
+- Tasks sharing a checklist thread keep all their required reviewers, and a lost reply at startup no longer starts a second job.
+- Opening a job keeps your project list and finish settings available, and Whombat looks up saved models missing from T3 Code’s short list.
+- Edit opens the full queued message with its line breaks, and Send now sends it to the running job.
 - During a remote help visit, you can ask support to choose “Yes, now” or “No” on an approval card for you.
 - When support drafts an automation plan for you, the card shows your assistant as the author.
 - If you build your own installer from source, you can set up Whombat and Home on one wired machine. Each box has its own screen and can restart or update while the other keeps working.

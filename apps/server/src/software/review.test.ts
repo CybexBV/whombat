@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { STUB_PROVIDERS } from '../connections/testing/t3code-stub';
 import { providersOf } from '../council/members';
 import { PLAN_WAIT_MARKER } from '../t3code/brief';
+import { includeModels } from './capabilities';
 import { blockedOf, type T3Caps } from './choose';
 import { REVIEWERS_MARK, reviewLines, withReviewers } from './review';
+import { reviewEvidence, reviewsPassed, withoutReviewEvidence } from './review-evidence';
 
 const body = { providers: STUB_PROVIDERS };
 const caps: T3Caps = { providers: providersOf(body), blocked: blockedOf(body) };
@@ -62,4 +64,40 @@ describe('a job’s reviewers', () => {
     expect(withReviewers(once, lines)).toBe(once);
     expect(withReviewers('', lines)).toBe('');
   });
+});
+
+it('stops if even the only required reviewer is unavailable', () => {
+  const text = reviewLines(kind({ reviewers: [cursor], mustAgree: true }), caps, 'job');
+  expect(text).toContain(PLAN_WAIT_MARKER);
+  expect(text).toContain('Cursor Fast');
+});
+it('keeps verdicts tied to a single revision and hides them from chat', () => {
+  const sha = '1'.repeat(40);
+  const answer =
+    'Done.\nWhombat reviews: ' + JSON.stringify({ revision: sha, verdicts: { a: 'pass', b: 'fail' } });
+  const proof = reviewEvidence(answer);
+  expect(reviewsPassed(['a'], proof, sha)).toBe(true);
+  expect(reviewsPassed(['a', 'b'], proof, sha)).toBe(false);
+  expect(reviewsPassed(['other'], proof, sha)).toBe(false);
+  expect(reviewsPassed(['a'], proof, '2'.repeat(40))).toBe(false);
+  expect(reviewsPassed(['a'], reviewEvidence(answer + '\n' + answer), sha)).toBe(false);
+  expect(withoutReviewEvidence(answer)).toBe('Done.');
+});
+
+it('searches once for an omitted model and respects the chosen account and effort', async () => {
+  const short = {
+    providers: STUB_PROVIDERS.map((p) =>
+      p.providerInstanceId === sol.provider ? { ...p, omittedModels: 1, models: [] } : p,
+    ),
+  };
+  const names: string[] = [];
+  const full = await includeModels(short, [sol, opus, sol, cursor], async (name) => {
+    names.push(name);
+    return body;
+  });
+  expect(names).toEqual([sol.model]);
+  expect(reviewLines(kind({ reviewers: [sol] }), { ...caps, providers: providersOf(full) }, 'job')).toContain(
+    'xhigh',
+  );
+  expect(providersOf(short).some((p) => p.instanceId === sol.provider)).toBe(false);
 });

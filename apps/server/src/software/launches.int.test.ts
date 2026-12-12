@@ -5,20 +5,26 @@
  * its kind's builder; a council nobody named members for sits the one in Settings. Postgres because the launches,
  * watches, checklists and councils are commits; the stand-in because which models run is read live.
  */
+
 import { api, buildPath } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import { councilConnection } from '../council/run';
 import { councils, delegationTasks, dispatches, t3Watches, vaultNetworks } from '../db/schema/index';
+import { promptProjects } from '../prompts/routes';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { PLAN_WAIT_MARKER } from '../t3code/brief';
+import { resolveProjectTitle } from '../t3code/live';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { forgetConnectionReads } from '../things/kinds/read';
 import { useVaultNetForTests } from '../vault/net';
 import { REVIEWERS_MARK } from './review';
+import { softwareView } from './routes';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -332,5 +338,59 @@ describe('a council nobody named members for', () => {
     ]);
     const [row] = await db().select().from(councils).where(eq(councils.id, res.councilId));
     expect(row).toMatchObject({ roundsMax: 2, target: 8, setupName: null });
+  });
+});
+
+it('shares the project list with the picker, job and finish settings in either order', async () => {
+  const conn = await councilConnection(db(), t.burrowId);
+  if (!conn) throw new Error('no connection');
+  for (const liveFirst of [true, false]) {
+    forgetConnectionReads(t.services, conn.id);
+    const live = () => resolveProjectTitle(t.services, conn, 'mcp:project-1');
+    const picker = () => promptProjects(t.services, t.burrowId);
+    if (liveFirst) expect(await live()).toBe('Demo site');
+    expect((await picker()).t3).toBe('ready');
+    expect(await live()).toBe('Demo site');
+    expect((await softwareView(t.services, t.burrowId)).repos).toContain('acme/site');
+    const a = await turn();
+    await a.t3('t3_thread_launch', job('backend'));
+    await a.end();
+    expect(String(launches().at(-1)?.args.message)).toContain('pull request ready for review');
+  }
+});
+
+it('switches builders and applies the new review and finish rules when research becomes implementation', async () => {
+  const a = await turn();
+  const res = await a.t3('t3_thread_launch', job('research'));
+  await a.end();
+  const threadId = JSON.parse(String(res.content).split('\n\n')[0] ?? '').threadId;
+  await db()
+    .update(t3Watches)
+    .set({ state: 'idle', status: 'completed', runEndedAt: t.services.clock() })
+    .where(eq(t3Watches.threadId, threadId));
+  const b = await turn();
+  const follow = await b.t3('t3_thread_send', {
+    threadId,
+    message: 'Implement the backend fix',
+    workKind: 'backend',
+  });
+  await b.end();
+  expect(follow).toMatchObject({ status: 'ok', isError: false });
+  const sent = t3.calls
+    .filter((c) => c.name === 't3_thread_send' || c.name === 't3_thread_configure')
+    .slice(-2);
+  expect(sent[0]).toMatchObject({
+    name: 't3_thread_configure',
+    args: { threadId, modelSelection: { instanceId: sol.provider, model: sol.model } },
+  });
+  expect(sent[1]).toMatchObject({ name: 't3_thread_send', args: { threadId } });
+  const call = sent[1]?.args;
+  expect(call).not.toHaveProperty('modelSelection');
+  expect(call).not.toHaveProperty('workKind');
+  expect(String(call?.message)).toContain(REVIEWERS_MARK);
+  expect(String(call?.message)).toContain('pull request ready for review');
+  expect(await watchOf(threadId)).toMatchObject({
+    finishLine: 'pr',
+    reviews: { required: [opus.provider + '/' + opus.model] },
   });
 });

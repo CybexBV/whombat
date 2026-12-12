@@ -84,7 +84,14 @@ import {
 } from '@whombat/core';
 import { groupEntryKey } from '@whombat/core/finance';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
-import { at, deployApproval, JOB_RESULT_REPORT, jobResultFixture, mara } from '@whombat/fixtures';
+import {
+  at,
+  deployApproval,
+  JOB_RESULT_REPORT,
+  jobQueueFixture,
+  jobResultFixture,
+  mara,
+} from '@whombat/fixtures';
 import { createChatRuntimeFixtures, DEMO_RAN_ON } from './chatRuntime';
 import { CODE_RESULT_MESSAGE, codeThreads } from './code';
 import { councilPress, councilThreads } from './council';
@@ -345,6 +352,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
   const works = new Map<string, ThreadWork>();
   /** What Neo handed to T3 Code from Chat's threads. */
   const handoffs: Handoff[] = [];
+  const queue = jobQueueFixture();
   /** The software projects Neo runs from Chat's threads, each one's live card. */
   const projects: ProjectWork[] = [];
   /** The repository a thread's work is in (software work), for its row's icon. */
@@ -1290,6 +1298,12 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
           if (params.conversationId !== chatId) return null;
           return json({ conversationId: chatId, handoffs, projects });
         }
+        case 'conversations.handoffQueueItem': {
+          if (params.conversationId !== chatId) return null;
+          const job = handoffs.find((x) => x.id === params.handoffId);
+          const item = job?.queued?.find((x) => x.id === params.queuedRunId);
+          return item ? json(queue.read(item)) : notFound('No such queued message');
+        }
         case 'conversations.handoffActivity': {
           if (params.conversationId !== chatId) return null;
           const id = params.handoffId ?? '';
@@ -1347,12 +1361,13 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
             const mode = String(body.mode ?? 'steer');
             const text = String(body.text ?? '').trim();
             if (mode === 'queue') {
+              const id = `q_${now().getTime()}`;
               handoffs[at] = {
                 ...was,
                 planWaiting: false,
                 queued: [
                   ...(was.queued ?? []),
-                  { id: `q_${now().getTime()}`, text, at: now().toISOString() },
+                  { id, text: queue.preview(text, id), at: now().toISOString() },
                 ],
               };
             } else {
@@ -1385,7 +1400,11 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
               ...was,
               queued:
                 action === 'edit'
-                  ? list.map((q) => (q.id === queuedRunId ? { ...q, text: String(body.text ?? q.text) } : q))
+                  ? list.map((q) =>
+                      q.id === queuedRunId
+                        ? { ...q, text: queue.preview(String(body.text ?? q.text), q.id) }
+                        : q,
+                    )
                   : list.filter((q) => q.id !== queuedRunId),
             };
           } else if (id === 'conversations.handoffConfigure') {

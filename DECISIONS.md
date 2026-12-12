@@ -502,7 +502,7 @@ decision gets a row in the section it belongs to.
 | PG-01…PG-12 | A folder of pages is shown as one file on a message (`show_pages`). (`page-sets.md`) |
 | SHL-01…SHL-10 | A thread can be shared by link as a sealed copy that control can't read. (`share-links.md`) |
 | WTR-01…WTR-18 | A Link person reports a problem or an idea to the Whombat Team from inside Whombat. (`team-reports.md`) |
-| PRL-01…PRL-26 | `/` lists default commands; `/code` picks a prompt and its answer, a project, its parts, the AI, and whether it goes on with its recommendations; big swings never merge; badges say how. (`prompts.md`) |
+| PRL-01…PRL-27 | `/` lists default commands; `/code` picks a prompt and its answer, a project, its parts, the AI, and whether it goes on with its recommendations; big swings never merge; badges say how. (`prompts.md`) |
 | KS-01…KS-15 | The agent can keep one website signed in between its turns, only when it asks. (`kept-sites.md`) |
 | C-17 | **A person's name and title belong to the account** (`me.updateProfile`, a signed event). |
 | C-10 | The owner's rooms are theirs with the agent; a channel is everyone's or only the picked members' (the owner and admins see all). (`membership.md`, `members-channels.md`) |
@@ -537,16 +537,16 @@ decision gets a row in the section it belongs to.
 | T3-72 | The assistant tells what came of a job and takes the next step; T3 Code's report shows folded and notifies nobody. (`t3code.md`) |
 | T3-73 | Whombat signs in to T3 Code as a link, which stays while used; without Linked environments it lasts 30 days, as before. (`t3code.md`) |
 | T3-74 | T3 Code's thread lists are read 20 threads a page, so no answer passes what a connection's answer holds. (`t3code.md`) |
-| T3-75, T3-76 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
+| T3-75…T3-77 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
-| DLR-01…DLR-07 | Delegations recover from GitHub outages without repeating reviews that passed. (`delegation-recovery.md`) |
+| DLR-01…DLR-09 | Checklists recover lost launches and GitHub checks, keeping each task’s turn and review. (`delegation-recovery.md`) |
 | CNL-01…CNL-96, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code, with no automatic background council sync. (`council.md`) |
 | DLG-01…DLG-S11 | Tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
-| FAC-01…FAC-12 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
+| FAC-01…FAC-13 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
 | PRJ-01…PRJ-84 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
-| SDV-01…SDV-24 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
+| SDV-01…SDV-25 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |

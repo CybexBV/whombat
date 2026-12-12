@@ -2,6 +2,7 @@
  * Delegation safety across durable command transitions. Postgres matters here: a claim, a later stop or change,
  * and a late T3 reply must agree even though they commit separately.
  */
+
 import { DelegationCard, type DelegationVerification, newId } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +28,7 @@ import {
   taskLaunchFailed,
   updateDelegation,
 } from './commands';
+import { taskLaunchSent } from './launch-sent';
 import { stopTaskThreads, workingPage } from './run';
 import { eligibleIntegration } from './state';
 
@@ -112,7 +114,8 @@ async function launch(id: string, claim: ClaimedTask) {
   const result = await commit(taskLaunched, {
     delegationId: id,
     taskId: claim.task.id,
-    withIds: claim.with.map((row) => row.id),
+    groupId: claim.task.groupId as string,
+    requestId: `request-${claim.task.groupId}`,
     threadId,
     title: claim.task.title,
     url: null,
@@ -121,7 +124,28 @@ async function launch(id: string, claim: ClaimedTask) {
   return { threadId, ...result };
 }
 
-const claim = (id: string) => commit(claimTasks, { delegationId: id });
+async function claim(id: string) {
+  const started = await commit(claimTasks, { delegationId: id });
+  for (const { task } of started.claimed) {
+    if (!task.groupId) throw new Error('Missing launch group');
+    expect(
+      await commit(taskLaunchSent, {
+        delegationId: id,
+        taskId: task.id,
+        groupId: task.groupId,
+        previous: null,
+        requiredReviews: null,
+        launch: {
+          requestId: `request-${task.groupId}`,
+          connectionId,
+          credentialVersion: 1,
+          callEnc: 'sealed',
+        },
+      }),
+    ).toBe(true);
+  }
+  return started;
+}
 
 async function sourceDone(id: string) {
   const started = await claim(id);
@@ -258,7 +282,8 @@ describe('durable delegation safety', () => {
     await commit(taskLaunchFailed, {
       delegationId: id,
       taskId: started.task.id,
-      withIds: started.with.map((row) => row.id),
+      groupId: started.task.groupId,
+      requestId: `request-${started.task.groupId}`,
     });
     expect((await ordinary(id)).map((row) => [row.state, row.stopPending, row.threadId])).toEqual([
       ['stopped', false, null],
@@ -268,6 +293,15 @@ describe('durable delegation safety', () => {
     const retried = (await claim(id)).claimed;
     expect(retried).toHaveLength(1);
     expect(retried[0]?.with).toHaveLength(1);
+    // A replay of either old answer cannot take the new attempt away from its own launch.
+    await launch(id, started);
+    await commit(taskLaunchFailed, {
+      delegationId: id,
+      taskId: started.task.id,
+      groupId: started.task.groupId,
+      requestId: `request-${started.task.groupId}`,
+    });
+    expect((await ordinary(id)).every((t) => t.threadId === null)).toBe(true);
     expect((await ordinary(id)).map((row) => [row.state, row.stopPending, row.attempt])).toEqual([
       ['working', false, 2],
       ['working', false, 2],

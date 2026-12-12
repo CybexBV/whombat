@@ -32,7 +32,7 @@ import {
   shortModelLabel,
   T3_CODE_NAME,
 } from '@whombat/client';
-import { useJobActions } from '@whombat/client/react';
+import { useJobActions, useJobQueue } from '@whombat/client/react';
 import { type DelegationAiChoice, HANDOFF_COUNCIL_STEP, type Handoff } from '@whombat/core';
 import {
   Activity,
@@ -712,7 +712,13 @@ function JobDetailsBody({
       )}
 
       {queue && !ended && (
-        <QueueStrip burrow={burrow} conversationId={conversationId} handoffId={handoff.id} items={queue} />
+        <QueueStrip
+          key={handoff.id}
+          burrow={burrow}
+          conversationId={conversationId}
+          handoffId={handoff.id}
+          items={queue}
+        />
       )}
 
       {activityOpen && <ActivityDrawer burrow={burrow} conversationId={conversationId} handoff={handoff} />}
@@ -1069,33 +1075,13 @@ function QueueStrip({
   handoffId: string;
   items: NonNullable<ReturnType<typeof jobQueue>>;
 }) {
-  const { queue } = useJobActions(burrow, conversationId);
   const toast = useToast();
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState('');
-
-  const run = async (action: 'promote' | 'edit' | 'cancel', queuedRunId: string, text?: string) => {
-    try {
-      const r = await queue.mutateAsync({
-        handoffId,
-        action,
-        queuedRunId,
-        ...(text !== undefined ? { text } : {}),
-      });
-      if (r.status === 'ok') {
-        if (action === 'edit') setEditingId(null);
-        toast.show(
-          action === 'promote'
-            ? JOB_WORDS.queue.promoted
-            : action === 'edit'
-              ? JOB_WORDS.queue.edited
-              : JOB_WORDS.queue.cancelled,
-        );
-      } else toast.show(outcomeText(r));
-    } catch (err) {
-      toast.show(refusalText(err, JOB_WORDS.queue.failed));
-    }
-  };
+  const editor = useJobQueue(burrow, conversationId, handoffId, {
+    words: JOB_WORDS.queue,
+    success: toast.show,
+    failure: toast.show,
+    blocked: (result) => toast.show(outcomeText(result)),
+  });
 
   return (
     <div className={styles.part} data-job-queue="">
@@ -1105,7 +1091,7 @@ function QueueStrip({
       </div>
       <ul className={styles.queueList}>
         {items.map((item) => {
-          const isEditing = editingId === item.id;
+          const isEditing = editor.editingId === item.id;
           return (
             <li key={item.id} className={styles.queueRow}>
               {isEditing ? (
@@ -1113,29 +1099,37 @@ function QueueStrip({
                   className={styles.queueEditForm}
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (editDraft.trim()) void run('edit', item.id, editDraft.trim());
+                    void editor.run('edit', item.id);
                   }}
                 >
-                  <input
-                    type="text"
-                    className={styles.queueInput}
-                    value={editDraft}
+                  <textarea
+                    className={styles.messageInput}
+                    rows={4}
+                    aria-label={JOB_WORDS.queue.edit}
+                    readOnly={editor.busy}
+                    value={editor.draft}
                     // biome-ignore lint/a11y/noAutofocus: user clicked Edit on this queued item
                     autoFocus
-                    onChange={(e) => setEditDraft(e.target.value)}
+                    onChange={(e) => editor.setDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape') setEditingId(null);
+                      if (e.key === 'Escape' && !editor.busy) editor.close();
                     }}
                   />
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    disabled={!editDraft.trim() || queue.isPending}
-                  >
+                  {editor.tooLong && (
+                    <span className={styles.warnLabel} role="alert">
+                      {JOB_WORDS.queue.tooLong}
+                    </span>
+                  )}
+                  <Button type="submit" variant="primary" size="sm" disabled={!editor.canSave}>
                     {JOB_WORDS.queue.save}
                   </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setEditingId(null)}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={editor.busy}
+                    onClick={editor.close}
+                  >
                     {JOB_WORDS.message.close}
                   </Button>
                 </form>
@@ -1146,8 +1140,8 @@ function QueueStrip({
                     <button
                       type="button"
                       className={styles.queueBtn}
-                      disabled={queue.isPending}
-                      onClick={() => void run('promote', item.id)}
+                      disabled={editor.busy}
+                      onClick={() => void editor.run('promote', item.id)}
                       title={JOB_WORDS.queue.sendNow}
                     >
                       <Icon icon={Send} size={11} />
@@ -1156,23 +1150,20 @@ function QueueStrip({
                     <button
                       type="button"
                       className={styles.queueIconBtn}
-                      disabled={queue.isPending}
+                      disabled={editor.busy}
                       aria-label={JOB_WORDS.queue.edit}
                       title={JOB_WORDS.queue.edit}
-                      onClick={() => {
-                        setEditingId(item.id);
-                        setEditDraft(item.text);
-                      }}
+                      onClick={() => editor.begin(item.id)}
                     >
                       <Icon icon={Pencil} size={12} />
                     </button>
                     <button
                       type="button"
                       className={styles.queueIconBtn}
-                      disabled={queue.isPending}
+                      disabled={editor.busy}
                       aria-label={JOB_WORDS.queue.cancel}
                       title={JOB_WORDS.queue.cancel}
-                      onClick={() => void run('cancel', item.id)}
+                      onClick={() => void editor.run('cancel', item.id)}
                     >
                       <Icon icon={Trash2} size={12} />
                     </button>

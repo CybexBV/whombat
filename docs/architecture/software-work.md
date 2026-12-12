@@ -37,11 +37,13 @@ agent's turn reads the line with the brief and starts the T3 Code thread with `t
 wakes take it from there. The shipped prompts that leave open points end with `PROMPT_COUNCIL_LINES`: a council in the
 thread decides them, and the person gets only what is theirs to choose. The ones that read a whole repository carry
 `PROMPT_SWARM_LINES`: parallel helpers (the swarm skill when T3 Code has it) each read one part and report, and the
-thread checks each report and makes every change itself. A prompt with “Merge into main when it’s done”
-has its thread open a pull request instead of merging: the watch of a thread started with the merge lines is marked
-(`t3_watches.merge`), and once its job is done (not while a plan awaits go-ahead) each watcher pass (`t3code/merge.ts`) waits for the pull request's checks
-as an automation's merge step does, merges it on GitHub at the head they passed on, records it and says in the
-person's thread that it merged or why it left it (staying quiet when a `landed` or `beta` finish-line job lands without a pull request). A run
+thread checks each report and makes every change itself. The signed brief event records the prompt options, connection and
+project separately from its words. With Merge off, changes wait on a branch. With Merge on, T3 Code stops at a
+pull request. Only the matching launch with the merge instructions arms `t3_watches.merge`. After a successful
+end, including one the assistant saw directly, `t3code/merge.ts` checks the watched repository, current default
+branch, pull request head, draft, reviews and checks on GitHub. It merges at that head and reports the outcome
+in Chat. A job waiting on evidence gets a later check time so others get a turn. A new job on the same thread
+needs its own permission. A run
 with “Go on with its recommendations” tells the thread to take what it recommends instead of stopping to ask; when the
 launch carries `PROMPT_GO_ON_MARK` and so does the brief on the person's message, its finish brief has no plan stop and
 its watch is marked (`t3_watches.go_on`), so the plan stop below lets the agent send it on and its wake tells the agent
@@ -76,7 +78,10 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
 - **The finish** (`finish.ts`): once the run that did the work ended, Whombat checks the job's finish line itself on
   GitHub and against this Whombat's own build (`buildInfo().gitSha`) and update facts, keeps where it stands on
   `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
-  state it found at the end (`finishAtEnd`).
+  state it found at the end (`finishAtEnd`). `finish-github.ts` distinguishes drafts, open pull requests without
+  passing checks, pending, failing and ready checks, and wrong or unverified targets. Landing requires evidence on
+  the default branch. The watcher logs durations from the requesting turn to the run, during checks, waiting on
+  a reply and from the run’s end to the Chat result (`timing.ts`).
 - **Root-socket reads** (`t3code/root-reads.ts`, `council/root-reads.ts`, `projects/root-reads.ts`): read-only thread
   inspection and open-project lookups for the runtime's root socket (`managed/root-socket.ts`, `managed/chat-root.ts`)
   stay inside their owning modules (`t3_watches`, `councils`, `projects`, `project_launches`).
@@ -89,15 +94,21 @@ the setup (`burrows.software_setup`, `SoftwareSetup` in `@whombat/core`): per ki
 reviewers, whether they must agree and a fallback; the council when none is named; and the standing rules (pull first,
 full access, the usual finish line per repository). Anything left out is Default, T3 Code's own choice. `software.get`
 reads it with what T3 Code can run now (`council/setups.ts` `t3Providers`, the same cached `orchestrator_capabilities`
-the council reads), marks saved models it can't run (`missingModels`) and lists the repositories of T3 Code's projects;
+the picker reads), marks saved models it can't run (`missingModels`) and lists the repositories of T3 Code's projects;
 `software.save` keeps each model with T3 Code's names for it. `software.setOn` needs a working T3 Code connection and
 moves `burrows.projects` with it: on where projects may run, off always, so projects run only inside software
 development (`setProjects` refuses to turn them on alone). The assistant reads the page through its settings tools and
 may only suggest a change, which waits for the owner's yes (access `ask`).
 
+The live card, prompt picker and repository defaults share the paged project list in `t3code/project-repo.ts`.
+When a provider omits models, `software/capabilities.ts` searches for missing saved choices by model id on the
+same provider account. A council reads current providers again when it starts.
+
 While it is on, every coding job reads it (`software/choose.ts`, `software/handover.ts`). The agent's turns say so
 (`softwareDevelopment` in the dispatch context), and each `t3_thread_launch` names its kind of work as `workKind` and
-each checklist task its `kind`; Whombat takes `workKind` (and `defaultModel`) out before T3 Code sees the call.
+each checklist task its `kind`. A `t3_thread_send` giving a finished thread a new job also names its `workKind`.
+The configured builder is applied first with `t3_thread_configure` through the same connection checks. Steering
+a run and answering a plan keep its choices. Whombat takes `workKind` (and `defaultModel`) out before T3 Code sees the call.
 `chooseModel` picks who builds from the kind's builder and what T3 Code runs now: the builder at its effort (its own
 effort when it no longer takes that one), T3 Code's own choice when the model is gone, the fallback when the builder's
 company can't run, and otherwise nothing, so the launch is refused and the agent asks the person. A `modelSelection`
@@ -114,7 +125,10 @@ stage nothing can build pauses the project (`model`), which takes Settings as th
 A job's reviewers are written into its brief (`software/review.ts`): its own thread starts one reviewer thread per
 model in T3 Code with `delegate_task` once its change is ready, and with must-agree goes further only when all pass,
 for at most three rounds, then stops with the plan marker so the agent asks the person; without it, one round of
-points. A checklist task keeps its kind (`delegation_tasks.work_kind`) for this. A project's review thread runs on the
+points. A checklist task keeps its kind (`delegation_tasks.work_kind`) for this. A shared
+thread gets the reviewers of all its tasks. A required reviewer who cannot run or times out stops the job.
+The lead records verdicts with the reviewed commit. Whombat keeps them on the watch or in the task answer and
+checks them against the pull request head before a managed merge. A project’s review thread runs on the
 stage's first reviewer and starts the others, passing only when every one does.
 
 ## Projects (`apps/server/src/projects/`)
@@ -377,7 +391,11 @@ Setup and operation: `docs/github.md`.
   independent parts, at most “at once”, shared files kept to the lead); the agent's own `t3_thread_launch` messages
   get the same lines (`t3CallArgs`). Lists handed over before the combined candidate (`integration_mode = 'legacy'`)
   group only the tasks after the first (`togetherWith`). A stored `group_id` joins the rows before the thread exists,
-  so Stop, retry, more work and keep-open controls reach the shared job during launch too. While the lead works, the
+  so Stop, retry, more work and keep-open controls reach the shared job during launch too.
+  Before a launch, `delegation.launch_sent` saves the sealed call, its request id, credential version and the
+  group’s required reviewers. If the reply is lost, the sweep retries the same request on the original sign-in
+  and attaches the recovered thread to the group, or interrupts it after Stop. A changed sign-in needs a check
+  before a retry. While the lead works, the
   card gives its other rows the first row's number (`ledBy`), and the apps draw the thread as one row (“9 items
   together”, “4 of 9 done”) with its items under it: the lead writes “Item N done: …” as it finishes each, and the
   watcher reads its messages (`readSaid`, kept on `t3_watches.progress`) for those lines and its latest words, which go
@@ -468,5 +486,7 @@ Setup and operation: `docs/github.md`.
   commentary, active helpers, pre-PR edited files, plan approval, single/multi/free-text questions, pull request changes
   and checks, queued follow-ups (Send now, Edit, Cancel), a remote live Activity drawer, an inline composer (steer,
   queue, restart, attachments on web), quiet Stop with confirmation and live model switching (`t3_thread_configure`);
-  permission requests remain in T3 Code only. For apps from before, `chats.threads` and `chats.unread` with `place:
+  permission requests remain in T3 Code only. Edit reads the full queued text with `conversations.handoffQueueItem`
+  and rechecks its revision before saving. An incomplete read or changed message blocks the edit. Send now reads
+  the current activity and targets its running turn explicitly. For apps from before, `chats.threads` and `chats.unread` with `place:
   code` answer nothing and `chats.place` answers the thread as it is.

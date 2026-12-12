@@ -264,7 +264,7 @@ describe('finish-line follower and wakes', () => {
       updateFacts: () => facts,
     });
 
-    // 1. pr line with open PR -> pr_ready.
+    // 1. pr line with an open PR whose checks have not reported yet.
     const prNum = await fake().simulateOpenPullRequest({
       repo: OWN_REPOSITORY,
       head: 't3/open-pr',
@@ -320,7 +320,7 @@ describe('finish-line follower and wakes', () => {
     });
 
     await followFinishLines(w.services);
-    expect((await watchOf('mcp:pr-open'))?.finish).toMatchObject({ state: 'pr_ready', told: 'pr_ready' });
+    expect((await watchOf('mcp:pr-open'))?.finish).toMatchObject({ state: 'pr_open', told: 'pr_open' });
     expect((await watchOf('mcp:appliance-only'))?.finish).toMatchObject({
       state: 'landed_only',
       told: 'landed_only',
@@ -330,6 +330,13 @@ describe('finish-line follower and wakes', () => {
     expect((await watchOf('mcp:go-ahead'))?.finish).toBeNull();
 
     // Clear queued wakes before testing the window and the 24h stop.
+    for (const d of await finishWakes()) await markDone(d.id);
+
+    const { headSha } = await fake().getPullRequest(OWN_REPOSITORY, prNum);
+    await fake().simulateCheckRun({ repo: OWN_REPOSITORY, sha: headSha, name: 'ci', conclusion: 'success' });
+    w.advance(FINISH_CHECK_EVERY_MS);
+    await followFinishLines(w.services);
+    expect((await watchOf('mcp:pr-open'))?.finish).toMatchObject({ state: 'pr_ready', told: 'pr_ready' });
     for (const d of await finishWakes()) await markDone(d.id);
 
     // 5. A staged update waiting for its window -> release_waits, with the window's end.
@@ -386,7 +393,7 @@ describe('finish-line follower and wakes', () => {
     expect(await finishWakes()).toHaveLength(before24h + 1);
   });
 
-  it('finishAtEnd records the initial state and says nothing on a timeout or failure', async () => {
+  it('finishAtEnd records the initial state and reports missing evidence on failure', async () => {
     useFinishOverridesForTests(w.services, {
       buildSha: () => OLD_BUILD,
       channel: async () => 'development',
@@ -420,7 +427,7 @@ describe('finish-line follower and wakes', () => {
     await followFinishLines(w.services);
     expect(await finishWakes()).toHaveLength(0);
 
-    // A failed check says nothing of the finish and writes nothing: the follower looks at its next pass.
+    // Missing evidence must not turn a thread’s own claims into a successful finish.
     await seedEndedWatch({
       threadId: 'mcp:at-end-fail',
       finishLine: 'beta',
@@ -431,11 +438,57 @@ describe('finish-line follower and wakes', () => {
       const failRow = await watchOf('mcp:at-end-fail');
       if (!failRow) throw new Error('expected watch');
       const fallback = await finishAtEnd(w.services, failRow, { ...EMPTY_PROGRESS, branch: 't3/fail' });
-      expect(fallback).toBeNull();
-      expect((await watchOf('mcp:at-end-fail'))?.finish).toBeNull();
+      expect(fallback).toMatchObject({ state: 'unverified', commit: null });
+      expect((await watchOf('mcp:at-end-fail'))?.finish?.told).toBe('unverified');
     } finally {
       fake().loggedOut = false;
     }
+    const recovered = await fake().simulateCommitOn({
+      repo: OWN_REPOSITORY,
+      branch: 'main',
+      at: w.now().toISOString(),
+      message: "Merge branch 't3/fail'",
+      files: ['apps/server/src/index.ts'],
+    });
+    w.advance(FINISH_CHECK_EVERY_MS);
+    await followFinishLines(w.services);
+    expect((await watchOf('mcp:at-end-fail'))?.finish).toMatchObject({
+      state: 'landed',
+      commit: recovered,
+      told: 'landed',
+    });
+  });
+
+  it('rechecks an older Beta record before trusting its merge, even if the build matches', async () => {
+    const number = await fake().simulateOpenPullRequest({
+      repo: OWN_REPOSITORY,
+      head: 't3/elsewhere',
+      base: 'staging',
+      login: 'mara',
+      title: 'Preview',
+    });
+    await fake().simulateClose({
+      repo: OWN_REPOSITORY,
+      number,
+      login: 'mara',
+      merged: true,
+      at: w.now().toISOString(),
+    });
+    const merged = await fake().getPullRequest(OWN_REPOSITORY, number);
+    const commit = merged.mergeCommitSha;
+    if (!commit) throw new Error('expected a merge');
+    useFinishOverridesForTests(w.services, { buildSha: () => commit, channel: async () => 'development' });
+    await seedEndedWatch({
+      threadId: 'mcp:wrong-target',
+      finishLine: 'beta',
+      branch: 't3/elsewhere',
+      finish: { state: 'landed', commit, checkedAt: w.now().toISOString(), told: 'landed' },
+    });
+    w.advance(FINISH_CHECK_EVERY_MS);
+    await followFinishLines(w.services);
+    const saved = (await watchOf('mcp:wrong-target'))?.finish;
+    expect(saved).toMatchObject({ state: 'wrong_target', told: 'wrong_target' });
+    expect(saved?.commit).toBeUndefined();
   });
 
   it('reads update facts via update-inbox, channel via update-channel, finds unlinked PRs, skips an earlier job’s PR and times out', async () => {
@@ -507,11 +560,18 @@ describe('finish-line follower and wakes', () => {
     for (const d of await finishWakes()) await markDone(d.id);
 
     // 2. Unlinked PR found by branch on pr line -> pr_ready.
-    await fake().simulateOpenPullRequest({
+    const unlinked = await fake().simulateOpenPullRequest({
       repo: OWN_REPOSITORY,
       head: 't3/unlinked-open',
       title: 'Unlinked PR',
       login: 'mara',
+    });
+    const { headSha } = await fake().getPullRequest(OWN_REPOSITORY, unlinked);
+    await fake().simulateCommitStatus({
+      repo: OWN_REPOSITORY,
+      sha: headSha,
+      context: 'ci',
+      state: 'success',
     });
     await seedEndedWatch({
       threadId: 'mcp:unlinked-pr',
@@ -553,8 +613,18 @@ describe('finish-line follower and wakes', () => {
     });
     await followFinishLines(w.services);
     expect((await watchOf('mcp:earlier-pr'))?.finish?.state).toBe('not_landed');
+    // A new landing on the job's branch can still be found despite the thread's old link.
+    const direct = await fake().simulateCommitOn({
+      repo: OWN_REPOSITORY,
+      branch: 'main',
+      at: w.now().toISOString(),
+      message: "Merge branch 't3/earlier-job'",
+    });
+    w.advance(FINISH_CHECK_EVERY_MS);
+    await followFinishLines(w.services);
+    expect((await watchOf('mcp:earlier-pr'))?.finish).toMatchObject({ state: 'landed', commit: direct });
 
-    // 4. finishAtEnd respects its short timeout and says nothing, without blocking.
+    // 4. finishAtEnd respects its short timeout and reports that it could not verify the finish.
     await seedEndedWatch({
       threadId: 'mcp:at-end-timeout',
       finishLine: 'beta',
@@ -578,6 +648,6 @@ describe('finish-line follower and wakes', () => {
         channel: () => new Promise(() => {}),
       },
     );
-    expect(timedOut).toBeNull();
+    expect(timedOut).toMatchObject({ state: 'unverified', commit: null });
   });
 });

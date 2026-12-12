@@ -62,7 +62,7 @@ import {
 } from '../db/schema/index';
 import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
 import { delegationOriginOfTask } from '../delegate/reads';
-import { agentBriefOf } from '../domain/agent-brief';
+import { agentBriefOf, promptOptionsOf } from '../domain/agent-brief';
 import { notifyForMessage } from '../domain/message-notify';
 import { type Asked, askedFrom, askedOfTurns, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
@@ -80,6 +80,7 @@ import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-
 import { projectIdOf, repoOfProject } from './project-repo';
 import { postJobResult } from './result';
 import { launchTitle, seenOfCall } from './threads';
+import { replyTiming, resultTiming } from './timing';
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
@@ -112,6 +113,7 @@ export const followT3Thread = defineCommand({
       wakes: z.boolean(),
       /** A prompt's thread whose pull request Whombat merges once it is done (`mergeAsked`); a later arm keeps it. */
       merge: z.boolean().optional(),
+      requiredReviews: z.array(z.string()).optional(),
       /** A prompt's thread the person let go on with its recommendations (`goOnAsked`); a later arm keeps it. */
       goOn: z.boolean().optional(),
       /** A turn on a customer's report hands it work: the thread is that report's, where its turns work. */
@@ -169,7 +171,7 @@ export const followT3Thread = defineCommand({
     if (input.how === 'stop') {
       await tx
         .update(t3Watches)
-        .set({ state: 'idle', goAheadSince: null })
+        .set({ state: 'idle', goAheadSince: null, merge: null })
         .where(and(where, eq(t3Watches.agentId, ctx.actor.id), notTheirs));
       return { watching: false };
     }
@@ -232,6 +234,7 @@ export const followT3Thread = defineCommand({
           reportConversationId: sql`case when ${staysReports} then ${conversation.id}::text else null end`,
           reportThreadRootId: sql`case when ${staysReports} then ${root} else null end`,
         };
+    if (!input.title) await replyTiming(ctx, where);
     // The latest hand-over says where it is told; what the agent knew of it stays known.
     await tx
       .insert(t3Watches)
@@ -244,6 +247,7 @@ export const followT3Thread = defineCommand({
         ...reports,
         ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
         ...(input.goOn ? { goOn: true } : {}),
+        ...(input.requiredReviews?.length ? { reviews: { required: input.requiredReviews } } : {}),
         ...(input.repo !== undefined ? { repo: input.repo } : {}),
         ...(input.finishLine !== undefined ? { finishLine: input.finishLine } : {}),
       })
@@ -253,7 +257,12 @@ export const followT3Thread = defineCommand({
           ...place,
           ...keptReports,
           ...(input.title ? { title: input.title } : {}),
-          ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
+          merge: input.merge
+            ? { state: 'wanted' as const }
+            : sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.merge} else null end`,
+          reviews: input.requiredReviews?.length
+            ? { required: input.requiredReviews }
+            : sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.reviews} - 'proof' else null end`,
           // “Go on with its recommendations” applies only to the job that asked for it; re-arming an ended thread
           // starts fresh unless the new hand-over asks for it again.
           goOn: input.goOn
@@ -447,6 +456,7 @@ async function applyFinishMove(
   const dispatchId = await wakeFor(ctx, row);
   const commit = finish.commit ?? row.finish?.commit;
   const nextFinish: T3WatchFinish = {
+    ...(row.finish.verifiedRepo ? { verifiedRepo: row.finish.verifiedRepo } : {}),
     ...(row.finish?.landedAt ? { landedAt: row.finish.landedAt } : {}),
     state: finish.state,
     ...(commit ? { commit } : {}),
@@ -512,6 +522,7 @@ export const t3ThreadMoved = defineCommand({
     const resultMessageId =
       input.result && input.update.event === 'finished' ? await postJobResult(ctx, row, input.result) : null;
     const dispatchId = await wakeFor(ctx, row);
+    if (resultMessageId) await resultTiming(ctx, row);
     // The agent tells the person what came of the job, so the report itself is quiet; when nobody could be woken the
     // person still hears of the report.
     if (resultMessageId && !dispatchId)
@@ -580,7 +591,9 @@ export async function dispatchWaitsOnPlan(
 const HANDOVER_SUBAGENTS = 3;
 
 /** The turn whose call goes out: its agent, its dispatch and whether it works on a customer's report. */
+export type PromptPolicy = { merge: boolean; goOn: boolean } | null;
 export interface T3CallTurn {
+  prompt?: PromptPolicy;
   agentId: string;
   /** The turn's Whombat, to read the brief on the person's message (a prompt's go-on); absent: not read. */
   burrowId?: string;
@@ -688,7 +701,11 @@ async function watchFinishLine(
   const where = connectionId
     ? and(eq(t3Watches.connectionId, connectionId), eq(t3Watches.threadId, threadId))
     : eq(t3Watches.threadId, threadId);
-  const [row] = await db.select({ finishLine: t3Watches.finishLine }).from(t3Watches).where(where).limit(1);
+  const [row] = await db
+    .select({ finishLine: t3Watches.finishLine })
+    .from(t3Watches)
+    .where(and(where, or(eq(t3Watches.state, 'watching'), isNotNull(t3Watches.goAheadSince))))
+    .limit(1);
   return row?.finishLine ?? null;
 }
 
@@ -709,7 +726,13 @@ export async function t3CallArgs(
   const launches = tool === 't3_thread_launch';
   if (!launches && tool !== 't3_thread_send') return args;
   const taken = takeFinishLine(tool, args);
-  const finishLine = turn.finishLine ?? (taken.ok ? taken.finishLine : undefined);
+  const prompt =
+    turn.prompt !== undefined ? turn.prompt : launches ? await promptPolicy(db, turn, args) : null;
+  const finishLine = prompt
+    ? prompt.merge
+      ? 'pr'
+      : undefined
+    : (turn.finishLine ?? (taken.ok ? taken.finishLine : undefined));
   const clean = taken.ok ? taken.args : args;
   if (launches && typeof clean.title !== 'string') return clean;
   let message = clean.message;
@@ -717,13 +740,12 @@ export async function t3CallArgs(
     const threadId = launches ? null : typeof clean.threadId === 'string' ? clean.threadId : null;
     const given = threadId !== null && wordsGiven.get(turn.dispatch.id)?.has(threadId) === true;
     if (!given) message = withPersonWords(message, await personWordsFor(db, turn));
+    if (prompt && !prompt.merge)
+      message =
+        String(message).trimEnd() +
+        '\n\nFor this prompt, leave any changes on your branch for the person. Do not merge, land or release them, whatever the repository normally does.';
     if (launches)
-      message = withLaunchRules(
-        message as string,
-        turn.dispatch,
-        finishLine,
-        await goOnAsked(db, turn, message as string),
-      );
+      message = withLaunchRules(message as string, turn.dispatch, finishLine, prompt?.goOn ?? false);
     else if (finishLine) {
       const had = threadId ? await watchFinishLine(db, turn.connectionId, threadId) : null;
       if (!had) message = withFinishBrief(message as string, finishLine, turn.dispatch);
@@ -783,40 +805,24 @@ function handsOver(dispatch: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfOfA
  * on their message says so, and the thread was given the option's lines. Only the start counts; a later message to the
  * thread keeps what its start said.
  */
-async function promptOptionAsked(
+export async function promptPolicy(
   db: Db,
-  mark: string,
-  call: {
-    burrowId: string;
-    agentId: string;
-    tool: string;
-    args: Record<string, unknown>;
-    dispatch: Pick<DispatchRow, 'messageId'>;
-  },
-): Promise<boolean> {
-  if (call.tool !== 't3_thread_launch' || !call.dispatch.messageId) return false;
-  if (typeof call.args.message !== 'string' || !call.args.message.includes(mark)) return false;
-  const brief = await agentBriefOf(db, call.burrowId, call.dispatch.messageId, call.agentId);
-  return brief?.includes(mark) === true;
-}
-
-/** “Merge into main when it’s done”: Whombat merges the thread's pull request itself. */
-const mergeAsked = (db: Db, call: Parameters<typeof promptOptionAsked>[2]) =>
-  promptOptionAsked(db, PROMPT_MERGE_MARK, call);
-
-/**
- * “Go on with its recommendations”, for a launch as it goes out (its finish brief has no plan stop) and as it is
- * followed (the agent answers its stops itself).
- */
-async function goOnAsked(db: Db, turn: T3CallTurn, message: string): Promise<boolean> {
-  if (!turn.burrowId) return false;
-  return promptOptionAsked(db, PROMPT_GO_ON_MARK, {
-    burrowId: turn.burrowId,
-    agentId: turn.agentId,
-    tool: 't3_thread_launch',
-    args: { message },
-    dispatch: turn.dispatch,
-  });
+  turn: Pick<T3CallTurn, 'agentId' | 'burrowId' | 'connectionId' | 'dispatch'>,
+  args: Record<string, unknown>,
+) {
+  const message = typeof args.message === 'string' ? args.message : '';
+  // A copied merge brief may ask for a PR, but can never authorize a merge on its own.
+  const unsigned = message.includes(PROMPT_MERGE_MARK) ? { merge: false, goOn: false } : null;
+  if (!turn.dispatch.messageId || !turn.burrowId) return unsigned;
+  const options = await promptOptionsOf(db, turn.burrowId, turn.dispatch.messageId, turn.agentId);
+  if (!options) return unsigned;
+  const right =
+    args.projectId === options.projectId &&
+    (!turn.connectionId || turn.connectionId === options.connectionId);
+  return {
+    merge: right && options.merge && message.includes(PROMPT_MERGE_MARK),
+    goOn: right && options.goOn && message.includes(PROMPT_GO_ON_MARK),
+  };
 }
 
 /**
@@ -888,6 +894,8 @@ export async function followT3Call(
     tool: string;
     args: Record<string, unknown>;
     finishLine?: T3FinishLine;
+    requiredReviews?: string[];
+    prompt?: PromptPolicy;
     output: { content: string; structured?: unknown; isError: boolean };
     /** Override retry waits for arming commits (tests inject short waits instead of sleeping). */
     armWaits?: readonly number[];
@@ -927,6 +935,12 @@ export async function followT3Call(
         rememberWords(call.dispatch.id, meaning.threadId);
       if (typeof call.args.message === 'string' && call.args.message.includes(REVIEWED_COMMITS_MARK))
         rememberWords(call.dispatch.id, commitRulesKey(meaning.threadId));
+      const prompt =
+        call.prompt !== undefined
+          ? call.prompt
+          : call.tool === 't3_thread_launch'
+            ? await promptPolicy(services.db, call, call.args)
+            : null;
       const armInput = {
         how: 'arm' as const,
         connectionId: call.connectionId,
@@ -938,10 +952,17 @@ export async function followT3Call(
         wakes: handsOver(call.dispatch),
         originDispatchId: call.dispatch.id,
         ...(call.reportTurn ? { report: true } : {}),
-        ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
-        ...((await promptOptionAsked(services.db, PROMPT_GO_ON_MARK, call)) ? { goOn: true } : {}),
+        ...(prompt?.merge ? { merge: true } : {}),
+        ...(prompt?.goOn ? { goOn: true } : {}),
         ...(call.tool === 't3_thread_launch' ? await launchRepo(services, call, body) : {}),
-        ...(call.finishLine ? { finishLine: call.finishLine } : {}),
+        ...(prompt
+          ? prompt.merge
+            ? { finishLine: 'pr' as const }
+            : {}
+          : call.finishLine
+            ? { finishLine: call.finishLine }
+            : {}),
+        ...(call.requiredReviews?.length ? { requiredReviews: call.requiredReviews } : {}),
       };
       await retryCommit(() => services.pipeline.commit(followT3Thread, armInput, opts), call.armWaits);
       // The thread shows it at once, not at the watcher's next read.

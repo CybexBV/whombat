@@ -606,6 +606,11 @@ describe('the job’s result in the thread', () => {
   });
 
   it('sends the person’s answers to the thread together, and the next end updates the same message', async () => {
+    // The follow-up starts its own job even though it uses the completed job's thread.
+    await db()
+      .update(t3Watches)
+      .set({ merge: { state: 'wanted' }, reviews: { required: ['reviewer'] } })
+      .where(eq(t3Watches.threadId, threadId));
     const { cookie } = await sessionFor(t.services, IDS.mara);
     const ep = api.messages.jobAnswers;
     const answer = () =>
@@ -632,6 +637,8 @@ describe('the job’s result in the thread', () => {
       state: 'watching',
       wakes: true,
       resultMessageId: resultId,
+      merge: null,
+      reviews: null,
     });
     // One sending at a time.
     expect((await answer()).statusCode).toBe(409);
@@ -1298,12 +1305,9 @@ describe('the plan stop and its go-ahead guard', () => {
 });
 
 describe('live job controls (queue, model switch, activity, restart, stop)', () => {
-  it('queues, edits, promotes and cancels follow-ups, switches model, reads activity and stops a running job', async () => {
-    const threadId = await launch('Improve the handoff card');
-    t3.step(threadId, { type: 'file_change', text: 'apps/web/src/Handoff.tsx' });
-    await pass();
+  async function jobClient() {
     const { cookie } = await sessionFor(t.services, IDS.mara);
-    const call = async <B>(
+    return async <B>(
       ep: { method: string; base: string; path: string },
       payload?: B,
       extraParams: Record<string, string> = {},
@@ -1314,6 +1318,54 @@ describe('live job controls (queue, model switch, activity, restart, stop)', () 
         headers: { cookie },
         ...(payload !== undefined ? { payload } : {}),
       });
+  }
+
+  it('reads and edits the whole queued instruction and refuses stale or incomplete drafts', async () => {
+    const handoffId = await launch('Edit a long instruction');
+    const thread = t3.threads.get(handoffId);
+    if (!thread) throw new Error('expected a thread');
+    const call = await jobClient();
+    const queuedRunId = 'queued:1';
+    const original = `  Check the plan.\n${'    Keep this line.\n'.repeat(220)}\nLast instruction.  `;
+    const item = { queuedRunId, text: original, createdAt: new Date().toISOString() };
+    thread.queued = [item];
+    await pass();
+    const activity = await call(api.conversations.handoffActivity, undefined, { handoffId });
+    const preview = activity.json().queued[0].text;
+    expect(preview).toHaveLength(500);
+    const ids = { handoffId, queuedRunId };
+    const read = () => call(api.conversations.handoffQueueItem, undefined, ids);
+    const edit = (text: string, revision?: string) =>
+      call(api.conversations.handoffQueue, { ...ids, action: 'edit', text, revision });
+    const full = await read();
+    expect(full.statusCode).toBe(200);
+    expect(full.json().text).toBe(original);
+    const revision = full.json().revision;
+    expect((await edit(preview.replace('Check', 'Update'))).statusCode).toBe(409);
+    const changed = original.replace('Check', 'Update');
+    expect((await edit(changed, revision)).statusCode).toBe(200);
+    expect(thread.queued[0]?.text).toBe(changed);
+    expect((await edit(original, revision)).statusCode).toBe(409);
+    expect(thread.queued[0]?.text).toBe(changed);
+
+    const latest = (await read()).json().revision;
+    thread.queued = [{ ...item, text: 'z'.repeat(16_001) }];
+    expect((await read()).statusCode).toBe(409);
+    expect((await edit('A replacement', latest)).statusCode).toBe(409);
+    expect(t3.calls.filter((c) => c.args.threadId === handoffId && c.args.action === 'edit')).toHaveLength(1);
+    t3.finish(handoffId, 'Done');
+    const promote = await call(api.conversations.handoffQueue, { ...ids, action: 'promote' });
+    expect(promote.statusCode).toBe(409);
+    expect(t3.calls.some((c) => c.args.threadId === handoffId && c.args.action === 'promote_to_steer')).toBe(
+      false,
+    );
+  });
+
+  it('queues, edits, promotes and cancels follow-ups, switches model, reads activity and stops a running job', async () => {
+    const threadId = await launch('Improve the handoff card');
+    t3.step(threadId, { type: 'file_change', text: 'apps/web/src/Handoff.tsx' });
+    await pass();
+    const call = await jobClient();
 
     // Queue a follow-up message without wiping the running turn's steps.
     const queuedRes = await call(api.conversations.handoffSend, {
@@ -1352,6 +1404,7 @@ describe('live job controls (queue, model switch, activity, restart, stop)', () 
     });
 
     // Promote the queued message to steer now, then queue another and cancel it.
+    const targetRunId = t3.threads.get(threadId)?.runs.at(-1);
     const promoteRes = await call(api.conversations.handoffQueue, {
       handoffId: threadId,
       action: 'promote',
@@ -1361,6 +1414,7 @@ describe('live job controls (queue, model switch, activity, restart, stop)', () 
     expect(t3.calls.filter((c) => c.name === 't3_queue').at(-2)?.args).toMatchObject({
       action: 'promote_to_steer',
       queuedRunId: queuedItem.id,
+      targetRunId,
     });
 
     const q2Res = await call(api.conversations.handoffSend, {
@@ -1430,5 +1484,30 @@ describe('live job controls (queue, model switch, activity, restart, stop)', () 
     expect((await watchOf(threadId))?.status).toBe('interrupted');
     expect((await watchOf(threadId))?.state).toBe('idle');
     for (const w of await wakes()) await done(w.id);
+  });
+});
+
+describe('required review evidence', () => {
+  it('saves the verdicts for the watch and leaves machine-readable lines out of Chat', async () => {
+    const a = await turn({ trigger: 'dm' });
+    const started = await a.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Review a fix',
+      message: 'Fix the title.',
+      finishLine: 'pr',
+    });
+    await a.end();
+    const threadId = JSON.parse(started.content).threadId as string;
+    await db()
+      .update(t3Watches)
+      .set({ reviews: { required: ['codex/one'] }, goOn: true })
+      .where(eq(t3Watches.threadId, threadId));
+    const proof = { revision: '1'.repeat(40), verdicts: { 'codex/one': 'fail' } };
+    t3.finish(threadId, 'The reviewer found a problem.\nWhombat reviews: ' + JSON.stringify(proof));
+    await pass();
+    expect(await watchOf(threadId)).toMatchObject({ reviews: { proof }, goOn: false });
+    expect((await watchOf(threadId))?.goAheadSince).not.toBeNull();
+    expect((await toldOf(threadId))?.plan).toBe(true);
+    expect((await resultsOf(threadId))[0]?.text).toBe('The reviewer found a problem.');
   });
 });

@@ -40,7 +40,7 @@ async function resolveLaunchAi(
   ai: PromptAi | null,
 ): Promise<PromptLaunchAi> {
   if (!ai) return { kind: 'default' };
-  const { providers } = await t3Providers(services, burrowId);
+  const { providers } = await t3Providers(services, burrowId, [ai]);
   const chosen = providers ? chosenAi(providers, ai) : null;
   return chosen
     ? {

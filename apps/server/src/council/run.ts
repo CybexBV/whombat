@@ -98,14 +98,29 @@ export async function t3Projects(
   services: Services,
   connection: CatalogConnectionRow,
 ): Promise<T3ProjectFound[]> {
-  const body = await callT3(services, connection, 't3_project_list', { limit: 100 });
-  return list(rec(body).projects)
-    .map(rec)
-    .flatMap((p) => {
+  const projects = new Map<string, T3ProjectFound>();
+  let cursor = 0;
+  for (let page = 0; page < 50; page++) {
+    const body = rec(
+      await callT3(services, connection, 't3_project_list', { limit: 100, ...(cursor ? { cursor } : {}) }),
+    );
+    if (!Array.isArray(body.projects)) throw new Error('T3 Code returned no project list');
+    for (const p of list(body.projects).map(rec)) {
       const id = str(p.id);
-      if (!id || p.deletedAt) return [];
-      return [{ id, title: str(p.title) ?? '', root: str(p.workspaceRoot) ?? '', repo: projectRepoOf(p) }];
-    });
+      if (!id || p.deletedAt) continue;
+      projects.set(id, {
+        id,
+        title: str(p.title) ?? '',
+        root: str(p.workspaceRoot) ?? '',
+        repo: projectRepoOf(p),
+      });
+    }
+    const next = body.nextCursor;
+    if (next == null) return [...projects.values()];
+    if (typeof next !== 'number' || !Number.isSafeInteger(next) || next <= cursor) break;
+    cursor = next;
+  }
+  throw new Error('T3 Code did not finish listing its projects');
 }
 
 /** The project a person's words name: its id, its title or its folder (or the folder's last part). */

@@ -1,6 +1,6 @@
 /**
  * Jobs with a finish line (docs/decisions/factory.md): once a thread's run ended with its work, Whombat checks for
- * itself, never on the thread's word alone, that its pull request is open, that its merge is on the main branch, and that
+ * itself, never on the thread's word alone, that its pull request is ready, that its merge is on the default branch, and that
  * this Whombat runs a build with it, and wakes the agent when that moves.
  */
 import type { UpdateFacts } from '@whombat/control-contracts/local';
@@ -14,12 +14,20 @@ import {
   t3Watches,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
-import { type CompareStatus, type GhCommit, type GhPullRequest, GitHubError } from '../github/adapter';
+import type { CompareStatus, GhCommit, GhPullRequest, GitHubAdapter } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import { updateChannelOf } from '../managed/update-channel';
 import { currentUpdateFacts } from '../managed/update-inbox';
 import type { Services } from '../services';
 import { buildInfo } from '../version';
+import {
+  earlierJob,
+  fullCommit,
+  inspectJobPull,
+  type JobPull,
+  jobDefaultBranch,
+  jobPullRef,
+} from './finish-github';
 import { t3ThreadMoved } from './follow';
 import { progressOf, type T3Progress } from './progress';
 import { finishKey } from './threads';
@@ -193,8 +201,7 @@ export function affectsRuntime(files: readonly string[] | null, truncated = fals
 export const isOwnRepository = (repo: string | null | undefined): boolean =>
   typeof repo === 'string' && repo.toLowerCase() === OWN_REPOSITORY.toLowerCase();
 
-const sanitizeCommit = (sha: string | null | undefined): string | null =>
-  typeof sha === 'string' && sha.length >= 7 && sha.length <= 64 ? sha : null;
+const sanitizeCommit = (sha: string | null | undefined): string | null => (fullCommit(sha) ? sha : null);
 
 function isoOrNull(v: string | null | undefined): string | null {
   if (!v) return null;
@@ -228,7 +235,7 @@ export interface FinishDecisionInput {
   line: T3FinishLine;
   repo: string | null;
   github: {
-    pr: 'open' | 'merged' | 'closed' | 'none';
+    pr: JobPull['state'] | 'none';
     mergeCommit: string | null;
     /** Paths changed by the merge; omit when a prior check already confirmed it affects the runtime. */
     changedFiles?: readonly string[] | null;
@@ -257,70 +264,41 @@ export interface FinishDecision {
   quietStop: boolean;
 }
 
-function notLandedDecision(input: FinishDecisionInput): FinishDecision {
+function pendingDecision(input: FinishDecisionInput, state: T3FinishState): FinishDecision {
   const atStop =
     input.runEndedAt !== null && input.now.getTime() - input.runEndedAt.getTime() >= NOT_LANDED_STOP_MS;
   return {
-    state: 'not_landed',
+    state,
     commit: null,
     landedAt: null,
     until: null,
-    tell: atStop && input.prev?.told !== 'not_landed',
-    terminal: atStop,
+    tell: (state !== 'not_landed' || atStop) && input.prev?.told !== state,
+    terminal: atStop || (input.line === 'pr' && state === 'pr_ready'),
     quietStop: false,
   };
 }
 
-/**
- * Decides where a job's finish line stands from GitHub's answers, this Whombat's build commit, the manager's update
- * facts and the times. Pure: never throws and never regresses a landed `beta` job back to an earlier waiting state.
- */
+/** A pull request remains under observation until its checks pass. Only a verified merge can prove a landing. */
 export function decideFinish(input: FinishDecisionInput): FinishDecision {
-  const commit = sanitizeCommit(input.github.mergeCommit) ?? sanitizeCommit(input.prev?.commit);
-  const merged = commit !== null || input.github.pr === 'merged';
-  const landedAt = merged ? (input.prev?.landedAt ?? input.now.toISOString()) : null;
+  const { pr, mergeCommit } = input.github;
+  if (!input.repo) return pendingDecision(input, 'unverified');
+  if (pr !== 'landed' && pr !== 'none') return pendingDecision(input, pr);
+  const commit = sanitizeCommit(mergeCommit);
+  if (!commit)
+    return pendingDecision(input, pr === 'none' && mergeCommit === null ? 'not_landed' : 'unverified');
+  const landedAt = input.prev?.landedAt ?? input.now.toISOString();
   const told = input.prev?.told;
 
-  if (input.line === 'pr') {
-    if (merged)
-      return {
-        state: 'landed',
-        commit,
-        landedAt,
-        until: null,
-        tell: told !== 'landed',
-        terminal: true,
-        quietStop: false,
-      };
-    if (input.github.pr === 'open')
-      return {
-        state: 'pr_ready',
-        commit: null,
-        landedAt: null,
-        until: null,
-        tell: told !== 'pr_ready',
-        terminal: true,
-        quietStop: false,
-      };
-    return notLandedDecision(input);
-  }
-
-  if (input.line === 'landed') {
-    if (merged)
-      return {
-        state: 'landed',
-        commit,
-        landedAt,
-        until: null,
-        tell: told !== 'landed',
-        terminal: true,
-        quietStop: false,
-      };
-    return notLandedDecision(input);
-  }
-
-  // `beta` line.
-  if (!merged) return notLandedDecision(input);
+  if (input.line !== 'beta')
+    return {
+      state: 'landed',
+      commit,
+      landedAt,
+      until: null,
+      tell: told !== 'landed',
+      terminal: true,
+      quietStop: false,
+    };
 
   const landedOnly = (): FinishDecision => ({
     state: 'landed_only',
@@ -340,9 +318,11 @@ export function decideFinish(input: FinishDecisionInput): FinishDecision {
   )
     return landedOnly();
 
-  const sameBuild =
-    commit !== null && input.buildSha !== null && commit.toLowerCase() === input.buildSha.toLowerCase();
-  if (sameBuild || input.github.buildCompare === 'ahead' || input.github.buildCompare === 'identical')
+  const sameBuild = input.buildSha !== null && commit.toLowerCase() === input.buildSha.toLowerCase();
+  if (
+    input.channel === 'development' &&
+    (sameBuild || input.github.buildCompare === 'ahead' || input.github.buildCompare === 'identical')
+  )
     return {
       state: 'in_beta',
       commit,
@@ -435,25 +415,59 @@ export function decideFinish(input: FinishDecisionInput): FinishDecision {
 
 /* GitHub inspection -------------------------------------------------------------------------------------------------- */
 
-function parsePrFromUrls(
-  urls: readonly string[] | null | undefined,
-): { repo: string; number: number } | null {
-  for (const url of urls ?? []) {
-    const m = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i.exec(url);
-    if (m?.[1] && m[2]) return { repo: m[1], number: Number(m[2]) };
-  }
-  return null;
+/** A thread keeps its linked pull request after an earlier job. Branch discovery only considers this job. */
+function pickBranchPr(prs: readonly GhPullRequest[], armedAt: Date): GhPullRequest | null {
+  return (
+    prs.find((pr) => pr.merged && !earlierJob(pr, armedAt)) ?? prs.find((pr) => pr.state === 'open') ?? null
+  );
 }
 
-/** Pull request for `branch` that belongs to this job: one merged after `armedAt`, else an open one. */
-function pickBranchPr(prs: readonly GhPullRequest[], armedAt: Date): GhPullRequest | null {
-  const minMs = armedAt.getTime() - 60_000;
-  for (const pr of prs) {
-    if (!pr.merged) continue;
-    const at = Date.parse(pr.mergedAt ?? pr.updatedAt ?? '');
-    if (Number.isFinite(at) && at >= minMs) return pr;
+type JobEvidence = {
+  pr: FinishDecisionInput['github']['pr'];
+  mergeCommit: string | null;
+  mergedPr?: GhPullRequest;
+};
+
+async function jobEvidence(
+  adapter: GitHubAdapter,
+  watch: T3WatchRow,
+  progress: T3Progress,
+  repo: string,
+): Promise<JobEvidence> {
+  const unknown = { pr: 'unverified', mergeCommit: null } as const;
+  const branch = progress.branch?.trim();
+  let link = progress.pullRequest;
+  if (!link && watch.prs?.length) {
+    const refs = watch.prs
+      .map((url) => jobPullRef(adapter, url))
+      .filter((ref) => ref?.repo.toLowerCase() === repo.toLowerCase());
+    if (refs.length !== 1 || !refs[0]) return unknown;
+    link = { ...refs[0], state: 'open' };
   }
-  return prs.find((pr) => pr.state === 'open') ?? null;
+  if (!link && branch) {
+    const picked = pickBranchPr(await adapter.pullRequestsForBranch(repo, branch), watch.armedAt);
+    if (picked) link = { repo, number: picked.number, url: picked.url, state: picked.state };
+  }
+  if (link) {
+    const seen = await inspectJobPull(adapter, watch, { ...progress, pullRequest: link });
+    if (seen.state === 'landed')
+      return { pr: 'landed', mergeCommit: seen.pr.mergeCommitSha, mergedPr: seen.pr };
+    if (seen.state !== 'changed' || !seen.earlierJob) return { pr: seen.state, mergeCommit: null };
+  }
+  if (!branch) return unknown;
+  if (watch.finishLine === 'pr') return { pr: 'none', mergeCommit: null };
+
+  // Repositories whose landing command works without a pull request leave a merge on the default branch.
+  const base = await jobDefaultBranch(adapter, repo);
+  if (!base) return unknown;
+  const commits = await adapter.listCommits(repo, {
+    sha: base,
+    since: watch.armedAt.toISOString(),
+    limit: 100,
+  });
+  const mergeCommit = findBranchMerge(commits, branch, watch.armedAt)?.sha ?? null;
+  if (mergeCommit && (await jobDefaultBranch(adapter, repo)) !== base) return unknown;
+  return { pr: 'none', mergeCommit };
 }
 
 function sameFinish(finish: T3WatchFinish | null | undefined) {
@@ -486,135 +500,27 @@ async function inspectFinish(
 ): Promise<FinishDecision> {
   const line = watch.finishLine as T3FinishLine;
   const adapter = services.github.adapter;
-  const prRef = progress.pullRequest
-    ? { repo: progress.pullRequest.repo, number: progress.pullRequest.number }
-    : parsePrFromUrls(watch.prs);
-  const repo = (prRef?.repo || watch.repo || '').trim();
-  const hasRepo = repo.includes('/');
-  const branch = progress.branch?.trim() || null;
+  const repo = watch.repo?.trim() ?? '';
+  const hasRepo = /^[\w.-]+\/[\w.-]+$/.test(repo);
   const buildSha = opts.buildSha ? opts.buildSha() : buildInfo().gitSha;
   const updateFacts = opts.updateFacts ? opts.updateFacts() : currentUpdateFacts();
   const readChannel = () => (opts.channel ? opts.channel() : updateChannelOf(services));
 
-  // Already confirmed landed on a prior check: skip re-searching PRs/commits and only re-check the build.
-  if (
-    prev?.commit &&
-    (prev.state === 'landed' || prev.state === 'release_waits' || prev.state === 'release_late')
-  ) {
-    if (line !== 'beta' || !isOwnRepository(repo))
-      return decideFinish({
-        line,
-        repo: hasRepo ? repo : null,
-        github: { pr: 'none', mergeCommit: prev.commit },
-        buildSha,
-        channel: null,
-        updateFacts,
-        prev,
-        runEndedAt: watch.runEndedAt,
-        now,
-      });
-    const channel = await readChannel();
-    if (channel === 'production')
-      return decideFinish({
-        line,
-        repo,
-        github: { pr: 'none', mergeCommit: prev.commit },
-        buildSha,
-        channel,
-        updateFacts,
-        prev,
-        runEndedAt: watch.runEndedAt,
-        now,
-      });
-    let buildCompare: CompareStatus | null = null;
-    if (buildSha) {
-      if (buildSha.toLowerCase() === prev.commit.toLowerCase()) buildCompare = 'identical';
-      else if (adapter && hasRepo)
-        buildCompare = await githubScope.run({ burrowId: watch.burrowId }, () =>
-          adapter.compareStatus(repo, prev.commit as string, buildSha),
-        );
-    }
-    return decideFinish({
-      line,
-      repo,
-      github: { pr: 'none', mergeCommit: prev.commit, buildCompare },
-      buildSha,
-      channel,
-      updateFacts,
-      prev,
-      runEndedAt: watch.runEndedAt,
-      now,
-    });
-  }
-
-  if (!adapter || !hasRepo)
-    return decideFinish({
-      line,
-      repo: hasRepo ? repo : null,
-      github: { pr: 'none', mergeCommit: null },
-      buildSha,
-      channel: null,
-      updateFacts,
-      prev,
-      runEndedAt: watch.runEndedAt,
-      now,
-    });
+  const verified = prev?.verifiedRepo === repo && fullCommit(prev.commit) ? prev.commit : null;
+  if (!hasRepo || !adapter) return unverified(line, watch, now, prev);
 
   return githubScope.run({ burrowId: watch.burrowId }, async () => {
-    let prState: 'open' | 'merged' | 'closed' | 'none' = 'none';
-    let mergeCommit: string | null = null;
-    let mergedPr: GhPullRequest | null = null;
-
-    if (prRef) {
-      const prRepo = prRef.repo || repo;
-      const ghPr = await adapter.getPullRequest(prRepo, prRef.number).catch((err: unknown) => {
-        if (err instanceof GitHubError && err.status === 404) return null;
-        throw err;
-      });
-      // A thread keeps its linked pull request for life: one merged before this job was handed over is an earlier
-      // job's, never proof that this one landed.
-      const mergedBefore =
-        ghPr?.merged === true && Date.parse(ghPr.mergedAt ?? '') < watch.armedAt.getTime() - 60_000;
-      if (ghPr && !mergedBefore) {
-        if (ghPr.merged) {
-          prState = 'merged';
-          mergeCommit = ghPr.mergeCommitSha;
-          mergedPr = ghPr;
-        } else if (ghPr.state === 'open') prState = 'open';
-        else prState = 'closed';
-      }
-      if (line !== 'pr' && !mergeCommit && branch) {
-        const commits = await adapter.listCommits(repo, { since: watch.armedAt.toISOString(), limit: 100 });
-        mergeCommit = findBranchMerge(commits, branch, watch.armedAt)?.sha ?? null;
-      }
-    } else if (branch) {
-      const [prs, commits] = await Promise.all([
-        adapter.pullRequestsForBranch(repo, branch),
-        line !== 'pr'
-          ? adapter.listCommits(repo, { since: watch.armedAt.toISOString(), limit: 100 })
-          : Promise.resolve([]),
-      ]);
-      const picked = pickBranchPr(prs, watch.armedAt);
-      if (picked) {
-        if (picked.merged) {
-          prState = 'merged';
-          mergedPr = picked;
-          mergeCommit =
-            picked.mergeCommitSha ??
-            (await adapter.getPullRequest(repo, picked.number).catch(() => null))?.mergeCommitSha ??
-            null;
-        } else if (picked.state === 'open') prState = 'open';
-      }
-      if (line !== 'pr' && !mergeCommit)
-        mergeCommit = findBranchMerge(commits, branch, watch.armedAt)?.sha ?? null;
-    }
+    const evidence: JobEvidence = verified
+      ? { pr: 'landed', mergeCommit: verified }
+      : await jobEvidence(adapter, watch, progress, repo);
+    const { pr: prState, mergeCommit, mergedPr } = evidence;
 
     let channel: 'development' | 'production' | null = null;
     let changedFiles: readonly string[] | null | undefined;
     let changedFilesTruncated = false;
     let buildCompare: CompareStatus | null = null;
 
-    if (line === 'beta' && (mergeCommit || prState === 'merged') && isOwnRepository(repo)) {
+    if (line === 'beta' && fullCommit(mergeCommit) && isOwnRepository(repo)) {
       channel = await readChannel();
       if (channel !== 'production') {
         const readFiles = async (): Promise<{ files: string[] | null; truncated: boolean }> => {
@@ -622,25 +528,24 @@ async function inspectFinish(
             if (mergedPr) {
               const files = await adapter.listPullRequestFiles(repo, mergedPr.number);
               const truncated = mergedPr.changedFiles !== null && files.length < mergedPr.changedFiles;
-              if (files.length || truncated || !mergeCommit)
-                return { files: files.map((f) => f.path), truncated };
+              if (files.length || truncated) return { files: files.map((f) => f.path), truncated };
             }
-            if (mergeCommit) {
-              const res = await adapter.commitFiles(repo, mergeCommit);
-              return res ? { files: res.files, truncated: res.truncated } : { files: null, truncated: false };
-            }
-            return { files: null, truncated: false };
+            const res = await adapter.commitFiles(repo, mergeCommit);
+            return res ?? { files: null, truncated: false };
           } catch {
             // Unreadable files: stay conservative and treat as runtime.
             return { files: null, truncated: false };
           }
         };
         const readCompare = async (): Promise<CompareStatus | null> => {
-          if (!mergeCommit || !buildSha) return null;
+          if (!buildSha) return null;
           if (mergeCommit.toLowerCase() === buildSha.toLowerCase()) return 'identical';
           return adapter.compareStatus(repo, mergeCommit, buildSha);
         };
-        const [filesRes, compared] = await Promise.all([readFiles(), readCompare()]);
+        const [filesRes, compared] = await Promise.all([
+          verified ? { files: null, truncated: false } : readFiles(),
+          readCompare().catch(() => null),
+        ]);
         changedFiles = filesRes.files;
         changedFilesTruncated = filesRes.truncated;
         buildCompare = compared;
@@ -666,12 +571,31 @@ async function inspectFinish(
   });
 }
 
+function unverified(
+  line: T3FinishLine,
+  watch: T3WatchRow,
+  now: Date,
+  prev: T3WatchFinish | null,
+): FinishDecision {
+  return decideFinish({
+    line,
+    repo: watch.repo,
+    github: { pr: 'unverified', mergeCommit: null },
+    buildSha: null,
+    channel: null,
+    updateFacts: null,
+    prev,
+    runEndedAt: watch.runEndedAt,
+    now,
+  });
+}
+
 /* Entry points ------------------------------------------------------------------------------------------------------- */
 
 /**
  * Quick bounded check when a thread's run ends (`watch.ts` `#check`): returns the initial `T3FinishUpdate` for the
  * `finished` wake and records `t3_watches.finish` so the follower does not wake again for the same state. On any error
- * or timeout returns null (the wake says nothing of the finish) and lets the follower check at its next pass.
+ * or timeout the wake says what remains unverified, and the follower checks again.
  */
 export async function finishAtEnd(
   services: Services,
@@ -688,16 +612,15 @@ export async function finishAtEnd(
   try {
     decision = await withTimeout(inspectFinish(services, watch, progress, null, now, opts), timeoutMs);
   } catch (err) {
-    // Unknown is not “not landed”: the wake says nothing of the finish, and the follower looks at its next pass.
     services.log.debug(
       { err: err instanceof Error ? err.message : String(err), threadId: watch.threadId },
       't3 watch: finish check at run end failed',
     );
-    return null;
+    decision = unverified(line, watch, now, null);
   }
   const stored: T3WatchFinish = {
     state: decision.state,
-    ...(decision.commit ? { commit: decision.commit } : {}),
+    ...(decision.commit ? { commit: decision.commit, verifiedRepo: watch.repo?.trim() } : {}),
     ...(decision.landedAt ? { landedAt: decision.landedAt } : {}),
     ...(decision.until ? { until: decision.until } : {}),
     checkedAt: now.toISOString(),
@@ -804,9 +727,13 @@ export async function followFinishLines(services: Services, options?: FinishChec
     ))
     or (${t3Watches.wakes} = false and ${t3Watches.state} = 'idle')
   )`;
+  const awaitingMerge = sql`(
+    ${f}->>'state' not in ('landed', 'in_beta', 'landed_only', 'release_waits', 'release_late')
+    and not (${f}->>'state' = 'pr_ready' and ${t3Watches.finishLine} = 'pr')
+  )`;
   const stillWatching = sql`(
     ${f} is null
-    or (${f}->>'state' = 'not_landed' and ${t3Watches.runEndedAt} > ${notLandedCutoffIso}::timestamptz)
+    or (${awaitingMerge} and ${t3Watches.runEndedAt} > ${notLandedCutoffIso}::timestamptz)
     or (${t3Watches.finishLine} = 'beta' and ${f}->>'state' in ('landed', 'release_waits', 'release_late')
       and (${f}->>'landedAt' is null or ${f}->>'landedAt' > ${betaCutoffIso}))
   )`;
@@ -815,7 +742,8 @@ export async function followFinishLines(services: Services, options?: FinishChec
     and ${f} is not null
     and ${f}->>'told' is distinct from ${f}->>'state'
     and (
-      ${f}->>'state' in ('pr_ready', 'in_beta', 'landed_only')
+      (${awaitingMerge} and ${f}->>'state' <> 'not_landed')
+      or ${f}->>'state' in ('pr_ready', 'in_beta', 'landed_only')
       or (${f}->>'state' = 'landed' and ${t3Watches.finishLine} <> 'beta')
       or (${f}->>'state' = 'not_landed' and ${t3Watches.runEndedAt} <= ${notLandedCutoffIso}::timestamptz)
       or (${t3Watches.finishLine} = 'beta' and ${f}->>'state' in ('landed', 'release_waits', 'release_late')
@@ -879,7 +807,7 @@ async function followOne(
     checkedMs < bootAt;
   const alreadyTerminal =
     prev !== null &&
-    (prev.state === 'pr_ready' ||
+    ((prev.state === 'pr_ready' && line === 'pr') ||
       prev.state === 'in_beta' ||
       prev.state === 'landed_only' ||
       (prev.state === 'landed' && line !== 'beta') ||
@@ -905,22 +833,12 @@ async function followOne(
       { err: err instanceof Error ? err.message : String(err), threadId: watch.threadId },
       't3 watch: finish line GitHub check failed',
     );
-    const bumped: T3WatchFinish = {
-      ...(prev ?? { state: 'not_landed' }),
-      checkedAt: now.toISOString(),
-    };
-    await dbWrite(services.db, (w) =>
-      w
-        .update(t3Watches)
-        .set({ finish: bumped })
-        .where(and(pk, eq(t3Watches.armedAt, watch.armedAt), sameFinish(prev))),
-    );
-    return;
+    decision = unverified(line, watch, now, prev);
   }
 
   const nextFinish: T3WatchFinish = {
     state: decision.state,
-    ...(decision.commit ? { commit: decision.commit } : {}),
+    ...(decision.commit ? { commit: decision.commit, verifiedRepo: watch.repo?.trim() } : {}),
     ...(decision.landedAt ? { landedAt: decision.landedAt } : {}),
     ...(decision.until ? { until: decision.until } : {}),
     checkedAt: now.toISOString(),

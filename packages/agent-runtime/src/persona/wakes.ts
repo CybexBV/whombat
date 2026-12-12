@@ -182,24 +182,44 @@ type T3ThreadWake = NonNullable<DispatchContext['t3Threads']>[number];
 /** Where a job's finish line stands, as Whombat checked it itself. */
 function finishStateWords(f: T3FinishUpdate, ctx: Pick<DispatchContext, 'burrow' | 'now'>): string {
   switch (f.state) {
+    case 'pr_open':
+      return 'the pull request is open, but GitHub shows no passing checks yet';
+    case 'pr_draft':
+      return 'the pull request is still a draft';
+    case 'pr_closed':
+      return 'the pull request closed without merging';
+    case 'pr_waiting':
+      return 'the pull request is waiting for checks on the latest changes';
+    case 'pr_failed':
+      return 'at least one check on the latest changes didn’t pass';
     case 'pr_ready':
-      return 'the pull request is open and ready';
+      return 'the pull request is open and ready for review. GitHub shows passing checks on the latest changes';
+    case 'wrong_target':
+      return 'the pull request doesn’t match the job’s repository or its default branch. The target needs checking';
+    case 'changed':
+      return 'the pull request doesn’t match the work Whombat checked. The latest changes need checking';
+    case 'unverified':
+      return f.line === 'pr'
+        ? 'Whombat couldn’t confirm the pull request and its checks on GitHub'
+        : 'Whombat couldn’t confirm whether the changes reached the default branch on GitHub';
     case 'not_landed':
-      return 'the run ended, but nothing of it is on main yet';
+      return f.line === 'pr'
+        ? 'Whombat hasn’t found a matching pull request on GitHub yet'
+        : 'Whombat hasn’t found the merge on the default branch yet';
     case 'landed':
       return f.commit
-        ? `Whombat saw it land on main (${f.commit.slice(0, 7)})`
-        : 'Whombat saw it land on main';
+        ? `Whombat saw it land on the default branch (${f.commit.slice(0, 7)})`
+        : 'Whombat saw it land on the default branch';
     case 'release_waits':
       return f.until
-        ? `landed and released; this Whombat takes it ${when(f.until, ctx)}`
-        : 'landed and released; this Whombat takes it when its update window opens';
+        ? `landed. An update is waiting until ${when(f.until, ctx)}. Whombat hasn’t confirmed this change is in it`
+        : 'landed. An update is waiting for its window. Whombat hasn’t confirmed this change is in it';
     case 'in_beta':
       return 'this Whombat runs it now: it’s in Beta';
     case 'landed_only':
       return 'landed; this Whombat can’t show it runs it';
     case 'release_late':
-      return 'landed, but this Whombat still doesn’t run it';
+      return 'landed, but this Whombat still can’t confirm it runs the change';
   }
 }
 
@@ -324,6 +344,11 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
     ...(threads.some((t) => t.event === 'finished' && t.plan && !t.goOn)
       ? [
           'For a thread whose plan waits for the person’s go-ahead: briefly tell them what it will change (the main fixes or areas, where it finishes, and anything left out) and each open choice with the recommended answer (short plain bullets are fine — don’t hide what it will do or the choices behind `MORE:`), so it is easy to choose. End with a short question and add 2 or 3 concrete, self-contained quick replies on a last `REPLIES: … | …` line in the person’s language — first the full recommended option (for example `Implement everything, use your suggestions` when there are open choices, or `Go ahead and implement it` when there aren’t), then one or two real alternatives from the plan (such as a smaller scope like confirmed bugs only or wave 1 first, including the optional fixes, or cancelling the job) rather than a generic “Change something” (they can type tweaks in the reply box), and put the exhaustive item list or technical reasoning in `MORE:`. Never send it on or settle it in this turn: their answer is their own turn.',
+        ]
+      : []),
+    ...(threads.some((t) => t.finish)
+      ? [
+          'Use Whombat’s finish check when reporting readiness, landing or Beta, even if the thread claims more. Say what still needs checking.',
         ]
       : []),
     ...(has('finish')

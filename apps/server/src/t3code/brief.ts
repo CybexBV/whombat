@@ -30,12 +30,12 @@ export const GO_AHEAD_REFUSAL =
 const HOW_FAR: Record<T3FinishLine, string> = {
   pr: 'Finish with a pull request ready for review (tests pass, nothing left to do); don’t merge or land it.',
   landed:
-    'Finish by landing it on main the way the repository’s own instructions say, without releasing it. When its landing command also releases, use its option that doesn’t, like `land --no-ship`.',
-  beta: 'Finish by landing it on main and releasing it to Beta the way the repository’s own instructions say (for Whombat: `land`, which does both).',
+    'Finish by landing it on the default branch the way the repository’s own instructions say, without releasing it. When its landing command also releases, use its option that doesn’t, like `land --no-ship`.',
+  beta: 'Finish by landing it on the default branch and releasing it to Beta the way the repository’s own instructions say (for Whombat: `land`, which does both).',
 };
 
 const NEVER_LINE =
-  'Never promote to Production, pass `--cloud` or `--app`, use `support` on anyone’s Whombat, or merge or push main by hand.';
+  'Never promote to Production, pass `--cloud` or `--app`, use `support` on anyone’s Whombat, or merge or push the default branch by hand.';
 
 const REPORT_LINE =
   'End your report with what was left out, in plain words: the phone apps when they changed (they wait for the person), and the person’s automations when an automation’s words changed (not checked).';

@@ -157,7 +157,7 @@ export function taskBrief(input: TaskBriefInput): string {
                 : [
                     `- Then get the pull request’s checks to pass: watch it in T3 Code and end your turn while they run. Fix failures, at most three rounds. ${FIX_ROUND} Never weaken or skip tests or safety rules.`,
                   ]),
-              '- When you are asked to have another model review your change, open the pull request first and let the review run while its checks run.',
+              '- When you are asked to have another model review your change, finish the requested review before opening the pull request.',
               ...(merge
                 ? [
                     `- ${input.lead} combines the finished work, checks that candidate and merges it together. Leave your pull request open; do not merge or wait for a merge turn.`,
@@ -303,6 +303,8 @@ export function mergeBrief(input: {
   lead: string;
   pr: string;
   branch: string | null;
+  /** A mandatory review covers only this commit. */
+  reviewedRevision?: string | null;
   /** A step once it is merged (putting it on DEV, `DEPLOY_AFTER_MERGE`). */
   after?: string | null;
 }): string {
@@ -311,9 +313,15 @@ export function mergeBrief(input: {
     `${input.lead} asks you to merge your pull request now: it is its turn (${input.pr}). Its checks passed. Other tasks of the same list may have been merged since you started.`,
     '',
     'Steps:',
-    '- When GitHub says it merges without conflicts, merge it now, the way this repository merges its pull requests (see how its recent ones were merged). Don’t bring it up to date or wait for new checks first: once the whole list is merged, the default branch is checked as a whole.',
-    `- Only when it conflicts: fetch origin and merge its default branch into ${branch}. Resolve the conflicts so your change and what was merged both keep working (a migration or number another change took gets the next free one), run the quick checks for the parts the conflict touched and ${PRE_PUSH}, push, and merge once GitHub says it merges cleanly.`,
-    `- When GitHub refuses the merge until required checks pass again, watch the pull request in T3 Code (this thread opened it, so it watches it itself) and end your turn: T3 Code wakes you as they end. Fix what fails and push, at most three rounds, never weakening tests, checks or safety rules. ${FIX_ROUND} Checks still running are never a reason to end with “Merged: no”.`,
+    ...(input.reviewedRevision
+      ? [
+          `- Merge only the approved commit ${input.reviewedRevision}, using GitHub’s head guard (gh pr merge --match-head-commit ${input.reviewedRevision}). If the head changed, a conflict needs resolving or the checks need fixes, leave it open for fresh review. Do not change or push anything.`,
+        ]
+      : [
+          '- When GitHub says it merges without conflicts, merge it now, the way this repository merges its pull requests (see how its recent ones were merged). Don’t bring it up to date or wait for new checks first: once the whole list is merged, the default branch is checked as a whole.',
+          `- Only when it conflicts: fetch origin and merge its default branch into ${branch}. Resolve the conflicts so your change and what was merged both keep working (a migration or number another change took gets the next free one), run the quick checks for the parts the conflict touched and ${PRE_PUSH}, push, and merge once GitHub says it merges cleanly.`,
+          `- When GitHub refuses the merge until required checks pass again, watch the pull request in T3 Code (this thread opened it, so it watches it itself) and end your turn: T3 Code wakes you as they end. Fix what fails and push, at most three rounds, never weakening tests, checks or safety rules. ${FIX_ROUND} Checks still running are never a reason to end with “Merged: no”.`,
+        ]),
     '- Don’t merge when it needs a person: a review someone has to give, or a decision only they can make. Leave it open then.',
     '',
     ...(input.after ? [input.after] : []),

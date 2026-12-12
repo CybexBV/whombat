@@ -42,6 +42,43 @@ export const CHAT = splitPairs({
     'Whombat refused to connect an agent to one of the servers of your SSH keys: its host key changed. In the Vault the server shows “This server’s host key changed.” Check it there before agents use it again.',
     'Whombat liet een agent niet verbinden met een van de servers van je SSH-sleutels: de hostsleutel is veranderd. In de Kluis staat bij die server “De hostsleutel van deze server is veranderd.” Controleer hem daar voordat agents hem weer gebruiken.',
   ],
+  'chat.merge.unconfirmed': [
+    'I couldn’t confirm the branch and checks for PR #{n}. I didn’t merge it.',
+    'Ik kon de branch en de controles van PR #{n} niet bevestigen. Ik heb hem niet samengevoegd.',
+  ],
+  'chat.merge.repo': [
+    'PR #{n} belongs to another repository. I didn’t merge it.',
+    'PR #{n} hoort bij een andere repository. Ik heb hem niet samengevoegd.',
+  ],
+  'chat.merge.target': [
+    'PR #{n} doesn’t target the project’s default branch. I didn’t merge it.',
+    'PR #{n} is niet voor de standaardbranch van het project. Ik heb hem niet samengevoegd.',
+  ],
+  'chat.merge.draft': [
+    'PR #{n} is still a draft. I left it open.',
+    'PR #{n} is nog een concept. Ik heb hem opengelaten.',
+  ],
+  'chat.merge.reviews': [
+    'I couldn’t confirm every required review of the latest changes on PR #{n}. I left it open.',
+    'Ik kon niet alle vereiste beoordelingen van de laatste wijzigingen in PR #{n} bevestigen. Ik heb hem opengelaten.',
+  ],
+  'chat.queue.incomplete': [
+    'Couldn’t read the whole message. Edit it in T3 Code.',
+    'Ik kon het bericht niet helemaal lezen. Bewerk het in T3 Code.',
+  ],
+  'chat.queue.owner': ['Only you can read the queue.', 'Alleen jij kunt de wachtrij lezen.'],
+  'chat.queue.idle': [
+    'There’s no running turn to send this to.',
+    'Er is geen lopende taak waar je dit naartoe kunt sturen.',
+  ],
+  'chat.queue.stale': [
+    'Open the queued message again before saving.',
+    'Open het bericht in de wachtrij opnieuw voordat je het opslaat.',
+  ],
+  'chat.delegationReviewMissing': [
+    'I couldn’t confirm all the required approvals for this version.',
+    'Ik kon niet bevestigen dat iedereen die deze versie moet goedkeuren dat heeft gedaan.',
+  ],
   // A T3 Code launch that never had an answer and whose turn is over (`t3code/launches.ts`).
   'chat.t3LaunchUnanswered': [
     'I may not have started “{title}” in T3 Code: it didn’t answer when I handed it over. Ask me again if it isn’t there.',

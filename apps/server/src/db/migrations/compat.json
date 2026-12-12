@@ -795,6 +795,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Drops the TDC-02 leftover tables and columns (docs/decisions/tidy-dead-code.md): repo_rules, repo_setups, repo_night_runs, repo_places, check_server_asks, check_server_actions, and appliance_state.{licence_token,licence_high_water,licence_clock_mark}, t3_watches.{branch,project_id}, delegations.delivery. Expand, not contract: the 2026-11-29 release (and every later Production release through whombat-20261210.11) reads and writes none of them, so rollback stays read-write."
+    },
+    "0131_delegation_launch": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "A checklist’s pending T3 Code launch (docs/decisions/delegate.md). The nullable delegation_tasks.launch holds the request and sign-in on the lead until T3 Code answers. The nullable delegation_tasks.required_reviews and t3_watches.reviews keep review requirements with the work. Older releases ignore these columns."
     }
   }
 }

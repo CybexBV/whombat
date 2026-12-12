@@ -2,7 +2,14 @@
  * The watcher crosses the real T3 connection and commits each phase to Postgres: focused source work becomes one
  * checked candidate, then a separate guarded merge. Independent GitHub evidence must hold across both runs.
  */
-import { api, buildPath, DelegationCard, type DelegationVerification, newId } from '@whombat/core';
+import {
+  api,
+  buildPath,
+  DelegationCard,
+  type DelegationVerification,
+  newId,
+  SoftwareSetupSaved,
+} from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
@@ -19,6 +26,7 @@ import {
 } from '../db/schema/index';
 import { GitHubError } from '../github/adapter';
 import { IDS } from '../seed/test-world';
+import * as chooser from '../software/choose';
 import { progressOf } from '../t3code/progress';
 import { T3Watcher } from '../t3code/watch';
 import { setConnectionKeys } from '../test/connections';
@@ -39,7 +47,7 @@ import {
   updateDelegation,
 } from './commands';
 import { delegationContext } from './context';
-import { sendToTasks, startReady } from './run';
+import { START_GRACE_MS, sendToTasks, startReady } from './run';
 import { inputFingerprint } from './verification';
 
 const t = useTestServer({ seed: true, listen: true });
@@ -1180,6 +1188,205 @@ describe('one thread leading the list', () => {
     modelLabel: null,
     ...extra,
   });
+
+  async function offerPair(merge = false) {
+    const id = newId('delegation');
+    const offered = await t.commit(IDS.dusty, offerDelegation, {
+      id,
+      conversationId: IDS.dmDusty,
+      threadRootId: root,
+      personId: IDS.mara,
+      connectionId,
+      project: { id: `lost-${id}`, title: 'Settings', root: '/workspace/settings' },
+      title: 'Readable settings',
+      intro: 'Handing these over.',
+      atOnce: 1,
+      pullRequests: true,
+      merge,
+      tasks: [
+        spec('Clear names', 'Rename the settings.', { workKind: 'frontend' }),
+        spec('Settings API', 'Update the response.', { workKind: 'backend', after: 1 }),
+      ],
+      start: true,
+    });
+    expect(offered.status).toBe('ok');
+    return id;
+  }
+
+  async function lostLaunch() {
+    const id = await offerPair();
+    t3.knobs.loseLaunchAnswers = 1;
+    expect(await startReady(t.services, id, t.burrowId)).toBe(0);
+    const [lead, mate] = await loadTasks(db(), id);
+    expect(lead?.launch?.requestId).toBeTruthy();
+    expect(lead?.launch?.requestId).toBe(launches().at(-1)?.args.clientRequestId);
+    for (const member of [lead, mate])
+      expect(member).toMatchObject({ state: 'working', threadId: null, attempt: 1 });
+    expect(t3.threads.size).toBe(1);
+    return { id, threadId: [...t3.threads.keys()][0] as string, taskId: lead?.id as string };
+  }
+
+  it('recovers the same group after a restart and an unanswered launch, even after the start grace period', async () => {
+    t3.knobs.missingBases = ['origin/HEAD'];
+    const { id, threadId, taskId } = await lostLaunch();
+    t3.knobs.missingBases = [];
+    const [refused, sent] = launches();
+    expect(sent?.args.clientRequestId).not.toBe(refused?.args.clientRequestId);
+    // The fallback succeeded. The first reply and another reply after restart are lost. Neither the old
+    // timeout on the other group member nor a newly available base should cause a different launch.
+    await db()
+      .update(delegationTasks)
+      .set({ startedAt: new Date(t.services.clock().getTime() - START_GRACE_MS - 1) })
+      .where(eq(delegationTasks.delegationId, id));
+    t3.restart();
+    t3.knobs.loseLaunchAnswers = 1;
+    await pass();
+    expect((await loadTasks(db(), id)).map((row) => row.state)).toEqual(['working', 'working']);
+    await pass();
+    await pass();
+    expect(
+      launches()
+        .slice(2)
+        .map((call) => call.args),
+    ).toEqual([sent?.args, sent?.args]);
+    expect(t3.threads.size).toBe(1);
+    for (const member of await loadTasks(db(), id))
+      expect(member).toMatchObject({ state: 'working', threadId, attempt: 1, launch: null });
+    expect(await db().select().from(t3Watches)).toMatchObject([
+      { threadId, delegationTaskId: taskId, state: 'watching' },
+    ]);
+    t3.finish(threadId, 'Item 1: Renamed.\nItem 2: Shortened.');
+    await pass();
+    expect((await loadTasks(db(), id)).map((row) => row.state)).toEqual(['done', 'done']);
+  });
+
+  it.each(['before sending', 'before saving the thread'])('recovers after a restart %s', async (when) => {
+    const id = await offerPair();
+    // Drop the continuation after saving the call, or after receiving the answer before committing the watch.
+    const commit = t.services.pipeline.commit.bind(t.services.pipeline);
+    const interrupted = vi
+      .spyOn(t.services.pipeline, 'commit')
+      .mockImplementation(async (command, input, options) => {
+        const name = typeof command === 'string' ? command : command.name;
+        if (name === 'delegation.launched' && when === 'before saving the thread') throw new Error('Restart');
+        const result = await commit(command, input, options);
+        if (name === 'delegation.launch_sent' && when === 'before sending') throw new Error('Restart');
+        return result;
+      });
+    await startReady(t.services, id, t.burrowId);
+    interrupted.mockRestore();
+    expect(t3.threads.size).toBe(when === 'before sending' ? 0 : 1);
+    const [lead] = await loadTasks(db(), id);
+    expect(lead?.launch?.requestId).toBeTruthy();
+    await pass();
+    expect(launches().at(-1)?.args.clientRequestId).toBe(lead?.launch?.requestId);
+    expect(t3.threads.size).toBe(1);
+    expect((await sourceOf(id)).threadId).toBe([...t3.threads.keys()][0]);
+  });
+
+  it('recovers and stops a thread whose launch reply was lost when the group was stopped', async () => {
+    const { id, threadId, taskId } = await lostLaunch();
+    await t.commit(IDS.mara, stopTaskByPerson, { delegationId: id, taskId });
+    await pass();
+    expect(t3.threads.size).toBe(1);
+    expect(
+      t3.calls.filter((call) => call.name === 't3_thread_interrupt').map((call) => call.args.threadId),
+    ).toEqual([threadId]);
+    for (const member of await loadTasks(db(), id))
+      expect(member).toMatchObject({ state: 'stopped', threadId, stopPending: false, launch: null });
+    expect(await db().select().from(t3Watches)).toHaveLength(0);
+  });
+
+  it('never sends an unanswered launch on a renewed sign-in', async () => {
+    const { id } = await lostLaunch();
+    const [lead] = await loadTasks(db(), id);
+    const version = lead?.launch?.credentialVersion as number;
+    await db()
+      .update(catalogConnections)
+      .set({ credentialVersion: version + 1 })
+      .where(eq(catalogConnections.id, connectionId));
+    try {
+      await pass();
+      await pass();
+      expect(launches()).toHaveLength(1);
+      const tasks = await loadTasks(db(), id);
+      expect(tasks.map((row) => row.state)).toEqual(['failed', 'failed']);
+      expect(tasks[0]?.answer).toContain('t3_thread_list');
+      expect(tasks.some((row) => row.dispatchId)).toBe(true);
+    } finally {
+      await db()
+        .update(catalogConnections)
+        .set({ credentialVersion: version })
+        .where(eq(catalogConnections.id, connectionId));
+    }
+  });
+
+  const reviewer = 'claudeAgent/claude-opus-5-5';
+
+  async function reviewedPair(legacy = false) {
+    const id = await offerPair(true);
+    if (legacy)
+      await db().update(delegations).set({ integrationMode: 'legacy' }).where(eq(delegations.id, id));
+    vi.spyOn(chooser, 'softwareFor').mockResolvedValueOnce(
+      SoftwareSetupSaved.parse({
+        kinds: {
+          backend: {
+            reviewers: [{ provider: 'claudeAgent', model: 'claude-opus-5-5', effort: null }],
+            mustAgree: true,
+          },
+        },
+        updatedAt: null,
+      }),
+    );
+    expect(await startReady(t.services, id, t.burrowId)).toBe(1);
+    expect(String(launches()[0]?.args.message)).toContain(reviewer);
+    const rows = await loadTasks(db(), id);
+    expect(rows.map((t) => t.requiredReviews)).toEqual([[reviewer], [reviewer], null]);
+    return { id, source: await sourceOf(id) };
+  }
+
+  it('keeps the backend approval on the whole group and refuses to combine unreviewed work', async () => {
+    const { id, source } = await reviewedPair();
+    t3.linkPullRequest(source.threadId, 'https://github.com/acme/settings/pull/12');
+    t3.finish(source.threadId, 'Item 1: Renamed.\nItem 2: Updated.\nChecks: passing');
+    await pass();
+    for (const row of (await loadTasks(db(), id)).filter((t) => t.kind === 'task')) {
+      expect(row).toMatchObject({ state: 'failed', mergeState: null });
+      expect(row.note).toContain('approvals');
+    }
+    expect(launches()).toHaveLength(1);
+    expect(sends()).toHaveLength(0);
+  });
+
+  it.each([false, true])(
+    'asks a legacy thread to merge only its approved head (changed: %s)',
+    async (changed) => {
+      const { id, source } = await reviewedPair(true);
+      const github = fakeOf(t);
+      const repo = `legacy/${id}`;
+      await github.addRepo({ fullName: repo });
+      const number = await github.simulateOpenPullRequest({
+        repo,
+        head: source.branch,
+        title: source.title,
+        login: 'john',
+      });
+      const { headSha } = await github.getPullRequest(repo, number);
+      const proof = { revision: changed ? 'f'.repeat(40) : headSha, verdicts: { [reviewer]: 'pass' } };
+      t3.linkPullRequest(source.threadId, `https://github.com/${repo}/pull/${number}`);
+      t3.finish(
+        source.threadId,
+        `Item 1: Renamed.\nItem 2: Updated.\nWhombat reviews: ${JSON.stringify(proof)}\nChecks: passing`,
+      );
+      await pass();
+      if (changed) {
+        expect(sends()).toHaveLength(0);
+        expect(await sourceOf(id)).toMatchObject({ mergeState: 'not_merged' });
+      } else {
+        expect(String(sends()[0]?.args.message)).toContain(`--match-head-commit ${headSha}`);
+      }
+    },
+  );
 
   it('hands every compatible task to one thread with subagents allowed, and reads each item’s line', async () => {
     const id = newId('delegation');

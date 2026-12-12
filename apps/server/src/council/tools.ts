@@ -19,10 +19,10 @@ import { projectOfChatThread } from '../projects/context';
 import { projectCouncilFor } from '../projects/councils';
 import { loadPrincipalRow } from '../read/principals';
 import { turnRuntime } from '../runtime/turn-runtime';
+import { capabilities } from '../software/capabilities';
 import { softwareFor } from '../software/choose';
 import { PERSONS_TURN } from '../t3code/brief';
 import { personWordsFor } from '../t3code/follow';
-import { callT3 } from '../things/kinds/business/t3code';
 import { ownTurn } from '../vault/self-serve';
 import { listOf } from './card';
 import { finishCouncil, loadCouncil, noteCouncil, startCouncil } from './commands';
@@ -136,7 +136,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     return refuse('busy', 'A council is already at work in this thread: finish or stop it first.');
   let providers: ReturnType<typeof providersOf>;
   try {
-    providers = providersOf(await callT3(services, connection, 'orchestrator_capabilities', {}));
+    providers = providersOf(await capabilities(services, connection, undefined, true));
   } catch {
     return refuse('unavailable', 'T3 Code can’t be reached now, so the council can’t start.');
   }
