@@ -25,6 +25,8 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { useWebI18n } from '../../i18n/provider';
 import ds from '../homeBox/HomeDiscovery.module.css';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
+import home from './HomePeoplePage.module.css';
+import s from './HomeQuestion.module.css';
 
 function Picker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
   const { tag } = useWebI18n();
@@ -55,9 +57,11 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
   return (
     <div className={ds.stack} data-home-question="">
       {form.title ? <strong>{form.title}</strong> : null}
-      {form.pickers.map((p) => (
-        <Picker key={p.label} picker={p} disabled={form.busy} />
-      ))}
+      <div className={s.pickers}>
+        {form.pickers.map((p) => (
+          <Picker key={p.label} picker={p} disabled={form.busy} />
+        ))}
+      </div>
       {form.scope ? <div className={ds.muted}>{form.scope}</div> : null}
       {form.toggle ? (
         <label className={ds.fieldInline}>
@@ -87,7 +91,7 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
       {form.preview ? (
         <div className={ds.field}>
           <strong>{form.previewTitle}</strong>
-          <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{form.preview}</div>
+          <div className={s.preview}>{form.preview}</div>
         </div>
       ) : null}
       <p className={ds.muted}>{w.privacy}</p>
@@ -97,11 +101,23 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
           {form.error}
         </div>
       ) : null}
-      <div className={ds.rowActions}>
-        <Button size="sm" variant="secondary" disabled={form.busy} onClick={close}>
+      <div className={home.dialogActions}>
+        <Button
+          size="lg"
+          className={home.dialogButton}
+          variant="secondary"
+          disabled={form.busy}
+          onClick={close}
+        >
           {w.cancel}
         </Button>
-        <Button size="sm" variant="primary" disabled={!form.canSend} onClick={() => void form.send()}>
+        <Button
+          size="lg"
+          className={home.dialogButton}
+          variant="primary"
+          disabled={!form.canSend}
+          onClick={() => void form.send()}
+        >
           {form.busy ? w.loading : w.send}
         </Button>
       </div>
@@ -319,12 +335,18 @@ function Review({ offer, close }: { offer: HomeOffer; close: () => void }) {
         ) : (
           <div role="status">{w.checking}</div>
         )}
-        <div className={ds.rowActions}>
-          <Button size="sm" variant="secondary" disabled={busy} onClick={close}>
+        <div className={home.dialogActions}>
+          <Button size="lg" className={home.dialogButton} variant="secondary" disabled={busy} onClick={close}>
             {result ? w.close : w.dismiss}
           </Button>
           {review && !result ? (
-            <Button size="sm" variant="primary" disabled={busy} onClick={() => void confirm()}>
+            <Button
+              size="lg"
+              className={home.dialogButton}
+              variant="primary"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
               {busy ? w.loading : review.confirmLabel}
             </Button>
           ) : null}

@@ -37,10 +37,19 @@ export function homeMayAsk(role: HomeRole | null | undefined) {
 
 /** Refuse common pasted secrets and identifiers. The preview always includes the person's own words in full. */
 export function safeHomeQuestion(text: string): boolean {
-  const s = text.normalize('NFKC').trim();
+  const original = text.normalize('NFKC').trim();
+  // Screen a copy. Short appliance faults and clock ranges can look like codes or network addresses.
+  const s = original
+    .replace(/\b(?:error code|fout ?code|storingscode) +(?=[a-z]?\d{1,3}\b)/gi, ' ')
+    .replace(/(?:^|\s)(?:on\/off|aan\/uit)(?=$|\s|[.,?!](?:$|\s))/gi, ' ')
+    .replace(/(?:^|\s)(?:[01]?\d|2[0-3]):[0-5]\d[-–](?:[01]?\d|2[0-3]):[0-5]\d(?=$|\s|[.,?!](?:$|\s))/g, ' ')
+    .replace(
+      /(?:^|\s)[A-Z]?[a-z]{12,}(?:systeem|installatie|verwarming|verbruik|temperatuur|voorziening)(?=$|\s|[.,?!](?:$|\s))/g,
+      ' ',
+    );
   return (
-    s.length > 0 &&
-    s.length <= 400 &&
+    original.length > 0 &&
+    original.length <= 400 &&
     !/[\p{C}@#=/\\<>_`{}[\]$]/u.test(s) &&
     !/\b(?:password|passwd|passphrase|passcode|secret|token|key|api[ -]?key|sk-|pat-|bearer|authorization|cookie|pin|ssid|mac|serial|wachtwoord|sleutel|geheim|pincode|serienummer|code)\b/iu.test(
       s,

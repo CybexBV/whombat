@@ -1,0 +1,19 @@
+.pickers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+}
+
+.pickers > label,
+.pickers select {
+  min-width: 0;
+}
+
+.preview {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--sf2);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

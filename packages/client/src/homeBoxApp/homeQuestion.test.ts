@@ -230,9 +230,22 @@ describe('one Home question', () => {
       'me@example.com',
       'sk-123456789',
       '10.100.0.1',
+      '01:18:00-23:00:34',
+      'error code 123456',
+      'error code E41 and pin 5221',
+      'KXQ7-MTR4-BH29-VWNA-C3PD-YEFG-8JQT',
+      'k2yYEuahsBbseB3Q799Y2YKS',
+      'qqqqqqqqqqqqqqqqqqqqqqqqqqq',
     ])
       expect(safeHomeQuestion(text), text).toBe(false);
-    expect(safeHomeQuestion('Doe het licht om 19:30 aan.')).toBe(true);
+    for (const text of [
+      'Doe het licht om 19:30 aan.',
+      'What does error code E41 mean?',
+      'It shows error code 12.',
+      'Why is it switching on/off from 18:00-23:00?',
+      'Het energiemanagementsysteem geeft foutcode E41. Kan het aan/uit?',
+    ])
+      expect(safeHomeQuestion(text), text).toBe(true);
     for (const bad of [
       { ...control, device: 'other' },
       { ...control, value: 'switch' },

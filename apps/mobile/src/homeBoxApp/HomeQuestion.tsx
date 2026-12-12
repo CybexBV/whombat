@@ -43,9 +43,11 @@ import { useHomeChats } from './questionHost';
 /** Hold only the selected Home while reading it from private Chat. Do not change the phone's last box. */
 function WithHome({
   entry,
+  loading,
   children,
 }: {
   entry: HomeBoxEntry;
+  loading?: ReactNode;
   children: (connection: HomeConnection) => ReactNode;
 }) {
   const { rawLocale } = useI18n();
@@ -61,7 +63,9 @@ function WithHome({
     set(held.connection);
     return () => held.release();
   }, [device, box]);
-  return connection?.box === box ? children(connection) : <Text>{homeQuestionWords(rawLocale).loading}</Text>;
+  return connection?.box === box
+    ? children(connection)
+    : (loading ?? <Text>{homeQuestionWords(rawLocale).loading}</Text>);
 }
 
 function Picker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
@@ -139,9 +143,19 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
     </>
   );
 }
-function Panel({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+function Panel({
+  title,
+  children,
+  close,
+  busy,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  busy?: boolean;
+}) {
   return (
-    <Sheet visible onClose={close} label={title} title={title}>
+    <Sheet visible dismissible={!busy} onClose={close} label={title} title={title}>
       <SheetScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 24 }}
@@ -265,18 +279,18 @@ export function HomeSuggestion({ thread, session }: { thread: HomeThread; sessio
       dismissHomeOffer(taken);
       close(true);
     };
-    return (
+    const pending = (
       <Panel title={w.review} close={dismiss}>
-        {entry ? (
-          <WithHome entry={entry}>
-            {(connection) => (
-              <Review connection={connection} offer={taken} session={session} close={dismiss} />
-            )}
-          </WithHome>
-        ) : (
-          <Text>{w.changed}</Text>
-        )}
+        <Text>{entry ? w.loading : w.changed}</Text>
+        <Button label={w.dismiss} variant="secondary" onPress={dismiss} />
       </Panel>
+    );
+    return entry ? (
+      <WithHome entry={entry} loading={pending}>
+        {(connection) => <Review connection={connection} offer={taken} session={session} close={dismiss} />}
+      </WithHome>
+    ) : (
+      pending
     );
   }
   if (!offer) {
@@ -312,7 +326,7 @@ function Review({
   const { rawLocale } = useI18n();
   const { review, w, result, busy, confirm } = useHomeReview(offer, session, connection, rawLocale);
   return (
-    <>
+    <Panel title={w.review} busy={busy} close={close}>
       {result ? (
         <Text accessibilityLiveRegion="polite">{result}</Text>
       ) : review ? (
@@ -335,6 +349,6 @@ function Review({
         <Text>{w.checking}</Text>
       )}
       <Button label={result ? w.close : w.dismiss} variant="secondary" disabled={busy} onPress={close} />
-    </>
+    </Panel>
   );
 }
