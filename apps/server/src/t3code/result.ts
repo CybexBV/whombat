@@ -20,6 +20,7 @@ import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
+import { withoutReviewEvidence } from '../software/review-evidence';
 import { stripPlanWait } from './brief';
 import { progressOf } from './progress';
 
@@ -37,7 +38,7 @@ export const NO_REPORT_WORDS = {
 
 /** The report as a result message keeps it: its start, up to `JOB_REPORT_MAX`, without the plan-wait marker. */
 export function reportOf(answer: string | null): { text: string | null; cut: boolean } {
-  const said = stripPlanWait(answer)?.trim();
+  const said = stripPlanWait(withoutReviewEvidence(answer))?.trim();
   if (!said) return { text: null, cut: false };
   if (said.length <= JOB_REPORT_MAX) return { text: said, cut: false };
   return { text: said.slice(0, JOB_REPORT_MAX).trimEnd(), cut: true };

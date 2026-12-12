@@ -310,6 +310,12 @@ async function dispatchCodePrompt(
   await briefAgent(ctx, {
     messageId: posted.id,
     agentId: conversation.dmAgentId,
+    prompt: {
+      projectId: input.project.id,
+      connectionId: connection.id,
+      merge: input.merge,
+      goOn: input.goOn,
+    },
     brief: promptBrief({
       person: ctx.actor.shortName,
       title: input.title,

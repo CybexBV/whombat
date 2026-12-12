@@ -11,15 +11,21 @@ import { z } from 'zod';
 import { MERGE_WORDS, mergeHistory, mergeReadiness } from '../automations/merge';
 import { mergeTarget, recordMerge } from '../commands/prs';
 import { defineCommand } from '../commit/types';
-import type { Db } from '../db/client';
 import { type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { postMessage } from '../domain/messages';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
+import { githubScope } from '../managed/providers/github-adapter';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import { reviewsPassed } from '../software/review-evidence';
+import { inspectJobPull } from './finish-github';
 import { publishHandoffs } from './handoffs';
 import { progressOf } from './progress';
+import { sameProgress } from './pull-requests';
 
 /** How long after the job ended its pull request's checks may take before it is left for the person. */
 export const PROMPT_MERGE_WAIT_MINUTES = 180;
@@ -49,14 +55,26 @@ const UNFINISHED = new Set(['interrupted', 'failed', 'cancelled', 'rolled_back']
  * What to do for one job that wants its work merged, from the watch and Whombat's copy of GitHub. Pure but for the
  * reads; the merge itself is the caller's.
  */
-export async function promptMergeStep(db: Db, watch: T3WatchRow, now: Date): Promise<PromptMergeOutcome> {
+export async function promptMergeStep(
+  services: Services,
+  watch: T3WatchRow,
+  now: Date,
+): Promise<PromptMergeOutcome> {
+  const { db } = services;
   const ended = watch.runEndedAt;
   // A finish line's later news (`finish`) comes after the end, so it counts as the end too.
   const told = watch.told?.event;
-  if (watch.state !== 'idle' || (told !== 'finished' && told !== 'finish') || !ended) return { kind: 'wait' };
+  if (
+    watch.state !== 'idle' ||
+    (told !== 'finished' && told !== 'finish' && !watch.seenKey?.startsWith('done:')) ||
+    !ended
+  )
+    return { kind: 'wait' };
   // A job stopped with a plan waiting for the person's go-ahead hasn't built anything yet: keep merge wanted.
-  if (watch.goAheadSince || watch.told?.plan) return { kind: 'wait' };
+  if (watch.goAheadSince || (watch.told?.plan && Date.parse(watch.told.at) >= watch.armedAt.getTime()))
+    return { kind: 'wait' };
   if (watch.status && UNFINISHED.has(watch.status)) return { kind: 'left', text: null };
+  if (watch.status !== 'completed' && watch.status !== 'idle') return { kind: 'wait' };
   const pr = progressOf(watch.progress).pullRequest;
   const late = now.getTime() > ended.getTime() + PROMPT_MERGE_GRACE_MS;
   if (!pr) {
@@ -66,15 +84,60 @@ export async function promptMergeStep(db: Db, watch: T3WatchRow, now: Date): Pro
     if (watch.finishLine === 'landed' || watch.finishLine === 'beta') return { kind: 'left', text: null };
     return { kind: 'left', text: PROMPT_MERGE_WORDS.nothing };
   }
-  const target = await mergeTarget(db, watch.burrowId, pr.number, pr.repo);
-  if (!target && !late) return { kind: 'wait' };
-  const history = target
-    ? await mergeHistory(db, target.repo.id, target.row.baseBranch, target.row.id)
-    : { expected: [], quiet: false };
+  const left = (text: string): PromptMergeOutcome => ({ kind: 'left', text });
+  const locale = await burrowLocale(services);
+  const reason = (key: 'unconfirmed' | 'repo' | 'target' | 'draft' | 'reviews') =>
+    left(tServer(locale, `chat.merge.${key}`, { n: String(pr.number) }));
+  const waiting: PromptMergeOutcome =
+    now.getTime() > ended.getTime() + PROMPT_MERGE_WAIT_MINUTES * 60_000
+      ? reason('unconfirmed')
+      : { kind: 'wait' };
+  const adapter = services.github.adapter;
+  if (!adapter || !watch.repo) return waiting;
+  if (watch.repo.toLowerCase() !== pr.repo.toLowerCase()) return reason('repo');
+  const repo = watch.repo;
+  const target = await mergeTarget(db, watch.burrowId, pr.number, repo);
+  if (!target) return late ? left(MERGE_WORDS.unknown(pr.number, pr.repo)) : waiting;
+  if (target.repo.source === 'local' || target.row.localOnly)
+    return left(MERGE_WORDS.failed(pr.number, 'it isn’t on GitHub.'));
+  const history = await mergeHistory(db, target.repo.id, target.row.baseBranch, target.row.id);
+  const latest = await githubScope
+    .run({ burrowId: watch.burrowId }, async () => {
+      const live = await inspectJobPull(adapter, watch, progressOf(watch.progress));
+      if (live.state !== 'pr_ready' && live.state !== 'pr_open') return live;
+      const reviews = await adapter.reviews(repo, pr.number, []);
+      if (!reviews.modified) return { state: 'unverified' } as const;
+      const byAuthor = new Map<string, string>();
+      for (const review of reviews.data)
+        if (['approved', 'changes_requested'].includes(review.state))
+          byAuthor.set(review.author?.toLowerCase() ?? String(review.id), review.state);
+      return [...byAuthor.values()].includes('changes_requested')
+        ? ({ state: 'changes_requested' } as const)
+        : live;
+    })
+    .catch(() => null);
+  if (!latest || latest.state === 'unverified' || latest.state === 'pr_waiting') return waiting;
+  if (latest.state === 'changes_requested') return left(MERGE_WORDS.changesRequested(pr.number));
+  if (latest.state === 'wrong_target') return reason('target');
+  if (latest.state === 'changed') return left(MERGE_WORDS.changed(pr.number));
+  if (!('pr' in latest)) return waiting;
+  if (latest.state === 'landed') return { kind: 'merged', text: null };
+  if (latest.state === 'pr_closed') return left(MERGE_WORDS.closed(pr.number));
+  if (latest.state === 'pr_draft') return reason('draft');
+  if (latest.state === 'pr_failed') return left(MERGE_WORDS.checksFailed(pr.number));
+  if (
+    latest.pr.headSha !== target.row.headSha ||
+    latest.pr.baseRef !== target.row.baseBranch ||
+    target.row.state !== 'open'
+  )
+    return waiting;
+  if (latest.state === 'pr_open' && (latest.checks.length || !history.quiet)) return waiting;
+  if (watch.reviews && !reviewsPassed(watch.reviews.required, watch.reviews.proof, latest.pr.headSha))
+    return reason('reviews');
   const ready = mergeReadiness({
     number: pr.number,
     repo: pr.repo,
-    target,
+    target: { ...target, pr: { ...target.pr, checks: latest.checks } },
     review: null,
     waitingSince: ended,
     waitMinutes: PROMPT_MERGE_WAIT_MINUTES,
@@ -94,9 +157,6 @@ export async function promptMergeStep(db: Db, watch: T3WatchRow, now: Date): Pro
     case 'fail':
       return { kind: 'left', text: ready.error };
     case 'merge': {
-      if (!target) return { kind: 'wait' };
-      if (target.repo.source === 'local' || target.row.localOnly)
-        return { kind: 'left', text: MERGE_WORDS.failed(pr.number, 'it isn’t on GitHub.') };
       const headSha = target.row.headSha;
       return {
         kind: 'merge',
@@ -144,13 +204,32 @@ export async function mergePromptJobs(services: Services): Promise<void> {
         eq(t3Watches.state, 'idle'),
         isNull(t3Watches.goAheadSince),
         sql`${t3Watches.merge}->>'state' = 'wanted'`,
+        sql`coalesce(${t3Watches.merge}->>'nextCheck','') <= ${services.clock().toISOString()}`,
       ),
     )
-    .orderBy(t3Watches.runEndedAt)
+    .orderBy(sql`${t3Watches.merge}->>'nextCheck' asc nulls first`, t3Watches.runEndedAt, t3Watches.threadId)
     .limit(PER_PASS);
   for (const watch of rows) {
     try {
-      await mergeOne(services, watch);
+      // Scheduling is watcher bookkeeping. Claim just this pass, with a bounded delay if a check fails or we restart.
+      const now = services.clock();
+      const elapsed = now.getTime() - (watch.runEndedAt ?? now).getTime();
+      const nextCheck = new Date(
+        now.getTime() + Math.min(120000, Math.max(10000, elapsed / 10)),
+      ).toISOString();
+      const claimed = await dbWrite(db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ merge: { state: 'wanted', nextCheck } })
+          .where(
+            and(
+              currentJob(watch),
+              sql`coalesce(${t3Watches.merge}->>'nextCheck','') <= ${now.toISOString()}`,
+            ),
+          )
+          .returning({ id: t3Watches.threadId }),
+      );
+      if (claimed.length) await mergeOne(services, watch);
     } catch (err) {
       services.log.warn(
         { err: err instanceof Error ? err.message : String(err), threadId: watch.threadId },
@@ -160,10 +239,26 @@ export async function mergePromptJobs(services: Services): Promise<void> {
   }
 }
 
+const currentJob = (watch: T3WatchRow) =>
+  and(
+    eq(t3Watches.connectionId, watch.connectionId),
+    eq(t3Watches.threadId, watch.threadId),
+    eq(t3Watches.armedAt, watch.armedAt),
+    sql`${t3Watches.status} is not distinct from ${watch.status}::text`,
+    sameProgress(watch.progress),
+    eq(t3Watches.state, 'idle'),
+    isNull(t3Watches.goAheadSince),
+    sql`${t3Watches.merge}->>'state' = 'wanted'`,
+  );
+
 async function mergeOne(services: Services, watch: T3WatchRow): Promise<void> {
-  const step = await promptMergeStep(services.db, watch, services.clock());
+  const step = await promptMergeStep(services, watch, services.clock());
   if (step.kind === 'wait') return;
-  const key = { connectionId: watch.connectionId, threadId: watch.threadId };
+  const key = {
+    connectionId: watch.connectionId,
+    threadId: watch.threadId,
+    armedAt: watch.armedAt.toISOString(),
+  };
   const opts = { burrowId: watch.burrowId, actorId: watch.agentId };
   if (step.kind !== 'merge') {
     await services.pipeline.commit(promptMerged, { ...key, outcome: step.kind, text: step.text }, opts);
@@ -171,6 +266,11 @@ async function mergeOne(services: Services, watch: T3WatchRow): Promise<void> {
     return;
   }
   const agent = await loadPrincipalRow(services.db, watch.agentId);
+  const [current] = await services.db
+    .select({ id: t3Watches.threadId })
+    .from(t3Watches)
+    .where(currentJob(watch));
+  if (!current) return;
   const { method, res } = await mergeOnGitHub(services, watch, step, agent?.name ?? 'Whombat');
   const done =
     res.outcome === 'merged' || res.outcome === 'here'
@@ -199,6 +299,7 @@ export const promptMerged = defineCommand({
   schema: z.object({
     connectionId: z.string().min(1).max(64),
     threadId: z.string().min(1).max(300),
+    armedAt: z.string(),
     outcome: z.enum(['merged', 'left']),
     text: z.string().min(1).max(1000).nullable(),
     record: z.object({ method: z.enum(['merge', 'squash']), sha: z.string().max(100).nullable() }).optional(),
@@ -216,7 +317,12 @@ export const promptMerged = defineCommand({
         ),
       )
       .for('update');
-    if (watch?.merge?.state !== 'wanted') return { posted: null };
+    if (
+      watch?.merge?.state !== 'wanted' ||
+      watch.state !== 'idle' ||
+      watch.armedAt.toISOString() !== input.armedAt
+    )
+      return { posted: null };
     await tx
       .update(t3Watches)
       .set({ merge: { state: input.outcome, at: ctx.at } })

@@ -27,7 +27,7 @@ export type T3ThreadEvent = z.infer<typeof T3ThreadEvent>;
 
 /**
  * How far a job handed to T3 Code goes (Whombat docs/decisions/factory.md): `pr` a pull request ready for review,
- * `landed` on the repository's main branch, `beta` landed and released to Beta. The agent chooses it per job; the
+ * `landed` on the repository's default branch, `beta` landed and released to Beta. The agent chooses it per job; the
  * thread is told in its brief, and Whombat checks the end itself.
  */
 export const T3FinishLine = z.enum(['pr', 'landed', 'beta']);
@@ -35,17 +35,27 @@ export type T3FinishLine = z.infer<typeof T3FinishLine>;
 
 /**
  * Where a job with a finish line stands, as Whombat checked it itself (never on the thread's word alone):
- * - `pr_ready`: its pull request is open on GitHub (the `pr` line's end).
- * - `not_landed`: the run ended and nothing of it is on the main branch.
- * - `landed`: the merge is on the main branch (`commit`): the `landed` line's end, a `beta` line's step.
- * - `release_waits`: landed and released; this Whombat takes it when its update window opens (`until`).
+ * - `pr_open`: open without any passing checks. Draft, closed, pending and failed are separate states.
+ * - `pr_ready`: open for review with passing checks on its current head (the `pr` line's end).
+ * - `wrong_target`, `changed`, `unverified`: a different target, changed work or missing evidence.
+ * - `not_landed`: Whombat found no matching merge or pull request.
+ * - `landed`: the merge is on the default branch (`commit`), the `landed` line's end and a `beta` line's step.
+ * - `release_waits`: landed and an update is waiting for the update window (`until`).
  * - `in_beta`: this Whombat runs a build that contains the merge: the `beta` line's end.
  * - `landed_only`: landed, but this Whombat can't show it runs it (a change only to the system image, the hosts
  *   service or the hosted web parts, another repository, or a Whombat that follows Production).
- * - `release_late`: landed, and this Whombat still doesn't run it hours later with no update waiting.
+ * - `release_late`: landed, but hours later this Whombat still hasn't confirmed the running build.
  */
 export const T3FinishState = z.enum([
+  'pr_open',
+  'pr_draft',
+  'pr_closed',
+  'pr_waiting',
+  'pr_failed',
   'pr_ready',
+  'wrong_target',
+  'changed',
+  'unverified',
   'not_landed',
   'landed',
   'release_waits',
@@ -59,7 +69,7 @@ export type T3FinishState = z.infer<typeof T3FinishState>;
 export const T3FinishUpdate = z.object({
   line: T3FinishLine,
   state: T3FinishState,
-  /** The merge on the main branch (a full commit id), once Whombat found it. */
+  /** The merge on the default branch (a full commit id), once Whombat found it. */
   commit: z.string().min(7).max(64).nullable(),
   /** `release_waits`: when this Whombat's update window lets it take the release. */
   until: Timestamp.nullable(),

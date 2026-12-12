@@ -4,6 +4,7 @@ import type { DelegationVerification } from '@whombat/core';
 import type { DelegationRow, DelegationTaskRow } from '../db/schema/delegations';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
+import { reviewEvidence, reviewsPassed } from '../software/review-evidence';
 import { loadTasks } from './commands';
 import {
   ciGate,
@@ -100,6 +101,17 @@ export async function verifyFinal(
       const heads = await Promise.all(
         sourcePrs.map(async (source) => (await adapter.getPullRequest(repo, source.number)).headSha),
       );
+      for (const task of sources) {
+        if (!task.requiredReviews?.length) continue;
+        const source = githubPr(task.pr);
+        const head = heads[sourcePrs.findIndex((p) => p.number === source?.number)];
+        if (!head || !reviewsPassed(task.requiredReviews, reviewEvidence(task.answer), head))
+          return {
+            ok: false,
+            reason: 'stale',
+            message: 'A task needs another review before this change can be merged.',
+          };
+      }
       const parent = await adapter.commitParent(repo, proof.revision).catch(() => null);
       const peers = [...heads, ...(parent && parent !== proof.base ? [parent] : [])];
       const checked = candidate
@@ -117,10 +129,10 @@ export async function verifyFinal(
           });
       if (!checked.ok) return checked;
       // Source branches may have changed outside this card while the integration thread was running.
-      for (const source of sourcePrs) {
+      for (const [index, source] of sourcePrs.entries()) {
         const head = (await adapter.getPullRequest(repo, source.number)).headSha;
         const status = await adapter.compareStatus(repo, head, proof.revision);
-        if (status !== 'ahead' && status !== 'identical')
+        if (head !== heads[index] || (status !== 'ahead' && status !== 'identical'))
           return {
             ok: false,
             reason: 'stale',

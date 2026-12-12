@@ -7,6 +7,7 @@
 import type { HandoffStep, T3FinishLine, T3FinishState, T3ThreadUpdate } from '@whombat/core';
 import { getTableColumns, sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
+import type { ReviewEvidence } from '../../software/review-evidence';
 import { ts } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';
@@ -18,6 +19,8 @@ import { burrows } from './tenancy';
 /** Where a prompt's merge stands (`t3_watches.merge`). */
 export interface T3WatchMerge {
   state: 'wanted' | 'merged' | 'left';
+  /** A waiting job gives other jobs a turn until this time. */
+  nextCheck?: string;
   /** When it was merged or left. */
   at?: string;
 }
@@ -28,7 +31,9 @@ export interface T3WatchMerge {
  */
 export interface T3WatchFinish {
   state: T3FinishState;
-  /** The merge on the repository's main branch (a full commit id), once found. */
+  /** Only a merge verified against this repository's default branch can be reused for a later Beta check. */
+  verifiedRepo?: string;
+  /** The merge on the repository's default branch (a full commit id), once found. */
   commit?: string;
   /** When it was found to land. */
   landedAt?: string;
@@ -138,6 +143,8 @@ export const t3Watches = pgTable(
      * updates it in place while it is still the thread's latest word or the person's answers on it started the run.
      */
     resultMessageId: text('result_message_id'),
+    /** Required reviewers for this job and the lead's last report on the commit they reviewed. */
+    reviews: jsonb('reviews').$type<{ required: string[]; proof?: ReviewEvidence | null }>(),
     /**
      * A prompt's “Merge into main when it’s done” (prompts.md): Whombat merges the job's pull request once the thread
      * is done and its checks pass (`t3code/merge.ts`). `wanted` until then; `merged` or `left` (for the person, and

@@ -36,11 +36,12 @@ function fake() {
 }
 
 /** A pull request on GitHub with one check, and Whombat's copy of it. */
-async function openPr(branch: string, check: 'success' | 'failure'): Promise<number> {
+async function openPr(branch: string, check: 'success' | 'failure', base = 'main'): Promise<number> {
   await w.fakePush(REPO, branch);
   const number = await fake().simulateOpenPullRequest({
     repo: REPO,
     head: branch,
+    base,
     title: `Do ${branch}`,
     login: 'mara',
   });
@@ -62,6 +63,7 @@ async function endedJob(
     connectionId: CONNECTION,
     threadId,
     title: 'Dusty - Find what’s broken',
+    repo: REPO,
     conversationId: IDS.dmDusty,
     threadRootId: null,
     agentId: IDS.dusty,
@@ -175,5 +177,68 @@ describe('a prompt’s work merged when it’s done', () => {
     expect(await mergeOf('mcp:thread-landed')).toMatchObject({ state: 'left' });
     expect(await mergeOf('mcp:thread-beta')).toMatchObject({ state: 'left' });
     expect(await said(PROMPT_MERGE_WORDS.nothing)).toHaveLength(before);
+  });
+});
+
+describe('prompt merge safety', () => {
+  it('refuses another base and a mismatched repository', async () => {
+    const wrong = await openPr('prompt/other-base', 'success', 'staging');
+    await endedJob('other-base', wrong);
+    const foreign = await openPr('prompt/other-repo', 'success');
+    await endedJob('other-repo', foreign);
+    await w.services.db
+      .update(t3Watches)
+      .set({ repo: 'example/other' })
+      .where(eq(t3Watches.threadId, 'other-repo'));
+    await mergePromptJobs(w.services);
+    for (const id of ['other-base', 'other-repo']) expect(await mergeOf(id)).toMatchObject({ state: 'left' });
+    expect(fake().merges.some((m) => [wrong, foreign].includes(m.number))).toBe(false);
+  });
+
+  it('checks GitHub again when a green check has failed since the last sync', async () => {
+    const number = await openPr('prompt/stale', 'success');
+    await endedJob('stale', number);
+    const sha = (await fake().getPullRequest(REPO, number)).headSha;
+    await fake().simulateCheckRun({ repo: REPO, sha, name: 'late', conclusion: 'failure' });
+    await mergePromptJobs(w.services);
+    expect(await mergeOf('stale')).toMatchObject({ state: 'left' });
+    expect(fake().merges.some((m) => m.number === number)).toBe(false);
+  });
+
+  it('requires every named reviewer on this exact revision, even for an end seen directly', async () => {
+    for (const variant of ['missing', 'other', 'pass']) {
+      const id = 'review-' + variant;
+      const number = await openPr('prompt/' + id, 'success');
+      await endedJob(id, number);
+      const sha = (await fake().getPullRequest(REPO, number)).headSha;
+      await w.services.db
+        .update(t3Watches)
+        .set({
+          seenKey: 'done:abc',
+          told: null,
+          reviews: {
+            required: ['codex/one'],
+            proof:
+              variant === 'missing'
+                ? null
+                : { revision: variant === 'pass' ? sha : 'e'.repeat(40), verdicts: { 'codex/one': 'pass' } },
+          },
+        })
+        .where(eq(t3Watches.threadId, id));
+      await mergePromptJobs(w.services);
+      expect(await mergeOf(id)).toMatchObject({ state: variant === 'pass' ? 'merged' : 'left' });
+      expect(fake().merges.some((m) => m.number === number)).toBe(variant === 'pass');
+    }
+  });
+
+  it('gives a newer job a turn while ten older jobs are waiting', async () => {
+    for (let i = 0; i < 10; i++) await endedJob('slow-' + i, null);
+    w.advance(1000);
+    const number = await openPr('prompt/new', 'success');
+    await endedJob('new', number);
+    await mergePromptJobs(w.services);
+    expect(await mergeOf('new')).toMatchObject({ state: 'wanted' });
+    await mergePromptJobs(w.services);
+    expect(await mergeOf('new')).toMatchObject({ state: 'merged' });
   });
 });

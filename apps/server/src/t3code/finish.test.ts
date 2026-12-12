@@ -170,8 +170,52 @@ describe('findBranchMerge', () => {
 });
 
 describe('decideFinish', () => {
-  it('handles the pr finish line: open -> pr_ready, merged -> landed, none -> not_landed until 24h stop', () => {
-    expect(decideFinish(baseInput({ line: 'pr', github: { pr: 'open', mergeCommit: null } }))).toMatchObject({
+  it.each([
+    'pr_open',
+    'pr_failed',
+    'pr_waiting',
+    'pr_draft',
+    'pr_closed',
+    'wrong_target',
+    'changed',
+    'unverified',
+  ] as const)('follows a %s pull request until its state changes or the watch expires', (pr) => {
+    const github = { pr, mergeCommit: null };
+    expect(decideFinish(baseInput({ line: 'pr', github }))).toMatchObject({
+      state: pr,
+      tell: true,
+      terminal: false,
+    });
+    expect(
+      decideFinish(
+        baseInput({
+          line: 'pr',
+          github,
+          prev: { state: pr, told: pr, checkedAt: T0.toISOString() },
+          now: after(NOT_LANDED_STOP_MS),
+        }),
+      ),
+    ).toMatchObject({ state: pr, tell: false, terminal: true });
+  });
+
+  it('keeps waiting for a ready pull request to land and requires a verified merge and Beta channel', () => {
+    expect(
+      decideFinish(baseInput({ line: 'landed', github: { pr: 'pr_ready', mergeCommit: null } })),
+    ).toMatchObject({ state: 'pr_ready', terminal: false });
+    expect(decideFinish(baseInput({ github: { pr: 'landed', mergeCommit: null } }))).toMatchObject({
+      state: 'unverified',
+    });
+    expect(
+      decideFinish(
+        baseInput({ github: { pr: 'landed', mergeCommit: MERGE }, buildSha: MERGE, channel: null }),
+      ),
+    ).toMatchObject({ state: 'landed', terminal: false });
+  });
+
+  it('handles the pr finish line: checked -> pr_ready, merged -> landed, none -> not_landed until 24h stop', () => {
+    expect(
+      decideFinish(baseInput({ line: 'pr', github: { pr: 'pr_ready', mergeCommit: null } })),
+    ).toMatchObject({
       state: 'pr_ready',
       commit: null,
       tell: true,
@@ -179,7 +223,7 @@ describe('decideFinish', () => {
     });
 
     expect(
-      decideFinish(baseInput({ line: 'pr', github: { pr: 'merged', mergeCommit: MERGE } })),
+      decideFinish(baseInput({ line: 'pr', github: { pr: 'landed', mergeCommit: MERGE } })),
     ).toMatchObject({
       state: 'landed',
       commit: MERGE,

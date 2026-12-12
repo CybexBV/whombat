@@ -39,7 +39,7 @@ import { loadGrants, shortName } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
 import { softwareHandover } from '../software/handover';
 import { takeFinishLine } from '../t3code/brief';
-import { followT3Call, t3CallArgs } from '../t3code/follow';
+import { followT3Call, type PromptPolicy, promptPolicy, t3CallArgs } from '../t3code/follow';
 import { goAheadRefusal } from '../t3code/go-ahead';
 import { launchRefused, prepareT3Call, retryableLaunchFailure } from '../t3code/launches';
 import { openQuestionRefusal } from '../t3code/open-question';
@@ -295,15 +295,31 @@ export const CONNECTION_TOOL_HANDLERS: {
     }
     let finishLine: T3FinishLine | undefined;
     let softwareNote: string | null = null;
+    let configure: Record<string, unknown> | undefined;
+    let requiredReviews: string[] | undefined;
+    let prompt: PromptPolicy = null;
     if (c.row.catalogId === 't3code') {
       const taken = takeFinishLine(tool.name, args);
       if (!taken.ok) return failed('invalid_arguments', taken.message);
-      finishLine = taken.finishLine;
+      prompt =
+        tool.name === 't3_thread_launch'
+          ? await promptPolicy(
+              services.db,
+              {
+                burrowId: ctx.burrowId,
+                agentId: ctx.agentId,
+                dispatch: ctx.dispatch,
+                connectionId: c.row.id,
+              },
+              args,
+            )
+          : null;
+      finishLine = prompt ? (prompt.merge ? 'pr' : undefined) : taken.finishLine;
       args = taken.args;
       // Software development: the job's kind of work picks who builds it, and the standing rules apply.
       const sw = await softwareHandover(
         services,
-        { burrowId: ctx.burrowId, connection: c.row, reportTurn: !!c.reportTurn },
+        { burrowId: ctx.burrowId, connection: c.row, reportTurn: !!c.reportTurn, prompt: !!prompt },
         tool.name,
         args,
         finishLine,
@@ -312,6 +328,8 @@ export const CONNECTION_TOOL_HANDLERS: {
       args = sw.args;
       finishLine = sw.finishLine;
       softwareNote = sw.note;
+      configure = sw.configure;
+      requiredReviews = sw.requiredReviews;
       // A person's turn that follows up on a report's fix that didn't land hands that fix over again.
       const followsUpFix =
         !c.reportTurn &&
@@ -331,6 +349,7 @@ export const CONNECTION_TOOL_HANDLERS: {
           dispatch: ctx.dispatch,
           reportTurn: c.reportTurn,
           followsUpFix,
+          prompt,
           connectionId: c.row.id,
           finishLine,
         },
@@ -395,6 +414,15 @@ export const CONNECTION_TOOL_HANDLERS: {
       const handed = await handWaitWhenQueued(services, ctx.dispatch, c.row, args, ctx.burrowId);
       if (handed) return { status: 'ok', content: handed, isError: false, truncated: false };
       args = slicedWaitArgs(ctx.dispatch, args);
+    }
+    // A follow-up changes the existing thread’s builder through the same approvals and connection limits as any other call.
+    if (configure) {
+      const changed = await CONNECTION_TOOL_HANDLERS.connection_call(ctx, {
+        ...input,
+        tool: 't3_thread_configure',
+        arguments: configure as typeof input.arguments,
+      });
+      if (changed.status !== 'ok' || changed.isError) return changed;
     }
     const callId = newCallId();
     const argsEnc = services.custody.seal(callArgsAad(callId), JSON.stringify(args));
@@ -524,6 +552,8 @@ export const CONNECTION_TOOL_HANDLERS: {
         tool: tool.name,
         args,
         ...(finishLine ? { finishLine } : {}),
+        prompt,
+        ...(requiredReviews?.length ? { requiredReviews } : {}),
         output: out,
       });
     const answer = {

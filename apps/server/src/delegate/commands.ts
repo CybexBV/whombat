@@ -55,9 +55,13 @@ import { cardNews, joinCard, placeCard } from '../domain/card-move';
 import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { postUnderCard } from '../domain/under-card';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
+import { reviewEvidence, reviewsPassed } from '../software/review-evidence';
+import { RENEWED_SIGNIN_REFUSAL } from '../t3code/launches';
 import {
   idleT3Watches,
   idleT3WatchInBurrow,
@@ -924,6 +928,11 @@ export const claimTasks = defineCommand({
           .set({
             state: 'working',
             groupId,
+            launch: null,
+            uploadHash: null,
+            uploadUntil: null,
+            requiredReviews: null,
+            ...(task.requiredReviews?.length ? { note: null } : {}),
             // The number its thread is told and reports on it by, whatever the card's order becomes.
             item: numbers.get(task.id) ?? null,
             attempt: task.attempt + 1,
@@ -985,13 +994,15 @@ export const claimTasks = defineCommand({
   },
 });
 
+const RequestId = z.string().min(1).max(120);
+
 export const taskLaunched = defineCommand({
   name: 'delegation.launched',
   schema: z.object({
     delegationId: Id,
     taskId: Id,
-    /** Tasks done in the same thread (DLG-42). */
-    withIds: z.array(Id).max(DELEGATION_TASKS_MAX).default([]),
+    groupId: Id,
+    requestId: RequestId,
     threadId: ThreadId,
     title: z.string().min(1).max(160),
     url: z.string().max(2000).nullable(),
@@ -1003,40 +1014,31 @@ export const taskLaunched = defineCommand({
     if (!d) throw notFound('Delegation');
     const tasks = await loadTasks(tx, d.id);
     const task = tasks.find((t) => t.id === input.taskId);
-    const members = task ? groupMembers(task, tasks) : [];
-    // Stopped while T3 Code was starting it: the new thread is stopped at once.
-    const cancelled =
-      d.stage !== 'working' ||
-      task?.state !== 'working' ||
-      members.some((t) => t.state !== 'working' || t.stopPending) ||
-      input.withIds.some((id) => !members.some((t) => t.id === id));
+    // A replay's late answer must neither rearm a finished watch nor replace a later attempt.
+    if (
+      !task ||
+      task.groupId !== input.groupId ||
+      task.threadId ||
+      task.launch?.requestId !== input.requestId
+    )
+      return { cancelled: false };
+    const members = groupMembers(task, tasks);
+    const cancelled = d.stage !== 'working' || members.some((t) => t.state !== 'working' || t.stopPending);
     await tx
       .update(delegationTasks)
       .set({
+        launch: null,
         threadId: input.threadId,
         url: input.url,
         worktree: input.worktree,
         ...(cancelled ? { stopPending: true } : {}),
       })
-      .where(and(eq(delegationTasks.id, input.taskId), eq(delegationTasks.delegationId, d.id)));
-    if (members.length > 1)
-      await tx
-        .update(delegationTasks)
-        .set({
-          threadId: input.threadId,
-          url: input.url,
-          worktree: input.worktree,
-          ...(cancelled ? { stopPending: true } : {}),
-        })
-        .where(
-          and(
-            inArray(
-              delegationTasks.id,
-              members.map((t) => t.id),
-            ),
-            eq(delegationTasks.delegationId, d.id),
-          ),
-        );
+      .where(
+        inArray(
+          delegationTasks.id,
+          members.map((t) => t.id),
+        ),
+      );
     if (cancelled) return { cancelled: true };
     const watch = {
       conversationId: d.conversationId,
@@ -1074,33 +1076,39 @@ export const taskLaunchFailed = defineCommand({
   schema: z.object({
     delegationId: Id,
     taskId: Id,
-    withIds: z.array(Id).max(DELEGATION_TASKS_MAX).default([]),
+    groupId: Id.nullable(),
+    requestId: RequestId.nullable(),
+    lost: z.boolean().default(false),
   }),
   async apply(tx, ctx, input): Promise<{ dispatchId: string | null }> {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent starts a delegation’s tasks.');
     const d = await loadDelegation(tx, ctx.burrow.id, input.delegationId);
     if (!d) throw notFound('Delegation');
-    // A cancelled launch that created no thread has nothing left to stop. Release its durable stop guard.
+    const tasks = await loadTasks(tx, d.id);
+    const lead = tasks.find((t) => t.id === input.taskId);
+    if (!lead || lead.groupId !== input.groupId || lead.threadId) return { dispatchId: null };
+    const members = groupMembers(lead, tasks);
+    // The old ten-minute sweep can see a group member with no call of its own. Only fail a group
+    // with an unanswered launch when that exact call was refused.
+    const pending = members.find((t) => t.launch);
+    if ((pending?.launch?.requestId ?? null) !== input.requestId) return { dispatchId: null };
+    const ids = members.map((t) => t.id);
+    // A cancelled launch that created no thread has nothing left to stop.
     await tx
       .update(delegationTasks)
-      .set({ stopPending: false, stopTries: 0, stopNextAt: null })
-      .where(
-        and(
-          inArray(delegationTasks.id, [input.taskId, ...input.withIds]),
-          eq(delegationTasks.delegationId, d.id),
-          isNull(delegationTasks.threadId),
-          eq(delegationTasks.stopPending, true),
-          inArray(delegationTasks.state, ['queued', 'stopped']),
-        ),
-      );
+      .set({ launch: null, stopPending: false, stopTries: 0, stopNextAt: null })
+      .where(and(inArray(delegationTasks.id, ids), isNull(delegationTasks.threadId)));
     const [task] = await tx
       .update(delegationTasks)
-      .set({ state: 'failed', endedAt: ctx.now })
+      .set({ state: 'failed', endedAt: ctx.now, answer: input.lost ? RENEWED_SIGNIN_REFUSAL : null })
       .where(
         and(
-          inArray(delegationTasks.id, [input.taskId, ...input.withIds]),
-          eq(delegationTasks.delegationId, d.id),
-          eq(delegationTasks.state, 'working'),
+          inArray(delegationTasks.id, ids),
+          // A queued retry must not run beside an unknown thread under a new sign-in.
+          input.lost
+            ? inArray(delegationTasks.state, ['working', 'queued'])
+            : eq(delegationTasks.state, 'working'),
+          isNull(delegationTasks.threadId),
         ),
       )
       .returning();
@@ -1175,7 +1183,16 @@ export const taskEnded = defineCommand({
         ? certified && input.merged === true
         : input.merged === true ||
           (input.merged === null && input.state === 'done' && saysMerged(answer) === true);
-    const red = !merge && input.state === 'done' && (input.checks === 'failing' || (final && !certified));
+    const missingReview =
+      !merge &&
+      !final &&
+      input.state === 'done' &&
+      !!working.requiredReviews?.length &&
+      !reviewsPassed(working.requiredReviews, reviewEvidence(answer));
+    const red =
+      !merge &&
+      input.state === 'done' &&
+      (input.checks === 'failing' || (final && !certified) || missingReview);
     const kept = rows.some((r) => r.mergeState === 'kept');
     const waits =
       !merge &&
@@ -1242,6 +1259,7 @@ export const taskEnded = defineCommand({
               state: 'done',
               mergeState: merged ? 'merged' : 'not_merged',
               mergeAnswer: answer,
+              ...(input.note ? { note: input.note } : {}),
               // Merged by Whombat: the claim stays however putting it live went, so trying again puts it live.
               mergeClaimedAt: live ? working.mergeClaimedAt : null,
               checks: final
@@ -1292,18 +1310,28 @@ export const taskEnded = defineCommand({
     // Each item's own line on its row, unless the agent wrote one; an item the thread didn't do needs a look, and stays
     // out of what is combined and merged.
     // An item it said nothing about isn't known to be done: it needs a look as one it didn't do.
-    const notDone: string[] = [];
-    for (const r of rows) {
+    // A reviewer approves the whole commit. Item lines cannot make part of that commit eligible on its own.
+    const notDone: string[] = missingReview ? ids : [];
+    for (const r of missingReview ? [] : rows) {
       const said = several && input.state === 'done' ? (itemOf(r.id) ?? UNSAID_ITEM) : itemOf(r.id);
       if (!said) continue;
       if (!said.done && input.state === 'done') notDone.push(r.id);
-      if (!r.note || said === UNSAID_ITEM)
+      // A fresh review on a follow-up replaces the earlier group-wide missing approval notice.
+      const wasMissing =
+        r.requiredReviews?.length && r.answer && !reviewsPassed(r.requiredReviews, reviewEvidence(r.answer));
+      if (!r.note || said === UNSAID_ITEM || wasMissing)
         await tx.update(delegationTasks).set({ note: said.note }).where(eq(delegationTasks.id, r.id));
     }
     if (notDone.length)
       await tx
         .update(delegationTasks)
-        .set({ state: 'failed', mergeState: null })
+        .set({
+          state: 'failed',
+          mergeState: missingReview && kept ? 'kept' : null,
+          ...(missingReview
+            ? { note: tServer(await burrowLocale(ctx.services), 'chat.delegationReviewMissing') }
+            : {}),
+        })
         .where(inArray(delegationTasks.id, notDone));
     await setT3WatchAfterTaskEnd(tx, d.connectionId, input.threadId, input.watching);
     // Batch source work is merged by the final thread; only a thread that will itself merge needs keeping.

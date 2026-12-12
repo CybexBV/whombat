@@ -2,13 +2,13 @@
  * Running a delegation (docs/decisions/delegate.md): what happens between its commits, where Whombat's server calls T3
  * Code through the connection's own sign-in — starting each task whose turn came in a thread, worktree and branch of its
  * own, sending a task more work, telling the next done task's thread to merge its pull request, and stopping threads. A
- * task's start is committed as `delegation.launched` (which watches it), a start that failed as
- * `delegation.launch_failed`. The watcher's pass (`sweepDelegations`) fails a task whose thread never started, tries
+ * task's launch is saved before the call, then its thread and watch together when T3 Code answers. The watcher's
+ * pass (`sweepDelegations`) recovers unanswered calls on their original sign-in, tries
  * stops T3 Code didn't answer again, ends quiet delegations and starts the tasks and merges a restart left waiting. A
  * task has no time limit: it works until its thread ends, someone stops it, or T3 Code no longer has its thread.
  */
+
 import { randomBytes } from 'node:crypto';
-import { kindSetupOf } from '@whombat/core';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, not, or, sql } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import type { CommitOptions } from '../commit/types';
@@ -36,11 +36,14 @@ import {
 import { dbWrite } from '../db/writes';
 import { GitHubError } from '../github/adapter';
 import { githubRefused } from '../github/service';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { softwareFor, t3Caps } from '../software/choose';
 import { withRules } from '../software/handover';
-import { reviewLines, withReviewers } from '../software/review';
+import { groupReviewLines, requiredReviewsFor, withReviewers } from '../software/review';
+import { evidenceLine, reviewEvidence, reviewsPassed } from '../software/review-evidence';
 import { t3WatchNeedsCleanupSql, t3WatchWatchingSql } from '../t3code/reads';
 import { launchTitle } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
@@ -85,6 +88,7 @@ import {
   taskLaunched,
   taskLaunchFailed,
 } from './commands';
+import { taskLaunchSent } from './launch-sent';
 import { allOver, byPullRequest, eligibleIntegration, onePullRequest } from './state';
 import { verificationOf } from './verification';
 import { finalGate, githubPr, verifyFinal } from './verify-final';
@@ -100,27 +104,6 @@ async function connectionOf(services: Services, d: DelegationRow): Promise<Catal
     .from(catalogConnections)
     .where(and(eq(catalogConnections.id, d.connectionId), eq(catalogConnections.status, 'active')));
   return (row as CatalogConnectionRow | undefined) ?? null;
-}
-
-/** A new picture link for a task's brief (DLG-27): only its hash is kept, so each start gets its own. */
-async function uploadLink(
-  services: Services,
-  connection: CatalogConnectionRow,
-  taskId: string,
-): Promise<{ bases: string[]; token: string } | null> {
-  const bases = councilWays(services, connection.baseUrl);
-  if (!bases.length) return null;
-  const token = randomBytes(32).toString('base64url');
-  await dbWrite(services.db, (w) =>
-    w
-      .update(delegationTasks)
-      .set({
-        uploadHash: hashToken(token),
-        uploadUntil: new Date(services.clock().getTime() + UPLOAD_HOURS * 3_600_000),
-      })
-      .where(eq(delegationTasks.id, taskId)),
-  );
-  return { bases, token };
 }
 
 /** T3 Code refused the worktree's base (none such in the person's checkout): another base may do. */
@@ -144,14 +127,17 @@ function placesOf(d: DelegationRow, branch: string, base: string | null): Place[
   ];
 }
 
-/** Starts one claimed task's thread with its brief; its id, title and worktree as T3 Code keeps them. */
+type LaunchResult = 'started' | 'stopped' | 'unanswered' | 'failed';
+type LaunchCall = { args: Record<string, unknown>; places: Record<string, unknown>[] };
+
+/** Prepare the brief and possible worktree bases once, including the settings that apply to the whole group. */
 async function launchTask(
   services: Services,
   connection: CatalogConnectionRow,
   d: DelegationRow,
   { task, base, with: mates }: ClaimedTask,
   lead: string,
-): Promise<{ threadId: string; title: string; worktree: string | null }> {
+): Promise<LaunchResult> {
   const places: Place[] = d.projectId && task.branch ? placesOf(d, task.branch, base) : [{ kind: 'scratch' }];
   // A thread that leads several items is named for the job.
   const title = launchTitle(
@@ -159,8 +145,8 @@ async function launchTask(
     taskTitle(mates.length ? `${d.title} (${mates.length + 1} items)` : task.title),
   );
   const final = isFinal(task) && !!d.projectId && !!task.branch;
-  const upload =
-    d.projectId && task.branch && !final ? await uploadLink(services, connection, task.id) : null;
+  const bases = d.projectId && task.branch && !final ? councilWays(services, connection.baseUrl) : [];
+  const upload = bases.length ? { bases, token: randomBytes(32).toString('base64url') } : null;
   const tasks = await loadTasks(services.db, d.id);
   // Each item by the number it had on the card when it was claimed (`item`): its thread reports on it by that number.
   const items = itemNumbersOf(tasks);
@@ -218,30 +204,123 @@ async function launchTask(
   // Software development's standing rules: full access, and the line to start from the latest code.
   const software = await softwareFor(services, d.burrowId);
   const standing = software?.rules ?? null;
-  // Its kind's reviewers check the work before it goes further; Whombat's own check of everything together has none.
   const reviewers =
-    software && task.workKind && !isFinal(task)
-      ? reviewLines(kindSetupOf(software, task.workKind), await t3Caps(services, d.burrowId), 'job')
-      : null;
-  let body: unknown;
-  for (const [i, place] of places.entries()) {
-    try {
-      const call = { ...placeArgs(place), title, message: withReviewers(message, reviewers), ...model };
-      body = await callT3(
-        services,
-        connection,
-        't3_thread_launch',
-        standing ? withRules(call, standing, false) : call,
-        'things.action',
+    software && !isFinal(task) ? groupReviewLines(software, group, await t3Caps(services, d.burrowId)) : null;
+  const required = software && !isFinal(task) ? requiredReviewsFor(software, group) : null;
+  const call = { title, message: withReviewers(message, reviewers), ...model };
+  const args = standing ? withRules(call, standing, false) : call;
+  return sendLaunch(services, connection, d, task, {
+    args,
+    places: places.map(placeArgs),
+    requiredReviews: required,
+    uploadHash: upload ? hashToken(upload.token) : null,
+  });
+}
+
+// A sweep can run while the caller still waits for T3 Code. A restart loses only this optimisation.
+const sending = new Set<string>();
+
+/** One request per group and base. A fallback is safe only when T3 Code confirmed it made no thread. */
+async function sendLaunch(
+  services: Services,
+  connection: CatalogConnectionRow,
+  d: DelegationRow,
+  task: DelegationTaskRow,
+  first?: LaunchCall & { requiredReviews: string[] | null; uploadHash: string | null },
+): Promise<LaunchResult> {
+  const groupId = task.groupId;
+  if (!groupId || sending.has(groupId)) return 'unanswered';
+  const claim = { delegationId: d.id, taskId: task.id, groupId };
+  const fail = async (requestId: string | null, lost = false) => {
+    await services.pipeline.commit(taskLaunchFailed, { ...claim, requestId, lost }, opts(d));
+    return 'failed' as const;
+  };
+  sending.add(groupId);
+  try {
+    const saved = task.launch;
+    // T3 Code remembers a request only on the sign-in that sent it.
+    if (
+      saved &&
+      (saved.connectionId !== connection.id || saved.credentialVersion !== connection.credentialVersion)
+    )
+      return fail(saved.requestId, true);
+    const aad = `delegation-launch:${task.id}:${groupId}`;
+    const call: LaunchCall | undefined = saved
+      ? JSON.parse(services.custody.open(aad, saved.callEnc))
+      : first;
+    if (!call) return 'unanswered';
+    let previous: string | null = null;
+    for (const [i, place] of call.places.entries()) {
+      // Keep the remaining bases with the brief. If this call was lost, never go back to a refused base.
+      const places = call.places.slice(i);
+      const requestId = i === 0 && saved ? saved.requestId : `wbd-${groupId}-${places.length}`;
+      if (first || i > 0) {
+        const sent = await services.pipeline.commit(
+          taskLaunchSent,
+          {
+            ...claim,
+            previous,
+            requiredReviews: first?.requiredReviews ?? null,
+            upload:
+              i === 0 && first?.uploadHash
+                ? {
+                    uploadHash: first.uploadHash,
+                    uploadUntil: new Date(services.clock().getTime() + UPLOAD_HOURS * 3_600_000),
+                  }
+                : undefined,
+            launch: {
+              requestId,
+              connectionId: connection.id,
+              credentialVersion: connection.credentialVersion,
+              callEnc: services.custody.seal(aad, JSON.stringify({ args: call.args, places })),
+            },
+          },
+          opts(d),
+        );
+        if (sent.status !== 'ok' || !sent.result) return fail(previous);
+      }
+      let body: unknown;
+      try {
+        body = await callT3(
+          services,
+          connection,
+          't3_thread_launch',
+          { ...place, ...call.args, clientRequestId: requestId },
+          'things.action',
+        );
+      } catch (err) {
+        // A transport failure can mean a thread is already working. Keep the claim for the next pass.
+        if (!(err instanceof T3Failure)) return 'unanswered';
+        if (places.length === 1 || !baseRefused(err)) return fail(requestId);
+        previous = requestId;
+        continue;
+      }
+      const threadId = str(rec(body).threadId);
+      if (!threadId) return 'unanswered';
+      const url = await threadUrl(services, connection, threadId).catch(() => null);
+      const kept = await services.pipeline.commit(
+        taskLaunched,
+        {
+          ...claim,
+          requestId,
+          threadId,
+          title: String(call.args.title).slice(0, 160),
+          url,
+          worktree: str(rec(rec(body).thread).worktreePath) ?? null,
+        },
+        opts(d),
       );
-      break;
-    } catch (err) {
-      if (i === places.length - 1 || !baseRefused(err)) throw err;
+      if (kept.status !== 'ok') return 'unanswered';
+      if (kept.result.cancelled) {
+        await stopTaskThreads(services, d, [{ id: task.id, threadId }], 'The task was stopped.');
+        return 'stopped';
+      }
+      return 'started';
     }
+    return 'unanswered';
+  } finally {
+    sending.delete(groupId);
   }
-  const threadId = str(rec(body).threadId);
-  if (!threadId) throw new T3Failure('no_thread', 'T3 Code answered without a thread.');
-  return { threadId, title, worktree: str(rec(rec(body).thread).worktreePath) ?? null };
 }
 
 /** More work for a task that waited for a place (DLG-25): sent to its own thread, whose watch was armed again. */
@@ -282,12 +361,19 @@ async function followUp(
   const tasks = await loadTasks(services.db, task.delegationId);
   const numbers = itemNumbersOf(tasks);
   const mine = inOrderOf(tasks.filter((t) => !isFinal(t) && t.threadId && t.threadId === task.threadId));
-  return sendMessage({
+  const brief = sendMessage({
     lead,
     message,
     items: mine.map((t) => numbers.get(t.id) ?? 1),
     checks: !isFinal(task) && !!task.pr,
   });
+  return task.requiredReviews?.length
+    ? [
+        brief,
+        'Get fresh approvals from every required reviewer for any new commit before going further.',
+        evidenceLine(task.requiredReviews),
+      ].join('\n')
+    : brief;
 }
 
 /**
@@ -314,32 +400,13 @@ export async function startReady(
     const results = await Promise.all(
       res.result.claimed.map(async (claimed) => {
         try {
-          if (!connection) throw new T3Failure('no_connection', 'The T3 Code connection is gone.');
+          if (connection?.access !== 'manage')
+            throw new T3Failure('no_connection', 'The T3 Code connection is gone.');
           if (claimed.send) {
             await resumeTask(services, connection, claimed.task, claimed.send, lead);
             return 'started' as const;
           }
-          const { threadId, title, worktree } = await launchTask(services, connection, d, claimed, lead);
-          const url = await threadUrl(services, connection, threadId).catch(() => null);
-          const kept = await services.pipeline.commit(
-            taskLaunched,
-            {
-              delegationId,
-              taskId: claimed.task.id,
-              withIds: claimed.with.map((t) => t.id),
-              threadId,
-              title: title.slice(0, 160),
-              url,
-              worktree,
-            },
-            opts(d),
-          );
-          // Stopped while it started: stop the new thread too.
-          if (kept.status === 'ok' && kept.result.cancelled) {
-            await stopTaskThreads(services, d, [{ id: claimed.task.id, threadId }], 'The task was stopped.');
-            return 'stopped' as const;
-          }
-          return 'started' as const;
+          return await launchTask(services, connection, d, claimed, lead);
         } catch (err) {
           services.log.warn(
             { err: err instanceof Error ? err.message : String(err), delegationId },
@@ -364,7 +431,7 @@ export async function startReady(
             await services.pipeline
               .commit(
                 taskLaunchFailed,
-                { delegationId, taskId: claimed.task.id, withIds: claimed.with.map((t) => t.id) },
+                { delegationId, taskId: claimed.task.id, groupId: claimed.task.groupId, requestId: null },
                 opts(d),
               )
               .catch(warnFailed(services, delegationId, 'delegation: marking a task that could not start'));
@@ -517,6 +584,39 @@ export async function mergeReady(
       const connection = await connectionOf(services, d);
       if (!connection || !task.threadId) throw new T3Failure('no_connection', 'No thread to merge it in.');
       const lead = await leadName(services.db, d.agentId);
+      // On older lists each thread merges its own pull request. Never send that instruction for a
+      // revision other than the one the whole group had approved.
+      let reviewedRevision: string | null = null;
+      if (!ours && task.requiredReviews?.length) {
+        const pr = githubPr(task.pr);
+        const adapter = services.github.adapter;
+        const open =
+          pr && adapter
+            ? await githubScope
+                .run({ burrowId }, () => adapter.getPullRequest(pr.repo, pr.number))
+                .catch(() => null)
+            : null;
+        if (
+          !open?.headSha ||
+          !reviewsPassed(task.requiredReviews, reviewEvidence(task.answer), open.headSha)
+        ) {
+          await services.pipeline.commit(
+            taskEnded,
+            {
+              delegationId,
+              threadId: task.threadId,
+              state: 'failed',
+              answer: null,
+              pr: null,
+              merged: false,
+              note: tServer(await burrowLocale(services), 'chat.delegationReviewMissing'),
+            },
+            opts(d),
+          );
+          continue;
+        }
+        reviewedRevision = open.headSha;
+      }
       const latest = await loadDelegation(services.db, burrowId, d.id);
       if (!ours && latest?.stage !== 'working') return false;
       await callT3(
@@ -528,7 +628,7 @@ export async function mergeReady(
           message:
             ours && after
               ? deployBrief({ lead, pr: task.pr ?? '', revision: task.checkedRevision ?? '', after })
-              : mergeBrief({ lead, pr: task.pr ?? '', branch: task.branch, after }),
+              : mergeBrief({ lead, pr: task.pr ?? '', branch: task.branch, after, reviewedRevision }),
           mode: 'auto',
         },
         'things.action',
@@ -844,8 +944,8 @@ async function retryTaskStops(services: Services): Promise<void> {
 }
 
 /**
- * A thread T3 Code hasn't answered the start of for this long counts as not started (a crash between the commits), as
- * does one T3 Code has that still hasn't begun its first run.
+ * A claim left without a saved launch for this long counts as not started, as does a thread T3 Code has
+ * that still hasn't begun its first run. A saved but unanswered launch is recovered instead.
  */
 export const START_GRACE_MS = 10 * 60_000;
 
@@ -944,22 +1044,53 @@ export async function sweepDelegations(services: Services): Promise<void> {
       warnFailed(services, d.id, 'delegation sweep: ending a delegation its council left')(err);
     }
   }
+  // T3 Code can have started the job even when its reply never arrived. A Stop that raced the launch
+  // needs that same thread too, so it can be interrupted before the group is allowed to retry.
+  const unanswered = await services.db
+    .select({ task: delegationTasks, d: delegationColumns })
+    .from(delegationTasks)
+    .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
+    .where(
+      and(
+        isNotNull(delegationTasks.launch),
+        isNull(delegationTasks.threadId),
+        or(
+          eq(delegationTasks.stopPending, true),
+          and(eq(delegations.stage, 'working'), eq(delegationTasks.state, 'working')),
+        ),
+      ),
+    );
+  for (const { task, d } of unanswered) {
+    try {
+      const connection = await connectionOf(services, d);
+      if (connection?.access === 'manage') await sendLaunch(services, connection, d, task);
+    } catch (err) {
+      warnFailed(services, d.id, 'delegation sweep: recovering a launch')(err);
+    }
+  }
   const unstarted = await services.db
     .select({ task: delegationTasks, d: delegationColumns })
     .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(
       and(
-        eq(delegationTasks.state, 'working'),
-        eq(delegations.stage, 'working'),
+        or(
+          eq(delegationTasks.stopPending, true),
+          and(eq(delegationTasks.state, 'working'), eq(delegations.stage, 'working')),
+        ),
         isNull(delegationTasks.threadId),
+        sql`not exists (select 1 from ${delegationTasks} lead where lead.delegation_id = ${delegations.id} and lead.group_id = ${delegationTasks.groupId} and lead.launch is not null)`,
         lt(delegationTasks.startedAt, new Date(now.getTime() - START_GRACE_MS)),
       ),
     )
     .limit(20);
   for (const { task, d } of unstarted)
     await services.pipeline
-      .commit(taskLaunchFailed, { delegationId: d.id, taskId: task.id }, opts(d))
+      .commit(
+        taskLaunchFailed,
+        { delegationId: d.id, taskId: task.id, groupId: task.groupId, requestId: null },
+        opts(d),
+      )
       .catch(warnFailed(services, d.id, 'delegation sweep: failing a task that never started'));
   // Pull requests merged another way while their tasks waited or after their threads gave up: the card says merged.
   const since = new Date(now.getTime() - DELEGATION_QUIET_DAYS * 86_400_000);

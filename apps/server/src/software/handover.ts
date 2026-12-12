@@ -9,8 +9,9 @@ import type { CatalogConnectionRow } from '../connections/types';
 import type { Services } from '../services';
 import { isOwnRepository } from '../t3code/finish';
 import { repoOfProject } from '../t3code/project-repo';
+import { handoverWatch } from '../t3code/reads';
 import { choiceLine, chooseBuilder, KIND_WORDS, modelWords, softwareFor, t3Caps } from './choose';
-import { reviewLines, withReviewers } from './review';
+import { requiredReviewsFor, reviewLines, withReviewers } from './review';
 
 /** Whombat's own arguments to `t3_thread_launch`, taken out before T3 Code sees the call. */
 const OWN_ARGS = ['workKind', 'defaultModel'] as const;
@@ -20,7 +21,14 @@ export const PULL_FIRST_MARK = 'Start from the latest code:';
 const PULL_FIRST_LINE = `${PULL_FIRST_MARK} pull the default branch (or start from origin’s) before you change or judge anything.`;
 
 export type SoftwareHandover =
-  | { ok: true; args: Record<string, unknown>; finishLine: T3FinishLine | undefined; note: string | null }
+  | {
+      ok: true;
+      args: Record<string, unknown>;
+      finishLine: T3FinishLine | undefined;
+      note: string | null;
+      configure?: Record<string, unknown>;
+      requiredReviews?: string[];
+    }
   | { ok: false; message: string };
 
 /** The kinds' ids as the agent writes them, for its refusal. */
@@ -54,20 +62,33 @@ export function withRules(
 }
 
 /**
- * A `t3_thread_launch` the agent makes, as it goes out under Settings → Software development; any other call, or with
- * software development off, only loses Whombat's own arguments.
+ * New work, on a fresh thread or a finished one, follows Software development settings.
+ * A message steering a running job keeps the builder it started with.
  */
 export async function softwareHandover(
   services: Services,
-  call: { burrowId: string; connection: CatalogConnectionRow; reportTurn: boolean },
+  call: { burrowId: string; connection: CatalogConnectionRow; reportTurn: boolean; prompt?: boolean },
   tool: string,
   raw: Record<string, unknown>,
   finishLine: T3FinishLine | undefined,
 ): Promise<SoftwareHandover> {
   const args = withoutOwnArgs(raw);
-  if (tool !== 't3_thread_launch' || call.reportTurn) return { ok: true, args, finishLine, note: null };
+  const send = tool === 't3_thread_send';
+  const skip = { ok: true as const, args, finishLine, note: null };
+  if (
+    call.reportTurn ||
+    (!send && tool !== 't3_thread_launch') ||
+    (send && !finishLine && raw.workKind === undefined)
+  )
+    return skip;
+  const watch =
+    send && typeof args.threadId === 'string'
+      ? await handoverWatch(services.db, call.burrowId, call.connection.id, args.threadId)
+      : undefined;
+  if (send && (watch?.state !== 'idle' || watch.goAheadSince))
+    return watch?.merge?.state === 'wanted' && finishLine ? { ...skip, finishLine: 'pr' } : skip;
   const setup = await softwareFor(services, call.burrowId);
-  if (!setup) return { ok: true, args, finishLine, note: null };
+  if (!setup) return skip;
   const kind = WorkKind.safeParse(raw.workKind);
   if (!kind.success)
     return {
@@ -75,9 +96,17 @@ export async function softwareHandover(
       message: `Name the kind of work with workKind: one of ${KINDS_TEXT}. Nothing ran and nobody was asked.`,
     };
   let out = withRules(args, setup.rules);
+  if (send) delete out.runtimeMode;
   let note: string | null = null;
   const k = kindSetupOf(setup, kind.data);
-  const caps = k.builder || k.reviewers.length ? await t3Caps(services, call.burrowId) : null;
+  const caps =
+    k.builder || k.reviewers.length
+      ? await t3Caps(services, call.burrowId, [
+          ...k.reviewers,
+          ...(k.builder ? [k.builder] : []),
+          ...(k.fallback ? [k.fallback] : []),
+        ])
+      : null;
   // The person named the AI for this job, or chose T3 Code's own: theirs stands.
   const named = !!out.modelSelection || raw.defaultModel === true;
   if (!named) {
@@ -94,13 +123,32 @@ export async function softwareHandover(
   out.message = withReviewers(out.message, reviewLines(k, caps, 'job'));
   // A change without a finish line takes its repository's usual one; a look changes nothing, so it has none.
   let line = finishLine;
-  if (!line && kind.data !== 'research' && typeof out.projectId === 'string') {
-    const repo = await repoOfProject(services, call.connection, out.projectId).catch(() => '');
-    line = repoFinishLine(setup, repo) ?? (repo ? (isOwnRepository(repo) ? 'beta' : 'landed') : undefined);
+  if (!line && !call.prompt && kind.data !== 'research') {
+    let repo = watch?.repo;
+    if (typeof out.projectId === 'string') {
+      const lookup = () => repoOfProject(services, call.connection, String(out.projectId));
+      repo = await lookup()
+        .catch(lookup)
+        .catch(() => null);
+    }
+    if (repo === null)
+      return {
+        ok: false,
+        message:
+          'T3 Code couldn’t confirm the repository’s finish setting. Try again or specify finishLine. Nothing ran.',
+      };
+    if (repo) line = repoFinishLine(setup, repo) ?? (isOwnRepository(repo) ? 'beta' : 'landed');
+  }
+  let configure: Record<string, unknown> | undefined;
+  if (send && out.modelSelection) {
+    configure = { threadId: out.threadId, modelSelection: out.modelSelection };
+    delete out.modelSelection;
   }
   return {
     ok: true,
     args: out,
+    ...(configure ? { configure } : {}),
+    requiredReviews: requiredReviewsFor(setup, [{ workKind: kind.data }]),
     finishLine: line,
     note: note ? `${note} Say which AI builds it in your one line.` : null,
   };

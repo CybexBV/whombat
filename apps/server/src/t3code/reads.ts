@@ -24,6 +24,26 @@ import { jobEndOf } from './status';
 
 export type T3WatchInsert = typeof t3Watches.$inferInsert;
 
+/* The last hand-over determines whether a send is new work or part of the current job. */
+export async function handoverWatch(db: Db, burrowId: string, connectionId: string, threadId: string) {
+  const [watch] = await db
+    .select({
+      state: t3Watches.state,
+      goAheadSince: t3Watches.goAheadSince,
+      repo: t3Watches.repo,
+      merge: t3Watches.merge,
+    })
+    .from(t3Watches)
+    .where(
+      and(
+        eq(t3Watches.connectionId, connectionId),
+        eq(t3Watches.burrowId, burrowId),
+        eq(t3Watches.threadId, threadId),
+      ),
+    );
+  return watch;
+}
+
 /** Whether any T3 Code watch in `conversationId` is currently active. */
 export async function hasWatchingT3Watch(db: Db | Tx, conversationId: string): Promise<boolean> {
   const [row] = await db
