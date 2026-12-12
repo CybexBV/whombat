@@ -72,14 +72,25 @@ export interface HomeAskProps {
   sources: readonly HomeChatSource[];
   locale: string | undefined;
   sent: (device: string, root: string) => void;
+  /** Keep the enclosing dialog open until delivery has a result. */
+  busy: boolean;
+  working: (sending: boolean) => void;
 }
-export function useHomeAsk({ start, connection, homeName, sources, locale, sent }: HomeAskProps) {
+export function useHomeAsk({
+  start,
+  connection,
+  homeName,
+  sources,
+  locale,
+  sent,
+  busy,
+  working,
+}: HomeAskProps) {
   const w = homeQuestionWords(locale);
   const [topic, choose] = useState<HomeTopic>(start.kind === 'chat' ? 'energy' : start.kind);
   const prompt = (kind: HomeTopic) => (kind === 'energy' || kind === 'device' ? w.prompt[kind] : '');
   const [question, write] = useState(prompt(topic));
   const [extra, include] = useState(false);
-  const [busy, working] = useState(false);
   const [failed, fail] = useState<'changed' | 'notSent' | null>(null);
   const currentSources = useRef(sources);
   currentSources.current = sources;
@@ -243,8 +254,9 @@ export function useHomeAsk({ start, connection, homeName, sources, locale, sent 
     } catch (error) {
       if (active.current) {
         fail(error instanceof HomeDeliveryUnknown ? 'notSent' : 'changed');
-        working(false);
       }
+    } finally {
+      working(false);
     }
   }
   return {

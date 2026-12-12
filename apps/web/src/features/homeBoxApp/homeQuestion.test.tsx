@@ -9,7 +9,7 @@ import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const w = homeQuestionWords('en');
-function destination(name: string) {
+function destination(name: string, delivery?: Promise<void>) {
   const messages: string[] = [];
   const session = {
     state: () => ({
@@ -64,7 +64,10 @@ function destination(name: string) {
           },
         };
       if (ep.id !== 'chats.start' && ep.id !== 'messages.thread') throw new Error(ep.id);
-      if (ep.id === 'chats.start') messages.push(input.body.text);
+      if (ep.id === 'chats.start') {
+        messages.push(input.body.text);
+        await delivery;
+      }
       const root = {
         ...DM_DUSTY_MESSAGES[0],
         authorId: mara.id,
@@ -124,7 +127,13 @@ it('previews optional readings and waits for a destination and consent before op
   const user = userEvent.setup();
   const { services, hub } = await homeServices();
   const first = destination('Office');
-  const second = destination('Personal');
+  let release!: () => void;
+  const second = destination(
+    'Personal',
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
   hub.assistantSources = () => [first.source, second.source];
   hub.openWhombat = vi.fn();
   renderApp(`${homeBoxPath(hub.app.box)}/devices/kitchen-ceiling`, services);
@@ -140,6 +149,10 @@ it('previews optional readings and waits for a destination and consent before op
   expect(first.messages).toEqual([]);
   expect(second.messages).toEqual([]);
   await user.click(send);
+  await waitFor(() => expect(second.messages).toHaveLength(1));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeTruthy();
+  await act(async () => release());
   await waitFor(() =>
     expect(hub.openWhombat).toHaveBeenCalledWith('Personal', chatThreadHref('chat', 'msg_home')),
   );

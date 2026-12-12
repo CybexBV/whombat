@@ -174,6 +174,7 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
   const sources = useHomeChats();
   const all = useAllWhombats();
   const [open, show] = useState(false);
+  const [busy, working] = useState(false);
   if (!sources.length || here?.state.phase !== 'open' || !homeMayAsk(here.role)) return null;
   const close = () => show(false);
   const sent = (device: string, root: string) => {
@@ -191,9 +192,11 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
         onPress={() => show(true)}
       />
       {open ? (
-        <Panel title={w.ask} close={close}>
+        <Panel title={w.ask} close={close} busy={busy}>
           <Text weight={600}>{here.name}</Text>
           <Consent
+            busy={busy}
+            working={working}
             key={here.box}
             start={start}
             sources={sources}
@@ -216,6 +219,7 @@ export function AskAboutHome({ onStarted }: { onStarted: (id: string) => void })
   const owner = useIsOwner();
   const homes = useHomeBoxes().entries.filter((e) => e.state === 'ready');
   const [open, show] = useState(false);
+  const [busy, working] = useState(false);
   const [selected, select] = useState('');
   if (!managed || !owner || !homes.length) return null;
   const source = {
@@ -230,9 +234,10 @@ export function AskAboutHome({ onStarted }: { onStarted: (id: string) => void })
     <>
       <Button label={w.about} variant="quiet" onPress={() => show(true)} />
       {open ? (
-        <Panel title={w.about} close={close}>
+        <Panel title={w.about} close={close} busy={busy}>
           <HomeCard>
             <Picker
+              disabled={busy}
               picker={{
                 label: w.homeBox,
                 choices: homes.map((e) => ({ id: e.box, name: e.name ?? e.fingerprint })),
@@ -245,6 +250,8 @@ export function AskAboutHome({ onStarted }: { onStarted: (id: string) => void })
             <WithHome key={entry.box} entry={entry}>
               {(connection) => (
                 <Consent
+                  busy={busy}
+                  working={working}
                   locale={rawLocale}
                   start={{ kind: 'chat' }}
                   sources={[source]}

@@ -133,6 +133,7 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
 }
 function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart }) {
   const [open, show] = useState(false);
+  const [busy, working] = useState(false);
   const { tag } = useWebI18n();
   const navigate = useNavigate();
   const { managed, session, queries, queryClient } = useAppServices();
@@ -172,12 +173,19 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
       >
         {start.kind === 'rule' ? w.newRule : w.ask}
       </Button>
-      <Modal open={open} onOpenChange={show}>
+      <Modal
+        open={open}
+        onOpenChange={(value) => {
+          if (!busy) show(value);
+        }}
+      >
         <ModalTitle>
           {w.ask} · {name}
         </ModalTitle>
         {open ? (
           <Consent
+            busy={busy}
+            working={working}
             key={here.box}
             homeName={name}
             locale={tag}
@@ -205,6 +213,7 @@ export function AskAboutHome({ burrow, onStarted }: { burrow: string; onStarted:
   const hub = useHomeHub();
   const homes = useHomeBoxEntries(hub).filter((e) => e.state === 'ready');
   const [open, show] = useState(false);
+  const [busy, working] = useState(false);
   const [selected, select] = useState('');
   if (!hub || !managed || !homes.length || !role.known || role.role !== 'owner') return null;
   const w = homeQuestionWords(tag);
@@ -221,10 +230,16 @@ export function AskAboutHome({ burrow, onStarted }: { burrow: string; onStarted:
       <Button size="sm" variant="secondary" onClick={() => show(true)}>
         {w.about}
       </Button>
-      <Modal open={open} onOpenChange={show}>
+      <Modal
+        open={open}
+        onOpenChange={(value) => {
+          if (!busy) show(value);
+        }}
+      >
         <ModalTitle>{w.about}</ModalTitle>
         <div className={ds.stack}>
           <Picker
+            disabled={busy}
             picker={{
               label: w.homeBox,
               choices: homes.map((e) => ({ id: e.box, name: e.name ?? e.fingerprint })),
@@ -234,6 +249,8 @@ export function AskAboutHome({ burrow, onStarted }: { burrow: string; onStarted:
           />
           {entry && connection ? (
             <Consent
+              busy={busy}
+              working={working}
               key={entry.box}
               locale={tag}
               homeName={entry.name ?? entry.fingerprint}
