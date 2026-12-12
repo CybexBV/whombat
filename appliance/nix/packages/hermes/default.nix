@@ -35,7 +35,7 @@
   lib,
   pkgs,
   stdenv,
-  autoPatchelfHook,
+  agentBrowser,
   makeWrapper,
   writeText,
   applyPatches,
@@ -258,49 +258,6 @@ let
       ];
   };
 
-  # agent-browser (NX-438, NX-491): the browser tools of Whombat's plugin run it against a CDP endpoint
-  # (`browser.cdp_url`, the runner's relay to the agent's Chromium, Whombat HE-42, HE-S300). The version and the npm
-  # tarball's sha256 Whombat pins beside its plugin (`agent-browser.json`; its development install takes the same);
-  # a Whombat from before that takes the one Hermes's own lock pinned (pm/lock.json, until Hermes 0.22.6 dropped it).
-  # Its native Linux binary only (no Node, no Chromium download), linked against our glibc.
-  agentBrowserPin =
-    let
-      pinned = "${pluginSrc}/agent-browser.json";
-      hermesLock = (lib.importJSON "${src}/pm/lock.json").packages;
-    in
-    if pluginSrc != null && builtins.pathExists pinned then
-      lib.importJSON pinned
-    else
-      hermesLock.agent-browser
-        or (throw "no agent-browser pin: Whombat's plugin has no agent-browser.json and Hermes's lock none");
-  agentBrowser = stdenv.mkDerivation {
-    pname = "agent-browser";
-    inherit (agentBrowserPin) version;
-    src = fetchurl {
-      inherit (agentBrowserPin.artifacts.any) url sha256;
-    };
-    sourceRoot = "package";
-    nativeBuildInputs = [ autoPatchelfHook ];
-    dontConfigure = true;
-    dontBuild = true;
-    installPhase = ''
-      install -Dm0755 bin/agent-browser-linux-${
-        if stdenv.hostPlatform.isAarch64 then "arm64" else "x64"
-      } $out/bin/agent-browser
-      install -Dm0644 LICENSE $out/share/licenses/agent-browser/LICENSE
-    '';
-    doInstallCheck = true;
-    installCheckPhase = ''
-      $out/bin/agent-browser --version | grep -qxF 'agent-browser ${agentBrowserPin.version}'
-    '';
-    meta = {
-      description = "Browser automation CLI that Whombat's browser tools drive";
-      homepage = "https://github.com/vercel-labs/agent-browser";
-      license = lib.licenses.asl20;
-      mainProgram = "agent-browser";
-    };
-  };
-
   # Bundled with Hermes: its skills (synced into the shared skills directory by the runner, Whombat HSK-02), its
   # optional skills (the hub's `official` source owners install from in Settings, HSK-06; NX-447), its plugins (memory,
   # context engine, model providers) and its locale strings. Not its optional-mcps catalogue.
@@ -406,7 +363,7 @@ stdenv.mkDerivation {
     $out/bin/hermes --version | tee version.out
     grep -q '${version}' version.out
     $out/bin/hermes acp --help > /dev/null
-    $out/bin/agent-browser --version | grep -qxF 'agent-browser ${agentBrowserPin.version}'
+    $out/bin/agent-browser --version | grep -qxF 'agent-browser ${agentBrowser.version}'
     grep -qF 'Copyright (c) 2025 Nous Research' $out/share/licenses/hermes-agent/LICENSE
     # bin/python is the environment's, with Hermes's tools server for Codex importable.
     test "$($out/bin/python -c 'import sys; print(sys.prefix)')" = ${venv}

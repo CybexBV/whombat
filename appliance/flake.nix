@@ -122,9 +122,13 @@
           # Hermes Agent for the runner (Whombat HE-10, NX-430…NX-435): the pinned source with Whombat's plugin and
           # patches from this repository's packages/hermes-whombat. Part of the runtime bundle, not the host (NX-483).
           whombat-hermes = final.callPackage ./nix/packages/hermes {
+            agentBrowser = final.whombat-agent-browser;
             src = hermes;
             inherit uv2nix pyproject-nix pyproject-build-systems;
             plugin = sources.hermesPlugin;
+          };
+          whombat-agent-browser = final.callPackage ./nix/packages/agent-tools/browser.nix {
+            pin = lib.importJSON "${sources.hermesPlugin}/agent-browser.json";
           };
           # The hosts service's hub and agents from hosts/ (NX-152).
           whombat-hosts = final.callPackage ./nix/packages/hosts { inherit sources nixpkgsRev; };
@@ -552,6 +556,7 @@
             whombat-standin-runtime
             whombat-runtime
             whombat-hermes
+            whombat-agent-browser
             whombat-hosts
             whombat-hosts-agents
             whombat-hosts-sign
@@ -1981,6 +1986,8 @@
                 c.whombat.hermes.enable
                 && c.whombat.runtime.package.outPath == rt.outPath
                 && c.whombat.hermes.package.outPath == hp.outPath
+                && c.whombat.agent.agentBrowser.outPath == pkgs.whombat-agent-browser.outPath
+                && hp.passthru.agentBrowser.outPath == pkgs.whombat-agent-browser.outPath
                 && !(r.environment ? WHOMBAT_HERMES_BIN)
                 && r.environment.WHOMBAT_HERMES_ROOT == "/persist/whombat/hermes"
                 && lib.elem "/persist/whombat/hermes" r.serviceConfig.ReadWritePaths

@@ -34,7 +34,7 @@ in
       defaultText = lib.literalExpression "config.whombat.runtime.package.passthru.hermes or pkgs.whombat-hermes";
       description = ''
         The factory runtime's Hermes (nix/packages/hermes). The runner never runs it from here: it runs the Hermes of
-        the runtime profile in use (NX-483). The agent's tools take its agent-browser, and tests its Python.
+        the runtime profile in use (NX-483). Tests use its Python. The agent's tools take the shared browser directly.
       '';
     };
     root = mkOption {

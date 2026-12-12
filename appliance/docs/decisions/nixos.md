@@ -6313,7 +6313,10 @@ Hermes 0.22.6 removed its built-in `browser_*` tools and agent-browser (`pm/lock
 job stopped at `.#whombat-hermes` (“attribute 'agent-browser' missing”). Its only browser, `browser_exec`, runs
 model-written Python in Hermes's own process, beside the sign-ins; Whombat keeps the browser as tools of its plugin that
 drive agent-browser on the runner's relay and never runs `browser_exec` (Whombat HE-S300).
-- **The pin moves to Whombat**: `nix/packages/hermes` takes agent-browser's version and npm tarball sha256 from
+- **Shared browser package.** `whombat-agent-browser` builds directly from Whombat’s pin. The agent tool set
+  takes the CLI directly so Digger can use it without building Hermes. Hermes links the same derivation into
+  its runtime. The image checks that both use the same path.
+- **The pin moves to Whombat** (package location superseded above): `nix/packages/hermes` takes agent-browser's version and npm tarball sha256 from
   `agent-browser.json` beside Whombat's plugin (the source it already builds the plugin from; 0.26.0, the version
   Hermes 0.22.5 pinned), else, for a Whombat from before it, from Hermes's lock as before. The binary, its place beside
   `hermes` (`bin/agent-browser`, on Hermes's PATH in the pod), the agent's tools and the install check are unchanged.
