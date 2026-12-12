@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 12 December 2026
 
+- During a remote help visit, you can ask support to choose “Yes, now” or “No” on an approval card for you.
+- When support drafts an automation plan for you, the card shows your assistant as the author.
 - If you build your own installer from source, you can set up Whombat and Home on one wired machine. Each box has its own screen and can restart or update while the other keeps working.
 - In Whombat Home’s Settings, turn on Updates without Link to get signed updates while keeping remote access off.
 - Home Settings opens on phones that had trouble showing the list of devices shared with voice assistants.
