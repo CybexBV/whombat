@@ -32,7 +32,8 @@ They land on John's yes.
 
 | # | Decision | Why |
 |---|---|---|
-| HOM-01 | **Home runs on a box of its own, the Home box**: x86_64 with UEFI, from Home's own ISO on Whombat's appliance base, TypeScript on Node 24 in two services (core and drivers) with SQLite. Off by default: a Whombat without a paired Home box runs nothing of Home. | A home must keep running while Whombat updates or restarts, and a fault in Home must never reach Whombat's box. |
+| HOM-01 | Superseded in part by HOM-242. **Home runs on a box of its own, the Home box**: x86_64 with UEFI, from Home's own ISO on Whombat's appliance base, TypeScript on Node 24 in two services (core and drivers) with SQLite. Off by default: a Whombat without a paired Home box runs nothing of Home. | A home must keep running while Whombat updates or restarts, and a fault in Home must never reach Whombat's box. |
+| HOM-242 | **Each product has its own operating system.** Home may be the only system on a machine or have its own VM beside Whombat. The combined installer gives each its own disk, boot settings and network identity. The Home ISO accepts an unattended request for Home only, with the named blank virtual disk. It installs in local mode. | Owners can choose one machine while keeping Home independent of assistant restarts, updates and permissions. A physical outage affects both guests. |
 | HOM-02 | Superseded by HOM-61. **The Home box is never on the internet.** It talks to its paired Whombat and to the devices it reads, on the home network, and to nothing else. Away from home the apps reach Home only through Whombat's encrypted session. | Nothing in the home is reachable from outside except through the session Whombat already hardens for it. |
 
 ## Pairing and the link

@@ -332,7 +332,7 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 |---|---|
-| HOM-01 | Whombat Home runs on a Home box of its own, from its own ISO on Whombat's appliance base. (`home.md`) |
+| HOM-01, HOM-242 | Whombat Home installs from its own ISO on a machine of its own or in a separate guest beside Whombat. Its disk, identity, updates and permissions stay its own. (`home.md`) |
 | HOM-06…HOM-08, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
 | HOM-11 | Calls change Home's records or devices; from 2.1 the Home box switches Home Assistant automations and energy manager switches by name, only for rules, audited. (`home.md`) |
 | HOM-13 | Home's backups and updates pass through a linked Whombat unread, as jobs the owner allows. (`home.md`) |

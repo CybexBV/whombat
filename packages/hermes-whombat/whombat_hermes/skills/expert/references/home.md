@@ -3,6 +3,10 @@
 The Home box runs the home (lights, blinds, heating, energy). It is a box of its own that works independently of any
 Whombat appliance, shared by the people in the home from their own phones and browsers.
 
+It can have its own machine or run beside Whombat on a machine set up for both. In either case,
+add Home separately with the letters on its screen. It has its own people, backups and updates.
+Restarting the assistant leaves Home running. Turning off a shared machine stops both boxes.
+
 ## How it works
 
 - The Home box keeps its own list of people: one owner, admins and members. Members read and control the home; admins

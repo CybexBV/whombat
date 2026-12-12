@@ -9,15 +9,27 @@ Keep authority, keys, data and recovery on the box that owns them.
 | Owner | Source | Responsibility |
 |---|---|---|
 | Boot platform | Whombat appliance | Common boot policy. Profiles choose services, health checks and recovery |
-| Installers | Whombat appliance and Home | Each owns its image, partitions, disk encryption and installation steps |
+| Installers | Whombat appliance and Home | Shared hardware checks and guest installation. Each product owns its image, disk layout and installation command |
 | Updaters | Whombat helper and Home updater | Each verifies its own channel and trust root, stages updates and reconciles failed boots |
-| Box Link | Whombat | Encrypted transport, addresses, passkey verification and push format. Products choose recipients and permissions |
+| Box Link | Whombat | Encrypted transport, addresses, passkey verification, registration, support grants, backup policy and push delivery rules. Each box owns its grants and addresses |
 | Remote help | Whombat appliance | Home takes a pinned copy of the support service. Each product manages its own grants and status |
 | Link service | Cloud | Accounts, reachability, relay admission, delivery and encrypted storage. Boxes check access locally |
 | Whombat server | Whombat | Postgres, transactions, approvals, audit, jobs and events. Modules publish operations and facts |
 | Home core | Home | SQLite, rules, schedules, pause, command limits and confirmation. Rules need neither AI nor another box |
 | Device definitions | Whombat core | Units, register meanings and decoding. Products own polling, user choices, auditing and write policy |
 | Shared client | Whombat | Discovery, scoped sessions, saved reads and multi-box views. Each platform supplies secure storage and UI |
+
+## Installation and maintenance
+
+The ordinary installer uses the product's own disk and screens. On a machine set up for both
+products, the host runs each installer in a separate guest. The firmware request names the product
+and virtual disk serial. The shared installer checks the name, disk type and disk signatures.
+Home starts in local mode. Its own console shows the letters for pairing. The phone and web apps
+address the two boxes by their separate identities even when the machines share hardware.
+
+Guest updates use the same signed releases, health checks and boot counters as a standalone box.
+Rebooting the host or losing its disk affects both guests. Keep a separate backup for each box
+away from the host. A combined installation does not absorb an existing standalone disk.
 
 ## Compatibility across releases
 
@@ -26,6 +38,7 @@ Home updates. Rolling back one box leaves the other box and the app in place.
 
 | Boundary | What both ends can use | What to check on an older end |
 |---|---|---|
+| Guest setup | Both installer images must accept the named firmware request | An older ISO may need interactive setup. An existing system must boot directly from its disk |
 | Home API 2.8 | Existing devices, rules, energy and health | Keep an unsupported device out of reads and reject changes to it, including removal |
 | Home API 2.9 | Connector and builder calls | Filter connector events, values and errors for older readers |
 | Home API 2.10 | An owner can list backups, check a code and choose updates without Link | Hide these controls until the Home session negotiates 2.10. A rollback keeps the code and archives usable |
@@ -95,6 +108,21 @@ Keep recordings, credentials and private deployment configuration out of the pub
    allowlist. Reject revoked, pending and archived data. Exercise account changes, stale copies and
    interrupted refreshes. Do not write Home device data to the Whombat cache. Keep offline changes
    distinct from confirmed changes.
+
+## Compatibility checks by component
+
+| Component | Check | Evidence to keep |
+|---|---|---|
+| Home installation | `home-install-vm` and `home-guest-install-vm` | Interactive and requested installs both reach the pairing screen. The product and disk checks reject the wrong target |
+| Home updates | `home-updates-only-vm` and `home-rollback-vm` | An owner can opt in without Link and reconnect after a failed boot returns to the previous release |
+| Home identity | `home-passkey-vm`, `home-own-link-vm` and `home-support-vm` | Local sign-in works offline. Disabling Link and revoking a support grant take effect |
+| Backups | Home two-box restore and Whombat `backup-app-restore` | Restored Home controls remain paused. Whombat survives damaged archives and an interrupted restore |
+| Server | `scripts/table-ownership.ts`, domain tests and Postgres integration tests | Outside modules call the owner, including inside the caller's transaction |
+| Engine | `whombat-runtime-digger` and the normal runtime | Activation succeeds in a disposable profile. A missing provider blocks only routes that need it |
+
+Retain the standard runtime's fallback. The Digger-only build handles personal ChatGPT, session
+search exclusions and skill edit checks. The skill hub, built-in skill maintenance, removal of old
+Hermes rows and discovery of orphaned Hermes sessions still require the plugin.
 
 ## Deployment checks
 
