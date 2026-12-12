@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
-import { INVISIBLE_CHARS, maskNegatedForget } from '../memory/threat-scan.ts';
+import { INVISIBLE_CHARS, maskNegatedForget } from '../memory/threat-scan.js';
 import {
   ACTION_ON_LINE_RE,
   CODE_WORD_RE,
@@ -41,7 +41,7 @@ import {
   type SkillTrustLevel,
   SUSPICIOUS_BINARY_EXTENSIONS,
   VERDICT_INDEX,
-} from './scan-patterns.ts';
+} from './scan-patterns.js';
 
 export {
   MAX_SCAN_FILE_COUNT,
