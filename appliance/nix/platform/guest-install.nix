@@ -121,7 +121,7 @@ in
         mib=1048576
         if [ "$rc" != 2 ] || [ -n "$(lsblk -nro NAME "$disk" | tail -n +2)" ] || [ "$size" -lt $((2 * mib)) ] ||
           ! cmp -s -n "$mib" "$disk" /dev/zero ||
-          ! cmp -s -n "$mib" <(dd if="$disk" bs="$mib" skip=$((size / mib - 1)) count=1 status=none) /dev/zero; then
+          ! cmp -s -n "$mib" "$disk" /dev/zero "$((size - mib))"; then
           echo "${unit}: $disk isn't blank; nothing was installed (the machine's owner erases it when they mean to)" >&2
           exit 1
         fi
