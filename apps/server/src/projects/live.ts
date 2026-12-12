@@ -19,6 +19,7 @@ import { withPlan } from '../t3code/plan-item';
 import { EMPTY_PROGRESS, readProgress, type T3Progress } from '../t3code/progress';
 import { readThread } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
+import { rec } from '../things/words';
 import type { CheckVerdict } from './stages';
 
 /**
@@ -33,6 +34,14 @@ export function taskListLine(language: 'en' | 'nl'): string {
 const KEEP_MS = 24 * 3600_000;
 /** A first read starts this many items before the thread's end, where its newest task list is. */
 const FIRST_READ = 50;
+/**
+ * When a first read finds no task list (a server just started, so it reads a long thread again from near its end), it
+ * looks back for one this many pages of `LOOK_BACK_PAGE` items at most.
+ */
+const LOOK_BACK_PAGES = 3;
+const LOOK_BACK_PAGE = 100;
+/** Long enough for a to-do tool's name at the start of its text; a list cut short is read again in full. */
+const LOOK_BACK_CHARS = 400;
 
 interface SeenThread {
   items: number;
@@ -76,19 +85,48 @@ export async function readWork(
     return;
   }
   // Positions count from 0 and a read starts after the one it names: a short thread is read from its first item.
+  const from = !before && items > FIRST_READ + 1 ? items - FIRST_READ - 1 : null;
   const got = before
     ? await readThread(read, threadId, before.progress.readTo, before.items)
-    : items > FIRST_READ + 1
-      ? await readThread(read, threadId, items - FIRST_READ - 1, items)
+    : from !== null
+      ? await readThread(read, threadId, from, items)
       : await readThread(read, threadId, null, 0);
-  const progress = await withPlan(
+  let progress = await withPlan(
     read,
     threadId,
     got.body,
     readProgress(before?.progress ?? EMPTY_PROGRESS, got.body, now),
   );
+  // A worker writes its list early and ticks it off now and then: one read from near the end can miss it.
+  if (from !== null && progress.planKey === null)
+    progress = await planBefore(read, threadId, from + 1, progress);
   threads.set(key, { items, progress: { ...progress, readTo: got.readTo }, at: now.getTime() });
   prune(now.getTime());
+}
+
+/** The progress with the newest task list among the items before `position`, reading back a few pages at most. */
+async function planBefore(
+  read: (args: Record<string, unknown>) => Promise<unknown>,
+  threadId: string,
+  position: number,
+  p: T3Progress,
+): Promise<T3Progress> {
+  let at = position;
+  for (let n = 0; n < LOOK_BACK_PAGES && at > 0; n++) {
+    const body = await read({
+      threadId,
+      view: 'activity',
+      beforePosition: at,
+      limit: LOOK_BACK_PAGE,
+      maxCharsPerItem: LOOK_BACK_CHARS,
+    });
+    const found = await withPlan(read, threadId, body, p);
+    if (found.planKey !== null) return found;
+    const earlier = rec(body).earlierPosition;
+    if (typeof earlier !== 'number' || earlier >= at) break;
+    at = earlier;
+  }
+  return p;
 }
 
 /**
