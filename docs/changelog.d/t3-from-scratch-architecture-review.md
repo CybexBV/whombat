@@ -1,2 +1,0 @@
-- During a remote help visit, you can ask support to choose “Yes, now” or “No” on an approval card for you.
-- When support drafts an automation plan for you, the card shows your assistant as the author.
