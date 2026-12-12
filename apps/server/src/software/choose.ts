@@ -19,8 +19,7 @@ import {
 import { chosenAi, modelLabel, providersOf, type T3Provider } from '../council/members';
 import { councilConnection } from '../council/run';
 import type { Services } from '../services';
-import { rarelyRead } from '../things/kinds/business/common';
-import { callT3 } from '../things/kinds/business/t3code';
+import { capabilities, type WantedModel } from '../software/capabilities';
 import { list, rec, str } from '../things/words';
 import { loadSoftware } from './setup';
 
@@ -137,16 +136,14 @@ export function blockedOf(body: unknown): Set<string> {
 }
 
 /** What T3 Code runs now, read at most every few minutes (shared with the council's read); null: it can't be asked. */
-export async function t3Caps(services: Services, burrowId: string): Promise<T3Caps | null> {
+export async function t3Caps(
+  services: Services,
+  burrowId: string,
+  wanted?: readonly WantedModel[],
+): Promise<T3Caps | null> {
   const connection = await councilConnection(services.db, burrowId);
   if (!connection) return null;
-  const body = await rarelyRead(
-    services,
-    `t3code-caps:${connection.id}`,
-    connection,
-    () => callT3(services, connection, 'orchestrator_capabilities', {}),
-    { optional: true },
-  );
+  const body = await capabilities(services, connection, wanted).catch(() => null);
   return body ? { providers: providersOf(body), blocked: blockedOf(body) } : null;
 }
 

@@ -443,7 +443,7 @@ async function review(
     // The stage's reviewer as the milestone's copy of Settings names it, else T3 Code's own choice.
     const k = stageSetup(m, s);
     const reviewer = k.reviewers[0] ?? null;
-    const caps = reviewer ? await t3Caps(services, project.burrowId) : null;
+    const caps = reviewer ? await t3Caps(services, project.burrowId, k.reviewers) : null;
     const ai = reviewer ? chooseReviewer(reviewer, caps) : null;
     const out = await launchProjectThread(services, project, {
       milestoneId: m.stepId,

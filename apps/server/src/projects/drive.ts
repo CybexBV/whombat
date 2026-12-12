@@ -459,7 +459,9 @@ async function lead(
   const choice = chooseModel(
     k.builder,
     k.fallback,
-    k.builder ? await t3Caps(services, project.burrowId) : null,
+    k.builder
+      ? await t3Caps(services, project.burrowId, [k.builder, ...(k.fallback ? [k.fallback] : [])])
+      : null,
   );
   if (choice.use === 'wait') {
     await services.pipeline.commit(

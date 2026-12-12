@@ -18,8 +18,7 @@ import type { Db, Tx } from '../db/client';
 import { type CouncilSetupRow, councilMembers, councilSetups, councils } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
 import type { Services } from '../services';
-import { rarelyRead } from '../things/kinds/business/common';
-import { callT3 } from '../things/kinds/business/t3code';
+import { capabilities, type WantedModel } from '../software/capabilities';
 import {
   isEffortOption,
   providerOptions,
@@ -189,16 +188,11 @@ export const resetCouncilSetup = defineCommand({
 export async function t3Providers(
   services: Services,
   burrowId: string,
+  wanted?: readonly WantedModel[],
 ): Promise<{ providers: T3Provider[] | null; t3: CouncilSetupResponse['t3'] }> {
   const connection = await councilConnection(services.db, burrowId);
   if (!connection) return { providers: null, t3: 'not_connected' };
-  const body = await rarelyRead(
-    services,
-    `t3code-caps:${connection.id}`,
-    connection,
-    () => callT3(services, connection, 'orchestrator_capabilities', {}),
-    { optional: true },
-  );
+  const body = await capabilities(services, connection, wanted).catch(() => null);
   return body ? { providers: providersOf(body), t3: 'ready' } : { providers: null, t3: 'unreachable' };
 }
 

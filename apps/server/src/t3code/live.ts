@@ -7,11 +7,11 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import type { Services } from '../services';
-import { rarelyRead } from '../things/kinds/business/common';
-import { callT3, projectsOf } from '../things/kinds/business/t3code';
+import { callT3 } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
 import { mergeSteps, shownSteps } from './handoff';
 import { type T3Progress, upsertHelper } from './progress';
+import { knownProjects } from './project-repo';
 
 /** Fast poll cadence for active hand-overs in conversations with a live viewer subscribed. */
 export const T3_ACTIVE_WATCH_EVERY_MS = 2_500;
@@ -60,14 +60,8 @@ export async function resolveProjectTitle(
   connection: CatalogConnectionRow,
   projectId: string,
 ): Promise<string | null> {
-  const raw = await rarelyRead(
-    services,
-    `t3code-projects:${connection.id}`,
-    connection,
-    () => callT3(services, connection, 't3_project_list', { limit: 100 }),
-    { optional: true },
-  );
-  return projectsOf(raw).find((p) => p.id === projectId)?.title ?? null;
+  const projects = await knownProjects(services, connection).catch(() => []);
+  return projects.find((p) => p.id === projectId)?.title.slice(0, 200) || null;
 }
 
 /** Enriches active subagent helpers with their current plain-English step, model and T3 Code URL. */
