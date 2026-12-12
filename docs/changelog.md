@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 12 December 2026
 
+- Teach Home explains when it stops because the Claude download doesn’t match the version approved for your Home box.
 - Once the owner sets up Claude, they and home admins can teach Home a new device and check what it reads before adding it.
 - A software project’s progress now sits at the top of its thread, so you can keep chatting with Dusty below it. It
   lists the tasks being done right now, the helpers at work and GitHub’s checks one by one, and folds to one line on
