@@ -766,6 +766,13 @@ export const MessageRow = memo(function MessageRow({
       unstable_pressDelay={opensThread ? PRESS_DELAY_MS : undefined}
       style={({ pressed }) => [
         { gap: 8 },
+        item.jobGroup && {
+          marginLeft: -8,
+          paddingLeft: 6,
+          borderLeftWidth: 2,
+          borderLeftColor: theme.colors.line,
+        },
+        item.jobGroup === 'report' && { paddingBottom: 8, marginBottom: -CHAT_ROW_GAP },
         // The message a link opened at, highlighted for a moment (MX-03; the web's pins jump, `hi`); the one whose
         // thread shows in the right page, marked as a list marks what it opened (`sel`); in Chat and Feedback the one
         // under the finger, which opens its thread, as a list row shows its press.

@@ -147,6 +147,11 @@ shows of it, making room only for what the keyboard still covers once iOS has li
 (with two pages the app's own, at the bottom of its page)
 (`modules/whombat-sheet`, `ui/sheet.tsx`); Android keeps the app's sheets
 ([ios-message-menu.md](../app/decisions/ios-message-menu.md), [ios-native.md](../app/decisions/ios-native.md)).
+
+In a thread, the web and phone draw one line beside a T3 Code report and the assistant’s adjacent conclusion
+(`followsJobReport` in `packages/client/src/jobResult.ts`). Both messages keep their actions. “Show report” opens
+the evidence and choices in place ([chat-follow-through.md](../decisions/chat-follow-through.md)).
+
 Both phones open the hosted UI's links and use its passkeys: Android through App Links and Credential Manager
 (`apps/web/public/.well-known/assetlinks.json`), the iPhone through Universal Links and AuthenticationServices
 (`apple-app-site-association` beside it). Your passkey, under `whombat.app`, works in both apps through the zone's own
@@ -434,7 +439,7 @@ threads and `apps/widget`) resolve from explicit choice, `data-lang`/`<html lang
 the box owner's locale. The server renders `ThingPage` dashboards, Home/Inbox lines, emails, pushes and desk views in
 the owner's locale (keeping `ThingWidgets` caches keyed by locale and locked-screen privacy driven by explicit metadata
 rather than translated text), passes per-turn language cues to Hermes in the turn's reply language (a person's turn
-in the language of their message, `DispatchContext.replyLanguage`) while keeping `SOUL.md`, tool schemas, signed
+in the language of their message, follow-ups in the language they wrote in that thread, `DispatchContext.replyLanguage`) while keeping `SOUL.md`, tool schemas, signed
 audit envelopes and stored automation definitions canonical, and filters Dutch search stopwords on Dutch burrows.
 The web app reads the shared packages' words in the page's language, never their English constants (`FILES_COPY`,
 `IMAP_COPY`, …): a component through `useLocaleWords(filesCopy)` (`apps/web/src/i18n/words.ts`), other code through the

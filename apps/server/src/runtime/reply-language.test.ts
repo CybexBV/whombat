@@ -61,10 +61,32 @@ describe('the language a turn answers in', () => {
     expect(expand('Done.')).toBe('en');
   });
 
+  it('follows the person in the thread across a schedule and a job, ignoring the job’s words', () => {
+    for (const trigger of [
+      'schedule',
+      'notify',
+      't3_thread',
+      'task_finished',
+      'council',
+      'delegation',
+      'project',
+    ] as const) {
+      expect(
+        turnReplyLanguage({
+          trigger,
+          personId: person,
+          earlier: [said('The build passed.', dusty), said('Waarom draait de back-up niet meer?')],
+          message: null,
+          setting: 'en',
+        }),
+      ).toBe('nl');
+    }
+  });
+
   it('keeps the setting on turns the agent starts itself, on words Whombat put under their name, and for nobody', () => {
     const earlier = [said('Can you check the backups on the NAS?')];
-    // Representatives: every trigger but the person's own words, a tap on a card and “More detail” takes one path.
-    for (const trigger of ['schedule', 'undo_requested', 'notify'] as const)
+    // Automatic work unrelated to a conversation follows the setting.
+    for (const trigger of ['automation', 'undo_requested', 'look'] as const)
       expect(
         turnReplyLanguage({
           trigger,

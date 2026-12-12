@@ -38,6 +38,7 @@ import {
   LAUNCH_UNANSWERED_MS,
   launchAnswered,
   launchSent,
+  prepareT3Call,
   resetLaunchOrdinals,
   sweepLaunches,
   t3ClientRequestId,
@@ -516,6 +517,7 @@ describe('idempotent clientRequestId, launch_sent and launch_answered', () => {
     const origCommit = t.services.pipeline.commit.bind(t.services.pipeline);
     let armFails = 2;
     const spy = vi.spyOn(t.services.pipeline, 'commit').mockImplementation(async (cmd, input, opts) => {
+      if (cmd === launchAnswered) throw new Error('receipt unavailable');
       if (cmd === followT3Thread && armFails > 0) {
         armFails--;
         throw new Error('transient lock error');
@@ -560,6 +562,39 @@ describe('idempotent clientRequestId, launch_sent and launch_answered', () => {
 });
 
 describe('sweepLaunches', () => {
+  it('reuses an unanswered launch for an identical retry and keeps a different job with the same title separate', async () => {
+    const turn = await openTurn();
+    const dispatch = { id: turn.id, conversationId: IDS.dmDusty, threadRootId: ROOT };
+    const prepare = async (message: string) => {
+      const result = await prepareT3Call(t.services, {
+        burrowId: t.burrowId,
+        agentId: IDS.dusty,
+        connectionId,
+        dispatch,
+        personId: IDS.mara,
+        tool: 't3_thread_launch',
+        args: { projectId: 'mcp:project-1', title: 'Release', message },
+      });
+      if (!result.ok) throw new Error(result.message);
+      return result.args.clientRequestId as string;
+    };
+    const first = await prepare('Release one');
+    const other = await prepare('Release two');
+    expect(other).not.toBe(first);
+    const retry = await prepare('Release one');
+    expect(retry).toBe(first);
+    await t.services.pipeline.commit(
+      launchAnswered,
+      { connectionId, requestId: retry, threadId: 'mcp:thread-release' },
+      { burrowId: t.burrowId, actorId: IDS.dusty },
+    );
+    await turn.end();
+    baseTime = new Date(baseTime.getTime() + LAUNCH_UNANSWERED_MS + 1);
+    await sweepLaunches(t.services);
+    expect((await launchRow(first))?.toldAt).toBeNull();
+    expect((await launchRow(other))?.toldAt).toBeInstanceOf(Date);
+  });
+
   it('tells the person once in a Mentions channel after 15m once the turn ends, supports NL, and deletes rows older than 7d', async () => {
     // Create a channel set to Mentions for Mara.
     const chanId = 'cnv_t3_launch_mentions';

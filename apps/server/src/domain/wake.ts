@@ -130,10 +130,9 @@ export interface QuietWake {
    * only a queued turn of the same run takes over.
    */
   runId?: string | null;
-  /**
-   * The message the new turn is about (its trigger message): what a background job said. A queued turn that takes the
-   * wake over keeps its own.
-   */
+  /** A job's private output and the turn it carries on. */
+  jobNotices?: NonNullable<typeof dispatches.$inferSelect.jobNotices>;
+  /** The message the new turn is about. A queued turn taking it over keeps its own. */
   messageId?: string | null;
   /**
    * A card the wake carries on after without being given it (a no to it): only where the turn came from goes with it
@@ -184,6 +183,7 @@ export async function wakeQuietly(
   // Whether the wake came from the desk (an answer given there, or a card a desk turn asked), kept on the dispatch.
   const origin = await newTurnFromDesk(tx, {
     messageId: args.messageId,
+    dispatchIds: [args.jobNotices?.fromDispatchId],
     approvalId: args.approvalId ?? args.carriesOnApprovalId ?? null,
     runId: args.runId,
   });
@@ -206,7 +206,7 @@ export async function wakeQuietly(
               ? and(eq(dispatches.mode, 'run'), eq(dispatches.runId, args.runId))
               : eq(dispatches.mode, 'reply'),
             args.coalesce
-              ? notInArray(dispatches.trigger, ['expand', 'approval_declined'])
+              ? notInArray(dispatches.trigger, ['expand', 'approval_declined', 'notify', 'schedule'])
               : eq(dispatches.trigger, args.trigger),
             args.person
               ? eq(dispatches.onBehalfOfAccountId, args.person)
@@ -253,6 +253,7 @@ export async function wakeQuietly(
       mode: args.runId ? 'run' : 'reply',
       conversationId: args.conversationId,
       messageId: args.messageId ?? null,
+      jobNotices: args.jobNotices ?? null,
       threadRootId: args.threadRootId,
       runId: args.runId ?? null,
       state: 'queued',

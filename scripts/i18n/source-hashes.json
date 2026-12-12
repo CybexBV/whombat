@@ -17121,6 +17121,7 @@
   "server:chat.delegationReviewMissing": "24afe1e1ae0b7352",
   "server:chat.memberApproval": "fc9481bc6e010cb2",
   "server:chat.merge.draft": "e0e2e08e1fcd83e1",
+  "server:chat.merge.noPull": "0507ef7b4c3e74c6",
   "server:chat.merge.repo": "871302d525994b64",
   "server:chat.merge.reviews": "530eceefc1f5e7f9",
   "server:chat.merge.target": "c93921cc3a378c84",

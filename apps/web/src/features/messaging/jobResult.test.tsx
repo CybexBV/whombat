@@ -274,6 +274,11 @@ describe('in a Chat thread', () => {
     // Only the report is laid out as one; Dusty's line before it is an ordinary message.
     expect(document.querySelectorAll('[data-job-result]')).toHaveLength(1);
     expect(screen.getAllByText(/Its report will appear here/).length).toBeGreaterThan(0);
+    const pair = document.querySelectorAll('[data-job-group]');
+    expect(pair).toHaveLength(2);
+    expect(pair[0]?.contains(report)).toBe(true);
+    expect(pair[1]?.textContent).toContain('three choices');
+    expect(report.querySelector('[data-job-report-fold]')).toBeTruthy();
     // The ended job draws no receipt or line of its own.
     expect(document.querySelector('[data-job-details]')).toBeNull();
     expect(document.querySelector('[data-handoff]')).toBeNull();

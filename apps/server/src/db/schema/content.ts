@@ -123,6 +123,8 @@ export const dispatches = pgTable(
     mode: text('mode').$type<DispatchMode>().notNull().default('reply'),
     conversationId: text('conversation_id').notNull(),
     messageId: text('message_id'),
+    /** Private to the waking turn. The ids make runner redeliveries idempotent. */
+    jobNotices: jsonb('job_notices').$type<{ fromDispatchId: string; eventIds: string[]; text: string }>(),
     threadRootId: text('thread_root_id'),
     runId: text('run_id'),
     state: text('state').$type<DispatchState>().notNull().default('queued'),

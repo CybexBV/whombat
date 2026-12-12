@@ -159,15 +159,7 @@ export const agentCommandRoutes: RouteDef[] = [
     if (origin.runnerId !== body.runnerId || origin.attempts !== body.attempt)
       throw new ApiError('conflict', 'This runner didn’t run that turn.');
     const out = await takeJobNotify(services, body);
-    if (out?.outcome === 'woken') return { dispatchId: out.dispatchId };
-    if (out?.outcome === 'duplicate') {
-      const [turn] = await services.db
-        .select({ id: dispatches.id })
-        .from(dispatches)
-        .where(and(eq(dispatches.messageId, out.messageId), eq(dispatches.trigger, 'notify')));
-      if (turn) return { dispatchId: turn.id };
-      throw new ApiError('conflict', 'That notice was taken, and its turn is gone.');
-    }
+    if (out?.outcome === 'woken' || out?.outcome === 'duplicate') return { dispatchId: out.dispatchId };
     const reason = out?.reason;
     const message = reason ? `Not taken: ${NOTIFY_REFUSALS[reason]}.` : 'Not taken.';
     if (reason === 'unknown_turn') throw notFound('Turn');

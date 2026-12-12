@@ -3,6 +3,7 @@ import {
   attachmentsBesideCard,
   earlierCardLine,
   earlierCardText,
+  followsJobReport,
   isJobResult,
   movedCardLink,
   ranOnSwitches,
@@ -248,6 +249,7 @@ function EarlierCard({
 }
 
 interface ThreadMessageRowProps {
+  jobGroup: 'report' | 'conclusion' | undefined;
   message: Message;
   isRoot: boolean;
   skip: boolean;
@@ -280,6 +282,7 @@ interface ThreadMessageRowProps {
 const ThreadMessageRow = memo(
   function ThreadMessageRow({
     message: m,
+    jobGroup,
     isRoot,
     skip,
     burrow,
@@ -355,7 +358,11 @@ const ThreadMessageRow = memo(
 
     return (
       // Off-screen replies skip layout and paint, in the room's slot.
-      <div className={cx(listStyles.slot, skip && listStyles.skip)} data-row-slot="">
+      <div
+        className={cx(listStyles.slot, skip && listStyles.skip, jobGroup && styles.jobGroup)}
+        data-row-slot=""
+        data-job-group={jobGroup}
+      >
         <article
           className={cx(styles.row, toolbar && rowStyles.withMenu)}
           aria-label={
@@ -985,6 +992,18 @@ export function ThreadView({
                     </div>
                   ) : null;
                 const change = switches.get(m.id);
+                // Never draw through a day, unread or model divider.
+                const pairs = (index: number) => {
+                  const next = messages[index];
+                  return (
+                    !!burrow &&
+                    !!next &&
+                    !dayStarts.has(next.id) &&
+                    next.id !== newAt &&
+                    !switches.has(next.id) &&
+                    followsJobReport(messages[index - 1], next)
+                  );
+                };
                 const needsCard = showsCard(m, i, rootCard) || !!m.earlierCard;
                 // Always the same fragment around the row: a divider or line coming or going beside it would otherwise
                 // build the row again, and its card, pictures and previews start over at their first size.
@@ -994,6 +1013,7 @@ export function ThreadView({
                     {m.id === newAt && <NewLine />}
                     {change && <RanOnDivider change={change} />}
                     <ThreadMessageRow
+                      jobGroup={pairs(i) ? 'conclusion' : pairs(i + 1) ? 'report' : undefined}
                       message={m}
                       isRoot={i === 0}
                       skip={skipRows}
