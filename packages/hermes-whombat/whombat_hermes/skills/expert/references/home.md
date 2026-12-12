@@ -6,6 +6,11 @@ Whombat appliance, shared by the people in the home from their own phones and br
 It can have its own machine or run beside Whombat on a machine set up for both. In either case,
 add Home separately with the letters on its screen. It has its own people, backups and updates.
 Restarting the assistant leaves Home running. Turning off a shared machine stops both boxes.
+On the shared machine, Ctrl+Alt+F1 shows Whombat, Ctrl+Alt+F2 shows Home and Ctrl+Alt+F3 shows
+the status of both. It needs a wired network. Back up each box separately, away from that machine.
+The combined installer is for a fresh disk. It erases the selected disk and cannot convert an
+existing installation in place. Each box updates independently. Updating the host itself requires
+the combined installer with `--keep-guests`.
 
 ## How it works
 

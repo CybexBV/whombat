@@ -1,3 +1,4 @@
+- The optional combined installer lets you set up Whombat and Home on one wired machine. Each box has its own screen and can restart or update while the other keeps working.
 - In Whombat Home’s Settings, turn on Updates without Link to get signed updates while keeping remote access off.
 - Home Settings opens on phones that had trouble showing the list of devices shared with voice assistants.
 - Older apps leave newer Home devices and their favourites alone.

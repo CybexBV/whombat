@@ -17,7 +17,9 @@ describes how its part is built today. The reasons are in `DECISIONS.md` and the
 
 [Whombat and Whombat Home](docs/platform/plan.md) share their installer checks, boot and rollback
 policy, Link libraries, device definitions and apps. Home runs its own services and SQLite database.
-It can run alone or in a separate virtual machine on the same hardware. The app opens a separate
+It can run alone or on a [combined host](appliance/docs/runbooks/install-combined.md). The host
+gives each product a separate virtual machine, disk and network address. Home has reserved memory
+and priority under load. The host has no network address of its own. The app opens a separate
 encrypted session with each box. The assistant sees only what a person chooses to send from Home.
 Home validates each confirmed change and keeps running through a Whombat restart.
 

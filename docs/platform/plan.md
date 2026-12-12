@@ -21,8 +21,9 @@ Keep authority, keys, data and recovery on the box that owns them.
 
 ## Installation and maintenance
 
-The ordinary installer uses the product's own disk and screens. On a machine set up for both
-products, the host runs each installer in a separate guest. The firmware request names the product
+The ordinary installer uses the product's own disk and screens. The optional
+[combined installer](../../appliance/docs/runbooks/install-combined.md) sets up a small host with
+no network address of its own. The host runs each installer in a separate guest. The firmware request names the product
 and virtual disk serial. The shared installer checks the name, disk type and disk signatures.
 Home starts in local mode. Its own console shows the letters for pairing. The phone and web apps
 address the two boxes by their separate identities even when the machines share hardware.
@@ -113,6 +114,7 @@ Keep recordings, credentials and private deployment configuration out of the pub
 
 | Component | Check | Evidence to keep |
 |---|---|---|
+| Combined host | `combined-config` and `combined-install` | Two test guests install and reboot separately. Home gets its radio and keeps responding under load. A host reinstall keeps guest data unless a specific guest is reset |
 | Whombat guest | `install-guest` | A firmware request starts the self-installer with no interactive screens. The installed system starts its own manager and creates a new identity |
 | Home installation | `home-install-vm` and `home-guest-install-vm` | Interactive and requested installs both reach the pairing screen. The product and disk checks reject the wrong target |
 | Home updates | `home-updates-only-vm` and `home-rollback-vm` | An owner can opt in without Link and reconnect after a failed boot returns to the previous release |
