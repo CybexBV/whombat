@@ -1,11 +1,14 @@
 /**
  * Read-only chat thread inspection for the runtime's root socket (`GET /chat/threads/<msgId>`): returns one thread's
- * messages, dispatches, T3 Code watches, councils and linked project/plan/launches without touching Postgres by hand
+ * messages, dispatches, T3 Code watches, councils and linked project/plan/launches, and the project's work as the owner's
+ * apps show it, without touching Postgres by hand
  * (`docs/decisions/remote-help.md`). Only root reaches the socket (0600); never writes and never logs message content.
  */
+import type { ProjectWork } from '@whombat/core';
 import { asc, eq, or } from 'drizzle-orm';
 import { threadCouncilsForRoot } from '../council/root-reads';
 import { conversations, dispatches, messages, plans, principals } from '../db/schema/index';
+import { conversationProjects } from '../projects/card';
 import { projectLaunchesForRoot, type RootProjectLaunch, threadProjectForRoot } from '../projects/root-reads';
 import type { Services } from '../services';
 import { threadWatchesForRoot } from '../t3code/root-reads';
@@ -115,15 +118,21 @@ export async function chatRootAnswer(
 
   let plan = null;
   let launches: RootProjectLaunch[] = [];
+  let work: ProjectWork | null = null;
   if (project) {
-    const [[planRow], launchRows] = await Promise.all([
+    const [[planRow], launchRows, cards] = await Promise.all([
       project.planId
         ? services.db.select().from(plans).where(eq(plans.id, project.planId)).limit(1)
         : Promise.resolve([undefined]),
       projectLaunchesForRoot(services.db, project.id),
+      // The project's work as the owner's apps show it on top of the thread: what its worker is doing now.
+      conversation
+        ? conversationProjects(services, conversation.burrowId, conversation.id)
+        : Promise.resolve([]),
     ]);
     plan = planRow ?? null;
     launches = launchRows;
+    work = cards.find((c) => c.id === project.id) ?? null;
   }
 
   services.log.info(
@@ -136,7 +145,7 @@ export async function chatRootAnswer(
     conversation: conversation ?? null,
     messages: threadMessages,
     dispatches: threadDispatches,
-    project: project ? { ...project, plan, launches } : null,
+    project: project ? { ...project, plan, launches, work } : null,
     t3Watches: watches,
     councils: threadCouncils,
   });

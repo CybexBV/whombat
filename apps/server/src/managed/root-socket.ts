@@ -52,7 +52,8 @@
  *                                               `{url, token, label?}` (send it from a file, `--data @file`); agents
  *                                               may only look through it
  *   GET  /chat/threads/<msgId>                  read one chat thread: messages, dispatches, T3 watches, councils and
- *                                               linked project/plan/launches (read only)
+ *                                               linked project/plan/launches, with the project's work as the apps
+ *                                               show it (`project.work`: its worker's tasks, helpers, checks; read only)
  *   GET  /chat/approvals/<apr_…>                an agent's ask: number, state, title, when it was decided
  *   POST /chat/approvals/<apr_…>                answer it as the owner asked support to: `{decision: "approve"}` (the
  *                                               card's “Yes, now”) or `{decision: "decline"}`, through the pipeline
