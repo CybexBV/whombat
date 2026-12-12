@@ -28,6 +28,7 @@ import {
   withAuthStoreLock,
   writeAuthStore,
 } from '@whombat/digger/chatgpt-auth';
+import chatgptCatalog from './chatgpt-models.json' with { type: 'json' };
 
 /** OpenAI's device-code issuer, as Hermes's login uses it. */
 export const CHATGPT_ISSUER = 'https://auth.openai.com';
@@ -47,16 +48,6 @@ const BODY_MAX_BYTES = 1024 * 1024;
 /** Polling survives this many network blips in a row. */
 const POLL_BLIPS_MAX = 6;
 const TOKEN_MAX = 16_384;
-
-/** ChatGPT's models as Hermes 1.0.2 lists them (its `models` step): what a Whombat without Hermes offers. */
-const MODEL_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-const MODELS: readonly { id: string; isDefault?: true }[] = [
-  { id: 'gpt-6-sol', isDefault: true },
-  { id: 'gpt-6-luna' },
-  { id: 'gpt-5.6-sol' },
-  { id: 'gpt-5.6-terra' },
-  { id: 'gpt-5.6-luna' },
-];
 
 export interface ChatgptOwnOptions {
   /** OpenAI's sign-in host (default `https://auth.openai.com`). */
@@ -717,16 +708,9 @@ async function usageStep(r: Run): Promise<void> {
   r.emit(chatgptOwnUsageAnswer(raw));
 }
 
-/** The `models` step's answer: Hermes 1.0.2's ChatGPT models. */
+/** The appliance's Hermes check compares this catalog with the pinned plugin's offline models step. */
 export function chatgptOwnModelsAnswer(): { models: Record<string, unknown>[] } {
-  return {
-    models: MODELS.map((m) => ({
-      id: m.id,
-      efforts: [...MODEL_EFFORTS],
-      isDefault: m.isDefault === true,
-      fast: true,
-    })),
-  };
+  return structuredClone(chatgptCatalog);
 }
 
 /** The login says its own exit code; the others end 0 unless they throw. */

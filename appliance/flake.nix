@@ -2033,6 +2033,16 @@
                 units "$f" | grep -qF '"whombat-hermes-check.service"' || { echo "$f: $(units "$f")"; exit 1; }
               done
               ! units ${hw.environment.etc."whombat/manager.json".source} | grep -qF hermes
+              # Keep the independent model picker aligned with the pinned engine, including efforts and defaults.
+              export HOME="$TMPDIR" HERMES_HOME="$TMPDIR/profile"
+              mkdir -p "$HERMES_HOME"
+              ${hp}/bin/python -m whombat_hermes.codex_auth models > models.json
+              jq -e --slurpfile expected ${../packages/agent-runtime/src/providers/login/chatgpt-models.json} \
+                '. == $expected[0]' models.json > /dev/null || {
+                  echo "Refresh chatgpt-models.json from the pinned plugin's models step" >&2
+                  cat models.json >&2
+                  exit 1
+                }
               touch $out
             '';
           # The signed agents (Whombat AU-02, NX-158): nix/packages/hosts/agent-manifest.json is sign-agents' manifest

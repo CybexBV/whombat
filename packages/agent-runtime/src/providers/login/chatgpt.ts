@@ -1,8 +1,7 @@
 /**
- * ChatGPT sign-ins through Hermes (docs/decisions/hermes-native.md HN-03, HN-C04…HN-C08): the person sees what they saw
- * with the Codex CLI — OpenAI's own page and a one-time code — but the login is Hermes's own, in their Hermes profile,
- * which only Hermes reads, writes and refreshes. The runner runs the plugin's steps (`whombat_hermes.codex_auth`, with the
- * Python beside `hermes`), one per process:
+ * ChatGPT sign-ins use OpenAI's own page and a one-time code. Digger and Hermes share the person's profile
+ * and its store lock. Where available, the runner uses the plugin (`whombat_hermes.codex_auth`, with the
+ * Python beside `hermes`), one step per process:
  *
  * - `login` in a private staging Hermes home: Hermes's device-code login. The link and code come back as JSON; Hermes
  *   writes the login into the staging home's `auth.json` and checks it with its read-only resolution.
@@ -12,7 +11,7 @@
  * - `remove`: the profile's goes (sign-out), under the same lock.
  * - `usage`, `models`: the plan's windows; Hermes's ChatGPT models.
  *
- * Whombat never opens `auth.json` and never sees a token: no step prints one. Every step runs with nothing of the
+ * No step prints a token. The plugin's processes run with nothing of the
  * appliance's environment but PATH, locale, CA bundle and proxies (`loginEnv`), its `HERMES_HOME` and an empty `HOME` —
  * never `OPENAI_API_KEY`, `CODEX_HOME` or the operator's homes.
  *

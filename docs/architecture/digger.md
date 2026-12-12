@@ -273,7 +273,8 @@ Digger (`packages/digger`, `@whombat/digger`, TypeScript on Node 24) is Whombat'
   - **ChatGPT subscription** (`packages/digger/src/routes/chatgpt/`): calls `chatgpt.com/backend-api/codex` using the
     profile's `auth.json` and serializing single-use OAuth refresh-token rotation under `<profile>/auth.lock` beside
     Hermes. When the plugin can't run, Whombat handles sign-in, refresh, model listing and plan
-    usage with the same profile and lock. The fallback model catalog follows the packaged Hermes pin.
+    usage with the same profile and lock. The appliance's `hermes` check compares
+    `chatgpt-models.json` to the pinned plugin's offline model list, efforts, default and fast mode.
   - **AI gateway (ChatGPT form)** (`packages/digger/src/routes/gateway/`): sends Responses API requests through the
     burrow's loopback relay (`/ai-gateway/codex/v1`) authenticated by the turn's attempt reference.
   - **Anthropic and OpenAI API keys** (`packages/digger/src/routes/anthropic/`, `packages/digger/src/routes/openai/`):
