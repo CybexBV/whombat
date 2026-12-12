@@ -220,7 +220,7 @@ export async function claimHomeByLink(page: Page, name = 'Mara Okafor'): Promise
   const code = await fake<string>(page, 'linkCode', 'Linden Lane', 'homebox');
   await page.goto(`/add?code=${code}`);
   const terms = page.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' });
-  const add = page.getByRole('button', { name: 'Add it' });
+  const add = page.getByRole('button', { name: 'Add it', exact: true });
   await expect(add).toBeVisible({ timeout: 20_000 });
   if (await terms.isVisible()) await terms.check();
   await add.click();
