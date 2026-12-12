@@ -20,6 +20,7 @@ import {
   resolveCanvasComment,
 } from '../commands/content';
 import { canvasComments, canvases, searchAnswers } from '../db/schema/index';
+import { gatewayConnectionOf } from '../gateway/store';
 import { ApiError, forbidden, notFound, unauthorized } from '../lib/errors';
 import { iso, isoOrNull } from '../lib/time';
 import { auditEvent, auditExport, auditPage } from '../read/audit';
@@ -32,12 +33,23 @@ import { commitAs } from './burrows';
 import { Raw, route } from './define';
 
 const RECHECK_EVERY_MS = 5_000;
-let lastRecheck = 0;
+const lastRecheck = new WeakMap<Services, number>();
 
 const isOwnerAccess = (access: BurrowAccess) => access.principal.kind === 'person';
 
-/** `host.agents`: the runners' reports. */
-function agentSetupStatus(services: Services): AgentSetupStatus {
+/** Read the models the gateway offers this Whombat before Settings shows the runner's report. */
+async function agentSetupStatus(
+  services: Services,
+  { burrow }: BurrowAccess,
+  force = false,
+): Promise<AgentSetupStatus> {
+  if (burrow.aiGateway?.codex) {
+    const row = await gatewayConnectionOf(services.db, burrow.id);
+    if (row?.id === burrow.aiGateway.connectionId) {
+      await services.gateway.models.refresh(row, force);
+      return services.runtime.setupStatus(burrow.aiGateway);
+    }
+  }
   return services.runtime.setupStatus();
 }
 
@@ -88,17 +100,17 @@ export const contentRoutes = [
     };
   }),
 
-  route(api.host.agents, async ({ services }) => agentSetupStatus(services)),
+  route(api.host.agents, async ({ services, access }) => agentSetupStatus(services, access)),
 
   route(api.host.recheckAgents, async ({ services, access }) => {
     if (!isOwnerAccess(access)) throw forbidden('Only you can check the AI providers again.');
     const now = Date.now();
-    // One re-check per few seconds: each starts Claude Code and Codex on the host.
-    if (now - lastRecheck >= RECHECK_EVERY_MS) {
-      lastRecheck = now;
+    const force = now - (lastRecheck.get(services) ?? 0) >= RECHECK_EVERY_MS;
+    if (force) {
+      lastRecheck.set(services, now);
       services.runtime.requestRecheck();
     }
-    return agentSetupStatus(services);
+    return agentSetupStatus(services, access, force);
   }),
 
   /* Audit -------------------------------------------------------------------------------------- */

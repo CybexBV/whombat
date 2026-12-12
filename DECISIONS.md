@@ -89,6 +89,7 @@ decision gets a row in the section it belongs to.
 | OP-09, SUB-01 | Every turn runs on the person's own Claude or ChatGPT sign-in, or an API key they added. (`one-person.md`) |
 | SUB-60 | **Settled**: Whombat uses a person's own subscription the way OpenClaw and Hermes Agent do; not reopened. (`provider-subscriptions.md`) |
 | AIG-22 | When the AI gateway doesn't answer, turns fall back to the person's own subscription, never an API key. (`ai-gateway.md`) |
+| AIG-23 | When ChatGPT runs through an AI gateway, Settings and Chat offer its models and fall back to Hermes’s list if needed. (`ai-gateway.md`) |
 | HSK-01 | The agent's skills are Hermes's own; Whombat ships only its own read-only `whombat:` skills. (`hermes-skills.md`, `assistant-settings.md`) |
 | ASG-01…ASG-33 | The assistant reads and changes every setting it can for the owner; secrets are typed on a card, its own permissions only on a yes. (`assistant-settings.md`) |
 | AEX-01…AEX-06 | The `whombat:expert` skill explains how Whombat works from what is true on the box, with What’s new and notification tools. (`assistant-expert.md`) |

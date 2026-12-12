@@ -38,6 +38,9 @@ export class FakeFusebox {
   tooOld = false;
   /** `/v1/models` refuses even a known key (a Fusebox that doesn't take Whombat's key). */
   refuseModels = false;
+  /** null for an older Fusebox that only has the OpenAI list. */
+  codexModels: unknown[] | null = null;
+  models = [{ id: 'claude-opus-6' }];
   /** `GET /v1/fusebox/status` for client keys (0.14+); false answers 404, as an older Fusebox. */
   statusRoute = true;
   /** Every request's socket is closed without an answer while set. */
@@ -191,6 +194,8 @@ export class FakeFusebox {
     if (path === '/v1/fusebox/status' && !this.statusRoute)
       return this.#json(res, 404, { error: 'not found' });
     if (!this.#clientAllowed(req)) return this.#json(res, 401, { error: 'invalid or missing API key' });
+    if (path === '/backend-api/codex/models' && req.method === 'GET' && this.codexModels)
+      return this.#json(res, 200, { models: this.codexModels });
     // The status read checks only the key (as Fusebox's `admit_status`), never a client's user agents.
     if (path === '/v1/fusebox/status' && req.method === 'GET') {
       if (this.refuseModels) return this.#json(res, 401, { error: 'invalid or missing API key' });
@@ -203,7 +208,7 @@ export class FakeFusebox {
       const agent = String(req.headers['user-agent'] ?? '');
       if (agents.length && !agents.some((p) => agent.startsWith(p.replace(/\*$/, ''))))
         return this.#json(res, 403, { error: `this key only works from ${agents.join(', ')}` });
-      return this.#json(res, 200, { object: 'list', data: [{ id: 'claude-opus-6' }] });
+      return this.#json(res, 200, { object: 'list', data: this.models });
     }
     if ((path === '/v1/messages' || path === '/v1/responses') && req.method === 'POST') {
       res.writeHead(200, {

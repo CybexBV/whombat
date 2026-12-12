@@ -205,6 +205,11 @@ describe('what answered a reply (CR-07, CR-08, CR-S08, CR-S09)', () => {
     expect(ranOnAtPost({ provider: 'codex', fast: false }, CODEX)).toMatchObject({ fast: false });
     // Never fast through the AI gateway (CR-R08).
     expect(ranOnAtPost({ provider: 'codex' }, CODEX, { gateway: true })).toMatchObject({ fast: false });
+    expect(
+      ranOnAtPost({ provider: 'codex', model: 'gpt-6.3-astra' }, CODEX, { gateway: true }),
+    ).toMatchObject({
+      modelLabel: 'GPT-6.3 Astra',
+    });
     // Unknown list, no model: the label isn't known.
     expect(ranOnAtPost({ provider: 'codex' }, null)).toMatchObject({ modelLabel: null, effort: 'medium' });
   });

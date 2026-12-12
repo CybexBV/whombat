@@ -54,7 +54,14 @@ import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
 import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
-import { agentSchedules, dispatches, feedbackAssessments, runs, searchAnswers } from '../db/schema/index';
+import {
+  agentSchedules,
+  dispatches,
+  feedbackAssessments,
+  runs,
+  type StoredAiGateway,
+  searchAnswers,
+} from '../db/schema/index';
 import type { CacheJudgement, StoredUsage } from '../domain/cache-result';
 import { followDispatch } from '../domain/plan-follow';
 import { personOfAccountIn } from '../domain/turn-person';
@@ -289,7 +296,7 @@ export class RunnerRuntime {
   }
 
   /** Whether agents can reply, and with what: the connected runners' reports combined. */
-  setupStatus(): AgentSetupStatus {
+  setupStatus(gateway?: StoredAiGateway | null): AgentSetupStatus {
     const runners = this.connectedRunners();
     const reported = runners
       .filter((r): r is RunnerInfo & { status: RunnerStatus } => r.status !== null)
@@ -301,8 +308,12 @@ export class RunnerRuntime {
       const check = checks.find((c) => c.state === 'ready') ?? checks[0];
       if (!check) return { provider, state: 'unknown', version: null, detail: null, sandboxProblem: null };
       const sandbox = reported.find((r) => r.status.providers.includes(check))?.status.sandbox?.[provider];
-      // The models it offers (model-effort.md ME-04): the chosen runner's list, else the latest one any runner listed.
-      const models = check.models ?? checks.find((c) => c.models)?.models;
+      // The runner supplies the default and the fallback if the active gateway has no list of its own.
+      const reportedModels = check.models ?? checks.find((c) => c.models)?.models;
+      const models =
+        provider === 'codex' && gateway?.codex
+          ? this.services.gateway.models.known(gateway.connectionId, reportedModels)
+          : reportedModels;
       return {
         provider,
         state: check.state,

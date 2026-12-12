@@ -16,6 +16,9 @@ run on, and what you remember.
   - Background model (“Same as the main model” by default): used for automatic checks, care plans, scheduled
     automations, Looks ahead and the update note. Chats and work they start keep the main model.
   - A chat thread may have its own AI and model.
+  - When ChatGPT runs through Fusebox or another AI gateway, Chat and Settings show the models the gateway offers.
+    Whombat checks every 15 minutes. “Check again” asks right away. If the gateway can’t list its models, Whombat
+    keeps the last list for up to a day or uses the list that comes with Hermes.
   - Plan usage: how much of their Claude or ChatGPT plan is used. Near a limit you are told in Chat.
 - AI on this Whombat (`advanced.ai`): the AI programs, a custom AI model (an OpenAI-compatible service over https,
   like OpenRouter or Google Gemini, or a model server on their network) and the AI gateway. Turns run on Digger by

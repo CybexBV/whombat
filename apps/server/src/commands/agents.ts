@@ -85,19 +85,21 @@ function personChanges(attempt: string, name = 'the agent') {
   return { keyId: 'burrow.manage' as const, attempt, where: agentWhere(name) };
 }
 
+type ModelContext = Pick<ApplyContext, 'services'> & {
+  burrow?: Pick<ApplyContext['burrow'], 'localModel' | 'localModelKeyEnc' | 'aiGateway'>;
+};
+
 /** The models this Whombat knows a provider has; null while none are known. */
-function reportedModels(
-  ctx: Pick<ApplyContext, 'services'> & {
-    burrow?: Pick<ApplyContext['burrow'], 'localModel' | 'localModelKeyEnc'>;
-  },
-  provider: AgentRuntime['provider'],
-): ProviderModel[] | null {
+function reportedModels(ctx: ModelContext, provider: AgentRuntime['provider']): ProviderModel[] | null {
   if (provider === 'local') {
     if (!ctx.burrow) return null;
     const view = localModelView(ctx.burrow);
     return view ? localProviderModels(view) : [];
   }
-  return ctx.services.runtime.setupStatus().providers.find((p) => p.provider === provider)?.models ?? null;
+  return (
+    ctx.services.runtime.setupStatus(ctx.burrow?.aiGateway).providers.find((p) => p.provider === provider)
+      ?.models ?? null
+  );
 }
 
 /**
@@ -107,9 +109,7 @@ function reportedModels(
  * while background models must be listed; effort and fast replies apply only to Claude Code and ChatGPT.
  */
 function assertModelChoice(
-  ctx: Pick<ApplyContext, 'services'> & {
-    burrow?: Pick<ApplyContext['burrow'], 'localModel' | 'localModelKeyEnc'>;
-  },
+  ctx: ModelContext,
   runtime: z.output<typeof AgentModelRuntime>,
   before?: Pick<AgentRuntime, 'provider' | 'model' | 'backgroundModel' | 'effort' | 'fast'>,
 ): z.output<typeof AgentModelRuntime> {
@@ -155,9 +155,7 @@ function assertModelChoice(
  * dropping unsupported background model, fast replies, effort or main model in turn. Never throws.
  */
 export function offeredModelRuntime(
-  ctx: Pick<ApplyContext, 'services'> & {
-    burrow?: Pick<ApplyContext['burrow'], 'localModel' | 'localModelKeyEnc'>;
-  },
+  ctx: ModelContext,
   runtime: z.output<typeof AgentModelRuntime>,
 ): z.output<typeof AgentModelRuntime> {
   const wanted = resolveAgentModelRuntime(runtime);
