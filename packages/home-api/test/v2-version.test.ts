@@ -31,7 +31,7 @@ import {
 
 describe('Home API 2 and 1.x refuse each other cleanly', () => {
   it('is a new major', () => {
-    expect(HOME_API).toEqual({ major: 2, minor: 10 });
+    expect(HOME_API).toEqual({ major: 2, minor: 11 });
     expect(HOME_API_1.major).toBe(1);
     expect(homeApiAgreement(HOME_API_1, HOME_API)).toEqual({ ok: false, whoMustUpdate: 'whombat' });
     expect(homeApiAgreement(HOME_API, HOME_API_1)).toEqual({ ok: false, whoMustUpdate: 'home_box' });

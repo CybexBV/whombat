@@ -31,6 +31,7 @@ import {
   DiscoveryAddManualInput,
   deviceNotFoundForMinor,
   HOME_API,
+  HOME_BUILD_CANCEL_MINOR,
   HOME_CALL_NAMES,
   HOME_CALLS,
   HOME_CONNECTORS_MINOR,
@@ -104,6 +105,14 @@ describe('Home API 2.9: device connectors and the builder', () => {
       expect(deviceNotFoundForMinor('connector', minor)).toEqual({ code: 'not_found', what: 'device' });
     }
     expect(deviceNotFoundForMinor('connector', 9)).toBeNull();
+  });
+
+  it('only tells apps from 2.11 whether the person can cancel this build', () => {
+    const status = BuilderStatus.parse({ ...BUILDER_STATUS, canCancel: true });
+    for (const call of ['builder.status', 'builder.learning.set', 'builder.signout'] as const) {
+      expect(answerForMinor(call, status, HOME_BUILD_CANCEL_MINOR).canCancel).toBe(true);
+      expect(answerForMinor(call, status, HOME_BUILD_CANCEL_MINOR - 1)).not.toHaveProperty('canCancel');
+    }
   });
 
   it('brings the connectors and builder calls at minor 9', () => {
