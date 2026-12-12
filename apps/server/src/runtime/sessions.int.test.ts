@@ -16,7 +16,7 @@ import { hermesPersonProfile, hermesPolicy } from '@whombat/agent-runtime';
 import { type DispatchContext, MCP_TOOLS, newId, RUNNER_SHUTDOWN, runnerApi } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
 import { and, eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createChannel, updateChannel } from '../channels/commands';
 import { addTestMember } from '../channels/testing';
 import { clearChat } from '../chats/clear';
@@ -883,6 +883,50 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
     await home.idle();
     expect(existsSync(back)).toBe(false);
     expect((await forgotten('local-garden'))?.handedAt).toBeInstanceOf(Date);
+  });
+
+  it('logs a failed listing once per home, then reports recovery and can warn again', async () => {
+    const housekeeping = hermesHousekeeping(t.services);
+    const warn = vi.spyOn(t.services.log, 'warn');
+    const info = vi.spyOn(t.services.log, 'info');
+    let fails = true;
+    useHermesHome(t.services, {
+      handle: async (req) => {
+        if (req.method !== 'sessions.list') return home.handle(req);
+        return fails
+          ? { id: req.id, ok: false, code: 'failed', error: 'missing column' }
+          : { id: req.id, ok: true, result: { sessions: [], more: false } };
+      },
+    });
+    const attempt = async () => {
+      housekeeping.pruneSoon('person');
+      await housekeeping.run();
+    };
+    try {
+      await attempt();
+      await attempt();
+      const incidents = () =>
+        warn.mock.calls.filter(
+          ([fields, msg]) =>
+            msg === 'hermes sessions not listed' && (fields as { home?: string }).home === 'person',
+        );
+      expect(incidents()).toHaveLength(1);
+      fails = false;
+      await attempt();
+      expect(info).toHaveBeenCalledWith(
+        { home: 'person', failedAttempts: 2 },
+        expect.stringContaining('recovered'),
+      );
+      fails = true;
+      await attempt();
+      expect(incidents()).toHaveLength(2);
+      fails = false;
+      await attempt();
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+      useHermesHome(t.services, home);
+    }
   });
 
   it('prunes Whombat’s sessions no turn names once idle; named, running, recent and others’ stay', async () => {

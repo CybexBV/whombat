@@ -36,11 +36,6 @@ export const PROMPT_MERGE_GRACE_MS = 10 * 60_000;
 /** At most this many jobs are looked at in one pass. */
 const PER_PASS = 10;
 
-/** What it says when there was nothing to merge; the other lines are the merge step's (`MERGE_WORDS`). */
-export const PROMPT_MERGE_WORDS = {
-  nothing: 'There was nothing to merge: the job didn’t open a pull request.',
-} as const;
-
 /** The outcome as the watch keeps it, and the line for the person (null: nothing to say). */
 export type PromptMergeOutcome =
   | { kind: 'wait' }
@@ -82,7 +77,12 @@ export async function promptMergeStep(
     // A job whose finish line lands on main itself (`landed` / `beta`) normally opens no pull request and is checked
     // by `finish.ts`: close the prompt merge quietly instead of posting “nothing to merge”.
     if (watch.finishLine === 'landed' || watch.finishLine === 'beta') return { kind: 'left', text: null };
-    return { kind: 'left', text: PROMPT_MERGE_WORDS.nothing };
+    return {
+      kind: 'left',
+      text: tServer(await burrowLocale(services), 'chat.merge.noPull', {
+        title: watch.title || watch.repo || 'T3 Code',
+      }),
+    };
   }
   const left = (text: string): PromptMergeOutcome => ({ kind: 'left', text });
   const locale = await burrowLocale(services);

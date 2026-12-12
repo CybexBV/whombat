@@ -2,6 +2,22 @@ import { splitPairs } from './pairs';
 
 /** Emails the box sends itself (`mail/`): the shared layout, the notification digest and the mail server test. */
 export const MAIL = splitPairs({
+  'mail.send.self': [
+    'You’re sending a copy to the same mailbox you’re sending from.',
+    'Je stuurt een kopie naar het adres waarmee je de e-mail verstuurt.',
+  ],
+  'mail.send.accepted': [
+    'Your mail service accepted the email. Delivery hasn’t been confirmed.',
+    'Je maildienst heeft de e-mail aangenomen. De bezorging is nog niet bevestigd.',
+  ],
+  'mail.send.stopped': [
+    'The email wasn’t sent. The approval card shows why.',
+    'De e-mail is niet verstuurd. Op de goedkeuringskaart zie je waarom.',
+  ],
+  'mail.send.unconfirmed': [
+    'I couldn’t confirm the send. Check Sent before trying again.',
+    'Ik kon het versturen niet bevestigen. Kijk eerst in Verzonden voordat je het opnieuw probeert.',
+  ],
   'mail.template.linkFallback': [
     'If the button doesn’t work, paste this link into your browser:',
     'Werkt de knop niet? Plak deze link in je browser:',

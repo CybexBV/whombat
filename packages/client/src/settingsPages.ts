@@ -199,12 +199,11 @@ export interface SettingsPagesHere {
   people?: boolean;
   /**
    * Finance (Whombat finance.md): the owner of a box that speaks Finance, on or off, since this page is where it is
-   * turned on (`financeSettingsShown`). Absent: not shown, as on the phone, which has only Finance's Inbox item.
+   * turned on (`financeSettingsShown`).
    */
   finance?: boolean;
   /**
    * Software development (Whombat software.md): the owner's, on or off, since this page is where it is turned on.
-   * Absent: not shown, as on the phone, which doesn't have the page.
    */
   software?: boolean;
   /**

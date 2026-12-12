@@ -57,6 +57,7 @@ import {
   dispatches,
   type T3WatchFinish,
   type T3WatchRow,
+  t3Launches,
   t3WatchColumns,
   t3Watches,
 } from '../db/schema/index';
@@ -103,6 +104,7 @@ export const followT3Thread = defineCommand({
   schema: z.discriminatedUnion('how', [
     z.object({
       how: z.literal('arm'),
+      launchRequestId: z.string().min(1).max(120).optional(),
       connectionId: Id,
       threadId: ThreadId,
       title: z.string().min(1).max(160).nullable(),
@@ -278,6 +280,21 @@ export const followT3Thread = defineCommand({
           progress: sql`case when ${t3Watches.state} = 'idle' then null else ${t3Watches.progress} end`,
         },
       });
+    // If the earlier receipt commit failed, the exact launch still has its answer
+    // when the watch commits. A later sweep must never warn about that request.
+    if (input.launchRequestId)
+      await tx
+        .update(t3Launches)
+        .set({ answeredAt: ctx.now, threadId: input.threadId })
+        .where(
+          and(
+            eq(t3Launches.burrowId, ctx.burrow.id),
+            eq(t3Launches.agentId, ctx.actor.id),
+            eq(t3Launches.connectionId, input.connectionId),
+            eq(t3Launches.requestId, input.launchRequestId),
+            isNull(t3Launches.answeredAt),
+          ),
+        );
     return { watching: true };
   },
 });
@@ -943,6 +960,7 @@ export async function followT3Call(
             : null;
       const armInput = {
         how: 'arm' as const,
+        ...(requestId ? { launchRequestId: requestId } : {}),
         connectionId: call.connectionId,
         threadId: meaning.threadId,
         title: meaning.title,

@@ -9,10 +9,12 @@ import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MERGE_WORDS } from '../automations/merge';
 import { catalogConnections, messages, pullRequests, t3Watches } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 import { IDS, useAutomationWorld } from '../test/automations';
-import { mergePromptJobs, PROMPT_MERGE_GRACE_MS, PROMPT_MERGE_WORDS } from './merge';
+import { mergePromptJobs, PROMPT_MERGE_GRACE_MS } from './merge';
 
 const w = useAutomationWorld();
+const noPull = tServer('en-GB', 'chat.merge.noPull', { title: 'Dusty - Find what’s broken' });
 const REPO = 'whombat/billing';
 const CONNECTION = 'cnc_t3_prompt_merge';
 
@@ -156,27 +158,27 @@ describe('a prompt’s work merged when it’s done', () => {
     w.advance(PROMPT_MERGE_GRACE_MS + 1_000);
     await mergePromptJobs(w.services);
     expect(await mergeOf('mcp:thread-none')).toMatchObject({ state: 'left' });
-    expect(await said(PROMPT_MERGE_WORDS.nothing)).toHaveLength(1);
+    expect(await said(noPull)).toHaveLength(1);
   });
 
   it('waits while a job’s plan awaits go-ahead, without posting nothing to merge', async () => {
-    const before = (await said(PROMPT_MERGE_WORDS.nothing)).length;
+    const before = (await said(noPull)).length;
     await endedJob('mcp:thread-plan', null, { plan: true, goAheadSince: w.now() });
     w.advance(PROMPT_MERGE_GRACE_MS + 60_000);
     await mergePromptJobs(w.services);
     expect(await mergeOf('mcp:thread-plan')).toMatchObject({ state: 'wanted' });
-    expect(await said(PROMPT_MERGE_WORDS.nothing)).toHaveLength(before);
+    expect(await said(noPull)).toHaveLength(before);
   });
 
   it('closes quietly without posting when a landed or beta finish-line job opens no pull request', async () => {
-    const before = (await said(PROMPT_MERGE_WORDS.nothing)).length;
+    const before = (await said(noPull)).length;
     await endedJob('mcp:thread-landed', null, { finishLine: 'landed' });
     await endedJob('mcp:thread-beta', null, { finishLine: 'beta' });
     w.advance(PROMPT_MERGE_GRACE_MS + 1_000);
     await mergePromptJobs(w.services);
     expect(await mergeOf('mcp:thread-landed')).toMatchObject({ state: 'left' });
     expect(await mergeOf('mcp:thread-beta')).toMatchObject({ state: 'left' });
-    expect(await said(PROMPT_MERGE_WORDS.nothing)).toHaveLength(before);
+    expect(await said(noPull)).toHaveLength(before);
   });
 });
 

@@ -690,7 +690,7 @@ export async function buildDispatchContext(
           }),
         ),
   ]);
-  // What a background job of the agent said, from its post (resourceful-agents.md RA-31).
+  // A background job tells the agent privately what finished.
   const notify = outside ? null : notifyContextOf(row, trigger);
   // Whether this turn's messages to T3 Code get what the person wrote, so the preface can say the brief needn't.
   const t3PersonWords =
@@ -719,7 +719,7 @@ export async function buildDispatchContext(
         : await configuredBoxLocale(services)) ??
       DEFAULT_LOCALE);
   // What the turn answers in: the language the person wrote in (dusty-replies.md), a search answer the one it was asked
-  // in; their setting when it can't tell or the agent started the turn itself.
+  // in, their setting when it can't tell.
   const replyLanguage = !turnLocale
     ? null
     : pinnedLocale

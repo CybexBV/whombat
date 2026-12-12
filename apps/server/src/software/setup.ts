@@ -2,8 +2,10 @@
  * Settings → Software development (docs/decisions/software.md): the setup as kept on the burrow, read for the page and
  * for every coding job, and what T3 Code can run of it now.
  */
+import { createHash } from 'node:crypto';
 import {
   type CouncilProviderOption,
+  canonicalJson,
   defaultSoftwareSetup,
   type SoftwareModel,
   type SoftwareModelPlace,
@@ -106,4 +108,9 @@ export function namedSetup(
     council: { ...setup.council, seats: setup.council.seats.map(name) },
     rules: setup.rules,
   };
+}
+
+/** Includes the save time and content so a restore or two saves in one tick invalidate a preview. */
+export function setupHash(setup: SoftwareSetupSaved): string {
+  return createHash('sha256').update(canonicalJson(setup)).digest('hex');
 }

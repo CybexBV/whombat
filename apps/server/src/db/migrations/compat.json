@@ -801,6 +801,18 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A checklist’s pending T3 Code launch (docs/decisions/delegate.md). The nullable delegation_tasks.launch holds the request and sign-in on the lead until T3 Code answers. The nullable delegation_tasks.required_reviews and t3_watches.reviews keep review requirements with the work. Older releases ignore these columns."
+    },
+    "0132_job_notices": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "The nullable dispatches.job_notices keeps a background job’s words private to its turn. An older release can read and write past it and wake the agent without the job’s words."
+    },
+    "0133_launch_retry": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "An optional request hash lets a repeated T3 Code launch reuse its unanswered request in the same turn. Older versions ignore it."
     }
   }
 }

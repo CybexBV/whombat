@@ -45,6 +45,8 @@ export const ProjectTurnContext = z.object({
   projectId: ProjectId,
   /** `interview`, `roadmap`, `running`, `paused`, `finished`, `withdrawn`. */
   state: z.string(),
+  /** Councils of the active step, whose fixes the builder owns. */
+  councilIds: z.array(z.string()).max(5).optional(),
   /** Where it stands in a few lines, made by Whombat and cut at `PROJECT_SUMMARY_MAX`. */
   summary: z.string().max(PROJECT_SUMMARY_MAX),
   /**
@@ -133,7 +135,13 @@ export const ProjectMilestoneInput = z.object({
     .optional(),
   /** Big technical decisions this milestone puts to a council, named here so approving the roadmap asks for them. */
   councils: z
-    .array(z.object({ title: z.string().trim().min(1).max(160), question: Text }))
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(120),
+        question: Text,
+        required: z.boolean().optional(),
+      }),
+    )
     .max(5)
     .optional(),
 });
@@ -162,6 +170,9 @@ export const ProjectDecideInput = z.object({
   projectId: ProjectId,
   /** `small`: yours to take, logged with its reason. `council`: the outcome of a council the roadmap named. */
   level: z.enum(['small', 'council']),
+  /** Accept a condition before finishing the named council. */
+  councilId: z.string().trim().min(1).max(64).optional(),
+  blocking: z.boolean().optional(),
   title: z.string().trim().min(1).max(160),
   choice: Text,
   why: Text,
@@ -260,7 +271,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,
@@ -271,7 +282,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_decide',
     title: 'Log a project decision',
     description:
-      'Logs a decision the project took, with its reason: a small one that is yours to take, or the outcome of a council the roadmap named. A product choice is the person’s: queue it with project_ask instead.',
+      'Logs a decision the project took, with its reason: a small one that is yours to take, or the outcome of a council the roadmap named. Before council_finish, record any condition you accept for landing with level council, its councilId, blocking true, and every required fix in choice. A product choice is the person’s: queue it with project_ask instead.',
     input: ProjectDecideInput,
     output: ProjectDecideOutput,
     requiredKey: null,

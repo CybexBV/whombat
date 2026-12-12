@@ -1,13 +1,6 @@
 /**
- * Background jobs wake their agent (docs/decisions/resourceful-agents.md RA-31; one-person.md OP-S43): a job the agent
- * left running in its pod (a build, a test run) says `whombat notify` when it is done; the runner hands that to the
- * server (`runner.notify`, `takeJobNotify`). The turn the job names must be this agent's, the person's (never an
- * outsiders' turn, OP-17) and at most `NOTIFY_TURN_MAX_AGE_DAYS` old, and the agent is woken by at most
- * `NOTIFY_PER_HOUR_MAX` of them an hour. Then the job's words are posted in that turn's conversation and thread — as
- * the agent, under a “From Dusty’s background job” pill, so the person sees what woke it — and the agent is woken
- * there (trigger `notify`), the post being the new turn's trigger message: `DispatchContext.notify` is read from it.
- * The post's client id carries the turn that started the job and the event (`notify:<dispatch>:<hash>`), so an event
- * handed over twice is taken once.
+ * A job of the agent's tells the agent what happened privately. An event handed over twice wakes it once.
+ * Only work for a person may wake the agent, in the thread and with the limits of the turn that started it.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -17,15 +10,13 @@ import {
   NOTIFY_TEXT_MAX,
   NOTIFY_TURN_MAX_AGE_DAYS,
 } from '@whombat/core';
-import { and, count, eq, gte } from 'drizzle-orm';
+import { and, count, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { dispatches, messages, principals, runs } from '../db/schema/index';
-import { postMessage } from '../domain/messages';
 import { wakeQuietly } from '../domain/wake';
 import { forbidden } from '../lib/errors';
-import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
 
 const HOUR = 60 * 60_000;
@@ -44,21 +35,13 @@ export const NOTIFY_REFUSALS = {
 export type NotifyRefusal = keyof typeof NOTIFY_REFUSALS;
 
 export type NotifyOutcome =
-  | { outcome: 'woken'; dispatchId: string; messageId: string; created: boolean }
-  | { outcome: 'duplicate'; messageId: string }
+  | { outcome: 'woken'; dispatchId: string; created: boolean }
+  | { outcome: 'duplicate'; dispatchId: string }
   | { outcome: 'refused'; reason: NotifyRefusal };
-
-/** Thrown inside the command to undo the post when the agent can't be woken after all. */
-export class NotifyRefused extends Error {
-  constructor(readonly reason: NotifyRefusal) {
-    super(NOTIFY_REFUSALS[reason]);
-    this.name = 'NotifyRefused';
-  }
-}
 
 const CLIENT_PREFIX = 'notify:';
 
-/** The post's client id: the turn that started the job and 12 hex of the event's id (≤ 64, the contracts' limit). */
+/** Keep the same event key as older releases so redelivery after an update is harmless. */
 export function notifyClientId(fromDispatchId: string, eventId: string): string {
   return `${CLIENT_PREFIX}${fromDispatchId}:${createHash('sha256').update(eventId).digest('hex').slice(0, 12)}`;
 }
@@ -66,11 +49,6 @@ export function notifyClientId(fromDispatchId: string, eventId: string): string 
 /** The turn that started the job, from a post's client id; null for any other message. */
 export function notifyOrigin(clientId: string | null | undefined): string | null {
   return /^notify:([A-Za-z0-9_-]{1,48}):[0-9a-f]{12}$/.exec(clientId ?? '')?.[1] ?? null;
-}
-
-/** The pill under the job's words. */
-export function notifyPillText(agentName: string): string {
-  return `From ${agentName}’s background job`;
 }
 
 /** At most `max` UTF-16 units, never half a character. */
@@ -84,14 +62,17 @@ function cut(text: string, max: number): string {
   return out;
 }
 
-/**
- * `DispatchContext.notify` of a `notify` turn: the job's words (its trigger message, the agent's own post) and the turn
- * that started the job; null for any other turn, or when the post isn't one (a queued turn took the wake over).
- */
+type Notice = NonNullable<typeof dispatches.$inferSelect.jobNotices>;
+
+/** Also understand turns queued by releases that stored the job's words as a message. */
 export function notifyContextOf(
-  row: { trigger: string },
+  row: { trigger: string; jobNotices?: Notice | null },
   trigger: Pick<Message, 'text' | 'clientId'> | null,
 ): NonNullable<DispatchContext['notify']> | null {
+  if (row.jobNotices && (row.trigger === 'notify' || row.trigger === 'retry')) {
+    const { text, fromDispatchId } = row.jobNotices;
+    return { text, fromDispatchId };
+  }
   if (row.trigger !== 'notify' || !trigger) return null;
   const fromDispatchId = notifyOrigin(trigger.clientId);
   return fromDispatchId ? { text: cut(trigger.text, NOTIFY_TEXT_MAX), fromDispatchId } : null;
@@ -105,7 +86,7 @@ async function liveRun(tx: Tx, runId: string): Promise<string | null> {
   return row?.id ?? null;
 }
 
-/** The job's words in the turn's thread, and the agent woken there (run by the pipeline as the agent). */
+/** Wake the agent in the original thread (run by the pipeline as the agent). */
 export const wakeFromJob = defineCommand({
   name: 'agent.job_notify',
   schema: z.object({
@@ -130,17 +111,20 @@ export const wakeFromJob = defineCommand({
     // Taken already (the runner handed it over again: it didn't hear the answer).
     const clientId = notifyClientId(origin.id, input.eventId);
     const [taken] = await tx
-      .select({ id: messages.id })
-      .from(messages)
+      .select({ id: dispatches.id })
+      .from(dispatches)
+      .leftJoin(messages, eq(messages.id, dispatches.messageId))
       .where(
         and(
-          eq(messages.conversationId, origin.conversationId),
-          eq(messages.authorId, agentId),
-          eq(messages.clientId, clientId),
+          eq(dispatches.agentId, agentId),
+          eq(dispatches.conversationId, origin.conversationId),
+          eq(dispatches.trigger, 'notify'),
+          sql`(${dispatches.jobNotices} @> ${JSON.stringify({ eventIds: [clientId] })}::jsonb OR ${messages.clientId} = ${clientId})`,
         ),
-      );
-    if (taken) return { outcome: 'duplicate', messageId: taken.id };
-    // Turns, not posts.
+      )
+      .limit(1);
+    if (taken) return { outcome: 'duplicate', dispatchId: taken.id };
+    // Enforce the hourly limit across all of this agent’s jobs.
     const [recent] = await tx
       .select({ n: count() })
       .from(dispatches)
@@ -152,38 +136,53 @@ export const wakeFromJob = defineCommand({
         ),
       );
     if ((recent?.n ?? 0) >= NOTIFY_PER_HOUR_MAX) return refused('too_many');
-    const conversation = await loadConversationRow(tx, origin.conversationId);
-    if (!conversation || conversation.burrowId !== ctx.burrow.id) return refused('gone');
-    const posted = await postMessage(ctx, {
-      conversation,
-      text,
-      card: { kind: 'pill', text: notifyPillText(ctx.actor.name), tone: 'neutral' },
-      threadRootId: origin.threadRootId,
-      clientId,
-      // The job's words wake and notify nobody: the turn that follows answers.
-      mentions: [],
-      dispatch: false,
-      notifyMentions: false,
-      notifyDmPerson: false,
-    });
-    // A run turn's job goes on in the run while it is live (its checkout), else in a plain turn.
     const runId = origin.mode === 'run' && origin.runId ? await liveRun(tx, origin.runId) : null;
+    const words = cut(text, NOTIFY_TEXT_MAX);
+    // Only the same originating turn can share a wake. Lock it against a claim while appending.
+    const [waiting] = await tx
+      .select({ id: dispatches.id, notices: dispatches.jobNotices })
+      .from(dispatches)
+      .where(
+        and(
+          eq(dispatches.agentId, agentId),
+          eq(dispatches.trigger, 'notify'),
+          eq(dispatches.state, 'queued'),
+          isNull(dispatches.requeuedFor),
+          runId ? eq(dispatches.runId, runId) : isNull(dispatches.runId),
+          sql`${dispatches.jobNotices} ->> 'fromDispatchId' = ${origin.id}`,
+        ),
+      )
+      .orderBy(desc(dispatches.createdAt))
+      .limit(1)
+      .for('update');
+    if (waiting?.notices) {
+      const joined = `${waiting.notices.text}\n${words}`;
+      // If the two won't fit, give the next result a turn of its own.
+      if (joined.length <= NOTIFY_TEXT_MAX) {
+        const jobNotices = {
+          ...waiting.notices,
+          text: joined,
+          eventIds: [...waiting.notices.eventIds, clientId],
+        };
+        await tx.update(dispatches).set({ jobNotices }).where(eq(dispatches.id, waiting.id));
+        return { outcome: 'woken', dispatchId: waiting.id, created: false };
+      }
+    }
     const woken = await wakeQuietly(ctx, {
       agentId,
-      conversationId: conversation.id,
+      conversationId: origin.conversationId,
       threadRootId: origin.threadRootId,
       person: origin.onBehalfOfAccountId,
       trigger: 'notify',
-      // Its own turn, with `DispatchContext.notify`; a notify turn already queued there takes it over.
+      own: true,
       coalesce: false,
       runId,
-      messageId: posted.id,
+      jobNotices: { fromDispatchId: origin.id, eventIds: [clientId], text: words },
       // A job a capped turn started wakes a capped turn, for the same asker.
       asked: { askedById: origin.askedById, capped: origin.capped },
     });
-    // Not woken: nothing is posted either.
-    if (!woken) throw new NotifyRefused('gone');
-    return { outcome: 'woken', dispatchId: woken.dispatchId, messageId: posted.id, created: woken.created };
+    if (!woken) return refused('gone');
+    return { outcome: 'woken', dispatchId: woken.dispatchId, created: woken.created };
   },
 });
 
@@ -236,10 +235,6 @@ export async function takeJobNotify(
       log.info({ ...where, dispatchId: out.dispatchId }, 'a background job woke its agent');
     return out;
   } catch (err) {
-    if (err instanceof NotifyRefused) {
-      log.info(where, `a notify wasn’t taken: ${err.message}`);
-      return { outcome: 'refused', reason: err.reason };
-    }
     log.warn({ ...where, err: err instanceof Error ? err.message : String(err) }, 'a notify wasn’t taken');
     return null;
   }

@@ -243,6 +243,9 @@ describe('the preface', () => {
     expect(prompt).toContain('final message');
     expect(prompt).toContain('reply_in_thread (messageId msg_root-1)');
     expect(prompt).toContain('several minutes');
+    expect(prompt).toContain('Before promising');
+    expect(prompt).toContain('schedule');
+    expect(prompt).toContain('Settling');
     expect(prompt).toContain('even after an earlier progress message');
     expect(prompt).toContain('report_done');
     expect(turnPrompt({ ...mention, dispatch: { ...mention.dispatch, threadRootId: null } })).not.toContain(
@@ -525,4 +528,19 @@ describe('the agent’s own asks that still wait', () => {
     });
     expect(capped).not.toContain('withdraw_approval');
   });
+});
+
+it('sets the limits of cleanup, scheduling and sending in ongoing personal turns too', () => {
+  const prompt = turnPrompt(personal);
+  for (const fact of [
+    'snapshots',
+    'unrecoverable',
+    'schedule',
+    'test SMS',
+    'recipient',
+    'delivered',
+    'interrupted work',
+  ]) {
+    expect(prompt).toContain(fact);
+  }
 });

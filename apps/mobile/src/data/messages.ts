@@ -27,6 +27,7 @@ import {
   featureRequestLine,
   findMyWatchLine,
   foldIntoRuns,
+  followsJobReport,
   type LookPlanCardView,
   lastReplyLabel,
   lookPlanCardView,
@@ -419,6 +420,7 @@ export interface ChatItem {
    * (chat-polish.md AP-6144).
    */
   continues: boolean;
+  jobGroup?: 'report' | 'conclusion' | undefined;
   /**
    * Its time as it reads once its first minute is over (`09:13`, `Yesterday`): the row says “just now” before that
    * (`sentLabel`), so the items don't change with the clock.
@@ -996,7 +998,21 @@ export function chatItems(
     const mine = m.authorId === me;
     // Messages are flat rows, the viewer's own too (AP-706): the author line says who wrote it.
     // The same author's next message moments later runs on without it; after a pause it says who and when again.
-    const showAuthor = options.authors && (options.everyAuthor === true || !continuesMessage(previous, m));
+    const next = messages[index + 1];
+    const isConclusion =
+      previous === messages[index - 1] && followsJobReport(previous, m) && !switches?.has(m.id);
+    const isReport =
+      next &&
+      followsJobReport(m, next) &&
+      !switches?.has(next.id) &&
+      next.id !== unreadId &&
+      labels.dayKey(next.createdAt) === labels.dayKey(m.createdAt);
+    const showAuthor =
+      options.authors &&
+      (options.everyAuthor === true ||
+        !!previous?.jobResult ||
+        !!m.jobResult ||
+        !continuesMessage(previous, m));
     const continues = options.authors && !showAuthor;
     previous = m;
     const thread = options.threads !== false && m.threadRootId === null && m.replyCount > 0;
@@ -1076,6 +1092,7 @@ export function chatItems(
       authorName: ctx.people.name(m.authorId),
       showAuthor,
       continues,
+      jobGroup: isConclusion ? 'conclusion' : isReport ? 'report' : undefined,
       time: labels.settled(m.createdAt),
       sentAt: m.createdAt,
       // The header the server posts a report with folds into its row or card (RR-04).

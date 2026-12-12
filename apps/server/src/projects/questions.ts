@@ -7,9 +7,11 @@ import { PROJECT_FIELD_MAX, projectsOn } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
+import { councilById } from '../council/reads';
 import { projects } from '../db/schema/index';
 import { conflict, notFound } from '../lib/errors';
 import { asWhombat, isEnded, lockProject } from './commands';
+import { AT_WORK, landingCommit } from './record';
 import { tellBundle } from './tell';
 
 const Id = z.string().min(1).max(64);
@@ -23,6 +25,8 @@ export const logDecision = defineCommand({
   schema: z.object({
     projectId: Id,
     level: z.enum(['small', 'council']),
+    councilId: Id.optional(),
+    blocking: z.boolean().optional(),
     title: z.string().trim().min(1).max(160),
     choice: z.string().trim().min(1).max(PROJECT_FIELD_MAX),
     why: z.string().trim().min(1).max(PROJECT_FIELD_MAX),
@@ -31,12 +35,40 @@ export const logDecision = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
+    if (input.blocking) {
+      const m = project.milestones.find((x) => AT_WORK.includes(x.state));
+      const entry = m?.councils.find((c) => c.councilId === input.councilId);
+      if (
+        input.level !== 'council' ||
+        !m ||
+        !entry?.councilId ||
+        m.state === 'landing' ||
+        (await councilById(tx, entry.councilId))?.state !== 'active'
+      )
+        throw conflict('Record a landing condition on this step’s active council before council_finish.');
+      entry.hold = {
+        ...entry.hold,
+        commit: entry.reviewCommit ?? landingCommit(m),
+        condition: [...new Set([entry.hold?.condition, input.choice].filter(Boolean))].join('\n'),
+      };
+    }
     const id = `dec-${project.decisions.length + 1}`;
     const decisions = [
       ...project.decisions,
-      { id, level: input.level, title: input.title, choice: input.choice, why: input.why, at: ctx.at },
+      {
+        id,
+        level: input.level,
+        ...(input.councilId ? { councilId: input.councilId } : {}),
+        title: input.title,
+        choice: input.choice,
+        why: input.why,
+        at: ctx.at,
+      },
     ];
-    await tx.update(projects).set({ decisions, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+    await tx
+      .update(projects)
+      .set({ decisions, ...(input.blocking ? { milestones: project.milestones } : {}), updatedAt: ctx.now })
+      .where(eq(projects.id, project.id));
     return { decisionId: id };
   },
 });

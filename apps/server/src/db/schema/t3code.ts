@@ -208,6 +208,7 @@ export const t3Launches = pgTable(
       .references(() => catalogConnections.id, { onDelete: 'cascade' }),
     /** The `clientRequestId` the launch carries. */
     requestId: text('request_id').notNull(),
+    requestHash: text('request_hash'),
     /** The turn that launched it, and where: its conversation and thread (null: the top of a flat conversation). */
     dispatchId: text('dispatch_id').notNull(),
     agentId: text('agent_id')

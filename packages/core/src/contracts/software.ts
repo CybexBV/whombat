@@ -42,7 +42,14 @@ export type SoftwareResponse = z.infer<typeof SoftwareResponse>;
 export const SetSoftwareOnBody = z.strictObject({ on: z.boolean() });
 export type SetSoftwareOnBody = z.infer<typeof SetSoftwareOnBody>;
 
-export const SaveSoftwareBody = z.strictObject({ setup: SoftwareSetup });
+export const SaveSoftwareBody = z.strictObject({
+  setup: SoftwareSetup,
+  /** A change previewed against a saved setup only applies while that setup is current. */
+  expectedSetupHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+});
 export type SaveSoftwareBody = z.input<typeof SaveSoftwareBody>;
 
 export const softwareEndpoints = {

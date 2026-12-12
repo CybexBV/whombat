@@ -25,7 +25,7 @@ decision gets a row in the section it belongs to.
 | HE-58 | One image for every box; while Whombat Link runs it gets the relay, the own address, push and remote help. (`whombat-link.md`) |
 | LNK-* | Whombat Link: one open image, the cloud sells only Link, pages only over HTTPS, updates on two channels. (`whombat-link.md`) |
 | LNK-59…LNK-77, LNK-79 | A box is claimed on its own pages with its letters as proof, and nothing about the person is logged. (`whombat-link.md`) |
-| LE-* | Email through Whombat Link is the owner's choice: an offline warning and notification emails as a count. (`link-email.md`) |
+| LE-* | On web and phone, owners choose whether Link sends offline warnings and notification emails with a count. (`link-email.md`) |
 | LNK-80…LNK-82, LNK-90…LNK-92 | After linking, the link page opens the new Whombat's claim by itself, in plain words. (`whombat-link.md`) |
 | LNK-93…LNK-96, LE-15 | Easy says only what Link gives, and keeping Link is one press away. (`whombat-link.md`, `link-email.md`) |
 | ENV-01…ENV-06, ENV-23 | One environment, production; people see Production and Beta, and Production moves only by `promote`. (`one-environment.md`) |
@@ -545,6 +545,10 @@ decision gets a row in the section it belongs to.
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-13 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
+| CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
+| ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
+| FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-86 | A required review holds the step until every reviewer clears the revision being landed, including after fixes and retries. (`projects.md`) |
 | PRJ-01…PRJ-85 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
 | SDV-01…SDV-25 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
@@ -613,7 +617,7 @@ decision gets a row in the section it belongs to.
 | SLT-110…SLT-117 | Mollie, Moneybird, Plausible, HubSpot and Pipedrive have pages in slots. (`service-slots.md`) | John, 2026-11-04: “Now I need this for all connections / services.” |
 | SLT-120…SLT-129 | GitLab, Forgejo, GitHub Actions, Todoist and T3 Code have pages in slots. (`service-slots.md`) | John, 2026-11-04: the other services follow Plex’s slots. |
 | CDB-01…CDB-126 | Every connection opens on a dashboard. (`connection-dashboards.md`) | John, 2026-11-23: “I want (when possible) to have all connections show dashboards when we click on them by default.” |
-| STP-01…STP-09 | Settings is one list of pages under four headings, the same on web and phone but Finance's, which only the web shows its owner. (`settings-pages.md`) | John, 2026-11-28: “The Settings page(s) is too complicated and lot's of is unclear to where we can find things.” |
+| STP-01…STP-10 | Web and phone share one Settings list. Owners can switch Finance, Software development and Projects on or off on either. (`settings-pages.md`) | John, 2026-11-28: “The Settings page(s) is too complicated and lot's of is unclear to where we can find things.” |
 | STG-04 | What the assistant may do is one page in three words: Just watch · Ask me first · Go ahead. (`settings-groups.md`, `settings-phone-link.md`) | John, 2026-10-30: make Whombat effortless for people who aren’t developers. |
 | STG-05, STG-06 | **Old Settings addresses redirect to their new place; connections are added and opened at `/connections`.** (`settings-groups.md`) | John, 2026-10-30: make Whombat effortless for people who aren’t developers. |
 | STG-07 | **Developer things (search's Patches, Runs and Canvases, settling on a merge) show only with GitHub or website feedback connected.** (`settings-groups.md`) | John, 2026-10-30: make Whombat effortless for people who aren’t developers. |

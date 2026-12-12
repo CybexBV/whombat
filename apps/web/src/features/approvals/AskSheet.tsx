@@ -98,7 +98,7 @@ export function AskSheet({
   const pending = approval.state === 'pending';
   const card = approvalCardFacts(approval, view, { timeZone, tonight });
   const facts = asker && pending ? { ...card, status: automationAskerWords(currentLocale()).asking } : card;
-  const answer = approvalAnswer(approval, { names, now: Date.now(), timeZone });
+  const answer = approvalAnswer(approval, { locale: currentLocale(), names, now: Date.now(), timeZone });
   const mayHaveGoneThrough = useUnknownAnswer(burrow, approval.number);
   const check = useAskToCheck(burrow, view.title);
   const choices =

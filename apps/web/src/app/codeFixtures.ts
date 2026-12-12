@@ -461,7 +461,7 @@ export function codeWorld({
     }
   }
   if (codeJobsSeeded()) {
-    // T3 Code's report as the thread's last message, under T3 Code's name; its job ended, so no line or parts of its own.
+    // T3 Code's report in the thread, under T3 Code's name; its job ended, so no line or parts of its own.
     const results: [keyof typeof CODE_RESULT_THREADS, number, string][] = [
       ['result', 60, 'Remove needless complexity from the repository.'],
       ['sent', 90, 'Clean up what nothing uses any more.'],
@@ -510,6 +510,17 @@ export function codeWorld({
           }),
         }),
       );
+      if (which === 'result') {
+        messages.push(
+          message({
+            id: `${root}-3` as Message['id'],
+            authorId: bot,
+            createdAt: ago(minutes - 55.5),
+            threadRootId: root as Message['id'],
+            text: 'The cleanup passed its tests. There are three choices for you in the report.',
+          }),
+        );
+      }
       handoffs.push(
         handoff({
           id: `mcp:code-${which}`,

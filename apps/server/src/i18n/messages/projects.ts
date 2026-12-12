@@ -6,6 +6,28 @@
 import { splitPairs } from './pairs';
 
 export const PROJECTS = splitPairs({
+  'project.checks.billing': [
+    'GitHub stopped the checks for step {step} of “{title}” because of billing. Please check the account’s spending limit or payment method and rerun the checks. I’ll continue when they pass.',
+    'GitHub heeft de controles voor stap {step} van “{title}” gestopt vanwege de facturering. Controleer de bestedingslimiet of betaalmethode en start de controles opnieuw. Ik ga verder zodra ze slagen.',
+  ],
+  'project.phase.billing': ['Waiting for GitHub billing', 'Wacht op de facturering van GitHub'],
+  'project.phase.billingHelp': [
+    'Check billing in GitHub and rerun the checks. I’ll pick up the result automatically.',
+    'Controleer de facturering in GitHub en start de controles opnieuw. Ik pak de uitkomst vanzelf op.',
+  ],
+  'project.phase.rechecking': ['Reviewing the fixes', 'Verbeteringen worden beoordeeld'],
+  'project.phase.fixReview': [
+    'The builder is addressing review comments. Another review follows automatically.',
+    'De bouwer verwerkt de opmerkingen. Daarna volgt vanzelf een nieuwe beoordeling.',
+  ],
+  'project.phase.fixCheck': [
+    'The builder is fixing a failed check. The checks will run again automatically.',
+    'De bouwer lost een mislukte controle op. De controles starten vanzelf opnieuw.',
+  ],
+  'project.phase.fixOther': [
+    'The builder is working on a fix. I’ll check it again automatically.',
+    'De bouwer werkt aan een oplossing. Ik controleer die vanzelf opnieuw.',
+  ],
   'project.paused.signin': [
     'I paused “{title}”: my sign-in to T3 Code ran out. Sign in to T3 Code again under Connections, then tell me to carry on.',
     'Ik heb “{title}” gepauzeerd: mijn aanmelding bij T3 Code is verlopen. Meld je opnieuw aan bij T3 Code onder Koppelingen en zeg dan dat ik verder kan.',
@@ -98,6 +120,20 @@ export const PROJECTS = splitPairs({
     'Wacht tot “{project}”, dat nu gepauzeerd is, zijn stap in deze repository heeft afgerond.',
   ],
   'project.step.running': ['In progress', 'Bezig'],
+  'project.phase.councilTomorrow': [
+    'The council will check this step tomorrow. You don’t need to do anything.',
+    'De raad controleert deze stap morgen. Je hoeft niets te doen.',
+  ],
+  'project.phase.fixCouncil': ['Fixing review findings', 'Opmerkingen verwerken'],
+  'project.phase.verifyCouncil': ['Checking review findings', 'Opmerkingen controleren'],
+  'project.phase.fixCouncilNote': [
+    'The builder is fixing “{condition}”. You don’t need to do anything.',
+    'De bouwer werkt aan “{condition}”. Je hoeft niets te doen.',
+  ],
+  'project.phase.verifyCouncilNote': [
+    'The reviewers are checking “{condition}”. You don’t need to do anything.',
+    'De beoordelaars controleren “{condition}”. Je hoeft niets te doen.',
+  ],
   'project.step.gate': ['Checking', 'Wordt gecontroleerd'],
   'project.step.landing': ['Landing', 'Wordt binnengehaald'],
   'project.step.inBeta': ['In Beta', 'In Beta'],

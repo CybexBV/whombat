@@ -45,12 +45,15 @@ import type { ApplyContext, CommandDef, KeyRequirement, RequirementContext } fro
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import { ensurePersonalDm, personalDmId } from '../domain/personal-dm';
+import { tServer } from '../i18n/catalog';
+import { accountLocale } from '../i18n/locale';
 import { ApiError, badRequest, conflict } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { engineActor, loadGrants } from '../read/principals';
 import { turnChannel } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { connectorError, type PersonalAccess, personalAccess, withAccessToken } from './access';
+import { checkRecipients, sameRecipients } from './mail-recipients';
 import { providerWorkspace } from './providers';
 import type { GoogleWorkspace } from './types';
 
@@ -454,7 +457,14 @@ export const connectorMailSend = defineCommand({
           `That email is too long to approve in one card: keep the body under ${MAIL_SEND_BODY_CAP.toLocaleString('en')} characters.`,
         );
     };
-    if (!input.draftId) tooLong(input.body);
+    if (input.draftId && (input.to.length || input.cc.length || input.bcc.length))
+      throw badRequest(
+        'Give either a draft or the recipients for a new message. Check who should receive it first.',
+      );
+    if (!input.draftId) {
+      tooLong(input.body);
+      checkRecipients(access.connection.email, input, input.confirmedSelf);
+    }
     // What the person approves is exactly what is sent: a full message is drafted first (CF-16).
     const draftId =
       input.draftId ??
@@ -484,6 +494,9 @@ export const connectorMailSend = defineCommand({
       'approval card',
     );
     if (draft.to.length === 0) throw badRequest('That draft has no recipients yet. Draft it again with to.');
+    if (!input.draftId && !sameRecipients(input, draft))
+      throw badRequest('The draft’s recipients differ from the request. Check the draft before sending.');
+    const self = checkRecipients(access.connection.email, draft, input.confirmedSelf);
     // The person reads the whole body on the approval, and only that body is sent (IN-16).
     tooLong(draft.body);
     const bodyPreview = draft.body.slice(0, 1000);
@@ -509,6 +522,7 @@ export const connectorMailSend = defineCommand({
       {
         summary: bodyPreview.slice(0, 400),
         whatHappens: [
+          ...(self ? [tServer(await accountLocale(ctx.services, access.accountId), 'mail.send.self')] : []),
           `Message: “${clip(draft.body, 240)}”`,
           ...(draft.attachments ?? []).map((a) => `Attachment: ${a.name} (${a.size} bytes)`),
         ],

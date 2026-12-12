@@ -1,6 +1,7 @@
 import { JOB_RESULT_WORDS, jobResultView, jobSendBar } from '@whombat/client';
-import { JOB_RESULT_REPORT, jobResultFixture } from '@whombat/fixtures';
+import { dusty, JOB_RESULT_REPORT, jobResultFixture, PR482_MESSAGES } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
+import { worldContext } from '../test/world';
 import {
   answeredLine,
   chooseMark,
@@ -15,6 +16,7 @@ import {
   toggleWords,
   typeWords,
 } from './jobResult';
+import { chatItems } from './messages';
 
 const ENDED = '2026-11-16T22:31:00.000Z';
 const view = (over: Parameters<typeof jobResultFixture>[1] = {}) => {
@@ -22,6 +24,32 @@ const view = (over: Parameters<typeof jobResultFixture>[1] = {}) => {
   if (!v) throw new Error('no view');
   return v;
 };
+
+it('labels the assistant after T3 Code and keeps a New divider between separate rows', () => {
+  const base = PR482_MESSAGES[0];
+  if (!base) throw new Error('no fixture message');
+  const message = { ...base, authorId: dusty.id, threadRootId: 'msg_root', card: null };
+  const report = {
+    ...message,
+    id: 'msg_report',
+    text: JOB_RESULT_REPORT,
+    createdAt: ENDED,
+    jobResult: jobResultFixture(ENDED),
+  };
+  const summary = {
+    ...message,
+    id: 'msg_summary',
+    text: 'Cleanup done.',
+    createdAt: '2026-11-16T22:31:25.000Z',
+  };
+  const items = (readUpTo: string | null) =>
+    chatItems([report, summary], worldContext(), { authors: true, threads: false, readUpTo });
+  expect(items(null)).toMatchObject([
+    { jobGroup: 'report' },
+    { jobGroup: 'conclusion', showAuthor: true, continues: false },
+  ]);
+  expect(items(report.id).map((item) => item.jobGroup)).toEqual([undefined, undefined]);
+});
 
 describe('marking the points left for the person', () => {
   const v = view();

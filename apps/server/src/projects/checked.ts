@@ -7,6 +7,7 @@ import { defineCommand } from '../commit/types';
 import { PROJECT_STAGES, type ProjectMilestone, type ProjectStage } from '../db/schema/index';
 import { handedAtOf, milestoneOf, rerunsOf, stageKey, stageWaits } from './record';
 import { asWhombat, lockProject, saveOne } from './save';
+import { tellProject } from './tell';
 import { failStage } from './tries';
 
 const Id = z.string().min(1).max(64);
@@ -214,6 +215,45 @@ export const checksRefused = defineCommand({
         checkReruns: JSON.stringify({ commit, handedAt: handedAtOf(m, input.stage), runs }),
       },
     });
+    return { noted: true };
+  },
+});
+
+/** Billing stopped the job before a single step ran. Hold this revision without spending builder attempts. */
+export const checkBilling = defineCommand({
+  name: 'project.check_billing',
+  schema: z.object({
+    projectId: Id,
+    stepId: Id,
+    stage: Stage,
+    commit: Commit,
+    blocked: z.object({ name: z.string().min(1).max(500), id: z.number().int().nonnegative() }).nullable(),
+  }),
+  async apply(tx, ctx, input) {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = milestoneOf(project, input.stepId);
+    if (
+      !m ||
+      project.state !== 'running' ||
+      (!current(m, input.stage, input.commit) && !beforeLanding(m, input.stage, input.commit))
+    )
+      return { noted: false };
+    const h = m.handoffs;
+    const commit = input.blocked ? input.commit : null;
+    if ((h.billingCommit ?? null) === commit && (h.billingJob ?? null) === (input.blocked?.id ?? null))
+      return { noted: false };
+    await saveOne(tx, ctx, project, {
+      ...m,
+      handoffs: {
+        ...h,
+        billingCommit: commit,
+        billingJob: input.blocked?.id ?? null,
+        billingName: input.blocked?.name ?? null,
+        eventAt: ctx.at,
+      },
+    });
+    if (commit && !h.billingCommit) await tellProject(ctx, project, 'project.checks.billing', m.stepId);
     return { noted: true };
   },
 });

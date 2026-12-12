@@ -274,6 +274,22 @@ describe('a project at work', () => {
       ['unit', 'passed'],
     ]);
     expect(checks.sub).toContain('1 van 2');
+    expect(checks.sub).toContain('Je hoeft');
+    const blocked = projectCard(
+      project({
+        live: false,
+        phase: 'checks',
+        needsYou: true,
+        label: 'Billing',
+        waiting: 'Check GitHub billing.',
+      }),
+      NOW,
+      null,
+      'Dusty',
+    );
+    expect(blocked).toMatchObject({ tone: 'warn', headline: 'Check GitHub billing.', after: null });
+    expect(blocked.sub).toContain('Billing');
+    expect(blocked.sub).not.toContain('Dusty');
     const waiting = projectCard(
       project({ state: 'paused', needsYou: true, live: false, waiting: 'It didn’t pass review.' }),
       NOW,

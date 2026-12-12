@@ -312,6 +312,7 @@ export async function launchLead(
   council: CouncilRow,
   lead: CouncilMemberRow,
   personWords: string | null = null,
+  review?: { commit: string; findings: string },
 ): Promise<boolean> {
   const connection = await connectionOf(services, council);
   if (!connection) {
@@ -332,6 +333,7 @@ export async function launchLead(
     target: council.target,
     goAllTheWay: council.goAllTheWay,
     personWords,
+    review,
   });
   return launched(
     services,
@@ -343,7 +345,10 @@ export async function launchLead(
         lead: name,
         title: leadTitle(council.title),
         brief,
-        places: leadPlaces(council),
+        places:
+          review && council.projectId
+            ? [{ kind: 'worktree', projectId: council.projectId, baseRef: review.commit }]
+            : leadPlaces(council),
       }),
     false,
   );

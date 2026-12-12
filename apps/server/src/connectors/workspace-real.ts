@@ -39,6 +39,7 @@ import { attachmentDigest, boundedBytes, checkAttachmentTotal } from './binary';
 import { checkGoogleService } from './checks';
 import { GmailFolders } from './gmail-folders';
 import { googleApiError, googleFetch, readJson } from './google-http';
+import { draftAddresses } from './mail-recipients';
 import {
   base64UrlEncode,
   buildRawMessage,
@@ -47,7 +48,6 @@ import {
   extractBody,
   type GmailPart,
   headerOf,
-  parseAddressList,
   replyReferences,
   replySubject,
   splitAddressHeader,
@@ -845,9 +845,9 @@ export class RealGoogleWorkspace implements GoogleWorkspace, FolderMailReader {
       ...(binaries.length ? { attachments: binaries.map(attachmentDigest) } : {}),
       draftId: draft.id,
       threadId: draft.message?.threadId ?? null,
-      to: parseAddressList(headerOf(payload, 'To')),
-      cc: parseAddressList(headerOf(payload, 'Cc')),
-      bcc: parseAddressList(headerOf(payload, 'Bcc')),
+      to: draftAddresses(payload, 'To'),
+      cc: draftAddresses(payload, 'Cc'),
+      bcc: draftAddresses(payload, 'Bcc'),
       subject: headerOf(payload, 'Subject') ?? '',
       body: extractBody(payload).text,
     };

@@ -5,7 +5,7 @@
  * the thread, and the person's yes runs it once, as them, and wakes the assistant there with the result; Just watch
  * refuses it. The card's words are the settings map's and the op's own input, never the assistant's.
  */
-import type { Grant, Tier } from '@whombat/core';
+import { type Grant, SoftwareSetupSaved, type Tier } from '@whombat/core';
 import {
   assistantAccessFor,
   assistantSetting,
@@ -34,6 +34,7 @@ import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants } from '../read/principals';
 import type { Services } from '../services';
+import { loadSoftware, setupHash } from '../software/setup';
 import { askThingAction, namedTitle, type ThingActionAsk, thingActionConnectionId } from '../things/actions';
 
 /** The key every settings change needs. */
@@ -171,7 +172,13 @@ export const changeSetting = defineCommand({
           name: 'settings_change',
           keyId: SETTINGS_KEY,
           // Lines in Whombat's own words (a page action's warning) are shown on the Inbox row, which offers Yes too.
-          data: { op: input.op, words, where, ...(input.lines ? { worded: true } : {}) },
+          data: {
+            op: input.op,
+            words,
+            where,
+            ...(input.lines ? { worded: true } : {}),
+            ...(input.op === 'software.save' ? { readBack: true } : {}),
+          },
         },
       },
       where: conversation ? 'Chat' : null,
@@ -233,7 +240,11 @@ export const changeSetting = defineCommand({
         conversationId: input.conversationId,
         ...(input.targets ? { targets: input.targets } : {}),
       };
-      ctx.after(() => runApprovedChange(services, call));
+      // The card records the operation's outcome, even when the owner approved a change that went stale.
+      ctx.complete(async () => {
+        await runApprovedChange(services, call);
+        return [];
+      });
     }
     return { deferred: ctx.approvalId !== null };
   },
@@ -268,35 +279,61 @@ export async function runApprovedChange(
   // A page action is always bound (one asked before binding asks again instead, `changeSetting`); other settings sign
   // as no connection.
   const targets = call.targets ?? {};
-  const answer =
-    account && dispatcher
+  const oldCard =
+    call.op === 'software.save' &&
+    !(call.input.body as { expectedSetupHash?: string } | undefined)?.expectedSetupHash;
+  const answer = oldCard
+    ? ({
+        type: 'error',
+        message: 'This card has no preview. Read the current settings and ask again.',
+      } as const)
+    : account && dispatcher
       ? await runBound(services, targets, changedSinceYesText, () =>
           dispatcher.runForAssistant(account, call.agentId, call.op, call.input),
         )
       : ({ type: 'error', message: 'This Whombat can’t run its settings now.' } as const);
-  const result =
+  let result =
     answer.type === 'result'
       ? grantedResult('done', JSON.stringify(answer.output ?? null))
       : answer.type === 'redacted'
         ? grantedResult('done', 'Done.')
         : grantedResult('failed', answer.message);
-  if (!call.conversationId) return;
-  const threadRootId = await approvalThread(services.db, call.approvalId, call.conversationId).catch(
-    () => null,
-  );
-  await answerAfterApproval(services, {
-    burrowId: call.burrowId,
-    agentId: call.agentId,
-    approvalId: call.approvalId,
-    postIn: call.conversationId,
-    threadRootId,
-    result,
-  }).catch((err: unknown) =>
-    services.log.warn(
-      { err: err instanceof Error ? err.name : 'error', op: call.op },
-      'could not answer an approved settings change',
-    ),
-  );
+  if (call.op === 'software.save' && answer.type === 'result') {
+    const saved = SoftwareSetupSaved.safeParse((answer.output as { setup?: unknown } | null)?.setup);
+    const current = await loadSoftware(services.db, call.burrowId);
+    result =
+      saved.success && current && setupHash(saved.data) === setupHash(current.setup)
+        ? grantedResult(
+            'done',
+            'Saved and verified the approved software settings. Running work keeps its existing settings.',
+          )
+        : grantedResult(
+            'error',
+            'The save returned, but the settings could not be verified. Read software.get before proposing anything else.',
+          );
+  }
+  if (call.conversationId) {
+    const threadRootId = await approvalThread(services.db, call.approvalId, call.conversationId).catch(
+      () => null,
+    );
+    await answerAfterApproval(services, {
+      burrowId: call.burrowId,
+      agentId: call.agentId,
+      approvalId: call.approvalId,
+      postIn: call.conversationId,
+      threadRootId,
+      result,
+    }).catch((err: unknown) =>
+      services.log.warn(
+        { err: err instanceof Error ? err.name : 'error', op: call.op },
+        'could not answer an approved settings change',
+      ),
+    );
+  }
+  if (result.outcome !== 'done')
+    throw conflict(
+      'The settings change could not be confirmed. Check the current setting before trying again.',
+    );
 }
 
 /**

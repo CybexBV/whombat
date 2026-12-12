@@ -489,6 +489,8 @@ export const APPROVALS = splitPairs({
   'approval.answer.tookBack': ['{who} took it back{at}', '{who} trok het in{at}'],
   'approval.answer.you': ['You', 'Jij'],
   'approval.answer.running': ['Running', 'Bezig'],
+  'approval.answer.accepted': ['Accepted by mail service{at}', 'Aangenomen door maildienst{at}'],
+  'approval.answer.verified': ['Saved and verified{at}', 'Opgeslagen en gecontroleerd{at}'],
   'approval.answer.done': ['Done{at}', 'Klaar{at}'],
   'approval.answer.failed': ['It didn’t work', 'Het is niet gelukt'],
   'approval.answer.approved': ['Approved', 'Goedgekeurd'],

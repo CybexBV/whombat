@@ -41,10 +41,12 @@ import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import type { ToolContext } from '../mcp/tools';
 import { shortName } from '../read/principals';
 import { askedByMember } from '../runtime/asker';
+import { loadSoftware } from '../software/setup';
 import { askThingAction } from '../things/actions';
 import { ownTurn } from '../vault/self-serve';
 import { changeSetting, PREVIEW_LINES, preview, runBound, thingCardWords, VALUE_WHOLE } from './command';
 import { permissionChange } from './permission';
+import { softwareChange } from './software';
 import { askTypedSetting, inputFits, typedCard, typedFor, typedPartsGiven, withValueAt } from './typed';
 
 type FindIn = z.output<typeof SettingsFindInput>;
@@ -186,6 +188,16 @@ export function inputSchemaOf(spec: OperationSpec): Record<string, unknown> | nu
     return null;
   }
   delete schema.$schema;
+  if (spec.op === 'software.save') {
+    // Omission keeps the saved choice. Advertising the page's defaults invites a caller to fill them all in.
+    schema = JSON.parse(
+      JSON.stringify(schema, (key, value) =>
+        key === 'default' || key === 'expectedSetupHash' ? undefined : value,
+      ),
+    );
+    schema.description =
+      'Send only the fields requested. Other roles and rules stay unchanged. A supplied list replaces its whole list.';
+  }
   const params = (schema.properties as Record<string, Record<string, unknown>> | undefined)?.params;
   if (params?.properties && typeof params.properties === 'object') {
     delete (params.properties as Record<string, unknown>).burrow;
@@ -381,6 +393,15 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   if (!parsed.success) return failed('invalid', issuesText(parsed.error.issues));
   const wrongKind = await wrongEntryKind(ctx.services.db, ctx.burrowId, input.op, full);
   if (wrongKind) return failed('invalid', wrongKind);
+  let softwareLines: string[] | undefined;
+  if (input.op === 'software.save') {
+    const saved = await loadSoftware(ctx.services.db, ctx.burrowId);
+    if (!saved) return failed('unavailable', SETTINGS_TOOL_TEXT.unavailable);
+    const change = softwareChange(saved.setup, full, who.locale);
+    if ('refused' in change) return failed('invalid', change.refused);
+    full = change.input;
+    softwareLines = change.lines;
+  }
   // What the assistant may do: only the keys it names change, and the card says each one's from → to.
   const permission = await permissionChange(ctx.services.db, {
     burrowId: ctx.burrowId,
@@ -399,7 +420,7 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   if (ask.said?.refused) return failed('invalid', `${ask.said.refused} Nothing ran and nobody was asked.`);
   // A card shows every part it would run: one with more parts than it shows is asked for in two changes.
   const shown = preview(full);
-  if (!permission && !thingCardWords(ask, input.op).lines && !shown.fits)
+  if (!softwareLines && !permission && !thingCardWords(ask, input.op).lines && !shown.fits)
     return failed('invalid', shown.long ? SETTINGS_TOOL_TEXT.valueTooLong : SETTINGS_TOOL_TEXT.tooManyParts);
   let res: Awaited<ReturnType<typeof ctx.services.pipeline.commit<typeof changeSetting.schema, unknown>>>;
   try {
@@ -411,6 +432,7 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
         conversationId: ctx.dispatch.conversationId,
         ...thingCardWords(ask, input.op),
         ...(permission ? { lines: permission.lines } : {}),
+        ...(softwareLines ? { lines: softwareLines } : {}),
         ...(Object.keys(targets).length ? { targets } : {}),
       },
       { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },

@@ -172,7 +172,12 @@ export const startCouncil = defineCommand({
     goAllTheWay: z.boolean(),
     /** A council a project's roadmap names: linked to its milestone in the same commit, or not started. */
     forProject: z
-      .object({ projectId: Id, stepId: Id, title: z.string().min(1).max(200) })
+      .object({
+        projectId: Id,
+        stepId: Id,
+        title: z.string().min(1).max(200),
+        reviewCommit: z.string().optional(),
+      })
       .nullable()
       .optional(),
   }),

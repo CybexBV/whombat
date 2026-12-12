@@ -66,6 +66,12 @@ exactly as their own tap would. Four tools:
   their words and, for a day, `before` the start of the day after it. Say what you found in plain words and ask which;
   then `bring` those. It asks them on a card and only adds: nothing here changes.
 
+### Coding models
+Read `software.get` first. With `software.save` send only the choice they named, for example
+`{body: {setup: {kinds: {frontend: {builder: {provider, model, effort}}}}}}`. Omit other roles and rules.
+A supplied list replaces that whole list, so keep the entries they want. A stale card changes nothing.
+Read again before proposing anything else.
+
 ### Notifications, the screen
 `settings_find` with their words, `settings_read` what it is now, `settings_change` what they asked. Name what changed.
 

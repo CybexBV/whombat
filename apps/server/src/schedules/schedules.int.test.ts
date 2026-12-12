@@ -11,6 +11,8 @@ import { api, buildPath, SCHEDULES_ACTIVE_MAX } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
+import { settleThread } from '../chats/settle';
+import { sendMessage } from '../commands/messages';
 import { agentSchedules, dispatches, events, messages } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import { loadMessages } from '../read/messages';
@@ -633,6 +635,40 @@ describe('a reminder in a person’s Chat (RA-30, RA-04)', () => {
     const ids = async (who: string) =>
       ((await rest(who, 'GET', path)).body.schedules as { id: string }[]).map((s) => s.id);
     expect(await ids(IDS.mara)).toContain(id);
+  });
+});
+
+describe('a promised check in Chat', () => {
+  it('runs in the original language and thread even after the person settles it', async () => {
+    const chat = await addPersonalAgent(t.services, t.burrowId, IDS.mara, { services: null });
+    const ask = await t.commit(IDS.mara, sendMessage, {
+      conversationId: chat.dmId,
+      text: 'Kun je de back-up straks controleren?',
+    });
+    if (ask.status !== 'ok') throw new Error('missing question');
+    const rootId = ask.result.id;
+    const dusty = await turn(chat.agentId, chat.dmId, IDS.mara, rootId);
+    const at = new Date(Date.now() + 15 * MIN);
+    const promised = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'at', at: at.toISOString() },
+      prompt: PROMPT,
+    });
+    if (!promised.schedule) throw new Error('no schedule');
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: new Date() })
+      .where(eq(dispatches.threadRootId, rootId));
+    const settled = await t.commit(IDS.mara, settleThread, { rootId, settled: true });
+    expect(settled.status).toBe('ok');
+    await schedulesFor(t.services).tick(new Date(at.getTime() + 1000));
+    const [check] = await turnsOf(promised.schedule.id);
+    if (!check) throw new Error('lost check');
+    expect(check).toMatchObject({ threadRootId: rootId, state: 'queued', trigger: 'schedule' });
+    const context = await buildDispatchContext(t.services, check);
+    expect(context.replyLanguage).toBe('nl');
+    expect(context.schedule?.prompt).toBe(PROMPT);
   });
 });
 

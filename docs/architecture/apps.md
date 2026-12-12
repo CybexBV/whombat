@@ -147,6 +147,11 @@ shows of it, making room only for what the keyboard still covers once iOS has li
 (with two pages the app's own, at the bottom of its page)
 (`modules/whombat-sheet`, `ui/sheet.tsx`); Android keeps the app's sheets
 ([ios-message-menu.md](../app/decisions/ios-message-menu.md), [ios-native.md](../app/decisions/ios-native.md)).
+
+In a thread, the web and phone draw one line beside a T3 Code report and the assistant’s adjacent conclusion
+(`followsJobReport` in `packages/client/src/jobResult.ts`). Both messages keep their actions. “Show report” opens
+the evidence and choices in place ([chat-follow-through.md](../decisions/chat-follow-through.md)).
+
 Both phones open the hosted UI's links and use its passkeys: Android through App Links and Credential Manager
 (`apps/web/public/.well-known/assetlinks.json`), the iPhone through Universal Links and AuthenticationServices
 (`apple-app-site-association` beside it). Your passkey, under `whombat.app`, works in both apps through the zone's own
@@ -197,7 +202,11 @@ field that matches each page's name, line and terms (older names among them), wh
 page that fixes it), then four headings — You (Profile, Notifications, Look and language, Sign-in and security), the
 assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
 links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
-and devices, News and weather where it answers them, Help and about). Whombat Home is an independent box opened
+and devices, News and weather where it answers them, Help and about). Owners also have Software development under
+the assistant and Finance under This Whombat where supported. On the phone, `settings/OwnerPages.tsx` saves those
+switches and Projects directly and opens the same box’s web settings for the detailed forms. Notifications offers
+the email schedule when the box can send mail. Owners can also change Link’s offline warning and email delivery
+where Link offers them (`settings/NotificationEmail.tsx`). Whombat Home is an independent box opened
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
 Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,
@@ -434,7 +443,7 @@ threads and `apps/widget`) resolve from explicit choice, `data-lang`/`<html lang
 the box owner's locale. The server renders `ThingPage` dashboards, Home/Inbox lines, emails, pushes and desk views in
 the owner's locale (keeping `ThingWidgets` caches keyed by locale and locked-screen privacy driven by explicit metadata
 rather than translated text), passes per-turn language cues to Hermes in the turn's reply language (a person's turn
-in the language of their message, `DispatchContext.replyLanguage`) while keeping `SOUL.md`, tool schemas, signed
+in the language of their message, follow-ups in the language they wrote in that thread, `DispatchContext.replyLanguage`) while keeping `SOUL.md`, tool schemas, signed
 audit envelopes and stored automation definitions canonical, and filters Dutch search stopwords on Dutch burrows.
 The web app reads the shared packages' words in the page's language, never their English constants (`FILES_COPY`,
 `IMAP_COPY`, …): a component through `useLocaleWords(filesCopy)` (`apps/web/src/i18n/words.ts`), other code through the

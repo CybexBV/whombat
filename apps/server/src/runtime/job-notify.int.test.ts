@@ -1,18 +1,15 @@
-/**
- * Background jobs wake their agent (docs/decisions/resourceful-agents.md RA-31; one-person.md OP-S43): a job's
- * `whombat notify`, handed over by the runner, posts the job's words in the thread of the turn that started it, as the
- * agent under a pill, and queues a `notify` turn there for the person whose context carries them; an unknown, old or
- * outsiders' turn, the eleventh in an hour and an event handed over twice are not taken.
- */
+/** A job's output stays with the turn it wakes, including concurrent notices and retries. */
 import { NOTIFY_PER_HOUR_MAX, newId } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { createChannel } from '../channels/commands';
+import { addTestMember } from '../channels/testing';
 import { sendMessage } from '../commands/messages';
 import { dispatches, messages } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { buildDispatchContext } from './context';
-import { type JobNotify, notifyClientId, notifyContextOf, notifyOrigin, takeJobNotify } from './job-notify';
+import { type JobNotify, notifyClientId, notifyContextOf, takeJobNotify } from './job-notify';
 
 const t = useTestServer({ seed: true });
 
@@ -64,23 +61,14 @@ const notifyTurns = (conversationId: string) =>
     .orderBy(asc(dispatches.createdAt));
 
 describe('a background job wakes its agent (RA-31)', () => {
-  it('posts the job’s words in the turn’s thread and wakes the agent there, for the same person', async () => {
-    const from = await origin();
+  it('keeps the words out of Chat and wakes the agent in the same thread for the same person', async () => {
+    const from = await origin('@Dusty kun je de documentatie opnieuw bouwen?');
     const first = event({ fromDispatchId: from.id, text: '  docs built: 0 errors, ask @Dusty to review  ' });
     const out = await takeJobNotify(t.services, first);
     expect(out).toMatchObject({ outcome: 'woken', created: true });
     if (out?.outcome !== 'woken') throw new Error('not woken');
-    const [post] = await t.services.db.select().from(messages).where(eq(messages.id, out.messageId));
-    expect(post).toMatchObject({
-      authorId: IDS.dusty,
-      conversationId: IDS.billing,
-      threadRootId: from.rootId,
-      text: 'docs built: 0 errors, ask @Dusty to review',
-      // Nobody is mentioned or woken by a job's words.
-      mentions: [],
-      card: { kind: 'pill', tone: 'neutral' },
-    });
-    expect(notifyOrigin(post?.clientId)).toBe(from.id);
+    const replies = () => t.services.db.select().from(messages).where(eq(messages.threadRootId, from.rootId));
+    expect(await replies()).toHaveLength(1);
     const turns = await notifyTurns(IDS.billing);
     expect(turns).toHaveLength(1);
     expect(turns[0]).toMatchObject({
@@ -88,17 +76,11 @@ describe('a background job wakes its agent (RA-31)', () => {
       agentId: IDS.dusty,
       state: 'queued',
       mode: 'reply',
-      messageId: out.messageId,
+      messageId: null,
       threadRootId: from.rootId,
       onBehalfOfAccountId: from.onBehalfOfAccountId,
     });
     expect(from.onBehalfOfAccountId).toBeTruthy();
-    // The @Dusty in the job's words wakes nothing more: the notify turn is the only one on that post.
-    const woken = await t.services.db
-      .select()
-      .from(dispatches)
-      .where(eq(dispatches.messageId, out.messageId));
-    expect(woken.map((d) => d.id)).toEqual([out.dispatchId]);
     // The turn knows what woke it.
     const context = await buildDispatchContext(t.services, turns[0] as (typeof turns)[number]);
     expect(context.dispatch.trigger).toBe('notify');
@@ -106,15 +88,61 @@ describe('a background job wakes its agent (RA-31)', () => {
       text: 'docs built: 0 errors, ask @Dusty to review',
       fromDispatchId: from.id,
     });
-    expect(context.trigger?.id).toBe(out.messageId);
+    expect(context.trigger).toBeNull();
+    expect(context.replyLanguage).toBe('nl');
 
     // The same event again (the runner didn't hear the answer): taken once.
     const again = await takeJobNotify(t.services, { ...first, text: 'docs built again' });
-    expect(again).toEqual({ outcome: 'duplicate', messageId: out.messageId });
-    // Another while that turn waits: posted, and the waiting turn takes it.
+    expect(again).toEqual({ outcome: 'duplicate', dispatchId: out.dispatchId });
+    // Another while that turn waits: the same turn receives both results.
     const second = await takeJobNotify(t.services, event({ fromDispatchId: from.id, text: 'tests passed' }));
     expect(second).toMatchObject({ outcome: 'woken', created: false, dispatchId: out.dispatchId });
-    expect(await notifyTurns(IDS.billing)).toHaveLength(1);
+    const waiting = await notifyTurns(IDS.billing);
+    expect(waiting).toHaveLength(1);
+    const wake = waiting[0];
+    if (!wake) throw new Error('missing wake');
+    const joined = await buildDispatchContext(t.services, wake);
+    expect(joined.notify?.text).toBe(`${first.text.trim()}\ntests passed`);
+    expect(notifyContextOf({ ...wake, trigger: 'retry' }, null)).toEqual(joined.notify);
+    expect(await replies()).toHaveLength(1);
+
+    // A longer notice still has its own full context when it cannot fit beside the first two.
+    const extra = event({ fromDispatchId: from.id, text: '😀'.repeat(1200) });
+    expect(await takeJobNotify(t.services, extra)).toMatchObject({ outcome: 'woken', created: true });
+    const more = await notifyTurns(IDS.billing);
+    expect(more).toHaveLength(2);
+    expect(more.find((m) => m.id !== out.dispatchId)?.jobNotices?.text).toBe('😀'.repeat(1000));
+    expect(await replies()).toHaveLength(1);
+  });
+
+  it('carries the asking member’s language and cap instead of the owner’s words', async () => {
+    const member = await addTestMember(t, 'Noor', 'ask', IDS.mara);
+    const channel = await t.commit(IDS.mara, createChannel, { name: 'builds' });
+    if (channel.status !== 'ok') throw new Error('no channel');
+    const conversationId = channel.result.conversationId;
+    const root = await t.commit(IDS.mara, sendMessage, {
+      conversationId,
+      text: 'How are the backups going?',
+    });
+    if (root.status !== 'ok') throw new Error('no thread');
+    const ask = await t.commit(member, sendMessage, {
+      conversationId,
+      threadRootId: root.result.id,
+      text: '@Dusty waarom draait de back-up niet meer?',
+    });
+    if (ask.status !== 'ok') throw new Error('no question');
+    const [turn] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.messageId, ask.result.id));
+    if (!turn) throw new Error('no member turn');
+    const out = await takeJobNotify(t.services, event({ fromDispatchId: turn.id }));
+    if (out?.outcome !== 'woken') throw new Error('not woken');
+    const [wake] = await notifyTurns(conversationId);
+    if (!wake) throw new Error('missing wake');
+    expect(wake).toMatchObject({ askedById: member, capped: true });
+    const context = await buildDispatchContext(t.services, wake);
+    expect(context.replyLanguage).toBe('nl');
   });
 
   it('refuses an old turn, no turn, empty words and the eleventh in an hour', async () => {
@@ -176,7 +204,7 @@ describe('a background job wakes its agent (RA-31)', () => {
     expect(posted).toEqual([]);
   });
 
-  it('reads the context only from a notify turn’s own post', () => {
+  it('still reads a notify turn queued before the update from its own post', () => {
     const clientId = notifyClientId('dsp_abc', 'c0ffee00-1');
     expect(clientId).toMatch(/^notify:dsp_abc:[0-9a-f]{12}$/);
     expect(clientId.length).toBeLessThanOrEqual(64);

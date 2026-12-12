@@ -123,11 +123,10 @@ export async function personBehind(
 }
 
 /**
- * Turns that never merge with another queued turn, nor take one in (AG-10, concise-replies.md): a scheduled turn
- * carries its own prompt (RA-30); a person's message never joins a Looks ahead check, which reads strangers' text
- * (looks-ahead.md).
+ * Scheduled turns and job notices carry private instructions or results. A person's message gets its
+ * own turn beside those and beside a Looks ahead check, which reads strangers' text.
  */
-const OWN_TURNS: readonly DispatchTrigger[] = ['expand', 'schedule', ...QUIET_TRIGGERS];
+const OWN_TURNS: readonly DispatchTrigger[] = ['expand', 'schedule', 'notify', ...QUIET_TRIGGERS];
 
 export interface QueuedDispatch {
   dispatchId: string;

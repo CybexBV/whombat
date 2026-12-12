@@ -1158,6 +1158,20 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             }
           />
           <Stack.Screen
+            name="SettingsFinance"
+            getComponent={() =>
+              (require('../settings/OwnerPages') as typeof import('../settings/OwnerPages'))
+                .SettingsFinanceScreen
+            }
+          />
+          <Stack.Screen
+            name="SettingsSoftware"
+            getComponent={() =>
+              (require('../settings/OwnerPages') as typeof import('../settings/OwnerPages'))
+                .SettingsSoftwareScreen
+            }
+          />
+          <Stack.Screen
             name="SettingsMay"
             getComponent={() =>
               (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
