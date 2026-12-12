@@ -389,6 +389,17 @@ describe('readHomeHealth', () => {
     });
   });
 
+  it('reads the opt-in backup scenario (a late nightly backup and an update that went back)', async () => {
+    const fake = createFakeHomeApp({ as: 'owner', health: 'backup', now: () => new Date(FIXED_NOW()) });
+    const api = homeAppApi(() => fake.session);
+
+    const health = await readHomeHealth(api, { owner: true, now: FIXED_NOW });
+    expect(health?.box).toEqual({
+      backup: { state: 'late', lastAt: new Date(FIXED_NOW() - 60 * 3_600_000).toISOString() },
+      updateWentBack: true,
+    });
+  });
+
   it('preserves default fake Linden Lane health when no override is given', async () => {
     const fake = createFakeHomeApp({ as: 'owner', now: () => new Date(FIXED_NOW()) });
     const api = homeAppApi(() => fake.session);

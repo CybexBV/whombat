@@ -52,7 +52,7 @@ export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
 export type FakeHomePerson = (typeof FAKE_HOME_PEOPLE)[number];
 
 /** Named health scenarios for fixture mode and box health tests. */
-export const FAKE_HOME_HEALTH_PRESETS = ['fine', 'attention', 'paused', 'legacy'] as const;
+export const FAKE_HOME_HEALTH_PRESETS = ['fine', 'attention', 'paused', 'legacy', 'backup'] as const;
 export type FakeHomeHealthPreset = (typeof FAKE_HOME_HEALTH_PRESETS)[number];
 
 export function isFakeHomeHealthPreset(value: unknown): value is FakeHomeHealthPreset {
@@ -64,7 +64,8 @@ export function isFakeHomeHealthPreset(value: unknown): value is FakeHomeHealthP
  * - `fine`: all devices fine, control on, no joins waiting;
  * - `attention`: 2 devices not responding and 1 person waiting to join;
  * - `paused`: all devices fine, control paused by the owner, no joins waiting;
- * - `legacy`: simulates Home API 2.7 (no `overview.health`), control on, no joins waiting.
+ * - `legacy`: simulates Home API 2.7 (no `overview.health`), control on, no joins waiting;
+ * - `backup`: all devices fine, but its `settings` say the nightly backup is late and the last update went back.
  */
 export type FakeHomeHealthOption =
   | FakeHomeHealthPreset
@@ -75,6 +76,10 @@ export type FakeHomeHealthOption =
       paused?: boolean | { since: string | null; by: string | null };
       /** Number of people waiting to join (0–4). */
       joinsWaiting?: number;
+      /** The newest nightly backup is from two and a half days ago. */
+      backupLate?: boolean;
+      /** The last update didn't start well and the home went back. */
+      updateWentBack?: boolean;
     };
 
 /** The letters the made-up Home box shows, for joining it in the demo. */
@@ -138,6 +143,8 @@ interface ResolvedHomeHealthOverride {
   paused?: boolean | { since: string | null; by: string | null };
   joinsWaiting?: number;
   legacyApi?: boolean;
+  backupLate?: boolean;
+  updateWentBack?: boolean;
 }
 
 function resolveHealthOption(option: FakeHomeHealthOption | undefined): ResolvedHomeHealthOverride | null {
@@ -148,6 +155,8 @@ function resolveHealthOption(option: FakeHomeHealthOption | undefined): Resolved
       ...(option.paused !== undefined && { paused: option.paused }),
       ...(option.joinsWaiting !== undefined && { joinsWaiting: option.joinsWaiting }),
       ...(option.devices === null && { legacyApi: true }),
+      ...(option.backupLate !== undefined && { backupLate: option.backupLate }),
+      ...(option.updateWentBack !== undefined && { updateWentBack: option.updateWentBack }),
     };
   }
   switch (option) {
@@ -159,6 +168,14 @@ function resolveHealthOption(option: FakeHomeHealthOption | undefined): Resolved
       return { devices: { notResponding: 0, batteryLow: 0 }, paused: true, joinsWaiting: 0 };
     case 'legacy':
       return { devices: null, paused: false, joinsWaiting: 0, legacyApi: true };
+    case 'backup':
+      return {
+        devices: { notResponding: 0, batteryLow: 0 },
+        paused: false,
+        joinsWaiting: 0,
+        backupLate: true,
+        updateWentBack: true,
+      };
   }
 }
 
@@ -763,10 +780,21 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const settings = answer.output as HomeCallOutput<'settings'>;
         // The Home Assistant it reads is the one the move connected, or none yet.
         const connection = migration.snapshot().connection;
+        const late = healthOverride?.backupLate === true && settings.backups.last;
         return {
           ...settings,
           homeAssistant: connection ? { url: connection.url, reachable: true } : null,
-          updates: { ...settings.updates, channel },
+          updates: {
+            ...settings.updates,
+            channel,
+            ...(healthOverride?.updateWentBack && { state: 'went_back' as const }),
+          },
+          ...(late && {
+            backups: {
+              ...settings.backups,
+              last: { ...late, at: new Date(now().getTime() - 60 * 3_600_000).toISOString() },
+            },
+          }),
         } as HomeCallOutput<N>;
       }
       return (deviceSetup ? deviceSetup.withVoice(call, answer.output) : answer.output) as HomeCallOutput<N>;
