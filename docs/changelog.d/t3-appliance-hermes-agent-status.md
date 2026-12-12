@@ -1,1 +1,0 @@
-- Digger now runs the assistant on its own. You can keep using your chats, skills and AI sign-ins.
