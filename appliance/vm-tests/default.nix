@@ -10,9 +10,10 @@
   # flake.nix's releaseRuntime: a runtime bundle that reports a release's version (NX-71).
   releaseRuntime ? null,
   # The combined host's test: the Secure Boot loader the platform's boot module needs (flake.nix's lanzaboote input).
-  lanzabooteModule ? null,
+  lanzaboote ? null,
 }:
 let
+  lanzabooteModule = if lanzaboote == null then null else lanzaboote.nixosModules.lanzaboote;
   runWith =
     modules: file:
     pkgs.testers.runNixOSTest {

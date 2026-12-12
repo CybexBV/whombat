@@ -113,6 +113,8 @@ assert s.whombat-combined-screen-home.serviceConfig.TTYPath == "/dev/tty2";
 assert s.whombat-combined-status.serviceConfig.TTYPath == "/dev/tty3";
 # The combined installer carries the host and refuses no Whombat or Home installation silently: its script is the host's.
 assert installer.isoImage.volumeID == "WHOMBAT-COMBINED";
+# The ISO evaluates, with Whombat's installer ISO in it.
+assert lib.hasSuffix ".drv" installer.system.build.isoImage.drvPath;
 assert installer.whombat.combinedInstaller.whombatIso != null;
 assert !(installer.systemd.services ? whombat-guest-install);
 assert lib.hasInfix "whombat-installer.iso" (

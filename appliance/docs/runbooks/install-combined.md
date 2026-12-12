@@ -106,7 +106,8 @@ This ISO carries Whombat's installer and the host, and takes Whombat Home's inst
 whombat.lib.combinedInstaller { homeIso = "${home-installer-iso}/iso/<its file>.iso"; }
 ```
 
-`whombatIso`, `host` and `extraModules` can be given too (`flake.nix`).
+Its result's `.config.system.build.isoImage` is the ISO. `whombatIso`, `host` and `extraModules` can be given too
+(`nix/combined/outputs.nix`).
 
 ## 6. For Whombat Home's maintainers
 
