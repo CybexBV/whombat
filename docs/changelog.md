@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 12 December 2026
 
+- A software project’s progress now sits at the top of its thread, so you can keep chatting with Dusty below it. It
+  lists the tasks being done right now, the helpers at work and GitHub’s checks one by one, and folds to one line on
+  your phone.
 - Jobs started with /code respect the Merge switch and check the repository, branch and latest changes before merging.
 - Chat tells you when a pull request is a draft, still waiting for checks or has a failed check.
 - When you ask for a fix after research, the same T3 Code thread takes the builder and reviewers for that kind of work.
