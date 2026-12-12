@@ -13,7 +13,8 @@
  * A ChatGPT sign-in (`codex`: `chatgpt`, `access_token`) is Hermes's own login in the person's Hermes profile: staged in
  * `<hermes root>/signin/.staging-*`, moved into the profile by Hermes's step under Hermes's auth-store lock, and only
  * then recorded in the credential home (`whombat-credential.json` alone: no token, no CLI home). Signing out removes both.
- * An OpenAI API key stays a file in the credential home.
+ * Without Hermes, Whombat's own steps do the same, into the same files. An OpenAI API key stays a file in the
+ * credential home.
  */
 import { randomBytes } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
@@ -50,12 +51,13 @@ import {
   chatgptAccessTokenLogin,
   chatgptDeviceLogin,
   chatgptInstall,
-  chatgptLoginFailure,
   chatgptRemove,
-  chatgptSteps,
+  chatgptStepsOrOwn,
   chatgptUsageProbe,
+  isOwnChatgptSteps,
   openaiApiKeyLogin,
 } from './login/chatgpt';
+import type { ChatgptOwnOptions } from './login/chatgpt-own';
 import { claudeApiKeyLogin } from './login/claude';
 import { ClaudeConsoleLogin, type ConsoleOutcome, type ConsoleStopReason } from './login/console';
 import type { DeviceCode, DeviceLogin, LoginOutcome } from './login/device';
@@ -178,6 +180,8 @@ export interface LocalSignInExecutorOptions {
    * and the `hermes` whose Python runs the plugin's steps (default `hermesBin`).
    */
   hermes?: { root?: string; bin?: string };
+  /** Whombat's own ChatGPT steps' options, used without Hermes (tests: OpenAI's stand-in and a clock). */
+  chatgptOwn?: ChatgptOwnOptions;
   /**
    * The installed client's executable (CT-72), asked before the default (`providerExecutable`: `WHOMBAT_CLAUDE_PATH`,
    * else the pinned client installed with Whombat, else the name on PATH). When given, its answer stands: null means not
@@ -315,11 +319,15 @@ export class LocalSignInExecutor implements SignInExecutor {
     return this.options.hermes?.bin ?? hermesBin(this.hostEnv());
   }
 
-  /** The plugin's ChatGPT steps: the Python beside `hermes`, or null without a real Hermes. */
-  private chatgpt(): ChatgptSteps | null {
+  /** The ChatGPT steps: the plugin's with the Python beside `hermes`, else Whombat's own (a Whombat without Hermes). */
+  private chatgpt(): ChatgptSteps {
     const fixed = this.options.commands?.chatgpt;
     if (fixed) return { command: fixed, ...this.hostEnvOption() };
-    return chatgptSteps(hermesPythonBeside(this.hermesBin(), this.hostEnv()), this.hostEnv());
+    return chatgptStepsOrOwn(
+      hermesPythonBeside(this.hermesBin(), this.hostEnv()),
+      this.hostEnv(),
+      this.options.chatgptOwn,
+    );
   }
 
   /** The person's Hermes profile (the root, Hermes's default profile: OP-08), made private if it isn't there yet. */
@@ -366,12 +374,9 @@ export class LocalSignInExecutor implements SignInExecutor {
   }
 
   private async removeChatgptLogin(profile: string): Promise<void> {
-    const steps = this.chatgpt();
-    if (steps) {
-      const scratch = await privateDir(join(this.hermesRoot(), CHATGPT_STAGING_DIR)).catch(() => null);
-      if (scratch && (await chatgptRemove(steps, profile, scratch).catch(() => null))) return;
-    }
-    // No Hermes to ask: unlinking never follows a link.
+    const scratch = await privateDir(join(this.hermesRoot(), CHATGPT_STAGING_DIR)).catch(() => null);
+    if (scratch && (await chatgptRemove(this.chatgpt(), profile, scratch).catch(() => null))) return;
+    // The step failed (its lock, say): the login goes all the same. Unlinking never follows a link.
     await unlink(join(profile, 'auth.json')).catch(() => {});
   }
 
@@ -488,7 +493,6 @@ export class LocalSignInExecutor implements SignInExecutor {
     if (job.authMode !== 'access_token') return openaiApiKeyLogin(home, secret);
     // A Codex access token is Hermes's own credential in the person's profile (HN-03); the record follows it.
     const steps = this.chatgpt();
-    if (!steps) return { ok: false, ...chatgptLoginFailure('missing') };
     const staging = await this.stageChatgpt();
     try {
       const outcome = await chatgptAccessTokenLogin(steps, staging, secret);
@@ -509,10 +513,6 @@ export class LocalSignInExecutor implements SignInExecutor {
     } else {
       // ChatGPT through Hermes's device-code login (HN-03): one person's own, into their profile.
       const steps = this.chatgpt();
-      if (!steps) {
-        const why = chatgptLoginFailure('missing');
-        return { ok: false, code: `provider.login_${why.reason}`, message: why.message };
-      }
       const staging = await this.stage(job.provider);
       hermesStaging = await this.stageChatgpt();
       handle = chatgptDeviceLogin({ steps, home: hermesStaging, now: () => this.now() });
@@ -576,11 +576,7 @@ export class LocalSignInExecutor implements SignInExecutor {
         ? (await githubStatus({ command: this.command('gh'), home: entry.staging })).login
         : null;
     // A recorded ChatGPT sign-in always has its login in the profile.
-    if (entry.hermesStaging) {
-      const steps = this.chatgpt();
-      if (!steps) throw new Error('Hermes isn’t on this Whombat');
-      await this.keepChatgpt(steps, entry.hermesStaging);
-    }
+    if (entry.hermesStaging) await this.keepChatgpt(this.chatgpt(), entry.hermesStaging);
     await this.install(entry.target, entry.staging, {
       verified: 'valid',
       expiresAt: null,
@@ -848,14 +844,20 @@ export class LocalSignInExecutor implements SignInExecutor {
    */
   private async probeChatgpt(authMode: string): Promise<UsageProbeResult> {
     const steps = this.chatgpt();
-    if (!steps)
-      return {
-        ok: false,
-        code: 'provider.usage_failed',
-        message: 'Reading ChatGPT’s usage needs Hermes, which isn’t on this Whombat.',
-      };
     const profile = hermesPersonProfile(this.hermesRoot());
     if (!(await plainFile(join(profile, 'auth.json')))) return PROBE_NOT_SIGNED_IN;
+    // Whombat's own read starts nothing and opens nothing in the profile through a link: no sandbox needed.
+    if (isOwnChatgptSteps(steps))
+      return {
+        ok: true,
+        usage: await chatgptUsageProbe({
+          steps,
+          profile,
+          cwd: profile,
+          timeoutMs: this.options.usageTimeoutMs ?? 45_000,
+          now: () => this.now(),
+        }),
+      };
     let host: UsageProbeHost;
     if (this.options.usageHost) {
       try {
