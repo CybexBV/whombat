@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { domainBoundaryViolations } from './domain-boundaries';
 
 const tables =
   /(?:\b(?:from|join|update|into|truncate(?:\s+table)?|alter\s+table|drop\s+table|copy)\s+|,\s*)(?:only\s+)?(?:"?public"?\s*\.\s*)?"?(finance_\w+|mail_cursors|mail_trigger_items|helpdesk_cursors|helpdesk_items|projects|project_launches|t3_watches|councils|tracker_cursors|tracker_items|catalog_connections)\b/gi;
@@ -51,7 +52,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const path = file.replaceAll('\\', '/');
     if (!/\.tsx?$/.test(path) || /\.test\.tsx?$|^(?:db|test)\/|(?:^|\/)testing(?:[./-])/.test(path))
       return [];
-    return foreignTables(path, readFileSync(join(root, file), 'utf8'));
+    const text = readFileSync(join(root, file), 'utf8');
+    return [...foreignTables(path, text), ...domainBoundaryViolations(path, text)];
   });
   if (errors.length) {
     console.error(errors.join('\n'));
