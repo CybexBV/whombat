@@ -21,10 +21,6 @@ export const MODBUS_FC = {
   readDiscrete: 0x02,
   readHolding: 0x03,
   readInput: 0x04,
-  writeSingleCoil: 0x05,
-  writeSingleRegister: 0x06,
-  writeMultipleCoils: 0x0f,
-  writeMultipleRegisters: 0x10,
 } as const;
 
 export const MODBUS_READ_ONLY_FCS: ReadonlySet<number> = new Set([
@@ -337,6 +333,13 @@ export function encodeModbusWords(
 
   const order = options.wordOrder ?? 'big';
   if (short === 'f32') {
+    if (!Number.isFinite(Math.fround(unscaled))) {
+      return {
+        ok: false,
+        reason: 'out_of_range',
+        message: `${numeric} is outside what the device can hold.`,
+      };
+    }
     const [hi, lo] = writeFloat32Be(unscaled);
     return { ok: true, words: order === 'big' ? [hi, lo] : [lo, hi] };
   }

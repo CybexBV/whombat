@@ -27,7 +27,11 @@ describe('Modbus pure codec, bit packing, span planning, and validation', () => 
     expect(modbusWordCount('f32')).toBe(2);
     expect(modbusWordCount('bool')).toBe(1);
     expect(isReadOnlyModbusFc(MODBUS_FC.readHolding)).toBe(true);
-    expect(isReadOnlyModbusFc(MODBUS_FC.writeSingleRegister)).toBe(false);
+    for (const fc of [0x05, 0x06, 0x0f, 0x10, 0x16, 0x17]) expect(isReadOnlyModbusFc(fc)).toBe(false);
+    expect(encodeModbusWords(Number.MAX_VALUE, 'float32')).toMatchObject({
+      ok: false,
+      reason: 'out_of_range',
+    });
     expect(modbusReadFunctionCode('coil')).toBe(1);
     expect(modbusReadFunctionCode('discrete')).toBe(2);
     expect(modbusReadFunctionCode('holding')).toBe(3);
