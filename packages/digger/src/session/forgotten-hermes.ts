@@ -4,6 +4,7 @@
  * the list; Digger's `session_search` reads it. A list that is there but can't be read counts as hiding every Hermes
  * conversation, so a damaged list never brings a deleted one back.
  */
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { type FileHandle, mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -58,7 +59,7 @@ export async function addForgottenHermesSessions(
   const path = join(profileDir, FORGOTTEN_HERMES_SESSIONS_FILE);
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const body: ForgottenHermesSessions = { version: 1, ids: [...known, ...fresh] };
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(tmp, JSON.stringify(body), { mode: 0o600, flag: 'wx' });
     await rename(tmp, path);
