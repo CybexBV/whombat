@@ -266,7 +266,11 @@ let
   tokenDir = "/run/whombat-installer-ui";
 in
 {
-  imports = [ ../modules/kiosk.nix ];
+  imports = [
+    ../modules/kiosk.nix
+    # Installing on its own when the combined host asks for Whombat (docs/runbooks/install-combined.md).
+    ../platform/guest-install.nix
+  ];
 
   options.whombat.installer = {
     system = lib.mkOption {
@@ -299,6 +303,14 @@ in
       type = lib.types.port;
       default = 8412;
     };
+    guestInstall = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Install onto a blank virtual disk without a person at the screen when the machine's hypervisor asks for Whombat
+        (the combined host; ../platform/guest-install.nix). Nothing happens on real hardware or when nobody asks.
+      '';
+    };
     mediumLabel = lib.mkOption {
       type = lib.types.str;
       default = config.isoImage.volumeID or "WHOMBAT-INSTALLER";
@@ -309,6 +321,11 @@ in
 
   config = lib.mkMerge [
     {
+      appliancePlatform.guestInstall = lib.mkIf cfg.guestInstall {
+        enable = true;
+        product = "whombat";
+        command = "${install}/bin/whombat-install --yes-erase-disk --disk";
+      };
       environment.systemPackages = [
         install
         pkgs.whombat-appliance-tools
