@@ -23,7 +23,7 @@ import { dbWrite } from '../db/writes';
 import { delegationShotRetainsAttachment } from '../delegate/reads';
 import { hostPaths } from '../lib/host-paths';
 import { mailTriggerRetainsAttachment } from '../mail-triggers/store';
-import { projectShotRetainsAttachment } from '../projects/shots';
+import { projectShotRetainsAttachment } from '../projects/reads';
 import type { Services } from '../services';
 import { removePreviews, sweepPreviews } from './previews';
 import { blobKey, type FileStore, LocalFileStore } from './store';

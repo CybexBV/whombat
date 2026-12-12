@@ -1,9 +1,9 @@
 /**
  * Published project reads for shared server surfaces (Home overview, chat thread state).
  */
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { burrows, projects } from '../db/schema/index';
+import { burrows, projectShots, projects } from '../db/schema/index';
 
 /**
  * Plan ids among `planIds` that belong to a project which should not count as actively working on Home:
@@ -73,4 +73,16 @@ export async function openProjectThreadsInRoom(
       ),
     );
   return new Set(rows.flatMap((r) => (r.rootId ? [r.rootId] : [])));
+}
+
+/**
+ * SQL predicate that holds while an attachment is still retained by an open or recently ended project's pictures.
+ */
+export function projectShotRetainsAttachment(attachmentId: SQLWrapper, endedAfter: Date): SQL {
+  return sql`exists (
+    select 1 from ${projectShots} s
+    join ${projects} p on p.id = s.project_id
+    where ${attachmentId} in (s.before_id, s.after_id, s.compare_id)
+      and (p.ended_at is null or p.ended_at > ${endedAfter.toISOString()}::timestamptz)
+  )`;
 }
