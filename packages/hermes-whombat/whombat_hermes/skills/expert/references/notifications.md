@@ -29,6 +29,8 @@ and emails.
 - Email about what's unread: Hourly (the default: at most one an hour, about what stayed unread 30 minutes), Daily
   (one at 08:00) or Off. Emails go out through Whombat Link or through the mail server set in Settings → Network and
   access.
+- On phone and web, Settings → Notifications has the email schedule when the box can send email. The owner can
+  change both Whombat Link email choices there too.
 - Whombat Link (when this Whombat uses it): “Tell me when it goes offline” emails them and tells the phones when Link
   hasn't heard from this Whombat for 2 hours. “Send my emails through Whombat Link” sends their notification emails
   that way; those say how many things wait, never what they are.

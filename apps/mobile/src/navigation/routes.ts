@@ -248,13 +248,7 @@ export type RootStackParamList = {
    * Automations). `whombat://settings/agent?part=council`. Strings as a link gives them: the screen checks them.
    */
   SettingsAgent: { part?: string; key?: string } | undefined;
-  /**
-   * The Settings list's pages (docs/decisions/settings-pages.md, `settings/pages.ts`): Profile, Notifications, Look and
-   * language, Sign-in and security (on a Whombat the same page as `Devices`, `at` opening it at its passkeys), AI and
-   * model (`SettingsAi`), What the assistant may do, Skills and prompts, How it's doing, Network and access, Updates,
-   * Voice and devices and Help and about. Connections, Shared links, Backups, Screens and News and weather are their
-   * own screens, and so is `Account`, what is the person's and not one box's (docs/decisions/multi-box.md).
-   */
+  /** Settings pages. On a Whombat, Sign-in and security opens Devices, with `at` for passkeys. */
   SettingsProfile: undefined;
   SettingsNotifications: undefined;
   SettingsLook: undefined;
@@ -263,6 +257,8 @@ export type RootStackParamList = {
   /** Settings → People, the owner's (members-channels.md): invitations and members. */
   SettingsPeople: undefined;
   SettingsAi: undefined;
+  SettingsFinance: undefined;
+  SettingsSoftware: undefined;
   SettingsMay: undefined;
   SettingsSkills: undefined;
   /** In the demo world, the states its parts start over in (`DemoStates`); How it's doing takes them all. */
@@ -676,6 +672,8 @@ export const LINKING_SCREENS = {
   Account: 'account',
   SettingsPeople: 'settings/people',
   SettingsAi: 'settings/ai',
+  SettingsFinance: 'settings/finance',
+  SettingsSoftware: 'settings/software',
   SettingsMay: 'settings/may',
   SettingsSkills: 'settings/skills',
   // Skills and prompts → Prompts (prompts-phone.md): the web's `/settings?part=prompts`.
