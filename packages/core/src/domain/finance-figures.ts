@@ -14,7 +14,10 @@ import { FinanceSetAside } from './finance-set-aside.js';
 import {
   CurrencyCode,
   FinanceAdministrationId,
+  FinanceBankAccountId,
+  FinanceBankLineId,
   FinanceDate,
+  FinanceDossierId,
   MinorAmount,
   PeriodKey,
   VatPeriodScheme,
@@ -111,6 +114,21 @@ export const FinanceBusinessFigures = z.object({
   payableDueSoon: FinanceOwed.optional(),
   /** Last day up to which statements cover every account, every payment is explained, and no document waits (omitted below FINANCE_MONEY_PICTURE_MINOR). */
   completeUpTo: FinanceCompleteUpTo.nullable().optional(),
+  /** The first thing that stops completeUpTo, resolved alongside its date. */
+  nextAction: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('wait_bank') }),
+      z.object({ kind: z.literal('document'), dossierId: FinanceDossierId }),
+      z.object({ kind: z.literal('payment'), bankLineId: FinanceBankLineId }),
+      z.object({
+        kind: z.literal('statement'),
+        bankAccountId: FinanceBankAccountId,
+        checkBalances: z.boolean().optional(),
+        from: FinanceDate,
+        to: FinanceDate,
+      }),
+    ])
+    .optional(),
   /** Readiness checklist for the next VAT return when due within 30 days; null when none is due soon (omitted below FINANCE_MONEY_PICTURE_MINOR). */
   periodReadiness: FinancePeriodReadiness.nullable().optional(),
   /** True when the business sells to EU businesses (box 3b lines or ICP settings; omitted below FINANCE_MONEY_PICTURE_MINOR). */

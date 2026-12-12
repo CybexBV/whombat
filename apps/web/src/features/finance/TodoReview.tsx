@@ -21,8 +21,10 @@ import type { FinanceAdministration, FinanceTodoItem } from '@whombat/core';
 import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { ReviewResult } from './PeriodReadiness';
 import { fin, TabLink } from './parts';
 import { ReviewQuestion } from './ReviewQuestion';
+import { bookAllCount } from './receiptModel';
 import { type ReviewLists, useReviewLists } from './reviewLists';
 import { SameSupplierOffer } from './SameSupplierOffer';
 import { isSameWayAsk, SameWayOffer } from './SameWayOffer';
@@ -47,15 +49,36 @@ export function TodoReview({
   const { loaded, items, counts, readyRows, followers, paymentGroups, guardsOn } = lists;
   // Each *Book all* is a round: rows that become ready after one make a card of their own.
   const [round, setRound] = useState(0);
-  const bookAll = useBookAll(burrow, readyRows, followers, guardsOn, fmt);
+  const bookAllKey = `book_all:${round}`;
+  // Opening the list fixes which versions the owner saw. A new or changed draft, or a new
+  // payment that would follow one, needs its own tick before joining that batch.
+  const [picked, setPicked] = useState<ReadonlyMap<string, string> | null>(null);
+  const [later, setLater] = useState<ReadonlySet<string>>(() => new Set());
+  const bookRows = readyRows.filter((r) => bookIds([r]).length > 0 && !later.has(r.key));
+  const versions = new Map(
+    bookRows.map((r) => [
+      r.key,
+      JSON.stringify(
+        r.actions.flatMap((a) => (a.kind === 'book' ? [[a.proposal, followers.get(a.proposal.id)]] : [])),
+      ),
+    ]),
+  );
+  const leftOut = new Set(
+    bookRows.filter((r) => picked && picked.get(r.key) !== versions.get(r.key)).map((r) => r.key),
+  );
+  const unticked = bookRows.filter((r) => leftOut.has(r.key)).map((r) => r.key);
+  const bookAll = useBookAll(
+    burrow,
+    bookRows.filter((r) => !leftOut.has(r.key)),
+    followers,
+    guardsOn,
+    fmt,
+  );
+  const bookAllAll = bookAllCount(bookIds(bookRows), followers);
   const entries = reviewOrder(
     reviewEntries({
       items,
-      bookAll: {
-        keys: readyRows.filter((r) => bookIds([r]).length > 0).map((r) => r.key),
-        count: bookAll.total,
-        key: `book_all:${round}`,
-      },
+      bookAll: { keys: bookRows.map((r) => r.key), count: bookAllAll, key: bookAllKey },
       supplierCards: lists.supplierCards,
       businessGroups: lists.businessGroups,
       paymentGroups,
@@ -94,8 +117,16 @@ export function TodoReview({
     : 0;
   const progress = walk ? reviewProgress(walk, byKey, unread) : null;
   const entry = walk?.at ? byKey.get(walk.at) : undefined;
+  const selected = admins.find((a) => a.id === search.admin);
   const toList = (
-    <TabLink tab="todo" search={search.admin ? { admin: search.admin } : {}} className={fin.linkish}>
+    <TabLink
+      tab="todo"
+      search={{
+        ...(search.admin ? { admin: search.admin } : {}),
+        ...(search.needs ? { needs: search.needs } : {}),
+      }}
+      className={fin.linkish}
+    >
       {t('fin.calm.review.toList')}
     </TabLink>
   );
@@ -103,6 +134,9 @@ export function TodoReview({
   return (
     <div className={fin.body} data-finance-review="">
       <div className={calm.review}>
+        {search.needs ? (
+          <p className={fin.only}>{t('fin.todo.onlyNeeds', { period: fmt.period(search.needs) })}</p>
+        ) : null}
         <div className={calm.reviewTop}>
           {progress && walk?.at ? (
             <div className={calm.progress} data-review-at={progress.at} data-review-about={progress.about}>
@@ -159,6 +193,11 @@ export function TodoReview({
           </section>
         ) : walk.at === null || !entry ? (
           <ReviewDone
+            result={
+              search.needs && selected ? (
+                <ReviewResult burrow={burrow} admin={selected} period={search.needs} fmt={fmt} />
+              ) : null
+            }
             walk={walk}
             items={items}
             counts={counts}
@@ -175,25 +214,45 @@ export function TodoReview({
               admins={admins}
               search={search}
               lists={lists}
-              readyRows={readyRows}
-              bookAllTotal={bookAll.total}
-              bookAllBusy={bookAll.busy}
-              bookAllStopped={bookAllStopped}
+              bookAll={{
+                rows: bookRows,
+                followers,
+                leftOut,
+                inspect: () => setPicked((existing) => existing ?? versions),
+                all: bookAllAll,
+                total: bookAll.total,
+                busy: bookAll.busy,
+                stopped: bookAllStopped,
+              }}
+              onLeaveOut={(key) =>
+                setPicked((was) => {
+                  const next = new Map(was ?? versions);
+                  if (leftOut.has(key)) next.set(key, versions.get(key) ?? '');
+                  else next.delete(key);
+                  return next;
+                })
+              }
               onBookAll={() => {
                 setBookAllStopped(null);
+                const kept = unticked;
                 void bookAll
                   .run(() => {})
                   .then((out) => {
                     setBookAllStopped(out.stopped);
-                    if (!out.stopped) {
-                      step({ type: 'answered' });
-                      setRound((r) => r + 1);
+                    if (out.stopped) return;
+                    // The card may have gone already while it booked (the lists read again): then the walk moved on.
+                    setWalk((w) => (w?.at === bookAllKey ? reviewStep(w, { type: 'answered' }) : w));
+                    if (kept.length > 0) {
+                      step({ type: 'later', keys: kept });
+                      setLater((was) => new Set([...was, ...kept]));
                     }
+                    setPicked(null);
+                    setRound((r) => r + 1);
                   });
               }}
               guardsOn={guardsOn}
               onAnswered={(ask) => {
-                if (ask) setOffer(ask);
+                if (ask && !search.needs) setOffer(ask);
                 step({ type: 'answered' });
               }}
               fmt={fmt}
@@ -231,10 +290,8 @@ function ReviewCard({
   admins,
   search,
   lists,
-  readyRows,
-  bookAllTotal,
-  bookAllBusy,
-  bookAllStopped,
+  bookAll,
+  onLeaveOut,
   onBookAll,
   guardsOn,
   onAnswered,
@@ -245,16 +302,14 @@ function ReviewCard({
   admins: FinanceAdministration[];
   search: FinanceSearch;
   lists: ReviewLists;
-  readyRows: readonly TodoRow[];
-  bookAllTotal: number;
-  bookAllBusy: boolean;
-  bookAllStopped: string | null;
+  bookAll: BookAllCard;
+  /** Ticks or unticks one row of *Book all*. */
+  onLeaveOut: (rowKey: string) => void;
   onBookAll: () => void;
   guardsOn: boolean;
   onAnswered: (offer: SameAsk | null) => void;
   fmt: FinanceFormat;
 }) {
-  const { t, tp } = fmt;
   if (entry.kind !== 'book_all') {
     const target = lists.questionTarget(entry.key);
     return target ? (
@@ -269,39 +324,129 @@ function ReviewCard({
       />
     ) : null;
   }
-  const books = readyRows.filter((r) => bookIds([r]).length > 0);
+  return <BookAllReview card={bookAll} onLeaveOut={onLeaveOut} onBookAll={onBookAll} fmt={fmt} />;
+}
+
+/** What the *Book all* card shows: its rows, the payments that follow each draft, and the ones left out. */
+interface BookAllCard {
+  rows: readonly TodoRow[];
+  followers: ReadonlyMap<string, readonly unknown[]> | undefined;
+  leftOut: ReadonlySet<string>;
+  inspect: () => void;
+  /** Bookings of every row, its payments included. */
+  all: number;
+  /** Bookings of the ticked rows. */
+  total: number;
+  busy: boolean;
+  stopped: string | null;
+}
+
+/** The rows that fit the card before it is opened. */
+const BOOK_ALL_SHORT = 5;
+
+/**
+ * *Book all* as one card: one press books them all; opened in place, every row shows with its line and a tick, so the
+ * owner can look at one and leave it out (its payments stay with it) and book the rest.
+ */
+function BookAllReview({
+  card,
+  onLeaveOut,
+  onBookAll,
+  fmt,
+}: {
+  card: BookAllCard;
+  onLeaveOut: (rowKey: string) => void;
+  onBookAll: () => void;
+  fmt: FinanceFormat;
+}) {
+  const { t, tp } = fmt;
+  const [open, setOpen] = useState(false);
+  const { rows, leftOut } = card;
+  const shown = open ? rows : rows.slice(0, BOOK_ALL_SHORT);
+  const ticked = rows.filter((r) => !leftOut.has(r.key)).length;
+  const payments = (r: TodoRow) =>
+    bookIds([r]).reduce((n, id) => n + (card.followers?.get(id)?.length ?? 0), 0);
   return (
     <section className={calm.reviewCard} data-review-card="book_all">
       <span className={calm.eyebrow}>{t('fin.todo.ready')}</span>
-      <h2 className={calm.reviewTitle}>{tp('fin.calm.review.bookAll', bookAllTotal)}</h2>
-      <p className={calm.reviewLine}>{t('fin.calm.review.bookAllLine')}</p>
+      <h2 className={calm.reviewTitle}>{tp('fin.calm.review.bookAll', card.all)}</h2>
+      <p className={calm.reviewLine}>
+        {t(ticked < rows.length ? 'fin.calm.review.bookSelectedLine' : 'fin.calm.review.bookAllLine')}
+      </p>
       <ul className={calm.reviewList}>
-        {books.slice(0, 5).map((r) => (
-          <li key={r.key}>
-            <span>{r.title}</span>
-            {r.amount ? <span>{fmt.money(r.amount.cents, r.amount.currency)}</span> : null}
-          </li>
-        ))}
-        {books.length > 5 ? (
-          <li>
-            <span>{tp('fin.calm.review.andMore', books.length - 5)}</span>
-          </li>
-        ) : null}
+        {shown.map((r) => {
+          const amount = r.amount ? <span>{fmt.money(r.amount.cents, r.amount.currency)}</span> : null;
+          if (!open)
+            return (
+              <li key={r.key} data-book-row={r.key}>
+                <span>{r.title}</span>
+                {amount}
+              </li>
+            );
+          const n = payments(r);
+          return (
+            <li key={r.key} data-book-row={r.key} data-left-out={leftOut.has(r.key) || undefined}>
+              <label className={calm.bookTick}>
+                <input
+                  type="checkbox"
+                  checked={!leftOut.has(r.key)}
+                  disabled={card.busy}
+                  onChange={() => onLeaveOut(r.key)}
+                />
+                <span className={calm.bookRowText}>
+                  <span>{r.title}</span>
+                  {r.line ? <small>{r.line}</small> : null}
+                  {n > 0 ? <small>{tp('fin.calm.review.withPayments', n)}</small> : null}
+                </span>
+              </label>
+              {amount}
+            </li>
+          );
+        })}
       </ul>
-      {bookAllStopped ? (
+      <div className={calm.bookFoot}>
+        <button
+          type="button"
+          className={fin.linkish}
+          aria-expanded={open}
+          data-book-all-open=""
+          onClick={() => {
+            card.inspect();
+            setOpen((o) => !o);
+          }}
+        >
+          {open
+            ? t('fin.pr.close')
+            : rows.length > BOOK_ALL_SHORT
+              ? tp('fin.calm.review.andMore', rows.length - BOOK_ALL_SHORT)
+              : t('fin.pr.pick')}
+        </button>
+        {leftOut.size > 0 && ticked < rows.length ? (
+          <span className={calm.bookTicked} data-book-all-ticked={ticked}>
+            {t('fin.pr.ticked', { n: ticked, total: rows.length })}
+          </span>
+        ) : null}
+      </div>
+      {card.stopped ? (
         <p className={fin.rowError} role="alert" data-book-all-stopped="">
-          {bookAllStopped}
+          {card.stopped}
+        </p>
+      ) : ticked === 0 ? (
+        <p className={fin.rowError} role="status">
+          {t('fin.calm.review.noneTicked')}
         </p>
       ) : null}
       <div className={calm.reviewActs}>
         <button
           type="button"
           className={cx(fin.btn, fin.primary, calm.bigBtn)}
-          disabled={bookAllBusy}
-          data-book-all={bookAllTotal}
+          disabled={card.busy || ticked === 0}
+          data-book-all={card.total}
           onClick={onBookAll}
         >
-          {t('fin.todo.bookAll', { n: bookAllTotal })}
+          {ticked < rows.length
+            ? t('fin.calm.review.bookSome', { n: card.total })
+            : t('fin.todo.bookAll', { n: card.total })}
         </button>
       </div>
     </section>
@@ -310,6 +455,7 @@ function ReviewCard({
 
 /** The end of the walk: all done for now, and what is left for later. */
 function ReviewDone({
+  result,
   walk,
   items,
   counts,
@@ -321,6 +467,7 @@ function ReviewDone({
   items: readonly FinanceTodoItem[];
   counts: { reading: number } | null;
   onAgain: () => void;
+  result: ReactNode;
   toList: ReactNode;
   fmt: FinanceFormat;
 }) {
@@ -334,8 +481,10 @@ function ReviewDone({
   ].filter((l): l is string => l !== null);
   return (
     <section className={cx(calm.reviewCard, calm.done)} data-review-done="" role="status">
-      <h2>{t('fin.calm.review.done')}</h2>
-      {later.skipped === 0 ? <p className={calm.reviewLine}>{t('fin.calm.review.doneLine')}</p> : null}
+      {result ?? <h2>{t('fin.calm.review.done')}</h2>}
+      {!result && later.skipped === 0 ? (
+        <p className={calm.reviewLine}>{t('fin.calm.review.doneLine')}</p>
+      ) : null}
       {lines.length > 0 ? (
         <>
           <span className={calm.eyebrow}>{t('fin.calm.review.later')}</span>

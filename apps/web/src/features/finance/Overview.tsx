@@ -44,10 +44,10 @@ import { MoneyPicture } from './MoneyPicture';
 import { waitingRows } from './model';
 import extraCss from './OverviewExtras.module.css';
 import { PeriodReadiness } from './PeriodReadiness';
-import { businessesWords, Chevron, Dot, fin, readingWords, TabLink, today } from './parts';
+import { businessesWords, Chevron, DossierLink, Dot, fin, readingWords, TabLink, today } from './parts';
 import { ReviewLink } from './ReviewLink';
 import { SetAside } from './SetAside';
-import { type FinanceSearch, STAGING } from './search';
+import { accountantListOf, type FinanceSearch, STAGING } from './search';
 
 export function Overview({
   burrow,
@@ -364,7 +364,13 @@ function FiguresCard({
     <section className={fin.card} aria-label={summary.legalName} data-finance-business={summary.id}>
       <BusinessHead summary={summary} admin={admin} fmt={fmt} />
       {figures?.completeUpTo ? (
-        <CompleteStrip complete={figures.completeUpTo} filer={summary.officialFiler} fmt={fmt} />
+        <CompleteStrip
+          admin={summary.id}
+          action={figures.nextAction}
+          complete={figures.completeUpTo}
+          filer={summary.officialFiler}
+          fmt={fmt}
+        />
       ) : null}
       {figures ? (
         <div className={fin.tiles}>
@@ -645,39 +651,112 @@ function completeBlockerWords(
 }
 
 function CompleteStrip({
+  admin,
+  action,
   complete,
   filer,
   fmt,
 }: {
+  admin: string;
+  action: FinanceBusinessFigures['nextAction'];
   complete: FinanceCompleteUpTo;
   filer: FinanceAdministrationSummary['officialFiler'];
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
-  if (complete.upTo) {
+  const navigate = useNavigateHref();
+  const { blocker, upTo } = complete;
+  // A recent statement end is routine. Don't turn yesterday's bank balance into a daily alarm.
+  const quiet = action?.kind === 'wait_bank';
+  const explain = blocker && (!quiet || !upTo);
+  const open = () => {
+    if (quiet || !blocker || !explain || blocker.kind === 'before_start') return null;
+    if (action?.kind === 'document')
+      return (
+        <DossierLink
+          id={action.dossierId}
+          search={{ admin: blocker.kind === 'unrouted_documents' ? STAGING : admin, from: 'todo' }}
+          className={fin.linkish}
+        >
+          {t('fin.open')}
+        </DossierLink>
+      );
+    if (blocker.kind === 'no_bank_account')
+      return (
+        <button type="button" className={fin.linkish} onClick={() => navigate(financeSettingsHref(admin))}>
+          {t('fin.open')}
+        </button>
+      );
+    if (
+      blocker.kind === 'no_statements' ||
+      blocker.kind === 'statement_gap' ||
+      blocker.kind === 'statements_end'
+    ) {
+      const bank =
+        action?.kind === 'statement'
+          ? { bank: action.bankAccountId, since: action.from, until: action.to }
+          : {};
+      return (
+        <TabLink tab="import" search={{ admin, kind: 'camt053', ...bank }} className={fin.linkish}>
+          {t('fin.ready.openImport')}
+        </TabLink>
+      );
+    }
+    if (blocker.kind === 'set_aside_payments')
+      return (
+        <TabLink
+          tab="reports"
+          search={accountantListOf(admin, blocker.firstDay.slice(0, 7))}
+          className={fin.linkish}
+        >
+          {t('fin.ready.seeSetAside')}
+        </TabLink>
+      );
+    if (blocker.kind === 'unexplained_payments')
+      return (
+        <TabLink
+          tab="bank"
+          search={{ admin, ...(action?.kind === 'payment' ? { payment: action.bankLineId } : {}) }}
+          className={fin.linkish}
+        >
+          {t('fin.focus.openPayment', { day: fmt.dayShort(blocker.firstDay) })}
+        </TabLink>
+      );
     return (
-      <div className={extraCss.complete} data-complete-up-to={complete.upTo}>
-        <Dot tone="ok" />
-        <b>{t('fin.complete.upTo', { day: fmt.dayShort(complete.upTo) })}</b>
-      </div>
+      <TabLink
+        tab="todo"
+        search={{ admin: blocker.kind === 'unrouted_documents' ? STAGING : admin }}
+        className={fin.linkish}
+      >
+        {t('fin.ready.openTodo')}
+      </TabLink>
     );
-  }
-  const tone = complete.blocker?.kind === 'before_start' ? 'off' : 'warn';
+  };
   return (
     <div
       className={extraCss.complete}
-      data-complete-up-to="none"
-      data-complete-blocker={complete.blocker?.kind ?? ''}
+      data-complete-up-to={upTo ?? 'none'}
+      data-complete-blocker={blocker?.kind ?? ''}
     >
-      <Dot tone={tone} />
-      <b>{t('fin.complete.none')}</b>
-      {complete.blocker ? (
+      <Dot tone={blocker?.kind === 'before_start' ? 'off' : explain ? 'warn' : 'ok'} />
+      <b>{upTo ? t('fin.complete.upTo', { day: fmt.dayShort(upTo) }) : t('fin.complete.none')}</b>
+      {explain && blocker ? (
         <>
-          {/* On a phone the reason takes a line of its own, without a dot leading it. */}
           <span className={extraCss.completeSep} aria-hidden="true">
             ·
           </span>
-          <span className={extraCss.completeBlock}>{completeBlockerWords(complete.blocker, fmt, filer)}</span>
+          <span className={extraCss.completeBlock}>
+            {quiet
+              ? t('fin.focus.waitBank')
+              : action?.kind === 'statement' && 'accountName' in blocker && blocker.accountName
+                ? t(action.checkBalances ? 'fin.focus.checkBalances' : 'fin.focus.statement', {
+                    account: blocker.accountName,
+                    from: fmt.day(action.from),
+                    to: fmt.day(action.to),
+                  })
+                : completeBlockerWords(blocker, fmt, filer)}
+          </span>
+          {open()}
         </>
       ) : null}
     </div>

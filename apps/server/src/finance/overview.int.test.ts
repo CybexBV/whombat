@@ -58,6 +58,7 @@ const now = () => new Date();
 let realClock: () => Date = () => new Date();
 
 let holding = '';
+let holdingBank = '';
 let trading = '';
 let studio = '';
 let acme = '';
@@ -180,7 +181,7 @@ beforeAll(async () => {
     expect(res.statusCode, res.body).toBe(200);
     return res.json().bankAccount.id as string;
   };
-  const holdingBank = await bankOf(holding, 'NL91ABNA0417164300');
+  holdingBank = await bankOf(holding, 'NL91ABNA0417164300');
   await bankOf(trading, 'NL02RABO0123456789');
   acme = newId('financeCounterparty');
   customer = newId('financeCounterparty');
@@ -262,6 +263,13 @@ describe('the overview', () => {
       completeUpTo: {
         upTo: '2027-04-30',
         blocker: { kind: 'statement_gap', accountName: 'Zakelijke rekening', day: '2027-04-30' },
+      },
+      nextAction: {
+        kind: 'statement',
+        bankAccountId: holdingBank,
+        from: '2027-04-30',
+        to: '2027-05-01',
+        checkBalances: true,
       },
       periodReadiness: null,
       hasEuB2bSales: false,

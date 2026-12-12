@@ -7,7 +7,7 @@
 import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceBusinessFigures, FinanceVatFilingView, VatThresholdsReport } from '@whombat/core';
-import { FINANCE_MONEY_PICTURE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_FOCUSED_REVIEW_MINOR, FINANCE_MONEY_PICTURE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
@@ -200,6 +200,106 @@ describe('Overview money picture, completeness, foreign bank balances and per-bu
     expect(readiness.querySelector('[data-export-package="2026-Q3"]')).toBeTruthy();
   });
 
+  it('opens the payment that stops a particular business before the next day', async () => {
+    open('/finance', FINANCE_FOCUSED_REVIEW_MINOR, async (call, res) => {
+      if (!call.path.endsWith('/finance/overview')) return res;
+      const body = (await res.json()) as { businesses: FinanceBusinessFigures[] };
+      return jsonAnswer({
+        businesses: body.businesses.map((b) =>
+          b.administrationId === HOLD
+            ? {
+                ...b,
+                completeUpTo: {
+                  upTo: '2026-03-14',
+                  blocker: { kind: 'unexplained_payments', count: 1, firstDay: '2026-03-15' },
+                },
+                nextAction: { kind: 'payment', bankLineId: 'fbn_stopped' },
+              }
+            : b,
+        ),
+      });
+    });
+    const link = await waitFor(() => {
+      const el = document.querySelector<HTMLAnchorElement>('[data-complete-up-to="2026-03-14"] a');
+      if (!el) throw new Error('missing payment link');
+      return el;
+    });
+    expect(link.href).toContain('admin=' + HOLD);
+    expect(link.href).toContain('payment=fbn_stopped');
+    await userEvent.setup().click(link);
+    await waitFor(() => expect(document.querySelector('[data-finance-bank]')).toBeTruthy());
+  });
+
+  it.each(['missing', 'waiting', 'ready'])(
+    'checks the return even with no questions left (%s)',
+    async (state) => {
+      open(
+        '/finance/todo/review?admin=' + HOLD + '&needs=2026-Q1',
+        FINANCE_FOCUSED_REVIEW_MINOR,
+        async (call, res) => {
+          if (call.path.endsWith('/finance/todo'))
+            return jsonAnswer({
+              items: [],
+              nextCursor: null,
+              counts: { ready: 0, look: 0, choice: 0, reading: 0 },
+            });
+          if (!call.path.endsWith('/finance/vat/filings')) return res;
+          return jsonAnswer({
+            ...(await res.json()),
+            readiness: {
+              period: '2026-Q1',
+              from: '2026-01-01',
+              to: '2026-03-31',
+              due: '2026-04-30',
+              packagePeriod: '2026-Q1',
+              filed: false,
+              statementsCovered: state === 'ready',
+              statementGapsCount: state === 'ready' ? 0 : 1,
+              noBankAccounts: false,
+              unexplainedPayments: 0,
+              waitingDocuments: 0,
+              reviewLines: 0,
+              hasAccountantFigures: false,
+              differencesOpen: 0,
+              vatGuesses: 0,
+              ready: state === 'ready',
+              ...(state === 'missing'
+                ? {
+                    missingStatement: {
+                      bankAccountId: 'fbk_main',
+                      name: 'Current',
+                      from: '2026-03-25',
+                      to: '2026-03-31',
+                    },
+                  }
+                : {}),
+              ...(state === 'waiting' ? { waitingForBank: true } : {}),
+            },
+          });
+        },
+      );
+      const check = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>(
+          '[data-review-done] [data-period-readiness="2026-Q1"]',
+        );
+        if (!el) throw new Error('checklist missing');
+        return el;
+      });
+      expect(check.dataset.readinessReady).toBe(state === 'ready' ? '1' : '0');
+      const link = check.querySelector<HTMLAnchorElement>('[data-readiness-item="statements"] a');
+      if (state === 'missing') {
+        const query = new URLSearchParams(link?.search);
+        expect(Object.fromEntries(query)).toMatchObject({
+          admin: HOLD,
+          needs: '2026-Q1',
+          bank: 'fbk_main',
+          since: '2026-03-25',
+          until: '2026-03-31',
+        });
+      } else expect(link).toBeNull();
+      if (state === 'waiting') expect(check.querySelector('[data-tone="warn"]')).toBeNull();
+    },
+  );
   it('names payments set aside for the accountant and documents asking which business, never “every payment explained”', async () => {
     open(`/finance?admin=${HOLD}`, FINANCE_MONEY_PICTURE_MINOR, async (call, res) => {
       if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {

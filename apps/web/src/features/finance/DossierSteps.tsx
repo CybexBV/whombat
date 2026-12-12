@@ -8,7 +8,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useFinanceTodo } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_LIST_MAX } from '@whombat/core';
-import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_FOCUSED_REVIEW_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { cx } from '../../components/cx';
@@ -26,9 +26,20 @@ import { todoFilter } from './TodoTab';
  */
 export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
-  const on = search.from === 'todo' && protocolAtLeast(protocol, FINANCE_TODO_MINOR);
+  const on = search.from === 'todo' && !search.payment && protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const todo = useFinanceTodo(
-    on ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX, ...todoFilter(search.admin) } } : null,
+    on
+      ? {
+          params: { burrow },
+          query: {
+            limit: FINANCE_LIST_MAX,
+            ...todoFilter(search.admin),
+            ...(search.needs && protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR)
+              ? { period: search.needs, individual: true }
+              : {}),
+          },
+        }
+      : null,
   );
   if (!on || !todo.data) return null;
   return stepOf(todoDocuments(todo.data.items), dossierId);
@@ -37,12 +48,17 @@ export function useTodoSteps(burrow: string, dossierId: string, search: FinanceS
 /** Opens another document of To do, or To do itself, keeping the business the address names. */
 export function useOpenFromTodo(search: FinanceSearch) {
   const navigate = useNavigate();
-  const keep = search.admin ? { admin: search.admin } : {};
+  const keep = {
+    ...(search.admin ? { admin: search.admin } : {}),
+    ...(search.needs ? { needs: search.needs } : {}),
+  };
   return (dossierId: string | null) =>
     void navigate(
-      (dossierId
-        ? { to: '/finance/documents/$dossierId', params: { dossierId }, search: { ...keep, from: 'todo' } }
-        : { to: '/finance/$tab', params: { tab: 'todo' }, search: keep }) as never,
+      (search.payment
+        ? { to: '/finance/$tab', params: { tab: 'bank' }, search: { ...keep, payment: search.payment } }
+        : dossierId
+          ? { to: '/finance/documents/$dossierId', params: { dossierId }, search: { ...keep, from: 'todo' } }
+          : { to: '/finance/$tab', params: { tab: 'todo' }, search: keep }) as never,
     );
 }
 
@@ -58,18 +74,21 @@ export function DossierCrumb({
   onOpen: (dossierId: string | null) => void;
 }) {
   const { t } = useFinanceFormat();
-  const keep = search.admin ? { admin: search.admin } : {};
+  const keep = {
+    ...(search.admin ? { admin: search.admin } : {}),
+    ...(search.needs ? { needs: search.needs } : {}),
+  };
   return (
     <div className={pg.crumb}>
       <Link
         to={'/finance/$tab' as never}
-        params={{ tab: fromTodo ? 'todo' : 'documents' } as never}
-        search={keep as never}
+        params={{ tab: search.payment ? 'bank' : fromTodo ? 'todo' : 'documents' } as never}
+        search={{ ...keep, ...(search.payment ? { payment: search.payment } : {}) } as never}
         className={fin.back}
         data-back={fromTodo ? 'todo' : 'documents'}
       >
         <Icon icon={ChevronLeft} size={16} />
-        {t(fromTodo ? 'fin.dos.backTodo' : 'fin.dos.back')}
+        {t(search.payment ? 'fin.inv.back' : fromTodo ? 'fin.dos.backTodo' : 'fin.dos.back')}
       </Link>
       {step?.at ? (
         <>

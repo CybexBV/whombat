@@ -3,7 +3,13 @@
  * rules”): which groups show, the answer offered first and whether one press gives it, what that press sends for the
  * payments still ticked, whether the owner's rule can go with it, the menu's order, a group's party and months.
  */
-import type { FinanceBankLine, FinancePaymentGroup, FinancePaymentHint } from '@whombat/core';
+import type {
+  BankPayItemChoice,
+  DossierStatus,
+  FinanceBankLine,
+  FinancePaymentGroup,
+  FinancePaymentHint,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   answerKey,
@@ -15,6 +21,9 @@ import {
   groupOneTap,
   groupSuggestion,
   invoiceAsks,
+  invoiceFit,
+  invoiceUploadStep,
+  likelyInvoices,
   oneTapBody,
   paymentGroupsShown,
   rememberOffered,
@@ -201,5 +210,152 @@ describe('a group’s answer', () => {
     expect(tap?.body.remember).toBeUndefined();
     expect(rememberOffered({ answer: 'decide_later' })).toBe(false);
     expect(rememberOffered({ answer: 'for_accountant' })).toBe(true);
+  });
+});
+
+const PAYMENT = {
+  amount: -12_100,
+  currency: 'EUR',
+  counterpartyName: 'Voorbeeld Hosting B.V.',
+  description: 'Factuur 2026-0412 klant 88',
+  expectedName: null,
+};
+
+const choice = (over: Partial<BankPayItemChoice> = {}): BankPayItemChoice => ({
+  itemRef: 'item:1',
+  side: 'payable',
+  counterpartyId: 'fcp_1',
+  counterpartyName: 'Voorbeeld Hosting',
+  invoiceNumber: '2026-0399',
+  dossierId: 'fds_1',
+  documentKind: 'purchase_invoice',
+  documentDate: '2026-11-02',
+  entryDate: '2026-11-02',
+  dueDate: null,
+  journalOpen: -12_100,
+  open: -12_100,
+  applied: 12_100,
+  overpayment: 0,
+  documentCount: 1,
+  takenByDraft: null,
+  lookReasons: [],
+  readyNotes: [],
+  ...over,
+});
+
+describe('a document against the payment it may be the invoice of', () => {
+  it('checks the supplier, the reference and the amount', () => {
+    expect(
+      invoiceFit(
+        { counterpartyName: 'Voorbeeld Hosting', invoiceNumber: '2026-0412', amount: 12_100 },
+        PAYMENT,
+      ),
+    ).toEqual({ supplier: 'same', reference: 'same', amount: 'same' });
+    expect(
+      invoiceFit({ counterpartyName: 'Ander Bedrijf', invoiceNumber: 'X9', amount: 9_900 }, PAYMENT),
+    ).toEqual({ supplier: 'differs', reference: 'unknown', amount: 'differs' });
+  });
+
+  it('reads the supplier Whombat expects as well as the bank’s name', () => {
+    const card = { ...PAYMENT, counterpartyName: null, expectedName: 'Voorbeeld Hosting' };
+    expect(
+      invoiceFit({ counterpartyName: 'Voorbeeld Hosting B.V.', invoiceNumber: null, amount: null }, card),
+    ).toEqual({
+      supplier: 'same',
+      reference: 'unknown',
+      amount: 'unknown',
+    });
+  });
+
+  it('never counts another currency’s amount', () => {
+    expect(
+      invoiceFit({ counterpartyName: null, invoiceNumber: null, amount: 12_100, currency: 'USD' }, PAYMENT)
+        .amount,
+    ).toBe('unknown');
+  });
+});
+
+describe('the documents already in Finance that could be it', () => {
+  it('puts the one whose reference the payment carries first', () => {
+    const plain = choice({ itemRef: 'item:plain', invoiceNumber: '2026-0399' });
+    const named = choice({ itemRef: 'item:named', invoiceNumber: '2026-0412' });
+    const out = likelyInvoices([plain, named], PAYMENT);
+    expect(out.likely.map((c) => c.itemRef)).toEqual(['item:named', 'item:plain']);
+    expect(out.ask).toBe(true);
+  });
+
+  it('asks which of two of the same amount from one supplier, and never picks one', () => {
+    const a = choice({ itemRef: 'item:a', invoiceNumber: 'A-1001' });
+    const b = choice({ itemRef: 'item:b', invoiceNumber: 'A-1002' });
+    const out = likelyInvoices([a, b], { ...PAYMENT, description: 'Hosting' });
+    expect(out.likely.map((c) => c.itemRef)).toEqual(['item:a', 'item:b']);
+    expect(out.ask).toBe(true);
+  });
+
+  it('leaves out another supplier’s of the same amount, another amount and one another draft takes', () => {
+    const other = choice({ itemRef: 'item:other', counterpartyName: 'Ander Bedrijf', invoiceNumber: null });
+    const more = choice({ itemRef: 'item:more', open: -20_000, invoiceNumber: null });
+    const taken = choice({
+      itemRef: 'item:taken',
+      takenByDraft: { proposalId: 'fpr_1', entryDate: '2026-11-03' },
+    });
+    const fits = choice({ itemRef: 'item:fits', invoiceNumber: null });
+    const out = likelyInvoices([other, more, taken, fits], { ...PAYMENT, description: null });
+    expect(out.likely.map((c) => c.itemRef)).toEqual(['item:fits']);
+    expect(out.ask).toBe(false);
+  });
+});
+
+describe('an invoice added for a payment', () => {
+  const dossier = (status: DossierStatus, over: { duplicateOf?: string | null } = {}) => ({
+    id: 'fds_new',
+    status,
+    duplicateOf: null,
+    ...over,
+  });
+
+  it('goes up, is read, then waits for the owner’s approval', () => {
+    expect(invoiceUploadStep({ sent: null, dossier: null, choices: null }).step).toBe('sending');
+    expect(invoiceUploadStep({ sent: { duplicate: false }, dossier: null, choices: null }).step).toBe(
+      'reading',
+    );
+    expect(invoiceUploadStep({ sent: { duplicate: false }, dossier: dossier('new'), choices: [] }).step).toBe(
+      'reading',
+    );
+    expect(
+      invoiceUploadStep({ sent: { duplicate: false }, dossier: dossier('needs_review'), choices: [] }),
+    ).toEqual({ step: 'approve', already: false });
+  });
+
+  it('offers its own open item to the payment once booked, for the owner to say', () => {
+    const own = choice({ dossierId: 'fds_new' });
+    const step = invoiceUploadStep({
+      sent: { duplicate: false },
+      dossier: dossier('booked'),
+      choices: [own],
+    });
+    expect(step).toEqual({ step: 'pick', already: false, choice: own });
+  });
+
+  it('says when Finance had the file or the invoice already, and offers that invoice', () => {
+    const original = choice({ dossierId: 'fds_old' });
+    const step = invoiceUploadStep({
+      sent: { duplicate: false },
+      dossier: dossier('duplicate', { duplicateOf: 'fds_old' }),
+      choices: [original],
+    });
+    expect(step).toEqual({ step: 'pick', already: true, choice: original });
+    expect(invoiceUploadStep({ sent: { duplicate: true }, dossier: dossier('booked'), choices: [] })).toEqual(
+      { step: 'booked', already: true },
+    );
+  });
+
+  it('says when it isn’t an invoice or couldn’t be read', () => {
+    expect(
+      invoiceUploadStep({ sent: { duplicate: false }, dossier: dossier('not_invoice'), choices: [] }).step,
+    ).toBe('not_invoice');
+    expect(
+      invoiceUploadStep({ sent: { duplicate: false }, dossier: dossier('error'), choices: [] }).step,
+    ).toBe('problem');
   });
 });

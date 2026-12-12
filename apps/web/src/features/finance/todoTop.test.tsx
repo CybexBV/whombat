@@ -211,6 +211,33 @@ describe('the next VAT return', () => {
 });
 
 describe('beside the filter to a period', () => {
+  it('keeps the return through one-at-a-time review and back to the list', async () => {
+    const user = userEvent.setup();
+    const search = '?admin=' + HOLD + '&needs=2026-Q3';
+    const { app, fetch } = open('/finance/todo' + search);
+    const start = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-todo-review-link]');
+      if (!el) throw new Error('no review');
+      return el;
+    });
+    await user.click(start);
+    await waitFor(() => expect(app.location()).toBe('/finance/todo/review' + search));
+    const back = await waitFor(() => {
+      const el = document.querySelector<HTMLAnchorElement>('[data-finance-review] a[href*="/finance/todo?"]');
+      if (!el) throw new Error('no way back');
+      return el;
+    });
+    const reads = todoReads(fetch).filter((u) => u.includes('group='));
+    expect(reads.length).toBeGreaterThanOrEqual(3);
+    for (const url of reads) {
+      expect(url).toContain('administrationId=' + HOLD);
+      expect(url).toContain('period=2026-Q3');
+      expect(url).toContain('individual=true');
+    }
+    await user.click(back);
+    await waitFor(() => expect(app.location()).toBe('/finance/todo' + search));
+  });
+
   const before: FinanceTodoBeforeStart = {
     administrationId: HOLD,
     startDate: '2026-01-01',

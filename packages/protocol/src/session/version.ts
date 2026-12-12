@@ -306,8 +306,10 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 131 adds watching tracker findings: `TrackerItemKind` `'finding'`, `TrackerItemView.finding`,
 // `RequestApprovalStep.yes`, `Approval.yes` and `NeedsYouItem.approvalYes` (`TRACKER_FINDINGS_MINOR`).
 // Minor 132 adds `conversations.handoffQueueItem` and an edit revision to `conversations.handoffQueue`.
+// Minor 133 lets Finance open the first unfinished item and review a single VAT period, also in Chat.
+export const FINANCE_FOCUSED_REVIEW_MINOR = 133;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 132 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 133 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

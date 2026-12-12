@@ -93,6 +93,23 @@ async function draw() {
 }
 
 describe('Finance questions on the phone', () => {
+  it('can leave a ready invoice out with its payment and come back to it', async () => {
+    const { phone, press, labels, kind } = await draw();
+    await press(t('finance.ready.choose'));
+    expect(labels()).not.toContain(t('finance.ready.book'));
+    const switches = phone.all('Switch');
+    expect(switches).toHaveLength(3);
+    const skipped = switches.at(-1);
+    await act(async () => {
+      skipped?.props.onValueChange?.(false);
+    });
+    expect(labels()).toContain(t('finance.ready.bookSome', { n: 2 }));
+    await press(t('finance.ready.bookSome', { n: 2 }));
+    expect(notices.shown.at(-1)).toBe(tp('finance.q.booked', 2));
+    await press(t('finance.q.previous'));
+    expect(kind()).toBe(t('finance.kind.ready'));
+    await phone.unmount();
+  });
   it('works through To do one card at a time, with the same-answer offers as their own cards', async () => {
     const { phone, labels, press, kind, switchOn } = await draw();
     // Ready bookings first, with Book and Book all.

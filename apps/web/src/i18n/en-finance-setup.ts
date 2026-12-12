@@ -43,7 +43,7 @@ export const EN_FINANCE_SETUP = {
   'fin.vatLine.bankLines': { one: '1 payment', other: '{n} payments' },
   'fin.vatLine.others': { one: '1 other item', other: '{n} other items' },
   'fin.vatLine.before': '{what} to do before it',
-  'fin.vatLine.clear': 'Nothing left to do before it',
+  'fin.vatLine.clear': 'No questions left in To do',
   'fin.vatLine.only': 'Only what {period} needs',
   'fin.quarterOnly': 'Q{n}',
   'fin.vatLine.chip': 'VAT',

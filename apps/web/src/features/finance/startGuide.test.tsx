@@ -182,6 +182,64 @@ describe('Guided start in Finance', () => {
   });
 });
 
+describe('A first invoice in the guided start', () => {
+  it('offers one, optional, after “I’ll add files myself”, and shows what Whombat read, its business and what is left', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    // The fixture box stores the file but doesn't read it: the stored file stands for an invoice it already read.
+    const world = recordingWorld({ finance: 'seeded' }, async (call, res) => {
+      if (call.method === 'GET' && call.path.endsWith('/mail-sources')) return jsonAnswer({ sources: [] });
+      if (call.method === 'GET' && call.path.endsWith('/bank/statements'))
+        return jsonAnswer({ statements: [], nextCursor: null });
+      if (call.method === 'GET' && /\/documents\/[^/]+$/.test(call.path)) {
+        const list = await world.fetch(
+          `http://whombat.test/api/v1/burrows/${burrow.slug}/finance/dossiers?limit=20`,
+        );
+        const { dossiers } = (await list.json()) as {
+          dossiers: { id: string; administrationId: string | null }[];
+        };
+        const known = dossiers.find((d) => d.administrationId === HOLD);
+        const data = (await res.clone().json()) as { dossierIds: string[] };
+        return jsonAnswer({ ...data, dossierIds: known ? [known.id] : [] });
+      }
+      return res;
+    });
+    const { fetch, calls } = world;
+    renderApp('/finance/setup', mockedServices(fetch));
+    await user.click(
+      await waitFor(() => must(document.querySelector<HTMLElement>('[data-start-mail-self]'))),
+    );
+    const box = await waitFor(() => must(document.querySelector<HTMLElement>('[data-start-first-invoice]')));
+    expect(box.dataset.startFirstInvoice).toBe('offer');
+    // Optional: the bank step's own buttons, Later among them, stay as they were.
+    expect(document.querySelector('[data-start-bank-later]')).toBeTruthy();
+
+    const input = must(box.querySelector<HTMLInputElement>('[data-start-first-input]'));
+    await user.upload(
+      input,
+      new File(['%PDF-1.4 invoice'], 'first-invoice.pdf', { type: 'application/pdf' }),
+    );
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/document-uploads'))).toBe(true), {
+      timeout: 4000,
+    });
+    await waitFor(
+      () =>
+        expect(
+          document.querySelector<HTMLElement>('[data-start-first-invoice]')?.dataset.startFirstInvoice,
+        ).toBe('read'),
+      { timeout: 8000 },
+    );
+    const read = must(document.querySelector<HTMLElement>('[data-start-first-invoice]'));
+    expect(read.querySelector('[data-start-first-read]')).toBeTruthy();
+    expect(read.querySelector('[data-start-first-business]')).toBeTruthy();
+    expect(
+      must(read.querySelector('[data-start-first-left]')).querySelector('a')?.getAttribute('href'),
+    ).toMatch(/\/finance\/documents\//);
+    // Nothing was booked from here.
+    expect(calls.some((c) => c.path.endsWith('/approve'))).toBe(false);
+  });
+});
+
 describe('The guided start asks only what fits who keeps the books and when they start', () => {
   it('offers “I’ll ask my accountant” for VAT only while an accountant keeps the books', async () => {
     const user = userEvent.setup();

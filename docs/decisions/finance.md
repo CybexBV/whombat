@@ -1979,3 +1979,17 @@ answers' order of release C1 and the cost answers' starting account.
 | FIN-2956 | **Domain registrars are hosting on the list** (Openprovider, Neostrada, Mijndomein, Realtime Register, Yourhosting, Porkbun, Dynadot, Name.com, NameSilo, Hover and more), and the choice is called *Hosting and domains* / *Hosting en domeinen* on the web and the phone. The names in an owner's chart stay theirs. | A domain is part of hosting a site or mail; the words now say so where they are Whombat's. |
 | FIN-2957 | **The digest's payment groups carry Whombat's guess** (`likely`: the list's category for money out to a supplier on it, left out otherwise), for the assistant to ask about (“Openprovider is a domain registrar: hosting and domains?”), never to save. An optional field, for the assistant only. | The assistant can say what Whombat thinks before asking, as the menu now does. |
 | FIN-2958 | **The phone offers a cost in one press when the box starts it at an account:** the first of the two cost answers in the box's order, once, named by the account as a party's last cost answer is; none beside a party's last cost answer. Without an account it is chosen on the web, as before. | The phone shows the box's answers in its order; leaving out the cost would put *Between my own accounts* first again for a company. |
+
+## Finishing a VAT period
+
+Decided on 2026-12-12. The owner can follow the next thing that holds up the books and check one return without
+mixing two businesses or periods. The session additions start at minor 133.
+
+| Decision | What we do | Why |
+| --- | --- | --- |
+| FIN-3000 | **Keep the date and show the next step.** Overview links the first payment or document that stops the books, or names the account and missing statement days. An import or routine bank update can finish quietly. | A date alone leaves the owner searching through the books. |
+| FIN-3001 | **Keep one review together.** To do, the walk, the phone and help in the owner's Chat keep the business and return. Count and answer individual rows using VAT booking days. Leave out wider offers and payments in a different period. | A supplier or payment group can cover several returns. |
+| FIN-3002 | **Check the return after the last question.** Use the same checklist as Reports, including in the assistant's digest for that business and period. Filing, payment and handover stay with the owner. | An empty list can still leave missing statements or documents. |
+| FIN-3003 | **Add a missing invoice from the payment.** Show likely documents first. Let the owner choose between matches or add a photo, PDF or XML file. Keep the payment as a clue and the usual approval checks. | A match by amount alone can be wrong. |
+| FIN-3004 | **Let the owner inspect Book all.** A row left out takes its following payments with it. Once the list is opened, new or changed bookings need a tick. | It should take one press to accept everything and be easy to leave one out. |
+| FIN-3005 | **Offer a first invoice to someone adding files by hand.** Setup shows what Whombat read, the business and any question. The owner can go straight on. | An owner can see what Finance does without first connecting a mailbox. |

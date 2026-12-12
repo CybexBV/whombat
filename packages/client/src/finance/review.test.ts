@@ -30,12 +30,28 @@ import {
   todoCountsShown,
   todoTotal,
   vatUrgent,
+  waitingOnlyForBank,
 } from './review';
 
 const HOLD = 'fad_0000000000000000000001';
 const TRADE = 'fad_0000000000000000000002';
 
 const counts: FinanceTodoCounts = { ready: 3, choice: 10, look: 4, reading: 2 };
+
+it('only suggests waiting for the bank if the owner has nothing else to check', () => {
+  const wait = {
+    waitingForBank: true,
+    unexplainedPayments: 0,
+    waitingDocuments: 0,
+    reviewLines: 0,
+    differencesOpen: 0,
+  };
+  expect(waitingOnlyForBank(wait, false)).toBe(true);
+  expect(waitingOnlyForBank({ ...wait, setAsidePayments: 1 }, false)).toBe(false);
+  expect(waitingOnlyForBank({ ...wait, setAsidePayments: 1 }, true)).toBe(true);
+  expect(waitingOnlyForBank({ ...wait, unroutedDocuments: 1 }, true)).toBe(false);
+  expect(waitingOnlyForBank({ ...wait, differencesOpen: 1 }, false)).toBe(false);
+});
 
 function item(
   key: string,
@@ -243,6 +259,24 @@ describe('the walk', () => {
     expect(s.at).toBeNull();
     s = reviewStep(s, { type: 'live', keys: ['f'] });
     expect(s.at).toBe('f');
+  });
+
+  it('keeps rows left out of Book all for later, as skipped ones that come back at the end', () => {
+    let s = reviewStep(reviewStart(['all', 'q']), { type: 'answered' });
+    s = reviewStep(s, { type: 'later', keys: ['r1', 'r2'] });
+    expect(s).toMatchObject({ at: 'q', skipped: ['r1', 'r2'] });
+    // The lists read again show them as rows of their own: still skipped, not shown now.
+    s = reviewStep(s, { type: 'live', keys: ['q', 'r1', 'r2'] });
+    expect(s).toMatchObject({ at: 'q', skipped: ['r1', 'r2'] });
+    s = reviewStep(s, { type: 'answered' });
+    expect(s.at).toBeNull();
+    expect(reviewStep(s, { type: 'again' }).at).toBe('r1');
+    // When one of them already showed (Book all's card went while it booked), it moves on.
+    const shown = reviewStep(
+      { order: ['r1', 'q'], at: 'r1', done: [], skipped: [] },
+      { type: 'later', keys: ['r1'] },
+    );
+    expect(shown).toMatchObject({ at: 'q', skipped: ['r1'] });
   });
 
   it('says how far it is and about how long is left', () => {

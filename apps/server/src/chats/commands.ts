@@ -13,6 +13,7 @@ import {
   ChatRuntime,
   ChatSubject,
   ConversationId,
+  FinanceChatStart,
   HomeQuestion,
   MessageTextInput,
   RenameChatBody,
@@ -28,6 +29,8 @@ import { publishConversation } from '../domain/members';
 import { postMessage } from '../domain/messages';
 import { standingIn } from '../domain/people-on-whombat';
 import { ensurePersonalDm } from '../domain/personal-dm';
+import { ownBusiness } from '../finance/assistant/scope';
+import { financeEnabled } from '../finance/module';
 import { subjectResolverFor } from '../home/registry';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
@@ -104,6 +107,8 @@ export const startChat = defineCommand({
     runtime: ChatRuntime.optional(),
     /** Into the newest thread about `subject` when there is one (NYL-06). */
     reuseThread: z.boolean().optional(),
+    /** A thread about Finance's To do that keeps to the business or period the owner picked there. */
+    finance: FinanceChatStart.optional(),
   }),
   async apply(tx, ctx, input) {
     const { person, agent } = await ownAssistant(ctx);
@@ -128,6 +133,8 @@ export const startChat = defineCommand({
         (await standingIn(tx, ctx.burrow.id, person.id))?.role !== 'owner')
     )
       throw forbidden('Ask in your own private Chat.');
+    const finance = input.finance;
+    if (finance) await checkFinanceStart(ctx, person.id, chat, input);
     // The thing's own thread (NYL-06): the question is a reply there, which opens it again if it settled.
     const thread = input.reuseThread && subject ? await newestThreadAbout(tx, chat.id, subject) : null;
     if (thread) {
@@ -155,13 +162,55 @@ export const startChat = defineCommand({
               homeQuestion: question.topic,
             },
           }
-        : {}),
+        : finance
+          ? {
+              // The owner's selection, kept on the thread's first message for the assistant's Finance help there; the
+              // pill shows it in the owner's own words. A Finance answer: it names their business, so their Chat only.
+              card: {
+                kind: 'pill' as const,
+                text: finance.label,
+                tone: 'neutral' as const,
+                financeScope: finance.scope,
+              },
+              finance: true,
+            }
+          : {}),
       clientId: input.clientId ?? null,
     });
     await storeFirstMessageChoice(ctx, choice, posted.id);
     return { conversationId: chat.id, messageId: posted.id };
   },
 });
+
+/**
+ * A thread about Finance's To do kept to a selection: only the owner, in their own Chat while Finance is on, as a new
+ * thread about nothing else, and only for one of the box's own businesses.
+ */
+async function checkFinanceStart(
+  ctx: ApplyContext,
+  personId: string,
+  chat: ConversationRow,
+  input: {
+    subject?: unknown;
+    reuseThread?: boolean | undefined;
+    homeQuestion?: unknown;
+    finance?: FinanceChatStart;
+  },
+): Promise<void> {
+  if (input.subject || input.reuseThread || input.homeQuestion)
+    throw badRequest('A To do thread is about To do only.');
+  if (
+    chat.kind !== 'dm' ||
+    chat.taskKey !== null ||
+    chat.dmPersonId !== personId ||
+    (await standingIn(ctx.tx, ctx.burrow.id, personId))?.role !== 'owner'
+  )
+    throw forbidden('Only the owner asks about Finance, in their own Chat.');
+  if (!(await financeEnabled(ctx.tx, ctx.burrow.id))) throw conflict('Finance is off on this Whombat.');
+  const administrationId = input.finance?.scope.administrationId;
+  if (administrationId && !(await ownBusiness(ctx.tx, ctx.burrow.id, administrationId)))
+    throw notFound('Business');
+}
 
 /**
  * *Talk to {assistant} about it* (docs/decisions/inbox.md IBX-07): a new thread of the person's Chat that the assistant

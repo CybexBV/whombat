@@ -21,6 +21,7 @@ import {
   QuestionReason,
 } from '../domain/finance.js';
 import { FinanceBusinessFigures } from '../domain/finance-figures.js';
+import { FinancePeriodReadiness } from '../domain/finance-money-picture.js';
 import { FinanceQuestionEntry } from '../domain/finance-question-card.js';
 import { ItemAnswer } from '../domain/finance-receipt-types.js';
 import { FinanceSetupKey } from '../domain/finance-setup.js';
@@ -46,6 +47,13 @@ const PLAIN =
  */
 const ONE_QUESTION =
   'ask about one thing at a time and say what it is about: who the documents are from, what for, how many, their dates and amounts, and why Whombat thinks so (“9 bills sent to you at home: 5 from an energy company and 4 from an internet provider, all paid from your own account. Are they private?”), never only a count or a name. Show each question about documents or payments as its own card with finance_show_question, so the owner sees them and answers with a tap. Reply buttons (REPLIES:) each answer one question, never several.';
+
+/**
+ * A thread the owner started from a business or period picked in To do keeps to it: the digest reads only that, and the
+ * questions and answers stay there.
+ */
+const SCOPED =
+  'When the owner picked a business or a VAT period (in To do, or by naming one), pass it as administrationId and period. A thread started from To do with one picked keeps to it by itself (scope.thread): every question, card and answer stays in that business and period, and anything outside it is refused. When the owner asks about something outside it, say in one sentence that this chat is about that business or period and that they can ask from To do for the rest. Never say the period is ready or done because nothing waits here: use readiness for the selected return. If it is missing, direct the owner to Reports to check. If it shows a missing statement, name the account and dates. If checkBalances is set, ask them to check where the two statements meet. When waitingForBank is true, tell them the bank update is still coming and skip the upload request. Filing stays the owner’s.';
 
 /* finance_money_summary -------------------------------------------------------------------------------------------- */
 
@@ -77,7 +85,12 @@ export type FinanceMoneySummaryOutput = z.infer<typeof FinanceMoneySummaryOutput
 /* finance_todo_digest ---------------------------------------------------------------------------------------------- */
 
 export const FinanceTodoDigestInput = z.object({
-  administrationId: FinanceAdministrationId.optional().describe('One business; left out, everything'),
+  administrationId: FinanceAdministrationId.optional().describe(
+    'One business; left out, everything (in a thread kept to one business, that one)',
+  ),
+  period: PeriodKey.optional().describe(
+    'Only what the VAT return of this period needs (2026-Q1, 2026-03 or 2026), as To do’s filter dates it; left out, every period (in a thread kept to one period, that one)',
+  ),
 });
 export type FinanceTodoDigestInput = z.infer<typeof FinanceTodoDigestInput>;
 
@@ -184,10 +197,27 @@ export const FinanceDigestCardSample = z.object({
 });
 export type FinanceDigestCardSample = z.infer<typeof FinanceDigestCardSample>;
 
+/**
+ * What a digest keeps to: the business and the VAT period it was read for, the period's first and last day, and whether
+ * the thread keeps to it (started from that selection in To do), so its questions and answers stay there too.
+ */
+export const FinanceDigestScope = z.object({
+  administrationId: FinanceAdministrationId.optional(),
+  period: PeriodKey.optional(),
+  from: FinanceDate.optional(),
+  to: FinanceDate.optional(),
+  thread: z.boolean(),
+});
+export type FinanceDigestScope = z.infer<typeof FinanceDigestScope>;
+
 export const FinanceTodoDigestOutput = z.object({
-  /** How many items wait in each of To do's sections (and documents still being read). */
+  /** What this read keeps to; left out, everything. */
+  scope: FinanceDigestScope.optional(),
+  /** How many items wait in each of To do's sections (and documents still being read); within `scope` when given. */
   counts: FinanceTodoCounts,
   /** Checked and balanced: one press books each (in Finance, *Book all*). */
+  /** Reports' checklist, for a single business and return only. */
+  readiness: FinancePeriodReadiness.optional(),
   ready: z.object({ waiting: Count, samples: z.array(FinanceDigestDocument).max(5) }),
   /** Bank payments that ask “What was this for?”, by party. */
   payments: z.object({
@@ -476,7 +506,7 @@ export const FINANCE_HELP_MCP_TOOLS = {
   finance_todo_digest: read({
     name: 'finance_todo_digest',
     title: 'What waits in To do',
-    description: `What waits for the owner in To do, by kind, with counts and examples: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id and Whombat's guess of the cost category when it has one), suppliers whose invoices need one choice (with a few invoices and what they are for), documents asking which business (each group with its first documents, who they are from and Whombat's reasons), receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ${ONE_QUESTION} Save what they answer with finance_propose_answers. ${PLAIN} ${MONEY} ${NO_MEMORY}`,
+    description: `What waits for the owner in To do, by kind, with counts and examples: ready to book, payments asking what they were for (grouped by who was paid, with every payment's id and Whombat's guess of the cost category when it has one), suppliers whose invoices need one choice (with a few invoices and what they are for), documents asking which business (each group with its first documents, who they are from and Whombat's reasons), receipts asking how they were paid, what is missing to finish the books, and the next VAT returns. A supplier card with ownBooks is a business whose owner keeps the books: there for_accountant is “decide later”, never an accountant. Read it before going through To do with the owner, then ${ONE_QUESTION} Save what they answer with finance_propose_answers. ${SCOPED} ${PLAIN} ${MONEY} ${NO_MEMORY}`,
     input: FinanceTodoDigestInput,
     output: FinanceTodoDigestOutput,
   }),

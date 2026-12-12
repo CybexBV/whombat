@@ -14,6 +14,7 @@ import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceStatus, FinanceTodoCounts } from '@whombat/core';
 import {
+  FINANCE_FOCUSED_REVIEW_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
   FINANCE_TODO_MINOR,
@@ -66,7 +67,16 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch, review
   // To do's counts for the business shown, for its tab and the overview's bar (one item read; the counts are the box's).
   const todo = useFinanceTodo(
     on && todoBox && status.data?.enabled
-      ? { params: { burrow }, query: { limit: 1, ...todoFilter(search.admin) } }
+      ? {
+          params: { burrow },
+          query: {
+            limit: 1,
+            ...todoFilter(search.admin),
+            ...(search.needs && protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR)
+              ? { period: search.needs, individual: true }
+              : {}),
+          },
+        }
       : null,
   );
   const cardsOn = useSupplierCardsOn();
@@ -162,7 +172,12 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch, review
       ) : dossierId ? (
         <DossierScreen key={dossierId} burrow={burrow} dossierId={dossierId} admins={admins} />
       ) : review && todoBox ? (
-        <TodoReview key={search.admin ?? ''} burrow={burrow} admins={admins} search={search} />
+        <TodoReview
+          key={JSON.stringify([search.admin, search.needs])}
+          burrow={burrow}
+          admins={admins}
+          search={search}
+        />
       ) : (
         <TabBody
           burrow={burrow}

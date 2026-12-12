@@ -6,19 +6,22 @@
  * - `useFinanceQuestionCards`: To do (and the businesses) read as cards, in the web's walk order;
  * - `useQuickAnswers`: a payment's card with the quick answers the box lists for it, once read;
  * - `useFinanceAnswer`: a press sends the button's answer; what comes back that asks something more (an offer to answer
- *   the others the same way) is handed on as the next card.
+ *   the others the same way, a payment's missing invoice) is handed on as the next card.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
-import { paymentGroupsShown } from '@whombat/client/finance/payments';
+import { invoiceUploadStep, paymentGroupsShown } from '@whombat/client/finance/payments';
 import {
   useApproveProposal,
   useBookPair,
   useFinanceAdministrations,
   useFinanceBankAnswers,
   useFinanceChange,
-  useFinanceTodo,
+  useFinancePages,
+  useFinanceUpload,
 } from '@whombat/client/finance/react';
 import { paymentGroupEntryKey } from '@whombat/client/finance/review';
+import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import {
   api,
@@ -27,13 +30,21 @@ import {
   type FinanceTodoItem,
   QuestionReason,
 } from '@whombat/core';
+import { FINANCE_FOCUSED_REVIEW_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useMemo, useState } from 'react';
 import { useBurrowBase } from '../../data/BurrowProvider';
+import {
+  type InvoiceAsk,
+  type InvoiceSource,
+  invoiceAddedCard,
+  invoiceAskCard,
+} from '../../data/financeInvoiceAsk';
 import { invoiceGroupRefusals } from '../../data/financeItemGroups';
 import {
   financeCardOn,
   financeInvoiceGroupsOn,
   financePaymentRulesOn,
+  financeReceiptsOn,
   phoneToday,
 } from '../../data/financePhone';
 import {
@@ -49,48 +60,69 @@ import {
   sameWayCard,
   withQuickAnswers,
 } from '../../data/financeQuestions';
+import { releasePrepared } from '../../data/uploadCopies';
 import { usePhoneFinance } from '../../data/usePhoneFinance';
 import { useI18n, useMobileT } from '../../i18n';
+import { expoFileApi } from '../../managed/expoFiles';
+import { fileChunkSource } from '../../managed/files';
 import { errorText, showFailure, showHeldBack, showNotice } from '../feedback';
 import { openFinanceWeb } from './FinanceScreen';
 
 const f = api.finance;
+/** How often, and how far apart, an added invoice is read again while Whombat reads it. */
+const FOLLOW_TRIES = 8;
+const FOLLOW_MS = 1500;
 
 /** What To do is narrowed to, as Finance's questions take it from a link (none in Chat). */
 export interface QuestionFilter {
   admin?: string | undefined;
   reason?: string | undefined;
   only?: string | undefined;
+  needs?: string | undefined;
 }
 
 /** To do and the businesses, read and turned into the phone's cards, while the phone shows Finance. */
 export function useFinanceQuestionCards(filter: QuestionFilter = {}) {
   const { slug } = useBurrowBase();
   const { rawLocale } = useI18n();
-  const on = usePhoneFinance();
+  const qc = useQueryClient();
   const protocol = useSessionProtocol();
+  const on = usePhoneFinance() && (!filter.needs || protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR));
   const cardOn = financeCardOn(protocol);
   const invoiceGroupsOn = financeInvoiceGroupsOn(protocol);
   const rulesOn = financePaymentRulesOn(protocol);
+  const receiptsOn = financeReceiptsOn(protocol);
   const today = phoneToday();
-  const { admin, reason: givenReason, only } = filter;
+  const { admin, reason: givenReason, only, needs } = filter;
+  const focused = protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR);
 
   const query = useMemo(() => {
     const reason = QuestionReason.safeParse(givenReason);
     return {
       limit: FINANCE_LIST_MAX,
       ...(admin === 'staging' ? { staging: true } : admin ? { administrationId: admin } : {}),
+      ...(needs ? { period: needs, ...(focused ? { individual: true } : {}) } : {}),
       ...(reason.success ? { reason: reason.data } : {}),
       ...(only === 'bank' ? { only: 'bank' as const } : {}),
     };
-  }, [admin, givenReason, only]);
-  const todo = useFinanceTodo(on ? { params: { burrow: slug }, query } : null);
+  }, [admin, givenReason, only, needs, focused]);
+  const pages = useFinancePages(f.todo, on ? { params: { burrow: slug }, query } : null, (p) => p.nextCursor);
+  const data = useMemo(() => {
+    const first = pages.pages[0];
+    if (!first || pages.pages.length === 1) return first;
+    return {
+      ...first,
+      items: pages.pages.flatMap((p) => p.items),
+      nextCursor: pages.pages.at(-1)?.nextCursor ?? null,
+    };
+  }, [pages.pages]);
+  const todo = { data, isFetching: pages.busy };
   const admins = useFinanceAdministrations(on ? { params: { burrow: slug } } : null);
   const businesses = useMemo(() => admins.data?.administrations ?? [], [admins.data]);
   // A party's payments as one card, beside everything or one business only, as the web's To do shows them.
   const paymentGroups = useMemo(
-    () => (todo.data ? paymentGroupsShown([todo.data], { reason: givenReason, only }, rulesOn) : []),
-    [todo.data, givenReason, only, rulesOn],
+    () => (todo.data ? paymentGroupsShown([todo.data], { reason: givenReason, only, needs }, rulesOn) : []),
+    [todo.data, givenReason, only, needs, rulesOn],
   );
   const cards = useMemo(
     () =>
@@ -105,20 +137,32 @@ export function useFinanceQuestionCards(filter: QuestionFilter = {}) {
             vatLines: todo.data.vatLines,
             cardOn,
             invoiceGroupsOn,
+            receiptsOn,
             businesses,
             today,
             locale: rawLocale,
           })
         : [],
-    [todo.data, admins.data, businesses, today, rawLocale, cardOn, invoiceGroupsOn, paymentGroups],
+    [
+      todo.data,
+      admins.data,
+      businesses,
+      today,
+      rawLocale,
+      cardOn,
+      invoiceGroupsOn,
+      receiptsOn,
+      paymentGroups,
+    ],
   );
-  const loading = on && (todo.isLoading || admins.isLoading);
-  const failed = (!!todo.error && !todo.data) || (!!admins.error && !admins.data);
+  const loading = on && ((!pages.loaded && !pages.error) || admins.isLoading);
+  const failed = !!pages.error || (!!admins.error && !admins.data);
   const retry = () => {
-    void todo.refetch();
-    void admins.refetch();
+    if (pages.hasMore && pages.error) pages.more();
+    else invalidateFinance(qc);
   };
-  return { on, todo, cards, paymentGroups, loading, failed, retry };
+  const business = businesses.find((a) => a.id === admin);
+  return { on, todo, cards, paymentGroups, loading, failed, retry, business, pages };
 }
 
 /** A payment's card with the quick answers the box lists for it, once read; the answers every payment takes until then. */
@@ -152,6 +196,7 @@ export function useFinanceAnswer(input: {
   const { rawLocale } = useI18n();
   const { t, tp } = useMobileT();
   const [busy, setBusy] = useState<string | null>(null);
+  const receiptsOn = financeReceiptsOn(useSessionProtocol());
 
   const approve = useApproveProposal(slug);
   const bookPair = useBookPair(slug);
@@ -165,12 +210,74 @@ export function useFinanceAnswer(input: {
   const bankGroup = useFinanceChange(slug, f.bankAnswerGroup);
   const sameWay = useFinanceChange(slug, f.bankAnswerSame);
   const sameSupplier = useFinanceChange(slug, f.dossiersSameSupplier);
+  const payItem = useFinanceChange(slug, f.bankPayItem);
+  const finance = useFinanceUpload(slug);
 
   /** A dossier's change goes against its version, which To do doesn't carry: read it first, as the web does. */
   const version = async (dossierId: string) => {
     const res = await client.request(f.dossiersGet, { params: { burrow: slug, dossierId } });
     if (res.status !== 'ok') throw new Error(res.status);
     return res.data.dossier.version;
+  };
+
+  /** What a payment can pay now, as *Add the invoice* lists it: any open item, not only receipts of its amount. */
+  const payItems = async (bankLineId: string) => {
+    const res = await client.request(f.bankPayItems, { params: { burrow: slug, bankLineId }, query: {} });
+    if (res.status !== 'ok') throw new Error(res.status);
+    return res.data;
+  };
+
+  /** The added document's dossier once Whombat read it, asked a few times while it reads; else as it is then. */
+  const readAdded = async (documentId: string) => {
+    let dossier = null;
+    for (let i = 0; i < FOLLOW_TRIES; i++) {
+      const doc = await client.request(f.documentsGet, { params: { burrow: slug, documentId } });
+      const dossierId = doc.status === 'ok' ? doc.data.dossierIds[0] : undefined;
+      if (dossierId) {
+        const res = await client.request(f.dossiersGet, { params: { burrow: slug, dossierId } });
+        if (res.status === 'ok') dossier = res.data.dossier;
+        if (dossier && dossier.status !== 'new') return dossier;
+      }
+      await new Promise((done) => setTimeout(done, FOLLOW_MS));
+    }
+    return dossier;
+  };
+
+  /**
+   * A payment's missing invoice from the camera, the photos or the files: an e-invoice or PDF goes up as an invoice in
+   * the payment's business, a photo as a receipt there; the card after it says what Whombat read and what is next.
+   */
+  const addInvoice = async (from: InvoiceSource, ask: InvoiceAsk): Promise<QuestionCard | null> => {
+    // The pickers are loaded when first used, so the cards that never add a file don't carry the camera.
+    const { pickInvoiceFile } = await import('./snap');
+    const picked = await pickInvoiceFile(from, rawLocale, t);
+    if (!picked) return null;
+    const source = fileChunkSource(expoFileApi, picked.file, rawLocale);
+    try {
+      const sent = await finance.upload(source, {
+        purpose: picked.photo && receiptsOn ? 'receipt' : 'dossier',
+        administrationId: ask.administrationId,
+      });
+      const dossier = sent.documentId ? await readAdded(sent.documentId) : null;
+      const read = await payItems(ask.bankLineId);
+      const fields = dossier && dossier.status !== 'new' ? dossier.fields : null;
+      return invoiceAddedCard({
+        ask,
+        step: invoiceUploadStep({ sent, dossier, choices: read.items }),
+        photo: picked.photo,
+        read: fields ? { ...fields, supplier: fields.supplier.name } : null,
+        dossierId: dossier?.duplicateOf ?? dossier?.id ?? null,
+        currentDraft: read.currentDraft,
+        locale: rawLocale,
+      });
+    } catch {
+      // Nothing went in, or it couldn't be followed: the payment's card stays, to try again.
+      showFailure(t('finance.inv.failed'), rawLocale);
+      return null;
+    } finally {
+      source.close();
+      releasePrepared([picked.file]);
+    }
   };
 
   /**
@@ -319,6 +426,14 @@ export function useFinanceAnswer(input: {
         if (!changed) showNotice(tp('finance.q.answered', reply.done));
         return reply.next ? sameSupplierCard(answer.dossierId, reply.next, rawLocale, changed) : null;
       }
+      case 'add_invoice':
+        return invoiceAskCard(answer.ask, await payItems(answer.ask.bankLineId), rawLocale);
+      case 'invoice_file':
+        return addInvoice(answer.from, answer.ask);
+      case 'pay_item':
+        await payItem.mutateAsync({ params: { bankLineId: answer.bankLineId }, body: answer.body });
+        showNotice(t('finance.inv.paid'));
+        return null;
       case 'no':
         return null;
       case 'web':
@@ -340,7 +455,10 @@ export function useFinanceAnswer(input: {
     if (busy) return;
     setBusy(button.id);
     try {
-      done(await send(button.answer, shown, remember));
+      const next = await send(button.answer, shown, remember);
+      // Cancelling the picker or failing to upload leaves the same payment open for another try.
+      if (button.answer.kind === 'invoice_file' && !next) return;
+      done(next);
     } catch (error) {
       // Changed meanwhile (answered elsewhere, made again): the card shows it as it is now.
       if (financeRefusal(error)?.code === 'stale') showNotice(t('finance.q.stale'));

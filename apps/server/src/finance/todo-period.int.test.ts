@@ -75,6 +75,22 @@ async function draftedInvoice(adminId: string, counterpartyId: string, issueDate
 }
 
 describe('a supplier’s card beside the period filter', () => {
+  it('keeps ready counts and individual supplier drafts within one business and return', async () => {
+    const admin = await business('ReviewOne');
+    const other = await business('ReviewTwo');
+    const party = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    const second = await seedParty(other, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
+    const wanted = await draftedInvoice(admin, party, '2026-05-04', 'R1');
+    await draftedInvoice(admin, party, '2026-11-04', 'R2');
+    await draftedInvoice(other, second, '2026-05-04', 'R3');
+    const review = await todo(admin, { period: '2026-Q2', individual: true });
+    expect(cardsOf(review)).toEqual([]);
+    expect(review.items.map((i) => i.dossier?.id)).toEqual([wanted]);
+    expect(review.counts.ready + review.counts.choice + review.counts.look).toBe(1);
+    expect(review.setup).toBeUndefined();
+    expect(review.vatLines).toBeUndefined();
+    expect(cardsOf(await todo(admin, { period: '2026-Q2' }))).toEqual([party]);
+  });
   it('shows only when an invoice it stands for books in that period', async () => {
     const admin = await business('PeriodCards');
     const spring = await seedParty(admin, 'Example Cloud Ltd', { country: 'IE', vatId: 'IE0000000AB' });
@@ -208,6 +224,10 @@ describe('a payment in another period than its invoice', () => {
     const q3 = await todo(admin, { period: '2026-Q3' });
     expect(keys(q3)).toEqual([`d:${invoice}`]);
     expect(q3.items[0]?.paymentsHere).toBe(1);
+    const review = await todo(admin, { period: '2026-Q3', individual: true });
+    expect(keys(review)).toEqual([`d:${invoice}`]);
+    expect(review.items[0]?.paymentsHere ?? 0).toBe(0);
+    expect(review.items[0]?.pair).toBeUndefined();
   });
 });
 

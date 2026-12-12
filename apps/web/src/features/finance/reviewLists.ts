@@ -31,6 +31,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
+  FINANCE_FOCUSED_REVIEW_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -86,7 +87,20 @@ export function useReviewLists(
   const paymentRulesOn = usePaymentRulesOn();
   const query = (group: TodoGroup) =>
     enabled
-      ? { params: { burrow }, query: { limit: REVIEW_PAGE, group, ...todoFilter(search.admin) } }
+      ? {
+          params: { burrow },
+          query: {
+            limit: REVIEW_PAGE,
+            group,
+            ...todoFilter(search.admin),
+            ...(search.needs && setupOn
+              ? {
+                  period: search.needs,
+                  ...(protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR) ? { individual: true } : {}),
+                }
+              : {}),
+          },
+        }
       : null;
   const sections = {
     ready: useFinancePages(f.todo, query('ready'), (p) => p.nextCursor),
@@ -124,7 +138,7 @@ export function useReviewLists(
   const receiptGroups = receiptGroupsOn ? (first.find((p) => p.receiptGroups)?.receiptGroups ?? []) : [];
   const invoiceGroups = invoiceGroupsOn ? (first.find((p) => p.invoiceGroups)?.invoiceGroups ?? []) : [];
   const beforeStart = beforeStartOn ? (first.find((p) => p.beforeStart)?.beforeStart ?? []) : [];
-  const setup = setupOn ? (first.find((p) => p.setup)?.setup ?? []) : [];
+  const setup = setupOn && !search.needs ? (first.find((p) => p.setup)?.setup ?? []) : [];
   const vatLines = setupOn ? (first.find((p) => p.vatLines)?.vatLines ?? []) : [];
   /** The question To do holds under `key`, or null when it holds none (answered, or not read yet). */
   const questionTarget = (key: string): QuestionTarget | null => {

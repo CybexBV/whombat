@@ -575,6 +575,7 @@ export async function queryBankLinePage(
   db: Db | Tx,
   burrowId: string,
   query: BankLinesScope & {
+    bankLineId?: string | undefined;
     status?: string | undefined;
     open?: boolean | undefined;
     cursor?: string | undefined;
@@ -587,6 +588,7 @@ export async function queryBankLinePage(
     .where(
       and(
         ...bankLinesIn(burrowId, query),
+        ...(query.bankLineId ? [eq(financeBankLines.id, query.bankLineId)] : []),
         ...(query.status ? [eq(financeBankLines.status, query.status as 'new')] : []),
         ...(query.open ? [inArray(financeBankLines.status, ['new', 'proposed', 'ignored'])] : []),
         ...afterPage(query.cursor, financeBankLines.bookingDate, financeBankLines.id),

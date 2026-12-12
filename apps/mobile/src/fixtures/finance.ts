@@ -26,6 +26,7 @@ import type {
   FinanceSupplierCard,
   FinanceTodoItem,
 } from '@whombat/core';
+import { periodRange, todoCounts } from '@whombat/core/finance';
 import { burrow, mara } from '@whombat/fixtures';
 
 export const DEMO_HOLDING = 'fad_demoholding';
@@ -964,6 +965,15 @@ export function createFinancePhoneFixtures(options: { now: () => Date }): Financ
           return json({ businesses: figures.filter((f) => !only || f.administrationId === only) });
         }
         case 'finance.todo': {
+          const period = url.searchParams.get('period');
+          if (period) {
+            const admin = url.searchParams.get('administrationId');
+            const { from, to } = periodRange(period);
+            const inPeriod = items.filter(
+              (i) => (!admin || i.administrationId === admin) && i.date && i.date >= from && i.date <= to,
+            );
+            return json({ items: inPeriod, nextCursor: null, counts: todoCounts(inPeriod, 0) });
+          }
           // One page holds everything in this small world; a later page is empty.
           if (url.searchParams.get('cursor')) return json({ items: [], nextCursor: null, counts: counts() });
           return json({

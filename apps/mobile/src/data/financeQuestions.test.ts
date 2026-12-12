@@ -1027,6 +1027,33 @@ describe('the phone’s Finance questions', () => {
         mains(withHint((h) => ({ ...h, invoice: { name: 'Example Hosting B.V.', asksOn: tomorrow } }))),
       ).toEqual(['last']);
     });
+
+    it('leads with Add the invoice once it asks, on a box that takes receipts, and keeps it once the box’s list is read', () => {
+      const asks = withHint((h) => ({
+        ...h,
+        invoice: { name: 'Example Hosting B.V.', asksOn: input.today },
+      }));
+      const item = input.items.find((i) => i.key === `b:${asks.bankLineId}`) as FinanceTodoItem;
+      const hinted = {
+        ...item,
+        paymentHint: {
+          ...(item.paymentHint as FinancePaymentHint),
+          invoice: { name: 'Example Hosting B.V.', asksOn: input.today },
+        },
+      };
+      const [card] = byKind(financeQuestionCards({ ...input, receiptsOn: true, items: [hinted] }), 'payment');
+      expect(card?.answers[0]).toMatchObject({
+        id: 'invoice',
+        main: true,
+        answer: {
+          kind: 'add_invoice',
+          ask: { bankLineId: asks.bankLineId, clues: { expectedName: 'Example Hosting B.V.' } },
+        },
+      });
+      expect(read(card as QuestionCard).answers[0]?.id).toBe('invoice');
+      // An older box can't take it from here: the card stays as it was.
+      expect(asks.answers.some((a) => a.id === 'invoice')).toBe(false);
+    });
   });
 
   it('keeps a payment’s last answer next while the box offers it, against the draft as read', () => {

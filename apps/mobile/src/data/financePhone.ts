@@ -14,6 +14,7 @@ import {
   FINANCE_ONE_PAYMENT_ROW_MINOR,
   FINANCE_PAYMENT_RULES_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   FINANCE_SAME_WAY_MINOR,
   FINANCE_SUPPLIER_CHOICE_MINOR,
   FINANCE_TODO_SETUP_MINOR,
@@ -76,6 +77,11 @@ export function financeCardOn(protocol: ProtocolVersion | null | undefined): boo
  */
 export function financePaymentRulesOn(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, FINANCE_PAYMENT_RULES_MINOR);
+}
+
+/** Whether the box takes receipts with their payment, and so a payment's missing invoice from its card. */
+export function financeReceiptsOn(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
 }
 
 /**

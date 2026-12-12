@@ -1,0 +1,2 @@
+- Finance shows what holds up your books and lets you review one VAT return on the web, on your phone or in Chat.
+- Add an invoice during setup or from its payment, and leave individual invoices and their payments out of Book all.

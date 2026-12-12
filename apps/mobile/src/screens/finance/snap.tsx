@@ -4,16 +4,20 @@
  * business it is for (asked only when more than one trades today, with *Not sure* for Finance to work out), and it goes
  * up as a receipt, ending in a short “Added to …”. Shared photos and PDFs take the same way.
  */
+
+import { invoiceFileAllowed } from '@whombat/client/finance/photo';
 import { useFinanceAdministrations, useFinanceUpload } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, View } from 'react-native';
-import type { PickedFile } from '../../data/attachments';
+import { fromDocumentAsset, type PickedFile } from '../../data/attachments';
 import { useBurrowBase } from '../../data/BurrowProvider';
+import { chosenFileHead, prepareChosenFiles } from '../../data/financeFiles';
 import { type PhoneBusiness, phoneToday, snapChoice, snapDone } from '../../data/financePhone';
-import { prepareFinancePhotos } from '../../data/photoUpload';
+import { prepareFinancePhoto, prepareFinancePhotos } from '../../data/photoUpload';
 import { releasePrepared } from '../../data/uploadCopies';
 import { usePhoneFinance } from '../../data/usePhoneFinance';
 import { useI18n, useMobileT } from '../../i18n';
@@ -219,4 +223,74 @@ export function useSnapReceipt() {
   );
 
   return { ...adding, take };
+}
+
+/**
+ * One file for a payment's missing invoice (*Add the invoice*): a photo from the camera or the photos, made a clean JPEG
+ * as every Finance photo is, or a file (an e-invoice, a PDF, or a photo chosen as a file, converted the same). Null when
+ * nothing was chosen, the camera is off (the owner is told how to turn it on) or the file can't be used (said).
+ */
+export async function pickInvoiceFile(
+  from: 'camera' | 'photos' | 'files',
+  locale: string,
+  t: ReturnType<typeof useMobileT>['t'],
+): Promise<{ file: PickedFile; photo: boolean } | null> {
+  if (from === 'files') {
+    const result = await DocumentPicker.getDocumentAsync({ multiple: false, copyToCacheDirectory: true });
+    if (result.canceled) return null;
+    const now = new Date();
+    const picked = await prepareChosenFiles(
+      result.assets.slice(0, 1),
+      (file, index) =>
+        prepareFinancePhoto(
+          {
+            uri: file.uri,
+            fileName: file.name,
+            mimeType: file.mimeType ?? null,
+            fileSize: file.size ?? null,
+          },
+          index,
+          now,
+          locale,
+        ),
+      fromDocumentAsset,
+      // The bytes say what a file is: a photo named `scan.bin` is converted all the same.
+      (file) => chosenFileHead(expoFileApi, file),
+    );
+    const photo = picked.photos[0];
+    if (photo) return { file: photo, photo: true };
+    const file = picked.files[0];
+    if (file && invoiceFileAllowed(file.name, file.type)) return { file, photo: false };
+    if (file) releasePrepared([file]);
+    showFailure(t(picked.failed.length ? 'finance.snap.unreadable' : 'finance.inv.fileWrong'), locale);
+    return null;
+  }
+  if (from === 'camera') {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        t('screens.camera-is-off-for-whombat'),
+        t('screens.allow-the-camera-in-your-phones-settings-to'),
+        permission.canAskAgain
+          ? [{ text: 'OK' }]
+          : [
+              { text: t('screens2.common.cancel'), style: 'cancel' },
+              { text: t('screens2.chat.openSettings'), onPress: () => void Linking.openSettings() },
+            ],
+      );
+      return null;
+    }
+  }
+  const result =
+    from === 'camera'
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], exif: false, quality: 1 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], exif: false, quality: 1 });
+  if (result.canceled) return null;
+  const photos = await prepareFinancePhotos(result.assets.slice(0, 1), new Date(), locale);
+  const photo = photos.files[0];
+  if (!photo) {
+    showFailure(t('finance.snap.unreadable'), locale);
+    return null;
+  }
+  return { file: photo, photo: true };
 }

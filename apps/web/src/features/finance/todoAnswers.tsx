@@ -4,7 +4,7 @@
  * the buttons: one main button (`rowButtons` in `todoModel.ts`) and a ⋯ menu with the rest (`TodoButtons`).
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useSearch } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { useApproveProposal, useBookPair, useFinanceChart } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
@@ -44,9 +44,9 @@ import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, fin, TabLink } from './parts';
 import { ReceiptModal } from './ReceiptModal';
 import { itemAnswerBody, itemAnswerLabel, type ReceiptBankLine } from './receiptModel';
+import { useReviewSearch } from './reviewSearch';
 import { type SameSupplierAsk, sameSupplierAsk, useSameSupplierOn } from './SameSupplierOffer';
 import { type SameWayAsk, sameWayAsk, sureAnswerLabel } from './SameWayOffer';
-import type { FinanceSearch } from './search';
 import calm from './TodoCalm.module.css';
 import {
   type ChooseAction,
@@ -78,7 +78,8 @@ export interface TodoOpeners {
   onPay: (target: PaysTarget) => void;
   /** `suggested`: the answer the menu offers first (the party's last answer, or no invoice). */
   onAnswer: (bankLine: FinanceBankLine, suggested?: AnswerSuggested) => void;
-  onReceipt: (bankLine: ReceiptBankLine) => void;
+  /** `invoice`: the line's missing invoice is asked for (*Add the invoice*). */
+  onReceipt: (bankLine: ReceiptBankLine, invoice?: { from: string | null }) => void;
   onType: (dossierId: string) => void;
 }
 
@@ -97,12 +98,12 @@ export function TargetLink({
   role?: string;
   children: ReactNode;
 }) {
-  const { admin } = useSearch({ strict: false }) as FinanceSearch;
+  const { admin, needs } = useReviewSearch();
   if ('dossierId' in target)
     return (
       <DossierLink
         id={target.dossierId}
-        search={{ ...(admin ? { admin } : {}), from: 'todo' }}
+        search={{ ...(admin ? { admin } : {}), ...(needs ? { needs } : {}), from: 'todo' }}
         className={className}
         {...(role ? { role } : {})}
       >
@@ -425,7 +426,7 @@ export function runAction(a: TodoAction, openers: TodoOpeners, answer: (a: TodoA
       ...(a.itemRef ? { itemRef: a.itemRef } : {}),
     });
   } else if (a.kind === 'add_receipt') {
-    openers.onReceipt(a.bankLine);
+    openers.onReceipt(a.bankLine, a.invoice);
   } else if (a.kind === 'type_receipt') {
     openers.onType(a.dossierId);
   } else if (a.kind === 'quick_answer') {
@@ -705,6 +706,8 @@ export interface TodoFormState {
   /** The answer the payment's menu offers first. */
   suggested?: AnswerSuggested | null;
   receipting: ReceiptBankLine | null;
+  /** The receipt form asks for the line's missing invoice. */
+  invoice?: { from: string | null } | null;
   typing: string | null;
 }
 
@@ -715,7 +718,7 @@ export function formOpeners(set: (next: TodoFormState) => void): TodoOpeners {
   return {
     onPay: (paying) => set({ ...NO_FORM, paying }),
     onAnswer: (answering, suggested) => set({ ...NO_FORM, answering, suggested: suggested ?? null }),
-    onReceipt: (receipting) => set({ ...NO_FORM, receipting }),
+    onReceipt: (receipting, invoice) => set({ ...NO_FORM, receipting, invoice: invoice ?? null }),
     onType: (typing) => set({ ...NO_FORM, typing }),
   };
 }
@@ -737,7 +740,7 @@ export function TodoForms({
   /** A payment's answer came back: the offer for the party's others rides on it. */
   onAnswered?: ((reply: { sameWay?: FinanceSameWay | undefined }) => void) | undefined;
 }) {
-  const { paying, answering, suggested, receipting, typing } = state;
+  const { paying, answering, suggested, receipting, invoice, typing } = state;
   return (
     <>
       {paying ? (
@@ -764,6 +767,7 @@ export function TodoForms({
         <ReceiptModal
           burrow={burrow}
           bankLine={receipting}
+          invoice={invoice ?? undefined}
           admin={admins.find((a) => a.id === receipting.administrationId)}
           fmt={fmt}
           onClose={onClose}

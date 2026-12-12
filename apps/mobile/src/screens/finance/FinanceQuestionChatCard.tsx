@@ -21,6 +21,7 @@ import {
 import type { AnswerButton, QuestionCard } from '../../data/financeQuestions';
 import { usePhoneFinance } from '../../data/usePhoneFinance';
 import { useI18n, useMobileT } from '../../i18n';
+import { reviewWebPath } from '../../navigation/financeLinks';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Check, ChevronDown, FileText } from '../../ui/icons';
@@ -41,7 +42,11 @@ export function FinanceQuestionChatCard({ card }: { card: FinanceQuestionCard })
 function ChatQuestion({ card }: { card: FinanceQuestionCard }) {
   const theme = useTheme();
   const { t } = useMobileT();
-  const { todo, cards, paymentGroups, loading, failed, retry } = useFinanceQuestionCards();
+  // A question asked in a thread kept to a business or VAT period is read as To do shows that selection.
+  const { todo, cards, paymentGroups, loading, failed, retry } = useFinanceQuestionCards({
+    admin: card.scope?.administrationId,
+    needs: card.scope?.period,
+  });
   const state = useMemo(
     () =>
       loading || failed || !todo.data ? null : chatQuestionState(card.entry, todo.data, cards, paymentGroups),
@@ -58,13 +63,23 @@ function ChatQuestion({ card }: { card: FinanceQuestionCard }) {
   const answer = useFinanceAnswer({ items: todo.data?.items ?? [], paymentGroups });
   const busy = answer.busy ?? (pressed && todo.isFetching && !offer ? pressed : null);
 
+  const webTarget = (path: string) => reviewWebPath(path, card.scope?.administrationId, card.scope?.period);
   const press = (asked: QuestionCard, button: AnswerButton) =>
-    answer.press(asked, button, remember, (next) => {
-      setMore(false);
-      setRemember(false);
-      setOffer(next);
-      setPressed(button.id);
-    });
+    answer.press(
+      asked,
+      button.answer.kind === 'web'
+        ? { ...button, answer: { kind: 'web', path: webTarget(button.answer.path) } }
+        : button,
+      remember,
+      (next) => {
+        setMore(false);
+        setRemember(false);
+        setOffer(
+          card.scope?.period && (next?.kind === 'same_way' || next?.kind === 'same_supplier') ? null : next,
+        );
+        setPressed(button.id);
+      },
+    );
 
   const documents = <QuestionDocuments dossierIds={card.dossierIds} />;
 
@@ -89,7 +104,7 @@ function ChatQuestion({ card }: { card: FinanceQuestionCard }) {
             label={shown.webLabel ?? t('finance.q.openWeb')}
             variant="quiet"
             wrap
-            onPress={() => openFinanceWeb(shown.web)}
+            onPress={() => openFinanceWeb(webTarget(shown.web))}
             accessibilityHint={shown.title}
           />
         ) : null}
@@ -126,7 +141,7 @@ function ChatQuestion({ card }: { card: FinanceQuestionCard }) {
           label={t('finance.q.openWeb')}
           variant="secondary"
           wrap
-          onPress={() => openFinanceWeb(state.path)}
+          onPress={() => openFinanceWeb(webTarget(state.path))}
         />
       ) : null}
     </QuestionFrame>

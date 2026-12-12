@@ -238,6 +238,7 @@ export async function bankStatementSpans(
   {
     id: string;
     name: string;
+    linked: boolean;
     statements: CoverageStatement[];
     unfinished: { fromDate: string; toDate: string }[];
   }[]
@@ -293,18 +294,20 @@ export async function bankStatementSpans(
   return accounts.map((a) => {
     const mine = statements.filter((s) => s.bankAccountId === a.id);
     const own = mine.filter((s) => !unfinished.has(s.id)).map(coverageBounds);
-    const linked = proofs
-      .filter((p) => p.burrowId === a.burrowId && p.iban === a.iban && p.currency === a.currency)
-      .flatMap((p) =>
-        linkSpans(own, p).map((span) => ({
-          ...span,
-          whole: true,
-          row: { fromDate: span.fromDate, toDate: span.toDate },
-        })),
-      );
+    const links = proofs.filter(
+      (p) => p.burrowId === a.burrowId && p.iban === a.iban && p.currency === a.currency,
+    );
+    const linked = links.flatMap((p) =>
+      linkSpans(own, p).map((span) => ({
+        ...span,
+        whole: true,
+        row: { fromDate: span.fromDate, toDate: span.toDate },
+      })),
+    );
     return {
       id: a.id,
       name: a.name,
+      linked: links.length > 0,
       statements: [...own, ...linked],
       unfinished: mine
         .filter((s) => unfinished.has(s.id))

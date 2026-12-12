@@ -4,7 +4,7 @@
  * business's books are complete up to, and the VAT-period checklist for handing off to the accountant. Pure.
  */
 import { z } from 'zod';
-import { CurrencyCode, FinanceDate, MinorAmount, PeriodKey } from './finance-types.js';
+import { CurrencyCode, FinanceBankAccountId, FinanceDate, MinorAmount, PeriodKey } from './finance-types.js';
 
 /** Bank accounts of a business held in another currency than the books' base currency. */
 export const FinanceForeignBankBalance = z.object({
@@ -90,6 +90,18 @@ export const FinancePeriodReadiness = z.object({
   statementsCovered: z.boolean(),
   /** Number of statement gaps across accounts in this period. */
   statementGapsCount: z.number().int().min(0),
+  /** The bank or an import is still catching up. No statement file needed from the owner. */
+  waitingForBank: z.boolean().optional(),
+  /** First missing span, when the account isn't being imported. */
+  missingStatement: z
+    .object({
+      bankAccountId: FinanceBankAccountId,
+      checkBalances: z.boolean().optional(),
+      name: z.string().max(80),
+      from: FinanceDate,
+      to: FinanceDate,
+    })
+    .optional(),
   /** True when the business has no bank account yet. */
   noBankAccounts: z.boolean(),
   /** Bank lines in the period still waiting to be explained (`new` or `proposed`). */

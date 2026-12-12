@@ -67,6 +67,23 @@ export function receiptFileAllowed(name: string, type?: string | null): boolean 
 /** What *Add receipt*'s file picker offers. */
 export const RECEIPT_FILE_ACCEPT = 'image/*,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf';
 
+/** Whether a file is an e-invoice (UBL or another XML invoice), by its type or its name's ending. */
+export function invoiceXmlFile(name: string, type?: string | null): boolean {
+  const t = (type ?? '').toLowerCase();
+  return t === 'application/xml' || t === 'text/xml' || /\.xml$/i.test(name);
+}
+
+/**
+ * Whether a file may be added as a payment's missing invoice (*Add the invoice*): what a receipt may be, or an
+ * e-invoice, as Finance's own Add menu takes them.
+ */
+export function invoiceFileAllowed(name: string, type?: string | null): boolean {
+  return invoiceXmlFile(name, type) || receiptFileAllowed(name, type);
+}
+
+/** What *Add the invoice*'s file picker offers: an e-invoice, a PDF or a photo. */
+export const INVOICE_FILE_ACCEPT = `application/xml,text/xml,.xml,${RECEIPT_FILE_ACCEPT}`;
+
 function concat(parts: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
   let at = 0;

@@ -71,7 +71,8 @@ export type TodoAction =
       itemRef?: string;
     }
   /** `label`: the button's own words where it adds an invoice rather than a receipt. */
-  | { kind: 'add_receipt'; bankLine: ReceiptBankLine; label?: string }
+  /** `invoice`: *Add the invoice* of a payment whose invoice is missing, `from` the supplier it is expected from. */
+  | { kind: 'add_receipt'; bankLine: ReceiptBankLine; label?: string; invoice?: { from: string | null } }
   | { kind: 'type_receipt'; dossierId: string }
   | ItemAnswerAction
   /** `label`: the button's own words; `suggested`: the answer the menu offers first (the party's last, or no invoice). */
@@ -1068,7 +1069,14 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       if (invoice && invoiceAsks(invoice, today) && line.amount < 0 && !item.sureAnswer) {
         return bankRow(text, [
           ...(ctx.receiptsOn
-            ? [{ kind: 'add_receipt' as const, bankLine: line, label: t('fin.pr.addInvoice') }]
+            ? [
+                {
+                  kind: 'add_receipt' as const,
+                  bankLine: line,
+                  label: t('fin.pr.addInvoice'),
+                  invoice: { from: invoice.name },
+                },
+              ]
             : []),
           {
             kind: 'quick_answer',

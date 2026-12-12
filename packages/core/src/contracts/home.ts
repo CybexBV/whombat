@@ -22,6 +22,7 @@ import {
 import { DESK_SCREEN_VIEWS_MAX, DeskCatalog, DeskWidgetRef, DeskWidgetView } from '../domain/desk-screens.js';
 import { DeviceActionChoice, DeviceSkillCard } from '../domain/devices.js';
 import { ExposureView } from '../domain/exposure.js';
+import { FinanceChatScope } from '../domain/finance-question-card.js';
 import {
   ChangeEntry,
   HomeOverview,
@@ -649,8 +650,21 @@ export type ChatsListResponse = z.infer<typeof ChatsListResponse>;
  * CT-461; chat-runtime.md CR-02: stored as the thread's choice, null when it equals the assistant's own). A runtime
  * without feature `chat.runtime` ignores `runtime`.
  */
+/**
+ * A thread about Finance's To do, started from a business or period the owner picked there (Whombat finance.md, “The
+ * assistant”): what the assistant's help keeps to, and the selection's own words (`Acme · Q1 2026`) for the pill on the
+ * owner's message. Only the owner, in their own Chat; the words are shown, never read back.
+ */
+export const FinanceChatStart = z.object({
+  scope: FinanceChatScope,
+  label: z.string().trim().min(1).max(120),
+});
+export type FinanceChatStart = z.infer<typeof FinanceChatStart>;
+
 export const StartChatBody = z.object({
   homeQuestion: HomeQuestion.optional(),
+  /** From `FINANCE_FOCUSED_REVIEW_MINOR`: the thread keeps to this To do selection. Not with `subject`. */
+  finance: FinanceChatStart.optional(),
   text: MessageTextInput,
   subject: ChatSubject.optional(),
   runtime: ChatRuntime.optional(),

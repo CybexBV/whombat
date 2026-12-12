@@ -6,7 +6,8 @@
  * original in place (Chat stays open), with a quiet way to its page; a card that lists its own documents (a “Which
  * business?” group, receipts or a supplier's invoices asking how they were paid) opens those in place too. Once To do no
  * longer holds the question, a calm locked card says it is answered and keeps its documents. To do is read as the walk
- * reads it, so both share one read; a row past the rows read so far is looked for page by page until To do ends.
+ * reads it, so both share one read; a row past the rows read so far is looked for page by page until To do ends. A
+ * question asked in a thread kept to a business or VAT period is read, answered and returned to in that selection.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useFinanceAdministrations, useFinanceDossier } from '@whombat/client/finance/react';
@@ -14,7 +15,7 @@ import { invalidateFinance } from '@whombat/client/query';
 import type { FinanceAdministration, FinanceDossier, FinanceQuestionCard } from '@whombat/core';
 import { questionEntryKind } from '@whombat/core/finance';
 import { Check } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useCardStill } from '../cards/cardLook';
@@ -24,6 +25,7 @@ import { Original, shownDocument } from './Original';
 import { DossierLink, DossierOpenContext, FinanceModal, fin, TabLink } from './parts';
 import { ReviewQuestion } from './ReviewQuestion';
 import { type QuestionTarget, useReviewLists } from './reviewLists';
+import { QuestionSearch } from './reviewSearch';
 import { SameSupplierOffer } from './SameSupplierOffer';
 import { isSameWayAsk, SameWayOffer } from './SameWayOffer';
 import type { FinanceSearch } from './search';
@@ -36,6 +38,18 @@ const SHORT = 5;
 const NO_ADMINS: FinanceAdministration[] = [];
 /** Chat asks about every business: To do as it is read without a business picked. */
 const EVERY_BUSINESS: FinanceSearch = {};
+
+/**
+ * To do as the question was asked in it: with the business and VAT period its thread keeps to, so the card finds the
+ * question as that selection shows it (a period's rows one by one) and goes back to it; else every business.
+ */
+export function questionSearch(scope: FinanceQuestionCard['scope']): FinanceSearch {
+  if (!scope) return EVERY_BUSINESS;
+  return {
+    ...(scope.administrationId ? { admin: scope.administrationId } : {}),
+    ...(scope.period ? { needs: scope.period } : {}),
+  };
+}
 
 /** Whether the live question already lists its documents itself, each opening in place. */
 function listsOwnDocuments(target: QuestionTarget): boolean {
@@ -51,7 +65,21 @@ export function ChatQuestionCard({ burrow, card }: { burrow: string; card: Finan
   const asks = questionEntryKind(card.entry) !== null && !still;
   const adminsRead = useFinanceAdministrations(asks ? { params: { burrow } } : null);
   const admins = adminsRead.data?.administrations ?? NO_ADMINS;
-  const lists = useReviewLists(burrow, admins, EVERY_BUSINESS, fmt, asks);
+  const scopeAdmin = card.scope?.administrationId;
+  const scopePeriod = card.scope?.period;
+  const search = useMemo(
+    () =>
+      questionSearch(
+        scopeAdmin || scopePeriod
+          ? {
+              ...(scopeAdmin ? { administrationId: scopeAdmin } : {}),
+              ...(scopePeriod ? { period: scopePeriod } : {}),
+            }
+          : undefined,
+      ),
+    [scopeAdmin, scopePeriod],
+  );
+  const lists = useReviewLists(burrow, admins, search, fmt, asks);
   const target = asks && adminsRead.data ? lists.questionTarget(card.entry) : null;
   // A row may sit past the rows read so far: read on while To do has more, before calling it answered.
   const unread =
@@ -83,7 +111,7 @@ export function ChatQuestionCard({ burrow, card }: { burrow: string; card: Finan
         <div className={css.head}>
           <span className={calm.eyebrow}>{t('fin.chatq.eyebrow')}</span>
           {state === 'live' || state === 'answered' ? (
-            <TabLink tab="todo" className={cx(fin.linkish, css.toTodo)}>
+            <TabLink tab="todo" search={search} className={cx(fin.linkish, css.toTodo)}>
               {t('fin.chatq.toTodo')}
             </TabLink>
           ) : null}
@@ -120,16 +148,18 @@ export function ChatQuestionCard({ burrow, card }: { burrow: string; card: Finan
           </section>
         ) : state === 'live' && target ? (
           <div className={css.question}>
-            <ReviewQuestion
-              burrow={burrow}
-              target={target}
-              admins={admins}
-              search={EVERY_BUSINESS}
-              guardsOn={lists.guardsOn}
-              onAnswered={(ask) => setOffer(ask)}
-              eyebrow={false}
-              fmt={fmt}
-            />
+            <QuestionSearch.Provider value={search}>
+              <ReviewQuestion
+                burrow={burrow}
+                target={target}
+                admins={admins}
+                search={search}
+                guardsOn={lists.guardsOn}
+                onAnswered={(ask) => setOffer(search.needs ? null : ask)}
+                eyebrow={false}
+                fmt={fmt}
+              />
+            </QuestionSearch.Provider>
           </div>
         ) : state === 'answered' ? (
           // Answered: locked, with its documents in the same frame, still opening.

@@ -12,6 +12,8 @@ export const NL_FINANCE_ASSISTANT = {
   'fin.assist.button': 'Vraag {agent} om hulp',
   'fin.assist.first':
     'Wil je met me door Te doen in Financiën gaan? Laat me bij elke vraag zien waar die over gaat.',
+  'fin.assist.firstIn':
+    'Wil je met me door Te doen in Financiën gaan voor {selection}? Laat me bij elke vraag zien waar die over gaat.',
   'fin.assist.failed': 'Dat lukte niet. Probeer het nog eens.',
   'fin.chatq.eyebrow': 'Financiën · Te doen',
   'fin.chatq.answered': 'Beantwoord',

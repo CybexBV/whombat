@@ -133,6 +133,7 @@ import {
   readsFinanceArrivalLookup,
   readsFinanceDeadlines,
   readsFinanceDocumentGuesses,
+  readsFinanceFocusedReview,
   readsFinanceForms,
   readsFinanceGuards,
   readsFinanceInvoiceGroups,
@@ -175,6 +176,7 @@ interface TodoQuery {
   only?: 'bank' | 'overdue' | 'deadlines' | undefined;
   /** Only the items that book in this VAT period. */
   period?: string | undefined;
+  individual?: boolean | undefined;
   cursor?: string | undefined;
   limit: number;
 }
@@ -563,8 +565,11 @@ export async function financeTodo(
     const todayDay = today ?? dayIn(now, await timeZone());
     // What To do shows above its groups rides on a business's first page; the period filter on any page.
     const setupOn = readsFinanceTodoSetup(protocolMinor);
-    const topWanted = setupOn && deadlinesOn && !query.staging && !query.cursor;
     const period = setupOn && query.period ? query.period : null;
+    // A supplier choice teaches future invoices too. In a guided period review keep its drafts
+    // individual, and use the exact same calendar as the VAT return for the rows and progress.
+    const focused = Boolean(period && query.individual && readsFinanceFocusedReview(protocolMinor));
+    const topWanted = setupOn && deadlinesOn && !query.staging && !query.cursor && !focused;
     const [gathered, loadedDeadlines, adminStartRows] = await Promise.all([
       gather(snapshot, burrowId, query, period),
       deadlinesOn && !query.staging
@@ -656,7 +661,7 @@ export async function financeTodo(
     // A supplier's drafts that wait on the suspense account for one plain choice show as that supplier's card instead,
     // for an app that shows the cards.
     const suppliers =
-      readsFinanceSupplierChoice(protocolMinor) && !query.staging
+      !focused && readsFinanceSupplierChoice(protocolMinor) && !query.staging
         ? await loadSupplierCards(snapshot, burrowId, { adminId: query.administrationId })
         : null;
     // Placement always uses live `look` reasons and refusals even when an older app omits those fields on the wire.
@@ -672,7 +677,10 @@ export async function financeTodo(
       };
     });
 
-    const lineViews = gathered.lineRows.map((r) => toFinanceBankLine(r, protocolMinor));
+    const span = focused && period ? periodRange(period) : null;
+    const lineViews = gathered.lineRows
+      .filter((r) => !span || (r.bookingDate >= span.from && r.bookingDate <= span.to))
+      .map((r) => toFinanceBankLine(r, protocolMinor));
     const toBookViews = lineViews.filter((l) => l.status === 'new' && !l.proposalId);
 
     // A bank line to book pays an invoice that waits when exactly one fits: the invoice is opened first. Lines naming
@@ -812,7 +820,12 @@ export async function financeTodo(
     const scopedIn = (p: PeriodKey): TodoPlace[] => placeIn(p).items;
     // Documents still being read aren't To do yet; the overview says how many there are.
     const reading = gathered.dossiers.filter(
-      (d) => d.status === 'new' && !d.problem && !askedDossiers.has(d.id) && inScope(d.administrationId),
+      (d) =>
+        d.status === 'new' &&
+        !d.problem &&
+        !askedDossiers.has(d.id) &&
+        inScope(d.administrationId) &&
+        (!focused || !period || booksInPeriod(documentPlace(d), period, dossierDays)),
     ).length;
     const reasonOf = new Map(gathered.questions.map((q) => [q.id, q.reason]));
     // “Which business?” in groups: where the box's or staging's questions show (`businessGroupsOf` reads staging's).
@@ -908,8 +921,9 @@ export async function financeTodo(
       ? await loadTodoPairs(snapshot, burrowId, gathered.complete, TODO_SCAN)
       : NO_PAIRS;
     // An invoice's draft that *Book* books as it is: the one a pair with its payment books first.
+    const inReview = focused && period ? scopedIn(period) : undefined;
     const readyDraftOf = new Map(
-      placed.items.flatMap((i) =>
+      (inReview ?? placed.items).flatMap((i) =>
         i.kind === 'draft' && i.group === 'ready' && i.dossierId && i.proposalId && i.bankLineId === null
           ? [[i.dossierId, i.proposalId] as const]
           : [],
@@ -985,14 +999,16 @@ export async function financeTodo(
         deadlineByKey,
         itemAsks,
         pairs,
+        reviewLines: inReview ? new Set(lineViews.map((l) => l.id)) : undefined,
+        reviewDrafts: inReview ? new Set(inReview.map((i) => i.proposalId)) : undefined,
         readyDraftOf,
         onePaymentRow,
         today: todayDay,
       }),
-      forms && !query.staging
+      !focused && forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
         : undefined,
-      readsFinanceYearEnd(protocolMinor) && today && !query.staging
+      !focused && readsFinanceYearEnd(protocolMinor) && today && !query.staging
         ? yearEndTodo(snapshot, burrowId, query.administrationId, today)
         : undefined,
       returns && loadedDeadlines
@@ -1014,7 +1030,7 @@ export async function financeTodo(
     // The bank link's needs ride on the first page, for the business asked about (an app from before the link has no
     // place for them).
     const links =
-      readsBankLink(protocolMinor) && !query.staging && !query.cursor
+      !focused && readsBankLink(protocolMinor) && !query.staging && !query.cursor
         ? await bankLinkNeeds(snapshot, burrowId, now, query.administrationId)
         : undefined;
     // Documents from before the books never book in one of their returns: not beside the period filter.
@@ -1070,7 +1086,9 @@ export async function financeTodo(
       // stands in, they count as every other item.
       counts: withPaymentGroups(
         todoCounts(
-          scoped.filter((i) => !(groupsStandIn && inGroup(i)) && !inItemCard(i) && !paymentStandsIn(i)),
+          (inReview ?? scoped).filter(
+            (i) => !(groupsStandIn && inGroup(i)) && !inItemCard(i) && !paymentStandsIn(i),
+          ),
           reading,
         ),
         payments?.groupCount ?? 0,
@@ -1151,6 +1169,8 @@ async function fill(
     deadlineByKey: ReadonlyMap<string, FinanceDeadlineReminder>;
     itemAsks: ReadonlyMap<string, FinanceItemAsk>;
     pairs: TodoPairs;
+    reviewLines: ReadonlySet<string> | undefined;
+    reviewDrafts: ReadonlySet<string | null> | undefined;
     /** By dossier id: its draft when To do lists it ready to book. */
     readyDraftOf: ReadonlyMap<string, string>;
     /** Whether the app reads one payment in one row: an item's row then offers its payment's pair. */
@@ -1196,7 +1216,7 @@ async function fill(
   const paidFrom = new Map<string, { administrationId: string; bankLineId: string }>();
   for (const place of places) {
     const plan = planPair(place, ctx, dossierOf, draftOf, draftsOnItem);
-    if (plan) pairPlans.set(place.key, plan);
+    if (plan && (!ctx.reviewLines || ctx.reviewLines.has(plan.bankLineId))) pairPlans.set(place.key, plan);
     const question = place.questionId ? questionOf.get(place.questionId) : undefined;
     const pay =
       question?.reason === 'choose_administration' && place.dossierId
@@ -1371,7 +1391,9 @@ async function fill(
     id ? (summaries.get(id) ?? null) : null;
   const bankLine = (id: string | null): FinanceBankLine | null => (id ? (lineOf.get(id) ?? null) : null);
 
-  const after = readsFinanceReceipts(protocolMinor) ? paymentsAfter(drafts) : new Map();
+  const after = readsFinanceReceipts(protocolMinor)
+    ? paymentsAfter(ctx.reviewDrafts ? drafts.filter((d) => ctx.reviewDrafts?.has(d.id)) : drafts)
+    : new Map();
   return places.map((place): FinanceTodoItem => {
     const question = place.questionId ? questionOf.get(place.questionId) : undefined;
     const dossier = place.dossierId ? dossierOf.get(place.dossierId) : undefined;

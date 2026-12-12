@@ -37,6 +37,7 @@ import {
   FINANCE_AI_SHARED_MAIL_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
+  FINANCE_FOCUSED_REVIEW_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_RATES_BEFORE_START_MINOR,
@@ -59,6 +60,7 @@ import { type FinanceFormat, useFinanceFormat } from './format';
 import { InvoiceGroups, useInvoiceGroupsOn } from './InvoiceGroups';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaymentGroupList, PaymentQuietLines, usePaymentRulesOn } from './PaymentGroups';
+import { ReviewResult } from './PeriodReadiness';
 import { EmptyCard, fin, Notice, useRefusalWords } from './parts';
 import { ReceiptGroups, useReceiptGroupsOn } from './ReceiptGroups';
 import { ReviewLink } from './ReviewLink';
@@ -585,6 +587,7 @@ export function TodoTab({
   const setupOn = protocolAtLeast(protocol, FINANCE_TODO_SETUP_MINOR);
   // Only what one VAT return needs: the box filters by the days the return dates each item on (an older box can't).
   const needs = setupOn ? search.needs : undefined;
+  const focused = !!needs && protocolAtLeast(protocol, FINANCE_FOCUSED_REVIEW_MINOR);
   const ratesBeforeStartOn = protocolAtLeast(protocol, FINANCE_RATES_BEFORE_START_MINOR);
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
@@ -617,6 +620,7 @@ export function TodoTab({
       ...(search.reason ? { reason: search.reason } : {}),
       ...(allowedOnly ? { only: allowedOnly } : {}),
       ...(needs ? { period: needs } : {}),
+      ...(focused ? { individual: true } : {}),
     },
   });
   const sections = {
@@ -729,6 +733,7 @@ export function TodoTab({
     GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
   const followers = bookAllFollowers([...items('ready'), ...items('look')]);
+  const periodAdmin = focused ? admins.find((a) => a.id === search.admin) : undefined;
   const filtered = Boolean(search.reason || search.only || needs);
   const section = (group: TodoGroup) => {
     const spec = GROUPS.find((g) => g.group === group);
@@ -752,7 +757,7 @@ export function TodoTab({
         onSkipped={setSkipped}
         followers={group === 'ready' ? followers : undefined}
         same={same?.group === group ? same : null}
-        onSame={setSame}
+        onSame={focused ? () => {} : setSame}
         aiHints={sharedAiOn && group === 'look' ? todoAiHintRows(shown, admins, dismissedAiHints) : undefined}
         onDismissAiHint={dismissAiHint}
         more={
@@ -780,10 +785,19 @@ export function TodoTab({
 
   return (
     <div className={fin.body} data-finance-todo="">
-      <AskAssistantTodo burrow={burrow} show={loaded && !empty} fmt={fmt} />
-      {loaded && !empty && !filtered ? (
+      <AskAssistantTodo
+        burrow={burrow}
+        show={loaded && !empty}
+        fmt={fmt}
+        business={search.admin ? (admins.find((a) => a.id === search.admin) ?? null) : null}
+        needs={needs}
+      />
+      {loaded && !empty && (!filtered || (focused && !search.reason && !search.only)) ? (
         <div className={calm.topRow}>
-          <ReviewLink search={search.admin ? { admin: search.admin } : {}} className={cx(fin.btn, fin.small)}>
+          <ReviewLink
+            search={{ ...(search.admin ? { admin: search.admin } : {}), ...(needs ? { needs } : {}) }}
+            className={cx(fin.btn, fin.small)}
+          >
             {t('fin.calm.oneByOne')}
           </ReviewLink>
         </div>
@@ -886,7 +900,11 @@ export function TodoTab({
         </p>
       ) : null}
       {empty ? (
-        <EmptyCard title={t('fin.ov.nothing')} />
+        periodAdmin && needs ? (
+          <ReviewResult burrow={burrow} admin={periodAdmin} period={needs} fmt={fmt} />
+        ) : (
+          <EmptyCard title={t('fin.ov.nothing')} />
+        )
       ) : (
         <>
           {section('ready')}

@@ -31,7 +31,7 @@ import { inSnapshot } from '../ledger/snapshot';
 import { accountantReport } from '../reports/accountant';
 import { type VatReviewLine, vatReturnWhole } from '../reports/vat';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import { type AdministrationRow, readsFinanceMoneyPicture } from '../views';
+import { type AdministrationRow, readsFinanceFocusedReview, readsFinanceMoneyPicture } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
 import { correctionsToTakeIn, outstandingCorrection } from './corrections';
@@ -433,7 +433,11 @@ async function readFilingView(
     if (due === null) return base;
     return {
       ...base,
-      readiness: await periodReadinessOf(db, ctx.timeZone, admin, period, { due, filed: done }),
+      readiness: await periodReadinessOf(db, ctx.timeZone, admin, period, {
+        suggestOn: readsFinanceFocusedReview(ctx.protocolMinor) ? ctx.today : undefined,
+        due,
+        filed: done,
+      }),
     };
   }
   const facts = await filingFacts(db, admin, period, cadenceOn);
@@ -488,6 +492,7 @@ async function readFilingView(
       filedRubricsNow(db, admin, dating, filing, facts.rubrics),
       wantsReadiness
         ? periodReadinessOf(db, ctx.timeZone, admin, period, {
+            suggestOn: readsFinanceFocusedReview(ctx.protocolMinor) ? ctx.today : undefined,
             due,
             filed: true,
             quietAccountIds: new Set(filing.quietAccounts.map((q) => q.bankAccountId)),
@@ -517,6 +522,7 @@ async function readFilingView(
     correctionsToTakeIn(db, admin, period, filings, ctx.today, dating),
     wantsReadiness
       ? periodReadinessOf(db, ctx.timeZone, admin, period, {
+          suggestOn: readsFinanceFocusedReview(ctx.protocolMinor) ? ctx.today : undefined,
           due,
           filed: false,
           reviewLines: facts.review.length,

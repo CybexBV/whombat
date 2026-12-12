@@ -162,13 +162,11 @@ export type RootStackParamList = {
   FinanceFiles:
     | { business?: string; year?: number; folder?: FinanceArchiveFolder; back?: string }
     | undefined;
-  /**
-   * Finance on the phone (Whombat finance.md, “Finance on the phone”), for its owner while it is on: the money at a
-   * glance, *Snap receipt* and To do's count; and To do's questions one at a time, for one business (`admin`, or
-   * `staging` for what waits for a business), one reason, or payments only (what an Inbox item asks for).
-   */
+  /** Finance for the owner, with To do narrowed to a business, VAT period, reason or payments only. */
   Finance: { back?: string } | undefined;
-  FinanceQuestions: { admin?: string; reason?: string; only?: 'bank'; back?: string } | undefined;
+  FinanceQuestions:
+    | { admin?: string; reason?: string; only?: 'bank'; needs?: string; back?: string }
+    | undefined;
   /**
    * Managed only (AP-27): This Whombat's older names — the Overview (`Whombat`, where pushes about the Whombat itself
    * land; How it's doing now), Devices (Sign-in and security, `at` opening it at a section) — beside Backups (`setUp`

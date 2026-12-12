@@ -5,6 +5,7 @@
  * be any business's). Reads only.
  */
 import type {
+  FinanceBusinessFigures,
   FinanceCompleteBlocker,
   FinanceCompleteUpTo,
   FinanceDate,
@@ -12,10 +13,12 @@ import type {
   PeriodKey,
 } from '@whombat/core';
 import {
+  addDays,
   computeCompleteUpTo,
   isCalendarDate,
   packagePeriodForVatPeriod,
   periodRange,
+  statementsAsk,
 } from '@whombat/core/finance';
 import { and, eq, gte, inArray, isNull, lte, not, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -45,9 +48,10 @@ function documentDay(issueDate: string | null, createdAt: Date, timeZone: string
  * The days of the burrow's documents that still ask “Which business?” (no business yet; set aside, private and settled
  * ones aside): until the owner answers, any business's books may miss them.
  */
-async function unroutedDocumentDays(db: Reader, burrowId: string, timeZone: string): Promise<FinanceDate[]> {
+async function unroutedDocumentsOf(db: Reader, burrowId: string, timeZone: string) {
   const rows = await db
     .select({
+      id: financeDossiers.id,
       issueDate: sql<string | null>`${financeDossiers.fields}->>'issueDate'`,
       createdAt: financeDossiers.createdAt,
     })
@@ -61,7 +65,7 @@ async function unroutedDocumentDays(db: Reader, burrowId: string, timeZone: stri
         isNull(financeDossiers.privateAt),
       ),
     );
-  return rows.map((r) => documentDay(r.issueDate, r.createdAt, timeZone));
+  return rows.map((r) => ({ id: r.id, day: documentDay(r.issueDate, r.createdAt, timeZone) }));
 }
 
 const within = (days: readonly FinanceDate[], from: FinanceDate, to: FinanceDate) =>
@@ -109,6 +113,7 @@ async function comparisonReadiness(
 }
 
 export interface PeriodReadinessPreloaded {
+  suggestOn?: FinanceDate | undefined;
   due?: FinanceDate | null;
   filed?: boolean;
   quietAccountIds?: ReadonlySet<string>;
@@ -117,6 +122,48 @@ export interface PeriodReadinessPreloaded {
   reviewLines?: number;
   cadenceOn?: CadenceOn;
   closed?: Set<PeriodKey>;
+}
+
+// A balance mismatch between adjacent statements can sit on their shared day. Include
+// that join instead of presenting an impossible range, and never request days outside the books.
+function missingSpan(
+  account: StatementSpanAccount,
+  gap: ReturnType<typeof statementGaps>[number],
+  from: FinanceDate,
+  to: FinanceDate,
+  today: FinanceDate,
+) {
+  // Recent updates arrive on their own. A real hole between statements still needs a file.
+  if (
+    (account.linked && (gap.kind === 'after' || gap.kind === 'no_statements')) ||
+    (gap.kind === 'after' && !statementsAsk(gap.lastDay, to, today))
+  )
+    return undefined;
+  let checkBalances = false;
+  let start = from;
+  let end = to;
+  if (gap.kind === 'after') start = addDays(gap.lastDay, 1);
+  if (gap.kind === 'before') end = addDays(gap.firstDay, -1);
+  if (gap.kind === 'between') {
+    start = addDays(gap.after, 1);
+    end = addDays(gap.before, -1);
+    if (start > end) {
+      checkBalances = true;
+      start = gap.after;
+      end = gap.before;
+    }
+  }
+  start = start < from ? from : start;
+  end = end > to ? to : end;
+  if (end >= today) end = addDays(today, -1);
+  if (start > end || unfinishedIn(account.unfinished, start, end)) return undefined;
+  return {
+    bankAccountId: account.id,
+    name: account.name.slice(0, 80),
+    from: start,
+    to: end,
+    ...(checkBalances ? { checkBalances: true } : {}),
+  };
 }
 
 /** Builds the short accountant-readiness checklist for one business and VAT period. */
@@ -157,15 +204,20 @@ export async function periodReadinessOf(
       unexplainedPaymentsInRange(db, admin.id, days.from, days.to),
       setAsidePaymentDays(db, admin.id, days.from, days.to, days.to),
       loadWaitingDocs(),
-      unroutedDocumentDays(db, admin.burrowId, timeZone),
+      unroutedDocumentsOf(db, admin.burrowId, timeZone),
       loadReviewLines(),
       comparisonReadiness(db, admin, period),
       vatGuessCount(db, admin.id, periodFrom, days.to),
     ]);
-  const unroutedDocuments = within(unrouted, days.from, days.to).length;
+  const unroutedDocuments = within(
+    unrouted.map((d) => d.day),
+    days.from,
+    days.to,
+  ).length;
 
   const noBankAccounts = spans.length === 0;
   let statementGapsCount = 0;
+  let missingStatement: FinancePeriodReadiness['missingStatement'];
   for (const account of spans) {
     // A statement still being imported counts as a gap of its own, and no quiet confirmation covers it.
     const importing = unfinishedIn(account.unfinished, days.from, days.to) !== null;
@@ -173,6 +225,8 @@ export async function periodReadinessOf(
     for (const gap of statementGaps(account.statements, days.from, days.to)) {
       if (filed && gap.confirmable && !importing && quietIds.has(account.id)) continue;
       statementGapsCount += 1;
+      if (preloaded.suggestOn && !importing)
+        missingStatement ??= missingSpan(account, gap, days.from, days.to, preloaded.suggestOn);
     }
   }
   const statementsCovered = !noBankAccounts && statementGapsCount === 0;
@@ -197,6 +251,11 @@ export async function periodReadinessOf(
     filed,
     statementsCovered,
     statementGapsCount,
+    ...(missingStatement
+      ? { missingStatement }
+      : preloaded.suggestOn && statementGapsCount > 0
+        ? { waitingForBank: true }
+        : {}),
     noBankAccounts,
     unexplainedPayments,
     setAsidePayments: setAside.length,
@@ -220,18 +279,19 @@ export async function completeUpToOf(
   admin: AdministrationRow,
   today: FinanceDate,
   timeZone: string,
-): Promise<FinanceCompleteUpTo> {
+): Promise<{ complete: FinanceCompleteUpTo; nextAction?: FinanceBusinessFigures['nextAction'] }> {
   const horizon: FinanceDate = admin.endedOn && admin.endedOn < today ? admin.endedOn : today;
   if (horizon < admin.startDate) {
-    return { upTo: null, blocker: { kind: 'before_start' } };
+    return { complete: { upTo: null, blocker: { kind: 'before_start' } } };
   }
 
   const [spans, payRows, docRows, setAside, unrouted] = await Promise.all([
     bankStatementSpans(db, admin.id),
     db
       .select({
-        earliest: sql<FinanceDate | null>`min(${financeBankLines.bookingDate})`,
-        count: sql<number>`count(*)::int`,
+        id: financeBankLines.id,
+        earliest: financeBankLines.bookingDate,
+        count: sql<number>`(count(*) over ())::int`,
       })
       .from(financeBankLines)
       .where(
@@ -241,9 +301,12 @@ export async function completeUpToOf(
           gte(financeBankLines.bookingDate, admin.startDate),
           lte(financeBankLines.bookingDate, horizon),
         ),
-      ),
+      )
+      .orderBy(financeBankLines.bookingDate, financeBankLines.id)
+      .limit(1),
     db
       .select({
+        id: financeDossiers.id,
         issueDate: sql<FinanceDate | null>`${financeDossiers.fields}->>'issueDate'`,
         createdAt: financeDossiers.createdAt,
       })
@@ -258,11 +321,12 @@ export async function completeUpToOf(
         ),
       ),
     setAsidePaymentDays(db, admin.id, admin.startDate, horizon, horizon),
-    unroutedDocumentDays(db, admin.burrowId, timeZone),
+    unroutedDocumentsOf(db, admin.burrowId, timeZone),
   ]);
 
   let statementCeiling: FinanceDate | null = spans.length > 0 ? horizon : null;
   let statementBlocker: FinanceCompleteBlocker | null = null;
+  let accountBehind: StatementSpanAccount | undefined;
   for (const account of spans) {
     const cov = coveredThroughFromStart(account.statements, admin.startDate, horizon);
     const accName = account.name.slice(0, 80);
@@ -275,34 +339,48 @@ export async function completeUpToOf(
           : { kind: 'statement_gap', accountName: accName, day: cov.gapDay };
     if (cov.through === null) {
       statementCeiling = null;
+      accountBehind = account;
       statementBlocker = blockerOf();
       break;
     }
     if (statementCeiling === null || cov.through < statementCeiling) {
       statementCeiling = cov.through;
-      if (cov.blocker !== null) statementBlocker = blockerOf();
+      if (cov.blocker !== null) {
+        statementBlocker = blockerOf();
+        accountBehind = account;
+      }
     }
   }
 
   const earliestUnexplainedPayment = payRows[0]?.earliest ?? null;
   const unexplainedPaymentsCount = Number(payRows[0]?.count ?? 0);
 
+  let firstDocument: string | undefined;
   let earliestWaitingDocument: FinanceDate | null = null;
   let waitingDocumentsCount = 0;
   for (const d of docRows) {
     const docDate = documentDay(d.issueDate, d.createdAt, timeZone);
     if (docDate < admin.startDate || docDate > horizon) continue;
     waitingDocumentsCount += 1;
-    if (earliestWaitingDocument === null || docDate < earliestWaitingDocument) {
+    if (
+      earliestWaitingDocument === null ||
+      docDate < earliestWaitingDocument ||
+      (docDate === earliestWaitingDocument && firstDocument && d.id < firstDocument)
+    ) {
+      firstDocument = d.id;
       earliestWaitingDocument = docDate;
     }
   }
 
-  const unroutedDays = within(unrouted, admin.startDate, horizon);
+  const unroutedDays = within(
+    unrouted.map((d) => d.day),
+    admin.startDate,
+    horizon,
+  );
   const earliest = (days: readonly FinanceDate[]) =>
     days.reduce<FinanceDate | null>((min, d) => (min === null || d < min ? d : min), null);
 
-  return computeCompleteUpTo({
+  const complete = computeCompleteUpTo({
     startDate: admin.startDate,
     horizon,
     bankAccountCount: spans.length,
@@ -317,4 +395,33 @@ export async function completeUpToOf(
     earliestUnroutedDocument: earliest(unroutedDays),
     unroutedDocumentsCount: unroutedDays.length,
   });
+  const blocker = complete.blocker;
+  if (blocker?.kind === 'unexplained_payments' && payRows[0])
+    return { complete, nextAction: { kind: 'payment', bankLineId: payRows[0].id } };
+  if (blocker?.kind === 'waiting_documents' && firstDocument)
+    return { complete, nextAction: { kind: 'document', dossierId: firstDocument } };
+  if (blocker?.kind === 'unrouted_documents') {
+    const first = unrouted
+      .filter((d) => d.day === blocker.firstDay)
+      .map((d) => d.id)
+      .sort()[0];
+    if (first) return { complete, nextAction: { kind: 'document', dossierId: first } };
+  }
+  if (blocker && blocker === statementBlocker && accountBehind) {
+    const gap = statementGaps(accountBehind.statements, admin.startDate, horizon)[0];
+    const span = gap && missingSpan(accountBehind, gap, admin.startDate, horizon, today);
+    if (gap && !span) return { complete, nextAction: { kind: 'wait_bank' } };
+    if (span)
+      return {
+        complete,
+        nextAction: {
+          kind: 'statement',
+          bankAccountId: span.bankAccountId,
+          from: span.from,
+          to: span.to,
+          ...(span.checkBalances ? { checkBalances: true } : {}),
+        },
+      };
+  }
+  return { complete };
 }

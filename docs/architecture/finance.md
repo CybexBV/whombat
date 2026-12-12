@@ -2815,6 +2815,23 @@ and *Read with AI* is refused on a typed receipt. A form that opened with AI's r
 
 ## To do and the overview
 
+From `FINANCE_FOCUSED_REVIEW_MINOR`, Overview resolves `nextAction` with `completeUpTo` in the same read. It opens
+one payment by `bankLineId`, one document, or a statement import with the account and missing days. The VAT
+checklist uses the same statement spans, capped at yesterday for an import. A linked account catching up, an
+import in progress or a recent statement end in an open period can wait. A hole between statements still counts.
+
+The web list, its one-at-a-time review and the phone read `finance.todo` with `period` and `individual` for a VAT
+review. They use the return's booking days, keep the same business and dates in their links, and count only that
+period's rows. A supplier's drafts are individual rows. A booking in another period cannot follow a selected draft.
+With the last question gone, `finance.vatFiling` gives the same readiness checklist as Reports. An empty list alone
+says only that To do has no questions.
+
+On a payment missing its invoice, the web and phone check possible documents against the supplier, reference and
+amount before offering an upload (`likelyInvoices`, `invoiceUploadStep`). The owner picks the match. A PDF or XML
+file follows invoice intake for the payment's business. A photo follows receipt intake. Opening a document for
+approval keeps a way back to that payment. The optional first invoice in manual setup shares the web's
+`useUploadedInvoice` read. Both stop polling after one minute and let intake finish in Documents.
+
 **To do** (`finance.todo`, `todo.ts`, the pure rules in core's `finance/todo.ts`) is one list of everything that waits on
 the owner, read in one batched snapshot (`inSnapshot`: open items, reservations, settled items, own IBANs, counterparty
 IBANs and posting bounds loaded once). It gathers open questions, dossiers still to finish, drafts (with their problems
@@ -3700,6 +3717,11 @@ and their edits keep the saved date. Whombat files nothing (FIN-05).
 
 ## The assistant
 
+Starting help from To do with a business or VAT period selected passes `finance` to `chats.start`. Only the
+owner in their own Chat with Finance on can start that thread. Its first message carries a structured
+`financeScope`. The To do digest, question cards and proposed answers check that selection against live rows
+(`assistant/scope.ts`). For a business and period the digest includes the VAT report's readiness checklist.
+
 The assistant gets Finance tools (`packages/core/src/contracts/mcp-finance.ts`, handlers in
 `apps/server/src/finance/assistant/tools.ts`) only in the owner's own turns while Finance is on. A turn is the owner's
 own (`ownersOwnTurn` in `module.ts`) when:
@@ -4427,18 +4449,20 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   supplier's card, a group's card, the documents before the books, a setup fact), a row as one card with its title,
   amount and line, its main answer and at most two likely others as big buttons and the rest under *More answers*
   (`reviewButtons`; the answers that only put something aside always go there); answers are the list's own (`todoAnswers.tsx`),
-  and an offer for the same supplier or party shows before the next card. On top, “{i} of about {n} · about {m}
+  and outside a period review an offer for the same supplier or party shows before the next card. Opening *Book all*
+  shows every row. The web and phone keep ticks by draft and payment version. A new or changed row needs a tick,
+  and an unticked row waits for later with its following payments. On top, “{i} of about {n} · about {m}
   minutes left” with a bar (`reviewProgress`: unread rows count in n, a payment group's card once and its payments not
   again, fixed seconds per kind of card make m) and
   *Back to the list*; below, *Back* (the last skipped card) and *Skip*. The lists are read again after each answer
-  (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. At the end “All done for now” lists what
+  (`reviewStep`): a card answered elsewhere leaves, a new one joins at the end. Outside a period review “All done for now” lists what
   is left for later (`reviewLater`: skipped cards with *Go through the skipped ones*, unpaid invoices, documents to
   arrive, documents still being read). The walk and the Chat card below read To do through one hook (`reviewLists.ts`,
   `questionTarget` finds a question by its key) and draw a question through one piece (`ReviewQuestion.tsx`).
 - **A question in Chat** (`finance_question` cards, `features/cards/FinanceQuestionSlot.tsx` and
   `features/finance/ChatQuestionCard.tsx`): under the assistant's words that ask it, for the owner while Finance is on
   (`useFinanceStatus`; anyone else, or Finance off, sees the words alone). The card, To do's pieces and Finance's words
-  load with the first one a chat shows. It reads To do as the walk does, over every business, and finds the question by
+  load with the first one a chat shows. It reads To do as the walk does, within the thread’s selection, and finds the question by
   the card's `entry`: while To do holds it, “Finance · To do” and *Open To do* over To do's own card and answers (a
   supplier's card, a group's card, a payment group, receipts or a supplier's invoices asking how they were paid, the
   documents before the books, a setup fact, or a row as the walk's card), so a press saves the owner's answer as it

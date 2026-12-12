@@ -300,10 +300,63 @@ a.reviewTitle:hover {
   border-top: 1px solid var(--line);
 }
 
-.reviewList li span:last-child {
+.reviewList li > span:last-child {
   font: 400 13.5px var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* *Book all* opened: a tick per row, with its line and the payments that follow it under its title. */
+.bookTick {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.bookTick input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--brand);
+}
+
+.bookTick input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.bookRowText {
+  display: grid;
+  overflow-wrap: anywhere;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bookRowText small {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.reviewList li[data-left-out] .bookRowText > span {
+  color: var(--mut);
+}
+
+.bookFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: -6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.bookTicked {
+  margin-left: auto;
 }
 
 .reviewActs {
@@ -348,7 +401,7 @@ a.reviewTitle:hover {
   font-size: 22px;
 }
 
-.done ul {
+.done > ul {
   display: grid;
   gap: 6px;
   margin: 0;
@@ -400,6 +453,21 @@ a.reviewTitle:hover {
 
   .reviewActs {
     grid-template-columns: 1fr;
+  }
+
+  .bookTick,
+  .bookFoot > button {
+    min-height: 44px;
+  }
+
+  .bookTick input {
+    width: 20px;
+    height: 20px;
+  }
+
+  .bookTicked {
+    flex-basis: 100%;
+    margin-left: 0;
   }
 }
 

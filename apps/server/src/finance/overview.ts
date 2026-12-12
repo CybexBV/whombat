@@ -62,6 +62,7 @@ import {
   type AdministrationRow,
   readsFinanceAnswers,
   readsFinanceDeadlines,
+  readsFinanceFocusedReview,
   readsFinanceForms,
   readsFinanceIcp,
   readsFinanceMoneyPicture,
@@ -349,6 +350,7 @@ async function figuresOf(
     moneyPictureOn ? completeUpToOf(db, admin, today, timeZone) : Promise.resolve(undefined),
     dueSoonVat
       ? periodReadinessOf(db, timeZone, admin, dueSoonVat.period, {
+          suggestOn: readsFinanceFocusedReview(protocolMinor) ? today : undefined,
           due: dueSoonVat.dueDate,
           filed: false,
         })
@@ -388,7 +390,10 @@ async function figuresOf(
     ...(moneyPictureOn
       ? {
           payableDueSoon: owed(payableDueSoonItems),
-          completeUpTo,
+          completeUpTo: completeUpTo?.complete,
+          ...(readsFinanceFocusedReview(protocolMinor) && completeUpTo?.nextAction
+            ? { nextAction: completeUpTo.nextAction }
+            : {}),
           periodReadiness,
           hasEuB2bSales,
         }
