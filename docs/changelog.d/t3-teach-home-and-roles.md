@@ -1,1 +1,0 @@
-- Once the owner sets up Claude, they and home admins can teach Home a new device and check what it reads before adding it.
