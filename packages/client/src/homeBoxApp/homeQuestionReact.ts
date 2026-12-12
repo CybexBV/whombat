@@ -278,9 +278,11 @@ export function useHomeReview(
   const [review, set] = useState<HomeReview | null>(null);
   const [outcome, done] = useState<HomeOutcome | null>(null);
   const [busy, working] = useState(false);
-  const pending = useRef(false);
+  const submitted = useRef(false);
   const state = useHomeConnectionState(connection);
   useEffect(() => {
+    // Once tapped, only the operation can say what happened. Reconnecting cannot spend the offer again.
+    if (submitted.current) return;
     if (!connection || state.phase === 'closed' || state.phase === 'refused') {
       done('changed');
       return;
@@ -304,15 +306,15 @@ export function useHomeReview(
   useEffect(() => {
     const timer = setTimeout(
       () => {
-        if (!pending.current) done('changed');
+        if (!submitted.current) done('changed');
       },
       Math.max(0, offer.until - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [offer]);
   async function confirm() {
-    if (!review || pending.current || outcome) return;
-    pending.current = true;
+    if (!review || submitted.current || outcome) return;
+    submitted.current = true;
     working(true);
     done(await review.confirm());
     working(false);

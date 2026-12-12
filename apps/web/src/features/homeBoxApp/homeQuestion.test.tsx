@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxPath, homeQuestionWords } from '@whombat/client/home-box-app';
 import type { ApplianceSession } from '@whombat/client/session';
@@ -150,7 +150,7 @@ it('previews optional readings and waits for a destination and consent before op
 
 it('starts in private Chat and requires review and confirmation before operating the chosen device', async () => {
   const user = userEvent.setup({ delay: null });
-  const { services, home } = await homeServices();
+  const { services, hub, home } = await homeServices();
   const assistant = destination('Mine');
   const normal = services.session.call.bind(services.session);
   vi.spyOn(services.session, 'call').mockImplementation((ep, input, options) =>
@@ -179,5 +179,8 @@ it('starts in private Chat and requires review and confirmation before operating
   expect(writes()).toHaveLength(0);
   await user.click(review.getByRole('button', { name: /Set to Off/i }));
   expect(await review.findByText(w.confirmed)).toBeTruthy();
+  await act(async () => hub.app.setReachable(false));
+  await act(async () => hub.app.setReachable(true));
+  expect(review.getByText(w.confirmed)).toBeTruthy();
   expect(writes()).toHaveLength(1);
 });
