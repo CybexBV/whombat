@@ -17,11 +17,9 @@ import type {
   HostInstallErrorCode,
   HostRepointServerState,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
-import { vaultEntries, vaultSshServers } from '../db/schema/index';
 import { iso } from '../lib/time';
 import type { Services } from '../services';
-import { vaultSecretAad } from '../vault/store';
+import { personSshKeyServers, sealedVaultSecret, vaultSecretAad } from '../vault/store';
 import type { HostsActor } from './client';
 import { addressText, levelOfSwitches, type SwitchSet } from './hub';
 import { installsFor } from './install';
@@ -285,28 +283,7 @@ export class HostRepoints {
 
   /** The person's own Vault SSH servers whose keys can sign in (sealed SSH entries of theirs, in this burrow). */
   async #keyServers(job: Job): Promise<KeyServer[]> {
-    const rows = await this.services.db
-      .select({
-        entryId: vaultSshServers.entryId,
-        host: vaultSshServers.host,
-        port: vaultSshServers.port,
-        username: vaultSshServers.username,
-        trustedAt: vaultSshServers.hostKeyTrustedAt,
-        sealed: vaultEntries.sealed,
-        kind: vaultEntries.kind,
-      })
-      .from(vaultSshServers)
-      .innerJoin(vaultEntries, eq(vaultEntries.id, vaultSshServers.entryId))
-      .where(and(eq(vaultSshServers.burrowId, job.burrowId), eq(vaultEntries.ownerId, job.personId)));
-    return rows
-      .filter((r) => r.kind === 'ssh' && !!r.sealed)
-      .map((r) => ({
-        entryId: r.entryId,
-        host: r.host,
-        port: r.port,
-        username: r.username,
-        trusted: r.trustedAt !== null,
-      }));
+    return personSshKeyServers(this.services.db, job.burrowId, job.personId);
   }
 
   async #one(
@@ -334,11 +311,8 @@ export class HostRepoints {
       this.#set(job, server, { state: 'no_key' });
       return;
     }
-    const [entry] = await this.services.db
-      .select({ id: vaultEntries.id, sealed: vaultEntries.sealed })
-      .from(vaultEntries)
-      .where(eq(vaultEntries.id, key.entryId));
-    if (!entry?.sealed) {
+    const entry = await sealedVaultSecret(this.services.db, key.entryId);
+    if (!entry) {
       this.#set(job, server, { state: 'no_key' });
       return;
     }

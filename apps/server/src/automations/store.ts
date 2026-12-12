@@ -19,10 +19,23 @@ import {
   topics,
   validateDefinition,
 } from '@whombat/core';
-import { and, desc, eq, gt, inArray, not, or, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  not,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from 'drizzle-orm';
 import { loadBurrowRow } from '../commit/pipeline';
 import type { TxSession } from '../commit/types';
-import type { Db } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import {
   approvals,
   automationRunSteps,
@@ -722,4 +735,41 @@ export function listensToEvents(definition: SQLWrapper): SQL {
       EVENT_TRIGGER_KINDS.map((k) => sql`${k}`),
       sql`, `,
     )}))`;
+}
+
+/** Of these automation ids, the ones that still exist and are not deleted. */
+export async function liveAutomationIds(db: Db | Tx, ids: readonly string[]): Promise<Set<string>> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return new Set();
+  const rows = await db
+    .select({ id: automations.id })
+    .from(automations)
+    .where(and(inArray(automations.id, unique), isNull(automations.deletedAt)));
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Published, non-deleted automations whose current version has at least one trigger of `kind`, oldest first. */
+export async function publishedAutomationsByTriggerKind(
+  db: Db | Tx,
+  kind: string,
+): Promise<{ name: string; definition: AutomationDefinition }[]> {
+  return db
+    .select({ name: automations.name, definition: automationVersions.definition })
+    .from(automations)
+    .innerJoin(
+      automationVersions,
+      and(
+        eq(automationVersions.automationId, automations.id),
+        eq(automationVersions.n, automations.currentVersion),
+      ),
+    )
+    .where(
+      and(
+        eq(automations.status, 'published'),
+        isNull(automations.deletedAt),
+        sql`exists (select 1 from jsonb_array_elements(${automationVersions.definition} -> 'triggers') as t
+          where t ->> 'kind' = ${kind})`,
+      ),
+    )
+    .orderBy(asc(automations.createdAt));
 }

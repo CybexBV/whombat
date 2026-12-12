@@ -16,9 +16,10 @@ import {
   placeKindOfCatalog,
   placeKindOfServer,
 } from '@whombat/core';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
 import { burrowFound } from '../connections/discover';
-import { applianceState, burrows, catalogConnections } from '../db/schema/index';
+import { connectionsByCatalog } from '../connections/store';
+import { applianceState, burrows } from '../db/schema/index';
 import { loadWhombatName } from '../desk/store';
 import { HOSTS_API, seg } from '../hosts/client';
 import { arr, obj, str } from '../hosts/map';
@@ -304,20 +305,10 @@ async function connectionFacts(
   rows: readonly BackupPlaceRow[],
   client: string,
 ): Promise<ConnectionFacts[]> {
-  const list = await services.db
-    .select({
-      id: catalogConnections.id,
-      catalogId: catalogConnections.catalogId,
-      label: catalogConnections.label,
-      baseUrl: catalogConnections.baseUrl,
-      status: catalogConnections.status,
-      access: catalogConnections.access,
-    })
-    .from(catalogConnections)
-    .where(
-      and(eq(catalogConnections.burrowId, burrowId), inArray(catalogConnections.catalogId, [...NAS_CATALOG])),
-    )
-    .orderBy(asc(catalogConnections.createdAt));
+  const list = await connectionsByCatalog(services.db, {
+    burrowId,
+    catalogIds: [...NAS_CATALOG],
+  });
   return Promise.all(
     list.map(async (c): Promise<ConnectionFacts> => {
       const kind = placeKindOfCatalog(c.catalogId) as BackupPlaceKind;

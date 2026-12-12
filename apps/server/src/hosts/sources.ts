@@ -32,8 +32,9 @@ import {
   UPTIME_ID,
   type WatchItem,
 } from '@whombat/core';
-import { and, eq, isNotNull } from 'drizzle-orm';
-import { catalogConnections, principals } from '../db/schema/index';
+import { eq } from 'drizzle-orm';
+import { hubCheckIdsForCatalog } from '../connections/store';
+import { principals } from '../db/schema/index';
 import {
   readOnce,
   registerNeedsYouSource,
@@ -427,20 +428,10 @@ export async function hostsAddressChange(services: Services, now: Date): Promise
 async function connectionCheckAlerts(ctx: SourceCtx, alerts: readonly HostAlert[]) {
   const isCheck = (a: HostAlert) => a.rule.startsWith('check.') && a.entity?.startsWith('check:') === true;
   if (!alerts.some(isCheck)) return alerts;
-  const ids = await readOnce(
-    ctx,
-    'connection-owned hub checks',
-    async () =>
-      new Set(
-        (
-          await ctx.db
-            .select({ id: catalogConnections.hubCheckId })
-            .from(catalogConnections)
-            .where(and(eq(catalogConnections.catalogId, UPTIME_ID), isNotNull(catalogConnections.hubCheckId)))
-        ).map((row) => row.id),
-      ),
+  const ids = await readOnce(ctx, 'connection-owned hub checks', () =>
+    hubCheckIdsForCatalog(ctx.db, UPTIME_ID),
   );
-  return alerts.filter((a) => !isCheck(a) || !ids.has(a.entity?.slice('check:'.length) ?? null));
+  return alerts.filter((a) => !isCheck(a) || !ids.has(a.entity?.slice('check:'.length) ?? ''));
 }
 
 export async function hostsNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {

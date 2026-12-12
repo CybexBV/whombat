@@ -30,11 +30,10 @@ import {
   PlaceKitRecord,
 } from '@whombat/core/backup';
 import type { BackupRecoveryMaterial } from '@whombat/protocol/session';
-import { and, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { boxFound, burrowFound, scanAsBox, scanBurrow } from '../connections/discover';
 import { foundViewerOf } from '../connections/found-scans';
-import { catalogConnections } from '../db/schema/index';
+import { connectionsByCatalog } from '../connections/store';
 import { thePerson } from '../domain/the-person';
 import type { HostsActor } from '../hosts/client';
 import { hostsFor, WHOMBAT_ACTOR } from '../hosts/service';
@@ -352,11 +351,7 @@ export async function kitCandidateHosts(
     .homeBurrowId()
     .catch(() => null);
   if (burrowId) {
-    const rows = await services.db
-      .select({ baseUrl: catalogConnections.baseUrl })
-      .from(catalogConnections)
-      .where(and(eq(catalogConnections.burrowId, burrowId), eq(catalogConnections.status, 'active')))
-      .catch(() => []);
+    const rows = await connectionsByCatalog(services.db, { burrowId, status: 'active' }).catch(() => []);
     for (const r of rows) {
       try {
         add(new URL(r.baseUrl).hostname);

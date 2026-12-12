@@ -9,9 +9,8 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { type BackupCategoryEstimate, hostsAgentAddress } from '@whombat/core';
-import { eq } from 'drizzle-orm';
-import { serverAsks } from '../../db/schema/index';
 import { agentAddresses } from '../../hosts/address';
+import { listServerAskRows } from '../../hosts/asks-store';
 import { arr, obj, str } from '../../hosts/map';
 import { loadServerNames } from '../../hosts/names-store';
 import { hostsFor } from '../../hosts/service';
@@ -111,7 +110,7 @@ export async function collectServers(scope: CollectScope, out: CategoryOut, all:
     backup: { size: backup.size, sha256: backup.sha256 },
   });
   out.bytes += backup.size;
-  const asks = await scope.db.select().from(serverAsks).where(eq(serverAsks.burrowId, scope.burrow.id));
+  const asks = await listServerAskRows(scope.db, scope.burrow.id);
   for (const row of asks) {
     out.ref(row.changedById);
     await out.record({

@@ -18,11 +18,10 @@ import {
   findMyTimelinePins,
   findMyTimelineTolerance,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
 import { outsideCommandScope } from '../commit/scope';
+import { toolRowByName } from '../connections/store';
 import { ensureTools } from '../connections/sync';
 import type { CatalogConnectionRow } from '../connections/types';
-import { connectionTools } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import type { HostsActor } from './client';
@@ -70,13 +69,7 @@ export async function assistantReadsTimeline(
   row: CatalogConnectionRow,
 ): Promise<boolean> {
   const name = FIND_MY_TIMELINE_TOOL.name;
-  const tierOf = async () => {
-    const [tool] = await services.db
-      .select({ tier: connectionTools.tier })
-      .from(connectionTools)
-      .where(and(eq(connectionTools.connectionId, row.id), eq(connectionTools.name, name)));
-    return tool?.tier ?? null;
-  };
+  const tierOf = async () => (await toolRowByName(services.db, row.id, name))?.tier ?? null;
   let tier = await tierOf();
   if (tier === null && row.status === 'active') {
     await outsideCommandScope(() => ensureTools(services, row)).catch(() => null);

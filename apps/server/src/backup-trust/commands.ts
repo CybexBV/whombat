@@ -14,11 +14,46 @@ import { randomUUID } from 'node:crypto';
 import { RestoreTestOutcome, RestoreTestReason, SetRestoreTestsBody } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { defineCommand } from '../commit/types';
+import { type ApplyContext, defineCommand } from '../commit/types';
+import type { Db, Tx } from '../db/client';
 import { restoreTestServers, restoreTests } from '../db/schema/index';
 import { conflict, forbidden, notFound } from '../lib/errors';
 
 const Id = z.string().min(1).max(200);
+
+/** Whether weekly restore tests are currently switched on for a server. */
+export async function isRestoreTestsEnabled(
+  db: Db | Tx,
+  burrowId: string,
+  serverId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ on: restoreTestServers.on })
+    .from(restoreTestServers)
+    .where(and(eq(restoreTestServers.burrowId, burrowId), eq(restoreTestServers.serverId, serverId)));
+  return !!row?.on;
+}
+
+/** Switches weekly restore tests on for a server inside the caller's commit transaction and emits its signed event. */
+export async function enableServerRestoreTests(
+  ctx: ApplyContext,
+  server: { id: string; name: string },
+): Promise<void> {
+  await ctx.tx
+    .insert(restoreTestServers)
+    .values({ burrowId: ctx.burrow.id, serverId: server.id, on: true, guests: [], changedAt: ctx.now })
+    .onConflictDoUpdate({
+      target: [restoreTestServers.burrowId, restoreTestServers.serverId],
+      set: { on: true, changedAt: ctx.now },
+    });
+  await ctx.emit({
+    type: 'restore_tests.set',
+    kind: 'System',
+    text: `Turned on weekly restore tests for ${server.name}`,
+    where: null,
+    payload: { serverId: server.id, on: true, guests: 0 },
+  });
+}
 
 export const setRestoreTests = defineCommand({
   name: 'restoreTests.set',
