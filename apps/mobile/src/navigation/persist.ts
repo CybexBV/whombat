@@ -151,6 +151,8 @@ const LISTS = new Set([
   'SettingsSecurity',
   'SettingsAgent',
   'SettingsAi',
+  'SettingsFinance',
+  'SettingsSoftware',
   'SettingsMay',
   'SettingsSkills',
   'SettingsPrompts',

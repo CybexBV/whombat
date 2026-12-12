@@ -1,0 +1,2 @@
+- You can turn Finance, Software development and Projects on or off in Settings on your phone.
+- On your phone, choose how often to get email about unread messages and whether Whombat Link sends emails and offline alerts.

@@ -5,6 +5,9 @@ and feedback from the person’s websites.
 
 ## How it works
 
+- On the phone the owner can switch Software development and Projects on or off in Settings → Software development.
+  Open on the web there leads to models, reviewers, council and coding rules.
+
 - GitHub is the person’s own GitHub sign-in. Every repository their account owns comes in by itself; another one
   joins when you name one they may push to. Repositories can also live on this Whombat only. Everything on GitHub
   shows as their account; you stay the commit author.

@@ -99,6 +99,7 @@ books and never pays, files or writes anywhere else.
 ## What it can’t do
 
 - You can’t turn Finance on or off: that switch is the owner’s, in Settings → Finance (“Keep books in Whombat”).
+  The phone has the same switch and disk warning. Open on the web there leads to the business and bank forms.
   Turning it off hides Finance and deletes nothing.
 - You can’t add mail folders, link a bank, run imports, upload documents, change addresses or trade names, set account
   roles or switch on AI reading. Those stay with the owner, in Finance and Settings → Finance. Tell them where in one

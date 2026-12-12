@@ -21,11 +21,21 @@ const chatgpt = { name: 'ChatGPT', tone: 'mut' as const, status: 'Not signed in'
 
 describe('the pages a phone shows', () => {
   it('has every shared page a screen of its own', () => {
-    // Finance is the web's: the phone has only its Inbox item, which opens the web app.
-    // Software development is the web's too.
-    const phone = SETTINGS_PAGE_IDS.filter((id) => id !== 'finance' && id !== 'software');
+    const phone = SETTINGS_PAGE_IDS;
     expect(Object.keys(PAGE_ROUTES).sort()).toEqual([...phone].sort());
     expect(new Set(Object.values(PAGE_ROUTES)).size).toBe(phone.length);
+  });
+
+  it('opens both owner pages even before the features are enabled', () => {
+    const here = { managed: true, news: false, screens: false, owner: true, finance: true };
+    for (const id of ['finance', 'software'] as const) {
+      expect(phonePagesHere(here)).toContain(id);
+      expect(phonePagesHere({ ...here, owner: false })).not.toContain(id);
+      expect(phonePagesHere({ ...here, managed: false })).not.toContain(id);
+      expect(pageOfRoute(PAGE_ROUTES[id])).toBe(id);
+      expect(pageAppPath(id)).toBe(`settings/${id}`);
+    }
+    expect(phonePagesHere({ ...here, finance: false })).not.toContain('finance');
   });
 
   it('leaves Notifications and Shared links out of the demo world, News and Screens where they apply', () => {

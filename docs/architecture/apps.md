@@ -197,7 +197,11 @@ field that matches each page's name, line and terms (older names among them), wh
 page that fixes it), then four headings — You (Profile, Notifications, Look and language, Sign-in and security), the
 assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
 links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
-and devices, News and weather where it answers them, Help and about). Whombat Home is an independent box opened
+and devices, News and weather where it answers them, Help and about). Owners also have Software development under
+the assistant and Finance under This Whombat where supported. On the phone, `settings/OwnerPages.tsx` saves those
+switches and Projects directly and opens the same box’s web settings for the detailed forms. Notifications offers
+the email schedule when the box can send mail. Owners can also change Link’s offline warning and email delivery
+where Link offers them (`settings/NotificationEmail.tsx`). Whombat Home is an independent box opened
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
 Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,

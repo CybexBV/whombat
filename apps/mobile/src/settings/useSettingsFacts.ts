@@ -10,8 +10,9 @@ import { useQuery } from '@tanstack/react-query';
 import type { SettingsPageId } from '@whombat/client';
 import { deskScreenLine, deskSectionShown } from '@whombat/client/desk';
 import { useDesk, useDeskScreens } from '@whombat/client/desk/react';
+import { financeSettingsShown } from '@whombat/client/finance';
 import { updateReady, type WhombatOverview, whombatOverview } from '@whombat/client/managed';
-import { placeNewsShown, useChannels, useSessionProtocol } from '@whombat/client/react';
+import { placeNewsShown, useChannels, useMyRole, useSessionProtocol } from '@whombat/client/react';
 import Constants from 'expo-constants';
 import { useMemo } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -119,13 +120,16 @@ function useScreensLine(): string | null {
 export function useSettingsPagesHere(): SettingsPageId[] {
   const { mode, slug } = useBurrowBase();
   const protocol = useSessionProtocol();
+  const role = useMyRole(mode === 'managed' ? slug : null);
+  const owner = role.known && role.role === 'owner';
+  const finance = financeSettingsShown({ protocol, owner });
   const news = placeNewsShown(protocol);
   const screens = useScreensLine() !== null;
   // People where the Whombat takes members: it answers its channels (members-channels.md).
   const people = useChannels(mode === 'managed' ? slug : null).data !== undefined;
   return useMemo(
-    () => phonePagesHere({ managed: mode === 'managed', news, screens, people }),
-    [mode, news, screens, people],
+    () => phonePagesHere({ managed: mode === 'managed', news, screens, people, owner, finance }),
+    [mode, news, screens, people, owner, finance],
   );
 }
 
