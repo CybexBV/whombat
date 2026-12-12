@@ -1,4 +1,5 @@
 - In Whombat Home’s Settings, turn on Updates without Link to get signed updates while keeping remote access off.
+- Home Settings opens on phones that had trouble showing the list of devices shared with voice assistants.
 - Older apps leave newer Home devices and their favourites alone.
 - Save a Home recovery kit in Settings → Backups. Restore a backup with the file and your passkey, or keep using your written code. Home keeps control paused until you resume it.
 - See your home’s nightly backup and any update that went back in Manage your boxes. A late backup opens Home Settings from All Whombats’ Inbox.

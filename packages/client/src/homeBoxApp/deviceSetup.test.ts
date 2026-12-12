@@ -118,6 +118,26 @@ describe('voice assistants', () => {
     expect(deviceVoiceOn({ kind: 'sensor', voice: true })).toBe(true);
   });
 
+  it('keeps Home Settings readable on phones without Intl.ListFormat', () => {
+    const real = Intl.ListFormat;
+    try {
+      (Intl as { ListFormat?: unknown }).ListFormat = undefined;
+      const state: Parameters<typeof voiceSummary>[0] = {
+        controllers: 0,
+        exposedDevices: 2,
+        exposedKinds: ['light', 'blind'],
+      };
+      for (const [locale, conjunction] of [
+        ['en', ' and '],
+        ['nl', ' en '],
+      ] as const) {
+        expect(voiceSummary(state, locale).shared).toContain(conjunction);
+      }
+    } finally {
+      (Intl as { ListFormat?: unknown }).ListFormat = real;
+    }
+  });
+
   it('knows when pairing is open and sums up what is shared', () => {
     const now = Date.parse('2026-12-12T14:32:00+01:00');
     const pairing = { manualCode: '3497-011-2332', qrPayload: QR, until: '2026-12-12T14:47:00+01:00' };
