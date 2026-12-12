@@ -21,6 +21,7 @@
     "./readiness": "./src/readiness.ts",
     "./profile": "./src/profile.ts",
     "./routes": "./src/routes/index.ts",
+    "./chatgpt-auth": "./src/routes/chatgpt/auth.ts",
     "./compress": "./src/compress/index.ts",
     "./browser": "./src/browser/index.ts",
     "./attachments": "./src/attachments/index.ts"
