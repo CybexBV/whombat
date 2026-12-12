@@ -7084,6 +7084,7 @@ as its own user (uids 950, 951) with a device allow-list, no capabilities and it
 
 ## NX-539 The guests are two machines on the local network; the host has no address (2026-12-12; NX-536)
 
+Both guests take the same lock while selecting and remembering the wired card at first start.
 Each guest gets a macvtap in bridge mode on the wired card. The host gives it the guest's saved MAC address from
 `combined-state` as it creates the interface. The guest uses that address to get a lease from the router.
 The host takes no address on the wired card or either guest interface. New interfaces have IPv6 disabled on the
@@ -7123,6 +7124,7 @@ disk with the Whombat installer's own check (not the installer stick, not in use
 - **The host again** (`--keep-guests`) writes the host's two partitions only: the guests' volumes, identities and data
   stay. This is how the host updates: it has no update service of its own, so it never needs a signing root of its
   own.
+- The target disk cannot supply either installer, including an image read directly from the disk or a partition.
 - **One product again** (`--keep-guests --reset-guest <guest>`) checks the host state before any erase, then clears
   the selected guest's entire volume. A fresh install clears both guest volumes. This prevents old file contents
   from appearing in a new guest even if the partition boundaries change.

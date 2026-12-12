@@ -139,6 +139,10 @@ writeShellApplication {
       st=$(c .stateDir)
       want=$(c '.network.interface // empty')
       if [ -n "$want" ]; then echo "$want"; return; fi
+      # Both guests can start together. Keep the choice and its write together
+      # under one lock, released when the command substitution returns.
+      exec 8<"$st"
+      flock -x 8
       facts=$(appliance-platform-hardware facts)
       if [ -s "$st/network-card" ]; then
         chosen=$(jq -r --arg mac "$(cat "$st/network-card")" '[.nics[] | select(.wired and .mac == $mac)][0].name // empty' <<<"$facts")

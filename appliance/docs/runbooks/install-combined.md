@@ -56,7 +56,10 @@ and erase it with that product's own installer, or choose another disk.
    ```
 
    Add `--home-iso auto` when Whombat Home's installer is on the second stick, or `--home-iso FILE` for an ISO file.
-   The same option applies when reinstalling the host or resetting a guest. Use a Home installer with guest setup
+   Keep both installer images on different media from the target disk. To erase an existing combined installation
+   and **lose both guests and all their data**, the installer also requires `--erase-guests`. To keep the guests,
+   follow section 3 instead.
+   Supply the Home image with `--home-iso` when reinstalling the host or resetting a guest too. Use an installer with guest setup
    and confirmation of completion. `--home-size 128G` gives Whombat Home more room (64 GiB by default).
    Clearing the guest volumes can take hours if the drive has to write every byte.
 4. Remove the sticks and restart. The host starts both installers by itself. Each installs its product and switches
@@ -95,7 +98,8 @@ and erase it with that product's own installer, or choose another disk.
   don't work here, and its screen is drawn without the graphics chip.
 - **No Wi-Fi.** The machine needs a network cable.
 - **Plaintext disks,** as a self-installed Whombat alone: whoever has the disk has both products' data.
-- **USB radios by kind,** not by port: two of the same kind both go to Whombat Home.
+- **USB radios by kind.** Home has one slot per supported vendor and product ID. Use different models if you need
+  two radios at the same time.
 - **The host updates only by installing it again** (above).
 
 ## 5. Building the installer

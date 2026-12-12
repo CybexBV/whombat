@@ -225,6 +225,13 @@ in
           refused(f"--disk {TARGET} --yes-erase-disk --home-iso {WHOMBAT_ISO}", "not home's installer")
           refused(f"--disk {TARGET} --yes-erase-disk --whombat-iso {HOME_ISO} --home-iso {HOME_ISO}", "not whombat's installer")
           refused(f"--disk {SMALL} --yes-erase-disk --home-iso {HOME_ISO}", "too-small")
+          refused(f"--disk {TARGET} --keep-guests --erase-guests --home-iso {HOME_ISO}", "requires --yes-erase-disk")
+          installer.succeed(f"dd if={HOME_ISO} of={SMALL} bs=4M conv=fsync && udevadm trigger --action=change {SMALL} && udevadm settle")
+          for image in [SMALL, "auto"]:
+              refused(f"--disk {SMALL} --yes-erase-disk --home-iso {image}", "holds the home installer")
+          installer.succeed(f"cmp -n $(stat -Lc %s {HOME_ISO}) {SMALL} {HOME_ISO}")
+          installer.succeed(f"wipefs -a {SMALL} && printf 'label: gpt\\nsize=1G\\n' | sfdisk -q {SMALL} && udevadm settle")
+          refused(f"--disk {SMALL} --yes-erase-disk --whombat-iso {SMALL}-part1 --home-iso {HOME_ISO}", "holds the whombat installer")
           refused(f"--disk {TARGET} --keep-guests --reset-guest garden --home-iso {HOME_ISO}", "no guest named garden")
           # A disk holding a standalone Whombat keeps it, also right after another tool wrote its table, before the
           # kernel and udev have caught up: the installer reads the disk itself.

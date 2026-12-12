@@ -75,7 +75,7 @@ let
       usage() {
         sed -n 's/^#U //p' <<'EOF'
       #U whombat-combined-install --check
-      #U whombat-combined-install --disk /dev/<disk> --yes-erase-disk [--home-iso FILE|auto] [--whombat-iso FILE] [--home-size 64G]
+      #U whombat-combined-install --disk /dev/<disk> --yes-erase-disk [--erase-guests] [--home-iso FILE|auto] [--whombat-iso FILE] [--home-size 64G]
       #U whombat-combined-install --disk /dev/<disk> --keep-guests [--reset-guest whombat|home]... [--home-iso FILE|auto] [--whombat-iso FILE]
       EOF
       }
@@ -123,6 +123,7 @@ let
       [ -n "$disk" ] || { usage >&2; exit 2; }
       [ -b "$disk" ] || { echo "--disk must be a block device" >&2; exit 2; }
       if [ "$yes" = 1 ] && [ "$keep" = 1 ]; then echo "--yes-erase-disk and --keep-guests: choose one" >&2; exit 2; fi
+      if [ "$erase_guests" = 1 ] && [ "$yes" != 1 ]; then echo "--erase-guests requires --yes-erase-disk" >&2; exit 2; fi
       if [ "$yes" = 0 ] && [ "$keep" = 0 ]; then
         echo "refusing without --yes-erase-disk (a fresh install) or --keep-guests (the host again, the guests kept)" >&2
         exit 2
@@ -136,16 +137,22 @@ let
 
       # Each guest's installer: an ISO 9660 image with that product's label that boots with UEFI. The host never
       # opens or changes it; the product's own installer and updater verify what they install against their own keys.
-      home_source=""
       if [ "$home_iso" = auto ]; then
-        home_source=$(lsblk -nrpo PATH,LABEL | awk '$2 == "WHOMBAT-HOME-INSTALL" { print $1; exit }')
-        [ -n "$home_source" ] || { echo "--home-iso auto: no Whombat Home installer stick found (label WHOMBAT-HOME-INSTALL)" >&2; exit 2; }
-        home_iso=$home_source
+        home_iso=$(lsblk -nrpo PATH,LABEL | awk '$2 == "WHOMBAT-HOME-INSTALL" && !found { print $1; found=1 }')
+        [ -n "$home_iso" ] || { echo "--home-iso auto: no Whombat Home installer stick found (label WHOMBAT-HOME-INSTALL)" >&2; exit 2; }
       fi
       check_iso() {
-        local name=$1 iso=$2 labels=$3 label type
+        local name=$1 iso=$2 labels=$3 label type backing
         [ -n "$iso" ] || { echo "no installer for $name: give it with --$name-iso" >&2; return 1; }
         [ -e "$iso" ] || { echo "$iso: not found" >&2; return 1; }
+        # A raw installer can occupy the whole target or one of its partitions.
+        if [ -b "$iso" ]; then
+          backing=$(lsblk -snrpo PATH "$iso") && [ -n "$backing" ] ||
+            { echo "can't identify the disk holding $iso" >&2; return 1; }
+          if grep -qxF -- "$disk" <<<"$backing"; then
+            echo "$disk holds the $name installer" >&2; return 1
+          fi
+        fi
         type=$(blkid -p -o value -s TYPE "$iso" 2>/dev/null || true)
         label=$(blkid -p -o value -s LABEL "$iso" 2>/dev/null || true)
         [ "$type" = iso9660 ] || { echo "$iso isn't an ISO image" >&2; return 1; }
@@ -184,9 +191,6 @@ let
 
       # The disk: a whole internal disk that isn't the installer, a stick or in use, and big enough for both.
       whombat-installer-ui --check-disk "$disk" --medium-label ${lib.escapeShellArg cfg.mediumLabel} --minimum-disk-bytes "$required"
-      if [ -n "$home_source" ] && [ "$(lsblk -nrpo PKNAME "$home_source" | head -n1)" = "$disk" ]; then
-        echo "$disk holds Whombat Home's installer" >&2; exit 2
-      fi
       # What the disk holds, read from the disk itself: udev's view (lsblk) can still miss a table written a moment ago,
       # and a disk that looked blank would be erased.
       udevadm settle || true
@@ -220,7 +224,7 @@ let
         local dev=$1 size
         size=$(blockdev --getsize64 "$dev")
         echo "== clearing $dev ($size bytes)"
-        blkdiscard --zeroout "$dev" ||
+        blkdiscard --zeroout "$dev" </dev/null ||
           dd if=/dev/zero of="$dev" bs=4M iflag=count_bytes count="$size" conv=fsync status=progress
       }
 
