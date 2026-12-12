@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { useWebI18n } from '../../i18n/provider';
 import { WhombatMark } from '../unified/WhombatMark';
 import { useHomeBoxEntries, useHomeHub } from './context';
+import { homeNotificationCounts } from './homeNotify';
 import type { HomeBoxHub } from './hub';
 
 /** The rows the name's menu and All Whombats show, for the person's homes now. */
@@ -76,4 +77,50 @@ export function useHomeSeen(hub: HomeBoxHub | null): (box: string) => HomeSeen |
       return { phase: st.phase, route: st.phase === 'open' ? (st.reach?.route ?? null) : null };
     };
   }, [hub, tick]);
+}
+
+const NONE: Readonly<Record<string, number>> = {};
+
+/**
+ * What waits on each home in this browser (docs/decisions/multi-box.md): the notifications it sent that still show,
+ * counted on the home's row and in the name button as the phone counts its shade. Read again when the menu opens
+ * (`look`), when the page comes back to the front and when the service worker shows something new; never on a timer.
+ */
+export function useHomeWaiting(hub: HomeBoxHub | null): {
+  waiting: (box: string) => number;
+  look: () => void;
+} {
+  const [counts, setCounts] = useState<Readonly<Record<string, number>>>(NONE);
+  const look = useCallback(() => {
+    void homeNotificationCounts().then(
+      (next) =>
+        setCounts((now) => {
+          const keys = Object.keys(next);
+          const same = keys.length === Object.keys(now).length && keys.every((k) => now[k] === next[k]);
+          return same ? now : next;
+        }),
+      () => {},
+    );
+  }, []);
+  useEffect(() => {
+    if (!hub || typeof window === 'undefined') return;
+    look();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') look();
+    };
+    const onShown = (event: MessageEvent) => {
+      if ((event.data as { type?: unknown } | null)?.type === 'shown') look();
+    };
+    const worker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', onVisible);
+    worker?.addEventListener('message', onShown);
+    return () => {
+      window.removeEventListener('focus', look);
+      document.removeEventListener('visibilitychange', onVisible);
+      worker?.removeEventListener('message', onShown);
+    };
+  }, [hub, look]);
+  const waiting = useCallback((box: string) => counts[box] ?? 0, [counts]);
+  return { waiting, look };
 }

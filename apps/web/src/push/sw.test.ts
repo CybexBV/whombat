@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { pushText } from '@whombat/client/managed';
+import { homePushText, pushText } from '@whombat/client/managed';
 import { describe, expect, it, vi } from 'vitest';
 
 /** `public/sw.js` in a fake worker scope: what it shows and closes for a push (AP-808). */
 function worker(url = '/sw.js') {
   const listeners = new Map<string, (event: unknown) => void>();
   const shown: Array<{ title: string; options: Record<string, unknown> }> = [];
+  const pages: Array<{ url: string; postMessage: ReturnType<typeof vi.fn> }> = [];
   const open = [{ tag: 't:thread', close: vi.fn() }];
   const self = {
     addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
@@ -18,7 +19,7 @@ function worker(url = '/sw.js') {
       getNotifications: async ({ tag }: { tag: string }) => open.filter((n) => n.tag === tag),
     },
     location: { origin: 'https://app.example', href: `https://app.example${url}` },
-    clients: { matchAll: async () => [], openWindow: async () => null },
+    clients: { matchAll: async () => pages, openWindow: async () => null },
   };
   const source = readFileSync(resolve(import.meta.dirname, '../../public/sw.js'), 'utf8');
   runInNewContext(source, { self, Object, URL, encodeURIComponent });
@@ -42,7 +43,7 @@ function worker(url = '/sw.js') {
     });
     await done;
   };
-  return { push, message, shown, open, source };
+  return { push, message, shown, open, source, pages };
 }
 
 describe('the web push worker', () => {
@@ -52,6 +53,8 @@ describe('the web push worker', () => {
     for (const [name, words] of [
       ['GENERIC_TEXT', pushText()],
       ['GENERIC_TEXT_NL', pushText('nl-NL')],
+      ['HOME_TEXT', homePushText()],
+      ['HOME_TEXT_NL', homePushText('nl-NL')],
     ] as const) {
       const start = source.indexOf(`const ${name} `);
       const block = source.slice(start, source.indexOf('};', start) + 2);
@@ -273,5 +276,57 @@ describe('a push without a preview', () => {
     await w.message({ type: 'whombats', names: { [books]: 'Books' } });
     await w.push({ title: 'Penny', body: 'Hi', kind: 'message', ref: 'r30', from: books });
     expect(w.shown[0]?.options.icon).toBe('/icon-192.png');
+  });
+});
+
+describe('a home’s push without a preview', () => {
+  const linden = 'ABCDEFGHIJKLMNOPQRSTUV';
+  const office = 'BCDEFGHIJKLMNOPQRSTUVW';
+  const boxProblem = { kind: 'backup', ref: 'r40', from: linden, preview: false };
+
+  it('says a home’s words with the house, never “your Whombat”, with one box too', async () => {
+    const w = worker();
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.push(boxProblem);
+    await w.push({ ...boxProblem, kind: 'mention', ref: 'r41' });
+    // A Whombat's push without a preview keeps its own words.
+    await w.push({ ...boxProblem, from: office, ref: 'r42' });
+    expect(w.shown.map((s) => [s.title, s.options.body, s.options.icon])).toEqual([
+      ['Whombat Home', homePushText().backup, '/home-192.png'],
+      ['Whombat Home', homePushText().generic, '/home-192.png'],
+      ['Whombat', pushText().backup, '/icon-192.png'],
+    ]);
+    // The tap still opens the home by the code it came with.
+    expect(w.shown[0]?.options.data).toEqual({ path: `/?push=backup&ref=r40&from=${linden}` });
+  });
+
+  it('tells the open pages something new shows, so they count what waits on each box again', async () => {
+    const w = worker();
+    const page = { url: 'https://app.example/', postMessage: vi.fn() };
+    w.pages.push(page);
+    await w.push(boxProblem);
+    expect(page.postMessage).toHaveBeenCalledWith({ type: 'shown' });
+  });
+
+  it('names the home when the person has more than one box, in Dutch too', async () => {
+    const w = worker('/sw.js?lang=nl');
+    await w.message({ type: 'homes', homes: [linden] });
+    await w.message({ type: 'whombats', names: { [linden]: 'Linden Lane', [office]: 'Office' } });
+    await w.push({ ...boxProblem, kind: 'update' });
+    expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([
+      ['Linden Lane', homePushText('nl-NL').update],
+    ]);
+  });
+
+  it('keeps a home’s preview as it came, and forgets the homes when the page sends none', async () => {
+    const w = worker();
+    await w.message({ type: 'homes', homes: [linden, 'not a code', 7] });
+    await w.push({ title: 'Front door', body: 'Opened at 22:10', kind: 'run', ref: 'r43', from: linden });
+    await w.message({ type: 'homes', homes: [] });
+    await w.push({ ...boxProblem, ref: 'r44' });
+    expect(w.shown.map((s) => [s.title, s.options.body])).toEqual([
+      ['Front door', 'Opened at 22:10'],
+      ['Whombat', pushText().backup],
+    ]);
   });
 });

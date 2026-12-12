@@ -892,6 +892,13 @@ export const CLIENT_EN = {
   'push.backup': 'Your Whombat’s backups need a look',
   'push.security': 'A security change on your Whombat',
   'push.generic': 'Whombat needs you',
+  // A home's push without a preview (its own backups, updates and box problems come without one)
+  'push.home.title': 'Whombat Home',
+  'push.home.run': 'An automation at home sent a message',
+  'push.home.update': 'An update of your home needs a look',
+  'push.home.backup': 'Your home’s backups need a look',
+  'push.home.security': 'Your home needs a look',
+  'push.home.generic': 'Something at home needs a look',
 
   // Claim steps & Connect AI
   'claim.stepKicker': 'CLAIM · STEP {step} OF {total}',
@@ -2036,6 +2043,13 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'push.backup': 'De back-ups van je Whombat vragen aandacht',
   'push.security': 'Een beveiligingswijziging op je Whombat',
   'push.generic': 'Whombat heeft je nodig',
+  // A home's push without a preview (its own backups, updates and box problems come without one)
+  'push.home.title': 'Whombat Home',
+  'push.home.run': 'Een automatisering thuis stuurde een bericht',
+  'push.home.update': 'Een update van je huis vraagt aandacht',
+  'push.home.backup': 'De back-ups van je huis vragen aandacht',
+  'push.home.security': 'Je huis vraagt aandacht',
+  'push.home.generic': 'Er vraagt iets thuis aandacht',
 
   // Claim steps & Connect AI
   'claim.stepKicker': 'KOPPELEN · STAP {step} VAN {total}',

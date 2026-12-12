@@ -161,6 +161,27 @@ export function pushText(locale?: string | null): Record<PushKind, string> {
   };
 }
 
+/** The kinds a home sends (docs/decisions/home.md): an automation's message, its own update, backups or a box problem. */
+export type HomePushKind = 'run' | 'update' | 'backup' | 'security' | 'generic';
+
+/**
+ * What a home's notification says when it has no preview, one line per kind, and its title: a home sends its own
+ * backups, updates and box problems without one, and a home is never “your Whombat” (docs/decisions/multi-box.md). A
+ * Whombat's kinds a home never sends read as its `generic`. The same words as the web's `sw.js` and Android's
+ * `LiveNotifications.HOME_GENERIC_TEXT` (both checked by tests).
+ */
+export function homePushText(locale?: string | null): Record<HomePushKind, string> & { title: string } {
+  const tr = clientTranslator(locale);
+  return {
+    title: tr.t('push.home.title'),
+    run: tr.t('push.home.run'),
+    update: tr.t('push.home.update'),
+    backup: tr.t('push.home.backup'),
+    security: tr.t('push.home.security'),
+    generic: tr.t('push.home.generic'),
+  };
+}
+
 /**
  * What a tapped push opens (CT-49): the appliance maps the push's opaque ref back to the item (`push.resolve`), if
  * this person may still see it.

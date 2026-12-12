@@ -8,14 +8,22 @@ import type { PersonalHomeSignIn } from '@whombat/client/managed';
 import type { Identity } from '@whombat/secure-channel';
 import { currentLocale } from '../../i18n/provider';
 import { browserLabel } from '../../managed/keys';
+import { syncHomePushCodes } from './homeNotify';
 import { createHomeBoxHub, type HomeBoxHub, type HomeBoxHubOptions } from './hub';
 import { webHomeIdentity, webOwnHomeBoxes } from './stores';
+
+let homesTold = false;
 
 /** What every web app's hub shares: this browser's key and list, its name, the app's version and language. */
 export function webHubBasics(): Pick<
   HomeBoxHubOptions,
   'identity' | 'own' | 'appVersion' | 'deviceName' | 'lang'
 > {
+  // Once per page, the service worker hears which pushes are homes' (a worker from before had no such list).
+  if (!homesTold) {
+    homesTold = true;
+    syncHomePushCodes();
+  }
   return {
     identity: webHomeIdentity(),
     own: webOwnHomeBoxes(),

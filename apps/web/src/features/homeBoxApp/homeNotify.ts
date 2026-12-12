@@ -15,6 +15,7 @@ import {
   registerHomeNotify,
   unregisterHomeNotify,
 } from '@whombat/client/home-box-app';
+import { pushFromCode } from '@whombat/client/managed';
 import { readPushTap } from '../../managed/webPush';
 import {
   getExistingSubscription,
@@ -73,6 +74,27 @@ function writeHomePush(box: string, value: SavedHomePush | null, storage: Storag
   } catch {
     // Not remembered: the switch shows off and the person turns it on again.
   }
+  syncHomePushCodes(storage);
+}
+
+/** This browser's code for each Home box it takes messages from: what that box's pushes carry as `from`. */
+export function homePushCodes(storage: Storage | null = local()): string[] {
+  const codes: string[] = [];
+  for (const saved of Object.values(readHomePushes(storage)))
+    if (saved.device) codes.push(pushFromCode(saved.endpoint, saved.device));
+  return codes;
+}
+
+/**
+ * Tells the service worker which codes are homes', so a home's push without a preview (its own backups, updates and
+ * box problems) reads as a home's, not a Whombat's: whenever what this browser keeps changes, and once per page.
+ */
+export function syncHomePushCodes(storage: Storage | null = local()): void {
+  try {
+    navigator.serviceWorker?.controller?.postMessage({ type: 'homes', homes: homePushCodes(storage) });
+  } catch {
+    // No worker in charge yet: the next change, or the next page, tells it.
+  }
 }
 
 /** The Home box a tapped message came from (`/?push=<kind>&ref=…&from=…`), with its kind; null for any other page. */
@@ -88,6 +110,44 @@ export function homePushTapOf(
       return { box, kind: tap.kind };
   }
   return null;
+}
+
+/** The code a shown notification's address carries (`/?push=…&from=…`), or null. */
+function fromOfPath(path: unknown): string | null {
+  if (typeof path !== 'string') return null;
+  const query = path.indexOf('?');
+  const from = query < 0 ? null : new URLSearchParams(path.slice(query + 1)).get('from');
+  return from && /^[A-Za-z0-9_-]{16,43}$/.test(from) ? from : null;
+}
+
+/** The notifications this browser can still see, as the service worker shows them. */
+type ShownNotification = Pick<Notification, 'data'>;
+
+/**
+ * What waits on each home this browser takes messages from, by the home's key: the notifications it sent that this
+ * browser still shows (not tapped or put away), as the phone counts a home's in its shade (docs/decisions/multi-box.md).
+ * Empty without homes, a worker or what it shows.
+ */
+export async function homeNotificationCounts(
+  storage: Storage | null = local(),
+  shown: () => Promise<readonly ShownNotification[]> = shownNotifications,
+): Promise<Record<string, number>> {
+  const byCode = new Map<string, string>();
+  for (const [box, saved] of Object.entries(readHomePushes(storage)))
+    if (saved.device) byCode.set(pushFromCode(saved.endpoint, saved.device), box);
+  if (byCode.size === 0) return {};
+  const counts: Record<string, number> = {};
+  for (const n of await shown().catch(() => [])) {
+    const from = fromOfPath((n.data as { path?: unknown } | null | undefined)?.path);
+    const box = from ? byCode.get(from) : undefined;
+    if (box) counts[box] = (counts[box] ?? 0) + 1;
+  }
+  return counts;
+}
+
+async function shownNotifications(): Promise<readonly ShownNotification[]> {
+  const registration = await navigator.serviceWorker?.getRegistration();
+  return (await registration?.getNotifications()) ?? [];
 }
 
 /** A tapped message waiting for its Home box's pages to open it. */
@@ -190,6 +250,7 @@ export async function forgetHomeWebPushes(storage: Storage | null = local()): Pr
   } catch {
     // nothing kept
   }
+  syncHomePushCodes(storage);
   const sub = await getExistingSubscription().catch(() => null);
   await sub?.unsubscribe().catch(() => false);
 }
