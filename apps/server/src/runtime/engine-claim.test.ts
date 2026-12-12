@@ -1,7 +1,13 @@
 /**
  * Unit tests for the Digger pilot claim rule, boundary checks, runner engine selection and unrunnable logic.
  */
-import type { AgentProvider, DispatchMode, DispatchTrigger } from '@whombat/core';
+import type {
+  AgentProvider,
+  DispatchMode,
+  DispatchTrigger,
+  ProviderState,
+  RunnerStatus,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   DIGGER_PARITY_MODES,
@@ -12,7 +18,10 @@ import {
   type DiggerEligibilityInput,
   decideClaimEngine,
   diggerEligible,
+  gatewayOnlySql,
+  ownSignInProviders,
   runnerEnginesOf,
+  runnersForRoute,
   unrunnableEngineCause,
 } from './engine-claim';
 
@@ -215,5 +224,49 @@ describe('diggerEligible allowlists', () => {
     );
     expect(diggerEligible(baseEligible({ mode: 'unknown_future_mode' as DispatchMode }))).toBe(false);
     expect(diggerEligible(baseEligible({ provider: 'unknown_provider' as AgentProvider }))).toBe(false);
+  });
+});
+
+describe('ownSignInProviders', () => {
+  /** A runner's heartbeat whose ChatGPT check says `chatgpt` (Hermes missing, as on a Whombat with Digger alone). */
+  const withoutHermes = (chatgpt: ProviderState): RunnerStatus => ({
+    hermes: { ready: false, version: null, problem: 'missing', detail: null },
+    digger: { ready: true, problem: null, detail: null },
+    providers: [
+      { provider: 'codex', state: chatgpt, version: chatgpt === 'ready' ? 'Digger' : null, detail: null },
+    ],
+    checkedAt: '2026-12-12T08:00:00.000Z',
+  });
+  const providers: AgentProvider[] = ['codex', 'local'];
+
+  it('runs a personal ChatGPT sign-in on Hermes, or on Digger alone when its runner says ChatGPT is ready', () => {
+    expect(ownSignInProviders({ providers, engines: ['hermes'] })).toEqual(['codex', 'local']);
+    expect(ownSignInProviders({ providers, engines: ['digger'], status: withoutHermes('ready') })).toEqual([
+      'codex',
+      'local',
+    ]);
+    // An older runner without Hermes says ChatGPT is missing, or hasn't reported yet: only the gateway's turns.
+    expect(ownSignInProviders({ providers, engines: ['digger'], status: withoutHermes('missing') })).toEqual([
+      'local',
+    ]);
+    expect(ownSignInProviders({ providers, engines: ['digger'] })).toEqual(['local']);
+  });
+
+  it('keeps the gateway’s turns for such a runner, and finds a runner for a personal ChatGPT turn', () => {
+    const older = { providers, engines: ['digger' as const], status: withoutHermes('missing') };
+    const ready = { ...older, status: withoutHermes('ready') };
+    expect(gatewayOnlySql(providers, ownSignInProviders(older))).toHaveLength(1);
+    expect(gatewayOnlySql(providers, ownSignInProviders(ready))).toHaveLength(0);
+    const cause = (runner: typeof older, gateway: boolean) =>
+      unrunnableEngineCause({
+        runners: runnersForRoute([runner], 'codex', { claude: false, codex: gateway }),
+        provider: 'codex',
+        eligible: true,
+        hermesProblem: runner.status.hermes,
+        clientInstalling: false,
+      });
+    expect(cause(ready, false)).toBeNull();
+    expect(cause(older, true)).toBeNull();
+    expect(cause(older, false)).not.toBeNull();
   });
 });

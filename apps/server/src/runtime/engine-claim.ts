@@ -155,14 +155,17 @@ export function unrunnableEngineCause(input: {
 }
 
 // A switch anywhere on a box can make the runner advertise a gateway-only provider.
-// A personal ChatGPT login needs Hermes. A personal Claude login needs Claude Code.
+// A personal ChatGPT login needs Hermes, or a Digger whose runner says its own ChatGPT steps are ready (an older
+// runner without Hermes says ChatGPT is missing). A personal Claude login needs Claude Code.
 // Older runners without CLI status still make their own decision.
 export function ownSignInProviders(runner: RunnerCapability): readonly AgentProvider[] {
   const { status, providers, engines } = runner;
   const claude = status?.providers.find((p) => p.provider === 'claude');
+  const chatgpt = status?.providers.find((p) => p.provider === 'codex');
   const scripted = status?.hermes.ready && isScriptedHermes(status.hermes.version);
   return providers.filter((p) => {
-    if (p === 'codex') return engines.includes('hermes');
+    if (p === 'codex')
+      return engines.includes('hermes') || (engines.includes('digger') && chatgpt?.state === 'ready');
     if (p === 'claude' && claude && !scripted)
       return claude.state === 'ready' || claude.state === 'logged_out';
     return true;
@@ -184,8 +187,23 @@ export function diggerCandidateSql() {
     inArray(dispatches.mode, [...DIGGER_PARITY_MODES]),
     inArray(dispatches.trigger, [...DIGGER_PARITY_TRIGGERS]),
     inArray(turnProviderSql, [...DIGGER_PARITY_PROVIDERS]),
-    sql`(${turnProviderSql} <> 'codex' OR ${burrows.aiGateway}->>'codex' = 'true')`,
   );
+}
+
+/**
+ * SQL filters for the providers a runner advertises only for the AI gateway (`own`: what it runs on a person's
+ * sign-in), so their other turns stay queued for a runner that can take them instead of filling its claim window.
+ */
+export function gatewayOnlySql(providers: readonly AgentProvider[], own: readonly AgentProvider[]) {
+  const onlyGateway = (p: AgentProvider) => providers.includes(p) && !own.includes(p);
+  return [
+    ...(onlyGateway('claude')
+      ? [sql`(${turnProviderSql} <> 'claude' OR ${burrows.aiGateway}->>'claude' = 'true')`]
+      : []),
+    ...(onlyGateway('codex')
+      ? [sql`(${turnProviderSql} <> 'codex' OR ${burrows.aiGateway}->>'codex' = 'true')`]
+      : []),
+  ];
 }
 
 export type ClaimRouteOutcome =

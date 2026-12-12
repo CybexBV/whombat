@@ -13,6 +13,7 @@ import {
   decideClaimEngine,
   diggerCandidateSql,
   diggerEligible,
+  gatewayOnlySql,
   ownSignInProviders,
   type RunnerCapability,
   runnersForRoute,
@@ -54,9 +55,7 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
       or(isNull(dispatches.notBefore), lte(dispatches.notBefore, now)),
       inArray(turnProviderSql, [...providers]),
       ...(claimingEngines.includes('hermes') ? [] : [diggerCandidateSql()]),
-      ...(providers.includes('claude') && !ownProviders.includes('claude')
-        ? [sql`(${turnProviderSql} <> 'claude' OR ${burrows.aiGateway}->>'claude' = 'true')`]
-        : []),
+      ...gatewayOnlySql(providers, ownProviders),
       sql`not exists (select 1 from ${dispatches} as inflight
             where inflight.agent_id = ${dispatches.agentId}
               and inflight.conversation_id = ${dispatches.conversationId}
