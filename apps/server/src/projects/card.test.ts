@@ -144,6 +144,49 @@ describe('a project’s live card', () => {
     for (const c of quiet) expect(c).toMatchObject({ live: false, activity: null, activityAt: null });
   });
 
+  it('carries the worker’s tasks and helpers while it works, the checks while the step waits for them, and the next step', () => {
+    const running = project().milestones[1] as ProjectMilestone;
+    const at = (more: Partial<ProjectMilestone>) =>
+      project({ milestones: [ms('a', { state: 'in_beta' }), ms('b', { ...running, ...more }), ms('c')] });
+    const now = {
+      tasks: [{ text: 'Check an empty room', state: 'now' as const }],
+      helpers: [
+        { title: 'Check the Dutch words', kind: 'subagent' as const, state: 'working' as const, since: null },
+      ],
+      checks: [{ name: 'unit', state: 'running' as const }],
+    };
+    const reviewer = launch({ kind: 'review', threadId: 'thr_review' });
+    const reviewing = projectWorkOf(project(), STEPS, reviewer, null, null, now);
+    expect(() => ProjectWork.parse(reviewing)).not.toThrow();
+    expect(reviewing).toMatchObject({
+      live: true,
+      tasks: now.tasks,
+      helpers: now.helpers,
+      checks: [],
+      next: { n: 3, title: 'Polish' },
+      planId: 'pln_1',
+    });
+    expect(reviewing?.phase).toBeTruthy();
+    // The review passed and GitHub's checks run: the worker's list is old news.
+    const passed = { ...running.handoffs, frontendCommit: 'abc1234', frontendReviewed: 'abc1234' };
+    expect(projectWorkOf(at({ handoffs: passed }), STEPS, launch({}), null, null, now)).toMatchObject({
+      phase: 'checks',
+      live: false,
+      tasks: [],
+      helpers: [],
+      checks: now.checks,
+    });
+    // A paused project has no phase.
+    expect(
+      projectWorkOf(
+        project({ state: 'paused', pausedWhy: 'person', pausedFrom: 'running' }),
+        STEPS,
+        null,
+        null,
+      ),
+    ).toMatchObject({ phase: null, tasks: [] });
+  });
+
   it('names the check the step waits for while the checks run, without the live dot', () => {
     const passed = {
       frontendCommit: 'abc1234',

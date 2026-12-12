@@ -403,6 +403,10 @@ describe('what a member’s devices are sent of an approval card', () => {
         program: null,
         since: '2026-12-07T16:00:00.000Z',
       },
+      tasks: [{ text: 'Move the secret client’s invoices', state: 'now' }],
+      helpers: [{ title: 'Read the secret contract', kind: 'subagent', state: 'working', since: null }],
+      checks: [{ name: 'secret-deploy', state: 'running' }],
+      next: { n: 3, title: 'Polish' },
     };
     const event = eventForMember({
       type: 'conversation.handoffs',

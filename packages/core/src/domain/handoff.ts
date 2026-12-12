@@ -4,7 +4,7 @@
  * reply row and its end show it, so a thread whose work went on elsewhere doesn't look finished.
  */
 import { z } from 'zod';
-import { ConversationId, MessageId, PrincipalId } from '../ids.js';
+import { ConversationId, MessageId, PlanId, PrincipalId } from '../ids.js';
 import { Count, Timestamp } from './common.js';
 
 /**
@@ -338,6 +338,46 @@ export type Handoff = z.infer<typeof Handoff>;
 /** At most this many projects of one conversation are listed beside its hand-overs. */
 export const PROJECT_WORKS_MAX = 5;
 
+/**
+ * Where a project's step stands, from its record: waiting for its repository, its builder building or fixing, its review
+ * starting or under way, GitHub's checks, today's limit, the gate, landing, or waiting for Beta.
+ */
+export const PROJECT_PHASES = [
+  'repo',
+  'building',
+  'fixing',
+  'reviewStart',
+  'review',
+  'checks',
+  'capped',
+  'gate',
+  'landing',
+  'beta',
+] as const;
+export const ProjectPhase = z.enum(PROJECT_PHASES);
+export type ProjectPhase = z.infer<typeof ProjectPhase>;
+
+/** At most this many helpers and checks a project's work shows. */
+export const PROJECT_HELPERS_MAX = 6;
+export const PROJECT_CHECKS_MAX = 12;
+
+/** Something the thread at work runs beside its own task: a subagent or a command in the background. */
+export const ProjectWorkHelper = z.object({
+  /** What it does, in T3 Code's words (“Checking the Dutch words”). */
+  title: z.string().min(1).max(160),
+  kind: z.enum(['subagent', 'shell']),
+  state: HandoffHelperState,
+  since: Timestamp.nullable(),
+});
+export type ProjectWorkHelper = z.infer<typeof ProjectWorkHelper>;
+
+/** One of GitHub's checks on the step's commit as the project's pass last read it; `again`: GitHub stopped it, it runs once more. */
+export const ProjectWorkCheck = z.object({
+  name: z.string().min(1).max(200),
+  state: z.enum(['running', 'passed', 'failed', 'again']),
+});
+export type ProjectWorkCheck = z.infer<typeof ProjectWorkCheck>;
+
 /** The T3 Code thread at work on a project's step: its builder (`lead`) or its second reviewer (`review`). */
 export const ProjectWorkThread = z.object({
   kind: z.enum(['lead', 'review']),
@@ -390,5 +430,24 @@ export const ProjectWork = z.object({
   activityAt: Timestamp.nullable(),
   /** The T3 Code thread at work on the step (or, paused, the last one that was); null before one started. */
   thread: ProjectWorkThread.nullable(),
+  /*
+   * What is being done now, shown on top of the project's thread. Absent from a Whombat from before them, and empty
+   * where nothing is to show; the apps then show the activity line.
+   */
+  /** Where the step stands (what comes next is said from it); null while the project is paused. */
+  phase: ProjectPhase.nullable().optional(),
+  /** The task list of the builder or reviewer at work, as T3 Code keeps it (done, now, next); only while one works. */
+  tasks: z.array(HandoffPlanStep).max(HANDOFF_PLAN_MAX).optional(),
+  /** Its subagents and background commands that still work. */
+  helpers: z.array(ProjectWorkHelper).max(PROJECT_HELPERS_MAX).optional(),
+  /** GitHub's checks on the step's commit, while the step waits for them. */
+  checks: z.array(ProjectWorkCheck).max(PROJECT_CHECKS_MAX).optional(),
+  /** The next step that hasn't started: its number on the plan and its title. */
+  next: z
+    .object({ n: z.number().int().positive(), title: z.string().min(1).max(200) })
+    .nullable()
+    .optional(),
+  /** The project's plan, whose card in the thread lists every step. */
+  planId: PlanId.nullable().optional(),
 });
 export type ProjectWork = z.infer<typeof ProjectWork>;

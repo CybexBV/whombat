@@ -16,6 +16,8 @@ import {
 } from '../db/schema/index';
 import { type GhCheckRun, type GhCommitStatus, GitHubRateLimitedError } from '../github/adapter';
 import { githubRefused } from '../github/service';
+import { languageOf } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { chooseReviewer, t3Caps } from '../software/choose';
@@ -36,6 +38,7 @@ import {
 } from './commands';
 import { leadThread, sensitiveFor } from './gate';
 import { answerQuestions, launchProjectThread, projectCommit, stillWorking } from './launch';
+import { checkRows, noteChecks, readWorkOf, taskListLine } from './live';
 import { stageSetup } from './models';
 import {
   checkNumber,
@@ -222,6 +225,7 @@ export function reviewBrief(
   commit: string,
   stepTitle: string,
   round = 1,
+  language: 'en' | 'nl' = 'en',
 ): string {
   const sensitive = sensitiveFor(project, m);
   const prevFindings =
@@ -263,6 +267,7 @@ export function reviewBrief(
       : []),
     ...(sensitive.rules.length ? ['- These rules hold:', ...sensitive.rules.map((r) => `  - ${r}`)] : []),
     '',
+    taskListLine(language),
     'List the problems you found, most important first, in a few short lines.',
     `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,
   ].join('\n');
@@ -455,7 +460,15 @@ async function review(
         title: launchTitle('Review', stepTitle),
         // The stage's other reviewers are started by this one, and every one of them must pass.
         message: withReviewers(
-          reviewBrief(project, m, s, commit, stepTitle, round),
+          reviewBrief(
+            project,
+            m,
+            s,
+            commit,
+            stepTitle,
+            round,
+            languageOf(await burrowLocale(services, project.burrowId)),
+          ),
           reviewLines(k, caps, 'project'),
         ) as string,
         runtimeMode: 'full-access',
@@ -503,6 +516,8 @@ async function review(
       services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: a reviewer’s question'),
     );
   if (needs.kind !== 'ended') {
+    // Its task list and helpers, for the work on top of the project's thread.
+    await readWorkOf(services, connection, existing.threadId, state.items);
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
     if (services.clock().getTime() - at >= 5 * 60_000) {
       const steps = shownSteps(mergeSteps([], raw));
@@ -907,6 +922,8 @@ async function checks(
     const statuses = await adapter.commitStatuses(repo, commit).catch(() => null);
     if (!all || !statuses) return 'wait';
     const v = checkVerdict(all, statuses);
+    // Each check as it stands, for the work on top of the project's thread.
+    noteChecks(project.id, m.stepId, commit, checkRows(v, statuses), services.clock());
     const now = services.clock().getTime();
     const handedAt = Date.parse(String(m.handoffs[stageKey(s, 'At')] ?? '')) || 0;
     const late = now - handedAt >= NO_CHECKS_MS;

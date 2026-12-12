@@ -4,16 +4,25 @@
  * project's own wakes; never in an outsiders' turn, and nothing while projects are switched off.
  */
 import {
+  type HandoffPlanStep,
   PROJECT_EVENT_MAX,
   PROJECT_SUMMARY_MAX,
   type ProjectTurnContext,
   projectsOn,
   type SoftwareSetup,
 } from '@whombat/core';
-import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { burrows, type ProjectMilestone, type ProjectRow, plans, projects } from '../db/schema/index';
+import {
+  burrows,
+  type ProjectMilestone,
+  type ProjectRow,
+  plans,
+  projectLaunches,
+  projects,
+} from '../db/schema/index';
 import { loadSoftware } from '../software/setup';
+import { workOf } from './live';
 import { stageModelsLine, stageModelsOf } from './models';
 import { AT_WORK, hardTriesOf, MAX_TRIES, stageDone } from './record';
 import { missingOf, roadmapApproved } from './roadmap';
@@ -23,6 +32,9 @@ import { eventOfWake, phaseWords } from './wake';
 const FIELD_SHOWN = 160;
 const DECISIONS_SHOWN = 5;
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/** How the summary marks a task: done, the one at work now, or one still to come. */
+const TASK_MARK: Record<HandoffPlanStep['state'], string> = { done: 'done: ', now: 'now: ', next: '' };
 
 const BRIEF_NAMES: Record<string, string> = {
   goal: 'Goal',
@@ -63,6 +75,8 @@ export function projectSummary(
   titles: ReadonlyMap<string, string>,
   /** Settings → Software development, while it is on: the interview shows who would build each stage. */
   setup: SoftwareSetup | null = null,
+  /** The task list of whoever works on the step at work now, as the person sees it on top of the thread. */
+  tasks: readonly HandoffPlanStep[] = [],
 ): string {
   const lines: string[] = [`“${cut(project.title, 120)}”: ${project.state}`];
   if (project.state === 'paused' && project.pausedWhy) lines[0] += ` (${project.pausedWhy})`;
@@ -81,6 +95,9 @@ export function projectSummary(
     );
     const activity = typeof m.handoffs.activity === 'string' ? m.handoffs.activity.trim() : '';
     if (activity) lines.push(`   Recent: ${cut(activity.replace(/\s+/g, ' '), 160)}`);
+    // Its worker's own task list, so the agent answers “what is it doing?” with what the person sees.
+    if (tasks.length)
+      lines.push(`   Its tasks: ${cut(tasks.map((x) => `${TASK_MARK[x.state]}${x.text}`).join('; '), 300)}`);
     // What its stages handed on so far, and the councils the roadmap named for it.
     const handed = m.stages.flatMap((st) => {
       const c = stageDone(m, st);
@@ -168,6 +185,26 @@ export function projectSummary(
   return cut(lines.join('\n'), PROJECT_SUMMARY_MAX);
 }
 
+/** The task list of the builder or reviewer at work on the project's step now, as the pass last read it. */
+async function tasksOf(db: Db, project: ProjectRow): Promise<HandoffPlanStep[]> {
+  const m = project.milestones.find((x) => AT_WORK.includes(x.state));
+  if (!m || project.state !== 'running') return [];
+  const [launch] = await db
+    .select({ connectionId: projectLaunches.connectionId, threadId: projectLaunches.threadId })
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, project.id),
+        eq(projectLaunches.milestoneId, m.stepId),
+        isNotNull(projectLaunches.threadId),
+        inArray(projectLaunches.state, ['sent', 'started']),
+      ),
+    )
+    .orderBy(desc(projectLaunches.sentAt))
+    .limit(1);
+  return launch?.threadId ? (workOf(launch.connectionId, launch.threadId)?.tasks ?? []) : [];
+}
+
 /** Settings → Software development while it is on, else null. */
 async function softwareOf(db: Db, burrowId: string): Promise<SoftwareSetup | null> {
   const s = await loadSoftware(db, burrowId);
@@ -192,7 +229,12 @@ export async function projectContext(
   return {
     projectId: project.id,
     state: project.state,
-    summary: projectSummary(project, titles, await softwareOf(db, project.burrowId)),
+    summary: projectSummary(
+      project,
+      titles,
+      await softwareOf(db, project.burrowId),
+      await tasksOf(db, project),
+    ),
     ...(event ? { event } : {}),
   };
 }

@@ -5,7 +5,15 @@
  * beside the conversation's hand-overs (`conversations.handoffs`), and sent again by the project pass whenever what it
  * shows changed (`publishProjectCards`).
  */
-import { PROJECT_WORKS_MAX, type ProjectWork, type ProjectWorkThread, projectsOn } from '@whombat/core';
+import {
+  type HandoffPlanStep,
+  PROJECT_WORKS_MAX,
+  type ProjectWork,
+  type ProjectWorkCheck,
+  type ProjectWorkHelper,
+  type ProjectWorkThread,
+  projectsOn,
+} from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { threadUrl } from '../council/run';
 import type { Db, Tx } from '../db/client';
@@ -28,7 +36,18 @@ import { programOf } from '../t3code/handoff';
 import { publishHandoffs } from '../t3code/handoffs';
 import { webUrl } from '../things/kinds/business/common';
 import { rec, str } from '../things/words';
-import { AT_WORK, LANDED, type MilestonePhase, milestoneOf, openProjects, phaseOf } from './record';
+import { checksOf, workOf } from './live';
+import {
+  AT_WORK,
+  LANDED,
+  landingCommit,
+  landingWaitsOnChecks,
+  type MilestonePhase,
+  milestoneOf,
+  openProjects,
+  phaseOf,
+  stageKey,
+} from './record';
 import { stepsFromRecord } from './roadmap';
 import { stepNumber } from './tell';
 
@@ -228,6 +247,7 @@ export function projectWorkOf(
   launch: CardLaunch | null,
   locale: string | null,
   url: string | null = null,
+  now: CardNow = NOTHING_NOW,
 ): ProjectWork | null {
   if (!showsCard(project)) return null;
   const paused = project.state === 'paused';
@@ -250,6 +270,9 @@ export function projectWorkOf(
       ? checkNoteIn(said, locale)
       : null;
   const activity = shownActivity ? shownActivity.replace(/\s+/g, ' ').trim().slice(0, 200) || null : null;
+  const phase = project.state === 'running' && m ? phaseOf(m) : null;
+  const next = nextMilestone(project, m);
+  const nextTitle = next ? steps.find((s) => s.id === next.stepId)?.title.trim() : undefined;
   return {
     id: project.id,
     conversationId: project.conversationId,
@@ -277,6 +300,49 @@ export function projectWorkOf(
     activity,
     activityAt: activity && m ? isoOf(m.handoffs.eventAt) : null,
     thread: launch ? cardThread(launch, url) : null,
+    phase,
+    // The worker's own list only while it works; the checks only while the step waits for them.
+    tasks: live ? now.tasks : [],
+    helpers: live ? now.helpers : [],
+    checks: phase === 'checks' ? now.checks : [],
+    next: next && nextTitle ? { n: stepNumber(project, next.stepId), title: nextTitle.slice(0, 200) } : null,
+    planId: project.planId ?? null,
+  };
+}
+
+/** What is being done on the card's step now, from the project pass's last reads (`live.ts`). */
+export interface CardNow {
+  tasks: HandoffPlanStep[];
+  helpers: ProjectWorkHelper[];
+  checks: ProjectWorkCheck[];
+}
+
+const NOTHING_NOW: CardNow = { tasks: [], helpers: [], checks: [] };
+
+/** The step after the card's that hasn't started yet: the next one in the plan's order, else none. Pure. */
+export function nextMilestone(
+  project: Pick<ProjectRow, 'milestones'>,
+  m: ProjectMilestone | null,
+): ProjectMilestone | null {
+  const from = m ? project.milestones.findIndex((x) => x.stepId === m.stepId) + 1 : 0;
+  return project.milestones.slice(from).find((x) => x.state === 'queued') ?? null;
+}
+
+/** The commit whose checks the step waits for: the one it lands, while that read waits, else its stage's. Pure. */
+function checkedCommit(m: ProjectMilestone): string | null {
+  if (landingWaitsOnChecks(m)) return landingCommit(m);
+  const stage = m.stage ?? m.stages[0];
+  const commit = stage ? m.handoffs[stageKey(stage, 'Commit')] : null;
+  return typeof commit === 'string' ? commit : null;
+}
+
+/** What the project pass last read of the step's work: its worker's tasks and helpers, and its checks. */
+function nowOf(project: CardProject, m: ProjectMilestone | null, launch: CardLaunch | null): CardNow {
+  const work = launch?.threadId ? workOf(launch.connectionId, launch.threadId) : null;
+  return {
+    tasks: work?.tasks ?? [],
+    helpers: work?.helpers ?? [],
+    checks: m ? checksOf(project.id, m.stepId, checkedCommit(m)) : [],
   };
 }
 
@@ -337,7 +403,7 @@ async function cardsOf(db: Db | Tx, rows: readonly CardProject[], locale: string
         )
       : null;
     const steps = planRows.find((r) => r.id === project.planId)?.steps ?? [];
-    const work = projectWorkOf(project, steps, launch, locale);
+    const work = projectWorkOf(project, steps, launch, locale, null, nowOf(project, m, launch));
     return work ? [{ project, work, launch }] : [];
   });
 }
