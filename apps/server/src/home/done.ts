@@ -22,8 +22,9 @@ import { and, desc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { changes, doneTasks, lookResearches } from '../db/schema/index';
+import { changes, doneTasks } from '../db/schema/index';
 import { forbidden } from '../lib/errors';
+import { fixedResearchThreads } from '../looks/reads';
 import type { PrincipalRow } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
@@ -171,16 +172,7 @@ export async function doneToday(
   const ids = [...new Set(rows.map((r) => r.conversationId))];
   const [chats, fixedRows, undoRows] = await Promise.all([
     viewersChats(db, viewer.id, ids),
-    db
-      .select({ conversationId: lookResearches.conversationId, threadRootId: lookResearches.threadRootId })
-      .from(lookResearches)
-      .where(
-        and(
-          eq(lookResearches.burrowId, viewer.burrowId),
-          eq(lookResearches.state, 'fixed'),
-          inArray(lookResearches.conversationId, ids),
-        ),
-      ),
+    fixedResearchThreads(db, viewer.burrowId, ids),
     db
       .select()
       .from(changes)

@@ -20,9 +20,9 @@ import {
   burrows,
   chatThreadRuntimes,
   dispatches,
-  lookResearches,
 } from '../db/schema/index';
 import { localModelView } from '../local-model/store';
+import { lookResearchAskedBy } from '../looks/reads';
 import type { ConversationRow } from '../read/conversations';
 import { agentRuntimeOf, type PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -82,11 +82,7 @@ export async function isBackgroundDispatch(
   // A Looks ahead check is always the assistant's own background work (looks-ahead.md).
   if (quietTurn(current.trigger)) return true;
   if (current.trigger === 'look') {
-    const [research] = await db
-      .select({ askedById: lookResearches.askedById })
-      .from(lookResearches)
-      .where(eq(lookResearches.dispatchId, current.id))
-      .limit(1);
+    const research = await lookResearchAskedBy(db, current.id);
     return research ? research.askedById === null : current.runtime !== null;
   }
   if (current.trigger === 'automation') {

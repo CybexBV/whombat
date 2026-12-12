@@ -27,7 +27,7 @@ import {
   THING_PROBLEM,
   ThingIncidentEvent,
 } from '@whombat/core';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
@@ -39,7 +39,6 @@ import {
   type IncidentRow,
   incidents,
   incidentTriggers,
-  lookResearches,
   notifications,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
@@ -51,6 +50,7 @@ import { thePerson } from '../domain/the-person';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import { SYSTEM_SERVERS } from '../hosts/principal';
 import { forbidden } from '../lib/errors';
+import { latestResearchThreadForThing, researchFindingsPushedSince } from '../looks/reads';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { heldThings } from './holds';
@@ -399,18 +399,7 @@ export async function endIncidentQuietly(ctx: ApplyContext, thing: string): Prom
 async function pushLink(ctx: ApplyContext, group: readonly IncidentRow[]) {
   const [one] = group;
   if (group.length === 1 && one) {
-    const [research] = await ctx.tx
-      .select({ conversationId: lookResearches.conversationId, root: lookResearches.threadRootId })
-      .from(lookResearches)
-      .where(
-        and(
-          eq(lookResearches.burrowId, ctx.burrow.id),
-          eq(lookResearches.lookKey, one.thingId),
-          isNotNull(lookResearches.threadRootId),
-        ),
-      )
-      .orderBy(desc(lookResearches.startedAt))
-      .limit(1);
+    const research = await latestResearchThreadForThing(ctx.tx, ctx.burrow.id, one.thingId);
     const conversation = research?.conversationId
       ? await loadConversationRow(ctx.tx, research.conversationId)
       : null;
@@ -588,13 +577,31 @@ export async function findingsPushedSince(
   burrowId: string,
   from: Date,
 ): Promise<Map<string, number>> {
+  return researchFindingsPushedSince(db, burrowId, from);
+}
+
+/**
+ * Whether an outage of `thing` already pushed during a research started at `researchFrom` (open or ended after
+ * `researchFrom`), while no open outage of `thing` is still unpushed.
+ */
+export async function outagePushedDuringResearch(
+  db: Db | Tx,
+  burrowId: string,
+  thing: string,
+  researchFrom: Date,
+): Promise<boolean> {
   const rows = await db
-    .select({ key: lookResearches.lookKey, at: lookResearches.pushedAt })
-    .from(lookResearches)
-    .where(and(eq(lookResearches.burrowId, burrowId), gte(lookResearches.pushedAt, from)));
-  const out = new Map<string, number>();
-  for (const r of rows) if (r.at) out.set(r.key, Math.max(out.get(r.key) ?? 0, r.at.getTime()));
-  return out;
+    .select({ endedAt: incidents.endedAt, pushedAt: incidents.pushedAt, group: incidents.pushGroup })
+    .from(incidents)
+    .where(
+      and(
+        eq(incidents.burrowId, burrowId),
+        eq(incidents.thingId, thing),
+        or(isNull(incidents.endedAt), gt(incidents.endedAt, researchFrom)),
+      ),
+    );
+  if (rows.some((r) => !r.endedAt && !r.pushedAt)) return false;
+  return rows.some((r) => r.group !== null);
 }
 
 /** The pushes made since `from` (the start of the person's day): how many, and of each thing. */

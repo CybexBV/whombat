@@ -12,6 +12,7 @@ import { activeCouncilThreads } from '../council/reads';
 import type { Db } from '../db/client';
 import { dispatches } from '../db/schema/index';
 import { activeDelegationThreads } from '../delegate/reads';
+import { dueAheadFindingThreads } from '../looks-ahead/store';
 import { openProjectThreadsInRoom, runningProjectThreads } from '../projects/reads';
 import { endedT3Jobs, watchingT3Threads } from '../t3code/reads';
 import { endedTrackerFixThreads, waitingFeatureRequestThreads } from '../trackers/reads';
@@ -264,12 +265,7 @@ export async function dueFindingThreads(
   now: Date,
 ): Promise<Set<string>> {
   const since = new Date(now.getTime() - FINDING_SETTLE_AFTER_MS);
-  const rows = await db.execute<{ root_id: string }>(sql`
-    select distinct coalesce(m.thread_root_id, m.id) as root_id
-      from ahead_checks c join messages m on m.id = c.thread_root_id
-     where c.burrow_id = ${room.burrowId} and c.state = 'told' and c.settled_at is null
-       and c.end_at >= ${since.toISOString()}::timestamptz and m.conversation_id = ${room.conversationId}`);
-  return new Set(rows.map((r) => r.root_id));
+  return dueAheadFindingThreads(db, room.burrowId, room.conversationId, since);
 }
 
 /**

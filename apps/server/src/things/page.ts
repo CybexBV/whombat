@@ -35,19 +35,20 @@ import {
   thingId,
   UPTIME_ID,
 } from '@whombat/core';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { settingsCopyOf } from '../changes/copies/view';
 import { logoOf } from '../connections/look';
 import { type ConnectionViewer, isVisibleTo, toolRowsOf } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import { connectorsOf } from '../connections/views';
-import { catalogConnections, changes, lookResearches } from '../db/schema/index';
+import { catalogConnections, changes } from '../db/schema/index';
 import { DEVICE_CATALOG_ID, type DeviceSkillRow, skillById, skillOfConnection } from '../devices/store';
 import { exposurePageNotices } from '../exposure/lines';
 import { burrowLocale } from '../i18n/locale';
 import { localizeTree } from '../i18n/phrases';
 import { withUptime } from '../incidents/history';
 import { notFound } from '../lib/errors';
+import { liveResearchRowForThing } from '../looks/reads';
 import { lookResearchOf } from '../looks/research';
 import type { Services } from '../services';
 import { worksOnPage } from '../works/page';
@@ -677,18 +678,7 @@ async function withPageResearch(
   page: ThingPage,
 ): Promise<ThingPage> {
   // Only this thing's research, not the burrow's every look.
-  const rows = await services.db
-    .select()
-    .from(lookResearches)
-    .where(
-      and(
-        eq(lookResearches.burrowId, viewer.burrowId),
-        eq(lookResearches.lookKey, page.id),
-        isNull(lookResearches.goneAt),
-      ),
-    )
-    .catch(() => null);
-  const row = rows?.at(-1);
+  const row = await liveResearchRowForThing(services.db, viewer.burrowId, page.id).catch(() => null);
   return row ? { ...page, research: lookResearchOf(row) } : page;
 }
 
