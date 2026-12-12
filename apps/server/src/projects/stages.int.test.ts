@@ -13,6 +13,7 @@ import { PNG } from 'pngjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createPlan, startPlanStep, updatePlanStep } from '../commands/plans';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import { syncCouncil } from '../council/commands';
 import { sweepCouncils } from '../council/run';
 import { inProcessShots, setShotRunner } from '../council/shots-pool';
 import {
@@ -824,6 +825,70 @@ describe('the checks', () => {
     const res = await fake().checkRuns(REPO, sha, null);
     return res.modified ? res.data.find((r) => r.name === name) : undefined;
   }
+
+  it('waits out a billing refusal without spending a builder attempt, then resumes on the same commit', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const sha = await push();
+    await hand(projectId, 'backend', sha);
+    const job = { repo: REPO, sha, name: 'build', url: jobPage(9700, 9701) };
+    await fake().simulateCheckRun({
+      ...job,
+      conclusion: 'failure',
+      annotations: ['The job was not started because recent account payments have failed.'],
+    });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    await ahead(7 * 60 * 60_000, () => projectsPass(t.services));
+    expect((await milestone(projectId)).m).toMatchObject({
+      state: 'running',
+      fails: {},
+      handoffs: { billingCommit: sha, backendReviewed: sha },
+    });
+    expect(await thread(projectId, 'lead')).toBe(lead);
+    await fake().simulateCheckRun({ ...job, url: jobPage(9700, 9702), conclusion: 'success' });
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m).toMatchObject({
+      state: 'gate',
+      handoffs: { billingCommit: null, backendChecked: sha },
+    });
+  });
+
+  it('asks for one retry of the blocked commit when GitHub resumes running jobs on the default branch', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const sha = await push();
+    await hand(projectId, 'backend', sha);
+    const job = { repo: REPO, sha, name: 'build', url: jobPage(9703, 9704) };
+    await fake().simulateCheckRun({
+      ...job,
+      conclusion: 'failure',
+      annotations: ['The job was not started because recent account payments have failed.'],
+    });
+    t3.finish(await thread(projectId, 'review'), 'Fine.\n[whombat: review passed]');
+    await projectsPass(t.services);
+    const [head] = await fake().listCommits(REPO, { limit: 1 });
+    if (!head) throw new Error('No default branch');
+    await fake().simulateCheckRun({
+      ...job,
+      sha: head.sha,
+      url: jobPage(9705, 9706),
+      conclusion: 'success',
+      durationMs: 0,
+    });
+    await ahead(10 * 60_000, async () => {
+      await projectsPass(t.services);
+      await projectsPass(t.services);
+    });
+    expect(fake().reruns.filter((r) => r.runId === 9703)).toHaveLength(1);
+    expect((await milestone(projectId)).m.fails).toEqual({});
+    const retry = await runOf(sha, 'build');
+    expect(retry?.status).toBe('queued');
+    await fake().simulateCheckRun({ ...job, url: retry?.url, conclusion: 'success' });
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.state).toBe('gate');
+  });
 
   it('runs a check GitHub cancelled once more, and passes once it ends green', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
@@ -1797,6 +1862,126 @@ describe('councils', () => {
       close: () => mcp.close(),
     };
   }
+
+  it('returns both objections to the builder and requires clearance of the exact landing revision, even on retry', async () => {
+    const title = 'Export review';
+    const question = 'Can the export ship?';
+    const { projectId } = await aProject({
+      councils: [{ title, question, required: true, councilId: null }],
+    });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const check = async (sha: string, verdict: 'changes needed' | 'agree') => {
+      const turn = await wakeTurn();
+      const sat = await turn.call('council_start', {
+        kind: 'review',
+        title,
+        question,
+        intro: 'Reviewing the export.',
+      });
+      await turn.close();
+      expect(sat).toMatchObject({ status: 'started' });
+      const [row] = await db().select().from(councils).where(eq(councils.id, sat.councilId));
+      if (!row) throw new Error('No council');
+      expect((await milestone(projectId)).m.councils[0]?.reviewCommit).toBe(sha);
+      const reviewLaunch = t3.calls.filter((c) => c.name === 't3_thread_launch').at(-1)?.args;
+      expect(reviewLaunch?.workspaceStrategy).toMatchObject({ baseRef: sha });
+      if (verdict === 'agree') expect(reviewLaunch?.message).toContain('Finding 1');
+      await t.commit(IDS.dusty, syncCouncil, {
+        councilId: row.id,
+        reviewers: row.seats.map((seat, position) => ({
+          ...seat,
+          position,
+          threadId: `${row.id}-${position}`,
+          stage: 'research' as const,
+          round: 1,
+          state: 'done' as const,
+          url: null,
+          startedAt: null,
+          answer: `Finding ${position}\nVerdict: ${verdict}`,
+        })),
+      });
+      await db().update(councils).set({ state: 'done' }).where(eq(councils.id, row.id));
+    };
+    const first = await push();
+    await hand(projectId, 'backend', first);
+    await reviewed(projectId, first);
+    await check(first, 'changes needed');
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    expect(sends(lead)[0]).toContain('Finding 0');
+    expect(sends(lead)[0]).toContain('Finding 1');
+    const fixed = await push(undefined, first);
+    await hand(projectId, 'backend', fixed);
+    await reviewed(projectId, fixed);
+    await projectsPass(t.services);
+    expect(sends(lead).some((x) => x.includes('Land exactly'))).toBe(false);
+    await check(fixed, 'agree');
+    await projectsPass(t.services);
+    expect(sends(lead).at(-1)).toContain(`Land exactly`);
+    expect(sends(lead).at(-1)).toContain(fixed);
+    // A landing repair changes the commit. The previous council's votes cannot travel with it.
+    const changed = await push(undefined, fixed);
+    await hand(projectId, 'backend', changed);
+    await reviewed(projectId, changed);
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m.state).toBe('gate');
+    expect(sends(lead).filter((x) => x.includes('Land exactly'))).toHaveLength(1);
+    const waiting = await milestone(projectId);
+    expect(waiting.project.day?.councils).toBe(2);
+    expect(waiting.m.councils[0]?.councilId).toBeNull();
+    expect(waiting.m.handoffs.councilCappedDay).toBe(waiting.project.day?.day);
+    await db().update(projects).set({ day: null }).where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    expect(
+      Object.keys((await milestone(projectId)).m.handoffs).some((key) => key.startsWith('woke:council:0:2:')),
+    ).toBe(true);
+    await check(changed, 'agree');
+    await projectsPass(t.services);
+    expect(sends(lead).at(-1)).toContain(changed);
+  });
+
+  it('keeps a condition accepted on an advisory council through an unsent landing retry', async () => {
+    const title = 'Storage policy';
+    const question = 'Which records should expire?';
+    const ready = await push();
+    const { projectId } = await aProject({
+      state: 'gate',
+      stage: 'backend',
+      handoffs: { ready, backendCommit: ready, backendDone: ready },
+      councils: [{ title, question, required: false, councilId: null }],
+    });
+    const turn = await wakeTurn();
+    const sat = await turn.call('council_start', {
+      kind: 'research',
+      title,
+      question,
+      intro: 'Checking storage.',
+    });
+    const logged = await turn.call('project_decide', {
+      projectId,
+      level: 'council',
+      title,
+      councilId: sat.councilId,
+      blocking: true,
+      choice: 'Remove expired exports',
+      why: 'Retention limit',
+    });
+    await turn.close();
+    expect(logged).toMatchObject({ status: 'logged' });
+    await db().update(councils).set({ state: 'done' }).where(eq(councils.id, sat.councilId));
+    const { m } = await milestone(projectId);
+    await db()
+      .update(projects)
+      .set({ milestones: [{ ...m, state: 'landing', approvedCommit: ready }] })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    expect((await milestone(projectId)).m).toMatchObject({
+      state: 'running',
+      approvedCommit: null,
+      handoffs: { fixWhy: 'council', fixDetail: expect.stringContaining('Remove expired exports') },
+    });
+  });
 
   it('holds a milestone at the gate until the council the roadmap named for it is done', async () => {
     const ready = await push();

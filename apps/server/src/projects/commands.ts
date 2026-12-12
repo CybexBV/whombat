@@ -33,12 +33,16 @@ import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { softwareSetupOf } from '../software/setup';
 import { current } from './checked';
+import { councilBarrier } from './councils';
 import { sameBuilder, stageModelsOf } from './models';
 import {
   AT_WORK,
   attemptOf,
+  billingHeld,
   checksReadAgain,
   clearStage,
+  DAY_CAPS,
+  dayOf,
   hardTriesOf,
   landingWaitsOnChecks,
   MAX_TRIES,
@@ -577,7 +581,7 @@ export const stageStalled = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
-    if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since)
+    if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since || billingHeld(m))
       return { next: 'seen', stop: [] };
     // At the gate or before its order to land, a pass the half hour gave that is read again waits on the checks too.
     const beforeLanding = landingWaitsOnChecks(m);
@@ -910,6 +914,19 @@ export const draftRoadmap = defineCommand({
         throw new ApiError('conflict', 'started', {
           details: { message: 'A milestone that has started keeps what done means for it.' },
         });
+      // A redraft can wait for approval while the step continues under its existing roadmap.
+      if (
+        kept &&
+        (AT_WORK.includes(kept.state) || kept.state === 'failed') &&
+        kept.councils.some(
+          (k) =>
+            (k.required || k.hold || k.reviewCommit) &&
+            !m.councils?.some(
+              (c) => c.title === k.title && c.question === k.question && c.required === k.required,
+            ),
+        )
+      )
+        throw conflict('Keep the required reviews of a step that has started.');
       const stages = locked ? kept.stages : nextStages;
       const check = locked ? kept.check : (m.check ?? null);
       if (!locked && stages.includes('optimisation') && !check)
@@ -936,13 +953,12 @@ export const draftRoadmap = defineCommand({
           check,
           t3ProjectId,
           repo,
-          councils: (m.councils ?? []).map((c) => ({
-            title: c.title,
-            question: c.question,
-            // A council already sat keeps counting only for the question it was asked.
-            councilId:
-              kept?.councils.find((k) => k.title === c.title && k.question === c.question)?.councilId ?? null,
-          })),
+          councils: (m.councils ?? []).map((c) => {
+            const previous = kept?.councils.find((k) => k.title === c.title && k.question === c.question);
+            return previous && previous.required === c.required && (kept?.repo ?? null) === repo
+              ? previous
+              : { ...c, councilId: null };
+          }),
         }),
       );
     });
@@ -1209,7 +1225,7 @@ export const stageAdvance = defineCommand({
       return { next: 'stay' };
     const s = m.stage;
     const commit = m.handoffs[stageKey(s, 'Commit')] as string | null;
-    if (stageWaits(m) !== 'passed' || !commit) return { next: 'stay' };
+    if (billingHeld(m) || stageWaits(m) !== 'passed' || !commit) return { next: 'stay' };
     const following = m.stages[m.stages.indexOf(s) + 1];
     const fixWhy = typeof m.handoffs.fixWhy === 'string' ? m.handoffs.fixWhy : null;
     const fixDetail =
@@ -1217,6 +1233,11 @@ export const stageAdvance = defineCommand({
     const done = {
       ...m.handoffs,
       [stageKey(s, 'Done')]: commit,
+      ...(!following &&
+      m.councils.some((c) => !c.councilId) &&
+      dayOf(project, ctx.at).councils >= DAY_CAPS.councils
+        ? { councilCappedDay: ctx.at.slice(0, 10) }
+        : {}),
       [stageKey(s, 'LastFix')]:
         stageTriesOf(m, s) > 0 && fixWhy
           ? `${fixWhy}${fixDetail ? `: ${fixDetail.slice(0, 300)}` : ''}`
@@ -1296,6 +1317,7 @@ export const gateDecided = defineCommand({
       (input.fingerprint !== undefined && input.fingerprint !== project.fingerprint)
     )
       return { next: 'stale' };
+    if (billingHeld(m) || (await councilBarrier(tx, m, commit))) return { next: 'stale' };
     if (input.unknown) return { next: await failTry(tx, ctx, project, m, 'gone') };
     if (input.early && m.handoffs.earlyOk !== commit) {
       await pause(tx, ctx, project, 'landed_early', m.stepId);

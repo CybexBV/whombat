@@ -41,7 +41,7 @@ import {
   stageStalled,
   startMilestone,
 } from './commands';
-import { councilsPending } from './councils';
+import { councilBarrier, councilFindings, resolveCouncil } from './councils';
 import { followLanding, landingOnMain, runGate, sensitiveFor } from './gate';
 import { answerQuestions, launchProjectThread, projectCommit, send, stillWorking } from './launch';
 import { readWorkOf, taskListLine } from './live';
@@ -50,6 +50,8 @@ import { stageSetup } from './models';
 import { sendBundle } from './questions';
 import {
   AT_WORK,
+  billingHeld,
+  landingCommit,
   leadReportOf,
   loadProject,
   milestoneOf,
@@ -171,6 +173,7 @@ export function leadBrief(
   return [
     `You lead step ${stepNumber(project, m.stepId)} of “${project.title}”, a project Whombat runs for its person: ${stepTitle}.`,
     `Done when: ${m.doneCheck}`,
+    ...(councilFindings(m) ? [`Resolve every council finding before landing:\n${councilFindings(m)}`] : []),
     ...(m.uses ? [`Build on: ${m.uses}`] : []),
     `Stages, in this order: ${m.stages.join(', ')}.`,
     ...(done.length ? [`Done already, build on them: ${done.join(', ')}.`] : []),
@@ -588,7 +591,13 @@ async function freshBase(
 async function recoverStalls(services: Services, project: ProjectRow): Promise<void> {
   const now = services.clock();
   for (const m of project.milestones) {
-    if (!AT_WORK.includes(m.state) || isLaunchCapped(m, now) || project.ask?.stepId === m.stepId) continue;
+    if (
+      !AT_WORK.includes(m.state) ||
+      billingHeld(m) ||
+      isLaunchCapped(m, now) ||
+      project.ask?.stepId === m.stepId
+    )
+      continue;
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
     if (!since || now.getTime() - Date.parse(since) < STALL_MS) continue;
     const res = await services.pipeline.commit(
@@ -655,6 +664,19 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
     const titles = await stepTitles(services, project);
     for (const m of project.milestones) {
       if (!workGoesOn(project, m)) continue;
+      const commit = landingCommit(m);
+      if (commit && m.councils.length) {
+        const barrier = await councilBarrier(services.db, m, commit);
+        if (barrier) {
+          if (barrier.kind !== 'wait')
+            await services.pipeline.commit(
+              resolveCouncil,
+              { projectId: project.id, stepId: m.stepId },
+              projectCommit(project),
+            );
+          continue;
+        }
+      }
       if (m.state === 'running')
         await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
       // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask. A pass the
@@ -663,7 +685,6 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       else if (
         m.state === 'gate' &&
         typeof m.handoffs.ready === 'string' &&
-        !(await councilsPending(services.db, m)) &&
         (await checksHoldForLanding(services, project, m))
       )
         await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));

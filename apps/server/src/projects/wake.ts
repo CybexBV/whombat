@@ -10,6 +10,7 @@
  * agent does (decisions, questions for the person, updates in plain words).
  */
 import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { councilStatusRows } from '../council/reads';
 import { messages, type ProjectMilestone, type ProjectRow, type ProjectStage } from '../db/schema/index';
 import type { Services } from '../services';
 import { wakeProject } from './commands';
@@ -17,6 +18,8 @@ import { projectCommit } from './launch';
 import {
   AT_WORK,
   attemptOf,
+  billingHeld,
+  DAY_CAPS,
   hardTriesOf,
   LANDED,
   MAX_FIX_TRIES,
@@ -53,7 +56,7 @@ const HARD_FAILS = new Set(['unfinished', 'refused', 'gone', 'stalled']);
 
 /** Whether a stage that passed is worth a word before its step lands: a design's mockups, or a council to start. Pure. */
 function stageTells(m: ProjectMilestone, st: ProjectStage): boolean {
-  if (m.councils.some((c) => !c.councilId)) return true;
+  if (m.state === 'running' && m.councils.some((c) => !c.councilId && !c.required && !c.hold)) return true;
   return st === 'design' && st !== m.stages.at(-1);
 }
 
@@ -75,7 +78,7 @@ export function lastWordOf(
 
 /** The events of a project that haven't woken its agent yet; `said` is when something was last posted in its thread. Pure. */
 export function wakeEvents(
-  project: Pick<ProjectRow, 'state' | 'milestones' | 'ask'>,
+  project: Pick<ProjectRow, 'state' | 'milestones' | 'ask'> & Partial<Pick<ProjectRow, 'day'>>,
   now: Date,
   said: string | null = null,
 ): WakeEvent[] {
@@ -92,6 +95,15 @@ export function wakeEvents(
     if (LANDED.includes(m.state)) add(m, 'woke:landed');
     else if (AT_WORK.includes(m.state))
       for (const st of m.stages) if (stageDone(m, st) && stageTells(m, st)) add(m, `woke:stage:${st}`);
+    if (m.state === 'gate') {
+      const i = m.councils.findIndex((c) => !c.councilId);
+      const entry = m.councils[i];
+      if (entry) {
+        const today = now.toISOString().slice(0, 10);
+        if (project.day?.day === today && project.day.councils >= DAY_CAPS.councils) continue;
+        add(m, `woke:council:${i}:${entry.round ?? 0}:${today}`);
+      }
+    }
     // A landing that didn't go through: the lead fixes what blocked it.
     const landFails = typeof m.handoffs.landFails === 'number' ? m.handoffs.landFails : 0;
     if (m.state === 'running' && landFails > 0) add(m, `woke:landing:${landFails}`);
@@ -112,6 +124,7 @@ export function wakeEvents(
     }
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
     // Waiting on today's launch limit is never a stall: it carries on automatically tomorrow.
+    if (billingHeld(m)) continue;
     const stalled = !capped && !!since && now.getTime() - Date.parse(since) >= STALL_MS;
     if (AT_WORK.includes(m.state) && stalled && !held) add(m, `woke:stall:${since}`);
     // A check-in two hours after the last word, while it works and nothing else woke the agent for it now.
@@ -172,6 +185,8 @@ export function phaseWords(
   m: Pick<ProjectMilestone, 'state' | 'stage' | 'stages' | 'handoffs' | 'fails' | 'approvedCommit'>,
   day: string | null = null,
 ): string {
+  if (billingHeld(m))
+    return 'GitHub Actions stopped for billing. Check the account or rerun the blocked jobs after fixing billing. Whombat watches for recovery. Do not start another builder or change spending limits.';
   const phase = phaseOf(m, day);
   if (!phase) return m.state;
   if (phase === 'repo' && typeof m.handoffs.waitingForProject === 'string')
@@ -242,6 +257,12 @@ export function wakeLine(
   const m = project.milestones.find((x) => x.stepId === stepId);
   if (key === 'woke:finished') return cut(finishedLine(project), EVENT_SHOWN);
   if (key === 'woke:landed') return m ? cut(landedLine(project, m, n), EVENT_SHOWN) : `Step ${n} landed.`;
+  if (key.startsWith('woke:council:')) {
+    const entry = m?.councils[Number(key.split(':')[2])];
+    return entry && !entry.councilId
+      ? `Step ${n} passed its checks. Start council “${entry.title}” now with council_start${entry.required || entry.hold || entry.reviewCommit ? ' as a review of the final commit' : ''}. The council card is the update.`
+      : `Step ${n} already started its council.`;
+  }
   if (key.startsWith('woke:stage:')) {
     const said = saidOf(m);
     const head = `Step ${n}: its ${key.slice('woke:stage:'.length)} stage passed its review and checks.`;
@@ -324,6 +345,14 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
   if (events.some((e) => e.key.startsWith('woke:progress:')))
     events = wakeEvents(project, now, await lastSaid(services, project));
   for (const e of events) {
+    // Only one council can run in a thread. Keep the next wake unspent until its predecessor has finished.
+    if (e.key.startsWith('woke:council:')) {
+      const ids =
+        project.milestones
+          .find((x) => x.stepId === e.stepId)
+          ?.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])) ?? [];
+      if ((await councilStatusRows(services.db, ids)).some((r) => r.state === 'active')) continue;
+    }
     const res = await services.pipeline.commit(
       wakeProject,
       { projectId: project.id, stepId: e.stepId, key: e.key },

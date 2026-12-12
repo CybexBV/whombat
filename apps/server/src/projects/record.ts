@@ -402,6 +402,7 @@ export function phaseOf(
   day: string | null = null,
 ): MilestonePhase | null {
   if (AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string') return 'repo';
+  if (billingHeld(m)) return 'checks';
   if (landingWaitsOnChecks(m)) return 'checks';
   if (m.state === 'landing') return 'landing';
   if (m.state === 'gate') return 'gate';
@@ -423,6 +424,18 @@ export function phaseOf(
 export function checkNumber(text: string | null | undefined): number | null {
   const m = /(?<![\w.,])-?\d+(?:[.,]\d+)?/.exec(text ?? '');
   return m ? Number(m[0].replace(',', '.')) : null;
+}
+
+/** Only the blocked revision waits. A fresh handoff always gets its own check. */
+export function billingHeld(
+  m: Pick<ProjectMilestone, 'state' | 'stage' | 'handoffs' | 'approvedCommit'>,
+): boolean {
+  const sha = m.handoffs.billingCommit;
+  return (
+    typeof sha === 'string' &&
+    !!m.stage &&
+    (m.state === 'running' ? m.handoffs[stageKey(m.stage, 'Commit')] === sha : landingCommit(m) === sha)
+  );
 }
 
 /**
@@ -514,6 +527,9 @@ export const attemptOf = (m: Pick<ProjectMilestone, 'handoffs'>) =>
 /** The stage's own handoffs cleared for another go: its commit and what passed on it. Pure. */
 export const clearStage = (m: ProjectMilestone, s: ProjectStage): ProjectMilestone['handoffs'] => ({
   ...m.handoffs,
+  billingCommit: null,
+  billingJob: null,
+  billingName: null,
   [stageKey(s, 'Commit')]: null,
   [stageKey(s, 'Reviewed')]: null,
   [stageKey(s, 'Checked')]: null,
@@ -562,6 +578,9 @@ const TRANSIENT_STAGE_HANDOFFS = [
   'ready',
   'activity',
   'checkReruns',
+  'billingCommit',
+  'billingJob',
+  'billingName',
   'earlyOk',
   'landFails',
   'landTold',

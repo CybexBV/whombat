@@ -106,7 +106,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     );
   const threadRootId = await threadOf(ctx);
   // A project's own wake starts only a council its approved roadmap names for the step at work: that was the ask.
-  let forProject: { projectId: string; stepId: string; question: string } | null = null;
+  let forProject: Extract<Awaited<ReturnType<typeof projectCouncilFor>>, { ok: true }> | null = null;
   // A council's own wake in an open project's thread is the project's too: it can't start a council of its own.
   const wokenProject =
     ctx.dispatch.trigger === 'project' || ctx.dispatch.trigger === 'council'
@@ -123,6 +123,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     const found = await projectCouncilFor(services.db, {
       burrowId: ctx.burrowId,
       projectId: project?.id ?? null,
+      review: input.kind === 'review',
       title: input.title,
       at: services.clock().toISOString(),
     });
@@ -165,14 +166,16 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   if (!picked.ok) return refuse(picked.reason, picked.message);
   const seats = { ...picked, notes: [...settingsNote, ...picked.notes] };
   let project: { id: string; title: string; root: string } | null = null;
-  if (input.project) {
+  const review = forProject?.review;
+  const target = review?.projectId ?? input.project;
+  if (target) {
     const projects = await t3Projects(services, connection).catch(() => null);
     if (!projects) return refuse('unavailable', 'T3 Code can’t be reached now, so the council can’t start.');
-    project = findProject(projects, input.project);
+    project = review ? (projects.find((p) => p.id === target) ?? null) : findProject(projects, target);
     if (!project)
       return refuse(
         'no_project',
-        `T3 Code has no project “${input.project}”. Its projects: ${projects.map((p) => p.title).join(', ') || 'none'}. Clone or add it first (t3_project_clone, t3_project_create).`,
+        `T3 Code has no project “${target}”. Its projects: ${projects.map((p) => p.title).join(', ') || 'none'}. Clone or add it first (t3_project_clone, t3_project_create).`,
       );
   }
   if (input.kind === 'improve' && !project)
@@ -194,7 +197,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       personId: turn.person.id,
       connectionId: connection.id,
       project,
-      kind: input.kind,
+      kind: review ? 'review' : input.kind,
       title: input.title,
       question,
       intro: input.intro,
@@ -207,7 +210,12 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       roundsMax: made.roundsMax,
       goAllTheWay: input.goAllTheWay ?? false,
       forProject: forProject
-        ? { projectId: forProject.projectId, stepId: forProject.stepId, title: input.title }
+        ? {
+            projectId: forProject.projectId,
+            stepId: forProject.stepId,
+            title: input.title,
+            reviewCommit: review?.commit,
+          }
         : null,
     },
     opts(ctx),
@@ -215,7 +223,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   if (res.status !== 'ok') return refuse('unavailable', res.message);
   const { council, lead } = res.result;
   // The tool's answer tells the agent how the start went: no wake for a lead that couldn't start.
-  const started = await launchLead(services, council, lead, await personWords(ctx));
+  const started = await launchLead(services, council, lead, await personWords(ctx), review);
   const names = council.seats.map((seat) => seat.label);
   return {
     status: 'started',

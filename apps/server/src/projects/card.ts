@@ -39,6 +39,7 @@ import { rec, str } from '../things/words';
 import { checksOf, workOf } from './live';
 import {
   AT_WORK,
+  billingHeld,
   LANDED,
   landingCommit,
   landingWaitsOnChecks,
@@ -285,7 +286,8 @@ export function projectWorkOf(
         !!project.pausedWhy &&
         project.pausedWhy !== 'person' &&
         !LIFTS_ITSELF.includes(project.pausedWhy)) ||
-      !!project.ask,
+      !!project.ask ||
+      (!paused && !!m && billingHeld(m)),
     live,
     steps: project.milestones.length,
     done: project.milestones.filter((x) => LANDED.includes(x.state)).length,

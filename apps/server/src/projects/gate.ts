@@ -18,8 +18,10 @@ import type { Services } from '../services';
 import { affectsRuntime, isOwnRepository } from '../t3code/finish';
 import { callT3 } from '../things/kinds/business/t3code';
 import { gateDecided, landedChecked, landingNoted } from './commands';
+import { councilBarrier } from './councils';
 import { projectCommit } from './launch';
 import {
+  billingHeld,
   isSensitivePath,
   LANDED_MARK,
   loadProject,
@@ -149,6 +151,8 @@ export async function tellLand(
   stepId: string,
   commit: string,
 ): Promise<void> {
+  const threadId = await leadThread(services, project, stepId);
+  if (!threadId) return;
   // Read again just before it goes out: a pause, a Cancel or a new roadmap since the pass began stops the order.
   const now = await loadProject(services.db, project.burrowId, project.id);
   const m = now ? milestoneOf(now, stepId) : null;
@@ -157,11 +161,11 @@ export async function tellLand(
     !workGoesOn(now, m) ||
     m?.state !== 'landing' ||
     m.approvedCommit !== commit ||
-    m.handoffs.landTold === commit
+    m.handoffs.landTold === commit ||
+    billingHeld(m) ||
+    (await councilBarrier(services.db, m, commit))
   )
     return;
-  const threadId = await leadThread(services, project, stepId);
-  if (!threadId) return;
   // After a landing that didn't go through, the same commit is a new order: T3 Code would drop a send it already took.
   const again =
     typeof m.handoffs.landFails === 'number' && m.handoffs.landFails > 0 ? [`${m.handoffs.landFails}`] : [];

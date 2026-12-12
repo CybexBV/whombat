@@ -179,7 +179,7 @@ export function projectCard(
   let sub: string;
   if (tone === 'warn') {
     headline = p.waiting || label || w.needsYou;
-    sub = parts(stepLine, agent ? interpolate(w.tellAgent, { agent }) : null);
+    sub = parts(stepLine, p.state === 'running' ? label : agent ? interpolate(w.tellAgent, { agent }) : null);
   } else if (checks) {
     const done = checkList.filter((c) => c.state === 'passed').length;
     headline = w.checksRunning;
@@ -195,7 +195,13 @@ export function projectCard(
     headline = (tone === 'live' ? p.activity : null) ?? p.step?.title ?? p.title;
     sub = parts(stepLine, label);
   }
-  const afterKey = p.state === 'running' && p.phase ? THEN[p.phase] : undefined;
+  const afterKey = p.state === 'running' && !p.needsYou && !p.waiting && p.phase ? THEN[p.phase] : undefined;
+  if (
+    !p.needsYou &&
+    p.state === 'running' &&
+    (p.phase === 'review' || p.phase === 'fixing' || p.phase === 'checks')
+  )
+    sub = parts(sub, w.noAction);
   return {
     title: p.title,
     stepLine,
