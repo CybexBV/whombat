@@ -19,6 +19,32 @@ Keep authority, keys, data and recovery on the box that owns them.
 | Device definitions | Whombat core | Units, register meanings and decoding. Products own polling, user choices, auditing and write policy |
 | Shared client | Whombat | Discovery, scoped sessions, saved reads and multi-box views. Each platform supplies secure storage and UI |
 
+## Compatibility across releases
+
+The app negotiates with each Home separately. The Whombat release can reach a phone before its
+Home updates. Rolling back one box leaves the other box and the app in place.
+
+| Boundary | What both ends can use | What to check on an older end |
+|---|---|---|
+| Home API 2.8 | Existing devices, rules, energy and health | Keep an unsupported device out of reads and reject changes to it, including removal |
+| Home API 2.9 | Connector and builder calls | Filter connector events, values and errors for older readers |
+| Home API 2.10 | An owner can list backups, check a code and choose updates without Link | Hide these controls until the Home session negotiates 2.10. A rollback keeps the code and archives usable |
+| Home recovery | A kit and its original passkey open the same code as the paper copy | A phone without passkey PRF can use the written code. A replacement needs access to a backup as well |
+| Private Chat | A Whombat that identifies the assistant in the owner's default Chat can receive an approved snapshot | A missing assistant or closed session makes that destination unavailable. A reply alone gives no control |
+| Link | Registration, delivery, remote help and backup access use the same Box Link rules | A missing preview stays generic. Check permissions again when sending a queued notice |
+| Hardware | Whombat and Home use the same Modbus codec and Victron definitions. The shared library also supplies Home's Shelly and HomeWizard decoders | Preserve the product's value IDs, units, polling policy and local write checks |
+
+Home records the exact source of Home API, Box Link, support and the platform in four `SOURCE`
+files. Its `scripts/check-platform-sources.sh` verifies the copies against Whombat main before
+signing. A shared file can change without either product having to update at the same time.
+
+To check a restore, start a second Home with its own owner and key. Make the encrypted archive
+available to its backup destination, disconnect the source and restore on the second Home. Check
+that the original code verifies there, the old rooms appear and drivers stay paused. Home exercises
+this in `services/core/test/backups.integration.test.ts`. On Whombat, the `backup-app-restore` VM
+checks a damaged archive, a successful restore and interruption during replacement. Keep each box's
+own key and disk recovery instructions available for the test.
+
 ## Rules for every step
 
 Ship readers before writers. Negotiate each feature with each box, including when a new phone meets
@@ -82,7 +108,8 @@ The following checks cover separate installations and installations that share h
   verifier checks product, signature, freshness, size and digest regardless of transport.
 * **Backups.** Keep restic snapshots and Home archives readable. Offer common list, verify and restore
   operations through adapters. Use the verified Home recovery code in a passkey envelope, which
-  lets the app recover the existing archive key without changing the archive. Restore to a blank box with each recovery method and confirm the old key still works before replacing any key. Keep restored
+  lets the app recover the existing archive key without changing the archive. Restore to a blank box
+  with each recovery method and confirm the old key still works before replacing any key. Keep restored
   actions paused until the owner confirms the old box is out of service. Set a durable interlock outside
   the restored data before replacement. Test loss of power before, during and after replacement, with
   no commands from drivers, rules or queued jobs after restart.
