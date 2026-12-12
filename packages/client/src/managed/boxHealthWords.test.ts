@@ -66,4 +66,32 @@ describe('a home’s health on its row', () => {
     expect(homeHealthWords(home(null))).toEqual([]);
     expect(homeHealthWords(null)).toEqual([]);
   });
+
+  it('tells its owner its backups and an update that went back, before the devices, as a Whombat’s row does', () => {
+    const owner = (backup: NonNullable<HomeHealth['box']>['backup'], updateWentBack = false): HomeHealth => ({
+      ...home({ notResponding: 1, batteryLow: 0 }),
+      box: { backup, updateWentBack },
+    });
+    expect(homeHealthWords(owner({ state: 'ok', lastAt: '2026-12-11T02:10:00Z' }), 'en', at)).toEqual([
+      { tone: 'ok', text: 'Backed up today 03:10' },
+      { tone: 'warn', text: '1 device needs a look' },
+    ]);
+    expect(
+      homeHealthWords(owner({ state: 'late', lastAt: '2026-12-08T02:10:00Z' }, true), 'en', at).map((w) => [
+        w.tone,
+        w.text,
+      ]),
+    ).toEqual([
+      ['warn', 'Backup late'],
+      ['warn', 'Last update went back'],
+      ['warn', '1 device needs a look'],
+    ]);
+    expect(homeHealthWords(owner({ state: 'none', lastAt: null }), 'en', at)[0]).toEqual({
+      tone: 'mut',
+      text: 'No backups yet',
+    });
+    expect(homeHealthWords(owner({ state: 'late', lastAt: null }, true), 'nl', at)[1]?.text).toBe(
+      'Laatste update teruggedraaid',
+    );
+  });
 });

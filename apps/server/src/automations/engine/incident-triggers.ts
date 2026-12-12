@@ -4,14 +4,20 @@ import {
   thingTriggerChecks,
   thingTriggerDueAt,
 } from '@whombat/core';
-import { and, asc, eq, gt, isNotNull, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { events, incidents, incidentTriggers } from '../../db/schema/index';
+import type { events } from '../../db/schema/index';
 import { holdsIncident } from '../../incidents/holds';
 import { type LiveLooks, type LookNow, lookNow, observeThings, readLiveLooks } from '../../incidents/looks';
+import {
+  deleteIncidentTrigger,
+  type IncidentTriggerRow,
+  incidentTriggerState,
+  listDueIncidentTriggers,
+  upsertIncidentTriggerClaim,
+} from '../../incidents/triggers';
 import type { Services } from '../../services';
 
-type Pending = typeof incidentTriggers.$inferSelect;
+type Pending = IncidentTriggerRow;
 type Event = typeof events.$inferSelect;
 
 /** A thing's look now (its state and the checks that count and are bad on it); null when Whombat can't read it. */
@@ -44,24 +50,11 @@ export function liveChecks(services: Services, burrowId: string, now: Date): Act
 }
 
 export async function dueIncidentTriggers(tx: Db, burrowId: string, now: Date) {
-  return tx
-    .select({ pending: incidentTriggers, event: events })
-    .from(incidentTriggers)
-    .innerJoin(events, eq(events.id, incidentTriggers.eventId))
-    .where(and(eq(incidentTriggers.burrowId, burrowId), lte(incidentTriggers.dueAt, now)))
-    .orderBy(asc(incidentTriggers.dueAt))
-    .limit(500);
+  return listDueIncidentTriggers(tx, burrowId, now);
 }
 
 export async function dropIncidentTrigger(tx: Tx, pending: Pick<Pending, 'automationId' | 'incidentId'>) {
-  await tx
-    .delete(incidentTriggers)
-    .where(
-      and(
-        eq(incidentTriggers.automationId, pending.automationId),
-        eq(incidentTriggers.incidentId, pending.incidentId),
-      ),
-    );
+  await deleteIncidentTrigger(tx, pending);
 }
 
 /**
@@ -98,10 +91,7 @@ export async function claimIncidentTrigger(
       : event.createdAt;
   if (!safety && (await holdsIncident(tx, event.burrowId, incident.thing, now, since))) return false;
 
-  const [row] = await tx
-    .select({ endedAt: incidents.endedAt, cause: incidents.causeThing })
-    .from(incidents)
-    .where(and(eq(incidents.id, incident.incidentId), eq(incidents.burrowId, event.burrowId)));
+  const row = await incidentTriggerState(tx, event.burrowId, incident.incidentId);
   if (!row || row.cause || (delayed && row.endedAt)) return false;
   // Keep the deadline while it is ahead. An unread thing or check gets another try for an hour; one Whombat can read
   // is decided by whether it is still so, however late the scan comes to it (a restart, a release gate).
@@ -120,25 +110,14 @@ export async function claimIncidentTrigger(
       if (checks.length && !checks.some((c) => still.has(c))) return false;
     }
   }
-  const [claim] = await tx
-    .insert(incidentTriggers)
-    .values({
-      automationId,
-      incidentId: incident.incidentId,
-      burrowId: event.burrowId,
-      version,
-      eventId: event.id,
-      dueAt: next === null ? null : new Date(next),
-    })
-    .onConflictDoUpdate({
-      target: [incidentTriggers.automationId, incidentTriggers.incidentId],
-      set: { eventId: event.id, dueAt: next === null ? null : new Date(next) },
-      setWhere: and(
-        eq(incidentTriggers.version, version),
-        isNotNull(incidentTriggers.dueAt),
-        gt(incidentTriggers.dueAt, new Date(next ?? dueAt)),
-      ),
-    })
-    .returning({ automationId: incidentTriggers.automationId });
-  return !!claim && next === null;
+  const claimed = await upsertIncidentTriggerClaim(tx, {
+    automationId,
+    incidentId: incident.incidentId,
+    burrowId: event.burrowId,
+    version,
+    eventId: event.id,
+    dueAt: next === null ? null : new Date(next),
+    bringForwardBefore: new Date(next ?? dueAt),
+  });
+  return claimed && next === null;
 }

@@ -116,7 +116,7 @@ describe('the own Link and the owner’s Whombat account', () => {
     ).toBeNull();
   });
 
-  it('asks to turn the Link on for updates only when it is off and no Whombat carries the Home box', () => {
+  it('mentions Link updates only when it is off and no Whombat carries the Home box', () => {
     const off = { on: false, state: 'off' as const, since: null };
     expect(ownLinkAccountLines(off, { carried: false }).getUpdates).toBe(w.getUpdates);
     expect(ownLinkAccountLines(off, { carried: true }).getUpdates).toBeNull();

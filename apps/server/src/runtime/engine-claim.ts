@@ -19,9 +19,11 @@ import {
   type DiggerRouteStage,
   type DispatchMode,
   type DispatchTrigger,
+  engineProblem,
   type GatewayDispatchContext,
   type GatewayFallbackContext,
   type GatewayRefusalCode,
+  type HermesProblem,
   type RunnerStatus,
   type UnrunnableCause,
 } from '@whombat/core';
@@ -130,24 +132,25 @@ export function decideClaimEngine(input: {
 
 /**
  * Pure unrunnable check for a queued dispatch given connected runners and whether the dispatch is Digger-eligible.
+ * `engineDown`: why no engine is ready on any runner that reported (`engineProblem`), null while one is.
  * Returns null when a connected runner can run it (or its client was just installed); otherwise the cause.
  */
 export function unrunnableEngineCause(input: {
   runners: readonly RunnerCapability[];
   provider: AgentProvider;
   eligible: boolean;
-  hermesProblem: RunnerStatus['hermes'] | null;
+  engineDown: HermesProblem | null;
   clientInstalling: boolean;
 }): UnrunnableCause | null {
-  const { runners, provider, eligible, hermesProblem, clientInstalling } = input;
+  const { runners, provider, eligible, engineDown, clientInstalling } = input;
   const canRunOnHermes = runners.some((r) => r.providers.includes(provider) && r.engines.includes('hermes'));
   const canRunOnDigger =
     eligible && runners.some((r) => r.providers.includes(provider) && r.engines.includes('digger'));
   if (canRunOnHermes || canRunOnDigger) return null;
   if (runners.length === 0) return { kind: 'no_runner' };
   const anyHermesEngine = runners.some((r) => r.engines.includes('hermes'));
-  if (!eligible && !anyHermesEngine) return { kind: 'engine', problem: hermesProblem?.problem ?? 'missing' };
-  if (hermesProblem && !canRunOnDigger) return { kind: 'engine', problem: hermesProblem.problem ?? 'broken' };
+  if (!eligible && !anyHermesEngine) return { kind: 'engine', problem: engineDown ?? 'missing' };
+  if (engineDown) return { kind: 'engine', problem: engineDown };
   if (clientInstalling) return null;
   if (provider === 'claude' || provider === 'codex') return { kind: 'provider', provider };
   if (provider === 'local') return { kind: 'local' };
@@ -155,14 +158,17 @@ export function unrunnableEngineCause(input: {
 }
 
 // A switch anywhere on a box can make the runner advertise a gateway-only provider.
-// A personal ChatGPT login needs Hermes. A personal Claude login needs Claude Code.
+// A personal ChatGPT login needs Hermes, or a Digger whose runner says its own ChatGPT steps are ready (an older
+// runner without Hermes says ChatGPT is missing). A personal Claude login needs Claude Code.
 // Older runners without CLI status still make their own decision.
 export function ownSignInProviders(runner: RunnerCapability): readonly AgentProvider[] {
   const { status, providers, engines } = runner;
   const claude = status?.providers.find((p) => p.provider === 'claude');
+  const chatgpt = status?.providers.find((p) => p.provider === 'codex');
   const scripted = status?.hermes.ready && isScriptedHermes(status.hermes.version);
   return providers.filter((p) => {
-    if (p === 'codex') return engines.includes('hermes');
+    if (p === 'codex')
+      return engines.includes('hermes') || (engines.includes('digger') && chatgpt?.state === 'ready');
     if (p === 'claude' && claude && !scripted)
       return claude.state === 'ready' || claude.state === 'logged_out';
     return true;
@@ -184,8 +190,23 @@ export function diggerCandidateSql() {
     inArray(dispatches.mode, [...DIGGER_PARITY_MODES]),
     inArray(dispatches.trigger, [...DIGGER_PARITY_TRIGGERS]),
     inArray(turnProviderSql, [...DIGGER_PARITY_PROVIDERS]),
-    sql`(${turnProviderSql} <> 'codex' OR ${burrows.aiGateway}->>'codex' = 'true')`,
   );
+}
+
+/**
+ * SQL filters for the providers a runner advertises only for the AI gateway (`own`: what it runs on a person's
+ * sign-in), so their other turns stay queued for a runner that can take them instead of filling its claim window.
+ */
+export function gatewayOnlySql(providers: readonly AgentProvider[], own: readonly AgentProvider[]) {
+  const onlyGateway = (p: AgentProvider) => providers.includes(p) && !own.includes(p);
+  return [
+    ...(onlyGateway('claude')
+      ? [sql`(${turnProviderSql} <> 'claude' OR ${burrows.aiGateway}->>'claude' = 'true')`]
+      : []),
+    ...(onlyGateway('codex')
+      ? [sql`(${turnProviderSql} <> 'codex' OR ${burrows.aiGateway}->>'codex' = 'true')`]
+      : []),
+  ];
 }
 
 export type ClaimRouteOutcome =
@@ -255,6 +276,15 @@ export async function resolveClaimRouteAndEngine(
   };
 }
 
+/**
+ * Why no engine is ready on any runner that reported, or null while one is: Hermes missing doesn't stop a runner
+ * whose Digger is ready.
+ */
+export function engineDownOf(runners: readonly RunnerCapability[]): HermesProblem | null {
+  const problems = runners.flatMap((r) => (r.status ? [engineProblem(r.status)] : []));
+  return problems.every((p) => p !== null) ? (problems[0] ?? null) : null;
+}
+
 /** Finds queued dispatches past `cutoff` that no connected runner can execute, with the cause for each. */
 export async function findUnrunnableDispatches(
   services: Services,
@@ -265,8 +295,7 @@ export async function findUnrunnableDispatches(
   },
 ): Promise<{ id: string; cause: UnrunnableCause }[]> {
   const { runners, now, cutoff } = args;
-  const reported = runners.flatMap((r) => (r.status ? [r.status.hermes] : []));
-  const hermesProblem = reported.length && !reported.some((h) => h.ready) ? (reported[0] ?? null) : null;
+  const engineDown = engineDownOf(runners);
   const rows = await services.db
     .select({
       d: dispatches,
@@ -292,8 +321,8 @@ export async function findUnrunnableDispatches(
       runners: runnersForRoute(runners, provider, row.aiGateway),
       provider,
       eligible,
-      hermesProblem,
-      clientInstalling: runners.length > 0 && !hermesProblem && clientJustInstalled(services, provider),
+      engineDown,
+      clientInstalling: runners.length > 0 && !engineDown && clientJustInstalled(services, provider),
     });
     if (cause) out.push({ id: row.d.id, cause });
   }

@@ -9,15 +9,56 @@ Keep authority, keys, data and recovery on the box that owns them.
 | Owner | Source | Responsibility |
 |---|---|---|
 | Boot platform | Whombat appliance | Common boot policy. Profiles choose services, health checks and recovery |
-| Installers | Whombat appliance and Home | Each owns its image, partitions, disk encryption and installation steps |
+| Installers | Whombat appliance and Home | Shared hardware checks and guest installation. Each product owns its image, disk layout and installation command |
 | Updaters | Whombat helper and Home updater | Each verifies its own channel and trust root, stages updates and reconciles failed boots |
-| Box Link | Whombat | Encrypted transport, addresses, passkey verification and push format. Products choose recipients and permissions |
+| Box Link | Whombat | Encrypted transport, addresses, passkey verification, registration, support grants, backup policy and push delivery rules. Each box owns its grants and addresses |
 | Remote help | Whombat appliance | Home takes a pinned copy of the support service. Each product manages its own grants and status |
 | Link service | Cloud | Accounts, reachability, relay admission, delivery and encrypted storage. Boxes check access locally |
 | Whombat server | Whombat | Postgres, transactions, approvals, audit, jobs and events. Modules publish operations and facts |
 | Home core | Home | SQLite, rules, schedules, pause, command limits and confirmation. Rules need neither AI nor another box |
 | Device definitions | Whombat core | Units, register meanings and decoding. Products own polling, user choices, auditing and write policy |
 | Shared client | Whombat | Discovery, scoped sessions, saved reads and multi-box views. Each platform supplies secure storage and UI |
+
+## Installation and maintenance
+
+The ordinary installer uses the product's own disk and screens. The optional
+[combined installer](../../appliance/docs/runbooks/install-combined.md) sets up a small host with
+no network address of its own. The host runs each installer in a separate guest. The firmware request names the product
+and virtual disk serial. The shared installer checks the name, disk type and disk signatures.
+The host boots a partitioned guest only after its installer confirms completion and shuts down cleanly.
+Home starts in local mode. Its own console shows the letters for pairing. The phone and web apps
+address the two boxes by their separate identities even when the machines share hardware.
+
+Guest updates use the same signed releases, health checks and boot counters as a standalone box.
+Rebooting the host or losing its disk affects both guests. Keep a separate backup for each box
+away from the host. A combined installation does not absorb an existing standalone disk.
+
+## Compatibility across releases
+
+The app negotiates with each Home separately. The Whombat release can reach a phone before its
+Home updates. Rolling back one box leaves the other box and the app in place.
+
+| Boundary | What both ends can use | What to check on an older end |
+|---|---|---|
+| Guest setup | Both installer images must accept the named firmware request and return confirmation | Use compatible images. An incomplete installation stays off until explicitly reset. A completed system boots directly from its disk |
+| Home API 2.8 | Existing devices, rules, energy and health | Keep an unsupported device out of reads and reject changes to it, including removal |
+| Home API 2.9 | Connector and builder calls | Filter connector events, values and errors for older readers |
+| Home API 2.10 | An owner can list backups, check a code and choose updates without Link | Hide these controls until the Home session negotiates 2.10. A rollback keeps the code and archives usable |
+| Home recovery | A kit and its original passkey open the same code as the paper copy | A phone without passkey PRF can use the written code. A replacement needs access to a backup as well |
+| Private Chat | A Whombat that identifies the assistant in the owner's default Chat can receive an approved snapshot | A missing assistant or closed session makes that destination unavailable. A reply alone gives no control |
+| Link | Registration, delivery, remote help and backup access use the same Box Link rules | A missing preview stays generic. Check permissions again when sending a queued notice |
+| Hardware | Whombat and Home use the same Modbus codec and Victron definitions. The shared library also supplies Home's Shelly and HomeWizard decoders | Preserve the product's value IDs, units, polling policy and local write checks |
+
+Home records the exact source of Home API, Box Link, support and the platform in four `SOURCE`
+files. Its `scripts/check-platform-sources.sh` verifies the copies against Whombat main before
+signing. A shared file can change without either product having to update at the same time.
+
+To check a restore, start a second Home with its own owner and key. Make the encrypted archive
+available to its backup destination, disconnect the source and restore on the second Home. Check
+that the original code verifies there, the old rooms appear and drivers stay paused. Home exercises
+this in `services/core/test/backups.integration.test.ts`. On Whombat, the `backup-app-restore` VM
+checks a damaged archive, a successful restore and interruption during replacement. Keep each box's
+own key and disk recovery instructions available for the test.
 
 ## Rules for every step
 
@@ -70,10 +111,27 @@ Keep recordings, credentials and private deployment configuration out of the pub
    interrupted refreshes. Do not write Home device data to the Whombat cache. Keep offline changes
    distinct from confirmed changes.
 
-## Changes that require a separate product decision
+## Compatibility checks by component
 
-The existing limits on outbound traffic, recovery methods, controllers and installation profiles stay
-in force. These checks apply before broadening them.
+| Component | Check | Evidence to keep |
+|---|---|---|
+| Combined host | `combined-config` and `combined-install` | Two test guests install and reboot separately. Home gets its radio and keeps responding under load. A host reinstall keeps guest data unless a specific guest is reset |
+| Whombat guest | `install-guest` | A firmware request starts the self-installer with no interactive screens. The installed system starts its own manager and creates a new identity |
+| Home installation | `home-install-vm` and `home-guest-install-vm` | Interactive and requested installs both reach the pairing screen. The product and disk checks reject the wrong target |
+| Home updates | `home-updates-only-vm` and `home-rollback-vm` | An owner can opt in without Link and reconnect after a failed boot returns to the previous release |
+| Home identity | `home-passkey-vm`, `home-own-link-vm` and `home-support-vm` | Local sign-in works offline. Disabling Link and revoking a support grant take effect |
+| Backups | Home two-box restore and Whombat `backup-app-restore` | Restored Home controls remain paused. Whombat survives damaged archives and an interrupted restore |
+| Server | `scripts/table-ownership.ts`, domain tests and Postgres integration tests | Outside modules call the owner, including inside the caller's transaction |
+| Engine | `whombat-runtime-digger` and the normal runtime | Activation succeeds in a disposable profile. A missing provider blocks only routes that need it |
+
+Retain the standard runtime's fallback. The Digger-only build handles personal ChatGPT, session
+search exclusions and skill edit checks. The skill hub, built-in skill maintenance, removal of old
+Hermes rows and discovery of orphaned Hermes sessions still require the plugin.
+
+## Deployment checks
+
+The owner chooses whether to allow network updates and whether to save a portable recovery kit.
+The following checks cover separate installations and installations that share hardware.
 
 * **Offline maintenance.** Support verified file import for a disconnected Home. Keep network downloads
   independent of remote access, with explicit consent and only the update destination reachable. Check
@@ -81,8 +139,9 @@ in force. These checks apply before broadening them.
   releases even if the local clock has moved backwards. The privileged
   verifier checks product, signature, freshness, size and digest regardless of transport.
 * **Backups.** Keep restic snapshots and Home archives readable. Offer common list, verify and restore
-  operations through adapters. Wrap the existing Home archive key in a passkey envelope beside the
-  recovery code. Restore to a blank box with each recovery method and confirm the old key still works before replacing any key. Keep restored
+  operations through adapters. Use the verified Home recovery code in a passkey envelope, which
+  lets the app recover the existing archive key without changing the archive. Restore to a blank box
+  with each recovery method and confirm the old key still works before replacing any key. Keep restored
   actions paused until the owner confirms the old box is out of service. Set a durable interlock outside
   the restored data before replacement. Test loss of power before, during and after replacement, with
   no commands from drivers, rules or queued jobs after restart.

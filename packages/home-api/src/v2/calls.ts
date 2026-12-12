@@ -40,6 +40,8 @@ import {
   RoomPage,
 } from '../calls.js';
 import {
+  Bytes,
+  ConnectorId,
   Count,
   DeviceId,
   DifferenceId,
@@ -63,6 +65,7 @@ import {
   MapInput,
   Mapping,
   MappingInput,
+  RecoveryCode,
   RestoreInput,
   ShadowCheck,
   ShadowWeek,
@@ -71,6 +74,32 @@ import {
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
+import {
+  BuilderLearningSetInput,
+  BuilderSignin,
+  BuilderSigninRef,
+  BuilderSigninStartInput,
+  BuilderSigninSubmitInput,
+  BuilderStatus,
+} from './builder.js';
+import {
+  Build,
+  ConnectorRow,
+  ConnectorSetup,
+  ConnectorsBuildCancelInput,
+  ConnectorsBuildStartInput,
+  ConnectorsEnableInput,
+  ConnectorsInstallInput,
+  ConnectorsList,
+  ConnectorsPermissionSetInput,
+  ConnectorsRemoveInput,
+  ConnectorsRemoveOutput,
+  ConnectorsSetupStepInput,
+  ConnectorsSharePreview,
+  ConnectorsShareSendInput,
+  ConnectorsShareSent,
+  HOME_CONNECTORS_MINOR,
+} from './connectors.js';
 import {
   HOME_DEVICE_SETUP_MINOR,
   HuePairInput,
@@ -460,7 +489,27 @@ const MODE = HOME_MODE_MINOR;
 const PRESENCE = HOME_PRESENCE_MINOR;
 const FAVOURITES = HOME_FAVOURITES_MINOR;
 const LIGHTS_OFF = HOME_LIGHTS_OFF_MINOR;
+const CONNECTORS = HOME_CONNECTORS_MINOR;
 const owner = { need: 'owner' as const };
+
+/** The owner's direct backup and update choices, negotiated independently of the Whombat session. */
+export const HOME_MAINTENANCE_MINOR = 10;
+const InternetUpdates = z.strictObject({ on: z.boolean(), available: z.boolean() });
+const BackupList = z.object({
+  backups: z
+    .array(
+      z.object({
+        name: HomeBackupName,
+        at: Timestamp,
+        bytes: Bytes,
+        where: z.literal('link').optional(),
+        from: z.string().max(256).optional(),
+      }),
+    )
+    .max(256),
+  placeOffline: z.enum(['nas', 'cloud']).optional(),
+  truncated: z.literal(true).optional(),
+});
 
 /** The minor of major 2 that lets the owner choose the update channel (`updates.channel.set`). */
 export const HOME_UPDATE_CHANNEL_MINOR = 2;
@@ -637,6 +686,19 @@ export const HOME_CALLS = {
     ...read(Nothing, z.object({ recovery: z.literal('written') })),
     ...owner,
     changes: 'home_records',
+  },
+  'backup.list': { ...read(Nothing, BackupList), ...owner, since: HOME_MAINTENANCE_MINOR },
+  'backup.recovery.check': {
+    ...read(z.strictObject({ recoveryCode: RecoveryCode }), z.strictObject({ valid: z.boolean() })),
+    ...owner,
+    since: HOME_MAINTENANCE_MINOR,
+  },
+  'updates.internet': { ...read(Nothing, InternetUpdates), ...owner, since: HOME_MAINTENANCE_MINOR },
+  'updates.internet.set': {
+    ...read(z.strictObject({ on: z.boolean() }), InternetUpdates),
+    ...owner,
+    changes: 'home_records',
+    since: HOME_MAINTENANCE_MINOR,
   },
   'backup.restore': {
     ...read(RestoreInput, z.object({ restored: z.literal(true), from: Timestamp })),
@@ -939,6 +1001,97 @@ export const HOME_CALLS = {
     screens: true,
     changes: 'devices',
     since: LIGHTS_OFF,
+  },
+
+  /*
+   * From 2.9, device connectors and the builder that learns them (`connectors.ts`, `builder.ts`): owners and admins
+   * add, learn, enable and remove; sharing, the "Let Home learn devices" switch and the AI sign-in are the owner's.
+   */
+  connectors: { ...read(z.strictObject({}), ConnectorsList), ...admin, since: CONNECTORS },
+  'connectors.install': {
+    ...read(ConnectorsInstallInput, ConnectorSetup),
+    ...admin,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'connectors.setup.step': {
+    ...read(ConnectorsSetupStepInput, ConnectorSetup),
+    ...admin,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'connectors.build.start': {
+    ...read(ConnectorsBuildStartInput, Build),
+    ...admin,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'connectors.build.cancel': {
+    ...read(ConnectorsBuildCancelInput, Build),
+    ...admin,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'connectors.enable': {
+    ...read(ConnectorsEnableInput, ConnectorSetup),
+    ...admin,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'connectors.permission.set': {
+    ...read(ConnectorsPermissionSetInput, ConnectorRow),
+    ...admin,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'connectors.remove': {
+    ...read(ConnectorsRemoveInput, ConnectorsRemoveOutput),
+    ...admin,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'connectors.share.preview': {
+    ...read(z.strictObject({ connector: ConnectorId }), ConnectorsSharePreview),
+    ...owner,
+    since: CONNECTORS,
+  },
+  'connectors.share.send': {
+    ...read(ConnectorsShareSendInput, ConnectorsShareSent),
+    ...owner,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'builder.status': { ...read(z.strictObject({}), BuilderStatus), ...admin, since: CONNECTORS },
+  'builder.learning.set': {
+    ...read(BuilderLearningSetInput, BuilderStatus),
+    ...owner,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'builder.signin.start': {
+    ...read(BuilderSigninStartInput, BuilderSignin),
+    ...owner,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'builder.signin.submit': {
+    ...read(BuilderSigninSubmitInput, BuilderSignin),
+    ...owner,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'builder.signin.status': { ...read(BuilderSigninRef, BuilderSignin), ...owner, since: CONNECTORS },
+  'builder.signin.cancel': {
+    ...read(BuilderSigninRef, BuilderSignin),
+    ...owner,
+    changes: 'home_records',
+    since: CONNECTORS,
+  },
+  'builder.signout': {
+    ...read(z.strictObject({}), BuilderStatus),
+    ...owner,
+    changes: 'home_records',
+    since: CONNECTORS,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

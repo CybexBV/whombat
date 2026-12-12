@@ -1,8 +1,7 @@
 /**
- * ChatGPT sign-ins through Hermes (docs/decisions/hermes-native.md HN-03, HN-C04…HN-C08): the person sees what they saw
- * with the Codex CLI — OpenAI's own page and a one-time code — but the login is Hermes's own, in their Hermes profile,
- * which only Hermes reads, writes and refreshes. The runner runs the plugin's steps (`whombat_hermes.codex_auth`, with the
- * Python beside `hermes`), one per process:
+ * ChatGPT sign-ins use OpenAI's own page and a one-time code. Digger and Hermes share the person's profile
+ * and its store lock. Where available, the runner uses the plugin (`whombat_hermes.codex_auth`, with the
+ * Python beside `hermes`), one step per process:
  *
  * - `login` in a private staging Hermes home: Hermes's device-code login. The link and code come back as JSON; Hermes
  *   writes the login into the staging home's `auth.json` and checks it with its read-only resolution.
@@ -12,9 +11,12 @@
  * - `remove`: the profile's goes (sign-out), under the same lock.
  * - `usage`, `models`: the plan's windows; Hermes's ChatGPT models.
  *
- * Whombat never opens `auth.json` and never sees a token: no step prints one. Every step runs with nothing of the
+ * No step prints a token. The plugin's processes run with nothing of the
  * appliance's environment but PATH, locale, CA bundle and proxies (`loginEnv`), its `HERMES_HOME` and an empty `HOME` —
  * never `OPENAI_API_KEY`, `CODEX_HOME` or the operator's homes.
+ *
+ * Without Hermes (Digger alone), or with a Hermes that can't run the plugin, Whombat's own steps (`chatgpt-own.ts`) do
+ * the same in the runner's process, with the same answers and the same files, so a sign-in made one way works the other.
  *
  * An OpenAI API key needs none of this: it is a 0600 `api-key` file in the person's credential home, which Hermes's
  * loop reads per request (`key_cmd`, HE-S49).
@@ -42,22 +44,52 @@ import {
   type UsageWindow,
 } from '../../usage/types';
 import { CLAUDE_KEY_FILE, writePrivateFile } from '../credential-home';
+import { type ChatgptOwnOptions, chatgptOwnModelsAnswer, runOwnChatgptStep } from './chatgpt-own';
 import { loginEnv } from './cli';
 import type { DeviceCode, DeviceLogin, LoginFailure, LoginOutcome } from './device';
 
 /** The plugin's module of ChatGPT steps. */
 export const CHATGPT_STEPS_MODULE = 'whombat_hermes.codex_auth';
 
-export interface ChatgptSteps {
+/** The plugin's steps, each a process of Hermes's Python. */
+export interface ChatgptPluginSteps {
   /** What runs a step: `[python, '-m', CHATGPT_STEPS_MODULE]` (a stand-in's command in tests). */
   command: readonly string[];
   /** PATH, locale, CA bundle and proxies come from here (default `process.env`). */
   hostEnv?: NodeJS.ProcessEnv;
+  /** What runs a step instead when this Python can't (it isn't there, or has no plugin). */
+  fallback?: ChatgptOwnSteps;
 }
 
+/** Whombat's own steps (`chatgpt-own.ts`), in the runner's process. */
+export interface ChatgptOwnSteps {
+  own: ChatgptOwnOptions;
+}
+
+export type ChatgptSteps = ChatgptPluginSteps | ChatgptOwnSteps;
+
 /** The plugin's steps with the Python beside `hermes` (`hermesPythonBeside`); null without a real Hermes. */
-export function chatgptSteps(python: string | null, hostEnv?: NodeJS.ProcessEnv): ChatgptSteps | null {
+export function chatgptSteps(python: string | null, hostEnv?: NodeJS.ProcessEnv): ChatgptPluginSteps | null {
   return python ? { command: [python, '-m', CHATGPT_STEPS_MODULE], ...(hostEnv ? { hostEnv } : {}) } : null;
+}
+
+/**
+ * The steps a Whombat runs: Hermes's own when its Python is there (Whombat's behind them, should the plugin not run),
+ * else Whombat's own. Whatever is installed, a ChatGPT sign-in can be made, kept, lent and read.
+ */
+export function chatgptStepsOrOwn(
+  python: string | null,
+  hostEnv?: NodeJS.ProcessEnv,
+  ownOptions: ChatgptOwnOptions = {},
+): ChatgptSteps {
+  const own: ChatgptOwnSteps = { own: ownOptions };
+  const plugin = chatgptSteps(python, hostEnv);
+  return plugin ? { ...plugin, fallback: own } : own;
+}
+
+/** Whether `steps` are Whombat's own (nothing to start, nothing of Hermes's to mount). */
+export function isOwnChatgptSteps(steps: ChatgptSteps): steps is ChatgptOwnSteps {
+  return 'own' in steps;
 }
 
 const ANSWER_MAX = 1024 * 1024;
@@ -98,8 +130,24 @@ function parseLine(line: string): Record<string, unknown> | null {
   }
 }
 
-/** Runs one step: JSON lines on stdout, nothing of the host's logins in its environment. Never throws. */
-function runStep(steps: ChatgptSteps, op: string, run: StepRun): Promise<StepResult> {
+/** A plugin step that never ran its code: no Python to start, or no plugin (or Hermes) for it to import. */
+function pluginMissing(r: StepResult): boolean {
+  if (r.failure === 'missing') return true;
+  if (r.code === 0 || r.failure) return false;
+  return /No module named|ModuleNotFoundError/.test(
+    `${r.stderr}\n${String(r.answers.at(-1)?.message ?? '')}`,
+  );
+}
+
+/** Runs one step, the plugin's or Whombat's own; a plugin that can't run here hands it to its fallback. Never throws. */
+async function runStep(steps: ChatgptSteps, op: string, run: StepRun): Promise<StepResult> {
+  if (isOwnChatgptSteps(steps)) return runOwnChatgptStep(steps.own, op, run);
+  const r = await runPluginStep(steps, op, run);
+  return steps.fallback && pluginMissing(r) ? runOwnChatgptStep(steps.fallback.own, op, run) : r;
+}
+
+/** Runs one of the plugin's steps: JSON lines on stdout, nothing of the host's logins in its environment. */
+function runPluginStep(steps: ChatgptPluginSteps, op: string, run: StepRun): Promise<StepResult> {
   const [command, ...prefix] = steps.command;
   const host = steps.hostEnv ?? process.env;
   // Python's own names for the CA bundle (the appliance's Nix Python reads them), besides `loginEnv`'s.
@@ -318,7 +366,7 @@ const stepError = (op: string, r: StepResult) =>
   new ChatgptStepError(
     r.failure === 'missing'
       ? 'Hermes isn’t on this Whombat'
-      : `Hermes's ${op} step failed${r.failure ? ` (${r.failure})` : ''}: ${String(r.answers.at(-1)?.message ?? r.stderr.trim().split('\n').at(-1) ?? '').slice(0, 300)}`,
+      : `ChatGPT's ${op} step failed${r.failure ? ` (${r.failure})` : ''}: ${String(r.answers.at(-1)?.message ?? r.stderr.trim().split('\n').at(-1) ?? '').slice(0, 300)}`,
   );
 
 /**
@@ -526,12 +574,16 @@ export function chatgptModelsFrom(answer: Record<string, unknown>): ProviderMode
   return parsed.success ? parsed.data : null;
 }
 
-/** Hermes's ChatGPT models, without a sign-in, in a throwaway Hermes home under `tmpRoot` (`models`). Never throws. */
+/**
+ * ChatGPT's models, without a sign-in: Hermes's, in a throwaway Hermes home under `tmpRoot` (`models`), or Whombat's own
+ * list of them. Never throws.
+ */
 export async function chatgptModels(
   steps: ChatgptSteps,
   tmpRoot: string,
   timeoutMs = 30_000,
 ): Promise<ProviderModel[] | null> {
+  if (isOwnChatgptSteps(steps)) return chatgptModelsFrom(chatgptOwnModelsAnswer());
   try {
     return await withScratch(tmpRoot, async (scratch) => {
       const home = join(scratch, 'hermes');

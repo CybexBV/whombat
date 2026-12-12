@@ -21,6 +21,7 @@ import {
   VICTRON_EVCS_REGISTERS,
   VICTRON_EVCS_UNIT,
   type VictronEvcsMode,
+  validateVictronEvcsCurrentA,
 } from '@whombat/core/devices/victron';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { boolValue, chargerUnsafe } from './controls';
@@ -238,7 +239,9 @@ export function evcsInput(r: EvcsReading, setting: EvcsSetting, value: unknown):
   }
   if (setting === 'current') {
     const n = typeof value === 'string' && value.trim() ? Number(value) : value;
-    if (typeof n !== 'number' || !Number.isInteger(n))
+    const min = r.minCurrent ?? VICTRON_EVCS_MIN_CURRENT_A;
+    const prelim = validateVictronEvcsCurrentA(n, { minA: min, maxA: r.maxCurrent });
+    if (!prelim.ok && prelim.reason === 'not_integer')
       throw new ConnectionArgumentError('value: whole amps.');
     // The current is the manual mode's: in Auto and Scheduled the station sets its own.
     if (r.mode !== 'manual') throw new VictronError('refused', STATION_MANUAL_TEXT);
@@ -247,10 +250,9 @@ export function evcsInput(r: EvcsReading, setting: EvcsSetting, value: unknown):
         'refused',
         'The charging station didn’t say its lowest current just now, so Whombat left the current alone.',
       );
-    const min = r.minCurrent ?? VICTRON_EVCS_MIN_CURRENT_A;
-    if (n < min || n > r.maxCurrent)
-      throw new ConnectionArgumentError(`value: from ${min} to ${r.maxCurrent} A on this station.`);
-    return n;
+    if (!prelim.ok)
+      throw new ConnectionArgumentError(`value: from ${prelim.minA} to ${prelim.maxA} A on this station.`);
+    return prelim.amps;
   }
   const b = boolValue(value);
   if (b === null) throw new ConnectionArgumentError('value: true or false.');

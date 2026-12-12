@@ -201,7 +201,23 @@ and devices, News and weather where it answers them, Help and about). Whombat Ho
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
 Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,
-updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`). While the
+updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`).
+An owner or admin with an open Whombat of their own can ask a private Chat about energy or a device.
+The app reads a snapshot directly from Home. It previews the destination and exact message, including any
+optional cost or readings, before sharing. Only the app has the two sessions. A proposal returns as
+structured data. The app keeps the target and a single-use review in memory for up to ten minutes, validates
+both identities, re-reads controls and pause state, and asks for confirmation. Home checks and executes
+the command or saves its own reviewed automation draft switched off. Uncertain replies are never retried.
+A Home without an assistant uses its usual controls and automation editor.
+Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
+In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
+restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the
+app encrypts it with a separate key derived from the owner's passkey and source identity. The owner keeps
+the file and can use it with the original passkey on a replacement Home. The owner reviews both boxes
+before confirming a move. The original paper code also works. A restore leaves control paused.
+On 2.10 an owner can allow signed downloads from Home’s configured HTTPS site in Settings → Updates without Link.
+Both apps use `useHomeInternetUpdates`. With Link off the option permits downloads only. Link has its own switch
+and includes updates. The choice starts off, stays on the box and never travels in a backup. While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;
@@ -331,13 +347,18 @@ adapter per place in `WhombatSwitcher.tsx`), the phone's sheet (`sheetView` in `
 `WhombatsSheet`) and the name button on the phone's home pages: All Whombats (two or more let-in Whombats), Your
 Whombats, Your homes, Add a box, Manage, Account & billing. A home's line says what the app just saw (the web hub's
 `seen`/`look`; reading the rows opens no session), and each count sits on its own box's row; the name button adds the
-others up. The phone counts a home's notifications by the sender code it saved for it (`push/elsewhere.ts`,
+others up. The web menu and app badge count outstanding Home notifications by sender when the menu opens, on return
+and when the service worker shows a notification. The phone counts a home's notifications by the sender code it saved for it (`push/elsewhere.ts`,
 `elsewhereStore.tsx`), the app icon counts every box, and with more than one box the web's service worker and
-Android (`PushNames.kt`) start a notification with its box's name. Manage your boxes (`/whombats`, web
+Android (`PushNames.kt`) start a notification with its box's name. On iPhone, Link chooses the fixed
+Whombat Home title and wording for a Home alert without a preview. The box name stays on the device.
+Manage your boxes (`/whombats`, web
 `managed/Home.tsx` with `ManageRows.tsx` and `YourHomes.tsx`, phone `ManageWhombatsScreen.tsx`) lists Your Whombats
 and Your homes (`manageHomes` in `@whombat/client/managed`) and, while it shows, each box's health over the person's own
 session to it: `@whombat/client/box-health` reads a Whombat's backups and waiting update from `appliance.status` and
-a home's devices, joins and pause from its `overview` and `joins`, never through control; the person's own home
+a home's devices, joins and pause from its `overview` and `joins`. Owners also see the last nightly backup
+and a rolled-back update from `settings`. A backup more than two days old by the home's clock gets an Inbox
+row that opens its Settings. The person's own home
 sessions there come from `useManageHomeReach`, and a home is renamed with its `place.set` (Manage, or the home's own
 Settings), the device's list keeping its order. All Whombats' Inbox adds one row per kind for each home's problems
 (`unified/homeRows.ts`, `homeWatch.ts`: read when the Inbox opens, on the home's `changed` messages and pull to refresh,

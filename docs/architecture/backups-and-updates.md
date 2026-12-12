@@ -2,6 +2,18 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
+## Whombat Home
+
+The same app presents two independent recovery paths. Whombat stores restic snapshots. Home stores
+encrypted archives and keeps its backup key on its own box. Both apps use Whombat's authenticated kit
+format to protect the information needed to open a backup. Home uses a separate passkey derivation and
+checks the existing recovery code on the source Home before export. See [the apps](apps.md) for kit
+handling and [Home](../decisions/home.md) for the restore lock and older clients.
+
+Home checks its own signed update channel. Its HTTPS update permission is separate from remote access.
+The two updaters keep different root formats. Both exercise rejection of the other product's public test
+root in their verifier tests. Rollback uses each installation's boot counter and known-good generation.
+
 ## Updates
 
 - **Ask before updating** (`managed/update-ask.ts`, [ask-before-updating.md](../decisions/ask-before-updating.md)):
@@ -20,7 +32,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`update.window`) where the manager keeps it.
 - **The note about an update** (`update-notes/`, [update-notes.md](../decisions/update-notes.md)): a one-minute job
   keeps what the box runs with its release (`runtime_releases.runs`: Whombat, the assistant's Hermes once a runner says
-  it, the system's version and build, the kernel). When the manager's last update is to this release, it starts one note
+  it, the system's version and build, the kernel). The wait for a Hermes version ends immediately when
+  a connected runner reports that Hermes is missing and Digger is ready. When the manager's last update is to this release, it starts one note
   (`update_notes`): the parts that changed since the earlier release and the changelog's days from the earlier release's day to this
   one's (`app/changelog.md` in the runtime). With an AI ready the assistant writes it in a quiet turn (trigger `update_note`,
   served only the `update_note` tool, its Hermes policy allowing only that); without one, or after a failed turn or 15

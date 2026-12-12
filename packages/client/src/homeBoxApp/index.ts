@@ -47,11 +47,14 @@ export {
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export * from './api';
+export { HOME_KIT_MAX_BYTES } from './backupKit';
 export * from './connection';
 export * from './deviceSetup';
 export * from './discovery';
 export * from './energy';
 export * from './geofence';
+export * from './homeQuestion';
+export * from './homeSnapshot';
 export * from './join';
 export * from './live';
 export * from './menu';

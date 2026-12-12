@@ -242,6 +242,19 @@ object LiveNotifications {
     "generic" to R.string.whombat_push_generic,
   )
 
+  /**
+   * What a home's push says when it has no preview (its own backups, updates and box problems never carry one): a home
+   * is never “your Whombat”. The same as `homePushText` in `@whombat/client/managed` (checked by `content.test.ts`); a
+   * kind a home doesn't send reads as its `generic`.
+   */
+  val HOME_GENERIC_TEXT = mapOf(
+    "run" to R.string.whombat_home_push_run,
+    "update" to R.string.whombat_home_push_update,
+    "backup" to R.string.whombat_home_push_backup,
+    "security" to R.string.whombat_home_push_security,
+    "generic" to R.string.whombat_home_push_generic,
+  )
+
   /** `from`: which Whombat sent the push, so a tap opens that one. */
   fun pushTapUrl(kind: String, ref: String, from: String? = null): String =
     Uri.Builder()
@@ -264,9 +277,16 @@ object LiveNotifications {
     ensureChannels(context)
     val kind = if (GENERIC_TEXT.containsKey(push.kind)) push.kind else "generic"
     val words = LiveLocale.localized(context)
-    val generic = words.getString(GENERIC_TEXT.getValue(kind))
-    val defaultTitle = words.getString(R.string.whombat_notification_title)
-    // A preview names its box when the person has more than one; without one, nothing says which box sent it.
+    // A home's push without a preview reads as a home's: its name (with more than one box) or “Whombat Home”.
+    val home = PushNames.fromHome(PushNames.readHomes(context), push.from, push.title != null)
+    val generic = words.getString(
+      if (home) HOME_GENERIC_TEXT[kind] ?: R.string.whombat_home_push_generic else GENERIC_TEXT.getValue(kind),
+    )
+    val publicTitle =
+      words.getString(if (home) R.string.whombat_home_push_title else R.string.whombat_notification_title)
+    val defaultTitle =
+      if (home) PushNames.homeTitle(PushNames.read(context), push.from, publicTitle) else publicTitle
+    // A preview names its box when the person has more than one; without one, only a home's says which it is.
     val title = push.title?.let { PushNames.titled(PushNames.read(context), push.from, it) } ?: defaultTitle
     val text = push.body ?: generic
     val needsYou = kind == "approval" || kind == "security"
@@ -277,7 +297,7 @@ object LiveNotifications {
     val lockScreen = NotificationCompat.Builder(context, channel)
       .setSmallIcon(R.drawable.whombat_live_small)
       .setColor(color)
-      .setContentTitle(defaultTitle)
+      .setContentTitle(publicTitle)
       .setContentText(generic)
       .setCategory(category)
       .build()

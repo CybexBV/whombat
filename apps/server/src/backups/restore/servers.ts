@@ -25,15 +25,13 @@ import {
   HostServerGivenName,
   parseBackupRecord,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
 import type { BurrowRow } from '../../commit/types';
-import { serverAsks, serverNames } from '../../db/schema/index';
 import { ignoreNeedsYou } from '../../home/snoozes';
 import { ADDRESS_REF_KIND } from '../../hosts/address';
-import { asksKey, loadServerAsks } from '../../hosts/asks-store';
+import { asksKey, loadServerAsks, serverAskRow, upsertServerAskRow } from '../../hosts/asks-store';
 import { addressChangeText, type HubInfo } from '../../hosts/hub';
 import { arr, obj } from '../../hosts/map';
-import { loadServerNames } from '../../hosts/names-store';
+import { insertServerNameRow, loadServerNames } from '../../hosts/names-store';
 import { ensureServersConnection } from '../../hosts/provision';
 import { RepointBusy, type RepointView, repointsFor } from '../../hosts/repoint';
 import { noteServerNames } from '../../hosts/self';
@@ -156,7 +154,7 @@ async function restoreServerNames(run: RestoreRun, hub: BackupServersHubRecord):
     const name = s.givenName ? HostServerGivenName.safeParse(s.givenName) : null;
     if (!name?.success || here.has(key) || taken.has(name.data.toLowerCase())) continue;
     taken.add(name.data.toLowerCase());
-    await run.tx.insert(serverNames).values({
+    await insertServerNameRow(run.tx, {
       burrowId: run.burrow.id,
       serverId: key,
       name: name.data,
@@ -179,26 +177,19 @@ export async function restoreServersLine(run: RestoreRun, record: BackupServersL
     return 'detail';
   }
   const key = asksKey(record.server);
-  const [here] = await run.db
-    .select({ asksFirst: serverAsks.asksFirst })
-    .from(serverAsks)
-    .where(and(eq(serverAsks.burrowId, run.burrow.id), eq(serverAsks.serverId, key)));
+  const here = await serverAskRow(run.db, run.burrow.id, key);
   if (here?.asksFirst === record.asksFirst) return 'unchanged';
   const changedById = (await run.resolve(record.changedBy)) ?? run.restorer.id;
   const write = async () => {
-    await run.tx
-      .insert(serverAsks)
-      .values({
-        burrowId: run.burrow.id,
-        serverId: key,
-        asksFirst: record.asksFirst,
-        changedById: run.isStandIn(changedById) ? run.restorer.id : changedById,
-        changedAt: new Date(record.changedAt),
-      })
-      .onConflictDoUpdate({
-        target: [serverAsks.burrowId, serverAsks.serverId],
-        set: { asksFirst: record.asksFirst, changedById: run.restorer.id, changedAt: run.services.clock() },
-      });
+    await upsertServerAskRow(run.tx, {
+      burrowId: run.burrow.id,
+      serverId: key,
+      asksFirst: record.asksFirst,
+      changedById: run.isStandIn(changedById) ? run.restorer.id : changedById,
+      changedAt: new Date(record.changedAt),
+      updateChangedById: run.restorer.id,
+      updateChangedAt: run.services.clock(),
+    });
   };
   if (here) return run.different(write);
   if (run.dry) return 'added';

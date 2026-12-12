@@ -27,6 +27,7 @@ import {
   boxChanges,
   mergedRuns,
   readBoxRuns,
+  runsDiggerAlone,
   sameRuns,
   UPDATE_NOTE_CHECK,
   UPDATE_NOTE_SHOWS_MS,
@@ -132,8 +133,13 @@ export async function updateNotePass(
     .from(updateNotes)
     .where(and(eq(updateNotes.burrowId, burrowId), eq(updateNotes.releaseId, last.release)));
   if (done) return null;
-  // A note says a new assistant too: it waits a while for the runner to say which one.
-  if (!options.runsNow.assistant && now.getTime() - options.since.getTime() < ASSISTANT_WAIT_MS) return null;
+  // Wait for a separate engine version only when a runner might still report one.
+  if (
+    !options.runsNow.assistant &&
+    now.getTime() - options.since.getTime() < ASSISTANT_WAIT_MS &&
+    !runsDiggerAlone(services.runtime.setupStatus())
+  )
+    return null;
   // The earlier note, when it is about the release this update came from and the person hasn't read it: one note
   // covers both.
   const [earlier] = await services.db

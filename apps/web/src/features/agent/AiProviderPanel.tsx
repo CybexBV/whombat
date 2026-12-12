@@ -1,5 +1,10 @@
 import { useAgentSetup, useRecheckAgentSetup } from '@whombat/client/react';
-import { type AgentSetupStatus, agentsCanReply, type ProviderSetup } from '@whombat/core/domain';
+import {
+  type AgentSetupStatus,
+  agentsCanReply,
+  engineProblem,
+  type ProviderSetup,
+} from '@whombat/core/domain';
 import { formatAgo, providerStateLabel } from '@whombat/core/text';
 import { Button } from '../../components/Button';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
@@ -62,13 +67,16 @@ export function ProviderReadiness({ setup }: { setup: ProviderSetup }) {
   return setup.state === 'error' && setup.detail ? <GitHubNotice text={setup.detail} /> : null;
 }
 
-/**
- * What the runner says about the engine every turn runs on (Hermes, CT-1160; hermes-engine-app.md AP-5040): nothing
- * while it is ready, else the contracts' words for you to act on, never its name (`ENGINE_PROBLEM_COPY`).
- */
-export function engineProblemText(status: Pick<AgentSetupStatus, 'runner' | 'hermes'>): string | null {
-  if (!status.runner.connected || !status.hermes || status.hermes.ready) return null;
-  return ENGINE_PROBLEM_COPY[status.hermes.problem ?? 'broken'];
+type EngineStatus = Pick<AgentSetupStatus, 'runner' | 'hermes' | 'digger'>;
+
+/** A disconnected runner has its own message. A working engine needs no warning about the other one. */
+function reportedProblem(status: EngineStatus) {
+  return status.runner.connected ? engineProblem(status) : null;
+}
+
+export function engineProblemText(status: EngineStatus): string | null {
+  const problem = reportedProblem(status);
+  return problem ? ENGINE_PROBLEM_COPY[problem] : null;
 }
 
 /**
@@ -77,12 +85,10 @@ export function engineProblemText(status: Pick<AgentSetupStatus, 'runner' | 'her
  */
 export function RunnerRow({ status }: { status: AgentSetupStatus }) {
   const { t } = useWebI18n();
-  const engine = engineProblemText(status);
+  const problem = reportedProblem(status);
+  const engine = problem ? ENGINE_PROBLEM_COPY[problem] : null;
   return (
-    <div
-      className={styles.row}
-      data-engine-problem={engine ? (status.hermes?.problem ?? 'broken') : undefined}
-    >
+    <div className={styles.row} data-engine-problem={problem ?? undefined}>
       <div className={styles.head}>
         <StatusDot
           tone={status.runner.connected ? (engine ? 'warn' : 'ok') : 'bad'}

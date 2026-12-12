@@ -5,7 +5,8 @@
  * none of that but Leave, and lists a passkey's phones and browsers under it; Settings gives its owner the Control switch and remote help; joining waits with the Home box's code on screen;
  * Settings → Whombat Home on a Whombat lists what it links.
  */
-import { homeBoxChannelChoice, homeBoxWords, homeSince } from '@whombat/client/home-box';
+import { homeBoxChannelChoice, homeBoxWords, homeSetupWords, homeSince } from '@whombat/client/home-box';
+import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
 import {
   fillWords,
   type HomeSwitchRow,
@@ -16,16 +17,25 @@ import {
   homeConnectionView,
   homeInviteLink,
   homePowers,
+  homeRecoveryWords,
   homeSessionApi,
   homeSwitchRows,
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
 import {
   createFakeHomeApp,
+  FAKE_HOME_KEYS,
   FAKE_HOME_OWN_HOST,
   type FakeHomePerson,
 } from '@whombat/client/home-box-app/fake';
-import { accountPageWords, type ControlApi, remoteHelpText, remoteHelpWords } from '@whombat/client/managed';
+import {
+  accountPageWords,
+  type ControlApi,
+  type PasskeyPlatform,
+  type PersonalPasskeyListStore,
+  remoteHelpText,
+  remoteHelpWords,
+} from '@whombat/client/managed';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
@@ -46,6 +56,11 @@ import { HomeBoxSwitchRows } from './SwitchRows';
 import { memoryHomeIdentityStore } from './stores';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+const kits = vi.hoisted(() => ({
+  saveHomeKit: vi.fn(async (_name: string, _text: string) => true),
+  pickHomeKit: vi.fn<() => Promise<string | null>>(),
+}));
+vi.mock('./recoveryFiles', () => kits);
 // The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
 vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
 // The move's Settings rows share Home's parts, whose empty states draw Dusty; a test doesn't load his pictures.
@@ -373,6 +388,114 @@ describe('Whombat Home on the phone', () => {
     );
     await member.settle();
     expect(switches(member)).toHaveLength(0);
+  });
+
+  it('opens a saved kit on a second phone and requires confirmation of the move before restoring', async () => {
+    const w = homeRecoveryWords('en');
+    const b = homeSetupWords('en').backups;
+    const settings = async (here: HomeBoxHere) => {
+      const prf = vi.fn<NonNullable<PasskeyPlatform['prf']>>(async ({ credentialIds }) => ({
+        credentialId: credentialIds[0] as string,
+        output: new Uint8Array(32).fill(7),
+      }));
+      const device = phoneDevice();
+      device.passkeys = {
+        platform: { prf } as unknown as PasskeyPlatform,
+        list: {} as PersonalPasskeyListStore,
+      };
+      const screen = await renderOnPhone(
+        <HomeDeviceContext.Provider value={device}>
+          <InWhombat>
+            <HomeBoxHereProvider value={here}>
+              <HomeBoxSettingsPage />
+            </HomeBoxHereProvider>
+          </InWhombat>
+        </HomeDeviceContext.Provider>,
+        { inner: createFixtureFetch() },
+      );
+      await screen.settle();
+      const button = (label: string) => {
+        const found = screen.buttons().find((btn) => btn.label === label);
+        if (!found) throw new Error(`Missing button ${label}`);
+        return found;
+      };
+      return { ...screen, button, prf };
+    };
+    const source = hereFor('owner');
+    const phone = await settings(source);
+    await phone.button(w.save).press();
+    await act(async () => {
+      const input = phone.all('TextInput').find((field) => field.props.accessibilityLabel === b.recoveryCode);
+      input?.props.onChangeText(FAKE_RECOVERY_CODE);
+    });
+    await phone.button(w.check).press();
+    await phone.button(w.lock).press();
+    await phone.button(w.export).press();
+    await phone.settle();
+    expect(phone.texts()).toContain(w.saved);
+    const text = kits.saveHomeKit.mock.calls[0]?.[1];
+    if (!text) throw new Error('missing saved kit');
+    expect(text).not.toContain(FAKE_RECOVERY_CODE);
+    await phone.unmount();
+
+    kits.pickHomeKit.mockResolvedValueOnce(text);
+    const target = { ...hereFor('owner'), box: FAKE_HOME_KEYS.teoBrowser, name: 'New Home' };
+    const calls = vi.spyOn(target.app, 'call');
+    const replacement = await settings(target);
+    await replacement.button(b.restore).press();
+    const archive = replacement.buttons().find((item) => item.label.includes(' · '));
+    if (!archive) throw new Error('missing backup');
+    await archive.press();
+    await replacement.button(w.pick).press();
+    await replacement.settle();
+    await replacement.button(w.unlock).press();
+    expect(replacement.prf.mock.calls).toEqual(phone.prf.mock.calls);
+    const lines = replacement.texts();
+    expect(lines).toContain(w.paused);
+    expect(lines.some((line) => line.includes(`${source.name} · `))).toBe(true);
+    expect(lines.some((line) => line.includes(`${target.name} · `))).toBe(true);
+    expect(replacement.button(b.restoreSubmit).disabled).toBe(true);
+    const backupCalls = () => calls.mock.calls.filter(([name]) => name.startsWith('backup'));
+    expect(backupCalls()).toEqual([['backup.list', {}]]);
+    await act(async () => {
+      const toggle = replacement
+        .all('Switch')
+        .find((item) => item.props.accessibilityLabel === w.confirmMove);
+      toggle?.props.onValueChange(true);
+    });
+    expect(replacement.button(b.restoreSubmit).disabled).toBe(false);
+    await replacement.button(b.restoreSubmit).press();
+    expect(backupCalls()).toEqual([
+      ['backup.list', {}],
+      ['backup.restore', { name: expect.stringMatching(/^home-/), recoveryCode: FAKE_RECOVERY_CODE }],
+    ]);
+    await replacement.unmount();
+  });
+
+  it('lets an owner restore by code without a passkey and hides the new controls on older Homes and for admins', async () => {
+    const b = homeSetupWords('en').backups;
+    const settings = async (here: HomeBoxHere) => {
+      const screen = await renderOnPhone(
+        <InWhombat>
+          <HomeBoxHereProvider value={here}>
+            <HomeBoxSettingsPage />
+          </HomeBoxHereProvider>
+        </InWhombat>,
+        { inner: createFixtureFetch() },
+      );
+      await screen.settle();
+      const labels = screen.buttons().map((button) => button.label);
+      await screen.unmount();
+      return labels;
+    };
+    const owner = await settings(hereFor('owner'));
+    expect(owner).toContain(b.restore);
+    expect(owner).not.toContain(homeRecoveryWords('en').save);
+    const older = hereFor('owner');
+    if (older.state.phase !== 'open') throw new Error('missing session');
+    older.state = { ...older.state, api: { major: 2, minor: 9 } };
+    expect(await settings(older)).not.toContain(b.restore);
+    expect(await settings(hereFor('admin'))).not.toContain(b.restore);
   });
 
   it('lets a Home box’s owner switch its own Link on; the phone keeps its address to reach it from away', async () => {

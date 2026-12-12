@@ -28,13 +28,14 @@ import {
   useHomeHub,
   useOpenHomeBox,
 } from '../../features/homeBoxApp/context';
-import { useHomeSeen } from '../../features/homeBoxApp/HomeBoxMenuRows';
+import { useHomeSeen, useHomeWaiting } from '../../features/homeBoxApp/HomeBoxMenuRows';
 import type { UnifiedSwitch } from '../../features/unified/unifiedSwitch';
 import { markAgentOf, WhombatMark } from '../../features/unified/WhombatMark';
 import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords/managed';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices, useManaged } from '../providers';
 import styles from './AssistantSidebar.module.css';
+import { useAppBadge } from './appBadge';
 import { type MenuAct, NameMenu } from './NameMenu';
 
 /** The directory changes rarely; the menu asks again each time it opens. */
@@ -88,12 +89,33 @@ function ButtonMark({ kind, name }: { kind: MenuPlace['kind']; name: string }) {
   return <WhombatLogo height={24} className={styles.logo} />;
 }
 
-/** The homes part of the model's input: this browser's homes, what it just saw of each, Add a box. */
-function useHomesInput(): Pick<BoxMenuInput, 'homes' | 'seen' | 'app'> & { look: () => void; any: boolean } {
+/**
+ * The homes part of the model's input: this browser's homes, what it just saw of each, what waits on each (the
+ * notifications they sent that still show), Add a box.
+ */
+function useHomesInput(): Pick<BoxMenuInput, 'homes' | 'seen' | 'app' | 'homeWaiting'> & {
+  look: () => void;
+  any: boolean;
+} {
   const hub = useHomeHub();
   const homes = useHomeBoxEntries(hub);
   const seen = useHomeSeen(hub);
-  return { homes, seen, app: 'web', look: () => hub?.look?.(), any: hub !== null };
+  const waiting = useHomeWaiting(hub);
+  useAppBadge(
+    'homes',
+    homes.reduce((n, h) => (h.state === 'ready' ? n + waiting.waiting(h.box) : n), 0),
+  );
+  return {
+    homes,
+    seen,
+    homeWaiting: waiting.waiting,
+    app: 'web',
+    look: () => {
+      hub?.look?.();
+      waiting.look();
+    },
+    any: hub !== null,
+  };
 }
 
 const HINT_KEY = 'whombat:switch-hint-seen';
@@ -148,6 +170,7 @@ export function UnifiedSwitcher({
         place,
         app: 'web',
         seen: homes.seen,
+        homeWaiting: homes.homeWaiting,
         allAvailable: true,
         can: {
           add: !!unified.add,
@@ -158,7 +181,7 @@ export function UnifiedSwitcher({
         name: place.kind === 'all' ? null : (burrowName ?? null),
         locale,
       }),
-    [boxes, homes.homes, homes.seen, homes.any, place, unified, burrowName, locale],
+    [boxes, homes.homes, homes.seen, homes.homeWaiting, homes.any, place, unified, burrowName, locale],
   );
   const w = unifiedWords(locale).switcher;
   const hint = showsSwitchHint({ whombats: boxes.length, place, seen: hintSeen })
@@ -211,6 +234,7 @@ function OneWhombatMenu({ burrowName, homeBox }: { burrowName: string; homeBox: 
     place,
     app: 'web',
     seen: homes.seen,
+    homeWaiting: homes.homeWaiting,
     // Without the account's frame, Manage is the way back to the person's list: the model words it for what they have.
     can: { add: true, addHome: true, manage: !managed },
     name: burrowName,
@@ -297,6 +321,7 @@ function OrgMenu({ burrowName }: { burrowName: string }) {
     place: { kind: 'whombat', device: managed.applianceId },
     app: 'web',
     seen: homes.seen,
+    homeWaiting: homes.homeWaiting,
     can: { add: true, addHome: hub !== null },
     name: burrowName,
     locale,

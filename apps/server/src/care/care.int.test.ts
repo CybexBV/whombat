@@ -11,7 +11,10 @@
 
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { issueDispatchToken } from '../auth/agent-tokens';
+import { enableServerRestoreTests, isRestoreTestsEnabled } from '../backup-trust/commands';
+import { defineCommand } from '../commit/types';
 import {
   automations,
   burrows,
@@ -342,5 +345,33 @@ describe('the quiet hours for changes', () => {
     const row = await careRow('home-box');
     const context = await buildDispatchContext(t.services, await dispatchRow(row?.dispatchId ?? ''));
     expect(context.changeWindow).toEqual({ start: '22:30', end: '00:30' });
+  });
+
+  it('rolls back restore test enablement and its signed event atomically when the commit fails', async () => {
+    const failing = defineCommand({
+      name: 'test.rollbackRestoreTests',
+      schema: z.object({ serverId: z.string(), serverName: z.string() }),
+      async apply(_tx, ctx, input) {
+        await enableServerRestoreTests(ctx, { id: input.serverId, name: input.serverName });
+        throw new Error('simulated failure after restore test enablement');
+      },
+    });
+    const serverId = 'rollback-pve';
+    expect(await isRestoreTestsEnabled(t.services.db, TEST_BURROW_ID, serverId)).toBe(false);
+    await expect(
+      t.services.pipeline.commit(
+        failing,
+        { serverId, serverName: 'Rollback PVE' },
+        { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+      ),
+    ).rejects.toThrow('simulated failure');
+    expect(await isRestoreTestsEnabled(t.services.db, TEST_BURROW_ID, serverId)).toBe(false);
+    const matchingEvents = await t.services.db
+      .select({ id: events.id, payload: events.payload })
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'restore_tests.set')));
+    expect(matchingEvents.some((e) => (e.payload as { serverId?: string }).serverId === serverId)).toBe(
+      false,
+    );
   });
 });

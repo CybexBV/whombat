@@ -26,17 +26,8 @@ import {
   type ThingWatch,
   type ThingWatchCheck,
 } from '@whombat/core';
-import { and, eq, like } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import type { Tx } from '../db/client';
-import {
-  noticeQuiets,
-  noticeStates,
-  quietWindows,
-  thingCauses,
-  watchOffs,
-  watchOns,
-} from '../db/schema/index';
 import { addQuietExceptions, watchList } from '../domain/quiet-watch';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import type { DirectUndoCtx, DirectUndoResult, RecordedChange } from '../home/registry';
@@ -46,7 +37,15 @@ import type { Services } from '../services';
 import { applyQuiet } from '../things/quiet/apply';
 import { quietNotice, setWatch } from '../things/quiet/commands';
 import { notWatched } from '../things/quiet/defaults';
-import { type QuietBook, quietBook, thingQuiet, writePass } from '../things/quiet/store';
+import {
+  forgetThingQuietData,
+  noticeQuietSubjectName,
+  type QuietBook,
+  quietBook,
+  quietThingIdsByPrefix,
+  thingQuiet,
+  writePass,
+} from '../things/quiet/store';
 import { activeWindow } from '../things/quiet/windows';
 import { quietNames, quietOf } from '../things/quiet/wire';
 import { lowerWords, quietTitle, snoozeUntil, untilWords, watchTitle } from '../things/quiet/words';
@@ -301,17 +300,13 @@ async function quietHint(
   const now = services.clock();
   let input: Parameters<(typeof quietNotice)['apply']>[2];
   if (how === 'undo') {
-    const [row] = await services.db
-      .select({ subjectName: noticeQuiets.subjectName })
-      .from(noticeQuiets)
-      .where(
-        and(
-          eq(noticeQuiets.ownerId, w.burrowId),
-          eq(noticeQuiets.thingId, thing.id),
-          eq(noticeQuiets.checkId, notice.check),
-          eq(noticeQuiets.subject, notice.subject ?? ''),
-        ),
-      );
+    const row = await noticeQuietSubjectName(
+      services.db,
+      w.burrowId,
+      thing.id,
+      notice.check,
+      notice.subject ?? '',
+    );
     if (!row) throw notFound('Quiet');
     input = {
       thing,
@@ -763,45 +758,10 @@ async function startOffRules(
 
 /** What is kept about a server the hosts service no longer has. */
 async function forgetServer(tx: Tx, burrowId: string, thing: string): Promise<void> {
-  await tx
-    .delete(noticeQuiets)
-    .where(and(eq(noticeQuiets.ownerId, burrowId), eq(noticeQuiets.thingId, thing)));
-  await tx.delete(watchOffs).where(and(eq(watchOffs.ownerId, burrowId), eq(watchOffs.thingId, thing)));
-  await tx.delete(watchOns).where(and(eq(watchOns.ownerId, burrowId), eq(watchOns.thingId, thing)));
-  await tx
-    .delete(quietWindows)
-    .where(and(eq(quietWindows.ownerId, burrowId), eq(quietWindows.thingId, thing)));
-  await tx.delete(thingCauses).where(and(eq(thingCauses.ownerId, burrowId), eq(thingCauses.thingId, thing)));
-  await tx.delete(noticeStates).where(eq(noticeStates.thingId, thing));
+  await forgetThingQuietData(tx, burrowId, thing);
 }
 
 /** The server things the burrow keeps quiet rows, offs, ons, windows, causes or states of. */
 async function serverThings(services: Services, burrowId: string): Promise<string[]> {
-  const [q, o, n, w, c, s] = await Promise.all([
-    services.db
-      .selectDistinct({ thing: noticeQuiets.thingId })
-      .from(noticeQuiets)
-      .where(and(eq(noticeQuiets.ownerId, burrowId), like(noticeQuiets.thingId, 'server:%'))),
-    services.db
-      .selectDistinct({ thing: watchOffs.thingId })
-      .from(watchOffs)
-      .where(and(eq(watchOffs.ownerId, burrowId), like(watchOffs.thingId, 'server:%'))),
-    services.db
-      .selectDistinct({ thing: watchOns.thingId })
-      .from(watchOns)
-      .where(and(eq(watchOns.ownerId, burrowId), like(watchOns.thingId, 'server:%'))),
-    services.db
-      .selectDistinct({ thing: quietWindows.thingId })
-      .from(quietWindows)
-      .where(and(eq(quietWindows.ownerId, burrowId), like(quietWindows.thingId, 'server:%'))),
-    services.db
-      .selectDistinct({ thing: thingCauses.thingId })
-      .from(thingCauses)
-      .where(and(eq(thingCauses.ownerId, burrowId), like(thingCauses.thingId, 'server:%'))),
-    services.db
-      .selectDistinct({ thing: noticeStates.thingId })
-      .from(noticeStates)
-      .where(like(noticeStates.thingId, 'server:%')),
-  ]);
-  return [...new Set([...q, ...o, ...n, ...w, ...c, ...s].map((r) => r.thing))];
+  return quietThingIdsByPrefix(services.db, burrowId, 'server:');
 }

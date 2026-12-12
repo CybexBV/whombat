@@ -594,3 +594,24 @@ export function parseDiggerServerLine(
 ): DiggerParseResult<DiggerServerMessage> {
   return parseLine(line, DiggerServerMessage, maxBytes);
 }
+
+/* Hermes conversations Digger leaves out --------------------------------------------------------------------------- */
+
+/**
+ * Hermes conversations this Whombat was asked to delete while no Hermes here can take them out of Hermes's store
+ * (`state.db`): the runner lists them in the person's profile at this path, and Digger's `session_search` leaves out
+ * each one with every segment and helper conversation that grew from it. Hermes deletes them when it runs here again.
+ */
+export const FORGOTTEN_HERMES_SESSIONS_FILE = 'digger/forgotten-hermes-sessions.json';
+export const FORGOTTEN_HERMES_SESSIONS_MAX = 50_000;
+/** The most the file may be (the longest ids at the most entries, with room to spare). */
+export const FORGOTTEN_HERMES_SESSIONS_BYTES_MAX = 8 * 1024 * 1024;
+
+/** Hermes's own id of a conversation (Whombat's after `hermes:`): its first segment. */
+export const ForgottenHermesId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
+
+export const ForgottenHermesSessions = z.object({
+  version: z.literal(1),
+  ids: z.array(ForgottenHermesId).max(FORGOTTEN_HERMES_SESSIONS_MAX),
+});
+export type ForgottenHermesSessions = z.infer<typeof ForgottenHermesSessions>;

@@ -7,8 +7,9 @@ import { and, eq, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle
 import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
+import { councilCardMessageIds } from '../council/reads';
 import type { Db, Tx } from '../db/client';
-import { approvals, councils, dispatches, messages, runs } from '../db/schema/index';
+import { approvals, dispatches, messages, runs } from '../db/schema/index';
 import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { accountInBurrow, loadPrincipalRow } from '../read/principals';
@@ -85,13 +86,7 @@ export async function askedOfTurns(db: Db | Tx, from: AskedSources): Promise<Ask
     if (row?.id) ids.add(row.id);
   }
   const cards = [from.messageId];
-  if (from.councilId) {
-    const [council] = await db
-      .select({ live: councils.liveMessageId, final: councils.finalMessageId })
-      .from(councils)
-      .where(eq(councils.id, from.councilId));
-    if (council) cards.push(council.live, council.final);
-  }
+  if (from.councilId) cards.push(...(await councilCardMessageIds(db, from.councilId)));
   const messageIds = cards.filter((id): id is string => !!id);
   if (messageIds.length) {
     const rows = await db

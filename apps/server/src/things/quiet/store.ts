@@ -6,7 +6,7 @@
  * `defaults.ts`'s.
  */
 import { FEEDBACK_THING_ID, GITHUB_THING_ID } from '@whombat/core';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
 import type { Database, Db, Tx } from '../../db/client';
 import {
   type NoticeQuietRow,
@@ -24,6 +24,7 @@ import {
 } from '../../db/schema/index';
 import { dbWrite } from '../../db/writes';
 import type { ApplyLine, ApplyResult, StateRow } from './apply';
+import { CAUSE_FRESH_MS } from './windows';
 
 /** One thing's quiet rows, offs, and the checks that start off someone turned on. */
 export interface ThingQuiet {
@@ -359,4 +360,259 @@ export async function pruneGoneThings(db: Database): Promise<void> {
 
 function sqlExcluded(column: string) {
   return sql.raw(`excluded.${column}`);
+}
+
+/** Reads one quiet row's stored subject name, or null when no matching quiet row exists. */
+export async function noticeQuietSubjectName(
+  db: Db | Tx,
+  ownerId: string,
+  thingId: string,
+  checkId: string,
+  subject: string,
+): Promise<{ subjectName: string | null } | null> {
+  const [row] = await db
+    .select({ subjectName: noticeQuiets.subjectName })
+    .from(noticeQuiets)
+    .where(
+      and(
+        eq(noticeQuiets.ownerId, ownerId),
+        eq(noticeQuiets.thingId, thingId),
+        eq(noticeQuiets.checkId, checkId),
+        eq(noticeQuiets.subject, subject),
+      ),
+    );
+  return row ?? null;
+}
+
+/** Distinct thing ids starting with `prefix` kept across quiet rows, watch overrides, windows, causes or states. */
+export async function quietThingIdsByPrefix(db: Db | Tx, ownerId: string, prefix: string): Promise<string[]> {
+  const pattern = `${prefix}%`;
+  const [q, o, n, w, c, s] = await Promise.all([
+    db
+      .selectDistinct({ thing: noticeQuiets.thingId })
+      .from(noticeQuiets)
+      .where(and(eq(noticeQuiets.ownerId, ownerId), like(noticeQuiets.thingId, pattern))),
+    db
+      .selectDistinct({ thing: watchOffs.thingId })
+      .from(watchOffs)
+      .where(and(eq(watchOffs.ownerId, ownerId), like(watchOffs.thingId, pattern))),
+    db
+      .selectDistinct({ thing: watchOns.thingId })
+      .from(watchOns)
+      .where(and(eq(watchOns.ownerId, ownerId), like(watchOns.thingId, pattern))),
+    db
+      .selectDistinct({ thing: quietWindows.thingId })
+      .from(quietWindows)
+      .where(and(eq(quietWindows.ownerId, ownerId), like(quietWindows.thingId, pattern))),
+    db
+      .selectDistinct({ thing: thingCauses.thingId })
+      .from(thingCauses)
+      .where(and(eq(thingCauses.ownerId, ownerId), like(thingCauses.thingId, pattern))),
+    db
+      .selectDistinct({ thing: noticeStates.thingId })
+      .from(noticeStates)
+      .where(like(noticeStates.thingId, pattern)),
+  ]);
+  return [...new Set([...q, ...o, ...n, ...w, ...c, ...s].map((r) => r.thing))];
+}
+
+/** Removes all quiet rows, watch overrides, windows, causes and notice states for a removed thing in `tx`. */
+export async function forgetThingQuietData(tx: Tx, ownerId: string, thingId: string): Promise<void> {
+  await tx
+    .delete(noticeQuiets)
+    .where(and(eq(noticeQuiets.ownerId, ownerId), eq(noticeQuiets.thingId, thingId)));
+  await tx.delete(watchOffs).where(and(eq(watchOffs.ownerId, ownerId), eq(watchOffs.thingId, thingId)));
+  await tx.delete(watchOns).where(and(eq(watchOns.ownerId, ownerId), eq(watchOns.thingId, thingId)));
+  await tx
+    .delete(quietWindows)
+    .where(and(eq(quietWindows.ownerId, ownerId), eq(quietWindows.thingId, thingId)));
+  await tx.delete(thingCauses).where(and(eq(thingCauses.ownerId, ownerId), eq(thingCauses.thingId, thingId)));
+  await tx.delete(noticeStates).where(eq(noticeStates.thingId, thingId));
+}
+
+/** Clears confirmation states and stored cause rows when a check's target changes, inside `tx`. */
+export async function resetThingWatchState(tx: Tx, ownerId: string, thingId: string): Promise<void> {
+  await tx.delete(noticeStates).where(eq(noticeStates.thingId, thingId));
+  await tx.delete(thingCauses).where(and(eq(thingCauses.ownerId, ownerId), eq(thingCauses.thingId, thingId)));
+}
+
+/** Removes quiet rows, watch overrides and notice states for `things` inside `tx`. */
+export async function forgetWatchedThings(tx: Tx, ownerId: string, things: readonly string[]): Promise<void> {
+  if (!things.length) return;
+  const ids = [...things];
+  await tx
+    .delete(noticeQuiets)
+    .where(and(eq(noticeQuiets.ownerId, ownerId), inArray(noticeQuiets.thingId, ids)));
+  await tx.delete(watchOffs).where(and(eq(watchOffs.ownerId, ownerId), inArray(watchOffs.thingId, ids)));
+  await tx.delete(watchOns).where(and(eq(watchOns.ownerId, ownerId), inArray(watchOns.thingId, ids)));
+  await tx.delete(noticeStates).where(inArray(noticeStates.thingId, ids));
+}
+
+/** Clears a `'down'` cause row when a connection answered (even with an error), inside `tx`. */
+export async function clearDownCause(tx: Tx, ownerId: string, thingId: string): Promise<void> {
+  await tx
+    .delete(thingCauses)
+    .where(
+      and(eq(thingCauses.ownerId, ownerId), eq(thingCauses.thingId, thingId), eq(thingCauses.kind, 'down')),
+    );
+}
+
+/** Which of `thingIds` are held by a whole-thing quiet window or a fresh cause at `at` (from `since`). */
+export async function heldThingIds(
+  db: Db | Tx,
+  ownerId: string,
+  thingIds: readonly string[],
+  at: Date,
+  since = at,
+): Promise<Set<string>> {
+  const unique = [...new Set(thingIds)];
+  if (!unique.length) return new Set();
+  const [windows, causes] = await Promise.all([
+    db
+      .selectDistinct({ thingId: quietWindows.thingId })
+      .from(quietWindows)
+      .where(
+        and(
+          eq(quietWindows.ownerId, ownerId),
+          inArray(quietWindows.thingId, unique),
+          isNull(quietWindows.guestId),
+          lte(quietWindows.startsAt, at),
+          gt(quietWindows.endsAt, since),
+          or(isNull(quietWindows.endedAt), gt(quietWindows.endedAt, since)),
+        ),
+      ),
+    db
+      .selectDistinct({ thingId: thingCauses.thingId })
+      .from(thingCauses)
+      .where(
+        and(
+          eq(thingCauses.ownerId, ownerId),
+          inArray(thingCauses.thingId, unique),
+          gte(thingCauses.checkedAt, new Date(at.getTime() - CAUSE_FRESH_MS)),
+        ),
+      ),
+  ]);
+  const out = new Set<string>();
+  for (const w of windows) out.add(w.thingId);
+  for (const c of causes) out.add(c.thingId);
+  return out;
+}
+
+/** Whether `thingId` is held by a whole-thing quiet window or a fresh cause at `at` (from `since`). */
+export async function isThingHeld(
+  db: Db | Tx,
+  ownerId: string,
+  thingId: string,
+  at: Date,
+  since = at,
+): Promise<boolean> {
+  const [window] = await db
+    .select({ id: quietWindows.id })
+    .from(quietWindows)
+    .where(
+      and(
+        eq(quietWindows.ownerId, ownerId),
+        eq(quietWindows.thingId, thingId),
+        isNull(quietWindows.guestId),
+        lte(quietWindows.startsAt, at),
+        gt(quietWindows.endsAt, since),
+        or(isNull(quietWindows.endedAt), gt(quietWindows.endedAt, since)),
+      ),
+    )
+    .limit(1);
+  if (window) return true;
+  const [cause] = await db
+    .select({ id: thingCauses.thingId })
+    .from(thingCauses)
+    .where(
+      and(
+        eq(thingCauses.ownerId, ownerId),
+        eq(thingCauses.thingId, thingId),
+        gte(thingCauses.checkedAt, new Date(at.getTime() - CAUSE_FRESH_MS)),
+      ),
+    )
+    .limit(1);
+  return !!cause;
+}
+
+/** Active whole-thing quiet windows for `ownerId` at `now`, ordered by soonest end. */
+export async function activeThingQuietWindows(db: Db | Tx, ownerId: string, now: Date) {
+  return db
+    .select()
+    .from(quietWindows)
+    .where(
+      and(
+        eq(quietWindows.ownerId, ownerId),
+        isNull(quietWindows.guestId),
+        isNull(quietWindows.endedAt),
+        lte(quietWindows.startsAt, now),
+        gt(quietWindows.endsAt, now),
+      ),
+    )
+    .orderBy(asc(quietWindows.endsAt));
+}
+
+/** Last-seen timestamps for `(thingId, checkId)` notice state rows. */
+export async function noticeStateLastSeen(
+  db: Db | Tx,
+  thingIds: readonly string[],
+  checkIds: readonly string[],
+): Promise<{ thing: string; checkId: string; lastSeen: Date }[]> {
+  if (!thingIds.length || !checkIds.length) return [];
+  return db
+    .select({
+      thing: noticeStates.thingId,
+      checkId: noticeStates.checkId,
+      lastSeen: noticeStates.lastSeen,
+    })
+    .from(noticeStates)
+    .where(and(inArray(noticeStates.thingId, [...thingIds]), inArray(noticeStates.checkId, [...checkIds])));
+}
+
+/** Whole-thing quiet windows that started by `now` and ended no earlier than `now - lookbackMs`. */
+export async function recentThingQuietWindows(
+  db: Db | Tx,
+  ownerId: string,
+  thingIds: readonly string[],
+  now: Date,
+  lookbackMs: number,
+) {
+  if (!thingIds.length) return [];
+  return db
+    .select({
+      thing: quietWindows.thingId,
+      startsAt: quietWindows.startsAt,
+      endsAt: quietWindows.endsAt,
+      endedAt: quietWindows.endedAt,
+    })
+    .from(quietWindows)
+    .where(
+      and(
+        eq(quietWindows.ownerId, ownerId),
+        inArray(quietWindows.thingId, [...thingIds]),
+        isNull(quietWindows.guestId),
+        lte(quietWindows.startsAt, now),
+        gte(quietWindows.endsAt, new Date(now.getTime() - lookbackMs)),
+      ),
+    );
+}
+
+/** Things among `thingIds` with a fresh stored cause at `now`. */
+export async function freshThingCauses(
+  db: Db | Tx,
+  ownerId: string,
+  thingIds: readonly string[],
+  now: Date,
+): Promise<{ thing: string }[]> {
+  if (!thingIds.length) return [];
+  return db
+    .select({ thing: thingCauses.thingId })
+    .from(thingCauses)
+    .where(
+      and(
+        eq(thingCauses.ownerId, ownerId),
+        inArray(thingCauses.thingId, [...thingIds]),
+        gte(thingCauses.checkedAt, new Date(now.getTime() - CAUSE_FRESH_MS)),
+      ),
+    );
 }

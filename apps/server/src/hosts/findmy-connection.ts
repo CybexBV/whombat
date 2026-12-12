@@ -5,9 +5,10 @@
  * screen), the Find My connections there are and which of them a live automation listens to.
  */
 import { type FindMyTrigger, findMyBackgroundMinutes, findMyProblemText } from '@whombat/core';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { publishedAutomationsByTriggerKind } from '../automations/store';
+import { connectionByBurrowCatalog, connectionsByCatalog } from '../connections/store';
+import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
-import { automations, automationVersions, catalogConnections } from '../db/schema/index';
 import { HOSTS_API, HostsError, HostsUnavailable, seg } from './client';
 import { helperTooOld } from './findmy';
 import { arr, obj, osFamily } from './map';
@@ -121,34 +122,18 @@ export function macOf(row: { fields: Readonly<Record<string, string>> }): string
 export async function findMyConnections(
   db: Db | Tx,
   filter: { burrowId?: string; mac?: string } = {},
-): Promise<(typeof catalogConnections.$inferSelect)[]> {
-  const rows = await db
-    .select()
-    .from(catalogConnections)
-    .where(
-      and(
-        eq(catalogConnections.catalogId, FIND_MY_CATALOG_ID),
-        filter.burrowId ? eq(catalogConnections.burrowId, filter.burrowId) : undefined,
-      ),
-    )
-    .orderBy(asc(catalogConnections.createdAt));
+): Promise<CatalogConnectionRow[]> {
+  const rows = await connectionsByCatalog(db, {
+    catalogId: FIND_MY_CATALOG_ID,
+    ...(filter.burrowId ? { burrowId: filter.burrowId } : {}),
+  });
   const mac = filter.mac?.toLowerCase();
   return mac ? rows.filter((r) => macOf(r)?.toLowerCase() === mac) : rows;
 }
 
 /** A Find My connection of the burrow by id, or null. */
 export async function findMyConnectionRow(db: Db | Tx, burrowId: string, connectionId: string) {
-  const [row] = await db
-    .select()
-    .from(catalogConnections)
-    .where(
-      and(
-        eq(catalogConnections.id, connectionId),
-        eq(catalogConnections.burrowId, burrowId),
-        eq(catalogConnections.catalogId, FIND_MY_CATALOG_ID),
-      ),
-    );
-  return row ?? null;
+  return connectionByBurrowCatalog(db, burrowId, connectionId, FIND_MY_CATALOG_ID);
 }
 
 /** The findmy triggers of a definition. */
@@ -161,25 +146,7 @@ export function findMyTriggers(definition: { triggers: readonly { kind: string }
  * version), each with the name of the first such automation: the reason it reads in the background.
  */
 export async function listenedFindMyConnections(db: Db | Tx): Promise<Map<string, string>> {
-  const rows = await db
-    .select({ name: automations.name, definition: automationVersions.definition })
-    .from(automations)
-    .innerJoin(
-      automationVersions,
-      and(
-        eq(automationVersions.automationId, automations.id),
-        eq(automationVersions.n, automations.currentVersion),
-      ),
-    )
-    .where(
-      and(
-        eq(automations.status, 'published'),
-        isNull(automations.deletedAt),
-        sql`exists (select 1 from jsonb_array_elements(${automationVersions.definition} -> 'triggers') as t
-          where t ->> 'kind' = 'findmy')`,
-      ),
-    )
-    .orderBy(asc(automations.createdAt));
+  const rows = await publishedAutomationsByTriggerKind(db, 'findmy');
   const out = new Map<string, string>();
   for (const { name, definition } of rows)
     for (const t of findMyTriggers(definition)) if (!out.has(t.connectionId)) out.set(t.connectionId, name);

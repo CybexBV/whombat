@@ -1,7 +1,14 @@
 /**
  * Unit tests for the Digger pilot claim rule, boundary checks, runner engine selection and unrunnable logic.
  */
-import type { AgentProvider, DispatchMode, DispatchTrigger } from '@whombat/core';
+import {
+  type AgentProvider,
+  type DispatchMode,
+  type DispatchTrigger,
+  engineProblem,
+  type ProviderState,
+  type RunnerStatus,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   DIGGER_PARITY_MODES,
@@ -12,7 +19,11 @@ import {
   type DiggerEligibilityInput,
   decideClaimEngine,
   diggerEligible,
+  engineDownOf,
+  gatewayOnlySql,
+  ownSignInProviders,
   runnerEnginesOf,
+  runnersForRoute,
   unrunnableEngineCause,
 } from './engine-claim';
 
@@ -122,7 +133,7 @@ describe('unrunnableEngineCause', () => {
         runners: [],
         provider: 'claude',
         eligible: true,
-        hermesProblem: null,
+        engineDown: null,
         clientInstalling: false,
       }),
     ).toEqual({ kind: 'no_runner' });
@@ -133,7 +144,7 @@ describe('unrunnableEngineCause', () => {
         runners: [{ providers: ['claude'], engines: ['digger'] }],
         provider: 'claude',
         eligible: true,
-        hermesProblem: { ready: false, version: null, problem: 'broken', detail: 'bad' },
+        engineDown: 'broken',
         clientInstalling: false,
       }),
     ).toBeNull();
@@ -144,7 +155,7 @@ describe('unrunnableEngineCause', () => {
         runners: [{ providers: ['claude'], engines: ['hermes'] }],
         provider: 'claude',
         eligible: true,
-        hermesProblem: null,
+        engineDown: null,
         clientInstalling: false,
       }),
     ).toBeNull();
@@ -155,7 +166,7 @@ describe('unrunnableEngineCause', () => {
         runners: [{ providers: ['claude'], engines: ['digger'] }],
         provider: 'claude',
         eligible: false,
-        hermesProblem: null,
+        engineDown: null,
         clientInstalling: false,
       }),
     ).toEqual({ kind: 'engine', problem: 'missing' });
@@ -166,7 +177,7 @@ describe('unrunnableEngineCause', () => {
         runners: [{ providers: ['claude'], engines: ['hermes', 'digger'] }],
         provider: 'codex',
         eligible: false,
-        hermesProblem: null,
+        engineDown: null,
         clientInstalling: false,
       }),
     ).toEqual({ kind: 'provider', provider: 'codex' });
@@ -177,7 +188,7 @@ describe('unrunnableEngineCause', () => {
         runners: [{ providers: ['codex', 'local'], engines: ['digger'] }],
         provider: 'codex',
         eligible: true,
-        hermesProblem: null,
+        engineDown: null,
         clientInstalling: false,
       }),
     ).toBeNull();
@@ -186,7 +197,7 @@ describe('unrunnableEngineCause', () => {
         runners: [{ providers: ['codex', 'local'], engines: ['digger'] }],
         provider: 'local',
         eligible: true,
-        hermesProblem: null,
+        engineDown: null,
         clientInstalling: false,
       }),
     ).toBeNull();
@@ -195,7 +206,7 @@ describe('unrunnableEngineCause', () => {
         runners: [{ providers: ['claude'], engines: ['digger'] }],
         provider: 'codex',
         eligible: true,
-        hermesProblem: null,
+        engineDown: null,
         clientInstalling: false,
       }),
     ).toEqual({ kind: 'provider', provider: 'codex' });
@@ -215,5 +226,91 @@ describe('diggerEligible allowlists', () => {
     );
     expect(diggerEligible(baseEligible({ mode: 'unknown_future_mode' as DispatchMode }))).toBe(false);
     expect(diggerEligible(baseEligible({ provider: 'unknown_provider' as AgentProvider }))).toBe(false);
+  });
+});
+
+describe('ownSignInProviders', () => {
+  /** A runner's heartbeat whose ChatGPT check says `chatgpt` (Hermes missing, as on a Whombat with Digger alone). */
+  const withoutHermes = (chatgpt: ProviderState): RunnerStatus => ({
+    hermes: { ready: false, version: null, problem: 'missing', detail: null },
+    digger: { ready: true, problem: null, detail: null },
+    providers: [
+      { provider: 'codex', state: chatgpt, version: chatgpt === 'ready' ? 'Digger' : null, detail: null },
+    ],
+    checkedAt: '2026-12-12T08:00:00.000Z',
+  });
+  const providers: AgentProvider[] = ['codex', 'local'];
+
+  it('runs a personal ChatGPT sign-in on Hermes, or on Digger alone when its runner says ChatGPT is ready', () => {
+    expect(ownSignInProviders({ providers, engines: ['hermes'] })).toEqual(['codex', 'local']);
+    expect(ownSignInProviders({ providers, engines: ['digger'], status: withoutHermes('ready') })).toEqual([
+      'codex',
+      'local',
+    ]);
+    // An older runner without Hermes says ChatGPT is missing, or hasn't reported yet: only the gateway's turns.
+    expect(ownSignInProviders({ providers, engines: ['digger'], status: withoutHermes('missing') })).toEqual([
+      'local',
+    ]);
+    expect(ownSignInProviders({ providers, engines: ['digger'] })).toEqual(['local']);
+  });
+
+  it('keeps the gateway’s turns for such a runner, and finds a runner for a personal ChatGPT turn', () => {
+    const older = { providers, engines: ['digger' as const], status: withoutHermes('missing') };
+    const ready = { ...older, status: withoutHermes('ready') };
+    expect(gatewayOnlySql(providers, ownSignInProviders(older))).toHaveLength(1);
+    expect(gatewayOnlySql(providers, ownSignInProviders(ready))).toHaveLength(0);
+    const cause = (runner: typeof older, gateway: boolean) =>
+      unrunnableEngineCause({
+        runners: runnersForRoute([runner], 'codex', { claude: false, codex: gateway }),
+        provider: 'codex',
+        eligible: true,
+        engineDown: engineProblem(runner.status),
+        clientInstalling: false,
+      });
+    expect(cause(ready, false)).toBeNull();
+    expect(cause(older, true)).toBeNull();
+    expect(cause(older, false)).toEqual({ kind: 'provider', provider: 'codex' });
+  });
+});
+
+describe('engineDownOf', () => {
+  const heartbeat = (hermes: boolean, digger: RunnerStatus['digger']): RunnerStatus => ({
+    hermes: hermes
+      ? { ready: true, version: '1.0.2', problem: null, detail: null }
+      : { ready: false, version: null, problem: 'missing', detail: null },
+    ...(digger ? { digger } : {}),
+    providers: [],
+    checkedAt: '2026-12-12T08:00:00.000Z',
+  });
+  const runner = (status: RunnerStatus | null) => ({ providers: [], engines: [], status });
+  const diggerReady = { ready: true, problem: null, detail: null };
+
+  it('blames the engine only when no reporting runner has one ready', () => {
+    expect(engineDownOf([])).toBeNull();
+    expect(engineDownOf([runner(null)])).toBeNull();
+    expect(engineDownOf([runner(heartbeat(false, diggerReady))])).toBeNull();
+    expect(engineDownOf([runner(heartbeat(true, undefined))])).toBeNull();
+    expect(engineDownOf([runner(heartbeat(false, undefined))])).toBe('missing');
+    expect(engineDownOf([runner(heartbeat(false, { ready: false, problem: 'storage', detail: null }))])).toBe(
+      'storage',
+    );
+    expect(
+      engineDownOf([runner(heartbeat(false, undefined)), runner(heartbeat(false, diggerReady))]),
+    ).toBeNull();
+  });
+
+  it('says a provider isn’t set up, not that the engine is missing, on a Whombat with Digger alone', () => {
+    const runners = [
+      { providers: ['local' as const], engines: ['digger' as const], status: heartbeat(false, diggerReady) },
+    ];
+    expect(
+      unrunnableEngineCause({
+        runners,
+        provider: 'claude',
+        eligible: true,
+        engineDown: engineDownOf(runners),
+        clientInstalling: false,
+      }),
+    ).toEqual({ kind: 'provider', provider: 'claude' });
   });
 });

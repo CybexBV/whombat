@@ -70,11 +70,32 @@ export function whombatHealthWords(
   return out;
 }
 
-/** A home's health words: the devices that need a look (not responding or battery low), when any do. */
-export function homeHealthWords(health: HomeHealth | null | undefined, locale?: string | null): HealthWord[] {
-  const devices = health?.devices;
-  if (!devices) return [];
-  const count = devices.notResponding + devices.batteryLow;
-  if (count <= 0) return [];
-  return [{ tone: 'warn', text: homeText(locale).health.devices(count) }];
+/**
+ * A home's health words: for its owner its nightly backup (made, late, none yet) and an update that went back, as a
+ * Whombat's row says its backups and updates; then the devices that need a look (not responding or battery low), when
+ * any do. Empty when the home said nothing.
+ */
+export function homeHealthWords(
+  health: HomeHealth | null | undefined,
+  locale?: string | null,
+  input: { now?: number | Date; timeZone?: string } = {},
+): HealthWord[] {
+  if (!health) return [];
+  const w = homeText(locale).health;
+  const out: HealthWord[] = [];
+  const box = health.box;
+  if (box) {
+    const now = toDate(input.now ?? Date.now());
+    const timeZone = input.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
+    const { backup } = box;
+    if (backup.state === 'ok' && backup.lastAt)
+      out.push({ tone: 'ok', text: backedUpText(backup.lastAt, now, timeZone, locale) });
+    else if (backup.state === 'late') out.push({ tone: 'warn', text: w.backupLate });
+    else if (backup.state === 'none') out.push({ tone: 'mut', text: w.noBackups });
+    if (box.updateWentBack) out.push({ tone: 'warn', text: w.updateWentBack });
+  }
+  const devices = health.devices;
+  const count = devices ? devices.notResponding + devices.batteryLow : 0;
+  if (count > 0) out.push({ tone: 'warn', text: w.devices(count) });
+  return out;
 }

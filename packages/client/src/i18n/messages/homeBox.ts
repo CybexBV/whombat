@@ -296,6 +296,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'Matter',
         homewizard: 'HomeWizard',
         p1: 'the P1 smart meter',
+        connector: 'the other devices',
       },
     },
     compare: {
@@ -363,6 +364,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       updateWentBack: 'The last update didn’t work, so the Home box went back to the one before.',
       updatesFromStable: 'Production updates.',
       updatesFromBeta: 'Beta updates.',
+      internetUpdates: 'Updates without Link',
+      internetNote:
+        'When Link is off, let Home connect to the Whombat download site for signed updates. Remote access stays off.',
       channelLabel: 'Update channel',
       channelStable: 'Production',
       channelBeta: 'Beta',
@@ -410,6 +414,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'another Matter controller or a wall switch',
         homewizard: 'the HomeWizard app or its own button',
         p1: 'the smart meter',
+        connector: 'the device itself or its own app',
       },
       atDay: '{time} on {day}',
       you: 'You',
@@ -479,6 +484,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       matter: 'Matter',
       homewizard: 'HomeWizard',
       p1: 'P1 smart meter',
+      connector: 'Other devices',
     },
     kinds: {
       light: 'Light',
@@ -848,6 +854,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'Matter',
         homewizard: 'HomeWizard',
         p1: 'de slimme P1-meter',
+        connector: 'de andere apparaten',
       },
     },
     compare: {
@@ -918,6 +925,9 @@ export const HOME_BOX_WORDS = treeCatalogs(
       updateWentBack: 'De laatste update werkte niet, dus de Home-box ging terug naar de vorige.',
       updatesFromStable: 'Updates van Productie.',
       updatesFromBeta: 'Bèta-updates.',
+      internetUpdates: 'Updates zonder Link',
+      internetNote:
+        'Als Link uitstaat, mag Thuis ondertekende updates ophalen van de downloadsite van Whombat. Toegang op afstand blijft uit.',
       channelLabel: 'Updatekanaal',
       channelStable: 'Productie',
       channelBeta: 'Bèta',
@@ -966,6 +976,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
         matter: 'een andere Matter-controller of een wandschakelaar',
         homewizard: 'de HomeWizard-app of zijn eigen knop',
         p1: 'de slimme meter',
+        connector: 'het apparaat zelf of zijn eigen app',
       },
       atDay: '{time} op {day}',
       you: 'je',
@@ -1036,6 +1047,7 @@ export const HOME_BOX_WORDS = treeCatalogs(
       matter: 'Matter',
       homewizard: 'HomeWizard',
       p1: 'Slimme P1-meter',
+      connector: 'Andere apparaten',
     },
     kinds: {
       light: 'Lamp',

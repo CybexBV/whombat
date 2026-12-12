@@ -1,4 +1,4 @@
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from 'node:child_process';
 import { link, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -423,5 +423,38 @@ describe('ChatGptAuthStore and shared Hermes auth.lock', () => {
     await expect(pending).rejects.toMatchObject({ code: 'cancelled', retryable: false });
     expect(posts).toBe(0);
     await hermes.release();
+  });
+
+  it('reads outside the sandbox only a plain auth.json: never a link, a second name or a FIFO', async () => {
+    const token = makeJwt({ exp: NOW_SEC + 86_400 });
+    const real = await makeProfile({
+      version: 1,
+      providers: { 'openai-codex': { tokens: { access_token: token, refresh_token: 'rt_1' } } },
+    });
+    const outside = (profileDir: string) =>
+      new ChatGptAuthStore({ profileDir, noFollow: true, now: () => NOW_MS }).resolve();
+    expect((await outside(real)).accessToken).toBe(token);
+
+    const linked = await mkdtemp(join(tmpdir(), 'digger-chatgpt-auth-'));
+    dirs.push(linked);
+    await symlink(join(real, AUTH_STORE_FILE), join(linked, AUTH_STORE_FILE));
+    // Inside a sandbox a link is followed as before; outside it, refused as no sign-in.
+    expect(
+      (await new ChatGptAuthStore({ profileDir: linked, now: () => NOW_MS }).resolve()).accessToken,
+    ).toBe(token);
+    await expect(outside(linked)).rejects.toMatchObject({
+      code: 'logged_out',
+      credentialState: 'auth_revoked',
+    });
+
+    const twoNames = await mkdtemp(join(tmpdir(), 'digger-chatgpt-auth-'));
+    dirs.push(twoNames);
+    await link(join(real, AUTH_STORE_FILE), join(twoNames, AUTH_STORE_FILE));
+    await expect(outside(twoNames)).rejects.toMatchObject({ code: 'logged_out' });
+
+    const fifo = await mkdtemp(join(tmpdir(), 'digger-chatgpt-auth-'));
+    dirs.push(fifo);
+    execFileSync('mkfifo', [join(fifo, AUTH_STORE_FILE)]);
+    await expect(outside(fifo)).rejects.toMatchObject({ code: 'logged_out' });
   });
 });

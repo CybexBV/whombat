@@ -18,6 +18,13 @@
  * - **The desk** (`deskView`, `stopAtDesk`): the line and its Stop, without unlocking (RH-04).
  */
 import { randomBytes } from 'node:crypto';
+import { type BoxLinkState, linkRuns } from '@whombat/box-link/link';
+import {
+  QuietPushes,
+  REMOTE_HELP_STALE_MS,
+  REMOTE_HELP_VISIT_QUIET_MS,
+  remoteHelpEventFresh,
+} from '@whombat/box-link/remote-help';
 import {
   type DeskRemoteHelp,
   type SupportEvent,
@@ -113,13 +120,12 @@ export type StepUpPasskeys = Pick<PasskeyService, 'hasPasskey' | 'stepUpOptions'
 export const REMOTE_HELP_BEGIN_TTL_MS = REMOTE_HELP_CONFIRM_TTL_S * 1000;
 /** The long poll's wait (the contract's most). */
 export const REMOTE_HELP_WAIT_S = 25;
-/** Events older than this when they are read are recorded but nobody is told any more (RH-S06). */
-export const REMOTE_HELP_STALE_MS = 3600_000;
 /**
- * A visit by the one who visited a while ago doesn't buzz the person's phone again for this long: support works in many
- * short visits, and a notification for each would go off all day.
+ * Events older than an hour when they are read are recorded but nobody is told any more, and a visit by the one
+ * who visited a while ago doesn't buzz the person's phone again for 12 hours: support works in many short visits, and a
+ * notification for each would go off all day. The same times as Whombat Home's (`@whombat/box-link/remote-help`).
  */
-export const REMOTE_HELP_VISIT_QUIET_MS = 12 * 3600_000;
+export { REMOTE_HELP_STALE_MS, REMOTE_HELP_VISIT_QUIET_MS };
 
 /* Words and refusals --------------------------------------------------------------------------------------------- */
 
@@ -475,7 +481,7 @@ export class RemoteHelpService {
   #closed = false;
   #warnedAt = Number.NEGATIVE_INFINITY;
   /** When each visitor's start was last pushed (`RemoteHelpNotice.pushOnceAs`); a restart may push once more. */
-  readonly #pushedAt = new Map<string, number>();
+  readonly #pushedAt = new QuietPushes(REMOTE_HELP_VISIT_QUIET_MS);
 
   constructor(
     private readonly services: Services,
@@ -655,8 +661,11 @@ export class RemoteHelpService {
     this.#cursor = { seq: event.seq, hostKey };
     if (!advanced || !valid) return;
     this.services.log.info({ kind: event.kind, seq: event.seq }, 'remote help: event recorded');
-    const age = this.services.clock().getTime() - Date.parse(event.at);
-    if (age > REMOTE_HELP_STALE_MS || this.services.maintenance.quarantined) return;
+    if (
+      !remoteHelpEventFresh(event.at, this.services.clock().getTime()) ||
+      this.services.maintenance.quarantined
+    )
+      return;
     await this.#notify(event).catch((err) =>
       this.services.log.warn(
         { err: String(err).slice(0, 200), kind: event.kind },
@@ -713,13 +722,7 @@ export class RemoteHelpService {
 
   /** Whether a push kept for `key` may go now (and marks it sent); null: always. */
   #pushDue(key: string | null): boolean {
-    if (key === null) return true;
-    const now = this.services.clock().getTime();
-    for (const [k, at] of this.#pushedAt)
-      if (now - at >= REMOTE_HELP_VISIT_QUIET_MS) this.#pushedAt.delete(k);
-    if (this.#pushedAt.has(key)) return false;
-    this.#pushedAt.set(key, now);
-    return true;
+    return key === null || this.#pushedAt.due(key, this.services.clock().getTime());
   }
 
   async #push(ids: readonly string[], push: NonNullable<RemoteHelpNotice['push']>): Promise<void> {
@@ -959,7 +962,7 @@ interface RemoteHelpOpContext {
    * Whombat Link (whombat-link.md LNK-07): remote help is a Link feature, its switches shown only while Link is on or in
    * grace; it says so, not “yet” (HE-S224). Absent: a runtime without Link (tests of remote help alone).
    */
-  link?: { state: string } | undefined;
+  link?: { state: BoxLinkState } | undefined;
 }
 
 /**
@@ -986,7 +989,7 @@ export function remoteHelpPasskeys(
 
 /** Whether remote help's switches show: Link on or in grace (LNK-07). Stopping and the visits always work. */
 export function remoteHelpOffered(c: Pick<RemoteHelpOpContext, 'link'>): boolean {
-  return !c.link || c.link.state === 'on' || c.link.state === 'grace';
+  return !c.link || linkRuns(c.link.state);
 }
 
 /** The service, or the refusal of a runtime without one. */

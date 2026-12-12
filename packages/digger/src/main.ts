@@ -9,6 +9,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { checkInstalledDigger } from './activation.js';
 import { isClaudeSpareEnabled } from './claude/spare.js';
 import { installLastResort } from './last-resort.js';
 import {
@@ -65,6 +66,11 @@ function parseCli(argv: string[]): ParsedCli {
 }
 
 async function main(): Promise<void> {
+  if (process.argv.length === 3 && process.argv[2] === '--check') {
+    await checkInstalledDigger();
+    process.stdout.write(`Digger ${DIGGER_VERSION} ready\n`);
+    return;
+  }
   const { socketPath, profileDir, maxConcurrentTurns, claudeSpare } = parseCli(process.argv.slice(2));
   if (!socketPath) {
     process.stderr.write('digger: --socket <path> (or DIGGER_SOCKET) is required\n');

@@ -7,7 +7,8 @@
  * pair that Hermes (or a concurrent call) just wrote instead of replaying a spent refresh token.
  */
 import { randomBytes } from 'node:crypto';
-import { chmod, open, readFile, rename, unlink } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ModelTransportError } from '../../model/types.js';
 import { classifyRouteHttpError, createRequestAbort } from '../shared/errors.js';
@@ -44,6 +45,11 @@ export interface ChatGptAuthStoreOptions {
   now?: () => number;
   /** Optional override for the `flock` binary path. */
   flockBin?: string;
+  /**
+   * Refuse an `auth.json` that is a link or has a second name (`readAuthStore`'s `noFollow`): for readers outside a
+   * turn's sandbox, where the profile is a folder the turn can write.
+   */
+  noFollow?: boolean;
 }
 
 export interface ResolvedChatGptCredential {
@@ -171,11 +177,49 @@ function extractPoolFallback(store: Record<string, unknown>, nowMs: number): Par
   return null;
 }
 
-async function readAuthStoreJson(profileDir: string): Promise<Record<string, unknown> | null> {
+/** Longest `auth.json` read: a real one is a few kilobytes. */
+const AUTH_STORE_MAX_BYTES = 1024 * 1024;
+
+function notPlainFile(): ModelTransportError {
+  return new ModelTransportError({
+    message: 'The ChatGPT sign-in file here isn’t a plain file. Sign in again under Settings → AI accounts.',
+    code: 'logged_out',
+    statusCode: 401,
+    retryable: false,
+    credentialState: 'auth_revoked',
+  });
+}
+
+/** A plain file's text, never through a link (non-blocking, so a FIFO planted there can't hang the reader). */
+async function readPlainFile(path: string): Promise<string> {
+  let fh: Awaited<ReturnType<typeof open>>;
+  try {
+    fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ELOOP') throw notPlainFile();
+    throw err;
+  }
+  try {
+    const info = await fh.stat();
+    if (!info.isFile() || info.nlink !== 1 || info.size > AUTH_STORE_MAX_BYTES) throw notPlainFile();
+    return await fh.readFile('utf8');
+  } finally {
+    await fh.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The profile's `auth.json`, or null when there is none. `noFollow` refuses a link or a file with a second name there
+ * (a reader outside the sandbox, on a profile a turn can write).
+ */
+export async function readAuthStore(
+  profileDir: string,
+  options: { noFollow?: boolean } = {},
+): Promise<Record<string, unknown> | null> {
   const authPath = join(profileDir, AUTH_STORE_FILE);
   let text: string;
   try {
-    text = await readFile(authPath, 'utf8');
+    text = options.noFollow ? await readPlainFile(authPath) : await readFile(authPath, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
@@ -186,7 +230,7 @@ async function readAuthStoreJson(profileDir: string): Promise<Record<string, unk
 }
 
 /** Atomically persists `auth.json` with 0600 permissions and directory fsync. */
-async function writeAuthStoreAtomic(profileDir: string, store: Record<string, unknown>): Promise<void> {
+export async function writeAuthStore(profileDir: string, store: Record<string, unknown>): Promise<void> {
   const authPath = join(profileDir, AUTH_STORE_FILE);
   const tmpPath = join(profileDir, `.auth.json.digger-${process.pid}-${randomBytes(6).toString('hex')}`);
   const payload = `${JSON.stringify(store, null, 2)}\n`;
@@ -194,6 +238,8 @@ async function writeAuthStoreAtomic(profileDir: string, store: Record<string, un
   const fh = await open(tmpPath, 'wx', 0o600);
   try {
     await fh.writeFile(payload, 'utf8');
+    // On the open file, not its name: nothing swapped in under that name meanwhile gets the mode.
+    await fh.chmod(0o600);
     await fh.sync();
   } catch (err) {
     await fh.close().catch(() => undefined);
@@ -201,7 +247,6 @@ async function writeAuthStoreAtomic(profileDir: string, store: Record<string, un
     throw err;
   }
   await fh.close();
-  await chmod(tmpPath, 0o600);
   await rename(tmpPath, authPath);
 
   // Best-effort directory fsync matching Hermes and codex_auth.py.
@@ -281,7 +326,7 @@ export class ChatGptAuthStore {
     options: { forceRefresh?: boolean; failedAccessToken?: string; signal?: AbortSignal } = {},
   ): Promise<ResolvedChatGptCredential> {
     const nowMs = this.#nowMs();
-    const store = await readAuthStoreJson(this.#options.profileDir);
+    const store = await readAuthStore(this.#options.profileDir, { noFollow: this.#options.noFollow });
 
     if (!store) {
       throw new ModelTransportError({
@@ -350,7 +395,9 @@ export class ChatGptAuthStore {
         this.#options.profileDir,
         async () => {
           const lockedNowMs = this.#nowMs();
-          const freshStore = await readAuthStoreJson(this.#options.profileDir);
+          const freshStore = await readAuthStore(this.#options.profileDir, {
+            noFollow: this.#options.noFollow,
+          });
           if (!freshStore) {
             throw new ModelTransportError({
               message: 'No Codex credentials stored. Sign in again under Settings → AI accounts.',
@@ -455,7 +502,7 @@ export class ChatGptAuthStore {
             { accessToken: refreshed.accessToken, refreshToken: refreshed.refreshToken, lastRefresh: nowIso },
             disk.accessToken,
           );
-          await writeAuthStoreAtomic(this.#options.profileDir, updatedStore);
+          await writeAuthStore(this.#options.profileDir, updatedStore);
 
           return {
             accessToken: refreshed.accessToken,

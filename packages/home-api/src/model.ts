@@ -4,8 +4,12 @@
  */
 import { z } from 'zod';
 import {
+  ActionPermission,
   BrandSlug,
   CompareState,
+  ConnectorActionKey,
+  ConnectorId,
+  ConnectorVersion,
   Count,
   DeviceId,
   DeviceKind,
@@ -69,6 +73,17 @@ export const DeviceHealth = z.object({
 export type DeviceHealth = z.infer<typeof DeviceHealth>;
 
 /**
+ * From Home API 2.9: the connector a device is read through, for a device whose maker is `connector`: Home's own id,
+ * the version it runs, and its title as the person sees it.
+ */
+export const ConnectorRef = z.object({
+  id: ConnectorId,
+  version: ConnectorVersion,
+  title: Name,
+});
+export type ConnectorRef = z.infer<typeof ConnectorRef>;
+
+/**
  * A device as a row: on a room page, in Devices, in a widget. `main` is the value the row shows large (a light's on or
  * off, a thermostat's temperature, a plug's power); `more` the ones it shows small after it (brightness, set point,
  * today's energy).
@@ -93,6 +108,8 @@ export const DeviceRow = z.object({
   health: DeviceHealth.optional(),
   /** From Home API 2.8: whether this device is exposed through the on-box Matter voice bridge. Absent below 2.8. */
   voice: z.boolean().optional(),
+  /** From Home API 2.9: the connector it is read through, when its maker is `connector`. Absent below 2.9. */
+  connector: ConnectorRef.optional(),
 });
 export type DeviceRow = z.infer<typeof DeviceRow>;
 
@@ -187,6 +204,17 @@ export const HomeWizardSends = z.object({
 });
 
 /**
+ * From Home API 2.9: the actions of a connector Home may send a device, each for one value, with the permission the
+ * owner gave it (HOM-230). An action that is `off` is listed too, so the device page can offer to switch it on.
+ */
+export const ConnectorSends = z.object({
+  actions: z
+    .array(z.object({ value: ValueId, action: ConnectorActionKey, permission: ActionPermission }))
+    .min(1)
+    .max(16),
+});
+
+/**
  * Where Home reads a device, and what it may send it. Home listens on the KNX bus through its own tunnel and reads
  * Modbus, Shellys, Zigbee, Hue, Matter, HomeWizard and P1 directly. `sends` is `nothing` for a device Home only reads
  * and for every asker below 1.2; from 1.2 it names each target Home may write, straight to the device and nothing else.
@@ -249,6 +277,20 @@ export const Source = z.discriminatedUnion('via', [
     portPath: SerialPath,
     model: Label,
     sends: z.literal('nothing'),
+  }),
+  /**
+   * From Home API 2.9: through a connector (`DeviceRow.connector`), built in, ready-made or learned by this Home box.
+   * `key` is the device as the connector knows it; `address` the device's on the home network when it has one; `every`
+   * how often Home asks it, when Home polls it.
+   */
+  z.object({
+    via: z.literal('connector'),
+    connector: ConnectorId,
+    version: ConnectorVersion,
+    key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/),
+    address: z.ipv4().optional(),
+    every: Seconds.optional(),
+    sends: z.union([z.literal('nothing'), ConnectorSends]),
   }),
 ]);
 export type Source = z.infer<typeof Source>;

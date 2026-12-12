@@ -70,6 +70,21 @@ describe('managed pushes shown natively', () => {
     );
     expect(native).toEqual(pushText(locale));
   });
+
+  it.each([
+    ['en-GB', 'values'],
+    ['nl-NL', 'values-nl'],
+  ])('says a home’s own words on a home’s push without a preview for %s', async (locale, folder) => {
+    const { homePushText } = await import('@whombat/client/managed');
+    const xml = readFileSync(join(__dirname, `../android/src/main/res/${folder}/strings.xml`), 'utf8');
+    const native = Object.fromEntries(
+      [...xml.matchAll(/<string name="whombat_home_push_(\w+)">([^<]+)<\/string>/g)].map((match) => [
+        match[1],
+        match[2],
+      ]),
+    );
+    expect(native).toEqual(homePushText(locale));
+  });
 });
 
 describe('an approval’s live button', () => {

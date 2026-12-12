@@ -135,7 +135,7 @@ describe('the own Link and the person’s account', () => {
     expect(ownLinkAccountView(off, { carried: true, account: true, offerLink: true }).pending).toBeNull();
   });
 
-  it('says to turn the Link on for updates only while it’s off and no Whombat carries the Home box', () => {
+  it('mentions Link updates only while it’s off and no Whombat carries the Home box', () => {
     const off = { on: false, state: 'off' as const, since: null };
     expect(ownLinkAccountView(off, { carried: false, account: false, offerLink: true }).getUpdates).toBe(
       S.getUpdates,

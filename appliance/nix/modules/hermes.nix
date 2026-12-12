@@ -29,12 +29,12 @@ in
       '';
     };
     package = mkOption {
-      type = types.package;
+      type = types.nullOr types.package;
       default = config.whombat.runtime.package.passthru.hermes or pkgs.whombat-hermes;
       defaultText = lib.literalExpression "config.whombat.runtime.package.passthru.hermes or pkgs.whombat-hermes";
       description = ''
         The factory runtime's Hermes (nix/packages/hermes). The runner never runs it from here: it runs the Hermes of
-        the runtime profile in use (NX-483). The agent's tools take its agent-browser, and tests its Python.
+        the runtime profile in use (NX-483). Tests use its Python. The agent's tools take the shared browser directly.
       '';
     };
     root = mkOption {
@@ -50,7 +50,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    warnings = lib.optional (!(cfg.package.passthru.withPlugin or false)) ''
+    warnings = lib.optional (cfg.package != null && !(cfg.package.passthru.withPlugin or false)) ''
       whombat.hermes: Hermes is built without Whombat's plugin: the pinned Whombat has no packages/hermes-whombat
       (NX-432). Turns on Hermes have no Claude Code mode and none of Whombat's tools.'';
 
@@ -71,14 +71,15 @@ in
     };
 
     # The activation's Hermes check (Whombat HU-05; NX-484): at every start of the runtime (an update's activation, a
-    # rollback, a boot) the runtime profile's own bin/whombat-hermes-check runs that bundle's Hermes in a throwaway home:
-    # its version, Whombat's plugin and providers, ACP `initialize` and a session. The manager counts this unit with the
-    # server and the runner (manager.nix, `runtime.units`), so a release whose Hermes fails it never turns healthy and the
-    # manager goes back to the known-good one by itself. A runtime without the check (or without a Hermes of its own)
+    # rollback, a boot) the runtime profile's own bin/whombat-hermes-check runs the bundled engine in a throwaway home.
+    # With Hermes it checks its version, plugin, providers and ACP. A Digger-only bundle checks its own skills,
+    # storage and socket handshake instead. The manager counts this unit with the
+    # server and the runner (manager.nix, `runtime.units`), so a release whose engine fails it never turns healthy and the
+    # manager goes back to the known-good one by itself. A runtime without the check
     # fails it too: this host names no Hermes. Nothing of the person's is reachable from it: its own user, private /tmp,
     # no network but its own loopback.
     systemd.services.whombat-hermes-check = {
-      description = "Check the runtime's Hermes Agent";
+      description = "Check the runtime's assistant engine";
       wantedBy = [ "whombat-runtime.target" ];
       partOf = [ "whombat-runtime.target" ];
       # Without the target's implicit After=, `systemctl restart whombat-runtime.target` (the helper's activation, with

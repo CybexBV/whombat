@@ -9,23 +9,24 @@
  * `ModbusError` with its code, and a connection that closes or sends garbage fails every waiting request.
  */
 import { connect, type Socket } from 'node:net';
+import {
+  MODBUS_EXCEPTION_DESCRIPTIONS,
+  type ModbusTable,
+  modbusReadFunctionCode,
+  packModbusBits,
+  MODBUS_LIMITS as SHARED_MODBUS_LIMITS,
+  unpackModbusBits,
+  validateModbusRange,
+  validateModbusUnitId,
+  validateModbusWord,
+} from '@whombat/core/devices/modbus';
 
-export type ModbusTable = 'holding' | 'input' | 'coil' | 'discrete';
+export type { ModbusTable };
 
 export type ModbusFailure = 'timeout' | 'unreachable' | 'closed' | 'exception' | 'protocol' | 'invalid';
 
 /** Modbus exception codes in plain words (the spec's names, lower case). */
-export const MODBUS_EXCEPTIONS: Readonly<Record<number, string>> = {
-  1: 'it doesn’t support that kind of request',
-  2: 'that address doesn’t exist on it',
-  3: 'it refused that value',
-  4: 'the device reported a failure',
-  5: 'it is still working on it',
-  6: 'it is busy',
-  8: 'its memory failed a parity check',
-  10: 'the gateway has no path to the device',
-  11: 'the device behind the gateway didn’t answer',
-};
+export const MODBUS_EXCEPTIONS: Readonly<Record<number, string>> = MODBUS_EXCEPTION_DESCRIPTIONS;
 
 export class ModbusError extends Error {
   constructor(
@@ -41,11 +42,11 @@ export class ModbusError extends Error {
 
 /** The protocol's own bounds per request. */
 export const MODBUS_LIMITS = {
-  readBits: 2000,
-  readRegisters: 125,
-  writeBits: 1968,
-  writeRegisters: 123,
-  address: 0xffff,
+  readBits: SHARED_MODBUS_LIMITS.readBits,
+  readRegisters: SHARED_MODBUS_LIMITS.readRegisters,
+  writeBits: SHARED_MODBUS_LIMITS.writeBits,
+  writeRegisters: SHARED_MODBUS_LIMITS.writeRegisters,
+  address: SHARED_MODBUS_LIMITS.address,
 } as const;
 
 export interface ModbusClientOptions {
@@ -68,41 +69,28 @@ interface Pending {
   timer: NodeJS.Timeout;
 }
 
-const READ_FC: Record<ModbusTable, number> = { coil: 1, discrete: 2, holding: 3, input: 4 };
-
 function checkRange(address: number, quantity: number, max: number): void {
-  if (!Number.isInteger(address) || address < 0 || address > MODBUS_LIMITS.address)
-    throw new ModbusError('invalid', `Address ${address} isn’t a Modbus address (0–65535).`);
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > max)
-    throw new ModbusError('invalid', `A request reads or writes 1–${max} values at once.`);
-  if (address + quantity - 1 > MODBUS_LIMITS.address)
-    throw new ModbusError('invalid', 'The values run past the last Modbus address.');
+  const res = validateModbusRange(address, quantity, max);
+  if (!res.ok) throw new ModbusError('invalid', res.message);
 }
 
 function checkUnit(unitId: number): number {
-  if (!Number.isInteger(unitId) || unitId < 0 || unitId > 255)
-    throw new ModbusError('invalid', 'A unit id is 0–255.');
+  if (!validateModbusUnitId(unitId)) throw new ModbusError('invalid', 'A unit id is 0–255.');
   return unitId;
 }
 
 function checkWord(value: number): void {
-  if (!Number.isInteger(value) || value < 0 || value > 0xffff)
+  if (!validateModbusWord(value))
     throw new ModbusError('invalid', `${value} doesn’t fit in a register (0–65535).`);
 }
 
 /** Bits packed LSB first, as Modbus sends them. */
 function unpackBits(bytes: Buffer, count: number): boolean[] {
-  const out: boolean[] = [];
-  for (let i = 0; i < count; i++) out.push(((bytes[i >> 3] ?? 0) >> (i & 7)) % 2 === 1);
-  return out;
+  return unpackModbusBits(bytes, count);
 }
 
 function packBits(values: readonly boolean[]): Buffer {
-  const out = Buffer.alloc(Math.ceil(values.length / 8));
-  values.forEach((v, i) => {
-    if (v) out[i >> 3] = (out[i >> 3] ?? 0) | (1 << (i & 7));
-  });
-  return out;
+  return Buffer.from(packModbusBits(values));
 }
 
 export class ModbusTcpClient {
@@ -191,7 +179,7 @@ export class ModbusTcpClient {
   ): Promise<number[] | boolean[]> {
     const bits = table === 'coil' || table === 'discrete';
     checkRange(address, quantity, bits ? MODBUS_LIMITS.readBits : MODBUS_LIMITS.readRegisters);
-    const fc = READ_FC[table];
+    const fc = modbusReadFunctionCode(table);
     const req = Buffer.alloc(5);
     req[0] = fc;
     req.writeUInt16BE(address, 1);

@@ -18,9 +18,9 @@ import {
   type ThingCause,
   thingId,
 } from '@whombat/core';
-import { and, asc, eq, gt, isNull, lte } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { connectionByHandle } from '../connections/context';
-import { burrows, type IncidentRow, quietWindows } from '../db/schema/index';
+import { burrows, type IncidentRow } from '../db/schema/index';
 import { deskFleet, deskLooks } from '../desk/glance';
 import { turnPerson } from '../domain/turn-person';
 import { homeOverview, things } from '../home/overview';
@@ -33,6 +33,7 @@ import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { thingVisible } from '../things/page';
+import { activeThingQuietWindows } from '../things/quiet/store';
 import { hostsAlertsOverlapping, periodUptime } from './history';
 import { observedOf } from './looks';
 import { incidentsSince, openIncidents } from './store';
@@ -91,19 +92,7 @@ export async function quietWindowsFor(
   now: Date,
   names: ReadonlyMap<string, string> = new Map(),
 ): Promise<{ thing: string; name: string; until: Date; note?: string }[]> {
-  const rows = await services.db
-    .select()
-    .from(quietWindows)
-    .where(
-      and(
-        eq(quietWindows.ownerId, burrowId),
-        isNull(quietWindows.guestId),
-        isNull(quietWindows.endedAt),
-        lte(quietWindows.startsAt, now),
-        gt(quietWindows.endsAt, now),
-      ),
-    )
-    .orderBy(asc(quietWindows.endsAt));
+  const rows = await activeThingQuietWindows(services.db, burrowId, now);
   return rows.map((w) => ({
     thing: w.thingId,
     name: names.get(w.thingId) ?? w.thingId,

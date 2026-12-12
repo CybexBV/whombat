@@ -94,3 +94,21 @@ export function cleanShortLabel(text: string | undefined, max: number): string |
   const cleaned = findingWords(text).slice(0, max).trim();
   return cleaned.length >= 2 ? cleaned : null;
 }
+
+/**
+ * Threads holding an unsettled Looks ahead finding whose end time is at or after `since`, so quiet-day settling
+ * leaves them alone until Looks ahead's own tidy runs.
+ */
+export async function dueAheadFindingThreads(
+  db: Db | Tx,
+  burrowId: string,
+  conversationId: string,
+  since: Date,
+): Promise<Set<string>> {
+  const rows = await db.execute<{ root_id: string }>(sql`
+    select distinct coalesce(m.thread_root_id, m.id) as root_id
+      from ${aheadChecks} c join messages m on m.id = c.thread_root_id
+     where c.burrow_id = ${burrowId} and c.state = 'told' and c.settled_at is null
+       and c.end_at >= ${since.toISOString()}::timestamptz and m.conversation_id = ${conversationId}`);
+  return new Set(rows.map((r) => r.root_id));
+}

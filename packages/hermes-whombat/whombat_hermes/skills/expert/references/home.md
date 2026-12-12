@@ -3,8 +3,20 @@
 The Home box runs the home (lights, blinds, heating, energy). It is a box of its own that works independently of any
 Whombat appliance, shared by the people in the home from their own phones and browsers.
 
+It can have its own machine or run beside Whombat on a machine set up for both. In either case,
+add Home separately with the letters on its screen. It has its own people, backups and updates.
+Restarting the assistant leaves Home running. Turning off a shared machine stops both boxes.
+On the shared machine, Ctrl+Alt+F1 shows Whombat, Ctrl+Alt+F2 shows Home and Ctrl+Alt+F3 shows
+the status of both. It needs a wired network. Back up each box separately, away from that machine.
+The combined installer is available as a build from source only. The regular installer download
+sets up one product. The combined installer needs a fresh disk. It erases the selected disk and cannot convert an
+existing installation in place. Each box updates independently. Updating the host itself requires
+the combined installer with `--keep-guests`.
+
 ## How it works
 
+- A notification without a preview identifies Whombat Home. When you have several boxes,
+  Android and the web can also show the home's name. iPhone uses the general Whombat Home title.
 - The Home box keeps its own list of people: one owner, admins and members. Members read and control the home; admins
   also set it up (what it reads, Compare, Bring in and migration from Home Assistant); only the owner invites, approves
   joins, changes roles and removes people or their ways in. The owner can't leave.
@@ -94,8 +106,19 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
   itself and gets its own address, so phones and browsers reach it from anywhere. It counts as one of the boxes on the
   owner's Whombat Link subscription (€4 a month covers up to 3 boxes, €1.50 a month for each one more). A Home box gets
-  its updates, clock sync, and optional nightly Link Backups while its own Link is on; with Link off, its Settings say
-  “Turn on its own Link to get updates.”
+  its updates, clock sync and optional nightly Link Backups while its own Link is on.
+- To get signed updates at home without Link, open the Home box’s Settings and turn on **Updates without Link**.
+  Only the owner sees it, on Home API 2.10 or later with a download site configured. It starts off. Turning it on
+  leaves remote access off. Check the clock if an offline box refuses a release.
+- In Manage your boxes, a Home owner sees the last backup and whether an update went back. After two days
+  without a fresh copy, All Whombats’ Inbox shows the late backup. Open it for that Home’s Settings.
+- For Home 2.10 or later, owners can open Settings → Backups → Save a recovery kit. Enter the code there
+  and use a linked passkey that supports encryption. Keep the file somewhere safe outside the box and keep
+  the written code. The kit and backup are separate files. To restore, connect the backup location,
+  select a copy, then use the code or open the kit with the same passkey. In a browser, use the same passkey
+  site you used to save it. The phone app accepts both sites. Check the names and fingerprints before moving
+  to another Home. Control stays paused after a restore. Turn off the old box before resuming on the new one.
+  Never ask for a recovery code in chat.
 - The phone's Whombat Home widget (Android; on iPhone once the app's shared storage is switched on): the person's
   favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
   A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);
@@ -108,7 +131,8 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - Phone messages (from Home 2.8, everyone's own, in the Home box's Settings): turn them on for this phone or browser,
   see your phones and browsers there with Remove, and choose what you hear about (automation messages, device
   problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
-  to notify; a browser only when you switch it on. Messages go out only while the Home box's own Link is on. Tapping
+  to notify; a browser only when you switch it on. An owner can still get security alerts after a Link subscription ends.
+  Turning Link off on the Home box stops all phone messages. Tapping
   one opens the automation, the device or Settings it is about. Join requests, remote help and Link Backup
   warnings go only to registered owners with box alerts on. Open the box to read the details.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat
@@ -130,6 +154,24 @@ Whombat appliance, shared by the people in the home from their own phones and br
   goes in stages: control (the owner's), then automations and scenes room by room, then the energy manager. Each
   finished step has Hand back, and Hand back everything returns Home Assistant to how it ran and Home to listening.
   Nothing is ever deleted in Home Assistant. Later keeps the person's place.
+
+## Asking a Whombat about Home
+
+A Home owner or admin with their own Whombat open in the app can choose **Ask my Whombat** on Energy or a device,
+**New with my Whombat** in Automations, or **Ask about Home** in a new private Chat. Home works without any of this.
+Choose the destination and check the whole message before **Share and ask**. The private Chat keeps the message
+and its AI provider receives it. Only the preview goes there. Never ask for a password, token or device address.
+
+- Energy compares the selected period with the previous one. Cost is optional. A device shares its kind, maker and
+  available health details. The person can include current readings. These are snapshots. You have no live access.
+- For a change the person picks one control in the app. Clarify what they want in this thread. You can suggest an
+  on/off, open/closed or numeric value. An automation can set it at a local time, sunrise or sunset on chosen days.
+  More complex rules belong in the automation editor.
+- **Review in Home** checks the suggestion on the same phone or browser. Only the person can confirm a change.
+  For an automation they read Home’s own description and choose **Save switched off**, then turn it on separately
+  in Automations. You cannot see the outcome. Never say you operated a device or saved an automation.
+- Review is good for one use for ten minutes. Closing the app or reloading, losing access, pausing control or a
+  change to the device can prevent review. Check Home before asking again if a response was lost.
 
 ## Where it is
 

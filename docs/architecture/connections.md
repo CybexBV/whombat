@@ -191,6 +191,11 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   address and credentials (`callTarget`), a service the entity's domain or features don't offer is refused, and a
   lock or alarm that needs a code is left to Home Assistant. Smart home triggers follow its entities on one live
   socket per connection (automations.md).
+- **Shared devices** (`@whombat/core/devices`). Whombat and Home use the same Modbus register codec, read planner
+  and JSON pointer reader. Whombat groups nearby reads. Home requests only contiguous registers. The device library
+  supplies Home's Shelly and HomeWizard decoders, meter timestamps and colour conversions. Home assigns the same
+  IDs for history, validates the observations, polls hardware and decides whether to allow commands locally.
+  Neither product takes over a device when the other restarts.
 - **Victron Energy** (`packages/core/src/devices/victron.ts`, `apps/server/src/victron/`, `things/kinds/home/victron*.ts`): two catalog entries over Modbus TCP
   on the person's network, a GX device with every device behind it (`victron`) and an EV Charging Station on its own
   (`victron_evcs`). Dependency-free shared read-only device knowledge lives in `@whombat/core/devices/victron`

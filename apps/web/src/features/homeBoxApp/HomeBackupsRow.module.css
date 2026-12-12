@@ -1,0 +1,28 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.body {
+  overflow-wrap: anywhere;
+}
+
+.body .code {
+  height: 40px;
+  color: var(--ink2);
+  font: 400 13px var(--font-mono);
+}
+
+.hint {
+  color: var(--mut);
+  font: 400 13px var(--font-sans);
+}
+
+.body .choice {
+  min-height: 44px;
+  margin-bottom: 6px;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: start;
+}

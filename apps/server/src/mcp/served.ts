@@ -19,6 +19,7 @@ import {
   FINANCE_READ_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
   HOMEBOX_TOOL_NAMES,
+  HomeProposal,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -33,6 +34,7 @@ import {
   UPDATE_NOTE_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
 } from '@whombat/core';
+import { z } from 'zod';
 import { servedToolDescription } from './descriptions';
 
 type JsonObject = Record<string, unknown>;
@@ -228,7 +230,9 @@ const servedCache = new Map<string, JsonObject>();
  * (`callTool` parses with the full schema). `source` is attribution, and five matches are enough. A skill is named by
  * its name alone since contracts 0.113 (skill-store.md SST-02): no tool takes a pack.
  */
-export const SERVED_HIDDEN_PROPERTIES: Partial<Record<McpToolName, readonly string[]>> = {};
+export const SERVED_HIDDEN_PROPERTIES: Partial<Record<McpToolName, readonly string[]>> = {
+  post_card: ['homeProposal'],
+};
 
 /** A schema without the top-level properties named. */
 function withoutProperties(schema: JsonObject, names: readonly string[]): JsonObject {
@@ -586,6 +590,27 @@ export function toolEntry(name: McpToolName, hidden: readonly string[] = [], noC
     description: servedToolDescription(name, def.description),
     inputSchema: servedInputSchema(name, hidden, noCode) as Tool['inputSchema'],
     annotations: { title: def.title, readOnlyHint: def.readOnly, openWorldHint: false },
+  };
+}
+
+/** Advertise only the inert form this turn may send back to the app. */
+export function homeProposalTool(topic: 'rule' | 'control'): Tool {
+  const shape = MCP_TOOLS.post_card.input.shape;
+  const input = z.object({
+    conversationId: shape.conversationId,
+    threadRootId: shape.threadRootId.unwrap(),
+    text: shape.text,
+    card: z.object({
+      kind: z.literal('pill'),
+      text: z.literal('Whombat Home'),
+      tone: z.literal('neutral'),
+    }),
+    homeProposal: topic === 'rule' ? HomeProposal.options[1] : HomeProposal.options[0],
+  });
+  return {
+    ...toolEntry('post_card'),
+    description: 'Suggest one change for review in this private Chat. This cannot operate Home.',
+    inputSchema: leanJsonSchema(z.toJSONSchema(input)) as Tool['inputSchema'],
   };
 }
 

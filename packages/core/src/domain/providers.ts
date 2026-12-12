@@ -34,8 +34,8 @@ export const ProviderCheck = z.object({
   provider: LiveProvider,
   state: ProviderState,
   /**
-   * `2.1.278 (Claude Code)` when ready. ChatGPT's is the runner's engine (`Hermes 0.22.5`), which people never read
-   * (`providerStateLabel` says “Ready”).
+   * `2.1.278 (Claude Code)` when ready. ChatGPT's is the runner's engine (`Hermes 0.22.5`, or `Digger` without
+   * Hermes), which people never read (`providerStateLabel` says “Ready”).
    */
   version: z.string().max(120).nullable(),
   /** Why it isn't ready, as the CLI said it. */
@@ -168,14 +168,35 @@ export function defaultAgentProvider(
   return 'claude';
 }
 
-type RunnableStatus = Pick<AgentSetupStatus, 'runner' | 'hermes' | 'providers'>;
+type RunnableStatus = Pick<AgentSetupStatus, 'runner' | 'hermes' | 'digger' | 'providers'>;
 
 /** The burrow's model on its network (`Burrow.localModel`), as far as these checks read it. */
 type LocalModelSet = Pick<LocalModelView, 'model'> | null | undefined;
 
-/** Whether turns can run at all: a runner is connected and Hermes is ready there. */
-export function engineReady(status: Pick<AgentSetupStatus, 'runner' | 'hermes'>): boolean {
-  return status.runner.connected && status.hermes?.ready === true;
+/** Whether turns can run at all: a runner is connected and an engine is ready there (Hermes, or Digger alone). */
+export function engineReady(status: Pick<AgentSetupStatus, 'runner' | 'hermes' | 'digger'>): boolean {
+  return status.runner.connected && (status.hermes?.ready === true || status.digger?.ready === true);
+}
+
+/** Digger's problems in the words people read for an engine's (`HermesProblem`). */
+const DIGGER_ENGINE_PROBLEM: Readonly<Record<DiggerProblem, HermesProblem>> = {
+  missing_files: 'missing',
+  node_version: 'outdated',
+  claude_missing: 'missing',
+  claude_version: 'outdated',
+  claude_broken: 'broken',
+  storage: 'storage',
+};
+
+/**
+ * What keeps the engines from starting turns: null while Hermes or Digger is ready, or before a runner reported. On a
+ * Whombat without Hermes, Digger's own problem says what to do.
+ */
+export function engineProblem(status: Pick<AgentSetupStatus, 'hermes' | 'digger'>): HermesProblem | null {
+  const { hermes, digger } = status;
+  if (!hermes || hermes.ready || digger?.ready) return null;
+  if (hermes.problem === 'missing' && digger?.problem) return DIGGER_ENGINE_PROBLEM[digger.problem];
+  return hermes.problem ?? 'broken';
 }
 
 /**
@@ -194,8 +215,8 @@ export function providerRunnable(
 }
 
 /**
- * The agent can reply: a runner is connected, Hermes is ready there, and a CLI is ready or the burrow has a model on its
- * network (`localModel`).
+ * The agent can reply: a runner is connected, an engine is ready there, and a provider is ready or the burrow has a
+ * model on its network (`localModel`).
  */
 export function agentsCanReply(status: RunnableStatus, localModel?: LocalModelSet): boolean {
   if (!engineReady(status)) return false;

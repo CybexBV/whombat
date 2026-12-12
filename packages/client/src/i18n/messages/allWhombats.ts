@@ -16,8 +16,11 @@ export const ALL_WHOMBATS_WORDS = treeCatalogs(
       paused: 'Control is paused',
       pausedBy: '{who} paused it. Nothing is sent to your devices.',
       pausedLine: 'Nothing is sent to your devices.',
+      backupLate: 'The nightly backup is late',
+      backupLateSince: 'The last one is from {since}.',
       opensRooms: 'Opens Rooms on {home}',
       opensPeople: 'Opens People on {home}',
+      opensSettings: 'Opens Settings on {home}',
       rowOn: '{label}, on {home}',
     },
     search: {
@@ -39,8 +42,11 @@ export const ALL_WHOMBATS_WORDS = treeCatalogs(
       paused: 'Bediening is gepauzeerd',
       pausedBy: '{who} heeft het gepauzeerd. Er gaat niets naar je apparaten.',
       pausedLine: 'Er gaat niets naar je apparaten.',
+      backupLate: 'De nachtelijke back-up is laat',
+      backupLateSince: 'De laatste is van {since}.',
       opensRooms: 'Opent Ruimtes op {home}',
       opensPeople: 'Opent Mensen op {home}',
+      opensSettings: 'Opent Instellingen op {home}',
       rowOn: '{label}, op {home}',
     },
     search: {

@@ -130,6 +130,15 @@ export function pushNamesOf(
 }
 
 /**
+ * This phone's code for each home that sends to it, with one box too, for Android to say a home's words on a home's
+ * push without a preview (`WhombatLive.setPushHomes`). Empty before the phone knows its push address.
+ */
+export function homePushCodesOf(address: string | null, homes: readonly { device: string }[]): string[] {
+  if (!address) return [];
+  return [...new Set(homes.map((home) => pushFromCode(address, home.device)))];
+}
+
+/**
  * Picks which enrolled pinned Whombat to open when a push tap arrives while no Whombat is open:
  * opens the Whombat whose push code matches `tapFrom`, falling back to `lastUsed()`.
  */

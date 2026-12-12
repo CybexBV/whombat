@@ -86,7 +86,20 @@ describe('the release bundles load (MR-72, MR-76)', () => {
     expect(cli.stdout).toMatch(/Usage: whombat/);
     // Every file a bundle opens next to itself is shipped there (MR-77: the runner's sandbox shim was not, and every
     // managed turn failed with MODULE_NOT_FOUND while the sandbox probe, which doesn't start it, passed).
+    const check = () =>
+      started(
+        process.execPath,
+        [join(dir, 'app', 'digger.mjs'), '--check'],
+        env({ HOME: dir, TMPDIR: tmpdir() }),
+      );
+    const incomplete = await check();
+    expect(incomplete.status).not.toBe(0);
+    expect(incomplete.stderr).toContain('SKILL.md');
     copyAppFiles(join(dir, 'app'));
+    const installed = await check();
+    expect(installed.status, installed.stderr).toBe(0);
+    expect(installed.stdout).toMatch(/Digger .* ready/);
+    expect(existsSync(join(dir, '.hermes'))).toBe(false);
     const siblings = new Set<string>();
     for (const app of ['server', 'runner', 'cli', 'agent-net'] as const) {
       const text = readFileSync(join(dir, 'app', `${app}.mjs`), 'utf8');

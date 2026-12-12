@@ -122,9 +122,13 @@
           # Hermes Agent for the runner (Whombat HE-10, NX-430…NX-435): the pinned source with Whombat's plugin and
           # patches from this repository's packages/hermes-whombat. Part of the runtime bundle, not the host (NX-483).
           whombat-hermes = final.callPackage ./nix/packages/hermes {
+            agentBrowser = final.whombat-agent-browser;
             src = hermes;
             inherit uv2nix pyproject-nix pyproject-build-systems;
             plugin = sources.hermesPlugin;
+          };
+          whombat-agent-browser = final.callPackage ./nix/packages/agent-tools/browser.nix {
+            pin = lib.importJSON "${sources.hermesPlugin}/agent-browser.json";
           };
           # The hosts service's hub and agents from hosts/ (NX-152).
           whombat-hosts = final.callPackage ./nix/packages/hosts { inherit sources nixpkgsRev; };
@@ -222,11 +226,17 @@
           ./nix/profiles/installer.nix
           {
             whombat.installer.system = appliance.config.system.build.toplevel;
+            # A factory image needs physical provisioning and cannot be a combined guest.
+            whombat.installer.guestInstall = appliance.config.whombat.platform == "self-installed";
             whombat.installer.recoveryUki = recoveryUkiFor system;
             image.baseName = lib.mkForce name;
           }
         ];
-      installerFor = system: installerWith system "whombat-factory-installer" (applianceFor system [ ]);
+      installerFor =
+        system:
+        (installerWith system "whombat-factory-installer" (applianceFor system [ ])).extendModules {
+          modules = [ { whombat.installer.guestInstall = false; } ];
+        };
       # The self-installed platform (PI-02, PI-09, PI-21, PI-22; NX-50…NX-52): a dedicated machine or a VM, from the ISO;
       # host-encrypted storage, no TPM, keys not enrolled.
       selfInstalledFor =
@@ -237,6 +247,9 @@
       # The community edition (Whombat HE-58, NX-445): no control, relay or remote help; its own TUF repository
       # (test keys only, manifest/community/) and the real runtime bundle.
       applianceSelfCommunity = selfInstalledFor "x86_64-linux" [ ./nix/profiles/community-instance.nix ];
+
+      # Whombat and Whombat Home on one machine (docs/runbooks/install-combined.md).
+      combined = import ./nix/combined/outputs.nix { inherit lib mkBare self lanzaboote; };
 
       # One release of the self-installed image (NX-66…NX-69; release/build): the appliance of an environment
       # with `selfFactoryRelease` = the release id (the id is chosen first; the toplevel depends on it), its
@@ -448,6 +461,7 @@
       # build a candidate's synthetic migration runtimes with the candidate's own (NX-125).
       lib = {
         inherit applianceRelease releaseRuntime;
+        combinedInstaller = combined.installer;
         # This tree's releases are given their runtime's stamp (the tools ask before they call applianceRelease of a
         # commit that may be older than this).
         takesRuntimeStamp = true;
@@ -552,6 +566,7 @@
             whombat-standin-runtime
             whombat-runtime
             whombat-hermes
+            whombat-agent-browser
             whombat-hosts
             whombat-hosts-agents
             whombat-hosts-sign
@@ -573,6 +588,8 @@
             whombat-support
             ;
           console-ui = pkgs.whombat-console-ui;
+          # An independently buildable engine profile. Keep the release's dormant fallback in whombat-runtime.
+          whombat-runtime-digger = pkgs.whombat-runtime.override { hermes = null; };
         }
         // lib.optionalAttrs (system == "x86_64-linux") {
         }
@@ -585,6 +602,7 @@
           installer-iso-prod = self.nixosConfigurations.installer-prod.config.system.build.isoImage;
           # The community edition's installer (NX-445): no release id (release/build community makes one).
           installer-iso-community = self.nixosConfigurations.installer-community.config.system.build.isoImage;
+          installer-iso-combined = combined.defaultInstaller.config.system.build.isoImage;
           # Signed recovery environment: a self-contained UKI installed on the ESP (NX-13).
           recovery-uki = self.nixosConfigurations.recovery-x86_64.config.system.build.whombatRecoveryUki;
           # The appliance system closure (what the update helper activates, class 2).
@@ -604,7 +622,7 @@
           system = "x86_64-linux";
           pkgs = (pkgsFor system).extend overlay;
           tests = import ./vm-tests {
-            inherit pkgs lib releaseRuntime;
+            inherit pkgs lib releaseRuntime lanzaboote;
             recoveryUki = recoveryUkiFor system;
             recoveryProbeUki = recoveryProbeUkiFor system;
             # Tests use read-only pkgs (already extended with the overlay), so no nixpkgs.* settings.
@@ -1960,72 +1978,10 @@
             ]);
             assert self.nixosConfigurations.self-installed-prod.config.whombat.hosts.package.outPath == pkgs.whombat-hosts.outPath;
             pkgs.runCommand "release-versions-check" { } "touch $out";
-          # Hermes for the runner (Whombat HE-10, HE-16; NX-430…NX-435, NX-483): the package is the pinned release, the one
-          # the pinned Whombat pins too, and part of the runtime bundle, whose runner names it; the Whombat image gives
-          # the runner the profile root (0700 whombat-runner, its own subvolume in Whombat's qgroup, writable for the runner
-          # alone) and no Hermes of the host's, and check the runtime's Hermes at every activation, a unit the manager's
-          # health counts (NX-484); images with the stand-in runtime leave it out. Building it is `packages.whombat-hermes`
-          # (its install check: `hermes --version`, `hermes acp --help`, the plugin's entry point, the activation's check).
-          hermes =
-            let
-              hp = pkgs.whombat-hermes;
-              rt = pkgs.whombat-runtime;
-              withHermes =
-                name:
-                let
-                  c = self.nixosConfigurations.${name}.config;
-                  r = c.systemd.services.whombat-runner;
-                  hc = c.systemd.services.whombat-hermes-check;
-                  t = c.systemd.tmpfiles.settings."20-whombat-hermes"."/persist/whombat/hermes".d;
-                in
-                c.whombat.hermes.enable
-                && c.whombat.runtime.package.outPath == rt.outPath
-                && c.whombat.hermes.package.outPath == hp.outPath
-                && !(r.environment ? WHOMBAT_HERMES_BIN)
-                && r.environment.WHOMBAT_HERMES_ROOT == "/persist/whombat/hermes"
-                && lib.elem "/persist/whombat/hermes" r.serviceConfig.ReadWritePaths
-                && hc.serviceConfig.ExecStart == "/nix/var/nix/profiles/whombat-runtime/bin/whombat-hermes-check"
-                && hc.serviceConfig.DynamicUser
-                && hc.serviceConfig.PrivateNetwork
-                && lib.elem "whombat-runtime.target" hc.wantedBy
-                && lib.elem "whombat-runtime.target" hc.partOf
-                && !(hc.unitConfig.DefaultDependencies or true)
-                && t.mode == "0700"
-                && t.user == "whombat-runner"
-                && t.group == "whombat-runner"
-                && lib.elem "whombat/hermes" c.whombat.storage.extraSubvolumes
-                && !(c.systemd.services.whombat-server.environment ? WHOMBAT_HERMES_BIN)
-                && !(lib.elem "/persist/whombat/hermes" c.systemd.services.whombat-server.serviceConfig.ReadWritePaths);
-              hw = self.nixosConfigurations.appliance-x86_64.config;
-            in
-            assert lib.assertMsg (hp.passthru.hermesRev == hermes.rev)
-              "whombat-hermes is built from ${hp.passthru.hermesRev}, the flake input hermes is ${hermes.rev} (NX-433)";
-            assert lib.assertMsg (
-              rt.passthru.hermes.outPath == hp.outPath
-            ) "the runtime bundle doesn't carry pkgs.whombat-hermes (NX-483)";
-            assert assertHermesPin rt;
-            assert lib.assertMsg (withHermes "self-installed-prod")
-              "the Whombat image's runner lacks Hermes (NX-431)";
-            assert lib.assertMsg (
-              !hw.whombat.hermes.enable
-              && !(hw.systemd.services.whombat-runner.environment ? WHOMBAT_HERMES_BIN)
-              && !(hw.systemd.services ? whombat-hermes-check)
-            ) "an image with the stand-in runtime carries Hermes (NX-431)";
-            # The manager counts the check among the runtime's units (NX-484) where there is Hermes, and only there.
-            pkgs.runCommand "hermes-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
-              units() { jq -c .runtime.units "$1"; }
-              for f in ${
-                lib.concatMapStringsSep " "
-                  (n: self.nixosConfigurations.${n}.config.environment.etc."whombat/manager.json".source)
-                  [
-                    "self-installed-prod"
-                  ]
-              }; do
-                units "$f" | grep -qF '"whombat-hermes-check.service"' || { echo "$f: $(units "$f")"; exit 1; }
-              done
-              ! units ${hw.environment.etc."whombat/manager.json".source} | grep -qF hermes
-              touch $out
-            '';
+          hermes = import ./nix/checks/engines.nix {
+            inherit self lib pkgs hermes assertHermesPin;
+            chatgptModels = ../packages/agent-runtime/src/providers/login/chatgpt-models.json;
+          };
           # The signed agents (Whombat AU-02, NX-158): nix/packages/hosts/agent-manifest.json is sign-agents' manifest
           # of exactly the agents hosts/ builds (the version of agent-version.json, the committed key's fingerprint,
           # sizes, sha256s, signatures). Strict: only a match passes, and a release is built only when it does.
@@ -2740,6 +2696,7 @@
                 "installer-iso-community"
               ]
           );
+          combined-config = combined.check pkgs;
         };
 
       devShells = forAllSystems (

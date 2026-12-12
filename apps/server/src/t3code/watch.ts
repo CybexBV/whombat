@@ -45,19 +45,12 @@ import {
   type T3ThreadUpdate,
   topics,
 } from '@whombat/core';
-import { and, asc, eq, gt, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, not, notInArray, or, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { builderStep, memberEnded } from '../council/commands';
+import { councilById } from '../council/reads';
 import { sweepCouncils, syncCouncilNow } from '../council/run';
-import {
-  catalogConnections,
-  councils,
-  delegations,
-  delegationTasks,
-  type T3WatchRow,
-  t3WatchColumns,
-  t3Watches,
-} from '../db/schema/index';
+import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { saysChecks } from '../delegate/briefs';
 import {
@@ -69,6 +62,7 @@ import {
   taskChecks,
   taskEnded,
 } from '../delegate/commands';
+import { delegationTaskWorkingSql, setDelegationBaseBranch } from '../delegate/reads';
 import { mergeReady, START_GRACE_MS, startReady, sweepDelegations, taskOfWatch } from '../delegate/run';
 import { isFinal } from '../delegate/state';
 import { verificationOf } from '../delegate/verification';
@@ -317,7 +311,7 @@ export class T3Watcher {
             eq(t3Watches.state, 'watching'),
             lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
             isNull(t3Watches.goAheadSince),
-            sql`not exists (select 1 from ${delegationTasks} where ${delegationTasks.id} = ${t3Watches.delegationTaskId} and ${delegationTasks.state} = 'working')`,
+            not(delegationTaskWorkingSql(t3Watches.delegationTaskId)),
             notKept,
           ),
         ),
@@ -1069,10 +1063,7 @@ export class T3Watcher {
       ? null
       : await this.#lastAnswer(connection, watch.threadId, state.items, COUNCIL_ANSWER_MAX);
     // The lead thread is done: its reviewers' last answers are read first, so the council's turn has every score.
-    const [council] = await services.db
-      .select()
-      .from(councils)
-      .where(eq(councils.id, watch.councilId as string));
+    const council = await councilById(services.db, watch.councilId as string);
     const lead = council?.builderThreadId === watch.threadId;
     const ended = watch.runEndedAt?.getTime() ?? services.clock().getTime();
     // A lead that ended its run to wait for its pull request's checks isn't done: T3 Code runs it again when they
@@ -1159,10 +1150,7 @@ export class T3Watcher {
     const watched = prs ? watchedPullRequestsOf(prs) : [];
     // Where its pull requests go: later tasks start from it, fetched fresh (DLG-23). Bookkeeping, nobody's change.
     const base = prs ? baseBranchOf(prs) : null;
-    if (base && !found.d.baseBranch)
-      await dbWrite(services.db, (w) =>
-        w.update(delegations).set({ baseBranch: base }).where(eq(delegations.id, found.d.id)),
-      );
+    if (base && !found.d.baseBranch) await setDelegationBaseBranch(services.db, found.d.id, base);
     // A merge waiting for its pull request's checks: not over, and it holds no place meanwhile (DLG-12, DLG-21).
     if (merging && !isFinal(found.task) && watched.length && !failed && !stopped) {
       const res = await services.pipeline.commit(

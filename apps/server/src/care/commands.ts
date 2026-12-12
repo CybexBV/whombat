@@ -16,12 +16,13 @@ import { careKey, careOpeningText, newId } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
-import { burrows, type LookPlanStepRow, lookResearches, serverCares } from '../db/schema/index';
+import { burrows, type LookPlanStepRow, serverCares } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { ensurePersonalDm } from '../domain/personal-dm';
 import { wakeQuietly } from '../domain/wake';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import { forbidden, notFound } from '../lib/errors';
+import { insertLookResearch } from '../looks/reads';
 import { openingClientId, thingThread } from '../looks/research';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
@@ -157,7 +158,7 @@ export const startCare = defineCommand({
     });
     // Nobody to plan it for here: nothing is posted either (the commit rolls back).
     if (!woken) throw notFound('Chat');
-    await tx.insert(lookResearches).values({
+    await insertLookResearch(tx, {
       id: researchId,
       burrowId: ctx.burrow.id,
       agentId: agent.id,

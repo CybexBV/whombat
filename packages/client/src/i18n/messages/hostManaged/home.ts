@@ -90,6 +90,7 @@ export const HOME_WORDS = treeCatalogs(
         backupsOff: 'Backups off',
         awayFailing: 'Copy away from home failing',
         updateWaiting: 'Update waiting',
+        updateWentBack: 'Last update went back',
         devices: { one: '1 device needs a look', other: '{count} devices need a look' },
       },
       rename: {
@@ -279,6 +280,7 @@ export const HOME_WORDS = treeCatalogs(
         backupsOff: 'Back-ups staan uit',
         awayFailing: 'Kopie buiten de deur mislukt',
         updateWaiting: 'Update wacht',
+        updateWentBack: 'Laatste update teruggedraaid',
         devices: { one: '1 apparaat vraagt aandacht', other: '{count} apparaten vragen aandacht' },
       },
       rename: {

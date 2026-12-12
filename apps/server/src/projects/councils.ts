@@ -5,10 +5,11 @@
  * and no council time-out ends it while the project runs. Outside projects a council is the person's word, as always.
  */
 import { projectsOn } from '@whombat/core';
-import { eq, inArray, isNull } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
+import { councilStatusRows } from '../council/reads';
 import type { Db, Tx } from '../db/client';
-import { burrows, councils, type ProjectMilestone, projects } from '../db/schema/index';
+import { burrows, type ProjectMilestone, projects } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import { AT_WORK, DAY_CAPS, dayOf, milestoneOf, spendDay } from './record';
 
@@ -23,12 +24,7 @@ async function stillToSit(
   m: Pick<ProjectMilestone, 'councils'>,
 ): Promise<ProjectMilestone['councils']> {
   const ids = m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
-  const rows = ids.length
-    ? await db
-        .select({ id: councils.id, state: councils.state, lead: councils.builderThreadId })
-        .from(councils)
-        .where(inArray(councils.id, ids))
-    : [];
+  const rows = await councilStatusRows(db, ids);
   const unsat = new Set(rows.filter((r) => r.state !== 'active' && !r.lead).map((r) => r.id));
   return m.councils.filter((c) => !c.councilId || unsat.has(c.councilId));
 }
@@ -110,7 +106,7 @@ export async function councilsPending(db: Db, m: Pick<ProjectMilestone, 'council
   if ((await stillToSit(db, m)).length) return true;
   const ids = m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
   if (!ids.length) return false;
-  const rows = await db.select({ state: councils.state }).from(councils).where(inArray(councils.id, ids));
+  const rows = await councilStatusRows(db, ids);
   // Each sat to the end (done, or stopped by the person): one Whombat can't find is no decision.
   return rows.length < ids.length || rows.some((r) => r.state === 'active');
 }

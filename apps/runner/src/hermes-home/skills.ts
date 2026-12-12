@@ -4,7 +4,8 @@
  * (`ctx.skillsDir`, `$WHOMBAT_HERMES_ROOT/skills`), with Hermes's built-ins (its bundled sync and its
  * `.bundled_manifest`), what the person installed from Hermes's hub (its `.hub/lock.json`) and what the agent learned
  * (Hermes's `skill_manage`, in a turn). Hermes's own code keeps the built-ins and the hub skills (`skills-plugin.ts`:
- * sync, diff, reset, the hub, the scan); listing, reading, editing and on/off are this file's. A skill switched off
+ * sync, diff, reset, the hub, the scan; without Hermes the scan is Digger's copy of it); listing, reading, editing and
+ * on/off are this file's. A skill switched off
  * stays where it is: its name is in the bookkeeping's `off` list, which every turn's `config.yaml` names in
  * `skills.disabled` (HSK-05). Changes hold the folder's lock (`withSkills`, a host lock), which its archive takes too,
  * not the profile's: as Hermes's own CLI, a change doesn't wait for a turn. No two skills there answer to one name.
@@ -16,7 +17,15 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { hostLock, LockBusyError, type SkillRecord, skillFolders, skillNameOf } from '@whombat/agent-runtime';
+import {
+  evaluateSkillInstallPolicy,
+  hostLock,
+  LockBusyError,
+  type SkillRecord,
+  scanSkillDirectory,
+  skillFolders,
+  skillNameOf,
+} from '@whombat/agent-runtime';
 import {
   HERMES_SKILL_FILE_MAX_BYTES,
   HERMES_SKILL_FILES_MAX,
@@ -604,10 +613,36 @@ export function scanOf(a: ScanAnswer, trust: string): HermesSkillScan {
   };
 }
 
+/**
+ * Scans a folder as Hermes scans what an agent wrote: with Hermes's own guard where its plugin runs, else (a Whombat
+ * without Hermes) with Digger's copy of it, which Digger's own skill edits use. Only a plain allow passes either way:
+ * nobody is there to confirm an `ask`.
+ */
+async function scanFolder(ctx: HermesHomeContext, path: string): Promise<ScanAnswer> {
+  try {
+    return await step<ScanAnswer>(ctx, 'scan', { path });
+  } catch (err) {
+    if (!(err instanceof HermesHomeError && err.code === 'unavailable')) throw err;
+  }
+  const result = await scanSkillDirectory(path, { source: 'agent-created' });
+  return {
+    verdict: result.verdict,
+    findings: result.findings.map((f) => ({
+      pattern_id: f.patternId,
+      severity: f.severity,
+      category: f.category,
+      file: f.file,
+      line: f.line,
+      match: f.match,
+      description: f.description,
+    })),
+    decision: evaluateSkillInstallPolicy(result).allowed === true ? 'allow' : 'block',
+  };
+}
+
 async function scan(ctx: HermesHomeContext, p: Args<'skills.scan'>): Promise<Result<'skills.scan'>> {
   const dir = await locate(ctx.skillsDir, p);
-  if (p.text === undefined)
-    return scanOf(await step<ScanAnswer>(ctx, 'scan', { path: dir }), 'agent-created');
+  if (p.text === undefined) return scanOf(await scanFolder(ctx, dir), 'agent-created');
   // An edit: the folder as it would be, with the new SKILL.md, in the runner's own state.
   const work = join(ctx.skillsState, 'scan', randomBytes(6).toString('hex'));
   const copy = join(work, basename(p.path));
@@ -616,7 +651,7 @@ async function scan(ctx: HermesHomeContext, p: Args<'skills.scan'>): Promise<Res
     await cp(dir, copy, { recursive: true, dereference: false, verbatimSymlinks: true });
     await makeWritable(copy);
     await writeFile(join(copy, 'SKILL.md'), p.text);
-    return scanOf(await step<ScanAnswer>(ctx, 'scan', { path: copy }), 'agent-created');
+    return scanOf(await scanFolder(ctx, copy), 'agent-created');
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => {});
   }

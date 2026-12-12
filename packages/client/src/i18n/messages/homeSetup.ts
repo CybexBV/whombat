@@ -30,6 +30,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         matter: 'Matter',
         homewizard: 'HomeWizard',
         p1: 'P1 smart meter',
+        connector: 'Other devices',
       },
       states: {
         off: 'Off',
@@ -294,6 +295,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
         matter: 'Matter',
         homewizard: 'HomeWizard',
         p1: 'Slimme P1-meter',
+        connector: 'Andere apparaten',
       },
       states: {
         off: 'Uit',

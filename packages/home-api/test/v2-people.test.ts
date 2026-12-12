@@ -52,11 +52,21 @@ describe('people and roles', () => {
     expect(open.sort()).toEqual(['join.find', 'tunnel.close', 'tunnel.open', 'tunnel.send']);
   });
 
-  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link and remote help to the owner', () => {
+  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder and sharing to the owner', () => {
     const ownerOnly = homeBoxCalls.filter((n) => HOME_CALLS[n].need === 'owner').sort();
     expect(ownerOnly).toEqual(
       [
+        'backup.list',
+        'backup.recovery.check',
         'backup.restore',
+        'builder.learning.set',
+        'builder.signin.cancel',
+        'builder.signin.start',
+        'builder.signin.status',
+        'builder.signin.submit',
+        'builder.signout',
+        'connectors.share.preview',
+        'connectors.share.send',
         'invites',
         'invites.cancel',
         'invites.make',
@@ -79,6 +89,8 @@ describe('people and roles', () => {
         'remoteHelp.transcript',
         'remoteHelp.visits',
         'updates.channel.set',
+        'updates.internet',
+        'updates.internet.set',
         'voice.set',
       ].sort(),
     );

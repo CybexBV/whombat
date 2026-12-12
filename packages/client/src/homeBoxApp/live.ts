@@ -63,7 +63,11 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       );
       if (home.length > 0) applyHomeBoxMessage(qc, { kind: 'changed', what: home });
       for (const part of message.what) {
-        if (part === 'settings') readAgain(qc, 'place');
+        if (part === 'settings') {
+          readAgain(qc, 'place');
+          readAgain(qc, 'updates.internet');
+          readAgain(qc, 'backup.list');
+        }
         if (part === 'discovery') readAgain(qc, 'discovery');
         if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);

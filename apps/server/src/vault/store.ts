@@ -408,6 +408,48 @@ export async function vaultPinnedServers(
     .map((r) => ({ entryId: r.entryId, serverId: r.serverId }));
 }
 
+/** The person's Vault SSH servers whose entries hold a sealed SSH key (for repointing servers). */
+export async function personSshKeyServers(
+  db: Db | Tx,
+  burrowId: string,
+  ownerId: string,
+): Promise<{ entryId: string; host: string; port: number; username: string; trusted: boolean }[]> {
+  const rows = await db
+    .select({
+      entryId: vaultSshServers.entryId,
+      host: vaultSshServers.host,
+      port: vaultSshServers.port,
+      username: vaultSshServers.username,
+      trustedAt: vaultSshServers.hostKeyTrustedAt,
+      sealed: vaultEntries.sealed,
+      kind: vaultEntries.kind,
+    })
+    .from(vaultSshServers)
+    .innerJoin(vaultEntries, eq(vaultEntries.id, vaultSshServers.entryId))
+    .where(and(eq(vaultSshServers.burrowId, burrowId), eq(vaultEntries.ownerId, ownerId)));
+  return rows
+    .filter((r) => r.kind === 'ssh' && !!r.sealed)
+    .map((r) => ({
+      entryId: r.entryId,
+      host: r.host,
+      port: r.port,
+      username: r.username,
+      trusted: r.trustedAt !== null,
+    }));
+}
+
+/** An entry's id and sealed secret payload, or null when missing or unset. */
+export async function sealedVaultSecret(
+  db: Db | Tx,
+  entryId: string,
+): Promise<{ id: string; sealed: string } | null> {
+  const [row] = await db
+    .select({ id: vaultEntries.id, sealed: vaultEntries.sealed })
+    .from(vaultEntries)
+    .where(eq(vaultEntries.id, entryId));
+  return row?.sealed ? { id: row.id, sealed: row.sealed } : null;
+}
+
 /* The home network list (VT-12) ----------------------------------------------------------------- */
 
 export async function networkRows(db: Db | Tx): Promise<VaultNetworkRow[]> {

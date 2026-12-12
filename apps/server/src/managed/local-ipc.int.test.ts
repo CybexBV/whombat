@@ -663,6 +663,14 @@ describe('manager socket client', () => {
       expect(request).toBeDefined();
       expect(request?.preview).toBeUndefined();
       expect(JSON.stringify(request)).not.toMatch(/secret|launch|Friday/);
+      // A caller can have prepared a preview before the person switched them off.
+      const queued = m.manager.pushes.length;
+      await m.runtime.trust.push?.forAccounts([accountId], 'mention', 'queued', {
+        preview: { title: 'Dusty', body: 'Private' },
+      });
+      const later = m.manager.pushes.slice(queued);
+      expect(later).toHaveLength(1);
+      expect(later[0]?.preview).toBeUndefined();
     } finally {
       await updatePreferences(m.t.services, accountId, { notifications: notifications(true) });
     }

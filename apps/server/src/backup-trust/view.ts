@@ -17,13 +17,13 @@ import {
   thingHref,
 } from '@whombat/core';
 import { type BackupOffsite, type BackupServiceStatus, offsitePlaceName } from '@whombat/protocol/session';
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { placesNow } from '../backup-places/places';
 import { changeWindowOf } from '../care/window';
+import { connectionsByCatalog } from '../connections/store';
 import {
   applianceEvents,
   burrows,
-  catalogConnections,
   restoreTestServers,
   restoreTests,
   type StoredProtection,
@@ -564,19 +564,10 @@ export async function buildProtectedView(services: Services, burrowId: string): 
   }
 
   // Connected services that keep data: their own backups' facts, else the machine they run on.
-  const connections = await db
-    .select({
-      id: catalogConnections.id,
-      catalogId: catalogConnections.catalogId,
-      label: catalogConnections.label,
-      status: catalogConnections.status,
-      glance: catalogConnections.glance,
-      protection: catalogConnections.protection,
-    })
-    .from(catalogConnections)
-    .where(
-      and(eq(catalogConnections.burrowId, burrowId), inArray(catalogConnections.catalogId, [...DATA_KINDS])),
-    );
+  const connections = await connectionsByCatalog(db, {
+    burrowId,
+    catalogIds: [...DATA_KINDS],
+  });
   for (const c of connections) {
     if (c.status !== 'active') continue;
     const at = (c.glance as { machine?: { serverId: string; guestId: string | null; name: string } } | null)

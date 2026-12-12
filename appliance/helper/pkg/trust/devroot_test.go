@@ -53,3 +53,19 @@ func absPath(t *testing.T, p string) string {
 	}
 	return a
 }
+
+// A combined installation still boots two independent products. The public Home
+// fixture is nix/tests/fixtures/prod-test-root.json from whombat-home.
+func TestHomeReleaseRootCannotAuthorizeWhombat(t *testing.T) {
+	pinned, err := os.ReadFile("testdata/home-test-root.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, production := range []bool{false, true} {
+		cfg := Config{PinnedRoot: pinned, MetadataDir: t.TempDir(), MetadataURL: "m://x",
+			Fetcher: DirFetcher{BaseURL: "m://x", Dir: t.TempDir()}, Production: production}
+		if _, err := Refresh(cfg); !errors.Is(err, ErrInvalidMetadata) {
+			t.Fatalf("production=%t: expected invalid Home root, got %v", production, err)
+		}
+	}
+}

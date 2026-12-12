@@ -45,7 +45,7 @@ import { credentialFor } from '../connections/credentials';
 import { confirmRefusedCredential } from '../connections/refused';
 import { type CatalogConnectionRow, ConnectionAuthError } from '../connections/types';
 import { sweepUptimeChecks, uptimeHttpError, uptimePoint } from '../connections/uptime';
-import { burrows, catalogConnections, type StoredProtection, thingCauses } from '../db/schema/index';
+import { burrows, catalogConnections, type StoredProtection } from '../db/schema/index';
 import { exposureSeen } from '../exposure/lines';
 import { burrowLocale } from '../i18n/locale';
 import { sideBySide } from '../lib/side-by-side';
@@ -69,6 +69,7 @@ import { applyQuiet, isSkipped, lineKey, type Skipped } from '../things/quiet/ap
 import { notWatched } from '../things/quiet/defaults';
 import { colours, GLANCE_LINES_MAX, glanceLine } from '../things/quiet/glance';
 import {
+  clearDownCause,
   type PassQuiet,
   passQuiet,
   pruneGoneThings,
@@ -548,16 +549,7 @@ export async function checkConnectionHealth(
       .returning({ id: catalogConnections.id });
     if (!updated) return;
     // An HTTP response ends a hold for not answering even if the causes job has yet to run.
-    if (answeredWithError)
-      await session.tx
-        .delete(thingCauses)
-        .where(
-          and(
-            eq(thingCauses.ownerId, burrowId),
-            eq(thingCauses.thingId, thing),
-            eq(thingCauses.kind, 'down'),
-          ),
-        );
+    if (answeredWithError) await clearDownCause(session.tx, burrowId, thing);
     await recordPoints(session.tx, row.id, now, { ...points, [UP_KEY]: up });
     if (keep) await keep(session.tx);
     await writePass(session.tx, burrowId, thing, result);

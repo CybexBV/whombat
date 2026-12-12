@@ -13,6 +13,7 @@ import {
   homeBoxStatus,
   homeConnectionView,
   homePowers,
+  homeQuestionWords,
   homeSessionApi,
   memoryOwnHomeBoxStore,
 } from '@whombat/client/home-box-app';
@@ -32,7 +33,9 @@ import { FIXTURE_BURROW } from '../../data/config';
 import { demoHomeBox } from '../../fixtures/homeBox';
 import { type HomeDevice, HomeDeviceContext } from '../../homeBoxApp/device';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
+import { HomeChatHost } from '../../homeBoxApp/questionHost';
 import { memoryHomeIdentityStore } from '../../homeBoxApp/stores';
+import { ManagedContext, type ManagedContextValue } from '../../managed/context';
 import { renderOnPhone } from '../../test/render';
 import { HomeRoomScreen } from './HomeRoomScreen';
 import { HomeRuleEditScreen, HomeSceneEditScreen } from './HomeRuleEditor';
@@ -206,6 +209,43 @@ const switches = (screen: Drawn) =>
   screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'switch');
 
 describe('Home’s automations on the phone', () => {
+  it('offers help only with an open Whombat and Home access, and waits for consent', async () => {
+    const w = homeQuestionWords('en');
+    const call = vi.fn();
+    const managed = {
+      applianceId: 'box',
+      applianceName: 'Mine',
+      connection: { status: 'open' },
+      session: { state: () => ({ status: 'open', info: { channel: 'app' } }), call },
+    } as unknown as ManagedContextValue;
+    const page = (host: ManagedContextValue | null) => (
+      <ManagedContext.Provider value={host}>
+        <HomeChatHost>
+          <HomeScreen
+            navigation={navigationStub() as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+            route={{ key: 'home', name: 'Home', params: { tab: 'automations', back: 'Chat' } }}
+          />
+        </HomeChatHost>
+      </ManagedContext.Provider>
+    );
+    const alone = await drawIn(hereFor('owner').here, page(null));
+    expect(alone.texts()).not.toContain(w.newRule);
+    await alone.unmount();
+    const member = await drawIn(hereFor('member').here, page(managed));
+    expect(member.texts()).not.toContain(w.newRule);
+    await member.unmount();
+    const owner = await drawIn(hereFor('owner').here, page(managed));
+    const ask = owner.buttons().find((button) => button.label === w.newRule);
+    expect(ask).toBeDefined();
+    expect(call).not.toHaveBeenCalled();
+    await ask?.press();
+    await owner.settle();
+    expect(owner.texts()).toContain(w.privacy);
+    expect(owner.buttons().find((button) => button.label === w.send)?.disabled).toBe(true);
+    expect(call).not.toHaveBeenCalled();
+    await owner.unmount();
+  });
+
   it('has the Automations tab only where the Home box runs automations', async () => {
     const shared = await drawHome(hereFor('owner').here);
     expect(tabLabels(shared.screen)).toContain(R.tab.label);

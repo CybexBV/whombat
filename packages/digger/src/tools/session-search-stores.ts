@@ -823,6 +823,10 @@ function escapeLike(term: string): string {
   return term.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
 }
 
+/** How far up a forgotten conversation's compressed segments are followed, and how many sessions are left out at most. */
+const LEFT_OUT_HOPS_MAX = 100;
+const LEFT_OUT_MAX = 200_000;
+
 function isSqliteBusyError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return msg.includes('locked') || msg.includes('busy');
@@ -836,10 +840,50 @@ function isSqliteBusyError(err: unknown): boolean {
 export class HermesSqliteSessionReader {
   readonly #dbPath: string;
   readonly #timeoutMs: number;
+  readonly #forgotten: ReadonlySet<string>;
+  #leftOut: ReadonlySet<string> | null = null;
 
-  constructor(dbPath: string, options: { timeoutMs?: number } = {}) {
+  /** `forgotten`: conversations deleted while no Hermes could take them out of its store (`readForgottenHermesSessions`). */
+  constructor(dbPath: string, options: { timeoutMs?: number; forgotten?: ReadonlySet<string> } = {}) {
     this.#dbPath = dbPath;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_SQLITE_TIMEOUT_MS;
+    this.#forgotten = options.forgotten ?? new Set();
+  }
+
+  /**
+   * The sessions left out, worked out once per reader: each forgotten conversation with the segments it was compressed
+   * from and every segment and helper conversation that grew from it, as Hermes's own delete takes them.
+   */
+  #leftOutOf(db: DatabaseSync, caps: SqliteCapabilities): ReadonlySet<string> {
+    if (this.#leftOut) return this.#leftOut;
+    const out = new Set(this.#forgotten);
+    if (out.size > 0 && caps.sessionCols.has('parent_session_id')) {
+      const hasEndReason = caps.sessionCols.has('end_reason');
+      const parentOf = db.prepare(
+        `SELECT p.id, ${hasEndReason ? 'p.end_reason' : 'NULL AS end_reason'} FROM sessions s
+         JOIN sessions p ON p.id = s.parent_session_id WHERE s.id = ?`,
+      );
+      for (const id of this.#forgotten) {
+        let cur = id;
+        for (let hops = 0; hops < LEFT_OUT_HOPS_MAX; hops++) {
+          const parent = parentOf.get(cur) as { id?: string; end_reason?: string | null } | undefined;
+          if (!parent?.id || parent.end_reason !== 'compression' || out.has(parent.id)) break;
+          out.add(parent.id);
+          cur = parent.id;
+        }
+      }
+      const children = db.prepare('SELECT id FROM sessions WHERE parent_session_id = ?');
+      const queue = [...out];
+      while (queue.length > 0 && out.size < LEFT_OUT_MAX) {
+        for (const row of children.all(queue.pop() as string) as { id: string }[]) {
+          if (out.has(row.id)) continue;
+          out.add(row.id);
+          queue.push(row.id);
+        }
+      }
+    }
+    this.#leftOut = out;
+    return out;
   }
 
   async #withDb<T>(
@@ -928,6 +972,11 @@ export class HermesSqliteSessionReader {
       const params: (string | number)[] = [...HIDDEN_SESSION_SOURCES];
       if (hasProfile) where.push("LOWER(COALESCE(s.profile_name, '')) NOT IN ('_feedback', 'outsider')");
       if (hasHidden) where.push('COALESCE(s.hidden, 0) = 0');
+      const leftOut = this.#leftOutOf(db, caps);
+      if (leftOut.size > 0) {
+        where.push('s.id NOT IN (SELECT value FROM json_each(?))');
+        params.push(JSON.stringify([...leftOut]));
+      }
 
       const sql = `
         SELECT s.id, s.source, s.model, s.started_at,
@@ -976,7 +1025,7 @@ export class HermesSqliteSessionReader {
       const row = db.prepare(sql).get(sessionId) as Record<string, unknown> | undefined;
       if (!row) return null;
       const meta = this.#rowToMeta(row);
-      return isHiddenSession(meta) ? null : meta;
+      return isHiddenSession(meta) || this.#leftOutOf(db, caps).has(meta.id) ? null : meta;
     });
     return res.ok ? { meta: res.value, busy: false } : { meta: null, busy: res.busy };
   }
@@ -1022,13 +1071,15 @@ export class HermesSqliteSessionReader {
           }
         }
       }
-      return [...visited];
+      const leftOut = this.#leftOutOf(db, caps);
+      return [...visited].filter((id) => !leftOut.has(id));
     });
     return res.ok ? res.value : [sessionId];
   }
 
   async readMessages(sessionId: string): Promise<{ messages: StoredSessionMessage[]; busy: boolean }> {
     const res = await this.#withDb((db, caps) => {
+      if (this.#leftOutOf(db, caps).has(sessionId)) return [];
       const hasActive = caps.messageCols.has('active');
       const hasCompacted = caps.messageCols.has('compacted');
       const hasDisplayKind = caps.messageCols.has('display_kind');
@@ -1069,7 +1120,7 @@ export class HermesSqliteSessionReader {
           `SELECT session_id, ${hasActive ? 'active' : '1 AS active'}, ${hasCompacted ? 'compacted' : '0 AS compacted'} FROM messages WHERE id = ?`,
         )
         .get(messageId) as { session_id?: string; active?: number; compacted?: number } | undefined;
-      if (!row?.session_id) return null;
+      if (!row?.session_id || this.#leftOutOf(db, caps).has(row.session_id)) return null;
       return {
         sessionId: row.session_id,
         active: Number(row.active ?? 1) === 1,
@@ -1112,7 +1163,7 @@ export class HermesSqliteSessionReader {
         .get(...params) as Record<string, unknown> | undefined;
       if (!row) return null;
       const meta = this.#rowToMeta(row);
-      return isHiddenSession(meta) ? null : meta;
+      return isHiddenSession(meta) || this.#leftOutOf(db, caps).has(meta.id) ? null : meta;
     });
     return res.ok ? res.value : null;
   }
@@ -1145,6 +1196,11 @@ export class HermesSqliteSessionReader {
         );
         sqlParams.push(...HIDDEN_SESSION_SOURCES);
         if (hasProfile) where.push("LOWER(COALESCE(s.profile_name, '')) NOT IN ('_feedback', 'outsider')");
+        const leftOut = this.#leftOutOf(db, caps);
+        if (leftOut.size > 0) {
+          where.push('m.session_id NOT IN (SELECT value FROM json_each(?))');
+          sqlParams.push(JSON.stringify([...leftOut]));
+        }
         if (params.roles.length > 0) {
           where.push(`m.role IN (${params.roles.map(() => '?').join(',')})`);
           sqlParams.push(...params.roles);

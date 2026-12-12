@@ -332,6 +332,11 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
         const backup = setup.backups.find((b) => b.name === input.name);
         if (!backup) return refuse({ code: 'not_found', what: 'backup' });
         if (input.recoveryCode !== FAKE_RECOVERY_CODE) return refuse({ code: 'wrong_recovery_code' });
+        if (switching) {
+          const since = iso();
+          control.pause = { paused: true, since, by: 'Whombat Home' };
+          emit({ kind: 'control', paused: true, since, by: 'Whombat Home' });
+        }
         return ok({ restored: true, from: backup.at });
       }
       case 'import.preview': {

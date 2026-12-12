@@ -67,6 +67,7 @@ import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
@@ -281,6 +282,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       ? { on: true, state: 'connected' as const, since: home.since, host: FAKE_WORLD_HOME_HOST }
       : { on: false, state: 'off' as const, since: null };
   /** The owner's update channel (2.2, `updates.channel.set`), while this page lives: a Home box starts on Production. */
+  let internetUpdates = false;
   let channel: 'stable' | 'beta' = 'stable';
   const made = createFakeHomeBox({
     world: 'paired',
@@ -935,6 +937,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         // Everyone's phone messages say whether they can go out.
         live(() => true, { kind: 'changed', what: ['notify'] });
         return { ok: true, output: ownLink() };
+      case 'updates.internet':
+      case 'updates.internet.set':
+        if (call === 'updates.internet.set') {
+          internetUpdates = input.on === true;
+          live((conn) => roleOf(conn.person) === 'owner', { kind: 'changed', what: ['settings'] });
+        }
+        return { ok: true, output: { on: internetUpdates, available: true } };
       case 'updates.channel.set': {
         channel = input.channel === 'beta' ? 'beta' : 'stable';
         const { body } = await made.call({ api: HOME_API_1, lang: 'en', call: 'settings', input: {} });
@@ -942,8 +951,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (!res.ok || !res.output) return { ok: false, error: res.error as HomeError };
         return { ok: true, output: { ...res.output.updates, channel } };
       }
-      case 'recovery.written':
-        return { ok: true, output: { recovery: 'written' } };
+      case 'backup.list':
+        return { ok: true, output: await fakeHomeBackups(made) };
+      case 'backup.recovery.check':
+        return { ok: true, output: fakeRecoveryCheck(input) };
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return { ok: false, error: { code: 'unknown_call', call } };
@@ -1051,7 +1062,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           };
         // From 2.2 the owner chooses the channel.
         if (call === 'settings') {
-          const settings = res.output as { updates: object };
+          const settings = fakeMaintenance(
+            res.output as Parameters<typeof fakeMaintenance>[0],
+            now(),
+            home.backupLate ? { backupLate: true, updateWentBack: true } : undefined,
+          );
           return { ok: true, output: { ...settings, updates: { ...settings.updates, channel } } };
         }
         return { ok: true, output: deviceSetup ? deviceSetup.withVoice(call, res.output) : res.output };

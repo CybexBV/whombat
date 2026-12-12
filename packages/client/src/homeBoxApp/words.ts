@@ -6,6 +6,7 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_APP_WORDS } from '../i18n/messages/homeBoxApp';
 import { HOME_MIGRATE_WORDS } from '../i18n/messages/homeMigrate';
 import { HOME_NOTIFY_WORDS } from '../i18n/messages/homeNotify';
+import { HOME_RECOVERY_WORDS } from '../i18n/messages/homeRecovery';
 
 export function homeBoxAppWords(locale?: string | null) {
   return clientTree(locale, HOME_BOX_APP_WORDS);
@@ -26,6 +27,10 @@ export function homeNotifyWords(locale?: string | null) {
 }
 
 export type HomeNotifyWords = ReturnType<typeof homeNotifyWords>;
+
+export function homeRecoveryWords(locale?: string | null) {
+  return clientTree(locale, HOME_RECOVERY_WORDS);
+}
 
 /** Fills `{holes}` in a sentence; a hole with no value stays as it is. */
 export function fillWords(text: string, vars: Record<string, string>): string {

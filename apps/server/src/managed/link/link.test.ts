@@ -6,15 +6,17 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { BoxLinkState } from '@whombat/box-link/link';
 import {
   LINK_OFFER_DEFAULT,
   registrationSigningBytes,
   verifyRegistration,
 } from '@whombat/control-contracts/device';
 import { generateKeypair, signBytes } from '@whombat/core';
+import { LINK_STATES, type LinkState } from '@whombat/protocol';
 import { TAILSCALE_OFF } from '@whombat/protocol/session';
 import { generateIdentity } from '@whombat/secure-channel';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { useBoxPageAsApp } from '../../config';
 import { RETURN_ADDRESS_WORDS, returnAddressProblem } from '../../connections/redirect';
 import { ManagerCallError } from '../ports';
@@ -65,6 +67,14 @@ async function deviceFile(route: string | undefined) {
     config: { WHOMBAT_DEVICE_FILE: file, WHOMBAT_EDITION: 'commercial' as const },
   };
 }
+
+describe('the Link states the shared rules take', () => {
+  it('are the protocol’s, so Whombat and Home judge the same states', () => {
+    expectTypeOf<BoxLinkState>().toEqualTypeOf<LinkState>();
+    const all: readonly BoxLinkState[] = LINK_STATES;
+    expect(all).toEqual(['off', 'starting', 'on', 'grace', 'ended']);
+  });
+});
 
 describe('the box’s origin (LNK-01)', () => {
   it('device.json decides; development and tests fall back to the old switch', async () => {

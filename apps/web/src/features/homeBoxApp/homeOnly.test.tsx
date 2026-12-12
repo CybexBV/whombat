@@ -190,7 +190,19 @@ describe('a Whombat Home box with no Whombat', () => {
     expect(document.querySelector('[data-home-passkey-sign-in] [role="alert"]')).toBeNull();
   });
 
-  it('asks its owner to turn its own Link on for updates while no Whombat carries it', async () => {
+  it('keeps Link off while the owner chooses direct updates', async () => {
+    const hub = homeOnlyHub();
+    const user = userEvent.setup();
+    render(<HomeOnlyApp hub={hub} initial={`${BASE}/settings`} onLeave={() => {}} />);
+    const toggle = await screen.findByRole('switch', { name: /Updates without Link/i });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await user.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(document.querySelector('[data-home-own-link-updates]')).toBeNull();
+    expect((await hub.app.session.call('ownLink', {})).on).toBe(false);
+  });
+
+  it('explains that Link includes updates', async () => {
     render(<HomeOnlyApp hub={homeOnlyHub()} initial={`${BASE}/settings`} onLeave={() => {}} />);
     const updates = await waitForEl('[data-home-own-link-updates]');
     expect(updates.textContent).toBe(W.standalone.phone.getUpdates);

@@ -5,17 +5,19 @@
  * since contracts 0.51, a short preview (who and the start of the text, NT-14) unless the person turned previews
  * off. The collapse key keeps one notification per thread or approval on the phone (NT-15); `clear` removes a
  * decided approval's (NT-16). The app fetches the rest through its session. The requests are built and sent the way
- * Whombat Home does it (`@whombat/box-link/push`); who gets one, and whether Link may send, are decided here.
+ * Whombat Home does it (`@whombat/box-link/push`), and the runtime asks Link's rule for each kind
+ * (`@whombat/box-link/link`); who gets one is decided here.
  */
 import { hkdfSync, randomBytes } from 'node:crypto';
 import {
+  narrowPushRequest,
   PUSH_TTL_S,
   type PushHashPurpose,
   pushHash,
   pushRequests,
   sendPushRequests,
 } from '@whombat/box-link/push';
-import type { PushKind } from '@whombat/control-contracts/device';
+import type { PushKind, PushResult } from '@whombat/control-contracts/device';
 import { type LinkRef, notificationPreferencesOf, type PushPayload } from '@whombat/core';
 import { formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
 import { PushRef } from '@whombat/protocol/session';
@@ -88,11 +90,12 @@ export class ControlPush {
     private readonly services: Services,
     private readonly manager: ManagerPort,
     /**
-     * Whether control may be asked at all: not once the owner turned Whombat Link off, `security` pushes included, so
-     * off means the box sends nothing; an ended Link still sends them (control lets `security` through), so a safety
-     * notice never depends on paying (docs/decisions/whombat-link.md).
+     * Whether control may be asked for a push of this kind now: not once the owner turned Whombat Link off, `security`
+     * pushes included, so off means the box sends nothing; an ended Link still sends `security` ones (control lets them
+     * through), so a safety notice never depends on paying, and other kinds only while Link is on or in grace
+     * (docs/decisions/whombat-link.md).
      */
-    private readonly sends: () => boolean = () => true,
+    private readonly sends: (kind: PushKind) => boolean = () => true,
   ) {
     // A tap on a security push opens the page it is about (push-words.md PW-03).
     this.#offResolver = registerPushResolver(services, (accountId, ref) =>
@@ -128,26 +131,18 @@ export class ControlPush {
     const accountIds = [...new Set(accountIdsIn)];
     if (!accountIds.length) return;
     this.#security.remember(what, accountIds, notice.path, this.services.clock().getTime());
-    const rows = await this.services.db
-      .select({ id: accounts.id, preferences: accounts.preferences })
-      .from(accounts)
-      .where(inArray(accounts.id, accountIds));
-    const preferences = new Map(rows.map((r) => [r.id, r.preferences]));
     const targets = await this.handlesFor(accountIds);
     const groups = noticeHandleGroups(
-      targets.map(({ accountId, handle }) => {
-        const prefs = preferences.get(accountId);
-        return {
-          handle,
-          locale: localeOfPreferences(prefs) ?? '',
-          previews: !prefs || notificationPreferencesOf(prefs).previews !== false,
-        };
-      }),
+      targets.map(({ handle, preferences, previews }) => ({
+        handle,
+        locale: localeOfPreferences(preferences) ?? '',
+        previews,
+      })),
     );
     for (const [locale, handles] of groups) {
       const said = locale === null ? null : noticeIn(notice, locale || null);
       const preview = said ? { title: previewTitle(said.title), body: previewBody(said.body) } : null;
-      await this.sendHandles(handles, kind, what, preview ? { preview } : {}, options);
+      await this.sendHandles(accountIds, handles, kind, what, preview ? { preview } : {}, options);
     }
     // By email too when the owner chose it: the same fixed lines in the owner's language, to the Link account's own
     // address.
@@ -209,11 +204,12 @@ export class ControlPush {
   ): Promise<void> {
     // Quarantine (a restored replacement): no outbound effects, but the notice that it waits for the person.
     if (this.services.maintenance.quarantined && !gate.evenInQuarantine) return;
-    if (!this.sends()) return;
+    if (!this.sends(kind)) return;
     const accountIds = [...new Set(accountIdsIn)];
     if (!accountIds.length) return;
     const targets = await this.handlesFor(accountIds);
     await this.sendHandles(
+      accountIds,
       targets.map((r) => r.handle),
       kind,
       what,
@@ -222,18 +218,20 @@ export class ControlPush {
     );
   }
 
-  private async handlesFor(accountIds: string[]) {
+  private async handlesFor(accountIds: readonly string[]) {
     const db = this.services.db;
     const rows = await db
       .select({
         accountId: applianceEndpoints.accountId,
         handle: applianceEndpoints.pushHandle,
         boxHandle: applianceEndpoints.pushTokenHandle,
+        preferences: accounts.preferences,
       })
       .from(applianceEndpoints)
+      .innerJoin(accounts, eq(accounts.id, applianceEndpoints.accountId))
       .where(
         and(
-          inArray(applianceEndpoints.accountId, accountIds),
+          inArray(applianceEndpoints.accountId, [...accountIds]),
           isNull(applianceEndpoints.revokedAt),
           or(isNotNull(applianceEndpoints.pushHandle), isNotNull(applianceEndpoints.pushTokenHandle)),
           // A screen is nobody's phone: it never sets a handle, and never gets one used if it somehow had one.
@@ -242,17 +240,23 @@ export class ControlPush {
       );
     // The handle this box registered for the phone's own token (push through the box, whombat-link.md LNK-36) wins
     // over one the phone registered through its Whombat account, so a phone with both is woken once.
-    return rows.map((r) => ({ accountId: r.accountId, handle: r.boxHandle ?? r.handle }));
+    return rows.map((r) => ({
+      handle: r.boxHandle ?? r.handle,
+      preferences: r.preferences,
+      previews: notificationPreferencesOf(r.preferences).previews !== false,
+    }));
   }
 
   private async sendHandles(
+    accountIds: readonly string[],
     handles: readonly (string | null)[],
     kind: PushKind,
     what: string,
     options: ControlPushOptions,
     gate: { evenInQuarantine?: boolean },
   ): Promise<void> {
-    if ((this.services.maintenance.quarantined && !gate.evenInQuarantine) || !this.sends()) return;
+    const may = () => !(this.services.maintenance.quarantined && !gate.evenInQuarantine) && this.sends(kind);
+    if (!may()) return;
     const db = this.services.db;
     const requests = pushRequests(
       pushRefKey(this.services.config.WHOMBAT_MASTER_KEY),
@@ -266,20 +270,38 @@ export class ControlPush {
       },
       [{ handles }],
     );
-    const outcome = await sendPushRequests(requests, (request) => this.manager.push(request), {
-      // A manager on contracts 0.50 refuses `preview` and `clear` (strict schemas): the request goes again without
-      // its preview, a clear is dropped, so a box midway through an update still wakes its people.
-      refusedAsUnknown,
-      onOlderReader: (err) => {
-        if (this.olderManagerSaid) return;
-        this.olderManagerSaid = true;
-        this.services.log.warn(
-          { err: String(err) },
-          'the manager refused a push preview (contracts before 0.51?): sending without previews',
-        );
+    const outcome = await sendPushRequests(
+      requests,
+      async (request) => {
+        // Link can stop, and a device can be removed, while the manager handles an earlier request: the box asks again
+        // which of the accounts' devices it would wake now, and a removed one gets nothing more.
+        if (!may()) return NOTHING_SENT;
+        const now = await this.handlesFor(accountIds);
+        const batch = narrowPushRequest(request, [{ handles: now.map((r) => r.handle) }]);
+        if (!batch || !may()) return NOTHING_SENT;
+        // A preview can wait behind a previous batch. If anyone sharing a phone has
+        // since opted out, keep the wake-up and omit the text for this batch.
+        if (batch.preview && now.some((r) => !r.previews && r.handle && batch.handles.includes(r.handle))) {
+          const { preview: _preview, ...generic } = batch;
+          return this.manager.push(generic);
+        }
+        return this.manager.push(batch);
       },
-      onFailure: (err) => this.services.log.warn({ err: String(err) }, 'push request failed'),
-    });
+      {
+        // A manager on contracts 0.50 refuses `preview` and `clear` (strict schemas): the request goes again without
+        // its preview, a clear is dropped, so a box midway through an update still wakes its people.
+        refusedAsUnknown,
+        onOlderReader: (err) => {
+          if (this.olderManagerSaid) return;
+          this.olderManagerSaid = true;
+          this.services.log.warn(
+            { err: String(err) },
+            'the manager refused a push preview (contracts before 0.51?): sending without previews',
+          );
+        },
+        onFailure: (err) => this.services.log.warn({ err: String(err) }, 'push request failed'),
+      },
+    );
     // Handles control no longer knows are dropped.
     for (const handle of outcome.invalidHandles) {
       try {
@@ -305,6 +327,9 @@ export class ControlPush {
     }
   }
 }
+
+/** What a request that went to nobody comes to. */
+const NOTHING_SENT: PushResult = { accepted: 0, invalidHandles: [], rateLimited: false };
 
 /** The manager's (400 `bad_request`) or control's (502 `control_refused`) answer to a request it can't parse. */
 function refusedAsUnknown(err: unknown): boolean {

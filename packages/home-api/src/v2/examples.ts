@@ -19,6 +19,12 @@ import {
 } from '../examples.js';
 import type { HomeCallName } from './calls.js';
 import {
+  CONNECTOR_CALL_EXAMPLES,
+  CONNECTOR_ERRORS,
+  CONNECTOR_LIVE_EXAMPLES,
+  CONNECTOR_REFUSED,
+} from './connectors-examples.js';
+import {
   DEVICE_SETUP_CALL_EXAMPLES,
   DEVICE_SETUP_ERRORS,
   DEVICE_SETUP_LIVE_EXAMPLES,
@@ -40,6 +46,21 @@ import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-ex
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  AIR_GRADIENT_REF,
+  BUILD_READY,
+  BUILD_RUNNING,
+  BUILDER_STATUS,
+  CONNECTOR_CALL_EXAMPLES,
+  CONNECTOR_DEVICE_ROW,
+  CONNECTOR_ERRORS,
+  CONNECTOR_LIVE_EXAMPLES,
+  CONNECTOR_MORE,
+  CONNECTOR_OLDER_CALLS,
+  CONNECTOR_REFUSED,
+  CONNECTOR_SOURCE,
+  DISCOVERED_2_9,
+} from './connectors-examples.js';
 export {
   DEVICE_SETUP_ERRORS,
   DEVICE_SETUP_LIVE_EXAMPLES,
@@ -472,6 +493,10 @@ export const CALL_EXAMPLES = {
   },
   'joins.refuse': { input: { join: JOIN_ID }, output: { refused: true } },
   'recovery.written': CALLS_1['recovery.written'],
+  'backup.list': { input: {}, output: { backups: backups.backups } },
+  'backup.recovery.check': { input: { recoveryCode: RECOVERY_CODE }, output: { valid: true } },
+  'updates.internet': { input: {}, output: { on: false, available: true } },
+  'updates.internet.set': { input: { on: true }, output: { on: true, available: true } },
   'backup.restore': CALLS_1['backup.restore'],
   control: CALLS_1.control,
   pause: CALLS_1.pause,
@@ -507,6 +532,7 @@ export const CALL_EXAMPLES = {
   ...VOICE_CALL_EXAMPLES,
   ...ENERGY_CALL_EXAMPLES,
   ...PEOPLE_2_8_CALL_EXAMPLES,
+  ...CONNECTOR_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -543,6 +569,7 @@ export const ERROR_EXAMPLES = {
   migration: { code: 'migration', problem: 'control_first' },
   remote_help: REMOTE_HELP_ERRORS.linkOff,
   matter: DEVICE_SETUP_ERRORS.matter,
+  connector: CONNECTOR_ERRORS.connector,
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */
@@ -575,6 +602,7 @@ export const LIVE_EXAMPLES = {
   join_waiting: { kind: 'join_waiting', join: JOIN_ID, name: PEOPLE.teo.name },
   ...RULE_LIVE_EXAMPLES,
   ...DEVICE_SETUP_LIVE_EXAMPLES,
+  ...CONNECTOR_LIVE_EXAMPLES,
 } as const satisfies { [K in HomeLiveKind]: { kind: K; [field: string]: unknown } };
 
 /** One frame of each kind on the link, from Teo's Whombat at home. */
@@ -1060,6 +1088,7 @@ export const REFUSED = [
   ...VOICE_REFUSED,
   ...ENERGY_REFUSED,
   ...PEOPLE_2_8_REFUSED,
+  ...CONNECTOR_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

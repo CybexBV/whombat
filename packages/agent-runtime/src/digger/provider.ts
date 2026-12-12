@@ -76,7 +76,7 @@ import { languageLines, notesMd, soulMd, whombatMd } from '../persona/prompt';
 import { replyLanguageOf } from '../persona/voices';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { providerExecutable } from '../providers/drift';
-import { type ChatgptSteps, chatgptLend, chatgptSteps } from '../providers/login/chatgpt';
+import { type ChatgptSteps, chatgptLend, chatgptStepsOrOwn } from '../providers/login/chatgpt';
 import { CHATGPT_STAGING_DIR } from '../providers/signin-executor';
 import { AsyncQueue } from '../support/async-queue';
 import { listedProviderEnv, managedPassEnv } from '../support/env';
@@ -98,7 +98,10 @@ export interface DiggerProviderOptions {
   root?: string;
   /** Node binary used to launch ephemeral task-sandbox Digger processes (defaults to current Node). */
   node?: string;
-  /** ChatGPT sign-in steps used to lend the owner's access token to isolated outsider turns. */
+  /**
+   * ChatGPT sign-in steps used to lend the owner's access token to isolated outsider turns (default Hermes's plugin when
+   * its Python is there, else Whombat's own); null: none.
+   */
   chatgptSteps?: ChatgptSteps | null;
   /** Direct connection override for tests running against `DiggerServer` in-process. */
   connect?: (cwd: string, signal?: AbortSignal) => Promise<PodDiggerConnection>;
@@ -517,7 +520,7 @@ export class DiggerProvider implements AgentProvider {
     const steps =
       this.#options.chatgptSteps !== undefined
         ? this.#options.chatgptSteps
-        : chatgptSteps(hermesPythonBeside(this.#hermesBin(), env), env);
+        : chatgptStepsOrOwn(hermesPythonBeside(this.#hermesBin(), env), env);
     if (!steps) return { type: 'error', message: CHATGPT_LEND_UNAVAILABLE, retryable: false };
     const root = this.#root();
     const lent = await chatgptLend(steps, {

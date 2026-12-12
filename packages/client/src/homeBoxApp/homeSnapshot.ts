@@ -1,0 +1,261 @@
+/** A one-time view for private Chat. Build the text from known quantities. Device names, free-form readings,
+ * addresses, configuration, source records and the person's identity belong only in the local picker and review. */
+import { canonicalJson, type HomeTopic, sha256Hex } from '@whombat/core';
+import type { DevicePage, Reading, Value } from '@whombat/home-api';
+import type { EnergyPeriodView, HomeRole } from '@whombat/home-api/v2';
+import { formatHomeKind, formatHomeMaker, formatHomeReading } from '../homeBox/format';
+import { homeEditorChoices } from '../homeBox/ruleForm';
+import { homeRulesMayChange } from '../homeBox/rules';
+import type { HomeAppSession } from '../homeBox/v2/session';
+import { clientTree } from '../i18n/catalog';
+import { HOME_QUESTION_WORDS } from '../i18n/messages/homeQuestion';
+import type { HomeConnection } from './connection';
+import {
+  type EnergyPeriod,
+  homeEnergyAmount,
+  homeEnergyCost,
+  homeEnergyStep,
+  homeEnergyWords,
+} from './energy';
+import { fillWords } from './words';
+
+export const homeQuestionWords = (locale?: string | null) => clientTree(locale, HOME_QUESTION_WORDS);
+export type HomeAskStart =
+  | { kind: 'energy'; period: EnergyPeriod; day: string }
+  | { kind: 'device'; device: string }
+  | { kind: 'rule' | 'chat' };
+export interface HomeAskOption {
+  id: string;
+  name: string;
+}
+export function checkHomeQuestion(ok: unknown): asserts ok {
+  if (!ok) throw new Error('Home question unavailable');
+}
+export function homeMayAsk(role: HomeRole | null | undefined) {
+  return homeRulesMayChange(role);
+}
+
+/** Refuse common pasted secrets and identifiers. The preview always includes the person's own words in full. */
+export function safeHomeQuestion(text: string): boolean {
+  const original = text.normalize('NFKC').trim();
+  // Screen a copy. Short appliance faults and clock ranges can look like codes or network addresses.
+  const s = original
+    .replace(/\b(?:error code|fout ?code|storingscode) +(?=[a-z]?\d{1,3}\b)/gi, ' ')
+    .replace(/(?:^|\s)(?:on\/off|aan\/uit)(?=$|\s|[.,?!](?:$|\s))/gi, ' ')
+    .replace(/(?:^|\s)(?:[01]?\d|2[0-3]):[0-5]\d[-–](?:[01]?\d|2[0-3]):[0-5]\d(?=$|\s|[.,?!](?:$|\s))/g, ' ')
+    .replace(
+      /(?:^|\s)[A-Z]?[a-z]{12,}(?:systeem|installatie|verwarming|verbruik|temperatuur|voorziening)(?=$|\s|[.,?!](?:$|\s))/g,
+      ' ',
+    );
+  return (
+    original.length > 0 &&
+    original.length <= 400 &&
+    !/[\p{C}@#=/\\<>_`{}[\]$]/u.test(s) &&
+    !/\b(?:password|passwd|passphrase|passcode|secret|token|key|api[ -]?key|sk-|pat-|bearer|authorization|cookie|pin|ssid|mac|serial|wachtwoord|sleutel|geheim|pincode|serienummer|code)\b/iu.test(
+      s,
+    ) &&
+    !/(?:[a-z0-9-]+\.)+[a-z]{2,}\b|\d+\.\d+\.\d+|::|(?:[\da-f]{2}[:-]){3}|\d{5}|[\w-]{24}|(?=\w*[a-z])(?=\w*\d)\w{10}/i.test(
+      s,
+    )
+  );
+}
+
+export function homeIdentity(session: HomeAppSession) {
+  const s = session.state();
+  checkHomeQuestion(
+    s.state === 'open' && (s.route === 'home_network' || s.route === 'own_link') && homeMayAsk(s.you.role),
+  );
+  return {
+    box: session.box,
+    person: s.you.person,
+    personName: s.you.name,
+    role: s.you.role,
+    way: s.way,
+    home: s.home?.name ?? null,
+  };
+}
+export type HomeIdentity = ReturnType<typeof homeIdentity>;
+export function sameHome(connection: HomeConnection, who: HomeIdentity) {
+  const session = connection.session();
+  checkHomeQuestion(
+    connection.box === who.box && session && canonicalJson(homeIdentity(session)) === canonicalJson(who),
+  );
+  return session;
+}
+export async function currentHome(connection: HomeConnection, who: HomeIdentity) {
+  const session = sameHome(connection, who);
+  const me = await session.call('me', {});
+  checkHomeQuestion(
+    me.person === who.person &&
+      me.name === who.personName &&
+      me.role === who.role &&
+      me.ways.some((w) => w.way === who.way && w.thisOne && (w.kind === 'phone' || w.kind === 'browser')) &&
+      sameHome(connection, who) === session,
+  );
+  return session;
+}
+
+export async function homeAskDevices(session: HomeAppSession) {
+  const list: HomeAskOption[] = [];
+  const seen = new Set<string>();
+  let after: string | undefined;
+  do {
+    const page = await session.call('devices', { limit: 200, ...(after ? { after } : {}) });
+    for (const d of page.rows)
+      list.push({ id: d.id, name: [d.roomName, d.name].filter(Boolean).join(' · ') });
+    after = page.next ?? undefined;
+    if (after) {
+      checkHomeQuestion(!seen.has(after) && page.rows.length && list.length <= page.total);
+      seen.add(after);
+    }
+  } while (after);
+  return list;
+}
+
+function readValue(reading: Reading | null, locale?: string | null) {
+  if (reading?.kind === 'number') return `${reading.value} ${reading.unit}`;
+  if (reading?.kind === 'on' || reading?.kind === 'open') return formatHomeReading(reading, locale);
+  return null;
+}
+function energyLines(view: EnergyPeriodView, cost: boolean, locale?: string | null) {
+  const w = homeEnergyWords(locale);
+  const totals = view.totals;
+  const lines: string[] = [];
+  for (const key of ['gridImport', 'gridExport', 'solar', 'batteryIn', 'batteryOut', 'car', 'gas'] as const) {
+    const value = totals[key];
+    if (value !== null)
+      lines.push(`${w.series[key]} ${homeEnergyAmount(value, key === 'gas' ? 'm³' : 'kWh', locale)}`);
+  }
+  if (cost && totals.cost !== null) lines.push(`${w.totals.cost} ${homeEnergyCost(totals.cost, locale)}`);
+  return [
+    view.from === view.to ? view.from : `${view.from} – ${view.to}`,
+    lines.join(' · ') || homeQuestionWords(locale).noTotals,
+  ].join('\n');
+}
+
+export function homeTarget(page: DevicePage, value: Value, locale?: string | null) {
+  const d = page.device;
+  const r = value.range;
+  const reading = value.reading;
+  if (
+    d.maker === 'connector' ||
+    !value.writable ||
+    !r ||
+    !reading ||
+    r.kind !== reading.kind ||
+    (r.kind !== 'number' && r.kind !== 'open' && r.kind !== 'on') ||
+    (r.kind === 'number' && (reading.kind !== 'number' || reading.unit !== r.unit))
+  )
+    return null;
+  const choices = homeEditorChoices([{ ...d, values: page.values }]);
+  const choice = choices.value(value.id);
+  if (!choice?.writable || choice.device !== d.id || !value.id.startsWith(`${d.id}.`)) return null;
+  const w = homeQuestionWords(locale);
+  const allowed =
+    r.kind === 'number'
+      ? `${r.min} – ${r.max} ${r.unit} · ${fillWords(w.step, { amount: String(r.step) })}`
+      : [true, false]
+          .map((flag) =>
+            formatHomeReading(
+              r.kind === 'on' ? { kind: 'on', on: flag } : { kind: 'open', open: flag },
+              locale,
+            ),
+          )
+          .join(' / ');
+  const now = readValue(reading, locale);
+  // Compare the local binding on every review, including a replacement behind the same display name.
+  const signature = sha256Hex(
+    canonicalJson({
+      name: d.name,
+      room: d.room,
+      roomName: d.roomName,
+      kind: d.kind,
+      maker: d.maker,
+      source: page.source,
+      where: d.where,
+      value,
+    }),
+  );
+  return {
+    id: value.id,
+    name: value.name,
+    word: choice.word,
+    device: d.id,
+    deviceName: d.name,
+    room: d.roomName,
+    range: r,
+    signature,
+    details: `${w.current} · ${now}\n${w.limit} · ${allowed}`,
+  };
+}
+export type HomeTarget = NonNullable<ReturnType<typeof homeTarget>>;
+
+export interface HomeSnapshot {
+  title: string;
+  info: string;
+  extra: string;
+  targets: HomeTarget[];
+}
+export async function homeSnapshot(
+  session: HomeAppSession,
+  input: { period: EnergyPeriod; day?: string } | { device: string },
+  locale?: string | null,
+): Promise<HomeSnapshot> {
+  const w = homeQuestionWords(locale);
+  if ('period' in input) {
+    const now = (await session.call('energy', input)).period;
+    checkHomeQuestion(
+      now && now.period === input.period && (!input.day || (now.from <= input.day && input.day <= now.to)),
+    );
+    const day = homeEnergyStep(now.period, now.day, -1);
+    const before = (await session.call('energy', { period: now.period, day })).period;
+    checkHomeQuestion(
+      before &&
+        before.period === now.period &&
+        before.from <= day &&
+        before.to >= day &&
+        before.to < now.from,
+    );
+    const totals = (cost: boolean) =>
+      [w.totals, energyLines(now, cost, locale), energyLines(before, cost, locale)].join('\n');
+    return { title: w.totals, info: totals(false), extra: totals(true), targets: [] };
+  }
+  const page = await session.call('device', input);
+  const d = page.device;
+  checkHomeQuestion(d.id === input.device);
+  const health = page.health ?? d.health;
+  const header = [
+    formatHomeKind(d.kind, locale),
+    formatHomeMaker(d.maker, locale),
+    health ? w.status[health.state] : null,
+    health?.battery != null ? fillWords(w.battery, { amount: String(health.battery) }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const values = page.values
+    .map((v) => readValue(v.reading, locale))
+    .filter(Boolean)
+    .slice(0, 12);
+  return {
+    title: [d.roomName, d.name].filter(Boolean).join(' · '),
+    info: header,
+    extra: values.length ? `${header}\n${w.values} · ${values.join(' · ')}` : header,
+    targets: page.values.flatMap((v) => homeTarget(page, v, locale) ?? []),
+  };
+}
+
+export function homeQuestionText(
+  topic: HomeTopic,
+  question: string,
+  snapshot: HomeSnapshot,
+  extra: boolean,
+  target?: HomeTarget,
+  locale?: string | null,
+) {
+  if (!safeHomeQuestion(question)) return null;
+  const w = homeQuestionWords(locale);
+  const action = topic === 'rule' || topic === 'control';
+  if (action && (!target || !snapshot.targets.includes(target))) return null;
+  const facts = action ? `${snapshot.info}\n${target?.details}` : extra ? snapshot.extra : snapshot.info;
+  return [question.trim(), action ? w.topics[topic] : w.advice, facts].join('\n\n');
+}

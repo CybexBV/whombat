@@ -10,20 +10,15 @@ import {
   careSteps,
   type HostServer,
 } from '@whombat/core';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { liveAutomationIds } from '../automations/store';
 import { placeDriver } from '../backup-places/drivers/index';
 import { hubBackupPlace, serverAddress } from '../backup-places/hub';
 import { serverFacts } from '../backup-places/places';
+import { isRestoreTestsEnabled } from '../backup-trust/commands';
+import { connectionsByCatalog } from '../connections/store';
 import type { Db, Tx } from '../db/client';
-import {
-  automations,
-  burrows,
-  catalogConnections,
-  type LookCareRow,
-  type LookPlanStepRow,
-  restoreTestServers,
-  serverCares,
-} from '../db/schema/index';
+import { burrows, type LookCareRow, type LookPlanStepRow, serverCares } from '../db/schema/index';
 import { HOSTS_API, seg } from '../hosts/client';
 import { arr, guestsOfDetail, obj, str, toHostServerDetail } from '../hosts/map';
 import { hostsFor, WHOMBAT_ACTOR } from '../hosts/service';
@@ -44,21 +39,9 @@ export async function careAutomationsOf(
     .where(and(eq(serverCares.burrowId, burrowId), eq(serverCares.serverId, serverId.toLowerCase())));
   const ids = Object.entries(row?.automations ?? {}).filter((e): e is [CareStepId, string] => !!e[1]);
   if (!ids.length) return {};
-  const live = new Set(
-    (
-      await db
-        .select({ id: automations.id })
-        .from(automations)
-        .where(
-          and(
-            inArray(
-              automations.id,
-              ids.map(([, id]) => id),
-            ),
-            isNull(automations.deletedAt),
-          ),
-        )
-    ).map((r) => r.id),
+  const live = await liveAutomationIds(
+    db,
+    ids.map(([, id]) => id),
   );
   return Object.fromEntries(ids.filter(([, id]) => live.has(id)));
 }
@@ -72,11 +55,7 @@ export async function careFactsOf(services: Services, burrowId: string, row: Hos
   const detail = toHostServerDetail(raw, [], null, services.clock());
   const has: Partial<Record<CareStepId, unknown>> = await careAutomationsOf(services.db, burrowId, row.id);
   // Restore tests are a switch, not an automation.
-  const [tests] = await services.db
-    .select({ on: restoreTestServers.on })
-    .from(restoreTestServers)
-    .where(and(eq(restoreTestServers.burrowId, burrowId), eq(restoreTestServers.serverId, row.id)));
-  if (tests?.on) has.restore_test = true;
+  if (await isRestoreTestsEnabled(services.db, burrowId, row.id)) has.restore_test = true;
   const known = serverAddress(raw);
   const reported = hubBackupPlace(raw)?.addresses ?? [];
   const addresses = [...new Set([...(known ? [known] : []), ...reported])];
@@ -118,17 +97,12 @@ async function nasShareFor(
 
 /** A TrueNAS connected with Manage that can keep backups now (its driver's say, kept five minutes), most room first. */
 async function trueNasShareFor(services: Services, burrowId: string): Promise<CareFacts['nasShare']> {
-  const rows = await services.db
-    .select({ id: catalogConnections.id, label: catalogConnections.label })
-    .from(catalogConnections)
-    .where(
-      and(
-        eq(catalogConnections.burrowId, burrowId),
-        eq(catalogConnections.catalogId, 'truenas'),
-        eq(catalogConnections.status, 'active'),
-        eq(catalogConnections.access, 'manage'),
-      ),
-    );
+  const rows = await connectionsByCatalog(services.db, {
+    burrowId,
+    catalogId: 'truenas',
+    status: 'active',
+    access: 'manage',
+  });
   const looked = await Promise.all(
     rows.map(async (r) => {
       const id = `connection:${r.id}`;

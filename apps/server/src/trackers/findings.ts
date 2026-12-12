@@ -25,6 +25,7 @@ import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow, toActor } from '../read/principals';
+import { threadHasT3PullRequest } from '../t3code/reads';
 import { trackerConnectionRow } from './connection';
 import { TrackerFinding } from './driver';
 import { MIRROR_DESCRIPTION_MAX } from './items';
@@ -147,13 +148,9 @@ async function threadHasPullRequest(
      where u.burrow_id = ${burrowId} and d.conversation_id = ${conversationId}
        and d.thread_root_id = ${threadRootId}
        and u.pr_number is not null
-    union all
-    select 1 from t3_watches w
-     where w.burrow_id = ${burrowId} and w.conversation_id = ${conversationId}
-       and w.thread_root_id = ${threadRootId}
-       and (case when jsonb_typeof(w.prs) = 'array' then jsonb_array_length(w.prs) else 0 end) > 0
     limit 1`);
-  return rows.length > 0;
+  if (rows.length > 0) return true;
+  return threadHasT3PullRequest(tx, burrowId, conversationId, threadRootId);
 }
 
 /**

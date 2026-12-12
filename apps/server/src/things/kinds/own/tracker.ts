@@ -6,10 +6,9 @@
  * showing noughts.
  */
 import type { ThingPageBar, ThingPageItem } from '@whombat/core';
-import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../../../connections/types';
-import { trackerFixes, trackerItems } from '../../../db/schema/index';
 import type { Services } from '../../../services';
+import { trackerSnapshotRows } from '../../../trackers/reads';
 import { pollerViews } from '../../../trackers/views';
 import { clip, plural, span } from '../../words';
 import { cachedRead } from '../read';
@@ -80,41 +79,8 @@ export async function trackerLoad(
   now: Date,
 ): Promise<TrackerSnapshot> {
   const month = new Date(now.getTime() - 30 * DAY);
-  const [items, fixes, polled] = await Promise.all([
-    services.db
-      .select({
-        number: trackerItems.number,
-        kind: trackerItems.kind,
-        title: trackerItems.title,
-        organization: trackerItems.organization,
-        status: trackerItems.status,
-        seenStatus: trackerItems.seenStatus,
-        reportedAt: trackerItems.reportedAt,
-        mirroredAt: trackerItems.mirroredAt,
-      })
-      .from(trackerItems)
-      .where(eq(trackerItems.connectionId, row.id))
-      .orderBy(desc(trackerItems.number))
-      .limit(500),
-    services.db
-      .select({
-        number: trackerFixes.number,
-        reportId: trackerFixes.reportId,
-        state: trackerFixes.state,
-        prUrl: trackerFixes.prUrl,
-        mergedAt: trackerFixes.mergedAt,
-        developmentAt: trackerFixes.developmentAt,
-        productionAt: trackerFixes.productionAt,
-      })
-      .from(trackerFixes)
-      .where(
-        and(
-          eq(trackerFixes.connectionId, row.id),
-          inArray(trackerFixes.state, [...ON_ITS_WAY, 'live', 'confirmed']),
-        ),
-      )
-      .orderBy(desc(trackerFixes.number))
-      .limit(200),
+  const [{ items, fixes }, polled] = await Promise.all([
+    trackerSnapshotRows(services.db, row.id, [...ON_ITS_WAY, 'live', 'confirmed']),
     pollerViews(services.db, [row.id]),
   ]);
   const titles = new Map(items.map((i) => [i.number, i.title]));

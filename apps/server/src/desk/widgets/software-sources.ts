@@ -15,10 +15,11 @@ import {
   type DeskFlowShip,
   type DeskFlowWho,
 } from '@whombat/core';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { onConnectionLifecycle } from '../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../connections/types';
-import { automationRuns, automations, councilMembers, councils, runs } from '../../db/schema/index';
+import { councilMembersByCouncilIds, recentCouncilsInBurrow } from '../../council/reads';
+import { automationRuns, automations, runs } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { getJson, withDeadline } from '../../things/kinds/read';
 
@@ -170,12 +171,7 @@ export async function readWhombatCouncils(
   now: Date,
   timeZone: string,
 ): Promise<WhombatCouncilsRead> {
-  const rows = await services.db
-    .select()
-    .from(councils)
-    .where(eq(councils.burrowId, burrowId))
-    .orderBy(desc(councils.updatedAt))
-    .limit(24);
+  const rows = await recentCouncilsInBurrow(services.db, burrowId, 24);
   if (!rows.length) return { active: [], last: null, today: 0 };
 
   const activeRows = rows.filter((r) => r.state === 'active').slice(0, DESK_FLOW_COUNCILS_MAX);
@@ -186,9 +182,7 @@ export async function readWhombatCouncils(
   ).length;
 
   const needMemberIds = [...activeRows.map((r) => r.id), ...(finishedRows[0] ? [finishedRows[0].id] : [])];
-  const allMembers = needMemberIds.length
-    ? await services.db.select().from(councilMembers).where(inArray(councilMembers.councilId, needMemberIds))
-    : [];
+  const allMembers = await councilMembersByCouncilIds(services.db, needMemberIds);
   const membersByCouncil = new Map<string, typeof allMembers>();
   for (const m of allMembers) {
     const list = membersByCouncil.get(m.councilId) ?? [];

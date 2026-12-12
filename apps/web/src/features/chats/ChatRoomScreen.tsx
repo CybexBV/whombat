@@ -42,6 +42,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { NotificationsOffer } from '../../push/NotificationsOffer';
 import { AppLink } from '../files/AppLink';
+import { AskAboutHome } from '../homeBoxApp/HomeQuestion';
 import { RoomStatus } from '../messaging/ConversationRoom';
 import roomStyles from '../messaging/ConversationRoom.module.css';
 import { requestCardFocus } from '../messaging/replyFocus';
@@ -699,6 +700,9 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
               </a>
             )}
             <h2>{newTitle}</h2>
+            {room === 'chat' && ref?.homeAssistantId ? (
+              <AskAboutHome burrow={burrow} onStarted={onStarted} />
+            ) : null}
           </div>
           <div className={styles.freshBody}>
             {assistant ? (

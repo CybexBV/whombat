@@ -6,6 +6,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
+import { t3WatchRepos } from '../t3code/reads';
 
 /** A GitHub `owner/name` (never a template like `{{trigger.repo}}`). */
 const FULL_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
@@ -110,33 +111,31 @@ export async function threadRepos(
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!rootIds.length) return out;
-  const rows = await db.execute<{ root_id: string; automation: boolean; repos: (string | null)[] }>(sql`
-    select root_id, true as automation, repos from (
-      -- One definition per automation version is enough: later runs of the same version say the same.
-      select distinct on (thread_root_id, automation_id, version) thread_root_id as root_id,
-             ${DEFINITION_REPO_VALUES} as repos
-        from automation_runs
-       where thread_root_id in (${inList(rootIds)})
-         and burrow_id = ${room.burrowId} and conversation_id = ${room.conversationId}) a
-    union all
-    select w.thread_root_id, false,
-           array[coalesce(nullif(w.progress #>> '{pullRequest,repo}', ''), nullif(w.repo, ''))]
-      from t3_watches w
-     where w.conversation_id = ${room.conversationId} and w.thread_root_id in (${inList(rootIds)})
-    union all
-    select coalesce(cm.thread_root_id, cm.id), false, array[p.full_name]
-      from runs u
-      join repos p on p.id = u.repo_id
-      join messages cm on cm.id = u.message_id
-     where u.burrow_id = ${room.burrowId} and cm.conversation_id = ${room.conversationId}
-       and coalesce(cm.thread_root_id, cm.id) in (${inList(rootIds)})
-    union all
-    select d.thread_root_id, false, array[p.full_name]
-      from runs u
-      join repos p on p.id = u.repo_id
-      join dispatches d on d.id = u.dispatch_id
-     where u.burrow_id = ${room.burrowId} and d.conversation_id = ${room.conversationId}
-       and d.thread_root_id in (${inList(rootIds)})`);
+  const [rows, watchRepos] = await Promise.all([
+    db.execute<{ root_id: string; automation: boolean; repos: (string | null)[] }>(sql`
+      select root_id, true as automation, repos from (
+        -- One definition per automation version is enough: later runs of the same version say the same.
+        select distinct on (thread_root_id, automation_id, version) thread_root_id as root_id,
+               ${DEFINITION_REPO_VALUES} as repos
+          from automation_runs
+         where thread_root_id in (${inList(rootIds)})
+           and burrow_id = ${room.burrowId} and conversation_id = ${room.conversationId}) a
+      union all
+      select coalesce(cm.thread_root_id, cm.id), false, array[p.full_name]
+        from runs u
+        join repos p on p.id = u.repo_id
+        join messages cm on cm.id = u.message_id
+       where u.burrow_id = ${room.burrowId} and cm.conversation_id = ${room.conversationId}
+         and coalesce(cm.thread_root_id, cm.id) in (${inList(rootIds)})
+      union all
+      select d.thread_root_id, false, array[p.full_name]
+        from runs u
+        join repos p on p.id = u.repo_id
+        join dispatches d on d.id = u.dispatch_id
+       where u.burrow_id = ${room.burrowId} and d.conversation_id = ${room.conversationId}
+         and d.thread_root_id in (${inList(rootIds)})`),
+    t3WatchRepos(db, room.conversationId, rootIds),
+  ]);
   const byAutomation = new Map<string, string[]>();
   const byJob = new Map<string, string[]>();
   for (const r of rows) {
@@ -147,6 +146,14 @@ export async function threadRepos(
     if (!names.length) continue;
     const into = r.automation ? byAutomation : byJob;
     into.set(r.root_id, [...(into.get(r.root_id) ?? []), ...names]);
+  }
+  for (const [rootId, rawRepos] of watchRepos) {
+    const names = rawRepos.flatMap((v) => {
+      const name = repoFullName(v);
+      return name ? [name] : [];
+    });
+    if (!names.length) continue;
+    byJob.set(rootId, [...(byJob.get(rootId) ?? []), ...names]);
   }
   for (const id of rootIds) {
     const repo = threadRepoOf(byAutomation.get(id) ?? [], byJob.get(id) ?? []);

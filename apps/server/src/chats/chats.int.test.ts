@@ -7,11 +7,13 @@
  * chats from before keep their rules (ONE-DW14…ONE-DW16): only the person renames or archives one, the assistant names
  * it once. Nothing makes new task chats (OA-S48): the tests make them as builds before Chat did.
  */
+import { hermesPolicy, turnPrompt } from '@whombat/agent-runtime';
 import { DispatchContext } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { RUNNER } from '../agent-commands/testing';
 import { requestApproval } from '../commands/approvals';
-import { sendMessage } from '../commands/messages';
+import { requestMore, sendMessage } from '../commands/messages';
 import {
   catalogConnections,
   changes,
@@ -32,9 +34,10 @@ import {
   subjectResolverFor,
 } from '../home/registry';
 import { reportChange } from '../home/reports';
-import { mcpToolList } from '../mcp/server';
+import { callTool, mcpToolList } from '../mcp/server';
 import { buildDispatchContext } from '../runtime/context';
-import { runInDispatchScope } from '../runtime/dispatch-scope';
+import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
+import { retryDispatch } from '../runtime/failure';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
@@ -605,6 +608,133 @@ describe('Chat’s rooms and threads (CHT-07)', () => {
     });
     expect(list.statusCode, list.body).toBe(200);
     expect(list.json().chats.map((c: { room: string }) => c.room)).toEqual(['chat']);
+  });
+});
+
+describe('a private question from the Home app', () => {
+  it('pins the destination and lets the assistant return only a matching suggestion in that thread', async () => {
+    const homeQuestion = { topic: 'control' as const, chat: mine.dmId, assistant: mine.agentId };
+    const input = { text: 'Turn this off.', homeQuestion };
+    const wrong = { ...homeQuestion, chat: 'cnv_elsewhere' };
+    await expect(t.commit(IDS.mara, startChat, { ...input, homeQuestion: wrong })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    await expect(t.commit(IDS.mara, startChat, { ...input, reuseThread: true })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    const answer = await t.commit(IDS.mara, startChat, input);
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const root = answer.result.messageId;
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no turn');
+    const [dispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.id));
+    if (!dispatch) throw new Error('no dispatch');
+    const ctx = DispatchContext.parse(await buildDispatchContext(t.services, dispatch));
+    expect(ctx.thread?.root.card).toMatchObject({ kind: 'pill', homeQuestion: 'control' });
+    expect(turnPrompt(ctx)).toContain('homeProposal');
+    expect(turnPrompt(ctx)).toContain(root);
+    expect(hermesPolicy(ctx)).toMatchObject({ default: 'block', review: false });
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const tools = await mcpToolList(t.services, mine.agentId, turn.id);
+    expect(tools.map((t) => t.name)).toEqual(['post_card']);
+    expect(tools[0]?.inputSchema.properties).toHaveProperty('homeProposal');
+    const post = {
+      conversationId: mine.dmId,
+      threadRootId: root,
+      text: 'Switch off?',
+      card: {
+        kind: 'pill',
+        tone: 'neutral',
+        text: 'Whombat Home',
+      },
+      homeProposal: { kind: 'control', value: false },
+    };
+    for (const bad of [
+      { ...post, threadRootId: undefined },
+      { ...post, conversationId: wrong.chat },
+      { ...post, homeProposal: undefined },
+      { ...post, suggestions: ['Yes'] },
+      { ...post, homeProposal: { kind: 'control', value: false, device: 'other' } },
+    ]) {
+      expect((await callTool(t.services, auth, 'post_card', bad)).isError).toBe(true);
+    }
+    expect((await callTool(t.services, auth, 'post_message', post)).isError).toBe(true);
+    const result = await callTool(t.services, auth, 'post_card', post);
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    const [reply] = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(reply).toMatchObject({
+      conversationId: mine.dmId,
+      authorId: mine.agentId,
+      card: { ...post.card, homeProposal: post.homeProposal },
+    });
+  });
+  it('keeps a retried Home request limited to the original proposal', async () => {
+    const answer = await t.commit(IDS.mara, startChat, {
+      text: 'Turn it off.',
+      homeQuestion: { topic: 'control', chat: mine.dmId, assistant: mine.agentId },
+    });
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const root = answer.result.messageId;
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no turn');
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'running', runnerId: RUNNER, attempts: 9, claimedAt: t.services.clock() })
+      .where(eq(dispatches.id, turn.id));
+    await t.services.runtime.finalize(turn.id, {
+      outcome: 'failed',
+      error: 'offline',
+      failure: { code: 'provider' },
+    });
+    const retry = await t.commit(IDS.mara, retryDispatch, { dispatchId: turn.id });
+    if (retry.status !== 'ok') throw new Error(retry.status);
+    const { dispatchId } = retry.result;
+    const auth = { dispatchId, agentId: mine.agentId, burrowId: t.burrowId };
+    const offered = await mcpToolList(t.services, mine.agentId, dispatchId);
+    expect(offered.map((tool) => tool.name)).toEqual(['post_card']);
+    const post = {
+      conversationId: mine.dmId,
+      threadRootId: root,
+      text: 'Switch off?',
+      card: { kind: 'pill', tone: 'neutral', text: 'Whombat Home' },
+      homeProposal: { kind: 'control', value: false },
+    };
+    expect((await callTool(t.services, auth, 'post_message', post)).isError).toBe(true);
+    expect((await callTool(t.services, auth, 'post_card', post)).isError).not.toBe(true);
+  });
+  it('offers no tools on a read-only question or follow-up', async () => {
+    const answer = await t.commit(IDS.mara, startChat, {
+      text: 'What changed?',
+      homeQuestion: { topic: 'energy', chat: mine.dmId, assistant: mine.agentId },
+    });
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const [turn] = await turnsOf(answer.result.messageId);
+    if (!turn) throw new Error('no turn');
+    expect(await mcpToolList(t.services, mine.agentId, turn.id)).toEqual([]);
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', finishedAt: new Date() })
+      .where(eq(dispatches.id, turn.id));
+    const reply = await send(IDS.mara, 'And the gas?', { threadRootId: answer.result.messageId });
+    const [next] = await turnsOf(reply);
+    if (!next) throw new Error('no reply turn');
+    expect(await mcpToolList(t.services, mine.agentId, next.id)).toEqual([]);
+    const [dispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, next.id));
+    if (!dispatch) throw new Error('no dispatch');
+    const short = await runInDispatchScope(dispatchScopeOf(dispatch), () =>
+      send(mine.agentId, 'Gas use fell.', {
+        threadRootId: answer.result.messageId,
+        more: 'Show the daily totals',
+      }),
+    );
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.id, next.id));
+    expect((await t.commit(IDS.mara, requestMore, { messageId: short })).status).toBe('ok');
+    const expand = (await turnsOf(short)).find((turn) => turn.trigger === 'expand');
+    if (!expand) throw new Error('no detail turn');
+    expect(await mcpToolList(t.services, mine.agentId, expand.id)).toEqual([]);
   });
 });
 

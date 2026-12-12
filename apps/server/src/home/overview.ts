@@ -54,19 +54,18 @@ import type { Db } from '../db/client';
 import {
   automationRuns,
   automations,
-  burrows,
   catalogConnections,
   conversations,
   dispatches,
   messages,
   needsYouSnoozes,
   plans,
-  projects,
 } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { localizeTree } from '../i18n/phrases';
 import { liveResearches } from '../looks/research';
+import { hiddenProjectPlanIds } from '../projects/reads';
 import type { PrincipalRow } from '../read/principals';
 import { loadAgentRow } from '../read/principals';
 import type { Services } from '../services';
@@ -714,23 +713,18 @@ async function workingOn(db: Db, chats: ViewerChats): Promise<WorkingOn> {
   const none: WorkingOn = { task: null, count: 0, planChat: null, progress: new Map() };
   if (!chats.ids.length) return none;
   const rows = await db
-    .select({ plan: plans, projectState: projects.state, projectsOn: burrows.projects })
+    .select()
     .from(plans)
-    .leftJoin(projects, eq(projects.planId, plans.id))
-    .leftJoin(burrows, eq(burrows.id, projects.burrowId))
     .where(inArray(plans.conversationId, chats.ids))
     .orderBy(desc(plans.updatedAt))
     .limit(20);
-  const seen = new Set<string>();
-  const open = rows
-    .filter((r) => {
-      if (seen.has(r.plan.id)) return false;
-      seen.add(r.plan.id);
-      if (!planIsOpen(r.plan.steps)) return false;
-      // A project's plan counts as working on Home only while the project is running and projects are switched on.
-      return r.projectState === null || (r.projectState === 'running' && r.projectsOn === true);
-    })
-    .map((r) => r.plan);
+  const candidates = rows.filter((p) => planIsOpen(p.steps));
+  // A project's plan counts as working on Home only while the project is running and projects are switched on.
+  const hidden = await hiddenProjectPlanIds(
+    db,
+    candidates.map((p) => p.id),
+  );
+  const open = candidates.filter((p) => !hidden.has(p.id));
   const plan = open[0];
   if (!plan) return none;
   const progress = new Map<string, PlanProgress>();

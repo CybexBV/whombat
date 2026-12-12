@@ -4,12 +4,13 @@
  * advertised provider, because the server can pair any engine with any provider in that claim.
  *
  * - Claude Code (`cliAvailability`): installed → `RunnerStatus.providers`, what Settings → AI shows; the readiness is the
- *   installed client's (`availability`, SUB-49): the person's sign-in is checked per turn. ChatGPT is ready with Hermes:
- *   it runs no client of its own.
+ *   installed client's (`availability`): the person's sign-in is checked per turn. ChatGPT runs no client of its
+ *   own: it is ready with Hermes, or with Digger alone, whose ChatGPT sign-ins are Whombat's own steps (they need
+ *   util-linux's `flock` for the sign-in's lock).
  * - The models each offers (Whombat model-effort.md ME-04): Claude Code's from the CLI itself once per version — its own
  *   list, without a sign-in, in a throwaway home — ChatGPT's from Hermes's catalog once per Hermes version (the plugin's
- *   `models` step); in the background, after a failure again at most every `modelsRetryMs`. Reported with each check
- *   (`ProviderCheck.models`) and kept for the turns.
+ *   `models` step), or Whombat's own copy of it without Hermes; in the background, after a failure again at most every
+ *   `modelsRetryMs`. Reported with each check (`ProviderCheck.models`) and kept for the turns.
  *
  * The scripted Hermes runs without a CLI. The server decides whether those turns may run
  * without a sign-in (`WHOMBAT_ALLOW_SCRIPTED`).
@@ -23,6 +24,7 @@ import {
   checkDiggerReadiness,
   checkHermes,
   cliAvailability,
+  DIGGER_LABEL,
   DiggerProvider,
   type DiggerProviderOptions,
   type DiggerReadiness,
@@ -34,10 +36,11 @@ import {
   hermesRoot,
   isScriptedHermes,
   listCliModels,
+  onPath,
   resolveDiggerPodConfig,
   unavailableKind,
 } from '@whombat/agent-runtime';
-import { chatgptModels, chatgptSteps } from '@whombat/agent-runtime/providers';
+import { chatgptModels, chatgptStepsOrOwn } from '@whombat/agent-runtime/providers';
 import {
   type AgentEngine,
   type AgentProvider as AgentProviderKind,
@@ -242,7 +245,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     if (immediate) return immediate;
     if (scripted()) return 'codex';
     let entry = modelLists.get('codex');
-    if (!entry?.reading && hermes.ready) {
+    if (!entry?.reading) {
       refreshModels('codex', chatgptCheck(), { force: true });
       entry = modelLists.get('codex');
     }
@@ -308,12 +311,15 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   >();
   const modelsRetryMs = options.modelsRetryMs ?? 600_000;
 
-  /** Lists a provider's models: Claude Code's from the CLI, ChatGPT's from Hermes's catalog (the plugin's step). */
+  /**
+   * Lists a provider's models: Claude Code's from the CLI, ChatGPT's from Hermes's catalog (the plugin's step) while
+   * Hermes is ready, else from Whombat's own copy of it.
+   */
   function listModels(kind: LiveProvider, executable: string | undefined): Promise<ProviderModel[] | null> {
     if (options.listModels) return options.listModels(kind, executable);
     if (kind === 'codex') {
-      const steps = chatgptSteps(hermesPythonBeside(bin, env), env);
-      return steps ? chatgptModels(steps, options.modelsTmpRoot ?? tmpdir()) : Promise.resolve(null);
+      const steps = chatgptStepsOrOwn(hermes.ready ? hermesPythonBeside(bin, env) : null, env);
+      return chatgptModels(steps, options.modelsTmpRoot ?? tmpdir());
     }
     return listCliModels(kind, {
       env,
@@ -374,16 +380,27 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     return changed ? describe(next) : null;
   }
 
-  /** ChatGPT's readiness (HN-04): Hermes's own, since Hermes is what runs it. */
-  const chatgptCheck = (): ProviderCheck =>
-    hermes.ready
-      ? { provider: 'codex', state: 'ready', version: `Hermes ${hermes.version}`, detail: null }
-      : {
-          provider: 'codex',
-          state: 'missing',
-          version: null,
-          detail: 'ChatGPT runs on Hermes, which isn’t ready on this Whombat.',
-        };
+  /** Whombat's own ChatGPT steps take the sign-in's lock with util-linux's `flock`, which doesn't come and go. */
+  const flockFound = Boolean(onPath('flock'));
+  /**
+   * ChatGPT's readiness: Hermes's own while Hermes is ready; else Digger's, whose sign-ins, lending and model list
+   * are Whombat's own steps.
+   */
+  const chatgptCheck = (): ProviderCheck => {
+    if (hermes.ready)
+      return { provider: 'codex', state: 'ready', version: `Hermes ${hermes.version}`, detail: null };
+    if (diggerProviders && digger?.ready && flockFound)
+      return { provider: 'codex', state: 'ready', version: DIGGER_LABEL, detail: null };
+    return {
+      provider: 'codex',
+      state: 'missing',
+      version: null,
+      detail:
+        diggerProviders && digger?.ready
+          ? 'ChatGPT on Digger needs flock (util-linux), which isn’t on this Whombat.'
+          : 'ChatGPT runs on Hermes or Digger, and neither is ready on this Whombat.',
+    };
+  };
 
   async function checkEngine(): Promise<string | null> {
     const next = await (
@@ -457,6 +474,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     const before = digger;
     digger = next;
     diggerAt = now();
+    refreshModels('codex', chatgptCheck());
     const changed =
       !before ||
       before.ready !== next.ready ||
@@ -485,7 +503,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
 
   /** Ready to run here, signed in or not (a turn signs in with the person's sign-in, or goes another way). */
   const installed = (kind: LiveProvider) => {
-    if (kind === 'codex') return hermes.ready;
+    if (kind === 'codex') return chatgptCheck().state === 'ready';
     const state = clis.get(kind)?.check.state;
     return state === 'ready' || state === 'logged_out';
   };
@@ -496,11 +514,11 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   /**
    * Whether `engine` can execute `configured` on this host (`viaGateway` for an AI-gateway route).
    * - Hermes requires `hermes.ready`; Claude needs the CLI, gateway or scripted stand-in; ChatGPT and local run with Hermes.
-   * - Digger runs independently of Hermes for routes without a Hermes prerequisite:
+   * - Digger runs independently of Hermes:
    *   - `local` runs over HTTP with no CLI or Hermes dependency.
    *   - `claude` (own plan and Claude gateway) runs through Claude Code, so it requires the Claude CLI (or scripted).
-   *   - `codex` still depends on Hermes's ChatGPT helper for outsider token lending and model discovery; only its
-   *     HTTP AI-gateway route runs on Digger without Hermes ready.
+   *   - `codex` runs with ChatGPT ready (`chatgptCheck`: Hermes's steps, or Whombat's own without Hermes), or over the
+   *     AI gateway's HTTP route.
    */
   const engineCanRun = (engine: AgentEngine, configured: AgentProviderKind, viaGateway: boolean): boolean => {
     if (engine === 'hermes') {

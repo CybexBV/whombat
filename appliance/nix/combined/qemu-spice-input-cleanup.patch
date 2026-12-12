@@ -1,0 +1,29 @@
+--- a/ui/spice-input.c
++++ b/ui/spice-input.c
+@@ -266,17 +266,22 @@
+ 
+ void qemu_spice_input_cleanup(void)
+ {
++    /*
++     * SPICE can't remove a keyboard or a mouse: it keeps both, and when
++     * spice_server_destroy() then disconnects a client it releases that
++     * client's keys through the keyboard. Freeing them here crashed QEMU at
++     * exit whenever a client was connected, so they stay until the process
++     * ends; only the notifiers and the tablet, which SPICE can remove, go.
++     */
+     if (spice_pointer) {
+         qemu_remove_mouse_mode_change_notifier(&spice_pointer->mouse_mode);
+         if (spice_pointer->absolute) {
+             spice_server_remove_interface(&spice_pointer->tablet.base);
+         }
+-        spice_server_remove_interface(&spice_pointer->mouse.base);
+-        g_clear_pointer(&spice_pointer, g_free);
++        spice_pointer = NULL;
+     }
+     if (spice_kbd) {
+         qemu_input_led_notifier_remove(&spice_kbd->led_notifier);
+-        spice_server_remove_interface(&spice_kbd->sin.base);
+-        g_clear_pointer(&spice_kbd, g_free);
++        spice_kbd = NULL;
+     }
+ }

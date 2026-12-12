@@ -47,7 +47,7 @@ export async function signInFor(
   const { provider, viaGateway } = plan;
   const live = provider.kind === 'claude' || provider.kind === 'codex' ? provider.kind : null;
   // The installed client this turn runs (SUB-09): Claude Code, DirectSDK's model client; one that should be installed
-  // and isn't refuses the turn. ChatGPT runs on Hermes alone (HN-04); the scripted Hermes runs no CLI (HE-46).
+  // and isn't refuses the turn. ChatGPT runs no client of its own; the scripted Hermes runs no CLI.
   if (live === 'claude' && deps.clients && !deps.registry.hermesScripted?.()) {
     const client = await deps.clients.prepare(live);
     if (!client.ok) throw new TurnRefusal(client.message, client.code);

@@ -22,7 +22,7 @@ import {
   topics,
   UPTIME_ID,
 } from '@whombat/core';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { publishApproval } from '../approvals/engine';
 import { type ApplyContext, defineCommand } from '../commit/types';
@@ -33,11 +33,6 @@ import {
   catalogConnections,
   connectionFoundHidden,
   connectionTools,
-  noticeQuiets,
-  noticeStates,
-  thingCauses,
-  watchOffs,
-  watchOns,
 } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { gatewayConnectionOf, gatewayName, isGatewayCatalogId } from '../gateway/store';
@@ -48,6 +43,7 @@ import { loadConversationRow } from '../read/conversations';
 import { burrowView } from '../read/views';
 import { toApproval } from '../read/work';
 import type { Services } from '../services';
+import { forgetWatchedThings, resetThingWatchState } from '../things/quiet/store';
 import {
   linkOnePassword,
   onePasswordConnectionChanged,
@@ -255,10 +251,7 @@ export const changeConnection = defineCommand({
       set.glance = null;
       set.glanceAt = null;
       const thing = thingId('connection', before.id);
-      await tx.delete(noticeStates).where(eq(noticeStates.thingId, thing));
-      await tx
-        .delete(thingCauses)
-        .where(and(eq(thingCauses.ownerId, ctx.burrow.id), eq(thingCauses.thingId, thing)));
+      await resetThingWatchState(tx, ctx.burrow.id, thing);
       // Nor its outage: a delayed start counting on it mustn't run on the new target's first failures.
       await endIncidentQuietly(ctx, thing);
       publishHomeChanged(ctx, [ctx.actor.id], ['things', 'watch', 'needsYou']);
@@ -347,12 +340,7 @@ export const removeConnection = defineCommand({
 });
 
 async function forgetWatched(tx: Tx, burrowId: string, things: string[]): Promise<void> {
-  await tx
-    .delete(noticeQuiets)
-    .where(and(eq(noticeQuiets.ownerId, burrowId), inArray(noticeQuiets.thingId, things)));
-  await tx.delete(watchOffs).where(and(eq(watchOffs.ownerId, burrowId), inArray(watchOffs.thingId, things)));
-  await tx.delete(watchOns).where(and(eq(watchOns.ownerId, burrowId), inArray(watchOns.thingId, things)));
-  await tx.delete(noticeStates).where(inArray(noticeStates.thingId, things));
+  await forgetWatchedThings(tx, burrowId, things);
 }
 
 export const setToolTier = defineCommand({

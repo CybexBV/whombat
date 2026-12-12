@@ -13,6 +13,7 @@
  * notification email itself; notices then still go through Link when the owner chose it.
  */
 import { createHmac, hkdfSync, randomBytes } from 'node:crypto';
+import { controlKnowsBox, linkRuns } from '@whombat/box-link/link';
 import type { LinkMailAuditPayload, LinkMailSummary } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { applianceState } from '../../db/schema/index';
@@ -199,13 +200,12 @@ export class LinkEmail {
   sendsWaiting(): boolean {
     if (!this.#choices.notifications || !this.manager.mailSend) return false;
     if (this.services.boxMail.availableNow()) return false;
-    const state = this.link.state;
-    return this.link.view().enabled && (state === 'on' || state === 'grace');
+    return linkRuns(this.link.state);
   }
 
   /** Whether notices go through Link now: the owner chose it and control knows the box (an ended Link included). */
   sendsNotices(): boolean {
-    return this.#choices.notifications && Boolean(this.manager.mailSend) && this.link.known();
+    return this.#choices.notifications && Boolean(this.manager.mailSend) && controlKnowsBox(this.link.state);
   }
 
   /** A keyed hash of what an email is about, so no id leaves the box (the contract's `LinkMailRef`). */

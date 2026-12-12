@@ -4,12 +4,11 @@
  * crashed process left running is simply sent again.
  */
 import { type AutomationStep, trackerNothingToWriteText } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
 import { externalEffect } from '../../commit/scope';
-import { trackerItems } from '../../db/schema/index';
 import { tokenRefused, trackerConnectionRow, trackerWords } from '../../trackers/connection';
 import { SourceProblem, TrackerNotFound, TrackerRefusal } from '../../trackers/errors';
 import { scopeReport } from '../../trackers/items';
+import { mirroredItemKind } from '../../trackers/reads';
 import { fixUnderWay, sendReply } from '../../trackers/reply';
 import { sendWrite } from '../../trackers/write';
 import { keyDecision, publisherCheck } from '../authority';
@@ -64,13 +63,10 @@ export async function writeToTracker(
   const connection = await trackerConnectionRow(db, run.burrowId, step.connectionId);
   if (!connection) return void (await refuse('Its tracker connection is gone.'));
   const scopeWrite = scopeReport(run.scope);
-  const [mirroredWrite] = await db
-    .select({ kind: trackerItems.kind })
-    .from(trackerItems)
-    .where(and(eq(trackerItems.connectionId, connection.id), eq(trackerItems.externalId, out.reportId)));
+  const mirroredWriteKind = await mirroredItemKind(db, connection.id, out.reportId);
   if (
     (scopeWrite?.reportId === out.reportId && scopeWrite.type === 'finding') ||
-    mirroredWrite?.kind === 'finding'
+    mirroredWriteKind === 'finding'
   ) {
     return void (await refuse('Findings can’t be written back to the tracker.'));
   }
@@ -206,13 +202,10 @@ export async function replyOnTracker(
   const connection = await trackerConnectionRow(db, run.burrowId, step.connectionId);
   if (!connection) return void (await refuse('Its tracker connection is gone.'));
   const scopeReply = scopeReport(run.scope);
-  const [mirroredReply] = await db
-    .select({ kind: trackerItems.kind })
-    .from(trackerItems)
-    .where(and(eq(trackerItems.connectionId, connection.id), eq(trackerItems.externalId, out.reportId)));
+  const mirroredReplyKind = await mirroredItemKind(db, connection.id, out.reportId);
   if (
     (scopeReply?.reportId === out.reportId && scopeReply.type === 'finding') ||
-    mirroredReply?.kind === 'finding'
+    mirroredReplyKind === 'finding'
   ) {
     return void (await refuse('Findings have no customer to reply to.'));
   }

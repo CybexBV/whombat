@@ -18,6 +18,7 @@
 }:
 let
   cfg = config.whombat.installer;
+  manualInstall = lib.mkIf cfg.guestInstall "!${config.appliancePlatform.guestInstall.requestFile}";
   # The system's closure and its size (total-nar-size): the copy step's 100 % (CG-12, NX-81).
   closure = pkgs.closureInfo { rootPaths = [ cfg.system ]; };
   install = pkgs.writeShellApplication {
@@ -266,7 +267,11 @@ let
   tokenDir = "/run/whombat-installer-ui";
 in
 {
-  imports = [ ../modules/kiosk.nix ];
+  imports = [
+    ../modules/kiosk.nix
+    # Installing on its own when the combined host asks for Whombat (docs/runbooks/install-combined.md).
+    ../platform/guest-install.nix
+  ];
 
   options.whombat.installer = {
     system = lib.mkOption {
@@ -299,6 +304,14 @@ in
       type = lib.types.port;
       default = 8412;
     };
+    guestInstall = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Install onto a blank virtual disk without a person at the screen when the machine's hypervisor asks for Whombat
+        (the combined host; ../platform/guest-install.nix). Nothing happens on real hardware or when nobody asks.
+      '';
+    };
     mediumLabel = lib.mkOption {
       type = lib.types.str;
       default = config.isoImage.volumeID or "WHOMBAT-INSTALLER";
@@ -309,6 +322,11 @@ in
 
   config = lib.mkMerge [
     {
+      appliancePlatform.guestInstall = lib.mkIf cfg.guestInstall {
+        enable = true;
+        product = "whombat";
+        command = "${install}/bin/whombat-install --yes-erase-disk --disk";
+      };
       environment.systemPackages = [
         install
         pkgs.whombat-appliance-tools
@@ -322,7 +340,11 @@ in
     (lib.mkIf cfg.gui {
       # The graphical installer's server (NX-79): root (it erases and installs the disk), the host's network (the
       # pre-flight checks the image's hosts), loopback only, a token for the kiosk.
+      # Never offer to erase a disk interactively while the host is requesting an install.
+      # Keep the kiosk's own /dev/tty1 condition too.
+      systemd.services.whombat-kiosk.unitConfig.ConditionPathExistsGlob = manualInstall;
       systemd.services.whombat-installer-ui = {
+        unitConfig.ConditionPathExists = manualInstall;
         description = "Whombat installer (the graphical installer's page and API)";
         wantedBy = [ "multi-user.target" ];
         after = [ "systemd-tmpfiles-setup.service" ];

@@ -16,7 +16,6 @@ import {
   automations,
   automationVersions,
   catalogConnections,
-  deployments,
   githubBranchHeads,
   githubDeploys,
   githubIssues,
@@ -25,9 +24,10 @@ import {
   githubSeen,
   grants,
   repos,
-  trackerFixes,
 } from '../db/schema/index';
+import { renameDeploymentRepo } from '../deployments/store';
 import type { Services } from '../services';
+import { renameTrackerFixRepo } from '../trackers/reads';
 import { systemActor } from './actors';
 
 type RepoRow = typeof repos.$inferSelect;
@@ -80,13 +80,13 @@ export async function renameRepoRows(
     githubIssues,
     githubPushGrants,
     githubDeploys,
-    deployments,
-    trackerFixes,
   ] as const)
     await tx
       .update(table)
       .set({ repo: to })
       .where(and(eq(table.burrowId, burrowId), named(table.repo, from)));
+  await renameDeploymentRepo(tx, burrowId, from, to);
+  await renameTrackerFixRepo(tx, burrowId, from, to);
 
   // Keys limited to the repository name it by its new name (an automation's `pr.open` in it, say).
   const keyed = await tx

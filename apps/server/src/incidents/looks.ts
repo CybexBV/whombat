@@ -10,17 +10,9 @@
  * reads and the person's accounts from their own records.
  */
 import { FEEDBACK_THING_ID, GITHUB_THING_ID, parseThingId, type ThingSummary } from '@whombat/core';
-import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { BurrowRow } from '../commit/types';
-import {
-  connections as accountRows,
-  burrows,
-  catalogConnections,
-  deviceSkills,
-  noticeStates,
-  quietWindows,
-  thingCauses,
-} from '../db/schema/index';
+import { connections as accountRows, burrows, catalogConnections, deviceSkills } from '../db/schema/index';
 import { type DeskFleet, deskFleet, deskLooks, lookLinesOf } from '../desk/glance';
 import type { DeskLook } from '../desk/shapes';
 import { DEVICE_FRESH_MS } from '../devices/home';
@@ -34,7 +26,7 @@ import type { PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { feedbackShown } from '../things/accounts/feedback';
 import { thingLines } from '../things/quiet/connection';
-import { CAUSE_FRESH_MS } from '../things/quiet/windows';
+import { freshThingCauses, noticeStateLastSeen, recentThingQuietWindows } from '../things/quiet/store';
 
 /** Every look counts here, not only the desk's first ones. */
 const LOOKS_MAX = 200;
@@ -306,19 +298,7 @@ export async function observeThings(
           : [],
         connectionIds.length ? accountsSeen(services, burrowId, live.person, connectionIds) : new Map(),
         asked.length
-          ? services.db
-              .select({
-                thing: noticeStates.thingId,
-                checkId: noticeStates.checkId,
-                lastSeen: noticeStates.lastSeen,
-              })
-              .from(noticeStates)
-              .where(
-                and(
-                  inArray(noticeStates.thingId, asked),
-                  inArray(noticeStates.checkId, [...new Set(asked.flatMap((t) => checks.get(t) ?? []))]),
-                ),
-              )
+          ? noticeStateLastSeen(services.db, asked, [...new Set(asked.flatMap((t) => checks.get(t) ?? []))])
           : [],
         deviceIds.length
           ? services.db
@@ -336,33 +316,8 @@ export async function observeThings(
                 ),
               )
           : [],
-        services.db
-          .select({
-            thing: quietWindows.thingId,
-            startsAt: quietWindows.startsAt,
-            endsAt: quietWindows.endsAt,
-            endedAt: quietWindows.endedAt,
-          })
-          .from(quietWindows)
-          .where(
-            and(
-              eq(quietWindows.ownerId, burrowId),
-              inArray(quietWindows.thingId, ids),
-              isNull(quietWindows.guestId),
-              lte(quietWindows.startsAt, now),
-              gte(quietWindows.endsAt, new Date(now.getTime() - DAY_MS)),
-            ),
-          ),
-        services.db
-          .select({ thing: thingCauses.thingId })
-          .from(thingCauses)
-          .where(
-            and(
-              eq(thingCauses.ownerId, burrowId),
-              inArray(thingCauses.thingId, ids),
-              gte(thingCauses.checkedAt, new Date(now.getTime() - CAUSE_FRESH_MS)),
-            ),
-          ),
+        recentThingQuietWindows(services.db, burrowId, ids, now, DAY_MS),
+        freshThingCauses(services.db, burrowId, ids, now),
       ])
     : [[], new Map<string, AccountSeen>(), [], [], [], []];
   const held = new Set(causes.map((c) => c.thing));

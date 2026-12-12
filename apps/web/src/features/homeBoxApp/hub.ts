@@ -77,6 +77,8 @@ export interface HomeBoxHub {
    * answer it (stable between changes; `subscribe` tells when it changes).
    */
   haWhombats(): readonly HomeMigrateWhombat[];
+  /** Destinations for a question the person chooses to share with their private Chat. */
+  assistantSources?(): readonly HaWhombatSource[];
   /** Whether the app is still opening its session with a Whombat the person may own, so `haWhombats` may grow. */
   haLooking(): boolean;
   /** Opens the app's sessions with the person's own Whombats for a while, so the move can ask them. */
@@ -258,6 +260,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     open: (box, path) => options.open(box, path),
     openWhombat: (device, path) => options.openWhombat(device, path),
     haWhombats,
+    assistantSources: () => (options.whombats?.() ?? []).filter((w) => w.owner || w.connecting),
     haLooking: () => (options.whombats?.() ?? []).some((w) => w.connecting === true),
     holdWhombats: () => options.holdWhombats?.(),
   };

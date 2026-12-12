@@ -7,19 +7,21 @@ import {
   homeBoxChannelChoice,
   homeBoxSettingsRows,
   homeBoxWords,
+  homeMaintenanceSpoken,
   homeUpdateChannelSpoken,
 } from '@whombat/client/home-box';
 import { useHomeBoxSettings } from '@whombat/client/home-box/react';
 import { homeAppErrorText } from '@whombat/client/home-box-app';
-import { useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
+import { useHomeInternetUpdates, useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
 import { showNotice } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Segmented } from '../ui/Segmented';
+import { switchColors } from '../ui/switchColors';
 import type { HomeBoxHere } from './here';
 
 export function UpdatesPart({ here }: { here: HomeBoxHere }) {
@@ -29,6 +31,10 @@ export function UpdatesPart({ here }: { here: HomeBoxHere }) {
   // The Home box's own settings are an admin's: a member never asks for them.
   const settings = useHomeBoxSettings(here.api, here.powers.setUp && open);
   const set = useHomeUpdatesChannelSet(here.app);
+  const maintenance =
+    here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api);
+  const internet = useHomeInternetUpdates(here.app, maintenance);
+  const on = internet.read.data?.on ?? false;
   const [problem, setProblem] = useState<string | null>(null);
   if (!here.powers.setUp || !settings.data) return null;
   const words = homeBoxWords(rawLocale).box;
@@ -68,6 +74,33 @@ export function UpdatesPart({ here }: { here: HomeBoxHere }) {
             </Text>
             <ErrorLine text={problem} />
           </>
+        ) : null}
+        {maintenance && (internet.read.data?.available || internet.read.isError) ? (
+          <View style={{ gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text size={14} lh={1.5}>
+                  {words.internetUpdates}
+                </Text>
+                <Text size={13} lh={1.4} color={theme.colors.mut}>
+                  {words.internetNote}
+                </Text>
+              </View>
+              <Switch
+                value={on}
+                onValueChange={(next) => internet.set.mutate({ on: next })}
+                disabled={
+                  !internet.read.data?.available || internet.set.isPending || internet.read.isFetching
+                }
+                testID="homebox-internet-updates"
+                accessibilityLabel={words.internetUpdates}
+                accessibilityRole="switch"
+                {...switchColors(theme, on)}
+                style={{ minHeight: 44 }}
+              />
+            </View>
+            <ErrorLine text={internet.set.isError || internet.read.isError ? words.channelFailed : null} />
+          </View>
         ) : null}
       </View>
     </Card>

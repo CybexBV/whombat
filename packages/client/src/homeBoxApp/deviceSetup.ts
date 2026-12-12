@@ -3,6 +3,7 @@
  * them, the Matter code as a person types or scans it, Matter's live steps and refusals in plain words, Zigbee's
  * countdown and Hue's pairing. Pure, so the web and the phone say and check the same things.
  */
+import { formatLocaleList } from '@whombat/core/i18n';
 import {
   type DeviceKind,
   HOME_DEVICE_SETUP_MINOR,
@@ -184,7 +185,7 @@ export function voiceSummary(
   // British lists (“lights, blinds and plugs”), as the rest of the English copy.
   const listLocale = !locale || locale.startsWith('en') ? 'en-GB' : locale;
   const kinds = state.exposedKinds.map((k: DeviceKind) => w.kinds[k] ?? k);
-  const list = new Intl.ListFormat(listLocale, { style: 'long', type: 'conjunction' }).format(kinds);
+  const list = formatLocaleList(kinds, listLocale);
   return {
     assistants: state.controllers === 0 ? w.noAssistants : w.assistants(state.controllers),
     devices: w.sharedDevices(state.exposedDevices),

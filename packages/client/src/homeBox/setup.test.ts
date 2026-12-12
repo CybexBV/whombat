@@ -417,6 +417,7 @@ describe('the made-up Home box speaks 1.1, as the contract says', () => {
     expect((await api.call('backup.restore', { name: newest, recoveryCode: RECOVERY_CODE })).restored).toBe(
       true,
     );
+    expect(await api.call('pause', {})).toMatchObject({ paused: true, by: 'Whombat Home' });
     const preview = await api.call('import.preview', { from: { kind: 'github', repo: 'mara/ha-config' } });
     expect(await api.call('import.commit', { preview: preview.preview })).toEqual({ added: 145, rooms: 15 });
     await expect(api.call('import.commit', { preview: preview.preview })).rejects.toMatchObject({

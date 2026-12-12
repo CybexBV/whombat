@@ -159,6 +159,17 @@ export function useHomeInviteChanges(api: HomeAppApi | null) {
   };
 }
 
+/** Follow the Settings switch in the same Home's cache without asking an older box for a new call. */
+export function useHomeDirectUpdatesOn(api: HomeAppApi) {
+  return useHomeRead(api, 'updates.internet', {}, false).data?.on === true;
+}
+
+export function useHomeInternetUpdates(api: HomeAppApi | null, enabled: boolean) {
+  const read = useHomeRead(api, 'updates.internet', {}, enabled);
+  const set = useHomeChange(enabled ? api : null, 'updates.internet.set', ['updates.internet']);
+  return { read, set };
+}
+
 /** Turning the Home box's own Link on or off (the owner's). */
 export function useHomeOwnLinkSet(api: HomeAppApi | null) {
   return useHomeChange(api, 'ownLink.set', ['ownLink']);
@@ -182,10 +193,12 @@ export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
     },
   });
 }
+export * from './backupRecoveryReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';
 export * from './energyReact';
 export * from './healthReact';
+export * from './homeQuestionReact';
 export * from './migrateReact';
 export * from './modesReact';
 export * from './notifyReact';

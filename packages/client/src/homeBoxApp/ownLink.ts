@@ -65,13 +65,12 @@ export function homeOwnLinkView(
 export interface OwnLinkAccountLines {
   /** The code that adds the Home box to the owner's Whombat account, while its Link waits for that; null otherwise. */
   pending: { code: string; until: string } | null;
-  /** “Turn on its own Link to get updates.”: its Link is off and none of the person's Whombats carries it. */
+  /** Mention updates when Link is off and none of the person's Whombats carries it. */
   getUpdates: string | null;
 }
 
 /**
- * The own Link's lines about the account: the code shows while the Home box waits for it (Home API 2.3), and a Home box
- * no Whombat of the person's carries gets its updates only through its own Link, so the row says so while it's off.
+ * The own Link's lines about the account: the code shows while the Home box waits for it (Home API 2.3).
  * `carried`: one of the person's Whombats links it.
  */
 export function ownLinkAccountLines(

@@ -38,6 +38,7 @@ vi.mock('react-native', async (original) => ({
 vi.mock('../../modules/whombat-live', () => ({
   WhombatLive: {
     onPush: () => () => {},
+    setPushHomes: () => {},
   },
 }));
 

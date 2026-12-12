@@ -11,10 +11,9 @@
  * from the Connections list (“1 item needs a newer version of the app.”); `ensureServersConnection` sets them right.
  */
 import { newId, type SignInKind } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
 import { lockBurrow } from '../audit/events';
+import { connectionByCatalog, insertBuiltinConnection, updateBuiltinConnection } from '../connections/store';
 import { syncTools } from '../connections/sync';
-import { catalogConnections } from '../db/schema/index';
 import type { Services } from '../services';
 import { hostsFor } from './service';
 
@@ -28,20 +27,16 @@ export async function ensureServersConnection(services: Services): Promise<strin
   const hosts = hostsFor(services);
   const burrowId = await hosts.homeBurrowId();
   if (!burrowId) return null;
-  const [existing] = await services.db
-    .select()
-    .from(catalogConnections)
-    .where(
-      and(eq(catalogConnections.burrowId, burrowId), eq(catalogConnections.catalogId, SERVERS_CATALOG_ID)),
-    );
+  const existing = await connectionByCatalog(services.db, burrowId, SERVERS_CATALOG_ID);
   const status = hosts.present ? ('active' as const) : ('error' as const);
   if (existing) {
     if (existing.status !== status || existing.signIn !== SERVERS_SIGN_IN)
       await services.pipeline.transactAccount((tx) =>
-        tx
-          .update(catalogConnections)
-          .set({ status, signIn: SERVERS_SIGN_IN, updatedAt: services.clock() })
-          .where(eq(catalogConnections.id, existing.id)),
+        updateBuiltinConnection(tx, existing.id, {
+          status,
+          signIn: SERVERS_SIGN_IN,
+          updatedAt: services.clock(),
+        }),
       );
     if (status === 'active' && existing.toolsSyncedAt === null)
       await syncTools(services, existing.id).catch(() => {});
@@ -56,40 +51,18 @@ export async function ensureServersConnection(services: Services): Promise<strin
     // Share the normal burrow write lock so provisioning and handle allocation
     // also serialize with a person adding a different shared connection.
     await lockBurrow(tx, burrowId);
-    const [again] = await tx
-      .select({ id: catalogConnections.id })
-      .from(catalogConnections)
-      .where(
-        and(eq(catalogConnections.burrowId, burrowId), eq(catalogConnections.catalogId, SERVERS_CATALOG_ID)),
-      );
-    if (again) return again.id;
-    const taken = new Set(
-      (
-        await tx
-          .select({ handle: catalogConnections.handle })
-          .from(catalogConnections)
-          .where(eq(catalogConnections.burrowId, burrowId))
-      ).map((r) => r.handle),
-    );
-    let handle = 'servers';
-    for (let n = 2; taken.has(handle); n++) handle = `servers-${n}`;
-    await tx.insert(catalogConnections).values({
+    return insertBuiltinConnection(tx, {
       id,
-      catalogId: SERVERS_CATALOG_ID,
       burrowId,
-      connectedById: null,
+      catalogId: SERVERS_CATALOG_ID,
       label: SERVERS_LABEL,
-      handle,
-      transport: 'builtin',
+      handleBase: 'servers',
       signIn: SERVERS_SIGN_IN,
       baseUrl: 'whombat-hosts:',
-      fields: {},
       status: 'active',
       access: 'manage',
-      createdAt: now,
-      updatedAt: now,
+      now,
     });
-    return id;
   });
   await syncTools(services, inserted).catch((err: unknown) =>
     services.log.warn(

@@ -26,7 +26,7 @@ import {
   AUTOMATION_PLAN_THINKING_MAX,
 } from '../domain/automation-plan.js';
 import { Canvas, CanvasCommentThread } from '../domain/canvas.js';
-import { PostableCard } from '../domain/cards.js';
+import { HomeProposal, PostableCard } from '../domain/cards.js';
 import { CareStepId } from '../domain/care-plan.js';
 import { DiffStat, FileChange, JsonObject } from '../domain/common.js';
 import { ConnectorProvider, type ConnectorService } from '../domain/connectors.js';
@@ -377,6 +377,8 @@ export const MCP_TOOLS = {
       conversationId: ConversationId,
       text: Text,
       card: PostableCard,
+      /** Only in a private Home thread. The server puts it on the reply after checking the scope. */
+      homeProposal: HomeProposal.optional(),
       threadRootId: MessageId.optional(),
       suggestions: Suggestions,
       asks: Asks,

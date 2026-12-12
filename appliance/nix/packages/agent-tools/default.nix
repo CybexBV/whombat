@@ -17,7 +17,7 @@
   buildEnv,
   makeWrapper,
   runCommand,
-  # agent-browser (nix/packages/hermes, the release Whombat pins beside its Hermes plugin).
+  # The same pinned browser CLI for both engines.
   agentBrowser,
   # The engine's socket (containers.nix): the docker CLI's default when DOCKER_HOST isn't set.
   containersSocket ? "/run/whombat-containers/podman.sock",

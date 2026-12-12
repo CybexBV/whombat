@@ -2,6 +2,15 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
+## Questions about Whombat Home
+
+A Home question starts a new private thread with the default assistant. The server verifies the
+destination and stamps the topic on the root. The turn uses this thread and the approved snapshot.
+The tool policy blocks calls except for a proposal via `post_card` on a control or schedule question.
+The server checks the root on every turn, including Try again and More detail.
+The proposal holds one value and, for a schedule, the time or solar event and chosen days. It carries
+no address or Home authority. [The app](apps.md) handles review and confirmation on the original device.
+
 ## The agent and whose turn it is
 
 The agent is made with the burrow at the claim (`domain/the-agent.ts`): Dusty by default, with a face, the default
@@ -146,7 +155,8 @@ Automations. Code finds it by kind
   ([steering.md](../decisions/steering.md)).
 - **Digger and Hermes Agent**: [Digger](digger.md) runs turns by default on every Digger-capable runner; Hermes Agent
   (a pinned `hermes acp` driven over ACP by `HermesProvider`) stays installed and dormant as an automatic fallback when
-  no Digger runner is connected or `WHOMBAT_DIGGER=0` is set. Hermes and Whombat's
+  no Digger runner is connected or `WHOMBAT_DIGGER=0` is set. The separate Digger-only build has its own
+  activation check and ChatGPT support. Settings accept either ready engine. In a standard build Hermes and Whombat's
   plugin ship in the runtime release, so a new Hermes is a runtime update that the box checks (ACP answers, the plugin
   and its providers load) and goes back from by itself; the appliance's latest-tested job checks for a new Hermes
   release daily, has an agent review it against Whombat's use of Hermes, installs and uses it in a test, and when it

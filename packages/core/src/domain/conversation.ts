@@ -97,6 +97,8 @@ export const ChatSummary = z.object({
   unread: Count,
   /** The person's default chat (the personal DM). */
   default: z.boolean(),
+  /** Present on the private Chat when this box understands questions shared from the Home app. */
+  homeAssistantId: PrincipalId.optional(),
   archivedAt: Timestamp.nullable().optional(),
   /**
    * Which room it is (0.93, CT-441; CHT-01, CHT-03): `chat`, `feedback`, or `task`. Absent means `task`, but a

@@ -94,7 +94,10 @@ export const postCard = defineCommand({
     const posted = await postMessage(ctx, {
       conversation,
       text: input.text,
-      card: input.card,
+      card:
+        input.card.kind === 'pill' && input.homeProposal
+          ? { ...input.card, homeProposal: input.homeProposal }
+          : input.card,
       threadRootId: input.threadRootId ?? null,
       suggestions: input.suggestions ?? [],
       more: input.more ?? null,

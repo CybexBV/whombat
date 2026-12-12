@@ -162,6 +162,7 @@ export const FakeWorldHome = z
     reachable: z.boolean(),
     /** Its own Link is on: it answers at `FAKE_WORLD_HOME_HOST`, and its invites name that address. */
     ownLink: z.boolean().optional(),
+    backupLate: z.boolean().optional(),
     people: z.array(FakeWorldPerson).max(HOME_PEOPLE_MAX),
     joins: z.array(FakeWorldJoin).max(HOME_JOINS_WAITING_MAX),
     invites: z.array(FakeWorldInvite).max(HOME_INVITES_MAX),
@@ -232,6 +233,7 @@ export function fakeWorldHomeScenario(
     networks: readonly string[];
     /** Where the move from Home Assistant starts; not started without it. */
     migration?: FakeMigrationScenario;
+    backupLate?: boolean;
   },
 ): FakeWorldHome | null {
   if (scenario === 'none') return null;
@@ -251,6 +253,7 @@ export function fakeWorldHomeScenario(
     joins: [],
     invites: [],
     since: at(3),
+    ...(input.backupLate && { backupLate: true }),
     ...(input.migration && input.migration !== 'not_started'
       ? { migration: { v: 1 as const, scenario: input.migration } }
       : {}),
@@ -506,7 +509,10 @@ export interface FakeWorldHomeControls {
    * Puts a scenario in place from the next load (`none` takes the Home box away); the journey reloads after it. With
    * `migration`, the move from Home Assistant starts there (`FAKE_MIGRATION_SCENARIOS`).
    */
-  scenario(name: FakeWorldHomeScenario, options?: { migration?: FakeMigrationScenario }): void;
+  scenario(
+    name: FakeWorldHomeScenario,
+    options?: { migration?: FakeMigrationScenario; backupLate?: boolean },
+  ): void;
   /** The Home box now, or null when there is none. */
   state(): FakeWorldHomeSummary | null;
   /** The six letters its screen shows now (new after each wrong try), or null when there is none. */

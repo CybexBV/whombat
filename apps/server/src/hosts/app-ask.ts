@@ -11,7 +11,6 @@ import {
   type HostGuest,
   type HostManageResult,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
 import {
   callArgsAad,
   callConnectionTool,
@@ -20,7 +19,7 @@ import {
   otherTargetsOf,
 } from '../connections/call';
 import { callTarget } from '../connections/call-target';
-import { catalogConnections, connectionTools } from '../db/schema/index';
+import { connectionByCatalog, toolRowByName } from '../connections/store';
 import { personalDmId } from '../domain/personal-dm';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
@@ -96,21 +95,10 @@ export async function askAppUpdate(
   const locale = await burrowLocale(services, input.burrowId);
   const agent = await loadAgentRow(db, input.burrowId);
   if (!agent) throw new ApiError('conflict', tServer(locale, 'hosts.apps.refuse.noAssistant'));
-  const [row] = await db
-    .select()
-    .from(catalogConnections)
-    .where(
-      and(
-        eq(catalogConnections.burrowId, input.burrowId),
-        eq(catalogConnections.catalogId, 'whombat_servers'),
-      ),
-    );
+  const row = await connectionByCatalog(db, input.burrowId, 'whombat_servers');
   if (row?.status !== 'active')
     throw new ApiError('unavailable', HOSTS_TEXT.down, { details: { code: 'hosts_unavailable' } });
-  const [toolRow] = await db
-    .select()
-    .from(connectionTools)
-    .where(and(eq(connectionTools.connectionId, row.id), eq(connectionTools.name, 'app_update')));
+  const toolRow = await toolRowByName(db, row.id, 'app_update');
   if (!toolRow) throw new ApiError('conflict', tServer(locale, 'hosts.apps.refuse.off'));
   const page = await hostsFor(services).call<unknown>({
     path: `${HOSTS_API}/servers/${seg(input.serverId)}/guests`,

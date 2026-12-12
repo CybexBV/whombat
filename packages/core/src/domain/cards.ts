@@ -21,6 +21,7 @@ import { ReportCard, StoredReportCard } from './feedback-card.js';
 import { FinanceQuestionCard } from './finance-question-card.js';
 import { FindMyWatchCard, StoredFindMyWatchCard } from './findmy-watch.js';
 import { GuideCard } from './guides.js';
+import { HomeProposal, HomeTopic } from './home-question.js';
 import { HomeBoxDraftCard } from './homebox-draft.js';
 import { LinkRef } from './links.js';
 import { LookPlanCard, StoredLookPlanCard } from './look-research.js';
@@ -29,6 +30,8 @@ import { Run } from './run.js';
 import { ScheduleCard, StoredScheduleCard } from './schedules.js';
 import { TaskCard } from './task-card.js';
 import { StoredThingWatchCard, ThingWatchCard } from './thing-watch.js';
+
+export * from './home-question.js';
 
 /** A citation under an agent answer: [n] source · detail. Each receipt deep-links. */
 export const Receipt = z.object({
@@ -120,7 +123,14 @@ export const CommitsCard = z.object({
 });
 
 /** Status pill: dot + mono text ("38 of 41 passed · 3 failing in invoice_format_test"). */
-export const PillCard = z.object({ kind: z.literal('pill'), text: z.string().min(1).max(200), tone: Tone });
+export const PillCard = z.object({
+  kind: z.literal('pill'),
+  text: z.string().min(1).max(200),
+  tone: Tone,
+  // Older apps show the plain pill. Only the server marks the root of a private Home thread.
+  homeQuestion: HomeTopic.optional(),
+  homeProposal: HomeProposal.optional(),
+});
 
 /** RECEIPTS block under an agent answer; `query` adds "Open in search". */
 export const AnswerCard = z.object({
@@ -348,7 +358,7 @@ export const PostableCard = z.discriminatedUnion('kind', [
   ResearchCard,
   ReviewCard,
   CommitsCard,
-  PillCard,
+  PillCard.omit({ homeQuestion: true, homeProposal: true }),
   AnswerCard,
   DigestCard,
 ]);

@@ -76,6 +76,7 @@ import { useThreadRuntimeTool } from '../chats/runtime/useChatRuntimeTool';
 import { useSettle } from '../chats/useSettle';
 import { useThreadMarks } from '../chats/useThreadMarks';
 import { outcomeText, refusalText } from '../conversations/refusal';
+import { HomeSuggestion } from '../homeBoxApp/HomeQuestion';
 import { CreatePlanModal, type CreatePlanSource } from '../plans';
 import { useComposerPrompts } from '../prompts/useComposerPrompts';
 import { usePrompts } from '../prompts/usePrompts';
@@ -750,6 +751,14 @@ function ThreadPaneBody({
   const resolvedPlaceholder =
     replyPlaceholder ?? (chatRoom ? CHAT_WORDS.replyTo(words.name) : t('messages.replyInThread'));
 
+  const homeThread =
+    chatRoom === 'chat' &&
+    !inChannel &&
+    ownRoom &&
+    data?.root.card?.kind === 'pill' &&
+    data.root.card.homeQuestion
+      ? data
+      : null;
   const composerNode = (
     <ThreadReplyComposer
       burrow={burrow}
@@ -934,8 +943,12 @@ function ThreadPaneBody({
             viewer={me}
             renderTyping={renderTyping}
             handoffs={
-              projectsHere.length || extraHandoffs.length || (jobAtEnd && jobHandoff && conversationId) ? (
+              homeThread ||
+              projectsHere.length ||
+              extraHandoffs.length ||
+              (jobAtEnd && jobHandoff && conversationId) ? (
                 <>
+                  {homeThread ? <HomeSuggestion key={homeThread.root.id} thread={homeThread} /> : null}
                   {projectsHere.map((p) => (
                     <ProjectCard key={p.id} work={p} />
                   ))}
@@ -956,7 +969,9 @@ function ThreadPaneBody({
                 </>
               ) : null
             }
-            handoffCount={projectsHere.length + extraHandoffs.length + (jobAtEnd ? 1 : 0)}
+            handoffCount={
+              (homeThread ? 1 : 0) + projectsHere.length + extraHandoffs.length + (jobAtEnd ? 1 : 0)
+            }
             earlier={
               pages.more ? (
                 <button

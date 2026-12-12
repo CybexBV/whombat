@@ -517,9 +517,10 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
       expect(registry.status?.().digger).toMatchObject({ ready: true, problem: null });
       expect(registry.hermesScripted?.()).toBe(false);
       expect(registry.engines?.()).toEqual(['digger']);
-      expect(registry.claims()).toEqual(['local']);
+      // ChatGPT runs on Digger alone: its sign-ins are Whombat's own steps.
+      expect(registry.claims()).toEqual(['codex', 'local']);
 
-      // Preflight refuses Hermes dispatches and non-gateway codex dispatches while Hermes is missing.
+      // Preflight refuses Hermes dispatches while Hermes is missing; ChatGPT goes to Digger.
       expect(
         preflight(
           testContext({
@@ -529,15 +530,14 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
           { registry },
         ),
       ).toEqual({ ok: false, error: 'No local provider on this runner' });
-      expect(
-        preflight(
-          testContext({
-            dispatch: { ...testContext().dispatch, engine: 'digger' },
-            agent: { ...testContext().agent, runtime: { provider: 'codex' } },
-          }),
-          { registry },
-        ),
-      ).toEqual({ ok: false, error: 'No codex provider on this runner (digger)' });
+      const chatgpt = preflight(
+        testContext({
+          dispatch: { ...testContext().dispatch, engine: 'digger' },
+          agent: { ...testContext().agent, runtime: { provider: 'codex' } },
+        }),
+        { registry },
+      );
+      expect(chatgpt.ok && chatgpt.provider.kind).toBe('codex');
 
       const tasks: SandboxTask[] = [];
       const baseSandbox = unwalledSandbox();
@@ -637,7 +637,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
       const podOutcome = outcomes.get('dsp_digger_local_pod');
       expect({ outcome: podOutcome?.outcome, error: podOutcome?.error }).toEqual({ outcome: 'done' });
       expect(isDiggerSessionId(podOutcome?.providerSessionId)).toBe(true);
-      expect(api.claims[0]).toMatchObject({ providers: ['local'], engines: ['digger'] });
+      expect(api.claims[0]).toMatchObject({ providers: ['codex', 'local'], engines: ['digger'] });
       expect(mcp.posts[0]?.text).toContain('Answered over real local HTTP in pod without Hermes.');
       expect(tasks).toHaveLength(1);
       expect(tasks[0]?.path).toEqual([]);

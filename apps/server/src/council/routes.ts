@@ -3,9 +3,8 @@
  * stops its threads and its checklist's tasks. The person's own press. And the person's council (CNL-50…CNL-54).
  */
 import { api } from '@whombat/core';
-import { and, desc, eq, inArray } from 'drizzle-orm';
-import { delegationColumns, delegations } from '../db/schema/index';
 import { stopDelegation } from '../delegate/commands';
+import { activeDelegationForCouncil } from '../delegate/reads';
 import { afterPersonsStop } from '../delegate/run';
 import { conflict, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
@@ -33,12 +32,7 @@ export const councilRoutes: RouteDef[] = [
       ctx.body.councilId,
     );
     // Its plan's tasks stop with it (CNL-60).
-    const [d] = await ctx.services.db
-      .select(delegationColumns)
-      .from(delegations)
-      .where(and(eq(delegations.councilId, council.id), inArray(delegations.stage, ['offer', 'working'])))
-      .orderBy(desc(delegations.createdAt))
-      .limit(1);
+    const d = await activeDelegationForCouncil(ctx.services.db, council.id);
     if (d) {
       const stopped = await commitAs(ctx, stopDelegation, { delegationId: d.id });
       await afterPersonsStop(ctx.services, stopped.delegation, stopped.working);

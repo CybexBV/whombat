@@ -14,9 +14,12 @@
  * Everything else (other threads, schedules, environments, projects, moving threads) is refused before anything is
  * signed, and isn't listed by `connection_tools`.
  */
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { automationRunSteps, automationRuns, t3Watches } from '../db/schema/index';
+import { automationRunSteps, automationRuns } from '../db/schema/index';
+import { isReportT3Thread, reportT3Threads, reportThreads } from '../t3code/reads';
+
+export { reportThreads };
 
 type Rule = 'any' | 'launch' | 'list_own' | 'own_or_child' | 'own_thread';
 
@@ -66,58 +69,14 @@ export interface ReportTurnPlace {
   threadRootId: string | null;
 }
 
-/**
- * The watches of the T3 Code threads that are this report's own: the ones its turns started from its Chat thread
- * (`report_conversation_id`, `report_thread_root_id`, written when a report's turn hands a thread work) and that were
- * last handed work from there. The mark stays when a person's turn hands the thread more work from this Chat thread:
- * a follow-up the person asked for here must not take the thread from the run that still has to read its review
- * (`t3code/follow.ts`). A hand-over from anywhere else ends it, and a thread a person's turn started in this Chat
- * thread never had it: those are the person's. A watch from before the mark counts while it is still as a report's
- * turn left it: handed over here, for nobody and with no wake. Never a council's or a checklist's thread.
- */
-export function reportThreads(place: Pick<ReportTurnPlace, 'agentId' | 'conversationId' | 'threadRootId'>) {
-  return and(
-    eq(t3Watches.agentId, place.agentId),
-    isNull(t3Watches.councilId),
-    isNull(t3Watches.delegationTaskId),
-    // Where it was last handed work, whatever a release without the mark wrote meanwhile.
-    eq(t3Watches.conversationId, place.conversationId),
-    place.threadRootId ? eq(t3Watches.threadRootId, place.threadRootId) : isNull(t3Watches.threadRootId),
-    or(
-      and(
-        eq(t3Watches.reportConversationId, place.conversationId),
-        place.threadRootId
-          ? eq(t3Watches.reportThreadRootId, place.threadRootId)
-          : isNull(t3Watches.reportThreadRootId),
-      ),
-      and(isNull(t3Watches.reportConversationId), isNull(t3Watches.personId), eq(t3Watches.wakes, false)),
-    ),
-  );
-}
-
 /** Whether a T3 Code thread is this report's own (`reportThreads`). */
 async function startedHere(db: Db | Tx, place: ReportTurnPlace, threadId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ threadId: t3Watches.threadId })
-    .from(t3Watches)
-    .where(
-      and(
-        eq(t3Watches.connectionId, place.connectionId),
-        eq(t3Watches.threadId, threadId),
-        reportThreads(place),
-      ),
-    )
-    .limit(1);
-  return !!row;
+  return isReportT3Thread(db, place, threadId);
 }
 
 /** This report's own T3 Code threads (`reportThreads`). */
 async function threadsStartedHere(db: Db | Tx, place: ReportTurnPlace): Promise<Set<string>> {
-  const rows = await db
-    .select({ threadId: t3Watches.threadId })
-    .from(t3Watches)
-    .where(and(eq(t3Watches.connectionId, place.connectionId), reportThreads(place)));
-  return new Set(rows.map((r) => r.threadId));
+  return reportT3Threads(db, place);
 }
 
 /** A T3 Code thread's parent, as T3 Code says it: null when it has none or isn't a review handed out (`subagent`). */

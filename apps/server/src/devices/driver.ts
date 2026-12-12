@@ -6,6 +6,8 @@
  * `call.ts`).
  */
 
+import { validateChoiceValue, validateNumberBounds } from '@whombat/core/devices/framework';
+import { planModbusReadSpans } from '@whombat/core/devices/modbus';
 import { connectionPolicy } from '../connections/destination';
 import { OutboundError, outboundRequest } from '../lib/outbound';
 import type { Services } from '../services';
@@ -204,31 +206,25 @@ interface Span {
 
 /** Readings of one table close together, read in one request (gaps up to 8 registers bridged). */
 export function modbusSpans(readings: readonly DeviceReading[]): Span[] {
-  const sorted = readings
-    .filter((r) => r.modbus)
-    .sort((a, b) => {
-      const x = a.modbus as ModbusAddress;
-      const y = b.modbus as ModbusAddress;
-      return x.table.localeCompare(y.table) || x.address - y.address;
-    });
-  const spans: Span[] = [];
-  for (const r of sorted) {
-    const m = r.modbus as ModbusAddress;
-    const bits = m.table === 'coil' || m.table === 'discrete';
-    const size = bits ? 1 : registersFor(m.type);
-    const last = spans[spans.length - 1];
-    const end = m.address + size;
-    if (
-      last &&
-      last.table === m.table &&
-      m.address <= last.start + last.count + BATCH_GAP &&
-      end - last.start <= (bits ? MODBUS_LIMITS.readBits : BATCH_WORDS)
-    ) {
-      last.count = Math.max(last.count, end - last.start);
-      last.readings.push(r);
-    } else spans.push({ table: m.table, start: m.address, count: size, readings: [r] });
-  }
-  return spans;
+  const entries = readings
+    .filter((r): r is DeviceReading & { modbus: ModbusAddress } => r.modbus !== undefined)
+    .map((reading) => ({
+      table: reading.modbus.table,
+      address: reading.modbus.address,
+      type: reading.modbus.type,
+      reading,
+    }));
+  return planModbusReadSpans(entries, {
+    maxGap: BATCH_GAP,
+    maxRegisters: BATCH_WORDS,
+    maxBits: MODBUS_LIMITS.readBits,
+    groupByUnit: false,
+  }).map((span) => ({
+    table: span.table,
+    start: span.start,
+    count: span.count,
+    readings: span.items.map((entry) => entry.reading),
+  }));
 }
 
 /** A reading's value from a span's values, and the raw words it came from (“210”, “16281 39322”, “1”). */
@@ -443,17 +439,21 @@ export function actionValueProblem(action: DeviceAction, value: unknown): string
   if (action.valueType === 'boolean')
     return typeof value === 'boolean' ? null : `${action.label} is on or off.`;
   if (action.valueType === 'choice') {
-    const ok = action.choices?.some((c) => c.value === value);
-    return ok ? null : `${action.label} is one of: ${(action.choices ?? []).map((c) => c.label).join(', ')}.`;
+    const check = validateChoiceValue(value, action.choices ?? []);
+    return check.ok
+      ? null
+      : `${action.label} is one of: ${(action.choices ?? []).map((c) => c.label).join(', ')}.`;
   }
-  if (typeof value !== 'number' || !Number.isFinite(value)) return `${action.label} is a number.`;
-  if ((action.min !== undefined && value < action.min) || (action.max !== undefined && value > action.max))
+  const check = validateNumberBounds(value, {
+    ...(action.min !== undefined ? { min: action.min } : {}),
+    ...(action.max !== undefined ? { max: action.max } : {}),
+    ...(action.step !== undefined ? { step: action.step } : {}),
+  });
+  if (check.ok) return null;
+  if (check.reason === 'not_number') return `${action.label} is a number.`;
+  if (check.reason === 'below_min' || check.reason === 'above_max')
     return `${action.label} goes from ${action.min ?? '…'} to ${action.max ?? '…'} on this device.`;
-  if (action.step !== undefined && action.step > 0) {
-    const steps = (value - (action.min ?? 0)) / action.step;
-    if (Math.abs(steps - Math.round(steps)) > 1e-6) return `${action.label} goes in steps of ${action.step}.`;
-  }
-  return null;
+  return `${action.label} goes in steps of ${action.step}.`;
 }
 
 async function writeModbus(client: ModbusTcpClient, m: ModbusAddress, value: number | boolean | string) {

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CLAUDE_KEY_FILE, credentialHomePath, readCredentialMeta } from './credential-home';
 import { type DeviceDone, LocalSignInExecutor } from './signin-executor';
+import { fakeOpenAI } from './testing/fake-openai';
 
 const FAKE_CHATGPT = fileURLToPath(new URL('./testing/fake-chatgpt-steps.mjs', import.meta.url));
 
@@ -90,6 +91,41 @@ describe('ChatGPT sign-in through Hermes (HN-03)', () => {
       await executor.submitSecret({ ...secret, authMode: 'api_key', secret: 'sk-test-owner-key-0001' }),
     ).toMatchObject({ ok: true, verified: 'valid' });
     expect(readdirSync(home).sort()).toEqual([CLAUDE_KEY_FILE, 'whombat-credential.json']);
+    await executor.close();
+  });
+});
+
+describe('ChatGPT sign-in without Hermes (Digger alone)', () => {
+  it('signs in, reads usage and signs out with Whombat’s own steps, into the same profile', async () => {
+    const base = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'wb-chatgpt-own-signin-'));
+    const openai = fakeOpenAI();
+    let resolveDone!: (d: DeviceDone) => void;
+    const done = new Promise<DeviceDone>((r) => {
+      resolveDone = r;
+    });
+    const hermes = join(base, 'hermes');
+    const executor = new LocalSignInExecutor({
+      root: join(base, 'credentials'),
+      // No Hermes here: nothing at its path, no Python beside it.
+      hermes: { root: hermes, bin: join(base, 'no-hermes', 'hermes') },
+      chatgptOwn: openai.own,
+      onDeviceDone: (d) => resolveDone(d),
+    });
+    expect(await executor.startDevice(target)).toMatchObject({
+      ok: true,
+      device: { verificationUri: 'https://auth.openai.com/codex/device', userCode: 'WB-1234' },
+    });
+    expect(await done).toEqual({ loginId: 'lgn_1', ok: true, login: null });
+    expect(existsSync(join(hermes, 'auth.json'))).toBe(true);
+    expect((await readCredentialMeta(credentialHomePath(join(base, 'credentials'), 'codex')))?.authMode).toBe(
+      'chatgpt',
+    );
+    expect(await executor.usageProbe('codex')).toMatchObject({
+      ok: true,
+      usage: { plan: 'plus', error: null },
+    });
+    expect(await executor.logout('codex')).toEqual({ removed: true, authMode: 'chatgpt' });
+    expect(existsSync(join(hermes, 'auth.json'))).toBe(false);
     await executor.close();
   });
 });

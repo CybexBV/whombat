@@ -926,6 +926,14 @@ export function homeSourceView(
         sendsWord: w.sends,
         note: w.knxNote,
       };
+    case 'connector':
+      return {
+        via: 'connector',
+        subtitle: source.address ?? source.key,
+        groups: [],
+        sendsWord: w.sends,
+        note: switching ? w.knxNoteSwitching : w.knxNote,
+      };
   }
 }
 

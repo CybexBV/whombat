@@ -8,6 +8,7 @@
 import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import type { DeviceRow, Reading, RoomCard, SetBy } from '@whombat/home-api';
 import {
+  HOME_MAINTENANCE_MINOR,
   HOME_RULES_MINOR,
   HOME_UPDATE_CHANNEL_MINOR,
   type HomeApiVersion,
@@ -50,6 +51,11 @@ export function homeUpdateChannelSpoken(
   api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
 ): boolean {
   return !!api && api.major === 2 && api.minor >= HOME_UPDATE_CHANNEL_MINOR;
+}
+
+/** Owner maintenance calls are available only on a direct session that negotiated Home API 2.10. */
+export function homeMaintenanceSpoken(api: HomeApiVersion | null | undefined): boolean {
+  return !!api && api.major === 2 && api.minor >= HOME_MAINTENANCE_MINOR;
 }
 
 /** Whether this role switches, deletes and switches over automations (and drafts them with an assistant). */

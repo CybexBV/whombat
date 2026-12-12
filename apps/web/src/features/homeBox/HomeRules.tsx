@@ -78,6 +78,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
 import { SceneEditorDialog } from './HomeRuleEditor';
 import x from './HomeRules.module.css';
@@ -416,6 +417,7 @@ export function AutomationsTab({ w }: { w: Words }) {
         />
         {r.may ? (
           <span className={x.toolsEnd}>
+            <HomeAsk start={{ kind: 'rule' }} />
             <Link
               to={homeRuleEditPath(r.base, null) as never}
               className={cx(styles.btn, x.pri)}

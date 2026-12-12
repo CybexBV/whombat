@@ -3,8 +3,7 @@
  * box connects to Whombat's relay itself and gets its own address, where the person's apps and their Whombats elsewhere
  * reach it. The phone keeps what the Home box says of it, so it opens the next session straight there when it isn't
  * home and no Whombat carries one. While the Link waits to be added to the owner's Whombat account, the code for that
- * shows here, with “Add to my account” where the phone may sign up for Link (elsewhere, where to enter it); a Home box no
- * Whombat carries gets its updates only through its own Link, so the part says so while it's off. Right after a claim
+ * shows here, with “Add to my account” where the phone may sign up for Link (elsewhere, where to enter it). Right after a claim
  * the owner is offered the same Link once, with the same code after it (`OwnLinkOffer`).
  */
 import {
@@ -15,7 +14,11 @@ import {
   type OwnLinkRead,
   ownHomeBoxWithLink,
 } from '@whombat/client/home-box-app';
-import { useHomeOwnLink, useHomeOwnLinkSet } from '@whombat/client/home-box-app/react';
+import {
+  useHomeDirectUpdatesOn,
+  useHomeOwnLink,
+  useHomeOwnLinkSet,
+} from '@whombat/client/home-box-app/react';
 import {
   type LinkAccount,
   type LinkLookup,
@@ -51,6 +54,7 @@ export function OwnLinkPart({
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const read = useHomeOwnLink(here.app, here.state.phase === 'open');
+  const directUpdates = useHomeDirectUpdatesOn(here.app);
   const set = useHomeOwnLinkSet(here.app);
   const [problem, setProblem] = useState<string | null>(null);
   const view = homeOwnLinkView(read.data, rawLocale, { offerLink });
@@ -111,7 +115,7 @@ export function OwnLinkPart({
           style={{ minHeight: 44 }}
         />
       </View>
-      {more.getUpdates ? (
+      {more.getUpdates && !directUpdates ? (
         <Text size={13} lh={1.4} color={theme.colors.ink2} testID="homebox-own-link-updates">
           {more.getUpdates}
         </Text>

@@ -38,6 +38,7 @@ decision gets a row in the section it belongs to.
 | MBX-40…MBX-69 | Manage your boxes lists Your Whombats and Your homes with each box's health; your passkey lives on the account page; the apps open on the box used last. (`multi-box.md`) |
 | MBX-80…MBX-103 | All Whombats' Inbox shows a home's problems, read only while it shows; the phone's All Whombats has Search. (`multi-box.md`) |
 | MBX-120…MBX-129 | Link's words say boxes; the old Whombat-to-home link is gone from the apps; a renamed home keeps its place. (`multi-box.md`) |
+| MBX-140…MBX-144 | Owners see Home backup and update health in Manage and a late backup in the Inbox. All three apps identify Home notifications. (`multi-box.md`) |
 | ENV-11, ENV-12, ENV-14…ENV-16, ENV-22 | The installer and Settings → Reach ask Easy (Link) or Expert (Tailscale); app.whombat.com opens each Whombat. (`one-environment.md`) |
 | ENV-17…ENV-19 | Every control or relay deploy dumps the database first; `candidate` ships to Beta, `promote` to Production. (`one-environment.md`) |
 
@@ -71,6 +72,7 @@ decision gets a row in the section it belongs to.
 | DGR-67, DGR-68 | Digger is its one name: people, the assistant and the code all call it Digger. (`digger.md`) |
 | DGR-69, DGR-70 | A release ships Digger Whombat's own skills beside its bundle; the review's budget counts only uncached input, as Hermes's. (`digger.md`) |
 | DGR-71…DGR-73 | Digger is the default engine for everyone (up to 4 concurrent turns per pod, no Beta toggle); Hermes stays dormant as automatic fallback. (`digger.md`) |
+| DGR-74…DGR-78 | Digger can activate, run ChatGPT, check skill edits and hide pending Hermes deletes on its own. The standard release keeps Hermes for fallback. (`digger.md`) |
 | EA-13 | A rate limit ends a turn as a passing failure that is tried again, never as a used-up plan, for Hermes and Digger alike. (`essentials-agents.md`) |
 | EA-14 | The agent takes back its own waiting asks with `withdraw_approval`; each card then reads “taken back”, with no notice and no wake. (`essentials-agents.md`) |
 | EA-15 | Yeses to the agent's plain asks given while its turn still waits join that turn, so approving a row of cards wakes it once. (`essentials-agents.md`) |
@@ -330,7 +332,7 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 |---|---|
-| HOM-01 | Whombat Home runs on a Home box of its own, from its own ISO on Whombat's appliance base. (`home.md`) |
+| HOM-01, HOM-242 | Whombat Home installs from its own ISO on a machine of its own or in a separate guest beside Whombat. Its disk, identity, updates and permissions stay its own. (`home.md`) |
 | HOM-06…HOM-08, HOM-16 | The apps reach Home through one session request (`homeBox.call`) and one realtime event (`homeBox.message`), versioned on their own as `@whombat/home-api`. (`home.md`) |
 | HOM-11 | Calls change Home's records or devices; from 2.1 the Home box switches Home Assistant automations and energy manager switches by name, only for rules, audited. (`home.md`) |
 | HOM-13 | Home's backups and updates pass through a linked Whombat unread, as jobs the owner allows. (`home.md`) |
@@ -376,7 +378,6 @@ decision gets a row in the section it belongs to.
 | HOM-108 | Dusty reads and drafts Home rules and scenes via `homebox_read`, `homebox_draft_rule` and `homebox_draft_scene`; a `homebox_draft` card saves only on the person's yes. (`home.md`) |
 | HOM-112 | The Home box answers the letters on its app port too, `ws://<address>:4792/letters`, so a phone claims it without a Whombat. (`home.md`) |
 | HOM-113 | The own Link's account code reaches the owner in `ownLink.pending` and on the Home box's screen. (`home.md`) |
-| HOM-114 | A Home box takes updates and the time itself only while its own Link is on, before any Whombat. (`home.md`) |
 | HOM-115 | The Home box orders and renews its own address's certificate by ACME TLS-ALPN-01, and names the address only once it serves it. (`home.md`) |
 | HOM-116 | The phone claims a Home box straight on Wi-Fi (“This phone”, its first choice), naming no Whombat, then offers its own Link. (`home.md`) |
 | HOM-117 | The phone opens a Home box on Home-only pages with or without a Whombat; “Add a Whombat Home” first, and “Turn on its own Link to get updates.” (`home.md`) |
@@ -424,6 +425,11 @@ decision gets a row in the section it belongs to.
 | HOM-162…HOM-166 | A Home box runs Whombat's own remote help service as a prod image, reached only through its own Link; box-manager serves its tickets and the owner's passkey confirms. (`home.md`) |
 | HOM-201…HOM-224 | How a Home box's core and drivers keep and restore 2.8's devices, health, pushes, modes, favourites, energy, voice, colour and Zigbee, Matter and Hue state. (`home.md`) |
 | HOM-225…HOM-233 | A Home box learns devices itself: one connector contract, descriptions first, sandboxed AI-written Python second, the owner's own AI, Ask me, an opt-in catalog. (`home.md`) |
+| HOM-234…HOM-237 | Home pauses after a restore, checks fallback compatibility and shares push delivery and Victron readings with Whombat. (`home.md`) |
+| HOM-238 | Owners may allow signed Home downloads without Link. Direct time sync needs Link. (`home.md`) |
+| HOM-239 | A Home owner can list backups and check a recovery code in the app’s encrypted session. (`home.md`) |
+| HOM-240 | Owners can save a Home recovery kit encrypted with their passkey and restore with the kit and passkey or the original code. (`home.md`) |
+| HOM-241 | A Home owner or admin can share a preview in private Chat. The app checks and confirms one suggested change with Home. New rules start off. (`home.md`) |
 
 ## Conversations and behaviour
 
@@ -698,6 +704,7 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 | --- | --- |
 | PLT-01…PLT-05 | Independent boxes share platform code and device facts, server modules own their table operations, and the apps share offline rules. (`shared-platform.md`) |
+| PLT-06 | The optional combined installer gives each product a separate virtual machine, disk and network identity on one wired host. (`shared-platform.md`) |
 | RRB-01 | **A message, its selected model and its runnable jobs commit together**, including More detail and replies resuming a waiting run. (`refactor-runtime-boundaries.md`) |
 | RRB-02…RRB-03, CS-06 | GitHub merges save their intent, call outside the database lock and are never resent. (`refactor-runtime-boundaries.md`) |
 | RRB-04…RRB-06 | Recovery is shared in the client, catalog data is per service, handlers don't depend on HTTP. (`refactor-runtime-boundaries.md`) |

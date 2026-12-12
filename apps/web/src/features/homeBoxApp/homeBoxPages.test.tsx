@@ -7,16 +7,18 @@ import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { homeBoxChannelChoice } from '@whombat/client/home-box';
+import { homeBoxChannelChoice, homeSetupWords } from '@whombat/client/home-box';
+import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
 import type { HomeConnection } from '@whombat/client/home-box-app';
-import { homeBoxAppWords, readHomeInviteLink } from '@whombat/client/home-box-app';
+import { homeBoxAppWords, homeRecoveryWords, readHomeInviteLink } from '@whombat/client/home-box-app';
 import { FAKE_HOME_KEYS, FAKE_HOME_OWN_HOST } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { remoteHelpText, remoteHelpWords } from '@whombat/client/managed';
 import { type ReactNode, useMemo } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
+import * as download from '../../lib/saveBlob';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
 import { HomeBoxSettingsPage } from './HomeBoxSettingsPage';
 import { HomePeoplePage } from './HomePeoplePage';
@@ -213,6 +215,114 @@ describe('Control on a shared Home box', () => {
     // Once the Home box has said the role, a member's settings are drawn: no Control row among them.
     await waitFor(() => expect(document.querySelector('[data-home-box-row="you"]')).toBeTruthy());
     expect(controlRow()).toBeNull();
+  });
+});
+
+describe('Backups on the open Home box', () => {
+  const w = homeRecoveryWords('en');
+  const b = homeSetupWords('en').backups;
+  const button = (name: string) => screen.findByRole('button', { name });
+  const settings = () => {
+    const calls = vi.fn();
+    const seen = (connection: HomeConnection): HomeConnection => ({
+      ...connection,
+      session() {
+        const session = connection.session();
+        if (!session) return null;
+        return {
+          ...session,
+          call(name, input) {
+            if (name.startsWith('backup')) calls(name, input);
+            return session.call(name, input);
+          },
+        };
+      },
+    });
+    renderIn(
+      services('owner'),
+      <InHomeBox seen={seen}>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    return calls;
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('exports only the encrypted file and asks before restoring the selected archive with it', async () => {
+    const user = userEvent.setup();
+    const saved = vi.spyOn(download, 'saveBlob').mockImplementation(() => {});
+    const get = vi.fn(async ({ publicKey }: CredentialRequestOptions) => ({
+      rawId: publicKey?.allowCredentials?.[0]?.id,
+      getClientExtensionResults: () => ({ prf: { results: { first: new Uint8Array(32).fill(7).buffer } } }),
+    }));
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+    vi.stubGlobal('navigator', Object.create(navigator, { credentials: { value: { get } } }));
+    const calls = settings();
+    await user.click(await button(w.save));
+    const field = screen.getByLabelText(b.recoveryCode) as HTMLInputElement;
+    expect(field.type).toBe('password');
+    await user.type(field, FAKE_RECOVERY_CODE.toLowerCase());
+    await user.click(await button(w.check));
+    await user.click(await button(w.lock));
+    await user.click(await button(w.export));
+    expect(calls.mock.calls).toEqual([['backup.recovery.check', { recoveryCode: FAKE_RECOVERY_CODE }]]);
+    const [blob, name] = saved.mock.calls[0] ?? [];
+    if (!blob || !name) throw new Error('missing encrypted file');
+    const text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsText(blob);
+    });
+    expect(name).toMatch(/\.json$/);
+    expect(text).not.toContain(FAKE_RECOVERY_CODE);
+    expect(JSON.stringify(localStorage)).not.toContain(FAKE_RECOVERY_CODE);
+    await user.click(await button(b.restore));
+    const list = within(await screen.findByRole('dialog'));
+    await user.click(list.getAllByRole('button')[0] as HTMLElement);
+    const file = Object.assign(new File([text], name, { type: 'application/json' }), {
+      text: async () => text,
+    });
+    await user.upload(screen.getByLabelText(w.pick), file);
+    await user.click(await button(w.unlock));
+    const confirm = await button(b.restoreSubmit);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get.mock.calls[1]?.[0].publicKey).toMatchObject({
+      userVerification: 'required',
+      rpId: 'app.whombat.com',
+    });
+    expect(calls.mock.calls[1]).toEqual(['backup.list', {}]);
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await user.click(confirm);
+    expect(calls.mock.calls[2]).toEqual([
+      'backup.restore',
+      { name: expect.stringMatching(/^home-/), recoveryCode: FAKE_RECOVERY_CODE },
+    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('restores by code without WebAuthn, and a cancelled review sends no code', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('PublicKeyCredential', undefined);
+    const calls = settings();
+    const review = async () => {
+      await user.click(await button(b.restore));
+      const list = within(await screen.findByRole('dialog'));
+      await user.click(list.getAllByRole('button')[0] as HTMLElement);
+      expect(screen.queryByRole('button', { name: w.pick })).toBeNull();
+      await user.type(screen.getByLabelText(b.recoveryCode), FAKE_RECOVERY_CODE);
+      await user.click(await button(w.review));
+    };
+    await review();
+    await user.click(await button(b.cancel));
+    expect(calls.mock.calls).toEqual([['backup.list', {}]]);
+    await review();
+    await user.click(await button(b.restoreSubmit));
+    expect(calls.mock.calls.map(([call]) => call)).toEqual(['backup.list', 'backup.list', 'backup.restore']);
   });
 });
 

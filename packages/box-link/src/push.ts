@@ -6,9 +6,10 @@
  * What leaves the box is a generic kind, keyed hashes as the ref and the collapse key (never an id), the devices'
  * opaque handles and at most a short preview, which a person can turn off. This module turns what a box decided (the
  * people, their devices, whether each sees previews and takes urgent pushes) into those requests, and sends them the
- * way the box reaches control. Who gets a push, and whether Link may send at all, stay with each box.
+ * way the box reaches control. It also settles a phone's token registration the same way on both boxes. Who gets a
+ * push stays with each box; whether Link may send at all is `./link`'s rule, which each box applies.
  *
- * It imports only the push contract, so Home can copy it with the contracts' `device/push.ts` and `common.ts`.
+ * Home can compare registrations at boot without loading the delivery code or the control contract.
  */
 import {
   PUSH_MAX_HANDLES,
@@ -21,6 +22,13 @@ import {
   PushResult,
   pushRefFor,
 } from '@whombat/control-contracts/device';
+
+export {
+  type PushHandleSettlement,
+  type PushTokenLike,
+  samePushToken,
+  settlePushHandle,
+} from '@whombat/core/link';
 
 /** The title when there is nothing else to say: a preview whose own title is empty once cleaned. */
 export const GENERIC_PUSH_TITLE = 'Whombat';
@@ -210,6 +218,34 @@ export function pushRequests(
 function pushTtl(ttlS: number | undefined): number {
   if (ttlS === undefined || !Number.isFinite(ttlS)) return PUSH_TTL_S;
   return Math.max(0, Math.min(PUSH_TTL_MAX_S, Math.round(ttlS)));
+}
+
+/**
+ * A request as it may still go, just before it goes: a person, a phone or a choice can change while control handles an
+ * earlier batch, so the box asks again who it would push now (`recipients`, built the way it built the requests). Only
+ * handles still among them stay, and of those a request with a preview keeps only devices of people who still take
+ * previews, an urgent one only devices of people who still take urgent pushes; a device two people share needs both.
+ * Null when no device is left. It never adds a device the request didn't name.
+ */
+export function narrowPushRequest(
+  request: PushRequest,
+  recipients: readonly PushRecipient[],
+): PushRequest | null {
+  const allowed = new Set<string>();
+  const refused = new Set<string>();
+  for (const recipient of recipients) {
+    const refuses =
+      (request.preview !== undefined && recipient.previews === false) ||
+      (request.urgent === true && recipient.urgent === false);
+    for (const handle of recipient.handles) {
+      if (!handle) continue;
+      allowed.add(handle);
+      if (refuses) refused.add(handle);
+    }
+  }
+  const handles = request.handles.filter((handle) => allowed.has(handle) && !refused.has(handle));
+  if (handles.length === 0) return null;
+  return handles.length === request.handles.length ? request : { ...request, handles };
 }
 
 /* Sending ------------------------------------------------------------------------------------------------------- */

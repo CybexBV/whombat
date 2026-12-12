@@ -21,6 +21,8 @@ export {
   chatgptModels,
   chatgptRemove,
   chatgptSteps,
+  chatgptStepsOrOwn,
+  isOwnChatgptSteps,
   jwtExpiry,
   openaiApiKeyLogin,
 } from './login/chatgpt';

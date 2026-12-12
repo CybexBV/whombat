@@ -42,6 +42,7 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
+import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
@@ -51,7 +52,7 @@ export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
 export type FakeHomePerson = (typeof FAKE_HOME_PEOPLE)[number];
 
 /** Named health scenarios for fixture mode and box health tests. */
-export const FAKE_HOME_HEALTH_PRESETS = ['fine', 'attention', 'paused', 'legacy'] as const;
+export const FAKE_HOME_HEALTH_PRESETS = ['fine', 'attention', 'paused', 'legacy', 'backup'] as const;
 export type FakeHomeHealthPreset = (typeof FAKE_HOME_HEALTH_PRESETS)[number];
 
 export function isFakeHomeHealthPreset(value: unknown): value is FakeHomeHealthPreset {
@@ -63,7 +64,8 @@ export function isFakeHomeHealthPreset(value: unknown): value is FakeHomeHealthP
  * - `fine`: all devices fine, control on, no joins waiting;
  * - `attention`: 2 devices not responding and 1 person waiting to join;
  * - `paused`: all devices fine, control paused by the owner, no joins waiting;
- * - `legacy`: simulates Home API 2.7 (no `overview.health`), control on, no joins waiting.
+ * - `legacy`: simulates Home API 2.7 (no `overview.health`), control on, no joins waiting;
+ * - `backup`: all devices fine, but its `settings` say the nightly backup is late and the last update went back.
  */
 export type FakeHomeHealthOption =
   | FakeHomeHealthPreset
@@ -74,6 +76,10 @@ export type FakeHomeHealthOption =
       paused?: boolean | { since: string | null; by: string | null };
       /** Number of people waiting to join (0–4). */
       joinsWaiting?: number;
+      /** The newest nightly backup is from two and a half days ago. */
+      backupLate?: boolean;
+      /** The last update didn't start well and the home went back. */
+      updateWentBack?: boolean;
     };
 
 /** The letters the made-up Home box shows, for joining it in the demo. */
@@ -137,6 +143,8 @@ interface ResolvedHomeHealthOverride {
   paused?: boolean | { since: string | null; by: string | null };
   joinsWaiting?: number;
   legacyApi?: boolean;
+  backupLate?: boolean;
+  updateWentBack?: boolean;
 }
 
 function resolveHealthOption(option: FakeHomeHealthOption | undefined): ResolvedHomeHealthOverride | null {
@@ -147,6 +155,8 @@ function resolveHealthOption(option: FakeHomeHealthOption | undefined): Resolved
       ...(option.paused !== undefined && { paused: option.paused }),
       ...(option.joinsWaiting !== undefined && { joinsWaiting: option.joinsWaiting }),
       ...(option.devices === null && { legacyApi: true }),
+      ...(option.backupLate !== undefined && { backupLate: option.backupLate }),
+      ...(option.updateWentBack !== undefined && { updateWentBack: option.updateWentBack }),
     };
   }
   switch (option) {
@@ -158,6 +168,14 @@ function resolveHealthOption(option: FakeHomeHealthOption | undefined): Resolved
       return { devices: { notResponding: 0, batteryLow: 0 }, paused: true, joinsWaiting: 0 };
     case 'legacy':
       return { devices: null, paused: false, joinsWaiting: 0, legacyApi: true };
+    case 'backup':
+      return {
+        devices: { notResponding: 0, batteryLow: 0 },
+        paused: false,
+        joinsWaiting: 0,
+        backupLate: true,
+        updateWentBack: true,
+      };
   }
 }
 
@@ -211,6 +229,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   let ownLinkPending: { code: string; url: string; expiresAt: string } | null = null;
   const ownLinkNow = () => (ownLink.on && ownLinkPending ? { ...ownLink, pending: ownLinkPending } : ownLink);
   /** The owner's update channel (2.2, `updates.channel.set`): a Home box starts on Production. */
+  let internetUpdates = false;
   let channel: 'stable' | 'beta' = 'stable';
   const exampleConnection = CALL_EXAMPLES.homeAssistant.output.connection;
   let seq = 0;
@@ -306,8 +325,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       emit(message as unknown as HomeLiveMessage);
     else if (message.kind === 'changed') emit({ kind: 'changed', what: message.what });
   });
-  const changed = (...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify')[]) =>
-    emit({ kind: 'changed', what });
+  const changed = (
+    ...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify' | 'settings')[]
+  ) => emit({ kind: 'changed', what });
   // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
   const notify = createFakeHomeNotify({
     link: () => ownLink.on,
@@ -588,6 +608,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         changed('remote_help', 'notify');
         return ownLinkNow();
       }
+      case 'updates.internet':
+      case 'updates.internet.set':
+        ownerOnly();
+        if (call === 'updates.internet.set') {
+          internetUpdates = input.on === true;
+          changed('settings');
+        }
+        return { on: internetUpdates, available: true };
       case 'updates.channel.set': {
         ownerOnly();
         channel = input.channel === 'beta' ? 'beta' : 'stable';
@@ -596,6 +624,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!answer.ok || !answer.output) refuse(answer.error as HomeError);
         return { ...(answer.output as HomeCallOutput<'settings'>).updates, channel };
       }
+      case 'backup.list':
+        return fakeHomeBackups(home);
+      case 'backup.recovery.check':
+        return fakeRecoveryCheck(input);
       case 'me.passkey.begin':
       case 'me.passkey.add':
         return refuse({ code: 'unknown_call', call });
@@ -607,7 +639,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           appliance: HOME_BOX.key,
           host: ownLink.on ? ownLink.host : null,
           user: { name: you().name },
-          excludeCredentialIds: [],
+          excludeCredentialIds: youWays().some((way) => way.way === WAYS.maraPasskey)
+            ? [CALL_EXAMPLES['personalPasskey.record'].output.record.credentialId]
+            : [],
           timeoutMs: 120_000,
         };
       case 'personalPasskey.record':
@@ -747,9 +781,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         // The Home Assistant it reads is the one the move connected, or none yet.
         const connection = migration.snapshot().connection;
         return {
-          ...settings,
+          ...fakeMaintenance(
+            { ...settings, updates: { ...settings.updates, channel } },
+            now(),
+            healthOverride ?? undefined,
+          ),
           homeAssistant: connection ? { url: connection.url, reachable: true } : null,
-          updates: { ...settings.updates, channel },
         } as HomeCallOutput<N>;
       }
       return (deviceSetup ? deviceSetup.withVoice(call, answer.output) : answer.output) as HomeCallOutput<N>;

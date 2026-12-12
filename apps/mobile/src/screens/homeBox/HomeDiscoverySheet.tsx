@@ -46,7 +46,10 @@ import { AddDeviceCard, AddDeviceFlow, type AddFlow, HomeWizardHelp } from './Ho
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
 
-const MANUAL_MAKERS: readonly Maker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
+/** A built-in family added by its address; a connector's device comes through a connector instead. */
+type ManualMaker = Exclude<Maker, 'connector'>;
+
+const MANUAL_MAKERS: readonly ManualMaker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
 const ADD_BATCH_MAX = 32;
 
 export function HomeDiscoverySheet({
@@ -526,7 +529,7 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
   const theme = useTheme();
   const dw = homeDiscoveryWords(locale);
   const addManual = useHomeDiscoveryAddManual(here.app);
-  const [maker, setMaker] = useState<Maker>('menerga');
+  const [maker, setMaker] = useState<ManualMaker>('menerga');
   const [address, setAddress] = useState('');
   const [name, setName] = useState('');
   const [generation, setGeneration] = useState<ShellyGeneration>(2);

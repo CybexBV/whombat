@@ -14,6 +14,7 @@ import {
   homeBoxChannelChoice,
   homeBoxSettingsRows,
   homeBoxWords,
+  homeMaintenanceSpoken,
   homeRulesSpoken,
   homeUpdateChannelSpoken,
 } from '@whombat/client/home-box';
@@ -30,7 +31,12 @@ import {
   homeRoleView,
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
-import { useHomePlace, useHomeUpdatesChannelSet } from '@whombat/client/home-box-app/react';
+import {
+  useHomeDirectUpdatesOn,
+  useHomeInternetUpdates,
+  useHomePlace,
+  useHomeUpdatesChannelSet,
+} from '@whombat/client/home-box-app/react';
 import { accountPageWords } from '@whombat/client/managed';
 import { House } from 'lucide-react';
 import { useId, useMemo } from 'react';
@@ -48,6 +54,7 @@ import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
+import { HomeBackupsRow } from './HomeBackupsRow';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomePeoplePage.module.css';
@@ -140,9 +147,21 @@ function Settings({ here }: { here: HomeBoxHere }) {
                     <dd className={hb.rowText}>{rows.updates}</dd>
                   </div>
                 )}
+                {powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
+                  <InternetUpdatesRow here={here} />
+                ) : null}
                 {/* The recovery code and restoring a backup are the owner's. */}
-                {powers.decide ? (
-                  <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
+                {powers.decide && here.state.phase === 'open' ? (
+                  homeMaintenanceSpoken(here.state.api) ? (
+                    <HomeBackupsRow
+                      key={here.box}
+                      here={here}
+                      settings={settings.data}
+                      last={rows.backupLast}
+                    />
+                  ) : (
+                    <BackupsRow settings={settings.data} text={rows.backups} last={rows.backupLast} />
+                  )
                 ) : null}
               </>
             ) : null}
@@ -219,8 +238,7 @@ function HomeRemoteHelp({ here }: { here: HomeBoxHere }) {
 /**
  * The owner's switch for the Home box's own Link: on, the Home box connects to Whombat's relay itself and gets its own
  * address, where the person's apps and their Whombats elsewhere reach it. While the Link waits to be added to the
- * owner's Whombat account, its code shows under it with a way to the account's Link page, which adds it there; a Home
- * box no Whombat of theirs carries gets its updates only through its own Link, so the row says so while it's off.
+ * owner's Whombat account, its code shows under it with a way to the account's Link page, which adds it there.
  */
 function OwnLinkRows({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
@@ -228,6 +246,7 @@ function OwnLinkRows({ here }: { here: HomeBoxHere }) {
   const toast = useToast();
   const labelId = useId();
   const { hub, box } = here;
+  const directUpdates = useHomeDirectUpdatesOn(here.app);
   const { read, set, view, lines, on } = useOwnLinkSwitch({
     app: here.app,
     hub,
@@ -240,7 +259,7 @@ function OwnLinkRows({ here }: { here: HomeBoxHere }) {
         labelId={labelId}
         view={view}
         on={on}
-        getUpdates={lines.getUpdates}
+        getUpdates={directUpdates ? null : lines.getUpdates}
         disabled={!read.data || set.isPending}
         onChange={(next) =>
           set.mutate({ on: next }, { onError: () => toast.show(words.settings.ownLinkFailed) })
@@ -345,6 +364,34 @@ function UpdatesChannelRow({
           );
         }}
         options={choice.options}
+      />
+    </div>
+  );
+}
+
+function InternetUpdatesRow({ here }: { here: HomeBoxHere }) {
+  const label = useId();
+  const b = useLocaleWords(homeBoxWords).box;
+  const { read, set } = useHomeInternetUpdates(here.app, true);
+  if (!read.data?.available && !read.isError) return null;
+  return (
+    <div className={cx(hb.row, hb.switchRow)} data-home-box-row="internet-updates">
+      <dt id={label} className={hb.rowLabel}>
+        {b.internetUpdates}
+      </dt>
+      <dd className={hb.rowText} aria-live="polite">
+        {b.internetNote}
+        {set.isError || read.isError ? (
+          <small role="alert" className={hb.problem}>
+            {b.channelFailed}
+          </small>
+        ) : null}
+      </dd>
+      <Toggle
+        checked={read.data?.on ?? false}
+        disabled={!read.data?.available || set.isPending || read.isFetching}
+        aria-labelledby={label}
+        onCheckedChange={(on) => set.mutate({ on })}
       />
     </div>
   );

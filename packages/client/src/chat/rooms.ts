@@ -55,6 +55,7 @@ export interface ChatRoomRef {
   title: string;
   unread: number;
   lastAt: string | null;
+  homeAssistantId?: string;
 }
 
 export interface ChatRooms {
@@ -72,7 +73,18 @@ export function chatRoomsOf(chats: readonly ChatSummary[] | undefined, locale?: 
   const words = locale ? chatWords(locale) : CHAT_WORDS;
   const find = (room: ChatRoom): ChatRoomRef | null => {
     const s = chats?.find((c) => !c.archivedAt && chatSummaryRoom(c) === room);
-    return s ? { room, id: s.id, title: words[room], unread: s.unread, lastAt: s.lastAt ?? null } : null;
+    return s
+      ? {
+          room,
+          id: s.id,
+          title: words[room],
+          unread: s.unread,
+          lastAt: s.lastAt ?? null,
+          ...(room === 'chat' && s.default && s.homeAssistantId
+            ? { homeAssistantId: s.homeAssistantId }
+            : {}),
+        }
+      : null;
   };
   return { chat: find('chat'), feedback: find('feedback') };
 }

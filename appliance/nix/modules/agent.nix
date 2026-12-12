@@ -68,8 +68,8 @@ in
     };
     agentBrowser = mkOption {
       type = types.package;
-      default = config.whombat.hermes.package.passthru.agentBrowser;
-      defaultText = lib.literalExpression "config.whombat.hermes.package.passthru.agentBrowser";
+      default = pkgs.whombat-agent-browser;
+      defaultText = lib.literalExpression "pkgs.whombat-agent-browser";
       description = "agent-browser for the tools: the release Whombat pins beside its Hermes plugin.";
     };
     home = mkOption {

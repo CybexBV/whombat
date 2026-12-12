@@ -18,7 +18,9 @@
  * A push says whether it carries a preview (`preview: false` or `generic: true` means it doesn't); older pushes are
  * recognised by control's fixed text. The lines without a preview are in the person's language: the page registers the
  * worker as `/sw.js?lang=nl` and sends `{type: 'locale', lang}` when it changes, which the worker keeps in its own
- * cache (a worker has no `localStorage`).
+ * cache (a worker has no `localStorage`). The page also sends `{type: 'whombats', names, icons}`, each box's name and
+ * picture by the code its pushes carry (with more than one box), and `{type: 'homes', homes}`, which codes are the homes'
+ * this browser takes messages from, whose pushes without a preview read as a home's.
  */
 
 const GENERIC_TEXT = {
@@ -50,6 +52,37 @@ function linesFor(language) {
   return Object.hasOwn(GENERIC_BY_LANG, language) ? GENERIC_BY_LANG[language] : GENERIC_TEXT;
 }
 
+/**
+ * A home's lines when its push has no preview (its own backups, updates and box problems never carry one): a home is
+ * never “your Whombat”. The same words as `homePushText` in `@whombat/client/managed`, checked by `sw.test.ts`.
+ */
+const HOME_TEXT = {
+  title: 'Whombat Home',
+  run: 'An automation at home sent a message',
+  update: 'An update of your home needs a look',
+  backup: 'Your home’s backups need a look',
+  security: 'Your home needs a look',
+  generic: 'Something at home needs a look',
+};
+
+const HOME_TEXT_NL = {
+  title: 'Whombat Home',
+  run: 'Een automatisering thuis stuurde een bericht',
+  update: 'Een update van je huis vraagt aandacht',
+  backup: 'De back-ups van je huis vragen aandacht',
+  security: 'Je huis vraagt aandacht',
+  generic: 'Er vraagt iets thuis aandacht',
+};
+
+const HOME_BY_LANG = { en: HOME_TEXT, nl: HOME_TEXT_NL };
+
+function homeLinesFor(language) {
+  return Object.hasOwn(HOME_BY_LANG, language) ? HOME_BY_LANG[language] : HOME_TEXT;
+}
+
+/** A home's pushes carry the house (the page's `HOME_PUSH_ICON`). */
+const HOME_ICON = '/home-192.png';
+
 /** Control's text when the appliance sent no preview (control `GENERIC_ALERT`). */
 const CONTROL_GENERIC = { title: 'Whombat', body: 'Whombat needs you' };
 
@@ -58,6 +91,7 @@ const LOCALE_CACHE = 'whombat-sw-locale';
 const LOCALE_ENTRY = '/__whombat-locale';
 const WHOMBATS_ENTRY = '/__whombat-whombats';
 const ICONS_ENTRY = '/__whombat-whombat-icons';
+const HOMES_ENTRY = '/__whombat-homes';
 
 function cleanLanguage(value) {
   if (typeof value !== 'string') return null;
@@ -77,6 +111,7 @@ function scriptLanguage() {
 let knownLanguage = null;
 let knownWhombats = null;
 let knownIcons = null;
+let knownHomes = null;
 
 const MAX_WHOMBAT_LABELS = 64;
 const MAX_WHOMBAT_LABEL_LEN = 120;
@@ -145,6 +180,45 @@ async function rememberIcons(icons) {
     await cache.put(ICONS_ENTRY, new Response(JSON.stringify(knownIcons)));
   } catch {
     // Non-fatal: the app's own icon shows instead.
+  }
+}
+
+/**
+ * Which of the codes a push may carry are homes': the page sends them whenever the homes this browser takes messages
+ * from change, with one box too, so a home's push without a preview says a home's words. Codes only, no names.
+ */
+function cleanHomes(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const code of value) {
+    if (out.length >= MAX_WHOMBAT_LABELS) break;
+    if (typeof code === 'string' && FROM_CODE_RE.test(code) && !out.includes(code)) out.push(code);
+  }
+  return out;
+}
+
+async function storedHomes() {
+  if (knownHomes) return knownHomes;
+  try {
+    if (typeof caches === 'undefined') return [];
+    const cache = await caches.open(LOCALE_CACHE);
+    const hit = await cache.match(HOMES_ENTRY);
+    if (!hit) return [];
+    knownHomes = cleanHomes(await hit.json());
+    return knownHomes;
+  } catch {
+    return [];
+  }
+}
+
+async function rememberHomes(codes) {
+  knownHomes = cleanHomes(codes);
+  try {
+    if (typeof caches === 'undefined') return;
+    const cache = await caches.open(LOCALE_CACHE);
+    await cache.put(HOMES_ENTRY, new Response(JSON.stringify(knownHomes)));
+  } catch {
+    // Non-fatal: a home's push without a preview then reads as a Whombat's.
   }
 }
 
@@ -225,16 +299,30 @@ async function showManaged(payload) {
     return;
   }
   const kind = Object.hasOwn(GENERIC_TEXT, payload.kind) ? payload.kind : 'generic';
-  const text = managedText(payload, kind, await currentLanguage());
+  const language = await currentLanguage();
+  const text = managedText(payload, kind, language);
   const from =
     typeof payload.from === 'string' && /^[A-Za-z0-9_-]{16,43}$/.test(payload.from) ? payload.from : null;
   let title = text.title;
+  let body = text.body;
   let icon = '/icon-192.png';
   const rawTitle = typeof payload.title === 'string' ? payload.title : '';
   const rawBody = typeof payload.body === 'string' ? payload.body : '';
+  const preview = !withoutPreview(payload, rawTitle, rawBody);
+  const home = from !== null && (await storedHomes()).includes(from);
+  if (home && !preview) {
+    // A home's own backups, updates and box problems come without a preview and hold nothing private: its name (with
+    // more than one box) or “Whombat Home”, a home's line for the kind, and the house.
+    const lines = homeLinesFor(language);
+    const names = await storedWhombats();
+    const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
+    title = boxName || lines.title;
+    body = kind !== 'title' && Object.hasOwn(lines, kind) ? lines[kind] : lines.generic;
+    icon = HOME_ICON;
+  }
   // Which box it is from (a Whombat: its name and agent's picture; a home: its name and the house) only where previews
   // show: without one, nothing says it.
-  if (from && !withoutPreview(payload, rawTitle, rawBody)) {
+  if (from && preview) {
     const names = await storedWhombats();
     const boxName = typeof names[from] === 'string' ? names[from].trim() : '';
     if (boxName && !title.startsWith(`${boxName} · `)) {
@@ -245,13 +333,22 @@ async function showManaged(payload) {
   }
   const query = `push=${encodeURIComponent(kind)}&ref=${encodeURIComponent(payload.ref)}${from ? `&from=${encodeURIComponent(from)}` : ''}`;
   await self.registration.showNotification(title, {
-    body: text.body,
+    body,
     tag,
     renotify: false,
     data: { path: `/?${query}` },
     icon,
     badge: '/badge-96.png',
   });
+  // The open pages count what waits on each box from what shows: something new does.
+  if (from) {
+    try {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windows) client.postMessage({ type: 'shown' });
+    } catch {
+      // They count again when they come to the front.
+    }
+  }
 }
 
 /**
@@ -308,6 +405,11 @@ self.addEventListener('message', (event) => {
     const language = cleanLanguage(data.lang);
     if (!language) return;
     const done = rememberLanguage(language);
+    if (typeof event.waitUntil === 'function') event.waitUntil(done);
+    return;
+  }
+  if (data?.type === 'homes') {
+    const done = rememberHomes(data.homes);
     if (typeof event.waitUntil === 'function') event.waitUntil(done);
     return;
   }

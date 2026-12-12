@@ -887,6 +887,38 @@ describe('Digger pilot server behavior', () => {
     },
   );
 
+  it('gives a personal ChatGPT turn to Digger alone once its runner says ChatGPT is ready there', async () => {
+    await clearQueuedDispatches();
+    (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();
+    const runnerId = 'rnr_digger_chatgpt';
+    t.services.runtime.seen(runnerId, {
+      status: {
+        hermes: { ready: false, version: null, problem: 'missing', detail: null },
+        digger: { ready: true, problem: null, detail: null },
+        providers: [{ provider: 'codex', state: 'ready', version: 'Digger', detail: null }],
+        checkedAt: new Date().toISOString(),
+      },
+    });
+    const codexId = newId('dispatch');
+    await t.services.db.insert(dispatches).values({
+      id: codexId,
+      burrowId: t.burrowId,
+      agentId: IDS.dusty,
+      trigger: 'automation',
+      mode: 'reply',
+      conversationId: IDS.billing,
+      threadRootId: null,
+      runtime: { provider: 'codex' },
+      state: 'queued',
+      onBehalfOfAccountId: ownerAccountId,
+      createdAt: t.services.clock(),
+    });
+    const turn = await mustClaim({ runnerId, providers: ['codex', 'local'], engines: ['digger'] });
+    expect(turn.dispatch).toMatchObject({ id: codexId, engine: 'digger' });
+    expect(turn.gateway).toBeNull();
+    await complete(turn, { outcome: 'done' });
+  });
+
   it('leaves personal Claude turns for a runner with Claude Code when a different burrow uses the gateway', async () => {
     await clearQueuedDispatches();
     (t.services.runtime as unknown as { runners: Map<string, unknown> }).runners.clear();

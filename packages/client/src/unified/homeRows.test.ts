@@ -73,6 +73,32 @@ describe('a home’s rows in the Inbox', () => {
     expect(nl[0]?.label).toContain('Linden');
   });
 
+  it('tells the owner of late backups in Needs you, opening Settings; none yet and an update gone back stay out', () => {
+    const late = homeInboxRows(
+      LINDEN,
+      {
+        ...fine,
+        box: { backup: { state: 'late', lastAt: '2026-12-08T02:10:00.000Z' }, updateWentBack: true },
+      },
+      { now: NOW, timeZone: TZ, locale: 'en' },
+    );
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatchObject({
+      key: 'home:hb_linden:backup',
+      kind: 'backup',
+      group: 'you',
+      tone: 'warn',
+      path: '/settings',
+      hint: 'Opens Settings on Linden',
+    });
+    expect(late[0]?.body).toContain('8 December');
+    for (const backup of [
+      { state: 'ok', lastAt: '2026-12-11T02:10:00.000Z' },
+      { state: 'none', lastAt: null },
+    ] as const)
+      expect(homeInboxRows(LINDEN, { ...fine, box: { backup, updateWentBack: true } })).toEqual([]);
+  });
+
   it('stands in a group with no buttons, by its key', () => {
     const [row] = homeInboxRows(LINDEN, { ...fine, joinsWaiting: 1 });
     if (!row) throw new Error('no row');
@@ -159,6 +185,13 @@ describe('when a home is read again', () => {
       true,
     );
     expect(homeHealthChanged(message({ kind: 'values', changes: [] } as never))).toBe(false);
+    // The home's own backups and updates: its settings changed, or the box said its update or last backup.
+    expect(homeHealthChanged(message({ kind: 'changed', what: ['settings'] }))).toBe(true);
+    expect(
+      homeHealthChanged(
+        message({ kind: 'box', version: '0.1.23', updates: 'went_back', lastBackup: null } as never),
+      ),
+    ).toBe(true);
   });
 });
 

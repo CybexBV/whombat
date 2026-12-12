@@ -46,6 +46,14 @@ export {
  * (`presence.ts`: `presence`, `presence.report`, `presence.share.set`), per-person favourites (`favourites.ts`:
  * `favourites`, `favourites.set`), switching off all lights in a home, floor or room (`lights.ts`: `lights.off`), and
  * rules extended with mode, presence and phone messages (`rules.ts`), plus `health`, `voice`, `mode`, `presence`,
- * `favourites` and `notify` in `changed`.
+ * `favourites` and `notify` in `changed`. 2.9 is device connectors (`connectors.ts`, HOM-225…HOM-233): the `connector`
+ * maker and source (`DeviceRow.connector`, `Source` `via: 'connector'` with each action's Off, Ask me or Allowed), what
+ * Home can do with a found device (`DiscoveredDevice.support`), discovery by SSDP, DHCP and USB, discovery in pages
+ * without Home Assistant itself outside the move, the calls to add, learn, enable, set permissions for, remove and share
+ * connectors (`connectors`, `connectors.*`), the builder that learns them with the owner's own AI (`builder.ts`:
+ * `builder.status`, `builder.learning.set`, `builder.signin.*`, `builder.signout`), the `connector` error, the
+ * `connector_build` and `connector_setup` live messages, and `connectors` and `builder` in `changed`.
+ * 2.10 lets an owner choose direct updates without Link, list backups and check a recovery code
+ * before locking it with their passkey in the app.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 8 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 10 };

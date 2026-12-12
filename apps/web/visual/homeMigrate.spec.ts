@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
+import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
 import { REPO_ROOT } from '@whombat/visual-tools';
 import { expect, openApp, settle, THEMES, type Theme, test } from './support/harness';
 
@@ -1112,6 +1113,49 @@ for (const theme of THEMES) {
         [...BOX_SIZE, 'left', ...TYPE, ...SURFACE, 'text'],
       ],
     ]);
+  });
+
+  test(`Home recovery choices (${theme})`, async ({ page }, info) => {
+    await openMigrate(page, `/homebox/${BOX}/settings`, theme, 'shadow');
+    const row = page.locator('[data-home-box-row="backups"]');
+    await row.locator('[data-home-box-restore]').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button').first().click();
+    await expect(dialog.locator('input[type="password"]')).toBeVisible();
+    await expect(dialog.locator('input[type="file"]')).toHaveCount(1);
+    await settle(page);
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`recovery-${theme}.png`) });
+    await dialog.locator('input[type="password"]').fill(FAKE_RECOVERY_CODE);
+    await dialog.getByRole('button', { name: 'Review restore' }).click();
+    await expect(dialog).toContainText('Control stays paused');
+    await expect(dialog.getByRole('button', { name: 'Restore', exact: true })).toBeEnabled();
+    await settle(page);
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath(`restore-review-${theme}.png`) });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(row.locator('[data-home-box-restore]')).toBeEnabled();
+  });
+
+  test(`Home updates without Link (${theme})`, async ({ page }, info) => {
+    await openMigrate(page, `/homebox/${BOX}/settings`, theme, 'shadow');
+    const row = page.locator('[data-home-box-row="internet-updates"]');
+    const toggle = row.getByRole('switch');
+    const link = page.locator('[data-home-own-link]');
+    await expect(toggle).not.toBeChecked();
+    const previous = String(await link.isChecked());
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(link).toHaveAttribute('aria-checked', previous);
+    await settle(page);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`updates-${theme}.png`) });
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
   });
 
   test(`Settings' Home Assistant and Migrate rows (${theme})`, async ({ page, context }) => {

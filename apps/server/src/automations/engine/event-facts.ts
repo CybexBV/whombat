@@ -23,7 +23,7 @@ import {
   thingTriggerSummary,
   thingWatchResultText,
 } from '@whombat/core';
-import { and, desc, eq, lte, or, sql } from 'drizzle-orm';
+import { and, eq, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
   automationRunSteps,
@@ -33,7 +33,6 @@ import {
   type events,
   messages,
   repos,
-  trackerFixes,
 } from '../../db/schema/index';
 import { isFeedbackPrincipal, isReportThread } from '../../feedback/principal';
 import {
@@ -63,6 +62,7 @@ import {
   trackerItemKey,
   trackerItemScope,
 } from '../../trackers/items';
+import { latestLiveFindingFix } from '../../trackers/reads';
 import { replyOf } from '../../trackers/replies';
 import { mirroredItem } from '../../trackers/store';
 import {
@@ -223,23 +223,7 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
     if (!item) return null;
     let previousFix: PreviousFindingFix | null = null;
     if (item.type === 'finding') {
-      const [liveFix] = await tx
-        .select()
-        .from(trackerFixes)
-        .where(
-          and(
-            eq(trackerFixes.burrowId, event.burrowId),
-            eq(trackerFixes.connectionId, item.connectionId),
-            eq(trackerFixes.reportId, item.reportId),
-            eq(trackerFixes.state, 'live'),
-          ),
-        )
-        .orderBy(
-          desc(
-            sql`coalesce(${trackerFixes.productionAt}, ${trackerFixes.developmentAt}, ${trackerFixes.updatedAt})`,
-          ),
-        )
-        .limit(1);
+      const liveFix = await latestLiveFindingFix(tx, event.burrowId, item.connectionId, item.reportId);
       if (liveFix) {
         const at = liveFix.productionAt ?? liveFix.developmentAt ?? liveFix.updatedAt;
         previousFix = {

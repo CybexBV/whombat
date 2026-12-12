@@ -1,7 +1,14 @@
 /** Browser messages from a Home box: what this browser keeps, and which Home box a tapped message opens. */
 import { pushFromCode } from '@whombat/client/managed';
-import { describe, expect, it } from 'vitest';
-import { homePushTapOf, readHomePushes } from './homeNotify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  forgetHomeWebPushes,
+  homeNotificationCounts,
+  homePushCodes,
+  homePushTapOf,
+  readHomePushes,
+  syncHomePushCodes,
+} from './homeNotify';
 
 function memory(initial: Record<string, string> = {}) {
   const map = new Map(Object.entries(initial));
@@ -34,8 +41,56 @@ describe('browser messages from a Home box', () => {
     expect(homePushTapOf(`?push=run&ref=${REF}`, storage)).toBeNull();
   });
 
+  it('tells the service worker which codes are homes’, and that there are none once it forgets them', async () => {
+    const postMessage = vi.fn();
+    vi.stubGlobal('navigator', { serviceWorker: { controller: { postMessage } } });
+    const storage = memory({
+      'whombat:home-push': JSON.stringify({
+        'box-a': { endpoint: ENDPOINT, device: 'dev_home_a' },
+        // Its own Link was off when it took the browser: control doesn't know it, so its pushes carry no code yet.
+        'box-b': { endpoint: ENDPOINT },
+      }),
+    });
+    const code = pushFromCode(ENDPOINT, 'dev_home_a');
+    expect(homePushCodes(storage)).toEqual([code]);
+    syncHomePushCodes(storage);
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'homes', homes: [code] });
+    await forgetHomeWebPushes(storage);
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'homes', homes: [] });
+  });
+
+  it('counts what waits on each home from the notifications it sent that still show', async () => {
+    const storage = memory({
+      'whombat:home-push': JSON.stringify({
+        'box-a': { endpoint: ENDPOINT, device: 'dev_home_a' },
+        'box-b': { endpoint: ENDPOINT, device: 'dev_home_b' },
+      }),
+    });
+    const at = (device: string, kind = 'backup') => ({
+      data: { path: `/?push=${kind}&ref=${REF}&from=${pushFromCode(ENDPOINT, device)}` },
+    });
+    const shown = async () => [
+      at('dev_home_a'),
+      at('dev_home_a', 'generic'),
+      at('dev_home_b'),
+      // A Whombat's, one without a code and one of the box's own: none of them a home's.
+      at('dev_whombat', 'message'),
+      { data: { path: `/?push=message&ref=${REF}` } },
+      { data: { path: '/c/general' } },
+    ];
+    await expect(homeNotificationCounts(storage, shown)).resolves.toEqual({ 'box-a': 2, 'box-b': 1 });
+    await expect(homeNotificationCounts(memory(), shown)).resolves.toEqual({});
+    await expect(
+      homeNotificationCounts(storage, () => Promise.reject(new Error('no worker'))),
+    ).resolves.toEqual({});
+  });
+
   it('reads nothing from a broken record', () => {
     expect(readHomePushes(memory({ 'whombat:home-push': '[1]' }))).toEqual({});
     expect(readHomePushes(memory({ 'whombat:home-push': '{' }))).toEqual({});
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });

@@ -18,7 +18,6 @@
  * snooze never needs a tool.
  */
 import { catalogEntry, type HostGuestAction, type HostManageResult, thingHref } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import type { ApplyContext } from '../commit/types';
 import {
@@ -32,7 +31,7 @@ import {
 import { callTarget, changedSinceChangeText, undoGoesWhereChangeWent } from '../connections/call-target';
 import { keyTierOf } from '../connections/context';
 import { currentRow } from '../connections/http';
-import { catalogConnections, connectionTools } from '../db/schema/index';
+import { connectionByCatalog, toolRowByName } from '../connections/store';
 import { assistantCalled } from '../home/assistant-name';
 import { type RecordedChange, recordChange, registerUndoer, type UndoResult } from '../home/registry';
 import { type ActorInfo, loadGrants, loadPrincipalRow } from '../read/principals';
@@ -221,13 +220,7 @@ export function toolPowerAction(
 }
 
 async function serversConnection(services: Services, burrowId: string) {
-  const [row] = await services.db
-    .select()
-    .from(catalogConnections)
-    .where(
-      and(eq(catalogConnections.burrowId, burrowId), eq(catalogConnections.catalogId, 'whombat_servers')),
-    );
-  return row ?? null;
+  return connectionByCatalog(services.db, burrowId, 'whombat_servers');
 }
 
 /**
@@ -260,10 +253,7 @@ async function undoAsAssistant(
     if (!other || other.burrowId !== row.burrowId || !undoGoesWhereChangeWent(other, went))
       return { ok: false, reason: changedSinceChangeText(other?.label ?? row.label) };
   }
-  const [toolRow] = await services.db
-    .select()
-    .from(connectionTools)
-    .where(and(eq(connectionTools.connectionId, row.id), eq(connectionTools.name, tool)));
+  const toolRow = await toolRowByName(services.db, row.id, tool);
   const entry = catalogEntry(row.catalogId);
   if (!toolRow || !entry) return { ok: false, reason: `${who} can’t do that on your servers any more.` };
   const grants = await loadGrants(services.db, agentId);

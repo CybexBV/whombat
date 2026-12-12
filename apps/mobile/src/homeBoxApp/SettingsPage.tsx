@@ -7,7 +7,7 @@
  * remote help (Whombat support let in for a while, once its own Link is on), from 2.8 voice assistants, this Home box (its version and its key,
  * the whole key a tap away) and the person's role here.
  */
-import { homeRulesSpoken } from '@whombat/client/home-box';
+import { homeMaintenanceSpoken, homeRulesSpoken } from '@whombat/client/home-box';
 import {
   fillWords,
   homeBoxAppWords,
@@ -33,6 +33,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { BackupsPart } from './BackupsPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
@@ -79,6 +80,9 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         <HomeMigrateSettingsRows here={here} back={w.title} card />
       ) : null}
       <UpdatesPart here={here} />
+      {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
+        <BackupsPart key={here.box} here={here} />
+      ) : null}
       <PlaceSettingsCard here={here} />
       <Card>
         <LinkRow

@@ -13,10 +13,9 @@ import {
   T3_FINDING_REVIEW_TITLE,
   T3_REVIEW_TITLE,
 } from '@whombat/core';
-import { and, eq, isNull } from 'drizzle-orm';
-import { catalogConnections, t3Watches } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { listPages } from '../../t3code/list-pages';
+import { watchedConnectionsInThread } from '../../t3code/reads';
 import { answerArgs, lastAnswerOf } from '../../t3code/threads';
 import { callT3 } from '../../things/kinds/business/t3code';
 import { scopeItemKind } from '../../trackers/items';
@@ -149,16 +148,7 @@ export async function reviewerVerdict(
 ): Promise<ReviewerVerdict | null> {
   const title = reviewTitleOf(scope, run.definition.recipe);
   if (!title) return null;
-  const watched = await services.db
-    .select({ threadId: t3Watches.threadId, connection: catalogConnections })
-    .from(t3Watches)
-    .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
-    .where(
-      and(
-        eq(t3Watches.conversationId, run.conversationId),
-        run.threadRootId ? eq(t3Watches.threadRootId, run.threadRootId) : isNull(t3Watches.threadRootId),
-      ),
-    );
+  const watched = await watchedConnectionsInThread(services.db, run.conversationId, run.threadRootId);
   const connections = new Map(watched.map((w) => [w.connection.id, w.connection]));
   for (const connection of connections.values()) {
     const own = new Set(watched.filter((w) => w.connection.id === connection.id).map((w) => w.threadId));

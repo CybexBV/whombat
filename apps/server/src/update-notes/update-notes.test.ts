@@ -13,11 +13,23 @@ import {
   namesRelease,
   parseOsRelease,
   plainNote,
+  runsDiggerAlone,
   shownNote,
   UPDATE_NOTE_SHOWS_MS,
   updateNoteItem,
   WHATS_NEW_HREF,
 } from './facts';
+
+it('can skip waiting for a separate engine version only after a Digger-only runner reports', () => {
+  const runner = { connected: true, seenAt: null };
+  const hermes = { ready: false, problem: 'missing' as const, detail: null, version: null };
+  const digger = { ready: true, problem: null, detail: null };
+  expect(runsDiggerAlone({ runner, hermes, digger })).toBe(true);
+  expect(runsDiggerAlone({ runner, hermes })).toBe(false);
+  expect(runsDiggerAlone({ runner, hermes: null, digger })).toBe(false);
+  expect(runsDiggerAlone({ runner, hermes, digger: { ...digger, ready: false } })).toBe(false);
+  expect(runsDiggerAlone({ runner: { ...runner, connected: false }, hermes, digger })).toBe(false);
+});
 
 const CHANGELOG = `# What's new in Whombat
 

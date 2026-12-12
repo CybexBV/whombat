@@ -9,9 +9,10 @@ import { careAutomation, definitionGrants } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { cap, insertAutomation, mayPublish, publishVersion, writeGrants } from '../automations/commands';
 import { loadAutomationRow, publishAutomation } from '../automations/store';
+import { enableServerRestoreTests } from '../backup-trust/commands';
 import { loadBurrowRow } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
-import { type LookPlanStepRow, restoreTestServers, serverCares } from '../db/schema/index';
+import { type LookPlanStepRow, serverCares } from '../db/schema/index';
 import { forbidden } from '../lib/errors';
 import { serverKey } from './commands';
 import { changeWindowOf } from './window';
@@ -41,21 +42,7 @@ export async function turnOnCareAutomations(
   const out: LookPlanStepRow[] = [];
   for (const p of plan) {
     if (p.restoreTests) {
-      const server = p.restoreTests.server;
-      await ctx.tx
-        .insert(restoreTestServers)
-        .values({ burrowId: ctx.burrow.id, serverId: server.id, on: true, guests: [], changedAt: ctx.now })
-        .onConflictDoUpdate({
-          target: [restoreTestServers.burrowId, restoreTestServers.serverId],
-          set: { on: true, changedAt: ctx.now },
-        });
-      await ctx.emit({
-        type: 'restore_tests.set',
-        kind: 'System',
-        text: `Turned on weekly restore tests for ${server.name}`,
-        where: null,
-        payload: { serverId: server.id, on: true, guests: 0 },
-      });
+      await enableServerRestoreTests(ctx, p.restoreTests.server);
       out.push({ text: p.text, step: RESTORE_TESTS_ON_STEP, ...(p.care ? { care: p.care } : {}) });
       continue;
     }

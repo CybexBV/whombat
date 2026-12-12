@@ -21,7 +21,6 @@ import { BackHandler } from 'react-native';
 import { BurrowContextsProvider } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
 import { AccountScreen } from '../managed/AccountScreen';
-import { ManagedContext } from '../managed/context';
 import { notePhoneLastBox } from '../managed/lastBox';
 import type { RootStackParamList } from '../navigation/routes';
 import { ElsewhereBridge, useElsewhere } from '../push/useElsewhere';
@@ -31,6 +30,7 @@ import { type HomeAccount, HomeAccountContext } from './account';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { HomeLanguageProvider } from './homeLanguage';
 import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
+import { HomeChatHost } from './questionHost';
 import {
   HomeBoxAddScreen,
   HomeBoxMigrateScreen,
@@ -112,10 +112,9 @@ export function HomeOnlyRoot({
     return () => sub.remove();
   }, [navRef, leave]);
 
-  // The pages are the same wherever they open: no Whombat's context reaches them. They speak the language picked in
-  // their Settings, else the one around them.
+  // The pages have their own client and language. Only the private Chat picker can reach open Whombats.
   return (
-    <ManagedContext.Provider value={null}>
+    <HomeChatHost>
       <HomeLanguageProvider>
         <QueryClientProvider client={queryClient}>
           <WhombatClientProvider client={client} connect={false}>
@@ -159,7 +158,7 @@ export function HomeOnlyRoot({
           </WhombatClientProvider>
         </QueryClientProvider>
       </HomeLanguageProvider>
-    </ManagedContext.Provider>
+    </HomeChatHost>
   );
 }
 

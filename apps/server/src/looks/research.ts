@@ -59,7 +59,6 @@ import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
   dispatches,
-  incidents,
   type LookCareRow,
   type LookPlanStepRow,
   type LookResearchRow,
@@ -75,6 +74,7 @@ import { threadPushGroup } from '../domain/push-preview';
 import { wakeQuietly } from '../domain/wake';
 import { reportDoneCommand } from '../home/done';
 import { homeAudience, publishHomeChanged } from '../home/notify';
+import { outagePushedDuringResearch } from '../incidents/store';
 import { forbidden, notAllowed, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages } from '../read/messages';
@@ -306,18 +306,7 @@ async function pushFinding(ctx: ApplyContext, row: LookResearchRow): Promise<voi
  * an open outage of the thing hasn't buzzed: the finding's buzz stands in for that one's push.
  */
 async function outagePushed(tx: Tx, burrowId: string, thing: string, researchFrom: Date): Promise<boolean> {
-  const rows = await tx
-    .select({ endedAt: incidents.endedAt, pushedAt: incidents.pushedAt, group: incidents.pushGroup })
-    .from(incidents)
-    .where(
-      and(
-        eq(incidents.burrowId, burrowId),
-        eq(incidents.thingId, thing),
-        or(isNull(incidents.endedAt), gt(incidents.endedAt, researchFrom)),
-      ),
-    );
-  if (rows.some((r) => !r.endedAt && !r.pushedAt)) return false;
-  return rows.some((r) => r.group !== null);
+  return outagePushedDuringResearch(tx, burrowId, thing, researchFrom);
 }
 
 /** The burrow's research of every look that is still there, by the look's key. */

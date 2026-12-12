@@ -4,6 +4,7 @@
  * `WHOMBAT_MODE=managed` (and in tests). The session endpoint (`session/endpoint.ts`) feeds it connections.
  */
 import { existsSync } from 'node:fs';
+import { linkSendsPush } from '@whombat/box-link/link';
 import type { Edition } from '@whombat/protocol';
 import type { DirectAddresses } from '@whombat/protocol/session';
 import type { Identity } from '@whombat/secure-channel';
@@ -157,10 +158,10 @@ export class ManagedRuntime {
       ...(options.link?.timers === false ? { timers: false } : {}),
     });
     setLinkFor(services, this.link);
-    // Notifications become requests to control while control knows the box: opaque refs, a preview at most. Once the
-    // owner turned Link off nothing goes, `security` pushes included; an ended Link still sends those. Browsers get web
-    // push from the box itself on every box (its own key).
-    const push = new ControlPush(services, options.manager, () => this.link.known());
+    // Notifications become requests to control as Link allows each kind: opaque refs, a preview at most. Once the owner
+    // turned Link off nothing goes, `security` pushes included; an ended Link still sends those, and other kinds go
+    // while Link is on or in grace. Browsers get web push from the box itself on every box (its own key).
+    const push = new ControlPush(services, options.manager, (kind) => linkSendsPush(this.link.state, kind));
     this.controlPush = push;
     services.push.control = async (principalIds, payload, extra) => {
       if (this.link.known()) await push.forPrincipals(principalIds, payload, extra);
