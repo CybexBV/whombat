@@ -7,10 +7,21 @@
 import { api, buildPath } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { attachments, events } from '../db/schema/index';
-import { IDS } from '../seed/test-world';
+import {
+  attachments,
+  councilShots,
+  councils,
+  delegationShots,
+  delegations,
+  delegationTasks,
+  events,
+  projectShots,
+  projects,
+} from '../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { createServices } from '../services';
 import { inProcessApi } from '../test/api';
+import { insertConnection } from '../test/connections';
 import { BURROW, makePng, reserve, upload } from '../test/files';
 import { useTestServer } from '../test/harness';
 import { testLogger } from '../test/log';
@@ -251,5 +262,113 @@ describe('cleanup', () => {
       .from(attachments)
       .where(and(eq(attachments.id, sent.id), eq(attachments.state, 'ready')));
     expect(stillThere).toHaveLength(1);
+  });
+
+  it('the sweep keeps unsent attachments retained by council, delegation, and project shots', async () => {
+    const mara = auth.mara as Record<string, string>;
+    const now = new Date();
+    const old = new Date(Date.now() - 48 * 3_600_000);
+    const councilAtt = await upload(t.api, mara, IDS.general, 'council.png', makePng(8, 8));
+    const delegationAtt = await upload(t.api, mara, IDS.general, 'delegation.png', makePng(8, 8));
+    const projectAtt = await upload(t.api, mara, IDS.general, 'project.png', makePng(8, 8));
+    const orphanAtt = await upload(t.api, mara, IDS.general, 'orphan.png', makePng(8, 8));
+
+    const connectionId = await insertConnection(t.services, {
+      catalogId: 't3code',
+      burrowId: TEST_BURROW_ID,
+      fields: { url: 'http://10.100.0.2:3773' },
+    });
+    await t.services.db.insert(councils).values({
+      id: 'cnl_sweep_keep',
+      burrowId: TEST_BURROW_ID,
+      conversationId: IDS.general,
+      agentId: IDS.dusty,
+      personId: IDS.mara,
+      connectionId,
+      kind: 'review',
+      seats: [],
+      title: 'Sweep test council',
+      question: 'Keep shot?',
+      stage: 'build',
+      roundsMax: 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await t.services.db.insert(councilShots).values({
+      councilId: 'cnl_sweep_keep',
+      burrowId: TEST_BURROW_ID,
+      view: 'home',
+      position: 0,
+      beforeId: councilAtt.id,
+      updatedAt: now,
+    });
+    await t.services.db.insert(delegations).values({
+      id: 'dlg_sweep_keep',
+      burrowId: TEST_BURROW_ID,
+      conversationId: IDS.general,
+      agentId: IDS.dusty,
+      personId: IDS.mara,
+      connectionId,
+      title: 'Sweep test delegation',
+      stage: 'working',
+      atOnce: 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await t.services.db.insert(delegationTasks).values({
+      id: 'dlt_sweep_keep',
+      delegationId: 'dlg_sweep_keep',
+      burrowId: TEST_BURROW_ID,
+      position: 0,
+      title: 'Shot task',
+      brief: 'Keep shot',
+      state: 'working',
+      createdAt: now,
+    });
+    await t.services.db.insert(delegationShots).values({
+      taskId: 'dlt_sweep_keep',
+      delegationId: 'dlg_sweep_keep',
+      burrowId: TEST_BURROW_ID,
+      view: 'detail',
+      position: 0,
+      afterId: delegationAtt.id,
+      updatedAt: now,
+    });
+    await t.services.db.insert(projects).values({
+      id: 'prj_sweep_keep',
+      burrowId: TEST_BURROW_ID,
+      title: 'Sweep test project',
+      conversationId: IDS.general,
+      agentId: IDS.dusty,
+      personId: IDS.mara,
+      connectionId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await t.services.db.insert(projectShots).values({
+      projectId: 'prj_sweep_keep',
+      milestoneId: 'ms_1',
+      burrowId: TEST_BURROW_ID,
+      view: 'overview',
+      stage: 'frontend',
+      position: 0,
+      compareId: projectAtt.id,
+      updatedAt: now,
+    });
+
+    await t.services.db
+      .update(attachments)
+      .set({ createdAt: old })
+      .where(inArray(attachments.id, [councilAtt.id, delegationAtt.id, projectAtt.id, orphanAtt.id]));
+
+    await t.services.files.sweep();
+
+    const remaining = await t.services.db
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(inArray(attachments.id, [councilAtt.id, delegationAtt.id, projectAtt.id, orphanAtt.id]));
+    expect(remaining.map((r) => r.id).sort()).toEqual(
+      [councilAtt.id, delegationAtt.id, projectAtt.id].sort(),
+    );
   });
 });
