@@ -57,6 +57,8 @@ export function useHomeBackupRecovery(options: {
   home: HomeBackupIdentity;
   platform: Pick<PasskeyPlatform, 'prf'> | null;
   rpId: string;
+  /** WebAuthn on the web is limited to this page’s passkey domain. Phones can use either. */
+  browser?: boolean;
   locale?: string | null;
   /** False when the person backed out of the system file picker. */
   save(name: string, text: string): Promise<boolean>;
@@ -203,7 +205,10 @@ export function useHomeBackupRecovery(options: {
             label: w.export,
             run: () =>
               run(async () => {
-                if (await save(`whombat-home-kit-${home.box.slice(-8)}.json`, s.text)) show(null);
+                if (await save(`whombat-home-kit-${home.box.slice(-8)}.json`, s.text)) {
+                  show(null);
+                  setNotice(w.saved);
+                }
               }, w.fileError),
           },
         };
@@ -245,7 +250,13 @@ export function useHomeBackupRecovery(options: {
             ? (pick) =>
                 run(async () => {
                   const text = await pick();
-                  if (text !== null) show({ kind: 'unlock', backup: s.backup, kit: readHomeKit(text) });
+                  if (text === null) return;
+                  const kit = readHomeKit(text);
+                  if (options.browser && kit.rpId !== rpId) {
+                    setProblem(fillWords(w.site, { site: kit.rpId }));
+                    return;
+                  }
+                  show({ kind: 'unlock', backup: s.backup, kit });
                 }, w.fileError)
             : undefined,
           submit: {
@@ -284,6 +295,7 @@ export function useHomeBackupRecovery(options: {
         if (source) lines.push(fillWords(w.source, { home: source }));
         lines.push(fillWords(w.destination, { home: destination }), w.replace);
         if (!source) lines.push(w.previous);
+        lines.push(w.paused);
         return {
           title: w.review,
           lines,
@@ -296,7 +308,9 @@ export function useHomeBackupRecovery(options: {
                 if (moving && !checked) return;
                 const restored = await s.review.confirm();
                 show(null);
-                setNotice(fillWords(b.restored, { when: date.format(new Date(restored.from)) }));
+                setNotice(
+                  [fillWords(b.restored, { when: date.format(new Date(restored.from)) }), w.paused].join(' '),
+                );
                 void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
               }, w.unknown),
           },

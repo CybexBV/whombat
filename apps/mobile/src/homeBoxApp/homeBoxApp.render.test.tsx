@@ -432,6 +432,7 @@ describe('Whombat Home on the phone', () => {
     await phone.button(w.lock).press();
     await phone.button(w.export).press();
     await phone.settle();
+    expect(phone.texts()).toContain(w.saved);
     const text = kits.saveHomeKit.mock.calls[0]?.[1];
     if (!text) throw new Error('missing saved kit');
     expect(text).not.toContain(FAKE_RECOVERY_CODE);
@@ -450,6 +451,7 @@ describe('Whombat Home on the phone', () => {
     await replacement.button(w.unlock).press();
     expect(replacement.prf.mock.calls).toEqual(phone.prf.mock.calls);
     const lines = replacement.texts();
+    expect(lines).toContain(w.paused);
     expect(lines.some((line) => line.includes(`${source.name} · `))).toBe(true);
     expect(lines.some((line) => line.includes(`${target.name} · `))).toBe(true);
     expect(replacement.button(b.restoreSubmit).disabled).toBe(true);

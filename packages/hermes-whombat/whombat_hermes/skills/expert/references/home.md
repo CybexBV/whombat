@@ -109,8 +109,10 @@ Restarting the assistant leaves Home running. Turning off a shared machine stops
 - For Home 2.10 or later, owners can open Settings → Backups → Save a recovery kit. Enter the code there
   and use a linked passkey that supports encryption. Keep the file somewhere safe outside the box and keep
   the written code. The kit and backup are separate files. To restore, connect the backup location,
-  select a copy, then use the code or open the kit with the same passkey. Check the names and fingerprints
-  before moving to another Home. Never ask for a recovery code in chat.
+  select a copy, then use the code or open the kit with the same passkey. In a browser, use the same passkey
+  site you used to save it. The phone app accepts both sites. Check the names and fingerprints before moving
+  to another Home. Control stays paused after a restore. Turn off the old box before resuming on the new one.
+  Never ask for a recovery code in chat.
 - The phone's Whombat Home widget (Android; on iPhone once the app's shared storage is switched on): the person's
   favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
   A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);

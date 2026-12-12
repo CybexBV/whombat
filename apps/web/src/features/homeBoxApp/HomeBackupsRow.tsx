@@ -32,6 +32,7 @@ export function HomeBackupsRow({
     home: { box: here.box, name: homeBoxName(here.entry) },
     platform: webAuthnExists() ? PASSKEYS : null,
     rpId: pageHomePasskeyRpId(),
+    browser: true,
     locale: tag,
     async save(name, text) {
       saveBlob(new Blob([text], { type: 'application/octet-stream' }), name);

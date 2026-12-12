@@ -13,6 +13,10 @@ export const HOME_RECOVERY_WORDS = treeCatalogs(
     export: 'Save file',
     exportHelp:
       'Keep this file somewhere you can reach from another device. You’ll need the same passkey and access to your backups.',
+    saved: 'Keep your recovery kit somewhere safe. You’ll need the same passkey to open it.',
+    site: 'This kit needs a passkey for {site}. Open Home on that site or in the phone app, or use your written code.',
+    paused:
+      'Control stays paused after a restore. If you’re moving to a new Home box, switch off the old one before you resume control.',
     pick: 'Open a recovery kit',
     unlock: 'Unlock with my passkey',
     unlockHelp:
@@ -55,6 +59,10 @@ export const HOME_RECOVERY_WORDS = treeCatalogs(
     export: 'Bestand bewaren',
     exportHelp:
       'Bewaar dit bestand waar je er ook vanaf een ander apparaat bij kunt. Je hebt dezelfde passkey en toegang tot je back-ups nodig.',
+    saved: 'Bewaar je herstelkit op een veilige plek. Je hebt dezelfde passkey nodig om hem te openen.',
+    site: 'Deze kit vraagt om een passkey voor {site}. Open Home op die site of in de telefoonapp, of gebruik je opgeschreven code.',
+    paused:
+      'Na het terugzetten blijft de bediening gepauzeerd. Stap je over op een nieuwe Home-box? Zet dan de oude uit voordat je de bediening hervat.',
     pick: 'Herstelkit openen',
     unlock: 'Met mijn passkey openen',
     unlockHelp:

@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
+import { FAKE_RECOVERY_CODE } from '@whombat/client/home-box/fake';
 import { REPO_ROOT } from '@whombat/visual-tools';
 import { expect, openApp, settle, THEMES, type Theme, test } from './support/harness';
 
@@ -1127,6 +1128,13 @@ for (const theme of THEMES) {
     await expect(dialog).toBeInViewport({ ratio: 1 });
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`recovery-${theme}.png`) });
+    await dialog.locator('input[type="password"]').fill(FAKE_RECOVERY_CODE);
+    await dialog.getByRole('button', { name: 'Review restore' }).click();
+    await expect(dialog).toContainText('Control stays paused');
+    await expect(dialog.getByRole('button', { name: 'Restore', exact: true })).toBeEnabled();
+    await settle(page);
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath(`restore-review-${theme}.png`) });
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(row.locator('[data-home-box-restore]')).toBeEnabled();

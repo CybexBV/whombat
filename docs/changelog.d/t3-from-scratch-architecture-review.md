@@ -1,6 +1,6 @@
 - In Whombat Home’s Settings, turn on Updates without Link to get signed updates while keeping remote access off.
-- An older app can’t delete a Home device it can’t show.
-- Save a Home recovery kit in Settings → Backups. Restore a backup with the file and your passkey, or keep using your written code.
+- Older apps leave newer Home devices and their favourites alone.
+- Save a Home recovery kit in Settings → Backups. Restore a backup with the file and your passkey, or keep using your written code. Home keeps control paused until you resume it.
 - See your home’s nightly backup and any update that went back in Manage your boxes. A late backup opens Home Settings from All Whombats’ Inbox.
 - Home notifications say they come from your home on iPhone, Android and the web. The web’s box menu and app icon also count the ones still waiting.
 - Turning previews off hides the text of queued notifications too. Home owners can still get security notices after a Link subscription ends.
