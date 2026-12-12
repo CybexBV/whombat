@@ -402,9 +402,12 @@ export function codeWorld({
         { text: 'Write the review', state: 'next' },
       ],
       helpers: [
+        // i18n-ignore: the made-up world's helpers, as a T3 Code worker names them
         { title: 'Running the web tests', kind: 'shell', state: 'working', since: ago(4) },
+        // i18n-ignore: the made-up world's helpers
         { title: 'Helper checking the Dutch words', kind: 'subagent', state: 'working', since: ago(1) },
       ],
+      // i18n-ignore: the made-up roadmap's next step
       next: { n: 6, title: 'Scenes on the start page' },
       planId: null,
     }),
