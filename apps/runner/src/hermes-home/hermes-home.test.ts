@@ -17,6 +17,7 @@ import type { HermesHomeAnswer } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { HermesHomeService } from './index';
 import { memoryPath, writeMemoryFile } from './memory';
+import { MAX_ATTEMPTS } from './sessions';
 
 async function setup(lockWaitMs = 50) {
   const dir = await mkdtemp(join(tmpdir(), 'wb-hermes-home-'));
@@ -209,6 +210,54 @@ describe('the Hermes-home service: sessions (HE-40)', () => {
     await service.idle();
     expect(await pending(), warnings.join('\n')).toEqual([]);
     for (const file of files) expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('the Hermes-home service on a Whombat without Hermes (Digger alone)', () => {
+  it('keeps Hermes’s conversations waiting for a Hermes, listed for Digger to leave out, and deletes Digger’s', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wb-hermes-home-alone-'));
+    const root = join(dir, 'root');
+    mkdirSync(root, { mode: 0o700 });
+    let quiesced = 0;
+    const pods = {
+      busy: () => false,
+      quiesce: async () => {
+        quiesced++;
+        return () => {};
+      },
+    };
+    const alone = new HermesHomeService({ root, bin: join(dir, 'no-hermes'), lockWaitMs: 50, pods });
+    const sessionPath = join(root, 'digger', 'sessions', 'sess-alpha.jsonl');
+    mkdirSync(join(root, 'digger', 'sessions'), { recursive: true, mode: 0o700 });
+    writeFileSync(sessionPath, '\n');
+    const asked = await alone.handle({
+      id: 'a',
+      method: 'sessions.delete',
+      params: { home: 'person', sessions: ['local-old', 'digger:sess-alpha'] },
+    });
+    expect(asked.ok).toBe(true);
+    for (let i = 0; i <= MAX_ATTEMPTS; i++) {
+      await alone.sweep();
+      await alone.idle();
+    }
+    expect(existsSync(sessionPath)).toBe(false);
+    // No tries spent and the pod stopped only for Digger's own delete.
+    expect(JSON.parse(readFileSync(join(root, 'pending', 'person.json'), 'utf8'))).toEqual([
+      { id: 'local-old', attempts: 0 },
+    ]);
+    expect(quiesced).toBe(1);
+    const listed = JSON.parse(readFileSync(join(root, 'digger', 'forgotten-hermes-sessions.json'), 'utf8'));
+    expect(listed.ids).toEqual(['local-old']);
+
+    // A Hermes here again takes it out of its store.
+    const withHermes = new HermesHomeService({
+      root,
+      bin: await scriptedHermesLauncher(dir),
+      lockWaitMs: 50,
+    });
+    await withHermes.sweep();
+    await withHermes.idle();
+    expect(existsSync(join(root, 'pending', 'person.json'))).toBe(false);
   });
 });
 

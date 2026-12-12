@@ -6,6 +6,7 @@ export {
   type DiggerReadinessProblem,
   defaultDiggerEngineFiles,
 } from '@whombat/digger/readiness';
+export { addForgottenHermesSessions } from '@whombat/digger/session';
 export {
   DIGGER_BUNDLE_PATH,
   DIGGER_ENTRY_ENV,

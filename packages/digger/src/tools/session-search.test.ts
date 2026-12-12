@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { addForgottenHermesSessions } from '../session/forgotten-hermes.js';
 import { createTurnAsker } from './asks';
 import { parseToolPolicy } from './policy';
 import {
@@ -734,6 +735,45 @@ describe('session_search across both Digger JSONL and Hermes SQLite', () => {
       'digger:dg-dns-1',
     );
     expect(beforeStat.size).toBeGreaterThan(0);
+  });
+
+  it('leaves out a Hermes conversation deleted while no Hermes could take it out of its store, with what grew from it', async () => {
+    const tool = createSessionSearchTool({
+      profileDir,
+      currentSessionId: 'digger:dg-current-1',
+      now: () => new Date(NOW_ISO),
+    });
+    const browse = async () =>
+      (JSON.parse((await tool.run({}, makeCtx())).output).results as { session_id: string }[]).map(
+        (r) => r.session_id,
+      );
+    expect(await browse()).toContain('hermes-parent-1');
+
+    // Named by its later segment, the whole compressed conversation goes; the others stay.
+    expect(await addForgottenHermesSessions(profileDir, ['hermes-child-1'])).toBe(1);
+    const ids = await browse();
+    expect(ids).not.toContain('hermes-parent-1');
+    expect(ids).not.toContain('hermes-child-1');
+    expect(ids).toContain('hermes-echo-1');
+    const found = await tool.run({ query: 'restic-alpha', limit: 5 }, makeCtx());
+    expect(found.ok).toBe(true);
+    expect(found.output).not.toMatch(/hermes-(parent|child)-1/);
+    expect(found.output).toContain('hermes-cron-1');
+    expect((await tool.run({ session_id: 'hermes-parent-1' }, makeCtx())).ok).toBe(false);
+    expect((await tool.run({ session_id: 'hermes-child-1', around_message_id: 101 }, makeCtx())).ok).toBe(
+      false,
+    );
+
+    // A list that can't be read (not its form, or a link) leaves all of Hermes's history out rather than show a
+    // deleted conversation, and isn't replaced by a shorter one.
+    const list = join(profileDir, 'digger', 'forgotten-hermes-sessions.json');
+    await writeFile(list, 'not a list');
+    expect((await browse()).filter((id) => id.startsWith('hermes-'))).toEqual([]);
+    await expect(addForgottenHermesSessions(profileDir, ['hermes-echo-1'])).rejects.toThrow();
+    await rm(list);
+    await writeFile(join(root, 'elsewhere.json'), JSON.stringify({ version: 1, ids: [] }));
+    await symlink(join(root, 'elsewhere.json'), list);
+    expect((await browse()).filter((id) => id.startsWith('hermes-'))).toEqual([]);
   });
 
   it('accepts a custom pluggable DiggerSessionReader and redacts secrets via redactSessionText', async () => {

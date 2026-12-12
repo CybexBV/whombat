@@ -17,6 +17,7 @@
  */
 import { isAbsolute, join } from 'node:path';
 import { DIGGER_SESSION_PREFIX, formatDiggerSessionId, stripDiggerSessionPrefix } from '@whombat/core';
+import { readForgottenHermesSessions } from '../session/forgotten-hermes.js';
 import { makeToolResult } from './output';
 import {
   ANSI_RE,
@@ -350,7 +351,7 @@ function buildAnchoredHydration(
 
 /** Creates Digger's `session_search` tool searching both Digger JSONL and read-only Hermes SQLite stores. */
 export function createSessionSearchTool(options: SessionSearchToolOptions = {}): DiggerTool {
-  const resolveStores = (envProfile?: string) => {
+  const resolveStores = async (envProfile?: string) => {
     const profileDir = options.profileDir ?? (envProfile && isAbsolute(envProfile) ? envProfile : undefined);
     const diggerReader =
       options.diggerReader !== undefined
@@ -364,11 +365,16 @@ export function createSessionSearchTool(options: SessionSearchToolOptions = {}):
         : profileDir
           ? join(profileDir, 'state.db')
           : null;
-    const hermesReader = hermesDbPath
-      ? new HermesSqliteSessionReader(hermesDbPath, {
-          timeoutMs: options.sqliteTimeoutMs ?? DEFAULT_SQLITE_TIMEOUT_MS,
-        })
-      : null;
+    // Hermes conversations deleted while no Hermes here could take them out of its store stay out; a list that can't
+    // be read leaves all of Hermes's history out rather than show one of them.
+    const forgotten = profileDir ? await readForgottenHermesSessions(profileDir) : new Set<string>();
+    const hermesReader =
+      hermesDbPath && forgotten !== 'unreadable'
+        ? new HermesSqliteSessionReader(hermesDbPath, {
+            timeoutMs: options.sqliteTimeoutMs ?? DEFAULT_SQLITE_TIMEOUT_MS,
+            forgotten,
+          })
+        : null;
     return { diggerReader, hermesReader };
   };
 
@@ -474,7 +480,7 @@ export function createSessionSearchTool(options: SessionSearchToolOptions = {}):
         );
       }
 
-      const { diggerReader, hermesReader } = resolveStores(ctx.hermesHome ?? ctx.env?.HERMES_HOME);
+      const { diggerReader, hermesReader } = await resolveStores(ctx.hermesHome ?? ctx.env?.HERMES_HOME);
       const nowMs = (options.now ?? ctx.now ?? (() => new Date()))().getTime();
       const resolvedCurrent =
         typeof options.currentSessionId === 'function'
