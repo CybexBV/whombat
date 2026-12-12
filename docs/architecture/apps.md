@@ -203,6 +203,11 @@ directly over the person's sealed app session (`/homebox/<key>` on the web, `hom
 Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,
 updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`).
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
+In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
+restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the
+app encrypts it with a separate key derived from the owner's passkey and source identity. The owner keeps
+the file and can use it with the original passkey on a replacement Home. The owner reviews both boxes
+before confirming a move. The original paper code also works. A restore leaves control paused.
 On 2.10 an owner can allow signed downloads from Home’s configured HTTPS site in Settings → Updates without Link.
 Both apps use `useHomeInternetUpdates`. With Link off the option permits downloads only. Link has its own switch
 and includes updates. The choice starts off, stays on the box and never travels in a backup. While the

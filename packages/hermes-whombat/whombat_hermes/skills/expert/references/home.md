@@ -98,6 +98,11 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - To get signed updates at home without Link, open the Home box’s Settings and turn on **Updates without Link**.
   Only the owner sees it, on Home API 2.10 or later with a download site configured. It starts off. Turning it on
   leaves remote access off. A linked Whombat can also carry updates. Check the clock if an offline box refuses a release.
+- For Home 2.10 or later, owners can open Settings → Backups → Save a recovery kit. Enter the code there
+  and use a linked passkey that supports encryption. Keep the file somewhere safe outside the box and keep
+  the written code. The kit and backup are separate files. To restore, connect the backup location,
+  select a copy, then use the code or open the kit with the same passkey. Check the names and fingerprints
+  before moving to another Home. Never ask for a recovery code in chat.
 - The phone's Whombat Home widget (Android; on iPhone once the app's shared storage is switched on): the person's
   favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
   A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);

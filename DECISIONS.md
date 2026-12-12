@@ -425,6 +425,7 @@ decision gets a row in the section it belongs to.
 | HOM-234…HOM-237 | Home pauses after a restore, checks fallback compatibility and shares push delivery and Victron readings with Whombat. (`home.md`) |
 | HOM-238 | Owners may allow signed Home downloads without Link. Direct time sync needs Link. (`home.md`) |
 | HOM-239 | A Home owner can list backups and check a recovery code in the app’s encrypted session. (`home.md`) |
+| HOM-240 | Owners can save a Home recovery kit encrypted with their passkey and restore with the kit and passkey or the original code. (`home.md`) |
 
 ## Conversations and behaviour
 
