@@ -26,6 +26,7 @@ import {
   BuilderStatus,
   ConnectorId,
   ConnectorSetup,
+  deviceNotFoundForMinor,
   DeviceRow,
   DiscoveredDevice,
   DiscoveryAddManualInput,
@@ -98,6 +99,13 @@ const NAMES_HOME_ASSISTANT = [
 ];
 
 describe('Home API 2.9: device connectors and the builder', () => {
+  it('refuses single-device reads and edits below the device’s first minor', () => {
+    for (const minor of [0, 7, 8]) {
+      expect(deviceNotFoundForMinor('connector', minor)).toEqual({ code: 'not_found', what: 'device' });
+    }
+    expect(deviceNotFoundForMinor('connector', 9)).toBeNull();
+  });
+
   it('is 2.9, and brings the connectors and builder calls at minor 9', () => {
     expect(HOME_API).toEqual({ major: 2, minor: HOME_CONNECTORS_MINOR });
     expect(HOME_CONNECTORS_MINOR).toBe(9);

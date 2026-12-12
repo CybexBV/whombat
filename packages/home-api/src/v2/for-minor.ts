@@ -51,11 +51,12 @@ const CHANGED_29 = new Set(['connectors', 'builder']);
 
 /** Whether a device with `maker` can be represented to an asker at `minor` of Home API 2. */
 export function deviceVisibleForMinor(maker: string, minor: number): boolean {
+  if (maker === 'connector') return minor >= HOME_CONNECTORS_MINOR;
   return minor >= HOME_2_8_MINOR || MAKERS_2_7.has(maker);
 }
 
 /**
- * Refusal for `device` / `devices.update` when the device's maker was added in 2.8 and the asker speaks an older minor
+ * Refusal for `device` / `devices.update` when the maker is newer than the asker's minor
  * (whose strict schema rejects unknown `maker` and `source.via` enum values); null when visible.
  */
 export function deviceNotFoundForMinor(
