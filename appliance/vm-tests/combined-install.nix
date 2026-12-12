@@ -14,10 +14,11 @@
 #   5. Network: each guest gets its own address from the local network's DHCP and reaches it and the other guest; the
 #      host has no address, and a guest can't reach the host even when the host is given one.
 #   6. A USB radio (an FTDI serial adapter) goes to Whombat Home, not to Whombat.
-#   7. Restarts stay with their guest: a reboot inside Whombat, its unit restarted, its QEMU killed, its kernel hung
-#      (its own watchdog resets it) leave Home's QEMU and boot untouched; Home switched off from inside stays off.
+#   7. Restarts stay with their guest: a reboot inside Whombat, its unit restarted (its screen shown: QEMU ends
+#      cleanly), its QEMU killed, its kernel hung (its own watchdog resets it) leave Home's QEMU and boot untouched;
+#      Home switched off from inside stays off.
 #   8. Each guest's screen on its own console (its login prompt, read with OCR through cage and SPICE), the status on
-#      the next.
+#      the next. Whombat switched off from inside while its screen is shown stays off, its unit not failed.
 #   9. The host shuts both guests down cleanly. Installing the host again with --keep-guests --reset-guest home keeps
 #      Whombat as it was (identity, data, address) and installs Home again from its installer.
 #  10. A guest volume that holds something else stays off: not restarted, shown as needing attention.
@@ -75,6 +76,7 @@ in
         # No address of its own on the test network either.
         networking.interfaces = lib.mkForce { };
         environment.etc."combined-test/qga.py".source = ./combined/qga.py;
+        environment.etc."combined-test/qmp.py".source = ./combined/qmp.py;
         environment.systemPackages = [
           pkgs.python3
           pkgs.kbd
@@ -194,6 +196,10 @@ in
 
       def boot_id(g):
           return q(g, "cat /proc/sys/kernel/random/boot_id")
+
+      def viewer_connected(g):
+          # A shell test: the guest's screen has its viewer connected, keyboard included (SPICE's inputs channel).
+          return f"python3 /etc/combined-test/qmp.py {g} query-spice | grep -c '\"channel-type\": 3'"
 
       def wait_running(g, timeout=2400):
           host.wait_until_succeeds(f"grep -qx run /run/whombat-combined/{g}/phase", timeout=timeout)
@@ -339,9 +345,11 @@ in
           wait_new_boot("whombat", b)
           assert pid("whombat") == p
           home_untouched()
-          # Its unit restarted by the host.
+          # Its unit restarted by the host while its screen is shown: QEMU ends as asked, not by a crash.
+          host.wait_until_succeeds(viewer_connected("whombat"), timeout=120)
           host.succeed(f"systemctl restart {unit('whombat')}")
           wait_running("whombat")
+          host.fail(f"journalctl -u {unit('whombat')} | grep -c -e 'Failed with result' -e 'status=11/SEGV'")
           assert q("whombat", "cat /persist/identity") == ident["whombat"]
           home_untouched()
           # Its QEMU killed: the host starts it again.
@@ -381,6 +389,15 @@ in
           host.wait_for_text("running", timeout=120)
           host.screenshot("combined-status")
           host.succeed("chvt 1")
+          # Whombat switched off from inside while its screen is shown stays off, and its QEMU ended cleanly.
+          host.wait_until_succeeds(viewer_connected("whombat"), timeout=120)
+          spawn("whombat", "sleep 1; systemctl poweroff")
+          host.wait_until_succeeds(f"[ $(systemctl show -P ActiveState {unit('whombat')}) = inactive ]", timeout=300)
+          time.sleep(20)
+          assert prop("whombat", "ActiveState") == "inactive"
+          assert prop("whombat", "Result") == "success", prop("whombat", "Result")
+          host.succeed(f"systemctl start {unit('whombat')}")
+          wait_running("whombat")
 
       with subtest("installing the host again keeps Whombat as it was and installs Home again"):
           clean = int(q("whombat", "cat /persist/clean-shutdowns 2>/dev/null || echo 0"))

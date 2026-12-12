@@ -130,4 +130,5 @@ Whombat Home's installer takes part through the shared files in `nix/platform/`,
   products. It installs, refuses the wrong ISO, a too small disk and a disk with a Whombat on it, and checks that each
   product installs itself, keeps its own identity and disk, gets its share and its own address, never reaches the
   host, gets its USB radio, and restarts, hangs and switches off without touching the other. It also reads both
-  screens, and installs the host again with one product kept and the other reinstalled.
+  screens, stops and switches off Whombat while its screen is shown (QEMU must end cleanly, so a product switched off
+  from inside stays off), and installs the host again with one product kept and the other reinstalled.

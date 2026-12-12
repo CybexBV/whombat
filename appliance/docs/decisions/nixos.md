@@ -7129,6 +7129,11 @@ Each guest's display is a SPICE socket in a set-group-id folder only the screen'
 `remote-viewer --kiosk` shows it on tty1 (Whombat) and tty2 (Whombat Home), drawn in software (`WLR_RENDERER=pixman`):
 the host needs no graphics driver. tty3 shows both guests' state. There is no login prompt on the host.
 
+QEMU 11.1 frees its SPICE keyboard and mouse at exit although SPICE keeps using them, and crashed whenever a viewer was
+connected: a guest switched off from inside while its screen was shown looked failed and was started again. The
+combined host's QEMU carries a fix for that release line (`nix/combined/qemu-spice-input-cleanup.patch`: both stay
+until the process ends), and the VM test switches Whombat off and restarts it with its viewer connected.
+
 ## NX-544 Hardware facts are one shared tool (2026-12-12; PLT-02)
 
 `nix/platform/hardware.nix` (`appliance-platform-hardware facts|check`) reports the firmware, processors, memory, KVM,

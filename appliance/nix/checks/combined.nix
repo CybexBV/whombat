@@ -111,6 +111,12 @@ assert lib.all (
 assert s.whombat-combined-screen-whombat.serviceConfig.TTYPath == "/dev/tty1";
 assert s.whombat-combined-screen-home.serviceConfig.TTYPath == "/dev/tty2";
 assert s.whombat-combined-status.serviceConfig.TTYPath == "/dev/tty3";
+# A viewer connected at QEMU 11.1's exit crashed it: that release line runs with the fix.
+assert
+  lib.versions.majorMinor host.whombat.combined.qemuPackage.version == "11.1"
+  -> lib.any (
+    p: lib.hasSuffix "qemu-spice-input-cleanup.patch" (toString p)
+  ) host.whombat.combined.qemuPackage.patches;
 # The combined installer carries the host and refuses no Whombat or Home installation silently: its script is the host's.
 assert installer.isoImage.volumeID == "WHOMBAT-COMBINED";
 # The ISO evaluates, with Whombat's installer ISO in it.

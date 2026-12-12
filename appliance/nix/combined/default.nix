@@ -29,6 +29,17 @@ let
   hardware = pkgs.callPackage ../platform/hardware.nix { };
   tool = pkgs.callPackage ./tool.nix { inherit hardware; };
 
+  # QEMU 11.1 frees its SPICE keyboard and mouse at exit while SPICE still uses them: a guest whose screen was shown
+  # crashed as it stopped, and the host took a guest switched off from inside for a failure and started it again.
+  # Only that release line gets the fix; the VM test stops a guest with its screen shown, whatever the version.
+  qemuDefault =
+    if lib.versions.majorMinor pkgs.qemu_kvm.version == "11.1" then
+      pkgs.qemu_kvm.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./qemu-spice-input-cleanup.patch ];
+      })
+    else
+      pkgs.qemu_kvm;
+
   guestModule =
     { name, config, ... }:
     {
@@ -271,8 +282,8 @@ in
     };
     qemuPackage = mkOption {
       type = types.package;
-      default = pkgs.qemu_kvm;
-      defaultText = lib.literalExpression "pkgs.qemu_kvm";
+      default = qemuDefault;
+      defaultText = lib.literalMD "`pkgs.qemu_kvm`, with SPICE's exit fixed on QEMU 11.1";
     };
     softwareCpu = mkOption {
       type = types.bool;
