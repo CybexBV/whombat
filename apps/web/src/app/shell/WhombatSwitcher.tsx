@@ -35,6 +35,7 @@ import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords/managed';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices, useManaged } from '../providers';
 import styles from './AssistantSidebar.module.css';
+import { useAppBadge } from './appBadge';
 import { type MenuAct, NameMenu } from './NameMenu';
 
 /** The directory changes rarely; the menu asks again each time it opens. */
@@ -100,6 +101,10 @@ function useHomesInput(): Pick<BoxMenuInput, 'homes' | 'seen' | 'app' | 'homeWai
   const homes = useHomeBoxEntries(hub);
   const seen = useHomeSeen(hub);
   const waiting = useHomeWaiting(hub);
+  useAppBadge(
+    'homes',
+    homes.reduce((n, h) => (h.state === 'ready' ? n + waiting.waiting(h.box) : n), 0),
+  );
   return {
     homes,
     seen,

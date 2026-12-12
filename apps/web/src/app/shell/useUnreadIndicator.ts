@@ -1,6 +1,7 @@
 import type { Bootstrap } from '@whombat/core';
 import { themeColors } from '@whombat/tokens';
 import { useEffect, useMemo } from 'react';
+import { useAppBadge } from './appBadge';
 import { BASE_TITLE, unreadTitle, unreadTotals } from './unread';
 
 /**
@@ -10,9 +11,9 @@ import { BASE_TITLE, unreadTitle, unreadTotals } from './unread';
 export function useUnreadIndicator(sidebar: Bootstrap['sidebar'] | undefined) {
   const totals = useMemo(() => (sidebar ? unreadTotals(sidebar) : { count: 0, any: false }), [sidebar]);
 
+  useAppBadge('messages', totals.count, totals.any);
   useEffect(() => {
     document.title = unreadTitle(totals.count);
-    setAppBadge(totals);
   }, [totals]);
 
   useEffect(() => {
@@ -30,24 +31,9 @@ export function useUnreadIndicator(sidebar: Bootstrap['sidebar'] | undefined) {
   useEffect(
     () => () => {
       document.title = BASE_TITLE;
-      setAppBadge({ count: 0, any: false });
     },
     [],
   );
-}
-
-type BadgingNavigator = Navigator & {
-  setAppBadge?: (contents?: number) => Promise<void>;
-  clearAppBadge?: () => Promise<void>;
-};
-
-function setAppBadge({ count, any }: { count: number; any: boolean }) {
-  const nav = navigator as BadgingNavigator;
-  const ignore = () => {};
-  // No count but something unread: the flag (dot) badge.
-  if (count > 0) nav.setAppBadge?.(count).catch(ignore);
-  else if (any) nav.setAppBadge?.().catch(ignore);
-  else nav.clearAppBadge?.().catch(ignore);
 }
 
 const ICON_SRC = '/favicon.svg';

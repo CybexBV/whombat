@@ -42,7 +42,7 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
-import { fakeHomeBackups, fakeRecoveryCheck } from './fakeBackups';
+import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
@@ -780,21 +780,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const settings = answer.output as HomeCallOutput<'settings'>;
         // The Home Assistant it reads is the one the move connected, or none yet.
         const connection = migration.snapshot().connection;
-        const late = healthOverride?.backupLate === true && settings.backups.last;
         return {
-          ...settings,
+          ...fakeMaintenance(
+            { ...settings, updates: { ...settings.updates, channel } },
+            now(),
+            healthOverride ?? undefined,
+          ),
           homeAssistant: connection ? { url: connection.url, reachable: true } : null,
-          updates: {
-            ...settings.updates,
-            channel,
-            ...(healthOverride?.updateWentBack && { state: 'went_back' as const }),
-          },
-          ...(late && {
-            backups: {
-              ...settings.backups,
-              last: { ...late, at: new Date(now().getTime() - 60 * 3_600_000).toISOString() },
-            },
-          }),
         } as HomeCallOutput<N>;
       }
       return (deviceSetup ? deviceSetup.withVoice(call, answer.output) : answer.output) as HomeCallOutput<N>;

@@ -67,7 +67,7 @@ import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
-import { fakeHomeBackups, fakeRecoveryCheck } from './fakeBackups';
+import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
@@ -1062,7 +1062,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           };
         // From 2.2 the owner chooses the channel.
         if (call === 'settings') {
-          const settings = res.output as { updates: object };
+          const settings = fakeMaintenance(
+            res.output as Parameters<typeof fakeMaintenance>[0],
+            now(),
+            home.backupLate ? { backupLate: true, updateWentBack: true } : undefined,
+          );
           return { ok: true, output: { ...settings, updates: { ...settings.updates, channel } } };
         }
         return { ok: true, output: deviceSetup ? deviceSetup.withVoice(call, res.output) : res.output };

@@ -98,6 +98,8 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - To get signed updates at home without Link, open the Home box’s Settings and turn on **Updates without Link**.
   Only the owner sees it, on Home API 2.10 or later with a download site configured. It starts off. Turning it on
   leaves remote access off. Check the clock if an offline box refuses a release.
+- In Manage your boxes, a Home owner sees the last backup and whether an update went back. After two days
+  without a fresh copy, All Whombats’ Inbox shows the late backup. Open it for that Home’s Settings.
 - For Home 2.10 or later, owners can open Settings → Backups → Save a recovery kit. Enter the code there
   and use a linked passkey that supports encryption. Keep the file somewhere safe outside the box and keep
   the written code. The kit and backup are separate files. To restore, connect the backup location,
@@ -115,7 +117,8 @@ Whombat appliance, shared by the people in the home from their own phones and br
 - Phone messages (from Home 2.8, everyone's own, in the Home box's Settings): turn them on for this phone or browser,
   see your phones and browsers there with Remove, and choose what you hear about (automation messages, device
   problems, problems with the Home box, urgent ones right away). The phone turns them on by itself where it is allowed
-  to notify; a browser only when you switch it on. Messages go out only while the Home box's own Link is on. Tapping
+  to notify; a browser only when you switch it on. An owner can still get security alerts after a Link subscription ends.
+  Turning Link off on the Home box stops all phone messages. Tapping
   one opens the automation, the device or Settings it is about. Join requests, remote help and Link Backup
   warnings go only to registered owners with box alerts on. Open the box to read the details.
 - Remote help (from Home 2.7, the owner's, in the Home box's Settings): as on a Whombat, the owner lets the Whombat

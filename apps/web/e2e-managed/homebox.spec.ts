@@ -14,13 +14,13 @@ const row = (page: Page, key: string) => menuRows(page).and(page.locator(`[data-
 const yourHomes = (page: Page) => page.getByRole('region', { name: 'Your homes' });
 
 /** Mara signed in with one Whombat, and the Home box of `scenario` in place (its record loads on the reload). */
-async function signedIn(page: Page, scenario: 'fresh' | 'shared') {
+async function signedIn(page: Page, scenario: 'fresh' | 'shared', backupLate = false) {
   await fresh(page);
   await fake(page, 'reset');
   await page.reload();
   await signIn(page);
   await claimFresh(page);
-  await homeBox(page, 'scenario', scenario);
+  await homeBox(page, 'scenario', scenario, { backupLate });
   await page.reload();
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 30_000 });
 }
@@ -174,3 +174,27 @@ test('a shared home: her invite lets this browser in at its own address; she see
     await expect(row(page, key)).toHaveCount(0, { timeout: 20_000 });
   });
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`Home backup in Manage and Inbox (${theme})`, async ({ page }, info) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signedIn(page, 'fresh', true);
+    const key = await claimHomeByLink(page);
+    await page.goto('/whombats');
+    const home = yourHomes(page).locator(`[data-homebox="${key}"]`);
+    await expect(home).toContainText('Backup late', { timeout: 30_000 });
+    await expect(home).toContainText('went back');
+    await home.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`manage-${theme}.png`) });
+    await page.goto('/all/inbox');
+    const row = page.locator(`[data-home-inbox-row="backup"][data-homebox="${key}"]`);
+    await expect(row).toHaveCount(1, { timeout: 30_000 });
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`inbox-${theme}.png`) });
+    await row.getByRole('link').click();
+    await expect(page).toHaveURL(new RegExp(`/homebox/${key}/settings`), { timeout: 20_000 });
+    await expect(page.locator('[data-home-box-row="backups"]')).toBeVisible();
+  });
+}

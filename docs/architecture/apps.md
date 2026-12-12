@@ -340,13 +340,16 @@ adapter per place in `WhombatSwitcher.tsx`), the phone's sheet (`sheetView` in `
 `WhombatsSheet`) and the name button on the phone's home pages: All Whombats (two or more let-in Whombats), Your
 Whombats, Your homes, Add a box, Manage, Account & billing. A home's line says what the app just saw (the web hub's
 `seen`/`look`; reading the rows opens no session), and each count sits on its own box's row; the name button adds the
-others up. The phone counts a home's notifications by the sender code it saved for it (`push/elsewhere.ts`,
+others up. The web menu and app badge count outstanding Home notifications by sender when the menu opens, on return
+and when the service worker shows a notification. The phone counts a home's notifications by the sender code it saved for it (`push/elsewhere.ts`,
 `elsewhereStore.tsx`), the app icon counts every box, and with more than one box the web's service worker and
 Android (`PushNames.kt`) start a notification with its box's name. Manage your boxes (`/whombats`, web
 `managed/Home.tsx` with `ManageRows.tsx` and `YourHomes.tsx`, phone `ManageWhombatsScreen.tsx`) lists Your Whombats
 and Your homes (`manageHomes` in `@whombat/client/managed`) and, while it shows, each box's health over the person's own
 session to it: `@whombat/client/box-health` reads a Whombat's backups and waiting update from `appliance.status` and
-a home's devices, joins and pause from its `overview` and `joins`, never through control; the person's own home
+a home's devices, joins and pause from its `overview` and `joins`. Owners also see the last nightly backup
+and a rolled-back update from `settings`. A backup more than two days old by the home's clock gets an Inbox
+row that opens its Settings. The person's own home
 sessions there come from `useManageHomeReach`, and a home is renamed with its `place.set` (Manage, or the home's own
 Settings), the device's list keeping its order. All Whombats' Inbox adds one row per kind for each home's problems
 (`unified/homeRows.ts`, `homeWatch.ts`: read when the Inbox opens, on the home's `changed` messages and pull to refresh,

@@ -120,6 +120,7 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
           now: now(),
           key: { seed: KEYPAIR.secretKey, key: KEY, fingerprint: fingerprint(KEY) },
           networks: options.devices,
+          ...(scenarioOptions?.backupLate && { backupLate: true }),
           ...(scenarioOptions?.migration && { migration: scenarioOptions.migration }),
         }),
       );
