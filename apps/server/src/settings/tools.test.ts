@@ -76,6 +76,13 @@ describe('an op’s input', () => {
     expect(JSON.stringify(inputSchemaOf(spec('host.cable.set')))).toContain('wifi');
   });
 
+  it('offers the software fields without full-form defaults or the server’s preview binding', () => {
+    const schema = JSON.stringify(inputSchemaOf(spec('software.save')));
+    expect(schema).toContain('builder');
+    expect(schema).not.toContain('"default"');
+    expect(schema).not.toContain('expectedSetupHash');
+  });
+
   it('comes back cut short when long', () => {
     expect(clipValue({ a: 1 })).toEqual({ value: { a: 1 }, truncated: false });
     const long = clipValue({ a: 'x'.repeat(VALUE_MAX) });

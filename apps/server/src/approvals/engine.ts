@@ -33,9 +33,11 @@ import {
   topics,
   verifyEvent,
 } from '@whombat/core';
+import { resolveLanguage } from '@whombat/core/i18n';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { loadEventRow, rowToSignedEvent } from '../audit/events';
+import { sendInThread } from '../commands/messages';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
@@ -54,17 +56,21 @@ import { followPlanWork } from '../domain/plan-follow';
 import { indexApproval } from '../domain/search-index';
 import { askedFrom } from '../domain/wake';
 import { publishApprovalChanged } from '../home/notify';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError, conflict, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadGrants, loadPrincipalRows, loadPrincipalsByIds, nameInfo } from '../read/principals';
 import { prByNumber, toApproval } from '../read/work';
 import { refreshApprovalActivity } from '../runtime/activity';
 import { type DispatchScope, runInDispatchScope } from '../runtime/dispatch-scope';
+import { dispatchReplyLanguage } from '../runtime/reply-language';
 import type { Services } from '../services';
 import { approvalActionHash } from './create';
 import { financeAct, isFinanceAction } from './finance-card';
 import { PUSH_ALLOWANCE_MS, pushLapsedText } from './push';
 import { nothingHappened } from './unavailable';
+import { approvalThread } from './wake';
 
 /**
  * Runs an approved action. `{deferred: true}`: the action was started and finishes later (a GitHub Actions
@@ -387,6 +393,7 @@ const StartExecution = defineCommand({
           });
       publishApproval(ctx, failed, event.id);
       await syncPlanSteps(ctx, failed);
+      mailOutcome(ctx, failed);
       return { approval: failed, started: false, sha: null };
     }
     await tx
@@ -476,9 +483,45 @@ const CompleteExecution = defineCommand({
     });
     publishApproval(ctx, next.approval, event.id);
     await syncPlanSteps(ctx, next.approval);
+    mailOutcome(ctx, next.approval);
     return next.approval;
   },
 });
+
+/** One receipt in the card's thread, safe even in a channel. The provider cannot confirm delivery. */
+function mailOutcome(ctx: ApplyContext, approval: Approval) {
+  if (approval.action.type !== 'mail_send') return;
+  ctx.after(async () => {
+    const threadRootId = await approvalThread(ctx.services.db, approval.id, approval.conversationId);
+    const setting = resolveLanguage(await burrowLocale(ctx.services));
+    const locale = await dispatchReplyLanguage(
+      ctx.services.db,
+      {
+        burrowId: approval.burrowId,
+        onBehalfOfAccountId: null,
+        trigger: 'approval_granted',
+        messageId: approval.messageId,
+        conversationId: approval.conversationId,
+        threadRootId,
+      },
+      setting,
+      approval.decidedById,
+    );
+    const key =
+      approval.execution.state === 'succeeded'
+        ? 'mail.send.accepted'
+        : approval.execution.startedAt
+          ? 'mail.send.unconfirmed'
+          : 'mail.send.stopped';
+    await sendInThread(ctx.services, {
+      burrowId: approval.burrowId,
+      actorId: approval.requesterId,
+      conversationId: approval.conversationId,
+      threadRootId,
+      text: tServer(locale, key),
+    });
+  });
+}
 
 /**
  * Settles an execution a crash left `running` (see `ExecutionReconciler`): `done` completes it, `not_done` puts it
@@ -533,6 +576,7 @@ const RecoverExecution = defineCommand({
     });
     publishApproval(ctx, next, event.id);
     await syncPlanSteps(ctx, next);
+    if (input.outcome !== 'not_done') mailOutcome(ctx, next);
     return next;
   },
 });

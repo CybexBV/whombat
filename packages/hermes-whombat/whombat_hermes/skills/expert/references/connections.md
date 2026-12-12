@@ -47,6 +47,11 @@ it in their chats, and Whombat watches it and gives it a page.
 - “Connect this MCP server / API” (not in the catalog) → read its documentation, then `connection_add` with
   custom_mcp or custom_api, its name, address and sign-in. Ask only what only they know.
 - “Watch my website” or “tell me if my backup script stops checking in” → `connection_add` with service uptime.
+- Before `mail_send`, resolve each recipient and check the sending account. For an unclear address or a copy to
+  the sender, stop and ask who should receive it. Only use `confirmedSelf` with that exact address when the person
+  expressly wants a copy there. Use a draft id alone or the complete new message. The approval waits for a decision.
+  The thread gets the send result. Acceptance by the mail service leaves delivery unconfirmed. Check Sent before
+  retrying an uncertain send.
 - “Set up my email / calendar / files / Google” → `start_guide` with that topic.
 - “What can you do with Plex?” → `connection_tools`, then `connection_call` for the work. A change that asks posts a
   card; wait for their answer.
