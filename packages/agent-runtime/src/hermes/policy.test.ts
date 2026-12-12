@@ -60,6 +60,42 @@ function decide(policy: HermesPolicy, tool: string, path?: string) {
   return { action: policy.default };
 }
 
+describe('Home questions on either engine', () => {
+  it('keeps built-in tools off even on a retry and allows only a requested suggestion', () => {
+    const b = turn({ can: ['web.browse', 'browser.use'] });
+    for (const homeQuestion of ['energy', 'device', 'control', 'rule']) {
+      const root = {
+        ...b.trigger,
+        card: { kind: 'pill', text: 'Whombat Home', tone: 'neutral', homeQuestion },
+      };
+      const ctx = DispatchContext.parse({
+        ...b,
+        conversation: { ...b.conversation, kind: 'dm' },
+        dispatch: { ...b.dispatch, trigger: 'retry', threadRootId: root.id },
+        thread: { root, replies: [] },
+      });
+      const policy = hermesPolicy(ctx, { pod: { browser: true, vault: [] } });
+      expect(policy.review).toBe(false);
+      for (const tool of [
+        'terminal',
+        'execute_code',
+        'memory',
+        'session_search',
+        'web_search',
+        'browser_navigate',
+        'delegate_task',
+      ]) {
+        expect(decide(policy, tool).action).toBe('block');
+      }
+      const post = 'mcp__whombat__post_card';
+      expect(decide(policy, post).action).toBe(
+        homeQuestion === 'control' || homeQuestion === 'rule' ? 'allow' : 'block',
+      );
+      expect(decide(hermesPolicy(ctx, { replyOnly: true }), post).action).toBe('block');
+    }
+  });
+});
+
 describe('a look’s turn (Whombat look-research.md)', () => {
   it('hands nothing to a helper, which would run after the turn without Whombat’s tools', () => {
     const b = turn({});
