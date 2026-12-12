@@ -1292,3 +1292,142 @@ export function decodeVictronEvcsBlock(words: ArrayLike<number>): VictronEvcsBlo
     ),
   };
 }
+
+/* Model validation, probe decoding, and typed capability summaries ------------------------------- */
+
+/**
+ * Validates a Victron GX VRM portal serial (12 hex digits) and normalizes it to lower-case.
+ * Returns `null` when missing or not matching `VICTRON_GX_SERIAL_PATTERN`.
+ */
+export function validateVictronGxSerial(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return VICTRON_GX_SERIAL_PATTERN.test(trimmed) ? trimmed.toLowerCase() : null;
+}
+
+export interface VictronEvcsProbeResult {
+  readonly productId: number;
+  readonly modelInfo: VictronEvcsModelInfo;
+  readonly model: string;
+  readonly serial: string;
+  readonly firmwareHigh: number;
+  readonly firmwareLow: number;
+  readonly firmware: string;
+  readonly hasDisplayRegister: boolean;
+  readonly hasMinCurrentRegister: boolean;
+}
+
+/**
+ * Decodes the 9-word standalone EVCS identification probe (unit 1 holding registers 5000..5008).
+ * Returns `null` if the words are invalid or the product id is not a known Victron EVCS model.
+ */
+export function decodeVictronEvcsProbe(words: ArrayLike<number>): VictronEvcsProbeResult | null {
+  if (!validSlice(words, 0, 9)) return null;
+  const productId = words[0] as number;
+  if (!isVictronEvcsProduct(productId)) return null;
+  const modelInfo = VICTRON_EVCS_MODELS[productId];
+  if (!modelInfo) return null;
+  const firmwareHigh = words[7] as number;
+  const firmwareLow = words[8] as number;
+  const firmware = decodeVictronEvcsFirmware(firmwareHigh, firmwareLow);
+  if (firmware === null) return null;
+  const serial = decodeVictronStringLe(
+    words,
+    VICTRON_EVCS_REGISTERS.serial.address - VICTRON_EVCS_BLOCK_START,
+    VICTRON_EVCS_REGISTERS.serial.size,
+    'latin1',
+  );
+  return {
+    productId,
+    modelInfo,
+    model: modelInfo.model,
+    serial,
+    firmwareHigh,
+    firmwareLow,
+    firmware,
+    hasDisplayRegister:
+      modelInfo.display &&
+      victronEvcsFirmwareAtLeast(firmwareHigh, firmwareLow, VICTRON_EVCS_FIRMWARE_DISPLAY_MIN),
+    hasMinCurrentRegister: victronEvcsFirmwareAtLeast(
+      firmwareHigh,
+      firmwareLow,
+      VICTRON_EVCS_FIRMWARE_MIN_CURRENT_MIN,
+    ),
+  };
+}
+
+export interface VictronEvcsCapabilities {
+  readonly productId: number;
+  readonly model: string | null;
+  readonly firmware: string;
+  readonly serial: string;
+  readonly hasDisplay: boolean;
+  readonly hasMinCurrentRegister: boolean;
+  readonly minCurrentFloorA: number;
+  readonly maxCurrentA: number;
+  readonly faultActive: boolean;
+  readonly unsafeToModify: boolean;
+}
+
+/** Extracts pure read-only hardware capability metadata from a decoded standalone EVCS block. */
+export function describeVictronEvcsCapabilities(block: VictronEvcsBlockReading): VictronEvcsCapabilities {
+  return {
+    productId: block.productId,
+    model: block.modelInfo?.model ?? null,
+    firmware: block.firmware,
+    serial: block.serial,
+    hasDisplay: block.hasDisplayRegister,
+    hasMinCurrentRegister: block.hasMinCurrentRegister,
+    minCurrentFloorA: VICTRON_EVCS_MIN_CURRENT_A,
+    maxCurrentA: block.maxCurrentA,
+    faultActive: isVictronEvcsFault(block.statusCode),
+    unsafeToModify: isVictronEvcsUnsafe(block.statusCode),
+  };
+}
+
+export interface VictronGxFlowSummary {
+  readonly solarW: number;
+  readonly consumptionW: number;
+  readonly gridW: number;
+  readonly batteryW: number | null;
+  readonly batterySocPct: number | null;
+}
+
+/** Pure derived energy-flow summary from decoded GX power and optional battery blocks. */
+export function summarizeVictronGxFlow(
+  power: VictronGxPowerReading,
+  battery?: VictronGxBatteryReading | null,
+): VictronGxFlowSummary {
+  return {
+    solarW: power.pvTotalW,
+    consumptionW: power.consumptionTotalW,
+    gridW: power.gridTotalW,
+    batteryW: battery ? battery.powerW : null,
+    batterySocPct: battery ? battery.socPct : null,
+  };
+}
+
+export type VictronEvcsCurrentValidation =
+  | { readonly ok: true; readonly amps: number }
+  | {
+      readonly ok: false;
+      readonly reason: 'not_integer' | 'out_of_range';
+      readonly minA: number;
+      readonly maxA: number;
+    };
+
+/** Validates an EVCS charging current against hardware bounds (whole amps within `[minA, maxA]`). */
+export function validateVictronEvcsCurrentA(
+  value: unknown,
+  bounds: { readonly minA?: number; readonly maxA: number },
+): VictronEvcsCurrentValidation {
+  const minA = bounds.minA ?? VICTRON_EVCS_MIN_CURRENT_A;
+  const maxA = bounds.maxA;
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    return { ok: false, reason: 'not_integer', minA, maxA };
+  }
+  if (value < minA || value > maxA) {
+    return { ok: false, reason: 'out_of_range', minA, maxA };
+  }
+  return { ok: true, amps: value };
+}

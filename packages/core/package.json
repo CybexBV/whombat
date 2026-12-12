@@ -31,7 +31,12 @@
     "./i18n/locale": "./src/i18n/locale.ts",
     "./i18n/engine": "./src/i18n/engine.ts",
     "./i18n/schema": "./src/i18n/schema.ts",
-    "./devices/victron": "./src/devices/victron.ts"
+    "./devices": "./src/devices/index.ts",
+    "./devices/framework": "./src/devices/framework.ts",
+    "./devices/modbus": "./src/devices/modbus.ts",
+    "./devices/victron": "./src/devices/victron.ts",
+    "./devices/shelly": "./src/devices/shelly.ts",
+    "./devices/homewizard": "./src/devices/homewizard.ts"
   },
   "files": [
     "dist"
@@ -138,9 +143,29 @@
         "types": "./dist/i18n/schema.d.ts",
         "default": "./dist/i18n/schema.js"
       },
+      "./devices": {
+        "types": "./dist/devices/index.d.ts",
+        "default": "./dist/devices/index.js"
+      },
+      "./devices/framework": {
+        "types": "./dist/devices/framework.d.ts",
+        "default": "./dist/devices/framework.js"
+      },
+      "./devices/modbus": {
+        "types": "./dist/devices/modbus.d.ts",
+        "default": "./dist/devices/modbus.js"
+      },
       "./devices/victron": {
         "types": "./dist/devices/victron.d.ts",
         "default": "./dist/devices/victron.js"
+      },
+      "./devices/shelly": {
+        "types": "./dist/devices/shelly.d.ts",
+        "default": "./dist/devices/shelly.js"
+      },
+      "./devices/homewizard": {
+        "types": "./dist/devices/homewizard.d.ts",
+        "default": "./dist/devices/homewizard.js"
       }
     }
   },

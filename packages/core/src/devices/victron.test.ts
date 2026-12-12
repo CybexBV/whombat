@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { describeVictronEvcsModel, describeVictronGxModel, validateDeviceModelDescriptor } from './index.js';
 import {
   decodeVictronBatteryLifeMode,
   decodeVictronBatteryState,
@@ -7,6 +8,7 @@ import {
   decodeVictronEvcsFirmware,
   decodeVictronEvcsMode,
   decodeVictronEvcsPosition,
+  decodeVictronEvcsProbe,
   decodeVictronEvcsStatus,
   decodeVictronGxBatteryBlock,
   decodeVictronGxEssModeBlock,
@@ -25,6 +27,7 @@ import {
   decodeVictronUint16,
   decodeVictronUint32,
   decodeVictronVebusState,
+  describeVictronEvcsCapabilities,
   isVictronEvcsFault,
   isVictronEvcsProduct,
   isVictronEvcsUnsafe,
@@ -33,6 +36,7 @@ import {
   parseVictronChoices,
   reconcileVictronGridSetpoint,
   scaleVictronValue,
+  summarizeVictronGxFlow,
   VICTRON_BATTERY_STATE_BY_CODE,
   VICTRON_BATTERYLIFE_WRITE_CODES,
   VICTRON_DEVICE_ESS_MODE_CODES,
@@ -60,6 +64,8 @@ import {
   VICTRON_INVERTER_MODES,
   VICTRON_SERVICE_MODES,
   VICTRON_VEBUS_STATE_BY_CODE,
+  validateVictronEvcsCurrentA,
+  validateVictronGxSerial,
   victronEvcsFirmwareAtLeast,
 } from './victron.js';
 
@@ -494,5 +500,83 @@ describe('EVCS hardware definitions and block fixture', () => {
     const bad = Array.from(words);
     bad[0] = 0x10000;
     expect(decodeVictronEvcsBlock(bad)).toBeNull();
+  });
+
+  it('validates GX serials, decodes EVCS identification probes, and describes capabilities/flow', () => {
+    expect(validateVictronGxSerial('C0619AB12345')).toBe('c0619ab12345');
+    expect(validateVictronGxSerial('not-hex')).toBeNull();
+    expect(validateVictronGxSerial(12345)).toBeNull();
+
+    const probeWords = [
+      49187,
+      ...encodeLeWords(
+        Array.from('HQ2345EVCS01', (ch) => ch.charCodeAt(0)),
+        6,
+      ),
+      0x0002,
+      0x05ff,
+    ];
+    const probe = decodeVictronEvcsProbe(probeWords);
+    expect(probe).toEqual({
+      productId: 49187,
+      modelInfo: { model: 'EVCS 32A V2', display: true },
+      model: 'EVCS 32A V2',
+      serial: 'HQ2345EVCS01',
+      firmwareHigh: 0x0002,
+      firmwareLow: 0x05ff,
+      firmware: '2.05',
+      hasDisplayRegister: true,
+      hasMinCurrentRegister: true,
+    });
+    expect(decodeVictronEvcsProbe([0x9999, 0, 0, 0, 0, 0, 0, 0x0002, 0x05ff])).toBeNull();
+    expect(decodeVictronEvcsProbe([49187])).toBeNull();
+
+    if (!probe) throw new Error('expected EVCS probe');
+    const evcsModel = describeVictronEvcsModel(probe);
+    expect(validateDeviceModelDescriptor(evcsModel)).toEqual([]);
+    expect(evcsModel.modelId).toBe('0xC023');
+    expect(validateDeviceModelDescriptor(describeVictronGxModel('c0619ab12345'))).toEqual([]);
+
+    const power = decodeVictronGxPowerBlock([1000, 0, 0, 500, 0, 0, 0, 0, 0, 800, 200, 0, 0xfe0c, 0, 0]);
+    const battery = decodeVictronGxBatteryBlock([530, 0x0064, 530, 82, 1]);
+    if (!power || !battery) throw new Error('expected decoded GX blocks');
+    expect(summarizeVictronGxFlow(power, battery)).toEqual({
+      solarW: 1500,
+      consumptionW: 1000,
+      gridW: -500,
+      batteryW: 530,
+      batterySocPct: 82,
+    });
+
+    const words = new Uint16Array(VICTRON_EVCS_BLOCK_LENGTH);
+    words[0] = 49187;
+    words[7] = 0x0002;
+    words[8] = 0x05ff;
+    words[15] = 9; // welded contacts
+    words[17] = 32;
+    const block = decodeVictronEvcsBlock(words);
+    if (!block) throw new Error('expected decoded EVCS block');
+    expect(describeVictronEvcsCapabilities(block)).toMatchObject({
+      model: 'EVCS 32A V2',
+      hasDisplay: true,
+      hasMinCurrentRegister: true,
+      maxCurrentA: 32,
+      faultActive: true,
+      unsafeToModify: true,
+    });
+
+    expect(validateVictronEvcsCurrentA(16, { minA: 6, maxA: 32 })).toEqual({ ok: true, amps: 16 });
+    expect(validateVictronEvcsCurrentA(5, { minA: 6, maxA: 32 })).toEqual({
+      ok: false,
+      reason: 'out_of_range',
+      minA: 6,
+      maxA: 32,
+    });
+    expect(validateVictronEvcsCurrentA(10.5, { minA: 6, maxA: 32 })).toEqual({
+      ok: false,
+      reason: 'not_integer',
+      minA: 6,
+      maxA: 32,
+    });
   });
 });
