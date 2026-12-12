@@ -220,11 +220,12 @@ in
           refused(f"--disk {TARGET} --yes-erase-disk --whombat-iso {HOME_ISO} --home-iso {HOME_ISO}", "not whombat's installer")
           refused(f"--disk {SMALL} --yes-erase-disk --home-iso {HOME_ISO}", "too-small")
           refused(f"--disk {TARGET} --keep-guests --reset-guest garden --home-iso {HOME_ISO}", "no guest named garden")
-          # A disk holding a standalone Whombat keeps it.
-          installer.succeed(f"printf 'label: gpt\\nsize=64M, name=whombat-esp\\nsize=64M, name=whombat-root\\nname=whombat-persist\\n' | sfdisk -q {TARGET}")
+          # A disk holding a standalone Whombat keeps it, also right after another tool wrote its table, before the
+          # kernel and udev have caught up: the installer reads the disk itself.
+          installer.succeed(f"printf 'label: gpt\\nsize=64M, name=whombat-esp\\nsize=64M, name=whombat-root\\nname=whombat-persist\\n' | sfdisk -q --no-reread --no-tell-kernel {TARGET}")
           refused(f"--disk {TARGET} --yes-erase-disk --home-iso {HOME_ISO}", "never erases a product's data")
           refused(f"--disk {TARGET} --keep-guests --home-iso {HOME_ISO}", "holds no combined installation")
-          assert "whombat-persist" in installer.succeed(f"lsblk -nro PARTLABEL {TARGET}")
+          assert "whombat-persist" in installer.succeed(f"sfdisk --json {TARGET}")
           installer.succeed(f"wipefs -a {TARGET}")
 
           out = install(f"--disk {TARGET} --yes-erase-disk --home-iso {HOME_ISO}")

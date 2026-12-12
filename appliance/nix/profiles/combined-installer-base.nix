@@ -187,7 +187,20 @@ let
       if [ -n "$home_source" ] && [ "$(lsblk -nrpo PKNAME "$home_source" | head -n1)" = "$disk" ]; then
         echo "$disk holds Whombat Home's installer" >&2; exit 2
       fi
-      labels=$(lsblk -nrpo PARTLABEL "$disk" | grep -v '^$' || true)
+      # What the disk holds, read from the disk itself: udev's view (lsblk) can still miss a table written a moment ago,
+      # and a disk that looked blank would be erased.
+      udevadm settle || true
+      rc=0
+      pttype=$(blkid -p -o value -s PTTYPE "$disk" 2>/dev/null) || rc=$?
+      if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then
+        echo "can't tell what $disk holds; this installer never erases a product's data, so it stops here" >&2
+        exit 1
+      fi
+      labels=""
+      if [ -n "$pttype" ]; then
+        labels=$(sfdisk --json "$disk" | jq -r '.partitiontable.partitions[]?.name // empty') ||
+          { echo "can't read the partitions on $disk; this installer never erases a product's data, so it stops here" >&2; exit 1; }
+      fi
       # The partitions are found by their labels at every boot: another disk with a combined installation would make
       # them ambiguous.
       others=$(lsblk -nrpo PARTLABEL,PKNAME | awk -v d="$disk" '$1 ~ /^combined-/ && $2 != d { print $2 }' | sort -u | tr '\n' ' ')
