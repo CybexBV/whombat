@@ -350,7 +350,9 @@ Whombats, Your homes, Add a box, Manage, Account & billing. A home's line says w
 others up. The web menu and app badge count outstanding Home notifications by sender when the menu opens, on return
 and when the service worker shows a notification. The phone counts a home's notifications by the sender code it saved for it (`push/elsewhere.ts`,
 `elsewhereStore.tsx`), the app icon counts every box, and with more than one box the web's service worker and
-Android (`PushNames.kt`) start a notification with its box's name. Manage your boxes (`/whombats`, web
+Android (`PushNames.kt`) start a notification with its box's name. On iPhone, Link chooses the fixed
+Whombat Home title and wording for a Home alert without a preview. The box name stays on the device.
+Manage your boxes (`/whombats`, web
 `managed/Home.tsx` with `ManageRows.tsx` and `YourHomes.tsx`, phone `ManageWhombatsScreen.tsx`) lists Your Whombats
 and Your homes (`manageHomes` in `@whombat/client/managed`) and, while it shows, each box's health over the person's own
 session to it: `@whombat/client/box-health` reads a Whombat's backups and waiting update from `appliance.status` and

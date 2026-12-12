@@ -9,6 +9,8 @@ Restarting the assistant leaves Home running. Turning off a shared machine stops
 
 ## How it works
 
+- A notification without a preview identifies Whombat Home. When you have several boxes,
+  Android and the web can also show the home's name. iPhone uses the general Whombat Home title.
 - The Home box keeps its own list of people: one owner, admins and members. Members read and control the home; admins
   also set it up (what it reads, Compare, Bring in and migration from Home Assistant); only the owner invites, approves
   joins, changes roles and removes people or their ways in. The owner can't leave.
