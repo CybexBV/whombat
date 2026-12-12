@@ -4,7 +4,7 @@ import { type HomeAppApi, homeAppApi } from '../homeBoxApp/api';
 import { createFakeHomeApp } from '../homeBoxApp/fake';
 import { createFakeSession } from '../session/fake-session';
 import { createFakeApplianceStatus, type FakeApplianceStatusOptions, fakeApplianceStatus } from './fake';
-import { readHomeHealth, readWhombatHealth } from './index';
+import { HOME_BACKUP_LATE_MS, homeBoxHealthOf, readHomeHealth, readWhombatHealth } from './index';
 
 const FIXED_NOW = () => Date.parse('2026-12-11T18:00:00Z');
 
@@ -287,15 +287,19 @@ describe('readWhombatHealth', () => {
   });
 });
 
+/** What the made-up home's settings say of itself to its owner: last night's backup, no update gone back. */
+const LAST_NIGHT = { backup: { state: 'ok', lastAt: '2026-12-10T02:10:00.000Z' }, updateWentBack: false };
+
 describe('readHomeHealth', () => {
   it('reads all-fine Home health for owner and non-owner', async () => {
     const fake = createFakeHomeApp({ as: 'owner', health: 'fine', now: () => new Date(FIXED_NOW()) });
     const api = homeAppApi(() => fake.session);
 
-    await expect(readHomeHealth(api, { owner: true })).resolves.toEqual({
+    await expect(readHomeHealth(api, { owner: true, now: FIXED_NOW })).resolves.toEqual({
       devices: { notResponding: 0, batteryLow: 0 },
       joinsWaiting: 0,
       paused: null,
+      box: LAST_NIGHT,
     });
   });
 
@@ -303,10 +307,11 @@ describe('readHomeHealth', () => {
     const fake = createFakeHomeApp({ as: 'owner', health: 'attention', now: () => new Date(FIXED_NOW()) });
     const api = homeAppApi(() => fake.session);
 
-    await expect(readHomeHealth(api, { owner: true })).resolves.toEqual({
+    await expect(readHomeHealth(api, { owner: true, now: FIXED_NOW })).resolves.toEqual({
       devices: { notResponding: 2, batteryLow: 0 },
       joinsWaiting: 1,
       paused: null,
+      box: LAST_NIGHT,
     });
   });
 
@@ -333,13 +338,14 @@ describe('readHomeHealth', () => {
     expect(calls).toEqual(['overview']);
 
     calls.length = 0;
-    const asOwner = await readHomeHealth(spyingApi, { owner: true });
+    const asOwner = await readHomeHealth(spyingApi, { owner: true, now: FIXED_NOW });
     expect(asOwner).toEqual({
       devices: { notResponding: 2, batteryLow: 0 },
       joinsWaiting: 1,
       paused: null,
+      box: LAST_NIGHT,
     });
-    expect(calls).toEqual(['overview', 'joins']);
+    expect(calls).toEqual(['overview', 'joins', 'settings']);
 
     // A member session asked with owner: true still returns overview health with 0 joins on not_allowed.
     const memberFake = createFakeHomeApp({
@@ -348,10 +354,11 @@ describe('readHomeHealth', () => {
       now: () => new Date(FIXED_NOW()),
     });
     const memberApi = homeAppApi(() => memberFake.session);
-    await expect(readHomeHealth(memberApi, { owner: true })).resolves.toEqual({
+    await expect(readHomeHealth(memberApi, { owner: true, now: FIXED_NOW })).resolves.toEqual({
       devices: { notResponding: 2, batteryLow: 0 },
       joinsWaiting: 0,
       paused: null,
+      box: null,
     });
   });
 
@@ -359,10 +366,11 @@ describe('readHomeHealth', () => {
     const fake = createFakeHomeApp({ as: 'owner', health: 'legacy', now: () => new Date(FIXED_NOW()) });
     const api = homeAppApi(() => fake.session);
 
-    await expect(readHomeHealth(api, { owner: true })).resolves.toEqual({
+    await expect(readHomeHealth(api, { owner: true, now: FIXED_NOW })).resolves.toEqual({
       devices: null,
       joinsWaiting: 0,
       paused: null,
+      box: LAST_NIGHT,
     });
   });
 
@@ -385,10 +393,11 @@ describe('readHomeHealth', () => {
     const fake = createFakeHomeApp({ as: 'owner', now: () => new Date(FIXED_NOW()) });
     const api = homeAppApi(() => fake.session);
 
-    await expect(readHomeHealth(api, { owner: true })).resolves.toEqual({
+    await expect(readHomeHealth(api, { owner: true, now: FIXED_NOW })).resolves.toEqual({
       devices: { notResponding: 1, batteryLow: 2 },
       joinsWaiting: 1,
       paused: null,
+      box: LAST_NIGHT,
     });
   });
 
@@ -396,7 +405,7 @@ describe('readHomeHealth', () => {
     const fake = createFakeHomeApp({ as: 'owner', health: 'fine', now: () => new Date(FIXED_NOW()) });
     fake.setReachable(false);
     const unreachableApi = homeAppApi(() => fake.session);
-    await expect(readHomeHealth(unreachableApi, { owner: true })).resolves.toBeNull();
+    await expect(readHomeHealth(unreachableApi, { owner: true, now: FIXED_NOW })).resolves.toBeNull();
 
     const slowOverview: HomeAppApi = {
       call: () => new Promise(() => {}),
@@ -411,5 +420,58 @@ describe('readHomeHealth', () => {
       },
     };
     await expect(readHomeHealth(slowJoins, { deadlineMs: 25, owner: true })).resolves.toBeNull();
+  });
+
+  it('keeps the rest when the home says nothing of its backups and updates', async () => {
+    const fake = createFakeHomeApp({ as: 'owner', health: 'attention', now: () => new Date(FIXED_NOW()) });
+    const silent: HomeAppApi = {
+      call(call, input) {
+        if (call === 'settings') return new Promise(() => {});
+        return fake.session.call(call, input);
+      },
+    };
+    await expect(readHomeHealth(silent, { deadlineMs: 25, owner: true })).resolves.toEqual({
+      devices: { notResponding: 2, batteryLow: 0 },
+      joinsWaiting: 1,
+      paused: null,
+      box: null,
+    });
+  });
+});
+
+describe('homeBoxHealthOf', () => {
+  const now = Date.parse('2026-12-12T18:00:00Z');
+  const settings = (
+    last: string | null,
+    state: 'up_to_date' | 'available' | 'installing' | 'went_back',
+    next = '2026-12-13T02:10:00Z',
+  ) => ({
+    backups: { last: last ? { at: last, bytes: 1 } : null, next },
+    updates: { channel: 'stable' as const, state, available: null, checkedAt: null },
+  });
+
+  it('says a backup within two days is on time, an older one late and none as none', () => {
+    expect(homeBoxHealthOf(settings('2026-12-12T02:10:00Z', 'up_to_date'), now).backup).toEqual({
+      state: 'ok',
+      lastAt: '2026-12-12T02:10:00Z',
+    });
+    const justLate = new Date(now - HOME_BACKUP_LATE_MS - 60_000).toISOString();
+    expect(homeBoxHealthOf(settings(justLate, 'up_to_date'), now).backup.state).toBe('late');
+    expect(homeBoxHealthOf(settings(null, 'up_to_date'), now).backup).toEqual({
+      state: 'none',
+      lastAt: null,
+    });
+  });
+
+  it('judges by the home’s own clock when it is behind this app’s, as a demo world’s is', () => {
+    // The home thinks it is 23 September: its last night's backup is on time there, however late it is here.
+    const behind = settings('2026-09-23T01:10:00Z', 'up_to_date', '2026-09-24T01:10:00Z');
+    expect(homeBoxHealthOf(behind, now).backup.state).toBe('ok');
+  });
+
+  it('says an update went back only when the home went back, not while one is ready or installs', () => {
+    expect(homeBoxHealthOf(settings(null, 'went_back'), now).updateWentBack).toBe(true);
+    for (const state of ['up_to_date', 'available', 'installing'] as const)
+      expect(homeBoxHealthOf(settings(null, state), now).updateWentBack).toBe(false);
   });
 });

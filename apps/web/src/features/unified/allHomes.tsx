@@ -12,7 +12,7 @@ import {
   homeInboxRows,
   watchHomeHealth,
 } from '@whombat/client/unified';
-import { House, Pause, TriangleAlert, UserPlus } from 'lucide-react';
+import { HardDrive, House, Pause, TriangleAlert, UserPlus } from 'lucide-react';
 import { type MouseEvent, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -106,7 +106,7 @@ export function useAllHomeRows(): readonly HomeInboxRow[] {
   return rows;
 }
 
-const KIND_ICONS = { devices: TriangleAlert, joins: UserPlus, paused: Pause } as const;
+const KIND_ICONS = { devices: TriangleAlert, joins: UserPlus, backup: HardDrive, paused: Pause } as const;
 
 /** A home's row in the Inbox's look: its tile, its words, the home first on its line; its title opens the home's page. */
 export function HomeInboxRowView({ row }: { row: HomeInboxRow }) {

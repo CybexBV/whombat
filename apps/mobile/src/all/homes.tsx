@@ -26,7 +26,7 @@ import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
-import { ChevronRight, House, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
+import { ChevronRight, HardDrive, House, type LucideIcon, Pause, TriangleAlert, UserPlus } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { homeInboxCounted as counted } from './homeCount';
 
@@ -113,12 +113,19 @@ export function useAllHomeRows(showing: boolean): AllHomeRows {
 const KIND_ICONS: Record<HomeInboxRow['kind'], LucideIcon> = {
   devices: TriangleAlert,
   joins: UserPlus,
+  backup: HardDrive,
   paused: Pause,
 };
 
+/** The home's page a row opens: its Rooms, or its People or Settings. */
+function pageOf(path: HomeInboxRow['path']): { page?: 'people' | 'settings' } {
+  return path === '/people' ? { page: 'people' } : path === '/settings' ? { page: 'settings' } : {};
+}
+
 /**
  * A home's row in the Inbox's look: its tile, its words, the home's house and name first on its line, a chevron; the
- * whole row opens the home's page (Rooms with its Needs a look card and pause card, or People). It has nothing to swipe.
+ * whole row opens the home's page (Rooms with its Needs a look card and pause card, People, or Settings for its
+ * backups). It has nothing to swipe.
  */
 export function HomeInboxRowItem({ row, first }: { row: HomeInboxRow; first: boolean }) {
   const theme = useTheme();
@@ -127,9 +134,7 @@ export function HomeInboxRowItem({ row, first }: { row: HomeInboxRow; first: boo
   const Icon = KIND_ICONS[row.kind];
   return (
     <Touchable
-      onPress={() =>
-        open({ screen: 'box', box: row.box, ...(row.path === '/people' ? { page: 'people' as const } : {}) })
-      }
+      onPress={() => open({ screen: 'box', box: row.box, ...pageOf(row.path) })}
       feedback="wash"
       accessibilityRole="button"
       accessibilityLabel={row.label}

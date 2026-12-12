@@ -1,7 +1,7 @@
 /**
  * A home's problems in All Whombats' Inbox (docs/decisions/multi-box.md): at most one calm row per kind per home, from
- * what its own sealed session says of its health. Devices that need a look and people waiting for the owner's yes sit
- * in Needs you; control paused is a heads-up, since someone paused it on purpose. A row only opens the home's page for
+ * what its own sealed session says of its health. Devices that need a look, people waiting for the owner's yes and, for
+ * the owner, backups that are late sit in Needs you; control paused is a heads-up, since someone paused it on purpose. A row only opens the home's page for
  * it; nothing in the Inbox acts on the house. Pure: the web and the phone bring their own sessions.
  */
 import { interpolate } from '@whombat/core/i18n';
@@ -24,7 +24,7 @@ export function allWhombatsWords(locale?: string | null) {
  */
 export type HomeHealthRead = HomeHealth & { joinNames?: readonly string[] | null };
 
-export type HomeInboxKind = 'devices' | 'joins' | 'paused';
+export type HomeInboxKind = 'devices' | 'joins' | 'backup' | 'paused';
 
 /** One of a home's rows in All Whombats' Inbox. */
 export interface HomeInboxRow {
@@ -42,8 +42,11 @@ export interface HomeInboxRow {
   body: string;
   /** Since when, for the order among the Whombats' rows; null when it is as of now. */
   at: string | null;
-  /** The home's page it opens: '' its Rooms (the Needs a look card, the pause card), '/people' its People. */
-  path: '' | '/people';
+  /**
+   * The home's page it opens: '' its Rooms (the Needs a look card, the pause card), '/people' its People, '/settings'
+   * its Settings (its backups and updates).
+   */
+  path: '' | '/people' | '/settings';
   /** What a screen reader says: the row's words, then on which home. */
   label: string;
   /** Where a tap goes, for a screen reader: “Opens People on Linden”. */
@@ -58,7 +61,11 @@ export interface HomeInboxOptions {
 
 const sentence = (s: string) => (/[.?!…]$/.test(s) ? s : `${s}.`);
 
-/** A home's rows in the Inbox, in its order (devices, joins, then the pause); none while it can't say (`null`). */
+/**
+ * A home's rows in the Inbox, in its order (devices, joins, late backups, then the pause); none while it can't say
+ * (`null`). The backups are its owner's, as a Whombat's are. An update that went back is on Manage's row only: the home
+ * went back by itself and told its owner once.
+ */
 export function homeInboxRows(
   home: { box: string; name: string },
   health: HomeHealthRead | null,
@@ -80,7 +87,14 @@ export function homeInboxRows(
       kind,
       ...parts,
       label: interpolate(w.rowOn, { label: spoken, home: home.name }),
-      hint: interpolate(parts.path === '/people' ? w.opensPeople : w.opensRooms, { home: home.name }),
+      hint: interpolate(
+        parts.path === '/people'
+          ? w.opensPeople
+          : parts.path === '/settings'
+            ? w.opensSettings
+            : w.opensRooms,
+        { home: home.name },
+      ),
     };
   };
   const rows: HomeInboxRow[] = [];
@@ -119,6 +133,23 @@ export function homeInboxRows(
     );
   }
 
+  // A home with no backup yet isn't late: its first one is tonight. Manage's row says “No backups yet”.
+  const backup = health.box?.backup;
+  const lastBackup = backup?.state === 'late' ? backup.lastAt : null;
+  if (lastBackup)
+    rows.push(
+      make('backup', {
+        group: 'you',
+        tone: 'warn',
+        title: w.backupLate,
+        body: interpolate(w.backupLateSince, {
+          since: sinceText(lastBackup, options.now, options.timeZone, locale),
+        }),
+        at: null,
+        path: '/settings',
+      }),
+    );
+
   const paused = health.paused;
   if (paused) {
     const since = paused.since ? sinceText(paused.since, options.now, options.timeZone, locale) : null;
@@ -143,12 +174,15 @@ export function homeInboxCount(rows: readonly Pick<HomeInboxRow, 'group'>[]): nu
 
 /**
  * Whether something a home said in its session changes what the Inbox shows of it: device health, joins, people,
- * the person's own role, a pause, or that everything must be read again. Readings and Compare never do.
+ * the person's own role, a pause, its own backups and updates, or that everything must be read again. Readings and
+ * Compare never do.
  */
 export function homeHealthChanged(event: HomeLiveEvent): boolean {
   if (event.type === 'read_again') return true;
   const message = event.message;
   switch (message.kind) {
+    // The home itself: its version, its update, its last backup (sent only when one of them changed).
+    case 'box':
     case 'control':
     case 'join_waiting':
     case 'zigbee_joined':
@@ -157,7 +191,12 @@ export function homeHealthChanged(event: HomeLiveEvent): boolean {
     case 'changed':
       return message.what.some(
         (part) =>
-          part === 'health' || part === 'devices' || part === 'joins' || part === 'people' || part === 'you',
+          part === 'health' ||
+          part === 'devices' ||
+          part === 'joins' ||
+          part === 'people' ||
+          part === 'you' ||
+          part === 'settings',
       );
     default:
       return false;
