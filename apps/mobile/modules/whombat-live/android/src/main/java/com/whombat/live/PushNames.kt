@@ -1,12 +1,15 @@
 package com.whombat.live
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Which box sent a managed push, by the code it carries (`sentBy`): the app writes the person's boxes here when they have
  * more than one (Whombats and homes), so a notification with a preview starts with its box's name, as the web's do.
- * Only names, kept on the phone for pushes that come while the app is closed; with one box the map is empty.
+ * Only names, kept on the phone for pushes that come while the app is closed; with one box the map is empty. Apart from
+ * them, which codes are homes': a home's push without a preview (its own backups, updates and box problems) then says a
+ * home's words, not a Whombat's.
  */
 object PushNames {
   private const val PREFS = "com.whombat.live"
@@ -24,6 +27,30 @@ object PushNames {
       json.keys().asSequence().mapNotNull { key -> json.optString(key).ifBlank { null }?.let { key to it } }.toMap()
     }.getOrDefault(emptyMap())
   }
+
+  private const val HOMES_KEY = "pushHomes"
+
+  /** Which codes are homes' (a JSON array): a home's push without a preview reads as a home's, with one box too. */
+  fun saveHomes(context: Context, codesJson: String) {
+    val clean = runCatching { JSONArray(codesJson).toString() }.getOrDefault("[]")
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(HOMES_KEY, clean).apply()
+  }
+
+  fun readHomes(context: Context): Set<String> {
+    val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(HOMES_KEY, null) ?: return emptySet()
+    return runCatching {
+      val json = JSONArray(raw)
+      (0 until json.length()).mapNotNull { json.optString(it).ifBlank { null } }.toSet()
+    }.getOrDefault(emptySet())
+  }
+
+  /** Whether a push without a preview came from one of the person's homes. */
+  fun fromHome(homes: Set<String>, from: String?, preview: Boolean): Boolean =
+    !preview && from != null && from in homes
+
+  /** A home's push without a preview: the home's name when the person has more than one box, else `fallback`. */
+  fun homeTitle(names: Map<String, String>, from: String?, fallback: String): String =
+    from?.let { names[it] }?.trim()?.ifEmpty { null } ?: fallback
 
   /** “Burrow HQ · Mara replied”: the box's name before a preview's title, once, when the code names a box. */
   fun titled(names: Map<String, String>, from: String?, title: String): String {

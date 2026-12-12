@@ -10,7 +10,13 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import { type ShadeNotification, WhombatLive } from '../../modules/whombat-live';
 import { useHomeDevice } from '../homeBoxApp/device';
-import { type ElsewhereCounts, elsewhereCounts, type HomeSender, pushNamesOf } from './elsewhere';
+import {
+  type ElsewhereCounts,
+  elsewhereCounts,
+  type HomeSender,
+  homePushCodesOf,
+  pushNamesOf,
+} from './elsewhere';
 
 function store<T>(initial: T) {
   let value = initial;
@@ -96,4 +102,25 @@ export function sendPushNames(
   if (key === namesSent) return;
   namesSent = key;
   WhombatLive.setPushNames(names);
+}
+
+let homesSent: string | null = null;
+
+/**
+ * Tells Android which codes are the homes' that send to this phone, so a home's push without a preview (its own
+ * backups, updates and box problems) reads as a home's, also on a phone with homes only: whenever the phone learns
+ * its address or a home that sends to it. Mounted with the shade's reader, which every root has.
+ */
+export function usePushHomes(): void {
+  const address = useSyncExternalStore(pushAddress.subscribe, pushAddress.get, pushAddress.get);
+  const shade = useSyncExternalStore(marked.subscribe, marked.get, marked.get);
+  const senders = useHomeSenders(shade);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !address) return;
+    const codes = homePushCodesOf(address, senders);
+    const key = JSON.stringify(codes);
+    if (key === homesSent) return;
+    homesSent = key;
+    WhombatLive.setPushHomes(codes);
+  }, [address, senders]);
 }

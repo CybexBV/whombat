@@ -66,6 +66,8 @@ interface NativeWhombatLive {
   lastGenericPushAt?(): number | null;
   /** Android: which box sent a push, by its code, for the box's name before the title (`{ code: name }` as JSON). */
   setPushNames?(namesJson: string): void;
+  /** Android: which codes are the person's homes' (a JSON array), so a home's push without a preview says a home's words. */
+  setPushHomes?(codesJson: string): void;
   /** Android: what holds notifications back beyond the app-wide permission. */
   deliveryStatus?(): Partial<DeliveryStatus>;
   /** Android: a settings page for one of those; false when none opened. */
@@ -241,6 +243,18 @@ export const WhombatLive = {
       native?.setPushNames?.(JSON.stringify(names));
     } catch {
       // An older build without it: the titles stay as they come.
+    }
+  },
+
+  /**
+   * Android: which of those codes are the person's homes', with one box too, so a home's push without a preview (its own
+   * backups, updates and box problems) says a home's words, not a Whombat's. Codes only; never sent anywhere.
+   */
+  setPushHomes(codes: readonly string[]): void {
+    try {
+      native?.setPushHomes?.(JSON.stringify(codes));
+    } catch {
+      // An older build without it: such a push reads as a Whombat's.
     }
   },
 

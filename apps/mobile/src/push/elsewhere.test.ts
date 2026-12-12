@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ShadeNotification } from '../../modules/whombat-live';
 import {
   elsewhereCounts,
+  homePushCodesOf,
   pickApplianceForPushTap,
   pushNamesOf,
   sentHere,
@@ -119,5 +120,11 @@ describe('what waits on each box, homes kept apart', () => {
     });
     expect(pushNamesOf(address, boxes.slice(0, 1))).toEqual({});
     expect(pushNamesOf(null, boxes)).toEqual({});
+  });
+
+  it('knows which codes are the homes’, with one home too, once the phone knows its address', () => {
+    const homes = [{ device: 'wb-home-linden' }, { device: 'wb-home-linden' }];
+    expect(homePushCodesOf(address, homes)).toEqual([code('wb-home-linden')]);
+    expect(homePushCodesOf(null, homes)).toEqual([]);
   });
 });

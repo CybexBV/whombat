@@ -8,7 +8,7 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
-import { marked } from './elsewhereStore';
+import { marked, usePushHomes } from './elsewhereStore';
 import { phoneNotifications } from './phoneNotifications';
 
 // What the reader keeps is read from `elsewhereStore`, which pages import without the notification plumbing.
@@ -41,8 +41,12 @@ export function readShadeAgain(): Promise<void> {
   return reading;
 }
 
-/** Keeps the shade's view fresh while the app runs: mounted once, beside the shade check. */
+/**
+ * Keeps the shade's view fresh while the app runs, and Android told which codes are homes': mounted once, beside the
+ * shade check.
+ */
 export function ElsewhereBridge() {
+  usePushHomes();
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
     const startPolling = () => {

@@ -22,4 +22,20 @@ class PushNamesTest {
   fun nameIsNotAddedTwice() {
     assertEquals("Burrow HQ · Mara replied", PushNames.titled(names, "code-office", "Burrow HQ · Mara replied"))
   }
+
+  @Test
+  fun aHomesPushWithoutAPreviewIsAHomes() {
+    val homes = setOf("code-home")
+    assertEquals(true, PushNames.fromHome(homes, "code-home", preview = false))
+    assertEquals(false, PushNames.fromHome(homes, "code-home", preview = true))
+    assertEquals(false, PushNames.fromHome(homes, "code-office", preview = false))
+    assertEquals(false, PushNames.fromHome(homes, null, preview = false))
+  }
+
+  @Test
+  fun aHomesTitleIsItsNameOrTheProducts() {
+    assertEquals("Linden Lane", PushNames.homeTitle(names, "code-home", "Whombat Home"))
+    assertEquals("Whombat Home", PushNames.homeTitle(emptyMap(), "code-home", "Whombat Home"))
+    assertEquals("Whombat Home", PushNames.homeTitle(names, null, "Whombat Home"))
+  }
 }

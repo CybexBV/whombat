@@ -40,6 +40,11 @@ class WhombatLiveModule : Module() {
       PushNames.save(context, namesJson)
     }
 
+    /** Which codes are the person's homes', so a home's push without a preview says a home's words. */
+    Function("setPushHomes") { codesJson: String ->
+      PushNames.saveHomes(context, codesJson)
+    }
+
     /** Tone colors from `@whombat/tokens`, kept for pushes that arrive while the app is closed. */
     Function("configure") { colorsJson: String ->
       LiveColors.save(context, colorsJson)
