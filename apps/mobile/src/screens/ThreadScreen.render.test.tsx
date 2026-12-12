@@ -13,13 +13,15 @@ import { renderOnPhone } from '../test/render';
 import { ThreadScreen } from './ThreadScreen';
 
 // The thread's timeline is ChatView's own; here it only draws what the screen puts at the thread's end.
-vi.mock('./ChatView', () => ({ ChatView: ({ footer }: { footer?: ReactNode }) => footer ?? null }));
+vi.mock('./ChatView', () => ({
+  ChatView: ({ footer }: { footer?: ReactNode }) => <View testID="chat-view">{footer ?? null}</View>,
+}));
 vi.mock('../all/host', () => ({ useAllOn: () => false }));
 vi.mock('../managed/context', () => ({ useManaged: () => null }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/job', () => ({ JobPanel: () => null }));
 vi.mock('../ui/projectCard', () => ({
-  ProjectPanel: ({ work }: { work: ProjectWork }) => <View testID={`project-${work.id}`} />,
+  ProjectWorkBar: ({ work }: { work: ProjectWork }) => <View testID={`project-${work.id}`} />,
 }));
 vi.mock('../ui/primitives', () => ({ ErrorState: () => null, SkeletonRows: () => null }));
 vi.mock('../ui/subjectChip', () => ({ SubjectChip: () => null }));
@@ -116,7 +118,7 @@ it.each(['Settle', 'Open again'] as const)(
   },
 );
 
-it('shows the project of a thread opened from one of its replies', async () => {
+it('pins the project of a thread opened from one of its replies on top, not at the thread’s end', async () => {
   const root = msg_dm_dusty_mara_0912;
   const reply = { ...msg_dm_dusty_dusty_0913, threadRootId: root.id };
   const { conversationId } = root;
@@ -182,6 +184,8 @@ it('shows the project of a thread opened from one of its replies', async () => {
     await vi.waitFor(() =>
       expect(phone.all('View').some((n) => n.props.testID === 'project-prj_here')).toBe(true),
     );
+    const chat = phone.all('View').find((n) => n.props.testID === 'chat-view');
+    expect(chat?.findAll((n) => n.props.testID === 'project-prj_here')).toHaveLength(0);
   } finally {
     await phone.unmount();
   }
