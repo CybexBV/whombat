@@ -45,11 +45,13 @@ and feedback from the person’s websites.
   while steps on different repositories run in parallel): a builder works in stages, a second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
   questions together at most once a day, and ends with a summary of what was built and what is left.
-  While it runs or is paused, the project’s thread ends with a live card: the step and where it stands, what the builder
-  or reviewer does now, why it is paused, and the T3 Code thread at work with an Open link. Its dot glows and its clock
-  runs only while the builder builds, fixes or lands or the reviewer reviews, not while the checks run, the landing
-  waits for its go, or the step waits for its repository, the day’s limit or Beta. While the checks run, it names the
-  check the step waits for. The card only shows; to pause or carry on, the person tells you.
+  While it runs or is paused, the project’s work sits on top of its thread, so the chat with you runs below it. Folded
+  (the phone’s default) it is one line: the task at work, GitHub’s checks, or why it waits. Open, it shows the step and
+  where it stands, the T3 Code thread at work with an Open link, the builder’s or reviewer’s own task list (done, now,
+  still to do) and its helpers, GitHub’s checks one by one while the step waits for them, the next step and All steps
+  (the plan card). Its dot glows and its clock runs only while the builder builds, fixes or lands or the reviewer
+  reviews, not while the checks run, the landing waits for its go, or the step waits for its repository, the day’s
+  limit or Beta. It only shows; to pause or carry on, the person tells you.
 - The council: several AI models of different companies, each on its own, led by one T3 Code thread, to review,
   research or improve something. Only when the person asks. Who sits and how many rounds is T3 Code’s council skill,
   unless the person names members.
