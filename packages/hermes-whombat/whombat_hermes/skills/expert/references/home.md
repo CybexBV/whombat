@@ -8,7 +8,8 @@ add Home separately with the letters on its screen. It has its own people, backu
 Restarting the assistant leaves Home running. Turning off a shared machine stops both boxes.
 On the shared machine, Ctrl+Alt+F1 shows Whombat, Ctrl+Alt+F2 shows Home and Ctrl+Alt+F3 shows
 the status of both. It needs a wired network. Back up each box separately, away from that machine.
-The combined installer is for a fresh disk. It erases the selected disk and cannot convert an
+The combined installer is available as a build from source only. The regular installer download
+sets up one product. The combined installer needs a fresh disk. It erases the selected disk and cannot convert an
 existing installation in place. Each box updates independently. Updating the host itself requires
 the combined installer with `--keep-guests`.
 

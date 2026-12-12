@@ -6,8 +6,8 @@
 # Only a hypervisor can set fw_cfg, so on real hardware this unit never starts. The installer then installs only when:
 # the request names this installer's own product (one product's installer never installs the other), the disk with
 # that serial is a whole virtio disk, and the disk is blank (no signature anywhere blkid knows, and its first and last
-# MiB are zeros). Anything else installs nothing and says why. A finished install switches the machine off; the host
-# then starts it from its disk.
+# MiB are zeros). The optional "receipt":true asks for a positive reply over the installer-only virtio port
+# after the product's command and sync both succeed. Turning the machine off alone never counts as success.
 #
 # Whombat (appliance/nix/profiles/installer-base.nix) and Whombat Home import this file unchanged; each passes its
 # product name and its own install command, which keeps every check of its own.
@@ -50,7 +50,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    boot.kernelModules = [ "qemu_fw_cfg" ];
+    boot.kernelModules = [
+      "qemu_fw_cfg"
+      "virtio_console"
+    ];
 
     systemd.services.${unit} = {
       description = "Install ${cfg.product} because this machine's hypervisor asked for it";
@@ -85,6 +88,15 @@ in
         fi
         product=$(jq -r .product <<<"$doc")
         serial=$(jq -r .serial <<<"$doc")
+        receipt=""
+        if jq -e '.receipt == true' <<<"$doc" >/dev/null; then
+          # A failed command must also return control to the host. A bare firmware request
+          # keeps its diagnostic screen on failure, as there may be nobody watching the exit.
+          trap 'systemctl poweroff --no-block || true' EXIT
+          receipt=/dev/virtio-ports/org.whombat.install
+          udevadm wait --timeout=30 "$receipt"
+          [ -c "$receipt" ] || exit 1
+        fi
         if [ "$product" != ${lib.escapeShellArg cfg.product} ]; then
           echo "${unit}: the machine asked for $product, and this is the ${cfg.product} installer; nothing was installed" >&2
           exit 1
@@ -130,7 +142,11 @@ in
         ${cfg.command} "$disk"
         sync
         echo "== ${cfg.product} is installed; switching off so the machine starts it from its disk"
-        systemctl poweroff --no-block
+        if [ -n "$receipt" ]; then
+          printf 'installed %s %s\n' "$product" "$serial" > "$receipt"
+        else
+          systemctl poweroff --no-block
+        fi
       '';
     };
   };

@@ -6,7 +6,7 @@
 #   whombat-combined run <guest>         the guest's own user: its installer while its disk is blank, then the guest
 #   whombat-combined stop <guest>        the guest's own user: shut the guest down cleanly, then stop it
 #   whombat-combined cleanup <guest>     root, after the guest stopped: its network
-#   whombat-combined disk-state <guest>  the guest's own user: installed, blank or foreign
+#   whombat-combined disk-state <guest>  the guest's own user: partitioned, blank or foreign
 #   whombat-combined budget <guest> [--facts FILE]   the guest's processors and memory on this machine (JSON)
 #   whombat-combined status              one line per guest, for the console and the logs
 #   whombat-combined assess              the host's boot assessment: each guest started, or stopped for a known reason
@@ -78,8 +78,8 @@ writeShellApplication {
       return 1
     }
 
-    # Installed: the volume holds the partitions its product's installer makes. Blank: nothing anyone wrote (no
-    # signature, zeros at both ends). Foreign: anything else (another system, an install that stopped half way).
+    # The partition names appear before either product starts copying files. Only a separate
+    # completion record tells us whether an installation with these partitions actually finished.
     # Runs as the guest's user: what the guest wrote is read with its own rights only.
     disk_state() {
       local dev size mib=1048576 names want rc=0
@@ -88,7 +88,7 @@ writeShellApplication {
       names=$(sfdisk --json "$dev" 2>/dev/null | jq -r '.partitiontable.partitions[]?.name // empty' 2>/dev/null || true)
       want=$(g_ '.diskLabels[]')
       if [ -n "$want" ] && [ -z "$(comm -23 <(sort -u <<<"$want") <(sort -u <<<"$names"))" ]; then
-        echo installed
+        echo partitioned
         return
       fi
       blkid -p "$dev" >/dev/null 2>&1 || rc=$?
@@ -219,8 +219,18 @@ writeShellApplication {
       state=$(setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all \
         env WHOMBAT_COMBINED_CONFIG="$config" "$0" disk-state "$g" "$dev")
       case "$state" in
-        installed) echo run > "$rd/phase" ;;
+        partitioned)
+          if [ ! -f "$vars/installed" ]; then
+            needs_attention "installation did not finish. Use --keep-guests --reset-guest $g with the combined installer"
+            return 0
+          fi
+          echo run > "$rd/phase"
+          ;;
         blank)
+          if [ -e "$vars/installed" ]; then
+            needs_attention "the previously installed volume looks empty. Check the disk before resetting $g"
+            return 0
+          fi
           media=$(c .mediaDir)/$g.iso
           label=$(blkid -p -o value -s LABEL "$media" 2>/dev/null || true)
           if [ ! -s "$media" ]; then
@@ -332,7 +342,7 @@ writeShellApplication {
     }
 
     run() {
-      local rd phase rc state
+      local rd phase rc vars product serial
       rd=$(run_dir)
       phase=$(cat "$rd/phase")
       if [ "$phase" = attention ]; then
@@ -342,24 +352,31 @@ writeShellApplication {
       open_net
       qemu_args
       if [ "$phase" = install ]; then
-        jq -cn --arg p "$(g_ .product)" --arg s "$(g_ .serial)" '{v: 1, product: $p, serial: $s}' > "$rd/install.json"
+        product=$(g_ .product)
+        serial=$(g_ .serial)
+        vars=$(state_dir)/firmware
+        jq -cn --arg p "$product" --arg s "$serial" '{v: 1, product: $p, serial: $s, receipt: true}' > "$rd/install.json"
+        rm -f "$rd/receipt"
         echo "whombat-combined: $(g_ .title): starting its installer"
         rc=0
-        "$(c .qemu)" "''${args[@]}" -no-reboot \
+        timeout --foreground --kill-after=30s 1h "$(c .qemu)" "''${args[@]}" -no-reboot \
+          -chardev "file,id=receipt,path=$rd/receipt" \
+          -device "virtserialport,chardev=receipt,name=org.whombat.install" \
           -drive "if=none,id=cd0,format=raw,readonly=on,media=cdrom,file=$(c .mediaDir)/$g.iso" \
           -device "ide-cd,bus=ide.1,drive=cd0,bootindex=2" \
           -fw_cfg "name=opt/org.whombat/install,file=$rd/install.json" || rc=$?
         if [ -e "$rd/stopping" ]; then exit 0; fi
-        [ "$rc" = 0 ] || exit "$rc"
-        state=$(disk_state)
-        case "$state" in
-          installed)
-            echo "whombat-combined: $(g_ .title) is installed; starting it"
-            echo run > "$rd/phase"
-            ;;
-          blank) echo "whombat-combined: $(g_ .title)'s installer was switched off before it installed anything" >&2; exit 0 ;;
-          *) echo "whombat-combined: $(g_ .title)'s installer stopped half way: it stays off" >&2; exit "$attention" ;;
-        esac
+        if [ "$rc" != 0 ] || ! cmp -s "$rd/receipt" <(printf 'installed %s %s\n' "$product" "$serial") ||
+          [ "$(disk_state)" != partitioned ]; then
+          echo "whombat-combined: $(g_ .title)'s installer did not confirm completion. It stays off" >&2
+          exit "$attention"
+        fi
+        # Persist only the verified result, after the installer has flushed its disk and exited.
+        install -m 0600 "$rd/receipt" "$vars/installed.tmp"
+        mv "$vars/installed.tmp" "$vars/installed"
+        sync -f "$vars"
+        echo "whombat-combined: $(g_ .title) is installed; starting it"
+        echo run > "$rd/phase"
       fi
       # The installer's QEMU owned the network's handles: the guest's own gets fresh ones.
       open_net
@@ -422,8 +439,8 @@ writeShellApplication {
         active:install | activating:install) echo "installing" ;;
         active:run) echo "running" ;;
         activating:*) echo "starting" ;;
-        *:attention) echo "needs attention: its disk holds something else" ;;
-        failed:*) if [ "$result" = "$attention" ]; then echo "needs attention: its disk holds something else"; else echo "stopped after a failure"; fi ;;
+        *:attention) echo "needs attention: check the disk and installation" ;;
+        failed:*) if [ "$result" = "$attention" ]; then echo "needs attention: check the disk and installation"; else echo "stopped after a failure"; fi ;;
         *) echo "off" ;;
       esac
     }

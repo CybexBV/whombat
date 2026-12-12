@@ -285,6 +285,7 @@ in
               assert q(g, "cat /sys/class/dmi/id/product_uuid") == uuid[g]
               assert q(g, "lsblk -dn -o TYPE").split() == ["disk"], "a guest sees one disk"
               host.succeed(f"test -s {STATE}/{g}/firmware/vars.fd")
+              host.succeed(f"test -s {STATE}/{g}/firmware/installed")
               assert sh(host, f"stat -c %U {STATE}/{g}/firmware/vars.fd") == f"whombat-combined-{g}"
               vol[g] = sh(host, f"cat /run/whombat-combined/{g}/device")
               props = host.succeed(f"udevadm info --query=property {vol[g]}")
@@ -421,6 +422,7 @@ in
           installer.succeed(f"mount {TARGET}-part3 /mnt && mv /mnt/saved /mnt/layout.json && umount /mnt")
           print(install(reset))
           installer.succeed(f"cmp -n 1048576 {marker} /dev/zero 536870912")
+          installer.succeed(f"mount {TARGET}-part3 /mnt && test -s /mnt/whombat/firmware/installed && ! test -e /mnt/home/firmware/installed && umount /mnt")
           installer.shutdown()
           host.start(allow_reboot=True)
           host.wait_for_unit("multi-user.target")
@@ -433,14 +435,29 @@ in
           for g in G:
               assert sh(host, f"cat {STATE}/{g}/mac") == mac[g]
               assert sh(host, f"cat {STATE}/{g}/uuid") == uuid[g]
-          host.succeed(f"journalctl -b -u {unit('whombat')} | grep -c 'disk installed, starting in phase run'")
+          host.succeed(f"journalctl -b -u {unit('whombat')} | grep -c 'disk partitioned, starting in phase run'")
           host.fail(f"journalctl -b -u {unit('whombat')} | grep -c 'starting its installer'")
           host.succeed(f"journalctl -b -u {unit('home')} | grep -c 'starting its installer'")
 
-      with subtest("a volume that holds something else stays off"):
+      with subtest("power lost after partitioning leaves the interrupted guest off, also on the next start"):
           home_pid = pid("home")
           dev = sh(host, "cat /run/whombat-combined/whombat/device")
           host.succeed(f"systemctl stop {unit('whombat')}")
+          host.succeed(f"rm {STATE}/whombat/firmware/installed && blkdiscard --zeroout {dev}")
+          host.succeed(f"systemctl start {unit('whombat')}")
+          host.wait_until_succeeds(f"grep -q 'standin: partition table ready' /run/whombat-combined/whombat/console.log", timeout=300)
+          # QEMU exits cleanly on quit. The missing reply must still prevent a boot.
+          host.succeed("python3 /etc/combined-test/qmp.py whombat quit")
+          host.wait_until_succeeds(f"test $(systemctl show -P ExecMainStatus {unit('whombat')}) = 78")
+          assert sh(host, f"whombat-combined disk-state whombat {dev}") == "partitioned"
+          host.fail(f"test -e {STATE}/whombat/firmware/installed")
+          host.succeed(f"systemctl start {unit('whombat')} || true")
+          host.wait_until_succeeds(f"test $(systemctl show -P ActiveState {unit('whombat')}) = failed")
+          assert "needs attention" in host.succeed("whombat-combined status")
+          assert pid("home") == home_pid
+
+      with subtest("a volume that holds something else stays off"):
+          home_pid = pid("home")
           host.succeed(f"printf 'label: gpt\\nname=something-else\\n' | sfdisk -q {dev}")
           host.succeed(f"systemctl start {unit('whombat')} || true")
           host.wait_until_succeeds(f"[ $(systemctl show -P ActiveState {unit('whombat')}) = failed ]", timeout=120)

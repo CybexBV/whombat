@@ -31,8 +31,9 @@ The machine runs a small host system that runs neither product. Each product run
 - **One internal disk of 256 GB or more** (224 GB at the least: the host 34 GiB, Whombat Home 64 GiB, Whombat 110 GiB).
   The whole disk is erased.
 - **A network cable.** Wi-Fi can't carry two machines' addresses. The network needs DHCP, as for each product alone.
-- **The combined installer** on a USB stick (label `WHOMBAT-COMBINED`). When it doesn't carry Whombat Home's installer,
-  also Whombat Home's installer on a second stick.
+- **The combined installer** on a USB stick (label `WHOMBAT-COMBINED`). Build it from source as described in
+  section 5. The regular Whombat download installs one product. When the combined installer doesn't carry
+  Whombat Home's installer, put Home's installer on a second stick.
 - **Home's radios** (Zigbee, Z-Wave, Thread, a smart meter's P1 cable): plug them in. The ones Whombat Home knows go
   to Whombat Home, also when plugged in later (`nix/profiles/combined-host.nix` lists them).
 
@@ -55,9 +56,9 @@ and erase it with that product's own installer, or choose another disk.
    ```
 
    Add `--home-iso auto` when Whombat Home's installer is on the second stick, or `--home-iso FILE` for an ISO file.
-   The same option applies when reinstalling the host or resetting a guest. Use a Home installer with guest setup.
-   `--home-size 128G` gives Whombat Home more room (64 GiB by default). Clearing the guest volumes can take
-   several minutes on a large disk.
+   The same option applies when reinstalling the host or resetting a guest. Use a Home installer with guest setup
+   and confirmation of completion. `--home-size 128G` gives Whombat Home more room (64 GiB by default).
+   Clearing the guest volumes can take hours if the drive has to write every byte.
 4. Remove the sticks and restart. The host starts both installers by itself. Each installs its product and switches
    off, and the host starts the product. This takes a few minutes.
 5. Set each product up as you would alone: Whombat's claim code is on its screen (Ctrl+Alt+F1), Whombat Home's setup
@@ -83,8 +84,10 @@ and erase it with that product's own installer, or choose another disk.
 
 - **Switching off.** The power button shuts both products down cleanly, then the machine.
 - **A product switched off from inside** stays off until the machine restarts.
-- **When a product's screen says “needs attention”** on F3: its disk holds something it didn't install (an install that
-  stopped half way). The host leaves it alone. Install that product again with `--reset-guest` as above.
+- **If F3 says “needs attention”**, check the disk and the installer version. A failed or interrupted installation
+  can leave partitions without a working system. The host leaves that guest off if the installer did not confirm
+  completion. For an interrupted first install, use current installers and reset only that guest as above.
+  If the guest held data, check your backups before resetting it.
 
 ## 4. What it doesn't do
 

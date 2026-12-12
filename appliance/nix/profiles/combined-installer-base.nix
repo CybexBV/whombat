@@ -278,11 +278,6 @@ let
           lib.concatMapStringsSep " " (n: (g n).partName) guestNames
         }; do blank_volume "$(part "$n")"; done
         mkfs.ext4 -q -F -L combined-state "$(part combined-state)"
-      else
-        for r in "''${resets[@]}"; do
-          echo "== erasing $r's volume: its installer installs it again at the next start"
-          blank_volume "$(part "combined-$r")"
-        done
       fi
       echo "== the host's file systems"
       mkfs.vfat -F 32 -n COMBINED "$(part combined-esp)" >/dev/null
@@ -292,6 +287,14 @@ let
       mkdir -p "$mnt/boot" "$mnt${combined.stateDir}" "$mnt${combined.mediaDir}"
       mount -o umask=0077 "$(part combined-esp)" "$mnt/boot"
       mount "$(part combined-state)" "$mnt${combined.stateDir}"
+      for r in "''${resets[@]}"; do
+        # A previous installation's receipt cannot enable a half-written replacement,
+        # even if the power goes out during the reset.
+        rm -f "$mnt${combined.stateDir}/$r/firmware/installed"
+        sync -f "$mnt${combined.stateDir}"
+        echo "== erasing $r's volume: its installer installs it again at the next start"
+        blank_volume "$(part "combined-$r")"
+      done
 
       echo "== installing the host"
       nixos-install --system ${system} --root "$mnt" --no-root-passwd --no-channel-copy

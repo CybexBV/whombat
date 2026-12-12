@@ -144,6 +144,8 @@ let
           size=2560M, type=linux, name=${prefix}root
           type=linux, name=${prefix}persist
           EOF
+          sync
+          echo 'standin: partition table ready'
           udevadm settle
           part() { lsblk -nrpo PATH,PARTLABEL "$disk" | awk -v l="$1" '$2 == l { print $1 }'; }
           for l in ${prefix}esp ${prefix}root ${prefix}persist; do

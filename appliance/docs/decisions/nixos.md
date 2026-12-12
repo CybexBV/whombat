@@ -7055,11 +7055,15 @@ It is an option beside each product's own installer, which stays the default and
 ## NX-537 Each product installs itself, from its own installer, only onto the disk the host made for it (2026-12-12; NX-536)
 
 While a guest's volume is blank, the host boots that product's installer ISO in the guest with `-no-reboot` and a
-request in fw_cfg (`opt/org.whombat/install`: `{"v":1,"product":…,"serial":"wbc-<guest>"}`).
+request in fw_cfg (`opt/org.whombat/install`, with version 1, product, serial and `receipt: true`).
 `nix/platform/guest-install.nix`, shared and vendored by Whombat Home, installs only when the request names its own
 product, the virtio disk with that serial is a whole disk, and the disk is blank (no partition, no signature, zeros in
 its first and last MiB). It runs the product's own install command (`whombat-install --yes-erase-disk --disk`) and
-switches off; the host checks the volume now holds the product's partition labels and starts it from its disk.
+flushes the disk and sends the product and serial back on a dedicated virtio port before switching off. The host
+requires the reply, a clean exit and the expected partition labels. It records completion beside the guest's firmware
+before booting its disk. The port is present only during setup. A reset removes that guest's record before clearing
+its disk. A half-written disk stays off even if it already has all three partition labels. A failed installation
+switches off without sending a reply. The host stops a stuck installer after one hour.
 
 - **Why fw_cfg:** only a hypervisor sets it, so the unit never starts on real hardware, and a USB stick plugged into a
   standalone machine can't trigger an unattended install. The installer's interactive path is unchanged.

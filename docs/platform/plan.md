@@ -25,6 +25,7 @@ The ordinary installer uses the product's own disk and screens. The optional
 [combined installer](../../appliance/docs/runbooks/install-combined.md) sets up a small host with
 no network address of its own. The host runs each installer in a separate guest. The firmware request names the product
 and virtual disk serial. The shared installer checks the name, disk type and disk signatures.
+The host boots a partitioned guest only after its installer confirms completion and shuts down cleanly.
 Home starts in local mode. Its own console shows the letters for pairing. The phone and web apps
 address the two boxes by their separate identities even when the machines share hardware.
 
@@ -39,7 +40,7 @@ Home updates. Rolling back one box leaves the other box and the app in place.
 
 | Boundary | What both ends can use | What to check on an older end |
 |---|---|---|
-| Guest setup | Both installer images must accept the named firmware request | An older ISO may need interactive setup. An existing system must boot directly from its disk |
+| Guest setup | Both installer images must accept the named firmware request and return confirmation | Use compatible images. An incomplete installation stays off until explicitly reset. A completed system boots directly from its disk |
 | Home API 2.8 | Existing devices, rules, energy and health | Keep an unsupported device out of reads and reject changes to it, including removal |
 | Home API 2.9 | Connector and builder calls | Filter connector events, values and errors for older readers |
 | Home API 2.10 | An owner can list backups, check a code and choose updates without Link | Hide these controls until the Home session negotiates 2.10. A rollback keeps the code and archives usable |
