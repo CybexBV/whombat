@@ -13,10 +13,9 @@
  * are deleted either way.
  */
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
-import { access, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { addForgottenHermesSessions } from '@whombat/agent-runtime';
+import { addForgottenHermesSessions, resolveCommand } from '@whombat/agent-runtime';
 import type { HermesHomeArgs, HermesHomeResult } from '@whombat/core';
 import { DIGGER_SESSION_PREFIX, HERMES_HOMES, type HermesHome, isDiggerSessionId } from '@whombat/core';
 import { type HermesHomeContext, HermesHomeError } from './context';
@@ -254,14 +253,9 @@ export class SessionDeleter {
     return pass;
   }
 
-  /** Whether this Whombat has a Hermes to delete Hermes's conversations with. */
-  private async hermesHere(): Promise<boolean> {
-    try {
-      await access(this.ctx.bin, constants.X_OK);
-      return true;
-    } catch {
-      return false;
-    }
+  /** Whether this Whombat has a Hermes to delete Hermes's conversations with (its command, found as it is run). */
+  private hermesHere(): boolean {
+    return resolveCommand(this.ctx.bin, this.ctx.env.PATH) !== null;
   }
 
   /** Lists Hermes conversations for Digger's search to leave out: `ids`, or all of the home's waiting ones. */
@@ -288,7 +282,7 @@ export class SessionDeleter {
   }
 
   private async pass(home: HermesHome): Promise<void> {
-    const hermes = await this.hermesHere();
+    const hermes = this.hermesHere();
     if (!hermes) await this.leaveOut(home);
     for (;;) {
       const next = (await this.read(home)).find((p) => hermes || isDiggerSessionId(p.id));

@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { hostLockWaiters, lockHermesProfile } from '@whombat/agent-runtime';
 import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
 import type { HermesHomeAnswer } from '@whombat/core';
@@ -249,10 +249,12 @@ describe('the Hermes-home service on a Whombat without Hermes (Digger alone)', (
     const listed = JSON.parse(readFileSync(join(root, 'digger', 'forgotten-hermes-sessions.json'), 'utf8'));
     expect(listed.ids).toEqual(['local-old']);
 
-    // A Hermes here again takes it out of its store.
+    // A Hermes here again (named bare and found on the PATH, as the runner may name it) takes it out of its store.
+    const launcher = await scriptedHermesLauncher(dir);
     const withHermes = new HermesHomeService({
       root,
-      bin: await scriptedHermesLauncher(dir),
+      bin: basename(launcher),
+      env: { ...process.env, PATH: `${dirname(launcher)}:${process.env.PATH ?? ''}` },
       lockWaitMs: 50,
     });
     await withHermes.sweep();
