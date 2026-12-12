@@ -1,0 +1,70 @@
+{
+  "signed": {
+    "schemaVersion": 1,
+    "kind": "home-update-root",
+    "rootVersion": 1,
+    "environment": "prod",
+    "generatedAt": "2026-12-07T07:13:48.734Z",
+    "expiresAt": "2031-12-06T07:13:48.734Z",
+    "keys": [
+      {
+        "keyId": "c0b6bb19c9d3ec9f",
+        "algorithm": "ed25519",
+        "publicKeyHex": "a54154e5980fe291e5a0a3ec5590a9eb7d1910419f6c287e766045c2c08e13cf",
+        "label": "root-1"
+      },
+      {
+        "keyId": "e3724215b483eeee",
+        "algorithm": "ed25519",
+        "publicKeyHex": "39c3ac509037aba5cab6d4b079bc5d6e60979bf0be11d5ce721d70a338025fc8",
+        "label": "root-2"
+      },
+      {
+        "keyId": "c3adecdfd7230688",
+        "algorithm": "ed25519",
+        "publicKeyHex": "8f3563bb07c7d481c0d486d37ace5aea7111b61d8729f06ceba35da456a3dfbd",
+        "label": "root-3"
+      },
+      {
+        "keyId": "5cdb205729895734",
+        "algorithm": "ed25519",
+        "publicKeyHex": "84dffb36ed412b1a5af3088879aa5bfd97fbe4e5bcdba6d2d2b13308d0cbe244",
+        "label": "channel"
+      },
+      {
+        "keyId": "123669c291813087",
+        "algorithm": "ed25519",
+        "publicKeyHex": "0618941c87b31260e14d2711093e299711e5cd01128d91789ec780f0c66e1052",
+        "label": "release"
+      }
+    ],
+    "roles": {
+      "root": {
+        "keyIds": ["c0b6bb19c9d3ec9f", "e3724215b483eeee", "c3adecdfd7230688"],
+        "threshold": 2
+      },
+      "channel": {
+        "keyIds": ["5cdb205729895734"],
+        "threshold": 1
+      },
+      "release": {
+        "keyIds": ["123669c291813087"],
+        "threshold": 1
+      }
+    }
+  },
+  "signatures": [
+    {
+      "keyId": "c0b6bb19c9d3ec9f",
+      "sig": "kgtXy0asYydvKMSi96E8C3G-O_7uMrSrsmwzuT8rgVkjGeoU-05sBG7D7Pm4Un9DMw1JxUWb77Wf3c6h-sKjCg"
+    },
+    {
+      "keyId": "e3724215b483eeee",
+      "sig": "fLbzDFvlIvTBjwhiuQ4QLl42VdICmLXi5_WPfE4_j6oLiM2LIHMv6BEtKCMWLN6A6nVOm9yRgq9yTVeqH73fDw"
+    },
+    {
+      "keyId": "c3adecdfd7230688",
+      "sig": "XJHdquShb2ulpI2jmNOPm_aZAroXuYbi-8Gvrt-DGwhItg9voDmVGsO3K0R1kqG2t0UhWCfpccggK-7YxrHZCA"
+    }
+  ]
+}
