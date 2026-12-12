@@ -131,21 +131,13 @@ export class ControlPush {
     const accountIds = [...new Set(accountIdsIn)];
     if (!accountIds.length) return;
     this.#security.remember(what, accountIds, notice.path, this.services.clock().getTime());
-    const rows = await this.services.db
-      .select({ id: accounts.id, preferences: accounts.preferences })
-      .from(accounts)
-      .where(inArray(accounts.id, accountIds));
-    const preferences = new Map(rows.map((r) => [r.id, r.preferences]));
     const targets = await this.handlesFor(accountIds);
     const groups = noticeHandleGroups(
-      targets.map(({ accountId, handle }) => {
-        const prefs = preferences.get(accountId);
-        return {
-          handle,
-          locale: localeOfPreferences(prefs) ?? '',
-          previews: !prefs || notificationPreferencesOf(prefs).previews !== false,
-        };
-      }),
+      targets.map(({ handle, preferences, previews }) => ({
+        handle,
+        locale: localeOfPreferences(preferences) ?? '',
+        previews,
+      })),
     );
     for (const [locale, handles] of groups) {
       const said = locale === null ? null : noticeIn(notice, locale || null);
@@ -233,8 +225,10 @@ export class ControlPush {
         accountId: applianceEndpoints.accountId,
         handle: applianceEndpoints.pushHandle,
         boxHandle: applianceEndpoints.pushTokenHandle,
+        preferences: accounts.preferences,
       })
       .from(applianceEndpoints)
+      .innerJoin(accounts, eq(accounts.id, applianceEndpoints.accountId))
       .where(
         and(
           inArray(applianceEndpoints.accountId, [...accountIds]),
@@ -246,7 +240,11 @@ export class ControlPush {
       );
     // The handle this box registered for the phone's own token (push through the box, whombat-link.md LNK-36) wins
     // over one the phone registered through its Whombat account, so a phone with both is woken once.
-    return rows.map((r) => ({ accountId: r.accountId, handle: r.boxHandle ?? r.handle }));
+    return rows.map((r) => ({
+      handle: r.boxHandle ?? r.handle,
+      preferences: r.preferences,
+      previews: notificationPreferencesOf(r.preferences).previews !== false,
+    }));
   }
 
   private async sendHandles(
@@ -280,7 +278,14 @@ export class ControlPush {
         if (!may()) return NOTHING_SENT;
         const now = await this.handlesFor(accountIds);
         const batch = narrowPushRequest(request, [{ handles: now.map((r) => r.handle) }]);
-        return batch ? this.manager.push(batch) : NOTHING_SENT;
+        if (!batch || !may()) return NOTHING_SENT;
+        // A preview can wait behind a previous batch. If anyone sharing a phone has
+        // since opted out, keep the wake-up and omit the text for this batch.
+        if (batch.preview && now.some((r) => !r.previews && r.handle && batch.handles.includes(r.handle))) {
+          const { preview: _preview, ...generic } = batch;
+          return this.manager.push(generic);
+        }
+        return this.manager.push(batch);
       },
       {
         // A manager on contracts 0.50 refuses `preview` and `clear` (strict schemas): the request goes again without

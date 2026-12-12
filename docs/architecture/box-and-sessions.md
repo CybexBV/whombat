@@ -6,7 +6,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
 The relay client, relay stream, door stream/TLS termination, own-address certificate/CT checks and WebAuthn passkey
 verification and push delivery live in `@whombat/box-link` (`packages/box-link/`: `./outage`, `./relay`, `./door`, `./own-address`,
-`./passkeys`, `./push`) with no database or backup-key derivation dependency, so Whombat and Whombat Home share them. Whombat's
+`./passkeys`, `./push`, `./link`, `./remote-help`) with no database or backup-key derivation dependency, so Whombat and Whombat Home share them. Whombat's
 `apps/server/src/managed/` wires its Postgres state, A3 claim link, backup-key envelopes and Noise session endpoint
 around them.
 
@@ -28,7 +28,7 @@ tailnet's routes, and the person hears when Tailscale signed the box out (`manag
 **Whombat Link** (`managed/link/`, [whombat-link.md](../decisions/whombat-link.md)): every box is the same image. The
 runtime reads Link's state (`off · starting · on · grace · ended`) from the manager at start, every five minutes and after
 the owner's own change; control is its authority. While Link runs (starting, on, grace) the relay connection is open and
-the own address, phone push through control, remote help's switches (on and grace only), website feedback and kit
+the own address, ordinary phone pushes and remote help switches (on and grace only), website feedback and kit
 envelope copies work; nothing else depends on it. The owner turns Link on (`link.on`: the runtime signs its part of the
 box's registration from `device.json` with the content key, the manager adds its own and sends `link.begin`, with no
 `kind`, which control takes as a Whombat; a Home box sends `homebox`, [home.md](../decisions/home.md)) or off
@@ -47,7 +47,9 @@ details' paper copy; once ended, one Inbox item says what still works and how to
 (`link/notices.ts`). The screen shows Link's code while it starts and Tailscale's sign-in link (`ConsoleState.reach`). A
 phone or browser on `app.whombat.com` gives its own push token or Web Push subscription to the box (`push.token.set`,
 returning Control's device ID); the box keeps it on the device's endpoint and registers it at control while Link runs
-(`link/push-tokens.ts`), and pushes go to that handle. Email through Link
+(`link/push-tokens.ts`), and pushes go to that handle. Removing a device releases its handle only
+when no other enrolment uses it. A late registration answer is kept only for the same person, phone and token.
+Email through Link
 (`link/mail.ts`, [link-email.md](../decisions/link-email.md)): the owner's two choices (told when the box goes offline,
 on; notification emails through Link, off) are kept on the box, signed (`link.mail_set`) and told to control whenever it
 knows the box (`link.mail.set`); control emails the Link account when it hasn't heard from the box for two hours, and,
@@ -252,8 +254,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   person can turn off (`managed/push.ts`). Whombat and Whombat Home build and send them with the same code
   (`@whombat/box-link/push`): the ref and collapse key are keyed hashes, each device goes once and at most 50 to a
   request, the preview is cleaned to the contract's two lines and left out for whoever turned previews off, and only
-  the handles control says it no longer knows, from that request, are forgotten. Who gets a push, and whether Link may
-  send it, each box decides itself. A `security` push (a new device, the recovery kit) says what happened in
+  the handles control says it no longer knows, from that request, are forgotten. Each box chooses recipients and checks them again before each batch.
+  Box Link allows ordinary pushes on an active subscription or in grace. Security alerts can still arrive
+  after the subscription ends. Turning Link off stops both. Whombat drops prepared preview text if someone
+  in that batch has turned previews off. A `security` push (a new device, the recovery kit) says what happened in
   fixed words and its tap opens the page it is about (`managed/security-push.ts`,
   [push-words.md](../decisions/push-words.md)); a remote help visit pushes once per visitor per 12 hours. A quarantined box
   sends nothing but one `backup` push that a restore is done and waits for the person.

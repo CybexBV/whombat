@@ -263,7 +263,8 @@ export const LINK_DEVICE_OPS = {
   /**
    * A phone's push token, handed to the box over the session: control keeps it bound to this box and answers an
    * opaque handle for `push.send`. A handle reaches only the box that registered it; one unused for 90 days expires.
-   * The same token again answers the same handle. Refused while the box's Link is `off` or `ended` (`link_off`).
+   * The same token again answers the same handle. Control takes registrations on an active Link or in grace.
+   * While Link starts, a box may queue a token for the next try.
    */
   'push.register': {
     body: z.strictObject({ token: NativePushToken }),
