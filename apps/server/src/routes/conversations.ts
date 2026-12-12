@@ -27,6 +27,7 @@ import {
   configureJob,
   messageJob,
   queueJob,
+  readQueuedMessage,
   stopJob,
 } from '../t3code/job';
 import { commitAs } from './burrows';
@@ -129,6 +130,15 @@ export const conversationRoutes = [
       { burrowId: access.burrow.id, principal: access.principal },
       params.conversationId,
       body,
+    ),
+  ),
+  route(api.conversations.handoffQueueItem, async ({ access, params, services }) =>
+    readQueuedMessage(
+      services,
+      { burrowId: access.burrow.id, principal: access.principal },
+      params.conversationId,
+      params.handoffId,
+      params.queuedRunId,
     ),
   ),
   route(api.conversations.handoffQueue, async ({ access, params, body, services }) =>

@@ -11,10 +11,14 @@ import {
   type HandoffAnswerBody,
   type HandoffConfigureBody,
   type HandoffQueueBody,
+  HandoffQueueItem,
+  HandoffQueueText,
   type HandoffSendBody,
   type HandoffStopBody,
 } from '@whombat/core/contracts';
+import { useState } from 'react';
 import type { CommitResult } from '../http/types';
+import type { jobWords } from '../job';
 import { queryKeys } from '../query/keys';
 import { useWhombat } from './context';
 import { queryHook } from './queries';
@@ -101,6 +105,72 @@ export function useHandoffActivity(
       refetchInterval: enabled ? 3_500 : false,
     },
   );
+}
+
+/** Read the whole message on every Edit. The live preview must never seed or replace the draft. */
+export function useJobQueue(
+  burrow: string,
+  conversationId: string,
+  handoffId: string,
+  feedback: {
+    words: ReturnType<typeof jobWords>['queue'];
+    success: (message: string) => void;
+    failure: (message: string) => void;
+    blocked: (outcome: Exclude<CommitResult<ConversationHandoffs>, { status: 'ok' }>) => void;
+  },
+) {
+  const { queue } = useJobActions(burrow, conversationId);
+  const { words, success, failure, blocked } = feedback;
+  const { client } = useWhombat();
+  const [draft, setDraft] = useState('');
+  const read = useMutation({
+    mutationFn: async (queuedRunId: string) => {
+      const item = await client.conversations.handoffQueueItem({
+        params: { burrow, conversationId, handoffId, queuedRunId },
+      });
+      if (item.queuedRunId !== queuedRunId) throw new Error('Unexpected queued message');
+      return HandoffQueueItem.parse(item);
+    },
+    onSuccess: (item) => setDraft(item.text),
+    onError: () => failure(words.unreadable),
+    gcTime: 0,
+  });
+  const busy = read.isPending || queue.isPending;
+  const tooLong = !HandoffQueueText.safeParse(draft).success;
+  const canSave = !busy && !tooLong && !!draft.trim();
+  function close() {
+    read.reset();
+    setDraft('');
+  }
+  async function run(action: HandoffQueueBody['action'], queuedRunId: string) {
+    if (busy || (action === 'edit' && (!canSave || read.data?.queuedRunId !== queuedRunId))) return;
+    try {
+      const result = await queue.mutateAsync({
+        handoffId,
+        action,
+        queuedRunId,
+        ...(action === 'edit' ? { text: draft, revision: read.data?.revision } : {}),
+      });
+      if (result.status !== 'ok') return blocked(result);
+      if (action === 'edit') close();
+      success(action === 'promote' ? words.promoted : action === 'edit' ? words.edited : words.cancelled);
+    } catch {
+      failure(
+        action === 'promote' ? words.promoteFailed : action === 'edit' ? words.editFailed : words.failed,
+      );
+    }
+  }
+  return {
+    begin: read.mutate,
+    editingId: read.data?.queuedRunId,
+    draft,
+    setDraft,
+    tooLong,
+    close,
+    run,
+    busy,
+    canSave,
+  };
 }
 
 /**

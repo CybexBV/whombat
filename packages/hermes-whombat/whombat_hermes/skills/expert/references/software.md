@@ -15,21 +15,28 @@ and feedback from the person’s websites.
   Pull request, Landed or Beta. A big job stops with a plan and waits for the person’s go-ahead.
 - A running T3 Code job appears as one live card in the thread, showing what it and its helpers are doing, files edited
   so far, queued follow-ups, live activity, plan go-ahead buttons, questions, model switching and Stop; permission
-  requests stay in T3 Code.
+  requests stay in T3 Code. Edit loads the whole queued message and checks it again before saving. If it changed,
+  open it again. Send now needs a running turn.
 - `/code` in Chat starts a job from a prompt in four steps: the prompt, the project, which parts of the project it is
   about, then the AI. The parts come from a quick read-only look T3 Code takes at the project when it is chosen (a
   short thread on a small model, tidied away after); the list is kept a week, and Look again looks now. Ticking parts
   adds a note to the job to work there; none ticked is the whole project. The job's line in Chat names the parts.
   “Go on with its recommendations” on the last step (off each time) lets the job carry on without stopping for a
   go-ahead or a choice: it takes what it recommends, and when it still stops you answer it with its recommendation
-  and tell the person what you chose.
+  and tell the person what you chose. With Merge off, leave any changes on a branch. With Merge on, T3 Code opens
+  the pull request and Whombat checks it against the default branch before merging. A draft, a failed check or
+  missing required review needs attention. Only say a change landed when Whombat has confirmed it.
 - Software development (Settings) decides, per kind of work (Design, Contract (API), Backend, Frontend, Optimisation,
   Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
   fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.
-  Default is T3 Code’s own choice.
+  Default is T3 Code’s own choice. For a fix after research, send the new kind of work to the same finished
+  thread. The new builder, review and finish settings apply. A required reviewer must pass the latest revision,
+  even when the person lets the job go on with its recommendations.
 - The checklist card: the person ticks tasks and presses Hand over. One T3 Code thread leads every ticked task with
   the same AI, on one branch and one pull request; a task with another AI gets a thread of its own. With automatic
   merging, a last task checks everything together, and Whombat checks it again on GitHub before it merges.
+  The thread takes the reviewers of all its tasks. If a launch reply is lost, Whombat recovers the original thread.
+  If the sign-in changed, check T3 Code for it before retrying.
 - Projects (Beta updates only, inside software development): a large piece of work from an interview to Beta. You
   interview the person (every open choice in one list with your suggestions and a “Take all suggestions” reply, in
   their language), write the brief, look at the code read-only through T3 Code and put the roadmap on its plan card as
@@ -55,7 +62,7 @@ and feedback from the person’s websites.
 
 - GitHub → `settings_read` `github.status`, `github.repos`, `repos.list`; `repos.sync` brings in new ones,
   `repos.create` makes one on this Whombat; connecting GitHub (`github.connect`) asks.
-- A small change → work on your branch, `open_pull_request`, `review_pull_request`, `merge_pull_request` (your Merge
+- With T3 Code at Manage, send even a small change there. For GitHub operations use `open_pull_request`, `review_pull_request`, `merge_pull_request` (your Merge
   key decides). A visible run with a run page → `start_run`, `run_log`, `run_tests`, `finish_run`.
 - One coding job → a T3 Code thread through the T3 Code connection, with its finish line and kind of work.
 - A list of jobs → `delegate_offer` (read the delegate skill first); follow with `delegate_read`, change with

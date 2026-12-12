@@ -67,7 +67,7 @@ import {
   taskCardLine,
 } from '@whombat/core';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
-import { burrow, deployApproval, mara } from '@whombat/fixtures';
+import { burrow, deployApproval, jobQueueFixture, mara } from '@whombat/fixtures';
 import { CODE_CHECKS_THREAD, codeWorld } from './codeFixtures';
 import { COUNCIL_SHOT_ID, councilShotBytes, councilThreads, pressCouncil } from './councilFixtures';
 import { COUNCIL_PROVIDER_OPTIONS } from './councilSetupFixtures';
@@ -485,6 +485,7 @@ export function createChatChannelFixtures(
   if (options.delegation)
     messages = [...messages, ...delegationThreads({ made, person, bot, message, which: options.delegation })];
   // Software work: its threads, their councils' and checklists' progress, and T3 Code's hand-overs.
+  const queue = jobQueueFixture();
   const code = options.code
     ? codeWorld({ made, person, bot, message, conversationId: DEFAULT_CHAT_ID })
     : {
@@ -1309,6 +1310,15 @@ export function createChatChannelFixtures(
     }
     if (route === `GET /conversations/${conversation.id}/handoffs`)
       return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
+    const queued = new RegExp(`^/conversations/${conversation.id}/handoffs/([^/]+)/queue/([^/]+)$`).exec(
+      rest,
+    );
+    if (queued && req.method === 'GET') {
+      const job = handoffs().find((x) => x.id === decodeURIComponent(queued[1] ?? ''));
+      const item = job?.queued?.find((x) => x.id === decodeURIComponent(queued[2] ?? ''));
+      if (!item) return json({ error: { code: 'not_found', message: 'Queued message not found.' } }, 404);
+      return json(queue.read(item));
+    }
     // Remote live activity for a handoff (usable away from LAN).
     const actMatch = new RegExp(`^/conversations/${conversation.id}/handoffs/([^/]+)/activity$`).exec(rest);
     if (actMatch && req.method === 'GET') {
@@ -1368,9 +1378,10 @@ export function createChatChannelFixtures(
         const mode = String(payload.mode ?? 'steer');
         const text = String(payload.text ?? '').trim();
         if (mode === 'queue') {
+          const id = `q_${clock()}`;
           const next = [
             ...(was.queued ?? []),
-            { id: `q_${clock()}`, text, at: new Date(clock()).toISOString() },
+            { id, text: queue.preview(text, id), at: new Date(clock()).toISOString() },
           ];
           code.handoffs[at] = { ...was, planWaiting: false, queued: next };
         } else {
@@ -1401,7 +1412,11 @@ export function createChatChannelFixtures(
         const list = was.queued ?? [];
         const next =
           action === 'edit'
-            ? list.map((q) => (q.id === queuedRunId ? { ...q, text: String(payload.text ?? q.text) } : q))
+            ? list.map((q) =>
+                q.id === queuedRunId
+                  ? { ...q, text: queue.preview(String(payload.text ?? q.text), q.id) }
+                  : q,
+              )
             : list.filter((q) => q.id !== queuedRunId);
         code.handoffs[at] = { ...was, queued: next };
       } else if (route.endsWith('/configure')) {

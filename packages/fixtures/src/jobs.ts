@@ -8,6 +8,7 @@ import type {
   HandoffChanges,
   HandoffCheck,
   HandoffPlanStep,
+  HandoffQueuedMessage,
   HandoffStageTime,
   HandoffStep,
   HandoffTrackStage,
@@ -25,6 +26,20 @@ export const JOB_FIXTURE_STATES = [
   'merged',
 ] as const;
 export type JobFixtureState = (typeof JOB_FIXTURE_STATES)[number];
+
+/** Each app lists a short preview, but opens the complete message on Edit. */
+export function jobQueueFixture() {
+  const saved = new Map<string, string>();
+  return {
+    preview(text: string, id: string) {
+      saved.set(id, text);
+      return text.trim().replace(/\s+/g, ' ').slice(0, 500);
+    },
+    read(item: HandoffQueuedMessage) {
+      return { queuedRunId: item.id, text: saved.get(item.id) ?? item.text, revision: 'fixture' };
+    },
+  };
+}
 
 /** The parts of a `Handoff` a job fixture sets. */
 export type JobFixture = Pick<

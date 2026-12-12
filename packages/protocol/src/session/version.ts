@@ -305,8 +305,9 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 130 adds the battery's charge limit: `host.battery.set` and `HostPower.chargeControl` (`BATTERY_CARE_MINOR`).
 // Minor 131 adds watching tracker findings: `TrackerItemKind` `'finding'`, `TrackerItemView.finding`,
 // `RequestApprovalStep.yes`, `Approval.yes` and `NeedsYouItem.approvalYes` (`TRACKER_FINDINGS_MINOR`).
+// Minor 132 adds `conversations.handoffQueueItem` and an edit revision to `conversations.handoffQueue`.
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 131 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 132 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

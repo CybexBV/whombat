@@ -79,15 +79,31 @@ export const HandoffStopBody = z.object({
 });
 export type HandoffStopBody = z.infer<typeof HandoffStopBody>;
 
+/** T3 Code can read back 16,000 Unicode code points. Never save a change we can’t read back. */
+export const HandoffQueueText = z
+  .string()
+  .max(32_000)
+  .refine((text) => Array.from(text).length <= 16_000);
+const QueueRevision = z.string().min(1).max(64);
+
+/** The whole message, fetched only when editing. The hand-over itself has just a preview. */
+export const HandoffQueueItem = z.object({
+  queuedRunId: z.string().min(1).max(300),
+  text: HandoffQueueText,
+  revision: QueueRevision,
+});
+export type HandoffQueueItem = z.infer<typeof HandoffQueueItem>;
+
 /** `conversations.handoffQueue`: promote, edit or cancel one queued message in T3 Code (`t3_queue`). */
 export const HandoffQueueBody = z
   .object({
     handoffId: z.string().min(1).max(300),
     action: z.enum(['promote', 'edit', 'cancel']),
     queuedRunId: z.string().min(1).max(300),
-    text: z.string().trim().max(4000).optional(),
+    text: HandoffQueueText.optional(),
+    revision: QueueRevision.optional(),
   })
-  .refine((b) => b.action !== 'edit' || (b.text?.length ?? 0) > 0, {
+  .refine((b) => b.action !== 'edit' || !!b.text?.trim(), {
     path: ['text'],
     message: 'Write something to save.',
   });
@@ -389,6 +405,14 @@ export const conversationEndpoints = {
     params: BC,
     body: HandoffStopBody,
     response: ConversationHandoffs,
+  }),
+  handoffQueueItem: endpoint({
+    id: 'conversations.handoffQueueItem',
+    method: 'GET',
+    path: '/burrows/:burrow/conversations/:conversationId/handoffs/:handoffId/queue/:queuedRunId',
+    summary: 'Read one complete queued message from T3 Code before editing it.',
+    params: BC.extend({ handoffId: z.string().min(1).max(300), queuedRunId: z.string().min(1).max(300) }),
+    response: HandoffQueueItem,
   }),
   handoffQueue: endpoint({
     id: 'conversations.handoffQueue',

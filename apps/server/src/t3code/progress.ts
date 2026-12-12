@@ -830,6 +830,11 @@ function upsertTouchedFile(
   return out.slice(-HANDOFF_TOUCHED_FILES_MAX);
 }
 
+/** The live card has room for a preview. Editing reads the message separately. */
+export function queuePreview(text: string): string {
+  return cut(text.replace(/\s+/g, ' ').trim(), 500);
+}
+
 /** Queued follow-up messages from `t3_queue` (`action: 'list'`). */
 export function queuedOf(body: unknown): HandoffQueuedMessage[] {
   const r = rec(body);
@@ -844,7 +849,7 @@ export function queuedOf(body: unknown): HandoffQueuedMessage[] {
       return [
         {
           id: id.slice(0, 300),
-          text: cut(text.replace(/\s+/g, ' ').trim(), 500),
+          text: queuePreview(text),
           at: isoOf(q.createdAt) ?? isoOf(q.queuedAt) ?? isoOf(q.requestedAt),
         },
       ];

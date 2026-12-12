@@ -129,6 +129,7 @@ const TABLE = {
   'conversations.handoffSend': NEVER,
   'conversations.handoffStop': NEVER,
   'conversations.handoffQueue': NEVER,
+  'conversations.handoffQueueItem': READ,
   'conversations.handoffConfigure': NEVER,
   'conversations.handoffActivity': READ,
 

@@ -6,6 +6,7 @@
  * T3 Code first, then one commit signs it and updates the watch so the live card reflects it right away. A permission
  * request is never answered here: only T3 Code approves those.
  */
+import { createHash } from 'node:crypto';
 import {
   type ConversationHandoffs,
   HANDOFF_QUEUE_MAX,
@@ -15,6 +16,8 @@ import {
   type HandoffConfigureBody,
   type HandoffQueueBody,
   HandoffQueuedMessage,
+  type HandoffQueueItem,
+  HandoffQueueText,
   type HandoffSendBody,
   type HandoffStopBody,
   JOB_RESULT_SENDS_MAX,
@@ -41,6 +44,8 @@ import {
   t3Watches,
 } from '../db/schema/index';
 import { readAll } from '../files/previews';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { memberReader } from '../members/approval-view';
 import { loadMessageRow, loadMessages } from '../read/messages';
@@ -48,11 +53,12 @@ import { readableConversation, readableMessage } from '../read/views';
 import type { Services } from '../services';
 import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
-import { rec, str } from '../things/words';
+import { list, rec, str } from '../things/words';
 import { activityItemsOf, programOf, shownSteps } from './handoff';
 import { conversationWork, publishHandoffs } from './handoffs';
-import { closeStages, HANDOFF_QUESTION_ID_MAX, progressOf, queuedOf } from './progress';
+import { closeStages, HANDOFF_QUESTION_ID_MAX, progressOf, queuedOf, queuePreview } from './progress';
 import { sendPending } from './result';
+import { replyTiming } from './timing';
 
 /** Images T3 Code accepts as `type: 'image'` attachments; everything else goes as `type: 'file'`. */
 const T3_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -121,6 +127,15 @@ function refused(err: unknown): Error {
  * again and the job's track goes on unless its job was over. Who it wakes and its result message stay.
  */
 async function rearm(ctx: ApplyContext, connectionId: string, threadId: string, wakes?: true) {
+  await replyTiming(
+    ctx,
+    and(
+      eq(t3Watches.burrowId, ctx.burrow.id),
+      eq(t3Watches.connectionId, connectionId),
+      eq(t3Watches.threadId, threadId),
+    ),
+  );
+  const sameJob = sql`${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null`;
   return ctx.tx
     .update(t3Watches)
     .set({
@@ -136,6 +151,9 @@ async function rearm(ctx: ApplyContext, connectionId: string, threadId: string, 
       // The person's own message or answer from the job is their go-ahead on a plan that waited for it.
       goAheadSince: null,
       finish: null,
+      // A new job on the same thread needs its own merge permission and reviews.
+      merge: sql`case when ${sameJob} then ${t3Watches.merge} else null end`,
+      reviews: sql`case when ${sameJob} then ${t3Watches.reviews} - 'proof' else null end`,
       progress: sql`case when ${t3Watches.state} = 'idle' then null else ${t3Watches.progress} end`,
       ...(wakes ? { wakes } : {}),
     })
@@ -243,6 +261,7 @@ export const jobStopped = defineCommand({
       .set({
         state: 'idle',
         status: 'interrupted',
+        merge: null,
         pending: null,
         asks: null,
         goAheadSince: null,
@@ -270,7 +289,7 @@ export const jobQueueChanged = defineCommand({
     threadId: z.string().min(1).max(300),
     action: z.enum(['promote', 'edit', 'cancel']),
     queuedRunId: z.string().min(1).max(300),
-    text: z.string().max(4000).optional(),
+    preview: z.string().max(500).optional(),
     queued: z.array(HandoffQueuedMessage).max(HANDOFF_QUEUE_MAX).optional(),
   }),
   async apply(tx, ctx, input) {
@@ -287,14 +306,12 @@ export const jobQueueChanged = defineCommand({
       .for('update');
     if (!existing) throw notFound('Job');
     const prev = progressOf(existing.progress);
-    const editedText = input.action === 'edit' ? input.text : undefined;
+    const editedText = input.action === 'edit' ? input.preview : undefined;
     const nextQueued =
       input.queued !== undefined
         ? input.queued
         : editedText !== undefined
-          ? prev.queued.map((q) =>
-              q.id === input.queuedRunId ? { ...q, text: editedText.slice(0, 400) } : q,
-            )
+          ? prev.queued.map((q) => (q.id === input.queuedRunId ? { ...q, text: editedText } : q))
           : prev.queued.filter((q) => q.id !== input.queuedRunId);
     await tx
       .update(t3Watches)
@@ -581,6 +598,37 @@ export async function stopJob(
   return currentHandoffs(services, viewer, watch.conversationId);
 }
 
+async function completeQueuedMessage(
+  services: Services,
+  connection: CatalogConnectionRow,
+  threadId: string,
+  queuedRunId: string,
+): Promise<HandoffQueueItem> {
+  const item = rec(await callT3(services, connection, 't3_queue', { action: 'read', threadId, queuedRunId }));
+  const text = HandoffQueueText.safeParse(item.text);
+  if (item.queuedRunId !== queuedRunId || item.truncated !== false || !text.success)
+    throw conflict(tServer(await burrowLocale(services), 'chat.queue.incomplete'));
+  return { queuedRunId, text: text.data, revision: createHash('sha256').update(text.data).digest('hex') };
+}
+
+/** Only the owner sees queue text, including during an edit. */
+export async function readQueuedMessage(
+  services: Services,
+  viewer: JobViewer,
+  conversationId: string,
+  handoffId: string,
+  queuedRunId: string,
+): Promise<HandoffQueueItem> {
+  const { watch, connection } = await jobOf(services, viewer, conversationId, handoffId);
+  if (await memberReader(services.db, viewer.principal.id))
+    throw forbidden(tServer(await burrowLocale(services), 'chat.queue.owner'));
+  try {
+    return await completeQueuedMessage(services, connection, watch.threadId, queuedRunId);
+  } catch (err) {
+    throw refused(err);
+  }
+}
+
 /** `conversations.handoffQueue`: promotes, edits or cancels a queued message in T3 Code (`t3_queue`). */
 export async function queueJob(
   services: Services,
@@ -592,11 +640,27 @@ export async function queueJob(
   let queued: HandoffQueuedMessage[] | undefined;
   try {
     if (body.action === 'promote') {
-      const summary = await callT3(services, connection, 't3_thread_read', {
-        threadId: watch.threadId,
-        view: 'summary',
-      }).catch(() => null);
-      const targetRunId = str(rec(rec(summary).thread).activeRunId);
+      const activity = rec(
+        await callT3(services, connection, 't3_thread_read', {
+          threadId: watch.threadId,
+          view: 'activity',
+          limit: 1,
+          runLimit: 50,
+          maxCharsPerItem: 1,
+        }),
+      );
+      const thread = rec(activity.thread);
+      const targetRunId = str(thread.activeRunId);
+      const active = list(activity.recentRuns)
+        .map(rec)
+        .find((run) => run.runId === targetRunId);
+      if (
+        thread.threadId !== watch.threadId ||
+        thread.status !== 'running' ||
+        !targetRunId ||
+        active?.status !== 'running'
+      )
+        throw conflict(tServer(await burrowLocale(services), 'chat.queue.idle'));
       await callT3(
         services,
         connection,
@@ -605,13 +669,22 @@ export async function queueJob(
           action: 'promote_to_steer',
           threadId: watch.threadId,
           queuedRunId: body.queuedRunId,
-          ...(targetRunId ? { targetRunId } : {}),
+          targetRunId,
         },
         'things.action',
       );
     } else if (body.action === 'edit') {
-      const text = body.text?.trim() ?? '';
-      if (!text) throw badRequest('Write something to save.');
+      const text = body.text;
+      if (!text?.trim()) throw badRequest('Write something to save.');
+      const current = await completeQueuedMessage(services, connection, watch.threadId, body.queuedRunId);
+      // Older apps edit the card's preview directly. Only accept that when it was the whole message.
+      const unchanged =
+        body.revision !== undefined
+          ? body.revision === current.revision
+          : current.text === queuePreview(current.text) &&
+            progressOf(watch.progress).queued.find((item) => item.id === body.queuedRunId)?.text ===
+              current.text;
+      if (!unchanged) throw conflict(tServer(await burrowLocale(services), 'chat.queue.stale'));
       await callT3(
         services,
         connection,
@@ -644,7 +717,7 @@ export async function queueJob(
       threadId: watch.threadId,
       action: body.action,
       queuedRunId: body.queuedRunId,
-      ...(body.text !== undefined ? { text: body.text.trim() } : {}),
+      ...(body.action === 'edit' && body.text ? { preview: queuePreview(body.text) } : {}),
       ...(queued !== undefined ? { queued } : {}),
     },
     { burrowId: viewer.burrowId, actorId: viewer.principal.id },
