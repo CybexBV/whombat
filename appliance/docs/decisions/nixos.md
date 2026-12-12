@@ -7084,11 +7084,12 @@ as its own user (uids 950, 951) with a device allow-list, no capabilities and it
 
 ## NX-539 The guests are two machines on the local network; the host has no address (2026-12-12; NX-536)
 
-Each guest gets a macvtap in bridge mode on the wired card, with a locally administered address made once and kept in
-`combined-state`. The guests take their addresses by DHCP, reach the network and each other; the host's card has no
-address (networkd: no DHCP, no link-local, no router advertisements), so nothing reaches the host, and macvtap keeps
-the guests from reaching it even if it had one. Wi-Fi can't carry two machines' addresses on one station: a machine
-needs a wired card (`appliance-platform-hardware check --wired-nic`).
+Each guest gets a macvtap in bridge mode on the wired card. The host gives it the guest's saved MAC address from
+`combined-state` as it creates the interface. The guest uses that address to get a lease from the router.
+The host takes no address on the wired card or either guest interface. New interfaces have IPv6 disabled on the
+host so that even an unmanaged macvtap gets no link-local address. Each guest has its own IPv6 stack.
+The guests can reach each other and the local network. Wi-Fi can't carry two machines' addresses on one station.
+The machine needs a wired card (`appliance-platform-hardware check --wired-nic`).
 
 ## NX-540 Each guest's share: Whombat Home's is fixed and weighs more, Whombat takes the rest (2026-12-12; NX-536; Whombat docs/platform/plan.md: Home control under assistant load)
 

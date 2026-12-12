@@ -418,6 +418,9 @@ in
     networking.dhcpcd.enable = false;
     networking.networkmanager.enable = false;
     networking.wireless.enable = false;
+    # Unmanaged guest interfaces would otherwise acquire a link-local address on
+    # the host as soon as the kernel brings them up. Guest IPv6 stays in the guest.
+    boot.kernel.sysctl."net.ipv6.conf.default.disable_ipv6" = 1;
     systemd.network.enable = true;
     systemd.network.wait-online.enable = false;
     systemd.network.networks = {

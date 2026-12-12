@@ -21,7 +21,7 @@
 #      the next. Whombat switched off from inside while its screen is shown stays off, its unit not failed.
 #   9. The host shuts both guests down cleanly. Installing the host again with --keep-guests --reset-guest home keeps
 #      Whombat as it was (identity, data, address) and installs Home again from its installer.
-#  10. A guest volume that holds something else stays off: not restarted, shown as needing attention.
+#  10. An interrupted install or a guest volume that holds something else stays off and shows as needing attention.
 {
   lib,
   pkgs,
@@ -311,6 +311,8 @@ in
 
       with subtest("the guests are two machines on the network; the host has no address and is out of their reach"):
           for g in G:
+              assert sh(host, f"cat /sys/class/net/wbc-{g}/address") == mac[g]
+              assert "inet" not in host.succeed(f"ip addr show dev wbc-{g}")
               lan.wait_until_succeeds(f"grep -qi ' {mac[g]} ' /var/lib/dnsmasq/dnsmasq.leases", timeout=600)
           ip = {g: q(g, "ip -4 -o addr show scope global | awk '{ print $4 }' | cut -d/ -f1") for g in G}
           print(ip)
@@ -443,7 +445,7 @@ in
           home_pid = pid("home")
           dev = sh(host, "cat /run/whombat-combined/whombat/device")
           host.succeed(f"systemctl stop {unit('whombat')}")
-          host.succeed(f"rm {STATE}/whombat/firmware/installed && blkdiscard --zeroout {dev}")
+          host.succeed(f"rm {STATE}/whombat/firmware/installed && dd if=/dev/zero of={dev} bs=4M iflag=count_bytes count=$(blockdev --getsize64 {dev}) conv=fsync")
           host.succeed(f"systemctl start {unit('whombat')}")
           host.wait_until_succeeds("grep -q 'standin: partition table ready' /run/whombat-combined/whombat/console.log", timeout=300)
           # QEMU exits cleanly on quit. The missing reply must still prevent a boot.

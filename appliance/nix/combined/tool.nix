@@ -257,12 +257,14 @@ writeShellApplication {
       parent=$(parent_nic)
       if [ -n "$parent" ]; then
         ip link set "$parent" up
-        ip link add link "$parent" name "$tap" type macvtap mode bridge
-        ip link set "$tap" address "$(cat "$st/mac")"
+        # Set the final address at creation so udev never sees a random one.
+        mac=$(cat "$st/mac")
+        ip link add link "$parent" name "$tap" address "$mac" type macvtap mode bridge
         ip link set "$tap" up
         idx=$(cat "/sys/class/net/$tap/ifindex")
         for _ in $(seq 20); do [ -c "/dev/tap$idx" ] && break; sleep 0.25; done
         [ -c "/dev/tap$idx" ] || die "/dev/tap$idx didn't appear"
+        [ "$(cat "/sys/class/net/$tap/address")" = "$mac" ] || die "$tap lost its guest address"
         chown "$user:$user" "/dev/tap$idx"
         chmod 0600 "/dev/tap$idx"
         echo "$idx" > "$rd/tap"
