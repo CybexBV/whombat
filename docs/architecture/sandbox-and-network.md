@@ -10,13 +10,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   endpoint, public hosts with the web key; never private, loopback, link-local or metadata addresses). No sandbox, no
   turn. The runner's generation fences stale workers: the server refuses their lease, workspaces refuse their writes,
   and a restarted runner kills their cgroups before claiming. [managed-sandbox.md](../decisions/managed-sandbox.md)
-- **The agent's commands** run in the pod beside Hermes or Digger, each in a bubblewrap wrapper of its own
+- **The agent's commands** run in the pod beside Digger, each in a bubblewrap wrapper of its own
   (`apps/runner/src/commands/`, `packages/commands`): the engine asks the runner before each one (the command
   guard, the person's yes for consequential commands — Allow once, for this task, or always, on a card that says why
   the agent runs it, from the `# why:` line the command starts with — and the turn's keys),
-  then runs it with the agent's home as `$HOME` (Hermes's file tools read `~` as that home too), the turn's checkout
+  then runs it with the agent's home as `$HOME`, the turn's checkout
   at its real path, the system read-only, nothing
-  of Hermes's home but `skills/`, the turn's Vault keys as environment variables and files on a tmpfs, and the
+  of the agent profile but `skills/`, the turn's Vault keys as environment variables and files on a tmpfs, and the
   network through agent-net. Git control files can't be planted in a shared repository. Tools come with the image;
   the agent installs only in user space. The launcher and the helpers start Node without its proxy stack; only the
   agent's own commands get `NODE_USE_ENV_PROXY`. A turn looks its production servers' names up together and waits at
@@ -37,12 +37,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   [agent-gh.md](../decisions/agent-gh.md)
   Command and git frames use one output allocation and incremental, bounded payload decoding; fragmented traffic
   copies each payload once. Runtime event queues advance through buffered events and release consumed references.
-- **The browser** (`apps/runner/src/browser.ts`): the plugin's browser tools (`whombat_hermes/browser.py`:
-  `browser_navigate`, `browser_snapshot`, `browser_click`, …) drive one headless Chromium per pod, started as Whombat's
-  own command in the commands' network and reached through a CDP relay. Each call is one command of agent-browser
-  (Whombat's pin, `packages/agent-runtime/agent-browser.json`), handed its arguments as JSON on stdin; the model
-  never writes code that runs beside Hermes, so Hermes's own `browser_exec` is off in every turn. Vault logins switched
-  on for the agent are Hermes's login backend `wb` (handles `wb:<entry>`), filled by Hermes's `browser_vault` from the
+- **The browser**. The runner starts a headless Chromium for each pod in the commands' network.
+  Digger's browser tools (`packages/digger/src/browser/`) control it over the Chrome DevTools Protocol
+  through a relay. Digger checks each navigation against the turn's access. Its `browser_vault` tool
+  fills logins enabled for the agent (handles `wb:<entry>`) from the
   runner's logins service without the model seeing them, with a login's current two-step code made on the server. A
   login reaches the turn on its `https` sign-in page, or on a plain-`http` one (a router's admin page) only while the
   Vault may reach that address now (`browser/context.ts` `loginsOf`); one switched on but left out is named in the
@@ -51,9 +49,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   for a code, it asks the runner, the server posts a `login` or `code` card in the turn's thread, and the turn waits for
   the person (10 and 5 minutes) while its beats go on; a saved login comes back to fill, a code once, and a wait that runs
   out leaves the card for a later answer. Each new pod's Chromium has a fresh profile; only when the agent asks
-  (`browser_keep_site`, `kept_sites.py`) the runner keeps one website signed in between pods (`kept-sites.ts`): it reads
+  (`browser_keep_site`) the runner keeps one website signed in between pods (`kept-sites.ts`): it reads
   that site's cookies from Chromium and the server keeps them sealed for a few hours from their last use; every fresh
-  Chromium of the person's pod gets the sites still kept before Hermes connects, and a site with a page open is renewed
+  Chromium of the person's pod gets the sites still kept before Digger connects, and a site with a page open is renewed
   when a turn leaves the pod and when the pod stops. Other sites' cookies are never read out or restored, and nothing is
   kept unless the agent asked. A watchdog (`browser-watch.ts`) checks the running Chromium every 20 s straight over its
   DevTools port: a page that stops answering for about a minute is closed, and a Chromium that stops answering or can't

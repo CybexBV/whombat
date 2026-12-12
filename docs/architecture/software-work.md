@@ -351,7 +351,7 @@ Setup and operation: `docs/github.md`.
 
 - **The council** (`apps/server/src/council/`, [council.md](../decisions/council.md)): with T3 Code at Manage, the agent
   can put a question or a goal to several AI models of different providers at once (`council_start`, `council_tell`,
-  `council_note`, `council_finish`, `council_read`, and the plugin's `whombat:council` skill). Whombat always seats
+  `council_note`, `council_finish`, `council_read`, and the built-in `whombat:council` skill). Whombat always seats
   T3 Code's own council, unless the person names members for one council (or Software development picks seats): its lead
   sits the members T3 Code's council skill names, and Whombat starts on what its last T3 Code council sat since the
   two-seat default, else two providers (Claude Opus 5.5 and Gemini 4 Neon first), and moves a seat to the model that
@@ -406,7 +406,7 @@ Setup and operation: `docs/github.md`.
   answers); a council that finished with its lead done settles the lead thread in T3 Code once it is quiet. A council without a lead
   thread (one from before it, or one whose lead never started) is ended by the sweep.
 - **Delegations** (`apps/server/src/delegate/`, [delegate.md](../decisions/delegate.md)): with T3 Code at Manage, the
-  agent offers up to twelve ordinary tasks as one `delegation` card (`delegate_offer`, the plugin's `whombat:delegate`
+  agent offers up to twelve ordinary tasks as one `delegation` card (`delegate_offer`, the built-in `whombat:delegate`
   skill), a checklist the person ticks (`delegations.pick`) and hands over (`delegations.start`). The person chooses
   the AI (model, effort, fast tier) of one task or of every task (`delegations.setAi`, from `delegations.models`);
   each task uses its own choice, else the card's, else T3 Code's default. Each names its parts (`areas`); sharing a

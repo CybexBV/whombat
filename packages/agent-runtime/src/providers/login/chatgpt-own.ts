@@ -708,7 +708,7 @@ async function usageStep(r: Run): Promise<void> {
   r.emit(chatgptOwnUsageAnswer(raw));
 }
 
-/** The appliance's Hermes check compares this catalog with the pinned plugin's offline models step. */
+/** The runtime maintains this offline list alongside the model and effort tests. */
 export function chatgptOwnModelsAnswer(): { models: Record<string, unknown>[] } {
   return structuredClone(chatgptCatalog);
 }

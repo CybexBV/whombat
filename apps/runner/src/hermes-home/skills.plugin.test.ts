@@ -42,6 +42,37 @@ describe('Digger-only release catalog', () => {
     expect(readFileSync(join(shared, 'tools/bad/SKILL.md'), 'utf8')).toBe(md('bad'));
   });
 
+  it('finishes a committed replacement and keeps conflicting copies without blocking the next release', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'wb-skill-conflicts-'));
+    const shared = join(root, 'profile', 'skills');
+    const bundled = join(root, 'skills');
+    mkdirSync(shared, { recursive: true });
+    for (const n of ['clean', 'edited']) skill(bundled, 'tools/' + n, md(n));
+    const sync = () => builtinStep(shared, root, 'sync', null);
+    await sync();
+    const stage = join(root, 'profile', '.skills-staging');
+    for (const n of ['clean', 'edited']) {
+      skill(stage, n + '.previous', md(n, 'Before'));
+      skill(bundled, 'tools/' + n, md(n, 'Next'));
+    }
+    skill(shared, 'tools/edited', md('edited', 'Mine'));
+    writeFileSync(join(shared, 'broken'), 'Keep');
+    symlinkSync('edited', join(shared, 'tools/linked'));
+    for (const path of ['broken/first', 'tools/linked', 'tools/last'])
+      skill(bundled, path, md(path.slice(path.indexOf('/') + 1)));
+    expect(await sync()).toMatchObject({
+      added: ['last'],
+      updated: ['clean'],
+      not_placed: ['first', 'edited', 'linked'],
+    });
+    expect(await builtinStep(shared, root, 'builtins', null)).toMatchObject({
+      builtins: expect.arrayContaining([expect.objectContaining({ name: 'last', present: true })]),
+    });
+    expect(existsSync(join(stage, 'clean.previous'))).toBe(false);
+    expect(existsSync(join(stage, 'edited.previous'))).toBe(true);
+    expect(readFileSync(join(shared, 'tools/edited/SKILL.md'), 'utf8')).toBe(md('edited', 'Mine'));
+  });
+
   it.each(['productivity/notion', 'other/notion', '../.skills-staging/notion.previous'])(
     'upgrades a Hermes manifest and recovers an unchanged copy in %s',
     async (prior) => {

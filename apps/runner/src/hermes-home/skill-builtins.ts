@@ -222,11 +222,17 @@ export async function builtinStep(shared: string, root: string, step: string, re
       continue;
     if ((step === 'diff' || step === 'reset') && requested !== name) continue;
     const dest = join(shared, path);
-    const category = dirname(path);
+    // Inspect each component before touching the destination. A misplaced file or link belongs to the owner.
     let parent = shared;
-    for (const part of category.split('/')) {
-      parent = join(parent, part);
-      await directory(parent);
+    try {
+      for (const part of path.split('/')) {
+        parent = join(parent, part);
+        await directory(parent);
+      }
+    } catch (err) {
+      if (step === 'reset' || step === 'diff') throw err;
+      notPlaced.push(name);
+      continue;
     }
     const origin = manifest.get(name);
     if (step === 'sync') {
@@ -237,14 +243,22 @@ export async function builtinStep(shared: string, root: string, step: string, re
           await mkdir(dirname(dest), { recursive: true });
           await makeWritable(dirname(dest), false);
           await rename(previous, dest);
-        } else if ((await directory(dest)) && (await originHash(dest)) === (await originHash(src))) {
-          // The replacement landed before the manifest did. Finish recording it before clearing the backup.
-          manifest.set(name, await originHash(src));
-          await save(shared, manifest);
+        } else {
+          const actual = await localHash(dest);
+          if (!actual || (actual !== origin && actual !== (await originHash(src)))) {
+            // Neither copy is known to be safe to discard. Preserve both, and keep syncing the other skills.
+            notPlaced.push(name);
+            continue;
+          }
+          if (actual !== origin) {
+            manifest.set(name, actual);
+            await save(shared, manifest);
+          }
           await makeWritable(previous);
           await rm(previous, { recursive: true });
-          continue;
-        } else throw new HermesHomeError('conflict', 'A skill replacement is incomplete.');
+          if (actual !== origin) continue;
+          // The manifest commit landed. A newer release may already have another update for this skill.
+        }
       }
     }
     const elsewhere = occupied.get(name);

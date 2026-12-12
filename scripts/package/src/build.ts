@@ -12,7 +12,7 @@
  *   bin/whombat                 the CLI (sh): node app/cli.mjs; the helper runs `schema-check` / `migrate` with it
  *   bin/whombat-server  bin/whombat-runner  bin/whombat-agent-net   the units' entry points (sh): node app/<name>.mjs
  *   app/cli.mjs server.mjs runner.mjs image-worker.mjs shots-worker.mjs pdf-worker.mjs scan-worker.mjs
- *   onepassword-worker.mjs
+ *   onepassword-worker.mjs skill-scan-worker.mjs
  *   app/agent-net.mjs           esbuild bundles (platform node, target node24, ESM)
  *   app/shim.mjs …              files the bundles open next to themselves (APP_FILES)
  *   migrations/                 the SQL migrations, their journal and compat.json
@@ -79,6 +79,7 @@ export const ENTRIES = {
   cli: 'apps/cli/src/bin.ts',
   server: 'apps/server/src/index.ts',
   runner: 'apps/runner/src/index.ts',
+  'skill-scan-worker': 'apps/runner/src/hermes-home/skill-scan-worker.ts',
   /** The feedback screenshot worker the server starts next to it (apps/server/src/feedback/image-pool.ts). */
   'image-worker': 'apps/server/src/feedback/image-worker.ts',
   /** The council's picture worker the server starts next to it (apps/server/src/council/shots-pool.ts). */

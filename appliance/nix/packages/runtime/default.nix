@@ -327,6 +327,7 @@ stdenv.mkDerivation (finalAttrs: {
     # The managed sandbox's shim, which the runner opens next to its bundle (Whombat MR-77, NX-77).
     test -f $out/app/shim.mjs
     test -f $out/app/digger.mjs
+    test -f $out/app/skill-scan-worker.mjs
     ${lib.optionalString (web != null) "test -f $out/web/index.html"}
     (cd $NIX_BUILD_TOP && NODE_ENV=production WHOMBAT_MODE=managed $out/bin/whombat-server 2>&1 || true) \
       | tee server.out | grep -q 'Invalid server configuration' || { cat server.out; exit 1; }

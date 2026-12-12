@@ -93,7 +93,7 @@ decision gets a row in the section it belongs to.
 | HSK-01, DGR-82 | The release ships a pinned skill catalog and five read-only Whombat skills. The runner manages the hub and profile files. (`digger.md`) |
 | ASG-01…ASG-33 | The assistant reads and changes every setting it can for the owner; secrets are typed on a card, its own permissions only on a yes. (`assistant-settings.md`) |
 | AEX-01…AEX-06 | The `whombat:expert` skill explains how Whombat works from what is true on the box, with What’s new and notification tools. (`assistant-expert.md`) |
-| HE-39 | **Memory lives in `MEMORY.md` and `USER.md`** in Hermes's format, shared by Hermes and Digger with Hermes's locks and scan; the person reads and edits it. (`hermes-engine.md`, `digger.md`) |
+| HE-39 | **Memory lives in `MEMORY.md` and `USER.md`** in the existing format. Digger checks changes under the profile lock. (`hermes-engine.md`, `digger.md`) |
 | HE-38 | **Only the runner's Hermes-home service touches the profile homes** (Hermes and Digger's `digger/` files); the server queues steps for it. (`hermes-engine.md`, `digger.md`) |
 | HE-44 | **Engine tools held back by a key** ask through the turn's policy: Hermes's policy file and ACP, or Digger's fail-closed policy and `turn.ask`. (`hermes-engine.md`, `digger.md`) |
 | WSK-01…WSK-12 | Web search runs on the person's own Brave Search key. (`web-search.md`) |
@@ -717,6 +717,6 @@ decision gets a row in the section it belongs to.
 | AF-01…AF-09 | The Automations list follows the final design: one link per row, run results in words. (`automations-final.md`) |
 | CIP-08…CIP-09 | CI parallelism is bounded by the job's CPUs and memory. (`ci-performance.md`) |
 | US-01…US-04 | Small pull requests run only the unit tests their change reaches. (`ci-selection.md`) |
-| RTC-01…RTC-04 | CI runs the CLI's database tests and the Hermes plugin's tests on the pin. (`runtime-ci.md`) |
+| RTC-01…RTC-04 | CI runs the CLI's database tests and the native runner and Digger suites. (`runtime-ci.md`) |
 | FKC-01…FKC-02 | Fakes keep to the contract: a test fails when the app left part of a fake's answer out. (`fake-contracts.md`) |
 | UNI-01…UNI-16 | `app.whombat.com` signs in by email, uses one passkey (`/migrate` and in-app banners), proxies desktop Web Push, and unifies Chat, Inbox, Search, and Automations. (`unified-app.md`) |

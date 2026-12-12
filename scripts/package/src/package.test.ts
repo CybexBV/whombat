@@ -10,6 +10,7 @@ import { DIGGER_PROTOCOL_VERSION } from '@whombat/core';
 import { bundledDiggerEngineFiles } from '@whombat/digger/readiness';
 import * as esbuild from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { scanDownload } from '../../../apps/runner/src/hermes-home/skill-scan';
 import { PDF_WORKER_ROLE } from '../../../apps/server/src/connectors/pdf-worker';
 import { ShotPool } from '../../../apps/server/src/council/shots-pool';
 import { minimalPdf } from '../../../apps/server/src/test/pdf';
@@ -178,6 +179,18 @@ describe('the PDF reader in the release', () => {
     });
   }, 120_000);
 });
+
+it('checks a downloaded skill in the packaged runner worker and refuses a missing scanner', async () => {
+  const out = join(dir, 'app', 'skill-scan-worker.mjs');
+  const skill = join(dir, 'sample');
+  mkdirSync(skill);
+  writeFileSync(join(skill, 'SKILL.md'), '---\nname: sample\ndescription: Check notes.\n---\n# Notes\n');
+  const check = () =>
+    scanDownload(skill, { source: 'official', trustLevel: 'builtin' }, new AbortController().signal, dir);
+  await expect(check()).rejects.toThrow();
+  await esbuild.build({ ...bundleOptions(ENTRIES['skill-scan-worker'], out, build), logLevel: 'error' });
+  await expect(check()).resolves.toMatchObject({ skillName: 'sample', verdict: 'safe' });
+}, 120_000);
 
 describe('the council’s picture worker in the release', () => {
   // The worker's own message loop, as a box runs it: its bundle, started by the server's pool with nothing beside it.

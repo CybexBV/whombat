@@ -18,7 +18,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile 
 import { basename, dirname, isAbsolute, join, normalize, posix, relative, sep } from 'node:path';
 import {
   evaluateSkillInstallPolicy,
-  scanSkillDirectory,
+  type scanSkillDirectory,
   skillFolders,
   skillNameOf,
 } from '@whombat/agent-runtime';
@@ -56,6 +56,7 @@ import {
 } from './skill-hub-models';
 import { beginHubChange, recoverHubChange, resolveInstallPath } from './skill-hub-recovery';
 import { type HubSourceAdapter, IndexSource, OfficialSource, SkillsShSource } from './skill-hub-sources';
+import { scanDownload } from './skill-scan';
 import { makeWritable } from './skills-folder';
 import { readBundledManifest, stagingDir } from './skills-state';
 
@@ -464,7 +465,10 @@ class Hub {
     }
     const q = query.trim();
     // With the index, it stands for skills.sh and GitHub (they would cost dozens of GitHub requests a search).
-    const active = sources.filter((s) => !(index?.available && (s.id === 'github' || s.id === 'skills-sh')));
+    const active = sources.filter(
+      (s) =>
+        !(s === index && index.dropped) && !(index?.available && (s.id === 'github' || s.id === 'skills-sh')),
+    );
     const results: SkillMeta[] = [];
     const counts = new Map<string, number>();
     const late: string[] = [];
@@ -641,7 +645,7 @@ class Hub {
     const scanTrust = asTrust(trustOfSource(scanSource));
     let result: ScanResult;
     try {
-      result = await scanSkillDirectory(dir, { source: scanSource, trustLevel: scanTrust });
+      result = await scanDownload(dir, { source: scanSource, trustLevel: scanTrust }, this.http.signal);
     } catch (err) {
       this.log('warn', `skills · hub: the scan of ${bundle.name} failed: ${message(err)}`);
       throw blocked('The skill couldn’t be checked, so it can’t be added.');
