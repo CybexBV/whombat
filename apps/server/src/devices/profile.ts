@@ -14,6 +14,8 @@
  *   sensitive one, limits from the profile's own range.
  */
 import { canonicalJson, type JsonObject, sha256Hex } from '@whombat/core';
+import { isValidHttpPath, isValidJsonPointer } from '@whombat/core/devices/framework';
+import { MODBUS_LIMITS } from '@whombat/core/devices/modbus';
 import type { ArgLimit, ToolLimits } from '../connections/limits';
 import type { DeviceAction, DeviceChoice, DeviceProfile, DeviceReading } from './types';
 import { registersFor } from './values';
@@ -65,11 +67,11 @@ export function deviceHandleBase(name: string): string {
 }
 
 function pathProblem(path: string): boolean {
-  return !path.startsWith('/') || path.includes('..') || /[\s#]/.test(path) || path.length > 300;
+  return !isValidHttpPath(path);
 }
 
 function pointerProblem(pointer: string): boolean {
-  return pointer !== '' && !/^(\/([^~/]|~[01])*)+$/.test(pointer);
+  return !isValidJsonPointer(pointer);
 }
 
 function choicesProblem(choices: readonly DeviceChoice[] | undefined): string | null {
@@ -98,7 +100,7 @@ export function deviceProfileProblems(profile: DeviceProfile): string[] {
         const m = r.modbus;
         const bits = m.table === 'coil' || m.table === 'discrete';
         if (bits && m.type !== 'bool') problems.push(`Reading “${r.key}”: a ${m.table} is a bool.`);
-        if (m.address + (bits ? 1 : registersFor(m.type)) - 1 > 0xffff)
+        if (m.address + (bits ? 1 : registersFor(m.type)) - 1 > MODBUS_LIMITS.address)
           problems.push(`Reading “${r.key}”: the address is past the last Modbus register.`);
         if (m.scale !== undefined && !(m.scale !== 0 && Number.isFinite(m.scale)))
           problems.push(`Reading “${r.key}”: the scale must be a number other than 0.`);
@@ -126,7 +128,7 @@ export function deviceProfileProblems(profile: DeviceProfile): string[] {
           );
         if (m.table === 'coil' && a.valueType === 'number')
           problems.push(`Action “${a.key}”: a coil is on or off, not a number.`);
-        if (m.address + (m.table === 'coil' ? 1 : registersFor(m.type)) - 1 > 0xffff)
+        if (m.address + (m.table === 'coil' ? 1 : registersFor(m.type)) - 1 > MODBUS_LIMITS.address)
           problems.push(`Action “${a.key}”: the address is past the last Modbus register.`);
       }
     } else if (!a.http) problems.push(`Action “${a.key}” needs its HTTP method and path.`);

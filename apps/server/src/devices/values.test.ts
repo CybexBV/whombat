@@ -39,5 +39,7 @@ describe('register values', () => {
       settings: { temp: 21 },
     });
     expect(withPointer(null, '/value', true)).toEqual({ value: true });
+    expect(() => withPointer({}, '/__proto__/polluted', true)).toThrow(ValueError);
+    expect(() => decodeRegisters([0x7fc0, 0x0000], 'f32')).toThrow(ValueError);
   });
 });
