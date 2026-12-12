@@ -70,10 +70,10 @@ Keep recordings, credentials and private deployment configuration out of the pub
    interrupted refreshes. Do not write Home device data to the Whombat cache. Keep offline changes
    distinct from confirmed changes.
 
-## Changes that require a separate product decision
+## Deployment checks
 
-The existing limits on outbound traffic, recovery methods, controllers and installation profiles stay
-in force. These checks apply before broadening them.
+The owner chooses whether to allow network updates and whether to save a portable recovery kit.
+The following checks cover separate installations and installations that share hardware.
 
 * **Offline maintenance.** Support verified file import for a disconnected Home. Keep network downloads
   independent of remote access, with explicit consent and only the update destination reachable. Check
@@ -81,8 +81,8 @@ in force. These checks apply before broadening them.
   releases even if the local clock has moved backwards. The privileged
   verifier checks product, signature, freshness, size and digest regardless of transport.
 * **Backups.** Keep restic snapshots and Home archives readable. Offer common list, verify and restore
-  operations through adapters. Wrap the existing Home archive key in a passkey envelope beside the
-  recovery code. Restore to a blank box with each recovery method and confirm the old key still works before replacing any key. Keep restored
+  operations through adapters. Use the verified Home recovery code in a passkey envelope, which
+  lets the app recover the existing archive key without changing the archive. Restore to a blank box with each recovery method and confirm the old key still works before replacing any key. Keep restored
   actions paused until the owner confirms the old box is out of service. Set a durable interlock outside
   the restored data before replacement. Test loss of power before, during and after replacement, with
   no commands from drivers, rules or queued jobs after restart.

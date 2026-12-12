@@ -1114,6 +1114,24 @@ for (const theme of THEMES) {
     ]);
   });
 
+  test(`Home recovery choices (${theme})`, async ({ page }, info) => {
+    await openMigrate(page, `/homebox/${BOX}/settings`, theme, 'shadow');
+    const row = page.locator('[data-home-box-row="backups"]');
+    await row.locator('[data-home-box-restore]').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button').first().click();
+    await expect(dialog.locator('input[type="password"]')).toBeVisible();
+    await expect(dialog.locator('input[type="file"]')).toHaveCount(1);
+    await settle(page);
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`recovery-${theme}.png`) });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(row.locator('[data-home-box-restore]')).toBeEnabled();
+  });
+
   test(`Home updates without Link (${theme})`, async ({ page }, info) => {
     await openMigrate(page, `/homebox/${BOX}/settings`, theme, 'shadow');
     const row = page.locator('[data-home-box-row="internet-updates"]');

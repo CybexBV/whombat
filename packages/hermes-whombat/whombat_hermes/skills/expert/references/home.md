@@ -97,7 +97,7 @@ Whombat appliance, shared by the people in the home from their own phones and br
   its updates, clock sync and optional nightly Link Backups while its own Link is on.
 - To get signed updates at home without Link, open the Home box’s Settings and turn on **Updates without Link**.
   Only the owner sees it, on Home API 2.10 or later with a download site configured. It starts off. Turning it on
-  leaves remote access off. A linked Whombat can also carry updates. Check the clock if an offline box refuses a release.
+  leaves remote access off. Check the clock if an offline box refuses a release.
 - For Home 2.10 or later, owners can open Settings → Backups → Save a recovery kit. Enter the code there
   and use a linked passkey that supports encryption. Keep the file somewhere safe outside the box and keep
   the written code. The kit and backup are separate files. To restore, connect the backup location,

@@ -2,6 +2,18 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
+## Whombat Home
+
+The same app presents two independent recovery paths. Whombat stores restic snapshots. Home stores
+encrypted archives and keeps its backup key on its own box. Both apps use Whombat's authenticated kit
+format to protect the information needed to open a backup. Home uses a separate passkey derivation and
+checks the existing recovery code on the source Home before export. See [the apps](apps.md) for kit
+handling and [Home](../decisions/home.md) for the restore lock and older clients.
+
+Home checks its own signed update channel. Its HTTPS update permission is separate from remote access.
+The two updaters keep different root formats. Both exercise rejection of the other product's public test
+root in their verifier tests. Rollback uses each installation's boot counter and known-good generation.
+
 ## Updates
 
 - **Ask before updating** (`managed/update-ask.ts`, [ask-before-updating.md](../decisions/ask-before-updating.md)):
