@@ -18,6 +18,7 @@
 }:
 let
   cfg = config.whombat.installer;
+  manualInstall = lib.mkIf cfg.guestInstall "!${config.appliancePlatform.guestInstall.requestFile}";
   # The system's closure and its size (total-nar-size): the copy step's 100 % (CG-12, NX-81).
   closure = pkgs.closureInfo { rootPaths = [ cfg.system ]; };
   install = pkgs.writeShellApplication {
@@ -339,7 +340,11 @@ in
     (lib.mkIf cfg.gui {
       # The graphical installer's server (NX-79): root (it erases and installs the disk), the host's network (the
       # pre-flight checks the image's hosts), loopback only, a token for the kiosk.
+      # Never offer to erase a disk interactively while the host is requesting an install.
+      # Keep the kiosk's own /dev/tty1 condition too.
+      systemd.services.whombat-kiosk.unitConfig.ConditionPathExistsGlob = manualInstall;
       systemd.services.whombat-installer-ui = {
+        unitConfig.ConditionPathExists = manualInstall;
         description = "Whombat installer (the graphical installer's page and API)";
         wantedBy = [ "multi-user.target" ];
         after = [ "systemd-tmpfiles-setup.service" ];

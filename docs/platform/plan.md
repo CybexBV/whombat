@@ -113,6 +113,7 @@ Keep recordings, credentials and private deployment configuration out of the pub
 
 | Component | Check | Evidence to keep |
 |---|---|---|
+| Whombat guest | `install-guest` | A firmware request starts the self-installer with no interactive screens. The installed system starts its own manager and creates a new identity |
 | Home installation | `home-install-vm` and `home-guest-install-vm` | Interactive and requested installs both reach the pairing screen. The product and disk checks reject the wrong target |
 | Home updates | `home-updates-only-vm` and `home-rollback-vm` | An owner can opt in without Link and reconnect after a failed boot returns to the previous release |
 | Home identity | `home-passkey-vm`, `home-own-link-vm` and `home-support-vm` | Local sign-in works offline. Disabling Link and revoking a support grant take effect |

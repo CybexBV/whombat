@@ -226,6 +226,8 @@
           ./nix/profiles/installer.nix
           {
             whombat.installer.system = appliance.config.system.build.toplevel;
+            # A factory image needs physical provisioning and cannot be a combined guest.
+            whombat.installer.guestInstall = appliance.config.whombat.platform == "self-installed";
             whombat.installer.recoveryUki = recoveryUkiFor system;
             image.baseName = lib.mkForce name;
           }

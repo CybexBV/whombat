@@ -34,6 +34,7 @@ in
   # The ISO in a VM with install.md's settings (virtio-scsi, i6300esb, guest agent), and on a machine-like VM (NVMe,
   # an Intel NIC on DHCP, the chipset's watchdog, no guest agent; NX-189).
   install-vm = run ./install-vm.nix;
+  install-guest = run ./install-guest.nix;
   install-machine = run ./install-machine.nix;
   manager-units = run ./manager-units.nix;
   sandbox-backup = run ./sandbox-backup.nix;
