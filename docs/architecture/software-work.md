@@ -247,9 +247,9 @@ now, still to do) and its helpers at work while that one works (`tasks`, `helper
 the step waits for them (`checks`), what comes after the phase (`phase`), the next step to start (`next`) and a link to
 the plan card's steps (`planId`: the web scrolls to the plan card, the phone opens the plan). The project pass reads the
 task list and helpers from the thread at work when it has new items, the way a job's watch does (`t3code/progress.ts`,
-the whole plan item through `t3code/plan-item.ts`; a first read starts about fifty items before the thread's end), and
-the checks from its check verdict; `projects/live.ts` keeps both in memory only, so after a restart the next pass reads
-them again. The builder's and reviewer's briefs ask for a task list in plain words in the Whombat's language
+the whole plan item through `t3code/plan-item.ts`; a first read starts about fifty items before the thread's end and,
+when no task list is there, looks back up to three hundred more), and the checks from its check verdict;
+`projects/live.ts` keeps both in memory only, so after a restart the next pass reads them again. The builder's and reviewer's briefs ask for a task list in plain words in the Whombat's language
 (`taskListLine`), and the assistant's project summary carries the tasks (`projectContext`).
 
 A lead's brief carries a picture link on the box's direct listener (`projects/upload.ts`,

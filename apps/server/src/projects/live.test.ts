@@ -38,9 +38,19 @@ function timeline(count: number, planAt: number, helperAt: number) {
         : { position, itemId: `item-${position}`, type: 'reasoning', status: 'completed' };
   const read = async (args: Record<string, unknown>) => {
     reads.push(args);
-    const after = typeof args.afterPosition === 'number' ? args.afterPosition : -1;
     const limit = Number(args.limit);
-    const rest = Array.from({ length: count }, (_, p) => itemAt(p)).filter((i) => i.position > after);
+    const all = Array.from({ length: count }, (_, p) => itemAt(p));
+    if (typeof args.beforePosition === 'number') {
+      // T3 Code's older page: the newest `limit` items before that position, oldest first.
+      const page = all.filter((i) => i.position < Number(args.beforePosition)).slice(-limit);
+      return {
+        thread: { threadId: 'thr_review', status: 'running', itemCount: count },
+        items: page,
+        earlierPosition: page[0]?.position ?? null,
+      };
+    }
+    const after = typeof args.afterPosition === 'number' ? args.afterPosition : -1;
+    const rest = all.filter((i) => i.position > after);
     const items = rest.slice(0, limit);
     return {
       thread: { threadId: 'thr_review', status: 'running', itemCount: count },
@@ -80,6 +90,19 @@ describe('what a project’s builder or reviewer is doing', () => {
     await readWork(read, 'con_a', 'thr_long', 400, now);
     expect(reads[0]?.afterPosition).toBeGreaterThanOrEqual(340);
     expect(workOf('con_a', 'thr_long')?.tasks).toHaveLength(3);
+    // The list was near the end: no look back.
+    expect(reads.some((r) => 'beforePosition' in r)).toBe(false);
+  });
+
+  it('looks back for a task list written long before the end, a few pages at most', async () => {
+    const early = timeline(400, 100, 395);
+    await readWork(early.read, 'con_a', 'thr_early', 400, now);
+    expect(workOf('con_a', 'thr_early')?.tasks.map((t) => t.state)).toEqual(['done', 'now', 'next']);
+    // Further back than the look back reaches: no list, and the reads stop.
+    const old = timeline(1000, 10, 995);
+    await readWork(old.read, 'con_a', 'thr_old', 1000, now);
+    expect(workOf('con_a', 'thr_old')?.tasks).toEqual([]);
+    expect(old.reads.filter((r) => 'beforePosition' in r)).toHaveLength(3);
   });
 });
 
