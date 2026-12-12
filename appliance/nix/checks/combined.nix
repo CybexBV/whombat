@@ -135,7 +135,9 @@ assert
 assert lib.hasInfix "/bin/whombat-install --yes-erase-disk --disk \"$disk\"" wi.script;
 assert lib.hasInfix "isn't blank; nothing was installed" wi.script;
 assert lib.elem "qemu_fw_cfg" whombatInstaller.boot.kernelModules;
+assert lib.any (file: file.target == "/whombat-guest-whombat-receipt-v1") whombatInstaller.isoImage.contents;
 assert guestInstallUnit factoryInstaller "whombat" == null;
+assert !(lib.any (file: file.target == "/whombat-guest-whombat-receipt-v1") factoryInstaller.isoImage.contents);
 assert bare.systemd.services ? example-guest-install;
 pkgs.runCommand "combined-config-check"
   {

@@ -123,7 +123,10 @@ in
         # The machine as the host will see it: the shares are decided for its processors.
         virtualisation.cores = 3;
         virtualisation.additionalPaths = [ standins.home.iso ];
-        environment.systemPackages = [ pkgs.jq ];
+        environment.systemPackages = [
+          pkgs.cdrkit
+          pkgs.jq
+        ];
         virtualisation.emptyDiskImages = [
           {
             size = 24576;
@@ -224,6 +227,13 @@ in
           refused(f"--disk {TARGET} --home-iso {HOME_ISO}", "refusing without --yes-erase-disk")
           refused(f"--disk {TARGET} --yes-erase-disk --home-iso {WHOMBAT_ISO}", "not home's installer")
           refused(f"--disk {TARGET} --yes-erase-disk --whombat-iso {HOME_ISO} --home-iso {HOME_ISO}", "not whombat's installer")
+          # A previous installer carries the right label and loader but cannot send the reply.
+          installer.succeed("mkdir -p /run/old/EFI/BOOT && touch /run/old/EFI/BOOT/BOOTX64.EFI")
+          for name, label in [("home", "WHOMBAT-HOME-INSTALL"), ("whombat", "WHOMBAT-INSTALLER")]:
+              installer.succeed(f"genisoimage -quiet -R -V {label} -o /run/old.iso /run/old")
+              media = "--home-iso /run/old.iso" if name == "home" else f"--home-iso {HOME_ISO} --whombat-iso /run/old.iso"
+              refused(f"--disk {TARGET} --yes-erase-disk {media}", "can't confirm guest installation")
+              installer.succeed(f"cmp -n 1048576 {TARGET} /dev/zero")
           refused(f"--disk {SMALL} --yes-erase-disk --home-iso {HOME_ISO}", "too-small")
           refused(f"--disk {TARGET} --keep-guests --erase-guests --home-iso {HOME_ISO}", "requires --yes-erase-disk")
           installer.succeed(f"dd if={HOME_ISO} of={SMALL} bs=4M conv=fsync && udevadm trigger --action=change {SMALL} && udevadm settle")

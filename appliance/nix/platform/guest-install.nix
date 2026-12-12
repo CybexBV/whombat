@@ -14,6 +14,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -22,6 +23,16 @@ let
   inherit (lib) mkOption types;
   request = "/sys/firmware/qemu_fw_cfg/by_name/opt/org.whombat/install/raw";
   unit = "${cfg.product}-guest-install";
+  # Advertise support for completion replies before the host prepares any disk.
+  # The same install service can also be evaluated without the ISO module.
+  isoMarker = lib.optionalAttrs (options ? isoImage.contents) {
+    isoImage.contents = [
+      {
+        source = pkgs.writeText "guest-install-receipt" "org.whombat.install\n";
+        target = "/whombat-guest-${cfg.product}-receipt-v1";
+      }
+    ];
+  };
 in
 {
   options.appliancePlatform.guestInstall = {
@@ -49,7 +60,7 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enable (isoMarker // {
     boot.kernelModules = [
       "qemu_fw_cfg"
       "virtio_console"
@@ -149,5 +160,5 @@ in
         fi
       '';
     };
-  };
+  });
 }

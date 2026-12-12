@@ -7070,7 +7070,8 @@ switches off without sending a reply. The host stops a stuck installer after one
 - **Why blank only:** a disk that ever held anything is never erased unasked. A volume that holds something else
   leaves its guest off (NX-541) until a person reinstalls it (NX-542).
 - **ISOs are checked by kind, not trusted:** the combined installer takes an ISO for a guest only with that product's
-  volume label (`WHOMBAT-INSTALLER`, `WHOMBAT-HOME-INSTALL`) and a UEFI loader. What the installer installs is the
+  volume label (`WHOMBAT-INSTALLER`, `WHOMBAT-HOME-INSTALL`), a UEFI loader and the product's versioned marker for
+  completion replies. Check both images before writing to the target, including on a reinstall. What the installer installs is the
   product's own, checked by the product's own keys when it updates. The factory installer has no guest install.
 
 ## NX-538 The host never reads what a guest wrote (2026-12-12; NX-536)

@@ -60,10 +60,11 @@ and erase it with that product's own installer, or choose another disk.
    and **lose both guests and all their data**, the installer also requires `--erase-guests`. To keep the guests,
    follow section 3 instead.
    Supply the Home image with `--home-iso` when reinstalling the host or resetting a guest too. Use an installer with guest setup
-   and confirmation of completion. `--home-size 128G` gives Whombat Home more room (64 GiB by default).
+   and confirmation of completion. The combined installer checks both images for this support before erasing anything.
+   `--home-size 128G` gives Whombat Home more room (64 GiB by default).
    Clearing the guest volumes can take hours if the drive has to write every byte.
 4. Remove the sticks and restart. The host starts both installers by itself. Each installs its product and switches
-   off, and the host starts the product. This takes a few minutes.
+   off, and the host starts the product. Leave the machine on while Ctrl+Alt+F3 says either product is installing.
 5. Set each product up as you would alone: Whombat's claim code is on its screen (Ctrl+Alt+F1), Whombat Home's setup
    on its own (F2).
 

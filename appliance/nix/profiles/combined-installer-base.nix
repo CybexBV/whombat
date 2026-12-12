@@ -135,14 +135,14 @@ let
       done
       disk=$(readlink -f "$disk")
 
-      # Each guest's installer: an ISO 9660 image with that product's label that boots with UEFI. The host never
-      # opens or changes it; the product's own installer and updater verify what they install against their own keys.
+      # Check both products' media before touching the target. An older image can have
+      # the right label and boot loader but never send the host a completion reply.
       if [ "$home_iso" = auto ]; then
         home_iso=$(lsblk -nrpo PATH,LABEL | awk '$2 == "WHOMBAT-HOME-INSTALL" && !found { print $1; found=1 }')
         [ -n "$home_iso" ] || { echo "--home-iso auto: no Whombat Home installer stick found (label WHOMBAT-HOME-INSTALL)" >&2; exit 2; }
       fi
       check_iso() {
-        local name=$1 iso=$2 labels=$3 label type backing
+        local name=$1 iso=$2 labels=$3 label type backing paths
         [ -n "$iso" ] || { echo "no installer for $name: give it with --$name-iso" >&2; return 1; }
         [ -e "$iso" ] || { echo "$iso: not found" >&2; return 1; }
         # A raw installer can occupy the whole target or one of its partitions.
@@ -157,8 +157,11 @@ let
         label=$(blkid -p -o value -s LABEL "$iso" 2>/dev/null || true)
         [ "$type" = iso9660 ] || { echo "$iso isn't an ISO image" >&2; return 1; }
         grep -qxF -- "$label" <<<"$labels" || { echo "$iso is labelled '$label', not $name's installer" >&2; return 1; }
-        isoinfo -R -f -i "$iso" 2>/dev/null | grep -ix '/EFI/BOOT/BOOTX64.EFI' >/dev/null ||
+        paths=$(isoinfo -R -f -i "$iso" 2>/dev/null) || { echo "can't read $iso" >&2; return 1; }
+        grep -ixFq '/EFI/BOOT/BOOTX64.EFI' <<<"$paths" ||
           { echo "$iso doesn't start with UEFI" >&2; return 1; }
+        grep -xFq "/whombat-guest-$name-receipt-v1" <<<"$paths" ||
+          { echo "$iso can't confirm guest installation. Use a newer $name installer." >&2; return 1; }
       }
       # A file's size; on a stick, the ISO's own volume or the last partition after it (a hybrid ISO carries its UEFI
       # boot partition behind the volume), whichever ends later.
