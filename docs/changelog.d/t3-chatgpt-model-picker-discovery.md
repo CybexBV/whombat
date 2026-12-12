@@ -1,1 +1,0 @@
-- Chat and Settings now show new ChatGPT models as your AI gateway makes them available.
