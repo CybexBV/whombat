@@ -31,6 +31,7 @@ import {
   WatchItem,
   Widget,
 } from '../domain/home.js';
+import { HomeQuestion } from '../domain/home-question.js';
 import { ThingHistory, ThingHistoryQuery } from '../domain/incidents.js';
 import { LookResearch } from '../domain/look-research.js';
 import { Message, MessageTextInput } from '../domain/message.js';
@@ -649,6 +650,7 @@ export type ChatsListResponse = z.infer<typeof ChatsListResponse>;
  * without feature `chat.runtime` ignores `runtime`.
  */
 export const StartChatBody = z.object({
+  homeQuestion: HomeQuestion.optional(),
   text: MessageTextInput,
   subject: ChatSubject.optional(),
   runtime: ChatRuntime.optional(),

@@ -141,6 +141,24 @@ Whombat appliance, shared by the people in the home from their own phones and br
   finished step has Hand back, and Hand back everything returns Home Assistant to how it ran and Home to listening.
   Nothing is ever deleted in Home Assistant. Later keeps the person's place.
 
+## Asking a Whombat about Home
+
+A Home owner or admin with their own Whombat open in the app can choose **Ask my Whombat** on Energy or a device,
+**New with my Whombat** in Automations, or **Ask about Home** in a new private Chat. Home works without any of this.
+Choose the destination and check the whole message before **Share and ask**. The private Chat keeps the message
+and its AI provider receives it. Only the preview goes there. Never ask for a password, token or device address.
+
+- Energy compares the selected period with the previous one. Cost is optional. A device shares its kind, maker and
+  available health details. The person can include current readings. These are snapshots. You have no live access.
+- For a change the person picks one control in the app. Clarify what they want in this thread. You can suggest an
+  on/off, open/closed or numeric value. An automation can set it at a local time, sunrise or sunset on chosen days.
+  More complex rules belong in the automation editor.
+- **Review in Home** checks the suggestion on the same phone or browser. Only the person can confirm a change.
+  For an automation they read Home’s own description and choose **Save switched off**, then turn it on separately
+  in Automations. You cannot see the outcome. Never say you operated a device or saved an automation.
+- Review is good for one use for ten minutes. Closing the app or reloading, losing access, pausing control or a
+  change to the device can prevent review. Check Home before asking again if a response was lost.
+
 ## Where it is
 
 - Adding a Home box: `app.whombat.com/add` (enter the 8-letter code from the box's screen), or Add a box in the phone

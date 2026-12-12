@@ -7,6 +7,7 @@
  * chats from before keep their rules (ONE-DW14…ONE-DW16): only the person renames or archives one, the assistant names
  * it once. Nothing makes new task chats (OA-S48): the tests make them as builds before Chat did.
  */
+import { hermesPolicy, turnPrompt } from '@whombat/agent-runtime';
 import { DispatchContext } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -32,7 +33,7 @@ import {
   subjectResolverFor,
 } from '../home/registry';
 import { reportChange } from '../home/reports';
-import { mcpToolList } from '../mcp/server';
+import { callTool, mcpToolList } from '../mcp/server';
 import { buildDispatchContext } from '../runtime/context';
 import { runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS } from '../seed/test-world';
@@ -605,6 +606,83 @@ describe('Chat’s rooms and threads (CHT-07)', () => {
     });
     expect(list.statusCode, list.body).toBe(200);
     expect(list.json().chats.map((c: { room: string }) => c.room)).toEqual(['chat']);
+  });
+});
+
+describe('a private question from the Home app', () => {
+  it('pins the destination and lets the assistant return only a matching suggestion in that thread', async () => {
+    const homeQuestion = { topic: 'control' as const, chat: mine.dmId, assistant: mine.agentId };
+    const input = { text: 'Turn this off.', homeQuestion };
+    const wrong = { ...homeQuestion, chat: 'cnv_elsewhere' };
+    await expect(t.commit(IDS.mara, startChat, { ...input, homeQuestion: wrong })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    await expect(t.commit(IDS.mara, startChat, { ...input, reuseThread: true })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    const answer = await t.commit(IDS.mara, startChat, input);
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const root = answer.result.messageId;
+    const [turn] = await turnsOf(root);
+    if (!turn) throw new Error('no turn');
+    const [dispatch] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, turn.id));
+    if (!dispatch) throw new Error('no dispatch');
+    const ctx = DispatchContext.parse(await buildDispatchContext(t.services, dispatch));
+    expect(ctx.thread?.root.card).toMatchObject({ kind: 'pill', homeQuestion: 'control' });
+    expect(turnPrompt(ctx)).toContain('homeProposal');
+    expect(turnPrompt(ctx)).toContain(root);
+    expect(hermesPolicy(ctx)).toMatchObject({ default: 'block', review: false });
+    const auth = { dispatchId: turn.id, agentId: mine.agentId, burrowId: t.burrowId };
+    const tools = await mcpToolList(t.services, mine.agentId, turn.id);
+    expect(tools.map((t) => t.name)).toEqual(['post_card']);
+    expect(tools[0]?.inputSchema.properties).toHaveProperty('homeProposal');
+    const post = {
+      conversationId: mine.dmId,
+      threadRootId: root,
+      text: 'Switch off?',
+      card: {
+        kind: 'pill',
+        tone: 'neutral',
+        text: 'Whombat Home',
+      },
+      homeProposal: { kind: 'control', value: false },
+    };
+    for (const bad of [
+      { ...post, threadRootId: undefined },
+      { ...post, conversationId: wrong.chat },
+      { ...post, homeProposal: undefined },
+      { ...post, suggestions: ['Yes'] },
+      { ...post, homeProposal: { kind: 'control', value: false, device: 'other' } },
+    ]) {
+      expect((await callTool(t.services, auth, 'post_card', bad)).isError).toBe(true);
+    }
+    expect((await callTool(t.services, auth, 'post_message', post)).isError).toBe(true);
+    const result = await callTool(t.services, auth, 'post_card', post);
+    expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    const [reply] = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(reply).toMatchObject({
+      conversationId: mine.dmId,
+      authorId: mine.agentId,
+      card: { ...post.card, homeProposal: post.homeProposal },
+    });
+  });
+  it('offers no tools on a read-only question or follow-up', async () => {
+    const answer = await t.commit(IDS.mara, startChat, {
+      text: 'What changed?',
+      homeQuestion: { topic: 'energy', chat: mine.dmId, assistant: mine.agentId },
+    });
+    if (answer.status !== 'ok') throw new Error(answer.status);
+    const [turn] = await turnsOf(answer.result.messageId);
+    if (!turn) throw new Error('no turn');
+    expect(await mcpToolList(t.services, mine.agentId, turn.id)).toEqual([]);
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'cancelled', finishedAt: new Date() })
+      .where(eq(dispatches.id, turn.id));
+    const reply = await send(IDS.mara, 'And the gas?', { threadRootId: answer.result.messageId });
+    const [next] = await turnsOf(reply);
+    if (!next) throw new Error('no reply turn');
+    expect(await mcpToolList(t.services, mine.agentId, next.id)).toEqual([]);
   });
 });
 

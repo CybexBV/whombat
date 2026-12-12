@@ -49,6 +49,7 @@ import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { type HomeBoxHere, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import ds from './HomeDiscovery.module.css';
 import en from './HomeEnergy.module.css';
 import styles from './HomeSection.module.css';
@@ -124,6 +125,7 @@ export function EnergyPeriodPart({
             <Icon icon={ChevronRight} size={18} />
           </button>
         </div>
+        {view && !q.isPlaceholderData ? <HomeAsk start={{ kind: 'energy', period, day }} /> : null}
         {admin ? (
           <button
             type="button"

@@ -35,7 +35,17 @@ import {
 } from '@whombat/client/react';
 import { unifiedWords } from '@whombat/client/unified';
 import type { Channel, ChatRoom } from '@whombat/core';
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { BackHandler, View } from 'react-native';
 import { useAllWhombats } from '../all/host';
 import { WhoAnswers } from '../all/WhoAnswers';
@@ -91,6 +101,10 @@ import { TabTop } from '../ui/topRow';
 import { ChannelMenuSheet, ChannelSettingsSheet, NewChannelSheet } from './ChannelSheets';
 import { ChatInbox } from './ChatInbox';
 import { ChatView } from './ChatView';
+
+const AskAboutHome = lazy(() =>
+  import('../homeBoxApp/HomeQuestion').then((m) => ({ default: m.AskAboutHome })),
+);
 
 /**
  * The Chat tab; Files is one of Places (phone-shell-final.md), what needs the person the Inbox tab's alone. On a
@@ -700,7 +714,20 @@ export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom
           chatRoom={room}
           fresh
           focusKey={focusKey}
-          composerTop={allChat ? (typed) => <WhoAnswers typed={typed} /> : null}
+          composerTop={
+            room === 'chat' && rooms.chat?.homeAssistantId
+              ? (typed) => (
+                  <>
+                    {allChat ? <WhoAnswers typed={typed} /> : null}
+                    <Suspense fallback={null}>
+                      <AskAboutHome onStarted={threaded.onThreadStarted} />
+                    </Suspense>
+                  </>
+                )
+              : allChat
+                ? (typed) => <WhoAnswers typed={typed} />
+                : null
+          }
           renderEmpty={(fill) => (
             <>
               {carried ? <FillOnce text={carried} fill={fill} /> : null}

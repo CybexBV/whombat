@@ -45,6 +45,7 @@ import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 import { fitTicks } from '../../data/dashboard';
 import { type HomeChartLine, homeChartPlan } from '../../data/homeSection';
 import { plainMenu } from '../../data/nativeMenu';
+import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { swatchColor } from '../../managed/HostCharts';
@@ -122,6 +123,7 @@ export function EnergyPeriodPart({ app, admin, o }: { app: HomeAppApi; admin: bo
       ) : view ? (
         <PeriodBody view={view} o={o} />
       ) : null}
+      {view && !q.isPlaceholderData ? <HomeAsk start={{ kind: 'energy', period, day }} /> : null}
       {admin ? (
         <>
           <Touchable

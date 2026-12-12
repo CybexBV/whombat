@@ -53,7 +53,7 @@ import { HANDED_TURN_ENDED } from '../automations/turn-waits';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
-import { burrows, dispatches, repos, runs } from '../db/schema/index';
+import { burrows, dispatches, messages, repos, runs } from '../db/schema/index';
 import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-reading/commands';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
@@ -90,6 +90,7 @@ import { toolFailureLog } from './failure-log';
 import { financeTurnPostRefusal, financeTurnToolRefusal } from './finance-turn';
 import { imageOf } from './image';
 import {
+  homeProposalTool,
   loadSelection,
   OPTIONAL_EXECUTOR_ACTION_TYPES,
   type SelectionLoaders,
@@ -341,6 +342,17 @@ function turnFacts(
       return (await unlandedFixOf(db, row)) !== null;
     }),
   };
+  // A shared Home snapshot stays in its own Chat thread. No other tools see it, including on follow-ups.
+  const home = once(async () => {
+    const row = await dispatch();
+    if (!row?.threadRootId || row.agentId !== agentId || row.trigger !== 'dm' || outsidersTurn(row))
+      return null;
+    const [root] = await db
+      .select({ card: messages.card })
+      .from(messages)
+      .where(and(eq(messages.id, row.threadRootId), eq(messages.conversationId, row.conversationId)));
+    return root?.card?.kind === 'pill' ? (root.card.homeQuestion ?? null) : null;
+  });
   const assessment = once(async () => {
     const row = await dispatch();
     return isAssessment(row) ? assessmentTools(services, row) : null;
@@ -366,6 +378,7 @@ function turnFacts(
     account,
     turn,
     tracker,
+    home,
     financeTurn,
     /** Whether the turn is a Finance turn now, after the call: a read that showed the books marked its row too. */
     async financeTurnAfter(): Promise<boolean> {
@@ -376,6 +389,8 @@ function turnFacts(
     assessment,
     /** The served list (`tools/list`). */
     async list(): Promise<Tool[]> {
+      const topic = await home();
+      if (topic) return topic === 'rule' || topic === 'control' ? [homeProposalTool(topic)] : [];
       const assessing = await assessment();
       if (assessing) return assessing.map((name) => toolEntry(name));
       // The pure selection (`servedTools`, mcp/served.ts; turn-efficiency.md TE-05), then the Vault's.
@@ -386,6 +401,8 @@ function turnFacts(
     async serves(name: McpToolName): Promise<boolean> {
       const assessing = await assessment();
       if (assessing) return assessing.includes(name);
+      const topic = await home();
+      if (topic) return (topic === 'rule' || topic === 'control') && name === 'post_card';
       if ((VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name))
         return (await vault()).some((tool) => tool.name === name);
       return servesToolLazily(name, load);
@@ -709,6 +726,25 @@ async function runToolCall(
   }
   const dispatch = await facts.dispatch();
   if (!dispatch) return errorResult('unauthorized', 'This dispatch is gone.');
+  if (name === 'post_card') {
+    const topic = await facts.home();
+    const post = MCP_TOOLS.post_card.input.parse(parsed.data);
+    const proposal = post.homeProposal;
+    if (topic || proposal) {
+      if (
+        !topic ||
+        topic !== proposal?.kind ||
+        post.conversationId !== dispatch.conversationId ||
+        post.threadRootId !== dispatch.threadRootId ||
+        post.suggestions !== undefined ||
+        post.asks !== undefined ||
+        post.card.kind !== 'pill' ||
+        post.card.text !== 'Whombat Home' ||
+        post.card.tone !== 'neutral'
+      )
+        return errorResult('forbidden', 'Only suggest the requested change in this private Chat thread.');
+    }
+  }
   // A step's turn that handed its T3 Code wait to Whombat has ended its part: nothing more runs in it, so it can't act
   // twice with the turn that goes on (docs/decisions/outsiders-turns.md).
   if (dispatch.waitsOn) return errorResult('forbidden', HANDED_TURN_ENDED);

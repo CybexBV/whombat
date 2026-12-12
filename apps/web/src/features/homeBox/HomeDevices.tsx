@@ -29,6 +29,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
@@ -329,6 +330,7 @@ export function DevicePageView({
       <BackLink target={back.target} label={back.label} />
       <div className={styles.top}>
         <h1 className={cx(styles.title, styles.titleSmall)}>{view?.name ?? ' '}</h1>
+        {view ? <HomeAsk start={{ kind: 'device', device }} /> : null}
         {view?.chip ? (
           <div className={styles.acts}>
             <span className={cx(styles.chip, view.chip.tone === 'ok' ? styles.chipOk : styles.chipWarn)}>

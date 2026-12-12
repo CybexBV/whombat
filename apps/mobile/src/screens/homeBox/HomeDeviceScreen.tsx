@@ -20,6 +20,7 @@ import type { HistoryRange } from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
+import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { DeviceVoicePart, homeVoiceShown } from '../../homeBoxApp/VoicePart';
 import { useI18n, useMobileT } from '../../i18n';
@@ -156,6 +157,7 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 header={homeHeaderView(box, null, o)}
               />
             </View>
+            <HomeAsk start={{ kind: 'device', device: route.params.device }} />
             <HomePauseCard
               card={card}
               {...(inBox && {

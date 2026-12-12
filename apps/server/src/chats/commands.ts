@@ -9,7 +9,14 @@
  * already. The person's Chat (`personalDmId`) is the one without a key; approval cards and Vault asks land in the chat
  * they come from (chat-asks.md CA-01).
  */
-import { ChatRuntime, ChatSubject, ConversationId, MessageTextInput, RenameChatBody } from '@whombat/core';
+import {
+  ChatRuntime,
+  ChatSubject,
+  ConversationId,
+  HomeQuestion,
+  MessageTextInput,
+  RenameChatBody,
+} from '@whombat/core';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { applyContext } from '../commit/pipeline';
@@ -19,6 +26,7 @@ import type { Db } from '../db/client';
 import { catalogConnections, conversations, messages } from '../db/schema/index';
 import { publishConversation } from '../domain/members';
 import { postMessage } from '../domain/messages';
+import { standingIn } from '../domain/people-on-whombat';
 import { ensurePersonalDm } from '../domain/personal-dm';
 import { subjectResolverFor } from '../home/registry';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
@@ -88,6 +96,7 @@ async function ownChat(ctx: ApplyContext, conversationId: string): Promise<Conve
 export const startChat = defineCommand({
   name: 'start_chat',
   schema: z.object({
+    homeQuestion: HomeQuestion.optional(),
     text: MessageTextInput,
     subject: ChatSubjectInput.optional(),
     clientId: z.string().min(1).max(64).optional(),
@@ -105,6 +114,20 @@ export const startChat = defineCommand({
     // Chat (CHT-06): a thread in the person's Chat, signed as the message it is; the message wakes the agent there.
     const chat = await loadConversationRow(tx, chatId);
     if (!chat) throw notFound('Chat');
+    const question = input.homeQuestion;
+    if (
+      question &&
+      (input.subject ||
+        input.reuseThread ||
+        input.runtime ||
+        question.chat !== chat.id ||
+        question.assistant !== agent.id ||
+        chat.kind !== 'dm' ||
+        chat.taskKey !== null ||
+        chat.dmPersonId !== person.id ||
+        (await standingIn(tx, ctx.burrow.id, person.id))?.role !== 'owner')
+    )
+      throw forbidden('Ask in your own private Chat.');
     // The thing's own thread (NYL-06): the question is a reply there, which opens it again if it settled.
     const thread = input.reuseThread && subject ? await newestThreadAbout(tx, chat.id, subject) : null;
     if (thread) {
@@ -123,6 +146,16 @@ export const startChat = defineCommand({
       text: input.text,
       threadRootId: null,
       subject,
+      ...(question
+        ? {
+            card: {
+              kind: 'pill' as const,
+              text: 'Whombat Home',
+              tone: 'neutral' as const,
+              homeQuestion: question.topic,
+            },
+          }
+        : {}),
       clientId: input.clientId ?? null,
     });
     await storeFirstMessageChoice(ctx, choice, posted.id);

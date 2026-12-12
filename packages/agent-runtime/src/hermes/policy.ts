@@ -430,6 +430,18 @@ function financePrivateTools(options: HermesPolicyOptions): NonNullable<HermesPo
 
 /** The turn's policy from its context: see the file comment. */
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
+  const card = ctx.thread?.root.card;
+  if (ctx.conversation.kind === 'dm' && card?.kind === 'pill' && card.homeQuestion) {
+    const propose = !options.replyOnly && (card.homeQuestion === 'control' || card.homeQuestion === 'rule');
+    return {
+      default: 'block',
+      review: false,
+      rules: [
+        ...(propose ? [{ tools: whombatToolPatterns(['post_card']), action: 'allow' as const }] : []),
+        { tools: ['*'], action: 'block', message: 'Use only the Home details shared in this thread.' },
+      ],
+    };
+  }
   if (ctx.dispatch.trigger === 'finance_read')
     return {
       default: 'block',

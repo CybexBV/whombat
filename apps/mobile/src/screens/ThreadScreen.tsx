@@ -37,7 +37,7 @@ import {
 } from '@whombat/client/react';
 import { replyOnPlaceholder } from '@whombat/client/unified';
 import type { ChatSubject } from '@whombat/core';
-import { useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useAllOn } from '../all/host';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
@@ -74,6 +74,10 @@ import { useWhombatName } from '../ui/whombatButton';
 import { ChatView } from './ChatView';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Thread'>;
+
+const HomeSuggestion = lazy(() =>
+  import('../homeBoxApp/HomeQuestion').then((m) => ({ default: m.HomeSuggestion })),
+);
 
 export function ThreadScreen({ route, navigation }: Props) {
   const { rawLocale } = useI18n();
@@ -271,7 +275,22 @@ export function ThreadScreen({ route, navigation }: Props) {
               : null
         }
         onRootInView={roomLike ? setRootInView : undefined}
-        footer={footer}
+        footer={
+          room === 'chat' &&
+          !channel &&
+          managed &&
+          query.data.root.card?.kind === 'pill' &&
+          query.data.root.card.homeQuestion ? (
+            <>
+              {footer}
+              <Suspense fallback={null}>
+                <HomeSuggestion key={query.data.root.id} session={managed.session} thread={query.data} />
+              </Suspense>
+            </>
+          ) : (
+            footer
+          )
+        }
         // A project's card stays at the thread's end, so the footer holding it never moves up with an ended job's parts.
         footerAfter={projectsHere.length ? undefined : jobPanelAfter}
         skipHandoffId={jobPanel ? (jobHandoff?.id ?? null) : null}

@@ -1,0 +1,183 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { homeBoxPath, homeQuestionWords } from '@whombat/client/home-box-app';
+import type { ApplianceSession } from '@whombat/client/session';
+import { chatThreadHref, DEFAULT_PREFERENCES } from '@whombat/core';
+import { burrow, cnv_dm_dusty, DM_DUSTY_MESSAGES, dusty, mara } from '@whombat/fixtures';
+import { expect, it, vi } from 'vitest';
+import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const w = homeQuestionWords('en');
+function destination(name: string) {
+  const messages: string[] = [];
+  const session = {
+    state: () => ({
+      status: 'open',
+      info: {
+        channel: 'app',
+        account: { id: 'acc_mara' },
+        appliance: { id: name },
+        endpointId: 'ep_browser',
+        authzGeneration: 1,
+      },
+    }),
+    async call(ep: { id: string }, input: { body: { text: string; homeQuestion: { topic: string } } }) {
+      if (ep.id === 'me.get')
+        return {
+          status: 200,
+          body: {
+            account: {
+              id: 'acc_mara',
+              name: mara.name,
+              email: 'mara@example.com',
+              title: '',
+              createdAt: burrow.createdAt,
+            },
+            preferences: DEFAULT_PREFERENCES,
+            memberships: [
+              {
+                role: 'owner',
+                burrowId: burrow.id,
+                burrowSlug: burrow.slug,
+                burrowName: burrow.name,
+                principalId: mara.id,
+              },
+            ],
+          },
+        };
+      if (ep.id === 'chats.list')
+        return {
+          status: 200,
+          body: {
+            chats: [
+              {
+                id: cnv_dm_dusty.id,
+                title: dusty.name,
+                unread: 0,
+                lastAt: null,
+                room: 'chat',
+                default: true,
+                homeAssistantId: dusty.id,
+              },
+            ],
+          },
+        };
+      if (ep.id !== 'chats.start' && ep.id !== 'messages.thread') throw new Error(ep.id);
+      if (ep.id === 'chats.start') messages.push(input.body.text);
+      const root = {
+        ...DM_DUSTY_MESSAGES[0],
+        authorId: mara.id,
+        id: 'msg_home',
+        text: messages[0],
+        card: {
+          kind: 'pill',
+          text: 'Whombat Home',
+          tone: 'neutral',
+          homeQuestion: input.body?.homeQuestion.topic ?? 'control',
+        },
+      };
+      if (ep.id === 'messages.thread') {
+        const reply = {
+          ...root,
+          id: 'msg_offer',
+          authorId: dusty.id,
+          threadRootId: root.id,
+          text: 'Switch off?',
+          card: {
+            kind: 'pill',
+            text: 'Whombat Home',
+            tone: 'neutral',
+            homeProposal: { kind: 'control', value: false },
+          },
+        };
+        return {
+          status: 200,
+          body: {
+            conversationId: cnv_dm_dusty.id,
+            root,
+            replies: [reply],
+            where: 'Chat',
+            topic: null,
+            more: null,
+          },
+        };
+      }
+      return { status: 201, body: { conversation: cnv_dm_dusty, message: root } };
+    },
+  } as unknown as ApplianceSession;
+  return { source: { name, device: name, owner: true, session }, messages };
+}
+
+async function homeServices() {
+  const services = fixtureServices({ homeBoxes: 'owner' });
+  const hub = services.homeBoxes as ReturnType<typeof fixtureHomeBoxHub>;
+  const home = hub.app.session;
+  const before = home.state();
+  const way = (await home.call('me', {})).ways.find((w) => w.thisOne);
+  if (before.state !== 'open' || !way) throw new Error('test session');
+  vi.spyOn(home, 'state').mockReturnValue({ ...before, route: 'own_link', way: way.way });
+  return { services, hub, home };
+}
+
+it('previews optional readings and waits for a destination and consent before opening the private thread', async () => {
+  const user = userEvent.setup();
+  const { services, hub } = await homeServices();
+  const first = destination('Office');
+  const second = destination('Personal');
+  hub.assistantSources = () => [first.source, second.source];
+  hub.openWhombat = vi.fn();
+  renderApp(`${homeBoxPath(hub.app.box)}/devices/kitchen-ceiling`, services);
+  await user.click(await screen.findByRole('button', { name: w.ask }));
+  const dialog = within(await screen.findByRole('dialog'));
+  const send = dialog.getByRole('button', { name: w.send }) as HTMLButtonElement;
+  const select = dialog.getByRole('combobox', { name: w.destination });
+  await dialog.findByRole('option', { name: /Personal/ });
+  expect(send.disabled).toBe(true);
+  await user.selectOptions(select, 'Personal');
+  await user.click(await dialog.findByRole('checkbox', { name: w.readings }));
+  expect(dialog.getByText(new RegExp(w.values)).textContent).not.toContain('Ceiling');
+  expect(first.messages).toEqual([]);
+  expect(second.messages).toEqual([]);
+  await user.click(send);
+  await waitFor(() =>
+    expect(hub.openWhombat).toHaveBeenCalledWith('Personal', chatThreadHref('chat', 'msg_home')),
+  );
+  expect(first.messages).toEqual([]);
+  expect(second.messages).toHaveLength(1);
+  expect(second.messages[0]).toContain(w.values);
+});
+
+it('starts in private Chat and requires review and confirmation before operating the chosen device', async () => {
+  const user = userEvent.setup({ delay: null });
+  const { services, home } = await homeServices();
+  const assistant = destination('Mine');
+  const normal = services.session.call.bind(services.session);
+  vi.spyOn(services.session, 'call').mockImplementation((ep, input, options) =>
+    ['me.get', 'chats.list', 'chats.start', 'messages.thread'].includes(ep.id)
+      ? assistant.source.session.call(ep, input, options)
+      : normal(ep, input, options),
+  );
+  Object.assign(services, { managed: { applianceId: 'mine', applianceName: 'Mine' } });
+  const calls = vi.spyOn(home, 'call');
+  const writes = () => calls.mock.calls.filter(([call]) => call === 'control');
+  const app = renderApp('/chat?new=1', services);
+  await user.click(await screen.findByRole('button', { name: w.about }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.selectOptions(await dialog.findByRole('combobox', { name: w.topic }), 'control');
+  await dialog.findByRole('option', { name: /Ceiling/ });
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.device }), 'kitchen-ceiling');
+  await user.selectOptions(await dialog.findByRole('combobox', { name: w.target }), 'kitchen-ceiling.on');
+  await user.type(dialog.getByRole('textbox', { name: w.question }), 'Turn it off.');
+  await user.click(dialog.getByRole('button', { name: w.send }));
+  await waitFor(() => expect(app.location()).toBe('/chat?thread=msg_home'));
+  expect(assistant.messages).toHaveLength(1);
+  expect(writes()).toHaveLength(0);
+  await user.click(await screen.findByRole('button', { name: w.review }));
+  const review = within(await screen.findByRole('dialog'));
+  expect(await review.findByText(/Ceiling/)).toBeTruthy();
+  expect(writes()).toHaveLength(0);
+  await user.click(review.getByRole('button', { name: /Set to Off/i }));
+  expect(await review.findByText(w.confirmed)).toBeTruthy();
+  expect(writes()).toHaveLength(1);
+});

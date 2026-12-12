@@ -20,6 +20,7 @@ import { useHomeRules } from '@whombat/client/home-box-app/react';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
+import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
@@ -29,13 +30,7 @@ import { Info, Plus, Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
-import {
-  HomeAssistantButton,
-  HomeEditorButton,
-  HomeRuleNote,
-  HomeRuleRow,
-  HomeSwitchOverCard,
-} from './rules';
+import { HomeEditorButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
 import type { RuleRow } from './rulesTypes';
 
@@ -58,7 +53,7 @@ export function AutomationsTab({
   const [show, setShow] = useState<HomeRulesShow>('all');
   const [find, setFind] = useState('');
   const kit = useHomeRulesKit(rules, o);
-  const { names, roomOrder, assistant, words, options, switching, asking } = kit;
+  const { names, roomOrder, assistant, options, switching, asking } = kit;
   const back = w.tab.label;
   const onOpen = (rule: RuleRow) => navigation.push('HomeRule', { rule: rule.rule, back, homeBox });
   const onSwitchOver = () => navigation.push('HomeSwitchOver', { back, homeBox });
@@ -112,15 +107,7 @@ export function AutomationsTab({
           onPress={() => navigation.push('HomeRuleEdit', { back, homeBox })}
         />
       ) : null}
-      {rules.may && assistant && words ? (
-        <HomeAssistantButton
-          wide
-          label={words.new}
-          look={assistant.look}
-          disabled={asking.busy}
-          onPress={() => ask({ kind: 'new' })}
-        />
-      ) : null}
+      {rules.may ? <HomeAsk start={{ kind: 'rule' }} /> : null}
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
       {switching.error ? <HomeRuleNote text={w.note.failed} /> : null}
       {view.empty ? (
