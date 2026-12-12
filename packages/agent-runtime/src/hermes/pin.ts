@@ -4,7 +4,7 @@
  * the pinned release does.
  */
 export const HERMES_PIN = {
-  version: '1.0.1',
-  tag: 'v1.0.1',
-  commit: '1432f26bd6df5474ce36fb3c77acf4555de283c7',
+  version: '1.0.2',
+  tag: 'v1.0.2',
+  commit: '750c82d8c6ea29fe0d431cd71d4baef86692eb64',
 };
