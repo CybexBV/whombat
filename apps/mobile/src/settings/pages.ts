@@ -16,12 +16,6 @@ import { updateStateWords } from '@whombat/client/managed';
 import type { AiProviderCardView } from './ai';
 import { type ApplianceLine, aiLine, type SettingsTone, settingsText } from './list';
 
-/**
- * The pages a phone has a screen for: every shared page but Finance, which is the web's (the phone has only Finance's
- * Inbox item, which opens the web app; Whombat finance.md), and Software development, which is the web's too.
- */
-export type PhonePageId = Exclude<SettingsPageId, 'finance' | 'software'>;
-
 /** The screen each page is on the phone. */
 export const PAGE_ROUTES = {
   profile: 'SettingsProfile',
@@ -31,6 +25,8 @@ export const PAGE_ROUTES = {
   people: 'SettingsPeople',
   assistant: 'SettingsAgent',
   ai: 'SettingsAi',
+  software: 'SettingsSoftware',
+  finance: 'SettingsFinance',
   may: 'SettingsMay',
   skills: 'SettingsSkills',
   connections: 'Connections',
@@ -43,11 +39,11 @@ export const PAGE_ROUTES = {
   hardware: 'SettingsHardware',
   news: 'SettingsNews',
   help: 'SettingsHelp',
-} as const satisfies Record<PhonePageId, string>;
+} as const satisfies Record<SettingsPageId, string>;
 
-/** The screen a page is on; Settings' list for a page the phone has none of. */
+/** The screen a page is on. */
 export function pageRoute(page: SettingsPageId): string {
-  return page === 'finance' || page === 'software' ? 'Settings' : PAGE_ROUTES[page];
+  return PAGE_ROUTES[page];
 }
 
 /**
@@ -85,7 +81,7 @@ const BELONGS: Readonly<Record<string, SettingsPageId>> = {
 
 /** The page a screen shows or belongs to, or null when it isn't one of Settings'. */
 export function pageOfRoute(name: string, params?: object): SettingsPageId | null {
-  for (const id of Object.keys(PAGE_ROUTES) as PhonePageId[]) if (PAGE_ROUTES[id] === name) return id;
+  for (const id of Object.keys(PAGE_ROUTES) as SettingsPageId[]) if (PAGE_ROUTES[id] === name) return id;
   if (name === 'SettingsAdvancedPart') {
     const part = (params as { part?: unknown } | undefined)?.part;
     return part === 'running' ? 'status' : part === 'keys' ? 'may' : 'ai';
@@ -96,6 +92,8 @@ export function pageOfRoute(name: string, params?: object): SettingsPageId | nul
 /** What the phone needs to know to pick the pages it shows. */
 export interface PhonePagesHere {
   managed: boolean;
+  owner?: boolean;
+  finance?: boolean;
   /** The Whombat answers its place and the news. */
   news: boolean;
   /** The Whombat has a screen, or screens of widgets. */
@@ -109,9 +107,11 @@ export interface PhonePagesHere {
  * where they apply), and Notifications only on a Whombat — the demo world has no account to keep them.
  */
 export function phonePagesHere(here: PhonePagesHere): SettingsPageId[] {
-  return settingsPagesHere(here).filter(
-    (id) => id !== 'finance' && id !== 'software' && (id !== 'notifications' || here.managed),
-  );
+  return settingsPagesHere({
+    ...here,
+    software: here.managed && here.owner === true,
+    finance: here.managed && here.owner === true && here.finance === true,
+  }).filter((id) => id !== 'notifications' || here.managed);
 }
 
 /** The Whombat's own status as the list reads it: the shared Overview's two lists and the update waiting for a yes. */

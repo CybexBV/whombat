@@ -1,6 +1,43 @@
 import type { MessageValue } from '@whombat/core/i18n';
 
 export const SETTINGS_EN = {
+  'settings2.notify.emailOff': 'Off',
+  'settings2.notify.emailHourly': 'Hourly',
+  'settings2.notify.emailDaily': 'Daily',
+  'settings2.notify.emailHourlyMeta':
+    'At most one email an hour about messages from {agent} and things that need you, once they stayed unread for 30 minutes.',
+  'settings2.notify.emailDailyMeta':
+    'One email at 08:00 about messages from {agent} and things that need you that stayed unread.',
+  'settings2.notify.emailLabel': 'EMAIL',
+  'settings2.notify.emailTitle': 'Email about what’s unread',
+  'settings2.notify.you': 'you',
+  'settings2.notify.linkLabel': 'WHOMBAT LINK',
+  'settings2.notify.linkOfflineTitle': 'Tell me when it goes offline',
+  'settings2.notify.linkOfflineMeta':
+    'Whombat Link emails {to} and tells the phones that use this Whombat when it hasn’t heard from it for 2 hours.',
+  'settings2.notify.linkMailTitle': 'Send my emails through Whombat Link',
+  'settings2.notify.linkMailMeta':
+    'Your notification emails and notices about this Whombat. They pass through Whombat’s servers and say how many things are waiting, never what they are.',
+  'settings2.notify.linkExampleLabel': 'See an example',
+  'settings2.notify.linkExampleSubject': '3 things are waiting for you in Whombat',
+  'settings2.notify.linkExampleBody': '3 things are waiting for you in your Whombat.',
+  'settings2.notify.linkExampleButton': 'Open Whombat',
+  'settings2.notify.linkExampleFoot':
+    'Sent through Whombat Link. It says how many things wait, never what they are.',
+  'settings2.unavailable': 'This setting isn’t available here.',
+  'settings2.fin.set.switch': 'Keep books in Whombat',
+  'settings2.fin.set.switchLine': 'Turn it off to hide Finance. Nothing is deleted.',
+  'settings2.fin.set.disk':
+    'This Whombat’s disk isn’t encrypted. Your books and payroll files are stored on it as they are, so keep the box somewhere safe.',
+  'settings2.sw.switchLine':
+    'Turn this on to run coding jobs through T3 Code. Turning it off also turns off Projects.',
+  'settings2.sw.needsT3': 'Software development works through T3 Code. Connect it first.',
+  'settings2.sw.connectT3': 'Connect T3 Code',
+  'settings2.sw.unreachable':
+    'T3 Code can’t be reached right now, so its models can’t load. Your choices stay as they are.',
+  'settings2.sw.projectsNeedBeta': 'Projects need Beta updates. Choose Beta in Updates first.',
+  'settings2.financeWeb': 'Businesses, bank accounts and bookkeeping settings',
+  'settings2.softwareWeb': 'Models, reviewers, council and coding rules',
   'settings2.ai.help': '{assistant} works on your own Claude and ChatGPT sign-ins. Sign in here.',
   'settings2.ai.details': 'Details',
   'settings2.ai.apiKey': 'API key',
@@ -138,6 +175,43 @@ export const SETTINGS_EN = {
 } as const satisfies Record<string, MessageValue>;
 
 export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
+  'settings2.notify.emailOff': 'Uit',
+  'settings2.notify.emailHourly': 'Elk uur',
+  'settings2.notify.emailDaily': 'Dagelijks',
+  'settings2.notify.emailHourlyMeta':
+    'Hoogstens één e-mail per uur over berichten van {agent} en dingen die jou nodig hebben, als ze 30 minuten ongelezen zijn gebleven.',
+  'settings2.notify.emailDailyMeta':
+    'Eén e-mail om 08:00 over berichten van {agent} en dingen die jou nodig hebben die ongelezen zijn gebleven.',
+  'settings2.notify.emailLabel': 'E-MAIL',
+  'settings2.notify.emailTitle': 'E-mail over wat ongelezen is',
+  'settings2.notify.you': 'jou',
+  'settings2.notify.linkLabel': 'WHOMBAT LINK',
+  'settings2.notify.linkOfflineTitle': 'Laat het me weten als hij offline gaat',
+  'settings2.notify.linkOfflineMeta':
+    'Whombat Link mailt {to} en laat het de telefoons die deze Whombat gebruiken weten als het 2 uur niets van hem heeft gehoord.',
+  'settings2.notify.linkMailTitle': 'Stuur mijn e-mails via Whombat Link',
+  'settings2.notify.linkMailMeta':
+    'Je e-mailmeldingen en berichten over deze Whombat. Ze gaan via de servers van Whombat en zeggen hoeveel dingen er wachten, nooit wat het zijn.',
+  'settings2.notify.linkExampleLabel': 'Bekijk een voorbeeld',
+  'settings2.notify.linkExampleSubject': 'Er wachten 3 dingen op je in Whombat',
+  'settings2.notify.linkExampleBody': 'Er wachten 3 dingen op je in je Whombat.',
+  'settings2.notify.linkExampleButton': 'Whombat openen',
+  'settings2.notify.linkExampleFoot':
+    'Verstuurd via Whombat Link. Er staat hoeveel dingen er wachten, nooit wat het zijn.',
+  'settings2.unavailable': 'Deze instelling is hier niet beschikbaar.',
+  'settings2.fin.set.switch': 'Boekhouden in Whombat',
+  'settings2.fin.set.switchLine': 'Zet het uit om Financiën te verbergen. Er wordt niets verwijderd.',
+  'settings2.fin.set.disk':
+    'De schijf van deze Whombat is niet versleuteld. Je boekhouding en loonbestanden staan er zoals ze zijn, dus zet de box op een veilige plek.',
+  'settings2.sw.switchLine':
+    'Zet dit aan om programmeerklussen via T3 Code te laten lopen. Zet je dit uit, dan gaan Projecten ook uit.',
+  'settings2.sw.needsT3': 'Softwareontwikkeling werkt via T3 Code. Koppel dat eerst.',
+  'settings2.sw.connectT3': 'T3 Code koppelen',
+  'settings2.sw.unreachable':
+    'T3 Code is nu niet bereikbaar, dus de modellen laden niet. Je keuzes blijven zoals ze zijn.',
+  'settings2.sw.projectsNeedBeta': 'Projecten hebben Beta-updates nodig. Kies eerst Beta bij Updates.',
+  'settings2.financeWeb': 'Bedrijven, bankrekeningen en boekhoudinstellingen',
+  'settings2.softwareWeb': 'Modellen, beoordelaars, raad en programmeerregels',
   'settings2.ai.help': '{assistant} werkt met je eigen Claude- en ChatGPT-aanmeldingen. Log hier in.',
   'settings2.ai.details': 'Details',
   'settings2.ai.apiKey': 'API-sleutel',

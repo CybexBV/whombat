@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 12 December 2026
 
+- You can turn Finance, Software development and Projects on or off in Settings on your phone.
+- On your phone, choose how often to get email about unread messages and whether Whombat Link sends emails and offline alerts.
 - Finance shows what holds up your books and lets you review one VAT return on the web, on your phone or in Chat.
 - Add an invoice during setup or from its payment, and leave individual invoices and their payments out of Book all.
 - Teach Home explains when it stops because the Claude download doesn’t match the version approved for your Home box.

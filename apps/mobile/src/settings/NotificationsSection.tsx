@@ -34,6 +34,7 @@ import { Button, SectionLabel } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
+import { NotificationEmail } from './NotificationEmail';
 
 export function NotificationsSection() {
   const { rawLocale, tClient } = useI18n();
@@ -274,6 +275,11 @@ export function NotificationsSection() {
           </>
         ) : null}
       </View>
+      <NotificationEmail
+        value={prefs.email}
+        busy={busy}
+        onChange={(email) => void apply((p) => ({ ...p, email }))}
+      />
       <View style={{ gap: 8 }}>
         <SectionLabel>{tMobile('settings.previews')}</SectionLabel>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 6 }}>
