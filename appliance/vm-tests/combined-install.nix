@@ -264,6 +264,7 @@ in
           for g in G:
               installer.succeed(f"jq -e '.v == 1 and .memoryMiB == {MEM[g]}' /mnt{STATE}/{g}/budget.json")
           installer.succeed(f"jq -e '.v == 1' /mnt{STATE}/layout.json")
+          layout = sh(installer, f"cat /mnt{STATE}/layout.json")
           installer.succeed(f"cmp /mnt/var/lib/whombat-combined-media/whombat.iso {WHOMBAT_ISO}")
           installer.succeed(f"cmp /mnt/var/lib/whombat-combined-media/home.iso {HOME_ISO}")
           installer.succeed(f"umount /mnt{STATE} /mnt")
@@ -441,7 +442,9 @@ in
           installer.succeed(f"mount {TARGET}-part3 /mnt && mv /mnt/saved /mnt/layout.json && umount /mnt")
           print(install(reset))
           installer.succeed(f"cmp -n 1048576 {marker} /dev/zero 536870912")
-          installer.succeed(f"mount {TARGET}-part3 /mnt && test -s /mnt/whombat/firmware/installed && ! test -e /mnt/home/firmware/installed && umount /mnt")
+          installer.succeed(f"mount {TARGET}-part3 /mnt && test -s /mnt/whombat/firmware/installed && ! test -e /mnt/home/firmware/installed")
+          assert sh(installer, "cat /mnt/layout.json") == layout
+          installer.succeed("umount /mnt")
           installer.shutdown()
           host.start(allow_reboot=True)
           host.wait_for_unit("multi-user.target")

@@ -132,29 +132,7 @@ writeShellApplication {
         and (.memoryMiB | type == "number" and . >= 256 and . == floor)' "$1" >/dev/null 2>&1
     }
 
-    # The network card the guests share: the one named in the configuration, else the one chosen before while it is
-    # still there, else the first wired card with a cable in, else the first wired card.
-    parent_nic() {
-      local want facts chosen st
-      st=$(c .stateDir)
-      want=$(c '.network.interface // empty')
-      if [ -n "$want" ]; then echo "$want"; return; fi
-      # Both guests can start together. Keep the choice and its write together
-      # under one lock, released when the command substitution returns.
-      exec 8<"$st"
-      flock -x 8
-      facts=$(appliance-platform-hardware facts)
-      if [ -s "$st/network-card" ]; then
-        chosen=$(jq -r --arg mac "$(cat "$st/network-card")" '[.nics[] | select(.wired and .mac == $mac)][0].name // empty' <<<"$facts")
-        if [ -n "$chosen" ]; then echo "$chosen"; return; fi
-      fi
-      chosen=$(jq -r '([.nics[] | select(.wired and .carrier == true)] + [.nics[] | select(.wired)])[0] // empty | .name' <<<"$facts")
-      if [ -n "$chosen" ]; then
-        jq -r --arg n "$chosen" '.nics[] | select(.name == $n) | .mac' <<<"$facts" > "$st/network-card.tmp"
-        mv "$st/network-card.tmp" "$st/network-card"
-      fi
-      echo "$chosen"
-    }
+    ${builtins.readFile ./network-card.sh}
 
     tap_name() { echo "wbc-$g"; }
 

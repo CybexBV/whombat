@@ -324,7 +324,11 @@ let
         whombat-combined budget "$name" --facts "$facts" > "$mnt${combined.stateDir}/$name/budget.json"
         echo "   $name: $(cat "$mnt${combined.stateDir}/$name/budget.json")"
       done
-      jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{v: 1, installedAt: $at}' > "$mnt${combined.stateDir}/layout.json"
+      # A host reinstall keeps the original layout. Never truncate the record
+      # needed to try again if power fails during a reinstall.
+      if [ "$keep" = 0 ]; then
+        jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{v: 1, installedAt: $at}' > "$mnt${combined.stateDir}/layout.json"
+      fi
 
       sync
       umount "$mnt${combined.stateDir}" "$mnt/boot"

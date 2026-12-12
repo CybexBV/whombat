@@ -7086,6 +7086,8 @@ as its own user (uids 950, 951) with a device allow-list, no capabilities and it
 ## NX-539 The guests are two machines on the local network; the host has no address (2026-12-12; NX-536)
 
 Both guests take the same lock while selecting and remembering the wired card at first start.
+The host waits up to ten seconds for a link before falling back to the first wired port. It remembers a port
+with a link across boots. A fallback lasts only for this boot, so the next start can choose the connected port.
 Each guest gets a macvtap in bridge mode on the wired card. The host gives it the guest's saved MAC address from
 `combined-state` as it creates the interface. The guest uses that address to get a lease from the router.
 The host takes no address on the wired card or either guest interface. New interfaces have IPv6 disabled on the

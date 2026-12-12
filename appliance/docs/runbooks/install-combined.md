@@ -31,6 +31,9 @@ The machine runs a small host system that runs neither product. Each product run
 - **One internal disk of 256 GB or more** (224 GB at the least: the host 34 GiB, Whombat Home 64 GiB, Whombat 110 GiB).
   The whole disk is erased.
 - **A network cable.** Wi-Fi can't carry two machines' addresses. The network needs DHCP, as for each product alone.
+  Plug in the cable before starting. On a machine with several Ethernet ports, connect only the one you want
+  to use. The host remembers the first port with a link. If no port had a link during setup, connect the
+  cable and restart the machine so it can choose again.
 - **The combined installer** on a USB stick (label `WHOMBAT-COMBINED`). Build it from source as described in
   section 5. The regular Whombat download installs one product. When the combined installer doesn't carry
   Whombat Home's installer, put Home's installer on a second stick.

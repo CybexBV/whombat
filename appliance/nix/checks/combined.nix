@@ -141,7 +141,10 @@ assert !(lib.any (file: file.target == "/whombat-guest-whombat-receipt-v1") fact
 assert bare.systemd.services ? example-guest-install;
 pkgs.runCommand "combined-config-check"
   {
-    nativeBuildInputs = [ pkgs.jq ];
+    nativeBuildInputs = [
+      pkgs.jq
+      pkgs.util-linux
+    ];
     # Built: the tools pass their shell checks (writeShellApplication). The installer's own script is built by the VM
     # test (combined-install): building it here would build the host and Whombat's installer ISO.
     tools = [
@@ -157,5 +160,32 @@ pkgs.runCommand "combined-config-check"
       and .softwareCpu == false
       and (.qemu | endswith("/bin/qemu-system-x86_64"))' ${host.whombat.combined.configFile}
     for t in $tools; do test -x "$t/bin/"*; done
+
+    # The second port gets a link only after the hardware probe first runs.
+    # The two guests see the same card even when no cable is plugged in.
+    source ${../combined/network-card.sh}
+    mkdir state run
+    c() { case "$1" in .stateDir) echo state;; .runDir) echo run;; *) echo;; esac; }
+    appliance-platform-hardware() {
+      local connected=false
+      if test -f plugged; then connected=true; fi
+      jq -nc --argjson connected "$connected" '{nics:[
+        {name:"eth0",mac:"AA",wired:true,carrier:false},
+        {name:"eth1",mac:"BB",wired:true,carrier:$connected}
+      ]}'
+    }
+    sleep() { touch plugged; }
+    test "$(parent_nic)" = eth1
+    test "$(cat state/network-card)" = BB
+    rm plugged
+    test "$(parent_nic)" = eth1
+    rm state/network-card
+    sleep() { :; }
+    test "$(parent_nic)" = eth0
+    test ! -e state/network-card
+    touch plugged
+    test "$(parent_nic)" = eth0
+    rm run/network-card
+    test "$(parent_nic)" = eth1
     touch $out
   ''
