@@ -297,6 +297,22 @@ describe('mail', () => {
     }
   });
 
+  it('stops a copy to the sender before drafting, including blind copies and existing drafts', async () => {
+    const mcp = await asMara();
+    const mail = { to: ['lee@example.com'], bcc: ['YOU@example.com'], subject: 'Copy' };
+    const before = fake.stateFor(FAKE_ACCESS_TOKEN).drafts.length;
+    expect((await mcp.call('mail_send', mail)).isError).toBe(true);
+    expect(fake.stateFor(FAKE_ACCESS_TOKEN).drafts).toHaveLength(before);
+    const drafted = await mcp.call('mail_draft', mail);
+    const draftId = drafted.body.draftId;
+    expect((await mcp.call('mail_send', { draftId })).isError).toBe(true);
+    expect((await mcp.call('mail_send', { draftId, to: ['other@example.com'] })).isError).toBe(true);
+    const asked = await mcp.call('mail_send', { draftId, confirmedSelf: 'you@example.com' });
+    expect(asked.body.status).toBe('pending_approval');
+    const approval = await approvalRow(asked.body.approvalId as string);
+    expect(approval.whatHappens.join(' ')).toContain('same mailbox');
+  });
+
   it('sends only after the person approves in their DM, and the log names nobody', async () => {
     const before = await headSeq();
     const maraMcp = await asMara();
@@ -369,6 +385,14 @@ describe('mail', () => {
       labelIds: ['SENT'],
     });
     expect((await approvalRow(approval.id)).execution.state).toBe('succeeded');
+    const receipts = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.threadRootId, card?.threadRootId ?? (approval.messageId as string)));
+    const accepted = receipts.filter((message) => message.text.includes('accepted'));
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]?.text).toContain('Delivery');
+    expect(accepted[0]?.text).not.toContain('@');
 
     const rows = await eventsSince(before);
     const texts = rows.filter((r) => r.text).map((r) => r.text);

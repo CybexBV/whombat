@@ -5,7 +5,7 @@
  * person once if the turn finishes without an answer.
  */
 import { createHash } from 'node:crypto';
-import { type DispatchState, isTurnLive } from '@whombat/core';
+import { canonicalJson, type DispatchState, isTurnLive } from '@whombat/core';
 import { and, asc, eq, isNull, lt, notInArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
@@ -217,13 +217,21 @@ export const launchSent = defineCommand({
   schema: z.object({
     connectionId: Id,
     requestId: RequestId,
+    requestHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     dispatchId: Id,
     conversationId: Id,
     threadRootId: Id.nullable(),
     personId: Id.nullable(),
     title: z.string().min(1).max(MAX_TITLE),
   }),
-  async apply(tx, ctx, input): Promise<{ status: 'proceed' } | { status: 'renewed'; message: string }> {
+  async apply(
+    tx,
+    ctx,
+    input,
+  ): Promise<{ status: 'proceed'; retryId?: string } | { status: 'renewed'; message: string }> {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent hands work to T3 Code.');
     const [connection] = await tx
       .select({ id: catalogConnections.id, credentialVersion: catalogConnections.credentialVersion })
@@ -255,10 +263,32 @@ export const launchSent = defineCommand({
         .where(and(eq(t3Launches.connectionId, connection.id), eq(t3Launches.requestId, input.requestId)));
       return { status: 'renewed', message: RENEWED_SIGNIN_REFUSAL };
     }
+    // A lost response can make the agent repeat the same launch within one turn. Use
+    // the original id so T3 Code returns its existing thread and there is only one receipt.
+    if (input.requestHash) {
+      const [pending] = await tx
+        .select({ id: t3Launches.requestId })
+        .from(t3Launches)
+        .where(
+          and(
+            eq(t3Launches.burrowId, ctx.burrow.id),
+            eq(t3Launches.agentId, ctx.actor.id),
+            eq(t3Launches.connectionId, connection.id),
+            eq(t3Launches.credentialVersion, connection.credentialVersion),
+            eq(t3Launches.dispatchId, input.dispatchId),
+            eq(t3Launches.requestHash, input.requestHash),
+            isNull(t3Launches.answeredAt),
+            isNull(t3Launches.toldAt),
+          ),
+        )
+        .limit(1);
+      if (pending) return { status: 'proceed', retryId: pending.id };
+    }
     await tx.insert(t3Launches).values({
       burrowId: ctx.burrow.id,
       connectionId: connection.id,
       requestId: input.requestId,
+      requestHash: input.requestHash,
       dispatchId: input.dispatchId,
       agentId: ctx.actor.id,
       conversationId: conversation.id,
@@ -410,6 +440,9 @@ export async function prepareT3Call(
       {
         connectionId: call.connectionId,
         requestId,
+        requestHash: createHash('sha256')
+          .update(canonicalJson({ ...args, clientRequestId: null }))
+          .digest('hex'),
         dispatchId: call.dispatch.id,
         conversationId: call.dispatch.conversationId,
         threadRootId: call.dispatch.threadRootId ?? null,
@@ -423,7 +456,10 @@ export async function prepareT3Call(
     throw err;
   }
   if (res.status === 'ok') {
-    const outcome = res.result as { status: 'proceed' } | { status: 'renewed'; message: string };
+    const outcome = res.result as
+      | { status: 'proceed'; retryId?: string }
+      | { status: 'renewed'; message: string };
+    if (outcome.status === 'proceed' && outcome.retryId) args.clientRequestId = outcome.retryId;
     if (outcome.status === 'renewed') {
       releaseOrdinalIfLatest(call.dispatch.id, attempt, call.tool, target, ordinal);
       return { ok: false, message: outcome.message };

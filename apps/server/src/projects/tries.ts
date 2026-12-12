@@ -25,6 +25,7 @@ import { endLeads, endReviews, pause, saveMilestones, saveOne } from './save';
 export type StageFail =
   | 'order'
   | 'review'
+  | 'council'
   | 'ci'
   | 'conflict'
   | 'target'

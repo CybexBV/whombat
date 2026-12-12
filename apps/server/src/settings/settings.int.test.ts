@@ -8,12 +8,15 @@
 import { type AutomationKey, KEY_IDS, keyLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { grantedResultOf } from '../approvals/granted-result';
 import { createAutomation, setAutomationKeys } from '../automations/commands';
 import { decideApproval } from '../commands/approvals';
 import { accounts, approvals, automations, burrows, events, grants, messages } from '../db/schema/index';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import type { DispatchRow } from '../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { saveSoftware } from '../software/commands';
+import { loadSoftware } from '../software/setup';
 import { useManagedRuntime } from '../test/managed';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { waitFor } from '../test/runner';
@@ -160,6 +163,46 @@ describe('the assistant’s settings tools', () => {
       .from(events)
       .where(and(eq(events.type, 'setting.changed'), eq(events.actorId, mine.agentId)));
     expect(signed.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('applies the previewed builder alone and refuses a stale second card', async () => {
+    const { services } = m.t;
+    const model = (name: string) => ({ provider: 'codex', model: name, effort: null });
+    await m.t.commit(IDS.mara, saveSoftware, {
+      setup: {
+        kinds: { frontend: { builder: model('old'), reviewers: [model('review')], mustAgree: true } },
+        rules: { fullAccess: false },
+      },
+    });
+    const ask = async (name: string) => {
+      const out = await settingsChangeTool(ctx(), {
+        op: 'software.save',
+        input: { body: { setup: { kinds: { frontend: { builder: model(name) } } } } },
+      });
+      if (out.status !== 'pending_approval') throw new Error(JSON.stringify(out));
+      const [row] = await services.db.select().from(approvals).where(eq(approvals.id, out.approvalId));
+      if (!row) throw new Error('Missing approval');
+      expect(row.whatHappens).toHaveLength(2);
+      expect(row.whatHappens[1]).toContain(name);
+      return row;
+    };
+    const first = await ask('chosen');
+    const stale = await ask('second');
+    await m.t.commit(IDS.mara, decideApproval, { number: first.number, decision: 'approve' });
+    expect(await grantedResultOf(services.db, services.custody, first.id)).toMatchObject({
+      outcome: 'done',
+      text: expect.stringContaining('verified'),
+    });
+    await m.t.commit(IDS.mara, decideApproval, { number: stale.number, decision: 'approve' });
+    expect(await grantedResultOf(services.db, services.custody, stale.id)).toMatchObject({
+      outcome: 'failed',
+    });
+    const [row] = await services.db.select().from(approvals).where(eq(approvals.id, stale.id));
+    expect(row?.execution.state).toBe('failed');
+    expect((await loadSoftware(services.db, TEST_BURROW_ID))?.setup).toMatchObject({
+      kinds: { frontend: { builder: model('chosen'), reviewers: [model('review')], mustAgree: true } },
+      rules: { fullAccess: false },
+    });
   });
 
   it('still asks first for a change that always asks', async () => {

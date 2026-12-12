@@ -352,6 +352,36 @@ export interface JobResultView {
 export const isJobResult = (m: Pick<Message, 'jobResult' | 'deletedAt'>): boolean =>
   !!m.jobResult && !m.deletedAt;
 
+type JobMessage = Pick<
+  Message,
+  'threadRootId' | 'authorId' | 'createdAt' | 'jobResult' | 'deletedAt' | 'card' | 'text'
+>;
+
+/** Group only adjacent report and conclusion rows. Keep both ids, menus and actions in chronological order. */
+export function followsJobReport(
+  report: JobMessage | null | undefined,
+  reply: JobMessage | undefined,
+): boolean {
+  if (
+    !report ||
+    !reply ||
+    !isJobResult(report) ||
+    reply.jobResult ||
+    reply.deletedAt ||
+    reply.card ||
+    !reply.text.trim()
+  )
+    return false;
+  if (
+    !report.threadRootId ||
+    report.threadRootId !== reply.threadRootId ||
+    report.authorId !== reply.authorId
+  )
+    return false;
+  const elapsed = Date.parse(reply.createdAt) - Date.parse(report.createdAt);
+  return elapsed >= 0 && elapsed <= 60_000;
+}
+
 export function jobResultFacts(r: JobResult, locale?: string | null): JobResultFact[] {
   const W = wordsIn(locale).facts;
   const facts: JobResultFact[] = [];

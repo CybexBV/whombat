@@ -1,6 +1,7 @@
 import { JOB_REPORT_LINES, type JobResult, jobAnswersMessage } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  followsJobReport,
   JOB_RESULT_WORDS,
   jobAnswersOf,
   jobReport,
@@ -62,6 +63,32 @@ const result = (over: Partial<JobResult> = {}): JobResult => ({
   cut: false,
   sends: [],
   ...over,
+});
+
+describe('a report and its conclusion', () => {
+  const report = {
+    threadRootId: 'msg_first',
+    authorId: 'prn_dusty',
+    createdAt: '2026-11-16T22:31:32.000Z',
+    jobResult: result(),
+    text: REPORT,
+    card: null,
+  };
+  const reply = {
+    ...report,
+    jobResult: null,
+    createdAt: '2026-11-16T22:32:32.000Z',
+    text: 'The cleanup passed.',
+  };
+  it('joins a prompt conclusion but never a separate report or a later conversation', () => {
+    expect(followsJobReport(report, reply)).toBe(true);
+    expect(followsJobReport(report, report)).toBe(false);
+    expect(followsJobReport(report, { ...reply, threadRootId: 'msg_elsewhere' })).toBe(false);
+    expect(followsJobReport(report, { ...reply, authorId: 'prn_mara' })).toBe(false);
+    expect(followsJobReport(report, { ...reply, createdAt: '2026-11-16T22:32:32.001Z' })).toBe(false);
+    expect(followsJobReport({ ...report, deletedAt: reply.createdAt }, reply)).toBe(false);
+    expect(followsJobReport(null, reply)).toBe(false);
+  });
 });
 
 describe('jobReport', () => {

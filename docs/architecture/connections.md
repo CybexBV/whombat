@@ -243,7 +243,11 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Microsoft 365 and Email (IMAP/SMTP) with native Gmail `X-GM-EXT-1` search, threading, multi-labels and `\Inbox`-removal
   archiving. Tokens and passwords stay sealed per connection and refresh on the server (`WHOMBAT_GOOGLE=real|fake|off`);
   the connector tools are pipeline commands, and sending, invites and sharing always ask; trashing mail and files goes to
-  the provider's trash and asks unless the person allowed it. When Google mail and Email (IMAP) share the same address,
+  the provider's trash and asks unless the person allowed it. `mail_send` checks the draft against the requested
+  recipients, including copies. A copy to the sender needs the sender's address as confirmation and the approval
+  spells it out. Whombat checks the sender and draft again before sending. The card's thread gets a receipt
+  after the execution commits. Provider acceptance leaves delivery unconfirmed.
+  When Google mail and Email (IMAP) share the same address,
   mail calls prefer Google and Settings offers to remove the duplicate IMAP connection. Gmail and IMAP can also be read
   one label or folder at a time (`FolderMailReader`: `gmail-folders.ts`, `imap/workspace.ts`), for Finance's own mail
   intake: the person's own labels or folders, a page of one since a day, and its change feed (Gmail's history with

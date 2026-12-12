@@ -109,7 +109,7 @@ function runList(ctx: HermesHomeContext, python: string, profile: string, scratc
         if (failure && typeof failure.code === 'string') {
           const message = String(failure.message ?? 'Listing failed.').slice(0, 900);
           const mapped = CODES[failure.code] ?? 'failed';
-          if (mapped === 'failed') ctx.log('warn', `hermes-home · listing sessions failed: ${message}`);
+          // The server logs the first failure and recovery per home. Send the reason there once.
           return reject(new HermesHomeError(mapped, message));
         }
         // No answer: the plugin isn't in this Python (a host's own), or the step crashed.

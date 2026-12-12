@@ -208,6 +208,14 @@ Automations. Code finds it by kind
   turn, from the desk too; every reply turn for the person also says never to guess who changed something. Edits, deletes and
   Clear chats forget the sessions that saw them, and a session a turn at work (or stopped, its runner not yet let go)
   names only after an edit (`dispatches.context_forgotten_at`); sessions no turn names are pruned after a week idle.
+  If Hermes’s read-only listing finds an older profile without `sessions.project_id`, the plugin uses SQLite’s
+  online backup in the runner’s private scratch folder and Hermes migrates that copy. The server reports the first
+  failure per home and reason and the number of failed attempts on recovery. Listing never upgrades a live profile.
+- **Following up** ([chat-follow-through.md](../decisions/chat-follow-through.md)). The runner’s `whombat notify`
+  gives the originating thread a private turn. `runtime/job-notify.ts` stores its output and event ids in
+  `dispatches.job_notices`, combining results for the same queued turn when they fit. Only the assistant’s reply
+  appears in Chat. Before promising a later check the assistant confirms an existing wake or makes a one-off
+  schedule. The ticker runs it even in a settled thread. A new message opens the thread again.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and
   skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
   final answer still goes out after a progress message, and the same words again in the same place only add their

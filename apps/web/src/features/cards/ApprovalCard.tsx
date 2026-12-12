@@ -129,7 +129,7 @@ export function ApprovalCard({
   // An everyday ask (handle-it.md): “Neo needs your OK”, its answers, the lasting yes apart; the tool under Technical
   // details. Answered, the same card with where it is.
   if (isEverydayAsk(approval)) {
-    const answer = approvalAnswer(approval, { names, viewer, now, timeZone });
+    const answer = approvalAnswer(approval, { locale: currentLocale(), names, viewer, now, timeZone });
     const later = view.canApprove ? approveLater : undefined;
     const choices =
       view.canApprove && view.canDecline ? approvalAnswerChoices(!!later, currentLocale(), view.yes) : [];

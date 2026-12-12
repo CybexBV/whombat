@@ -24,6 +24,8 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -97,18 +99,40 @@ def _local_owners(profile: Path, store: Path) -> dict[str, str]:
     return read_local_owners(profile if importlib.util.find_spec("persistence_assembly") else store)
 
 
+def _catalog(profile: Path):
+    from hermes_state import SessionDB
+
+    store = profile / "state.db"
+    with SessionDB(db_path=store, read_only=True) as db:
+        rows = db.list_sessions_rich(
+            limit=-1, include_archived=True, include_hidden=True, compact_rows=True,
+        )
+    return rows, _local_owners(profile, store)
+
+
 def list_sessions(profile: Path) -> dict[str, Any]:
     store = profile / "state.db"
     if not store.is_file():
         return {"sessions": [], "more": False}
-    from hermes_state import SessionDB
-
     try:
-        with SessionDB(db_path=store, read_only=True) as db:
-            rows = db.list_sessions_rich(
-                limit=-1, include_archived=True, include_hidden=True, compact_rows=True,
-            )
-        owners = _local_owners(profile, store)
+        try:
+            rows, owners = _catalog(profile)
+        except Exception as exc:
+            # Digger can leave a profile unopened across a Hermes upgrade. Only the writer runs
+            # Hermes's migrations. Let it upgrade a consistent snapshot in the runner's private
+            # scratch directory so a read never changes the profile or races its first real turn.
+            if "no such column: s.project_id" not in str(exc):
+                raise
+            from hermes_state import SessionDB
+
+            with tempfile.TemporaryDirectory(dir=os.environ.get("HERMES_HOME")) as tmp:
+                copy = Path(tmp) / "state.db"
+                with closing(sqlite3.connect(store.as_uri() + "?mode=ro", uri=True)) as source:
+                    with closing(sqlite3.connect(copy)) as target:
+                        source.backup(target, pages=256)
+                with SessionDB(db_path=copy):
+                    pass
+                rows, owners = _catalog(Path(tmp))
     except Exception as exc:
         if _busy(exc):
             raise StepError("busy", "Hermes's session store is busy.") from None

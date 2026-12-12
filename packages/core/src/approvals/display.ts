@@ -530,6 +530,7 @@ export function approvalAnswer(
     'state' | 'executeAt' | 'execution' | 'executedAt' | 'decidedAt' | 'decidedById'
   > & {
     requesterId?: string | null;
+    action?: ApprovalAction;
   },
   ctx: Pick<ApprovalViewContext, 'now' | 'timeZone' | 'viewer' | 'names' | 'locale'>,
 ): ApprovalAnswer | null {
@@ -556,12 +557,25 @@ export function approvalAnswer(
   }
   const run = approval.execution.state;
   if (run === 'running') return { state: 'running', text: tr.t('approval.answer.running'), tone: 'ok' };
-  if (run === 'succeeded' || (run === 'idle' && approval.executedAt))
+  if (run === 'succeeded' || (run === 'idle' && approval.executedAt)) {
+    const action = approval.action;
+    const verified =
+      action?.type === 'custom' &&
+      action.params.name === 'settings_change' &&
+      action.params.data.op === 'software.save' &&
+      action.params.data.readBack === true;
+    const key =
+      action?.type === 'mail_send'
+        ? 'approval.answer.accepted'
+        : verified
+          ? 'approval.answer.verified'
+          : 'approval.answer.done';
     return {
       state: 'done',
-      text: tr.t('approval.answer.done', { at: at(approval.executedAt ?? approval.execution.finishedAt) }),
+      text: tr.t(key, { at: at(approval.executedAt ?? approval.execution.finishedAt) }),
       tone: 'ok',
     };
+  }
   if (run === 'failed') return { state: 'failed', text: tr.t('approval.answer.failed'), tone: 'bad' };
   const executeAt = approval.executeAt ?? null;
   if (executeAt && toDate(executeAt).getTime() > toDate(ctx.now).getTime())

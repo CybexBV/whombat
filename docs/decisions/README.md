@@ -86,6 +86,8 @@ them. How the split was made: `docs.md`.
 - `agent-search.md` — what the agent's search may read.
 - `web-search.md` — the agent's web search on the person's Brave Search key: the setting, the check, how Hermes gets the key.
 - `concise-replies.md` — short replies, “More detail” on request; one plain line when Whombat wakes the agent (CW).
+- `follow-through.md` — project billing holds, repeated job launches and older Hermes profiles.
+- `chat-follow-through.md` — private job notices, the language of follow-ups, keeping promises and grouping job reports.
 - `dusty-replies.md` — questions with buttons wait, the person's language, one message per turn, lenient end lines, `reply.shape`.
 - `model-effort.md` — the agent's model and effort, checked against the CLI's own list (*in part*).
 - `chat-runtime.md`, `chat-runtime-server.md`, `chat-runtime-runner.md` — provider, model, effort and fast replies per thread (*in part*).
@@ -329,6 +331,7 @@ them. How the split was made: `docs.md`.
 
 - `skills-library.md` — *in part*: packs and Whombat's library are gone; some Files-tree and Vault-defuse rows hold.
 - `assistant-guides.md` — guided setup with cards in the Chat (*in part*).
+- `action-scope.md` — partial coding settings, recipient checks and the outcome of an approved action.
 - `assistant-settings.md` — the assistant finds, reads and changes every setting for the person: the settings map, four tools, the `settings.change` key, the `whombat:settings` skill; secrets typed on a card.
 - `assistant-expert.md` — the `whombat:expert` skill: how Whombat works, what is new, why something didn't happen; `whombat_whats_new` and `notifications_status`.
 - `brief-removed.md` — there is no morning or evening brief: what went with it and what stays for old data.

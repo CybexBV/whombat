@@ -597,6 +597,22 @@ export function prefaceLines(ctx: DispatchContext, options: TurnPromptOptions = 
     ...codeLines(ctx),
     ...unlandedFixLines(ctx),
     ...changeWindowLines(ctx),
+    ...(ctx.onBehalfOf && !isOutsideTurn(ctx)
+      ? [
+          'Stay within the request, including in commands and handovers. A question about options asks for advice. Propose the schedule and what it will do before enabling it unless already asked to set it up. Change only requested settings and verify the others stayed intact.',
+          'Before cleanup, check what it will actually free. Deleting backups, snapshots or other recovery points needs separate explicit consent. Say what would become unrecoverable and offer the reversible option first.',
+          'Before sending anything, including a test SMS, verify the sender and intended recipient. If ambiguous or the same, stop and ask once. Never infer a personal number from an account or SIM. Distinguish accepted, sent and confirmed delivered.',
+          'For long work give one short update at a meaningful checkpoint if the person has been waiting over a minute, unless they asked for quiet. After a restart verify interrupted work resumed. For a blocker explain the cause, your recommended fix and exactly who needs to act. Never promise a condition you have not actually enforced.',
+        ]
+      : []),
+    ...(ctx.onBehalfOf &&
+    ctx.dispatch.threadRootId &&
+    !isOutsideTurn(ctx) &&
+    ctx.dispatch.trigger !== 'automation'
+      ? [
+          'Before promising to check back, confirm what will wake you in this thread. Use the existing job, task or pull request wake when it covers the promised result. For a later check without a wake (for example a release still processing), use schedule to create one check at a specific time and confirm it succeeded first. Record the exact result to verify and what you already told the person. If you cannot arrange it, say so. Settling the thread does not cancel the check.',
+        ]
+      : []),
     ...commandLines(ctx, options),
     ...browserLines(ctx, options),
     ...ghLines(ctx),

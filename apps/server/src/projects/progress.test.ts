@@ -35,10 +35,24 @@ describe('a project’s progress', () => {
     );
     expect(steps.map((s) => s.stateLabel)).toEqual([
       'Backend · Building',
-      'Frontend · Being reviewed',
+      'Frontend · Reviewing the fixes',
       'Backend · Fix round 2',
       'Landed · waiting for Beta',
     ]);
+  });
+
+  it('distinguishes a first review from a billing hold on that revision', () => {
+    const review = ms('a', { state: 'running', stage: 'frontend', handoffs: { frontendCommit: 'abc1234' } });
+    const shown = () => stepsFromRecord({ milestones: [review], ask: null }, [step('a')])[0];
+    expect(shown()?.stateLabel).toBe('Frontend · Being reviewed');
+    review.handoffs.billingCommit = 'abc1234';
+    expect(shown()).toMatchObject({
+      state: 'blocked',
+      stateLabel: 'Waiting for GitHub billing',
+      note: expect.stringContaining('rerun'),
+    });
+    review.handoffs.frontendCommit = 'abc1235';
+    expect(shown()?.stateLabel).toBe('Frontend · Being reviewed');
   });
 
   it('puts the step at work first in the agent’s summary, past a long brief and many steps', () => {

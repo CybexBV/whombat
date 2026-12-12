@@ -6,12 +6,33 @@
  */
 import { projectsOn } from '@whombat/core';
 import { eq, isNull } from 'drizzle-orm';
-import type { ApplyContext } from '../commit/types';
-import { councilStatusRows } from '../council/reads';
+import { z } from 'zod';
+import { type ApplyContext, defineCommand } from '../commit/types';
+import { councilById, councilMembersByCouncilIds, councilStatusRows } from '../council/reads';
 import type { Db, Tx } from '../db/client';
 import { burrows, type ProjectMilestone, projects } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
-import { AT_WORK, DAY_CAPS, dayOf, milestoneOf, spendDay } from './record';
+import {
+  AT_WORK,
+  DAY_CAPS,
+  dayOf,
+  landingCommit,
+  milestoneOf,
+  milestoneT3ProjectId,
+  spendDay,
+} from './record';
+import { workGoesOn } from './roadmap';
+import { asWhombat, lockProject, saveOne } from './save';
+import { failStage } from './tries';
+
+type Entry = ProjectMilestone['councils'][number];
+export const needsClearance = (c: Entry) => Boolean(c.required || c.hold || c.reviewCommit);
+export function councilFindings(m: ProjectMilestone): string {
+  return m.councils
+    .flatMap((c) => (c.hold ? [c.title, c.hold.condition, c.hold.findings ?? ''] : []))
+    .join('\n')
+    .trim();
+}
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -32,9 +53,16 @@ async function stillToSit(
 /** The roadmap-named council a project's wake may start now, or why not. */
 export async function projectCouncilFor(
   db: Db,
-  input: { burrowId: string; projectId: string | null; title: string; at: string },
+  input: { burrowId: string; projectId: string | null; title: string; at: string; review: boolean },
 ): Promise<
-  { ok: true; projectId: string; stepId: string; question: string } | { ok: false; message: string }
+  | {
+      ok: true;
+      projectId: string;
+      stepId: string;
+      question: string;
+      review?: { commit: string; projectId: string; findings: string };
+    }
+  | { ok: false; message: string }
 > {
   const [burrow] = await db
     .select({ projects: burrows.projects })
@@ -57,7 +85,13 @@ export async function projectCouncilFor(
     };
   if (dayOf(project, input.at).councils >= DAY_CAPS.councils)
     return { ok: false, message: 'This project sat its two councils today: this one waits for tomorrow.' };
-  return { ok: true, projectId: project.id, stepId: m.stepId, question: entry.question };
+  const linked = { ok: true as const, projectId: project.id, stepId: m.stepId, question: entry.question };
+  if (!needsClearance(entry) && !(entry.required === undefined && input.review)) return linked;
+  const commit = landingCommit(m);
+  const projectId = milestoneT3ProjectId(project, m);
+  if (!commit || !projectId)
+    return { ok: false, message: 'The council reviews the final commit once its stage checks pass.' };
+  return { ...linked, review: { commit, projectId, findings: councilFindings(m) } };
 }
 
 /**
@@ -67,7 +101,14 @@ export async function projectCouncilFor(
 export async function linkCouncil(
   tx: Tx,
   ctx: ApplyContext,
-  input: { projectId: string; stepId: string; title: string; question: string; councilId: string },
+  input: {
+    projectId: string;
+    stepId: string;
+    title: string;
+    question: string;
+    councilId: string;
+    reviewCommit?: string;
+  },
 ): Promise<boolean> {
   if (ctx.actor.kind !== 'agent') throw forbidden('Only Whombat runs a project.');
   const [project] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for('update');
@@ -81,9 +122,24 @@ export async function linkCouncil(
     ) ?? -1;
   const day = spendDay(project, ctx.at, 'councils');
   if (!m || at < 0 || !day) return false;
-  const councils = m.councils.map((c, i) => (i === at ? { ...c, councilId: input.councilId } : c));
-  const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? { ...m, councils } : x));
-  await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));
+  const entry = m.councils[at];
+  if (
+    !entry ||
+    !AT_WORK.includes(m.state) ||
+    (needsClearance(entry) && !input.reviewCommit) ||
+    (input.reviewCommit && input.reviewCommit !== landingCommit(m))
+  )
+    return false;
+  const councils = m.councils.map((c, i) =>
+    i === at ? { ...c, councilId: input.councilId, reviewCommit: input.reviewCommit } : c,
+  );
+  await saveOne(
+    tx,
+    ctx,
+    project,
+    { ...m, councils, handoffs: { ...m.handoffs, councilCappedDay: null } },
+    { day },
+  );
   return true;
 }
 
@@ -98,15 +154,81 @@ export async function projectCouncilIds(db: Db): Promise<string[]> {
   );
 }
 
-/**
- * Whether a milestone still waits on a council the roadmap named for it (not sat yet, or still at work): it doesn't
- * land before the decision it asked for is made.
- */
-export async function councilsPending(db: Db, m: Pick<ProjectMilestone, 'councils'>): Promise<boolean> {
-  if ((await stillToSit(db, m)).length) return true;
-  const ids = m.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
-  if (!ids.length) return false;
-  const rows = await councilStatusRows(db, ids);
-  // Each sat to the end (done, or stopped by the person): one Whombat can't find is no decision.
-  return rows.length < ids.length || rows.some((r) => r.state === 'active');
+type Barrier = { kind: 'wait' | 'repeat' | 'fix'; index: number; findings?: string };
+
+/** Review rows are authoritative even if the lead's summary says everything passed. */
+export async function councilBarrier(
+  db: Db | Tx,
+  m: ProjectMilestone,
+  commit: string,
+): Promise<Barrier | null> {
+  for (const [index, c] of m.councils.entries()) {
+    if (!c.councilId) return { kind: 'wait', index };
+    const row = await councilById(db, c.councilId);
+    if (row?.state === 'active') return { kind: 'wait', index };
+    if (!row?.builderThreadId) return { kind: 'repeat', index };
+    // An older review has no binding to a revision. Preserve explicit dissent and ask again on this commit.
+    const legacy = c.required === undefined && row.kind === 'review';
+    if (!needsClearance(c) && !legacy) continue;
+    const members = (await councilMembersByCouncilIds(db, [row.id])).filter((x) => x.role === 'member');
+    const findings = members
+      .filter((x) => x.verdict === 'changes')
+      .map((x) => x.answer ?? x.label)
+      .join('\n');
+    if (legacy && !needsClearance(c) && !findings) continue;
+    if (
+      c.hold?.commit === commit ||
+      (c.hold && !c.hold.commit) ||
+      (findings && (!c.reviewCommit || c.reviewCommit === commit))
+    )
+      return { kind: 'fix', index, findings };
+    if (
+      c.reviewCommit !== commit ||
+      row.state !== 'done' ||
+      row.kind !== 'review' ||
+      members.length < 2 ||
+      members.some((x) => x.state !== 'done' || x.verdict !== 'agree') ||
+      !row.seats.every((_, i) => members.some((x) => x.position === i))
+    )
+      return { kind: 'repeat', index };
+  }
+  return null;
 }
+
+/** Re-read under the project lock. Only an order that hasn't gone out can be sent back. */
+export const resolveCouncil = defineCommand({
+  name: 'project.council_check',
+  schema: z.object({ projectId: z.string(), stepId: z.string() }),
+  async apply(tx, ctx, input) {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const m = structuredClone(milestoneOf(project, input.stepId));
+    const commit = m && landingCommit(m);
+    if (!m || !commit || project.state !== 'running' || !workGoesOn(project, m)) return { changed: false };
+    const barrier = await councilBarrier(tx, m, commit);
+    if (!barrier || barrier.kind === 'wait') return { changed: false };
+    const c = m.councils[barrier.index];
+    if (!c) return { changed: false };
+    m.approvedCommit = null;
+    m.state = 'gate';
+    m.handoffs.ready = commit;
+    m.handoffs.landTold = null;
+    if (barrier.kind === 'fix') {
+      c.reviewCommit = commit;
+      c.hold = {
+        commit,
+        condition: c.hold?.condition ?? c.question,
+        findings: [...new Set([c.hold?.findings, barrier.findings].filter(Boolean))].join('\n'),
+      };
+      m.handoffs.ready = null;
+      await failStage(tx, ctx, project, m, 'council', councilFindings(m));
+    } else {
+      if (dayOf(project, ctx.at).councils >= DAY_CAPS.councils)
+        m.handoffs.councilCappedDay = ctx.at.slice(0, 10);
+      c.councilId = null;
+      c.round = (c.round ?? 0) + 1;
+      await saveOne(tx, ctx, project, m);
+    }
+    return { changed: true };
+  },
+});

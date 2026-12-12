@@ -73,6 +73,7 @@ export interface LeadBriefInput {
   goAllTheWay: boolean;
   /** What the person wrote to ask for the council, word for word, when their own message started the turn. */
   personWords?: string | null;
+  review?: { commit: string; findings: string };
 }
 
 /** The steps of the council, by what it does. */
@@ -112,7 +113,7 @@ function steps(input: LeadBriefInput): string[] {
 }
 
 /** The lines every reviewer's answer ends with, by round. */
-function endLines(kind: CouncilKind): string[] {
+function endLines(kind: CouncilKind, required = false): string[] {
   if (kind === 'research')
     return [
       'A “plan” round’s answer ends with these lines, exactly as written (a “look” round’s has none):',
@@ -120,7 +121,9 @@ function endLines(kind: CouncilKind): string[] {
       'Must fix: one line each, at most five (only with changes needed)',
     ];
   return [
-    'Every reviewer’s answer ends with these lines, exactly as written (a “plan” round without the score, a review’s only round without the verdict):',
+    required
+      ? 'Every reviewer’s answer must end with both the score and verdict below. List every condition that still needs fixing.'
+      : 'Every reviewer’s answer ends with these lines, exactly as written (a “plan” round without the score, a review’s only round without the verdict):',
     'Score: <0 to 10>/10',
     'Verdict: agree   (or: Verdict: changes needed)',
     'Must fix: one line each, at most five (only with changes needed)',
@@ -137,7 +140,10 @@ export function leadBrief(input: LeadBriefInput): string {
     `You lead a council for ${input.lead}, the person’s assistant in Whombat: several AI models from different companies each judge the same thing on their own, and you bring what they find together. Whombat shows the person every reviewer and its score while you work, by reading your reviewers’ threads: keep to the titles and the closing lines below exactly.`,
     '',
     'Run it by your council skill: who sits, how many rounds and when to stop are its. This brief adds only what Whombat reads (the titles and closing lines below), when to stop for the person, and what the person asked for this council; on those, this brief wins. Without a council skill, follow this brief alone.',
-    where,
+    input.review
+      ? `This required landing review is in a worktree at commit ${input.review.commit}. Each reviewer must check that exact commit, including every previous finding. Ask for changes if the revision cannot be verified or any condition remains open.`
+      : where,
+    ...(input.review?.findings ? fence('Previous findings to verify', input.review.findings) : []),
     '',
     ...fence('What the council is asked', input.question),
     ...(input.personWords ? ['', ...fence(PERSON_WORDS_MARK.replace(/:$/, ''), input.personWords)] : []),
@@ -154,7 +160,7 @@ export function leadBrief(input: LeadBriefInput): string {
     '',
     'Title every reviewer’s task exactly “Council · <the seat’s name> · <look|plan|check> <round number>”, the seat’s name being its model’s name (“Council · Claude Opus 5.5 · look 1”). Each round has fresh reviewers on the same seats, and no reviewer hears another’s answer or score. Any other task you start must not have “council” or “review” in its title: Whombat reads those as reviewers.',
     'Tell every reviewer: work on your own; change nothing (reading files, read-only commands and running the app to look at it are fine); run only the few tests or commands you need, never whole test suites or full builds; don’t ask questions, decide and say what you assumed; don’t delegate or start a council. Give each the goal, what to judge this round, this checkout’s path, and the evidence (the diff or pull request, screenshots, the checks you ran).',
-    ...endLines(input.kind),
+    ...endLines(input.kind, !!input.review),
     '',
     ...steps(input),
     '',

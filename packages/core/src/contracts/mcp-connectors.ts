@@ -174,6 +174,9 @@ export const CONNECTOR_MCP_TOOLS = {
     input: MailDraftInput.extend({
       provider: ConnectorProvider.optional(),
       draftId: ItemId.optional(),
+      confirmedSelf: MailAddress.optional().describe(
+        'Only when the person explicitly requested a copy to the sending mailbox, give that exact sender address.',
+      ),
     }).refine((v) => Boolean(v.draftId) || v.to.length > 0, 'Give a draftId, or at least one recipient.'),
     output: commitOutcome({ messageId: z.string(), threadId: z.string() }),
     requiredKey: 'mail.send',

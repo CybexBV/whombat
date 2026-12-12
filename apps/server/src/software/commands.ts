@@ -17,7 +17,7 @@ import { councilConnection } from '../council/run';
 import { burrows } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
 import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
-import { namedSetup, softwareSetupOf } from './setup';
+import { namedSetup, setupHash, softwareSetupOf } from './setup';
 
 const manage = (attempt: string) => ({ keyId: 'burrow.manage' as const, attempt, where: null });
 
@@ -80,6 +80,11 @@ export const saveSoftware = defineCommand({
     const problem = softwareSetupProblem(input.setup);
     if (problem) throw new ApiError('validation_failed', problem, { fields: { setup: [problem] } });
     const before = softwareSetupOf(ctx.burrow);
+    if (input.expectedSetupHash && input.expectedSetupHash !== setupHash(before))
+      throw new ApiError(
+        'conflict',
+        'Software settings changed. Read them again and ask about just the remaining changes.',
+      );
     const options = (input.options ?? null) as Parameters<typeof namedSetup>[1];
     const setup = { ...namedSetup(input.setup, options, before), updatedAt: ctx.now.toISOString() };
     await tx.update(burrows).set({ softwareSetup: setup }).where(eq(burrows.id, ctx.burrow.id));

@@ -81,7 +81,7 @@ import { Button } from '../../components/Button';
 import { useToast } from '../../components/Toast';
 import { FIND_MY_WATCH_WORDS, SCHEDULE_COPY } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
-import { useWebI18n } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { markIfUnknown, useAskToCheck, useUnknownAnswer } from '../approvals/unknownAnswer';
 import { usePrHref } from '../branch/usePrHref';
@@ -724,7 +724,7 @@ function MemberApprovalLine({ ctx, approval, common, opened }: ApprovalLineProps
   const timeZone = ctx.boot?.preferences.timeZone ?? ctx.boot?.burrow.timeZone ?? 'Europe/Amsterdam';
   const decider = approval.decidedById ? ctx.principals(approval.decidedById) : undefined;
   const answer = isEverydayAsk(approval)
-    ? approvalAnswer(approval, { names, viewer: undefined, now, timeZone })
+    ? approvalAnswer(approval, { locale: currentLocale(), names, viewer: undefined, now, timeZone })
     : null;
   return (
     <SettledLine
@@ -748,6 +748,7 @@ function OwnerApprovalLine({ ctx, approval, common, opened }: ApprovalLineProps)
   // An everyday ask's line says where it is, as its card does: “Scheduled for tonight, 03:00”, Done, “You said no”.
   const answer = isEverydayAsk(approval)
     ? approvalAnswer(approval, {
+        locale: currentLocale(),
         names: actions.names,
         viewer: actions.viewer,
         now: actions.now,

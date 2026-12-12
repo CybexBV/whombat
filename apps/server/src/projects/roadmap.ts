@@ -20,7 +20,7 @@ import { commandWriter, newStep, type PlanRow, type StoredStep, savePlan } from 
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { ownModelsKey } from './models';
-import { AT_WORK, type MilestonePhase, phaseOf, stageTriesOf } from './record';
+import { AT_WORK, billingHeld, type MilestonePhase, phaseOf, stageTriesOf } from './record';
 
 /** What the plan card says of a milestone at work, live: the phase it is in. */
 const PHASE_LABEL: Record<MilestonePhase, ServerMessageKey> = {
@@ -63,7 +63,7 @@ export function roadmapFingerprint(
       uses: m.uses,
       sensitive: [...m.sensitive].sort(),
       check: checkKey(m.check),
-      councils: m.councils.map((c) => ({ title: c.title, question: c.question })),
+      councils: m.councils.map((c) => ({ title: c.title, question: c.question, required: c.required })),
       ...(m.repo ? { repo: m.repo } : {}),
       // Only a milestone that names it has it, so a roadmap from before keeps its fingerprint.
       ...(m.byHand ? { byHand: m.byHand } : {}),
@@ -182,12 +182,56 @@ export function stepsFromRecord(
         ),
       };
     }
+    if (billingHeld(m))
+      return {
+        ...step,
+        state: 'blocked',
+        stateLabel: t('project.phase.billing'),
+        note: t('project.phase.billingHelp'),
+      };
     const phase = phaseOf(m);
-    const label = t(phase ? PHASE_LABEL[phase] : shown.label, {
-      round: m.stage ? Math.max(1, stageTriesOf(m, m.stage)) : 1,
-    });
+    if (phase === 'gate' && m.handoffs.councilCappedDay && m.councils.some((c) => !c.councilId))
+      return {
+        ...step,
+        state: shown.state,
+        stateLabel: t('project.phase.capped'),
+        note: t('project.phase.councilTomorrow'),
+      };
+    const review = m.councils.find((c) => c.hold) ?? m.councils.find((c) => c.required || c.reviewCommit);
+    if (
+      review &&
+      (phase === 'gate' ||
+        (review.hold && (phase === 'fixing' || phase === 'review' || phase === 'reviewStart')))
+    ) {
+      const fixing = phase === 'fixing';
+      return {
+        ...step,
+        state: shown.state,
+        stateLabel: t(fixing ? 'project.phase.fixCouncil' : 'project.phase.verifyCouncil'),
+        note: t(fixing ? 'project.phase.fixCouncilNote' : 'project.phase.verifyCouncilNote', {
+          condition: (review.hold?.condition ?? review.title).replace(/\s+/g, ' ').slice(0, 170),
+        }),
+      };
+    }
+    const retry = m.stage && stageTriesOf(m, m.stage) > 0;
+    const label = t(
+      phase === 'review' && retry ? 'project.phase.rechecking' : phase ? PHASE_LABEL[phase] : shown.label,
+      {
+        round: m.stage ? Math.max(1, stageTriesOf(m, m.stage)) : 1,
+      },
+    );
     const stateLabel = m.state === 'running' && m.stage ? `${t(STAGE_LABEL[m.stage])} · ${label}` : label;
-    return { ...step, state: shown.state, stateLabel, note: null };
+    const note =
+      phase === 'fixing'
+        ? t(
+            m.handoffs.fixWhy === 'review'
+              ? 'project.phase.fixReview'
+              : m.handoffs.fixWhy === 'ci'
+                ? 'project.phase.fixCheck'
+                : 'project.phase.fixOther',
+          )
+        : null;
+    return { ...step, state: shown.state, stateLabel, note };
   });
 }
 

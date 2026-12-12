@@ -109,10 +109,15 @@ export function projectSummary(
       return [`${st} ${c.slice(0, 10)}${numbers}`];
     });
     if (handed.length) lines.push(`   Handed on: ${handed.join(', ')}`);
-    for (const c of m.councils)
+    for (const c of m.councils) {
+      const status = c.councilId ? `started ${c.councilId}` : 'not started (the step lands only after it)';
+      const required = c.required || c.hold || c.reviewCommit;
+      const fixes =
+        c.hold && m.state !== 'landing' ? ` · fixes to verify: ${cut(c.hold.condition, 300)}` : '';
       lines.push(
-        `   Council “${cut(c.title, 80)}”: ${c.councilId ? 'started' : 'not started (the step lands only after it)'}`,
+        `   Council “${c.title}”: ${status}${required ? ' · required clearance on final commit' : ''}${fixes}`,
       );
+    }
   });
   if (project.state === 'running' && !project.milestones.some((m) => AT_WORK.includes(m.state))) {
     project.milestones.forEach((m, i) => {
@@ -222,6 +227,9 @@ export async function projectContext(
     const [plan] = await db.select({ steps: plans.steps }).from(plans).where(eq(plans.id, project.planId));
     for (const s of plan?.steps ?? []) titles.set(s.id, s.title);
   }
+  const councilIds = project.milestones
+    .find((x) => AT_WORK.includes(x.state))
+    ?.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
   const woke = wakeId ? eventOfWake(project, wakeId) : null;
   // The step's pictures offered to this wake go with its event.
   const pictures = woke && wakeId ? await picturesLine(db, wakeId) : null;
@@ -229,6 +237,7 @@ export async function projectContext(
   return {
     projectId: project.id,
     state: project.state,
+    ...(councilIds?.length ? { councilIds } : {}),
     summary: projectSummary(
       project,
       titles,

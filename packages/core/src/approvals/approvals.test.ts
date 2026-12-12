@@ -439,6 +439,27 @@ describe('approval content (IN-16)', () => {
         },
       },
     });
+    const sent = {
+      ...mail,
+      state: 'approved' as const,
+      execution: { ...mail.execution, state: 'succeeded' as const },
+    };
+    expect(approvalAnswer(sent, ctx())?.text).toContain('Accepted');
+    const changed = {
+      ...sent,
+      action: {
+        type: 'custom' as const,
+        params: {
+          name: 'settings_change',
+          keyId: 'settings.change' as const,
+          data: { op: 'software.save', readBack: true },
+        },
+      },
+    };
+    expect(approvalAnswer(changed, ctx())?.text).toContain('verified');
+    expect(
+      approvalAnswer({ ...changed, execution: { ...changed.execution, state: 'failed' } }, ctx())?.state,
+    ).toBe('failed');
     const view = approvalView(mail, ctx());
     expect(view.whatHappens.map((s) => s.text)).toContain('Attach “invoice.pdf” (2,048 bytes)');
     expect(actionCopy(mail.action).target).toBe('Outlook Mail · mara@example.com');

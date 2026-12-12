@@ -79,7 +79,16 @@ export interface ProjectMilestone {
   sensitive: string[];
   check: MilestoneCheck | null;
   /** Big technical decisions the roadmap puts to a council here (approving the roadmap asks for them). */
-  councils: { title: string; question: string; councilId: string | null }[];
+  councils: {
+    title: string;
+    question: string;
+    required?: boolean;
+    councilId: string | null;
+    reviewCommit?: string;
+    /** Kept across retries so both the next builder and fresh reviewers see the outstanding conditions. */
+    hold?: { commit: string | null; condition: string; findings?: string };
+    round?: number;
+  }[];
   state: MilestoneState;
   /** The stage at work, or the last one that ran. */
   stage: ProjectStage | null;

@@ -5,7 +5,7 @@
  * go on, or what to fix. Nothing here waits for the person: they approved the roadmap.
  */
 import { eq } from 'drizzle-orm';
-import { actionsRunOf } from '../automations/merge';
+import { actionsJobOf, actionsRunOf } from '../automations/merge';
 import type { CatalogConnectionRow } from '../connections/types';
 import { placeArgs } from '../council/run';
 import {
@@ -26,7 +26,7 @@ import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
-import { checksRefused, checksRerun, landingChecksWait, stageChecked } from './checked';
+import { checkBilling, checksRefused, checksRerun, landingChecksWait, stageChecked } from './checked';
 import {
   launchRefused,
   leadActive,
@@ -36,6 +36,7 @@ import {
   reviewReported,
   stageAdvance,
 } from './commands';
+import { councilFindings } from './councils';
 import { leadThread, sensitiveFor } from './gate';
 import { answerQuestions, launchProjectThread, projectCommit, stillWorking } from './launch';
 import { checkRows, noteChecks, readWorkOf, taskListLine } from './live';
@@ -156,6 +157,8 @@ export function stageWork(m: ProjectMilestone, s: ProjectStage): string {
 const FAIL_WORDS: Record<StageFail, string> = {
   order: 'you reported a stage that isn’t at work now; do only the stage Whombat names',
   review: 'the second reviewer found problems',
+  council:
+    'the council requires changes before landing. Address every condition below and push a new commit for verification',
   ci: 'the repository’s checks failed on your commit',
   conflict:
     'the pull request has merge conflicts with its base branch, so GitHub’s checks won’t run: merge the base branch into your branch, resolve the conflicts and push',
@@ -184,7 +187,12 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
     ].join('\n');
   if (what === 'fix') {
     const why = FAIL_WORDS[(m.handoffs.fixWhy as StageFail) ?? 'review'] ?? FAIL_WORDS.review;
-    const detail = typeof m.handoffs.fixDetail === 'string' ? m.handoffs.fixDetail : '';
+    const detail =
+      m.handoffs.fixWhy === 'council'
+        ? councilFindings(m)
+        : typeof m.handoffs.fixDetail === 'string'
+          ? m.handoffs.fixDetail
+          : '';
     // What blocked the landing is fixed on the branch, and nothing else; the work that passed stays as it is.
     if (m.handoffs.fixWhy === 'landing')
       return [
@@ -879,6 +887,64 @@ async function runStoppedAgain(
   return lost;
 }
 
+/** Only GitHub's refusal before running a step is a billing hold. Output from a failing test is not evidence. */
+async function billingRefusal(
+  adapter: Pick<NonNullable<Services['github']['adapter']>, 'actionsJob'>,
+  repo: string,
+  r: GhCheckRun,
+): Promise<boolean> {
+  const jobId = actionsJobOf(r.url, repo);
+  if (jobId === null || (!isRed(r) && r.conclusion !== 'startup_failure')) return false;
+  const job = await adapter.actionsJob(repo, jobId).catch(() => null);
+  return (
+    !!job &&
+    job.id === jobId &&
+    job.runId === actionsRunOf(r.url, repo) &&
+    job.status === 'completed' &&
+    job.conclusion === r.conclusion &&
+    job.steps.length === 0 &&
+    job.annotations.some((note) =>
+      /the job was not started because (?:recent account payments have failed|your account is locked due to a billing issue)|spending limit needs to be increased/i.test(
+        note,
+      ),
+    )
+  );
+}
+
+// The blocked job is checked on every pass. A default branch probe is only a hint to
+// retry, so bound the extra reads even if GitHub is down or the account stays locked.
+const billingProbes = new WeakMap<Services, Map<string, number>>();
+
+/** A green Actions run on the default branch after the refusal lets us retry once on the same revision. */
+async function billingRecovered(
+  services: Services,
+  adapter: NonNullable<Services['github']['adapter']>,
+  repo: string,
+  blocked: GhCheckRun,
+): Promise<boolean> {
+  const at = Date.parse(blocked.completedAt ?? '');
+  if (!Number.isFinite(at)) return false;
+  const probes = billingProbes.get(services) ?? new Map<string, number>();
+  billingProbes.set(services, probes);
+  const key = repo + '@' + blocked.id;
+  const now = services.clock().getTime();
+  if ((probes.get(key) ?? 0) > now) return false;
+  if (probes.size >= 500) probes.clear();
+  probes.set(key, now + 5 * 60_000);
+  const [head] = await adapter.listCommits(repo, { limit: 1 });
+  if (!head || head.sha === blocked.headSha) return false;
+  const checks = await adapter.checkRuns(repo, head.sha, null);
+  return (
+    checks.modified &&
+    checks.data.some(
+      (r) =>
+        r.conclusion === 'success' &&
+        actionsRunOf(r.url, repo) !== null &&
+        Date.parse(r.startedAt ?? '') > at,
+    )
+  );
+}
+
 /** What one read of a stage's checks came to: passed (for now, when provisional), failed, or still waiting. */
 export type ChecksRead = 'passed' | 'failed' | 'wait';
 
@@ -974,6 +1040,42 @@ async function checks(
     const namedRun = named ? v.runs.find((r) => r.name === named.name) : undefined;
     const afterOf = (r: GhCheckRun | undefined) =>
       r && finished(r) ? (checkNumber(r.outputSummary) ?? checkNumber(r.outputTitle)) : undefined;
+    const held = m.handoffs.billingCommit === commit;
+    const markBilling = async (blocked: GhCheckRun | null) =>
+      services.pipeline.commit(
+        checkBilling,
+        {
+          projectId: project.id,
+          stepId: m.stepId,
+          stage: s,
+          commit,
+          blocked: blocked ? { name: blocked.name, id: blocked.id } : null,
+        },
+        projectCommit(project),
+      );
+    // Keep watching the exact job. An empty page cannot clear a known refusal, even after the provisional deadline.
+    const old = held ? v.runs.find((r) => r.name === m.handoffs.billingName) : null;
+    if (held && !old) return 'wait';
+    const blocked =
+      old && old.id === m.handoffs.billingJob && (isRed(old) || old.conclusion === 'startup_failure')
+        ? old
+        : null;
+    if (blocked) {
+      const asked = rerunsOf(m, s, commit)[blocked.name];
+      if (
+        (!asked || asked.again) &&
+        (await billingRecovered(services, adapter, repo, blocked).catch(() => false))
+      )
+        await runStoppedAgain(services, adapter, project, m, s, commit, [blocked], all);
+      return 'wait';
+    }
+    for (const run of v.runs) {
+      if (await billingRefusal(adapter, repo, run)) {
+        await markBilling(run);
+        return 'wait';
+      }
+    }
+    if (held) await markBilling(null);
     if (v.red.length)
       return failed('ci', {
         detail: v.red.join(', '),

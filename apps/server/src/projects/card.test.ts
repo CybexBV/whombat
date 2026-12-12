@@ -69,6 +69,26 @@ const launch = (more: Partial<CardLaunch>): CardLaunch => ({
 });
 
 describe('a project’s live card', () => {
+  it('names the open condition and who is fixing it without asking for help', () => {
+    const m = ms('b', {
+      state: 'running',
+      stage: 'frontend',
+      fails: { frontend: 1 },
+      handoffs: { fixWhy: 'council' },
+      councils: [
+        {
+          title: 'Storage',
+          question: 'Is this ready?',
+          councilId: 'cnl_1',
+          hold: { condition: 'Remove expired exports', commit: 'abc1234' },
+        },
+      ],
+    });
+    const shown = projectWorkOf(project({ milestones: [m] }), STEPS, launch({}), null);
+    expect(shown?.needsYou).toBe(false);
+    expect(shown?.waiting).toContain('builder');
+    expect(shown?.waiting).toContain('Remove expired exports');
+  });
   it('says the step at work, the plan card’s phase, what the reviewer does and the T3 Code thread at work', () => {
     const lead = launch({ kind: 'lead', threadId: 'thr_lead' });
     const review = launch({

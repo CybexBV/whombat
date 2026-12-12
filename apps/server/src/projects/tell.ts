@@ -20,6 +20,7 @@ import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
 
 export type ProjectNotice =
+  | 'project.checks.billing'
   | 'project.paused.signin'
   | 'project.paused.launchLost'
   | 'project.paused.tries'

@@ -42,6 +42,10 @@ export const CHAT = splitPairs({
     'Whombat refused to connect an agent to one of the servers of your SSH keys: its host key changed. In the Vault the server shows “This server’s host key changed.” Check it there before agents use it again.',
     'Whombat liet een agent niet verbinden met een van de servers van je SSH-sleutels: de hostsleutel is veranderd. In de Kluis staat bij die server “De hostsleutel van deze server is veranderd.” Controleer hem daar voordat agents hem weer gebruiken.',
   ],
+  'chat.merge.noPull': [
+    '“{title}” finished without opening a pull request. I didn’t merge anything for this job.',
+    '“{title}” is klaar zonder pull request. Ik heb voor deze taak niets samengevoegd.',
+  ],
   'chat.merge.unconfirmed': [
     'I couldn’t confirm the branch and checks for PR #{n}. I didn’t merge it.',
     'Ik kon de branch en de controles van PR #{n} niet bevestigen. Ik heb hem niet samengevoegd.',

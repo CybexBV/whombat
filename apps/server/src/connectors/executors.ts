@@ -19,6 +19,7 @@ import { ApiError } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { connectorError, type PersonalAccess, personalAccess, withAccessToken } from './access';
+import { sameRecipients } from './mail-recipients';
 import { providerWorkspace } from './providers';
 import type { GoogleWorkspace } from './types';
 
@@ -52,6 +53,8 @@ async function runAsOwner(
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
   if (
+    (approval.action.type === 'mail_send' &&
+      approval.action.params.connectionEmail.toLowerCase() !== access.connection.email.toLowerCase()) ||
     (binding.connectionId && binding.connectionId !== access.connection.id) ||
     (binding.externalAccountId && binding.externalAccountId !== access.connection.externalId)
   )
@@ -87,9 +90,6 @@ export async function deleteDeclinedDraft(approval: Approval, services: Services
   if (!done.ok) services.log.warn({ approvalId: approval.id }, 'a declined email’s draft was not deleted');
 }
 
-const sameSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
-
 export const CONNECTOR_EXECUTORS: Record<PersonalActionType, Executor> = {
   mail_send: (approval, services) => {
     if (approval.action.type !== 'mail_send') throw new Error('Not a mail_send approval.');
@@ -98,9 +98,7 @@ export const CONNECTOR_EXECUTORS: Record<PersonalActionType, Executor> = {
       // The draft must still be what the person approved (it lives in their mailbox and can be edited there).
       const draft = await g.mailGetDraft(token, p.draftId);
       const unchanged =
-        sameSet(draft.to, p.to) &&
-        sameSet(draft.cc, p.cc) &&
-        sameSet(draft.bcc, p.bcc) &&
+        sameRecipients(draft, p) &&
         draft.subject === p.subject &&
         JSON.stringify(draft.attachments ?? []) === JSON.stringify(p.attachments ?? []) &&
         (p.body !== undefined ? draft.body === p.body : draft.body.startsWith(p.bodyPreview));

@@ -80,7 +80,7 @@ case ${1:-} in
     packages make
     ;;
   hermes)
-    if ! command -v python3 >/dev/null 2>&1 || ! python3 -m venv --help >/dev/null 2>&1; then
+    if ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
       apt-get update -qq && apt-get install -y -qq python3 python3-venv >/dev/null
     fi
     packages git
