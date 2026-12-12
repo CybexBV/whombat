@@ -232,7 +232,12 @@
             image.baseName = lib.mkForce name;
           }
         ];
-      installerFor = system: installerWith system "whombat-factory-installer" (applianceFor system [ ]);
+      # The factory installs no guests: the combined host's guests are self-installed.
+      installerFor =
+        system:
+        (installerWith system "whombat-factory-installer" (applianceFor system [ ])).extendModules {
+          modules = [ { whombat.installer.guestInstall = false; } ];
+        };
       # The self-installed platform (PI-02, PI-09, PI-21, PI-22; NX-50…NX-52): a dedicated machine or a VM, from the ISO;
       # host-encrypted storage, no TPM, keys not enrolled.
       selfInstalledFor =
@@ -243,6 +248,45 @@
       # The community edition (Whombat HE-58, NX-445): no control, relay or remote help; its own TUF repository
       # (test keys only, manifest/community/) and the real runtime bundle.
       applianceSelfCommunity = selfInstalledFor "x86_64-linux" [ ./nix/profiles/community-instance.nix ];
+
+      # Whombat and Whombat Home on one machine (docs/runbooks/install-combined.md): a small host with each product in a
+      # virtual machine of its own, installed from each product's own installer ISO. The host carries neither product.
+      combinedHostFor =
+        system: extra:
+        mkBare system (
+          [
+            lanzaboote.nixosModules.lanzaboote
+            ./nix/profiles/combined-host.nix
+          ]
+          ++ extra
+        );
+      combinedHost = combinedHostFor "x86_64-linux" [ ];
+      # The combined installer: the host, and the installer ISOs it gives each guest. Whombat's defaults to this tree's
+      # (a release build passes its release's ISO); Whombat Home's comes from Whombat Home's own build, or at install
+      # time (--home-iso), so this public tree depends on nothing outside it.
+      isoFile =
+        installer: "${installer.config.system.build.isoImage}/iso/${installer.config.image.fileName}";
+      combinedInstaller =
+        {
+          system ? "x86_64-linux",
+          host ? combinedHost,
+          whombatIso ? isoFile self.nixosConfigurations.installer-prod,
+          homeIso ? null,
+          name ? "whombat-combined-installer",
+          extraModules ? [ ],
+        }:
+        mkBare system (
+          [
+            ./nix/profiles/combined-installer-iso.nix
+            {
+              whombat.combinedInstaller = {
+                inherit host whombatIso homeIso;
+              };
+              image.baseName = lib.mkForce name;
+            }
+          ]
+          ++ extraModules
+        );
 
       # One release of the self-installed image (NX-66…NX-69; release/build): the appliance of an environment
       # with `selfFactoryRelease` = the release id (the id is chosen first; the toplevel depends on it), its
@@ -454,6 +498,9 @@
       # build a candidate's synthetic migration runtimes with the candidate's own (NX-125).
       lib = {
         inherit applianceRelease releaseRuntime;
+        # `(lib.combinedInstaller { homeIso = <Whombat Home's installer ISO>; whombatIso ? <a release's>; })
+        # .config.system.build.isoImage`: the combined installer with both products' ISOs on it.
+        inherit combinedInstaller;
         # This tree's releases are given their runtime's stamp (the tools ask before they call applianceRelease of a
         # commit that may be older than this).
         takesRuntimeStamp = true;
@@ -536,6 +583,9 @@
         installer-community =
           installerWith "x86_64-linux" "whombat-installer-community"
             applianceSelfCommunity;
+        # Whombat and Whombat Home on one machine: the host, and its installer (Whombat Home's ISO given at install time).
+        combined-host = combinedHost;
+        installer-combined = combinedInstaller { };
       };
 
       packages = forAllSystems (
@@ -594,6 +644,9 @@
           installer-iso-prod = self.nixosConfigurations.installer-prod.config.system.build.isoImage;
           # The community edition's installer (NX-445): no release id (release/build community makes one).
           installer-iso-community = self.nixosConfigurations.installer-community.config.system.build.isoImage;
+          # Whombat and Whombat Home on one machine (docs/runbooks/install-combined.md): this tree's Whombat installer
+          # on it, Whombat Home's given at install time (`--home-iso`), or built in with `lib.combinedInstaller`.
+          installer-iso-combined = self.nixosConfigurations.installer-combined.config.system.build.isoImage;
           # Signed recovery environment: a self-contained UKI installed on the ESP (NX-13).
           recovery-uki = self.nixosConfigurations.recovery-x86_64.config.system.build.whombatRecoveryUki;
           # The appliance system closure (what the update helper activates, class 2).
@@ -614,6 +667,7 @@
           pkgs = (pkgsFor system).extend overlay;
           tests = import ./vm-tests {
             inherit pkgs lib releaseRuntime;
+            lanzabooteModule = lanzaboote.nixosModules.lanzaboote;
             recoveryUki = recoveryUkiFor system;
             recoveryProbeUki = recoveryProbeUkiFor system;
             # Tests use read-only pkgs (already extended with the overlay), so no nixpkgs.* settings.
@@ -2685,8 +2739,17 @@
                 "installer-iso-factory"
                 "installer-iso-prod"
                 "installer-iso-community"
+                "installer-iso-combined"
               ]
           );
+          # Whombat and Whombat Home on one machine: what the host is and isn't, evaluated (combined-install is the VM test).
+          combined-config = import ./nix/checks/combined.nix {
+            inherit lib pkgs mkBare;
+            host = self.nixosConfigurations.combined-host.config;
+            installer = self.nixosConfigurations.installer-combined.config;
+            whombatInstaller = self.nixosConfigurations.installer-prod.config;
+            factoryInstaller = self.nixosConfigurations.installer-factory.config;
+          };
         };
 
       devShells = forAllSystems (

@@ -9,6 +9,8 @@
   recoveryProbeUki ? null,
   # flake.nix's releaseRuntime: a runtime bundle that reports a release's version (NX-71).
   releaseRuntime ? null,
+  # The combined host's test: the Secure Boot loader the platform's boot module needs (flake.nix's lanzaboote input).
+  lanzabooteModule ? null,
 }:
 let
   runWith =
@@ -16,7 +18,12 @@ let
     pkgs.testers.runNixOSTest {
       imports = [ file ];
       _module.args = {
-        inherit recoveryUki recoveryProbeUki releaseRuntime;
+        inherit
+          recoveryUki
+          recoveryProbeUki
+          releaseRuntime
+          lanzabooteModule
+          ;
         applianceModules = applianceModules ++ modules;
         # update-migration and restore-drill: this tree's runtime and manager (the upgrade gates pass a candidate's).
         migrationRuntime = pkgs.whombat-runtime;
@@ -36,6 +43,9 @@ in
   install-vm = run ./install-vm.nix;
   install-guest = run ./install-guest.nix;
   install-machine = run ./install-machine.nix;
+  # Whombat and Whombat Home side by side on one machine (docs/runbooks/install-combined.md): the combined installer,
+  # each guest's own installer, isolation, budgets, the network, USB, restarts, screens and a host reinstall.
+  combined-install = run ./combined-install.nix;
   manager-units = run ./manager-units.nix;
   sandbox-backup = run ./sandbox-backup.nix;
   # Backup destinations through the real units, and a restore onto a fresh box with the documented commands, the agent's
