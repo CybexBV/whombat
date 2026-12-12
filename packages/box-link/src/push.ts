@@ -9,7 +9,7 @@
  * way the box reaches control. It also settles a phone's token registration the same way on both boxes. Who gets a
  * push stays with each box; whether Link may send at all is `./link`'s rule, which each box applies.
  *
- * It imports only the push contract, so Home can copy it with the contracts' `device/push.ts` and `common.ts`.
+ * Home can compare registrations at boot without loading the delivery code or the control contract.
  */
 import {
   PUSH_MAX_HANDLES,
@@ -22,6 +22,13 @@ import {
   PushResult,
   pushRefFor,
 } from '@whombat/control-contracts/device';
+
+export {
+  type PushHandleSettlement,
+  type PushTokenLike,
+  samePushToken,
+  settlePushHandle,
+} from '@whombat/core/link';
 
 /** The title when there is nothing else to say: a preview whose own title is empty once cleaned. */
 export const GENERIC_PUSH_TITLE = 'Whombat';
@@ -239,62 +246,6 @@ export function narrowPushRequest(
   const handles = request.handles.filter((handle) => allowed.has(handle) && !refused.has(handle));
   if (handles.length === 0) return null;
   return handles.length === request.handles.length ? request : { ...request, handles };
-}
-
-/* Phones' tokens ------------------------------------------------------------------------------------------------ */
-
-/**
- * A phone's or browser's push token as a box keeps it: the protocol's `NativePushToken` (Whombat) or Home's
- * `HomePushToken`, the same flat shape the box hands control in `push.register`.
- */
-export interface PushTokenLike {
-  readonly platform: string;
-  readonly token: string;
-  readonly appId: string;
-  readonly webPush?:
-    | { readonly p256dh: string; readonly auth: string; readonly expirationTime: number | null }
-    | undefined;
-}
-
-/** Whether two tokens are the same registration: control answers the same handle for the same token. */
-export function samePushToken(a: PushTokenLike, b: PushTokenLike): boolean {
-  if (a.platform !== b.platform || a.token !== b.token || a.appId !== b.appId) return false;
-  if (!a.webPush && !b.webPush) return true;
-  if (!a.webPush || !b.webPush) return false;
-  return (
-    a.webPush.p256dh === b.webPush.p256dh &&
-    a.webPush.auth === b.webPush.auth &&
-    a.webPush.expirationTime === b.webPush.expirationTime
-  );
-}
-
-/**
- * What to do with the handle control answered for a token (`push.register`):
- * - `store`: the device still has that token and no handle: keep this one;
- * - `held`: it already has a handle for that token (two registrations at once): keep that one;
- * - `stale`: the device is gone (removed, revoked, its person removed) or gave another token meanwhile.
- * `unregister` is the handle that belongs to nobody now, for `push.unregister` while control knows the box: the new one
- * unless the device keeps that very handle (control answers the same handle for the same token).
- */
-export type PushHandleSettlement =
-  | { readonly kind: 'store'; readonly unregister: null }
-  | { readonly kind: 'held'; readonly unregister: string | null }
-  | { readonly kind: 'stale'; readonly unregister: string | null };
-
-/**
- * Settles a registration against the device as the box has it now, read after control answered (in the same
- * transaction as the write, where the box has one): `current` null when the device is gone.
- */
-export function settlePushHandle(
-  current: { readonly token: PushTokenLike | null; readonly handle: string | null } | null,
-  registered: PushTokenLike,
-  handle: string,
-): PushHandleSettlement {
-  if (!current?.token || !samePushToken(current.token, registered)) {
-    return { kind: 'stale', unregister: current?.handle === handle ? null : handle };
-  }
-  if (current.handle) return { kind: 'held', unregister: current.handle === handle ? null : handle };
-  return { kind: 'store', unregister: null };
 }
 
 /* Sending ------------------------------------------------------------------------------------------------------- */

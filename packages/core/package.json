@@ -23,6 +23,7 @@
     "./vault": "./src/vault/index.ts",
     "./commands": "./src/commands/index.ts",
     "./backup": "./src/backup/index.ts",
+    "./link": "./src/link.ts",
     "./share": "./src/share/index.ts",
     "./ids": "./src/ids.ts",
     "./finance": "./src/finance/index.ts",
@@ -106,6 +107,10 @@
       "./commands": {
         "types": "./dist/commands/index.d.ts",
         "default": "./dist/commands/index.js"
+      },
+      "./link": {
+        "types": "./dist/link.d.ts",
+        "default": "./dist/link.js"
       },
       "./backup": {
         "types": "./dist/backup/index.d.ts",
