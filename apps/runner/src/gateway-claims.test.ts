@@ -1,7 +1,10 @@
 /** Claims list providers and engines independently. Every advertised pair must resolve on this runner. */
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Availability, DiggerReadiness } from '@whombat/agent-runtime';
 import type { AgentEngine, HermesCheck } from '@whombat/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RunnerApi } from './api';
 import { createRegistry, type RegistryOptions } from './registry';
 import { Runner } from './runner';
@@ -133,42 +136,55 @@ describe('a runner’s claims on Hermes (HE-32, AIG-16)', () => {
   });
 
   it('separates Digger readiness from Hermes and claims only routes that truly run without Hermes', async () => {
-    // Digger ready + Hermes missing + Claude CLI installed: claims claude + local on Digger only (not codex).
+    // Digger ready + Hermes missing + Claude CLI installed: Claude, ChatGPT (Whombat's own sign-in) and local on Digger.
     const withClaude = await registryWith(READY, HERMES_MISSING, { diggerCheck: async () => DIGGER_READY });
     expect(withClaude.engines?.()).toEqual(['digger']);
-    expect(withClaude.claims()).toEqual(['claude', 'local']);
+    expect(withClaude.claims()).toEqual(['claude', 'codex', 'local']);
     expect(withClaude.for('claude', { engine: 'digger' })?.kind).toBe('claude');
     expect(withClaude.for('claude', { engine: 'digger', gateway: true })?.kind).toBe('claude');
     expect(withClaude.for('local', { engine: 'digger' })?.kind).toBe('local');
-    expect(withClaude.for('codex', { engine: 'digger' })).toBeNull();
+    expect(withClaude.for('codex', { engine: 'digger' })?.kind).toBe('codex');
     // Hermes engine is refused for every provider while Hermes is not ready.
     expect(withClaude.for('claude')).toBeNull();
     expect(withClaude.for('codex')).toBeNull();
     expect(withClaude.for('local')).toBeNull();
-    expect(withClaude.status?.().providers.find((p) => p.provider === 'codex')?.state).toBe('missing');
+    expect(withClaude.status?.().providers.find((p) => p.provider === 'codex')).toMatchObject({
+      state: 'ready',
+      version: 'Digger',
+    });
 
     // Logged-out Claude CLI still lets Digger claim claude (turn checks person sign-in).
     const loggedOut = await registryWith(LOGGED_OUT, HERMES_MISSING, {
       diggerCheck: async () => DIGGER_READY,
     });
     expect(loggedOut.engines?.()).toEqual(['digger']);
-    expect(loggedOut.claims()).toEqual(['claude', 'local']);
+    expect(loggedOut.claims()).toEqual(['claude', 'codex', 'local']);
 
-    // Digger ready + Hermes missing + Claude CLI missing: only local; never claims unusable Claude gateway!
-    const localOnly = await registryWith(MISSING, HERMES_MISSING, { diggerCheck: async () => DIGGER_READY });
-    expect(localOnly.engines?.()).toEqual(['digger']);
+    // Digger ready + Hermes missing + Claude CLI missing: never claims an unusable Claude gateway.
+    const noClaude = await registryWith(MISSING, HERMES_MISSING, { diggerCheck: async () => DIGGER_READY });
+    expect(noClaude.engines?.()).toEqual(['digger']);
+    expect(noClaude.claims()).toEqual(['codex', 'local']);
+    expect(noClaude.for('claude', { engine: 'digger' })).toBeNull();
+    expect(noClaude.for('claude', { engine: 'digger', gateway: true })).toBeNull();
+    expect(noClaude.setGateway?.({ claude: true, codex: false })).toBe(false);
+    expect(noClaude.claims()).toEqual(['codex', 'local']);
+    expect(noClaude.for('claude', { engine: 'digger', gateway: true })).toBeNull();
+  });
+
+  it('claims ChatGPT on Digger alone only for its gateway while the sign-in’s lock can’t be taken', async () => {
+    // Without util-linux's flock, Whombat's own ChatGPT steps can't keep a sign-in.
+    vi.stubEnv('PATH', mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'wb-no-flock-')));
+    let localOnly: Awaited<ReturnType<typeof registryWith>>;
+    try {
+      localOnly = await registryWith(MISSING, HERMES_MISSING, { diggerCheck: async () => DIGGER_READY });
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(localOnly.claims()).toEqual(['local']);
-    expect(localOnly.for('local', { engine: 'digger' })?.kind).toBe('local');
-    expect(localOnly.for('claude', { engine: 'digger' })).toBeNull();
-    expect(localOnly.for('claude', { engine: 'digger', gateway: true })).toBeNull();
+    expect(localOnly.status?.().providers.find((p) => p.provider === 'codex')?.state).toBe('missing');
     expect(localOnly.for('codex', { engine: 'digger' })).toBeNull();
 
-    // Claude gateway requires Claude Code on Digger: switching it on without Claude CLI must NOT claim claude.
-    expect(localOnly.setGateway?.({ claude: true, codex: false })).toBe(false);
-    expect(localOnly.claims()).toEqual(['local']);
-    expect(localOnly.for('claude', { engine: 'digger', gateway: true })).toBeNull();
-
-    // ChatGPT AI gateway runs over HTTP without Hermes: switching codex gateway on claims codex for gateway only.
+    // ChatGPT AI gateway runs over HTTP without a sign-in here: switching codex gateway on claims codex for gateway only.
     expect(localOnly.setGateway?.({ claude: false, codex: true })).toBe(true);
     expect(localOnly.claims()).toEqual(['codex', 'local']);
     expect(localOnly.for('codex', { engine: 'digger', gateway: true })?.kind).toBe('codex');
@@ -300,9 +316,9 @@ describe('a runner’s claims follow the AI gateway’s switches (AIG-16, SUB-53
     });
     runner.start();
     try {
-      // 1. Digger alone without Claude CLI: claims ['local'] with engines: ['digger'].
+      // 1. Digger alone without Claude CLI: ChatGPT (Whombat's own sign-in) and local, with engines: ['digger'].
       const first = await until(() => api.claims[0]);
-      expect(first.providers).toEqual(['local']);
+      expect(first.providers.sort()).toEqual(['codex', 'local']);
       expect(first.engines).toEqual(['digger']);
 
       // 2. Hermes becomes ready: immediately reclaims with ['codex', 'local'] and ['hermes', 'digger'].
