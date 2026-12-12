@@ -445,7 +445,7 @@ in
           host.succeed(f"systemctl stop {unit('whombat')}")
           host.succeed(f"rm {STATE}/whombat/firmware/installed && blkdiscard --zeroout {dev}")
           host.succeed(f"systemctl start {unit('whombat')}")
-          host.wait_until_succeeds(f"grep -q 'standin: partition table ready' /run/whombat-combined/whombat/console.log", timeout=300)
+          host.wait_until_succeeds("grep -q 'standin: partition table ready' /run/whombat-combined/whombat/console.log", timeout=300)
           # QEMU exits cleanly on quit. The missing reply must still prevent a boot.
           host.succeed("python3 /etc/combined-test/qmp.py whombat quit")
           host.wait_until_succeeds(f"test $(systemctl show -P ExecMainStatus {unit('whombat')}) = 78")
