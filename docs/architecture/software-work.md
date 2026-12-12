@@ -59,7 +59,8 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   attempt), so a retried turn gets the thread T3 Code already started. A launch is written to `t3_launches`
   (`t3code.launch_sent`) just before it goes out, with the connection's `credential_version`, and marked with its
   thread, or as refused, after (`t3code.launch_answered`). A launch that failed in a way that may pass is sent once more
-  with the same id; a watch's arm is retried before it is given up. A launch with no answer whose sign-in changed since
+  with the same id. An identical unanswered request in that turn matches the canonical arguments’ digest on the
+  same connection and sign-in. Arming the watch also records the exact request’s answer if its first receipt failed. A launch with no answer whose sign-in changed since
   is refused once to the agent; each watcher pass (`sweepLaunches`) tells the person once of a launch still without an
   answer 15 minutes after its turn ended (`t3code.launch_told`), and drops records after a week.
 - **Finish lines and the brief** (`brief.ts`): the agent passes `finishLine` (`pr`, `landed`, `beta`) with the launch
@@ -98,7 +99,10 @@ the picker reads), marks saved models it can't run (`missingModels`) and lists t
 `software.save` keeps each model with T3 Code's names for it. `software.setOn` needs a working T3 Code connection and
 moves `burrows.projects` with it: on where projects may run, off always, so projects run only inside software
 development (`setProjects` refuses to turn them on alone). The assistant reads the page through its settings tools and
-may only suggest a change, which waits for the owner's yes (access `ask`).
+may only suggest a change, which waits for the owner's yes (access `ask`). For `software.save`, the assistant's
+input names the choices to change. The server merges those into the saved form, shows the old and new values,
+and binds the approval to a hash of the saved settings and their timestamp. The save checks that hash under the
+write lock. Whombat reads back the result before reporting that the settings were verified.
 
 The live card, prompt picker and repository defaults share the paged project list in `t3code/project-repo.ts`.
 When a provider omits models, `software/capabilities.ts` searches for missing saved choices by model id on the
@@ -263,10 +267,21 @@ asked before the picture is kept), draws the numbered changes of a before and af
 per number. They wait unsent until the step's next word: a wake offers them to the agent's turn, whose update carries
 them, and the pass posts what no update carried once that turn ended, or a while after the step landed
 (`postLeftPictures`).
+When a GitHub Actions job with no executed steps has a billing refusal in its annotations, the milestone records
+the job and revision. The card shows what the person needs to check. The watcher skips stall recovery and progress
+reminders and keeps reading the checks. At most every five minutes it looks for a newer successful Actions job
+on the default branch as a signal to retry the failed work once. Only a new result on the milestone’s own revision
+can clear the hold. A missing result keeps it waiting.
+
 The last stage's commit goes through the gate
 (`projects/gate.ts`): GitHub's compare of the whole branch with the default branch (`project.gate`); a change to a
 sensitive file lands too, with a quiet line to the person and its commit, because the lead's and reviewer's briefs
-named those files and the reviewer checked them line by line. Then a council the roadmap named for the milestone done, then the lead is
+named those files and the reviewer checked them line by line. The roadmap’s advisory councils must finish. A required council runs in a worktree
+at the exact commit ready to land. A condition accepted with `project_decide` (`blocking`, `councilId`, before
+`council_finish`) also requires clearance. Each seat must explicitly agree. A missing verdict or a changed commit
+calls a fresh council through a project wake, subject to the daily limit. Objections go to the builder and stay with the
+step through its ordinary checks and the fresh council. The gate and every landing send check the council rows
+again (`projects/councils.ts`). Once cleared, the lead is
 told to land exactly it, with a fixed request id on each message so a resend is never a second order. Its “landed”
 commit must hold the approved one, every commit in between must be a merge of what the default branch held before the
 landing or a commit of What's new, translations, the lockfile, fixed hashes or the app version bump, what it merged as the default branch must be the

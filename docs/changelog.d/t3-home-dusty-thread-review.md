@@ -1,0 +1,6 @@
+- Required project reviews now send objections back to the builder and check the fixes again before a step can land.
+- The project card explains retries and shows when GitHub billing needs your attention.
+- Changing one coding model keeps your other choices and shows what will change before you approve.
+- Whombat checks email recipients and tells you when your mail service accepts a message.
+- Background jobs keep their instructions out of Chat, and follow-ups use your conversation’s language even after you settle it.
+- Job reports sit with your assistant’s reply, and retrying an unanswered request for the same job avoids duplicate launch warnings.
