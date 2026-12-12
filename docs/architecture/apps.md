@@ -202,6 +202,13 @@ directly over the person's sealed app session (`/homebox/<key>` on the web, `hom
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
 Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,
 updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`).
+An owner or admin with an open Whombat of their own can ask a private Chat about energy or a device.
+The app reads a snapshot directly from Home. It previews the destination and exact message, including any
+optional cost or readings, before sharing. Only the app has the two sessions. A proposal returns as
+structured data. The app keeps the target and a single-use review in memory for up to ten minutes, validates
+both identities, re-reads controls and pause state, and asks for confirmation. Home checks and executes
+the command or saves its own reviewed automation draft switched off. Uncertain replies are never retried.
+A Home without an assistant uses its usual controls and automation editor.
 Home API 2.9 adds connectors. The negotiated minor controls device visibility, including individual reads and deletes.
 In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
 restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the

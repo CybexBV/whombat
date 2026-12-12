@@ -4,3 +4,4 @@
 - See your home’s nightly backup and any update that went back in Manage your boxes. A late backup opens Home Settings from All Whombats’ Inbox.
 - The web and Android identify your home’s notifications. The web’s box menu and app icon also count the ones still waiting.
 - Turning previews off hides the text of queued notifications too. Home owners can still get security notices after a Link subscription ends.
+- Ask your Whombat about Home energy use or a device. You choose what to share in private Chat and confirm any suggested change in Home. New automations start switched off.

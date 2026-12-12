@@ -427,6 +427,7 @@ decision gets a row in the section it belongs to.
 | HOM-238 | Owners may allow signed Home downloads without Link. Direct time sync needs Link. (`home.md`) |
 | HOM-239 | A Home owner can list backups and check a recovery code in the app’s encrypted session. (`home.md`) |
 | HOM-240 | Owners can save a Home recovery kit encrypted with their passkey and restore with the kit and passkey or the original code. (`home.md`) |
+| HOM-241 | A Home owner or admin can share a preview in private Chat. The app checks and confirms one suggested change with Home. New rules start off. (`home.md`) |
 
 ## Conversations and behaviour
 
