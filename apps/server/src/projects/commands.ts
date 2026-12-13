@@ -44,7 +44,6 @@ import {
   clearStage,
   councilWaitsForTomorrow,
   hardTriesOf,
-  LANDED,
   landingBeside,
   landingWaitsOnChecks,
   lastFinished,
