@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- A project planned before steps could run side by side gets one look: Dusty checks whether any of its steps
+  can run at the same time and, if so, asks for your Go ahead.
 - A project’s steps that don’t depend on each other now run at the same time, two at most, so projects finish sooner.
 - A project’s council looks again at the builder’s fixes right away, instead of waiting until the next day.
 - The council's elders all sit at the same size, close up like Claude's.

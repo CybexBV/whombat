@@ -53,6 +53,38 @@ export function milestoneOrder(
 }
 
 /**
+ * The milestones with the order named for some of their steps, the rest of the roadmap as it is: a step left out keeps
+ * its order (in a roadmap without one, every earlier step, or the step before it left out for an older pair), and a
+ * step that started needs nothing more. Returns the order as a roadmap would name it too, for `checkOrder`. Pure;
+ * throws `after` for a step that isn't on the roadmap.
+ */
+export function reordered(
+  project: Pick<ProjectRow, 'milestones'>,
+  order: readonly { step: number; after: readonly number[]; paths?: readonly string[] }[],
+  started: (m: ProjectMilestone) => boolean,
+): {
+  milestones: ProjectMilestone[];
+  input: Pick<ProjectMilestoneInput, 'after' | 'paths' | 'parallelWithPrevious'>[];
+} {
+  const ms = project.milestones;
+  if (order.some((s) => s.step > ms.length)) throw conflict('after');
+  const given = new Map(order.map((s) => [s.step, s]));
+  const number = (id: string) => ms.findIndex((x) => x.stepId === id) + 1;
+  const input = ms.map((m, i) => {
+    const s = given.get(i + 1);
+    return s
+      ? { after: [...s.after], paths: s.paths ? [...s.paths] : m.paths }
+      : { after: m.needs?.map(number), paths: m.paths, parallelWithPrevious: m.parallelWithPrevious };
+  });
+  const steps = ms.map((m) => ({ id: m.stepId }));
+  const milestones = ms.map((m, i) => ({
+    ...m,
+    ...milestoneOrder(input, i, steps, started(m) ? m : undefined),
+  }));
+  return { milestones, input };
+}
+
+/**
  * What a roadmap's order may say: a step needs only steps before it; two steps in one repository that may work at the
  * same time both name paths that don't overlap (else one would build over the other); and two steps already at work
  * stay able to work side by side. A landed step works beside nothing any more, and waiting for it is waiting for

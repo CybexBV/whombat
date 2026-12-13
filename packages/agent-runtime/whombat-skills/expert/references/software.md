@@ -54,6 +54,9 @@ and feedback from the person’s websites.
   it works in. Steps that don't need each other run at the same time, two at most, in different repositories or in
   folders that don't overlap; a step with a council can run beside another. Steps that change the same code wait for
   each other, and two steps in one repository land one after the other. Tell the person which steps run together.
+  A roadmap that names no order runs its steps one after another; Whombat asks you once whether some needn't wait,
+  and `project_order` sets which steps each needs and their folders without redrafting the rest (their Go ahead
+  approves it).
   Projects sharing a repository take turns.
   A decision you log with `project_decide` also reaches a builder already at work. Builders and reviewers check
   concrete examples and keep earlier findings when someone else takes over. Repeat reviews start with what

@@ -789,7 +789,7 @@ export const writeBrief = defineCommand({
 });
 
 /** Milestone states a redraft can't drop: their work started, landed or is part of the record. */
-const KEPT_STATES = new Set<ProjectMilestone['state']>([
+export const KEPT_STATES = new Set<ProjectMilestone['state']>([
   'running',
   'gate',
   'landing',
@@ -804,7 +804,7 @@ const KEPT_STATES = new Set<ProjectMilestone['state']>([
  * project's milestone at work goes on meanwhile under the approval it started with; the ask waits on the first step
  * that hasn't started, and nothing new starts before the Go ahead.
  */
-async function settleRoadmap(
+export async function settleRoadmap(
   tx: Tx,
   ctx: ApplyContext,
   project: ProjectRow,

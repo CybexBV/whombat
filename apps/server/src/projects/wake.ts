@@ -109,6 +109,32 @@ export function lastWordOf(
   return last;
 }
 
+/** Whether a roadmap names no order and has at least two steps still to start, which perhaps needn't wait. Pure. */
+export const unordered = (project: Pick<ProjectRow, 'milestones'>): boolean =>
+  project.milestones.every((m) => !m.needs) &&
+  project.milestones.filter((m) => m.state === 'queued').length >= 2;
+
+/** The longest word on a roadmap's order a wake turn reads: what each step still to come uses, one line each. */
+const ORDER_SHOWN = 1900;
+
+/** The word for a roadmap that names no order: what each step not finished uses, for its agent to judge. Pure. */
+function orderLine(project: Pick<ProjectRow, 'milestones'> & { repo?: ProjectRow['repo'] }): string {
+  const steps = project.milestones.flatMap((m, i) => {
+    if (m.state !== 'queued' && !AT_WORK.includes(m.state)) return [];
+    // Its repository when it isn't the project's own, as the summary shows it.
+    const repo = m.repo && m.repo !== project.repo ? m.repo : null;
+    const at = AT_WORK.includes(m.state) ? ', at work' : '';
+    return [
+      `- Step ${i + 1}${at}${repo ? ` (${repo})` : ''} uses: ${cut(m.uses ?? 'nothing from earlier steps', 140)}`,
+    ];
+  });
+  return [
+    'This roadmap names no order, so its steps run one after another. Look whether some of the steps still to come don’t really need the ones before them (their titles are in the summary; what each uses of earlier steps:',
+    ...steps,
+    'If some don’t, set the order with project_order: each step’s after, and for two steps in one repository the folders each works in, which mustn’t overlap. Then tell the person in one or two sentences which steps can run at the same time and that it takes their Go ahead on the plan card; the step at work goes on meanwhile. If each step needs the one before, tell them in one sentence that the steps keep running one after another.',
+  ].join('\n');
+}
+
 /** The events of a project that haven't woken its agent yet; `said` is when something was last posted in its thread. Pure. */
 export function wakeEvents(
   project: Pick<ProjectRow, 'state' | 'milestones' | 'ask'> & Partial<Pick<ProjectRow, 'day' | 'repo'>>,
@@ -188,6 +214,10 @@ export function wakeEvents(
     )
       add(m, `woke:progress:${word}`);
   }
+  // A roadmap that names no order runs its steps one after another: its agent looks once whether some could run
+  // side by side.
+  const first = project.milestones[0];
+  if (first && !held && unordered(project)) add(first, 'woke:order');
   // The check-in is for the whole thread. A pair needs only one, and any real event takes priority.
   const real = events.filter((event) => !event.key.startsWith('woke:progress:'));
   return real.length ? real : events.slice(0, 1);
@@ -342,6 +372,7 @@ export function wakeLine(
       ? `Step ${n} landed over an hour ago but this box still has no Beta build with it. Check the release and update status now. Use the repository’s normal Beta recovery only within the approved scope. Never publish to production. Report any remaining blocker plainly.`
       : `Step ${n} has reached this box.`;
   if (key === 'woke:finished') return cut(finishedLine(project), EVENT_SHOWN);
+  if (key === 'woke:order') return cut(orderLine(project), ORDER_SHOWN);
   if (key === 'woke:landed') return m ? cut(landedLine(project, m, n), EVENT_SHOWN) : `Step ${n} landed.`;
   if (key.startsWith('woke:council:')) {
     const entry = m?.councils[Number(key.split(':')[2])];
