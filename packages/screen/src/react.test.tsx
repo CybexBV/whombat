@@ -953,7 +953,7 @@ describe('the Software page', () => {
     const order = ['weaver', 'tinker', 'scholar'].map((e) => html.indexOf(`/art/${e}-resting.webp`));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(4);
+    expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(3);
   });
 
   it('lights what is at work and dims what is quiet', () => {
@@ -1045,9 +1045,9 @@ describe('the Software page', () => {
     expect(html).toContain('data-way-stream="fix"');
     expect(html).toContain('data-way-stream="release"');
     expect(html).toContain('data-way-stream="app"');
-    expect(html).toContain('data-junction="check-join"');
-    expect(html).toContain('data-junction="join-release"');
-    // Quiet fixture has a 3-part check that renders part ticks on its active segment.
+    for (const stop of ['check', 'join', 'release', 'out'])
+      expect(html).toContain(`data-stop-head="${stop}"`);
+    // Quiet fixture has a 3-part check that renders part ticks on its pill's line.
     const quiet = page(FIXTURE_FLOWS_VIEW_QUIET);
     expect(quiet).toContain('data-ticks="3"');
     // Still fixture draws no delivery streams at all.

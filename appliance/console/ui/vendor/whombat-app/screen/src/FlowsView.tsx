@@ -16,7 +16,7 @@ import { Council } from './FlowsCouncil';
 import { Machines } from './FlowsMachines';
 import { MakerMark, Note } from './FlowsParts';
 import { Ship, ShipLabel, shipFailed } from './FlowsShip';
-import { HowItWorks, threadChanges, Way, WayLabel } from './FlowsWay';
+import { HowItWorks, stopsLit, threadChanges, Way, WayLabel } from './FlowsWay';
 import f from './flows.module.css';
 import {
   activeCouncilsOf,
@@ -32,16 +32,19 @@ import {
   flowsOf,
   LABEL_Y,
   LEFT,
+  MAIN_H,
   MAKER_COLOUR,
   MAKER_H,
-  MAKER_MARK,
   MAKER_NAME,
   MAKER_W,
   MAKERS,
   makerY,
-  middleLayout,
   NOW_H,
   NOW_Y,
+  PILL_W,
+  PILL_X,
+  pageLayout,
+  RAIL_X,
   r1,
   restingBench,
   SHIP_W,
@@ -50,11 +53,8 @@ import {
   seatOrder,
   spotlightNodes,
   streamsOf,
-  UPPER_H,
   UPPER_Y,
-  WAY_CHANGES_H,
   type WayStream,
-  WORK_RIGHT,
   wayStreamsOf,
   weekOf,
 } from './flowsLayout';
@@ -194,7 +194,7 @@ export const FlowsView = memo(function FlowsView({
   const showDonePanel = !v.locked && (v.doneList?.length ?? 0) > 0 && v.threads.length <= 2;
   const showWhombat = !!v.whombat?.active || flows.some((x) => x.to === 'whombat' || x.to === 'elsewhere');
   const mid = useMemo(
-    () => middleLayout(v.threads, showDonePanel, way?.changes, showWhombat),
+    () => pageLayout(v.threads, showDonePanel, way?.changes, showWhombat),
     [v.threads, showDonePanel, way?.changes, showWhombat],
   );
   const threadRowMap = useMemo(() => new Map(mid.threads.map((r) => [r.id, r])), [mid.threads]);
@@ -235,22 +235,22 @@ export const FlowsView = memo(function FlowsView({
   const noThreads = v.threads.length === 0;
   const hasMakers = v.makers.length > 0;
   const failedBuild = way ? wayAlert(way) : shipFailed(v.ship);
-  const shownChanges = mid.changes;
+  const journey = way ? mid.journey : undefined;
+  const pills = journey?.pills ?? [];
   // A finished job can still be in the feed after it leaves the visible rows.
   useEffect(() => {
     if (!spotlight) return;
     if (
       (spotlight.type === 'thread' && !threadRowMap.has(spotlight.id)) ||
-      (spotlight.type === 'change' && !shownChanges.some(({ change }) => change.id === spotlight.id)) ||
+      (spotlight.type === 'change' && !pills.some(({ change }) => change.id === spotlight.id)) ||
       (spotlight.type === 'whombat' && !showWhombat) ||
       (spotlight.type === 'maker' && !hasMakers) ||
       ((spotlight.type === 'release' || spotlight.type === 'app') && !way)
     )
       setSpotlight(null);
-  }, [spotlight, threadRowMap, shownChanges, showWhombat, hasMakers, way]);
-  const quietWidth = way && !shownChanges.length ? WORK_RIGHT - CODE_X : CODE_W;
+  }, [spotlight, threadRowMap, pills, showWhombat, hasMakers, way]);
   const wayVisuals = useMemo<WayVisuals | null>(() => {
-    if (!way) return null;
+    if (!way || !journey) return null;
     const cand = way.release.candidate;
     const rel = releaseLook(way, fw, { now, timeZone: env.timeZone, locale: env.locale });
     const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : undefined);
@@ -260,22 +260,31 @@ export const FlowsView = memo(function FlowsView({
       .filter((c) => c.stop === 'release' && c.ships !== false)
       .slice(0, 4)
       .map((c) => changeBeadTone(c, v.threads));
+    const lit = stopsLit(way);
+    const stops = journey.stops;
     return {
-      rails: shownChanges.map(({ change: c, y, h }) => ({
+      pills: journey.pills.map(({ change: c, y, h }) => ({
         id: c.id,
-        row: { y, h },
+        box: { x: PILL_X, y, w: PILL_W, h },
+        bar: { x: PILL_X + 12, y: y + h - 4, w: PILL_W - 24, h: 2 },
         stop: c.stop,
         state: c.state,
         done: c.done,
         of: c.of,
-        pct: c.stop === 'release' && c.state === 'running' && relRunning ? cand?.progress : undefined,
         who: changeBeadTone(c, v.threads),
       })),
+      track: {
+        x: RAIL_X,
+        stops: [stops.check, stops.join, stops.release, stops.out],
+        lit: [lit.join, lit.release, lit.out],
+      },
       release: {
         tone: relTone,
         pct: relPct,
         running: relRunning,
         cargo,
+        bar: journey.releaseBar,
+        box: journey.release,
       },
       apps: (['android', 'ios'] as const).map((platform) => {
         const app = way.apps.find((a) => a.platform === platform);
@@ -287,18 +296,23 @@ export const FlowsView = memo(function FlowsView({
           : app.job.state === 'passed'
             ? 100
             : Math.max(0, Math.min(100, app.job.progress ?? (running ? 38 : 0)));
-        return { platform, tone, pct, running };
+        const { box, bar } = journey.apps[platform];
+        return { platform, tone, pct, running, box, bar };
       }),
+      beta: {
+        dot: journey.betaDot,
+        box: { x: journey.out.x, y: journey.out.y, w: journey.out.w / 2, h: 20 },
+      },
     };
-  }, [way, shownChanges, fw, now, env.timeZone, env.locale, v.threads]);
+  }, [way, journey, fw, now, env.timeZone, env.locale, v.threads]);
   const wayStreams = useMemo(
     () =>
       wayStreamsOf({
         threadRows: threadRowMap,
         way,
-        shownChanges,
+        journey,
       }),
-    [threadRowMap, way, shownChanges],
+    [threadRowMap, way, journey],
   );
   const { shownCouncilLeadId, councilLinks } = useMemo(() => {
     const links = new Map<string, ThreadCouncilLink>();
@@ -392,7 +406,7 @@ export const FlowsView = memo(function FlowsView({
       edges.push([`row:${shownCouncilLeadId}`, 'council']);
     }
     for (const s of wayStreams) {
-      if (s.kind === 'release') continue;
+      if (s.kind === 'release' || s.kind === 'app') continue;
       const from = s.nodes[0];
       const to = s.nodes[1];
       if (from && to) edges.push([from, to]);
@@ -402,6 +416,8 @@ export const FlowsView = memo(function FlowsView({
         if (c.thread && threadRowMap.has(c.thread)) edges.push([`row:${c.thread}`, `change:${c.id}`]);
         if (c.stop === 'release' && c.ships !== false) edges.push([`change:${c.id}`, 'release']);
       }
+      // The release goes out to the phones too.
+      edges.push(['release', 'app:android'], ['release', 'app:ios']);
     }
     return spotlightNodes(start, edges);
   }, [spotlight, streams, wayStreams, way, threadRowMap, shownCouncilLeadId]);
@@ -477,7 +493,7 @@ export const FlowsView = memo(function FlowsView({
           <Note
             text={missing.has('models') ? fw.missing.models : fw.down.models}
             down={!missing.has('models')}
-            style={{ left: LEFT, top: UPPER_Y, width: MAKER_W, height: WAY_CHANGES_H }}
+            style={{ left: LEFT, top: UPPER_Y, width: MAKER_W, height: MAIN_H }}
           />
         )}
 
@@ -485,14 +501,13 @@ export const FlowsView = memo(function FlowsView({
         <div className={f.label} style={{ left: CODE_X, top: LABEL_Y, width: CODE_W }}>
           <Mark mark="t3code" name="T3 Code" size={14} />
           T3 Code
-          <em className={cx(!noThreads && down.has('code') && f.downText)}>
-            {noThreads
-              ? null
-              : down.has('code')
+          {!noThreads && (
+            <em className={cx(f.labelRight, down.has('code') && f.downText)}>
+              {down.has('code')
                 ? fw.down.code
                 : codeLine(v, Math.max(0, v.threads.length - mid.threads.length), fw)}
-          </em>
-          {!noThreads && <span className={f.current}>{fw.current}</span>}
+            </em>
+          )}
         </div>
 
         {mid.threads.map((placed) => {
@@ -504,7 +519,6 @@ export const FlowsView = memo(function FlowsView({
               t={thread}
               top={placed.y}
               height={placed.h}
-              wide={placed.wide}
               compact={mid.compact}
               inflow={inflowOf(`row:${thread.id}`)}
               outTone={threadOut.get(thread.id)}
@@ -531,7 +545,7 @@ export const FlowsView = memo(function FlowsView({
             }
             down={!missing.has('code') && down.has('code')}
             quiet={!missing.has('code') && !down.has('code')}
-            style={{ left: CODE_X, top: mid.note.y, width: quietWidth, height: mid.note.h }}
+            style={{ left: CODE_X, top: mid.note.y, width: CODE_W, height: mid.note.h }}
           />
         )}
 
@@ -541,7 +555,6 @@ export const FlowsView = memo(function FlowsView({
             whombatIn={whombatIn}
             elsewhereIn={elsewhereIn}
             box={mid.whombat}
-            wide={!!way}
             dim={activeNodes ? !activeNodes.has('whombat') : false}
             onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'whombat' })}
             words={fw}
@@ -570,7 +583,7 @@ export const FlowsView = memo(function FlowsView({
             items={v.doneList}
             totalDone={v.done ?? v.doneList.length}
             box={mid.done}
-            width={quietWidth}
+            width={CODE_W}
             dim={activeNodes !== null}
             words={fw}
             timeZone={env.timeZone}
@@ -582,6 +595,7 @@ export const FlowsView = memo(function FlowsView({
         {way ? (
           <WayLabel
             ship={way}
+            journey={journey}
             words={fw}
             down={down.has('builds')}
             onHow={env.editing ? undefined : () => setHow(true)}
@@ -589,10 +603,10 @@ export const FlowsView = memo(function FlowsView({
         ) : (
           <ShipLabel v={v} words={fw} down={down.has('builds')} />
         )}
-        {way ? (
+        {way && journey ? (
           <Way
             ship={way}
-            shown={shownChanges}
+            journey={journey}
             threads={v.threads}
             wayStreams={wayStreams}
             countPop={countPop}
@@ -608,7 +622,7 @@ export const FlowsView = memo(function FlowsView({
         ) : missing.has('builds') && !v.ship ? (
           <Note
             text={fw.missing.builds}
-            style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: UPPER_H }}
+            style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: MAIN_H }}
           />
         ) : (
           <Ship
@@ -966,7 +980,6 @@ function ThreadRow({
   t,
   top,
   height,
-  wide,
   compact,
   inflow,
   outTone,
@@ -983,7 +996,6 @@ function ThreadRow({
   t: DeskFlowThread;
   top: number;
   height: number;
-  wide: boolean;
   compact: boolean;
   inflow: readonly Flow[];
   outTone?: 'ok' | 'fix' | 'wait' | undefined;
@@ -1005,7 +1017,6 @@ function ThreadRow({
   const doing = t.state === 'working' && !councilLink ? t.doing : undefined;
   const helpers = Math.min(6, t.helpers ?? 0);
   const fed = inflow.find((x) => x.who === t.who)?.who ?? inflow[0]?.who;
-  const others = inflow.filter((x) => x.who !== t.who).map((x) => x.who);
   const shownCouncil = councilLink?.shown ? councilLink : undefined;
   const pillText = shownCouncil
     ? shownCouncil.count > 1
@@ -1024,14 +1035,21 @@ function ThreadRow({
   const doingFor =
     doing && parse(t.doingSince) <= now - 60_000 ? elapsed(t.doingSince, now, words, locale) : undefined;
   const step = [t.step ?? change?.where, doingFor].filter(Boolean).join(' · ');
-  const description = [pillText, step, change?.chip].filter(Boolean).join(' · ');
+  const description = [
+    pillText,
+    step,
+    change?.chip,
+    t.project,
+    helpers > 0 ? fillWords(fw.helpers, { n: t.helpers ?? 0 }) : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div
       className={cx(f.card, f.row, compact && f.rowCompact, onSelect && f.interactive)}
       data-state={t.state}
       data-thread={t.id}
-      data-wide={wide || undefined}
       data-fed={fed}
       data-out={outTone}
       data-council-lead={shownCouncil?.tone}
@@ -1040,7 +1058,7 @@ function ThreadRow({
         {
           left: CODE_X,
           top,
-          width: wide ? WORK_RIGHT - CODE_X : CODE_W,
+          width: CODE_W,
           height,
           ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
         } as CSSProperties
@@ -1059,29 +1077,6 @@ function ThreadRow({
       <div className={f.rowTop}>
         <span className={cx(f.title, locked && f.hidden)}>{t.title}</span>
         {since && <span className={f.since}>{since}</span>}
-      </div>
-      <div className={f.rowBottom}>
-        {t.assistant && (
-          <span className={f.by} title={assistant}>
-            <Face size={13} />
-          </span>
-        )}
-        {t.project && <span className={f.projTag}>{t.project}</span>}
-        {t.model && <span className={f.meta}>{t.model}</span>}
-        {helpers > 0 && (
-          <span className={f.helpers} role="img" aria-label={fillWords(fw.helpers, { n: t.helpers ?? 0 })}>
-            {Array.from({ length: helpers }, (_, i) => `h${i}`).map((k) => (
-              <i key={k} className={f.helperPip} />
-            ))}
-          </span>
-        )}
-        {others.length > 0 && (
-          <span className={f.helperMakers}>
-            {others.map((who) => (
-              <Mark key={who} mark={MAKER_MARK[who]} name={MAKER_NAME[who]} size={11} />
-            ))}
-          </span>
-        )}
       </div>
       <div className={f.activity}>
         <span
@@ -1106,6 +1101,16 @@ function ThreadRow({
         {step && (
           <span className={f.step} title={step}>
             {step}
+          </span>
+        )}
+        {(t.assistant || t.model) && (
+          <span className={f.rowEnd}>
+            {t.assistant && (
+              <span className={f.by} title={assistant}>
+                <Face size={13} />
+              </span>
+            )}
+            {t.model && <span className={f.meta}>{t.model}</span>}
           </span>
         )}
       </div>
@@ -1145,7 +1150,6 @@ function WhombatCard({
   whombatIn,
   elsewhereIn,
   box,
-  wide,
   dim,
   onSelect,
   words,
@@ -1155,7 +1159,6 @@ function WhombatCard({
   whombatIn: readonly Flow[];
   elsewhereIn: readonly Flow[];
   box: { y: number; h: number };
-  wide: boolean;
   dim: boolean;
   onSelect?: (() => void) | undefined;
   words: FlowWords;
@@ -1175,7 +1178,7 @@ function WhombatCard({
 
   return (
     <div
-      className={cx(f.card, f.whombat, wide && f.whombatWide, onSelect && f.interactive)}
+      className={cx(f.card, f.whombat, onSelect && f.interactive)}
       data-whombat=""
       data-fed={primary}
       data-active={active || undefined}
@@ -1184,7 +1187,7 @@ function WhombatCard({
         {
           left: CODE_X,
           top: box.y,
-          width: wide ? WORK_RIGHT - CODE_X : CODE_W,
+          width: CODE_W,
           height: box.h,
           ...(primary ? { '--flow': MAKER_COLOUR[primary] } : {}),
         } as CSSProperties
@@ -1273,7 +1276,7 @@ function codeLine(v: DeskFlowsView, hidden: number, fw: FlowWords): string {
   if (v.done) parts.push(fillWords(fw.doneToday, { n: v.done }));
   const more = hidden + (v.more ?? 0);
   if (more) parts.push(fillWords(fw.more, { n: more }));
-  return parts.length ? ` · ${parts.join(' · ')}` : '';
+  return parts.join(' · ');
 }
 
 function startedLine(threads: readonly DeskFlowThread[], fw: FlowWords, assistant: string): string {

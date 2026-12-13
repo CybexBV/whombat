@@ -132,11 +132,6 @@
   text-overflow: ellipsis;
 }
 
-.current {
-  flex: none;
-  margin-left: auto;
-  width: 181px;
-}
 .labelRight {
   margin-left: auto;
   color: var(--mut);
@@ -213,7 +208,7 @@
 .measure,
 .week,
 .rowTop,
-.rowBottom,
+.activity,
 .statePill {
   display: flex;
   align-items: center;
@@ -291,7 +286,6 @@
 .subline span,
 .title,
 .step,
-.projTag,
 .meta,
 .statePill {
   white-space: nowrap;
@@ -405,19 +399,14 @@
   color: var(--bad);
 }
 
-/* An active thread and the work it is doing share a row with its delivery track. */
+/* A thread in two lines: what it is and for how long, then what it does now and on which model. */
 .row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 165px;
-  grid-template-rows: auto auto;
-  align-content: center;
-  column-gap: 14px;
-  row-gap: 4px;
-  padding: 0 15px 1px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 14px 2px 16px;
   overflow: hidden;
-}
-.row[data-wide] {
-  grid-template-columns: 282px minmax(0, 1fr);
 }
 .row[data-fed] {
   background: linear-gradient(105deg, color-mix(in srgb, var(--flow) 6%, var(--sf)), var(--sf) 80%);
@@ -466,72 +455,57 @@
   background: var(--warn);
 }
 .rowTop {
-  gap: 7px;
+  align-items: baseline;
+  gap: 10px;
 }
 .title {
-  font-size: 18px;
-  line-height: 1.15;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  flex: 1;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .hidden {
   color: var(--mut);
   font-weight: 500;
 }
-.rowBottom {
-  gap: 7px;
-  line-height: 1.1;
-  font-size: 13px;
-  color: var(--mut);
-}
 .since {
   margin-left: auto;
-  font: 400 11px var(--font-mono);
+  font: 400 12px var(--font-mono);
   color: var(--mut);
   flex: none;
 }
-.by,
-.helpers,
-.helperMakers {
+.by {
   display: flex;
   align-items: center;
-  gap: 3px;
   flex: none;
 }
-.helperPip {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--flow, var(--mut));
-}
-.projTag {
-  max-width: 45%;
-  padding-right: 7px;
-  border-right: 1px solid var(--line2);
-  color: var(--ink2);
-}
 .activity {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  min-width: 0;
-  align-self: center;
-  display: grid;
-  gap: 4px;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.rowEnd {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  max-width: 46%;
+  margin-left: auto;
+  padding-left: 4px;
+  font-size: 12px;
 }
 .statePill {
-  gap: 7px;
-  font-size: 16px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  line-height: 1.15;
-  color: var(--ink2);
-}
-.rowCompact .statePill {
-  font-size: 14px;
+  flex: none;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--state-text, var(--ink2));
 }
 .statePill svg {
-  width: 1.1em;
-  height: 1.1em;
+  width: 14px;
+  height: 14px;
   flex: none;
   color: var(--state, var(--mut));
   stroke: currentColor;
@@ -550,47 +524,45 @@
 }
 .statePill[data-doing="testing"] {
   --state: var(--ok);
+  --state-text: var(--ok-text);
 }
 .statePill[data-doing="fixing"],
 .row[data-state="waiting"] .statePill,
 .row[data-state="council"] .statePill:not([data-council-other]) {
   --state: var(--warn);
-  color: var(--warn-text);
+  --state-text: var(--warn-text);
 }
 
 .row[data-council-lead="ok"] .statePill {
   --state: var(--ok);
-  color: var(--ok-text);
+  --state-text: var(--ok-text);
 }
 .statePill[data-doing="building"] {
   --state: var(--chart1);
+  --state-text: var(--chart1);
 }
 .statePill[data-doing="shipping"] {
   --state: var(--brand);
+  --state-text: var(--brand);
 }
 .statePill[data-doing="helpers"],
 .statePill[data-doing="editing"] {
   --state: var(--chart4);
+  --state-text: var(--chart4);
 }
 .step {
   display: block;
+  flex: 0 1 auto;
   min-width: 0;
-  color: var(--mut);
-  font-size: 13px;
-  line-height: 1.15;
 }
 .rowCompact {
-  row-gap: 2px;
+  gap: 1px;
   border-radius: var(--radius-button-large);
 }
 .rowCompact .title {
   font-size: 15px;
 }
 .rowCompact .activity {
-  gap: 2px;
-}
-.rowCompact .rowBottom,
-.rowCompact .step {
   font-size: 12px;
 }
 
@@ -723,8 +695,7 @@
   flex: 1;
 }
 .whombatTop {
-  flex: none;
-  max-width: 70%;
+  display: contents;
   white-space: nowrap;
 }
 .whombatAgent {
@@ -744,24 +715,26 @@
   font-size: 12px;
   color: var(--mut);
 }
+.elsewherePill,
+.whombatRate {
+  flex: none;
+  order: 2;
+  white-space: nowrap;
+}
 .whombatRate b {
   color: var(--ink2);
 }
 .whombatSub {
+  flex: 1;
+  order: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.whombat:not(.whombatWide) .whombatAgent,
-.whombat:not(.whombatWide) .whombatRole {
+.whombatAgent,
+.whombatRole {
   display: none;
-}
-.whombatWide .whombatSub {
-  margin-left: auto;
-}
-.whombatWide .whombatTop {
-  gap: 15px;
 }
 
 /* Recently finished work when the page is quiet. */
