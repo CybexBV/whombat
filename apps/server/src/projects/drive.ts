@@ -692,6 +692,8 @@ async function recoverStalls(services: Services, project: ProjectRow): Promise<v
       typeof m.handoffs.waitingForProject === 'string' ||
       billingHeld(m) ||
       isLaunchCapped(m, now) ||
+      // Waiting at the gate while the step beside it lands is no stall: its checks are read again after.
+      landingBeside(project, m) ||
       project.ask?.stepId === m.stepId
     )
       continue;

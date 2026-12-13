@@ -343,7 +343,14 @@ describe('milestones', () => {
     const started = { ...m('s3', 'running'), needs: ['s1'] };
     expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, started).needs).toEqual(['s1']);
     const old = m('s3', 'running');
-    expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, old).needs).toEqual(['s2']);
+    expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, old).needs).toEqual([]);
+    // A roadmap that names no order: each step waits for the ones before it, as always.
+    expect(() =>
+      checkOrder(
+        { repo: 'o/r', milestones: [m('1', 'queued'), m('2', 'queued', '1'), m('3', 'queued', '2')] },
+        [{}, {}, {}],
+      ),
+    ).not.toThrow();
   });
 
   it('keep two steps at work able to work side by side, and wait for nothing through a landed step', () => {

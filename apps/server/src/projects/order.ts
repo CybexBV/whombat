@@ -18,8 +18,8 @@ const earlierSteps = (i: number, pair: boolean): number[] =>
 /**
  * Step `i`'s order on the record. A roadmap that names no `after` and no `paths` anywhere keeps the order it always
  * had (each step waits for every earlier one), so redrafting one from before doesn't change what was approved. A step
- * that started keeps what it needs: it can't wait for anything any more, and changing it could hold back its own next
- * builder. It may be given paths, so a new step can work beside it. Pure.
+ * that started keeps what it needs (one from before needs nothing more): it can't wait for anything any more, and
+ * changing it could hold back its own next builder. It may be given paths, so a new step can work beside it. Pure.
  */
 export function milestoneOrder(
   input: readonly Pick<ProjectMilestoneInput, 'after' | 'paths' | 'parallelWithPrevious'>[],
@@ -44,7 +44,8 @@ export function milestoneOrder(
     return {
       parallelWithPrevious: !!started.parallelWithPrevious,
       dependsOn: started.dependsOn,
-      needs: started.needs ?? needs,
+      // A step from before that started waits for nothing any more.
+      needs: started.needs ?? [],
       paths,
     };
   return { ...own, needs, paths };
