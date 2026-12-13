@@ -1,7 +1,8 @@
 /**
  * A project's councils (docs/decisions/projects.md): the roadmap names the big technical decisions each milestone puts
  * to a council, and approving it was the person's ask for them. In the project's own wake a council starts only as one
- * of those, for the milestone at work, not started before and within the day's two; it is then linked to its milestone,
+ * of those, for the milestone at work, not started before and within the day's two (a re-check after fixes is free);
+ * it is then linked to its milestone,
  * and no council time-out ends it while the project runs. Outside projects a council is the person's word, as always.
  */
 import { projectsOn } from '@whombat/core';
@@ -14,8 +15,8 @@ import { burrows, type ProjectMilestone, projects } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import {
   AT_WORK,
-  DAY_CAPS,
-  dayOf,
+  councilSittingCounts,
+  councilWaitsForTomorrow,
   landingCommit,
   milestoneOf,
   milestoneT3ProjectId,
@@ -83,7 +84,7 @@ export async function projectCouncilFor(
         ? `Here a council starts only as one the roadmap names for the step at work, by its title: ${named.map((c) => `“${c.title}”`).join(', ')}.`
         : 'The step at work names no council still to sit: none starts here.',
     };
-  if (dayOf(project, input.at).councils >= DAY_CAPS.councils)
+  if (councilWaitsForTomorrow(project, entry, input.at))
     return { ok: false, message: 'This project sat its two councils today: this one waits for tomorrow.' };
   const linked = { ok: true as const, projectId: project.id, stepId: m.stepId, question: entry.question };
   if (!needsClearance(entry) && !(entry.required === undefined && input.review)) return linked;
@@ -120,9 +121,10 @@ export async function linkCouncil(
     m?.councils.findIndex(
       (c) => free.includes(c) && same(c.title, input.title) && same(c.question, input.question),
     ) ?? -1;
-  const day = spendDay(project, ctx.at, 'councils');
-  if (!m || at < 0 || !day) return false;
-  const entry = m.councils[at];
+  const entry = m?.councils[at];
+  // A re-check of the same council after fixes is outside the day's councils.
+  const day = entry && !councilSittingCounts(entry) ? undefined : spendDay(project, ctx.at, 'councils');
+  if (!m || at < 0 || day === null) return false;
   if (
     !entry ||
     !AT_WORK.includes(m.state) ||
@@ -138,7 +140,7 @@ export async function linkCouncil(
     ctx,
     project,
     { ...m, councils, handoffs: { ...m.handoffs, councilCappedDay: null } },
-    { day },
+    day ? { day } : {},
   );
   return true;
 }
@@ -223,10 +225,9 @@ export const resolveCouncil = defineCommand({
       m.handoffs.ready = null;
       await failStage(tx, ctx, project, m, 'council', councilFindings(m));
     } else {
-      if (dayOf(project, ctx.at).councils >= DAY_CAPS.councils)
-        m.handoffs.councilCappedDay = ctx.at.slice(0, 10);
       c.councilId = null;
       c.round = (c.round ?? 0) + 1;
+      if (councilWaitsForTomorrow(project, c, ctx.at)) m.handoffs.councilCappedDay = ctx.at.slice(0, 10);
       await saveOne(tx, ctx, project, m);
     }
     return { changed: true };

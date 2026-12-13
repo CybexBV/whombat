@@ -277,6 +277,28 @@ export const milestoneT3ProjectId = (
 export const DAY_CAPS = { launches: 100, councils: 2, wakes: 120 } as const;
 export type DayCounter = keyof typeof DAY_CAPS;
 
+/**
+ * A required council sits again after the builder fixed its findings. Those re-checks of the same council don't wait
+ * for tomorrow: the first three are outside the day's councils, so a nearly finished step isn't held half a day.
+ * Later ones count again, which keeps a council that can't agree from sitting without end.
+ */
+export const FREE_COUNCIL_RECHECKS = 3;
+
+/** Whether this sitting of a roadmap council counts in the day's councils. Pure. */
+export const councilSittingCounts = (entry: Pick<ProjectMilestone['councils'][number], 'round'>): boolean => {
+  const round = entry.round ?? 0;
+  return round === 0 || round > FREE_COUNCIL_RECHECKS;
+};
+
+/** Whether this council's next sitting has to wait for tomorrow. Pure. */
+export function councilWaitsForTomorrow(
+  project: { day?: ProjectRow['day'] },
+  entry: Pick<ProjectMilestone['councils'][number], 'round'>,
+  at: string,
+): boolean {
+  return councilSittingCounts(entry) && dayOf({ day: project.day ?? null }, at).councils >= DAY_CAPS.councils;
+}
+
 /** Daily wakes reserved for real milestone events so periodic check-ins never starve them. */
 export const RESERVED_EVENT_WAKES = 24;
 

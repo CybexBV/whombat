@@ -343,7 +343,7 @@ the person posted there; with its phase and recent T3 Code activity); review and
 The event's key on the milestone holds the turn it started, so the same event wakes once, and the turn reads the event
 in `DispatchContext.project.event` (with the step's pictures) so the assistant posts a brief plain-English update. A
 finished project wakes it once more for its closing message (`woke:finished`). In that turn `council_start` takes only a council the
-roadmap named for the milestone at work (`projects/councils.ts`), two a day, with the roadmap's question and never one
+roadmap named for the milestone at work (`projects/councils.ts`), two first sittings a day (the next three sittings of the same council, which check the fixes, don't count: `councilWaitsForTomorrow`), with the roadmap's question and never one
 that builds; it is linked to the milestone, and the
 council sweep's quiet end and lead deadline leave it alone while the project is open. A person's message in a running project's thread that
 Whombat didn't wait for counts as a nudge (`projects/nudges.ts`).
