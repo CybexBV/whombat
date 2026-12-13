@@ -6,13 +6,9 @@
 
 .chamber {
   display: grid;
-  grid-template-columns: 192px 1fr;
+  grid-template-columns: 40% 1fr;
   overflow: hidden;
   background: var(--room-wall);
-}
-
-.compact {
-  grid-template-columns: 184px 1fr;
 }
 
 .interactive {
@@ -145,12 +141,8 @@
   flex-direction: column;
   justify-content: space-between;
   min-width: 0;
-  padding: 11px 10px 11px 14px;
+  padding: 15px 10px 16px 18px;
   color: var(--on-solid);
-}
-
-.compact .info {
-  padding: 8px 9px 8px 13px;
 }
 
 .head {
@@ -159,7 +151,7 @@
   justify-content: space-between;
   gap: 5px;
   color: color-mix(in srgb, var(--on-solid) 66%, transparent);
-  font: 500 10px var(--font-mono);
+  font: 500 12px var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -273,16 +265,12 @@
   margin-top: 3px;
   overflow: hidden;
   color: var(--on-solid);
-  font-size: 13.5px;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1.22;
   letter-spacing: -0.015em;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-}
-
-.compact .topic {
-  font-size: 12.5px;
 }
 
 .topicQuiet {
@@ -305,15 +293,11 @@
   margin-top: 2px;
   overflow: hidden;
   color: color-mix(in srgb, var(--on-solid) 88%, transparent);
-  font-size: 13.5px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1.22;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-}
-
-.compact .lastTopic {
-  font-size: 12.5px;
 }
 
 .lastSummary {
@@ -472,7 +456,7 @@
 
 .elders {
   display: grid;
-  grid-template-columns: repeat(var(--seats, 3), 1fr);
+  grid-template-columns: repeat(var(--seats, 3), minmax(0, 1fr));
   column-gap: 6px;
   align-items: end;
   padding: 0 6px;
@@ -480,8 +464,8 @@
 
 .elder {
   position: relative;
-  width: var(--elder, 84px);
-  height: var(--elder, 84px);
+  width: min(105%, var(--elder));
+  aspect-ratio: 1;
   margin: 0 auto -3px;
 }
 
@@ -628,7 +612,7 @@
   position: relative;
   z-index: 4;
   display: grid;
-  grid-template-columns: repeat(var(--seats, 3), 1fr);
+  grid-template-columns: repeat(var(--seats, 3), minmax(0, 1fr));
   column-gap: 6px;
   margin: 0 -6px 0 -4px;
   padding: 7px 6px 6px;

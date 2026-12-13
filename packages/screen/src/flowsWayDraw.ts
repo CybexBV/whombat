@@ -10,14 +10,14 @@ import {
   dashPhase,
   evalCubic,
   type Point,
+  type RowSlot,
   type StageRect,
-  UPPER_Y,
   WAY_BETA_BOX,
   WAY_BETA_DOT,
-  WAY_CHANGES_H,
   WAY_RELEASE_BAR,
   WAY_RELEASE_BOX,
   WAY_RELEASE_CONDUIT_X,
+  WAY_RELEASE_Y,
   WAY_RIVER_BOX,
   wayAppBar,
   wayAppBox,
@@ -49,7 +49,7 @@ export interface WayDrawPalette {
 
 export interface WayRailItem {
   id: string;
-  index: number;
+  row: RowSlot;
   stop: DeskFlowChange['stop'];
   state: DeskFlowChange['state'];
   done?: number | undefined;
@@ -60,7 +60,6 @@ export interface WayRailItem {
 }
 
 export interface WayVisuals {
-  quiet: boolean;
   rails: readonly WayRailItem[];
   release: {
     tone: 'idle' | 'live' | 'wait' | 'done' | 'bad';
@@ -138,14 +137,6 @@ function drawDot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fillStyle = rgba(col, alpha);
   ctx.fill();
-}
-
-function drawHollow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, col: Rgb, alpha: number) {
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.strokeStyle = rgba(col, alpha);
-  ctx.lineWidth = 1.25;
-  ctx.stroke();
 }
 
 function drawCometLine(
@@ -377,7 +368,7 @@ export function drawWayOverlay(
   // 1. Slim 3-stop transit rails for each visible change row.
   ctx.globalCompositeOperation = op;
   for (const rail of visuals.rails) {
-    const r = localRect(wayRailBox(rail.index, visuals.quiet));
+    const r = localRect(wayRailBox(rail.row));
     const y = r.y + r.h / 2;
     const dim = activeNodes !== null && !activeNodes.has(`change:${rail.id}`);
     const alphaScale = (rail.stop === 'out' ? 0.78 : 1) * (dim ? 0.28 : 1);
@@ -385,8 +376,8 @@ export function drawWayOverlay(
     const ph = dashPhase(rail.id);
 
     for (let i = 0; i < 3; i++) {
-      const a = r.x + (i * r.w) / 3 + (i ? 5 : 0);
-      const b = r.x + ((i + 1) * r.w) / 3 - 5;
+      const a = i ? r.x + ((i - 0.5) * r.w) / 3 + 9 : r.x;
+      const b = r.x + ((i + 0.5) * r.w) / 3 - 9;
       const L = b - a;
       ctx.globalCompositeOperation = 'source-over';
       drawLine(ctx, a, y, b, y, pal.ink, (pal.light ? 0.18 : 0.14) * alphaScale, 1.1);
@@ -394,15 +385,9 @@ export function drawWayOverlay(
 
       if (i < stopIdx) {
         drawLine(ctx, a, y, b, y, pal.way.ok, 0.58 * alphaScale, 2);
-        drawDot(ctx, b, y, 2.7, pal.way.ok, 0.95 * alphaScale);
         continue;
       }
-      if (i > stopIdx) {
-        ctx.globalCompositeOperation = 'source-over';
-        drawHollow(ctx, b, y, 2.4, pal.ink, (pal.light ? 0.36 : 0.28) * alphaScale);
-        ctx.globalCompositeOperation = op;
-        continue;
-      }
+      if (i > stopIdx) continue;
 
       // Active stop.
       const fixing = rail.state === 'fixing';
@@ -544,8 +529,6 @@ export function drawWayOverlay(
       } else {
         drawLine(ctx, a, y, b, y, toneCol, 0.55 * alphaScale, 2);
       }
-
-      drawHollow(ctx, b, y, 2.7, toneCol, (0.55 + 0.25 * Math.sin(nowSec * 2.2 + ph * 6)) * alphaScale);
     }
   }
 
@@ -619,12 +602,12 @@ export function drawWayOverlay(
       const rail = railById.get(m.id);
       if (!rail) continue;
       const alphaScale = activeNodes !== null && !activeNodes.has(`change:${m.id}`) ? 0.28 : 1;
-      const rowRect = wayRowBox(rail.index, visuals.quiet);
-      const railRect = localRect(wayRailBox(rail.index, visuals.quiet));
+      const rowRect = wayRowBox(rail.row);
+      const railRect = localRect(wayRailBox(rail.row));
       const y = railRect.y + railRect.h / 2;
 
       if (m.kind === 'part') {
-        const L = railRect.w / 3 - 5;
+        const L = railRect.w / 6 - 9;
         const px = railRect.x + ((m.part + 1) * L) / Math.max(1, m.of);
         drawRing(ctx, px, y, pal.way.ok, age, 0.8, 2, 12, 1.5, alphaScale);
         drawStamp(ctx, pal.wayStamps.ok, px, y, 9, (1 - age / 0.8) * 0.85 * alphaScale);
@@ -632,7 +615,7 @@ export function drawWayOverlay(
       } else if (m.kind === 'pass') {
         const a2 = age - 0.2;
         if (a2 < 0) continue;
-        const px = railRect.x + ((m.stop + 1) * railRect.w) / 3 - 5;
+        const px = railRect.x + ((m.stop + 0.5) * railRect.w) / 3;
         drawRing(ctx, px, y, pal.way.ok, a2, 1.05, 3, 24, 2, alphaScale);
         drawRing(ctx, px, y, pal.way.ok, a2 - 0.16, 1.05, 3, 16, 1.25, alphaScale);
         drawStamp(ctx, pal.wayStamps.ok, px, y, 14, (1 - a2 / 0.95) * 0.95 * alphaScale);
@@ -663,14 +646,14 @@ export function drawWayOverlay(
       // Drop cleanly down our vertical release conduit into the Release bar — never cutting across card title text.
       const alphaScale = activeNodes !== null && !activeNodes.has('release') ? 0.28 : 1;
       const rBar = localRect(WAY_RELEASE_BAR);
-      const from: Point = { x: lx(WAY_RELEASE_CONDUIT_X), y: ly(UPPER_Y + WAY_CHANGES_H - 4) };
+      const from: Point = { x: lx(WAY_RELEASE_CONDUIT_X), y: ly(WAY_RELEASE_Y - 4) };
       const relCurPct = eased.get('release') ?? rel.pct ?? (rel.running ? 38 : 0);
       const landX = rel.running
         ? Math.max(rBar.x + 10, rBar.x + (rBar.w * clamp(relCurPct, 0, 100)) / 100 - 16)
         : rBar.x + 10;
       const to: Point = { x: landX, y: rBar.y + rBar.h / 2 };
-      const p1: Point = { x: from.x, y: from.y + 34 };
-      const p2: Point = { x: from.x - 18, y: to.y };
+      const p1: Point = { x: from.x - 28, y: from.y };
+      const p2: Point = { x: to.x, y: from.y };
       const fly = clamp(age / 0.95);
       const col = beadRgb(m.who, pal);
       const stamp = beadStamp(m.who, pal);

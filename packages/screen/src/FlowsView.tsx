@@ -1,22 +1,6 @@
 /**
- * The Software page (Whombat software-page.md): GPU-native live dashboard of the software stack in real time.
- *
- * - Top live pulse strip: pulsing live beacon, one-sentence summary, hero total tok/s pill with 3-maker mix bar, and
- *   newest event pill.
- * - Left column (AI models): spacious cards for Claude, ChatGPT and Gemini with real marks, active count, models, big
- *   tabular tok/s, smooth 60-minute live sparkline, combined weekly capacity bar and glowing exit ports.
- * - Central & Delivery Flow Rivers (two cropped 60 fps HiDPI `<canvas>` overlays sharing one frame loop): pure
- *   left-to-right glowing cubic Bézier token streams on the left, plus right-hand testing/joining streams, amber
- *   reverse fix loops and vertical release/app drops on the right. Falls back cleanly to static guide paths under
- *   `prefers-reduced-motion: reduce` (software rendering on VMs) or `editing` (Settings previews).
- * - Middle column: T3 Code coding threads (adapting row height cleanly from 0 to 6 threads), dedicated Whombat (Dusty)
- *   card right below T3 Code, horizontal split Council Chamber with painted burrow wall and elders, and calm Done Today
- *   list when quiet.
- * - Right column (On its way): each change named after its thread on three stops (check, join, release), the next
- *   Whombat release with Beta and Production, the phone apps and the day's safety net; “How it works” explains it over
- *   the page. A builds feed without changes gets the older Testing & Building pipeline cards.
- * - Full-width bottom band: wide side-by-side server cards (The Dragon & The Beast) with radial CPU/Memory gauges,
- *   wide 1-hour live oscilloscopes and 3-column active workloads strip.
+ * The Software screen. Cards and canvases share the same rows so each animated hand-off points at its change.
+ * The widget uses the screen’s existing top bar, scaling the drawing as a whole on other displays.
  */
 
 import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,7 +16,7 @@ import { Council } from './FlowsCouncil';
 import { Machines } from './FlowsMachines';
 import { MakerMark, Note } from './FlowsParts';
 import { Ship, ShipLabel, shipFailed } from './FlowsShip';
-import { HowItWorks, ThreadChip, threadChanges, Way, WayLabel } from './FlowsWay';
+import { HowItWorks, threadChanges, Way, WayLabel } from './FlowsWay';
 import f from './flows.module.css';
 import {
   activeCouncilsOf,
@@ -68,7 +52,9 @@ import {
   streamsOf,
   UPPER_H,
   UPPER_Y,
+  WAY_CHANGES_H,
   type WayStream,
+  WORK_RIGHT,
   wayStreamsOf,
   weekOf,
 } from './flowsLayout';
@@ -85,6 +71,7 @@ import {
 } from './flowsText';
 import { cx, Face, keyed, Mark, useEnv, useScreenWords } from './parts';
 import type {
+  DeskFlowDoing,
   DeskFlowDone,
   DeskFlowMaker,
   DeskFlowMakerId,
@@ -93,7 +80,15 @@ import type {
   DeskFlowThread,
   DeskFlowTrailPart,
 } from './types';
-import { appTone, type ChangeLook, changesInOrder, onItsWay, releaseLook, wayAlert } from './wayText';
+import {
+  appTone,
+  type ChangeLook,
+  changeLook,
+  changesInOrder,
+  releaseLook,
+  wayAlert,
+  wayHeading,
+} from './wayText';
 import { agoText, clockText, fillWords, screenNumberText } from './words';
 
 const WHOMBAT = 'Whombat';
@@ -123,14 +118,6 @@ export const FlowsView = memo(function FlowsView({
 
   // With the changes on their way, only what needs people is red: a problem a check caught is amber.
   const way = v.ship?.changes ? v.ship : undefined;
-
-  // Clear stale spotlight if the highlighted target disappears on refresh.
-  useEffect(() => {
-    if (!spotlight) return;
-    if (spotlight.type === 'thread' && !v.threads.some((t) => t.id === spotlight.id)) setSpotlight(null);
-    if (spotlight.type === 'change' && !(way?.changes ?? []).some((c) => c.id === spotlight.id))
-      setSpotlight(null);
-  }, [spotlight, v.threads, way]);
 
   // “How it works” closes with Escape, and isn't there while the page is edited.
   useEffect(() => {
@@ -205,7 +192,11 @@ export const FlowsView = memo(function FlowsView({
   const flows = useMemo(() => flowsOf(v, seats, shownCouncil), [v, seats, shownCouncil]);
 
   const showDonePanel = !v.locked && (v.doneList?.length ?? 0) > 0 && v.threads.length <= 2;
-  const mid = useMemo(() => middleLayout(v.threads, showDonePanel), [v.threads, showDonePanel]);
+  const showWhombat = !!v.whombat?.active || flows.some((x) => x.to === 'whombat' || x.to === 'elsewhere');
+  const mid = useMemo(
+    () => middleLayout(v.threads, showDonePanel, way?.changes, showWhombat),
+    [v.threads, showDonePanel, way?.changes, showWhombat],
+  );
   const threadRowMap = useMemo(() => new Map(mid.threads.map((r) => [r.id, r])), [mid.threads]);
 
   const streams = useMemo(
@@ -220,7 +211,7 @@ export const FlowsView = memo(function FlowsView({
         (flow) => {
           if (flow.to === 'council') {
             if (!shownCouncil) return undefined;
-            return { at: 'council', kind: 'council', y: mid.council.y + mid.council.h * 0.52 };
+            return { at: 'council', kind: 'council', y: mid.council.y, top: true };
           }
           if (flow.to === 'whombat') {
             return { at: 'whombat', kind: 'whombat', y: mid.whombat.y + mid.whombat.h / 2 };
@@ -241,14 +232,25 @@ export const FlowsView = memo(function FlowsView({
 
   const totalRate = v.makers.reduce((sum, m) => sum + (m.rate ?? 0), 0);
   const measured = v.makers.some((m) => m.rate !== undefined);
-  const flowingCount = MAKERS.filter((id) => streams.some((s) => s.who === id)).length;
   const noThreads = v.threads.length === 0;
   const hasMakers = v.makers.length > 0;
   const failedBuild = way ? wayAlert(way) : shipFailed(v.ship);
-  const shownChanges = useMemo(() => (way ? changesInOrder(way.changes ?? []).slice(0, 3) : []), [way]);
+  const shownChanges = mid.changes;
+  // A finished job can still be in the feed after it leaves the visible rows.
+  useEffect(() => {
+    if (!spotlight) return;
+    if (
+      (spotlight.type === 'thread' && !threadRowMap.has(spotlight.id)) ||
+      (spotlight.type === 'change' && !shownChanges.some(({ change }) => change.id === spotlight.id)) ||
+      (spotlight.type === 'whombat' && !showWhombat) ||
+      (spotlight.type === 'maker' && !hasMakers) ||
+      ((spotlight.type === 'release' || spotlight.type === 'app') && !way)
+    )
+      setSpotlight(null);
+  }, [spotlight, threadRowMap, shownChanges, showWhombat, hasMakers, way]);
+  const quietWidth = way && !shownChanges.length ? WORK_RIGHT - CODE_X : CODE_W;
   const wayVisuals = useMemo<WayVisuals | null>(() => {
     if (!way) return null;
-    const quiet = !shownChanges.some(onItsWay);
     const cand = way.release.candidate;
     const rel = releaseLook(way, fw, { now, timeZone: env.timeZone, locale: env.locale });
     const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : undefined);
@@ -259,10 +261,9 @@ export const FlowsView = memo(function FlowsView({
       .slice(0, 4)
       .map((c) => changeBeadTone(c, v.threads));
     return {
-      quiet,
-      rails: shownChanges.map((c, index) => ({
+      rails: shownChanges.map(({ change: c, y, h }) => ({
         id: c.id,
-        index,
+        row: { y, h },
         stop: c.stop,
         state: c.state,
         done: c.done,
@@ -429,23 +430,25 @@ export const FlowsView = memo(function FlowsView({
         {/* 1. Top live pulse strip */}
         <PulseStrip
           v={v}
-          totalRate={totalRate}
-          measured={measured}
-          busy={busy}
+          way={way}
+          councilTopic={shownCouncil?.topic}
+          spotlight={spotlight}
+          onClear={() => setSpotlight(null)}
           failed={failedBuild}
-          calmFailures={!!way}
           words={words}
           now={now}
           locale={env.locale}
         />
 
         {/* 2. Left column: AI Models */}
-        <div className={f.label} style={{ left: LEFT, top: LABEL_Y, width: CODE_X - LEFT - 12 }}>
+        <div className={f.label} style={{ left: LEFT, top: LABEL_Y, width: MAKER_W }}>
           {fw.models}
           {hasMakers && down.has('models') ? (
             <em className={f.downText}>{fw.down.models}</em>
-          ) : flowingCount > 0 ? (
-            <em>· {fillWords(fw.flowing, { n: flowingCount })}</em>
+          ) : measured ? (
+            <em className={f.labelRight}>
+              {whole(totalRate, env.locale)} {fw.totalUnit}
+            </em>
           ) : null}
         </div>
         {hasMakers ? (
@@ -474,7 +477,7 @@ export const FlowsView = memo(function FlowsView({
           <Note
             text={missing.has('models') ? fw.missing.models : fw.down.models}
             down={!missing.has('models')}
-            style={{ left: LEFT, top: UPPER_Y, width: MAKER_W, height: UPPER_H }}
+            style={{ left: LEFT, top: UPPER_Y, width: MAKER_W, height: WAY_CHANGES_H }}
           />
         )}
 
@@ -483,11 +486,13 @@ export const FlowsView = memo(function FlowsView({
           <Mark mark="t3code" name="T3 Code" size={14} />
           T3 Code
           <em className={cx(!noThreads && down.has('code') && f.downText)}>
-            {!noThreads && down.has('code')
-              ? fw.down.code
-              : codeLine(v, Math.max(0, v.threads.length - mid.threads.length), fw)}
+            {noThreads
+              ? null
+              : down.has('code')
+                ? fw.down.code
+                : codeLine(v, Math.max(0, v.threads.length - mid.threads.length), fw)}
           </em>
-          <span className={f.labelRight}>{startedLine(v.threads, fw, env.assistant)}</span>
+          {!noThreads && <span className={f.current}>{fw.current}</span>}
         </div>
 
         {mid.threads.map((placed) => {
@@ -499,6 +504,7 @@ export const FlowsView = memo(function FlowsView({
               t={thread}
               top={placed.y}
               height={placed.h}
+              wide={placed.wide}
               compact={mid.compact}
               inflow={inflowOf(`row:${thread.id}`)}
               outTone={threadOut.get(thread.id)}
@@ -525,21 +531,23 @@ export const FlowsView = memo(function FlowsView({
             }
             down={!missing.has('code') && down.has('code')}
             quiet={!missing.has('code') && !down.has('code')}
-            style={{ left: CODE_X, top: mid.note.y, width: CODE_W, height: mid.note.h }}
+            style={{ left: CODE_X, top: mid.note.y, width: quietWidth, height: mid.note.h }}
           />
         )}
 
-        <WhombatCard
-          v={v}
-          whombatIn={whombatIn}
-          elsewhereIn={elsewhereIn}
-          box={mid.whombat}
-          compact={mid.compact}
-          dim={activeNodes ? !activeNodes.has('whombat') : false}
-          onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'whombat' })}
-          words={fw}
-          locale={env.locale}
-        />
+        {showWhombat && (
+          <WhombatCard
+            v={v}
+            whombatIn={whombatIn}
+            elsewhereIn={elsewhereIn}
+            box={mid.whombat}
+            wide={!!way}
+            dim={activeNodes ? !activeNodes.has('whombat') : false}
+            onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'whombat' })}
+            words={fw}
+            locale={env.locale}
+          />
+        )}
 
         <Council
           v={v}
@@ -550,7 +558,6 @@ export const FlowsView = memo(function FlowsView({
           seats={seats}
           inflow={councilIn}
           box={mid.council}
-          compact={mid.compact}
           dim={activeNodes ? !activeNodes.has('council') : false}
           onSelect={env.editing ? undefined : () => toggleSpotlight({ type: 'council' })}
           words={words}
@@ -563,6 +570,7 @@ export const FlowsView = memo(function FlowsView({
             items={v.doneList}
             totalDone={v.done ?? v.doneList.length}
             box={mid.done}
+            width={quietWidth}
             dim={activeNodes !== null}
             words={fw}
             timeZone={env.timeZone}
@@ -584,6 +592,7 @@ export const FlowsView = memo(function FlowsView({
         {way ? (
           <Way
             ship={way}
+            shown={shownChanges}
             threads={v.threads}
             wayStreams={wayStreams}
             countPop={countPop}
@@ -613,7 +622,7 @@ export const FlowsView = memo(function FlowsView({
           />
         )}
 
-        {/* 5. Full-width bottom band: The Dragon & The Beast */}
+        {/* Machine summaries */}
         <Machines v={v} words={words} still={env.editing} locale={env.locale} />
 
         {/* 6. Flow Rivers: static SVG fallback (SSR & reduced-motion) + 60 fps HiDPI GPU `<canvas>` overlays */}
@@ -702,80 +711,116 @@ function StaticWayStreams({ streams }: { streams: readonly WayStream[] }) {
 
 function PulseStrip({
   v,
-  totalRate,
-  measured,
-  busy,
+  way,
+  councilTopic,
+  spotlight,
+  onClear,
   failed,
-  calmFailures,
   words,
   now,
   locale,
 }: {
   v: DeskFlowsView;
-  totalRate: number;
-  measured: boolean;
-  busy: boolean;
+  way: DeskFlowsView['ship'];
+  councilTopic?: string | undefined;
+  spotlight: Spotlight;
+  onClear: () => void;
   failed: boolean;
-  /** A failed check is a problem caught in time: amber, not red. */
-  calmFailures: boolean;
   words: Words;
   now: number;
   locale: string | undefined;
 }) {
   const fw = words.flows;
   const say = nowSentence(v, fw);
+  const env = useEnv();
   const news = v.news;
   const at = parse(news?.at);
   const ago = Number.isFinite(at)
-    ? now - at < 60_000
+    ? now - at < 60000
       ? fw.justNow
       : fillWords(fw.ago, { ago: agoText(at, now, locale) })
     : '';
-  const nText = news ? newsText(news, fw, locale) : '';
-  const newsTone =
-    news?.kind === 'failed' ? (calmFailures ? 'warn' : 'bad') : news?.kind === 'waits' ? 'warn' : 'ok';
-
-  const rateOf = (id: DeskFlowMakerId) => v.makers.find((m) => m.id === id)?.rate ?? 0;
-  const denom = Math.max(1, totalRate);
-
+  const newsTone = news?.kind === 'failed' ? (way ? 'warn' : 'bad') : news?.kind === 'waits' ? 'warn' : 'ok';
+  const count = v.threads.filter((t) => t.state !== 'waiting').length + (v.more ?? 0);
+  const waits = v.threads.filter((t) => t.state === 'waiting').length;
+  const work = count === 1 ? fw.threadsOne : count ? fillWords(fw.threadsMany, { n: count }) : fw.noThreads;
+  const focus = spotlight?.type === 'thread' ? v.threads.find((t) => t.id === spotlight.id) : undefined;
+  const change = changesInOrder(way?.changes ?? []).find((c) =>
+    spotlight?.type === 'change' ? c.id === spotlight.id : focus && c.thread === focus.id,
+  );
+  const maker = spotlight?.type === 'maker' ? v.makers.find((m) => m.id === spotlight.id) : undefined;
+  const app =
+    spotlight?.type === 'app' ? way?.apps.find((a) => a.platform === spotlight.platform) : undefined;
+  const release =
+    spotlight?.type === 'release' && way
+      ? releaseLook(way, fw, { now, timeZone: env.timeZone, locale })
+      : undefined;
+  const heading =
+    (!v.locked && (focus?.title || change?.title)) ||
+    maker?.name ||
+    release?.title ||
+    (app && fw.apps[app.platform]) ||
+    (spotlight?.type === 'whombat' && WHOMBAT) ||
+    (spotlight?.type === 'council' && fw.council) ||
+    work;
+  const summary =
+    change &&
+    changeLook(change, fw, { now, candidate: way?.release.candidate, timeZone: env.timeZone, locale });
+  const details = [
+    focus?.step,
+    change?.title && change.title !== heading ? change.title : undefined,
+    summary?.say,
+    summary?.where,
+    focus?.model,
+    maker?.models,
+    release?.say,
+    app?.version,
+    app?.job.step,
+    app?.to,
+    spotlight?.type === 'whombat' && v.whombat?.what,
+    spotlight?.type === 'council' && councilTopic,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const waiting = waits === 1 ? fw.say.waitsOne : waits ? fillWords(fw.say.waitsMany, { n: waits }) : '';
+  const by = startedLine(v.threads, fw, env.assistant);
   return (
-    <div className={f.pulse} style={{ left: LEFT, top: NOW_Y, width: STAGE_W, height: NOW_H }}>
-      <span
-        className={f.beacon}
-        data-busy={busy || undefined}
-        data-bad={failed || undefined}
-        aria-hidden="true"
-      >
-        <i className={f.beaconDot} />
+    <div className={f.pulse} style={{ left: LEFT, top: NOW_Y, width: way ? 710 : STAGE_W, height: NOW_H }}>
+      <span className={f.face}>
+        <Face size={56} />
       </span>
-      <span className={f.say}>{say}</span>
-      {measured && (
-        <span className={f.totalPill} title={`${whole(totalRate, locale)} ${fw.perSecond}`}>
-          <span className={f.mixBar} aria-hidden="true">
-            {MAKERS.map((id) => (
-              <i
-                key={id}
-                className={f.mixSeg}
-                style={{
-                  width: `${r1((rateOf(id) / denom) * 100)}%`,
-                  background: MAKER_COLOUR[id],
-                }}
-              />
-            ))}
-          </span>
-          <b className={f.totalNum}>{whole(totalRate, locale)}</b>
-          <span className={f.totalUnit}>{fw.totalUnit}</span>
-        </span>
-      )}
-      {news && (
-        <span className={f.newsPill} data-news={news.kind} data-tone={newsTone}>
-          <i className={f.newsDot} />
-          <span className={f.newsAgo}>{ago}</span>
-          <b key={`${news.kind}|${news.at}|${nText}`} className={f.newsMsg}>
-            {nText}
-          </b>
-        </span>
-      )}
+      <div className={f.summary} title={say}>
+        <div className={f.headline}>
+          <b>{heading}</b>
+          {waiting && !spotlight && <span>{waiting}</span>}
+          {spotlight && (
+            <button type="button" className={f.clear} onClick={onClear} aria-label={words.back}>
+              ×
+            </button>
+          )}
+        </div>
+        <div className={f.subline}>
+          {details && !v.locked ? (
+            <span>{details}</span>
+          ) : (
+            <>
+              {way && (
+                <span className={f.overview} data-alert={failed || undefined}>
+                  {wayHeading(way.changes ?? [], fw)}
+                </span>
+              )}
+              {news ? (
+                <span className={f.news} data-news={news.kind} data-tone={newsTone}>
+                  <span>{newsText(news, fw, locale)}</span>
+                  {ago && <time dateTime={news.at}>{ago}</time>}
+                </span>
+              ) : (
+                <span>{way ? by : say}</span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -830,8 +875,15 @@ function MakerCard({
       data-idle={idle || undefined}
       data-dim={dim || undefined}
     >
-      {onSelect && <button type="button" className={f.hit} aria-label={name} onClick={onSelect} />}
-      <span className={f.portOut} aria-hidden="true" />
+      {onSelect && (
+        <button
+          type="button"
+          className={f.hit}
+          aria-label={name}
+          aria-description={models}
+          onClick={onSelect}
+        />
+      )}
       <div className={f.makerHead}>
         <MakerMark who={who} name={name} size={18} />
         <span className={f.makerName}>{name}</span>
@@ -839,21 +891,22 @@ function MakerCard({
           <span className={f.busyBadge}>{busy ? fillWords(words.answering, { n: busy }) : words.quiet}</span>
         )}
       </div>
-      <div className={f.models}>{models || '\u00a0'}</div>
-      <div className={f.rate}>
-        {m?.rate !== undefined ? (
-          <>
-            <b className={f.rateNum}>{whole(m.rate, locale)}</b>
-            <span>{words.perSecond}</span>
-          </>
-        ) : (
-          <b className={cx(f.rateNum, f.rateNone)}>–</b>
-        )}
-      </div>
-      <div className={f.sparkBox}>
-        {spark && spark.length > 1 && (
-          <SparkCanvas values={spark} who={who} live={live} still={still} className={f.sparkCanvas} />
-        )}
+      <div className={f.measure}>
+        <div className={f.rate}>
+          {m?.rate !== undefined ? (
+            <>
+              <b className={f.rateNum}>{whole(m.rate, locale)}</b>
+              <span>{words.totalUnit}</span>
+            </>
+          ) : (
+            <b className={cx(f.rateNum, f.rateNone)}>–</b>
+          )}
+        </div>
+        <div className={f.sparkBox}>
+          {spark && spark.length > 1 && (
+            <SparkCanvas values={spark} who={who} live={live} still={still} className={f.sparkCanvas} />
+          )}
+        </div>
       </div>
       {week && (
         <div className={f.week}>
@@ -896,10 +949,24 @@ type ThreadCouncilLink =
       count: number;
     };
 
+// Only the colour cues the activity trail. The symbol and name keep the current activity readable together.
+const ACTIVITY_ICON: Record<DeskFlowDoing, string> = {
+  reading: 'M3 5q4-2 9 1 5-3 9-1v14q-4-2-9 1-5-3-9-1zM12 6v14',
+  thinking: 'M8 16a7 7 0 1 1 8 0l-1 2H9zM10 21h4',
+  editing: 'm4 16 12-12a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1zM14 6l4 4',
+  testing: 'M9 3h6M10 3v6L3 20h18L14 9V3M7 14h10',
+  fixing: 'M14 5a6 6 0 0 0-3 7l-7 6a2 2 0 1 0 3 3l6-7a6 6 0 0 0 7-8l-4 4-3-3 4-4z',
+  building: 'm12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M8 5l9 5',
+  shipping: 'M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5',
+  helpers: 'M4 20v-2a5 5 0 0 1 10 0v2M6 7a3 3 0 1 0 6 0 3 3 0 0 0-6 0M16 5a3 3 0 0 1 0 6m1 3q4 1 4 6',
+  command: 'm5 5 7 7-7 7m8 0h7',
+};
+
 function ThreadRow({
   t,
   top,
   height,
+  wide,
   compact,
   inflow,
   outTone,
@@ -916,6 +983,7 @@ function ThreadRow({
   t: DeskFlowThread;
   top: number;
   height: number;
+  wide: boolean;
   compact: boolean;
   inflow: readonly Flow[];
   outTone?: 'ok' | 'fix' | 'wait' | undefined;
@@ -934,7 +1002,7 @@ function ThreadRow({
   const fw = words.flows;
   const since = parse(t.since) <= now - 60_000 ? elapsed(t.since, now, words, locale) : undefined;
   // What it is busy with says more than “Working”; waiting for the person, starting and leading a council say theirs.
-  const doing = t.state === 'working' ? t.doing : undefined;
+  const doing = t.state === 'working' && !councilLink ? t.doing : undefined;
   const helpers = Math.min(6, t.helpers ?? 0);
   const fed = inflow.find((x) => x.who === t.who)?.who ?? inflow[0]?.who;
   const others = inflow.filter((x) => x.who !== t.who).map((x) => x.who);
@@ -955,13 +1023,15 @@ function ThreadRow({
   // The test, build or step of shipping it runs, with how long it has been at it.
   const doingFor =
     doing && parse(t.doingSince) <= now - 60_000 ? elapsed(t.doingSince, now, words, locale) : undefined;
-  const step = t.step && doingFor ? `${t.step} · ${doingFor}` : t.step;
+  const step = [t.step ?? change?.where, doingFor].filter(Boolean).join(' · ');
+  const description = [pillText, step, change?.chip].filter(Boolean).join(' · ');
 
   return (
     <div
       className={cx(f.card, f.row, compact && f.rowCompact, onSelect && f.interactive)}
       data-state={t.state}
       data-thread={t.id}
+      data-wide={wide || undefined}
       data-fed={fed}
       data-out={outTone}
       data-council-lead={shownCouncil?.tone}
@@ -970,7 +1040,7 @@ function ThreadRow({
         {
           left: CODE_X,
           top,
-          width: CODE_W,
+          width: wide ? WORK_RIGHT - CODE_X : CODE_W,
           height,
           ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
         } as CSSProperties
@@ -981,27 +1051,13 @@ function ThreadRow({
           type="button"
           className={f.hit}
           aria-label={locked ? fw.thread[t.state] : t.title}
+          aria-description={description}
           onClick={onSelect}
         />
       )}
       {outTone && <span className={f.portRight} aria-hidden="true" />}
       <div className={f.rowTop}>
-        <span className={f.dot} />
         <span className={cx(f.title, locked && f.hidden)}>{t.title}</span>
-        <span
-          className={f.statePill}
-          data-council-other={councilLink && !councilLink.shown ? '' : undefined}
-          data-doing={shownCouncil || councilLink ? undefined : doing}
-        >
-          {pillText}
-          {shownCouncil && shownCouncil.seats.length > 0 && (
-            <span className={f.seatDots} aria-hidden="true">
-              {keyed(shownCouncil.seats, (s) => `${s.who}:${s.elder}:${s.name}`).map(([key, seat]) => (
-                <i key={key} className={f.seatDot} data-seat-pose={seat.pose} />
-              ))}
-            </span>
-          )}
-        </span>
         {since && <span className={f.since}>{since}</span>}
       </div>
       <div className={f.rowBottom}>
@@ -1026,12 +1082,32 @@ function ThreadRow({
             ))}
           </span>
         )}
+      </div>
+      <div className={f.activity}>
+        <span
+          className={f.statePill}
+          data-doing={doing}
+          data-council-other={councilLink && !shownCouncil ? '' : undefined}
+        >
+          {doing && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={ACTIVITY_ICON[doing]} />
+            </svg>
+          )}
+          {pillText}
+          {shownCouncil && (
+            <span className={f.seatDots} aria-hidden="true">
+              {keyed(shownCouncil.seats, (s) => s.name).map(([key, seat]) => (
+                <i key={key} className={f.seatDot} data-seat-pose={seat.pose} />
+              ))}
+            </span>
+          )}
+        </span>
         {step && (
-          <span className={cx(f.step, change && f.stepBeside)} data-doing={doing}>
+          <span className={f.step} title={step}>
             {step}
           </span>
         )}
-        {change && <ThreadChip look={change} />}
       </div>
       {t.trail && t.trail.length > 0 && <Trail parts={t.trail} />}
     </div>
@@ -1069,7 +1145,7 @@ function WhombatCard({
   whombatIn,
   elsewhereIn,
   box,
-  compact,
+  wide,
   dim,
   onSelect,
   words,
@@ -1079,7 +1155,7 @@ function WhombatCard({
   whombatIn: readonly Flow[];
   elsewhereIn: readonly Flow[];
   box: { y: number; h: number };
-  compact: boolean;
+  wide: boolean;
   dim: boolean;
   onSelect?: (() => void) | undefined;
   words: FlowWords;
@@ -1099,7 +1175,7 @@ function WhombatCard({
 
   return (
     <div
-      className={cx(f.card, f.whombat, compact && f.whombatCompact, onSelect && f.interactive)}
+      className={cx(f.card, f.whombat, wide && f.whombatWide, onSelect && f.interactive)}
       data-whombat=""
       data-fed={primary}
       data-active={active || undefined}
@@ -1108,7 +1184,7 @@ function WhombatCard({
         {
           left: CODE_X,
           top: box.y,
-          width: CODE_W,
+          width: wide ? WORK_RIGHT - CODE_X : CODE_W,
           height: box.h,
           ...(primary ? { '--flow': MAKER_COLOUR[primary] } : {}),
         } as CSSProperties
@@ -1116,7 +1192,7 @@ function WhombatCard({
     >
       {onSelect && <button type="button" className={f.hit} aria-label={WHOMBAT} onClick={onSelect} />}
       <span className={f.dustyWrap}>
-        <Face size={compact ? 28 : 34} />
+        <Face size={28} />
       </span>
       <div className={f.whombatInfo}>
         <div className={f.whombatTop}>
@@ -1149,6 +1225,7 @@ function DonePanel({
   items,
   totalDone,
   box,
+  width,
   dim,
   words,
   timeZone,
@@ -1156,6 +1233,7 @@ function DonePanel({
 }: {
   items: readonly DeskFlowDone[];
   totalDone: number;
+  width: number;
   box: { y: number; h: number };
   dim: boolean;
   words: FlowWords;
@@ -1168,7 +1246,7 @@ function DonePanel({
     <div
       className={cx(f.card, f.donePanel)}
       data-dim={dim || undefined}
-      style={{ left: CODE_X, top: box.y, width: CODE_W, height: box.h }}
+      style={{ left: CODE_X, top: box.y, width, height: box.h }}
     >
       <div className={f.doneHead}>
         <span>{fillWords(words.doneHeading, { n: totalDone })}</span>
@@ -1190,9 +1268,8 @@ function DonePanel({
 }
 
 function codeLine(v: DeskFlowsView, hidden: number, fw: FlowWords): string {
-  const atWork = v.threads.filter((t) => t.state !== 'waiting').length + (v.more ?? 0);
   const parts: string[] = [];
-  if (atWork) parts.push(atWork === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: atWork }));
+
   if (v.done) parts.push(fillWords(fw.doneToday, { n: v.done }));
   const more = hidden + (v.more ?? 0);
   if (more) parts.push(fillWords(fw.more, { n: more }));

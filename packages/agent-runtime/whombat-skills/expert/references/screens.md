@@ -25,11 +25,12 @@ screen. Each screen has its own pages of widgets and its own say in what pops up
   news, Software), a server, a connection’s figures or panels, the person’s accounts (Today, Next meeting, Unread mail,
   Pull requests) and a paired Home box’s rooms. Each widget can be hidden on a locked screen (“Unlock to see it”).
 - Try a layout: it shows on the screen for a minute, then goes back, unless the person saves it.
-- The Software page: one widget filling a page of its own that shows software being made as it happens: the AI
-  models, T3 Code’s coding threads, the council and builds on their way (“Builds from” an API connection with a build
-  feed), and up to two machines. Each coding thread’s card says what it is busy with now (Reading, Thinking, Editing,
-  Testing, Fixing, Building, Shipping, With helpers), which test or build and for how long, and a thin line along its
-  foot shows its last half hour in the same colours (amber where a test failed).
+- The Software page fills a screen. The top shows what’s running, what needs you and today’s totals. Follow a
+  model’s coloured line to a T3 Code thread. Its row shows what it’s doing now and the last half hour along the
+  bottom. With a build feed selected under “Builds from”, the same row shows Check, Join and Release. Green flows
+  forward, amber flows back for a fix and a dashed line means waiting. A change can finish after its thread closes.
+  The council sits beside the release and phone apps, above two machine summaries. Open the page big and tap a
+  card to follow its connections, a machine to see its details or the question mark for “How it works”.
 - A paired Home box: Add a widget has a Home row (a room, the lights, the blinds, energy now, the car charger, the
   ventilation, a door or gate). They follow the home within seconds, and their rows switch: tap a light, slide to dim
   it or move a blind, minus and plus for the heating, in any room the screen shows, locked or not. A door or gate opens
