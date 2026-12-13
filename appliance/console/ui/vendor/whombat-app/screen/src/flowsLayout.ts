@@ -140,8 +140,8 @@ function pillHeight(check: number, join: number, room: number): number | undefin
 
 /**
  * Where the changes sit on the track: those at Check and Join get a pill (being fixed first, then those linked to a
- * thread on the page, then the rest), the release and where it went out keep their place at the bottom, so the bar
- * the canvas draws never moves.
+ * thread on the page, then those still under way before those that passed), the release and where it went out keep
+ * their place at the bottom, so the bar the canvas draws never moves.
  */
 export function journeyLayout(
   changes: readonly DeskFlowChange[],
@@ -160,6 +160,7 @@ export function journeyLayout(
     (a, b) =>
       Number(b.state === 'fixing') - Number(a.state === 'fixing') ||
       Number(linked(b)) - Number(linked(a)) ||
+      Number(a.state === 'passed') - Number(b.state === 'passed') ||
       stopRank(a) - stopRank(b),
   );
   let shown = wanted.slice(0, MAX_PILLS);

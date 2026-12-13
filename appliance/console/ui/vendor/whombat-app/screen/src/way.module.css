@@ -336,12 +336,20 @@
   color: var(--ink);
   font-weight: 600;
 }
-.channel em {
+.channel span {
   flex: none;
+}
+/* When the line is short, the time gives way before the release's name. */
+.channel em {
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: auto;
+  overflow: hidden;
   color: var(--mut);
   font-size: 12px;
   font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chanDot {
   flex: none;
