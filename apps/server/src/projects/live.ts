@@ -46,6 +46,7 @@ const LOOK_BACK_CHARS = 400;
 interface SeenThread {
   items: number;
   progress: T3Progress;
+  backlog: boolean;
   at: number;
 }
 
@@ -77,12 +78,22 @@ export async function readWork(
   threadId: string,
   items: number,
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   const key = threadKey(connectionId, threadId);
   const before = threads.get(key);
-  if (before && before.items === items) {
+  const previous = before?.progress.plan;
+  const changed = (plan: T3Progress['plan']) =>
+    !!previous && plan !== previous && JSON.stringify(previous) !== JSON.stringify(plan);
+  if (before && before.items === items && !before.backlog) {
+    // T3 Code ticks a task off by editing its list in place: the thread doesn't grow, so the list is read by its id
+    // now and then (`withPlan`), nothing else.
+    before.progress = await withPlan(read, threadId, { items: [] }, before.progress, {
+      now,
+      working: true,
+      key: `project\u0000${key}`,
+    });
     before.at = now.getTime();
-    return;
+    return changed(before.progress.plan);
   }
   // Positions count from 0 and a read starts after the one it names: a short thread is read from its first item.
   const from = !before && items > FIRST_READ + 1 ? items - FIRST_READ - 1 : null;
@@ -96,12 +107,19 @@ export async function readWork(
     threadId,
     got.body,
     readProgress(before?.progress ?? EMPTY_PROGRESS, got.body, now),
+    { now, working: true, key: `project\u0000${key}` },
   );
   // A worker writes its list early and ticks it off now and then: one read from near the end can miss it.
   if (from !== null && progress.planKey === null)
-    progress = await planBefore(read, threadId, from + 1, progress);
-  threads.set(key, { items, progress: { ...progress, readTo: got.readTo }, at: now.getTime() });
+    progress = await planBefore(read, threadId, from + 1, progress, now, `project\u0000${key}`);
+  threads.set(key, {
+    items,
+    backlog: got.backlog,
+    progress: { ...progress, readTo: got.readTo },
+    at: now.getTime(),
+  });
   prune(now.getTime());
+  return changed(progress.plan);
 }
 
 /** The progress with the newest task list among the items before `position`, reading back a few pages at most. */
@@ -110,6 +128,8 @@ async function planBefore(
   threadId: string,
   position: number,
   p: T3Progress,
+  now: Date,
+  key: string,
 ): Promise<T3Progress> {
   let at = position;
   for (let n = 0; n < LOOK_BACK_PAGES && at > 0; n++) {
@@ -120,34 +140,47 @@ async function planBefore(
       limit: LOOK_BACK_PAGE,
       maxCharsPerItem: LOOK_BACK_CHARS,
     });
-    const found = await withPlan(read, threadId, body, p);
+    const found = await withPlan(read, threadId, body, p, { now, key });
     if (found.planKey !== null) return found;
     const earlier = rec(body).earlierPosition;
     if (typeof earlier !== 'number' || earlier >= at) break;
     at = earlier;
+  }
+  // Many builders keep their first list for the entire thread. After a restart a long thread's opening
+  // is outside the bounded search above, so read one page from the start as well.
+  if (at > 0) {
+    const opening = await read({
+      threadId,
+      view: 'activity',
+      afterPosition: -1,
+      limit: Math.min(at, FIRST_READ),
+      maxCharsPerItem: LOOK_BACK_CHARS,
+    });
+    return withPlan(read, threadId, opening, p, { now, key });
   }
   return p;
 }
 
 /**
  * Reads what a builder or reviewer at work is doing (its task list and helpers) when its thread moved. Never in the way
- * of the pass: a read that fails is tried again next time.
+ * of the pass: a read that fails is tried again next time. A changed task is work even when the thread did not grow.
  */
 export async function readWorkOf(
   services: Services,
   connection: CatalogConnectionRow,
   threadId: string,
   items: number,
-): Promise<void> {
-  await readWork(
+): Promise<boolean> {
+  return readWork(
     (args) => callT3(services, connection, 't3_thread_read', args, 'things.read'),
     connection.id,
     threadId,
     items,
     services.clock(),
-  ).catch((err: unknown) =>
-    services.log.debug({ err: err instanceof Error ? err.name : 'error' }, 'project: reading the work'),
-  );
+  ).catch((err: unknown) => {
+    services.log.debug({ err: err instanceof Error ? err.name : 'error' }, 'project: reading the work');
+    return false;
+  });
 }
 
 /** What the thread's last read found it doing: its task list and the helpers that still work; null before a read. */

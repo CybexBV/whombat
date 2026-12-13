@@ -931,6 +931,7 @@ export class T3Watcher {
       watch.threadId,
       body,
       p,
+      { now, working: !ended, key: `job\u0000${watch.connectionId}\u0000${watch.threadId}` },
     );
     const endedAt = runEndedOf(body);
     if (ended) p = closeStages(p, (endedAt ?? now).toISOString());

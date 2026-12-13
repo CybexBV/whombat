@@ -85,6 +85,31 @@ describe('what a project’s builder or reviewer is doing', () => {
     expect(workOf('con_b', 'thr_review')).toBeNull();
   });
 
+  it('reads a task list T3 Code edits in place while the thread doesn’t grow', async () => {
+    const states = ['completed', 'running', 'pending'];
+    const item = {
+      position: 0,
+      itemId: 'item-todo',
+      type: 'todo_list',
+      updatedAt: now.toISOString(),
+      get text() {
+        return ['My plan:', ...states.map((s, i) => `[${s}] Task ${i + 1}`)].join('\n');
+      },
+    };
+    const read = async (args: Record<string, unknown>) => ({
+      thread: { threadId: 'thr_edit', status: 'running', itemCount: 1 },
+      recentRuns: [],
+      items: [{ ...item, text: item.text }],
+      ...(args.itemId ? {} : { nextPosition: 0, hasMore: false }),
+    });
+    await readWork(read, 'con_a', 'thr_edit', 1, now);
+    expect(workOf('con_a', 'thr_edit')?.tasks.map((t) => t.state)).toEqual(['done', 'now', 'next']);
+    states.splice(0, 3, 'completed', 'completed', 'running');
+    expect(await readWork(read, 'con_a', 'thr_edit', 1, new Date(now.getTime() + 60_000))).toBe(true);
+    expect(await readWork(read, 'con_a', 'thr_edit', 1, new Date(now.getTime() + 120_000))).toBe(false);
+    expect(workOf('con_a', 'thr_edit')?.tasks.map((t) => t.state)).toEqual(['done', 'done', 'now']);
+  });
+
   it('starts a long thread’s first read near its end', async () => {
     const { read, reads } = timeline(400, 390, 395);
     await readWork(read, 'con_a', 'thr_long', 400, now);
@@ -98,8 +123,13 @@ describe('what a project’s builder or reviewer is doing', () => {
     const early = timeline(400, 100, 395);
     await readWork(early.read, 'con_a', 'thr_early', 400, now);
     expect(workOf('con_a', 'thr_early')?.tasks.map((t) => t.state)).toEqual(['done', 'now', 'next']);
-    // Further back than the look back reaches: no list, and the reads stop.
-    const old = timeline(1000, 10, 995);
+    // A long-running builder may still be ticking off its opening list after the server restarts.
+    const opening = timeline(1000, 10, 995);
+    await readWork(opening.read, 'con_a', 'thr_opening', 1000, now);
+    expect(workOf('con_a', 'thr_opening')?.tasks).toHaveLength(3);
+    expect(opening.reads.filter((r) => r.afterPosition === -1)).toHaveLength(1);
+    // In the middle outside both windows: no list, and the reads stop.
+    const old = timeline(1000, 450, 995);
     await readWork(old.read, 'con_a', 'thr_old', 1000, now);
     expect(workOf('con_a', 'thr_old')?.tasks).toEqual([]);
     expect(old.reads.filter((r) => 'beforePosition' in r)).toHaveLength(3);
