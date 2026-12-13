@@ -7,6 +7,8 @@
  * automations (2.1) puts the room's scenes under the tiles and closes the page with Automations here. Kept current by
  * the Home box's live messages while open. A room Home puts in the room pilot (2.13) opens room-first (`RoomPilot`):
  * its lights, Good night and Activity take the place of the title and the Lights group; everything else stays below.
+ * Where the app was handed a handover rehearsal (the demo world), the room's line about its light routines sits under
+ * its heading while they are paused or unknown (`HandoverRoomLine`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { homeBoxWords, homeHeaderView, homeRoomPageView, homeSectionNote } from '@whombat/client/home-box';
@@ -23,6 +25,7 @@ import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomeDeviceRow, HomePauseCard, useHomeControls } from './controls';
+import { HandoverRoomLine } from './HouseholdHandover';
 import {
   HOME_GROUP_ICONS,
   HOME_SIDE,
@@ -203,7 +206,13 @@ export function HomeRoomScreen({ navigation, route }: Props) {
         ) : !view ? (
           <HomeReading failed={room.isError} onRetry={() => void room.refetch()} />
         ) : pilot ? (
-          <RoomPilotSection pilot={pilot} roomName={view.name} floor={view.floor} locale={o.locale}>
+          <RoomPilotSection
+            pilot={pilot}
+            roomName={view.name}
+            floor={view.floor}
+            locale={o.locale}
+            top={<HandoverRoomLine room={route.params.room} />}
+          >
             {rest(pilot)}
           </RoomPilotSection>
         ) : (
@@ -215,6 +224,7 @@ export function HomeRoomScreen({ navigation, route }: Props) {
                 header={homeHeaderView(box, null, o)}
               />
             </View>
+            <HandoverRoomLine room={route.params.room} />
             {rest(null)}
           </>
         )}

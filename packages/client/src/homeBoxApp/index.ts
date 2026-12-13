@@ -54,6 +54,7 @@ export * from './deviceSetup';
 export * from './discovery';
 export * from './energy';
 export * from './geofence';
+export * from './handover';
 export * from './homeQuestion';
 export * from './homeSnapshot';
 export * from './household';

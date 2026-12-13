@@ -265,6 +265,8 @@ export interface WebFixtureOptions {
   homeBoxes?: 'owner' | 'admin' | 'member' | false;
   /** How long joining the shared Home box takes before it waits for the owner (tests make it short). */
   homeJoinMs?: number;
+  /** How long each answer of the owner's handover rehearsal takes (tests make it short). */
+  homeHandoverMs?: number;
   /**
    * With the box: its battery in “How it’s doing” (AP-3021), plugged in (`ac`) or on battery. Default:
    * `VITE_FIXTURE_POWER`, else plugged in when there is a desk (a laptop has a battery), else none.

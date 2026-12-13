@@ -60,6 +60,7 @@ import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRul
 import styles from './HomeSection.module.css';
 import { HouseholdActivity } from './HouseholdActivity';
 import { HouseholdEnergy } from './HouseholdEnergy';
+import { HandoverRoomNotice } from './HouseholdHandover';
 import { HouseholdHome } from './HouseholdHome';
 import { HouseholdRoutines } from './HouseholdRoutines';
 import { HomeControlsProvider, PauseCard } from './homeControls';
@@ -212,7 +213,21 @@ function Paired({
   const banner = bannerFor(false);
 
   let page: ReactNode;
-  if (view.kind === 'room') page = <RoomPageView room={view.room} box={box} o={o} w={w} banner={banner} />;
+  if (view.kind === 'room')
+    page = (
+      <RoomPageView
+        room={view.room}
+        box={box}
+        o={o}
+        w={w}
+        banner={
+          <>
+            {banner}
+            <HandoverRoomNotice room={view.room} />
+          </>
+        }
+      />
+    );
   else if (view.kind === 'device')
     page = <DevicePageView device={view.device} box={box} o={o} w={w} banner={banner} />;
   else if (view.kind === 'bringIn') page = <BringInPage owner={owner} o={o} w={w} banner={banner} />;

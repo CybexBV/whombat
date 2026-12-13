@@ -299,6 +299,8 @@ export type RootStackParamList = {
   HomeBox: { box: string; tab?: string; back?: string };
   HomeBoxSettings: { box: string; back?: string };
   HomeBoxPeople: { box: string; back?: string };
+  /** The owner's Control handover (docs/design-handoff/home-handover/): a rehearsal only the demo world has. */
+  HomeBoxHandover: { box: string; back?: string };
   /**
    * The move from Home Assistant on a Home box (docs/decisions/home.md): the wizard where it was left, Shadow, or Take
    * over. `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home
@@ -655,6 +657,7 @@ export const LINKING_SCREENS = {
   HomeBox: 'homebox/:box',
   HomeBoxSettings: 'homebox/:box/settings',
   HomeBoxPeople: 'homebox/:box/people',
+  HomeBoxHandover: 'homebox/:box/handover',
   HomeBoxMigrate: {
     path: 'homebox/:box/migrate',
     parse: { take: (v: string) => v === 'true' || v === '1', pick: (v: string) => v === 'true' || v === '1' },

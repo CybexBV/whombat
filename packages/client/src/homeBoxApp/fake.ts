@@ -1020,6 +1020,16 @@ export {
   isFakeMigrationScenario,
 } from '../homeBox/fakeMigration';
 export {
+  createFakeHandover,
+  FAKE_HANDOVER_ROOM,
+  FAKE_HANDOVER_SCENARIOS,
+  type FakeHandover,
+  type FakeHandoverOptions,
+  type FakeHandoverScenario,
+  fakeHandoverReport,
+  isFakeHandoverScenario,
+} from './fakeHandover';
+export {
   FAKE_HOUSEHOLD_SCENARIOS,
   FAKE_IMPACT_DEVICE,
   type FakeHousehold,

@@ -24,6 +24,7 @@ import { HOME_RULES_WORDS } from './homeBoxRules';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
+import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
@@ -92,6 +93,7 @@ const AREAS = [
   HOME_QUICK_WORDS,
   HOME_ROOM_WORDS,
   HOME_HOUSEHOLD_WORDS,
+  HOME_HANDOVER_WORDS,
   HOME_NOTIFY_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

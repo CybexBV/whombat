@@ -3,11 +3,14 @@
  * `?view=settings` at 390 px): the person's own privacy first (Share whether I'm home, with Stop sharing, which only
  * withdraws), then Set up this home only for an account Home lets set up or diagnose it (Devices and rooms, what a
  * device's replacement would touch, and the energy diagnostics, each for review only: nothing here swaps, adds or
- * changes equipment), then what this phone's home-screen widgets keep. Everything comes from the shared view
- * (`householdSettingsView`, `householdImpactView`, `householdDiagnosticsView`) and Home's permissions for this session.
+ * changes equipment), then what this phone's home-screen widgets keep, and for the owner of a Home box the app was handed
+ * a handover rehearsal for (the demo world's; Home API 2.13 has no call for one), Owner tools with Control handover.
+ * Everything comes from the shared view (`householdSettingsView`, `householdImpactView`, `householdDiagnosticsView`)
+ * and Home's permissions for this session.
  */
 import {
   type HouseholdRow,
+  homeHandoverWords,
   homeHouseholdWords,
   houseCurrent,
   householdDiagnosticsView,
@@ -26,8 +29,18 @@ import {
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useHomeHandover } from '../../homeBoxApp/device';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
-import { Activity, CircleCheck, type LucideIcon, Monitor, Plug, RefreshCw, WifiOff } from '../../ui/icons';
+import {
+  Activity,
+  CircleCheck,
+  ListChecks,
+  type LucideIcon,
+  Monitor,
+  Plug,
+  RefreshCw,
+  WifiOff,
+} from '../../ui/icons';
 import {
   announce,
   HouseholdButton,
@@ -46,9 +59,20 @@ import { useHomeDeviceNames, useHomeRulesHere } from './rulesHere';
 
 type SettingsSheet = 'impact' | 'diagnostics' | 'widgets';
 
-export function HouseholdSettingsPart({ here, onDevices }: { here: HomeBoxHere; onDevices: () => void }) {
+export function HouseholdSettingsPart({
+  here,
+  onDevices,
+  onHandover,
+}: {
+  here: HomeBoxHere;
+  onDevices: () => void;
+  /** Opens Control handover; the row shows only for the owner where the app has a rehearsal. */
+  onHandover?: () => void;
+}) {
   const o = useHomeOptions();
   const w = homeHouseholdWords(o.locale);
+  const hw = homeHandoverWords(o.locale);
+  const handover = useHomeHandover();
   const pilotHere = useRoomPilotHere();
   const spoken = householdSpoken(pilotHere.minor);
   const open = here.state.phase === 'open';
@@ -182,6 +206,22 @@ export function HouseholdSettingsPart({ here, onDevices }: { here: HomeBoxHere; 
           Monitor,
         )}
       </HouseholdCard>
+      {/* Only where the app was handed a rehearsal (the demo world), and only for the owner. */}
+      {handover && onHandover && here.role === 'owner' ? (
+        <HouseholdCard title={hw.ownerTools}>
+          {link(
+            {
+              id: 'handover',
+              glyph: 'settings',
+              title: hw.title,
+              detail: hw.entryDetail,
+            },
+            onHandover,
+            true,
+            ListChecks,
+          )}
+        </HouseholdCard>
+      ) : null}
 
       <HouseholdSheet
         visible={sheet === 'impact'}

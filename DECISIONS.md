@@ -439,6 +439,7 @@ decision gets a row in the section it belongs to.
 | HOM-246 | Home’s design puts everyday choices before setup, keeps previews out of the schedule and limits shared screens to permitted snapshots. (`home.md`) |
 | HOM-247 | The apps show Home’s household places only on 2.13, keep every edit a preview until Home can save, and give shared screens only Home’s expiring neutral view. (`home.md`) |
 | HOM-248 | Home’s handover preview keeps both automations paused after interruption until a fresh owner decision, shows residents only the room status and never authorises a transfer. (`home.md`) |
+| HOM-249 | The apps show the handover rehearsal only where handed a made-up one, to the owner alone; a handback waits for Check result, and residents get a plain room line. (`home.md`) |
 
 ## Conversations and behaviour
 

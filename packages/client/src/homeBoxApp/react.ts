@@ -197,6 +197,7 @@ export * from './backupRecoveryReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';
 export * from './energyReact';
+export * from './handoverReact';
 export * from './healthReact';
 export * from './homeQuestionReact';
 export * from './householdReact';
