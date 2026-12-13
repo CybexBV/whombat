@@ -84,14 +84,18 @@ export interface ConversationSearch {
 /**
  * Chat and Feedback (chat-channel.md AP-2401; chat-settle.md AP-6252): a conversation's search, `?settled=1` for the
  * room's settled threads in the right pane (a thread wins over it, so a row of the list opens its thread), and `?new=1`
- * for the room's new chat (chat-inbox-web.md), which a pane or the settled threads win over.
+ * for the room's new chat (chat-inbox-web.md), which a pane or the settled threads win over. `?plan=` keeps `?thread=`
+ * here: the plan opens beside the thread.
  */
 export interface RoomSearch extends ConversationSearch {
   settled?: 1;
   new?: 1;
 }
 export function validateRoomSearch(raw: Raw): RoomSearch {
-  const base = validateConversationSearch(raw);
+  const conversation = validateConversationSearch(raw);
+  // A room's plan opens beside the thread it was opened from, so that thread stays open under it.
+  const base =
+    conversation.plan && str(raw.thread) ? { ...conversation, thread: str(raw.thread) } : conversation;
   const pane = base.thread || base.plan || base.plans || base.pins;
   const settled = !pane && flag(raw.settled) ? (1 as const) : undefined;
   return clean({ ...base, settled, new: !pane && !settled && flag(raw.new) ? (1 as const) : undefined });

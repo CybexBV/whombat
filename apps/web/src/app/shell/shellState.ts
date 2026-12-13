@@ -14,8 +14,10 @@ export type PaneState =
       room?: 'chat' | 'feedback';
       /** A channel's thread (members-channels.md): its conversation, opened over the channel as Chat's are. */
       channel?: string;
+      /** A plan opened from this room thread (`&plan=`): its pane beside the thread, which stays open. */
+      plan?: PlanPaneState;
     }
-  | { kind: 'plan'; planId: string; stepId?: string }
+  | ({ kind: 'plan' } & PlanPaneState)
   | { kind: 'plans' }
   /** The conversation's pinned messages (`?pins=1`, essentials-messages.md AP-445). */
   | { kind: 'pins' }
@@ -24,6 +26,10 @@ export type PaneState =
   /** A channel's settled threads (`?settled=1` on a channel). */
   | { kind: 'channelSettled'; channel: string }
   | null;
+export interface PlanPaneState {
+  planId: string;
+  stepId?: string;
+}
 export type ModalState = { kind: 'approval'; number: number } | null;
 
 const flagged = (v: unknown) => v === true || v === 1 || v === '1';
@@ -40,14 +46,22 @@ export function paneFor(location: ShellLocation, search: Search): PaneState {
     // A channel's threads open as Chat's do (members-channels.md).
     (location.kind === 'channel' && location.id !== null)
   ) {
-    // The plan pane (WS-09); it wins over a thread (`validateConversationSearch` keeps only one).
-    const plan = search.plan;
-    if (typeof plan === 'string' && plan) {
-      const step = search.step;
-      return typeof step === 'string' && step
-        ? { kind: 'plan', planId: plan, stepId: step }
-        : { kind: 'plan', planId: plan };
-    }
+    // The plan pane (WS-09). It wins over a task chat's thread (`validateConversationSearch` keeps only one); a room's
+    // or channel's thread stays open with the plan beside it.
+    const planId = search.plan;
+    const step = search.step;
+    const plan: PlanPaneState | undefined =
+      typeof planId === 'string' && planId
+        ? typeof step === 'string' && step
+          ? { planId, stepId: step }
+          : { planId }
+        : undefined;
+    const roomThread = typeof search.thread === 'string' && search.thread ? search.thread : null;
+    if (plan && roomThread && location.kind === 'room')
+      return { kind: 'thread', threadId: roomThread, focus: true, room: location.room, plan };
+    if (plan && roomThread && location.kind === 'channel' && location.id)
+      return { kind: 'thread', threadId: roomThread, focus: true, channel: location.id, plan };
+    if (plan) return { kind: 'plan', ...plan };
     if (flagged(search.plans)) return { kind: 'plans' };
     if (flagged(search.pins)) return { kind: 'pins' };
     if (location.kind === 'room' && flagged(search.settled)) return { kind: 'settled', room: location.room };

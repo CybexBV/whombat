@@ -334,7 +334,8 @@ function MessageCardBody({
             plan={card.plan}
             principals={principals}
             onNavigate={onNavigate}
-            planHref={here({ plan: card.plan.id, step: undefined, thread: undefined })}
+            // A task chat's thread gives way to the plan (its search keeps one pane); a room's thread stays beside it.
+            planHref={here({ plan: card.plan.id, step: undefined })}
             linkHref={(link) => (link.type === 'approval' ? here({ approval: link.number }) : appPath(link))}
             member={member}
           />
