@@ -282,6 +282,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   project step (`POST /projects/<id>/landed`, loading open projects through `projects/root-reads.ts` and verifying
   through `projects/landed.ts`), choosing a reviewer for unfinished stages still on Default at the owner's request
   (`POST /projects/<id>/default-reviewer`, checked against T3 Code, saved through the owner's commit pipeline),
+  reading the saved models and filling empty reviewer lists for the kinds of work the owner requests
+  (`GET` and `POST /software/reviewers?burrowId=…`, through the same save as Software development),
   read-only chat thread
   inspection (`GET /chat/threads/<msgId>`, `managed/chat-root.ts`) returning one thread's messages, dispatches and
   linked project, plan, launches, T3 Code watches and councils (read through `projects/root-reads.ts`,

@@ -37,6 +37,7 @@ and feedback from the person’s websites.
 - Software development (Settings) decides, per kind of work (Design, Contract (API), Backend, Frontend, Optimisation,
   Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
   fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.
+  The owner can ask support to fill empty reviewer lists for future work. Approved projects keep their choices.
   Default is T3 Code’s own choice. For a fix after research, send the new kind of work to the same finished
   thread. The new builder, review and finish settings apply. A required reviewer must pass the latest revision,
   even when the person lets the job go on with its recommendations.

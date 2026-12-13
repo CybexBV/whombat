@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setProjects } from '../commands/burrows';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { burrows, vaultNetworks } from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
@@ -158,6 +159,61 @@ describe('software development', () => {
     const after = await call(api.software.get);
     expect(after.body.setup.council.rounds).toBe(4);
     expect(after.body.missing).toEqual([{ where: 'reviewer', kind: 'backend', index: 1 }]);
+  });
+
+  it('fills only the requested empty reviewer lists from the settings the owner saw', async () => {
+    const builder = { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high' };
+    const reviewer = { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' };
+    const before = await call(api.software.save, {
+      setup: {
+        kinds: {
+          backend: { builder, fallback: reviewer },
+          frontend: { reviewers: [builder], mustAgree: true },
+          research: { builder },
+        },
+        council: { seats: [builder, reviewer], rounds: 2 },
+        rules: { pullFirst: false, finishLines: [{ repo: 'sample/tools', finishLine: 'pr' }] },
+      },
+    });
+    expect(before.status).toBe(200);
+    const path = `/software/reviewers?burrowId=${t.burrowId}`;
+    const read = async () => (await rootAnswer(t.services, 'GET', path, null)).body as Json;
+    const save = (body: unknown) => rootAnswer(t.services, 'POST', path, body);
+    const current = await read();
+    expect(current).toMatchObject({ on: true, projects: true, kinds: before.body.setup.kinds });
+    expect(current).not.toHaveProperty('rules');
+    const request = {
+      kinds: ['backend', 'frontend', 'contract'],
+      reviewer,
+      expectedSetupHash: current.setupHash,
+    };
+    expect((await save({ ...request, builder })).status).toBe(400);
+    expect((await save({ ...request, reviewer: { ...reviewer, effort: 'invalid' } })).status).toBe(409);
+    expect(await save(request)).toEqual({ status: 200, body: { changed: ['backend', 'contract'] } });
+    expect((await save({ ...request, kinds: ['design'] })).status).toBe(409);
+    const after = await read();
+    expect(after.kinds.backend.reviewers).toMatchObject([reviewer]);
+    const setup = (await call(api.software.get)).body.setup;
+    const prior = before.body.setup;
+    expect(setup).toEqual({
+      ...prior,
+      updatedAt: expect.any(String),
+      kinds: {
+        ...prior.kinds,
+        backend: { ...prior.kinds.backend, reviewers: after.kinds.backend.reviewers },
+        contract: {
+          builder: null,
+          reviewers: after.kinds.backend.reviewers,
+          mustAgree: false,
+          fallback: null,
+        },
+      },
+    });
+    expect(await save({ ...request, expectedSetupHash: after.setupHash })).toEqual({
+      status: 200,
+      body: { changed: [] },
+    });
+    expect(await read()).toEqual(after);
   });
 
   it('refuses a model that reviews one kind twice', async () => {
