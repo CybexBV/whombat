@@ -562,7 +562,7 @@ decision gets a row in the section it belongs to.
 | PRJ-93 | Builders and reviewers check stage-specific scenarios and keep earlier findings through retries and handovers. (`projects.md`) |
 | PRJ-92 | Whombat forwards each new project decision to builders at work between tool calls. (`projects.md`) |
 | PRJ-91 | A project gets ten daily launches per approved stage, with a minimum of 100 and a maximum of 300. (`projects.md`) |
-| PRJ-90 | Two independent steps in separate repositories may work together when the approved roadmap pairs them, and later steps wait for both. (`projects.md`) |
+| PRJ-98 | Steps name what they need and their folders; independent steps work side by side, two at most, in other repositories or folders that don't overlap. (`projects.md`) |
 | PRJ-89 | A project's builder lands with the landing's own shipping on (where people try it, never production): Whombat waits for it. (`projects.md`) |
 | PRJ-88 | A project's reviewer lists every blocker in one pass, and the builder fixes them and the same kind nearby before pushing. (`projects.md`) |
 | PRJ-87 | A step the brakes stopped for review rounds, hard tries or stalls starts again by itself twice before the person is asked. (`projects.md`) |

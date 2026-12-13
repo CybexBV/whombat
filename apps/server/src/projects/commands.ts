@@ -219,7 +219,8 @@ export const launchSent = defineCommand({
         );
       for (const other of others) {
         const peer = milestoneOf(project, other.stepId);
-        if (!peer || peer.stepId === m.stepId || !mayWorkBeside(project, peer, m)) throw conflict('second_lead');
+        if (!peer || peer.stepId === m.stepId || !mayWorkBeside(project, peer, m))
+          throw conflict('second_lead');
       }
     }
     const day = spendDay(project, ctx.at, 'launches');
@@ -841,7 +842,10 @@ const earlierSteps = (i: number, pair: boolean): number[] =>
  * the same time both name paths that don't overlap (else one would build over the other). A landed step works beside
  * nothing any more. Pure; throws `parallel` or `after`.
  */
-export function checkOrder(project: Pick<ProjectRow, 'milestones' | 'repo'>, input: readonly { after?: number[] }[]) {
+export function checkOrder(
+  project: Pick<ProjectRow, 'milestones' | 'repo'>,
+  input: readonly { after?: number[] }[],
+) {
   input.forEach((m, i) => {
     if (m.after?.some((n) => n > i)) throw conflict('after');
   });
@@ -871,7 +875,7 @@ export function checkOrder(project: Pick<ProjectRow, 'milestones' | 'repo'>, inp
  * waits for the person's Go ahead; a redraft after an approval needs a new one before anything more starts.
  */
 const DraftRoadmapSchema = ProjectRoadmapInput.extend({
-/** Resolved per-milestone T3 Code project & repo (keyed by milestone index), when a milestone names another repo. */
+  /** Resolved per-milestone T3 Code project & repo (keyed by milestone index), when a milestone names another repo. */
   places: z
     .record(
       z.string(),

@@ -135,10 +135,7 @@ export function pictureLines(link: PictureLink | null): string[] {
  * What a builder must know when another step of the project may work in the same repository at the same time: the
  * folders that are its own and the ones that are the other step's. Pure.
  */
-export function besideLines(
-  project: Pick<ProjectRow, 'milestones' | 'repo'>,
-  m: ProjectMilestone,
-): string[] {
+export function besideLines(project: Pick<ProjectRow, 'milestones' | 'repo'>, m: ProjectMilestone): string[] {
   if (!m.paths?.length) return [];
   const repo = milestoneRepo(project, m)?.trim().toLowerCase();
   const others = project.milestones.filter(

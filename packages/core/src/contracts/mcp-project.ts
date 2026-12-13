@@ -126,7 +126,9 @@ export const ProjectMilestoneInput = z.object({
    * at the same time only when both name paths and none overlap; otherwise one waits for the other.
    */
   paths: z
-    .array(z.string().trim().min(1).max(200).refine(isValidSensitivePath, 'A repo-relative file or folder path.'))
+    .array(
+      z.string().trim().min(1).max(200).refine(isValidSensitivePath, 'A repo-relative file or folder path.'),
+    )
     .max(20)
     .optional(),
   /** The older form of `after`: together with the preceding step, for independent work in two repositories. */

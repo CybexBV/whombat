@@ -232,8 +232,12 @@ export function pathsOverlap(a: string, b: string): boolean {
  */
 export function mayWorkBeside(project: Schedule, a: ProjectMilestone, b: ProjectMilestone): boolean {
   if (!a.needs || !b.needs) return independentPair(project, a, b) || independentPair(project, b, a);
-  const ra = milestoneRepo({ repo: project.repo ?? null }, a)?.trim().toLowerCase();
-  const rb = milestoneRepo({ repo: project.repo ?? null }, b)?.trim().toLowerCase();
+  const ra = milestoneRepo({ repo: project.repo ?? null }, a)
+    ?.trim()
+    .toLowerCase();
+  const rb = milestoneRepo({ repo: project.repo ?? null }, b)
+    ?.trim()
+    .toLowerCase();
   if (!ra || !rb) return false;
   if (ra !== rb) return true;
   const pa = a.paths ?? [];

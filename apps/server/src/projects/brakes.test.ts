@@ -12,8 +12,8 @@ import {
   FREE_COUNCIL_RECHECKS,
   launchLimit,
   leadReportOf,
-  mayWorkBeside,
   MAX_FIX_TRIES,
+  mayWorkBeside,
   milestoneRepo,
   milestoneT3ProjectId,
   newMilestone,
@@ -302,7 +302,7 @@ describe('milestones', () => {
     expect(ready({ ...one, state: 'running' }, { ...two, state: 'gate' }, four)).toEqual([]);
     expect(pathsOverlap('server/', 'server/callsvc/main.go')).toBe(true);
     expect(pathsOverlap('apps/web', 'apps/web-admin/')).toBe(false);
-    expect(mayWorkBeside({ repo }, one, two)).toBe(true);
+    expect(mayWorkBeside({ repo, milestones: [one, two] }, one, two)).toBe(true);
   });
 
   it('refuse an order that would let two steps build over each other', () => {
@@ -312,11 +312,13 @@ describe('milestones', () => {
       needs,
       paths,
     });
-    const order = (...milestones: ReturnType<typeof step>[]) => () =>
-      checkOrder(
-        { repo, milestones },
-        milestones.map(() => ({})),
-      );
+    const order =
+      (...milestones: ReturnType<typeof step>[]) =>
+      () =>
+        checkOrder(
+          { repo, milestones },
+          milestones.map(() => ({})),
+        );
     expect(order(step('1', []), step('2', ['1']))).not.toThrow();
     expect(order(step('1', [], ['gateway/']), step('2', [], ['server/']))).not.toThrow();
     expect(order(step('1', [], ['server/']), step('2', [], ['server/callsvc/']))).toThrow('parallel');

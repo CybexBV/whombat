@@ -415,7 +415,9 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
     // predecessor has finished, and wake for one council a pass.
     if (e.key.startsWith('woke:council:')) {
       if (councilWoken) continue;
-      const ids = project.milestones.flatMap((x) => x.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])));
+      const ids = project.milestones.flatMap((x) =>
+        x.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])),
+      );
       if ((await councilStatusRows(services.db, ids)).some((r) => r.state === 'active')) continue;
       councilWoken = true;
     }
