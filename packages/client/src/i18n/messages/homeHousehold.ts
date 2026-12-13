@@ -82,6 +82,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       resumes: 'Routines resume at {time}',
       resumesSession: 'Routines resume when the session ends',
       step: '{what} at {time}',
+      replyNow: '{value} confirmed',
       replyAfter: '{value} confirmed after {seconds} seconds',
       replyAt: '{value} confirmed at {time}',
       replyWaiting: 'Waiting for a reading',
@@ -272,6 +273,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       },
       feedback: {
         pending: 'Waiting for a reading.',
+        confirmedNow: 'Confirmed.',
         confirmed: 'Confirmed after {seconds} seconds.',
         confirmedAt: 'Confirmed at {time}.',
         not_confirmed: 'No confirmation came back.',
@@ -491,6 +493,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       resumes: 'Routines gaan om {time} weer verder',
       resumesSession: 'Routines gaan verder als de sessie stopt',
       step: '{what} om {time}',
+      replyNow: 'Bevestigd: {value}',
       replyAfter: 'Na {seconds} seconden bevestigd: {value}',
       replyAt: 'Om {time} bevestigd: {value}',
       replyWaiting: 'Wachten op een meting',
@@ -682,6 +685,7 @@ export const HOME_HOUSEHOLD_WORDS = treeCatalogs(
       },
       feedback: {
         pending: 'Wachten op een meting.',
+        confirmedNow: 'Bevestigd.',
         confirmed: 'Na {seconds} seconden bevestigd.',
         confirmedAt: 'Om {time} bevestigd.',
         not_confirmed: 'Er kwam geen bevestiging.',

@@ -146,6 +146,8 @@ describe('Home', () => {
     expect(first.title).toContain(w.goal.chargeShort);
     expect(first.detail).toContain(w.problem.protection);
     expect(first.action?.to).toEqual({ kind: 'place', place: 'energy' });
+    // The charging plan also keeps the power limit; a limit is kept by not acting, so it is never out of reach.
+    expect(home.attention.some((n) => n.id === 'goal:power-limit')).toBe(false);
     const living = must(
       home.around.find((r) => r.id === 'room:living-room'),
       'living room',
@@ -306,6 +308,11 @@ describe('Activity', () => {
     const events = householdActivityView(input).events;
     expect(events.length).toBeGreaterThan(0);
     for (const e of events) expect(e.lines).toHaveLength(2);
+    // A change seen at the wall is confirmed at once: no “after 0 seconds”.
+    const lines = events.flatMap((e) => e.lines);
+    expect(lines).toContain(w.activity.feedback.confirmedNow);
+    expect(lines.some((l) => /\b0 seconds/.test(l))).toBe(false);
+    expect(householdHomeView(input).lastReply?.detail).not.toMatch(/\b0 seconds/);
   });
 });
 

@@ -414,6 +414,8 @@ function blockedGoals(c: Ctx, plans: PlansPage | null): HouseholdNotice[] {
     for (const id of plan.goals) {
       if (out.has(id)) continue;
       const goal = c.goals.find((g) => g.goal === id);
+      // A limit is kept by not acting, so a step Home can't take never puts it out of reach.
+      if (goal && (goal.wanted.kind === 'power_limit' || goal.wanted.kind === 'quiet')) continue;
       const why = problems.map((p) => problemText(c, p)).join(' ');
       out.set(id, {
         id: `goal:${id}`,
@@ -623,9 +625,11 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
     const value = readingText(f.reading, c);
     const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
     detail =
-      seconds >= 0 && seconds < 120
-        ? fill(c.w.home.replyAfter, { value, seconds })
-        : fill(c.w.home.replyAt, { value, time: whenText(c, f.at) });
+      seconds === 0
+        ? fill(c.w.home.replyNow, { value })
+        : seconds > 0 && seconds < 120
+          ? fill(c.w.home.replyAfter, { value, seconds })
+          : fill(c.w.home.replyAt, { value, time: whenText(c, f.at) });
     tone = 'sage';
   } else if (f.status === 'pending') detail = c.w.home.replyWaiting;
   else detail = c.w.home.replyMissed;
@@ -1005,7 +1009,8 @@ function feedbackLine(c: Ctx, d: TargetDecision): string {
   const f = d.result.feedback;
   if (f.status === 'confirmed') {
     const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
-    return seconds >= 0 && seconds < 120
+    if (seconds === 0) return c.w.activity.feedback.confirmedNow;
+    return seconds > 0 && seconds < 120
       ? fill(c.w.activity.feedback.confirmed, { seconds })
       : fill(c.w.activity.feedback.confirmedAt, { time: whenText(c, f.at) });
   }
