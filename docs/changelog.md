@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- Long chats on slower reasoning models no longer pause for minutes to summarize earlier messages: Whombat summarizes
+  them with a fast small model and uses each model’s full context window.
 - Open plan in a Chat thread shows the plan beside the thread instead of closing it.
 - Threads in Chat get a short title that says what they're about, written by your assistant's quickest model.
   Right-click a thread (or long-press it on your phone) to rename it, ask for a new title, settle it and more.
