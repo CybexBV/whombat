@@ -71,8 +71,8 @@ done
 # height and width, so each has its own.
 declare -A FACES=(
   [scholar]=289:100:470
-  [tinker]=228:96:540
-  [weaver]=186:96:580
+  [tinker]=288:122:450
+  [weaver]=291:116:440
   [wanderer]=235:92:500
 )
 for master in "$src"/council/*-*.webp; do

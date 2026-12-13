@@ -1,0 +1,1 @@
+- The council's elders all sit at the same size: Claude's and ChatGPT's no longer look bigger than the others.

@@ -142,3 +142,13 @@ blue to be Gemini, and in green to be ChatGPT.”
 | # | Decision | Why |
 |---|---|---|
 | PD-49 | **The maker chooses the elder**: Claude the weaver (orange shawl), ChatGPT the tinker (green waistcoat), Gemini the scholar (blue cardigan), any other maker the wanderer (`@whombat/avatars` `councilElders`; the Software page's `seatElders` is its server twin). A second seat of one maker takes the first elder still free, the wanderer first, so two seats never look alike. The small faces keep the first three elders. | A glance at the table says who sits where, in the colours people know the makers by. |
+
+## The elders at one size (2026-12-13)
+
+John, looking at a council of Claude and Gemini: “the council members are different in size. This looks a bit odd.”
+The weaver and the tinker had been painted closer up than the scholar and the wanderer (the tinker was scaled up to the
+weaver's framing), so their heads came out a third to a half bigger in the same square.
+
+| # | Decision | Why |
+|---|---|---|
+| PD-50 | **Every elder at one framing**: in its 1024 × 1024 master the top of the head (or what sits on it) about 110 px from the top, the head about 440 px wide at its widest, the body painted down to the bottom edge, as the scholar. An elder off that framing is repainted to it, its poses edits of its new `waiting` (`prompts/council-reframe.md`); the export never shrinks one. | At one table they must look the same distance away. A painting cut close under the chin can't be shrunk: its head would sink below the others'. |

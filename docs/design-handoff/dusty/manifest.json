@@ -878,10 +878,11 @@
         1024,
         1024
       ],
-      "madeFrom": "references/01-dusty-character.png",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "the earlier approved/council/tinker-waiting.webp, shrunk to the scholar's head size as a layout",
+      "prompt": "prompts/council-reframe.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "note": "repainted at the scholar's framing (head about 440 px wide), its body painted down to the bottom edge",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/tinker-thinking.webp",
@@ -890,10 +891,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/tinker-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-thinking for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/tinker-answered.webp",
@@ -902,10 +903,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/tinker-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-answered for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/tinker-agrees.webp",
@@ -914,10 +915,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/tinker-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-agrees for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/tinker-doubts.webp",
@@ -926,10 +927,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/tinker-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-doubts for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/tinker-resting.webp",
@@ -938,10 +939,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/tinker-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-resting for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/weaver-waiting.webp",
@@ -950,10 +951,11 @@
         1024,
         1024
       ],
-      "madeFrom": "references/01-dusty-character.png",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "the earlier approved/council/weaver-waiting.webp, shrunk to the scholar's head size as a layout",
+      "prompt": "prompts/council-reframe.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "note": "repainted at the scholar's framing (head about 440 px wide), its body painted down to the bottom edge",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/weaver-thinking.webp",
@@ -962,10 +964,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/weaver-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-thinking for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/weaver-answered.webp",
@@ -974,10 +976,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/weaver-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-answered for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/weaver-agrees.webp",
@@ -986,10 +988,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/weaver-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-agrees for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/weaver-doubts.webp",
@@ -998,10 +1000,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/weaver-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-doubts for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/weaver-resting.webp",
@@ -1010,10 +1012,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/weaver-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-resting for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
     },
     {
       "file": "approved/council/wanderer-waiting.webp",
