@@ -7,31 +7,26 @@ import {
 } from './fixtures';
 import {
   activeCouncilsOf,
+  BAND_Y,
   councilLeadId,
   councilStateOf,
   dashPhase,
   evalCubic,
+  FLOWS_STAGE,
   flowsOf,
-  middleLayout,
+  journeyLayout,
+  MAIN_H,
+  pageLayout,
+  RAIL_X,
   ribbonPath,
   ribbonWidth,
   seatOrder,
   spotlightNodes,
   streamsOf,
-  UPPER_H,
   UPPER_Y,
-  WAY_BETA_BOX,
-  WAY_BETA_DOT,
-  WAY_RELEASE_BAR,
-  WAY_RELEASE_Y,
   WAY_RIVER_BOX,
   WAY_X0,
   WAY_XT,
-  WORK_RIGHT,
-  wayAppBar,
-  wayRailBox,
-  wayRowBox,
-  wayRowY,
   wayStreamsOf,
   X0,
   XT,
@@ -127,7 +122,7 @@ describe('the Software page’s flow streams', () => {
   });
 
   it('keeps the council inlets apart across its top and inside the gap between makers and threads', () => {
-    const { council } = middleLayout([], false, []);
+    const { council } = pageLayout([], false, []);
     const streams = streamsOf(
       [
         { who: 'claude', to: 'council', rate: 100 },
@@ -218,23 +213,20 @@ describe('the Software page’s middle column layout', () => {
     state: 'working',
   });
 
-  it('places each linked change beside its own thread and keeps independent changes named', () => {
+  it('puts the threads in the order of their changes on the track, so no line crosses another', () => {
     const view = FIXTURE_FLOWS_VIEW;
-    const layout = middleLayout([...view.threads].reverse(), false, view.ship?.changes);
-    expect(layout.changes).toHaveLength(4);
-    for (const row of layout.changes) {
-      if (!row.change.thread) {
-        expect(row.placement).toBe('full');
-        expect(row.y).toBeGreaterThan(layout.threads.at(-1)?.y ?? 0);
-      } else {
-        expect(row.placement).toBe('paired');
-        expect(layout.threads.find((t) => t.id === row.change.thread)).toMatchObject({
-          y: row.y,
-          h: row.h,
-          wide: false,
-        });
-      }
-    }
+    const layout = pageLayout([...view.threads].reverse(), false, view.ship?.changes);
+    const rows = new Map(layout.threads.map((r) => [r.id, r]));
+    const linked = (layout.journey?.pills ?? []).flatMap((p) => {
+      const row = p.change.thread ? rows.get(p.change.thread) : undefined;
+      return row ? [{ pill: p, row }] : [];
+    });
+    expect(linked.length).toBeGreaterThan(1);
+    const rowYs = linked.map((x) => x.row.y);
+    expect(rowYs).toEqual([...rowYs].sort((a, b) => a - b));
+    // Those threads come first; the rest follow in T3 Code's order.
+    const ids = [...new Set(linked.map((x) => x.row.id))];
+    expect(layout.threads.slice(0, ids.length).map((r) => r.id)).toEqual(ids);
   });
 
   it('keeps a second job connected only to its lead even with six busy threads', () => {
@@ -246,15 +238,14 @@ describe('the Software page’s middle column layout', () => {
       { id: 'c2', thread: 't5', stop: 'check', state: 'fixing' },
       { id: 'c3', stop: 'check', state: 'running' },
     ] as const;
-    const layout = middleLayout(threads, false, changes);
+    const layout = pageLayout(threads, false, changes);
     const threadRows = new Map(layout.threads.map((r) => [r.id, r]));
     const lines = wayStreamsOf({
       threadRows,
       way: { ...ship, changes: [...changes], release: {}, apps: [] },
-      shownChanges: layout.changes,
+      journey: layout.journey,
     });
-    expect(layout.changes.map((c) => c.placement)).toEqual(['separate', 'separate', 'paired']);
-    expect(layout.threads.every((t) => !t.wide)).toBe(true);
+    expect(layout.threads[0]?.id).toBe('t5');
     expect(lines.map((s) => s.nodes)).toEqual([
       ['row:t5', 'change:c2'],
       ['row:t5', 'change:c1'],
@@ -262,24 +253,47 @@ describe('the Software page’s middle column layout', () => {
     expect(lines.find((s) => s.kind === 'fix')?.p3).toEqual(lines.find((s) => s.kind === 'join')?.p0);
   });
 
-  it('fits 0 through 6 active threads alongside Whombat and the Council Chamber inside UPPER_H', () => {
+  it('fits 0 through 6 active threads and Whombat in the main band, with the council in the band below', () => {
     for (const count of [0, 1, 2, 3, 4, 5, 6]) {
       const list = Array.from({ length: count }, (_, i) => thread(`t${i}`));
-      const lay = middleLayout(list, count <= 2);
+      const lay = pageLayout(list, count <= 2);
       expect(lay.threads).toHaveLength(count);
-      const bottom = lay.done ? lay.done.y + lay.done.h : lay.council.y + lay.council.h;
-      expect(bottom).toBeLessThanOrEqual(UPPER_Y + UPPER_H);
-      expect(lay.whombat.y).toBeGreaterThanOrEqual(UPPER_Y);
-      expect(lay.council.y).toBeGreaterThan(lay.whombat.y + lay.whombat.h);
+      const last = lay.threads.at(-1);
+      if (last) expect(last.y + last.h).toBeLessThanOrEqual(lay.whombat.y);
+      if (lay.done) expect(lay.done.y + lay.done.h).toBeLessThanOrEqual(lay.whombat.y);
+      expect(lay.whombat.y + lay.whombat.h).toBe(UPPER_Y + MAIN_H);
+      expect(lay.council.y).toBe(BAND_Y);
+      expect(lay.council.y + lay.council.h).toBeLessThanOrEqual(FLOWS_STAGE.height);
     }
-    expect(middleLayout([thread('a'), thread('b')], true).done).toBeDefined();
-    expect(middleLayout([thread('a'), thread('b'), thread('c'), thread('d')], true).done).toBeUndefined();
+    expect(pageLayout([thread('a'), thread('b')], true).done).toBeDefined();
+    expect(pageLayout([thread('a'), thread('b'), thread('c'), thread('d')], true).done).toBeUndefined();
     expect(
-      middleLayout(
+      pageLayout(
         Array.from({ length: 6 }, (_, i) => thread(`t${i}`)),
         false,
       ).compact,
     ).toBe(true);
+  });
+
+  it('gives each change at Check or Join a pill, the one being fixed first, and keeps the release in place', () => {
+    const change = (id: string, stop: 'check' | 'join', state: 'running' | 'fixing' = 'running') =>
+      ({ id, stop, state }) as const;
+    const few = journeyLayout([change('a', 'join'), change('b', 'check')]);
+    expect(few.pills.map((p) => p.change.id)).toEqual(['b', 'a']);
+    expect(few.heads.check).toBeLessThan(few.pills[0]?.y ?? 0);
+    expect(few.heads.join).toBeGreaterThan((few.pills[0]?.y ?? 0) + (few.pills[0]?.h ?? 0));
+
+    const many = journeyLayout([
+      ...Array.from({ length: 7 }, (_, i) => change(`c${i}`, 'check')),
+      change('fix', 'join', 'fixing'),
+    ]);
+    expect(many.pills.some((p) => p.change.id === 'fix')).toBe(true);
+    expect(many.more).toBe(8 - many.pills.length);
+    const lowest = many.pills.at(-1);
+    expect((lowest?.y ?? 0) + (lowest?.h ?? 0)).toBeLessThan(many.heads.release);
+    // The release and where it went out never move, so the canvas's bar stays put.
+    expect(many.release).toEqual(few.release);
+    expect(journeyLayout([]).quiet).toBeDefined();
   });
 });
 
@@ -337,54 +351,52 @@ describe('the Software page’s numbers', () => {
 });
 
 describe('the Software page’s delivery, fix-loop and release streams', () => {
-  it('builds check/join left-to-right, amber fix loops right-to-left and vertical drops without a counsel arc', () => {
+  it('builds check/join left-to-right, amber fix loops right-to-left and comets down the track', () => {
     const way = FIXTURE_FLOWS_VIEW.ship;
-    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false, way?.changes);
+    const mid = pageLayout(FIXTURE_FLOWS_VIEW.threads, false, way?.changes);
     const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
-    const shownChanges = mid.changes;
-    const streams = wayStreamsOf({
-      threadRows,
-      way,
-      shownChanges,
-    });
+    const journey = mid.journey;
+    if (!journey) throw new Error('Missing journey');
+    const streams = wayStreamsOf({ threadRows, way, journey });
+    const pillY = (id: string | undefined) => {
+      const pill = journey.pills.find((p) => p.change.thread === id);
+      return pill ? pill.y + pill.h / 2 : Number.NaN;
+    };
+    const rowY = (id: string) => {
+      const row = threadRows.get(id);
+      return row ? row.y + row.h / 2 : Number.NaN;
+    };
 
     const join = streams.find((s) => s.kind === 'join');
     expect(join).toBeDefined();
     expect(join?.tone).toBe('ok');
     expect(join?.comets).toBe(2);
-    expect(join?.p0.x).toBe(WAY_X0);
-    expect(join?.p3.x).toBe(WAY_XT);
-    const finance = threadRows.get('th_finance');
-    const notes = threadRows.get('th_notes');
-    if (!finance || !notes) throw new Error('Missing fixture threads');
-    expect(join?.p3.y).toBe(wayRowY(finance));
+    expect(join?.p0).toEqual({ x: WAY_X0, y: rowY('th_finance') });
+    expect(join?.p3).toEqual({ x: WAY_XT, y: pillY('th_finance') });
 
     const fix = streams.find((s) => s.kind === 'fix');
     expect(fix).toBeDefined();
     expect(fix?.tone).toBe('warn');
-    expect(fix?.p0.x).toBe(WAY_XT);
-    expect(fix?.p3.x).toBe(WAY_X0);
-    expect(fix?.p0.y).toBe(wayRowY(notes));
+    expect(fix?.p0).toEqual({ x: WAY_XT, y: pillY('th_notes') });
+    expect(fix?.p3).toEqual({ x: WAY_X0, y: rowY('th_notes') });
 
     const rel = streams.find((s) => s.kind === 'release');
     expect(rel).toBeDefined();
     expect(rel?.tone).toBe('ok');
     expect(rel?.short).toBe(true);
     expect(rel?.dashed).toBe(false);
-    const cargo = shownChanges.find((slot) => slot.change.stop === 'release');
-    if (!cargo) throw new Error('Missing fixture release');
-    expect(rel?.p0).toEqual({ x: WORK_RIGHT, y: wayRowY(cargo) });
-    expect(rel?.p3.x).toBeGreaterThan(WORK_RIGHT);
-    expect(rel?.p3.y).toBe(WAY_RELEASE_Y);
+    expect(rel?.p0).toEqual({ x: RAIL_X, y: journey.stops.join + 9 });
+    expect(rel?.p3).toEqual({ x: RAIL_X, y: journey.stops.release - 9 });
 
-    const apps = streams.filter((s) => s.kind === 'app');
-    expect(apps.map((a) => a.nodes[1]).sort()).toEqual(['app:android', 'app:ios']);
+    const out = streams.find((s) => s.kind === 'app');
+    expect(out?.nodes[0]).toBe('release');
+    expect(out?.p3.y).toBe(journey.stops.out - 9);
   });
 
   it('draws waiting dashed filaments, drops nothing into a failed release, and stays quiet when nothing moves', () => {
     const base = FIXTURE_FLOWS_VIEW.ship;
     if (!base) throw new Error('expected ship fixture');
-    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false);
+    const mid = pageLayout(FIXTURE_FLOWS_VIEW.threads, false);
     const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
     const stoppedWay = {
       ...base,
@@ -403,7 +415,7 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     const streams = wayStreamsOf({
       threadRows,
       way: stoppedWay,
-      shownChanges: middleLayout(FIXTURE_FLOWS_VIEW.threads, false, stoppedWay.changes).changes,
+      journey: journeyLayout(stoppedWay.changes),
     });
     expect(streams.map((s) => s.kind)).toEqual(['wait']);
     expect(streams[0]?.dashed).toBe(true);
@@ -416,7 +428,7 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
         changes: [],
         release: { beta: base.release.beta, production: base.release.production },
       },
-      shownChanges: [],
+      journey: journeyLayout([]),
     });
     expect(quiet).toEqual([]);
   });
@@ -480,7 +492,7 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     ]);
   });
 
-  it('keeps right-column rails, bars and Beta coordinates inside WAY_RIVER_BOX and pauses when quiet', () => {
+  it('keeps the track, the pills, the bars and Beta inside WAY_RIVER_BOX and pauses when quiet', () => {
     const inside = (x: number, y: number, w = 0, h = 0) => {
       expect(x).toBeGreaterThanOrEqual(WAY_RIVER_BOX.x);
       expect(y).toBeGreaterThanOrEqual(WAY_RIVER_BOX.y);
@@ -488,32 +500,42 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
       expect(y + h).toBeLessThanOrEqual(WAY_RIVER_BOX.y + WAY_RIVER_BOX.height);
     };
     for (const view of [FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_QUIET]) {
-      const layout = middleLayout(view.threads, false, view.ship?.changes);
-      expect(layout.changes.length).toBeGreaterThan(0);
-      for (const slot of layout.changes) {
-        const row = wayRowBox(slot);
-        const rail = wayRailBox(slot);
-        inside(row.x, row.y, row.w, row.h);
-        inside(rail.x, rail.y, rail.w, rail.h);
-        expect(rail.y).toBeGreaterThan(row.y);
-        expect(rail.y + rail.h).toBeLessThan(row.y + row.h);
+      const journey = journeyLayout(view.ship?.changes ?? []);
+      for (const pill of journey.pills) inside(WAY_XT, pill.y, 1, pill.h);
+      for (const y of Object.values(journey.stops)) inside(RAIL_X, y);
+      inside(journey.releaseBar.x, journey.releaseBar.y, journey.releaseBar.w, journey.releaseBar.h);
+      inside(journey.out.x, journey.out.y, journey.out.w, journey.out.h);
+      inside(journey.betaDot.x, journey.betaDot.y);
+      for (const p of ['android', 'ios'] as const) {
+        const { bar } = journey.apps[p];
+        inside(bar.x, bar.y, bar.w, bar.h);
       }
     }
-    inside(WAY_RELEASE_BAR.x, WAY_RELEASE_BAR.y, WAY_RELEASE_BAR.w, WAY_RELEASE_BAR.h);
-    inside(WAY_BETA_BOX.x, WAY_BETA_BOX.y, WAY_BETA_BOX.w, WAY_BETA_BOX.h);
-    inside(WAY_BETA_DOT.x, WAY_BETA_DOT.y);
-    for (const p of ['android', 'ios'] as const) {
-      const bar = wayAppBar(p);
-      inside(bar.x, bar.y, bar.w, bar.h);
-    }
 
+    const journey = journeyLayout([]);
     const quietVisuals: WayVisuals = {
-      rails: [{ id: 'c1', row: { y: UPPER_Y, h: 50 }, stop: 'out', state: 'passed', who: 'claude' }],
-      release: { tone: 'idle', pct: undefined, running: false, cargo: [] },
-      apps: [
-        { platform: 'android', tone: 'done', pct: 100, running: false },
-        { platform: 'ios', tone: 'done', pct: 100, running: false },
-      ],
+      pills: [],
+      track: {
+        x: RAIL_X,
+        stops: [journey.stops.check, journey.stops.join, journey.stops.release, journey.stops.out],
+        lit: [false, false, false],
+      },
+      release: {
+        tone: 'idle',
+        pct: undefined,
+        running: false,
+        cargo: [],
+        bar: journey.releaseBar,
+        box: journey.release,
+      },
+      apps: (['android', 'ios'] as const).map((platform) => ({
+        platform,
+        tone: 'done' as const,
+        pct: 100,
+        running: false,
+        ...journey.apps[platform],
+      })),
+      beta: { dot: journey.betaDot, box: journey.out },
     };
     expect(wayVisualsNeedFrames(quietVisuals, 0, false)).toBe(false);
     expect(wayVisualsNeedFrames(quietVisuals, 1, false)).toBe(true);

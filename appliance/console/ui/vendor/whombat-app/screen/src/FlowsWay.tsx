@@ -1,30 +1,31 @@
 /**
- * Check, join and release for the Software screen. A linked thread names its work once. Builds that keep going
- * after their thread ends still need their own name and progress.
+ * “On its way” for the Software screen: one track from Check down to the phones. A change at Check or Join sits on
+ * its own pill beside its stop, where its thread's line lands; the release block carries the joined changes as beads;
+ * the out block says what Beta, Production and the phone apps have.
  */
 
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { Spotlight } from './FlowsCanvas';
 import { LiveEta } from './FlowsParts';
 import { whenText } from './FlowsShip';
 import f from './flows.module.css';
 import {
-  type ChangeSlot,
-  CODE_X,
   FLOWS_STAGE,
+  JOURNEY_STOPS,
+  type Journey,
+  type JourneyStop,
   LABEL_Y,
+  MAIN_H,
+  MAKER_COLOUR,
   NOW_H,
   NOW_Y,
-  RAIL_INSET,
-  RAIL_OFFSET,
-  RAIL_W,
+  PILL_W,
+  PILL_X,
+  RAIL_X,
   SHIP_W,
   SHIP_X,
-  WAY_APPS_H,
-  WAY_APPS_Y,
-  WAY_RELEASE_BOX,
-  WAY_RELEASE_CONDUIT_X,
-  WAY_RELEASE_X,
+  type StageRect,
+  UPPER_Y,
   type WayStream,
   type WayStreamTone,
 } from './flowsLayout';
@@ -39,7 +40,6 @@ import {
   changesInOrder,
   onItsWay,
   releaseLook,
-  WAY_STOPS,
   type WayTone,
 } from './wayText';
 import { clockText, fillWords } from './words';
@@ -52,32 +52,44 @@ interface TimeOpts {
   timeZone: string | undefined;
 }
 
+/** The column's heading: how many changes are on their way, and on the right what may need a look. */
 export function WayLabel({
   ship,
+  journey,
   words,
   down,
   onHow,
 }: {
   ship: DeskFlowShip;
+  journey: Journey | undefined;
   words: FlowWords;
   down: boolean;
   onHow?: (() => void) | undefined;
 }) {
-  const hidden = (ship.changes ?? []).filter(onItsWay).length - 6;
+  const going = (ship.changes ?? []).filter(onItsWay);
+  const fixing = going.filter((c) => c.state === 'fixing').length;
+  const hidden = journey?.more ?? 0;
   return (
     <>
-      <div className={m.stopsHead} style={{ left: SHIP_X, top: LABEL_Y, width: SHIP_W }}>
+      <div className={f.label} style={{ left: SHIP_X, top: LABEL_Y, width: SHIP_W }}>
+        {words.way.title}
         {down ? (
-          <span className={f.downText}>{words.down.builds}</span>
+          <em className={f.downText}>{words.down.builds}</em>
         ) : (
-          !!ship.changes?.length && WAY_STOPS.map((s) => <span key={s}>{words.stop[s]}</span>)
+          going.length > 0 && (
+            <em className={m.headCount}>
+              · {going.length === 1 ? words.way.one : fillWords(words.way.many, { n: going.length })}
+            </em>
+          )
+        )}
+        {!down && (fixing > 0 || hidden > 0) && (
+          <em className={cx(f.labelRight, fixing > 0 && m.headFix)} data-more={hidden || undefined}>
+            {fixing > 0
+              ? fillWords(words.way.fixing, { n: fixing })
+              : fillWords(words.way.more, { n: hidden })}
+          </em>
         )}
       </div>
-      {hidden > 0 && (
-        <div className={m.more} style={{ left: SHIP_X - 62, top: LABEL_Y }}>
-          {fillWords(words.way.more, { n: hidden })}
-        </div>
-      )}
       {onHow && (
         <button
           type="button"
@@ -94,92 +106,54 @@ export function WayLabel({
   );
 }
 
-function Journey({ look, parts }: { look: ChangeLook; parts?: number | undefined }) {
-  return (
-    <div className={m.journey} aria-hidden="true">
-      {WAY_STOPS.map((stop, i) => {
-        const tone: WayTone = i < look.stop ? 'done' : i === look.stop ? look.tone : 'idle';
-        const ticks = parts && parts > 1 && parts <= 8 && (tone === 'live' || tone === 'fix') ? parts : 0;
-        const pct = tone === 'done' ? 100 : i === look.stop ? look.pct : 0;
-        return (
-          <div
-            key={stop}
-            data-junction={i === 1 ? 'check-join' : i === 2 ? 'join-release' : undefined}
-            className={cx(m.tone, m.seg)}
-            data-tone={tone}
-          >
-            <span
-              className={m.line}
-              data-ticks={ticks || undefined}
-              style={{ '--parts': ticks || 1 } as CSSProperties}
-            >
-              <i style={{ width: `${pct ?? 0}%` }} />
-            </span>
-            <span className={m.node}>
-              {tone === 'done' ? (
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m5 12 4.5 4.5L19 7" />
-                </svg>
-              ) : tone === 'fix' ? (
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 10a8 8 0 1 1 2 8M4 4v6h6" />
-                </svg>
-              ) : null}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function Right({ look, words, t }: { look: ChangeLook; words: FlowWords; t: TimeOpts }) {
+function Right({ look, words, t }: { look: ChangeLook; words: FlowWords; t: TimeOpts }): ReactNode {
+  if (look.tone === 'fix')
+    return (
+      <svg className={m.fixIcon} viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 10a8 8 0 1 1 2 8M4 4v6h6" />
+      </svg>
+    );
   if (look.etaS !== undefined) return <LiveEta baseS={look.etaS} at={t.at} still={t.still} words={words} />;
-  if (look.right) return <>{look.right}</>;
-  if (look.pct !== undefined && look.tone === 'live') return <>{`${look.pct} %`}</>;
+  if (look.right) return look.right;
+  if (look.pct !== undefined && look.tone === 'live') return `${look.pct} %`;
   return null;
 }
 
-function ChangeRow({
-  slot,
+/** One change at Check or Join: what is happening in words, its name below, and a thin line for how far it got. */
+function Pill({
+  change: c,
+  y,
+  h,
   look,
-  threadTitle,
   portTone,
   dim,
   onSelect,
   words,
   t,
 }: {
-  slot: ChangeSlot;
+  change: DeskFlowChange;
+  y: number;
+  h: number;
   look: ChangeLook;
-  threadTitle: string | undefined;
   portTone?: WayStreamTone | undefined;
   dim?: boolean | undefined;
   onSelect?: (() => void) | undefined;
   words: FlowWords;
   t: TimeOpts;
 }) {
-  const { change: c, placement, y, h } = slot;
   const title = c.title ?? words.change.hidden;
-  const offset = placement === 'full' ? SHIP_X - CODE_X : 0;
-  const named = placement === 'separate' || (placement === 'paired' && c.title && c.title !== threadTitle);
+  const sub = [title, c.project, look.where].filter(Boolean).join(' · ');
+  const pct = look.tone === 'done' ? 100 : (look.pct ?? 0);
+  const parts = c.of && c.of > 1 && c.of <= 8 && (look.tone === 'live' || look.tone === 'fix') ? c.of : 0;
   return (
     <div
-      className={cx(f.card, m.tone, m.change, onSelect && f.interactive)}
+      className={cx(m.tone, m.pill, onSelect && f.interactive)}
       data-tone={look.tone}
       data-change={c.id}
       data-stop={c.stop}
+      data-short={h < 38 || undefined}
       data-dim={dim || undefined}
-      data-placement={placement}
-      style={
-        {
-          top: y,
-          height: h,
-          left: SHIP_X - offset,
-          width: SHIP_W + offset,
-          '--rail-offset': `${RAIL_OFFSET}px`,
-        } as CSSProperties
-      }
+      style={{ left: PILL_X, top: y, width: PILL_W, height: h }}
     >
       {onSelect && (
         <button
@@ -190,31 +164,46 @@ function ChangeRow({
           onClick={onSelect}
         />
       )}
-      {portTone && <span className={m.changePort} data-port-tone={portTone} aria-hidden="true" />}
-      {placement === 'full' && (
-        <div className={m.changeTop}>
-          <b>{title}</b>
-          <span>{[c.project, look.where].filter(Boolean).join(' · ')}</span>
-        </div>
-      )}
-      <div className={m.progress} style={{ width: RAIL_W, right: RAIL_INSET - 1 }}>
-        <Journey look={look} parts={c.of} />
-        <div className={m.changeSay}>
-          <span title={look.say}>{named ? title : look.say}</span>
-          {(named || !look.right) && (
-            <em className={m.changeRight}>
-              <Right look={look} words={words} t={t} />
-            </em>
-          )}
-        </div>
-      </div>
+      {portTone && <span className={m.port} data-port-tone={portTone} aria-hidden="true" />}
+      <b className={m.pillSay} title={look.say}>
+        {look.say}
+      </b>
+      <small className={m.pillName}>{sub}</small>
+      <em className={m.pillRight}>
+        <Right look={look} words={words} t={t} />
+      </em>
+      <span
+        className={m.pillLine}
+        data-ticks={parts || undefined}
+        style={{ '--parts': parts || 1 } as CSSProperties}
+        aria-hidden="true"
+      >
+        <i style={{ width: `${pct}%` }} />
+      </span>
     </div>
   );
 }
 
+/** Whether something is at a stop now, so its dot and the stretch of track into it light up. */
+export function stopsLit(ship: DeskFlowShip): Record<JourneyStop, boolean> {
+  const changes = ship.changes ?? [];
+  const cand = ship.release.candidate;
+  const at = (stop: DeskFlowChange['stop']) => changes.some((c) => c.stop === stop);
+  return {
+    check: at('check'),
+    join: at('join'),
+    release:
+      cand?.state === 'running' ||
+      cand?.state === 'queued' ||
+      cand?.state === 'waiting' ||
+      changes.some((c) => c.stop === 'release' && c.ships !== false),
+    out: cand?.state === 'running' || ship.apps.some((a) => a.job.state === 'running'),
+  };
+}
+
 export function Way({
   ship,
-  shown,
+  journey,
   threads,
   wayStreams,
   countPop,
@@ -228,7 +217,7 @@ export function Way({
   timeZone,
 }: {
   ship: DeskFlowShip;
-  shown: readonly ChangeSlot[];
+  journey: Journey;
   threads: readonly DeskFlowThread[];
   wayStreams?: readonly WayStream[] | undefined;
   countPop?: readonly [number, number, number, number] | undefined;
@@ -242,73 +231,114 @@ export function Way({
     changeLook(c, fw, { now, candidate: ship.release.candidate, timeZone, locale });
   const rel = releaseLook(ship, fw, { now, timeZone, locale });
   const cand = ship.release.candidate;
-  const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : undefined);
-  const hasReleaseCargo = (ship.changes ?? []).some((c) => c.stop === 'release' && c.ships !== false);
+  const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : rel.tone === 'live' && cand ? 38 : undefined);
+  const changes = ship.changes ?? [];
+  const cargo = changes.filter((c) => c.stop === 'release' && c.ships !== false);
+  const lit = stopsLit(ship);
+  const count: Partial<Record<JourneyStop, number>> = {
+    check: changes.filter((c) => c.stop === 'check').length,
+    join: changes.filter((c) => c.stop === 'join').length,
+  };
+  const recent = changesInOrder(changes.filter((c) => c.stop === 'out' && c.title))
+    .slice(0, 2)
+    .map((c) => c.title);
 
   const changePorts = new Map<string, WayStreamTone>();
-  let relStream: WayStream | undefined;
-  const appLive: Record<'android' | 'ios', boolean> = { android: false, ios: false };
   for (const s of wayStreams ?? []) {
-    if (s.kind === 'release') {
-      relStream = s;
-    } else if (s.kind === 'app') {
-      if (s.nodes.includes('app:android')) appLive.android = true;
-      if (s.nodes.includes('app:ios')) appLive.ios = true;
-    } else if (s.kind === 'check' || s.kind === 'join' || s.kind === 'fix' || s.kind === 'wait') {
+    if (s.kind === 'check' || s.kind === 'join' || s.kind === 'fix' || s.kind === 'wait') {
       const ch = s.nodes.find((n) => n.startsWith('change:'));
       if (ch) changePorts.set(ch.slice(7), s.tone);
     }
   }
+  const relDim = !!activeNodes && !activeNodes.has('release');
+  const threadOf = (c: DeskFlowChange) => (c.thread ? threads.find((x) => x.id === c.thread) : undefined);
+
   return (
     <>
-      {shown.map((slot) => {
-        const c = slot.change;
+      <div
+        className={cx(f.card, m.journey)}
+        style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: MAIN_H }}
+        data-station="way"
+      />
+      {/* The track's stretches for the still page; the live canvas draws them with their comets. */}
+      {JOURNEY_STOPS.slice(1).map((stop, i) => {
+        const from = journey.stops[JOURNEY_STOPS[i] as JourneyStop] + 10;
+        const to = journey.stops[stop] - 10;
         return (
-          <ChangeRow
-            key={c.id}
-            slot={slot}
-            look={look(c)}
-            threadTitle={c.thread ? threads.find((t) => t.id === c.thread)?.title : undefined}
-            portTone={changePorts.get(c.id)}
-            dim={!!activeNodes && !activeNodes.has(`change:${c.id}`)}
-            onSelect={onSpotlight ? () => onSpotlight({ type: 'change', id: c.id }) : undefined}
-            words={fw}
-            t={t}
+          <span
+            key={stop}
+            className={m.railPart}
+            data-lit={lit[stop] || undefined}
+            style={{ left: RAIL_X - 1, top: from, height: Math.max(0, to - from) }}
+            aria-hidden="true"
           />
         );
       })}
+      {JOURNEY_STOPS.map((stop) => (
+        <div
+          key={stop}
+          className={m.stop}
+          data-stop-head={stop}
+          data-lit={lit[stop] || undefined}
+          style={{ left: RAIL_X - 8, top: journey.heads[stop] }}
+        >
+          <i />
+          <span>{fw.stop[stop]}</span>
+          {!!count[stop] && <b>{count[stop]}</b>}
+        </div>
+      ))}
 
-      {/* 2. Whombat's releases */}
+      {journey.pills.map(({ change: c, y, h }) => (
+        <Pill
+          key={c.id}
+          change={c}
+          y={y}
+          h={h}
+          look={look(c)}
+          portTone={changePorts.get(c.id)}
+          dim={!!activeNodes && !activeNodes.has(`change:${c.id}`)}
+          onSelect={onSpotlight ? () => onSpotlight({ type: 'change', id: c.id }) : undefined}
+          words={fw}
+          t={t}
+        />
+      ))}
+      {journey.quiet && (
+        <div
+          className={m.quiet}
+          style={{ left: PILL_X, top: journey.quiet.y, width: PILL_W, height: journey.quiet.h }}
+        >
+          <b>{fw.way.quiet}</b>
+          {recent.length > 0 && (
+            <span>
+              {fw.way.recent} {recent.join(' · ')}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* The next release and the joined changes it takes. */}
       <div
-        className={cx(f.card, m.tone, m.release, onSpotlight && f.interactive)}
+        className={cx(m.tone, m.release, onSpotlight && f.interactive)}
         data-tone={rel.tone}
         data-station="release"
+        data-dim={relDim || undefined}
         style={{
-          left: WAY_RELEASE_X,
-          top: WAY_RELEASE_BOX.y,
-          width: WAY_RELEASE_BOX.w,
-          height: WAY_RELEASE_BOX.h,
+          left: journey.release.x,
+          top: journey.release.y,
+          width: journey.release.w,
+          height: journey.release.h,
         }}
-        data-dim={(activeNodes && !activeNodes.has('release')) || undefined}
       >
         {onSpotlight && (
           <button
             type="button"
             className={f.hit}
             aria-label={rel.title}
+            aria-description={rel.say}
             onClick={() => onSpotlight({ type: 'release' })}
           />
         )}
-        {relStream && (
-          <span
-            className={m.relPortTop}
-            data-port-tone={relStream.tone}
-            style={{ left: WAY_RELEASE_CONDUIT_X - WAY_RELEASE_X }}
-            aria-hidden="true"
-          />
-        )}
         <div className={m.relHead}>
-          <i className={m.toneDot} />
           <b>{rel.title}</b>
           <em>
             {rel.etaS !== undefined ? (
@@ -318,115 +348,152 @@ export function Way({
             )}
           </em>
         </div>
-        {(relPct !== undefined || (rel.tone === 'live' && cand) || hasReleaseCargo) && (
-          <div className={cx(m.tone, m.relTrack)} data-tone={rel.tone}>
-            {(relPct !== undefined || (rel.tone === 'live' && cand)) && (
-              <i style={{ width: `${relPct ?? 38}%` }} />
-            )}
-          </div>
-        )}
-        <div className={m.relSay}>{rel.say}</div>
-        <div className={m.channels}>
-          <div data-station="beta">
-            <span className={m.chanName}>
-              <i className={cx(m.chanDot, rel.tone === 'live' && m.chanPulse)} />
-              {fw.beta}
-            </span>
-            <b>{releaseName(ship.release.beta?.version, fw, locale)}</b>
-            <em>{whenText(ship.release.beta?.at, now, words, timeZone, locale)}</em>
-          </div>
-          <div data-station="production">
-            <span className={m.chanName}>
-              <i className={cx(m.chanDot, m.ring)} />
-              {fw.production}
-            </span>
-            <b>{releaseName(ship.release.production?.version, fw, locale)}</b>
-            <em>{fw.onYourWord}</em>
-          </div>
+        <div className={m.relSay}>
+          <span>{rel.say}</span>
+          {cargo.slice(0, 2).map((c) => {
+            const who = threadOf(c)?.who;
+            return (
+              <i
+                key={c.id}
+                className={m.bead}
+                style={
+                  { '--bead': who && who !== 'other' ? MAKER_COLOUR[who] : 'var(--brand)' } as CSSProperties
+                }
+              >
+                {c.title ?? fw.change.hidden}
+              </i>
+            );
+          })}
+          {cargo.length > 2 && <i className={m.beadMore}>{`+${cargo.length - 2}`}</i>}
         </div>
+        <span className={cx(m.tone, m.relTrack)} data-tone={rel.tone} aria-hidden="true">
+          {relPct !== undefined && <i style={{ width: `${relPct}%` }} />}
+        </span>
       </div>
 
-      {/* 3. The phone apps */}
+      {/* Where it went out: Beta, Production and the phone apps. */}
       <div
-        className={m.twin}
-        data-station="apps"
-        style={{ left: WAY_RELEASE_X, top: WAY_APPS_Y, width: WAY_RELEASE_BOX.w, height: WAY_APPS_H }}
+        className={m.out}
+        data-station="out"
+        style={{ left: journey.out.x, top: journey.out.y, width: journey.out.w, height: journey.out.h }}
       >
-        {(['android', 'ios'] as const).map((platform) => {
-          const app = ship.apps.find((a) => a.platform === platform);
-          const tone: WayTone = app ? appTone(app.job) : 'idle';
-          const running = app?.job.state === 'running';
-          const etaS = app && running ? jobEtaS(app.job, now) : undefined;
-          const doneAt = app?.job.state === 'passed' ? Date.parse(app.job.at ?? '') : Number.NaN;
-          const right = !app ? (
-            fw.job.idle
-          ) : running ? (
-            etaS !== undefined ? (
-              <LiveEta baseS={etaS} at={at} still={still} words={fw} />
-            ) : app.job.progress !== undefined ? (
-              `${app.job.progress} %`
-            ) : (
-              fw.job.running
-            )
-          ) : app.job.state === 'passed' ? (
-            fw.app.out
-          ) : (
-            fw.job[app.job.state]
-          );
-          const say = !app
-            ? ' '
-            : running && app.to
-              ? fillWords(fw.app.building, { to: app.to })
-              : app.job.state === 'passed' && app.to && Number.isFinite(doneAt)
-                ? fillWords(fw.app.onSince, { to: app.to, clock: clockText(doneAt, timeZone, locale) })
-                : app.job.state === 'passed' && app.to
-                  ? fillWords(fw.onTo, { to: app.to })
-                  : (app.job.step ?? app.job.label ?? ' ');
-          const pct = !app
-            ? 0
-            : app.job.state === 'passed'
-              ? 100
-              : Math.max(0, Math.min(100, app.job.progress ?? (running ? 38 : 0)));
-          return (
-            <div
-              key={platform}
-              className={cx(f.card, m.tone, m.app, onSpotlight && f.interactive)}
-              data-tone={tone}
-              data-app={platform}
-              title={say}
-              data-dim={(activeNodes && !activeNodes.has(`app:${platform}`)) || undefined}
-            >
-              {onSpotlight && (
-                <button
-                  type="button"
-                  className={f.hit}
-                  aria-label={fw.apps[platform]}
-                  aria-description={say}
-                  onClick={() => onSpotlight({ type: 'app', platform })}
-                />
-              )}
-              {appLive[platform] && <span className={m.appPortTop} aria-hidden="true" />}
-              <div className={m.appHead}>
-                <Mark
-                  mark={platform === 'android' ? 'android' : 'iphone'}
-                  name={fw.apps[platform]}
-                  size={17}
-                />
-                <b>{fw.apps[platform]}</b>
-                <span>{app?.version}</span>
-                <em>{right}</em>
-              </div>
-              <div className={cx(m.tone, m.relTrack)} data-tone={tone}>
-                {pct > 0 && <i style={{ width: `${pct}%` }} />}
-              </div>
-            </div>
-          );
-        })}
+        <div className={m.channel} data-station="beta" data-dim={relDim || undefined}>
+          <i className={cx(m.chanDot, rel.tone === 'live' && m.chanPulse)} />
+          <b>{fw.beta}</b>
+          <span>{releaseName(ship.release.beta?.version, fw, locale)}</span>
+          <em>{whenText(ship.release.beta?.at, now, words, timeZone, locale)}</em>
+        </div>
+        <div
+          className={m.channel}
+          data-station="production"
+          data-dim={relDim || undefined}
+          title={fw.onYourWord}
+        >
+          <i className={cx(m.chanDot, m.ring)} />
+          <b>{fw.production}</b>
+          <span>{releaseName(ship.release.production?.version, fw, locale)}</span>
+        </div>
+        {(['android', 'ios'] as const).map((platform) => (
+          <App
+            key={platform}
+            ship={ship}
+            platform={platform}
+            box={journey.apps[platform].box}
+            origin={journey.out}
+            dim={!!activeNodes && !activeNodes.has(`app:${platform}`)}
+            onSelect={onSpotlight ? () => onSpotlight({ type: 'app', platform }) : undefined}
+            words={fw}
+            t={t}
+          />
+        ))}
       </div>
 
       {/* The day’s totals stay at the top even as the rows fill up. */}
       <SafetyNet ship={ship} countPop={countPop} dim={!!activeNodes} words={fw} t={t} />
     </>
+  );
+}
+
+function App({
+  ship,
+  platform,
+  box,
+  origin,
+  dim,
+  onSelect,
+  words: fw,
+  t,
+}: {
+  ship: DeskFlowShip;
+  platform: 'android' | 'ios';
+  box: StageRect;
+  /** The out block the app sits in. */
+  origin: StageRect;
+  dim: boolean;
+  onSelect?: (() => void) | undefined;
+  words: FlowWords;
+  t: TimeOpts;
+}) {
+  const app = ship.apps.find((a) => a.platform === platform);
+  const tone: WayTone = app ? appTone(app.job) : 'idle';
+  const running = app?.job.state === 'running';
+  const etaS = app && running ? jobEtaS(app.job, t.now) : undefined;
+  const doneAt = app?.job.state === 'passed' ? Date.parse(app.job.at ?? '') : Number.NaN;
+  const right = !app ? (
+    fw.job.idle
+  ) : running ? (
+    etaS !== undefined ? (
+      <LiveEta baseS={etaS} at={t.at} still={t.still} words={fw} />
+    ) : app.job.progress !== undefined ? (
+      `${app.job.progress} %`
+    ) : (
+      fw.job.running
+    )
+  ) : app.job.state === 'passed' ? (
+    fw.app.out
+  ) : (
+    fw.job[app.job.state]
+  );
+  const say = !app
+    ? ' '
+    : running && app.to
+      ? fillWords(fw.app.building, { to: app.to })
+      : app.job.state === 'passed' && app.to && Number.isFinite(doneAt)
+        ? fillWords(fw.app.onSince, { to: app.to, clock: clockText(doneAt, t.timeZone, t.locale) })
+        : app.job.state === 'passed' && app.to
+          ? fillWords(fw.onTo, { to: app.to })
+          : (app.job.step ?? app.job.label ?? ' ');
+  const pct = !app
+    ? 0
+    : app.job.state === 'passed'
+      ? 100
+      : Math.max(0, Math.min(100, app.job.progress ?? (running ? 38 : 0)));
+  return (
+    <div
+      className={cx(m.tone, m.app, onSelect && f.interactive)}
+      data-tone={tone}
+      data-app={platform}
+      title={say}
+      data-dim={dim || undefined}
+      style={{ left: box.x - origin.x, top: box.y - origin.y, width: box.w, height: box.h }}
+    >
+      {onSelect && (
+        <button
+          type="button"
+          className={f.hit}
+          aria-label={fw.apps[platform]}
+          aria-description={say}
+          onClick={onSelect}
+        />
+      )}
+      <Mark mark={platform === 'android' ? 'android' : 'iphone'} name={fw.apps[platform]} size={14} />
+      <b>{fw.apps[platform]}</b>
+      {!running && <span>{app?.version}</span>}
+      <em>{right}</em>
+      <span className={cx(m.tone, m.appTrack)} data-tone={tone} aria-hidden="true">
+        {pct > 0 && <i style={{ width: `${pct}%` }} />}
+      </span>
+    </div>
   );
 }
 

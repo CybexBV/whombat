@@ -1,6 +1,7 @@
 /**
  * The Software screen shares one set of coordinates between the cards, the static paths and both live canvases.
- * Only a link in the build feed can put a thread and its change on the same path.
+ * Only a link in the build feed can put a thread and its change on the same path. Each column answers one question:
+ * who thinks (the models), who works (the threads) and where the work is (one track from Check to the phones).
  */
 
 import type {
@@ -17,7 +18,6 @@ import type {
   DeskFlowWeek,
   DeskFlowWho,
 } from './types';
-import { changesInOrder, onItsWay } from './wayText';
 
 /**
  * The stage the page is laid out in, in logical pixels: an exact 1:1 match to the box's 1280 × 800 8 × 5 screen
@@ -53,37 +53,30 @@ export const STAGE_W = RIGHT - LEFT;
 
 export const NOW_Y = 2;
 export const NOW_H = 72;
-export const LABEL_Y = 80;
+export const LABEL_Y = 84;
 export const UPPER_Y = 106;
-export const WAY_CHANGES_H = 340;
-export const MAKER_W = 226;
+/** The three columns' height: the models, the threads and what is on its way. */
+export const MAIN_H = 386;
+/** The older builds feed's Testing & Building column fills the same height. */
+export const UPPER_H = MAIN_H;
+export const MAKER_W = 210;
 const MAKER_GAP = 11;
-export const MAKER_H = (WAY_CHANGES_H - MAKER_GAP * 2) / 3;
+export const MAKER_H = (MAIN_H - MAKER_GAP * 2) / 3;
 
-const RIVER_W = 98;
+const RIVER_W = 62;
 export const CODE_X = LEFT + MAKER_W + RIVER_W;
-export const CODE_W = 496;
-// Leave a clear path down the outer edge between the last stop and the release.
-export const WORK_RIGHT = RIGHT - 20;
-export const SHIP_X = CODE_X + CODE_W + 62;
-export const SHIP_W = WORK_RIGHT - SHIP_X;
+export const CODE_W = 432;
+const WAY_GAP = 62;
+export const SHIP_X = CODE_X + CODE_W + WAY_GAP;
+export const SHIP_W = RIGHT - SHIP_X;
 
-const GAP = 14;
-export const WAY_RELEASE_Y = UPPER_Y + WAY_CHANGES_H + GAP;
-export const WAY_RELEASE_H = 112;
-export const WAY_APPS_Y = WAY_RELEASE_Y + WAY_RELEASE_H + GAP;
-export const WAY_APPS_H = 52;
-export const UPPER_H = WAY_APPS_Y + WAY_APPS_H - UPPER_Y;
-export const BAND_Y = WAY_APPS_Y + WAY_APPS_H + GAP;
+const GAP = 12;
+/** The council and the two machines share the band under the columns as equals. */
+export const BAND_Y = UPPER_Y + MAIN_H + GAP;
 export const BAND_H = FLOWS_STAGE.height - 4 - BAND_Y;
-const half = (STAGE_W - GAP) / 2;
-export const WAY_RELEASE_X = RIGHT - half;
-export const WAY_APP_GAP = 10;
-const WAY_APP_W = (half - WAY_APP_GAP) / 2;
-const WAY_ANDROID_X = WAY_RELEASE_X + WAY_APP_W / 2;
-const WAY_IOS_X = RIGHT - WAY_APP_W / 2;
-const WAY_APP_FORK_X = WAY_RELEASE_X + half / 2;
-export const WAY_RELEASE_CONDUIT_X = RIGHT - 9;
+export const COUNCIL_W = 416;
+export const MACHINES_X = LEFT + COUNCIL_W + GAP;
+export const MACHINES_W = RIGHT - MACHINES_X;
 
 export interface RowSlot {
   y: number;
@@ -95,63 +88,152 @@ export interface StageRect extends RowSlot {
   w: number;
 }
 
-export interface ChangeSlot extends RowSlot {
+/* One track from Check to the phones ------------------------------------------------------------------------------ */
+
+/** The track runs down the card's left side; the changes, the release and where it went out sit to its right. */
+export const RAIL_X = SHIP_X + 24;
+export const PILL_X = SHIP_X + 44;
+export const PILL_W = RIGHT - 14 - PILL_X;
+const STOP_H = 20;
+const PILL_GAP = 6;
+const CARD_PAD = 12;
+const SECTION_GAP = 8;
+const RELEASE_H = 60;
+const OUT_H = 46;
+/** Taller pills read better; more changes make them shorter before any is left out. */
+const PILL_HEIGHTS = [44, 38, 32] as const;
+const MAX_PILLS = 5;
+
+export type JourneyStop = 'check' | 'join' | 'release' | 'out';
+export const JOURNEY_STOPS: readonly JourneyStop[] = ['check', 'join', 'release', 'out'];
+
+/** A change at Check or Join, on its own pill beside the stop. */
+export interface PillSlot extends RowSlot {
   change: DeskFlowChange;
-  /** A linked thread already names this change. A change whose thread has closed can use the full row. */
-  placement: 'paired' | 'full' | 'separate';
 }
 
-export const RAIL_INSET = 13;
-export const RAIL_W = SHIP_W - RAIL_INSET * 2;
-export const RAIL_OFFSET = 9;
-
-export function wayRowBox(row: RowSlot): StageRect {
-  return { x: SHIP_X, w: SHIP_W, y: row.y, h: row.h };
+export interface Journey {
+  /** Each stop's heading: its top, and the dot's centre on the track. */
+  heads: Record<JourneyStop, number>;
+  stops: Record<JourneyStop, number>;
+  pills: PillSlot[];
+  /** Nothing on its way: a quiet line under Check. */
+  quiet?: RowSlot | undefined;
+  release: StageRect;
+  releaseBar: StageRect;
+  out: StageRect;
+  betaDot: Point;
+  apps: Record<'android' | 'ios', { box: StageRect; bar: StageRect }>;
+  /** Changes on their way that found no place on the card. */
+  more: number;
 }
 
-/** The line meets the stops above the caption. */
-export function wayRowY(row: RowSlot): number {
-  return row.y + row.h / 2 - RAIL_OFFSET;
+/** At one stop, a change being fixed first: it is what someone may want to see. */
+const STATE_RANK: Record<DeskFlowChange['state'], number> = { fixing: 0, running: 1, waiting: 2, passed: 3 };
+const stopRank = (c: DeskFlowChange) => (c.stop === 'check' ? 0 : 1);
+
+/** The pills' heights for `counts` changes at Check and Join, or undefined when they don't fit above the release. */
+function pillHeight(check: number, join: number, room: number): number | undefined {
+  const section = (n: number, h: number) => STOP_H + (n ? 4 + n * h + (n - 1) * PILL_GAP : 0);
+  return PILL_HEIGHTS.find((h) => section(check, h) + SECTION_GAP + section(join, h) <= room);
 }
 
-export function wayRailBox(row: RowSlot): StageRect {
-  return { x: SHIP_X + RAIL_INSET, w: RAIL_W, y: wayRowY(row) - 4, h: 8 };
-}
+/**
+ * Where the changes sit on the track: those at Check and Join get a pill (being fixed first, then those linked to a
+ * thread on the page, then those still under way before those that passed), the release and where it went out keep
+ * their place at the bottom, so the bar the canvas draws never moves.
+ */
+export function journeyLayout(
+  changes: readonly DeskFlowChange[],
+  linked: (c: DeskFlowChange) => boolean = () => false,
+): Journey {
+  const bottom = UPPER_Y + MAIN_H - CARD_PAD;
+  const out = { x: PILL_X, y: bottom - OUT_H, w: PILL_W, h: OUT_H };
+  const outHead = out.y - STOP_H - 2;
+  const release = { x: PILL_X, y: outHead - SECTION_GAP - RELEASE_H, w: PILL_W, h: RELEASE_H };
+  const releaseHead = release.y - STOP_H;
+  const checkHead = UPPER_Y + CARD_PAD;
+  const room = releaseHead - SECTION_GAP - checkHead;
 
-export const WAY_RELEASE_BOX = { x: WAY_RELEASE_X, y: WAY_RELEASE_Y, w: half, h: WAY_RELEASE_H };
-export const WAY_RELEASE_BAR = { x: WAY_RELEASE_X + 17, y: WAY_RELEASE_Y + 91, w: 306, h: 8 };
-export const WAY_BETA_BOX = { x: WAY_RELEASE_X + 348, y: WAY_RELEASE_Y + 10, w: half - 362, h: 44 };
-export const WAY_BETA_DOT = { x: WAY_BETA_BOX.x + 10, y: WAY_BETA_BOX.y + 13 };
+  const going = changes.filter((c) => c.stop === 'check' || c.stop === 'join');
+  const wanted = [...going].sort(
+    (a, b) =>
+      Number(b.state === 'fixing') - Number(a.state === 'fixing') ||
+      Number(linked(b)) - Number(linked(a)) ||
+      Number(a.state === 'passed') - Number(b.state === 'passed') ||
+      stopRank(a) - stopRank(b),
+  );
+  let shown = wanted.slice(0, MAX_PILLS);
+  let h: number | undefined;
+  while (shown.length) {
+    const check = shown.filter((c) => c.stop === 'check').length;
+    h = pillHeight(check, shown.length - check, room);
+    if (h !== undefined) break;
+    shown = shown.slice(0, -1);
+  }
+  shown.sort((a, b) => stopRank(a) - stopRank(b) || STATE_RANK[a.state] - STATE_RANK[b.state]);
 
-export function wayAppBox(platform: 'android' | 'ios'): StageRect {
-  return {
-    x: platform === 'android' ? WAY_RELEASE_X : RIGHT - WAY_APP_W,
-    y: WAY_APPS_Y,
-    w: WAY_APP_W,
-    h: WAY_APPS_H,
+  const pills: PillSlot[] = [];
+  let y = checkHead + STOP_H;
+  const place = (stop: 'check' | 'join') => {
+    const here = shown.filter((c) => c.stop === stop);
+    if (here.length) y += 4;
+    for (const change of here) {
+      pills.push({ change, y, h: h ?? PILL_HEIGHTS[0] });
+      y += (h ?? PILL_HEIGHTS[0]) + PILL_GAP;
+    }
+    if (here.length) y -= PILL_GAP;
   };
-}
-export function wayAppBar(platform: 'android' | 'ios'): StageRect {
-  const box = wayAppBox(platform);
-  return { x: box.x + 13, y: box.y + 39, w: box.w - 26, h: 4 };
+  place('check');
+  const quiet = going.length ? undefined : { y: y + 4, h: 40 };
+  if (quiet) y = quiet.y + quiet.h;
+  const joinHead = y + SECTION_GAP;
+  y = joinHead + STOP_H;
+  place('join');
+
+  const heads = { check: checkHead, join: joinHead, release: releaseHead, out: outHead };
+  const half = (PILL_W - 18) / 2;
+  const appBox = (x: number): StageRect => ({ x, y: out.y + 24, w: half, h: 22 });
+  const app = (x: number) => {
+    const box = appBox(x);
+    return { box, bar: { x: box.x, y: box.y + box.h - 2, w: box.w, h: 3 } };
+  };
+  return {
+    heads,
+    stops: {
+      check: checkHead + STOP_H / 2,
+      join: joinHead + STOP_H / 2,
+      release: releaseHead + STOP_H / 2,
+      out: outHead + STOP_H / 2,
+    },
+    pills,
+    quiet,
+    release,
+    releaseBar: { x: release.x, y: release.y + release.h - 9, w: release.w, h: 6 },
+    out,
+    betaDot: { x: out.x + 4, y: out.y + 10 },
+    apps: { android: app(out.x), ios: app(out.x + half + 18) },
+    more: going.length - pills.length,
+  };
 }
 
 export const X0 = LEFT + MAKER_W;
 export const XT = CODE_X;
 export const WAY_X0 = CODE_X + CODE_W;
-export const WAY_XT = SHIP_X;
+export const WAY_XT = PILL_X;
 
 export const RIVER_BOX = {
   x: X0 - 16,
   y: UPPER_Y - 16,
   width: RIVER_W + 32,
-  height: WAY_CHANGES_H + GAP + 32,
+  height: MAIN_H + 32,
 };
+/** The right canvas covers the gap to the track and the whole card, where the bars and the track's comets run. */
 export const WAY_RIVER_BOX = {
-  x: WAY_RELEASE_X - 4,
+  x: WAY_X0 - 16,
   y: UPPER_Y - 16,
-  width: half + 8,
-  height: UPPER_H + 20,
+  width: FLOWS_STAGE.width - (WAY_X0 - 16),
+  height: MAIN_H + 32,
 };
 /** Horizontal separation between stacked ports leaving a maker card or arriving at a target card. */
 export const PORT_STEP = 9;
@@ -166,9 +248,10 @@ export function makerY(index: number): { y: number; h: number; cy: number } {
   return { y, h: MAKER_H, cy: y + MAKER_H / 2 };
 }
 
-export interface MiddleLayout {
-  threads: (RowSlot & { id: string; wide: boolean })[];
-  changes: ChangeSlot[];
+export interface PageLayout {
+  threads: (RowSlot & { id: string })[];
+  /** The track, when the builds feed says where each change is. */
+  journey?: Journey | undefined;
   note?: RowSlot | undefined;
   whombat: RowSlot;
   council: StageRect;
@@ -176,81 +259,48 @@ export interface MiddleLayout {
   compact: boolean;
 }
 
+const WHOMBAT_H = 44;
+
 /**
- * Reserve a thread’s own slot first. A release can outlive its thread, and several jobs can belong to one
- * lead. Keep such jobs named in their own right. On a full board they can use an empty spot on the right,
- * but only an actual thread id earns a connection.
+ * The threads in the order of their change on the track, so no line from a thread to its change crosses another:
+ * those with a pill first, in the pills' order, then the others as T3 Code lists them. A thread with a change on the
+ * card gets a row before one without.
  */
-export function middleLayout(
+export function pageLayout(
   threads: readonly DeskFlowThread[],
   showDonePanel: boolean,
   changes?: readonly DeskFlowChange[],
   showWhombat = true,
-): MiddleLayout {
-  const shown = threads.slice(0, 6);
-  const ordered = changesInOrder(changes ?? []);
-  const going = ordered.filter(onItsWay);
-  const work = going.length ? going.slice(0, 6) : ordered.slice(0, 3);
-  const assigned = new Map<number, DeskFlowChange>();
-  const rest: DeskFlowChange[] = [];
-  for (const change of work) {
-    const index = shown.findIndex((t) => t.id === change.thread);
-    if (index < 0 || assigned.has(index)) rest.push(change);
-    else assigned.set(index, change);
+): PageLayout {
+  const ids = new Set(threads.map((t) => t.id));
+  const journey = changes ? journeyLayout(changes, (c) => !!c.thread && ids.has(c.thread)) : undefined;
+  const order: string[] = [];
+  for (const p of journey?.pills ?? []) {
+    const id = p.change.thread;
+    if (id && ids.has(id) && !order.includes(id)) order.push(id);
   }
-  const slots = Math.min(6, shown.length + rest.length);
-  // Fill fresh rows first. A full board still has space beside a thread without a change.
-  const empty = Array.from({ length: slots }, (_, i) => i).filter((i) => !assigned.has(i));
-  const free = [...empty.filter((i) => i >= shown.length), ...empty.filter((i) => i < shown.length)];
-  for (const [i, change] of rest.entries()) {
-    const index = free[i];
-    if (index !== undefined) assigned.set(index, change);
-  }
+  const linked = new Set(order);
+  const shown = [
+    ...order.map((id) => threads.find((t) => t.id === id) as DeskFlowThread),
+    ...threads.filter((t) => !linked.has(t.id)),
+  ].slice(0, 6);
 
-  // A second job for a lead can cross another row. Keep that part of the gap free of text.
-  const crossed = new Set<number>();
-  for (const [index, change] of assigned) {
-    const lead = shown.findIndex((t) => t.id === change.thread);
-    if (lead < 0 || !onItsWay(change)) continue;
-    for (let i = Math.min(lead, index); i <= Math.max(lead, index); i++) crossed.add(i);
-  }
-
-  const gap = slots >= 5 ? 5 : 9;
-  const bottom = UPPER_Y + WAY_CHANGES_H;
-  const whombat = { y: bottom - (showWhombat ? 42 : 0), h: showWhombat ? 42 : 0 };
+  const whombat = {
+    y: UPPER_Y + MAIN_H - (showWhombat ? WHOMBAT_H : 0),
+    h: showWhombat ? WHOMBAT_H : 0,
+  };
+  const count = Math.max(1, shown.length);
+  const gap = count >= 5 ? 6 : 8;
   const limit = whombat.y - (showWhombat ? gap : 0);
   const available = limit - UPPER_Y;
-  const count = Math.max(1, slots);
-  const maxHeight = showDonePanel && count <= 2 ? 94 : 112;
-  const rowH = Math.min(maxHeight, Math.floor((available - (count - 1) * gap) / count));
+  const rowH = Math.min(64, Math.floor((available - (count - 1) * gap) / count));
   const slot = (i: number) => ({ y: UPPER_Y + i * (rowH + gap), h: rowH });
-  const placed = shown.map((t, i) => ({
-    id: t.id,
-    ...slot(i),
-    wide: !!changes && !assigned.has(i) && !crossed.has(i),
-  }));
-  const placedChanges: ChangeSlot[] = [];
-  for (const [index, change] of assigned) {
-    const thread = shown[index];
-    const placement =
-      thread && thread.id === change.thread
-        ? 'paired'
-        : !thread && shown.length && !crossed.has(index)
-          ? 'full'
-          : 'separate';
-    placedChanges.push({ change, placement, ...slot(index) });
-  }
-  placedChanges.sort((a, b) => a.y - b.y);
+  const placed = shown.map((t, i) => ({ id: t.id, ...slot(i) }));
   const note = shown.length ? undefined : { y: UPPER_Y, h: showDonePanel ? 72 : available };
   const doneY = note ? note.y + note.h + gap : slot(count).y;
   const done = showDonePanel && limit - doneY >= 72 ? { y: doneY, h: limit - doneY } : undefined;
-  const council = {
-    x: LEFT,
-    y: WAY_RELEASE_Y,
-    w: changes ? half : SHIP_X - LEFT - GAP,
-    h: WAY_APPS_Y + WAY_APPS_H - WAY_RELEASE_Y,
-  };
-  return { threads: placed, changes: placedChanges, whombat, council, note, done, compact: rowH < 54 };
+  const council = { x: LEFT, y: BAND_Y, w: COUNCIL_W, h: BAND_H };
+  return { threads: placed, journey, whombat, council, note, done, compact: rowH < 54 };
 }
 
 /** A deterministic phase in [0, 1) for a stream key so streams never pulse in lockstep. */
@@ -652,27 +702,27 @@ export function councilStateOf(council: DeskFlowCouncil): {
 }
 
 /**
- * Turns active changes on their way, the next Whombat release and building phone apps into right-hand delivery
- * streams. Quiet states produce no streams.
+ * The streams on the right: each thread to its change's pill (green forward, amber back for a fix, dashed while it
+ * waits), and comets down the track while a release takes joined changes and goes out to Beta and the phones.
  */
 export function wayStreamsOf(input: {
   threadRows: ReadonlyMap<string, { y: number; h: number }>;
   way: DeskFlowShip | undefined;
-  shownChanges: readonly ChangeSlot[];
+  journey: Journey | undefined;
 }): WayStream[] {
   const out: WayStream[] = [];
-  const { threadRows, way, shownChanges } = input;
+  const { threadRows, way, journey } = input;
 
-  if (!way) return out;
+  if (!way || !journey) return out;
 
-  // 1. Thread <-> Change streams across the right river (only for visible on-their-way changes with a visible thread).
-  for (const position of shownChanges) {
-    const c = position.change;
-    if (!onItsWay(c) || !c.thread) continue;
+  // 1. Thread <-> change streams across the gap (only for a pill whose thread has a row).
+  for (const pill of journey.pills) {
+    const c = pill.change;
+    if (!c.thread) continue;
     const row = threadRows.get(c.thread);
     if (!row) continue;
     const ty = row.y + row.h / 2;
-    const cy = wayRowY(position);
+    const cy = pill.y + pill.h / 2;
     const nodes = [`row:${c.thread}`, `change:${c.id}`] as const;
 
     if (c.state === 'fixing') {
@@ -736,7 +786,7 @@ export function wayStreamsOf(input: {
     }
   }
 
-  // Each visible change shipping in this release feeds it down the right margin.
+  // 2. Down the track from Join to the release, while it takes the joined changes.
   const cand = way.release.candidate;
   const relChanges = (way.changes ?? []).filter((c) => c.stop === 'release' && c.ships !== false);
   const relRunning = cand?.state === 'running';
@@ -744,57 +794,38 @@ export function wayStreamsOf(input: {
     !relRunning &&
     cand?.state !== 'failed' &&
     (cand?.state === 'queued' || cand?.state === 'waiting' || relChanges.length > 0);
-  for (const { change, ...row } of shownChanges) {
-    if (!(relRunning || relWaiting) || change.stop !== 'release' || change.ships === false) continue;
-    const key = `release|${change.id}`;
-    const p0 = { x: WORK_RIGHT, y: wayRowY(row) };
-    const p1 = { x: WAY_RELEASE_CONDUIT_X, y: p0.y };
-    const p2 = { x: WAY_RELEASE_CONDUIT_X, y: p0.y + 12 };
-    const p3 = { x: WAY_RELEASE_CONDUIT_X, y: WAY_RELEASE_Y };
+  const down = (key: string, from: number, to: number) => {
+    const [p0, p1, p2, p3] = verticalCubicPoints(RAIL_X, from + 9, RAIL_X, to - 9);
+    return { key, phase: dashPhase(key), p0, p1, p2, p3, d: pathOf(p0, p1, p2, p3) };
+  };
+  if ((relRunning || relWaiting) && relChanges.length) {
     out.push({
-      key,
+      ...down('release|track', journey.stops.join, journey.stops.release),
       kind: 'release',
       tone: relRunning ? 'ok' : 'warn',
-      nodes: ['release', `change:${change.id}`],
+      nodes: ['release'],
       intensity: relRunning ? 0.74 : 0.38,
-      phase: dashPhase(key),
       comets: 1,
       speed: relRunning ? 0.68 : 0.28,
       sparks: relRunning ? 3 : 2,
       short: true,
       dashed: !relRunning,
-      p0,
-      p1,
-      p2,
-      p3,
-      d: pathOf(p0, p1, p2, p3),
     });
   }
 
-  // Forked vertical drops from Next Whombat release into building phone apps (only while running).
-  for (const platform of ['android', 'ios'] as const) {
-    const app = way.apps.find((a) => a.platform === platform);
-    if (app?.job.state !== 'running') continue;
-    const key = `app|release|${platform}`;
-    const sx = WAY_APP_FORK_X + (platform === 'android' ? -6 : 6);
-    const ex = platform === 'android' ? WAY_ANDROID_X : WAY_IOS_X;
-    const [p0, p1, p2, p3] = verticalCubicPoints(sx, WAY_RELEASE_Y + WAY_RELEASE_H, ex, WAY_APPS_Y);
+  // 3. On from the release to Beta and the phones, while it is built or an app is.
+  const building = way.apps.find((a) => a.job.state === 'running');
+  if (relRunning || building) {
     out.push({
-      key,
+      ...down('app|track', journey.stops.release, journey.stops.out),
       kind: 'app',
       tone: 'ok',
-      nodes: ['release', `app:${platform}`],
+      nodes: ['release', `app:${building?.platform ?? 'android'}`],
       intensity: 0.62,
-      phase: dashPhase(key),
       comets: 1,
       speed: 0.52,
       sparks: 3,
       short: true,
-      p0,
-      p1,
-      p2,
-      p3,
-      d: pathOf(p0, p1, p2, p3),
     });
   }
 
