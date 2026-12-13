@@ -282,16 +282,29 @@ export function lastFinished(milestones: readonly ProjectMilestone[]): ProjectMi
   );
 }
 
-/** Whether step `a` waits for step `b`, directly or through the steps it needs (a roadmap with its order). Pure. */
+/**
+ * The steps a step waits for: what its roadmap says, or on a roadmap from before every earlier step except the other
+ * half of an approved pair. Pure.
+ */
+export function needsOf(project: Schedule, m: ProjectMilestone): string[] {
+  if (m.needs) return m.needs;
+  const i = project.milestones.indexOf(m);
+  const previous = project.milestones[i - 1];
+  const together = !!previous && independentPair(project, previous, m);
+  return project.milestones.slice(0, Math.max(0, together ? i - 1 : i)).map((x) => x.stepId);
+}
+
+/** Whether step `a` waits for step `b`, directly or through the steps it needs. Pure. */
 export function waitsFor(project: Schedule, a: ProjectMilestone, b: ProjectMilestone): boolean {
   const seen = new Set<string>();
-  const queue = [...(a.needs ?? [])];
+  const queue = [...needsOf(project, a)];
   while (queue.length) {
     const id = queue.shift() as string;
     if (id === b.stepId) return true;
     if (seen.has(id)) continue;
     seen.add(id);
-    queue.push(...(project.milestones.find((x) => x.stepId === id)?.needs ?? []));
+    const x = project.milestones.find((y) => y.stepId === id);
+    if (x) queue.push(...needsOf(project, x));
   }
   return false;
 }

@@ -7,7 +7,7 @@ import type { ProjectMilestoneInput } from '@whombat/core';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
 import type { StoredStep } from '../domain/plans';
 import { ApiError, conflict } from '../lib/errors';
-import { AT_WORK, LANDED, mayWorkBeside } from './record';
+import { AT_WORK, LANDED, mayWorkBeside, needsOf } from './record';
 
 type Order = Pick<ProjectMilestone, 'parallelWithPrevious' | 'dependsOn' | 'needs' | 'paths'>;
 
@@ -67,7 +67,7 @@ export function checkOrder(
   const open = (m: ProjectMilestone) => !LANDED.includes(m.state);
   const before = ms.map(() => new Set<number>());
   ms.forEach((m, i) => {
-    for (const id of m.needs ?? []) {
+    for (const id of needsOf(project, m)) {
       const k = ms.findIndex((x) => x.stepId === id);
       if (k < 0 || k >= i) throw conflict('after');
       const earlier = ms[k] as ProjectMilestone;

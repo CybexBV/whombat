@@ -424,7 +424,12 @@ async function lastSaid(services: Services, project: ProjectRow): Promise<string
  * another council's wake went out and its turn hasn't finished, so that council may still start. Two steps at work can
  * both be ready for their council; the second goes once the first one's council is done.
  */
-async function councilWaits(services: Services, project: ProjectRow, key: string): Promise<boolean> {
+async function councilWaits(
+  services: Services,
+  project: ProjectRow,
+  stepId: string,
+  key: string,
+): Promise<boolean> {
   const here = await councilOfThread(
     services.db,
     project.burrowId,
@@ -438,9 +443,12 @@ async function councilWaits(services: Services, project: ProjectRow, key: string
   if ((await councilStatusRows(services.db, ids)).some((r) => r.state === 'active')) return true;
   const sent = project.milestones.flatMap((x) =>
     Object.entries(x.handoffs).flatMap(([k, v]) => {
-      if (k === key || !k.startsWith('woke:council:') || typeof v !== 'string') return [];
-      const entry = x.councils[Number(k.split(':')[2])];
-      return entry && !entry.councilId ? [v] : [];
+      if (!k.startsWith('woke:council:') || typeof v !== 'string') return [];
+      const [, , index, round] = k.split(':');
+      // This council's own earlier wakes are of sittings that are over; another's counts only for its sitting now.
+      if (x.stepId === stepId && index === key.split(':')[2]) return [];
+      const entry = x.councils[Number(index)];
+      return entry && !entry.councilId && Number(round) === (entry.round ?? 0) ? [v] : [];
     }),
   );
   if (!sent.length) return false;
@@ -464,7 +472,7 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
     // Only one council can run in a thread, whichever step it is for. Keep the next wake unspent until its
     // predecessor has finished, and wake for one council a pass.
     if (e.key.startsWith('woke:council:')) {
-      if (councilWoken || (await councilWaits(services, project, e.key))) continue;
+      if (councilWoken || (await councilWaits(services, project, e.stepId, e.key))) continue;
       councilWoken = true;
     }
     const res = await services.pipeline.commit(
