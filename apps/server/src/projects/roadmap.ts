@@ -109,6 +109,40 @@ export function roadmapApproved(project: Pick<ProjectRow, 'approval' | 'fingerpr
 }
 
 /**
+ * Whether a change to an approved roadmap stays inside what the person approved, so their Go ahead still covers it: the
+ * same brief (goal, scope and who builds), the same repository and T3 Code project, every step in a repository the
+ * roadmap already worked in, and every required council of a step not finished yet still on the roadmap. The steps, their
+ * order, stages, checks and sensitive files are Whombat's to change as the work teaches it; the person hears of it in a
+ * line. Pure.
+ */
+export function keepsApproval(
+  before: Pick<
+    ProjectRow,
+    'approval' | 'fingerprint' | 'brief' | 'repo' | 'connectionId' | 't3ProjectId' | 'milestones'
+  >,
+  after: Pick<ProjectRow, 'brief' | 'repo' | 'connectionId' | 't3ProjectId' | 'milestones'>,
+): boolean {
+  if (!roadmapApproved(before)) return false;
+  const brief = (p: Pick<ProjectRow, 'brief'>) =>
+    JSON.stringify([PROJECT_BRIEF_FIELDS.map((f) => p.brief[f] ?? ''), ownModelsKey(p.brief)]);
+  if (
+    brief(before) !== brief(after) ||
+    before.repo !== after.repo ||
+    before.connectionId !== after.connectionId ||
+    before.t3ProjectId !== after.t3ProjectId
+  )
+    return false;
+  const repoOf = (m: Pick<ProjectMilestone, 'repo'>) => (m.repo ?? before.repo ?? '').trim().toLowerCase();
+  const repos = new Set([(before.repo ?? '').trim().toLowerCase(), ...before.milestones.map(repoOf)]);
+  if (after.milestones.some((m) => !repos.has(repoOf(m)))) return false;
+  const key = (c: ProjectMilestone['councils'][number]) => JSON.stringify([c.title, c.question]);
+  const required = new Set(after.milestones.flatMap((m) => m.councils.filter((c) => c.required).map(key)));
+  return before.milestones
+    .filter((m) => m.state !== 'done' && m.state !== 'in_beta')
+    .every((m) => m.councils.every((c) => !c.required || required.has(key(c))));
+}
+
+/**
  * Whether a milestone's work may go on: under the roadmap as approved now, or, while a redraft waits for the person's
  * Go ahead, the milestone already at work under the approval it started with (a started milestone can't change in a
  * redraft, so what was approved for it still holds). Nothing new starts until the Go ahead. Pure.

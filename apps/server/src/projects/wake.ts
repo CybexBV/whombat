@@ -131,7 +131,7 @@ function orderLine(project: Pick<ProjectRow, 'milestones'> & { repo?: ProjectRow
   return [
     'This roadmap names no order, so its steps run one after another. Look whether some of the steps still to come don’t really need the ones before them (their titles are in the summary; what each uses of earlier steps:',
     ...steps,
-    'If some don’t, set the order with project_order: each step’s after, and for two steps in one repository the folders each works in, which mustn’t overlap. Then tell the person in one or two sentences which steps can run at the same time and that it takes their Go ahead on the plan card; the step at work goes on meanwhile. If each step needs the one before, tell them in one sentence that the steps keep running one after another.',
+    'If some don’t, set the order with project_order: each step’s after, and for two steps in one repository the folders each works in, which mustn’t overlap. Then tell the person in one sentence which steps now run at the same time: it goes on under the approval they gave, so don’t ask them to press anything. If each step needs the one before, tell them in one sentence that the steps keep running one after another.',
   ].join('\n');
 }
 

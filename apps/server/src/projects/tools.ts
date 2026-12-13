@@ -214,8 +214,9 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
     return {
       status: 'drafted',
       planId: res.result.planId,
-      message:
-        'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.',
+      message: res.result.waits
+        ? 'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.'
+        : 'The change is on the plan card and goes on under the approval the person already gave: nothing waits for them. Tell them in one line what changed and why; don’t ask them to press anything.',
     };
   } catch (err) {
     if (err instanceof ApiError && err.message === 'started')
@@ -266,9 +267,11 @@ const projectOrder: ToolHandler<'project_order'> = async (ctx, input): Promise<P
     if (res.status !== 'ok') return refuse('not_now', 'The order couldn’t be set.');
     return {
       status: 'drafted',
-      message: res.result.changed
-        ? 'The new order is on the plan card. Tell the person in a line or two which steps can run at the same time; they approve it with Go ahead there, and the step at work goes on meanwhile.'
-        : 'The roadmap already has that order: nothing changed.',
+      message: !res.result.changed
+        ? 'The roadmap already has that order: nothing changed.'
+        : res.result.waits
+          ? 'The new order is on the plan card. Tell the person in a line or two which steps can run at the same time; they approve it with Go ahead there, and the step at work goes on meanwhile.'
+          : 'The new order is on the plan card and goes on under the approval the person already gave. Tell them in one line which steps now run at the same time; don’t ask them to press anything.',
     };
   } catch (err) {
     const order = orderRefusal(err);
