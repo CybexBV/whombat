@@ -158,6 +158,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   },
   'channels.markUnread': inChannelThread,
   'channels.settle': inChannelThread,
+  'channels.renameThread': inChannelThread,
+  'channels.retitleThread': inChannelThread,
   // What they hear about a channel they see: their own choice, nobody else's.
   'channels.setNotify': inChannel,
   'messages.list': inChannel,

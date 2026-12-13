@@ -139,6 +139,7 @@ them. How the split was made: `docs.md`.
 - `chat-clear.md` — Clear chats, and the web sidebar's right-click menus.
 - `chat-settle.md` — settling finished threads in Chat and Feedback, by hand or by themselves.
 - `chat-inbox.md` — Chat and Feedback as an inbox: two-line rows, unread, filters, Mark as unread, settling read threads, the growing message box.
+- `thread-titles.md` — a thread's short title from the assistant's smallest model, Rename and Refresh title.
 - `thread-unread.md` — which threads of Chat and Feedback have something new: a marker per thread, a dot, the badge.
 - `channel-threads.md` — the agent answers a top-level message in a thread under it (*in part*).
 - `channel-clear.md` — *in part*: clearing keeps threads with work in progress (Clear chats reuses it).

@@ -39,6 +39,17 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   moves a marker forward and `chats.markUnread` back to before the newest message from someone else, and writing in a thread or settling it by hand reads it. Every change sends the person's badge
   (`conversation.unread`), on which the apps ask `chats.unread` again.
   [thread-unread.md](../decisions/thread-unread.md)
+  A thread a person starts gets a short title (`ChatThread.title`, `thread_titles`, `apps/server/src/thread-titles/`):
+  `postMessage` makes its title due, and a job (at once, and every 15 seconds) queues a quiet turn of the assistant
+  (trigger `thread_title`) on the provider's smallest model (`titleRuntime`: Claude's Haiku, ChatGPT's small model)
+  for the room's person, in a thread id no message has. The turn is told only the thread as data
+  (`DispatchContext.threadTitle`) and is served `thread_title` alone, which writes the cleaned title and sends
+  `thread.titled`. A first message that didn't say what it is about gets one more turn after the assistant's first
+  reply. A person renames a thread (`chats.renameThread`, `channels.renameThread`), which Whombat never changes by
+  itself, or asks for a new title from the whole thread (`*.retitleThread`, answered once the turn ends or after 20
+  seconds). Turns that end without a title try once more, then the first line stays; once after the update the open
+  threads people started in the last 90 days get a title, a few at a time.
+  [thread-titles.md](../decisions/thread-titles.md)
   Paged thread replies use a keyset range on `(created_at, ord)` through `messages_thread_idx`, fetching at most
   the requested limit plus one; an unpaged thread reads every reply. Cursor timestamps retain database precision.
   Read models group ordered message reactions and work children by parent once per read, with maps for plan

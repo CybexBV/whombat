@@ -491,6 +491,7 @@ decision gets a row in the section it belongs to.
 | CHT-24 | A Chat thread is told what the agent changed in its other Chat threads lately, as data, never their messages. (`chat-channel.md`) |
 | CHS-01…CHS-14 | A finished thread settles, by hand or by itself, and stays searchable. (`chat-settle.md`) |
 | CIB-01…CIB-18 | Chat and Feedback are an inbox: one two-line row per open thread. (`chat-inbox.md`) |
+| THT-01…THT-13 | A thread a person starts gets a short title from the assistant's smallest model; people rename it or ask for a new one. (`thread-titles.md`) |
 | TU-01…TU-07 | A read marker per thread says which threads have something new. (`thread-unread.md`) |
 | OP-S62 | **The person decides every approval and ask, in the room it was asked in.** (`one-person.md`) |
 | CA-04…CA-06 | **A command that needs a person’s yes says why**: the agent starts it with `# why: …`, no card is posted without one, and the card shows it under its title. (`chat-asks.md`) |
@@ -655,6 +656,7 @@ decision gets a row in the section it belongs to.
 | AP-9260…AP-9262, AP-9400…AP-9411 | The phone app notes what ended it, and the known ways it could end are closed. (`docs/app/decisions/phone-resilience.md`) | [phone-resilience.md](docs/app/decisions/phone-resilience.md) |
 | AP-6390…AP-6393 | A thread in Chat and Feedback swipes left to Settle. (`docs/app/decisions/chat-settle.md`) | `docs/app/decisions/chat-settle.md` |
 | AP-9300…AP-9324, AP-9330…AP-9345, AP-9370…AP-9397 | Chat and Feedback are an inbox on the web and the phone. (`docs/app/decisions/chat-inbox-web.md`, `chat-inbox-phone.md`) | `docs/app/decisions/chat-inbox-web.md`, `chat-inbox-phone.md` |
+| AP-10230…AP-10238 | A thread's menu on the web and the phone renames it, makes a new title, settles it and more. (`docs/app/decisions/thread-titles.md`) | `docs/app/decisions/thread-titles.md` |
 | AP-6400…AP-6426 | The phone app feels native: swipes on the display thread, iOS's own tab bar. (`docs/app/decisions/native-feel.md`) | `docs/app/decisions/native-feel.md` |
 | AP-7400…AP-7420 | The phone's asks, screen reader labels, Inbox and Chat follow the phone refresh. (`docs/app/decisions/phone-refresh-asks.md`) | `docs/app/decisions/phone-refresh-asks.md` |
 | AP-7450…AP-7467 | The phone shows status by shape and word and uses the platform's own back. (`docs/app/decisions/phone-refresh-status.md`) | `docs/app/decisions/phone-refresh-status.md` |

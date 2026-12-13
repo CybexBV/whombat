@@ -38,6 +38,7 @@ export * from './shares';
 export * from './skills';
 export * from './teamReports';
 export * from './thingButtons';
+export * from './threadTitle';
 export * from './threadUnread';
 export * from './turns';
 export * from './viewing';

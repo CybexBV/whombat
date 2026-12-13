@@ -100,7 +100,12 @@ a `dictation` upload; the words come back into the draft at the cursor, through 
 (`@whombat/client` `needsYouListView`: its groups, each row's buttons, its swipe and More, and what they do); a row
 shows its way forward (a line that needs the person only that, Settle with the rest in More), the rest behind ⋯ on the
 web and in the swipe's More on the phone (`ui/swipeRow.tsx`, as Chat's threads), and Settled is a bar pinned to the
-bottom of the screen that opens upward. The assistant's question that still waits in a thread or a task chat is a
+bottom of the screen that opens upward. A thread's row in Chat, Feedback, a channel and Settled shows its title
+(`ChatThread.title`, else its first line) and has one menu, on the web by right-click, the menu key or ⋯
+(`features/chats/useThreadMenu.tsx`) and on the phone in its long press (`screens/threadTitle.tsx`): Rename and
+Refresh title (`useRenameThread`, `useRetitleThread`, with the words of `threadTitleWords`), Settle or Open again,
+Mark as read or unread, and the web's Open in new tab and Copy link
+([thread-titles.md](../app/decisions/thread-titles.md)). The assistant's question that still waits in a thread or a task chat is a
 compact card above its reply box, wherever the question stands in the list (core `openQuestion` and `questionLine`; web
 `QuestionCard`, the phone's `screens/questionCard.tsx`): the question in a line or two, which scrolls to its message,
 and its answers with Ignore last; its answers are not repeated under the message. An approval is the same card in its thread, its dialog, the Inbox and the

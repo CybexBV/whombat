@@ -1,11 +1,12 @@
 /**
- * A room's settled threads (Whombat chat-settle.md CHS-10; app chat-settle.md AP-6153, AP-6157, AP-6250, AP-6252): Chat's
- * (or Feedback's) “Settled”, since the room itself shows only open threads. The latest settled first, ten at a time with
- * Show more. A row shows who started it, the start of its first message and how it settled; it opens its thread. Swiped
- * left it shows ↶ Open again at the edge (a full swipe runs it, the success haptic), which puts it back in the room, and
- * More beside it; a long press opens the same menu (Open again, Reply in thread, Copy link; iOS's own on iPhone, a sheet
- * elsewhere; ios-native.md AP-6271, AP-6274). Both sit on the right: on an iPhone a pull to the right goes back. TalkBack
- * gets the menu's choices as the row's actions. Live on the room (`useChatThreads`), and an Open again changes it at once
+ * A room's settled threads (Whombat chat-settle.md CHS-10; app chat-settle.md AP-6153, AP-6157, AP-6250, AP-6252):
+ * Chat's (or Feedback's) “Settled”, since the room itself shows only open threads. The latest settled first, ten at a
+ * time with Show more. A row shows who started it, the start of its first message and how it settled; it opens its
+ * thread. Swiped left it shows ↶ Open again at the edge (a full swipe runs it, the success haptic), which puts it back
+ * in the room, and More beside it; a long press opens the same menu (Rename and Refresh title where the Whombat gives
+ * threads titles, Open again, Reply in thread, Copy link; iOS's own on iPhone, a sheet elsewhere; ios-native.md
+ * AP-6271, AP-6274). Both sit on the right: on an iPhone a pull to the right goes back. TalkBack gets the menu's
+ * choices as the row's actions. Live on the room (`useChatThreads`), and an Open again changes it at once
  * (`useThreadSettle`). At its foot, when threads settle by themselves (Whombat chat-inbox.md CIB-09).
  */
 
@@ -45,6 +46,7 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { closeSwipeRows, type SwipeAction, SwipeRow } from '../ui/swipeRow';
 import { Touchable } from '../ui/Touchable';
 import { ThreadIcon } from '../ui/threadIcon';
+import { useThreadTitleActions } from './threadTitle';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settled'>;
 
@@ -130,9 +132,17 @@ export function SettledScreen({ route, navigation }: Props) {
   const where: ConversationLink = room === 'feedback' ? { type: 'dm', room: 'feedback' } : { type: 'dm' };
   const linkOf = (t: ChatThread) =>
     webUrl(messageLinkPath({ id: t.rootId, threadRootId: null }, where, slug));
-  const menu = settledThreadMenu(!channelId && mode !== 'fixtures' && webUrl('/') !== null, rawLocale);
+  // Rename and Refresh title, where the Whombat gives threads titles; a channel's for everyone in it.
+  const titling = useThreadTitleActions(channelId);
+  const menu = settledThreadMenu(!channelId && mode !== 'fixtures' && webUrl('/') !== null, rawLocale, {
+    titles: titling.titles,
+  });
   const pick = (t: ChatThread, id: string) => {
-    switch (parseSettledPick(id)) {
+    const action = parseSettledPick(id);
+    switch (action) {
+      case 'rename':
+      case 'retitle':
+        return titling.act(t.rootId, action, t.title);
       case 'open_again':
         return settle({ rootId: t.rootId, room }, false);
       case 'reply_thread':
@@ -217,6 +227,7 @@ export function SettledScreen({ route, navigation }: Props) {
           onPick={(id) => menuFor && pick(menuFor, id)}
         />
       )}
+      {titling.sheet}
     </Screen>
   );
 }

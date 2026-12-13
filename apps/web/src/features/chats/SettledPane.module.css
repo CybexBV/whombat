@@ -65,7 +65,8 @@
   text-decoration: none;
 }
 
-.row:hover {
+.row:hover,
+.row.menuOpen {
   background: var(--sel);
 }
 
@@ -86,6 +87,16 @@
   font: 400 15px / 1.4 var(--font-sans);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Whombat is making it a new title: the one it has now, quieter. */
+.words.retitling {
+  color: var(--mut);
+}
+
+/* Rename: the name's own face in the name field (over the field's own `font: inherit`). */
+.text .wordsField {
+  font: 400 15px / 1.4 var(--font-sans);
 }
 
 .meta {

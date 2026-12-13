@@ -63,6 +63,7 @@ import {
   type RanOn,
   type TaskCard,
   type ThreadSettle,
+  type ThreadTitle,
   type ThreadWork,
   taskCardLine,
 } from '@whombat/core';
@@ -945,6 +946,11 @@ export function createChatChannelFixtures(
   const asking = new Set<string>([UPDATES_THREAD]);
   const waiting = (rootId: string) =>
     asking.has(rootId) || (rootId === PVE_THREAD && approval.state === 'pending');
+  /**
+   * Names Mara gave threads (`chats.renameThread`, Whombat thread-titles.md). The world's threads have no titles of
+   * their own, so they keep their first lines (and the pictures of Chat stay as they were) until she names one.
+   */
+  const titles = new Map<string, ThreadTitle>();
   /** Settled threads (chat-settle.md CHS-01): by Mara, by themselves after quiet days, or when a pull request merged. */
   const settled = new Map<string, ThreadSettle>([
     ...code.settled,
@@ -1080,6 +1086,7 @@ export function createChatChannelFixtures(
       handedOver: handedOver(m.id),
       work: code.work.get(m.id) ?? workOf(m.id),
       ...(code.repos.has(m.id) ? { repo: code.repos.get(m.id) } : {}),
+      ...(titles.has(m.id) ? { title: titles.get(m.id) } : {}),
     };
   }
 
@@ -1465,6 +1472,17 @@ export function createChatChannelFixtures(
         unread: newIn.get(rootId) ?? 0,
         roomUnread: badge(),
       });
+    }
+    // A name for a thread (or none: its first line again), and a new title, which still fits here (thread-titles.md).
+    const titled = /^\/chats\/threads\/(msg_[A-Za-z0-9_-]+)\/title(\/refresh)?$/.exec(rest);
+    if (titled && (titled[2] ? req.method === 'POST' : req.method === 'PUT')) {
+      const root = top().find((m) => m.id === titled[1]);
+      if (!root) return json({ error: { code: 'not_found', message: 'That thread isn’t here.' } }, 404);
+      if (titled[2]) return json({ thread: threadOf(root), outcome: 'same' });
+      const { title } = await body<{ title: string | null }>(req);
+      if (title) titles.set(root.id, { text: title, by: 'person' });
+      else titles.delete(root.id);
+      return json({ thread: threadOf(root) });
     }
     const settle = /^\/chats\/threads\/(msg_[A-Za-z0-9_-]+)\/settled$/.exec(rest);
     if (settle && req.method === 'PUT') {

@@ -92,6 +92,7 @@ import { scheduleContextOf } from '../schedules/ticker';
 import type { Services } from '../services';
 import { personWordsFor, t3ThreadsOf } from '../t3code/follow';
 import { t3HandoffsOf } from '../t3code/handoffs';
+import { threadTitleContextOf } from '../thread-titles/turn';
 import { trackerDispatchContext } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { updateNoteContextOf } from '../update-notes/turn';
@@ -558,6 +559,7 @@ export async function buildDispatchContext(
     look,
     ahead,
     updateNote,
+    threadTitle,
     facts,
     topic,
     link,
@@ -615,6 +617,8 @@ export async function buildDispatchContext(
       : side(() => aheadContextOf(services, db, row)),
     // What an update brought, for the note the assistant writes about it (update-notes.md).
     outside || row.trigger !== 'update_note' ? null : side(() => updateNoteContextOf(db, row)),
+    // The thread a title turn names, as data (thread-titles.md).
+    outside || row.trigger !== 'thread_title' ? null : side(() => threadTitleContextOf(db, row)),
     // The member who asked comes first, so a long list of repositories never cuts it.
     outside
       ? []
@@ -808,6 +812,7 @@ export async function buildDispatchContext(
     ...(look ? { look } : {}),
     ...(ahead ? { ahead } : {}),
     ...(updateNote ? { updateNote } : {}),
+    ...(threadTitle ? { threadTitle } : {}),
     // The quiet hours for changes (care-plan.md): when the person's changes that can wait happen. Not in outsiders' turns.
     ...(person ? { changeWindow: changeWindowOf(burrowRow) } : {}),
     // A question asked at the desk screen, spoken or typed there (desk-display-talk.md DK-T05): the runner asks for an

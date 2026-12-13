@@ -114,6 +114,7 @@ import { dispatchWaitsOnPlan } from '../t3code/follow';
 import { reportToWhombatTeamTool, whombatTeamReportsTool } from '../team-reports/tool';
 import { watchChecksTool } from '../things/quiet/agent';
 import { quietUntilTool } from '../things/quiet/window-service';
+import { writeThreadTitle } from '../thread-titles/commands';
 import { trackerItemTool, trackerReadTool } from '../trackers/access';
 import { writeUpdateNote } from '../update-notes/commands';
 import { whombatWhatsNewTool } from '../update-notes/whats-new';
@@ -952,6 +953,17 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // An update note's one tool: the note, kept for the Inbox (update-notes.md).
   update_note: (ctx, input) =>
     run(ctx, writeUpdateNote, { dispatchId: ctx.dispatch.id, note: input.note }, (r) => ({ kept: r.kept })),
+  thread_title: (ctx, input) =>
+    run(
+      ctx,
+      writeThreadTitle,
+      {
+        dispatchId: ctx.dispatch.id,
+        title: input.title,
+        ...(input.unclear !== undefined ? { unclear: input.unclear } : {}),
+      },
+      (r) => ({ kept: r.kept }),
+    ),
   // Quiet Finance document reading's one tool: report extracted fields for the single attached document.
   finance_document_report: async (ctx, input) => {
     // Where the read's model takes a document now, and how much of the document it was shown, before the commit. A read

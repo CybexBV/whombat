@@ -102,6 +102,21 @@ describe('the other iOS menus', () => {
     expect(parseSettledPick('delete')).toBeNull();
   });
 
+  it('puts a settled thread’s Rename and Refresh title in a group on top where the Whombat gives titles', () => {
+    const spec = settledThreadMenu(false, 'en', { titles: true });
+    expect(spec.sections.map((s) => s.map((i) => [i.id, i.icon]))).toEqual([
+      [
+        ['rename', 'pencil'],
+        ['retitle', 'arrow.clockwise'],
+      ],
+      [
+        ['open_again', 'arrow.uturn.backward.circle'],
+        ['reply_thread', 'arrowshape.turn.up.left'],
+      ],
+    ]);
+    for (const item of spec.sections.flat()) expect(parseSettledPick(item.id)).toBe(item.id);
+  });
+
   it('puts a file’s name on top and its actions in groups, Remove red and last', () => {
     const action = (kind: FileAction['kind']): FileAction => ({
       kind,

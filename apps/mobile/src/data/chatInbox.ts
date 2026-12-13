@@ -16,6 +16,7 @@ import {
 import { CHAT_THREAD_TEXT_MAX, type ChatThread, type Message, type ThreadView } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
 import { settleCopy } from './threadSettle';
+import { isThreadTitleAction, type ThreadTitleActionId, threadTitleActions } from './threadTitle';
 
 /**
  * “Firmware for the access points, 2 new messages, waiting for you, Neo: Shall I…, 10:48”. The name before the line is
@@ -74,7 +75,13 @@ export function inboxSwipe(row: Pick<InboxRow, 'settleable' | 'markable' | 'unre
 }
 
 /** The ids of a row's actions: its long-press menu's and its screen reader actions. */
-export type InboxActionId = 'settle' | 'mark_unread' | 'mark_read' | 'copy_link' | 'share';
+export type InboxActionId =
+  | ThreadTitleActionId
+  | 'settle'
+  | 'mark_unread'
+  | 'mark_read'
+  | 'copy_link'
+  | 'share';
 
 export interface InboxAction {
   id: InboxActionId;
@@ -82,17 +89,18 @@ export interface InboxAction {
 }
 
 /**
- * A row's actions, as the swipes have them and then the thread's link: Settle, Mark as unread or as read, Copy link
- * (where the thread has a web address) and Share (Chat on a box).
+ * A row's actions: Rename and Refresh title where the Whombat gives threads titles, then as the swipes have them and
+ * then the thread's link: Settle, Mark as unread or as read, Copy link (where the thread has a web address) and Share
+ * (Chat on a box).
  */
 export function inboxActions(
   swipe: InboxSwipe,
-  options: { link: boolean; share: boolean },
+  options: { link: boolean; share: boolean; titles?: boolean },
   locale?: string,
 ): InboxAction[] {
   const words = inboxWords(locale);
   const { t } = mobileTranslator(locale);
-  const out: InboxAction[] = [];
+  const out: InboxAction[] = options.titles ? threadTitleActions(locale) : [];
   if (swipe.settle) out.push({ id: 'settle', title: settleCopy(locale).settleThread });
   if (swipe.mark === 'unread') out.push({ id: 'mark_unread', title: words.markUnread });
   if (swipe.mark === 'read') out.push({ id: 'mark_read', title: words.markRead });
@@ -103,7 +111,12 @@ export function inboxActions(
 
 /** A pick from a row's menu or a screen reader action: one of `inboxActions`' ids, or null for one it never sent. */
 export function parseInboxAction(id: string): InboxActionId | null {
-  return id === 'settle' || id === 'mark_unread' || id === 'mark_read' || id === 'copy_link' || id === 'share'
+  return isThreadTitleAction(id) ||
+    id === 'settle' ||
+    id === 'mark_unread' ||
+    id === 'mark_read' ||
+    id === 'copy_link' ||
+    id === 'share'
     ? id
     : null;
 }

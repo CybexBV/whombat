@@ -29,6 +29,7 @@ import {
   type MessageCard,
   memberAccountEmail,
   seesChannel,
+  type ThreadTitle,
 } from '@whombat/core';
 import { burrow, COMMUNITY_APPLIANCE, DIRECT_ADDRESSES, deployApproval, mara } from '@whombat/fixtures';
 import { adminSessionOp, localLinkFor, memberSessionOp } from '@whombat/protocol/session';
@@ -440,6 +441,8 @@ export function createChannelsFixtures(
   /** The threads where the assistant has a turn going: the channel's `working`. */
   const workingThreads = new Set<string>([OPS_SLOW_THREAD]);
   const settled = new Map<string, { at: string; how: 'person' | 'quiet' }>();
+  /** Names given to channel threads (`channels.renameThread`); the world's keep their first lines until then. */
+  const titles = new Map<string, ThreadTitle>();
 
   /** Who is a member and who an admin; the picked channels a member sees come from the channels themselves. */
   let members: Omit<Member, 'channelIds'>[] = [SAM, INES].map((p, i) => ({
@@ -517,6 +520,7 @@ export function createChannelsFixtures(
       ...(last
         ? { last: { authorId: last.authorId, text: last.text.slice(0, 200), at: last.createdAt } }
         : {}),
+      ...(titles.has(m.id) ? { title: titles.get(m.id) } : {}),
     } as ChannelThread;
   }
   const roomUnread = (conversationId: string) =>
@@ -680,6 +684,20 @@ export function createChannelsFixtures(
             .filter((m) => (unread.get(m.id) ?? 0) > 0 && !settled.has(m.id))
             .map((m) => ({ rootId: m.id, unread: unread.get(m.id) })),
         });
+    }
+    // A name for a channel's thread (or its first line again), and a new title, which still fits here.
+    const titled =
+      /^\/channels\/(cnv_[A-Za-z0-9_-]+)\/threads\/(msg_[A-Za-z0-9_-]+)\/title(\/refresh)?$/.exec(rest);
+    if (titled && (titled[3] ? req.method === 'POST' : req.method === 'PUT')) {
+      const root = messages.find(
+        (m) => m.id === titled[2] && m.conversationId === titled[1] && !m.threadRootId,
+      );
+      if (!root) return refused(404, 'not_found', 'That thread isn’t here.');
+      if (titled[3]) return json({ thread: threadOf(root), outcome: 'same' });
+      const { title } = await body<{ title: string | null }>(req);
+      if (title) titles.set(root.id, { text: title, by: 'person' });
+      else titles.delete(root.id);
+      return json({ thread: threadOf(root) });
     }
     const mark =
       /^\/channels\/(cnv_[A-Za-z0-9_-]+)\/threads\/(msg_[A-Za-z0-9_-]+)\/(read|unread|settled)$/.exec(rest);

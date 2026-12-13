@@ -88,6 +88,7 @@ import {
 } from './channels';
 import {
   applyThreadSettle,
+  applyThreadTitle,
   observeBulkSettlement,
   observeLiveSettlement,
   patchChatThreads,
@@ -153,7 +154,7 @@ import {
 } from './syncState';
 import { changesWaiting, invalidateWaiting } from './waiting';
 
-export { applyThreadSettle, type ThreadSettleChange } from './chatThreads';
+export { applyThreadSettle, applyThreadTitle, type ThreadSettleChange } from './chatThreads';
 export { type CacheSyncState, cacheSyncState, createCacheSyncState, SYNC_STATE_CAP };
 
 export interface EventMeta {
@@ -907,6 +908,13 @@ const handlers: Handlers = {
       },
       cacheSyncState(ctx.qc).tombstones,
     );
+    return true;
+  },
+  // A thread got a title or was renamed, here or on another device (Whombat thread-titles.md; topic `me` for Chat and
+  // Feedback, `conv` for a channel): every list shows it in place.
+  'thread.titled': (ctx, e) => {
+    if (!fresh(ctx, `titled:${e.rootId}`)) return false;
+    applyThreadTitle(ctx.qc, { rootId: e.rootId, title: e.title });
     return true;
   },
   // Account preferences updated on another device (topic `me`): patch preferences and bootstrap in place.

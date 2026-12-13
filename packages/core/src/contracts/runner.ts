@@ -99,6 +99,7 @@ import {
   TASK_TITLE_MAX,
   TaskEndState,
 } from '../domain/task-card.js';
+import { ThreadTitleContext } from '../domain/thread-title.js';
 import { TrackerItemKind } from '../domain/tracker.js';
 import { UpdateNoteFacts } from '../domain/update-note.js';
 import {
@@ -1067,16 +1068,15 @@ export const DispatchContext = z.object({
    * thread of something it found, what it found. Null or absent otherwise.
    */
   ahead: AheadDispatchContext.nullable().optional(),
-  /**
-   * What an update brought, for the note the turn writes about it (trigger `update_note`; Whombat update-notes.md).
-   * Null or absent otherwise.
-   */
+  /** What an update brought, for the turn's note (trigger `update_note`; Whombat update-notes.md). Null otherwise. */
   updateNote: UpdateNoteFacts.nullable().optional(),
   /**
    * One Finance document to read quietly with AI (trigger `finance_read`; Whombat finance.md). Contains only that
    * single document's metadata, never other books. Null or absent otherwise.
    */
   financeRead: FinanceReadDispatchContext.nullable().optional(),
+  /** The thread a title turn names, as data (trigger `thread_title`; Whombat thread-titles.md). Null otherwise. */
+  threadTitle: ThreadTitleContext.nullable().optional(),
   /**
    * The T3 Code threads that moved on (trigger `t3_thread`; Whombat t3code.md): 1…`T3_THREADS_MAX`, in the
    * order they did, all in this turn's thread and for its person. Null or absent otherwise.

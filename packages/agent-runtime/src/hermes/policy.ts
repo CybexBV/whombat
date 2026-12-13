@@ -53,7 +53,12 @@ import {
   FINANCE_TURN_REFUSED,
   FINANCE_TURN_TOOL_NAMES,
 } from '@whombat/core/contracts';
-import { AHEAD_TOOL_NAMES, FINANCE_READ_TOOL_NAMES, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
+import {
+  AHEAD_TOOL_NAMES,
+  FINANCE_READ_TOOL_NAMES,
+  THREAD_TITLE_TOOL_NAMES,
+  UPDATE_NOTE_TOOL_NAMES,
+} from '@whombat/core/domain';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import type { ToolAsk } from '../contract';
 import { isOutsideTurn } from '../outside';
@@ -377,6 +382,10 @@ const AHEAD_TOOL_PATTERNS = whombatToolPatterns(AHEAD_TOOL_NAMES.filter((t) => t
 export const UPDATE_NOTE_REFUSED = 'While writing the update note you only write it: end with update_note.';
 const UPDATE_NOTE_PATTERNS = whombatToolPatterns(UPDATE_NOTE_TOOL_NAMES);
 
+/** A thread's title (Whombat thread-titles.md) only names it: its one tool is `thread_title`, and nothing of Hermes's. */
+export const THREAD_TITLE_REFUSED = 'While naming the thread you only name it: end with thread_title.';
+const THREAD_TITLE_PATTERNS = whombatToolPatterns(THREAD_TITLE_TOOL_NAMES);
+
 /**
  * Quiet Finance document reading sees only its single attached document: its only tool is `finance_document_report`,
  * and nothing of Hermes's (no memory, skills, sessions, commands, files, browser, web, or other books) runs.
@@ -449,6 +458,15 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       rules: [
         { tools: FINANCE_READ_PATTERNS, action: 'allow' },
         { tools: ['*'], action: 'block', message: FINANCE_READ_REFUSED },
+      ],
+    };
+  if (ctx.dispatch.trigger === 'thread_title')
+    return {
+      default: 'block',
+      review: false,
+      rules: [
+        { tools: THREAD_TITLE_PATTERNS, action: 'allow' },
+        { tools: ['*'], action: 'block', message: THREAD_TITLE_REFUSED },
       ],
     };
   if (ctx.dispatch.trigger === 'update_note')

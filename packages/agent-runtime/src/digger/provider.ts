@@ -421,6 +421,8 @@ export class DiggerProvider implements AgentProvider {
     const outside = runsApart(ctx);
     // A Finance document read: no tool but Whombat's report tool, no persona, no notes, no memory or skills.
     const reading = isFinanceReadTurn(ctx);
+    // A thread's title reads only the thread it is given: no persona, notes, skills or tools of the engine's either.
+    const bare = reading || ctx.dispatch.trigger === 'thread_title';
     const assessment = ctx.dispatch.trigger === 'feedback';
     const profile = this.profileOf(input);
     const ownerProfile = hermesPersonProfile(this.#root());
@@ -447,7 +449,7 @@ export class DiggerProvider implements AgentProvider {
           }
         : {}),
     });
-    const notes = reading ? '' : notesMd(ctx);
+    const notes = bare ? '' : notesMd(ctx);
     // The runner's prompt carries the language lines on most turns; a prompt written for the turn alone (the answer
     // recovery) doesn't, and Digger then says it itself.
     const language = languageLines(ctx);
@@ -455,8 +457,8 @@ export class DiggerProvider implements AgentProvider {
     const disabled = outside
       ? []
       : await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
-    const browser = reading ? undefined : diggerBrowserOf(input.browser, !outside || assessment);
-    const disabledToolsets = reading
+    const browser = bare ? undefined : diggerBrowserOf(input.browser, !outside || assessment);
+    const disabledToolsets = bare
       ? [...HERMES_TOOLSETS]
       : assessment
         ? HERMES_TOOLSETS.filter((t) => !(Boolean(browser) && t === 'browser'))
@@ -493,8 +495,8 @@ export class DiggerProvider implements AgentProvider {
       ...(vaultServers.length ? { vaultMcpServers: vaultServers } : {}),
       policy,
       persona: {
-        soul: reading ? '' : soulMd(ctx),
-        whombat: reading ? '' : whombatMd(ctx),
+        soul: bare ? '' : soulMd(ctx),
+        whombat: bare ? '' : whombatMd(ctx),
         ...(notes ? { notes } : {}),
       },
       replyLanguage: replyLanguageOf(ctx),

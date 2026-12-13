@@ -16,6 +16,8 @@ import { notFound } from '../lib/errors';
 import { loadMessageRow } from '../read/messages';
 import { commitAs } from '../routes/burrows';
 import { type Handler, type RouteDef, route } from '../routes/define';
+import { refreshThreadTitle, renameThreadTitle } from '../thread-titles/commands';
+import { retitled } from '../thread-titles/refresh';
 import { type ChannelViewer, seesEveryChannel } from './access';
 import { createChannel, deleteChannel, ownerOnly, updateChannel } from './commands';
 import { setChannelNotify } from './notify';
@@ -131,6 +133,32 @@ export const channelRoutes = [
     const thread = await loadThreadIn(ctx.services.db, place, done.rootId);
     if (!thread) throw notFound('Thread');
     return { thread: toChannelThread(thread, viewer), ...(done.changed ? { eventId: done.eventId } : {}) };
+  }),
+
+  // A channel's thread named for everyone, or given back to Whombat's title: whoever may settle it (thread-titles.md).
+  channelRoute(api.channels.renameThread, async (ctx) => {
+    const viewer = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
+    const row = await channelThread(ctx, ctx.params.conversationId, ctx.params.rootId, viewer.viewer);
+    const done = await commitAs(ctx, renameThreadTitle, {
+      rootId: ctx.params.rootId,
+      title: ctx.body.title,
+      channel: true,
+    });
+    const place = await channelPlace(ctx.services.db, row, ctx.access.principal.id);
+    const thread = await loadThreadIn(ctx.services.db, place, done.rootId);
+    if (!thread) throw notFound('Thread');
+    return { thread: toChannelThread(thread, viewer), ...(done.changed ? { eventId: done.eventId } : {}) };
+  }),
+
+  channelRoute(api.channels.retitleThread, async (ctx) => {
+    const viewer = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
+    const row = await channelThread(ctx, ctx.params.conversationId, ctx.params.rootId, viewer.viewer);
+    const done = await commitAs(ctx, refreshThreadTitle, { rootId: ctx.params.rootId, channel: true });
+    const outcome = await retitled(ctx.services, ctx.access.burrow.id, done.rootId, done.before);
+    const place = await channelPlace(ctx.services.db, row, ctx.access.principal.id);
+    const thread = await loadThreadIn(ctx.services.db, place, done.rootId);
+    if (!thread) throw notFound('Thread');
+    return { thread: toChannelThread(thread, viewer), outcome };
   }),
 ];
 

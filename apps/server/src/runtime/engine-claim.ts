@@ -57,7 +57,7 @@ export const DIGGER_PILOT_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set([
 /**
  * Non-conversational / standalone triggers that run on Digger whenever `diggerAllTurns` is on, regardless of whether
  * a thread root was recorded on Digger: runs, automations, schedules, Feedback assessments, Looks ahead, update notes,
- * search answers and Looks.
+ * thread titles, search answers and Looks.
  */
 export const DIGGER_PARITY_STANDALONE_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set([
   'run_control',
@@ -67,6 +67,7 @@ export const DIGGER_PARITY_STANDALONE_TRIGGERS: ReadonlySet<DispatchTrigger> = n
   'ahead',
   'update_note',
   'finance_read',
+  'thread_title',
   'search',
   'look',
 ]);

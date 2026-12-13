@@ -2,8 +2,8 @@ import { treeCatalogs } from '../../tree';
 
 /**
  * Chat and Feedback: the inbox's rows and filters (`chat/inbox.ts`), the rooms' names (`chat/rooms.ts`), settling
- * (`chat/settle.ts`), a thread's stage (`chat/stage.ts`), its unread mark (`chat/unread.ts`) and a long reply's fold
- * (`chat/fold.ts`).
+ * (`chat/settle.ts`), a thread's stage (`chat/stage.ts`), its unread mark (`chat/unread.ts`), a long reply's fold
+ * (`chat/fold.ts`) and a thread's title and its menu (`chat/title.ts`).
  */
 export const CHAT_AREA_WORDS = treeCatalogs(
   'cwChat',
@@ -110,6 +110,23 @@ export const CHAT_AREA_WORDS = treeCatalogs(
       showMore: 'Show more',
       showLess: 'Show less',
     },
+    title: {
+      actions: '{title}: actions',
+      more: 'More',
+      rename: 'Rename',
+      renameLabel: 'Thread name',
+      renameHint: 'Leave it empty and {assistant} names it.',
+      save: 'Save',
+      cancel: 'Cancel',
+      refresh: 'Refresh title',
+      refreshing: 'Making a new title…',
+      stillFits: 'The title still fits.',
+      couldntRefresh: 'Couldn’t make a new title. Try again.',
+      couldntRename: 'Couldn’t rename the thread. Try again.',
+      openInNewTab: 'Open in new tab',
+      copyLink: 'Copy link',
+      linkCopied: 'Link copied.',
+    },
   },
   {
     inbox: {
@@ -213,6 +230,23 @@ export const CHAT_AREA_WORDS = treeCatalogs(
     fold: {
       showMore: 'Meer tonen',
       showLess: 'Minder tonen',
+    },
+    title: {
+      actions: '{title}: acties',
+      more: 'Meer',
+      rename: 'Naam wijzigen',
+      renameLabel: 'Naam van het gesprek',
+      renameHint: 'Laat het leeg en {assistant} geeft het een naam.',
+      save: 'Bewaren',
+      cancel: 'Annuleren',
+      refresh: 'Titel vernieuwen',
+      refreshing: 'Nieuwe titel maken…',
+      stillFits: 'De titel past nog.',
+      couldntRefresh: 'Er kon geen nieuwe titel worden gemaakt. Probeer het opnieuw.',
+      couldntRename: 'De naam kon niet worden gewijzigd. Probeer het opnieuw.',
+      openInNewTab: 'Openen in nieuw tabblad',
+      copyLink: 'Link kopiëren',
+      linkCopied: 'Link gekopieerd.',
     },
   },
 );

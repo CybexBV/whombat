@@ -308,8 +308,11 @@ export const BOX_WEBPUSH_MINOR = 89;
 // Minor 132 adds `conversations.handoffQueueItem` and an edit revision to `conversations.handoffQueue`.
 // Minor 133 lets Finance open the first unfinished item and review a single VAT period, also in Chat.
 export const FINANCE_FOCUSED_REVIEW_MINOR = 133;
+// Minor 134 adds threads' titles: `ChatThread.title`, `chats.renameThread`, `chats.retitleThread`, their `channels.*`
+// and the `thread.titled` frame (`THREAD_TITLES_MINOR`).
+export const THREAD_TITLES_MINOR = 134;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 133 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 134 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

@@ -26,6 +26,7 @@ import { Agent, Person, Principal } from '../domain/principal.js';
 import { PullRequest } from '../domain/repo.js';
 import { Run, RunLogLine } from '../domain/run.js';
 import { SearchAnswer } from '../domain/search.js';
+import { ThreadTitle } from '../domain/thread-title.js';
 import { SubscriptionUsage } from '../domain/usage.js';
 import { DispatchSummary } from '../domain/work.js';
 import {
@@ -355,6 +356,17 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     eventId: EventId.optional(),
   }),
   /**
+   * A thread got a title, a person renamed it or gave it Whombat's title again (session minor 134; Whombat
+   * thread-titles.md): every list shows it in place. Topic `me` of a Chat or Feedback room's person, `conv` of a
+   * channel. `title` null: it is called by its first line again.
+   */
+  ev('thread.titled', {
+    conversationId: ConversationId,
+    rootId: MessageId,
+    title: ThreadTitle.nullable(),
+    eventId: EventId.optional(),
+  }),
+  /**
    * Something in Finance changed (session minor 30; Whombat finance.md): the switch, an administration, a document, a
    * booking, an import. Topic `me` of the owner only. It carries ids and which parts moved, never an amount or a name:
    * the client reads its Finance queries again.
@@ -439,6 +451,7 @@ export const REALTIME_EVENT_TOPICS: Record<RealtimeEventType, readonly TopicKind
   'conversation.handoffs': ['conv'],
   'channels.changed': ['me'],
   'channel.settled': ['conv'],
+  'thread.titled': ['me', 'conv'],
   'finance.changed': ['me'],
   'hosts.metrics': ['hosts-metrics'],
   'preferences.updated': ['me'],

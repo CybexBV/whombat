@@ -3,7 +3,7 @@
  * menu by its state, the filters' empty words, the “New” line in a thread and how
  * tall the message box grows.
  */
-import { INBOX_WORDS, type InboxRow, inboxRows } from '@whombat/client';
+import { INBOX_WORDS, type InboxRow, inboxRows, THREAD_TITLE_WORDS } from '@whombat/client';
 import type { ChatThread, Message } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -56,6 +56,7 @@ function row(over: Partial<InboxRow> = {}): InboxRow {
     rootId: 'msg_a',
     href: '/chat?thread=msg_a',
     title: 'Why is pve-02 using so much memory?',
+    renamed: false,
     who: 'Neo',
     line: 'Shall I cap the cache at 16 GB?',
     when: '10:48',
@@ -137,6 +138,23 @@ describe('the swipes and the menu by the row’s state', () => {
     ]);
     expect(parseInboxAction('mark_unread')).toBe('mark_unread');
     expect(parseInboxAction('delete')).toBeNull();
+  });
+
+  it('puts Rename and Refresh title first only where the Whombat gives threads titles', () => {
+    const swipe = inboxSwipe(row());
+    const ids = (titles?: boolean) =>
+      inboxActions(swipe, { link: true, share: false, ...(titles !== undefined ? { titles } : {}) }).map(
+        (a) => a.id,
+      );
+    expect(ids(true)).toEqual(['rename', 'retitle', 'settle', 'mark_unread', 'copy_link']);
+    expect(ids(false)).toEqual(['settle', 'mark_unread', 'copy_link']);
+    expect(ids()).toEqual(['settle', 'mark_unread', 'copy_link']);
+    expect(inboxActions(swipe, { link: false, share: false, titles: true }).slice(0, 2)).toEqual([
+      { id: 'rename', title: THREAD_TITLE_WORDS.rename },
+      { id: 'retitle', title: THREAD_TITLE_WORDS.refresh },
+    ]);
+    expect(parseInboxAction('rename')).toBe('rename');
+    expect(parseInboxAction('retitle')).toBe('retitle');
   });
 });
 

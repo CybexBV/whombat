@@ -121,6 +121,7 @@ export * from './team-reports.js';
 export * from './thing-logo.js';
 export * from './thing-page.js';
 export * from './thing-watch.js';
+export * from './thread-title.js';
 export * from './tool-limits.js';
 export * from './tracker.js';
 export * from './update-note.js';

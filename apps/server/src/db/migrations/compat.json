@@ -813,6 +813,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "An optional request hash lets a repeated T3 Code launch reuse its unanswered request in the same turn. Older versions ignore it."
+    },
+    "0134_thread_titles": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "A new table keeps threads' titles and the turns that write them. An older release never reads it and shows each thread by its first line."
     }
   }
 }

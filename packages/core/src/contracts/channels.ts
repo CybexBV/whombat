@@ -17,6 +17,7 @@ import {
   ChannelVisibility,
   MEMBERS_MAX,
 } from '../domain/members.js';
+import { RenameThreadBody } from '../domain/thread-title.js';
 import { ConversationId, MessageId, PrincipalId } from '../ids.js';
 import { BurrowParam, endpoint, QueryBool } from './endpoint.js';
 import {
@@ -25,6 +26,8 @@ import {
   ChatUnreadResponse,
   ReadThreadBody,
   ReadThreadResponse,
+  RenameThreadResponse,
+  RetitleThreadResponse,
   SettleThreadBody,
   SettleThreadResponse,
 } from './home.js';
@@ -107,6 +110,12 @@ export type ChannelThreadsResponse = z.infer<typeof ChannelThreadsResponse>;
 /** The thread as it is now, after `channels.settle`. */
 export const SettleChannelThreadResponse = SettleThreadResponse.extend({ thread: ChannelThread });
 export type SettleChannelThreadResponse = z.infer<typeof SettleChannelThreadResponse>;
+/** `channels.renameThread`'s answer: `chats.renameThread`'s with a channel's thread. */
+export const RenameChannelThreadResponse = RenameThreadResponse.extend({ thread: ChannelThread });
+export type RenameChannelThreadResponse = z.infer<typeof RenameChannelThreadResponse>;
+/** `channels.retitleThread`'s answer: `chats.retitleThread`'s with a channel's thread. */
+export const RetitleChannelThreadResponse = RetitleThreadResponse.extend({ thread: ChannelThread });
+export type RetitleChannelThreadResponse = z.infer<typeof RetitleChannelThreadResponse>;
 
 /** Everyone a channel's messages can come from: the owner, the members (removed ones too) and the assistant. */
 export const ChannelPeopleResponse = z.object({ people: z.array(ChannelPerson) });
@@ -223,5 +232,24 @@ export const channelEndpoints = {
     params: ChannelThreadParams,
     body: SettleThreadBody,
     response: SettleChannelThreadResponse,
+  }),
+  renameThread: endpoint({
+    id: 'channels.renameThread',
+    method: 'PUT',
+    path: '/burrows/:burrow/channels/:conversationId/threads/:rootId/title',
+    summary:
+      'Give a channel’s thread a name for everyone, which Whombat never changes by itself; null gives it Whombat’s title again (session minor 134).',
+    params: ChannelThreadParams,
+    body: RenameThreadBody,
+    response: RenameChannelThreadResponse,
+  }),
+  retitleThread: endpoint({
+    id: 'channels.retitleThread',
+    method: 'POST',
+    path: '/burrows/:burrow/channels/:conversationId/threads/:rootId/title/refresh',
+    summary:
+      'Have Whombat title a channel’s thread again from all of it, keeping the title when it still fits (session minor 134).',
+    params: ChannelThreadParams,
+    response: RetitleChannelThreadResponse,
   }),
 };

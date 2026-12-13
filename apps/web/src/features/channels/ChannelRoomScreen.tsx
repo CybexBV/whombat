@@ -53,6 +53,7 @@ import { InboxRow } from '../chats/InboxRow';
 import { useInboxSplit } from '../chats/inboxNav';
 import iconStyles from '../chats/ThreadIcon.module.css';
 import { useThreadMarks } from '../chats/useThreadMarks';
+import { rowMenuState, useInboxRowMenu } from '../chats/useThreadMenu';
 import { RoomStatus } from '../messaging/ConversationRoom';
 import roomStyles from '../messaging/ConversationRoom.module.css';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
@@ -354,6 +355,15 @@ function ChannelRoom({
     if (row.rootId === openId) openThread(null);
   });
   const rowRead = useStableCallback((row: Row) => marks.markRead({ conversationId, rootId: row.rootId }));
+  const threadMenu = useInboxRowMenu(
+    burrow,
+    (row) => ({
+      settle: known && row.settleable ? () => rowSettle(row) : undefined,
+      markRead: row.markable && row.unread > 0 ? () => rowRead(row) : undefined,
+      markUnread: row.markable && row.unread === 0 ? () => rowUnread(row) : undefined,
+    }),
+    conversationId,
+  );
 
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget;
@@ -524,6 +534,8 @@ function ChannelRoom({
                     onMarkUnread={rowUnread}
                     onMarkRead={rowRead}
                     nowMs={now.valueOf()}
+                    menu={threadMenu.rows}
+                    {...rowMenuState(threadMenu, row.rootId)}
                     icon={
                       <span className={iconStyles.icon} style={{ width: 40, height: 40 }} aria-hidden="true">
                         <PrincipalAvatar principal={author} size={40} />
@@ -551,6 +563,7 @@ function ChannelRoom({
           )}
           {threads.loadingMore ? <p className={chatStyles.more}>{t('common.loading')}</p> : null}
         </div>
+        {threadMenu.element}
         {split ? (
           // After the rows it floats over, so a screen reader and Tab reach it after the list.
           <button

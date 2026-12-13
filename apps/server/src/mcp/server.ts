@@ -82,6 +82,7 @@ import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { teamReportsOffered } from '../team-reports/tool';
+import { NOT_A_THREAD_TITLE, THREAD_TITLE_TOOL_REFUSED } from '../thread-titles/commands';
 import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { NOT_AN_UPDATE_NOTE, UPDATE_NOTE_TOOL_REFUSED } from '../update-notes/commands';
@@ -146,6 +147,7 @@ async function turnShape(
     ...(dispatch.capped ? { capped: true } : {}),
     ...(dispatch.trigger === 'ahead' ? { ahead: true } : {}),
     ...(dispatch.trigger === 'update_note' ? { updateNote: true } : {}),
+    ...(dispatch.trigger === 'thread_title' ? { threadTitle: true } : {}),
     ...(dispatch.trigger === 'finance_read' ? { financeRead: true } : {}),
     ...(dispatch.trigger === 'ahead' && (await aheadCheckOfTurn(services.db, dispatch))?.source === 'triage'
       ? { aheadTriage: true }
@@ -504,6 +506,8 @@ async function notServed(
   if (row?.trigger === 'ahead') return errorResult('forbidden', AHEAD_TOOL_REFUSED);
   if (name === 'update_note') return errorResult('forbidden', NOT_AN_UPDATE_NOTE);
   if (row?.trigger === 'update_note') return errorResult('forbidden', UPDATE_NOTE_TOOL_REFUSED);
+  if (name === 'thread_title') return errorResult('forbidden', NOT_A_THREAD_TITLE);
+  if (row?.trigger === 'thread_title') return errorResult('forbidden', THREAD_TITLE_TOOL_REFUSED);
   if (name === 'finance_document_report') return errorResult('forbidden', NOT_A_FINANCE_READ);
   if (row?.trigger === 'finance_read') return errorResult('forbidden', FINANCE_READ_TOOL_REFUSED);
   if (name === 'ahead_watch') return errorResult('forbidden', NOT_THE_PERSONS_ASK);

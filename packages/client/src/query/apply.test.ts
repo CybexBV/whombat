@@ -1116,6 +1116,48 @@ const cases: Case[] = [
     },
   },
   {
+    type: 'thread.titled',
+    name: 'a thread’s new title shows in every list it is in; an older frame never brings back an earlier one',
+    seed: (qc) => {
+      const row = { conversationId: 'cnv_chat', room: 'chat', rootId: 'msg_1', lastAt: t(0), settled: null };
+      qc.setQueryData(k.chatThreadsPaged, {
+        pages: [{ threads: [row, { ...row, rootId: 'msg_2' }], next: null, settledCount: 0 }],
+        pageParams: [undefined],
+      } as never);
+      qc.setQueryData(k.chatThreadsOpen, {
+        pages: [{ threads: [row], next: null, settledCount: 0 }],
+        pageParams: [undefined],
+      } as never);
+    },
+    events: [
+      [
+        {
+          type: 'thread.titled',
+          conversationId: 'cnv_chat',
+          rootId: 'msg_1',
+          title: { text: 'Backup failing on the NAS', by: 'auto' },
+        },
+        1,
+      ],
+      [
+        {
+          type: 'thread.titled',
+          conversationId: 'cnv_chat',
+          rootId: 'msg_1',
+          title: { text: 'NAS backup', by: 'person' },
+        },
+        2,
+      ],
+    ],
+    check: (qc) => {
+      type Paged = { pages: { threads: { rootId: string; title?: unknown }[] }[] };
+      const named = { text: 'NAS backup', by: 'person' };
+      const all = qc.getQueryData<Paged>(k.chatThreadsPaged)?.pages[0]?.threads;
+      expect(all?.map((x) => x.title ?? null)).toEqual([named, null]);
+      expect(qc.getQueryData<Paged>(k.chatThreadsOpen)?.pages[0]?.threads[0]?.title).toEqual(named);
+    },
+  },
+  {
     type: 'channels.changed',
     name: 'the channels list reads again when a channel is made, renamed or archived',
     seed: (qc) => {

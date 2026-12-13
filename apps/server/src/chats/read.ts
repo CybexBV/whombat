@@ -24,6 +24,7 @@ import { memberCardText } from '../members/approval-view';
 import { type ConversationRow, unreadCounts } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, type PrincipalRow, shortName } from '../read/principals';
 import { toApproval } from '../read/work';
+import { threadTitlesOf } from '../thread-titles/read';
 import { type ChatRoom, chatRoomOf, FEEDBACK_ROOM_KEY, FEEDBACK_ROOM_TITLE, roomByKey } from './rooms';
 import { threadSettleOf } from './settle-rules';
 import { repoShortName, threadRepos } from './thread-repo';
@@ -386,24 +387,27 @@ async function threadsOf(
   };
   const replied = rows.filter((r) => r.replyCount > 0).map((r) => r.id);
   const now = new Date();
-  const [{ working, held }, { waiting, answerDue }, choices, works, lasts, repoOf, jobs] = await Promise.all([
-    // Its turns at work, and with them work handed over from it that still goes on (T3 Code, a council, a delegation):
-    // it doesn't settle (delegate.md).
-    threadActivity(db, where, ids),
-    // What waits for the person, and apart from it what waits besides the agent's questions: only those keep the
-    // person from settling it.
-    waitingThreadSets(db, where, ids, now),
-    // What answers each thread of the Chat, the person's own choice (chat-runtime.md); null: the assistant's.
-    room.room === 'chat' ? threadChoices(db, ids) : new Map(),
-    // The council or checklist going on from it, for its row.
-    threadWorks(db, room.id, ids),
-    // The row's second line: the newest reply (chat-inbox.md CIB-03).
-    lastReplies(db, replied),
-    // The repository its work is in, for its row's icon.
-    threadRepos(db, where, ids),
-    // How the latest job handed to T3 Code from it ended, for its row's Done (chat-inbox-web.md).
-    endedJobs(db, where, ids),
-  ]);
+  const [{ working, held }, { waiting, answerDue }, choices, works, lasts, repoOf, jobs, titles] =
+    await Promise.all([
+      // Its turns at work, and with them work handed over from it that still goes on (T3 Code, a council, a delegation):
+      // it doesn't settle (delegate.md).
+      threadActivity(db, where, ids),
+      // What waits for the person, and apart from it what waits besides the agent's questions: only those keep the
+      // person from settling it.
+      waitingThreadSets(db, where, ids, now),
+      // What answers each thread of the Chat, the person's own choice (chat-runtime.md); null: the assistant's.
+      room.room === 'chat' ? threadChoices(db, ids) : new Map(),
+      // The council or checklist going on from it, for its row.
+      threadWorks(db, room.id, ids),
+      // The row's second line: the newest reply (chat-inbox.md CIB-03).
+      lastReplies(db, replied),
+      // The repository its work is in, for its row's icon.
+      threadRepos(db, where, ids),
+      // How the latest job handed to T3 Code from it ended, for its row's Done (chat-inbox-web.md).
+      endedJobs(db, where, ids),
+      // What it is called, when Whombat or a person gave it a title (thread-titles.md).
+      threadTitlesOf(db, ids),
+    ]);
   const approvalOf = (card: StoredCard | null) => (card?.kind === 'approval' ? card.approvalId : null);
   const memberWords = await memberCardTexts(db, room.member, [
     ...rows.map((r) => approvalOf(r.card)),
@@ -414,6 +418,7 @@ async function threadsOf(
   if (due.length && iconsDue) iconsDue(due);
   return rows.map((r): ChatThread => {
     const subject = messageSubjectOf(r);
+    const title = titles.get(r.id);
     const thread: ChatThread = {
       conversationId: room.id,
       // A channel's thread has no room of the person's; `channels.*` leave it out.
@@ -426,6 +431,7 @@ async function threadsOf(
         r.card,
       ),
       ...(subject ? { subject } : {}),
+      ...(title ? { title } : {}),
       createdAt: iso(r.createdAt),
       replyCount: r.replyCount,
       lastAt: iso(r.lastReplyAt ?? r.createdAt),

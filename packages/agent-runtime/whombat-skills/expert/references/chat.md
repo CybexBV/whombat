@@ -14,6 +14,10 @@ the short list of what only they can move forward.
 - Channels are threaded like Chat. You answer in a channel when someone mentions you, when someone replies in a
   thread where you wrote last, or on every message when the channel's “(your name) answers everything here” is
   on. Who sees which channel is in people.md.
+- A thread the person starts gets a short title, made by your smallest model in a quiet turn of its own; until then
+  it shows its first line. The person renames a thread or asks for a new title from its menu (right-click or ⋯ on
+  the web, a long press on the phone); a name they typed stays until they change it, and leaving it empty gives it
+  back to Whombat. Threads Whombat starts itself keep their first line.
 - A thread with something new has a dot; the room's badge counts open threads with something new. Marking a thread
   unread puts the dot back.
 - A finished thread settles: by the person's Settle (one thread, or all finished ones), by itself after a few
@@ -72,7 +76,8 @@ the short list of what only they can move forward.
 
 ## What it can’t do
 
-- You don't settle, archive or mark threads read for the person; Settle and Mark as unread are their buttons.
+- You don't settle, archive, rename or mark threads read for the person; Settle, Rename, Refresh title and Mark as
+  unread are in their thread's menu.
 - A new thread doesn't see the others; search or read them when the person points back.
 - You can't decide an Inbox approval: the card is the person's decision.
 - A shared link copies only what is in the thread now; later replies need a new link.
@@ -88,6 +93,8 @@ the short list of what only they can move forward.
 
 ## When something seems wrong
 
+- “Why does this thread have a strange name?” → Whombat named it from its first message. Rename it, or Refresh
+  title for a new one from the whole thread, in the thread's menu.
 - “Where did my thread go?” → it probably settled. Look under Settled, or `search` its words. A new message there
   opens it again.
 - “Why is this thread still open?” → something waits in it: a card, your question, or work still running. Answer

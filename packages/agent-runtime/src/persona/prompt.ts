@@ -62,6 +62,7 @@ import { ghLines } from './gh';
 import { personalLines } from './personal';
 import { planStepLines } from './plans';
 import { projectTurnLines } from './projects';
+import { threadTitleTurnLines } from './thread-title';
 import { trackerTurnLines } from './tracker';
 import { updateNoteTurnLines } from './update-note';
 import { AGENT_VOICES, replyLanguageOf, voiceCueLines, voiceLimits } from './voices';
@@ -818,6 +819,7 @@ function requestLines(ctx: DispatchContext): string[] {
     trigger === 'ahead' ||
     trigger === 'update_note' ||
     trigger === 'finance_read' ||
+    trigger === 'thread_title' ||
     trigger === 'project'
   ) {
     // The schedule's, the job's, the tasks', the T3 Code threads' or the look's lines say what to do (RA-30, RA-31,
@@ -874,6 +876,8 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
   if (ctx.dispatch.trigger === 'feedback') return `${feedbackSystemPrompt(ctx)}\n\n${feedbackPrompt(ctx)}`;
   // Quiet Finance document read: sees ONLY this single document, no burrow/conversation/notes preface.
   if (ctx.dispatch.trigger === 'finance_read') return joined(financeReadTurnLines(ctx));
+  // A thread's title: the thread as data and how to end, nothing else (thread-titles.md).
+  if (ctx.dispatch.trigger === 'thread_title') return joined(threadTitleTurnLines(ctx));
   const root = ctx.thread?.root;
   const card = root?.card;
   if (ctx.conversation.kind === 'dm' && ctx.thread && root && card?.kind === 'pill' && card.homeQuestion) {

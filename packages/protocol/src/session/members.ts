@@ -129,7 +129,7 @@ export type MembersRemoveOutput = z.infer<typeof MembersRemoveOutput>;
  * widen by accident when an op is added. Each op here is checked again on its input on the box: the conversation,
  * message, thread or file it names must be a channel's.
  *
- * - The channels and their threads, read markers, settling and what they hear about each: `channels.*` but making,
+ * - The channels and their threads, read markers, settling, their titles and what they hear about each: `channels.*` but making,
  *   renaming and archiving one, which only the owner does.
  * - Messages, reactions and files in them: `messages.*` but pinning, a job's answers and Stop; `uploads.*`.
  * - Their own profile, photo, language and theme: `me.*`.
@@ -153,6 +153,8 @@ export const MEMBER_SESSION_OPS = [
   'channels.readThread',
   'channels.markUnread',
   'channels.settle',
+  'channels.renameThread',
+  'channels.retitleThread',
   'channels.setNotify',
   'messages.list',
   'messages.thread',

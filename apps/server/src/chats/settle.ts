@@ -301,7 +301,7 @@ async function agentName(db: Db, agentId: string): Promise<string | null> {
  * Whether the caller may settle threads of a conversation: the person of their own Chat or Feedback room, anyone on the
  * Whombat who sees a channel that isn't archived (they settle it for everyone).
  */
-async function maySettle(ctx: ApplyContext, conv: ConversationRow): Promise<boolean> {
+export async function maySettle(ctx: ApplyContext, conv: ConversationRow): Promise<boolean> {
   if (conv.burrowId !== ctx.burrow.id) return false;
   if (isChannel(conv)) {
     if (conv.chatArchivedAt) return false;

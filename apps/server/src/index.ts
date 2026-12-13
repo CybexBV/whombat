@@ -29,6 +29,7 @@ import { consoleLogger, createServices } from './services';
 import { fillWatchRepos } from './t3code/project-repo';
 import { T3_WATCH_EVERY_MS, t3WatcherFor } from './t3code/watch';
 import { protectEventsFor } from './things/kinds/home/protect-events';
+import { startThreadTitles } from './thread-titles/watch';
 import { moveMcpEntries } from './vault/move-mcp';
 import { writeNetworksFile } from './vault/networks';
 import { onePasswordSyncFor } from './vault/onepassword/sync';
@@ -219,6 +220,8 @@ if (!readOnly) {
   homeJobsFor(services).start();
   // Finished threads in Chat and Feedback settle by themselves, every 15 minutes (docs/decisions/chat-settle.md).
   startSettleRound(services);
+  // Threads get short titles from the assistant's smallest model (docs/decisions/thread-titles.md).
+  startThreadTitles(services);
   // T3 Code threads the agent handed work to wake it when they finish or ask something (docs/decisions/t3code.md).
   stopT3Watcher = t3WatcherFor(services).start();
   // The repository each T3 Code thread works in, for its Whombat thread's icon, where it isn't known yet.

@@ -1,17 +1,27 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { newCountLabel, type InboxRow as Row, rowStatusSpoken, rowStatusWords } from '@whombat/client';
+import {
+  newCountLabel,
+  type InboxRow as Row,
+  rowStatusSpoken,
+  rowStatusWords,
+  threadTitleWords,
+} from '@whombat/client';
 import type { WhombatQueries } from '@whombat/client/query';
 import { useWhombat } from '@whombat/client/react';
+import { THREAD_TITLE_MAX } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { Check, Mail, MailOpen } from 'lucide-react';
-import { type MouseEvent, memo, type ReactNode, useEffect, useMemo } from 'react';
+import { Check, Ellipsis, Mail, MailOpen } from 'lucide-react';
+import { type KeyboardEvent, type MouseEvent, memo, type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { intentHandlers } from '../../app/routing/prefetch';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { InlineRename } from '../../components/InlineRename';
+import { useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { THREAD_PAGE } from '../messaging/useThreadPages';
 import styles from './ChatRoomScreen.module.css';
 import { ThreadIcon } from './ThreadIcon';
+import { type InboxRowMenu, renameStart } from './useThreadMenu';
 
 /** The thread pane's code: what opening a row waits for the first time. */
 let threadPane: Promise<unknown> | null = null;
@@ -99,6 +109,14 @@ export interface InboxRowProps {
   whombat?: ReactNode;
   /** That Whombat's device, on the row (All Whombats). */
   box?: string;
+  /** Its menu (right-click, ⋯, F2 for Rename): `useInboxRowMenu`'s `rows`. */
+  menu?: InboxRowMenu;
+  /** Its menu is open: the row keeps its hover look and its toolbar. */
+  menuOpen?: boolean;
+  /** Its title is a name field (Rename). */
+  renaming?: boolean;
+  /** Whombat is making it a new title (Refresh title). */
+  retitling?: boolean;
 }
 
 /**
@@ -107,7 +125,8 @@ export interface InboxRowProps {
  * then its title (a repository's name at its end quieter) and time, and up to two lines of the newest reply (“You: …”,
  * a reporter's name; none before the assistant's own), or what T3 Code does now, with where it stands in front
  * (“Waiting for you”, “T3 Code is working · 6m”, “Done”), and the count of new messages. Something new: a bold title, the time in blue and the count. On hover or
- * keyboard focus a small toolbar offers Settle and Mark as unread or read. The row is a real link to its thread.
+ * keyboard focus a small toolbar offers Settle, Mark as unread or read and ⋯, the row's menu (also on a right-click).
+ * Rename turns the title into a name field in place. The row is a real link to its thread.
  */
 export const InboxRow = memo(function InboxRow({
   burrow,
@@ -122,8 +141,15 @@ export const InboxRow = memo(function InboxRow({
   icon,
   whombat,
   box,
+  menu,
+  menuOpen = false,
+  renaming = false,
+  retitling = false,
 }: InboxRowProps) {
   const unread = row.unread > 0;
+  const { tag } = useWebI18n();
+  const words = threadTitleWords(tag);
+  const item = useRef<HTMLLIElement>(null);
   const lineId = `inbox-line-${row.rootId}`;
   // About to be opened (rested on, reached by the keyboard, pressed): its pane's code and its thread are fetched.
   const qc = useQueryClient();
@@ -139,73 +165,128 @@ export const InboxRow = memo(function InboxRow({
   const line = status?.line ?? row.line;
   const who = status?.line ? null : row.who;
   const shownWho = status?.line ? null : row.shownWho;
+  const editing = renaming && !!menu;
+  // The name field closes (saved, or Esc): the focus goes back to the row when it was in the field.
+  const endRename = () => {
+    const back = !!item.current?.contains(document.activeElement);
+    menu?.stopRename();
+    if (back)
+      requestAnimationFrame(() => item.current?.querySelector<HTMLElement>('[data-inbox-row]')?.focus());
+  };
+  const title = editing ? (
+    <InlineRename
+      value={renameStart(row.title)}
+      maxLength={THREAD_TITLE_MAX}
+      label={words.renameLabel}
+      hint={menu.hint}
+      onSave={(typed) => menu.save(row, typed)}
+      onClose={endRename}
+      className={styles.titleField}
+    />
+  ) : (
+    <span
+      className={cx(styles.title, retitling && styles.retitling)}
+      title={retitling ? words.refreshing : undefined}
+      data-row-title=""
+    >
+      {row.titleHead}
+      {row.titleTail ? <span className={styles.tail}>{row.titleTail}</span> : null}
+    </span>
+  );
+  const inside = (
+    <>
+      {icon ?? <ThreadIcon burrow={burrow} row={row} fresh={unread} status={status?.kind ?? null} />}
+      <span className={styles.words}>
+        <span className={styles.r1}>
+          {title}
+          {whombat}
+          <span className={styles.time}>{row.when}</span>
+        </span>
+        {status || line || unread ? (
+          <span className={styles.r2}>
+            <span className={styles.line} id={status || line ? lineId : undefined}>
+              {status ? (
+                <span className={styles.status} data-status={status.kind} data-row-status={status.kind}>
+                  {rowStatusWords(status, nowMs)}
+                </span>
+              ) : null}
+              {status && line ? ' ' : null}
+              {line && who ? (
+                // The assistant's own replies go without its name for the eye (its face is on the row); a screen
+                // reader still hears who wrote.
+                <b className={shownWho ? styles.who : styles.srOnly}>{who}: </b>
+              ) : null}
+              {line}
+            </span>
+            {unread ? (
+              <span className={styles.count} aria-hidden="true">
+                {row.unread > 99 ? '99+' : row.unread}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
   return (
     <li
-      className={cx(styles.row, unread && styles.unread, selected && styles.selected)}
+      ref={item}
+      className={cx(
+        styles.row,
+        unread && styles.unread,
+        selected && styles.selected,
+        menuOpen && styles.menuOpen,
+        editing && styles.renaming,
+      )}
       data-root-id={row.rootId}
       data-unread={unread || undefined}
       data-box={box}
     >
-      <a
-        href={row.href}
-        className={styles.open}
-        aria-label={rowLabel(row)}
-        aria-describedby={status || line ? lineId : undefined}
-        aria-current={selected ? 'true' : undefined}
-        data-inbox-row=""
-        data-selected={selected || undefined}
-        {...intent}
-        onClick={(event) => {
-          if (
-            event.defaultPrevented ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.button !== 0
-          )
-            return;
-          event.preventDefault();
-          onOpen(row, event);
-        }}
-      >
-        {icon ?? <ThreadIcon burrow={burrow} row={row} fresh={unread} status={status?.kind ?? null} />}
-        <span className={styles.words}>
-          <span className={styles.r1}>
-            <span className={styles.title}>
-              {row.titleHead}
-              {row.titleTail ? <span className={styles.tail}>{row.titleTail}</span> : null}
-            </span>
-            {whombat}
-            <span className={styles.time}>{row.when}</span>
-          </span>
-          {status || line || unread ? (
-            <span className={styles.r2}>
-              <span className={styles.line} id={status || line ? lineId : undefined}>
-                {status ? (
-                  <span className={styles.status} data-status={status.kind} data-row-status={status.kind}>
-                    {rowStatusWords(status, nowMs)}
-                  </span>
-                ) : null}
-                {status && line ? ' ' : null}
-                {line && who ? (
-                  // The assistant's own replies go without its name for the eye (its face is on the row); a screen
-                  // reader still hears who wrote.
-                  <b className={shownWho ? styles.who : styles.srOnly}>{who}: </b>
-                ) : null}
-                {line}
-              </span>
-              {unread ? (
-                <span className={styles.count} aria-hidden="true">
-                  {row.unread > 99 ? '99+' : row.unread}
-                </span>
-              ) : null}
-            </span>
-          ) : null}
-        </span>
-      </a>
-      {canSettle || row.markable ? (
+      {editing ? (
+        // While it is renamed the row isn't a link: a click in the field mustn't open the thread.
+        <div className={styles.open} data-inbox-row-renaming="">
+          {inside}
+        </div>
+      ) : (
+        <a
+          href={row.href}
+          className={styles.open}
+          aria-label={rowLabel(row)}
+          aria-describedby={status || line ? lineId : undefined}
+          aria-current={selected ? 'true' : undefined}
+          aria-busy={retitling || undefined}
+          data-inbox-row=""
+          data-selected={selected || undefined}
+          {...intent}
+          onClick={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.button !== 0
+            )
+              return;
+            event.preventDefault();
+            onOpen(row, event);
+          }}
+          onContextMenu={menu ? (event) => menu.open(row, event) : undefined}
+          onKeyDown={
+            menu?.titles
+              ? (event: KeyboardEvent<HTMLAnchorElement>) => {
+                  if (event.key !== 'F2' || event.altKey || event.ctrlKey || event.metaKey) return;
+                  event.preventDefault();
+                  menu.startRename(row);
+                }
+              : undefined
+          }
+        >
+          {inside}
+        </a>
+      )}
+      {!editing && (canSettle || row.markable || menu) ? (
         // biome-ignore lint/a11y/useSemanticElements: a small group of buttons, not a form's fieldset
-        <div className={styles.acts} role="group" aria-label={`${row.title}: actions`}>
+        <div className={styles.acts} role="group" aria-label={words.actions(row.title)}>
           {canSettle ? (
             <button
               type="button"
@@ -242,6 +323,20 @@ export const InboxRow = memo(function InboxRow({
                 <Icon icon={Mail} size={15} />
               </button>
             )
+          ) : null}
+          {menu ? (
+            <button
+              type="button"
+              className={styles.act}
+              aria-label={words.more}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              title={words.more}
+              onClick={(event) => menu.open(row, event.currentTarget)}
+              data-row-more=""
+            >
+              <Icon icon={Ellipsis} size={15} />
+            </button>
           ) : null}
         </div>
       ) : null}
