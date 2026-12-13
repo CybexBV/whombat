@@ -492,6 +492,8 @@ describe('milestones', () => {
     expect(review2).toContain('physical hardware');
     const review4 = reviewBrief(project, handover, 'backend', SHA, 'Install file', 4);
     expect(review4).toContain('several review rounds');
+    // Every blocker in one pass, so a step doesn't take a round per finding.
+    expect(review2).toContain('every blocking problem');
 
     // Stage builder comparison distinguishes configured builders cleanly.
     const neon: SoftwareModel = { provider: 'antigravity', model: 'gemini-4-neon', effort: null };
