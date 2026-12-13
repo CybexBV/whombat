@@ -39,6 +39,8 @@ export interface ProjectLaunch {
   stage: ProjectStage;
   attempt: number;
   kind: ProjectLaunchKind;
+  /** A reviewer can be named while T3 Code is being asked which models are available. */
+  defaultReviewer?: boolean;
   /** The call's arguments as T3 Code takes them (title, message, place, model, runtime mode). */
   call: Record<string, unknown>;
 }
@@ -136,6 +138,7 @@ export async function launchProjectThread(
         stage: launch.stage,
         attempt: launch.attempt,
         kind: launch.kind,
+        defaultReviewer: launch.defaultReviewer,
         decisionCount: project.decisions.length,
         call: launch.call,
       },

@@ -62,6 +62,8 @@
  *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
  *   POST /projects/<id>/landed                  confirm a step already merged into its repository's default branch
  *                                               (verified on GitHub): `{step?, commit, why}` → `{step, milestoneState, …}`
+ *   POST /projects/<id>/default-reviewer        choose a reviewer for stages still on Default, at the owner's request
+ *                                               `{provider, model, effort}` → `{changed}`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -82,10 +84,12 @@ import {
   PostalAddress,
   PROJECT_MILESTONES_MAX,
   ProjectId,
+  SoftwareModel,
 } from '@whombat/core';
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
+import { chosenAi } from '../council/members';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -106,9 +110,11 @@ import {
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
 import { confirmStepLanded } from '../projects/landed';
+import { setDefaultReviewer } from '../projects/reviewer';
 import { openProjectById } from '../projects/root-reads';
 import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
+import { t3Caps } from '../software/choose';
 import { trackerFindingsForRoot } from '../trackers/root-reads';
 import { approvalRootAnswer } from './approval-root';
 import { chatRootAnswer } from './chat-root';
@@ -425,17 +431,41 @@ async function automationRootAnswer(
   return ok({ automationId: res.result.automationId, planId: res.result.planId });
 }
 
-/** `POST /projects/<id>/landed`: confirms a step whose commit is already on the default branch (verified on GitHub). */
+/** Project changes requested by the owner through Look and fix. */
 async function projectRootAnswer(
   services: Services,
   method: string,
   rest: string[],
   body: unknown,
 ): Promise<Answer> {
-  if (rest.length !== 2 || rest[1] !== 'landed') return problem(404, 'not_found', 'No such path.');
+  if (rest.length !== 2 || (rest[1] !== 'landed' && rest[1] !== 'default-reviewer'))
+    return problem(404, 'not_found', 'No such path.');
   if (method !== 'POST') return problem(405, 'method_not_allowed', 'POST.');
   const projectId = ProjectId.safeParse(rest[0]);
   if (!projectId.success) return problem(400, 'bad_request', 'Give a projectId (prj_…).');
+  if (rest[1] === 'default-reviewer') {
+    const choice = SoftwareModel.pick({ provider: true, model: true, effort: true }).strict().safeParse(body);
+    if (!choice.success) return problem(400, 'bad_request', 'Give a provider, model and effort.');
+    const project = await openProjectById(services.db, projectId.data);
+    if (!project) return problem(404, 'not_found', 'There is no such open project.');
+    const owner = await thePerson(services.db, project.burrowId);
+    if (!owner || owner.id !== project.personId)
+      return problem(403, 'forbidden', 'Project owner unavailable.');
+    const caps = await t3Caps(services, project.burrowId, [choice.data]);
+    const ai = caps && chosenAi(caps.providers, { ...choice.data, fast: null });
+    if (!ai) return problem(409, 'unavailable', 'T3 Code cannot use this reviewer at that effort.');
+    const res = await services.pipeline.commit(
+      setDefaultReviewer,
+      { projectId: project.id, reviewer: { ...choice.data, modelLabel: ai.modelLabel } },
+      { burrowId: project.burrowId, actorId: owner.id },
+    );
+    if (res.status !== 'ok') return problem(409, res.status, 'The reviewer was not saved.');
+    services.log.info(
+      { projectId: project.id, changed: res.result.changed },
+      'root socket: chose a project reviewer',
+    );
+    return ok(res.result);
+  }
   const parsed = ProjectLandedBody.safeParse(body);
   if (!parsed.success)
     return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'Give commit and why.');

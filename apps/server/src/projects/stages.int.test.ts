@@ -32,6 +32,7 @@ import {
 } from '../db/schema/index';
 import { GitHubError } from '../github/adapter';
 import { homeOverview, workingTask } from '../home/overview';
+import { rootAnswer } from '../managed/root-socket';
 import { loadPrincipalRow } from '../read/principals';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
@@ -39,9 +40,10 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { createProject, pauseProject, resumeProject } from './commands';
+import { createProject, launchSent, pauseProject, resumeProject } from './commands';
 import { logDecision } from './questions';
 import { MAX_FIX_TRIES, MAX_RESTARTS, MAX_STAGE_FIXES, newMilestone } from './record';
+import { setDefaultReviewer } from './reviewer';
 import { PROJECT_SHOTS_MAX, screenName } from './shots';
 import { RERUN_SHOWS_MS } from './stages';
 import { projectsPass } from './sweep';
@@ -2184,6 +2186,62 @@ describe('who builds a stage', () => {
         .from(messages)
         .where(and(eq(messages.conversationId, IDS.dmDusty), eq(messages.authorId, IDS.dusty)))
     ).map((x) => x.text);
+
+  it('chooses a reviewer for remaining Default stages without disturbing an active builder or other choices', async () => {
+    const { projectId, stepId } = await aProject({
+      stages: ['backend', 'frontend'],
+      software: { backend: kind({ builder: sol }), frontend: kind({ reviewers: [sol], mustAgree: true }) },
+    });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const { project, m } = await milestone(projectId);
+    const done = newMilestone({ stepId: 'earlier', stages: ['backend'], state: 'done', doneCheck: 'ok' });
+    const queued = newMilestone({
+      stepId: 'later',
+      stages: ['design'],
+      doneCheck: 'ok',
+      repo: 'sample/other',
+    });
+    await db()
+      .update(projects)
+      .set({ milestones: [m, done, queued] })
+      .where(eq(projects.id, projectId));
+    const path = `/projects/${projectId}/default-reviewer`;
+    expect((await rootAnswer(t.services, 'POST', path, { ...opus, builder: sol })).status).toBe(400);
+    expect((await rootAnswer(t.services, 'POST', path, cursor)).status).toBe(409);
+    expect(await t.commit(IDS.dusty, setDefaultReviewer, { projectId, reviewer: opus })).toMatchObject({
+      status: 'blocked',
+      keyNeeded: { id: 'burrow.manage' },
+    });
+    expect(await rootAnswer(t.services, 'POST', path, opus)).toEqual({ status: 200, body: { changed: 2 } });
+    expect(await rootAnswer(t.services, 'POST', path, opus)).toEqual({ status: 200, body: { changed: 0 } });
+    const after = (await milestone(projectId)).project;
+    expect(after.approval).toEqual(project.approval);
+    expect(after.milestones[0]?.handoffs).toEqual(m.handoffs);
+    expect(after.milestones[0]?.software?.backend).toMatchObject({ builder: sol, reviewers: [opus] });
+    expect(after.milestones[0]?.software?.frontend).toEqual(m.software?.frontend);
+    expect(after.milestones[1]).toEqual(done);
+    expect(after.milestones[2]?.software?.design?.reviewers).toMatchObject([opus]);
+    expect(await thread(projectId, 'lead')).toBe(lead);
+    // A watcher that read Default before the change must prepare the review again on its next pass.
+    const stale = await t.commit(IDS.dusty, launchSent, {
+      projectId,
+      milestoneId: stepId,
+      stage: 'backend',
+      kind: 'review',
+      attempt: 1,
+      defaultReviewer: true,
+      call: {},
+    });
+    expect(stale).toMatchObject({ status: 'ok', result: { status: 'paused' } });
+    await hand(projectId, 'backend', await push());
+    const call = await launchOf(await thread(projectId, 'review'));
+    expect(call?.args.modelSelection).toMatchObject({
+      instanceId: opus.provider,
+      model: opus.model,
+      options: [{ id: 'effort', value: 'high' }],
+    });
+  });
 
   it('launches the lead and its reviewer as the milestone’s copy of Settings names them', async () => {
     const { projectId } = await aProject({

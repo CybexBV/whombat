@@ -152,6 +152,7 @@ export const launchSent = defineCommand({
     kind: z.enum(['lead', 'review']),
     /** The brief can predate the lock if the agent decided something during launch. */
     decisionCount: z.number().int().nonnegative().optional(),
+    defaultReviewer: z.boolean().optional(),
     /** The call to T3 Code (without its `clientRequestId`, which comes from the record). */
     call: z.record(z.string(), z.unknown()),
   }),
@@ -200,6 +201,9 @@ export const launchSent = defineCommand({
     // A new launch only for a milestone at work of a running, approved project: a pass that read the project before
     // the person withdrew it starts nothing after. A redraft waiting for Go ahead doesn't stop the milestone at work.
     if (project.state !== 'running' || !workGoesOn(project, m) || m?.state !== 'running')
+      return { status: 'paused', requestId };
+    // Let the next pass prepare a fresh launch if the owner just chose a reviewer.
+    if (input.kind === 'review' && input.defaultReviewer && m.software?.[input.stage]?.reviewers.length)
       return { status: 'paused', requestId };
     if (input.kind === 'lead') {
       const others = await tx
