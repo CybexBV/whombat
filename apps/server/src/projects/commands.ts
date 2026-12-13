@@ -32,6 +32,7 @@ import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { softwareSetupOf } from '../software/setup';
+import { approveRoadmap } from './approvals';
 import { current } from './checked';
 import { councilBarrier } from './councils';
 import { sameBuilder, stageModelsOf } from './models';
@@ -69,6 +70,7 @@ import {
 import { clearRepoWait, findRepoBlocker, findRepoHolder, noteRepoWait, resumeWork } from './repo-lock';
 import {
   checkKey,
+  keepsApproval,
   missingOf,
   movePlanToEnd,
   orderedStages,
@@ -788,8 +790,19 @@ export const writeBrief = defineCommand({
   },
 });
 
+/** What a milestone is asked to do, to see whether a redraft revised it. Pure. */
+const definition = (m: ProjectMilestone) =>
+  JSON.stringify([
+    m.stages,
+    m.doneCheck,
+    m.uses ?? null,
+    checkKey(m.check),
+    m.repo ?? null,
+    m.t3ProjectId ?? null,
+  ]);
+
 /** Milestone states a redraft can't drop: their work started, landed or is part of the record. */
-const KEPT_STATES = new Set<ProjectMilestone['state']>([
+export const KEPT_STATES = new Set<ProjectMilestone['state']>([
   'running',
   'gate',
   'landing',
@@ -799,12 +812,14 @@ const KEPT_STATES = new Set<ProjectMilestone['state']>([
 ]);
 
 /**
- * Writes the roadmap as it now stands and works out whether the person's approval still covers it: a change to the
- * milestones, the sensitive list, the brief or the repository after an approval asks for Go ahead again. A running
- * project's milestone at work goes on meanwhile under the approval it started with; the ask waits on the first step
- * that hasn't started, and nothing new starts before the Go ahead.
+ * Writes the roadmap as it now stands and works out whether the person's approval still covers it. A change of
+ * Whombat's own inside what they approved (steps, order, stages, checks, sensitive files; `keepsApproval`) carries the
+ * approval over with nothing to tap: it works as their Go ahead on it would, and a failed step it revised starts over.
+ * A change to the brief or the repository, a step in a new repository or a required council dropped asks for Go ahead
+ * again: a running project's milestone at work goes on meanwhile under the approval it started with, the ask waits on
+ * the first step that hasn't started, and nothing new starts before the Go ahead.
  */
-async function settleRoadmap(
+export async function settleRoadmap(
   tx: Tx,
   ctx: ApplyContext,
   project: ProjectRow,
@@ -817,6 +832,24 @@ async function settleRoadmap(
   const titles = new Map(steps.map((s) => [s.id, s.title]));
   const fingerprint = roadmapFingerprint(base.milestones, titles, base.sensitive, base);
   const approved = !!project.approval && project.approval.fingerprint === fingerprint;
+  if (!approved && project.approval && keepsApproval(project, base)) {
+    const revised = project.milestones.some((m) => {
+      const now = base.milestones.find((x) => x.stepId === m.stepId);
+      return m.state === 'failed' && !!now && definition(now) !== definition(m);
+    });
+    const carried = await approveRoadmap(
+      ctx,
+      { ...base, fingerprint },
+      { ...project.approval, fingerprint },
+      revised,
+    );
+    const next = { ...base, ...carried, fingerprint };
+    await tx
+      .update(projects)
+      .set({ ...change, ...carried, fingerprint, updatedAt: ctx.now })
+      .where(eq(projects.id, project.id));
+    return next;
+  }
   const goesOn =
     !approved &&
     !!project.approval &&
@@ -867,7 +900,7 @@ const DraftRoadmapSchema = ProjectRoadmapInput.extend({
 export const draftRoadmap = defineCommand({
   name: 'project.roadmap',
   schema: DraftRoadmapSchema,
-  async apply(tx, ctx, input): Promise<{ planId: string }> {
+  async apply(tx, ctx, input): Promise<{ planId: string; waits: boolean }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
@@ -989,7 +1022,7 @@ export const draftRoadmap = defineCommand({
     const next = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
     await syncPlan(ctx, plan, next, steps);
     if (hadPlan) await movePlanToEnd(ctx, plan);
-    return { planId: plan.id };
+    return { planId: plan.id, waits: !roadmapApproved(next) };
   },
 });
 

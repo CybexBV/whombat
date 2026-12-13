@@ -159,7 +159,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-51 | A GPU-native Software page streams model tokens, checks, fix loops, releases and apps to the agents at work, says what each is busy with, and links councils by glow and seat dots. (`software-page.md`) |
+| SWP-01…SWP-53 | The Software page puts a thread and its change on one row, with live flows from models to threads, checks, fixes, releases and apps. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -557,6 +557,8 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-100 | Whombat's own roadmap changes keep the person's approval; only a new brief, repository or dropped required council asks Go ahead again. (`projects.md`) |
+| PRJ-99 | A roadmap without an order is looked at once: the agent sets one with `project_order` when steps needn't wait. (`projects.md`) |
 | PRJ-96 | The owner can name a reviewer for remaining stages that still use Default on one approved roadmap. Reviews already sent keep their model. (`projects.md`) |
 | PRJ-97 | A council's re-check of the builder's fixes doesn't wait for tomorrow: three re-checks per council are outside the day's two. (`projects.md`) |
 | PRJ-95 | Repeat reviews start with the changes and reuse tests the reviewer verified for older findings. Each commit still needs an independent verdict. (`projects.md`) |

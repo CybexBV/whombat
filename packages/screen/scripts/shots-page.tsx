@@ -510,6 +510,7 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-software': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
   // The box's own screen (Home's: 1280 × 800, its 8 × 5 grid), the page filling its height.
+  'f-software-trace': () => box(FIXTURE_SOFTWARE_GRID, { ...art }),
   'f-software-box': () => box(FIXTURE_SOFTWARE_GRID, { ...art }, { width: 1280, height: 800 }),
   'f-software-quiet': () => software(FIXTURE_FLOWS_VIEW_QUIET),
   /** An older builds feed: the tests, the land and CI cards instead of the changes on their way. */

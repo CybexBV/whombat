@@ -79,7 +79,19 @@ const SHOTS: Record<
   'f-software-light': { width: 1440, height: 900 },
   'f-software-quiet': { width: 1440, height: 900 },
   'f-software-pipeline': { width: 1440, height: 900 },
-  // On the box the page opens big at the first touch; “How it works” answers there.
+  // The first touch opens the page over the live grid. Check the selected title once the other rows fade.
+  'f-software-trace': {
+    width: 1280,
+    height: 800,
+    act: async (page) => {
+      await page.getByRole('button', { name: 'Software' }).click();
+      await page.locator('[data-thread="th_notes"] button').last().click();
+      await page.evaluate(async () => {
+        const transitions = document.getAnimations().filter((a) => a instanceof CSSTransition);
+        await Promise.all(transitions.map((a) => a.finished));
+      });
+    },
+  },
   'f-software-how': { width: 1440, height: 900, act: (p) => howItWorks(p) },
   'f-software-how-light': { width: 1440, height: 900, act: (p) => p.locator('[data-how]').click() },
   'f-software-way-quiet': { width: 1440, height: 900 },

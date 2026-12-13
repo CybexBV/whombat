@@ -176,6 +176,26 @@ export const ProjectRoadmapOutput = z.discriminatedUnion('status', [
 ]);
 export type ProjectRoadmapOutput = z.infer<typeof ProjectRoadmapOutput>;
 
+/** One step's order: the earlier steps it needs and the folders it works in. */
+export const ProjectOrderStep = z.object({
+  /** The step, by number (1 is the first). */
+  step: z.number().int().min(1).max(PROJECT_MILESTONES_MAX),
+  /** The earlier steps it needs landed before it starts, by number; `[]` for none. */
+  after: z.array(z.number().int().min(1).max(PROJECT_MILESTONES_MAX)).max(PROJECT_MILESTONES_MAX),
+  /** The repo-relative folders or files it works in; left out, the ones it has stay. */
+  paths: ProjectMilestoneInput.shape.paths,
+});
+
+export const ProjectOrderInput = z.object({
+  projectId: ProjectId,
+  steps: z.array(ProjectOrderStep).min(1).max(PROJECT_MILESTONES_MAX),
+});
+export const ProjectOrderOutput = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('drafted'), message: z.string() }),
+  Refused,
+]);
+export type ProjectOrderOutput = z.infer<typeof ProjectOrderOutput>;
+
 export const ProjectReadInput = z.object({ projectId: ProjectId.optional() });
 export const ProjectReadOutput = z.discriminatedUnion('status', [
   z.object({ status: z.literal('ok'), project: ProjectTurnContext }),
@@ -288,13 +308,24 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Give each milestone `after` (the earlier steps it needs, by number; [] for none) and `paths` (the repository folders it works in): steps that don’t need each other run at the same time, two at most, when they are in different repositories or their paths don’t overlap. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Give each milestone `after` (the earlier steps it needs, by number; [] for none) and `paths` (the repository folders it works in): steps that don’t need each other run at the same time, two at most, when they are in different repositories or their paths don’t overlap. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card. After that, a change that keeps the brief and the repository goes on under their approval; only a change to either, a step in another repository or a dropped required council waits for Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,
     readOnly: false,
     personal: true,
   } satisfies McpTool<typeof ProjectRoadmapInput, typeof ProjectRoadmapOutput> & { personal: true },
+  project_order: {
+    name: 'project_order',
+    title: 'Set the order of the roadmap’s steps',
+    description:
+      'Sets which earlier steps a step needs (`after`, by number; [] for none) and the folders it works in (`paths`), and leaves the rest of the roadmap as it is: for a roadmap whose steps run one after another because it names no order. A step left out keeps its order (in a roadmap without one: every earlier step); a step at work or landed needs nothing more but may be given paths. Steps that don’t need each other run at the same time, two at most, in different repositories or in folders that don’t overlap. The new order goes on under the person’s approval, with nothing for them to press.',
+    input: ProjectOrderInput,
+    output: ProjectOrderOutput,
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  } satisfies McpTool<typeof ProjectOrderInput, typeof ProjectOrderOutput> & { personal: true },
   project_decide: {
     name: 'project_decide',
     title: 'Log a project decision',

@@ -5,7 +5,7 @@ import { projectSummary } from './context';
 import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
 import { landNow } from './gate';
 import { newMilestone, phaseOf } from './record';
-import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
+import { keepsApproval, roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
 import { type LostCheck, stoppedDetail, tellMessage } from './stages';
 import { phaseWords, wakeEvents, wakeLine } from './wake';
 
@@ -98,6 +98,36 @@ describe('a project’s progress', () => {
     expect(workGoesOn(project, ms('a', { state: 'landing' }))).toBe(true);
     expect(workGoesOn(project, ms('b'))).toBe(false);
     expect(workGoesOn({ ...project, approval: null }, ms('a', { state: 'running' }))).toBe(false);
+  });
+
+  it('keeps the approval for a change inside the approved brief and repositories', () => {
+    const review = { title: 'Security', question: 'Is pairing safe?', required: true, councilId: null };
+    const approved = {
+      approval: { fingerprint: 'fp', at: '', by: 'p' },
+      fingerprint: 'fp',
+      brief: { goal: 'Pair in two minutes', outOfScope: 'iPhone' },
+      repo: 'o/r',
+      connectionId: 'con_1',
+      t3ProjectId: 't3_1',
+      milestones: [ms('a', { state: 'done' }), ms('b', { councils: [review] }), ms('c', { repo: 'o/web' })],
+    };
+    const [done, , web] = approved.milestones as [ProjectMilestone, ProjectMilestone, ProjectMilestone];
+    const change = (more: Partial<typeof approved>) => keepsApproval(approved, { ...approved, ...more });
+    // Steps added, reordered or revised, in a repository the roadmap already works in: the approval holds.
+    expect(change({ milestones: [...approved.milestones, ms('d', { repo: 'O/Web', needs: ['a'] })] })).toBe(
+      true,
+    );
+    expect(change({ milestones: [done, ms('b', { councils: [review], stages: ['backend'] })] })).toBe(true);
+    // The goal, scope, repository or T3 Code project changed, a step in a new repository, or a required council
+    // dropped: Go ahead again.
+    expect(change({ brief: { ...approved.brief, outOfScope: '' } })).toBe(false);
+    expect(change({ repo: 'o/other' })).toBe(false);
+    expect(change({ t3ProjectId: 't3_2' })).toBe(false);
+    expect(change({ milestones: [...approved.milestones, ms('d', { repo: 'o/new' })] })).toBe(false);
+    expect(change({ milestones: [done, ms('b'), web] })).toBe(false);
+    // Nothing carries when the roadmap wasn't approved as it stands.
+    expect(keepsApproval({ ...approved, fingerprint: 'other' }, approved)).toBe(false);
+    expect(keepsApproval({ ...approved, approval: null }, approved)).toBe(false);
   });
 
   it('keeps a roadmap’s fingerprint unless a step names what is left by hand', () => {

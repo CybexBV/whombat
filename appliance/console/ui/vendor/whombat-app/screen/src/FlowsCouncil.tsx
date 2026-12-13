@@ -1,5 +1,5 @@
 /**
- * The Software page's Council Chamber (FlowsView.tsx): horizontal split card right under Whombat in the middle column.
+ * The Software page's Council Chamber (FlowsView.tsx): below the threads beside the release.
  * Left pane carries the topic, project tag, live tok/s, multi-council switcher, open-ended round pips (or last council
  * outcome when resting) over a deep warm vignette; right pane reveals the painted burrow wall bathed in warm overhead
  * lantern light, with up to four painted elders at their wooden table, pose-coloured backlit auras, thought dots /
@@ -11,12 +11,11 @@ import fc from './council.module.css';
 import f from './flows.module.css';
 import {
   type BenchSeat,
-  CODE_W,
-  CODE_X,
   councilStateOf,
   type Flow,
   MAKER_COLOUR,
   MAKER_NAME,
+  type StageRect,
 } from './flowsLayout';
 import { elapsed, parse, shortCount, type Words } from './flowsText';
 import { cx, keyed, useEnv } from './parts';
@@ -69,7 +68,6 @@ export function Council({
   seats,
   inflow,
   box,
-  compact,
   dim,
   onSelect,
   words,
@@ -88,8 +86,7 @@ export function Council({
   seats: BenchSeat[];
   /** The makers' tokens flowing into this council now, the most first. */
   inflow: readonly Flow[];
-  box: { y: number; h: number };
-  compact: boolean;
+  box: StageRect;
   dim: boolean;
   onSelect?: (() => void) | undefined;
   words: Words;
@@ -157,7 +154,7 @@ export function Council({
     : fw.pose.resting;
 
   const since = c?.since ? elapsed(c.since, now, words, locale) : undefined;
-  const baseElder = compact ? (box.h <= 134 ? 66 : 74) : 84;
+  const baseElder = Math.min(118, box.h - 58);
   const size = seats.length > 3 ? Math.floor(baseElder * 0.84) : baseElder;
   const hasPaintings = !!env.elderPicture;
 
@@ -167,9 +164,9 @@ export function Council({
   const keyedSeats = keyed(seats, (s) => `${s.who}:${s.elder}:${s.name}`);
 
   const cardStyle: CSSProperties = {
-    left: CODE_X,
+    left: box.x,
     top: box.y,
-    width: CODE_W,
+    width: box.w,
     height: box.h,
     ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
     '--seats': Math.max(1, seats.length),
@@ -190,7 +187,7 @@ export function Council({
 
   return (
     <div
-      className={cx(f.card, fc.chamber, compact && fc.compact, onSelect && fc.interactive)}
+      className={cx(f.card, fc.chamber, onSelect && fc.interactive)}
       style={cardStyle}
       data-council=""
       data-fed={fed}

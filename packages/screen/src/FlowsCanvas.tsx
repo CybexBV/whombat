@@ -1,11 +1,7 @@
 /**
  * GPU-accelerated HiDPI `<canvas>` renderers for the Software page, tuned for low CPU/GPU/power draw on always-on
  * appliances (including high-refresh panels like 180 Hz displays):
- * - `FlowRiverCanvas`: two tightly cropped canvases — `RIVER_BOX` (`120 × 490`) for model tokens and `WAY_RIVER_BOX`
- *   (`480 × 474`) for checks, joins, reverse amber fix loops and vertical release/app drops — driven by one shared
- *   display-paced frame loop at up to 60 fps (`framePacer`), pre-baking settled Bézier ribbons and radial-glow sprite stamps into offscreen canvases so each frame does minimal drawImage blits with zero per-frame gradient
- *   allocations, and pausing when both rivers are empty or the document is hidden. How the streams move between frames
- *   and views is `flowsMotion.ts`.
+ * - `FlowRiverCanvas`: two canvases cropped around the model flows and the delivery paths on one frame loop.
  * - `SparkCanvas`: smooth 60-minute area sparkline drawn once per data change (no animation loop, no `shadowBlur`).
  * - `ScopeCanvas`: wide 1-hour dual-trace CPU/Memory oscilloscope drawn once per data change (no animation loop, no
  *   `shadowBlur`).
@@ -179,7 +175,6 @@ function streamDimmed(stream: FlowStream, activeNodes: ReadonlySet<string> | nul
 
 function wayStreamDimmed(stream: WayStream, activeNodes: ReadonlySet<string> | null): boolean {
   if (!activeNodes) return false;
-  if (stream.kind === 'release') return !activeNodes.has('release');
   return !stream.nodes.every((n) => activeNodes.has(n));
 }
 
@@ -678,7 +673,7 @@ export const FlowRiverCanvas = memo(function FlowRiverCanvas({
         sc.rightEasing = false;
         return false;
       }
-      // Skip clearing and re-uploading the 956×948 right canvas while the right column is settled and idle:
+      // Skip clearing and re-uploading the right canvas while the right column is settled and idle:
       // drawLeft may keep the shared 60 fps loop running, but the right canvas stays completely untouched until
       // a stream, moment, spotlight or snapshot changes it.
       const needsAnim =
@@ -995,8 +990,8 @@ export const ScopeCanvas = memo(function ScopeCanvas({
     const cpuArr = cpuSig ? cpuSig.split(',').map(Number) : [];
     const memArr = memSig ? memSig.split(',').map(Number) : [];
 
-    const w = 780;
-    const h = 148;
+    const w = 2 * canvas.clientWidth;
+    const h = 2 * canvas.clientHeight;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -1011,18 +1006,17 @@ export const ScopeCanvas = memo(function ScopeCanvas({
     const tipRgb = light ? cpuRgb : parseRgb(cs.getPropertyValue('--on-solid'));
     const reduced = still || prefersReducedMotion();
 
-    // Subtle dashed 25 / 50 / 75 % reference grid lines
+    if (!cpuArr.length && !memArr.length) return;
+    // Subtle dashed reference grid
     ctx.save();
     ctx.strokeStyle = rgba(lineRgb, light ? 0.35 : 0.42);
     ctx.lineWidth = 1;
     ctx.setLineDash([5, 7]);
-    for (const frac of [0.25, 0.5, 0.75]) {
-      const y = Math.round(h * frac) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
+    const mid = Math.round(h / 2) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, mid);
+    ctx.lineTo(w, mid);
+    ctx.stroke();
     ctx.restore();
 
     const drawTrace = (arr: readonly number[], rgb: Rgb, fill: boolean, dashed: boolean) => {

@@ -26,7 +26,8 @@ export type ScreenControlReading =
   | { kind: 'on'; on: boolean }
   | { kind: 'open'; open: boolean }
   | { kind: 'state'; state: string }
-  | { kind: 'presence'; present: boolean };
+  | { kind: 'presence'; present: boolean }
+  | { kind: 'colour'; hue: number; saturation: number };
 
 /** What `screen.control` answered: confirmed or on its way, or a Home box refusal (its `code`, and `why` for some). */
 export type ScreenControlAnswer =
@@ -131,6 +132,7 @@ export function readingValue(reading: ScreenControlReading | null | undefined): 
     case 'state':
       return reading.state;
     case 'presence':
+    case 'colour':
       return null;
   }
 }
