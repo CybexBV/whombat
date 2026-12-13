@@ -436,6 +436,7 @@ decision gets a row in the section it belongs to.
 | HOM-243 | Home API 2.13 ties room choices and feedback to stable targets, keeps private evidence off shared screens and preserves older apps’ light totals. (`home.md`) |
 | HOM-244 | The room pilot separates a light’s current state from earlier results and resuming routines from switching the light. (`home.md`) |
 | HOM-245 | The apps open a room room-first only where Home 2.13 says pilot, use Home’s clock and never resend a write whose answer was lost. (`home.md`) |
+| HOM-246 | Home’s design puts everyday choices before setup, keeps previews out of the schedule and limits shared screens to permitted snapshots. (`home.md`) |
 
 ## Conversations and behaviour
 
