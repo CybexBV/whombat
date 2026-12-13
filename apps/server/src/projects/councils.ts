@@ -83,7 +83,7 @@ export async function projectCouncilFor(
   if (!project || project.burrowId !== input.burrowId || project.state !== 'running' || !projectsOn(burrow))
     return { ok: false, message: 'A project’s wake starts a council only while its project runs.' };
   // Two steps can be at work at once: the council is the one a step at work still has to sit, by its title. When two
-  // name the same title, the step this wake was for comes first, then one that is ready for its council.
+  // name the same title, one ready for its council comes first, the step this wake was for first among those.
   const named: Entry[] = [];
   const matches: { m: ProjectMilestone; entry: Entry; rank: number }[] = [];
   for (const x of project.milestones.filter((y) => AT_WORK.includes(y.state))) {
@@ -95,7 +95,7 @@ export async function projectCouncilFor(
       !!input.dispatchId &&
       Object.entries(x.handoffs).some(([k, v]) => k.startsWith('woke:') && v === input.dispatchId);
     const ready = !needsClearance(found) || !!landingCommit(x);
-    matches.push({ m: x, entry: found, rank: woken ? 0 : ready ? 1 : 2 });
+    matches.push({ m: x, entry: found, rank: (ready ? 0 : 2) + (woken ? 0 : 1) });
   }
   const best = matches.sort((a, b) => a.rank - b.rank)[0];
   const m = best?.m;
@@ -138,6 +138,11 @@ export async function linkCouncil(
   const [project] = await tx.select().from(projects).where(eq(projects.id, input.projectId)).for('update');
   if (!project || project.burrowId !== ctx.burrow.id) throw notFound('Project');
   if (project.state !== 'running' || !projectsOn(ctx.burrow)) return false;
+  // One council sits at a time in the project's thread: two starts at once find each other here, under the lock.
+  const linked = project.milestones.flatMap((x) =>
+    x.councils.flatMap((c) => (c.councilId && c.councilId !== input.councilId ? [c.councilId] : [])),
+  );
+  if ((await councilStatusRows(tx, linked)).some((r) => r.state === 'active')) return false;
   const m = milestoneOf(project, input.stepId);
   const free = m ? await stillToSit(tx, m) : [];
   const at =

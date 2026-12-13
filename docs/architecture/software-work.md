@@ -211,8 +211,8 @@ land at a time (`landingBeside`; waiting for it is no stall, and `saveMilestones
 again when the other stops landing, `afterLanding`), and the builder's brief names the other step's folders
 (`besideLines`); a builder already at work hears them when they change (`steerBuilder`, `besideSent`). One council
 sits at a time in the thread, whichever step it is for: a council wake, or a stage's wake while an advisory council is
-still to start, waits while another council's wake turn or council is still going (`councilWaits`), and waiting for
-its turn is no stall; `council_start` prefers the step its wake was for, the day's last council puts a step waiting at
+still to start, waits while another council's wake turn or council is still going (`councilWaits`; `linkCouncil`
+refuses a second under the project's lock), and waiting for its turn is no stall; `council_start` prefers the step its wake was for, the day's last council puts a step waiting at
 the gate for its own on tomorrow (`councilCappedDay`), and a council's landing condition carries its step so only that
 step's builder is held to it. `project_landed` without a step number refuses when more than one step could be meant. `projects/order.ts` turns
 the roadmap's order into the record (`milestoneOrder`: a step that started keeps what it needs) and refuses an order

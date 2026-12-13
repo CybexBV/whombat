@@ -27,7 +27,7 @@ export const decisionSent = defineCommand({
     requestId: Id,
     count: z.number().int().positive().optional(),
     /** What the builder was told of a step working beside it. */
-    beside: z.string().max(4000).optional(),
+    beside: z.string().max(80).optional(),
   }),
   async apply(tx, ctx, input) {
     asWhombat(ctx);

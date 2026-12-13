@@ -155,6 +155,12 @@ export function besideLines(project: Pick<ProjectRow, 'milestones' | 'repo'>, m:
   ];
 }
 
+/** What a builder was told of the steps beside it, kept short (the list itself can be long): empty when nothing. Pure. */
+export function besideKey(project: Pick<ProjectRow, 'milestones' | 'repo'>, m: ProjectMilestone): string {
+  const text = besideLines(project, m).join('\n');
+  return text ? sendRequestId('beside', text) : '';
+}
+
 /** The lead's brief for a milestone: the step, the project's brief, its stages and the rules of landing. Pure. */
 export function leadBrief(
   project: Pick<ProjectRow, 'title' | 'brief' | 'milestones' | 'sensitive' | 'repo'> &
@@ -298,10 +304,11 @@ async function steerBuilder(
     (m.handoffs.tell && m.handoffs.tell !== m.handoffs.told)
   )
     return;
-  // A step that came to work beside this one in its repository after its brief: its builder hears whose folders are
-  // whose.
+  // A step that may come to work beside this one in its repository after its brief: its builder hears whose folders
+  // are whose.
   const beside = besideLines(project, m).join('\n');
-  if (beside && beside !== (m.handoffs.besideSent ?? '')) {
+  const told = besideKey(project, m);
+  if (beside && told !== (m.handoffs.besideSent ?? '') && roadmapApproved(project)) {
     await callT3(
       services,
       connection,
@@ -309,14 +316,14 @@ async function steerBuilder(
       {
         threadId: launch.threadId,
         mode: 'steer',
-        message: `Another step of this project now works in this repository beside this one. Keep the same stage, checks and handoff.\n${beside}`,
+        message: `Another step of this project may now work in this repository beside this one. Keep the same stage, checks and handoff.\n${beside}`,
         clientRequestId: sendRequestId(launch.requestId, 'beside', beside),
       },
       'things.action',
     );
     await services.pipeline.commit(
       decisionSent,
-      { projectId: project.id, requestId: launch.requestId, beside },
+      { projectId: project.id, requestId: launch.requestId, beside: told },
       projectCommit(project),
     );
   }
@@ -653,7 +660,7 @@ async function lead(
     stage,
     attempt,
     kind: 'lead',
-    beside: besideLines(project, leadMilestone).join('\n'),
+    beside: besideKey(project, leadMilestone),
     call: {
       ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, ...base }),
       title: launchTitle(await leadName(services.db, project.agentId), title),

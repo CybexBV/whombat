@@ -455,7 +455,10 @@ async function councilWaits(
     Object.entries(x.handoffs).flatMap(([k, v]) => {
       if (typeof v !== 'string' || (x.stepId === stepId && k === key)) return [];
       // A stage's wake may start its step's advisory council while its turn runs.
-      if (k.startsWith('woke:stage:')) return advisoryToStart(x) ? [v] : [];
+      if (k.startsWith('woke:stage:'))
+        return AT_WORK.includes(x.state) && x.councils.some((c) => !c.councilId && !c.required && !c.hold)
+          ? [v]
+          : [];
       if (!k.startsWith('woke:council:')) return [];
       const [, , index, round] = k.split(':');
       // A wake counts only for the sitting its council is at now (earlier sittings are over), and only while its
@@ -480,7 +483,7 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
   if (events.some((e) => e.key.startsWith('woke:progress:')))
     events = wakeEvents(project, now, await lastSaid(services, project));
   let councilWoken = false;
-  // Steps whose council waits for another: waiting for its turn is no stall.
+  // Steps whose council starts now or waits its turn: neither is a stall.
   const waiting = new Set<string>();
   for (const e of events) {
     if (e.key === 'woke:beta' && (await buildFacts(services).channel()) !== 'development') continue;
@@ -489,10 +492,8 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
     // predecessor has finished, and wake for one council a pass.
     const m = project.milestones.find((x) => x.stepId === e.stepId);
     if (startsCouncil(m, e.key)) {
-      if (councilWoken || (await councilWaits(services, project, e.stepId, e.key))) {
-        waiting.add(e.stepId);
-        continue;
-      }
+      waiting.add(e.stepId);
+      if (councilWoken || (await councilWaits(services, project, e.stepId, e.key))) continue;
       councilWoken = true;
     }
     const res = await services.pipeline.commit(

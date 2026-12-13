@@ -23,6 +23,7 @@ import { callT3 } from '../things/kinds/business/t3code';
 import { stageModelsOf, withModels } from './models';
 import {
   AT_WORK,
+  afterLanding,
   FAILED_STEP_PAUSES,
   projectOfPlan,
   resetFailedMilestone,
@@ -96,12 +97,16 @@ export async function projectGoAhead(
     const prepared = resumeFailed
       ? milestones.map((m) => (m.state === 'failed' ? resetFailedMilestone(m) : m))
       : milestones;
-    milestones = withModels(prepared, stageModelsOf(setup, project.brief)).map((m) =>
-      m.state === 'stopped'
-        ? restarted(m)
-        : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
-          ? { ...m, state: 'gate' as const, approvedCommit: null }
-          : m,
+    milestones = afterLanding(
+      project,
+      withModels(prepared, stageModelsOf(setup, project.brief)).map((m) =>
+        m.state === 'stopped'
+          ? restarted(m)
+          : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
+            ? { ...m, state: 'gate' as const, approvedCommit: null }
+            : m,
+      ),
+      ctx.at,
     );
     if (resumeFailed) milestones = await resumeWork(ctx.tx, ctx, project, milestones);
     set.milestones = milestones;

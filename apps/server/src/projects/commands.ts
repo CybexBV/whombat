@@ -156,7 +156,7 @@ export const launchSent = defineCommand({
     /** The brief can predate the lock if the agent decided something during launch. */
     decisionCount: z.number().int().nonnegative().optional(),
     /** What the lead's brief said of a step working beside it. */
-    beside: z.string().max(4000).optional(),
+    beside: z.string().max(80).optional(),
     defaultReviewer: z.boolean().optional(),
     /** The call to T3 Code (without its `clientRequestId`, which comes from the record). */
     call: z.record(z.string(), z.unknown()),

@@ -31,6 +31,9 @@ export const wakeProject = defineCommand({
     const m = milestoneOf(project, input.stepId);
     if (!m) return { status: 'not_now' };
     if (m.handoffs[input.key]) return { status: 'seen' };
+    // A stall is measured from the step's last job event: one that came since makes it no stall.
+    if (input.key.startsWith('woke:stall:') && m.handoffs.eventAt !== input.key.slice('woke:stall:'.length))
+      return { status: 'seen' };
     if (project.state !== 'running' || !projectsOn(ctx.burrow)) return { status: 'not_now' };
     if (
       input.key.startsWith('woke:progress:') &&

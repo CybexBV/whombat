@@ -166,8 +166,12 @@ export async function confirmStepLanded(
 ): Promise<ProjectLandedOutput> {
   const open = project.milestones.filter((x) => !LANDED.includes(x.state));
   const atWork = open.filter((x) => AT_WORK.includes(x.state));
+  const could = open.filter((x) => predecessorsLanded(project, x));
   // With steps side by side the first one not landed may not be the one meant: then the number is needed.
-  if (input.step === undefined && (atWork.length > 1 || (atWork.length === 1 && atWork[0] !== open[0])))
+  if (
+    input.step === undefined &&
+    (could.length > 1 || atWork.length > 1 || (atWork.length === 1 && atWork[0] !== open[0]))
+  )
     return refuse('missing', 'More than one step could be the one that landed: give its number.');
   const idx =
     input.step !== undefined ? input.step - 1 : project.milestones.indexOf(open[0] as ProjectMilestone);
