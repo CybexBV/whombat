@@ -2,6 +2,12 @@
  * The phone's home-screen widget for a Whombat Home box (docs/decisions/home.md): the person's favourites with their
  * state and All lights off, one tap each. Pure, so it is unit-tested.
  *
+ * A Home box at Home API 2.13 (docs/design-handoff/home-everywhere/) gives the widget only its own expiring view of the
+ * shown lights and blinds (`targets.shared`): neutral labels (Light 1, Blind 1), their state, when it was read, and
+ * nothing a tap does beyond opening the app, where the person checks the latest reading before changing anything. Once
+ * that view expires the widget says to open Home. On iPhone the widget stays off until the App Group is provisioned on
+ * the app and its extensions and a signed build was checked on a real iPhone (`homeWidgetIosAvailable`).
+ *
  * The widget only draws what the app last wrote (`HomeWidgetSnapshot`), and it can't talk to the Home box itself: the
  * person's sealed session lives in the app. So a tap opens the app at the Home box's page with a link that names the
  * tile (`?widget=<tile>&key=<key>`), and the app does what that tile says in the session it already has. The key is a
@@ -10,6 +16,7 @@
  * from the saved snapshot, never from the link.
  */
 import { formatHomeReading } from '@whombat/client/home-box';
+import { homeHouseholdWords, householdSpoken, sharedScreenView } from '@whombat/client/home-box-app';
 import { mobileTranslator } from '../i18n/translate';
 
 /** The Home API minor that brings favourites and lights off; an older Home box gets no widget. */
@@ -23,6 +30,56 @@ export const HOME_WIDGET_VERSION = 1;
 /** Whether the Home box speaks a Home API with favourites and lights off (2.8 or later in major 2). */
 export function homeWidgetSpeaks(api: { major: number; minor: number } | null | undefined): boolean {
   return api?.major === 2 && api.minor >= HOME_WIDGET_MINOR;
+}
+
+/** Whether the widget shows the Home box's shared view instead of the person's favourites (2.13 or later in major 2). */
+export function homeWidgetShared(api: { major: number; minor: number } | null | undefined): boolean {
+  return api?.major === 2 && householdSpoken(api.minor);
+}
+
+/** The shared view the widget reads: the home's lights and blinds, as a wall display reads them. */
+export const HOME_WIDGET_SHARED_REF = 'homebox:lights';
+
+/**
+ * What this iPhone build may do with the Home widget: whether it is switched on, the App Group the app and the widget
+ * extension each carry, and whether a signed build was checked on a real iPhone.
+ */
+export interface HomeWidgetIosAccess {
+  enabled: boolean;
+  appGroup: string | null;
+  extensionGroup: string | null;
+  signedDeviceChecked: boolean;
+}
+
+/**
+ * This build's iPhone widget: off. It stays off until the App Group is provisioned with Apple for the app, its share
+ * extension and the widget, and a signed build was checked on a physical iPhone (a saved time, refresh, sign-out,
+ * revoked access, an expired snapshot and VoiceOver). The pictures in the design are previews, not proof of either. The
+ * app works on iPhone without it.
+ */
+export const HOME_WIDGET_IOS_ACCESS: HomeWidgetIosAccess = {
+  enabled: false,
+  appGroup: null,
+  extensionGroup: null,
+  signedDeviceChecked: false,
+};
+
+/** The iPhone widget may be used: switched on, checked on a signed iPhone, and the app and widget share one App Group. */
+export function homeWidgetIosAvailable(access: HomeWidgetIosAccess | null | undefined): boolean {
+  return (
+    access?.enabled === true &&
+    access.signedDeviceChecked === true &&
+    !!access.appGroup &&
+    access.appGroup === access.extensionGroup
+  );
+}
+
+/** Whether the app may write the Home widget's snapshot on this platform: always on Android, on iPhone only when allowed. */
+export function homeWidgetWritable(
+  platform: string,
+  access: HomeWidgetIosAccess | null = HOME_WIDGET_IOS_ACCESS,
+): boolean {
+  return platform !== 'ios' || homeWidgetIosAvailable(access);
 }
 
 /** A reading as the Home box sends it (only what the widget reads of it). */
@@ -88,6 +145,11 @@ export interface HomeWidgetSnapshot {
   empty: string;
   tiles: HomeWidgetTile[];
   lightsOff: HomeWidgetTile;
+  /**
+   * When a shared view runs out (epoch ms, this phone's clock); favourites have none. The native widget shows no tiles
+   * from then on and redraws itself at that moment, so an old reading never stays up while the app isn't running.
+   */
+  expiresAt?: number;
 }
 
 const SCHEME = 'whombat://homebox/';
@@ -280,6 +342,94 @@ export function homeWidgetSnapshot(input: HomeWidgetInput): HomeWidgetSnapshot {
   };
 }
 
+/** The Home box's shared view as `targets.shared` answered it, and when this phone read it. */
+export interface HomeWidgetSharedRead {
+  page: NonNullable<Parameters<typeof sharedScreenView>[0]['page']>;
+  /** When this phone received it (epoch ms). */
+  receivedAt: number;
+}
+
+export interface HomeWidgetSharedInput {
+  box: string;
+  boxName: string;
+  key: string;
+  /** The last read of the shared view, or null before one (or after Home refused it). */
+  shared: HomeWidgetSharedRead | null;
+  locale?: string | null;
+  now?: number;
+}
+
+/**
+ * The snapshot of a Home box at 2.13: its shared view's lights and blinds with neutral labels, their state and when it
+ * was read, every tap only opening the app; no names, places, favourites or commands. An expired or missing view has
+ * no tiles and says to open Home. The shape is the favourites' (`v` 1), so the widget draws it as it always has.
+ */
+export function homeWidgetSharedSnapshot(input: HomeWidgetSharedInput): HomeWidgetSnapshot {
+  const w = homeHouseholdWords(input.locale);
+  const now = input.now ?? Date.now();
+  const open = homeWidgetOpenUrl(input.box);
+  const view = sharedScreenView({
+    kind: 'wall',
+    page: input.shared?.page ?? null,
+    receivedAt: input.shared?.receivedAt ?? null,
+    localNow: now,
+    o: { locale: input.locale ?? null },
+  });
+  const expiresMs = input.shared ? Date.parse(input.shared.page.expires) : Number.NaN;
+  const tiles = view.tiles.slice(0, HOME_WIDGET_TILES_MAX).map(
+    (t): HomeWidgetTile => ({
+      id: `t:${t.target}`,
+      name: t.label,
+      // Visually qualify non-confirmed/inferred/held tiles on the widget without exposing personal names.
+      place: t.hint !== w.shared.measured && t.hint !== t.value ? t.hint : null,
+      state: t.value,
+      on: t.lit,
+      hint: t.hint,
+      url: open,
+      act: null,
+    }),
+  );
+  return {
+    v: HOME_WIDGET_VERSION,
+    box: input.box,
+    // The native widget draws no time of its own: the header says when Home was read, so a saved reading is never
+    // taken for a current one.
+    boxName: view.stamp ? `${input.boxName} · ${view.stamp}` : input.boxName,
+    key: input.key,
+    updatedAt: view.state === 'ready' && input.shared ? input.shared.receivedAt : now,
+    locale: input.locale ?? null,
+    open,
+    empty: w.shared.expired,
+    tiles,
+    // Where favourites had All lights off: Open Home, which only opens the app for a fresh read.
+    lightsOff: {
+      id: 'open',
+      name: w.act.openHome,
+      place: null,
+      state: '',
+      on: false,
+      hint: w.widget.intro,
+      url: open,
+      act: null,
+    },
+    ...(tiles.length && Number.isFinite(expiresMs) ? { expiresAt: expiresMs } : {}),
+  };
+}
+
+/**
+ * The snapshot to save instead when the saved one's shared view ran out: the same without its tiles, saying to open
+ * Home. Null when there is nothing to change. For an app start or return, so a widget written before the app was
+ * stopped is put right as soon as the app runs again.
+ */
+export function homeWidgetRunOut(saved: string | null | undefined, now: number): string | null {
+  const snapshot = readHomeWidgetSnapshot(saved);
+  if (!snapshot || snapshot.expiresAt === undefined || !snapshot.tiles.length) return null;
+  const backward = Number.isFinite(snapshot.updatedAt) && snapshot.updatedAt > 0 && now < snapshot.updatedAt;
+  if (Number.isFinite(now) && snapshot.expiresAt > now && !backward) return null;
+  const { expiresAt: _ranOut, ...rest } = snapshot;
+  return JSON.stringify({ ...rest, tiles: [] } satisfies HomeWidgetSnapshot);
+}
+
 /** A saved snapshot read back from the phone, or null when there is none or it isn't one. */
 export function readHomeWidgetSnapshot(json: string | null | undefined): HomeWidgetSnapshot | null {
   if (!json) return null;
@@ -292,7 +442,8 @@ export function readHomeWidgetSnapshot(json: string | null | undefined): HomeWid
       typeof value.key !== 'string' ||
       !KEY.test(value.key) ||
       !Array.isArray(value.tiles) ||
-      !value.lightsOff
+      !value.lightsOff ||
+      (value.expiresAt !== undefined && !Number.isFinite(value.expiresAt))
     )
       return null;
     return value as HomeWidgetSnapshot;

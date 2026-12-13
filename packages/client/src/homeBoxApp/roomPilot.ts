@@ -211,6 +211,10 @@ interface Ctx {
   controls: ReadonlySet<string>;
   memory: RoomMemory;
   results: ReadonlyMap<string, LightResult>;
+  /** Whether the visit's Good night press report has not expired yet at Home's clock. */
+  pressOpen: boolean;
+  /** Home timestamp of the visit's Good night press, or null when none. */
+  pressAtMs: number | null;
   commands: ReadonlySet<string>;
   own: ReadonlySet<string>;
 }
@@ -345,10 +349,35 @@ function problemDetail(c: Ctx, problem: TargetProblem | null): string | null {
   }
 }
 
+/**
+ * A Good night result still relevant to live room controls and explanations: only while its report hasn't expired and
+ * no newer decision after the press superseded it. Historical results stay in `c.results` for Activity and the report.
+ */
+function activePressResult(c: Ctx, t: LogicalTarget): LightResult | undefined {
+  if (!c.pressOpen) return undefined;
+  const r = c.results.get(t.target);
+  if (!r) return undefined;
+  const d = t.decision;
+  if (d && !c.commands.has(d.request) && c.pressAtMs !== null) {
+    const dAt = Date.parse(d.at);
+    if (Number.isFinite(dAt) && dAt > c.pressAtMs) return undefined;
+  }
+  return r;
+}
+
+function feedbackConfirmedAt(d: TargetDecision, now: number): string | null {
+  if (d.result.kind !== 'chosen' || d.result.feedback.status !== 'confirmed') return null;
+  const fAt = Date.parse(d.result.feedback.at);
+  const dAt = Date.parse(d.at);
+  return Number.isFinite(fAt) && Number.isFinite(dAt) && fAt >= dAt && fAt <= now
+    ? d.result.feedback.at
+    : null;
+}
+
 /** Why the light is as it is, in the order a resident needs it (the design's “Which fact goes where”). */
 function whyOf(c: Ctx, t: LogicalTarget): string {
   const w = c.w.why;
-  const r = c.results.get(t.target);
+  const r = activePressResult(c, t);
   const pending = pendingDecision(t);
   const isFresh = fresh(t, c.now);
   const power = readingPower(t);
@@ -411,20 +440,25 @@ function holdWhy(c: Ctx, t: LogicalTarget): string | null {
   const on = power === 'on';
   switch (h.origin) {
     case 'wall': {
-      const at = d && d.reason === 'wall' ? confirmedAt(d) : null;
+      if (d?.reason !== 'wall' || (chosenPower(d) !== null && chosenPower(d) !== on))
+        return on ? w.wallOnNow : w.wallOffNow;
+      const at = confirmedAt(d, c.now);
       if (!at) return on ? w.wallOnNow : w.wallOffNow;
       const r = c.results.get(t.target);
-      const back = on && r?.status === 'confirmed';
+      const afterPress = c.pressAtMs !== null && Date.parse(d.at) >= c.pressAtMs;
+      const back = on && r?.status === 'confirmed' && afterPress;
       return (back ? w.wallBackOn : on ? w.wallOn : w.wallOff).replace('{time}', clock(c, at));
     }
     case 'another': {
       const value = valueWord(c, on);
-      if (d && d.reason === 'manual' && !isMine(c, t, d))
+      const chosen = d ? chosenPower(d) : null;
+      const conflicts = chosen !== null && chosen !== on;
+      if (d && d.reason === 'manual' && !isMine(c, t, d) && !conflicts)
         return w.other.replace('{value}', value).replace('{time}', clock(c, d.at));
       return w.otherNow.replace('{value}', value);
     }
     case 'yours': {
-      if (d && isMine(c, t, d) && d.result.kind === 'chosen' && d.result.feedback.status === 'confirmed')
+      if (d && isMine(c, t, d) && feedbackConfirmedAt(d, c.now) !== null && chosenPower(d) === on)
         return w.yours.replace('{value}', valueWord(c, on)).replace('{time}', clock(c, d.at));
       return null;
     }
@@ -435,16 +469,17 @@ function holdWhy(c: Ctx, t: LogicalTarget): string | null {
   }
 }
 
-function confirmedAt(d: TargetDecision): string | null {
+function confirmedAt(d: TargetDecision, now: number): string | null {
   if (d.result.kind !== 'chosen') return null;
-  return d.result.feedback.status === 'confirmed' ? d.result.feedback.at : d.at;
+  if (d.result.feedback.status === 'confirmed') return feedbackConfirmedAt(d, now);
+  return d.at;
 }
 
 /** Home's own reason for its last decision, used only while the light still reads what that decision chose. */
 function decisionWhy(c: Ctx, t: LogicalTarget): string | null {
   const d = t.decision;
   if (d?.result.kind !== 'chosen' || c.commands.has(d.request)) return null;
-  if (d.result.feedback.status !== 'confirmed') return null;
+  if (feedbackConfirmedAt(d, c.now) === null) return null;
   const chosen = chosenPower(d);
   const power = readingPower(t);
   if (chosen === null || power === 'unknown' || chosen !== (power === 'on')) return null;
@@ -454,7 +489,7 @@ function decisionWhy(c: Ctx, t: LogicalTarget): string | null {
   const fill = (s: string) => s.replace('{value}', value).replace('{time}', time);
   switch (d.reason) {
     case 'wall':
-      return (chosen ? w.wallOn : w.wallOff).replace('{time}', clock(c, confirmedAt(d) ?? d.at));
+      return (chosen ? w.wallOn : w.wallOff).replace('{time}', clock(c, confirmedAt(d, c.now) ?? d.at));
     case 'manual':
       return isMine(c, t, d) ? fill(w.yours) : fill(w.someone);
     case 'rule':
@@ -471,7 +506,7 @@ function decisionWhy(c: Ctx, t: LogicalTarget): string | null {
 
 function detailOf(c: Ctx, t: LogicalTarget): string | null {
   const d = c.w.detail;
-  const r = c.results.get(t.target);
+  const r = activePressResult(c, t);
   const pending = pendingDecision(t);
   if (pending && !c.commands.has(pending.request) && (isMine(c, t, pending) || pending.reason === 'manual'))
     return d.waiting;
@@ -500,7 +535,7 @@ function preflight(t: LogicalTarget, choice: TargetRequest['choice']): TargetReq
 
 function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
   const power = shownPower(t, c.now);
-  const r = c.results.get(t.target);
+  const r = activePressResult(c, t);
   const pending = pendingDecision(t);
   const waiting = Boolean(
     pending && !c.commands.has(pending.request) && (isMine(c, t, pending) || pending.reason === 'manual'),
@@ -550,7 +585,7 @@ function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
 
 /** Which light “Right now” shows when the person hasn't picked one: the one that most needs a look. */
 function attention(c: Ctx, t: LogicalTarget, v: RoomLightView): number {
-  const r = c.results.get(t.target);
+  const r = activePressResult(c, t);
   const pending = pendingDecision(t);
   if (pending && isMine(c, t, pending)) return 8;
   if (r?.status === 'pending' && !offNow(c, t)) return 7;
@@ -644,6 +679,8 @@ function context(input: RoomPilotInput): Ctx {
       results.set(r.target, r);
     }
   for (const read of press?.reads ?? []) for (const r of read.results) if (r.command) commands.add(r.command);
+  const pressAtMs = press ? Date.parse(press.at) : Number.NaN;
+  const pressReportExpires = press?.output.report ? Date.parse(press.output.report.expires) : Number.NaN;
   return {
     w,
     o: input.o,
@@ -654,6 +691,8 @@ function context(input: RoomPilotInput): Ctx {
     controls: current ? controls : new Set(),
     memory: input.memory,
     results,
+    pressOpen: Number.isFinite(pressReportExpires) && pressReportExpires > now,
+    pressAtMs: Number.isFinite(pressAtMs) ? pressAtMs : null,
     commands,
     own: new Set(input.memory.own.map((o) => o.request)),
   };

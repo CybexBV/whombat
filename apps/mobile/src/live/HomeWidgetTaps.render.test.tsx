@@ -7,7 +7,13 @@ import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { secretOwnHomeBoxStore } from '../homeBoxApp/stores';
 import { deferred } from '../test/deferred';
-import { homeWidgetSnapshot, homeWidgetTapUrl } from './homeWidget';
+import {
+  type HomeWidgetSharedRead,
+  homeWidgetSharedSnapshot,
+  homeWidgetSnapshot,
+  homeWidgetTapUrl,
+  readHomeWidgetSnapshot,
+} from './homeWidget';
 
 const LINDEN: OwnHomeBox = {
   box: '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL',
@@ -27,6 +33,8 @@ const phone = vi.hoisted(() => ({
   entries: [] as unknown[],
   cleared: [] as string[],
   held: [] as string[],
+  written: [] as string[],
+  front: null as ((next: string) => void) | null,
 }));
 
 vi.mock('react-native', async (original) => ({
@@ -35,12 +43,25 @@ vi.mock('react-native', async (original) => ({
     getInitialURL: async () => phone.url,
     addEventListener: () => ({ remove() {} }),
   },
+  AppState: {
+    addEventListener: (_event: string, listener: (next: string) => void) => {
+      phone.front = listener;
+      return { remove() {} };
+    },
+  },
 }));
 vi.mock('../../modules/whombat-live', () => ({
   WhombatLive: {
     savedHomeWidget: () => phone.saved,
     clearHomeWidget: async (box: string) => {
       phone.cleared.push(box);
+    },
+    updateHomeWidget: async (change: (saved: string | null) => string | null) => {
+      const next = change(phone.saved);
+      if (next !== null) {
+        phone.saved = next;
+        phone.written.push(next);
+      }
     },
   },
 }));
@@ -117,5 +138,62 @@ describe('the Home widget at a cold start', () => {
     own.read.resolve(JSON.stringify({ v: 1, boxes: [] }));
     await settle();
     expect(phone.cleared).toEqual([LINDEN.box]);
+  });
+});
+
+describe('a shared view that ran out while the app was stopped', () => {
+  const at = Date.now();
+  const shared: HomeWidgetSharedRead = {
+    receivedAt: at - 700_000,
+    page: {
+      privacy: 'shared',
+      expires: new Date(at + 60_000).toISOString(),
+      targets: [
+        {
+          target: 'ht_g4nxa73wsyfkcazv',
+          revision: 7,
+          kind: 'light',
+          power: 'on',
+          percent: null,
+          basis: 'measured',
+          result: 'confirmed',
+          end: null,
+          controls: ['power'],
+        },
+      ],
+      next: null,
+    },
+  };
+  const written = (expires: number) =>
+    JSON.stringify({
+      ...homeWidgetSharedSnapshot({ box: LINDEN.box, boxName: LINDEN.name, key: KEY, shared, now: at }),
+      expiresAt: expires,
+    });
+
+  it('loses its tiles as the app starts, and again when the app comes back after it ran out', async () => {
+    phone.url = null;
+    phone.written = [];
+    phone.cleared = [];
+    phone.saved = written(Date.now() - 1_000);
+    const own = slowOwnStore();
+    phone.own = own.store;
+    await act(async () => {
+      create(<HomeWidgetTaps />);
+    });
+    own.read.resolve(JSON.stringify({ v: 1, boxes: [LINDEN] }));
+    await settle();
+    expect(phone.cleared).toEqual([]);
+    expect(readHomeWidgetSnapshot(phone.saved)?.tiles).toEqual([]);
+    expect(phone.written).toHaveLength(1);
+
+    // A view still current stays as it is; once its time passed, coming back to the app empties it.
+    phone.saved = written(Date.now() + 60_000);
+    await act(async () => phone.front?.('active'));
+    expect(phone.written).toHaveLength(1);
+    expect(readHomeWidgetSnapshot(phone.saved)?.tiles).toHaveLength(1);
+    phone.saved = written(Date.now() - 1);
+    await act(async () => phone.front?.('active'));
+    expect(phone.written).toHaveLength(2);
+    expect(readHomeWidgetSnapshot(phone.saved)?.tiles).toEqual([]);
   });
 });

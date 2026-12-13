@@ -14,6 +14,7 @@ export {
   type DiscoveryNeed,
   type FavouriteRef,
   type FavouriteRow,
+  HOME_TARGETS_MINOR,
   type HomeError,
   type HomeInvite,
   type HomeOverview,
@@ -55,6 +56,8 @@ export * from './energy';
 export * from './geofence';
 export * from './homeQuestion';
 export * from './homeSnapshot';
+export * from './household';
+export * from './householdSetup';
 export * from './join';
 export * from './live';
 export * from './menu';

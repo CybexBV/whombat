@@ -1,7 +1,8 @@
 /**
  * A shared Home box's frame in the web app (docs/decisions/home.md): the sidebar with the name's menu (the Home box
  * ticked), its places, Home, People and Settings, and at its foot the person as this Home box knows them, and the
- * page. The page reads the Home box over this browser's own sealed session, which goes straight to the Home box's own
+ * page. From Home API 2.13 the places are Home, Rooms, Routines, Energy and Activity before People and Settings, and on
+ * a narrow screen the five are tabs at the bottom with Settings in the top bar (docs/design-handoff/home-everywhere/). The page reads the Home box over this browser's own sealed session, which goes straight to the Home box's own
  * address, and through one of the person's Whombats only as the last way in; while it isn't open the page says why in
  * one line, and the last values stay where the session was open before. On app.whombat.com it is never inside a
  * Whombat's pages: a Whombat's router that lands here hands the address to the app, which opens the Home box's own.
@@ -17,7 +18,9 @@ import {
   homeBoxName,
   homeBoxPath,
   homeConnectionView,
+  homeHouseholdWords,
   homeNotifySpoken,
+  householdSpoken,
 } from '@whombat/client/home-box-app';
 import {
   useHomeBoxQueryClient,
@@ -26,7 +29,17 @@ import {
   useHomeMe,
   useHomePasskeySignIn,
 } from '@whombat/client/home-box-app/react';
-import { House, RotateCw, Settings, Users } from 'lucide-react';
+import {
+  Armchair,
+  CalendarClock,
+  History,
+  House,
+  type LucideIcon,
+  RotateCw,
+  Settings,
+  Users,
+  Zap,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import { useAppServices } from '../../app/providers';
 import side from '../../app/shell/AssistantSidebar.module.css';
@@ -77,6 +90,8 @@ export function HomeBoxShell() {
   const name = entry ? homeBoxName(entry) : w.nav.home;
   // The Home box's own answers, shared by the page and the frame's foot (the person's name there, joins waiting).
   const client = useHomeBoxQueryClient(box);
+  const household = useHouseholdFrame(connection);
+  const base = homeBoxPath(box);
 
   if (handOver) return null;
   // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
@@ -95,10 +110,12 @@ export function HomeBoxShell() {
           box={box}
           name={name}
           w={w}
+          household={household}
           here={entry && connection ? { entry, connection, client } : null}
         />
       }
       navKey={pathname}
+      barEnd={household ? <HouseholdSettingsLink base={base} pathname={pathname} /> : undefined}
     >
       {hub && entry && connection ? (
         <HomeBoxProvider key={entry.box} hub={hub} entry={entry} connection={connection} client={client}>
@@ -109,6 +126,7 @@ export function HomeBoxShell() {
       ) : (
         <Notice tone="bad" line={w.session.notFound} />
       )}
+      {household ? <HouseholdTabs base={base} pathname={pathname} /> : null}
     </ShellLayout>
   );
 }
@@ -120,38 +138,103 @@ function HomeNotifyHere() {
   return <HomeNotifyBackground here={here} />;
 }
 
+/**
+ * Whether the Home box spoke Home API 2.13 or later in its last open session (the frame sits outside the page's
+ * provider, so it keeps its own note of it): its places are then the household's.
+ */
+function useHouseholdFrame(connection: HomeConnection | null): boolean {
+  const state = useHomeConnectionState(connection);
+  const spoke = useRef<{ connection: HomeConnection | null; minor: number | null }>({
+    connection,
+    minor: null,
+  });
+  if (spoke.current.connection !== connection) spoke.current = { connection, minor: null };
+  if (state.phase === 'open') spoke.current.minor = state.api.major === 2 ? state.api.minor : null;
+  return householdSpoken(spoke.current.minor);
+}
+
+type HouseholdPlace = 'home' | 'rooms' | 'routines' | 'energy' | 'activity';
+
+interface Place {
+  id: HouseholdPlace | 'people' | 'settings';
+  href: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+/** The household's five places under a Home box's pages (`base`), in the design's order. */
+function householdPlaces(base: string, tag: string | undefined): Place[] {
+  const nav = homeHouseholdWords(tag).nav;
+  return [
+    { id: 'home', href: base, label: nav.home, icon: House },
+    { id: 'rooms', href: `${base}/rooms`, label: nav.rooms, icon: Armchair },
+    { id: 'routines', href: `${base}/routines`, label: nav.routines, icon: CalendarClock },
+    { id: 'energy', href: `${base}/energy`, label: nav.energy, icon: Zap },
+    { id: 'activity', href: `${base}/activity`, label: nav.activity, icon: History },
+  ];
+}
+
+function under(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * Which place a page of a Home box at Home API 2.13 belongs to: Home is the start alone, People and Settings are their
+ * own, and every other page (a room, a device, Devices, Automations, Compare, the move from Home Assistant) is Rooms'.
+ */
+function householdPlaceOf(pathname: string, base: string): Place['id'] {
+  const path = pathname.replace(/\/+$/, '');
+  if (path === base) return 'home';
+  for (const id of ['routines', 'energy', 'activity', 'people', 'settings'] as const)
+    if (under(path, `${base}/${id}`)) return id;
+  return 'rooms';
+}
+
 function HomeBoxSidebar({
   box,
   name,
   w,
+  household,
   here,
 }: {
   box: string;
   name: string;
   w: HomeBoxAppWords;
+  household: boolean;
   here: FootProps['here'] | null;
 }) {
+  const { tag } = useWebI18n();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const base = homeBoxPath(box);
-  const places = [
+  const places: Place[] = [
     { id: 'people', href: `${base}/people`, label: w.nav.people, icon: Users },
     { id: 'settings', href: `${base}/settings`, label: w.nav.settings, icon: Settings },
   ];
-  const elsewhere = places.some((p) => pathname === p.href || pathname.startsWith(`${p.href}/`));
-  const rows = [{ id: 'home', href: base, label: w.nav.home, icon: House }, ...places];
+  const elsewhere = places.some((p) => under(pathname, p.href));
+  const current = household ? householdPlaceOf(pathname, base) : null;
+  const rows: Place[] = household
+    ? [...householdPlaces(base, tag), ...places]
+    : [{ id: 'home', href: base, label: w.nav.home, icon: House }, ...places];
   return (
     <aside className={side.side} aria-label={w.nav.label}>
       <WhombatSwitcher burrowName={name} homeBox={box} />
       <div className={side.lists}>
         <nav className={side.nav} aria-label={w.nav.label}>
           {rows.map((row) => {
-            const on =
-              row.id === 'home' ? !elsewhere : pathname === row.href || pathname.startsWith(`${row.href}/`);
+            const on = current
+              ? row.id === current
+              : row.id === 'home'
+                ? !elsewhere
+                : under(pathname, row.href);
             return (
               <Link
                 key={row.id}
                 to={row.href as never}
-                className={cx(side.navRow, on && side.on)}
+                className={cx(
+                  side.navRow,
+                  on && side.on,
+                  row.id === 'people' && household && styles.navAfter,
+                )}
                 aria-current={on ? 'page' : undefined}
                 data-nav={row.id}
               >
@@ -165,6 +248,45 @@ function HomeBoxSidebar({
       </div>
       {here ? <HomeBoxMe here={here} home={name} base={base} w={w} /> : null}
     </aside>
+  );
+}
+
+/** The household's five places as tabs at the bottom of a narrow screen (the sidebar is a drawer there). */
+function HouseholdTabs({ base, pathname }: { base: string; pathname: string }) {
+  const { tag } = useWebI18n();
+  const current = householdPlaceOf(pathname, base);
+  return (
+    <nav className={styles.tabs} aria-label={homeHouseholdWords(tag).nav.label} data-household-tabs="">
+      {householdPlaces(base, tag).map((place) => (
+        <Link
+          key={place.id}
+          to={place.href as never}
+          className={styles.tab}
+          aria-current={place.id === current ? 'page' : undefined}
+          data-household-tab={place.id}
+        >
+          <Icon icon={place.icon} size={20} />
+          <span>{place.label}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Settings in a narrow screen's top bar, beside the household's tabs. */
+function HouseholdSettingsLink({ base, pathname }: { base: string; pathname: string }) {
+  const { tag } = useWebI18n();
+  const href = `${base}/settings`;
+  return (
+    <Link
+      to={href as never}
+      className={styles.barSettings}
+      aria-current={under(pathname, href) ? 'page' : undefined}
+      data-household-settings=""
+    >
+      <Icon icon={Settings} size={18} />
+      <span>{homeHouseholdWords(tag).nav.settings}</span>
+    </Link>
   );
 }
 

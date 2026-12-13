@@ -22,6 +22,11 @@
   line-height: 1.45;
 }
 
+/* Settings with the household's part (Home API 2.13): the household views' 1120px width, so its two columns fit. */
+.pageWide {
+  max-width: 1120px;
+}
+
 .title {
   margin: 0;
   font-size: 36px;

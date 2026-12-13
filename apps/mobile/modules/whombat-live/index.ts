@@ -162,6 +162,18 @@ export const WhombatLive = {
     });
   },
 
+  /**
+   * Replaces the Whombat Home widget's snapshot with what `change` makes of the saved one (null leaves it), in turn with
+   * every other write, so a newer snapshot written meanwhile is never overwritten with an older one.
+   */
+  updateHomeWidget(change: (saved: string | null) => string | null): Promise<void> {
+    return inHomeWidgetQueue(async () => {
+      const saved = WhombatLive.savedHomeWidget();
+      const next = change(saved);
+      if (next !== null && next !== saved) await native?.setHomeWidget?.(next);
+    });
+  },
+
   /** The Whombat Home widget's saved snapshot, or null (none, or a build without the widget). */
   savedHomeWidget(): string | null {
     try {

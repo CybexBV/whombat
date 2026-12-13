@@ -56,7 +56,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       return applyHomeBoxMessage(qc, message);
     case 'compare':
     case 'box':
+      return applyHomeBoxMessage(qc, message);
     case 'control':
+      // Owner pause or resume affects targets, shared screens and plans at once.
+      readAgain(qc, 'targets');
+      readAgain(qc, 'targets.shared');
+      readAgain(qc, 'plans');
       return applyHomeBoxMessage(qc, message);
     case 'changed': {
       const home = message.what.filter(
@@ -87,11 +92,25 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         // Who's home (2.8): its own read.
         if (part === 'presence') readAgain(qc, 'presence');
         // A room's lights, their results and Home's decisions (2.13): each reader reads its own permitted view again.
-        // When the person's own access changed, so may what they see of a room: a room they lost goes at once.
-        if (part === 'targets' || part === 'decisions' || part === 'you') readAgain(qc, 'targets');
+        // When access or consent changes, every private household view reads again so revoked details leave at once.
+        if (
+          part === 'targets' ||
+          part === 'decisions' ||
+          part === 'you' ||
+          part === 'rooms' ||
+          part === 'devices'
+        )
+          readAgain(qc, 'targets');
         if (part === 'light_results' || part === 'you') readAgain(qc, 'lights.results');
-        if (part === 'decisions') readAgain(qc, 'rules.decisions');
-        if (part === 'plans') readAgain(qc, 'plans');
+        if (part === 'decisions' || part === 'you' || part === 'presence') readAgain(qc, 'rules.decisions');
+        if (part === 'plans' || part === 'you' || part === 'presence') readAgain(qc, 'plans');
+        // A shared screen's projection, and the owner's diagnostics: only their own readers hold them.
+        if (part === 'targets' || part === 'you' || part === 'rooms' || part === 'devices')
+          readAgain(qc, 'targets.shared');
+        if (part === 'diagnostics' || part === 'you') {
+          readAgain(qc, 'energy.diagnostics');
+          readAgain(qc, 'devices.impact');
+        }
       }
       return true;
     }

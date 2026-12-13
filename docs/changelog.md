@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- Whombat Home opens on Home, Rooms, Routines, Energy and Activity in the web app, the phone app and on the wall
+  display: what needs you and what happens next, why heating or charging came out the way it did, and what Home
+  decided and heard back later, with your own privacy kept apart from the owner's setup.
+- The Android Home widget shows a shared view of your lights with plain labels and when it was read, and opens the app
+  when you tap it.
 - Tap a thread on the Software screen to read its title and follow its connections without the page showing through.
 - On the Software screen, follow each thread’s checks, fixes and release on one row, with today’s totals at the top.
 - Dusty no longer asks you to press Go ahead again when it adjusts a project’s steps or their order. It tells you

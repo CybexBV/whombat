@@ -215,6 +215,184 @@ describe('keeping the widget up to date', () => {
   });
 });
 
+describe('a Home box at 2.13', () => {
+  const NOW = Date.parse('2026-12-12T21:01:30Z');
+  const page = (expires: number) => ({
+    privacy: 'shared',
+    expires: new Date(expires).toISOString(),
+    targets: [
+      {
+        target: 'ht_g4nxa73wsyfkcazv',
+        revision: 7,
+        kind: 'light',
+        power: 'on',
+        percent: null,
+        basis: 'measured',
+        result: 'confirmed',
+        end: null,
+        controls: ['power'],
+      },
+    ],
+    next: null,
+  });
+
+  function sharedBox() {
+    let clock = NOW;
+    const box = fakeConnection(13);
+    box.call.mockImplementation(async (name: string) => {
+      if (name === 'targets.shared') return page(clock + 600_000);
+      throw new Error(`no ${name} at 2.13`);
+    });
+    const store = fakeStore();
+    const options = {
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => 'en-GB',
+      store,
+      newKey: () => KEY,
+      settleMs: 0,
+      now: () => clock,
+    };
+    return {
+      box,
+      store,
+      options,
+      tick: async (ms: number) => {
+        clock += ms;
+        await vi.advanceTimersByTimeAsync(ms);
+      },
+    };
+  }
+
+  it('writes its shared view, not the favourites, and reads it again when Home says so', async () => {
+    const { box, store, options } = sharedBox();
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await settle();
+    expect(box.call).toHaveBeenCalledWith('targets.shared', { ref: 'homebox:lights' });
+    expect(box.call.mock.calls.some(([name]) => name === 'favourites')).toBe(false);
+    expect(store.snapshot()).toMatchObject({
+      box: BOX,
+      updatedAt: NOW,
+      tiles: [{ name: 'Light 1', act: null }],
+    });
+
+    // A favourites' reading changes nothing here.
+    const writes = store.save.mock.calls.length;
+    box.send({
+      type: 'message',
+      message: { kind: 'values', changes: [{ value: 'dev_lamp.on', reading: { kind: 'on', on: false } }] },
+    });
+    expect(store.save.mock.calls.length).toBe(writes);
+
+    box.send({ type: 'message', message: { kind: 'changed', what: ['targets'] } });
+    await settle();
+    await settle();
+    expect(box.call.mock.calls.filter(([name]) => name === 'targets.shared')).toHaveLength(2);
+    stop();
+  });
+
+  it('empties the widget when its view expires and nothing can read it again', async () => {
+    vi.useFakeTimers();
+    const { box, store, options, tick } = sharedBox();
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await tick(0);
+    expect(store.snapshot()?.tiles).toHaveLength(1);
+    box.set({ phase: 'closed', why: 'unreachable' });
+    await tick(599_000);
+    expect(store.snapshot()?.tiles).toHaveLength(1);
+    await tick(1_000);
+    expect(store.snapshot()).toMatchObject({ tiles: [], empty: 'Open Home to refresh.' });
+    stop();
+  });
+
+  it('empties the widget at expiry after its pages closed', async () => {
+    vi.useFakeTimers();
+    const { box, store, options, tick } = sharedBox();
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await tick(0);
+    stop();
+    await tick(600_000);
+    expect(store.snapshot()).toMatchObject({ box: BOX, tiles: [] });
+  });
+
+  it('takes the widget away when Home refuses the view', async () => {
+    const { box, store, options } = sharedBox();
+    box.call.mockRejectedValueOnce(new HomeBoxV2Error({ code: 'not_allowed' } as never));
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await settle();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(store.clear).toHaveBeenCalledWith(BOX);
+    stop();
+  });
+
+  it('writes and reads nothing on an iPhone whose widget is off', async () => {
+    const { box, store, options } = sharedBox();
+    const stop = startHomeWidgetSync({ ...options, writable: false });
+    box.open();
+    box.set({ phase: 'refused' });
+    await settle();
+    expect(box.call).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(store.clear).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('reads every page of targets.shared with earliest expiry, rejects invalid pages and refreshes on pause', async () => {
+    const { box, store, options } = sharedBox();
+    const page1 = { ...page(NOW + 600_000), next: 'c2' };
+    const page2 = {
+      privacy: 'shared',
+      expires: new Date(NOW + 180_000).toISOString(),
+      targets: [
+        {
+          target: 'ht_ko4oa5ngrwdz7ovf',
+          revision: 2,
+          kind: 'light',
+          power: 'off',
+          percent: null,
+          basis: 'measured',
+          result: 'confirmed',
+          end: null,
+          controls: ['power'],
+        },
+      ],
+      next: null,
+    };
+    box.call.mockImplementation(async (_name: string, input: unknown) =>
+      (input as { after?: string })?.after === 'c2' ? page2 : page1,
+    );
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await settle();
+    await settle();
+    expect(store.snapshot()?.tiles).toHaveLength(2);
+    expect(store.snapshot()?.expiresAt).toBe(Date.parse(page2.expires));
+
+    // Owner pause/resume live control message triggers a fresh shared read.
+    const callsBefore = box.call.mock.calls.length;
+    box.send({ type: 'message', message: { kind: 'control' } });
+    await settle();
+    await settle();
+    expect(box.call.mock.calls.length).toBeGreaterThan(callsBefore);
+
+    // Invalid shared projection (confirmed + inferred) fails closed and clears the widget.
+    box.call.mockResolvedValueOnce({
+      ...page(NOW + 600_000),
+      targets: [{ ...page(NOW + 600_000).targets[0], basis: 'inferred', result: 'confirmed' }],
+    });
+    box.send({ type: 'message', message: { kind: 'changed', what: ['targets'] } });
+    await settle();
+    await settle();
+    expect(store.clear).toHaveBeenCalledWith(BOX);
+    stop();
+  });
+});
+
 describe('a tap on the widget', () => {
   const saved = JSON.stringify(
     homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [lamp(true)], locale: 'en-GB' }),

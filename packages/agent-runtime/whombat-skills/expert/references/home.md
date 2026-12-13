@@ -57,6 +57,16 @@ the combined installer with `--keep-guests`.
   shows what Home will do and until when, and asks once. Good night in the room's head shows which lights will go off
   and which already are, then reports per light: confirmed off, still waiting, already off, offline or not confirmed.
   Check again only reads; it never sends twice. Other rooms keep the usual page.
+- From Home 2.13 the Home box opens on Home, with Rooms, Routines, Energy and Activity beside it (the sidebar on a
+  computer, tabs on a phone or a narrow window); an older Home box keeps Rooms, Devices, Energy and the rest. Home says
+  what needs the person (a goal Home can't reach and why, a device offline, something else in control, an old reading)
+  and Up next (when a pause ends, Home's next planned steps). Routines shows the household's goals (comfort, charging,
+  a power limit) before the advanced rules; changing a goal only previews it, with a note that this Home can't save it
+  yet. Energy says why comfort, charging and cost came out as they did, from what Home reported; a missing price, charge
+  or reading says unknown. Activity lists what Home decided with its original reason and what replied later (confirmed,
+  still waiting, not confirmed); a private reason says so instead of guessing. Settings starts with the person's own
+  presence sharing (Stop sharing clears it at once); setup, what replacing a device would touch and diagnostics show
+  only for someone Home lets set up or diagnose the home.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
@@ -109,7 +119,9 @@ the combined installer with `--keep-guests`.
 - Wall screen (from Home 2.8, on the web): Home → Wall screen opens `/homebox/<key>/wall`, full screen and dark for a
   tablet on the wall: the time, the home mode, the person's favourites, the scenes and All lights off, with big
   buttons, keeping the screen awake where the browser allows. Set one up by joining the Home box on the tablet with an
-  invite (a member is enough), signing in once, opening Wall screen and adding it to the home screen.
+  invite (a member is enough), signing in once, opening Wall screen and adding it to the home screen. From Home 2.13 it
+  shows only the lights and blinds Home shares with screens instead: Light 1, Blind 1 and the like, when Home was read,
+  and nothing of who is home or why; once that shared view runs out it says to open Home to refresh.
 - Its own Link (the owner's, in the Home box's Settings under Control): on, the Home box connects to Whombat's relay
   itself and gets its own address, so phones and browsers reach it from anywhere. It counts as one of the boxes on the
   owner's Whombat Link subscription (€4 a month covers up to 3 boxes, €1.50 a month for each one more). A Home box gets
@@ -130,7 +142,10 @@ the combined installer with `--keep-guests`.
   favourites on the Home box they opened last (four, or eight on a big widget) with their states, and All lights off.
   A tap opens the app and does it at once (a light switches to the other side of what the tile shows, a scene is set);
   a number or a colour only opens Home. It shows what the app saw last, so it is up to date after Home was open. It
-  needs Home 2.8; an older Home box gets no widget. Empty → open the Home box in the app once.
+  needs Home 2.8; an older Home box gets no widget. Empty → open the Home box in the app once. From Home 2.13 it shows
+  the lights Home shares with screens instead, with plain labels and when Home was read; a tap only opens the app, and
+  after the shared view runs out it says “Open Home to refresh.” On iPhone the widget is off for now; the app works the
+  same without it.
 - The owner can pause all control at once: the Control switch, first in the Home box's Settings. While it is off,
   every Home page starts with “Control is paused”, says who paused it, and every control is greyed.
   Restoring a Home backup pauses control even when the backup was made with control on. Check that the

@@ -7,13 +7,14 @@
 import { newControlRequest } from '@whombat/client/home-box';
 import { homeBoxEntries } from '@whombat/client/home-box/v2';
 import { useEffect, useRef } from 'react';
-import { Linking } from 'react-native';
+import { AppState, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
 import { showToast } from '../data/toast';
 import { holdHomeBox } from '../homeBoxApp/held';
 import { nativeHomeDevice } from '../homeBoxApp/native';
 import { connectHomeBox } from '../homeBoxApp/scope';
 import { useI18n } from '../i18n';
+import { homeWidgetRunOut } from './homeWidget';
 import { type HomeWidgetConnection, homeWidgetLeftBehind, runHomeWidgetTap } from './homeWidgetSync';
 
 /** The link that started the app is read once per run of the app, so a page opening again never taps twice. */
@@ -32,7 +33,8 @@ export function HomeWidgetTaps() {
   const locale = useRef(rawLocale);
   locale.current = rawLocale;
 
-  // A Home box this phone no longer has takes its widget with it, however it was removed.
+  // A Home box this phone no longer has takes its widget with it, however it was removed. A shared view that ran out
+  // while the app was stopped loses its tiles as the app starts or comes back (the widget itself hides them too).
   useEffect(() => {
     const own = nativeHomeDevice().own;
     let read = false;
@@ -40,16 +42,24 @@ export function HomeWidgetTaps() {
     const check = () => {
       if (!read || !live) return;
       const gone = homeWidgetLeftBehind(WhombatLive.savedHomeWidget(), own.list());
-      if (gone) void WhombatLive.clearHomeWidget(gone).catch(() => {});
+      if (gone) {
+        void WhombatLive.clearHomeWidget(gone).catch(() => {});
+        return;
+      }
+      void WhombatLive.updateHomeWidget((saved) => homeWidgetRunOut(saved, Date.now())).catch(() => {});
     };
     void ownRead(own).then(() => {
       read = true;
       check();
     });
     const off = own.subscribe(check);
+    const front = AppState.addEventListener('change', (next) => {
+      if (next === 'active') check();
+    });
     return () => {
       live = false;
       off();
+      front.remove();
     };
   }, []);
 

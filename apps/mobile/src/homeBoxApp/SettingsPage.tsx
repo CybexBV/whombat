@@ -1,5 +1,7 @@
 /**
- * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, for its owner the
+ * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, from Home API 2.13 the
+ * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets
+ * (`HouseholdSettings.tsx`), for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
  * that move stands (`migrateParts.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
@@ -28,6 +30,7 @@ import type { RemoteHelpHere } from '../managed/useRemoteHelpHere';
 import { useAppNavigation } from '../navigation/hooks';
 import { PlaceSettingsCard } from '../screens/homeBox/HomeManageModals';
 import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
+import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
 import { ControlPart } from '../settings/HomeControlPart';
 import { SettingsPage } from '../settings/SettingsPages';
 import { Text } from '../theme/Text';
@@ -64,6 +67,13 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
   return (
     <SettingsPage title={w.title} back={back ?? here.name}>
       <HomeConnectionLine here={here} />
+      {/* From 2.13 the person's own privacy comes first, then the setup Home lets them do, then this phone's widgets. */}
+      <HouseholdSettingsPart
+        here={here}
+        onDevices={() =>
+          navigation.navigate({ name: 'HomeBox', params: { box: here.box, tab: 'devices' }, merge: true })
+        }
+      />
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart
