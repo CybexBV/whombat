@@ -3,6 +3,7 @@ import { CALL_EXAMPLES, TARGET_FIXTURES as fixtures, TARGET_CALL_EXAMPLES } from
 import {
   answerForMinor,
   askerRefusal,
+  CHANGED_WHAT,
   HOME_API,
   HOME_CALLS,
   HOME_MESSAGE_MAX_BYTES,
@@ -10,6 +11,7 @@ import {
   type HomeCallName,
   HomeLiveMessage,
   homeJsonBytes,
+  LightResult,
   LightResults,
   LightsOffOutput,
   LogicalTarget,
@@ -65,6 +67,50 @@ describe('Home 2.13 and older readers', () => {
     expect(answerForMinor('lights.off', output, 13)).toEqual(fixtures.lightsOff);
     expect(liveForMinor(live, 13)).toEqual(fixtures.live);
     expect(LightsOffOutput.parse(fixtures.legacy)).toEqual(fixtures.legacy);
+  });
+
+  it('keeps every distinct 2.12 topic within the old limit even when a sender repeats topics', () => {
+    const old = CHANGED_WHAT.slice(0, 20);
+    const message = HomeLiveMessage.parse({ kind: 'changed', what: ['rooms', 'rooms', ...old, 'targets'] });
+    expect(liveForMinor(message, 12)).toEqual({ kind: 'changed', what: old });
+    expect(liveForMinor(message, 13)).toEqual(message);
+  });
+
+  it('checks a bulb’s own channels before its first decision in both the view and request', () => {
+    const first = LogicalTarget.parse({ ...lamp, decision: null });
+    const request = TargetRequest.parse({
+      ...CALL_EXAMPLES['targets.review'].input,
+      revision: first.revision,
+    });
+    const controls = (row: unknown) => targetView(13, { ...page, targets: [row] }, now).controls;
+    expect(controls(first)).toHaveLength(1);
+    expect(targetRequestFits(first, request, now)).toBe(true);
+    const crossed = {
+      ...first,
+      capabilities: first.capabilities.map((c) => ({ ...c, value: 'living-bridge.right-on' })),
+    };
+    expect.soft(controls(crossed)).toEqual([]);
+    expect.soft(targetRequestFits(crossed, request, now)).toBe(false);
+    expect(controls({ ...crossed, channels: { power: 'living-bridge.right-on' } })).toEqual([]);
+    const level = {
+      action: 'brightness',
+      value: 'living-bridge.left-level',
+      range: { kind: 'number', min: 0, max: 100, step: 1, unit: '%' },
+      permission: 'allowed',
+    };
+    const paired = {
+      ...first,
+      channels: { ...first.channels, brightness: level.value },
+      capabilities: [...first.capabilities, level],
+    };
+    expect(controls(paired)).toHaveLength(2);
+    expect(controls({ ...paired, capabilities: [{ ...level, value: 'living-bridge.right-level' }] })).toEqual(
+      [],
+    );
+    expect(
+      controls({ ...paired, channels: { ...paired.channels, brightness: first.channels.power } }),
+    ).toEqual([]);
+    expect(controls({ ...paired, channels: { ...paired.channels, unlock: level.value } })).toEqual([]);
   });
 
   it('only offers a control with a known action, matching channel and range, and current permission', () => {
@@ -195,7 +241,26 @@ describe('Review and feedback', () => {
     expect(result({ ...confirmed, basis: 'inferred' })).toBe(false);
   });
 
+  it.each(['refused', 'not_confirmed'])('can report a %s command for an individual bulb', (status) => {
+    const row = { ...fixtures.results.results[0], status };
+    expect(LightResult.safeParse(row).success).toBe(true);
+    expect(LightResult.safeParse({ ...row, command: null }).success).toBe(false);
+  });
+
+  it.each(['already_off', 'unsupported', 'held'])(
+    'never attaches a command to a skipped bulb (%s)',
+    (status) => {
+      const row = { ...fixtures.results.results[0], status };
+      expect(LightResult.safeParse({ ...row, command: null }).success).toBe(true);
+      expect(LightResult.safeParse(row).success).toBe(false);
+    },
+  );
+
   it('tracks two bulbs on one bridge through late feedback with no new press', () => {
+    expect(LightResults.parse(fixtures.unsuccessful).results.map((r) => r.status)).toEqual([
+      'refused',
+      'not_confirmed',
+    ]);
     const first = LightResults.parse(fixtures.results);
     const late = LightResults.parse(fixtures.late);
     expect(first.results.map((r) => r.status)).toEqual(['confirmed', 'pending']);
@@ -215,6 +280,52 @@ describe('Review and feedback', () => {
 });
 
 describe('Bounded evidence and planning', () => {
+  it('keeps private conditions, presence and motion out of saved explanations', () => {
+    const [row] = CALL_EXAMPLES['rules.decisions'].output.decisions;
+    const privateRow = fixtures.privateDecision;
+    const valid = (decision: unknown) =>
+      RuleDecisions.safeParse({ decisions: [decision], next: null }).success;
+    expect(valid(privateRow)).toBe(true);
+    expect(
+      valid({
+        ...privateRow,
+        replies: [{ device: 'hall', value: 'hall.motion', status: 'sent', confirmed: null }],
+      }),
+    ).toBe(false);
+    expect(valid({ ...privateRow, evidence: { trigger: 'private', readings: row.evidence.readings } })).toBe(
+      false,
+    );
+    const motion = 'hall.motion';
+    const present = { kind: 'presence', present: true };
+    const check = { kind: 'private', value: motion, condition: null, threshold: true, actual: true };
+    for (const patch of [
+      { failed: [check] },
+      {
+        failed: [
+          { kind: 'any', value: null, condition: null, alternatives: [{ kind: 'private', value: motion }] },
+        ],
+      },
+      { trigger: 'private', triggerValue: motion },
+      { trigger: 'presence_change', when: null },
+      { readings: [{ value: motion, reading: present }] },
+      { when: { on: 'value', value: motion, test: { is: 'present', present: true } } },
+      {
+        failed: [
+          {
+            kind: 'value',
+            value: motion,
+            condition: { if: 'value', value: motion, test: { is: 'present', present: true } },
+          },
+        ],
+      },
+    ]) {
+      const decision = { ...row, evidence: { ...row.evidence, ...patch } };
+      expect
+        .soft(RuleDecisions.safeParse({ decisions: [decision], next: null }).success, JSON.stringify(patch))
+        .toBe(false);
+    }
+  });
+
   it('retains the original comparisons and leaves missing evidence unknown', () => {
     const [row] = CALL_EXAMPLES['rules.decisions'].output.decisions;
     const parse = (evidence: unknown) =>

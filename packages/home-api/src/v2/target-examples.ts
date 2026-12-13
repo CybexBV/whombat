@@ -29,6 +29,7 @@ const lamp = {
   name: 'Reading lamp',
   kind: 'light',
   device,
+  channels: { power: value },
   state: { basis: 'measured', reading: { kind: 'on', on: true }, source: value, freshness },
   capabilities: [{ action: 'power', value, range: { kind: 'on' }, permission: 'allowed' }],
   handover: { state: 'active', writer: 'home' },
@@ -256,11 +257,20 @@ export const TARGET_FIXTURES = {
   unknown: {
     ...lamp,
     kind: 'unknown',
+    channels: {},
     capabilities: [],
     state: { basis: 'unknown', why: 'unsupported' },
     decision: null,
     hold: null,
     unavailable: 'unsupported',
+  },
+  privateDecision: { ...run, evidence: { trigger: 'private' }, replies: null, repliesTruncated: false },
+  unsuccessful: {
+    ...results,
+    results: [
+      { ...results.results[0], status: 'refused' },
+      { ...pending, status: 'not_confirmed' },
+    ],
   },
   missing: { ...run, evidence: null, replies: null, repliesTruncated: false },
   interrupted: {

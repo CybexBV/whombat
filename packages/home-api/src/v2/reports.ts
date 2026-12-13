@@ -35,7 +35,6 @@ const Check = z.strictObject({
     'any',
     'all',
     'not',
-    'private',
   ]),
   value: ValueId.nullable(),
   operator: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between']).optional(),
@@ -46,25 +45,45 @@ const Check = z.strictObject({
   max: z.number().optional(),
   forSeconds: z.int().nonnegative().optional(),
 });
+function publicCondition(c: RuleIf): boolean {
+  if (c.if === 'any') return c.of.every(publicCondition);
+  return c.if !== 'presence' && (c.if !== 'value' || c.test.is !== 'present');
+}
+const PublicReading = Reading.refine((r) => r.kind !== 'presence');
 const FailedCheck = Check.extend({
   index: z.int().nonnegative().optional(),
   flag: Flag.optional(),
   actual: z.boolean().optional(),
   defaulted: z.boolean().optional(),
   alternatives: z.array(Check).max(8).optional(),
-  condition: RuleIf.refine(
-    (c) => c.if !== 'presence' && (c.if !== 'any' || c.of.every((x) => x.if !== 'presence')),
-  ).nullable(),
+  condition: RuleIf.refine(publicCondition).nullable(),
 });
 const channelMatches = (r: { device: string; value: string | null }) =>
   r.value === null || deviceOfValue(r.value) === r.device;
 
-/** A missing snapshot stays null. Values, offsets and failed alternatives belong to this version, even after edits. */
-export const DecisionEvidence = z
+/** Values, offsets and failed alternatives belong to this version, even after edits. */
+const PublicDecisionEvidence = z
   .strictObject({
     version: z.string().regex(/^[a-f0-9]{32}$/),
     part: z.enum(['do', 'until']),
-    trigger: StateWord,
+    trigger: z.enum([
+      'device_change',
+      'time',
+      'sun_event',
+      'sun_position',
+      'interval',
+      'flag_change',
+      'start',
+      'mode_change',
+      'energy_manager',
+      'dew_point_guard',
+      'floor_over_temp',
+      'rooms_ask_heat',
+      'rooms_ask_cool',
+      'dew_point_released',
+      'rooms_at_target',
+      'unknown',
+    ]),
     triggerValue: ValueId.optional(),
     atTime: ClockTime.optional(),
     everySeconds: z.int().positive().optional(),
@@ -72,7 +91,9 @@ export const DecisionEvidence = z
       .array(z.strictObject({ flag: Flag, from: z.boolean().nullable(), to: z.boolean() }))
       .max(16)
       .optional(),
-    when: RuleWhen.refine((w) => w.on !== 'presence').nullable(),
+    when: RuleWhen.refine(
+      (w) => w.on !== 'presence' && (w.on !== 'value' || w.test.is !== 'present'),
+    ).nullable(),
     energy: z
       .strictObject({
         gridWatts: Watts.nullable(),
@@ -82,12 +103,19 @@ export const DecisionEvidence = z
         phaseAmps: Phases,
       })
       .optional(),
-    readings: z.array(z.strictObject({ value: ValueId, reading: RunReading.nullable() })).max(16),
+    readings: z
+      .array(
+        z.strictObject({
+          value: ValueId,
+          reading: RunReading.refine((r) => r.kind !== 'presence').nullable(),
+        }),
+      )
+      .max(16),
     failed: z.array(FailedCheck).max(8),
     intended: z
       .array(
         z
-          .strictObject({ device: DeviceId, value: ValueId.nullable(), wanted: Reading })
+          .strictObject({ device: DeviceId, value: ValueId.nullable(), wanted: PublicReading })
           .refine(channelMatches),
       )
       .max(32),
@@ -112,6 +140,12 @@ export const DecisionEvidence = z
     truncated: z.boolean(),
   })
   .refine((e) => homeJsonBytes(e) <= 16384);
+// A private condition can also appear in a trigger, a sibling comparison or a stored sample.
+// Replace the entire snapshot so no field can identify that condition.
+export const DecisionEvidence = z.discriminatedUnion('trigger', [
+  PublicDecisionEvidence,
+  z.strictObject({ trigger: z.literal('private') }),
+]);
 export type DecisionEvidence = z.infer<typeof DecisionEvidence>;
 
 const DecisionReply = z
@@ -119,7 +153,7 @@ const DecisionReply = z
     device: DeviceId,
     value: ValueId.nullable(),
     status: z.enum(['sent', 'confirmed', 'not_confirmed', 'failed', 'refused', 'skipped']),
-    confirmed: Reading.nullable(),
+    confirmed: PublicReading.nullable(),
   })
   .refine(channelMatches)
   .refine((r) => (r.status === 'confirmed') === (r.confirmed !== null));
@@ -128,14 +162,16 @@ export const RuleDecisions = z
   .strictObject({
     decisions: z
       .array(
-        z.strictObject({
-          rule: RuleId,
-          run: RuleRunId,
-          at: Timestamp,
-          evidence: DecisionEvidence.nullable(),
-          replies: z.array(DecisionReply).max(32).nullable(),
-          repliesTruncated: z.boolean(),
-        }),
+        z
+          .strictObject({
+            rule: RuleId,
+            run: RuleRunId,
+            at: Timestamp,
+            evidence: DecisionEvidence.nullable(),
+            replies: z.array(DecisionReply).max(32).nullable(),
+            repliesTruncated: z.boolean(),
+          })
+          .refine((d) => d.evidence?.trigger !== 'private' || (d.replies === null && !d.repliesTruncated)),
       )
       .max(50),
     next: Cursor.nullable(),

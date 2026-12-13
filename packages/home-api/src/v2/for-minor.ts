@@ -28,7 +28,7 @@ import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CONNECTORS_MINOR } from './connectors.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
-import type { HomeLiveMessage } from './live.js';
+import { CHANGED_WHAT_2_12, type HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
 import {
@@ -42,7 +42,7 @@ import {
 } from './rules.js';
 import { HOME_TARGETS_MINOR } from './targets.js';
 
-const CHANGED_213 = new Set(['targets', 'plans', 'light_results', 'decisions', 'diagnostics']);
+const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
 const HOME_2_8_MINOR = 8;
 const MAKERS_2_7 = new Set<string>(MAKERS_BEFORE_2_8);
 const UNITS_2_7 = new Set<string>(UNITS_BEFORE_2_8);
@@ -763,7 +763,8 @@ export function answerForMinor<N extends HomeCallName>(
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
   if (minor < HOME_TARGETS_MINOR && message.kind === 'changed') {
-    const what = message.what.filter((w) => !CHANGED_213.has(w));
+    // The old reader allows at most 20 entries. Keep each known topic once, in first-seen order.
+    const what = [...new Set(message.what.filter((w) => CHANGED_212.has(w)))];
     if (!what.length) return null;
     message = { ...message, what };
   }

@@ -203,6 +203,8 @@ export const LogicalTarget = z
     name: Name,
     kind: TargetKind,
     device: DeviceId,
+    // Home supplies the physical binding independently of permissions and past choices.
+    channels: z.partialRecord(Action, ValueId),
     state: TargetState,
     capabilities: z.array(TargetCapability).max(8),
     unavailable: TargetProblem.nullable(),
@@ -215,26 +217,25 @@ export const LogicalTarget = z
   })
   .refine((t) => {
     const allowed = actions[t.kind];
-    const bound = (v: string) => deviceOfValue(v) === t.device;
+    const channels = Object.values(t.channels);
+    if (new Set(channels).size !== channels.length || channels.some((v) => deviceOfValue(v) !== t.device))
+      return false;
+    if (Action.options.some((action) => t.channels[action] !== undefined && !allowed.includes(action)))
+      return false;
+    // A bulb with both channels reports power from its switch. Only a dimmer-only bulb uses its level.
+    if (
+      t.kind === 'light' &&
+      channels.length &&
+      t.state.basis !== 'unknown' &&
+      t.state.source !== (t.channels.power ?? t.channels.brightness)
+    )
+      return false;
     const d = t.decision;
-    if (
-      d &&
-      (!allowed.includes(d.requested.action) ||
-        (d.result.kind === 'chosen' &&
-          (!bound(d.result.channel) || !allowed.includes(d.result.chosen.action))))
-    )
-      return false;
-    if (d?.result.kind === 'chosen') {
-      const { channel, chosen } = d.result;
-      if (t.capabilities.some((c) => c.action === chosen.action && c.value !== channel)) return false;
-    }
+    if (d && !allowed.includes(d.requested.action)) return false;
+    if (d?.result.kind === 'chosen' && t.channels[d.result.chosen.action] !== d.result.channel) return false;
     if (t.hold?.end.kind === 'timer' && (t.kind === 'climate' || t.kind === 'charging')) return false;
-    if (t.capabilities.some((c) => !bound(c.value) || !allowed.includes(c.action))) return false;
-    if (
-      new Set(t.capabilities.map((c) => c.action)).size !== t.capabilities.length ||
-      new Set(t.capabilities.map((c) => c.value)).size !== t.capabilities.length
-    )
-      return false;
+    if (t.capabilities.some((c) => t.channels[c.action] !== c.value)) return false;
+    if (new Set(t.capabilities.map((c) => c.action)).size !== t.capabilities.length) return false;
     if (
       t.unavailable ||
       t.state.basis === 'unknown' ||
@@ -271,7 +272,7 @@ export const TargetsPage = z
   .refine((p) => Date.parse(p.expires) > Date.parse(p.at))
   .refine((p) => {
     const ids = p.targets.map((t) => t.target);
-    const channels = p.targets.flatMap((t) => t.capabilities.map((c) => c.value));
+    const channels = p.targets.flatMap((t) => Object.values(t.channels));
     return new Set(ids).size === ids.length && new Set(channels).size === channels.length;
   })
   .refine(fitsHomePage);

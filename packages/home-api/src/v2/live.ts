@@ -43,7 +43,7 @@ function fromV1<K extends 'values' | 'compare' | 'box' | 'control'>(kind: K) {
  * `remote_help` from 2.7, `health`, `voice`, `mode`, `presence`, `favourites` and `notify` from 2.8, `connectors` and
  * `builder` from 2.9.
  */
-export const CHANGED_WHAT = [
+export const CHANGED_WHAT_2_12 = [
   'rooms',
   'devices',
   'settings',
@@ -64,6 +64,9 @@ export const CHANGED_WHAT = [
   'notify',
   'connectors',
   'builder',
+] as const;
+export const CHANGED_WHAT = [
+  ...CHANGED_WHAT_2_12,
   // 2.13. Invalidate the affected views. Never broadcast a person's result or evidence.
   'targets',
   'plans',

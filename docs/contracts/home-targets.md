@@ -15,6 +15,8 @@ an older call.
 
 - `targets` gives a person a page of logical targets. A bulb's switch and dimmer share a target
   and revision. Other bulbs on that bridge have their own. Keep the identity through rediscovery.
+  Home maps each action to its exact value in `channels` before offering any controls, including
+  before the first choice. Bind the reported power to that switch, or to brightness on a dimmer-only bulb.
   Rebinding invalidates old reviews. Check the physical channel and kind again before dispatch.
 - Show a measurement, an estimate or unknown as supplied. Keep the requested value, chosen action
   and subsequent feedback separate. Only a fresh matching reading can confirm a state. It cannot
@@ -53,11 +55,15 @@ an older call.
 - Send `lights.off` with a request ID. Its `switched` count includes pending writes and counts
   devices. Use the optional report to read `lights.results` by batch for the original caller only.
   Follow every page. Correlate batch, target, device, value and command. A new press after expiry
-  gets a new batch. A skipped bulb has no fabricated command. Missing results stay unknown.
+  gets a new batch. Keep refused and unconfirmed commands distinct from pending and confirmed ones.
+  All four carry a command ID. Already off, unsupported and held bulbs have no command ID.
+  Unreachable can happen before or after a command. Missing results stay unknown.
   Screens receive only their shared view. Never repeat a press to poll it.
 - `rules.decisions` separates fixed decision-time evidence from later replies. Keep the original
-  readings, comparisons, thresholds, offsets and failed alternatives. Redact personal conditions
-  as a whole. Missing evidence is null. A clipped snapshot says so. Never reconstruct it from
+  readings, comparisons, thresholds, offsets and failed alternatives for public decisions.
+  If any part of the decision is private, send only `{trigger: 'private'}` as evidence, with null
+  replies and no truncation flag set. This includes motion and personal presence in alternatives.
+  Missing evidence is null. A clipped snapshot says so. Never reconstruct it from
   today's rule. `devices.impact` and `energy.diagnostics` require admin or owner. Return only the
   caller's favourites. Keep selected meter, billing, household load, controller inputs, fallback
   sources and each phase's freshness distinct.
@@ -67,6 +73,7 @@ an older call.
 - In the existing `changed` event use `targets`, `plans`, `light_results`, `decisions` and
   `diagnostics` only for authorised readers, including after late feedback. Invalidate affected
   caches on permission or consent changes and reconnect. Read the permitted view again.
+  For 2.12 and earlier send each supported topic once, keeping the message within 20 entries.
   Keep each answer below 60,000 UTF-8 bytes. Stop before a row overflows and return `next` as
   the next request's `after`. Bind cursors to caller and scope. If a single answer cannot fit,
   return `too_big`.

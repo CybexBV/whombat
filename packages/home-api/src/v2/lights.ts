@@ -46,16 +46,16 @@ export type LightsOffFailure = z.infer<typeof LightsOffFailure>;
 /** The batch is unique even when the press id is reused after its retry window. */
 export const LightBatch = z.strictObject({ batch: RequestId, request: RequestId, expires: Timestamp });
 export const LightResultsInput = z.strictObject({ batch: RequestId, after: Cursor.optional() });
+const Bulb = z.strictObject({ target: TargetId, device: DeviceId, value: ValueId });
+/** Only a command that entered the controller has an ID. A lost connection can precede or follow dispatch. */
 export const LightResult = z
-  .strictObject({
-    target: TargetId,
-    device: DeviceId,
-    value: ValueId.nullable(),
-    command: RequestId.nullable(),
-    status: z.enum(['confirmed', 'pending', 'already_off', 'unsupported', 'held', 'unreachable']),
-  })
-  .refine((r) => (r.value === null ? r.status === 'unsupported' : deviceOfValue(r.value) === r.device))
-  .refine((r) => (r.status === 'pending' || r.status === 'confirmed' ? r.command !== null : true));
+  .discriminatedUnion('status', [
+    Bulb.extend({ status: z.enum(['confirmed', 'pending', 'not_confirmed', 'refused']), command: RequestId }),
+    Bulb.extend({ status: z.literal('unreachable'), command: RequestId.nullable() }),
+    Bulb.extend({ status: z.enum(['already_off', 'held']), command: z.null() }),
+    Bulb.extend({ status: z.literal('unsupported'), value: ValueId.nullable(), command: z.null() }),
+  ])
+  .refine((r) => r.value === null || deviceOfValue(r.value) === r.device);
 export type LightResult = z.infer<typeof LightResult>;
 export const LightResults = LightBatch.extend({
   at: Timestamp,
