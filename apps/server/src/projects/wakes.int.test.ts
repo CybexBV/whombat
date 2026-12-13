@@ -40,7 +40,7 @@ import { bundleOf } from './questions';
 import { DAY_CAPS, MAX_RESTARTS, newMilestone, RESERVED_EVENT_WAKES } from './record';
 import { openProjectById, projectLaunchesForRoot, threadProjectForRoot } from './root-reads';
 import { projectsPass } from './sweep';
-import { PROGRESS_WAKE_MS, STALL_MS } from './wake';
+import { PROGRESS_WAKE_MS, STALL_MS, wakeFor } from './wake';
 
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
 
@@ -268,6 +268,61 @@ describe('wakes', () => {
     expect(ctx.project).toMatchObject({ projectId });
     expect(ctx.project?.event).toContain('landed');
     expect(ctx.project?.summary.length).toBeGreaterThan(0);
+  });
+
+  it('asks once whether a roadmap from before could run steps side by side, and sets their order for Go ahead', async () => {
+    const plan = await t.commit(IDS.dusty, createPlan, {
+      conversationId: IDS.dmDusty,
+      title: 'Roadmap',
+      steps: [{ title: 'Rooms' }, { title: 'Controls' }, { title: 'Screens' }],
+    });
+    if (plan.status !== 'ok') throw new Error('no plan');
+    const [planRow] = await db().select().from(plans).where(eq(plans.id, plan.result.planId));
+    const [one, two, three] = (planRow?.steps ?? []).map((s) => s.id) as [string, string, string];
+    const step = (stepId: string, more: Partial<ProjectMilestone>) =>
+      newMilestone({ stepId, stages: ['backend'], doneCheck: 'It works', ...more });
+    const { projectId } = await aProject(
+      {},
+      {
+        planId: plan.result.planId,
+        milestones: [
+          step(one, { state: 'running' }),
+          step(two, { dependsOn: one, uses: 'the rooms of step 1' }),
+          step(three, { dependsOn: two, repo: 'CybexBV/web', uses: 'the rooms of step 1' }),
+        ],
+      },
+    );
+    const before = (await projectWakes()).length;
+    await wakeFor(t.services, await row(projectId));
+    await wakeFor(t.services, await row(projectId));
+    const wakes = await projectWakes();
+    expect(wakes.length).toBe(before + 1);
+    const woken = wakes.at(-1);
+    if (!woken) throw new Error('no wake');
+    expect((await row(projectId)).milestones[0]?.handoffs['woke:order']).toBe(woken.id);
+    const ctx = await buildDispatchContext(t.services, woken);
+    expect(ctx.project?.event).toContain('project_order');
+    expect(ctx.project?.event).toContain('Step 3 (CybexBV/web)');
+
+    const x = await turn();
+    try {
+      // Step 2 works in the repository of the step at work and names no folders: refused.
+      expect(await x.call('project_order', { projectId, steps: [{ step: 2, after: [] }] })).toMatchObject({
+        status: 'refused',
+      });
+      expect(await x.call('project_order', { projectId, steps: [{ step: 3, after: [1] }] })).toMatchObject({
+        status: 'drafted',
+      });
+    } finally {
+      await x.close();
+    }
+    const r = await row(projectId);
+    expect(r.milestones.map((m) => m.needs)).toEqual([[], [one], [one]]);
+    // The new order waits for the person's Go ahead; the step at work goes on meanwhile.
+    expect(r.state).toBe('running');
+    expect(r.ask).toMatchObject({ kind: 'roadmap', stepId: two });
+    expect(r.approval?.fingerprint).not.toBe(r.fingerprint);
+    expect(r.milestones[0]?.state).toBe('running');
   });
 
   it('wakes nobody for a paused project', async () => {

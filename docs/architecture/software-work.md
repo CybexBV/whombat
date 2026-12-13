@@ -216,7 +216,10 @@ refuses a second under the project's lock), and waiting for its turn is no stall
 the gate for its own on tomorrow (`councilCappedDay`), and a council's landing condition carries its step so only that
 step's builder is held to it. `project_landed` without a step number refuses when more than one step could be meant. `projects/order.ts` turns
 the roadmap's order into the record (`milestoneOrder`: a step that started keeps what it needs) and refuses an order
-that lets two steps build over each other (`checkOrder`). A pause applies to the whole project.
+that lets two steps build over each other (`checkOrder`). A running roadmap that names no order, with two or more
+steps still to start, wakes its agent once (`woke:order`, `unordered`) with what each step still to come uses; the
+agent sets an order with `project_order` (`projects/reorder.ts`: only `after` and `paths` change, `reordered`), which
+waits for the person's Go ahead while the step at work goes on. A pause applies to the whole project.
 On resume each step checks its repository again, and an unexpected landing is acknowledged only on the step that paused it.
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
 brief (`answerQuestions`), and one waiting on its own long command counts as work going on while its thread showed something new within half an hour (`noteWaiting`, `OWN_WAIT_MS`). The lead works through the milestone's stages in order

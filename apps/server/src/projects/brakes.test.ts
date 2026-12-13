@@ -5,7 +5,7 @@ import { projectSummary } from './context';
 import { besideLines, leadBrief } from './drive';
 import { sensitiveFor } from './gate';
 import { sameBuilder } from './models';
-import { checkOrder, milestoneOrder } from './order';
+import { checkOrder, milestoneOrder, reordered } from './order';
 import {
   afterLanding,
   checkNumber,
@@ -363,6 +363,50 @@ describe('milestones', () => {
     // A landed step works beside nothing any more.
     expect(order(step('1', [], [], 'done'), step('2', []))).not.toThrow();
     expect(() => checkOrder({ repo, milestones: [] }, [{}, { after: [2] }])).toThrow('after');
+  });
+
+  it('set the order of a roadmap from before and look once whether its steps could run side by side', () => {
+    const repo = 'o/home';
+    const old = [
+      { ...m('1', 'done'), uses: null },
+      { ...m('2', 'running'), uses: 'the rooms of step 1' },
+      { ...m('3', 'queued'), uses: 'the controls of step 2' },
+      { ...m('4', 'queued'), repo: 'o/web', uses: 'the screens of step 2' },
+    ];
+    // Asked once, while two steps are still to start and no order is named.
+    const keys = (milestones: typeof old) =>
+      wakeEvents({ state: 'running', ask: null, repo, milestones }, new Date('2026-12-13T12:00:00Z')).map(
+        (e) => `${e.stepId}:${e.key}`,
+      );
+    expect(keys(old)).toContain('1:woke:order');
+    expect(
+      keys([{ ...old[0], handoffs: { 'woke:order': 'dsp_1' } }, ...old.slice(1)] as typeof old),
+    ).not.toContain('1:woke:order');
+    expect(keys(old.slice(0, 3))).not.toContain('1:woke:order');
+    const line = wakeLine({ repo, milestones: old }, '1', 'woke:order');
+    for (const fact of ['project_order', 'Step 3 uses', 'Step 4 (o/web)', 'Step 2, at work'])
+      expect(line).toContain(fact);
+    expect(line).not.toContain('Step 1');
+    // Step 4 needs only step 1, so it starts beside step 2 in its own repository; step 3 is left out and keeps waiting
+    // for every earlier step; the step at work needs nothing more but gets its folders.
+    const started = (x: (typeof old)[number]) => x.state !== 'queued';
+    const { milestones, input } = reordered(
+      { milestones: old },
+      [
+        { step: 4, after: [1] },
+        { step: 2, after: [], paths: ['server/'] },
+      ],
+      started,
+    );
+    expect(milestones.map((x) => x.needs)).toEqual([[], [], ['1', '2'], ['1']]);
+    expect(milestones[1]?.paths).toEqual(['server/']);
+    expect(() => checkOrder({ repo, milestones }, input)).not.toThrow();
+    expect(readyMilestones({ repo, milestones }).map((x) => x.stepId)).toEqual(['4']);
+    expect(keys(milestones)).not.toContain('1:woke:order');
+    expect(() => reordered({ milestones: old }, [{ step: 5, after: [] }], started)).toThrow('after');
+    // An order that would put two steps over each other in one repository is refused.
+    const clash = reordered({ milestones: old }, [{ step: 3, after: [1] }], started);
+    expect(() => checkOrder({ repo, milestones: clash.milestones }, clash.input)).toThrow('parallel');
   });
 
   it('read `.` as the whole repository', () => {

@@ -12,6 +12,7 @@ import {
   type ProjectBriefOutput,
   type ProjectDecideOutput,
   type ProjectLandedOutput,
+  type ProjectOrderOutput,
   type ProjectPauseOutput,
   type ProjectReadOutput,
   type ProjectRoadmapOutput,
@@ -30,6 +31,7 @@ import { projectContext, projectOfChatThread } from './context';
 import { confirmStepLanded } from './landed';
 import { answerQuestion, askPerson, logDecision } from './questions';
 import { loadProject } from './record';
+import { reorderRoadmap } from './reorder';
 import { missingOf } from './roadmap';
 import { councilOriginOf, lookOriginsOf, mayDraftFromLook, mayStartProject } from './start-gate';
 
@@ -221,26 +223,58 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
         'busy',
         'A milestone that is at work or landed stays in the roadmap under its own title, stages, repository and done check: keep it and redraft around it (a stopped or failed milestone can be changed).',
       );
-    if (err instanceof ApiError && err.message === 'parallel') {
-      const [a, b] = String(err.extra.details ?? '').split(':');
-      return refuse(
-        'missing',
-        `Steps ${a ?? '?'} and ${b ?? '?'} could run at the same time but can’t work beside each other. Give both paths that don’t overlap in their repository, or put one in the other’s after.`,
-      );
-    }
-    if (err instanceof ApiError && err.message === 'pair')
-      return refuse(
-        'missing',
-        `Step ${String(err.extra.details ?? '?')} can’t run beside the step before it that way. Use after and paths instead of parallelWithPrevious.`,
-      );
-    if (err instanceof ApiError && err.message === 'after')
-      return refuse('missing', 'A step’s after names only steps before it, by number (1 is the first).');
+    const order = orderRefusal(err);
+    if (order) return order;
     if (err instanceof ApiError && err.message === 'unchecked')
       return refuse('missing', 'An optimisation stage needs its named check and target.');
     if (err instanceof ApiError && err.message === 'missing') {
       const missing = missingOf(project);
       return refuse('missing', `The roadmap waits for a complete brief. ${missingText(missing)}`);
     }
+    throw err;
+  }
+};
+
+/** Why an order of steps was refused, in words the agent can act on; null when it wasn't the order. */
+function orderRefusal(err: unknown) {
+  if (!(err instanceof ApiError)) return null;
+  if (err.message === 'parallel') {
+    const [a, b] = String(err.extra.details ?? '').split(':');
+    return refuse(
+      'missing',
+      `Steps ${a ?? '?'} and ${b ?? '?'} could run at the same time but can’t work beside each other. Give both paths that don’t overlap in their repository, or put one in the other’s after.`,
+    );
+  }
+  if (err.message === 'pair')
+    return refuse(
+      'missing',
+      `Step ${String(err.extra.details ?? '?')} can’t run beside the step before it that way. Use after and paths instead of parallelWithPrevious.`,
+    );
+  if (err.message === 'after')
+    return refuse(
+      'missing',
+      'A step’s after names only steps on the roadmap before it, by number (1 is the first).',
+    );
+  return null;
+}
+
+const projectOrder: ToolHandler<'project_order'> = async (ctx, input): Promise<ProjectOrderOutput> => {
+  if (!(await projectsTurn(ctx, input.projectId)))
+    return refuse('not_now', 'A project’s order is set in its own turns.');
+  try {
+    const res = await ctx.services.pipeline.commit(reorderRoadmap, input, opts(ctx));
+    if (res.status !== 'ok') return refuse('not_now', 'The order couldn’t be set.');
+    return {
+      status: 'drafted',
+      message: res.result.changed
+        ? 'The new order is on the plan card. Tell the person in a line or two which steps can run at the same time; they approve it with Go ahead there, and the step at work goes on meanwhile.'
+        : 'The roadmap already has that order: nothing changed.',
+    };
+  } catch (err) {
+    const order = orderRefusal(err);
+    if (order) return order;
+    if (err instanceof ApiError && err.message === 'no_roadmap')
+      return refuse('not_found', 'This project has no roadmap yet: draft it with project_roadmap.');
     throw err;
   }
 };
@@ -346,6 +380,7 @@ export const PROJECT_TOOL_HANDLERS = {
   project_start: projectStart,
   project_brief: projectBrief,
   project_roadmap: projectRoadmap,
+  project_order: projectOrder,
   project_read: projectRead,
   project_decide: projectDecide,
   project_ask: projectAsk,
