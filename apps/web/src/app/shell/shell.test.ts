@@ -60,6 +60,27 @@ describe('panes and modals from the URL', () => {
     expect(paneFor(channel, { settled: 1 })).toEqual({ kind: 'channelSettled', channel: 'cnv_ch-general' });
     expect(paneFor(parseShellLocation('/channels'), { thread: 'm1' })).toBeNull();
   });
+
+  it('opens a plan beside a room’s thread, and in place of a task chat’s', () => {
+    expect(paneFor(parseShellLocation('/chat'), { thread: 'm1', plan: 'pln_1', step: 'stp_2' })).toEqual({
+      kind: 'thread',
+      threadId: 'm1',
+      focus: true,
+      room: 'chat',
+      plan: { planId: 'pln_1', stepId: 'stp_2' },
+    });
+    expect(paneFor(parseShellLocation('/channels/cnv_ch-general'), { thread: 'm1', plan: 'pln_1' })).toEqual({
+      kind: 'thread',
+      threadId: 'm1',
+      focus: true,
+      channel: 'cnv_ch-general',
+      plan: { planId: 'pln_1' },
+    });
+    expect(paneFor(parseShellLocation('/pr/12'), { thread: 'm1', plan: 'pln_1' })).toEqual({
+      kind: 'plan',
+      planId: 'pln_1',
+    });
+  });
 });
 
 describe('keyboard', () => {

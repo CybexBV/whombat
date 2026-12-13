@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- Open plan in a Chat thread shows the plan beside the thread instead of closing it.
 - Threads in Chat get a short title that says what they're about, written by your assistant's quickest model.
   Right-click a thread (or long-press it on your phone) to rename it, ask for a new title, settle it and more.
 - Whombat automatically updates Claude Code when a new release passes its tests.
