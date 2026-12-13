@@ -9,6 +9,7 @@
 import {
   type HouseholdRow,
   homeHouseholdWords,
+  houseCurrent,
   householdDiagnosticsView,
   householdImpactView,
   householdSettingsView,
@@ -26,6 +27,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { Activity, CircleCheck, type LucideIcon, Monitor, Plug, RefreshCw, WifiOff } from '../../ui/icons';
+import { useHouseholdTick } from './householdHere';
 import {
   announce,
   HouseholdButton,
@@ -58,7 +60,9 @@ export function HouseholdSettingsPart({ here, onDevices }: { here: HomeBoxHere; 
   const shown = useShownSheet(sheet);
   const [device, setDevice] = useState<{ id: string; name: string } | null>(null);
   // Home answers impact and diagnostics only while this session is open and current; a sheet from before closes.
-  const active = open && house.data !== undefined;
+  const tick = useHouseholdTick(10_000);
+  void tick;
+  const active = open && houseCurrent(pilotHere.minor ?? 0, house.data ?? null, Date.now());
   useEffect(() => {
     if (!active) setSheet((s) => (s === 'widgets' ? s : null));
   }, [active]);

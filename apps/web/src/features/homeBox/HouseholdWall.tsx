@@ -32,13 +32,23 @@ import {
 /** The wall's one shared view: the home's lights and blinds. */
 const WALL_REF = 'homebox:lights';
 
-/** The time now, moved on every quarter minute. */
-function useNow(): Date {
+/** The time now, moved on every quarter minute and at the shared projection's exact expiry. */
+function useNow(expiresIso: string | null): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (!expiresIso) return;
+    const left = Date.parse(expiresIso) - Date.now();
+    if (!Number.isFinite(left) || left <= 0) {
+      setNow(new Date());
+      return;
+    }
+    const timer = setTimeout(() => setNow(new Date()), Math.min(left + 5, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [expiresIso]);
   return now;
 }
 
@@ -48,9 +58,9 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
   const w = useHouseholdWords(o);
   const here = useHouseholdHere();
   const navigate = useNavigate();
-  const now = useNow();
   useWakeLock(true);
   const shared = useSharedTargets(here, WALL_REF);
+  const now = useNow(shared.data?.page.expires ?? null);
   const choice = useSharedChoice(here, WALL_REF, tag);
   const drop = useSharedLeave();
   const { said, say } = useAnnouncer();
@@ -59,11 +69,17 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
   const [busy, setBusy] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const open = box.state.phase === 'open';
+  useEffect(() => {
+    if (box.state.phase === 'refused') {
+      drop();
+      setAsking(null);
+    }
+  }, [box.state.phase, drop]);
   const view = sharedScreenView({
     kind: 'wall',
     page: shared.data?.page ?? null,
     receivedAt: shared.data?.receivedAt ?? null,
-    localNow: Date.now(),
+    localNow: Math.max(now.getTime(), shared.data?.receivedAt ?? 0),
     o,
     pending: choice.pending,
   });
@@ -137,6 +153,11 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
           </Notice>
         ) : (
           <>
+            {!open && view.stamp ? (
+              <Notice icon={WifiOff} data="offline">
+                {w.state.offline.replace('{stamp}', view.stamp)}
+              </Notice>
+            ) : null}
             {notice ? (
               <Notice icon={CircleCheck} data="said">
                 {notice}

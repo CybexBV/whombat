@@ -82,6 +82,149 @@ export function homeWidgetWritable(
   return platform !== 'ios' || homeWidgetIosAvailable(access);
 }
 
+/** What an iPhone screen shows for the widget: in-app fallback until entitlements and signed-device check pass. */
+export interface HomeWidgetIosFallback {
+  available: boolean;
+  fallback: 'app' | 'widget';
+  title: string;
+  detail: string;
+  /** Design preview fixtures only; never written to a device store unless `available` is true. */
+  fixtures: HomeWidgetIosFixtures;
+}
+
+export interface HomeWidgetIosFixtures {
+  ready: HomeWidgetSnapshot;
+  pending: HomeWidgetSnapshot;
+  unconfirmed: HomeWidgetSnapshot;
+  expired: HomeWidgetSnapshot;
+}
+
+/** Deterministic iPhone widget preview fixtures (never written while entitlements/signed check are incomplete). */
+export function homeWidgetIosFixtures(
+  locale?: string | null,
+  now: number = Date.parse('2026-12-12T21:01:30Z'),
+): HomeWidgetIosFixtures {
+  const base = { box: 'box_ios_fixture', boxName: 'Home', key: 'i'.repeat(43), locale: locale ?? null, now };
+  const makePage = (
+    targets: HomeWidgetSharedRead['page']['targets'],
+    expiresOffsetMs: number,
+  ): HomeWidgetSharedRead => ({
+    receivedAt: now,
+    page: {
+      privacy: 'shared',
+      expires: new Date(now + expiresOffsetMs).toISOString(),
+      targets,
+      next: null,
+    },
+  });
+  return {
+    ready: homeWidgetSharedSnapshot({
+      ...base,
+      shared: makePage(
+        [
+          {
+            target: 'ht_g4nxa73wsyfkcazv',
+            revision: 7,
+            kind: 'light',
+            power: 'on',
+            percent: null,
+            basis: 'measured',
+            result: 'confirmed',
+            end: null,
+            controls: ['power'],
+          },
+          {
+            target: 'ht_blindblindaaaaaa',
+            revision: 1,
+            kind: 'blind',
+            power: 'unknown',
+            percent: 60,
+            basis: 'measured',
+            result: 'confirmed',
+            end: null,
+            controls: ['position'],
+          },
+        ],
+        600_000,
+      ),
+    }),
+    pending: homeWidgetSharedSnapshot({
+      ...base,
+      shared: makePage(
+        [
+          {
+            target: 'ht_g4nxa73wsyfkcazv',
+            revision: 7,
+            kind: 'light',
+            power: 'on',
+            percent: null,
+            basis: 'measured',
+            result: 'pending',
+            end: null,
+            controls: [],
+          },
+        ],
+        600_000,
+      ),
+    }),
+    unconfirmed: homeWidgetSharedSnapshot({
+      ...base,
+      shared: makePage(
+        [
+          {
+            target: 'ht_g4nxa73wsyfkcazv',
+            revision: 7,
+            kind: 'light',
+            power: 'on',
+            percent: null,
+            basis: 'measured',
+            result: 'not_confirmed',
+            end: null,
+            controls: ['power'],
+          },
+        ],
+        600_000,
+      ),
+    }),
+    expired: homeWidgetSharedSnapshot({
+      ...base,
+      shared: makePage(
+        [
+          {
+            target: 'ht_g4nxa73wsyfkcazv',
+            revision: 7,
+            kind: 'light',
+            power: 'on',
+            percent: null,
+            basis: 'measured',
+            result: 'confirmed',
+            end: null,
+            controls: ['power'],
+          },
+        ],
+        -1_000,
+      ),
+    }),
+  };
+}
+
+/** Entitlement-aware iPhone widget status: falls back to the app whenever provisioning or device verification is absent. */
+export function homeWidgetIosFallback(
+  access: HomeWidgetIosAccess | null | undefined = HOME_WIDGET_IOS_ACCESS,
+  locale?: string | null,
+  now?: number,
+): HomeWidgetIosFallback {
+  const w = homeHouseholdWords(locale);
+  const available = homeWidgetIosAvailable(access);
+  return {
+    available,
+    fallback: available ? 'widget' : 'app',
+    title: available ? w.widget.title : w.widget.iphoneTitle,
+    detail: available ? w.widget.intro : w.widget.iphoneOff,
+    fixtures: homeWidgetIosFixtures(locale, now),
+  };
+}
+
 /** A reading as the Home box sends it (only what the widget reads of it). */
 export type HomeWidgetReading =
   | { kind: 'number'; value: number; unit: string }
@@ -375,12 +518,19 @@ export function homeWidgetSharedSnapshot(input: HomeWidgetSharedInput): HomeWidg
     localNow: now,
     o: { locale: input.locale ?? null },
   });
+  const tileState = (t: (typeof view.tiles)[number]): string => {
+    const qualify = (note: string) => (t.value === w.shared.unknown ? note : `${t.value} · ${note}`);
+    if (t.pending) return qualify(w.shared.waiting);
+    if (t.result === 'not_confirmed') return qualify(w.shared.notConfirmed);
+    if (t.basis === 'inferred') return qualify(w.shared.estimated);
+    return t.value;
+  };
   const tiles = view.tiles.slice(0, HOME_WIDGET_TILES_MAX).map(
     (t): HomeWidgetTile => ({
       id: `t:${t.target}`,
       name: t.label,
       place: null,
-      state: t.value,
+      state: tileState(t),
       on: t.lit,
       hint: t.hint,
       url: open,

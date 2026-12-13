@@ -24,6 +24,7 @@ import {
   householdHomeView,
   householdPause,
   householdSpoken,
+  houseReadAt,
 } from '@whombat/client/home-box-app';
 import {
   type HouseholdHere,
@@ -182,7 +183,7 @@ export function useHouseholdRead(
 
   const current = input ? houseCurrent(minor, input.house, input.localNow) : false;
   const cached = input !== null && (!open || !current);
-  const first = house.data?.pages[0]?.page.at;
+  const firstAt = houseReadAt(house.data ?? null);
   const retry = useCallback(async () => {
     const results = await Promise.all(
       [house, ...(needs.plans ? [plans] : []), ...(needs.decisions ? [decisions] : [])].map((q) =>
@@ -197,7 +198,7 @@ export function useHouseholdRead(
     input,
     active: open && current,
     cached,
-    asOf: first ? householdAsOf(Date.parse(first), o) : null,
+    asOf: firstAt !== null ? householdAsOf(firstAt, o) : null,
     pause: householdPause(house.data ?? null),
     retry,
   };

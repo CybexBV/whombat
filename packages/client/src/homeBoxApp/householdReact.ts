@@ -24,10 +24,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
-import { type HouseTargets, homeHouseholdWords, houseHomeNow, readHouseTargets } from './household';
+import {
+  type HouseTargets,
+  homeHouseholdWords,
+  houseHomeNow,
+  houseTargetList,
+  readHouseTargets,
+} from './household';
 import { readSharedTargets } from './householdSetup';
 import { homeAppQueryKey } from './react';
 import { roomPilotMemory } from './roomPilotMemory';
+import { earliestFreshValidUntil } from './targetFreshness';
 
 /** The open Home box as the household views need it. */
 export interface HouseholdHere {
@@ -47,14 +54,20 @@ function retryReadOnce(failureCount: number, error: unknown): boolean {
   return !(error instanceof HomeBoxV2Error) && failureCount < 1;
 }
 
-/** The calls whose answers are the person's private view of the home. */
+/** The calls whose answers hold the person's private or shared view of the home: all go at once on refusal. */
 const PRIVATE_CALLS = [
   'targets',
+  'targets.shared',
   'plans',
   'rules.decisions',
   'lights.results',
   'devices.impact',
   'energy.diagnostics',
+  'presence',
+  'energy',
+  'energy.tariff',
+  'favourites',
+  'mode',
 ] as const;
 
 /**
@@ -94,11 +107,13 @@ function useGuarded<T>(here: HouseholdHere, read: (app: HomeAppApi) => Promise<T
   };
 }
 
-/** How long until the house read expires at Home's clock, less a second: then it is read again. */
+/** How long until the house read or its soonest fresh target reading expires at Home's clock, less a second. */
 function untilExpiry(house: HouseTargets, localNow: number): number {
   const now = houseHomeNow(house, localNow);
-  const expires = Math.min(...house.pages.map(({ page }) => Date.parse(page.expires)));
-  return Math.min(60_000, Math.max(2_000, expires - now - 1_000));
+  const pageExpires = Math.min(...house.pages.map(({ page }) => Date.parse(page.expires)));
+  const readingExpires = earliestFreshValidUntil(houseTargetList(house), now);
+  const next = readingExpires !== null ? Math.min(pageExpires, readingExpires) : pageExpires;
+  return Math.min(60_000, Math.max(2_000, next - now - 1_000));
 }
 
 /** The person's targets across the house, every page, read again before they expire. */
@@ -246,7 +261,8 @@ type SharedTried =
 export function useSharedChoice(here: HouseholdHere, ref: string, locale?: string | null) {
   const qc = useQueryClient();
   const w = homeHouseholdWords(locale);
-  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  /** Locally pending choices by target → revision they were issued on; clears as soon as Home advances revision. */
+  const [pending, setPending] = useState<ReadonlyMap<string, number>>(() => new Map());
   /** Taps on their way, and choices Home took, by target and revision. */
   const taps = useRef(new Map<string, Promise<SharedChoiceOutcome>>());
   /** Choices whose answer was lost, by target and revision: the person's next tap sends the same request. */
@@ -255,20 +271,35 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
     () => qc.refetchQueries({ queryKey: homeAppQueryKey('targets.shared', { ref }) }),
     [qc, ref],
   );
+  const clearAll = useCallback(() => {
+    setPending(new Map());
+    taps.current.clear();
+    lost.current.clear();
+  }, []);
 
   const choose = useCallback(
     (tile: { target: string; revision: number; intent: TargetIntent }): Promise<SharedChoiceOutcome> => {
       const key = `${tile.target}:${tile.revision}`;
       const already = taps.current.get(key);
       if (already) return already;
-      const notPending = () => setPending((p) => new Set([...p].filter((t) => t !== tile.target)));
+      const notPending = () =>
+        setPending((p) => {
+          if (!p.has(tile.target)) return p;
+          const next = new Map(p);
+          next.delete(tile.target);
+          return next;
+        });
       const none = (notice: string): SharedTried => ({ kind: 'none', outcome: { ok: false, notice } });
 
       const send = async (
         app: HomeAppApi,
         reviewed: SharedReviewed,
       ): Promise<SharedTried | 'review_ran_out'> => {
-        setPending((p) => new Set([...p, tile.target]));
+        setPending((p) => {
+          const next = new Map(p);
+          next.set(tile.target, tile.revision);
+          return next;
+        });
         let answer: TargetChoiceResult;
         try {
           answer = (await app.call('targets.choose', {
@@ -283,7 +314,10 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
           if (!error || error.code === 'unreachable')
             return { kind: 'lost', outcome: { ok: false, notice: w.shared.noReply }, reviewed };
           notPending();
-          if (error.code === 'not_allowed') dropShared(qc);
+          if (error.code === 'not_allowed') {
+            dropShared(qc);
+            clearAll();
+          }
           if (error.code === 'expired') return 'review_ran_out';
           return none(w.shared.notSent);
         }
@@ -306,7 +340,10 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
             choice: { kind: 'set' as const, intent: tile.intent },
           })) as TargetReview;
         } catch (e) {
-          if (refused(e)) dropShared(qc);
+          if (refused(e)) {
+            dropShared(qc);
+            clearAll();
+          }
           await readAgain().catch(() => {});
           return none(w.shared.notSent);
         }
@@ -345,15 +382,27 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
       taps.current.set(key, outcome);
       return outcome;
     },
-    [here.app, qc, readAgain, w],
+    [clearAll, here.app, qc, readAgain, w],
   );
 
-  /** Check again: only reads. Pending marks go once the projection itself says what happened. */
+  /** Check again: only reads. Pending marks go only when the fresh read succeeds; a failed read keeps them. */
   const check = useCallback(async (): Promise<string> => {
-    await readAgain().catch(() => {});
-    setPending(new Set());
+    try {
+      await qc.refetchQueries(
+        { queryKey: homeAppQueryKey('targets.shared', { ref }) },
+        { throwOnError: true },
+      );
+    } catch (e) {
+      if (refused(e)) {
+        dropShared(qc);
+        clearAll();
+        return w.state.lost;
+      }
+      return w.state.error;
+    }
+    setPending(new Map());
     return w.shared.updated;
-  }, [readAgain, w]);
+  }, [clearAll, qc, ref, w]);
 
   return { pending, choose, check };
 }

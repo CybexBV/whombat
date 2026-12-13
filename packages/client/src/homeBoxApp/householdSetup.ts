@@ -181,30 +181,40 @@ export function householdDiagnosticsView(
         : m.billing.value === m.selected.value
           ? dw.billingSame
           : dw.billingOther;
+    const liveState = m.live?.state;
     const live =
-      m.live?.watts !== null && m.live?.watts !== undefined
+      m.live && liveState === 'available' && m.live.watts !== null
         ? ` · ${fill(dw.live, { watts: formatHomeWatts(m.live.watts, o.locale) })}`
-        : '';
+        : m.live && liveState !== undefined && liveState !== 'available'
+          ? ` · ${dw.health[liveState]}`
+          : '';
+    const meterUnhealthy =
+      m.selected.state !== 'available' || (liveState !== undefined && liveState !== 'available');
     rows.push({
       id: `meter:${m.role}`,
       glyph: 'gauge',
-      tone: m.selected.state === 'available' ? null : 'amber',
+      tone: meterUnhealthy ? 'amber' : null,
       title: fill(dw.meter, { role: dw.role[m.role] }),
       detail: `${fill(dw.meterDetail, { state: dw.health[m.selected.state], billing })}${live}`,
       to: null,
     });
   }
+  const loadBase =
+    d.homeLoad.source === 'calculated'
+      ? dw.homeLoadCalculated
+      : d.homeLoad.source === 'victron'
+        ? dw.homeLoadMeasured
+        : dw.homeLoadNone;
+  const loadDetail =
+    d.homeLoad.state === 'available' || d.homeLoad.source === 'none'
+      ? loadBase
+      : `${dw.health[d.homeLoad.state]} · ${loadBase}`;
   rows.push({
     id: 'home-load',
     glyph: 'house',
     tone: d.homeLoad.state === 'available' ? null : 'amber',
     title: dw.homeLoad,
-    detail:
-      d.homeLoad.source === 'calculated'
-        ? dw.homeLoadCalculated
-        : d.homeLoad.source === 'victron'
-          ? dw.homeLoadMeasured
-          : dw.homeLoadNone,
+    detail: loadDetail,
     to: null,
   });
   const ctl = d.controller;
@@ -249,21 +259,27 @@ export function householdDiagnosticsView(
     });
     const t = ctl.tariff;
     const source = t.source === 'none' ? dw.source.none : dw.source[t.source];
+    const tariffUnhealthy = t.fallback || t.state !== 'available';
+    const tariffDetail =
+      t.perKwh === null
+        ? t.state !== 'available'
+          ? `${dw.health[t.state]} · ${dw.tariffNone}`
+          : dw.tariffNone
+        : t.fallback && t.externalState
+          ? fill(dw.tariffFallback, {
+              price: euro(t.perKwh),
+              source,
+              state: dw.health[t.externalState].toLocaleLowerCase(),
+            })
+          : t.state !== 'available'
+            ? `${dw.health[t.state]} · ${fill(dw.tariffDetail, { price: euro(t.perKwh), source })}`
+            : fill(dw.tariffDetail, { price: euro(t.perKwh), source });
     rows.push({
       id: 'tariff',
       glyph: 'clock',
-      tone: t.fallback ? 'amber' : null,
+      tone: tariffUnhealthy ? 'amber' : null,
       title: dw.tariff,
-      detail:
-        t.perKwh === null
-          ? dw.tariffNone
-          : t.fallback && t.externalState
-            ? fill(dw.tariffFallback, {
-                price: euro(t.perKwh),
-                source,
-                state: dw.health[t.externalState].toLocaleLowerCase(),
-              })
-            : fill(dw.tariffDetail, { price: euro(t.perKwh), source }),
+      detail: tariffDetail,
       to: null,
     });
   }
@@ -293,6 +309,10 @@ export interface SharedTileView {
   hint: string;
   lit: boolean;
   pending: boolean;
+  /** Structured reading basis from Home (`measured`, `inferred`, `unknown`), never parsed from text. */
+  basis: SharedTargetsPage['targets'][number]['basis'];
+  /** Structured confirmation status from Home, with unmeasured confirmations downgraded to unknown. */
+  result: SharedTargetsPage['targets'][number]['result'];
   /** What a tap reviews; null when held, unknown or not allowed. */
   action: { label: string; spoken: string; confirm: string; intent: TargetIntent } | null;
 }
@@ -322,8 +342,8 @@ export function sharedScreenView(input: {
   receivedAt: number | null;
   localNow: number;
   o: HomeViewOptions;
-  /** Targets this screen has a choice on its way for. */
-  pending?: ReadonlySet<string>;
+  /** Targets this screen has a choice on its way for (revision-bound map preferred, or legacy target set). */
+  pending?: ReadonlySet<string> | ReadonlyMap<string, number>;
 }): SharedScreenView {
   const w = homeHouseholdWords(input.o.locale);
   const title =
@@ -338,7 +358,16 @@ export function sharedScreenView(input: {
   });
   if (input.kind !== 'wall') return none(w.shared.unavailable);
   const page = input.page;
-  if (!page || input.receivedAt === null || Date.parse(page.expires) <= input.localNow)
+  const expiresMs = page ? Date.parse(page.expires) : Number.NaN;
+  if (
+    !page ||
+    input.receivedAt === null ||
+    !Number.isFinite(input.receivedAt) ||
+    !Number.isFinite(input.localNow) ||
+    !Number.isFinite(expiresMs) ||
+    expiresMs <= input.localNow ||
+    expiresMs <= input.receivedAt
+  )
     return none(w.shared.unavailable);
   let lights = 0;
   let blinds = 0;
@@ -346,6 +375,8 @@ export function sharedScreenView(input: {
     const label =
       t.kind === 'light' ? fill(w.shared.light, { n: ++lights }) : fill(w.shared.blind, { n: ++blinds });
     const known = t.basis !== 'unknown';
+    const result: SharedTileView['result'] =
+      t.result === 'confirmed' && t.basis !== 'measured' ? 'unknown' : t.result;
     const value = !known
       ? w.shared.unknown
       : t.kind === 'light'
@@ -357,15 +388,25 @@ export function sharedScreenView(input: {
         : t.percent === null
           ? w.shared.unknown
           : fill(w.shared.percentOpen, { n: short(t.percent, input.o.locale) });
-    const pending = t.result === 'pending' || (input.pending?.has(t.target) ?? false);
-    const held = t.result === 'held' || t.end !== null;
+    const terminal = result === 'confirmed' || result === 'not_confirmed' || result === 'held';
+    const localPending =
+      input.pending instanceof Map
+        ? input.pending.get(t.target) === t.revision && !terminal
+        : (input.pending?.has(t.target) ?? false) && !terminal;
+    const pending = result === 'pending' || localPending;
+    const activeEnd =
+      t.end &&
+      (!('at' in t.end) || (Number.isFinite(Date.parse(t.end.at)) && Date.parse(t.end.at) > input.localNow))
+        ? t.end
+        : null;
+    const held = result === 'held' || activeEnd !== null;
     const hint = pending
       ? w.shared.waiting
-      : held && t.end
-        ? holdText(w, t.end, input.o)
+      : held && activeEnd
+        ? holdText(w, activeEnd, input.o)
         : held
           ? w.shared.inEffect
-          : t.result === 'not_confirmed'
+          : result === 'not_confirmed'
             ? w.shared.notConfirmed
             : !known
               ? w.shared.unknown
@@ -403,6 +444,8 @@ export function sharedScreenView(input: {
       hint,
       lit: t.kind === 'light' && known && t.power === 'on',
       pending,
+      basis: t.basis,
+      result,
       action,
     };
   });

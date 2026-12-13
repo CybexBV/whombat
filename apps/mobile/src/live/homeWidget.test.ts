@@ -8,6 +8,7 @@ import {
   homeWidgetCall,
   homeWidgetDoneText,
   homeWidgetIosAvailable,
+  homeWidgetIosFallback,
   homeWidgetOpenUrl,
   homeWidgetRunOut,
   homeWidgetShared,
@@ -305,6 +306,70 @@ describe('a Home box at 2.13: its shared view', () => {
     expect(homeWidgetSharedSnapshot({ ...input, shared: null }).tiles).toEqual([]);
   });
 
+  it('marks pending, unconfirmed and estimated shared states visibly while keeping confirmed measured states clean', () => {
+    const mixed: HomeWidgetSharedRead = {
+      receivedAt: NOW,
+      page: {
+        privacy: 'shared',
+        expires: new Date(NOW + 600_000).toISOString(),
+        targets: [
+          {
+            target: 'ht_g4nxa73wsyfkcazv',
+            revision: 7,
+            kind: 'light',
+            power: 'on',
+            percent: null,
+            basis: 'measured',
+            result: 'confirmed',
+            end: null,
+            controls: ['power'],
+          },
+          {
+            target: 'ht_pendinglampaaaaa',
+            revision: 3,
+            kind: 'light',
+            power: 'on',
+            percent: null,
+            basis: 'measured',
+            result: 'pending',
+            end: null,
+            controls: [],
+          },
+          {
+            target: 'ht_unconfirmlampaaa',
+            revision: 4,
+            kind: 'light',
+            power: 'on',
+            percent: null,
+            basis: 'measured',
+            result: 'not_confirmed',
+            end: null,
+            controls: ['power'],
+          },
+          {
+            target: 'ht_inferredlampaaaa',
+            revision: 5,
+            kind: 'light',
+            power: 'off',
+            percent: null,
+            basis: 'inferred',
+            result: 'unknown',
+            end: null,
+            controls: ['power'],
+          },
+        ],
+        next: null,
+      },
+    };
+    const en = homeWidgetSharedSnapshot({ ...input, shared: mixed, locale: 'en-GB' });
+    expect(en.tiles[0]?.state).toBe('On');
+    expect(en.tiles[1]?.state).toContain('Waiting for a reading');
+    expect(en.tiles[2]?.state).toContain('No confirmation came back');
+    expect(en.tiles[3]?.state).toContain('Estimated');
+    const nl = homeWidgetSharedSnapshot({ ...input, shared: mixed, locale: 'nl-NL' });
+    expect(nl.tiles[1]?.state).toContain('Wachten op een meting');
+  });
+
   it('keeps a box below 2.13 on the favourites widget, with its acts', () => {
     const s = homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [light(true)] });
     expect(s.tiles[0]).toMatchObject({ name: 'Kitchen lamp', place: 'Kitchen' });
@@ -340,5 +405,18 @@ describe('the iPhone widget', () => {
     expect(homeWidgetWritable('ios')).toBe(false);
     expect(homeWidgetWritable('ios', access({}))).toBe(true);
     expect(homeWidgetWritable('android')).toBe(true);
+  });
+
+  it('provides entitlement-aware fallback and preview fixtures for iPhone in English and Dutch', () => {
+    const off = homeWidgetIosFallback(HOME_WIDGET_IOS_ACCESS, 'en-GB', Date.parse('2026-12-12T21:01:30Z'));
+    expect(off.available).toBe(false);
+    expect(off.fallback).toBe('app');
+    expect(off.fixtures.ready.tiles).toHaveLength(2);
+    expect(off.fixtures.pending.tiles[0]?.state).toContain('Waiting for a reading');
+    expect(off.fixtures.expired.tiles).toEqual([]);
+    const on = homeWidgetIosFallback(access({}), 'nl-NL', Date.parse('2026-12-12T21:01:30Z'));
+    expect(on.available).toBe(true);
+    expect(on.fallback).toBe('widget');
+    expect(on.fixtures.pending.tiles[0]?.state).toContain('Wachten op een meting');
   });
 });

@@ -32,6 +32,7 @@ import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
 import { renderOnPhone } from '../../test/render';
 import { HomeScreen } from './HomeScreen';
 import { HouseholdSettingsPart } from './HouseholdSettings';
+import { householdState } from './householdHere';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 // The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
@@ -292,5 +293,33 @@ describe('Settings at 2.13', () => {
       { sharing: false },
     ]);
     await settings.screen.unmount();
+  });
+
+  it('marks an open session cached with Home’s timestamp as soon as the house read expires', async () => {
+    const { here } = hereFor('ready', 'owner');
+    const page = (await here.app?.call('targets', {})) as never;
+    const skewedReceivedAt = NOW + 2 * 3_600_000;
+    const house = { pages: [{ page, receivedAt: skewedReceivedAt }] };
+    const q = {
+      status: 'success',
+      data: house,
+      error: null,
+      isError: false,
+      isFetching: false,
+      refetch: vi.fn(),
+    } as never;
+    const base = {
+      phase: 'open' as const,
+      reconnect: vi.fn(),
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+      here: { minor: 13 },
+    };
+    const live = householdState(base, house, [q], skewedReceivedAt + 10_000);
+    expect(live.cached).toBe(false);
+    expect(live.active).toBe(true);
+    const expired = householdState(base, house, [q], skewedReceivedAt + 15 * 60_000);
+    expect(expired.cached).toBe(true);
+    expect(expired.active).toBe(false);
+    expect(expired.asOf).toContain('22:01');
   });
 });

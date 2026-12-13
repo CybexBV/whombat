@@ -22,6 +22,7 @@ import type {
 import { RULE_IDS } from '@whombat/home-api/v2/examples';
 import type { FakeRoomPilot } from './fakeRoomPilot';
 import { FAKE_PILOT_ROOM } from './fakeRoomPilot';
+import { lightReadingPower, targetCurrent } from './targetFreshness';
 
 /** The stories the made-up household can tell. */
 export const FAKE_HOUSEHOLD_SCENARIOS = [
@@ -399,29 +400,27 @@ export function createFakeHousehold(options: {
       privacy: 'shared',
       expires: iso(scenario === 'expired' ? now - 1_000 : now + 10 * 60_000),
       targets: lights.map((t) => {
-        const fresh = t.state.basis !== 'unknown' && t.state.freshness.state === 'fresh';
-        const reading = t.state.basis !== 'unknown' ? t.state.reading : null;
+        const fresh = targetCurrent(t, now);
         const pending =
           t.decision?.result.kind === 'chosen' && t.decision.result.feedback.status === 'pending';
+        const notConfirmed =
+          t.decision?.result.kind === 'chosen' && t.decision.result.feedback.status === 'not_confirmed';
         return {
           target: t.target,
           revision: t.revision,
           kind: 'light' as const,
-          power:
-            !fresh || !reading
-              ? ('unknown' as const)
-              : reading.kind === 'on' && reading.on
-                ? ('on' as const)
-                : ('off' as const),
+          power: !fresh ? ('unknown' as const) : lightReadingPower(t),
           percent: null,
           basis: !fresh || t.state.basis === 'unknown' ? ('unknown' as const) : t.state.basis,
           result: pending
             ? ('pending' as const)
-            : t.hold
-              ? ('held' as const)
-              : fresh
-                ? ('confirmed' as const)
-                : ('unknown' as const),
+            : notConfirmed
+              ? ('not_confirmed' as const)
+              : t.hold
+                ? ('held' as const)
+                : fresh
+                  ? ('confirmed' as const)
+                  : ('unknown' as const),
           end: t.hold?.end ?? null,
           controls:
             fresh && !t.hold && t.capabilities.some((c) => c.action === 'power' && c.permission !== 'off')

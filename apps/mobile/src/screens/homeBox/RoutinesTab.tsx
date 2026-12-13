@@ -92,13 +92,15 @@ export function RoutinesTab({ base, rules }: { base: HouseholdBase; rules: HomeR
               }}
               first
             />
-            <HouseholdMore
-              label={w.act.choose}
-              onPress={() => {
-                setDraft(PREFERENCE_START);
-                setSheet('pick');
-              }}
-            />
+            {state.cached ? null : (
+              <HouseholdMore
+                label={w.act.choose}
+                onPress={() => {
+                  setDraft(PREFERENCE_START);
+                  setSheet('pick');
+                }}
+              />
+            )}
           </HouseholdCard>
           <HouseholdCard title={w.routines.goals}>
             {view.goals.length ? (

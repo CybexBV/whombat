@@ -33,7 +33,7 @@ struct HomeWidgetData: Decodable {
 
   /// What shows at `date`: the snapshot as written, or without its tiles once its shared view ran out.
   func shown(at date: Date) -> HomeWidgetData {
-    guard let ms = expiresAt, date.timeIntervalSince1970 * 1000 >= ms else { return self }
+    guard let ms = expiresAt, !ms.isFinite || ms <= 0 || date.timeIntervalSince1970 * 1000 >= ms else { return self }
     return HomeWidgetData(v: v, box: box, boxName: boxName, open: open, empty: empty, tiles: [], lightsOff: lightsOff)
   }
 }

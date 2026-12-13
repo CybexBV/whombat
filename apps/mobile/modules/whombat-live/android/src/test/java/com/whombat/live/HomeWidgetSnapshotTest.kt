@@ -68,6 +68,9 @@ class HomeWidgetSnapshotTest {
     val favourites = requireNotNull(HomeWidgetSnapshot.parse(snapshot(listOf(lamp))))
     assertNull(favourites.expiresAt)
     assertEquals(1, favourites.tilesAt(Long.MAX_VALUE).size)
+    // A malformed or non-positive expiresAt fails closed to empty tiles rather than never expiring.
+    val zeroExpiry = requireNotNull(HomeWidgetSnapshot.parse(snapshot(listOf(lamp), expiresAt = 0L)))
+    assertEquals(emptyList<HomeWidgetTile>(), zeroExpiry.tilesAt(1L))
   }
 
   @Test

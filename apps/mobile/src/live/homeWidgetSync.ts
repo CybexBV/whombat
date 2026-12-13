@@ -13,7 +13,7 @@
  */
 
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
-import { homeAppErrorText } from '@whombat/client/home-box-app';
+import { homeAppErrorText, readSharedTargets } from '@whombat/client/home-box-app';
 import { mobileTranslator } from '../i18n/translate';
 import {
   HOME_WIDGET_SHARED_REF,
@@ -69,7 +69,7 @@ export interface HomeWidgetStore {
 /** What makes the Home box read the favourites again. */
 const READ_AGAIN_ON = new Set(['favourites', 'devices', 'rooms', 'scenes', 'you']);
 /** What makes a 2.13 Home box's shared view read again. */
-const SHARED_READ_AGAIN_ON = new Set(['targets', 'you']);
+const SHARED_READ_AGAIN_ON = new Set(['targets', 'decisions', 'light_results', 'you']);
 
 const refreshListeners = new Set<(box: string) => void>();
 
@@ -236,9 +236,12 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   ): Promise<void> => {
     const mine = ++reads;
     try {
-      const page = (await session.call('targets.shared', {
-        ref: HOME_WIDGET_SHARED_REF,
-      })) as HomeWidgetSharedRead['page'];
+      const page = await readSharedTargets((after) =>
+        session.call(
+          'targets.shared',
+          after ? { ref: HOME_WIDGET_SHARED_REF, after } : { ref: HOME_WIDGET_SHARED_REF },
+        ),
+      );
       if (stopped || mine !== reads) return;
       rows = null;
       shared = { page, receivedAt: now() };
@@ -253,19 +256,24 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   };
 
   /**
-   * After the pages close, the widget still empties when the shared view it shows expires, unless something else
-   * (another read, a sign-out, another Home box) wrote it meanwhile.
+   * After the pages close, the widget still empties when the shared view it shows expires (or immediately if it
+   * already ran out), unless something else (another read, a sign-out, another Home box) wrote it meanwhile.
    */
   const emptyAtExpiry = (last: HomeWidgetSharedRead): void => {
-    const left = Date.parse(last.page.expires) - now();
-    if (left <= 0) return;
-    setTimeout(() => {
+    const run = () => {
       const raw = store.saved();
       const saved = readHomeWidgetSnapshot(raw);
       if (saved?.box !== box || saved.updatedAt !== last.receivedAt) return;
       const json = homeWidgetRunOut(raw, now());
       if (json) enqueueStoreWrite(store, () => store.save(json));
-    }, left);
+    };
+    const left = Date.parse(last.page.expires) - now();
+    if (!Number.isFinite(left) || left <= 0) {
+      run();
+      return;
+    }
+    const handle = setTimeout(run, left);
+    (handle as { unref?: () => void }).unref?.();
   };
 
   const read = async (): Promise<void> => {

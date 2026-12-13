@@ -69,6 +69,13 @@ data class HomeWidgetSnapshot(
       if (box.isEmpty() || boxName.isEmpty() || !ownLink(open)) return null
       val list = obj.optJSONArray("tiles") ?: return null
       val tiles = (0 until minOf(list.length(), TILES_MAX)).mapNotNull { tile(list.optJSONObject(it)) }
+      val expiresAt: Long? =
+        if (obj.has("expiresAt") && !obj.isNull("expiresAt")) {
+          val parsed = obj.optLong("expiresAt", -1L)
+          if (parsed > 0L) parsed else 0L
+        } else {
+          null
+        }
       return HomeWidgetSnapshot(
         box = box,
         boxName = boxName,
@@ -76,7 +83,7 @@ data class HomeWidgetSnapshot(
         empty = obj.optString("empty").trim(),
         tiles = tiles,
         lightsOff = lightsOff,
-        expiresAt = obj.optLong("expiresAt", 0L).takeIf { it > 0L },
+        expiresAt = expiresAt,
       )
     }
   }

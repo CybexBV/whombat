@@ -341,6 +341,57 @@ describe('a Home box at 2.13', () => {
     expect(store.clear).not.toHaveBeenCalled();
     stop();
   });
+
+  it('paginates targets.shared, takes earliest expiry, refreshes on light_results and empties if stopped after expiry', async () => {
+    let clock = NOW;
+    const box = fakeConnection(13);
+    const t1 = page(NOW + 600_000).targets[0];
+    const t2 = { ...t1, target: 'ht_secondlightaaaaa' };
+    box.call.mockImplementation(async (name: string, input: unknown) => {
+      if (name !== 'targets.shared') throw new Error(`unexpected ${name}`);
+      const after = (input as { after?: string } | null | undefined)?.after;
+      if (!after)
+        return {
+          privacy: 'shared',
+          expires: new Date(clock + 600_000).toISOString(),
+          targets: [t1],
+          next: 'p2',
+        };
+      return {
+        privacy: 'shared',
+        expires: new Date(clock + 30_000).toISOString(),
+        targets: [t2],
+        next: null,
+      };
+    });
+    const store = fakeStore();
+    const stop = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => 'en-GB',
+      store,
+      newKey: () => KEY,
+      settleMs: 0,
+      now: () => clock,
+    });
+    box.open();
+    await settle();
+    expect(store.snapshot()?.tiles).toHaveLength(2);
+    expect(store.snapshot()?.expiresAt).toBe(NOW + 30_000);
+
+    const before = box.call.mock.calls.length;
+    box.send({ type: 'message', message: { kind: 'changed', what: ['light_results'] } });
+    await settle();
+    await settle();
+    expect(box.call.mock.calls.length).toBeGreaterThan(before);
+
+    // Stopping after expiry immediately empties stored tiles.
+    clock = NOW + 60_000;
+    stop();
+    await settle();
+    expect(store.snapshot()?.tiles).toEqual([]);
+  });
 });
 
 describe('a tap on the widget', () => {

@@ -32,6 +32,7 @@ import { homeClock, homeDayKey } from '../homeBox/when';
 import { HOME_HOUSEHOLD_WORDS } from '../i18n/messages/homeHousehold';
 import { clientTree, type ReadTree } from '../i18n/tree';
 import { ROOM_TARGET_PAGES_MAX, RoomReadError, type RoomTargetsPage } from './roomPilot';
+import { confirmedFeedbackAt, lightReadingPower, sourceFresh, targetCurrent } from './targetFreshness';
 
 export type HouseholdWords = ReadTree<typeof HOME_HOUSEHOLD_WORDS.tree>;
 
@@ -114,6 +115,17 @@ export function houseHomeNow(house: HouseTargets | null, localNow: number): numb
 /** The person's permissions as Home derived them for this session; null before the first read. */
 export function housePermissions(house: HouseTargets | null): TargetPermissions | null {
   return house?.pages[0]?.page.permissions ?? null;
+}
+
+/** When Home took the earliest page of this house read (epoch ms), or null before the first read. */
+export function houseReadAt(house: HouseTargets | null): number | null {
+  if (!house?.pages.length) return null;
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const { page } of house.pages) {
+    const at = Date.parse(page.at);
+    if (Number.isFinite(at) && at < earliest) earliest = at;
+  }
+  return Number.isFinite(earliest) ? earliest : null;
 }
 
 /** Whether the house read can still be acted on: every page valid, not ahead of Home's clock and not expired. */
@@ -291,18 +303,28 @@ const KIND_GLYPH: Record<LogicalTarget['kind'], HouseholdGlyph> = {
 };
 
 function fresh(t: LogicalTarget, now: number): boolean {
-  if (t.state.basis === 'unknown') return false;
-  const f = t.state.freshness;
-  return f.state === 'fresh' && Date.parse(f.at) <= now && now < Date.parse(f.validUntil);
+  return targetCurrent(t, now);
+}
+
+/** Whether a specialist plan is within its valid window at Home's clock and every input reading is fresh. */
+function planFresh(plan: PlansPage['plans'][number], now: number): boolean {
+  const at = Date.parse(plan.at);
+  const expires = Date.parse(plan.expires);
+  if (
+    !Number.isFinite(at) ||
+    !Number.isFinite(expires) ||
+    !Number.isFinite(now) ||
+    at > now ||
+    expires <= now
+  )
+    return false;
+  return plan.inputs.every((inp) => sourceFresh(inp.freshness, now));
 }
 
 /** A light's power now: from a fresh reading only; a stale or missing one is unknown. */
 function powerNow(t: LogicalTarget, now: number): 'on' | 'off' | 'unknown' {
-  if (!fresh(t, now) || t.state.basis === 'unknown') return 'unknown';
-  const r = t.state.reading;
-  if (r.kind === 'on') return r.on ? 'on' : 'off';
-  if (r.kind === 'number') return r.value > 0 ? 'on' : 'off';
-  return 'unknown';
+  if (!fresh(t, now)) return 'unknown';
+  return lightReadingPower(t);
 }
 
 /** A climate target's measured temperature, only from a fresh reading in °C. */
@@ -401,7 +423,10 @@ function blockedGoals(c: Ctx, plans: PlansPage | null): HouseholdNotice[] {
   if (!plans) return [];
   const out = new Map<string, HouseholdNotice>();
   for (const plan of plans.plans) {
-    if (Date.parse(plan.expires) <= c.now) continue;
+    const planAt = Date.parse(plan.at);
+    const planExpires = Date.parse(plan.expires);
+    if (!Number.isFinite(planAt) || !Number.isFinite(planExpires) || planAt > c.now || planExpires <= c.now)
+      continue;
     const problems = [
       ...new Set(
         plan.steps
@@ -480,9 +505,7 @@ function targetNotices(c: Ctx): HouseholdNotice[] {
       t.unavailable !== 'paused' &&
       t.unavailable !== 'restore' &&
       t.unavailable !== 'unsupported' &&
-      (t.unavailable === 'stale' ||
-        t.unavailable === 'missing' ||
-        (t.state.basis !== 'unknown' && t.state.freshness.state === 'stale'))
+      (t.unavailable === 'stale' || t.unavailable === 'missing' || !fresh(t, c.now))
     )
       out.push({
         id: `stale:${t.target}`,
@@ -575,7 +598,11 @@ const SPECIALIST_GLYPH: Record<string, HouseholdGlyph> = {
 function planRows(c: Ctx, plans: PlansPage | null, limit: number): HouseholdRow[] {
   if (!plans) return [];
   const steps = plans.plans
-    .filter((p) => Date.parse(p.expires) > c.now)
+    .filter((p) => {
+      const at = Date.parse(p.at);
+      const expires = Date.parse(p.expires);
+      return Number.isFinite(at) && Number.isFinite(expires) && at <= c.now && expires > c.now;
+    })
     .flatMap((p) =>
       p.steps
         .filter((s) => s.blocked === null && Date.parse(s.at) >= c.now)
@@ -598,10 +625,14 @@ function planRows(c: Ctx, plans: PlansPage | null, limit: number): HouseholdRow[
 
 function decisionFeedback(
   d: TargetDecision,
+  now: number,
 ): { status: 'confirmed'; at: string } | { status: Exclude<string, 'confirmed'> } {
   if (d.result.kind === 'held') return { status: 'held' };
   const f = d.result.feedback;
-  return f.status === 'confirmed' ? { status: 'confirmed', at: f.at } : { status: f.status };
+  if (f.status === 'confirmed') {
+    return confirmedFeedbackAt(d, now) !== null ? { status: 'confirmed', at: f.at } : { status: 'unknown' };
+  }
+  return { status: f.status };
 }
 
 function lastReplyRow(c: Ctx): HouseholdRow | null {
@@ -610,7 +641,7 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
     .sort((a, b) => {
       const at = (t: LogicalTarget) => {
         const d = t.decision as TargetDecision;
-        const f = decisionFeedback(d);
+        const f = decisionFeedback(d, c.now);
         return f.status === 'confirmed' && 'at' in f ? Date.parse(f.at) : Date.parse(d.at);
       };
       return at(b) - at(a);
@@ -619,11 +650,12 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
   const d = latest.decision;
   const result = latest.decision.result;
   const f = result.feedback;
+  const confirmedAt = confirmedFeedbackAt(d, c.now);
   let detail: string;
   let tone: HouseholdTone = 'amber';
-  if (f.status === 'confirmed') {
+  if (f.status === 'confirmed' && confirmedAt !== null) {
     const value = readingText(f.reading, c);
-    const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
+    const seconds = Math.round((confirmedAt - Date.parse(d.at)) / 1000);
     detail =
       seconds === 0
         ? fill(c.w.home.replyNow, { value })
@@ -646,10 +678,15 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
 /** Home: what needs the person, the house now, what happens next and the last reply. */
 export function householdHomeView(input: HouseholdInput): HouseholdHomeView {
   const c = ctxOf(input);
+  const current = houseCurrent(input.minor, input.house, input.localNow);
+  const readAt = houseReadAt(input.house);
   const attention = [...blockedGoals(c, input.plans), ...targetNotices(c)];
   const climate = c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t));
   return {
-    stamp: fill(c.w.stamp.live, { time: clock(c, c.now) }),
+    stamp:
+      current || readAt === null
+        ? fill(c.w.stamp.live, { time: clock(c, c.now) })
+        : householdAsOf(readAt, c.o),
     pause: householdPause(input.house),
     attention,
     around: [...roomRows(c), ...climate],
@@ -733,7 +770,11 @@ export function householdRoutinesView(input: HouseholdInput): HouseholdRoutinesV
   const c = ctxOf(input);
   const goals = [...c.goals].sort((a, b) => a.priority - b.priority).map((g) => goalRow(c, g));
   const plans = (input.plans?.plans ?? [])
-    .filter((p) => Date.parse(p.expires) > c.now)
+    .filter((p) => {
+      const at = Date.parse(p.at);
+      const expires = Date.parse(p.expires);
+      return Number.isFinite(at) && Number.isFinite(expires) && at <= c.now && expires > c.now;
+    })
     .map((p) => {
       const blocked = p.steps.filter((s) => s.blocked !== null).length;
       const steps =
@@ -839,7 +880,10 @@ export interface HouseholdEnergyView {
 function chargingFacts(c: Ctx, chargers: readonly LogicalTarget[]): HouseholdRow[] {
   return chargers.map((t) => {
     const current =
-      fresh(t, c.now) && t.state.basis !== 'unknown' && t.state.reading.kind === 'number'
+      fresh(t, c.now) &&
+      t.state.basis !== 'unknown' &&
+      t.state.reading.kind === 'number' &&
+      t.state.reading.unit === 'A'
         ? t.state.reading.value
         : null;
     return {
@@ -864,10 +908,18 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
   const blocked = blockedGoals(c, input.plans);
   const chargers = c.targets.filter((t) => t.kind === 'charging');
   const goal = c.goals.filter((g) => g.wanted.kind === 'charge').sort((a, b) => a.priority - b.priority)[0];
-  const plan = (input.plans?.plans ?? []).find(
-    (p) =>
-      p.specialist === 'charging' && Date.parse(p.expires) > c.now && (!goal || p.goals.includes(goal.goal)),
-  );
+  const plan = (input.plans?.plans ?? []).find((p) => {
+    const at = Date.parse(p.at);
+    const expires = Date.parse(p.expires);
+    return (
+      p.specialist === 'charging' &&
+      Number.isFinite(at) &&
+      Number.isFinite(expires) &&
+      at <= c.now &&
+      expires > c.now &&
+      (!goal || p.goals.includes(goal.goal))
+    );
+  });
   const problems = plan
     ? [...new Set(plan.steps.map((s) => s.blocked).filter((p): p is TargetProblem => p !== null))]
     : [];
@@ -904,7 +956,7 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
           },
         ],
       };
-    else if (plan && chargers.some((t) => fresh(t, c.now)))
+    else if (plan && planFresh(plan, c.now) && chargers.some((t) => fresh(t, c.now)))
       charging = { state: 'ok', headline, detail: c.w.energy.onTrack, reasons: [], facts };
     else charging = { state: 'unknown', headline, detail: c.w.energy.unknown, reasons: [], facts };
   }
@@ -1008,7 +1060,9 @@ function feedbackLine(c: Ctx, d: TargetDecision): string {
     return fill(c.w.activity.feedback.held, { why: problemText(c, d.result.problem) }).trim();
   const f = d.result.feedback;
   if (f.status === 'confirmed') {
-    const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
+    const confirmedAt = confirmedFeedbackAt(d, c.now);
+    if (confirmedAt === null) return c.w.activity.feedback.unknown;
+    const seconds = Math.round((confirmedAt - Date.parse(d.at)) / 1000);
     if (seconds === 0) return c.w.activity.feedback.confirmedNow;
     return seconds > 0 && seconds < 120
       ? fill(c.w.activity.feedback.confirmed, { seconds })
@@ -1126,7 +1180,7 @@ export function householdActivityView(input: HouseholdInput): HouseholdActivityV
     .filter((t): t is LogicalTarget & { decision: TargetDecision } => t.decision !== null)
     .map((t) => {
       const d = t.decision;
-      const f = decisionFeedback(d);
+      const f = decisionFeedback(d, c.now);
       return {
         id: `decision:${t.target}:${d.request}`,
         atMs: Date.parse(d.at),
