@@ -15,6 +15,7 @@ import {
 } from '@whombat/client/home-box/v2';
 import {
   createHomeConnection,
+  type HomeAssistanceSource,
   type HomeConnection,
   type HomeHandoverRehearsal,
   type HomeIdentityStore,
@@ -89,6 +90,11 @@ export interface HomeBoxHub {
    * call for it, so the browser's own hub never offers it and a live Home box never shows the owner's handover page.
    */
   handover?(box: string): HomeHandoverRehearsal | null;
+  /**
+   * Optional help for a Home box, where the app was handed it. Only fixture mode has it: Home API 2.13 offers neither
+   * the local help nor its manual editor, so the browser's own hub never has it and a live Home box shows no entry.
+   */
+  assistance?(box: string): HomeAssistanceSource | null;
 }
 
 export interface HomeBoxHubOptions {

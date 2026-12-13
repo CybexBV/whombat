@@ -8,8 +8,11 @@
 import { HomeBoxV2Error, type WhombatHomeApi } from '@whombat/client/home-box/v2';
 import { type HomeSeen, joinCodeOf } from '@whombat/client/home-box-app';
 import {
+  createFakeAssistance,
   createFakeHandover,
   createFakeHomeApp,
+  type FakeAssistance,
+  type FakeAssistanceScenario,
   type FakeHandover,
   type FakeHandoverScenario,
   type FakeHomeApp,
@@ -20,6 +23,7 @@ import {
   type FakeMigrationScenario,
   type FakeRoomScenario,
   fakeWhombatHomeCall,
+  isFakeAssistanceScenario,
   isFakeHandoverScenario,
   isFakeHomeHealthPreset,
   isFakeHouseholdScenario,
@@ -73,6 +77,13 @@ export const HOME_HOUSEHOLD_FIXTURE_KEY = 'whombat:fixture-home-household';
  * about its light routines. Without it there is no rehearsal, as on every live Home box.
  */
 export const HOME_HANDOVER_FIXTURE_KEY = 'whombat:fixture-home-handover';
+
+/**
+ * Where the visual checks and a reviewer pick a story for optional help in Routines (`FAKE_ASSISTANCE_SCENARIOS`:
+ * `ready`, `proposal`, `saved`, `paused`, …): the Your choices card and Routines → Optional help. Without it there is
+ * no help, as on every live Home box: Home API 2.13 has no call for it.
+ */
+export const HOME_ASSISTANCE_FIXTURE_KEY = 'whombat:fixture-home-assistance';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -149,6 +160,17 @@ export function homeHandoverFixtureScenario(): FakeHandoverScenario | undefined 
   return isFakeHandoverScenario(stored) ? stored : undefined;
 }
 
+/** Optional help's story in fixture mode, or undefined for none. */
+export function homeAssistanceFixtureScenario(): FakeAssistanceScenario | undefined {
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_ASSISTANCE_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  return isFakeAssistanceScenario(stored) ? stored : undefined;
+}
+
 /** Health scenario override for the shared Home box in fixture mode, or undefined to keep the default fixture. */
 export function homeHealthFixture(): FakeHomeHealthPreset | undefined {
   const env = import.meta.env as Record<string, string | undefined>;
@@ -192,12 +214,16 @@ export interface FixtureHomeBoxHubOptions {
   handover?: FakeHandoverScenario | false;
   /** How long the made-up rehearsal takes to answer (tests make it 0). */
   handoverDelayMs?: number;
+  /** Optional help's story; `HOME_ASSISTANCE_FIXTURE_KEY` by default, none when neither names one. */
+  assistance?: FakeAssistanceScenario | false;
+  /** How long the made-up help takes to answer (tests make it 0). */
+  assistanceDelayMs?: number;
 }
 
 /** The shared Home box's hub in fixture mode, with the made-up standalone Home box. */
 export function fixtureHomeBoxHub(
   options: FixtureHomeBoxHubOptions,
-): HomeBoxHub & { app: FakeHomeApp; rehearsal: FakeHandover | null } {
+): HomeBoxHub & { app: FakeHomeApp; rehearsal: FakeHandover | null; help: FakeAssistance | null } {
   const now = options.now ?? (() => new Date());
   const health = options.health ?? homeHealthFixture();
   const room = options.room ?? homeRoomFixtureScenario();
@@ -219,6 +245,16 @@ export function fixtureHomeBoxHub(
         scenario: handoverStory,
         owner: options.as === 'owner',
         delayMs: options.handoverDelayMs ?? 250,
+      })
+    : null;
+  // One made-up help for the page's life, for the fixture person's role: a reload starts its story again.
+  const helpStory =
+    options.assistance === false ? undefined : (options.assistance ?? homeAssistanceFixtureScenario());
+  const help = helpStory
+    ? createFakeAssistance({
+        scenario: helpStory,
+        role: options.as,
+        delayMs: options.assistanceDelayMs ?? 250,
       })
     : null;
   const listeners = new Set<() => void>();
@@ -261,6 +297,8 @@ export function fixtureHomeBoxHub(
     app,
     rehearsal,
     handover: (box) => (kept && box === app.box ? rehearsal : null),
+    help,
+    assistance: (box) => (kept && box === app.box ? help : null),
     subscribe(listener) {
       listeners.add(listener);
       return () => {
