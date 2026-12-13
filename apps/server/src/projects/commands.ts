@@ -1118,6 +1118,7 @@ export const leadReported = defineCommand({
     detail: z.string().max(4000).optional(),
     /** What it said it built and what is left by hand, when it finished: the agent's word when the step lands. */
     summary: z.string().max(1000).optional(),
+    testFiles: z.string().max(1000).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'seen' | 'review' | 'check' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
@@ -1154,6 +1155,7 @@ export const leadReported = defineCommand({
         handoffs: {
           ...seen.handoffs,
           [stageKey(s, 'Commit')]: r.commit.toLowerCase(),
+          [stageKey(s, 'TestFiles')]: input.testFiles ?? null,
           [stageKey(s, 'Round')]: round,
           [stageKey(s, 'At')]: ctx.at,
           [stageKey(s, 'ReviewSent')]: null,
@@ -1195,6 +1197,7 @@ export const reviewReported = defineCommand({
     commit: Commit,
     passed: z.boolean(),
     findings: z.string().max(4000),
+    regressionTests: z.string().max(1000).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
@@ -1204,7 +1207,13 @@ export const reviewReported = defineCommand({
     if (project.state !== 'running') return { next: 'stale' };
     await endReviews(tx, ctx, project.id, input.stepId, input.stage);
     if (!current(m, input.stage, input.commit) || stageWaits(m) !== 'review') return { next: 'stale' };
-    if (!input.passed) return { next: await failStage(tx, ctx, project, m, 'review', input.findings) };
+    if (!input.passed) {
+      const handoffs = {
+        ...m.handoffs,
+        [stageKey(input.stage, 'RegressionTests')]: input.regressionTests ?? null,
+      };
+      return { next: await failStage(tx, ctx, project, { ...m, handoffs }, 'review', input.findings) };
+    }
     await saveOne(tx, ctx, project, {
       ...m,
       handoffs: {
@@ -1244,6 +1253,7 @@ export const stageAdvance = defineCommand({
     const done = {
       ...m.handoffs,
       [stageKey(s, 'Done')]: commit,
+      [stageKey(s, 'TestFiles')]: null,
       ...(!following &&
       m.councils.some((c) => !c.councilId) &&
       dayOf(project, ctx.at).councils >= DAY_CAPS.councils

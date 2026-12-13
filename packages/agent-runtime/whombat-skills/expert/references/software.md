@@ -53,7 +53,8 @@ and feedback from the person’s websites.
   `parallelWithPrevious` on the second and leaving out `uses`. Keep steps with councils separate. Tell the person
   which steps can run together. The next step waits for both. Projects sharing a repository take turns.
   A decision you log with `project_decide` also reaches a builder already at work. Builders and reviewers check
-  concrete examples and keep earlier findings when someone else takes over. A second thread reviews each
+  concrete examples and keep earlier findings when someone else takes over. Repeat reviews start with what
+  changed and rerun tests that a reviewer confirmed cover earlier problems. A second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
   questions together at most once a day, and ends with a summary of what was built and what is left.
   On a roadmap council, use `required: true` for clearance before landing and false for advice. Before
