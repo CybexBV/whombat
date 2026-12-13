@@ -731,6 +731,9 @@ async function play(t: Turn, script: Script): Promise<string> {
     case 'assistant_inbox':
       await t.think();
       return inboxReply(await t.tool('mail_search', { query: INBOX_TODAY_QUERY, limit: 10 }));
+    case 'title':
+      await t.tool('thread_title', { title: script.title });
+      return '';
     case 'assistant_calendar': {
       await t.think();
       const timeZone = t.facts.timeZone ?? 'UTC';

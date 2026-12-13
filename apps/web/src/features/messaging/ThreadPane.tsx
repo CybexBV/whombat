@@ -932,6 +932,8 @@ function ThreadPaneBody({
             }
             newFrom={newFrom ?? null}
             rootCard={threaded}
+            // Its title as the room's list has it (Whombat's, or a person's name for it), else its first line.
+            threadTitle={threaded ? (found?.title?.text ?? null) : null}
             back={back}
             messages={messages}
             where={data?.where ?? ''}
@@ -1007,9 +1009,10 @@ function ThreadPaneBody({
 }
 
 /** What the pane reads from a listed thread of a room or a channel (where it stands). */
-type ListedThread = Parameters<typeof canSettle>[0] & { rootId: string } & Parameters<
-    typeof threadWorkLine
-  >[0];
+type ListedThread = Parameters<typeof canSettle>[0] & {
+  rootId: string;
+  title?: { text: string } | null;
+} & Parameters<typeof threadWorkLine>[0];
 
 /**
  * The first of the last `count` messages someone else wrote (not deleted, not still on its way): where the “New” line

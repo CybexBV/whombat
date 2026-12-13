@@ -642,6 +642,8 @@ export interface ThreadViewProps {
    * view, the number of replies and `headAction`; no close button.
    */
   back?: ThreadBack | null;
+  /** What a room's thread is called (its title, a person's name for it); its first line when there is none. */
+  threadTitle?: string | null;
   /** The first message that was new when the thread opened: the “New” line goes above it (Whombat chat-inbox.md). */
   newFrom?: string | null;
   /**
@@ -723,6 +725,7 @@ export function ThreadView({
   focusCard = false,
   aboveReply,
   back = null,
+  threadTitle = null,
   newFrom = null,
   rootCard = false,
 }: ThreadViewProps) {
@@ -913,7 +916,7 @@ export function ThreadView({
         (back ? (
           <RoomThreadHead
             back={back}
-            question={messages[0] ? rootTitle(messages[0]) : ''}
+            question={threadTitle || (messages[0] ? rootTitle(messages[0]) : '')}
             replies={status ? 0 : replies}
             stageWord={status ? null : stageWord}
             subject={headExtra}

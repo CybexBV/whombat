@@ -7,6 +7,7 @@ import {
   chatSummaryRoom,
   type Message,
   type ThreadSettle,
+  type ThreadTitle,
 } from '@whombat/core';
 import { sameThreadSettle, threadAbout, threadPagesSettled, withSettledCount } from '../chat/settle';
 import {
@@ -18,6 +19,7 @@ import {
   threadPagesWithMessage,
   threadPagesWithout,
 } from '../chat/threads';
+import { withThreadTitle } from '../chat/title';
 import {
   cachedData,
   cachedMessagesWithId,
@@ -831,4 +833,49 @@ export function applyThreadSettle(
     },
     (key) => roomOfList(key) === room,
   );
+}
+
+/** The pages with one thread's title changed, or the same pages when it isn't in them or nothing changed. */
+function titledPages(data: ListedThreadPages, rootId: string, title: ThreadTitle | null): ListedThreadPages {
+  return mapPages(data, (page) => {
+    const threads = mapList(page.threads, (row) =>
+      row.rootId === rootId ? withThreadTitle(row, title) : row,
+    );
+    return threads === page.threads ? page : { ...page, threads };
+  });
+}
+
+/**
+ * A thread got a title, or a person renamed it (Whombat thread-titles.md; `thread.titled`, `chats.renameThread`): every
+ * cached Chat, Feedback and channel list shows it in place, and a list being read keeps it when an answer that started
+ * before the change comes back. The same change twice changes nothing.
+ */
+export function applyThreadTitle(
+  qc: QueryClient,
+  change: { rootId: string; title: ThreadTitle | null },
+): void {
+  const { rootId, title } = change;
+  for (const endpoint of ['chats.threads', 'channels.threads']) {
+    for (const query of endpointQueries(qc, endpoint)) {
+      const data = query.state.data as ListedThreadPages | undefined;
+      if (!data || !('pages' in data)) continue;
+      const next = titledPages(data, rootId, title);
+      if (next !== data) patchQueryData(qc, query, next);
+      preserveDuringRead(qc, query, `title:${rootId}`, (response) =>
+        response && typeof response === 'object' && 'pages' in response
+          ? titledPages(response as ListedThreadPages, rootId, title)
+          : response,
+      );
+    }
+  }
+}
+
+/** A thread's title as a cached list has it now (undefined when no list has the thread): to put it back on a refusal. */
+export function cachedThreadTitle(qc: QueryClient, rootId: string): ThreadTitle | null | undefined {
+  for (const endpoint of ['chats.threads', 'channels.threads'])
+    for (const query of endpointQueries(qc, endpoint)) {
+      const row = rowInThreadList(query.state.data, rootId);
+      if (row) return row.title ?? null;
+    }
+  return undefined;
 }

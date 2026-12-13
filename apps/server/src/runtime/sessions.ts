@@ -144,7 +144,7 @@ const sessionTurn = and(
   eq(dispatches.mode, 'reply'),
   isNull(dispatches.runId),
   isNull(dispatches.search),
-  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note', 'finance_read')`,
+  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note', 'finance_read', 'thread_title')`,
   or(
     like(dispatches.providerSessionId, `${HERMES_SESSION}%`),
     like(dispatches.providerSessionId, `${DIGGER_SESSION_PREFIX}%`),

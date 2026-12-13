@@ -10,6 +10,8 @@ import { loadMessages } from '../read/messages';
 import { readableMessage } from '../read/views';
 import { commitAs } from '../routes/burrows';
 import { type HandlerContext, type RouteDef, route } from '../routes/define';
+import { refreshThreadTitle, renameThreadTitle } from '../thread-titles/commands';
+import { retitled } from '../thread-titles/refresh';
 import { clearChat } from './clear';
 import { archiveChat, renameChat, startChat, unarchiveChat } from './commands';
 import { markThreadUnread } from './mark-unread';
@@ -116,6 +118,27 @@ export const chatRoutes: RouteDef[] = [
         : await loadThread(ctx.services.db, ctx.access.principal, done.room, done.rootId);
     if (!thread) throw notFound('Thread');
     return { thread, ...(done.changed ? { eventId: done.eventId } : {}) };
+  }),
+  // A thread of the caller's room named by them, or given back to Whombat's title (thread-titles.md).
+  route(api.chats.renameThread, async (ctx) => {
+    const done = await commitAs(ctx, renameThreadTitle, { rootId: ctx.params.rootId, title: ctx.body.title });
+    const thread =
+      done.room === 'channel'
+        ? null
+        : await loadThread(ctx.services.db, ctx.access.principal, done.room, done.rootId);
+    if (!thread) throw notFound('Thread');
+    return { thread, ...(done.changed ? { eventId: done.eventId } : {}) };
+  }),
+  // A new title for a thread of the caller's room from all of it, answered once it is made or after a while.
+  route(api.chats.retitleThread, async (ctx) => {
+    const done = await commitAs(ctx, refreshThreadTitle, { rootId: ctx.params.rootId });
+    const outcome = await retitled(ctx.services, ctx.access.burrow.id, done.rootId, done.before);
+    const thread =
+      done.room === 'channel'
+        ? null
+        : await loadThread(ctx.services.db, ctx.access.principal, done.room, done.rootId);
+    if (!thread) throw notFound('Thread');
+    return { thread, outcome };
   }),
   // Every open thread of the room that may settle.
   route(api.chats.settleFinished, async (ctx) => {

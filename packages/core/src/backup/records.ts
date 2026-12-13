@@ -58,6 +58,7 @@ import { AttachmentKind, MessageProvenance } from '../domain/message.js';
 import { AgentEffort, ModelId } from '../domain/models.js';
 import { BurrowAccent, BurrowPurpose } from '../domain/purpose.js';
 import { ScheduleWhen } from '../domain/schedules.js';
+import { ThreadTitle } from '../domain/thread-title.js';
 import { ConnectionToolLimits } from '../domain/tool-limits.js';
 import { WEB_SEARCH_KEY_MAX, WebSearchProvider } from '../domain/web-search.js';
 import {
@@ -899,6 +900,11 @@ export const BackupMessageRecord = rec('message', {
   previews: z.array(JsonObject).max(3).nullable().default(null),
   /** What a Chat thread is about (0.117, CT-904): its first message's subject chip. */
   subject: BackupChatSubject.nullable().default(null),
+  /**
+   * A thread's title, on its first message (Whombat thread-titles.md): a person's own name or Whombat's. Written only
+   * when there is one; a release before it drops the key and calls the thread by its first line.
+   */
+  title: ThreadTitle.optional(),
 });
 export type BackupMessageRecord = z.infer<typeof BackupMessageRecord>;
 

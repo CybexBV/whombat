@@ -44,6 +44,7 @@ import { SHARE_COMMANDS } from '../shares/commands';
 import { recordSkillChange, recordSkillInstall } from '../skills/commands';
 import { T3_LAUNCH_COMMANDS } from '../t3code/launches';
 import { TEAM_REPORT_COMMANDS } from '../team-reports/commands';
+import { THREAD_TITLE_COMMANDS } from '../thread-titles/commands';
 import { TRACKER_COMMANDS } from '../trackers/index';
 import { UPDATE_NOTE_COMMANDS } from '../update-notes/commands';
 import { ASK_SERVER_COMMANDS } from '../vault/ask-server';
@@ -241,6 +242,8 @@ export const COMMANDS: CommandDef[] = [
   ...INCIDENT_COMMANDS,
   // The note about an update the box installed — update-notes.md.
   ...UPDATE_NOTE_COMMANDS,
+  // Threads' titles — thread-titles.md.
+  ...THREAD_TITLE_COMMANDS,
   // Where the people the person ticked were, 30 days — findmy-timeline.md.
   ...FIND_MY_TIMELINE_COMMANDS,
   ...FIND_MY_WATCH_COMMANDS,

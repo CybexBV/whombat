@@ -238,6 +238,11 @@
   --row-bg: var(--sel);
 }
 
+/* Its menu is open: the row keeps its hover look. */
+.row.menuOpen:not(.selected) {
+  --row-bg: color-mix(in srgb, var(--sel) 60%, var(--bg));
+}
+
 /* The icon, top-aligned with the title, then the words. */
 .open {
   display: flex;
@@ -290,6 +295,20 @@
 .unread .title {
   color: var(--ink);
   font-weight: 700;
+}
+
+/* Whombat is making it a new title: the one it has now, quieter. */
+.title.retitling {
+  color: var(--mut);
+}
+
+/* Rename: the title's own face in the name field (over the field's own `font: inherit`), its hint under it. */
+.r1 .titleField {
+  font: 500 14px / 1.45 var(--font-sans);
+}
+
+.renaming .r1 {
+  align-items: flex-start;
 }
 
 /* A repository's name at the end of a title: quieter, so the job's name reads first. */
@@ -402,7 +421,8 @@
 }
 
 .row:hover .acts,
-.row:focus-within .acts {
+.row:focus-within .acts,
+.row.menuOpen .acts {
   display: flex;
 }
 

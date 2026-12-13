@@ -138,8 +138,10 @@ export interface InboxRow {
   rootId: string;
   /** `/chat?thread=<root>`, `/feedback?thread=<root>`. */
   href: string;
-  /** The first line of the thread's first message (CIB-02). */
+  /** What the thread is called: its title (`ChatThread.title`), else the first line of its first message. */
   title: string;
+  /** A person gave it this name, which Whombat never changes by itself. */
+  renamed: boolean;
   /** Who wrote the second line (“You”, “Dusty”), or null when the line is a note (“No reply yet”). */
   who: string | null;
   /** The second line's words: the newest reply, plain, links as words. */
@@ -409,6 +411,7 @@ export function inboxRows(
     // A title names the thread, never its state: a thread that starts with a card is called by the card (the server
     // and `threadOfMessage` put its title in `text`), and only an older server sends nothing at all.
     const title =
+      t.title?.text ||
       plainLinks(threadTitle(t.text)) ||
       (t.authorId === o.me ? words.yourMessage : messageFromTitle(whoOf(t.authorId, o), o.locale));
     const split = splitRepoTitle(title, t.repo?.name);
@@ -425,6 +428,7 @@ export function inboxRows(
       rootId: t.rootId,
       href: chatThreadHref(t.room, t.rootId),
       title,
+      renamed: t.title?.by === 'person',
       who,
       line,
       when: doneWhen(t.lastAt, o.now, o.timeZone, o.locale),

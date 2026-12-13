@@ -71,6 +71,7 @@ export * from './shares';
 export * from './t3code';
 export * from './team-reports';
 export * from './tenancy';
+export * from './thread-titles';
 export * from './tracker';
 export * from './update-notes';
 export * from './usage';

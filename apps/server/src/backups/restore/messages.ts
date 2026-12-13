@@ -39,6 +39,7 @@ import {
   principals,
   reactions,
   searchDocuments,
+  threadTitles,
 } from '../../db/schema/index';
 import { insertPerson, insertSystemPrincipal, uniqueHandle } from '../../domain/members';
 import { forgetStaleContext } from '../../domain/message-edits';
@@ -352,6 +353,21 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
     subjectId: subject?.id ?? null,
     subjectName: subject?.name ?? null,
   });
+  // The thread's title, as it was (thread-titles.md).
+  if (r.title && !threadRoot && !r.deleted)
+    await run.tx
+      .insert(threadTitles)
+      .values({
+        rootId: id,
+        burrowId: run.burrow.id,
+        conversationId,
+        title: r.title.text,
+        titleBy: r.title.by,
+        titledAt: run.ctx.now,
+        state: 'done',
+        updatedAt: run.ctx.now,
+      })
+      .onConflictDoNothing();
   for (const reaction of r.reactions) {
     const by = (await run.resolveAll(reaction.by)).ids.filter((p) => !run.isStandIn(p));
     if (by.length)

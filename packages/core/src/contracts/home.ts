@@ -56,6 +56,7 @@ import {
   ThingPageQuery,
 } from '../domain/thing-page.js';
 import { ThingWatchView } from '../domain/thing-watch.js';
+import { RenameThreadBody, RetitleOutcome } from '../domain/thread-title.js';
 import {
   ChangeId,
   ConnectionId,
@@ -744,6 +745,24 @@ export const SettleThreadResponse = z.object({
 });
 export type SettleThreadResponse = z.infer<typeof SettleThreadResponse>;
 
+/** `chats.renameThread`'s answer (session minor 134; Whombat thread-titles.md): the thread with its title now. */
+export const RenameThreadResponse = z.object({
+  thread: ChatThread,
+  /** Matches the live event when this command changed the title. */
+  eventId: EventId.optional(),
+});
+export type RenameThreadResponse = z.infer<typeof RenameThreadResponse>;
+
+/**
+ * `chats.retitleThread`'s answer (session minor 134): the thread as it is once Whombat made a new title or gave up
+ * waiting for it, and how it came out (`later`: it shows by itself when it is ready).
+ */
+export const RetitleThreadResponse = z.object({
+  thread: ChatThread,
+  outcome: RetitleOutcome,
+});
+export type RetitleThreadResponse = z.infer<typeof RetitleThreadResponse>;
+
 /**
  * `chats.settleFinished` (3.8): which of the caller's rooms, Chat unless asked. `onlyRead` (Whombat chat-inbox.md CIB-07):
  * leave open the threads with something the caller hasn't read (“Settle everything read”); absent: every thread.
@@ -883,6 +902,25 @@ export const chatEndpoints = {
     params: B,
     body: SettleFinishedBody,
     response: SettleFinishedResponse,
+  }),
+  renameThread: endpoint({
+    id: 'chats.renameThread',
+    method: 'PUT',
+    path: '/burrows/:burrow/chats/threads/:rootId/title',
+    summary:
+      'Give a thread of the caller’s Chat or Feedback room a name of their own, which Whombat never changes by itself; null gives it Whombat’s title again (session minor 134).',
+    params: B.extend({ rootId: MessageId }),
+    body: RenameThreadBody,
+    response: RenameThreadResponse,
+  }),
+  retitleThread: endpoint({
+    id: 'chats.retitleThread',
+    method: 'POST',
+    path: '/burrows/:burrow/chats/threads/:rootId/title/refresh',
+    summary:
+      'Have Whombat title a thread of the caller’s Chat or Feedback room again from all of it, keeping the title when it still fits; answers once it is done or after a short wait (session minor 134).',
+    params: B.extend({ rootId: MessageId }),
+    response: RetitleThreadResponse,
   }),
   unread: endpoint({
     id: 'chats.unread',

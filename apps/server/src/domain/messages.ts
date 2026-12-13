@@ -35,6 +35,7 @@ import { loadAgentRow } from '../read/principals';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import { postedWithFinance } from '../runtime/finance-view';
 import type { Services } from '../services';
+import { queueFirstTitle, titleAfterReply } from '../thread-titles/commands';
 import { type DispatchRequest, enqueueInSession } from './dispatch';
 import { linkOfMessage } from './links';
 import { unlinkLocalPaths } from './local-links';
@@ -344,6 +345,10 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   const trigger = args.dispatchTrigger;
   // A person's top-level message in a channel, or in their Chat or Feedback room in the assistant shell (CHT-02).
   const opensThread = authorKind === 'person' && !rootId && threadedRoom(conv);
+  // A thread a person starts gets a short title, and the assistant's reply gives an unclear one another try
+  // (docs/decisions/thread-titles.md).
+  if (opensThread && !args.quiet) await queueFirstTitle(ctx, conv, id);
+  else if (rootId && authorKind === 'agent' && threaded && !args.quiet) await titleAfterReply(ctx, rootId);
   const behalf =
     args.onBehalfOfAccountId !== undefined ? { onBehalfOfAccountId: args.onBehalfOfAccountId } : {};
   const carriesOn = args.carriesOnApprovalId ? { carriesOnApprovalId: args.carriesOnApprovalId } : {};

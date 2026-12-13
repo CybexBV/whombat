@@ -24,7 +24,9 @@
  * by itself after quiet days; pve-02's thread waits for Mara's yes and the heat pump's for her choice. `chats.threads`
  * lists by `state` with `settledCount`, `chats.settle` settles or opens one again (refused while Neo works on it or it
  * waits), `chats.settleFinished` settles the rest, a new message opens a thread again, each with `chat.settled` to Mara;
- * `me.getPreferences` and `me.updatePreferences` keep Profile's CHAT switches.
+ * `me.getPreferences` and `me.updatePreferences` keep Profile's CHAT switches. No thread has a title:
+ * `chats.renameThread` keeps the name Mara gives one (`thread.titled` to her) and `chats.retitleThread` answers that
+ * the title still fits.
  *
  * With `code` (`EXPO_PUBLIC_WHOMBAT_CODE=1`) Mara's software work (`code.ts`) is in Chat's threads too: their rows'
  * work line (a council's round, a checklist's tasks) and `conversations.handoffs`, what T3 Code does for them, which
@@ -77,6 +79,7 @@ import {
   type TaskCard,
   type ThingWatchView,
   type ThreadSettle,
+  type ThreadTitle,
   type ThreadWork,
   taskCardLine,
   thingWatchStartText,
@@ -332,6 +335,8 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
     [CHAT_ROOTS.nas, { at: at('21:30', -1), how: 'person' }],
   ]);
   const keptOpen = new Set<string>();
+  /** The names Mara gave threads (Rename); no demo thread has a title of its own. */
+  const titles = new Map<string, ThreadTitle>();
   /**
    * How many of each thread's messages Mara has read, its first one counted (thread-unread.md TU-01): this morning's
    * backup news, Neo's ask in pve-02's thread, its answer about the plans page and the pricing report are new to her;
@@ -1085,6 +1090,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
       handedOver:
         handedOverIn(room, root.id) || handoffs.some((h) => h.rootId === root.id && h.state !== 'ended'),
       ...(room.room === 'chat' ? { work: works.get(root.id) ?? null } : {}),
+      ...(titles.has(root.id) ? { title: titles.get(root.id) } : {}),
     };
   };
 
@@ -1451,6 +1457,28 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
           // A settled thread counts for nothing in the badge (TU-02).
           unreadFrame(of);
           return json({ thread: threadOf(of, root) });
+        }
+        case 'chats.renameThread': {
+          // Mara's own name for a thread, or none again (null): the demo world has no title of Whombat's to give back.
+          const rootId = params.rootId ?? '';
+          const of = roomOfRoot(rootId);
+          const root = of?.roots.find((r) => r.id === rootId);
+          if (!of || !root) return notFound('No such thread in your Chat or Feedback');
+          const { title } = await bodyOf<{ title: string | null }>(init);
+          const named = title?.trim();
+          if (named) titles.set(rootId, { text: named, by: 'person' });
+          else titles.delete(rootId);
+          const value = titles.get(rootId) ?? null;
+          emit(meTopic, { type: 'thread.titled', conversationId: of.conversation.id, rootId, title: value });
+          return json({ thread: threadOf(of, root) });
+        }
+        case 'chats.retitleThread': {
+          // No model here: the title it has still fits.
+          const rootId = params.rootId ?? '';
+          const of = roomOfRoot(rootId);
+          const root = of?.roots.find((r) => r.id === rootId);
+          if (!of || !root) return notFound('No such thread in your Chat or Feedback');
+          return json({ thread: threadOf(of, root), outcome: 'same' });
         }
         case 'me.getPreferences':
           return json(preferences);

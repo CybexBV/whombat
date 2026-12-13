@@ -21,6 +21,7 @@ import {
   reactions,
 } from '../../db/schema/index';
 import { iso } from '../../lib/time';
+import { threadTitlesOf } from '../../thread-titles/read';
 import { Spool } from '../spool';
 import type { CategoryOut, CollectOut, CollectScope } from './scope';
 
@@ -128,6 +129,10 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
         .select(attachmentColumns)
         .from(attachments)
         .where(and(inArray(attachments.messageId, msgIds), eq(attachments.state, 'ready')));
+      const titles = await threadTitlesOf(
+        db,
+        page.filter((m) => !m.threadRootId).map((m) => m.id),
+      );
       for (const m of page) {
         // A deleted message without replies is gone; a deleted thread root stays as a tombstone for its replies.
         if (m.deletedAt && m.replyCount === 0) continue;
@@ -195,6 +200,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
             ...(m.finance ? { finance: true as const } : {}),
             previews: m.previews ? (m.previews.slice(0, 3) as unknown as Record<string, never>[]) : null,
             subject,
+            ...(titles.has(m.id) && !m.deletedAt ? { title: titles.get(m.id) } : {}),
           }),
         );
       }

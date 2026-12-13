@@ -1,12 +1,11 @@
 /**
  * A channel's settled threads in the right pane (docs/app/decisions/members-channels.md), as Chat's Settled: the latest
- * first, ten at a time, each with who started it, its first line and when it settled, and ↶ Open again.
+ * first, ten at a time, each with who started it, its name and when it settled, ↶ Open again and its menu on a
+ * right-click.
  */
 import { channelLabel, SETTLED_PAGE, type ThreadRow, threadRows } from '@whombat/client';
 import { useChannels, useChannelThreads, useSettleChannelThread } from '@whombat/client/react';
 import type { ChatThread } from '@whombat/core';
-import { Undo2 } from 'lucide-react';
-import type { MouseEvent } from 'react';
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
@@ -14,6 +13,8 @@ import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { SETTLE_WORDS } from '../../i18n/shared';
 import styles from '../chats/SettledPane.module.css';
+import { SettledRow } from '../chats/SettledRow';
+import { useThreadMenu } from '../chats/useThreadMenu';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import { useNow } from '../messaging/useRoom';
 import { channelHref } from './ChannelRoomScreen';
@@ -39,11 +40,8 @@ export function ChannelSettledPane({
   const settle = useSettleChannelThread(burrow);
   const name = channel ? channelLabel(channel.name, tag) : '#';
   const authorOf = new Map(shelf.threads.map((th) => [th.rootId, th.authorId]));
-  const open = (rootId: string) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-    event.preventDefault();
-    onOpen(rootId);
-  };
+  const renamed = new Set(shelf.threads.filter((th) => th.title?.by === 'person').map((th) => th.rootId));
+  const menu = useThreadMenu(burrow, channelId);
   const rows = threadRows(
     shelf.threads.map((th) => ({ ...th, room: 'chat' }) as ChatThread),
     now,
@@ -51,32 +49,20 @@ export function ChannelSettledPane({
   );
 
   const row = (r: ThreadRow) => (
-    <li key={r.rootId} className={styles.item}>
-      <a
-        href={channelHref(channelId, r.rootId)}
-        className={styles.row}
-        onClick={open(r.rootId)}
-        data-thread-row={r.rootId}
-      >
-        <PrincipalAvatar principal={lookup(authorOf.get(r.rootId) ?? '')} size={32} />
-        <span>
-          <span className={styles.text}>
-            <span className={styles.words}>{r.text || 'A thread'}</span>
-          </span>
-          <span className={styles.meta}>{r.when}</span>
-        </span>
-      </a>
-      <button
-        type="button"
-        className={styles.act}
-        aria-label={SETTLE_WORDS.openAgain}
-        title={SETTLE_WORDS.openAgain}
-        onClick={() => settle.mutate({ conversationId: channelId, rootId: r.rootId, settled: false })}
-        data-thread-open-again=""
-      >
-        <Icon icon={Undo2} size={15} />
-      </button>
-    </li>
+    <SettledRow
+      key={r.rootId}
+      target={{
+        rootId: r.rootId,
+        href: channelHref(channelId, r.rootId),
+        title: r.text || 'A thread',
+        renamed: renamed.has(r.rootId),
+        openAgain: () => settle.mutate({ conversationId: channelId, rootId: r.rootId, settled: false }),
+      }}
+      menu={menu}
+      icon={<PrincipalAvatar principal={lookup(authorOf.get(r.rootId) ?? '')} size={32} />}
+      meta={r.when}
+      onOpen={onOpen}
+    />
   );
 
   return (
@@ -115,6 +101,7 @@ export function ChannelSettledPane({
           </>
         )}
       </div>
+      {menu.element}
     </div>
   );
 }

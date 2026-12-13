@@ -521,6 +521,10 @@ const TABLE = {
   'chats.markUnread': RECEIPT,
   // For apps from before one Chat: answers the thread as it is, changing nothing (Whombat one-chat.md).
   'chats.place': RECEIPT,
+  // A thread's own name, the same again: harmless (Whombat thread-titles.md).
+  'chats.renameThread': RECEIPT,
+  // Asks Whombat for a new title; asking twice asks once more, and a title that still fits stays.
+  'chats.retitleThread': RECEIPT,
   // Channels (minor 24; Whombat members-channels.md): as Chat's threads. Archiving is `update` and brings back with it.
   'channels.list': READ,
   'channels.create': RECEIPT,
@@ -532,6 +536,8 @@ const TABLE = {
   'channels.readThread': RECEIPT,
   'channels.markUnread': RECEIPT,
   'channels.settle': RECEIPT,
+  'channels.renameThread': RECEIPT,
+  'channels.retitleThread': RECEIPT,
   'channels.setNotify': RECEIPT,
   // Shared links (Whombat share-links.md): making one puts a copy at control, outside the receipt.
   'shares.preview': RECEIPT,

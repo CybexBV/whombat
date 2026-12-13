@@ -5,9 +5,10 @@
  * assistant works; then the title and the time, and up to two lines of the newest reply (“You: …”, a reporter's name;
  * none before the assistant's own) with “Waiting for you” in front when something waits, and a count of what is new.
  * Above the list: light chips All · Unread · Waiting, and Settled at the end. A row opens its thread; swiped left it
- * settles (Undo in the toast), swiped right it is marked unread or read, as in a mail app; a long press has the same and
- * the thread's link. The list has no message box: one round New chat button floats over its lower right corner and
- * opens the new chat (`newChat`); the rows scroll under it and the last one clear of it.
+ * settles (Undo in the toast), swiped right it is marked unread or read, as in a mail app; a long press has Rename and
+ * Refresh title (where the Whombat gives threads titles), the same and the thread's link. The list has no message box:
+ * one round New chat button floats over its lower right corner and opens the new chat (`newChat`); the rows scroll
+ * under it and the last one clear of it.
  *
  * The rows are the shared `inboxRows` over `chats.threads` (`state: open`, paged) and `chats.unread`; settling is the
  * phone's own (`useSettleThread`), marking the shared hooks'. Over old rows the quiet “Updating…” or “Couldn’t update ·
@@ -42,7 +43,7 @@ import {
   useWhombat,
 } from '@whombat/client/react';
 import { api, type ChatRoom, type ChatThread, type ConversationLink, type ThreadView } from '@whombat/core';
-import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
+import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, FlatList, Platform, ScrollView, View } from 'react-native';
 import { rowOn } from '../all/model';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
@@ -62,6 +63,7 @@ import { pullSettled, pullTargets } from '../data/pullRefresh';
 import { useIsOwner, useOwnerName } from '../data/role';
 import { threadQuery } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
+import { isThreadTitleAction, TITLE_SYMBOLS } from '../data/threadTitle';
 import { useAgentWords } from '../data/useAgent';
 import { useChannelSettle } from '../data/useChannelSettle';
 import { usePrefetchThread } from '../data/useThreadOpening';
@@ -86,9 +88,11 @@ import { THREAD_ICON, ThreadIcon } from '../ui/threadIcon';
 import { hitSlopFor } from '../ui/touchTarget';
 import { ReadStatePill } from '../ui/updatingPill';
 import { errorText, showFailure } from './feedback';
+import { useThreadTitleActions } from './threadTitle';
 
 /** SF Symbols for a row's menu on iPhone. */
 const ACTION_SYMBOLS: Record<InboxActionId, string> = {
+  ...TITLE_SYMBOLS,
   settle: 'checkmark.circle',
   mark_unread: 'envelope.badge',
   mark_read: 'envelope.open',
@@ -138,8 +142,13 @@ export function ChatInbox({
     beside?.name === 'Thread'
       ? ((beside.params as { messageId?: string } | undefined)?.messageId ?? null)
       : null;
-  const { rows, threads } = useInboxRows({ room, conversationId, channel, openRootId });
+  const { rows, threads, listed } = useInboxRows({ room, conversationId, channel, openRootId });
   const mark = useInboxMarks({ room, conversationId, channel });
+  // Rename and Refresh title, where the Whombat gives threads titles; a channel's for everyone in it.
+  const titling = useThreadTitleActions(channel ? conversationId : null);
+  // The title a thread has now, read when its menu is picked: the rows' handlers stay the same as the list changes.
+  const listedNow = useRef(listed);
+  listedNow.current = listed;
   const prefetch = usePrefetchThread(slug);
   const [filter, setFilter] = useState<InboxFilter>('all');
   const counts = inboxCounts(rows);
@@ -158,9 +167,14 @@ export function ChatInbox({
     (rootId: string) => navigation.navigate('Thread', { messageId: rootId, back }),
     [navigation, back],
   );
+  const titleAct = titling.act;
   const act = useCallback(
     (rootId: string, id: InboxActionId) => {
       switch (id) {
+        case 'rename':
+        case 'retitle':
+          titleAct(rootId, id, listedNow.current.find((t) => t.rootId === rootId)?.title);
+          return;
         case 'settle':
         case 'mark_unread':
         case 'mark_read':
@@ -176,7 +190,7 @@ export function ChatInbox({
           return;
       }
     },
-    [mark, webUrl, where, slug, navigation, rawLocale],
+    [titleAct, mark, webUrl, where, slug, navigation, rawLocale],
   );
   // Elsewhere than iPhone a row's menu is a sheet, for the row it was opened on.
   const [menuFor, setMenuFor] = useState<{ rootId: string; spec: NativeMenuSpec } | null>(null);
@@ -203,7 +217,7 @@ export function ChatInbox({
         // Marked read in Unread, the row leaves that list.
         marksAway={filter === 'unread'}
         selected={isBesideThread(beside, item.rootId)}
-        actions={inboxActions(swipe, { link: canLink, share: canShare }, rawLocale)}
+        actions={inboxActions(swipe, { link: canLink, share: canShare, titles: titling.titles }, rawLocale)}
         onOpen={open}
         onPressIn={prefetch}
         onAct={act}
@@ -286,6 +300,7 @@ export function ChatInbox({
           }}
         />
       )}
+      {titling.sheet}
     </View>
   );
 }
@@ -651,10 +666,14 @@ export const InboxRowView = memo(function InboxRowView({
           : [],
     [swipe.mark, marksAway, onAct, row.rootId, inboxWordsHere.markUnread, inboxWordsHere.markRead],
   );
-  const spec = useMemo(
-    () => plainMenu([actions.map((a) => ({ id: a.id, title: a.title, icon: ACTION_SYMBOLS[a.id] }))]),
-    [actions],
-  );
+  // Rename and Refresh title in a group of their own, a line under them.
+  const spec = useMemo(() => {
+    const item = (a: (typeof actions)[number]) => ({ id: a.id, title: a.title, icon: ACTION_SYMBOLS[a.id] });
+    return plainMenu([
+      actions.filter((a) => isThreadTitleAction(a.id)).map(item),
+      actions.filter((a) => !isThreadTitleAction(a.id)).map(item),
+    ]);
+  }, [actions]);
   const pick = (id: string) => {
     const action = parseInboxAction(id);
     if (action) onAct(row.rootId, action);

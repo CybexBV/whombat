@@ -38,7 +38,7 @@ import {
   useTyping,
 } from '@whombat/client/react';
 import { replyOnPlaceholder } from '@whombat/client/unified';
-import type { ChatSubject } from '@whombat/core';
+import { type ChatSubject, threadName } from '@whombat/core';
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useAllOn } from '../all/host';
@@ -222,7 +222,8 @@ export function ThreadScreen({ route, navigation }: Props) {
         <RoomThreadHeader
           back={back}
           onBack={goBack}
-          question={rootTitle(query.data.root)}
+          // Its title where the room's list has one (made by Whombat or given by a person), else its first line.
+          question={threadName(listed ?? {}, rootTitle(query.data.root))}
           showQuestion={!rootInView}
           subject={query.data.root.subject ?? null}
           onSettle={offer === 'settle' ? settleHere : null}
@@ -301,9 +302,9 @@ export function ThreadScreen({ route, navigation }: Props) {
 
 /**
  * A room's thread header (the mockup's phone): the back button at the left (the chevron and the room's name on iPhone,
- * the arrow on Android), the thread's question as its title once the first message has scrolled out of view (before
- * that it is read but not drawn; iPhone's back button keeps only its chevron while it shows), the subject's chip at the
- * right, then ✓ Settle where the thread can settle now.
+ * the arrow on Android), the thread's title or question as its title once the first message has scrolled out of view
+ * (before that it is read but not drawn; iPhone's back button keeps only its chevron while it shows), the subject's
+ * chip at the right, then ✓ Settle where the thread can settle now.
  */
 function RoomThreadHeader({
   back,
@@ -316,7 +317,7 @@ function RoomThreadHeader({
 }: {
   back: string;
   onBack: () => void;
-  /** The thread's question (its first message's first line); empty without one. */
+  /** The thread's title, else its question (its first message's first line); empty without one. */
   question: string;
   /** The first message has scrolled out of view: the question shows as the title. */
   showQuestion: boolean;

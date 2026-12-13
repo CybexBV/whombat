@@ -58,6 +58,7 @@ import { Message, MessageMore, MessageTextInput, SUGGESTIONS_MAX, Suggestion } f
 import { PLAN_MAX_STEPS, Plan, PlanStepNote, PlanStepState } from '../domain/plan.js';
 import { RunStatus } from '../domain/run.js';
 import { AnswerAction, SearchFilter, SearchResult } from '../domain/search.js';
+import { ThreadTitleInput } from '../domain/thread-title.js';
 import { UpdateNoteInput } from '../domain/update-note.js';
 import {
   AnswerId,
@@ -999,6 +1000,17 @@ export const MCP_TOOLS = {
     description:
       'Only when Whombat asks you to tell the person about an update their Whombat installed, once, at the end: the note, one to three short plain sentences in their language. Whombat puts it in their Inbox.',
     input: UpdateNoteInput,
+    output: commitOutcome({ kept: z.boolean() }),
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  }),
+  thread_title: tool({
+    name: 'thread_title',
+    title: 'Give the thread its title',
+    description:
+      'Only when Whombat asks you to title a thread, once, at the end: two to six plain words that say what the thread is about, in the language it is written in. Set unclear when its first message doesn’t say what it is about yet.',
+    input: ThreadTitleInput,
     output: commitOutcome({ kept: z.boolean() }),
     requiredKey: null,
     readOnly: false,

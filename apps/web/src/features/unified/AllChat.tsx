@@ -49,6 +49,7 @@ import { useTopRuntime } from '../chats/runtime/useChatRuntimeTool';
 import { useInboxComposer } from '../chats/useInboxComposer';
 import { useSettle } from '../chats/useSettle';
 import { useThreadMarks } from '../chats/useThreadMarks';
+import { rowMenuState, useInboxRowMenu } from '../chats/useThreadMenu';
 import { useBurrowContext } from '../messaging/useRoom';
 import { useThreadWork } from '../messaging/useThreadWork';
 import { BOX_ATTR, type ReadyBox, useAllWhombats } from './allContext';
@@ -431,29 +432,43 @@ function AllChatRow({
 }) {
   const { settle } = useSettle(box.burrow);
   const marks = useThreadMarks(box.burrow);
+  const onSettle = () => {
+    settle('chat', row.rootId);
+    onSettled(row);
+  };
+  const onMarkUnread = () => {
+    if (!conversationId) return;
+    marks.markUnread({ conversationId, rootId: row.rootId });
+    if (selected) onUnreadOpen();
+  };
+  const onMarkRead = () => {
+    if (conversationId) void marks.markRead({ conversationId, rootId: row.rootId });
+  };
+  // Its menu acts on its own Whombat, as its toolbar does.
+  const threadMenu = useInboxRowMenu(box.burrow, (r) => ({
+    settle: canSettle ? onSettle : undefined,
+    markRead: r.markable && r.unread > 0 ? onMarkRead : undefined,
+    markUnread: r.markable && r.unread === 0 ? onMarkUnread : undefined,
+  }));
   return (
-    <InboxRow
-      burrow={box.burrow}
-      row={row}
-      selected={selected}
-      canSettle={canSettle}
-      onOpen={onOpen}
-      onSettle={() => {
-        settle('chat', row.rootId);
-        onSettled(row);
-      }}
-      onMarkUnread={() => {
-        if (!conversationId) return;
-        marks.markUnread({ conversationId, rootId: row.rootId });
-        if (selected) onUnreadOpen();
-      }}
-      onMarkRead={() => {
-        if (conversationId) void marks.markRead({ conversationId, rootId: row.rootId });
-      }}
-      nowMs={nowMs}
-      box={box.device}
-      whombat={<WhombatTag name={box.name} accent={box.accent} />}
-    />
+    <>
+      <InboxRow
+        burrow={box.burrow}
+        row={row}
+        selected={selected}
+        canSettle={canSettle}
+        onOpen={onOpen}
+        onSettle={onSettle}
+        onMarkUnread={onMarkUnread}
+        onMarkRead={onMarkRead}
+        nowMs={nowMs}
+        box={box.device}
+        whombat={<WhombatTag name={box.name} accent={box.accent} />}
+        menu={threadMenu.rows}
+        {...rowMenuState(threadMenu, row.rootId)}
+      />
+      {threadMenu.element}
+    </>
   );
 }
 

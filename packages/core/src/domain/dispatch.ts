@@ -104,6 +104,12 @@ export const DispatchTrigger = z.enum([
    */
   'finance_read',
   /**
+   * Whombat has the assistant give a thread a short title (Whombat thread-titles.md), with `DispatchContext.threadTitle`:
+   * the thread as data. It runs on the provider's smallest model, writes nothing in a chat and ends with `thread_title`,
+   * its only tool. Server and runner only: clients see it as `notify` (`summaryTrigger`).
+   */
+  'thread_title',
+  /**
    * A project Whombat runs woke its agent (Whombat projects.md): a step landed or failed, or it stalled. In the
    * project's thread, for its person, with `DispatchContext.project` and its `event`. Server and runner only: clients see
    * it as `notify` (`summaryTrigger`).
@@ -113,7 +119,7 @@ export const DispatchTrigger = z.enum([
 export type DispatchTrigger = z.infer<typeof DispatchTrigger>;
 
 /**
- * Whombat's quiet turns: a Looks ahead check, an update note, and a Finance document reading pass. Nobody waits for
+ * Whombat's quiet turns: a Looks ahead check, an update note, a Finance document reading pass and a thread's title. Nobody waits for
  * them and nothing shows them at work; they never take in a person's message nor join another turn, resume no session,
  * get no failure card or Try again, and use only their own tools.
  */
@@ -121,6 +127,7 @@ export const QUIET_TRIGGERS = [
   'ahead',
   'update_note',
   'finance_read',
+  'thread_title',
 ] as const satisfies readonly DispatchTrigger[];
 
 /** Whether a turn is one of Whombat's quiet ones (`QUIET_TRIGGERS`). */
@@ -130,7 +137,7 @@ export function quietTurn(trigger: DispatchTrigger): boolean {
 
 /**
  * The triggers clients read in a `DispatchSummary` (0.91, CT-406). `undo_requested`, `task_finished`, `look`,
- * `look_fix`, `t3_thread`, `council`, `delegation`, `ahead` and `update_note` stay between the server and the runner; `summaryTrigger` names them for clients.
+ * `look_fix`, `t3_thread`, `council`, `delegation`, `ahead`, `update_note` and `thread_title` stay between the server and the runner; `summaryTrigger` names them for clients.
  */
 export const SummaryTrigger = DispatchTrigger.exclude([
   'undo_requested',
@@ -143,6 +150,7 @@ export const SummaryTrigger = DispatchTrigger.exclude([
   'ahead',
   'update_note',
   'finance_read',
+  'thread_title',
   'project',
 ]);
 export type SummaryTrigger = z.infer<typeof SummaryTrigger>;
@@ -163,6 +171,7 @@ export function summaryTrigger(trigger: DispatchTrigger): SummaryTrigger {
     trigger === 'ahead' ||
     trigger === 'update_note' ||
     trigger === 'finance_read' ||
+    trigger === 'thread_title' ||
     trigger === 'project'
   )
     return 'notify';

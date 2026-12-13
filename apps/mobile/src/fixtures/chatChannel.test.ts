@@ -77,6 +77,38 @@ describe('Chat in the demo world (AP-2460)', () => {
     expect(((await back.json()) as { thread: ChatThread }).thread.settled).toBeNull();
   });
 
+  it('keeps the name Mara gives a thread in its row, takes it away on null and keeps it on Refresh title', async () => {
+    const s = setup();
+    const path = `/chats/threads/${CHAT_ROOTS.heat}/title`;
+    const put = (title: string | null) =>
+      s.raw(api.chats.renameThread, path, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+    const listed = async () =>
+      (
+        (await s.raw(api.chats.threads, '/chats/threads?room=chat&state=open')).data as {
+          threads: ChatThread[];
+        }
+      ).threads.find((t) => t.rootId === CHAT_ROOTS.heat)?.title;
+    expect(await listed()).toBeUndefined();
+    const named = await put('Heat pump winter plan');
+    expect((named.data as { thread: ChatThread }).thread.title).toEqual({
+      text: 'Heat pump winter plan',
+      by: 'person',
+    });
+    expect(await listed()).toEqual({ text: 'Heat pump winter plan', by: 'person' });
+    expect(s.events.find((e) => e.event.type === 'thread.titled')).toMatchObject({
+      topic: `me:${mara.id}`,
+      event: { rootId: CHAT_ROOTS.heat, title: { by: 'person' } },
+    });
+    const again = await s.raw(api.chats.retitleThread, `${path}/refresh`, post({}));
+    expect(again.data).toMatchObject({ outcome: 'same', thread: { title: { by: 'person' } } });
+    await put(null);
+    expect(await listed()).toBeUndefined();
+  });
+
   it('lists what is new, reads a thread and marks it unread again (TU-04, CIB-06)', async () => {
     const s = setup();
     const unread = async () =>

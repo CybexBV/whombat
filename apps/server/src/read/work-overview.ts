@@ -102,6 +102,8 @@ const TRIGGER_WORDS: Record<DispatchTrigger, string> = {
   update_note: 'writing a note about an update',
   // Quiet Finance document reading (finance.md).
   finance_read: 'reading a Finance document',
+  // A thread's title (thread-titles.md).
+  thread_title: 'naming a thread',
 };
 
 const PROVIDER_NAMES: Record<string, string> = {

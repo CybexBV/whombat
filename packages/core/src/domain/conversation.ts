@@ -6,6 +6,7 @@ import { Count, Timestamp } from './common.js';
 import { CouncilMark, CouncilStage } from './council.js';
 import { HandoffOutcome } from './handoff.js';
 import { ConversationLink, LinkRef } from './links.js';
+import { ThreadTitle } from './thread-title.js';
 
 /**
  * `dm`: a person's own room with the agent — their Chat, their Feedback room or a task chat, private to them (Whombat
@@ -366,6 +367,11 @@ export const ChatThread = z.object({
    * over it on the row.
    */
   job: ChatThreadJob.nullable().optional(),
+  /**
+   * What it is called (Whombat thread-titles.md, session minor 134): a short title Whombat gave it, or a person's own
+   * name for it (`threadName`). Absent or null: its first line (`text`) names it, as before.
+   */
+  title: ThreadTitle.nullable().optional(),
 });
 export type ChatThread = z.infer<typeof ChatThread>;
 

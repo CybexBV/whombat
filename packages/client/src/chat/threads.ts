@@ -26,7 +26,7 @@ export interface ThreadRow {
   /** `/chat?thread=<root>`. */
   href: string;
   authorId: string;
-  /** The first message's first line, plain. */
+  /** What the thread is called: its title, else its first message's first line, plain. */
   text: string;
   subject: ChatSubject | null;
   /** “4 replies”, or null before the first. */
@@ -84,7 +84,7 @@ export function threadRows(
     room: t.room,
     href: chatThreadHref(t.room, t.rootId),
     authorId: t.authorId,
-    text: threadTitle(t.text),
+    text: t.title?.text || threadTitle(t.text),
     subject: t.subject ?? null,
     replies: t.replyCount > 0 ? formatReplies(t.replyCount) : null,
     when: t.replyCount > 0 ? lastReplyLabel(t.lastAt, now, timeZone) : doneWhen(t.createdAt, now, timeZone),

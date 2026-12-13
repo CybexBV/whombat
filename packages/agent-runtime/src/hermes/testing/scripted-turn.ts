@@ -52,6 +52,8 @@ export interface TurnFacts {
   declined: boolean;
   /** A Whombat Feedback assessment (its prompt names `submit_assessment`). */
   assessment: boolean;
+  /** A thread title's turn (its prompt ends with `thread_title`): the title the stand-in gives, from the first message. */
+  title: string | null;
 }
 
 /** Wall-clock parts of an instant in a time zone (`@whombat/core/text`'s `zonedParts`). */
@@ -180,6 +182,19 @@ function requestOf(prompt: string): TurnFacts['request'] {
   return { author, text: (m[3] ?? '').trim() };
 }
 
+/** The stand-in's title for a thread: the first five words of its first message, its first letter capitalised. */
+function titleOf(prompt: string): string | null {
+  if (!/\bCall thread_title once\b/.test(prompt)) return null;
+  const first = /^Person: (.+)$/m.exec(prompt)?.[1] ?? '';
+  const words = first
+    .replace(/[^\p{L}\p{N}\s'’-]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 5)
+    .join(' ');
+  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : 'New thread';
+}
+
 /** What the turn's prompt and the agent's `SOUL.md` say. */
 export function readTurn(prompt: string, soul = ''): TurnFacts {
   const when = nowOf(prompt);
@@ -196,6 +211,7 @@ export function readTurn(prompt: string, soul = ''): TurnFacts {
     request: requestOf(prompt),
     declined: /\bdeclined your request\b/.test(prompt),
     assessment: /\bsubmit_assessment\b/.test(prompt),
+    title: titleOf(prompt),
   };
 }
 
@@ -219,12 +235,15 @@ export type Script =
   | { kind: 'assistant_calendar' }
   | { kind: 'assistant_send'; mail: ScriptedMail }
   | { kind: 'assistant_guide'; topic: GuideTopic }
-  | { kind: 'command'; command: string };
+  | { kind: 'command'; command: string }
+  | { kind: 'title'; title: string };
 
 /** What the scripted agent does with a turn. */
 export function chooseScript(facts: TurnFacts): Script {
   // A Feedback assessment: the stand-in has no assessment to give, so it says the canned line (FB-21: the report fails).
   if (facts.assessment) return { kind: 'canned', text: CANNED_REPLY };
+  // A thread's title: it names the thread and says nothing.
+  if (facts.title) return { kind: 'title', title: facts.title };
   if (facts.search) return { kind: 'answer', search: facts.search };
   if (facts.run) return { kind: 'run', run: facts.run };
   const request = facts.request;

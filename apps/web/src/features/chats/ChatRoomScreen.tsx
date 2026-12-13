@@ -58,6 +58,7 @@ import { useTopRuntime } from './runtime/useChatRuntimeTool';
 import { InboxComposer } from './useInboxComposer';
 import { useSettle } from './useSettle';
 import { useThreadMarks } from './useThreadMarks';
+import { rowMenuState, useInboxRowMenu } from './useThreadMenu';
 
 export interface ChatRoomScreenProps {
   burrow: string;
@@ -418,6 +419,12 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
   const rowSettle = useStableCallback(settleRow);
   const rowUnread = useStableCallback(markUnread);
   const rowRead = useStableCallback((row: Row) => void markRead(row));
+  // A row's menu (right-click, ⋯): Rename and Refresh title, then what its toolbar offers, then its address.
+  const threadMenu = useInboxRowMenu(burrow, (row) => ({
+    settle: known && row.settleable ? () => settleRow(row) : undefined,
+    markRead: row.markable && row.unread > 0 ? () => void markRead(row) : undefined,
+    markUnread: row.markable && row.unread === 0 ? () => markUnread(row) : undefined,
+  }));
 
   // The next page as the list nears its end.
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -649,6 +656,8 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
                   onMarkUnread={rowUnread}
                   onMarkRead={rowRead}
                   nowMs={now}
+                  menu={threadMenu.rows}
+                  {...rowMenuState(threadMenu, row.rootId)}
                 />
               ))}
             </ul>
@@ -667,6 +676,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
           )}
           {threads.loadingMore ? <p className={styles.more}>{t('common.loading')}</p> : null}
         </div>
+        {threadMenu.element}
         {/* After the rows it floats over, so a screen reader and Tab reach it after the list. */}
         <button
           type="button"

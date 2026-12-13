@@ -11,6 +11,7 @@ import type { FileAction, FileActionKind } from './files';
 import { type MessageActionKind, type MessageMenu, messageAction } from './messageActions';
 import type { NotifyOption } from './notify';
 import { reactionName } from './reactions';
+import { isThreadTitleAction, type ThreadTitleActionId, threadTitleMenuItems } from './threadTitle';
 
 /** Each action's SF Symbol: the one Apple's own apps use for it. */
 export const ACTION_SYMBOLS: Record<MessageActionKind, string> = {
@@ -140,19 +141,29 @@ function actionItem(kind: MessageActionKind, locale?: string): NativeMenuItem {
 }
 
 /**
- * A row of a room's Settled list, held or its ⋯ swiped to: Open again puts it back in the room, Reply in thread opens it
- * where the reply box is, and Copy link where the thread has a web address (not in the demo world).
+ * A row of a room's Settled list, held or its ⋯ swiped to: Rename and Refresh title first where the Whombat gives
+ * threads titles, then Open again puts it back in the room, Reply in thread opens it where the reply box is, and Copy
+ * link where the thread has a web address (not in the demo world).
  */
-export function settledThreadMenu(canLink: boolean, locale?: string): NativeMenuSpec {
+export function settledThreadMenu(
+  canLink: boolean,
+  locale?: string,
+  options: { titles?: boolean } = {},
+): NativeMenuSpec {
   return plainMenu([
+    options.titles ? threadTitleMenuItems(locale) : [],
     [actionItem('open_again', locale), actionItem('reply_thread', locale)],
     canLink ? [actionItem('copy_link', locale)] : [],
   ]);
 }
 
 /** A settled thread's pick: one of `settledThreadMenu`'s actions, or null for an id it never sent. */
-export function parseSettledPick(id: string): 'open_again' | 'reply_thread' | 'copy_link' | null {
-  return id === 'open_again' || id === 'reply_thread' || id === 'copy_link' ? id : null;
+export function parseSettledPick(
+  id: string,
+): ThreadTitleActionId | 'open_again' | 'reply_thread' | 'copy_link' | null {
+  return isThreadTitleAction(id) || id === 'open_again' || id === 'reply_thread' || id === 'copy_link'
+    ? id
+    : null;
 }
 
 /** Each file action's SF Symbol (Download opens the share sheet, so the share symbol). */

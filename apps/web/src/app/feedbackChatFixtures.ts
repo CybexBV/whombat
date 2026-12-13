@@ -35,6 +35,7 @@ import {
   type Message,
   type ReportCard,
   type ThreadSettle,
+  type ThreadTitle,
 } from '@whombat/core/domain';
 import { newFeedbackSiteId } from '@whombat/core/feedback';
 import {
@@ -360,6 +361,8 @@ export function createFeedbackChatFixtures(
 
   /** Settled reports (chat-settle.md CHS-01; app AP-6150…): by Mara, from a report's menu or Settle finished threads. */
   const settled = new Map<string, ThreadSettle>();
+  /** Names Mara gave report threads (`chats.renameThread`); the reports keep their first lines until she does. */
+  const titles = new Map<string, ThreadTitle>();
 
   /** Messages with their thread counts and cards from the reports as they are now. */
   function current(chat: ChatState): Message[] {
@@ -687,6 +690,7 @@ export function createFeedbackChatFixtures(
         working: false,
         waiting: false,
         settled: m.settled ?? null,
+        ...(titles.has(m.id) ? { title: titles.get(m.id) } : {}),
       }))
       .sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
   }
@@ -733,6 +737,19 @@ export function createFeedbackChatFixtures(
         .filter((t) => (state === 'open' ? !t.settled : state === 'settled' ? !!t.settled : true))
         .sort((a, b) => order(b) - order(a));
       return json({ threads, next: null, settledCount: all.filter((t) => t.settled).length });
+    }
+    // Naming a report's thread (or its first line again), and a new title, which still fits here (thread-titles.md).
+    const titled = /^\/chats\/threads\/(msg_[A-Za-z0-9_-]+)\/title(\/refresh)?$/.exec(rest);
+    const naming =
+      titled && (titled[2] ? req.method === 'POST' : req.method === 'PUT')
+        ? roomThreads().find((t) => t.rootId === titled[1])
+        : undefined;
+    if (titled && naming) {
+      if (titled[2]) return json({ thread: naming, outcome: 'same' });
+      const { title } = (await body(req)) as { title: string | null };
+      if (title) titles.set(naming.rootId, { text: title, by: 'person' });
+      else titles.delete(naming.rootId);
+      return json({ thread: roomThreads().find((t) => t.rootId === naming.rootId) });
     }
     // Settling a report's thread, or every finished one (CHS-01, CHS-09): nothing here works on one or waits.
     const settle = /^\/chats\/threads\/(msg_[A-Za-z0-9_-]+)\/settled$/.exec(rest);

@@ -174,6 +174,12 @@ export function createChannelFixtures(now: () => Date): ChannelFixtures {
             unread: 0,
             roomUnread: 0,
           });
+        case 'channels.renameThread':
+        case 'channels.retitleThread':
+          // A channel's threads start empty here (`channels.threads`): there is no thread to name.
+          return find(params.conversationId)
+            ? json({ error: { code: 'not_found', message: 'No such thread in this channel' } }, 404)
+            : missing();
         default:
           return missing();
       }
