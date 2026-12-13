@@ -13,10 +13,23 @@ import {
   type HomeTab,
   homeChartScale,
 } from '@whombat/client/home-box';
+import { HOUSEHOLD_PLACES, type HouseholdPlace } from '@whombat/client/home-box-app';
 
 /** The tab a link or a saved place names; Rooms for anything else. */
 export function homeTabOf(value: unknown): HomeTab {
   return (HOME_TABS as readonly unknown[]).includes(value) ? (value as HomeTab) : 'rooms';
+}
+
+/**
+ * A tab of a Home box that speaks the household views (Home API 2.13): Home, Rooms, Routines, Energy and Activity, then
+ * today's Devices, Automations and Compare, so every link that names one of those still opens it.
+ */
+export type HomeHouseholdTab = HouseholdPlace | HomeTab;
+
+/** The tab a link names on such a Home box; Home for anything else. */
+export function homeHouseholdTabOf(value: unknown): HomeHouseholdTab {
+  if ((HOUSEHOLD_PLACES as readonly unknown[]).includes(value)) return value as HouseholdPlace;
+  return (HOME_TABS as readonly unknown[]).includes(value) ? (value as HomeTab) : 'home';
 }
 
 /** `{name}`-style words filled in, as the shared views fill theirs. */

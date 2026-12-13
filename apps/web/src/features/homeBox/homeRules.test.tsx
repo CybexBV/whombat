@@ -45,7 +45,8 @@ describe('Automations on a shared Home box', () => {
   it('is a tab between Energy and Compare at Home API 2.1', async () => {
     open('owner', BASE);
     await waitForEl('[data-home-section="paired"]');
-    const tabs = screen.getByRole('navigation', { name: W.tabs.label });
+    // At 2.13 the start is Home; this Home box doesn't answer the house's read, so Rooms shows there once it says so.
+    const tabs = await screen.findByRole('navigation', { name: W.tabs.label });
     await waitFor(() => expect(within(tabs).getByRole('link', { name: R.tab.label })).toBeTruthy());
     const names = within(tabs)
       .getAllByRole('link')

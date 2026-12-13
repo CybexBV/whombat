@@ -115,6 +115,18 @@ export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorCho
   );
 }
 
+/** Every device of the Home box by its name (the replies of a routine's decision, a device to pick); empty until read. */
+export function useHomeDeviceNames(rules: HomeRulesHere | null): {
+  names: ReadonlyMap<string, string>;
+  rows: readonly DeviceRow[];
+} {
+  const devices = useHomeDeviceRows(rules);
+  return useMemo(() => {
+    const rows = devices.data ?? [];
+    return { names: new Map(rows.map((d) => [d.id, d.name] as const)), rows };
+  }, [devices.data]);
+}
+
 /** Every device of the Home box, as the names and the editors read them. */
 function useHomeDeviceRows(rules: HomeRulesHere | null) {
   return useQuery({

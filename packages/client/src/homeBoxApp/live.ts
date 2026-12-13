@@ -92,6 +92,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'light_results' || part === 'you') readAgain(qc, 'lights.results');
         if (part === 'decisions') readAgain(qc, 'rules.decisions');
         if (part === 'plans') readAgain(qc, 'plans');
+        // A shared screen's projection, and the owner's diagnostics: only their own readers hold them.
+        if (part === 'targets' || part === 'you') readAgain(qc, 'targets.shared');
+        if (part === 'diagnostics' || part === 'you') {
+          readAgain(qc, 'energy.diagnostics');
+          readAgain(qc, 'devices.impact');
+        }
       }
       return true;
     }

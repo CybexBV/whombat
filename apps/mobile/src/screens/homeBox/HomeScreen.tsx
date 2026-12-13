@@ -3,26 +3,30 @@
  * a place everyone on this Whombat has while a Home box is paired. Its title with the Home box's state, the row of
  * Rooms · Devices · Energy · Compare (Compare's count of today's differences to explain in amber; a Home box that runs
  * automations adds Automations after Energy, and the row scrolls sideways once its tabs don't fit), then the tab's
- * content. Everything is read from the Home box through this Whombat and kept current by its live messages while the
+ * content. A Home box's own page at Home API 2.13 (docs/design-handoff/home-everywhere/) starts with Home, Rooms,
+ * Routines, Energy and Activity, Home first; Devices, Automations and Compare follow them in the same row, so every link
+ * that names one still opens it, and Settings stays in the header. Everything is read from the Home box through this Whombat and kept current by its live messages while the
  * page is open. While an owner paused control, every tab starts with the pause card. On a Home box's own page, Rooms
  * starts with the move from Home Assistant's card while there is one, and while Home listens (Shadow) that card stands
  * for the pause there. Unpaired while open, the page says so and nothing of Home stays.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  type HomeTab,
-  type HomeTarget,
-  homeBoxWords,
-  homeHeaderView,
-  homeTabsView,
-} from '@whombat/client/home-box';
+import { type HomeTarget, homeBoxWords, homeHeaderView, homeTabsView } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import { type HomeOverview, homeBoxAppWords, homeDiscoverySpoken } from '@whombat/client/home-box-app';
+import {
+  HOUSEHOLD_PLACES,
+  type HomeOverview,
+  type HouseholdLink,
+  homeBoxAppWords,
+  homeDiscoverySpoken,
+  homeHouseholdWords,
+  householdSpoken,
+} from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
-import { homeTabOf } from '../../data/homeSection';
+import { type HomeHouseholdTab, homeHouseholdTabOf, homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
 import { useHomeDevice } from '../../homeBoxApp/device';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
@@ -41,6 +45,7 @@ import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomeNameButton } from '../../ui/whombatButton';
+import { ActivityTab } from './ActivityTab';
 import { AutomationsTab } from './AutomationsTab';
 import { CompareTab } from './CompareTab';
 import { HomePauseCard, useHomeControls } from './controls';
@@ -49,6 +54,9 @@ import { EnergyTab } from './EnergyTab';
 import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 import { RoomsManageCard } from './HomeManageModals';
 import { HomeModesCards } from './HomeModesCards';
+import { HouseholdEnergyPart } from './HouseholdEnergyCard';
+import { HouseholdHomeTab } from './HouseholdHomeTab';
+import type { HouseholdBase } from './householdHere';
 import {
   HOME_SIDE,
   HomeNotPaired,
@@ -59,7 +67,9 @@ import {
   useHomeOptions,
 } from './parts';
 import { HomeFavourites, HomeLightsOff } from './QuickAccess';
+import { useRoomPilotHere } from './RoomPilot';
 import { RoomsTab } from './RoomsTab';
+import { RoutinesTab } from './RoutinesTab';
 import { HomeScenesHere } from './RulesInRooms';
 import { useHomeRulesHere, useHomeStillInHa } from './rulesHere';
 import { TabsFade } from './TabsFade';
@@ -89,9 +99,12 @@ export function HomeScreen({ navigation, route }: Props) {
   // A Home box that runs automations (2.1): the Automations tab, scene buttons, and the 2.1 words.
   const rules = useHomeRulesHere();
   const stillInHa = useHomeStillInHa(rules);
-  const tabs = homeTabsView(overview.data, { ...o, rules: rules !== null });
-  const asked = homeTabOf(route.params?.tab);
-  const tab: HomeTab = tabs.some((x) => x.id === asked) ? asked : 'rooms';
+  // A Home box's own page at 2.13 starts with the household's places; older ones and a Whombat's Home keep today's.
+  const pilotHere = useRoomPilotHere();
+  const household = inBox !== null && !notYours && householdSpoken(pilotHere.minor);
+  const tabs = homeTabsOf(overview.data, { ...o, rules: rules !== null }, household);
+  const asked = household ? homeHouseholdTabOf(route.params?.tab) : homeTabOf(route.params?.tab);
+  const tab: HomeHouseholdTab = tabs.some((x) => x.id === asked) ? asked : household ? 'home' : 'rooms';
   // A Home box from 2.4 says where the move from Home Assistant stands; while Home listens, its card stands for the
   // pause on Rooms (Shadow is control paused).
   const move = inBox ? (overview.data as HomeOverview | undefined) : undefined;
@@ -121,6 +134,27 @@ export function HomeScreen({ navigation, route }: Props) {
     else if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
     else navigation.push('HomeDevice', { device: to.device, back, ...boxParam });
   };
+  // Where a household row or notice leads: a place of this page, a room, Settings, or the automations.
+  const go = (to: HouseholdLink) => {
+    if (!to) return;
+    if (to.kind === 'room') navigation.push('HomeRoom', { room: to.room, back, ...boxParam });
+    else if (to.kind === 'advanced') {
+      if (rules) navigation.setParams({ tab: 'automations' });
+    } else if (to.place !== 'settings') navigation.setParams({ tab: to.place });
+    else if (inBox) navigation.push('HomeBoxSettings', { box: inBox.box, back: inBox.name });
+  };
+  const base: HouseholdBase | null =
+    household && inBox
+      ? {
+          here: pilotHere,
+          phase: inBox.state.phase,
+          reconnect: () => inBox.connection.retry(),
+          o,
+          rooms: roomNames,
+          pauseShown: !listening && card !== null,
+          go,
+        }
+      : null;
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -188,8 +222,9 @@ export function HomeScreen({ navigation, route }: Props) {
             <HomeTabsRow
               tabs={tabs}
               current={tab}
-              label={w.tabs.label}
+              label={household ? homeHouseholdWords(rawLocale).nav.label : w.tabs.label}
               onPick={(id) => navigation.setParams({ tab: id })}
+              tall={household}
             />
             <HomePauseCard
               card={listening ? null : card}
@@ -254,6 +289,12 @@ export function HomeScreen({ navigation, route }: Props) {
                 />
                 {inBox ? <HomeMigrateShadowLine overview={move} /> : null}
               </>
+            ) : base && tab === 'home' ? (
+              <HouseholdHomeTab base={base} />
+            ) : base && tab === 'routines' ? (
+              <RoutinesTab base={base} rules={rules} />
+            ) : base && tab === 'activity' ? (
+              <ActivityTab base={base} rules={rules} />
             ) : tab === 'automations' && rules && inBox ? (
               <AutomationsTab rules={rules} o={o} navigation={navigation} homeBox={inBox.box} />
             ) : tab === 'devices' ? (
@@ -265,14 +306,17 @@ export function HomeScreen({ navigation, route }: Props) {
                 o={o}
               />
             ) : tab === 'energy' ? (
-              <EnergyTab
-                api={here.api}
-                open={open}
-                ctx={ctx}
-                controls={controls}
-                o={o}
-                onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
-              />
+              <>
+                {base ? <HouseholdEnergyPart base={base} api={here.api} /> : null}
+                <EnergyTab
+                  api={here.api}
+                  open={open}
+                  ctx={ctx}
+                  controls={controls}
+                  o={o}
+                  onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
+                />
+              </>
             ) : (
               <CompareTab
                 api={here.api}
@@ -307,25 +351,56 @@ export function HomeScreen({ navigation, route }: Props) {
   );
 }
 
+/** A tab of the row: its words, and Compare's count of today's differences to explain. */
+interface HomeTabItem {
+  id: HomeHouseholdTab;
+  label: string;
+  count: number | null;
+  countLabel: string | null;
+}
+
 /**
- * Rooms · Devices · Energy · (Automations ·) Compare as the design's segmented row: the chosen tab raised on the
- * surface, Compare's count in amber after its name, every tab 44 tall. Once the tabs don't fit it scrolls sideways,
- * each tab as wide as its word, the chosen one kept in view and the edge faded where more tabs are.
+ * The row's tabs: today's Rooms · Devices · Energy · (Automations ·) Compare, or on a Home box at 2.13 Home, Rooms,
+ * Routines, Energy and Activity first, then Devices, Automations and Compare where the Home box has them.
+ */
+function homeTabsOf(
+  overview: Parameters<typeof homeTabsView>[0],
+  o: Parameters<typeof homeTabsView>[1] & object,
+  household: boolean,
+): HomeTabItem[] {
+  const today = homeTabsView(overview, o);
+  if (!household) return today;
+  const nav = homeHouseholdWords(o.locale).nav;
+  const places: HomeTabItem[] = HOUSEHOLD_PLACES.map((id) => ({
+    id,
+    label: nav[id],
+    count: null,
+    countLabel: null,
+  }));
+  return [...places, ...today.filter((t) => t.id !== 'rooms' && t.id !== 'energy')];
+}
+
+/**
+ * The tabs as the design's segmented row: the chosen tab raised on the surface, Compare's count in amber after its
+ * name, every tab 44 tall (48 on a Home box at 2.13, the household reference's phone target). Once the tabs don't fit
+ * it scrolls sideways, each tab as wide as its word, the chosen one kept in view and the edge faded where more tabs are.
  */
 function HomeTabsRow({
   tabs,
   current,
   label,
   onPick,
+  tall = false,
 }: {
-  tabs: ReturnType<typeof homeTabsView>;
-  current: HomeTab;
+  tabs: readonly HomeTabItem[];
+  current: HomeHouseholdTab;
   label: string;
-  onPick: (tab: HomeTab) => void;
+  onPick: (tab: HomeHouseholdTab) => void;
+  tall?: boolean;
 }) {
   const theme = useTheme();
   const scroll = useRef<ScrollView>(null);
-  const spots = useRef(new Map<HomeTab, { x: number; width: number }>());
+  const spots = useRef(new Map<HomeHouseholdTab, { x: number; width: number }>());
   const [frame, setFrame] = useState({ view: 0, content: 0, x: 0 });
   const [laidOut, setLaidOut] = useState(0);
   // The chosen tab scrolls into view: when it changes, and once the row knows where its tabs are.
@@ -381,7 +456,7 @@ function HomeTabsRow({
               }}
               style={{
                 flexGrow: 1,
-                minHeight: 44,
+                minHeight: tall ? 48 : 44,
                 paddingHorizontal: 12,
                 borderRadius: 10,
                 flexDirection: 'row',

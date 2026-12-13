@@ -3,12 +3,12 @@
  * `/homebox/<key>/wall` in the Home box's own frame without its menu. Calm and dark: the time, the home mode when the
  * Home box speaks it, the person's favourites, the scenes and “All lights off”, in big targets. It keeps the screen awake
  * where the browser allows, and has no settings or people pages; it opens with the person's normal way in on that
- * tablet. Below Home API 2.8 it goes to Home.
+ * tablet. Below Home API 2.8 it goes to Home. From 2.13 it shows only its own shared view (`HouseholdWall.tsx`).
  */
 import { Link, Navigate } from '@tanstack/react-router';
 import { homeBoxWords, type PairedBox } from '@whombat/client/home-box';
 import { useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/react';
-import { favouriteTile, homeBoxName, homeQuickWords } from '@whombat/client/home-box-app';
+import { favouriteTile, homeBoxName, homeQuickWords, householdSpoken } from '@whombat/client/home-box-app';
 import {
   useHomeFavouriteAct,
   useHomeFavourites,
@@ -26,6 +26,7 @@ import { useWakeLock } from '../screens/wakeLock';
 import { FavouriteTile, LightsOffButton, useHomeQuickHere } from './HomeQuick';
 import q from './HomeQuick.module.css';
 import styles from './HomeWall.module.css';
+import { HouseholdWall } from './HouseholdWall';
 import { HomeControlsProvider, useHomeControls } from './homeControls';
 
 /** The time now, moved on each minute. */
@@ -40,6 +41,15 @@ function useNow(): Date {
 }
 
 export function HomeWallScreen() {
+  const here = useHomeBoxHere();
+  // From Home API 2.13 the wall shows only its own shared view of the lights and blinds.
+  if (here && householdSpoken(here.version?.major === 2 ? here.version.minor : null))
+    return <HouseholdWall here={here} />;
+  return <FavouritesWall />;
+}
+
+/** The wall below Home API 2.13: the favourites, the scenes and “All lights off”. */
+function FavouritesWall() {
   const here = useHomeBoxHere();
   const quick = useHomeQuickHere();
   const homeBox = useHomeApi();

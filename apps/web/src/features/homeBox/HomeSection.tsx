@@ -7,7 +7,9 @@
  * switches, a room's rows, a device's page and Energy carry controls (docs/design-handoff/home-controls/), and while an
  * owner has paused control every page starts with a card that says so. A Home box at 1.1 only watches: no controls and
  * the old words. A shared Home box at Home API 2.1 runs automations and scenes by itself: an Automations tab, an
- * automation's page, the switch-over from Home Assistant and scene buttons (docs/design-handoff/home-automations/). Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
+ * automation's page, the switch-over from Home Assistant and scene buttons (docs/design-handoff/home-automations/). From
+ * Home API 2.13 its start is Home, beside Routines and Activity, with Rooms at its own address and the house's part of
+ * Energy above the Energy tab (docs/design-handoff/home-everywhere/). Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
  * (`homeBox.message`) changes a value on screen the moment it arrives, and unpairing takes the place and all it read
  * away.
  */
@@ -29,8 +31,10 @@ import { useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/reac
 import {
   type HomeOverview,
   homeDiscoverySpoken,
+  homeHouseholdWords,
   homePowers,
   homeQuickWords,
+  householdSpoken,
 } from '@whombat/client/home-box-app';
 import { useHomePlace } from '@whombat/client/home-box-app/react';
 import { Ellipsis, TabletSmartphone } from 'lucide-react';
@@ -54,6 +58,10 @@ import { RoomPageView, RoomsTab } from './HomeRooms';
 import { RuleEditorPage } from './HomeRuleEditor';
 import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
 import styles from './HomeSection.module.css';
+import { HouseholdActivity } from './HouseholdActivity';
+import { HouseholdEnergy } from './HouseholdEnergy';
+import { HouseholdHome } from './HouseholdHome';
+import { HouseholdRoutines } from './HouseholdRoutines';
 import { HomeControlsProvider, PauseCard } from './homeControls';
 import {
   type HomeDevicesSearch,
@@ -177,9 +185,9 @@ function Paired({
   // A shared Home box from 2.4 says where the move from Home Assistant stands: its card leads Rooms, and while Home
   // listens it stands for the pause there (Shadow is control paused).
   const move = here ? (overview.data as HomeOverview | undefined) : undefined;
-  const rooms = view.kind === 'tab' && view.tab === 'rooms';
-  const listening = rooms && move?.migration?.state === 'shadow' && overview.data?.pause?.reason === 'shadow';
-  const pauseCard = listening ? null : homePauseCardView(pause, { me, owner: mayPause, rules: spoken }, o);
+  // From Home API 2.13 the Home box's start is Home, with Routines and Activity beside it and the house's Energy on
+  // top of the Energy tab (docs/design-handoff/home-everywhere/).
+  const household = householdSpoken(here?.version?.major === 2 ? here.version.minor : null);
   const unreachable =
     box.link.state === 'connected' ? null : (
       <section className={styles.card} data-home-unreachable="">
@@ -189,13 +197,19 @@ function Paired({
         </div>
       </section>
     );
-  const banner =
-    unreachable || pauseCard ? (
+  // The pause card and the unreachable line start every page; on Rooms while Home listens the move's card says it.
+  const bannerFor = (rooms: boolean): ReactNode => {
+    const listening =
+      rooms && move?.migration?.state === 'shadow' && overview.data?.pause?.reason === 'shadow';
+    const pauseCard = listening ? null : homePauseCardView(pause, { me, owner: mayPause, rules: spoken }, o);
+    return unreachable || pauseCard ? (
       <>
         {pauseCard ? <PauseCard view={pauseCard} /> : null}
         {unreachable}
       </>
     ) : null;
+  };
+  const banner = bannerFor(false);
 
   let page: ReactNode;
   if (view.kind === 'room') page = <RoomPageView room={view.room} box={box} o={o} w={w} banner={banner} />;
@@ -206,18 +220,45 @@ function Paired({
   else if (view.kind === 'compareSetup')
     page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'rule')
-    page = spoken ? <RulePage rule={view.rule} w={w} banner={banner} /> : <NoAutomations />;
+    page = spoken ? <RulePage rule={view.rule} w={w} banner={banner} /> : <ToStart />;
   else if (view.kind === 'ruleEdit')
-    page = spoken ? <RuleEditorPage rule={view.rule} w={w} banner={banner} /> : <NoAutomations />;
-  else if (view.kind === 'switchOver')
-    page = spoken ? <SwitchOverPage w={w} banner={banner} /> : <NoAutomations />;
-  else {
-    const tab = view.tab;
-    page = (
+    page = spoken ? <RuleEditorPage rule={view.rule} w={w} banner={banner} /> : <ToStart />;
+  else if (view.kind === 'switchOver') page = spoken ? <SwitchOverPage w={w} banner={banner} /> : <ToStart />;
+  else if (view.kind === 'household')
+    page = !household ? (
+      <ToStart />
+    ) : view.place === 'routines' ? (
+      <HouseholdRoutines o={o} />
+    ) : (
+      <HouseholdActivity o={o} />
+    );
+  else if (view.kind === 'home' && household)
+    // A Home box that doesn't answer the house's read keeps Rooms here.
+    page = <HouseholdHome o={o} fallback={tabPage('rooms', true)} />;
+  else if (view.kind === 'home') page = tabPage('rooms');
+  // Rooms has an address of its own only where Home is the start.
+  else if (view.tab === 'rooms' && !household) page = <ToStart />;
+  else if (view.tab === 'energy' && household)
+    page = <HouseholdEnergy o={o} existing={<EnergyTab o={o} w={w} />} fallback={tabPage('energy')} />;
+  else page = tabPage(view.tab);
+
+  /** A tab's page; `start`: it stands for the Home box's start, so its title stays the home's. */
+  function tabPage(tab: HomeTab, start = false): ReactNode {
+    return (
       <>
-        <HomeHead box={box} tab={tab} owner={owner} o={o} w={w} overview={overview.data} rules={spoken} />
+        <HomeHead
+          box={box}
+          tab={tab}
+          owner={owner}
+          o={o}
+          w={w}
+          overview={overview.data}
+          rules={spoken}
+          // Where Home is the start, these tabs are Rooms' place, and its title says so.
+          title={household && !start ? homeHouseholdWords(o.locale).nav.rooms : w.section.placeName}
+        />
         <div className={styles.body}>
-          {banner}
+          {bannerFor(tab === 'rooms')}
           {tab === 'rooms' && here ? <HomeMigrateCard here={here} overview={move} /> : null}
           {tab === 'rooms' && here ? <HomeModes here={here} o={o} /> : null}
           {tab === 'rooms' ? (
@@ -247,7 +288,7 @@ function Paired({
             spoken ? (
               <AutomationsTab w={w} />
             ) : (
-              <NoAutomations />
+              <ToStart />
             )
           ) : (
             <CompareTab o={o} w={w} owner={owner} day={compareDay} onDay={onCompareDay} />
@@ -266,10 +307,10 @@ function Paired({
 }
 
 /**
- * An automations address on a Home box that has none: waits while its session first opens (the Home API it speaks
- * isn't known yet), then goes to the home's Rooms.
+ * An address on a Home box that has no page there (automations below Home API 2.1; Rooms, Routines and Activity below
+ * 2.13): waits while its session first opens (the Home API it speaks isn't known yet), then goes to the home's start.
  */
-function NoAutomations() {
+function ToStart() {
   const here = useHomeBoxHere();
   const base = useHomeBase();
   if (!here || here.version === null) return null;
@@ -286,6 +327,7 @@ function HomeHead({
   w,
   overview,
   rules,
+  title,
 }: {
   box: PairedBox;
   tab: HomeTab;
@@ -295,6 +337,7 @@ function HomeHead({
   overview: Overview | undefined;
   /** The Home box runs automations: Automations is a tab, between Energy and Compare. */
   rules: boolean;
+  title: string;
 }) {
   const navigate = useNavigate();
   const menu = useRowMenu();
@@ -307,7 +350,7 @@ function HomeHead({
   return (
     <>
       <div className={styles.top}>
-        <h1 className={styles.title}>{w.section.placeName}</h1>
+        <h1 className={styles.title}>{title}</h1>
         {owner || quick ? (
           <div className={styles.acts}>
             {quick ? (

@@ -437,6 +437,7 @@ decision gets a row in the section it belongs to.
 | HOM-244 | The room pilot separates a light’s current state from earlier results and resuming routines from switching the light. (`home.md`) |
 | HOM-245 | The apps open a room room-first only where Home 2.13 says pilot, use Home’s clock and never resend a write whose answer was lost. (`home.md`) |
 | HOM-246 | Home’s design puts everyday choices before setup, keeps previews out of the schedule and limits shared screens to permitted snapshots. (`home.md`) |
+| HOM-247 | The apps show Home’s household places only on 2.13, keep every edit a preview until Home can save, and give shared screens only Home’s expiring neutral view. (`home.md`) |
 
 ## Conversations and behaviour
 

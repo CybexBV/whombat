@@ -7,7 +7,8 @@
  * Assistant the home moves from and where that move stands (HomeMigrateParts.tsx). For the owner of a Home box at
  * Home API 2.7, remote help follows: Whombat support let in for a while, as on a Whombat's Settings, once its own Link
  * is on. From Home API 2.8 everyone has Phone messages: this browser, their phones and browsers on the Home box and what
- * they hear about. Everything goes through the person's own sealed session (`useHomeApi`).
+ * they hear about. From Home API 2.13 the household's part leads: the person's privacy, the setup Home lets them do
+ * and this device (HouseholdSettings.tsx). Everything goes through the person's own sealed session (`useHomeApi`).
  */
 import {
   type HomeBoxSettingsRowsView,
@@ -29,6 +30,7 @@ import {
   homeRemoteHelpApi,
   homeRemoteHelpSpoken,
   homeRoleView,
+  householdSpoken,
   type OwnLinkView,
 } from '@whombat/client/home-box-app';
 import {
@@ -53,6 +55,7 @@ import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { LearningRow, TeachingStage } from '../homeBox/HomeTeaching';
+import { HouseholdSettings } from '../homeBox/HouseholdSettings';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
@@ -95,13 +98,15 @@ function Settings({ here }: { here: HomeBoxHere }) {
   const key = shortKey(here.entry.fingerprint);
   const titleId = useId();
   const roleView = role ? homeRoleView(role, tag) : null;
+  const household = householdSpoken(here.version?.major === 2 ? here.version.minor : null);
 
   return (
-    <div className={s.page} data-home-box-settings="">
+    <div className={cx(s.page, household && s.pageWide)} data-home-box-settings="">
       <TeachingStage teaching={teaching}>
         <header>
           <h1 className={s.title}>{w.title}</h1>
         </header>
+        {household ? <HouseholdSettings here={here} /> : null}
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">

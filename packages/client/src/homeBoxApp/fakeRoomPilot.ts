@@ -112,6 +112,11 @@ export interface FakeRoomPilot {
   readonly scenario: FakeRoomScenario;
   /** What the app would remember had the person pressed Good night a minute ago in this visit; null without. */
   seed(): Partial<RoomMemory> | null;
+  /**
+   * The room's targets as a read would show them now, without moving the story on: for the household views'
+   * shared projection and Home's clock (`./fakeHousehold`).
+   */
+  peek(role: 'owner' | 'admin' | 'member'): TargetsPage;
   /** Answers the room pilot's calls for this person; null for a call it doesn't take. */
   answer(
     call: string,
@@ -366,6 +371,22 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
     policy,
   });
 
+  const pageOf = (room: string | undefined, role: 'owner' | 'admin' | 'member'): TargetsPage => {
+    const now = home();
+    const targets =
+      room === FAKE_PILOT_ROOM || room === undefined
+        ? [...lights.map((l) => targetOf(l, now)), ...(scenario === 'empty' ? [] : [plugTarget(now)])]
+        : [];
+    return {
+      privacy: 'personal',
+      permissions: permissions(role, room === FAKE_PILOT_ROOM || room === undefined ? 'pilot' : 'existing'),
+      at: iso(now),
+      expires: iso(now + 15_000),
+      targets,
+      next: null,
+    };
+  };
+
   const readTargets = (room: string | undefined, role: 'owner' | 'admin' | 'member'): Answer => {
     if (failNextRead) {
       failNextRead = false;
@@ -385,23 +406,11 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
         }
       }
     }
-    const now = home();
-    const targets =
-      room === FAKE_PILOT_ROOM || room === undefined
-        ? [...lights.map((l) => targetOf(l, now)), ...(scenario === 'empty' ? [] : [plugTarget(now)])]
-        : [];
+    const page = pageOf(room, role);
     for (const l of lights) {
       if (l.staleReads > 0) l.staleReads--;
       if (l.waitReads > 0) l.waitReads--;
     }
-    const page: TargetsPage = {
-      privacy: 'personal',
-      permissions: permissions(role, room === FAKE_PILOT_ROOM || room === undefined ? 'pilot' : 'existing'),
-      at: iso(now),
-      expires: iso(now + 15_000),
-      targets,
-      next: null,
-    };
     return { ok: true, output: page };
   };
 
@@ -615,6 +624,7 @@ export function createFakeRoomPilot(options: { scenario: FakeRoomScenario; now: 
 
   return {
     scenario,
+    peek: (role) => pageOf(FAKE_PILOT_ROOM, role),
     seed() {
       if (!seeded || !press) return { policy: 'pilot' };
       const p = press;

@@ -4,6 +4,10 @@
  * their states from its live readings, then writes the snapshot the widget draws. A Home box that doesn't speak 2.8
  * gets no widget, and one that turned the person away or was removed takes its widget with it.
  *
+ * A Home box at 2.13 gives the widget its own shared view instead (`targets.shared`): read when the session opens, again
+ * when Home says its targets or the person changed and before the view expires; once it has expired with no new read,
+ * the widget is written again without tiles. An iPhone build without a checked App Group writes nothing at all.
+ *
  * And the other half: a tap on the widget opened the app with a link (`homeWidget.ts`); `runHomeWidgetTap` does what
  * that tile says in the person's own session with the Home box, then tells them in a short line how it went.
  */
@@ -12,10 +16,14 @@ import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import { homeAppErrorText } from '@whombat/client/home-box-app';
 import { mobileTranslator } from '../i18n/translate';
 import {
+  HOME_WIDGET_SHARED_REF,
   type HomeWidgetFavourite,
   type HomeWidgetReading,
+  type HomeWidgetSharedRead,
   homeWidgetCall,
   homeWidgetDoneText,
+  homeWidgetShared,
+  homeWidgetSharedSnapshot,
   homeWidgetSnapshot,
   homeWidgetSpeaks,
   homeWidgetTapOf,
@@ -59,6 +67,8 @@ export interface HomeWidgetStore {
 
 /** What makes the Home box read the favourites again. */
 const READ_AGAIN_ON = new Set(['favourites', 'devices', 'rooms', 'scenes', 'you']);
+/** What makes a 2.13 Home box's shared view read again. */
+const SHARED_READ_AGAIN_ON = new Set(['targets', 'you']);
 
 const refreshListeners = new Set<(box: string) => void>();
 
@@ -77,6 +87,8 @@ export interface HomeWidgetSyncOptions {
   newKey?: () => string;
   /** How long to gather changes before reading again. */
   settleMs?: number;
+  /** Whether this phone may write the widget at all (`homeWidgetWritable`); false writes and reads nothing. */
+  writable?: boolean;
 }
 
 interface ActiveSync {
@@ -115,6 +127,8 @@ function enqueueStoreWrite(store: HomeWidgetStore, work: () => Promise<void>): v
 /** Starts keeping the widget up to date for one Home box; returns the stop. */
 export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void {
   const { box, connection, store } = options;
+  // An iPhone build whose widget isn't checked yet: no snapshot is ever written for it.
+  if (options.writable === false) return () => {};
   const existing = activeByConnection.get(connection);
   if (existing && existing.box === box && existing.store === store) {
     existing.refs += 1;
@@ -135,9 +149,12 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   const now = options.now ?? Date.now;
   const settleMs = options.settleMs ?? 400;
   let rows: readonly HomeWidgetFavourite[] | null = null;
+  /** A 2.13 Home box's shared view, once read; the favourites stay null then. */
+  let shared: HomeWidgetSharedRead | null = null;
   let lastWritten: string | null = null;
   let key: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let expiry: ReturnType<typeof setTimeout> | null = null;
   let reads = 0;
   let stopped = false;
 
@@ -154,34 +171,125 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
     const state = connection.state();
     return state.phase === 'open' && homeWidgetSpeaks(state.api);
   };
+  const speaksShared = (): boolean => {
+    const state = connection.state();
+    return state.phase === 'open' && homeWidgetShared(state.api);
+  };
 
   const write = (): void => {
-    if (stopped || !rows) return;
+    if (stopped || (!rows && !shared)) return;
     const saved = readHomeWidgetSnapshot(store.saved());
     key = saved?.key ?? key ?? (options.newKey ?? newHomeWidgetKey)();
-    const snapshot = homeWidgetSnapshot({
-      box,
-      boxName: active.boxName(),
-      key,
-      rows,
-      locale: active.locale(),
-      now: now(),
-    });
-    const same = JSON.stringify({ ...snapshot, updatedAt: 0 });
+    const at = now();
+    const snapshot = shared
+      ? homeWidgetSharedSnapshot({
+          box,
+          boxName: active.boxName(),
+          key,
+          shared,
+          locale: active.locale(),
+          now: at,
+        })
+      : homeWidgetSnapshot({
+          box,
+          boxName: active.boxName(),
+          key,
+          rows: rows ?? [],
+          locale: active.locale(),
+          now: at,
+        });
+    // The shared view's time is when it was read, so a new read is a new snapshot; the favourites' time is not.
+    const same = JSON.stringify(shared ? snapshot : { ...snapshot, updatedAt: 0 });
     if (same === lastWritten && saved?.box === box) return;
     lastWritten = same;
     const json = JSON.stringify(snapshot);
     enqueueStoreWrite(store, () => store.save(json));
   };
 
+  /**
+   * The shared view is read again a second before it expires while the session is open; when it can't be, the widget
+   * is written again as it expires, without its tiles.
+   */
+  const untilExpiry = (): void => {
+    if (expiry) clearTimeout(expiry);
+    expiry = null;
+    if (stopped || !shared) return;
+    const left = Date.parse(shared.page.expires) - now();
+    if (left <= 0) {
+      write();
+      return;
+    }
+    const open = speaksShared();
+    expiry = setTimeout(
+      () => {
+        expiry = null;
+        if (speaksShared()) void read();
+        else untilExpiry();
+      },
+      open ? Math.min(60_000, Math.max(2_000, left - 1_000)) : left,
+    );
+  };
+
+  const readShared = async (
+    session: NonNullable<ReturnType<HomeWidgetConnection['session']>>,
+  ): Promise<void> => {
+    const mine = ++reads;
+    try {
+      const page = (await session.call('targets.shared', {
+        ref: HOME_WIDGET_SHARED_REF,
+      })) as HomeWidgetSharedRead['page'];
+      if (stopped || mine !== reads) return;
+      rows = null;
+      shared = { page, receivedAt: now() };
+      write();
+    } catch (error) {
+      if (stopped || mine !== reads) return;
+      // Home took the view away from this person: the widget goes with it.
+      if (error instanceof HomeBoxV2Error && error.error.code === 'not_allowed') return forget();
+      // Not now (the session dropped, say): the next open, change or the expiry reads again.
+    }
+    untilExpiry();
+  };
+
+  /**
+   * After the pages close, the widget still empties when the shared view it shows expires, unless something else
+   * (another read, a sign-out, another Home box) wrote it meanwhile.
+   */
+  const emptyAtExpiry = (last: HomeWidgetSharedRead): void => {
+    const left = Date.parse(last.page.expires) - now();
+    if (left <= 0) return;
+    setTimeout(() => {
+      const saved = readHomeWidgetSnapshot(store.saved());
+      if (saved?.box !== box || saved.updatedAt !== last.receivedAt || saved.tiles.length === 0) return;
+      const json = JSON.stringify(
+        homeWidgetSharedSnapshot({
+          box,
+          boxName: saved.boxName,
+          key: saved.key,
+          shared: last,
+          locale: saved.locale,
+          now: now(),
+        }),
+      );
+      enqueueStoreWrite(store, () => store.save(json));
+    }, left);
+  };
+
   const read = async (): Promise<void> => {
-    if (stopped || !speaks()) return;
+    if (stopped) return;
+    if (speaksShared()) {
+      const session = connection.session();
+      if (session) await readShared(session);
+      return;
+    }
+    if (!speaks()) return;
     const session = connection.session();
     if (!session) return;
     const mine = ++reads;
     try {
       const answer = (await session.call('favourites', {})) as { items: HomeWidgetFavourite[] };
       if (stopped || mine !== reads) return;
+      shared = null;
       rows = answer.items;
       write();
     } catch {
@@ -199,6 +307,9 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
 
   const forget = (): void => {
     rows = null;
+    shared = null;
+    if (expiry) clearTimeout(expiry);
+    expiry = null;
     lastWritten = null;
     enqueueStoreWrite(store, () => store.clear(box));
   };
@@ -210,6 +321,9 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
       else forget();
     } else if (state.phase === 'refused' || (state.phase === 'closed' && state.why === 'removed')) {
       forget();
+    } else if (shared) {
+      // Closed for now: the shared view can't be read again, so the widget empties as it expires.
+      untilExpiry();
     }
   };
 
@@ -224,7 +338,8 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
         write();
       }
     } else if (message.kind === 'changed' && 'what' in message) {
-      if (message.what.some((w) => READ_AGAIN_ON.has(w))) soon();
+      const on = speaksShared() ? SHARED_READ_AGAIN_ON : READ_AGAIN_ON;
+      if (message.what.some((w) => on.has(w))) soon();
     }
   });
   const onRefresh = (which: string) => {
@@ -234,6 +349,8 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   active.stop = () => {
     stopped = true;
     if (timer) clearTimeout(timer);
+    if (expiry) clearTimeout(expiry);
+    if (shared) emptyAtExpiry(shared);
     offState();
     offLive();
     refreshListeners.delete(onRefresh);

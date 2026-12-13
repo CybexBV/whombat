@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HOME_WIDGET_IOS_ACCESS,
   HOME_WIDGET_TILES_MAX,
   type HomeWidgetFavourite,
+  type HomeWidgetIosAccess,
+  type HomeWidgetSharedRead,
   homeWidgetCall,
   homeWidgetDoneText,
+  homeWidgetIosAvailable,
+  homeWidgetOpenUrl,
+  homeWidgetShared,
+  homeWidgetSharedSnapshot,
   homeWidgetSnapshot,
   homeWidgetSpeaks,
   homeWidgetTapOf,
   homeWidgetTapUrl,
   homeWidgetWithValues,
+  homeWidgetWritable,
   newHomeWidgetKey,
   parseHomeWidgetTap,
   readHomeWidgetSnapshot,
@@ -206,4 +214,110 @@ it('makes a fresh key a link accepts', () => {
   const a = newHomeWidgetKey();
   expect(a).not.toBe(newHomeWidgetKey());
   expect(parseHomeWidgetTap(homeWidgetTapUrl(BOX, 'lights', a))?.key).toBe(a);
+});
+
+describe('a Home box at 2.13: its shared view', () => {
+  const NOW = Date.parse('2026-12-12T21:01:30Z');
+  const read: HomeWidgetSharedRead = {
+    receivedAt: NOW,
+    page: {
+      privacy: 'shared',
+      expires: new Date(NOW + 600_000).toISOString(),
+      targets: [
+        {
+          target: 'ht_g4nxa73wsyfkcazv',
+          revision: 7,
+          kind: 'light',
+          power: 'on',
+          percent: null,
+          basis: 'measured',
+          result: 'confirmed',
+          end: null,
+          controls: ['power'],
+        },
+        {
+          target: 'ht_blindblindaaaaaa',
+          revision: 1,
+          kind: 'blind',
+          power: 'unknown',
+          percent: 60,
+          basis: 'measured',
+          result: 'confirmed',
+          end: null,
+          controls: ['position'],
+        },
+      ],
+      next: null,
+    },
+  };
+  const input = { box: BOX, boxName: 'Home', key: KEY, locale: 'en-GB', now: NOW + 5_000 };
+
+  it('is the widget of 2.13 and later only', () => {
+    expect(homeWidgetShared({ major: 2, minor: 13 })).toBe(true);
+    expect(homeWidgetShared({ major: 2, minor: 12 })).toBe(false);
+    expect(homeWidgetSpeaks({ major: 2, minor: 12 })).toBe(true);
+  });
+
+  it('shows neutral labels and states, when it was read, and only opens the app', () => {
+    const s = homeWidgetSharedSnapshot({ ...input, shared: read });
+    expect(s.tiles.map((t) => t.name)).toEqual(['Light 1', 'Blind 1']);
+    expect(s.tiles.every((t) => t.place === null && t.act === null && t.url === homeWidgetOpenUrl(BOX))).toBe(
+      true,
+    );
+    expect(s.tiles[0]?.on).toBe(true);
+    expect(s.tiles[1]?.state).toContain('60');
+    expect(s.updatedAt).toBe(NOW);
+    expect(s.lightsOff.act).toBeNull();
+    expect(s.lightsOff.url).toBe(homeWidgetOpenUrl(BOX));
+    // Nothing of the person's own view: no target ids as names, no favourites' rooms or devices.
+    const json = JSON.stringify(s);
+    expect(json).not.toContain('Kitchen');
+    expect(s.tiles.some((t) => t.name.includes('ht_'))).toBe(false);
+    // The native widget reads it as it reads the favourites.
+    expect(readHomeWidgetSnapshot(json)).toMatchObject({ v: 1, box: BOX, tiles: [{ name: 'Light 1' }, {}] });
+  });
+
+  it('has no tiles once the view expired, or before one was read, and says to open Home', () => {
+    const expired = homeWidgetSharedSnapshot({ ...input, shared: read, now: NOW + 600_000 });
+    expect(expired.tiles).toEqual([]);
+    expect(expired.empty).toBe('Open Home to refresh.');
+    expect(homeWidgetSharedSnapshot({ ...input, shared: null }).tiles).toEqual([]);
+  });
+
+  it('keeps a box below 2.13 on the favourites widget, with its acts', () => {
+    const s = homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [light(true)] });
+    expect(s.tiles[0]).toMatchObject({ name: 'Kitchen lamp', place: 'Kitchen' });
+    expect(s.tiles[0]?.act).not.toBeNull();
+  });
+});
+
+describe('the iPhone widget', () => {
+  const access = (over: Partial<HomeWidgetIosAccess>): HomeWidgetIosAccess => ({
+    enabled: true,
+    appGroup: 'group.com.example.whombat',
+    extensionGroup: 'group.com.example.whombat',
+    signedDeviceChecked: true,
+    ...over,
+  });
+
+  it('stays off in this build', () => {
+    expect(HOME_WIDGET_IOS_ACCESS.enabled).toBe(false);
+    expect(homeWidgetIosAvailable(HOME_WIDGET_IOS_ACCESS)).toBe(false);
+  });
+
+  it.each([
+    ['switched off', access({ enabled: false }), false],
+    ['no App Group', access({ appGroup: null, extensionGroup: null }), false],
+    ['the extension in another App Group', access({ extensionGroup: 'group.com.example.other' }), false],
+    ['not checked on a signed iPhone', access({ signedDeviceChecked: false }), false],
+    ['checked, one App Group', access({}), true],
+  ])('%s', (_name, given, available) => {
+    expect(homeWidgetIosAvailable(given)).toBe(available);
+  });
+
+  it('never lets an iPhone write while it is off, and Android always', () => {
+    expect(homeWidgetWritable('ios')).toBe(false);
+    expect(homeWidgetWritable('ios', access({}))).toBe(true);
+    expect(homeWidgetWritable('android')).toBe(true);
+  });
 });
