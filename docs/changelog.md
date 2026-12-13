@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- In the demo, a Home owner can practise handing control back to their old routines (Settings → Owner tools →
+  Control handover), and the room says plainly when its light routines are paused. It is a simulation and changes
+  nothing.
 - On the box’s Software screen, Gemini and the other council members use the same portraits as in the app.
 - The Software page has a new layout: the AI models, the coding threads and one track from checking a change to your
   phone, each in its own column, with the council at a desk and both build machines in a row below.
