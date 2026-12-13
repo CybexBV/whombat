@@ -262,8 +262,13 @@ describe('anyone else', () => {
     const before = hub.rehearsal?.roomReads ?? 0;
     await user.click(within(notice).getByRole('button', { name: w.act.check }));
     await waitForEl('[data-handover-room="paused"] [data-household-notice="checked"]');
+    // Checking only reads the room: nothing resumes or is retried, and the owner's report and setup stay out of sight.
     expect(hub.rehearsal?.roomReads).toBe(before + 1);
     expect(hub.rehearsal?.steps).toEqual([]);
+    expect(hub.rehearsal?.reads).toBe(0);
+    const after = document.querySelector('[data-handover-room]') as HTMLElement;
+    expect(after.getAttribute('data-handover-room')).toBe('paused');
+    for (const name of PRIVATE) expect(after.textContent).not.toContain(name);
   });
 
   it('a room whose routines run normally shows nothing, and other rooms never show the line', async () => {
