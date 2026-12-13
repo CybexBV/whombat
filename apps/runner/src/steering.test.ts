@@ -195,6 +195,10 @@ describe('followUpPrompt (SX-08)', () => {
     for (const fact of ['Mara', 'msg_f1', 'also the credit notes', 'notes.txt', 'att_1', 'in this turn'])
       expect(prompt).toContain(fact);
     expect(prompt).not.toContain('They didn’t name you');
+    // A question it can answer now is answered at once, where the turn posts.
+    expect(prompt).toContain(`post_message (conversationId ${ctx.conversation.id})`);
+    const threaded = testContext({ dispatch: { ...ctx.dispatch, threadRootId: 'msg_root' } });
+    expect(followUpPrompt(threaded, m)).toContain('reply_in_thread (messageId msg_root)');
   });
 
   it('says when it didn’t name the agent, outside a DM only (RT-05)', () => {

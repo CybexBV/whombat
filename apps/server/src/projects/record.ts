@@ -54,6 +54,20 @@ export const FAILED_STEP_PAUSES: ReadonlySet<string> = new Set([
   'stalled',
 ]);
 
+/**
+ * Failed-step brakes Whombat lifts by itself: the step starts again with a fresh builder from its last pushed commit,
+ * up to `MAX_RESTARTS` times, before it pauses for the person. A refusal T3 Code repeats won't change by itself, so it
+ * isn't one.
+ */
+export const SELF_RESTARTS: ReadonlySet<string> = new Set(['tries', 'stage_tries', 'stalled']);
+
+/** How often a stopped step starts again by itself before the project pauses for the person. */
+export const MAX_RESTARTS = 2;
+
+/** How often a step started again by itself since the person last let it go on. Pure. */
+export const restartsOf = (m: Pick<ProjectMilestone, 'handoffs'>) =>
+  typeof m.handoffs.restarts === 'number' ? m.handoffs.restarts : 0;
+
 /** Pause reasons tied to one step's failure or early/differing landing: confirming that step landed lifts them. */
 export const STEP_PAUSE_REASONS: ReadonlySet<string> = new Set([
   ...FAILED_STEP_PAUSES,
@@ -551,6 +565,7 @@ export function resetFailedMilestone(m: ProjectMilestone): ProjectMilestone {
       landFails: null,
       activity: null,
       launchCappedDay: null,
+      restarts: null,
     },
   };
 }

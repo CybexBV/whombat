@@ -3,6 +3,13 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 13 December 2026
+
+- A software project whose step keeps failing its review starts that step again by itself with a fresh builder,
+  so it carries on overnight instead of waiting for you.
+- When you ask the assistant something while it is busy, it answers that straight away instead of at the end of its
+  work.
+
 ## 12 December 2026
 
 - Digger now runs the assistant on its own. You can keep using your chats, skills and AI sign-ins.

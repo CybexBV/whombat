@@ -23,9 +23,11 @@ import {
   hardTriesOf,
   LANDED,
   MAX_FIX_TRIES,
+  MAX_RESTARTS,
   MAX_TRIES,
   type MilestonePhase,
   phaseOf,
+  restartsOf,
   stageDone,
   stageKey,
   stageTriesOf,
@@ -122,6 +124,9 @@ export function wakeEvents(
       )
         add(m, `woke:handover:${st}:${attemptOf(m)}`);
     }
+    // A step a brake stopped that Whombat started again by itself: told once per restart.
+    if (typeof m.handoffs.restartAt === 'string' && !LANDED.includes(m.state) && !held)
+      add(m, `woke:restart:${m.handoffs.restartAt}`);
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
     // Waiting on today's launch limit is never a stall: it carries on automatically tomorrow.
     if (billingHeld(m)) continue;
@@ -164,6 +169,13 @@ const FAILED: Record<string, string> = {
   gone: 'GitHub didn’t have the commit to land; a new builder starts the stage again',
   stalled:
     'the builder had no news for six hours; a new builder starts the stage again from its last pushed commit',
+};
+
+/** Why a stopped step started again by itself, by its brake. */
+const RESTART_WORDS: Record<string, string> = {
+  stage_tries: 'work didn’t pass review and checks after all its rounds and a fresh builder',
+  tries: 'builders stopped without finishing three times',
+  stalled: 'work had no news for six hours twice',
 };
 
 /** Where a milestone stands, in words for the agent. */
@@ -286,6 +298,12 @@ export function wakeLine(
   if (key.startsWith('woke:failed:')) {
     const head = `Step ${n}: a try failed: ${(why && FAILED[why]) ?? 'it is being fixed'}.`;
     return cut(detail ? `${head} What failed: ${detail}` : head, 1000);
+  }
+  if (key.startsWith('woke:restart:')) {
+    const times = m ? restartsOf(m) : 1;
+    const cause = RESTART_WORDS[String(m?.handoffs.restartWhy)] ?? RESTART_WORDS.tries;
+    const head = `Step ${n}’s ${cause}, so Whombat started the step again by itself with a fresh builder from its last pushed commit (restart ${times} of ${MAX_RESTARTS}); the person isn’t asked. If the findings show the builder needs a direction, log it now with project_decide so the new builder reads it. Tell the person in one or two calm sentences what went wrong and that it carries on by itself.`;
+    return cut(detail ? `${head} What the last round found: ${detail}` : head, EVENT_SHOWN);
   }
   if (key.startsWith('woke:landing:')) {
     const head = `Step ${n} passed but couldn’t land yet (${key.slice('woke:landing:'.length)} of ${MAX_TRIES}); the builder is fixing what blocked the landing, and the work that passed stays.`;

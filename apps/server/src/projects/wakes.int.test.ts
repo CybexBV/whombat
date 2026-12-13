@@ -37,7 +37,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { createProject, stageStalled, wakeProject } from './commands';
 import { projectCommit } from './launch';
 import { bundleOf } from './questions';
-import { DAY_CAPS, newMilestone, RESERVED_EVENT_WAKES } from './record';
+import { DAY_CAPS, MAX_RESTARTS, newMilestone, RESERVED_EVENT_WAKES } from './record';
 import { openProjectById, projectLaunchesForRoot, threadProjectForRoot } from './root-reads';
 import { projectsPass } from './sweep';
 import { PROGRESS_WAKE_MS, STALL_MS } from './wake';
@@ -334,13 +334,16 @@ describe('wakes', () => {
     expect(Object.keys(m?.handoffs ?? {}).filter((k) => k.startsWith('woke:hard:backend:'))).toHaveLength(1);
     expect((await projectWakes()).length).toBe(before + 1);
 
-    // The second stall stops the milestone and tells the person. (The stand-in's new lead shows work going on, so the
-    // stall is the command's own, as the pass finds it.)
+    // The second stall stops the milestone and, once its restarts ran out, tells the person. (The stand-in's new lead
+    // shows work going on, so the stall is the command's own, as the pass finds it.)
     const [r] = await db().select().from(projects).where(eq(projects.id, projectId));
     await db()
       .update(projects)
       .set({
-        milestones: (r?.milestones ?? []).map((x) => ({ ...x, handoffs: { ...x.handoffs, eventAt: old } })),
+        milestones: (r?.milestones ?? []).map((x) => ({
+          ...x,
+          handoffs: { ...x.handoffs, eventAt: old, restarts: MAX_RESTARTS },
+        })),
       })
       .where(eq(projects.id, projectId));
     const second = await t.commit(IDS.dusty, stageStalled, {

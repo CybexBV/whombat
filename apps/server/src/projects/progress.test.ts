@@ -6,7 +6,7 @@ import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
 import { newMilestone, phaseOf } from './record';
 import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
 import { type LostCheck, stoppedDetail, tellMessage } from './stages';
-import { phaseWords, wakeLine } from './wake';
+import { phaseWords, wakeEvents, wakeLine } from './wake';
 
 const step = (id: string): StoredStep =>
   ({ id, title: `Step ${id}`, state: 'queued', stateLabel: null, note: null }) as unknown as StoredStep;
@@ -107,6 +107,28 @@ describe('a project’s progress', () => {
     expect(roadmapFingerprint([ms('a', { byHand: 'Install it on the panel' })], titles, [], place)).not.toBe(
       before,
     );
+  });
+
+  it('wakes the agent once for a step that started again by itself, with what the last round found', () => {
+    const at = '2026-12-13T00:00:00.000Z';
+    const m = ms('a', {
+      state: 'queued',
+      handoffs: {
+        restarts: 1,
+        restartWhy: 'stage_tries',
+        restartAt: at,
+        fixDetail: 'Both paths need one hold.',
+      },
+    });
+    const project = { state: 'running' as const, milestones: [m], ask: null };
+    const [event] = wakeEvents(project, new Date(at));
+    expect(event).toEqual({ stepId: 'a', key: `woke:restart:${at}` });
+    const line = wakeLine(project, 'a', event?.key ?? '');
+    expect(line).toContain('restart 1 of 2');
+    expect(line).toContain('project_decide');
+    expect(line).toContain('Both paths need one hold.');
+    m.handoffs[`woke:restart:${at}`] = 'dsp_1';
+    expect(wakeEvents(project, new Date(at)).filter((e) => e.key.startsWith('woke:restart:'))).toEqual([]);
   });
 
   it('tells the agent what a landed step took and leaves by hand, and what the end leaves', () => {
