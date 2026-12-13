@@ -149,6 +149,8 @@ function screenCatalog(word: Word) {
     /** The Software page (Whombat software-page.md): its sections, states and notes. */
     flows: {
       models: word('flows.models'),
+      current: word('flows.current'),
+      day: word('flows.day'),
       answering: word('flows.answering'),
       quiet: word('flows.quiet'),
       perSecond: word('flows.perSecond'),
@@ -279,6 +281,12 @@ function screenCatalog(word: Word) {
       },
       machine: {
         cpu: word('flows.machine.cpu'),
+        status: {
+          ok: word('flows.machine.status.ok'),
+          warn: word('flows.machine.status.warn'),
+          bad: word('flows.machine.status.bad'),
+          off: word('flows.machine.off'),
+        },
         memory: word('flows.machine.memory'),
         threads: word('flows.machine.threads'),
         memoryOf: word('flows.machine.memoryOf'),

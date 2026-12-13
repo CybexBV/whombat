@@ -1,13 +1,4 @@
-/* The Software page's “On its way” column and its “How it works” panel (FlowsWay.tsx). */
-
-.stack {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
+/* Status colours, progress and the release below the work. */
 /* Tones shared by every part: amber is a problem caught or a turn waited, red only what needs people. */
 .tone {
   --tone: var(--line2);
@@ -32,692 +23,404 @@
 }
 
 .how {
-  position: relative;
-  z-index: 7;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 0 auto;
-  padding: 1px 7px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: transparent;
+  position: absolute;
+  top: 14px;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+  font: 600 19px var(--font-sans);
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: var(--sf);
   color: var(--ink2);
-  font: 500 10px var(--font-mono);
-  letter-spacing: 0;
-  text-transform: none;
   cursor: pointer;
 }
 .how:focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: 1px;
 }
-.how i {
-  color: var(--mut);
-  font-style: normal;
-}
-
-/* 1. The changes on their way ----------------------------------------------------------------------------------- */
-
-.changes {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  height: 214px;
-  padding: 6px 12px 5px;
-  overflow: hidden;
-}
-.changes[data-dim="true"] {
-  opacity: 0.28;
-}
-
-.stopsHead {
+.stopsHead,
+.more {
+  height: 18px;
   display: grid;
-  flex: none;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
   align-items: center;
-  height: 19px;
-  padding: 0 0 4px;
-  border-bottom: 1px solid var(--line);
-  color: var(--mut);
-  font: 500 9.5px var(--font-mono);
-  letter-spacing: 0.07em;
+  font: 500 12px var(--font-mono);
   text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mut);
 }
-.stopsHead span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.stopsHead {
+  grid-template-columns: repeat(3, 1fr);
+  padding: 0 13px;
+  text-align: center;
 }
-.stopsHead b {
-  display: inline-grid;
-  place-items: center;
-  width: 13px;
-  height: 13px;
-  border: 1px solid var(--line2);
-  border-radius: 50%;
-  color: var(--ink2);
-  font-size: 8.5px;
-  font-weight: 600;
+.stopsHead span:only-child {
+  grid-column: 1 / -1;
+}
+.more {
+  font-size: 11px;
+  text-transform: none;
   letter-spacing: 0;
 }
-
 .change {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 3px;
-  height: 53px;
-  padding: 5px 0 4px;
-  transition: opacity 0.28s ease;
+  border-radius: var(--radius-panel);
 }
-.change + .change {
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--line) 60%, transparent);
-}
-.change[data-dim="true"] {
-  opacity: 0.28;
-}
-
-.changePort {
-  position: absolute;
-  top: 50%;
-  left: -12px;
-  width: 3px;
-  height: 20px;
-  border-radius: 0 3px 3px 0;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-.changePort[data-port-tone="ok"] {
-  background: var(--ok);
-  box-shadow: 0 0 10px 1px var(--ok);
-}
-.changePort[data-port-tone="warn"] {
-  background: var(--warn);
-  box-shadow: 0 0 10px 1px var(--warn);
-}
-
-.changeTop {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 16px;
-}
-
-.whoDot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--who, var(--line2));
-}
-
-.changeTitle {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.proj {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-  color: var(--ink2);
-  font: 400 9.5px / 14px var(--font-mono);
-}
-
-.changeRight {
-  flex: none;
-  color: var(--tone-text);
-  font: 500 10.5px var(--font-mono);
-  font-style: normal;
-}
-
-.journey {
-  position: relative;
-  display: grid;
-  flex: none;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  align-items: center;
-  height: 8px;
-}
-
-.seg {
-  position: relative;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-}
-.seg > i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  overflow: hidden;
-  border-radius: inherit;
-  background: var(--tone);
-}
-.seg:where([data-tone="done"]) > i {
-  opacity: 0.55;
-}
-.seg:where([data-tone="live"]) > i {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--ok) 68%, var(--sf)),
-    var(--ok) 84%,
-    color-mix(in srgb, var(--ok) 58%, var(--on-solid))
-  );
-  box-shadow: 0 0 10px color-mix(in srgb, var(--ok) 58%, transparent);
-}
-.seg:where([data-tone="live"]) > i::before,
-.relTrack:where([data-tone="live"]) > i::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 8px;
-  border-radius: inherit;
-  background: linear-gradient(90deg, transparent, var(--on-solid));
-  opacity: 0.9;
-}
-.seg:where([data-tone="live"]) > i::after,
-.relTrack:where([data-tone="live"]) > i::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--on-solid) 48%, transparent) 50%,
-    transparent 100%
-  );
-  transform: translateX(-120%);
-  animation: sweep 2.1s ease-in-out infinite;
-}
-.seg:where([data-tone="fix"]) > i {
-  background: linear-gradient(90deg, var(--warn), color-mix(in srgb, var(--warn) 72%, var(--sf)));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 46%, transparent);
-}
-.seg:where([data-tone="fix"]) > i::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--on-solid) 42%, transparent) 50%,
-    transparent 100%
-  );
-  transform: translateX(120%);
-  animation: sweep-back 2s ease-in-out infinite;
-}
-.seg[data-tone="wait"] {
-  background: repeating-linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--warn) 45%, transparent) 0 4px,
-    transparent 4px 8px
-  );
-}
-.seg:where([data-unknown]) > i {
-  width: 34%;
-  animation: slide 1.8s ease-in-out infinite alternate;
-}
-
-.jTicks {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  justify-content: space-evenly;
-  pointer-events: none;
-}
-.jTicks i {
-  width: 1.5px;
-  height: 100%;
-  background: color-mix(in srgb, var(--sf) 78%, transparent);
-}
-
-.jNodes {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-}
-.jNode {
-  position: absolute;
-  top: 50%;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--line2);
-  box-shadow: 0 0 0 1.5px var(--sf);
-  transform: translate(-50%, -50%);
-}
-.jNode[data-junction="check-join"] {
-  left: calc((100% - 8px) / 3 + 2px);
-}
-.jNode[data-junction="join-release"] {
-  left: calc((100% - 8px) * 2 / 3 + 6px);
-}
-.jNode[data-state="done"] {
-  background: var(--ok);
-  box-shadow:
-    0 0 0 1.5px var(--sf),
-    0 0 6px color-mix(in srgb, var(--ok) 65%, transparent);
-}
-.jNode[data-state="fix"] {
-  background: var(--warn);
-  box-shadow:
-    0 0 0 1.5px var(--sf),
-    0 0 6px color-mix(in srgb, var(--warn) 70%, transparent);
-}
-
-@keyframes slide {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(194%);
-  }
-}
-@keyframes sweep {
-  0%,
-  22% {
-    transform: translateX(-120%);
-  }
-  78%,
-  100% {
-    transform: translateX(120%);
-  }
-}
-@keyframes sweep-back {
-  0%,
-  22% {
-    transform: translateX(120%);
-  }
-  78%,
-  100% {
-    transform: translateX(-120%);
-  }
-}
-
-.changeSay {
-  display: flex;
-  flex: none;
-  gap: 6px;
-  min-width: 0;
-  height: 14px;
-  color: var(--ink2);
-  font: 400 10.5px / 14px var(--font-mono);
-  white-space: nowrap;
-}
-.changeSay > :first-child {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-:where(.change[data-tone="fix"]) .changeSay > :first-child {
-  color: var(--warn-text);
-}
-:where(.change[data-tone="bad"]) .changeSay > :first-child {
-  color: var(--bad);
-}
-.where {
-  flex: none;
-  color: var(--mut);
-}
-
-.more {
-  margin-top: auto;
-  padding-top: 2px;
-  overflow: hidden;
-  color: var(--mut);
-  font: 400 10px var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quiet {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 24px;
-  padding: 4px 0 2px;
-  color: var(--mut);
-  font: 400 10px var(--font-mono);
-}
-.quiet b {
-  color: var(--ink2);
-  font: 600 12.5px var(--font-sans);
-}
-.change[data-tone="done"] {
-  opacity: 0.72;
-}
-
-/* 2. Whombat's releases ------------------------------------------------------------------------------------------ */
-
-.release {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 3px;
-  height: 110px;
-  margin-top: 14px;
-  padding: 7px 12px 6px;
-  overflow: hidden;
-}
+.change[data-dim="true"],
+.app[data-dim="true"],
+.net[data-dim="true"],
 .release[data-dim="true"] {
   opacity: 0.28;
 }
-
-.relPortTop {
+.change[data-tone="fix"],
+.release[data-tone="bad"],
+.app[data-tone="bad"] {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 7%, var(--sf)), var(--sf));
+  border-color: color-mix(in srgb, var(--tone) 36%, var(--line));
+}
+.changePort,
+.relPortTop,
+.appPortTop {
   position: absolute;
-  top: 0;
-  width: 24px;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.relPortTop[data-port-tone="ok"] {
-  background: var(--ok);
-  box-shadow: 0 0 10px 1px var(--ok);
-}
-.relPortTop[data-port-tone="warn"] {
-  background: var(--warn);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 65%, transparent);
-}
-.release[data-tone="live"] {
-  border-color: color-mix(in srgb, var(--ok) 38%, var(--line));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--ok) 9%, var(--sf)) 0%, var(--sf) 58%);
-}
-.release[data-tone="bad"] {
-  border-color: color-mix(in srgb, var(--bad) 58%, var(--line));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--bad) 14%, var(--sf)) 0%, var(--sf) 62%);
-  box-shadow: 0 0 22px -10px color-mix(in srgb, var(--bad) 65%, transparent);
-}
-
-.relHead {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 18px;
-  min-width: 0;
-}
-.relHead b {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.relHead em {
-  flex: none;
-  color: var(--tone-text);
-  font: 500 11px var(--font-mono);
-  font-style: normal;
-}
-
-.toneDot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--tone);
-}
-.tone[data-tone="live"] > * > .toneDot,
-.tone[data-tone="bad"] > * > .toneDot {
-  box-shadow: 0 0 8px var(--tone);
-}
-
-.relTrack {
-  position: relative;
-  flex: none;
-  height: 5px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-}
-.relTrack > i {
-  position: relative;
   display: block;
-  height: 100%;
-  overflow: hidden;
-  border-radius: inherit;
-  background: var(--tone);
-}
-.relTrack:where([data-tone="live"]) > i {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--ok) 68%, var(--sf)),
-    var(--ok) 84%,
-    color-mix(in srgb, var(--ok) 58%, var(--on-solid))
-  );
-  box-shadow: 0 0 9px color-mix(in srgb, var(--ok) 52%, transparent);
-}
-.relTrack:where([data-tone="done"]) > i {
-  opacity: 0.55;
-}
-
-.release .relTrack {
-  height: 5px;
-}
-.relSay {
-  flex: none;
-  height: 14px;
-  overflow: hidden;
-  color: var(--ink2);
-  font: 400 10.5px / 14px var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.release[data-tone="bad"] .release .relTrack {
-  height: 6px;
-}
-.relSay {
-  color: var(--ink);
-}
-
-.channels {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 5px;
-  border-top: 1px solid var(--line);
-}
-.channels > div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.chanName {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--mut);
-  font: 500 9px var(--font-mono);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-.chanDot {
-  position: relative;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--ok);
+  box-shadow: 0 0 7px var(--ok);
+  transform: translate(-50%, -50%);
 }
-.chanPulse::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: var(--ok);
-  animation: chan-pulse 2.2s ease-in-out infinite;
+.changePort {
+  left: 0;
+  top: calc(50% - var(--rail-offset));
 }
-@keyframes chan-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  50% {
-    transform: scale(2.33);
-    opacity: 0;
-  }
-}
-.ring {
-  border: 1.5px solid var(--ok);
-  background: transparent;
-}
-.channels b {
-  overflow: hidden;
-  color: var(--ink);
-  font: 600 12px var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.channels em {
-  overflow: hidden;
-  color: var(--mut);
-  font: 400 9.5px var(--font-mono);
-  font-style: normal;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.twin {
-  display: grid;
-  flex: none;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-/* 3. The phone apps ---------------------------------------------------------------------------------------------- */
-
-.app {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  height: 50px;
-  min-width: 0;
-  padding: 6px 10px 5px;
-  overflow: hidden;
-}
-.app[data-dim="true"] {
-  opacity: 0.28;
-}
+.relPortTop,
 .appPortTop {
-  position: absolute;
   top: 0;
   left: 50%;
-  width: 18px;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-  background: var(--ok);
-  box-shadow: 0 0 8px 1px var(--ok);
-  transform: translateX(-50%);
-  pointer-events: none;
 }
-.app[data-tone="live"] {
-  border-color: color-mix(in srgb, var(--ok) 36%, var(--line));
+.changePort[data-port-tone="warn"],
+.relPortTop[data-port-tone="warn"] {
+  background: var(--warn);
+  box-shadow: 0 0 7px var(--warn);
 }
-.appHead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  white-space: nowrap;
-}
-.appHead b {
-  flex: 1;
-  color: var(--ink);
-  font: 600 11.5px var(--font-mono);
-}
-.appHead em {
-  flex: none;
-  color: var(--tone-text);
-  font: 500 10px var(--font-mono);
-  font-style: normal;
-}
-.appSay {
-  overflow: hidden;
+.changeTop {
+  display: grid;
+  align-content: center;
+  position: absolute;
+  inset: 0 350px 0 18px;
+  font-size: 13px;
   color: var(--mut);
-  font: 400 9.5px var(--font-mono);
+  gap: 3px;
+}
+.changeTop b {
+  font-size: 17px;
+  color: var(--ink);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.changeTop b,
+.changeSay span,
+.relHead b,
+.relSay,
+.channels em,
+.channels b,
+.changeTop span,
+.appHead span {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
-
-/* 4. The safety net today ---------------------------------------------------------------------------------------- */
-
-.net {
+.progress {
+  position: absolute;
+  top: calc(50% - var(--rail-offset));
+}
+.journey {
   position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 2px;
-  min-height: 0;
-  margin-top: 8px;
-  padding: 5px 12px 5px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 0;
 }
-.net[data-dim="true"] {
-  opacity: 0.28;
+.seg {
+  position: relative;
+  display: grid;
+  justify-items: center;
 }
-.net[data-tone="bad"] {
-  border-color: color-mix(in srgb, var(--bad) 58%, var(--line));
+.line {
+  position: absolute;
+  left: calc(-50% + 9px);
+  right: calc(50% + 9px);
+  top: -1px;
+  height: 2px;
+  background: var(--line2);
 }
-
-.netStats {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
+.seg:first-child .line {
+  left: 0;
 }
-.netStats span {
+.line i {
+  display: block;
+  height: 100%;
+  background: var(--tone);
+}
+.line[data-ticks]::before {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
+  background:
+    linear-gradient(to left, var(--line2) 1px, transparent 1px) left center / calc(100% / var(--parts)) 100%;
+}
+.node {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  top: 0;
+  transform: translateY(-50%);
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--sf);
+  border: 2px solid var(--tone);
+}
+.node svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.seg[data-tone="done"] .node {
+  color: var(--sf);
+  background: var(--ok);
+  border: none;
+}
+.seg[data-tone="live"] .node,
+.seg[data-tone="fix"] .node,
+.seg[data-tone="wait"] .node {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 13%, transparent);
+}
+.seg[data-tone="live"] .node::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.seg[data-tone="fix"] .node {
+  color: var(--tone);
+  border: 0;
+  background: color-mix(in srgb, var(--warn) 14%, var(--sf));
+}
+.seg[data-tone="idle"] .node {
+  width: 12px;
+  height: 12px;
+  border-color: color-mix(in srgb, var(--mut) 50%, var(--sf));
+}
+.changeSay {
   display: flex;
   align-items: baseline;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
+  gap: 7px;
+  justify-content: space-between;
+  margin-top: 13px;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.15;
+}
+.change[data-tone="fix"] .changeSay,
+.change[data-tone="wait"] .changeSay {
+  color: var(--tone-text);
+}
+.changeRight {
+  flex: none;
+  color: var(--tone-text);
+  font: 500 11.5px var(--font-mono);
+}
+:where(.change[data-placement="separate"]) .changeSay span {
+  font-weight: 600;
+}
+/* The release, its two destinations and the phone builds. */
+.release {
+  padding: 16px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 5%, var(--sf)), var(--sf));
+}
+.relHead {
+  width: 306px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
   color: var(--mut);
-  font: 400 9.5px var(--font-mono);
+  font: 500 12px var(--font-mono);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+.relHead b {
+  font-weight: 500;
+}
+.relHead em,
+.appHead em {
+  margin-left: auto;
+  flex: none;
+  color: var(--tone-text);
+  font: 500 12px var(--font-mono);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.toneDot,
+.chanDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+  flex: none;
+}
+.relSay {
+  margin-top: 8px;
+  width: 306px;
+  font-size: 18px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.relTrack {
+  position: absolute;
+  left: 16px;
+  top: 90px;
+  height: 8px;
+  width: 306px;
+  background: var(--line);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.relTrack i {
+  display: block;
+  height: 100%;
+  background: var(--tone);
+}
+.channels {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 337px;
+  right: 14px;
+  border-left: 1px solid var(--line);
+  padding-left: 17px;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+}
+.channels > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 14px;
+}
+.chanName {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.chanDot {
+  background: var(--ok);
+}
+.ring {
+  background: none;
+  border: 1.5px solid var(--ok);
+}
+.channels b {
+  text-align: right;
+  font-size: 14px;
+  color: var(--ink2);
+  font-weight: 500;
+}
+.channels em {
+  grid-column: 1 / -1;
+  margin-left: 13px;
+  color: var(--mut);
+  font-size: 11.5px;
+  font-style: normal;
+}
+.twin {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.app {
+  position: relative;
+  padding: 0 12px;
+  border-radius: var(--radius-panel);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.appHead {
+  display: contents;
+  color: var(--ink2);
+  font-size: 14px;
+}
+.appHead b {
+  font-weight: 600;
+}
+.appHead span {
+  color: var(--mut);
+}
+.app .relTrack {
+  left: 12px;
+  right: 12px;
+  width: auto;
+  top: 38px;
+  height: 4px;
+}
+
+/* Totals and the overnight result stay together at the top. */
+.net {
+  right: 62px;
+  width: 450px;
+  display: grid;
+  align-content: center;
+  gap: 5px;
+}
+.netStats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.netStats em {
+  color: var(--mut);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.netStats span {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  font-size: 12px;
+  color: var(--ink2);
+  padding: 0 6px;
   white-space: nowrap;
 }
+.netStats :where(span) + span {
+  border-left: 1px solid var(--line);
+}
 .netStats b {
-  display: inline-block;
+  font: 650 23px / 1 var(--font-sans);
+  letter-spacing: -0.03em;
   color: var(--ink);
-  font: 600 15px var(--font-mono);
 }
 .netStats b[data-pop] {
-  animation: count-pop 1.1s ease-out;
+  animation: count-pop 1s ease-out;
 }
-.netStats :where(.caught) b {
-  color: var(--warn-text);
-}
-.netStats :where(.caught) b[data-pop] {
-  animation: count-pop-warn 1.1s ease-out;
+.netStats .caught b[data-pop] {
+  animation: count-pop-warn 1s ease-out;
 }
 @keyframes count-pop {
   0% {
@@ -749,7 +452,7 @@
   gap: 6px;
   min-width: 0;
   color: var(--ink2);
-  font: 400 10px var(--font-mono);
+  font: 400 11px var(--font-mono);
   white-space: nowrap;
 }
 .night span {
@@ -765,36 +468,6 @@
 }
 :where(.net[data-tone="bad"]) .night span {
   color: var(--bad);
-}
-
-/* The thread card's chip ----------------------------------------------------------------------------------------- */
-
-.chip {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--tone-text);
-  font: 500 10.5px var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chipBar {
-  position: relative;
-  flex: none;
-  width: 34px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-}
-.chipBar i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: inherit;
-  background: var(--tone);
 }
 
 /* “How it works” --------------------------------------------------------------------------------------------------- */
@@ -961,58 +634,21 @@
   background: var(--tone);
 }
 
-:global([data-theme="light"]) .seg:where([data-tone="live"]) > i::before,
-:global([data-theme="light"]) .relTrack:where([data-tone="live"]) > i::before {
-  background: linear-gradient(90deg, transparent, var(--on-solid));
-  opacity: 0.78;
-}
-
-/* Live GPU canvas renders transit rails, release cargo beads and glowing bars over these exact boxes. */
-:global([data-canvas-live="true"]) .journey,
-:global([data-canvas-live="true"]) .release .relTrack,
-:global([data-canvas-live="true"]) .app .relTrack {
+/* The canvas draws only the animated bars. The three stops are shared with the still view. */
+:global([data-canvas-live]) .line,
+:global([data-canvas-live]) .relTrack {
   visibility: hidden;
 }
-:global([data-canvas-live="true"]) .seg:where([data-unknown]) > i,
-:global([data-canvas-live="true"]) .seg:where([data-tone="live"]) > i::after,
-:global([data-canvas-live="true"]) .seg:where([data-tone="fix"]) > i::after,
-:global([data-canvas-live="true"]) .relTrack:where([data-tone="live"]) > i::after {
-  animation: none;
-}
-
-:global([data-still]) .seg:where([data-unknown]) > i,
-:global([data-still]) .seg:where([data-tone="live"]) > i::after,
-:global([data-still]) .seg:where([data-tone="fix"]) > i::after,
-:global([data-still]) .relTrack:where([data-tone="live"]) > i::after,
-:global([data-still]) .chanPulse::after,
 :global([data-still]) .netStats b[data-pop] {
   animation: none;
 }
-:global([data-still]) .chanPulse::after {
-  display: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .seg:where([data-unknown]) > i {
-    left: 33%;
-    transform: none;
-    animation: none;
-  }
-  .seg:where([data-tone="live"]) > i::after,
-  .seg:where([data-tone="fix"]) > i::after,
-  .relTrack:where([data-tone="live"]) > i::after,
-  .chanPulse::after,
   .netStats b[data-pop] {
     animation: none;
   }
-  .chanPulse::after {
-    display: none;
-  }
   .changePort,
   .relPortTop,
-  .appPortTop,
-  .jNode[data-state="done"],
-  .jNode[data-state="fix"] {
+  .appPortTop {
     box-shadow: none;
   }
 }

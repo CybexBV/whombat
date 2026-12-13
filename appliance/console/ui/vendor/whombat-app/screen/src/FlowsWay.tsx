@@ -1,8 +1,6 @@
 /**
- * The Software page's right column when the builds say where each change is (FlowsView.tsx): “On its way”, each
- * change named after its thread on three stops (check, join, release), the next Whombat release with Beta and
- * Production, the phone apps, and the day's safety net with last night's full check. “How it works” explains the
- * journey over the whole page, with today's numbers.
+ * Check, join and release for the Software screen. A linked thread names its work once. Builds that keep going
+ * after their thread ends still need their own name and progress.
  */
 
 import type { CSSProperties } from 'react';
@@ -11,14 +9,22 @@ import { LiveEta } from './FlowsParts';
 import { whenText } from './FlowsShip';
 import f from './flows.module.css';
 import {
+  type ChangeSlot,
+  CODE_X,
   FLOWS_STAGE,
   LABEL_Y,
-  MAKER_COLOUR,
+  NOW_H,
+  NOW_Y,
+  RAIL_INSET,
+  RAIL_OFFSET,
+  RAIL_W,
   SHIP_W,
   SHIP_X,
-  UPPER_H,
-  UPPER_Y,
+  WAY_APPS_H,
+  WAY_APPS_Y,
+  WAY_RELEASE_BOX,
   WAY_RELEASE_CONDUIT_X,
+  WAY_RELEASE_X,
   type WayStream,
   type WayStreamTone,
 } from './flowsLayout';
@@ -35,12 +41,8 @@ import {
   releaseLook,
   WAY_STOPS,
   type WayTone,
-  wayHeading,
 } from './wayText';
 import { clockText, fillWords } from './words';
-
-/** Rows the changes' card has room for. */
-const ROWS = 3;
 
 interface TimeOpts {
   now: number;
@@ -61,67 +63,72 @@ export function WayLabel({
   down: boolean;
   onHow?: (() => void) | undefined;
 }) {
-  const changes = ship.changes ?? [];
-  const live = changes.some((c) => onItsWay(c) && c.state === 'running');
+  const hidden = (ship.changes ?? []).filter(onItsWay).length - 6;
   return (
-    <div className={f.label} style={{ left: SHIP_X, top: LABEL_Y, width: SHIP_W }}>
-      {words.way.title}
-      <em className={cx(down ? f.downText : live && f.liveText)}>
-        {down ? words.down.builds : wayHeading(changes, words)}
-      </em>
+    <>
+      <div className={m.stopsHead} style={{ left: SHIP_X, top: LABEL_Y, width: SHIP_W }}>
+        {down ? (
+          <span className={f.downText}>{words.down.builds}</span>
+        ) : (
+          !!ship.changes?.length && WAY_STOPS.map((s) => <span key={s}>{words.stop[s]}</span>)
+        )}
+      </div>
+      {hidden > 0 && (
+        <div className={m.more} style={{ left: SHIP_X - 62, top: LABEL_Y }}>
+          {fillWords(words.way.more, { n: hidden })}
+        </div>
+      )}
       {onHow && (
-        <button type="button" className={m.how} onClick={onHow} data-how="">
-          {words.way.how} <i>›</i>
+        <button
+          type="button"
+          className={m.how}
+          data-how=""
+          onClick={onHow}
+          aria-label={words.way.how}
+          title={words.way.how}
+        >
+          ?
         </button>
       )}
-    </div>
+    </>
   );
 }
-
-/** A change's colour: the maker of the thread at work on it. */
-function whoColour(c: DeskFlowChange, threads: readonly DeskFlowThread[]): string | undefined {
-  const t = c.thread ? threads.find((x) => x.id === c.thread) : undefined;
-  if (!t) return undefined;
-  return t.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[t.who];
-}
-
-const JUNCTIONS = ['check-join', 'join-release'] as const;
 
 function Journey({ look, parts }: { look: ChangeLook; parts?: number | undefined }) {
   return (
     <div className={m.journey} aria-hidden="true">
       {WAY_STOPS.map((stop, i) => {
         const tone: WayTone = i < look.stop ? 'done' : i === look.stop ? look.tone : 'idle';
-        const pct = i < look.stop ? 100 : i === look.stop ? look.pct : 0;
-        const unknown = i === look.stop && look.pct === undefined && look.tone === 'live';
-        const ticks =
-          parts !== undefined &&
-          parts >= 2 &&
-          parts <= 8 &&
-          i === look.stop &&
-          (tone === 'live' || tone === 'fix')
-            ? Array.from({ length: parts - 1 }, (_, k) => `t${k}`)
-            : null;
+        const ticks = parts && parts > 1 && parts <= 8 && (tone === 'live' || tone === 'fix') ? parts : 0;
+        const pct = tone === 'done' ? 100 : i === look.stop ? look.pct : 0;
         return (
-          <div key={stop} className={cx(m.tone, m.seg)} data-tone={tone} data-unknown={unknown || undefined}>
-            {(pct ?? 0) > 0 || unknown ? <i style={unknown ? undefined : { width: `${pct}%` }} /> : null}
-            {ticks && (
-              <span className={m.jTicks} data-ticks={parts}>
-                {ticks.map((key) => (
-                  <i key={key} />
-                ))}
-              </span>
-            )}
+          <div
+            key={stop}
+            data-junction={i === 1 ? 'check-join' : i === 2 ? 'join-release' : undefined}
+            className={cx(m.tone, m.seg)}
+            data-tone={tone}
+          >
+            <span
+              className={m.line}
+              data-ticks={ticks || undefined}
+              style={{ '--parts': ticks || 1 } as CSSProperties}
+            >
+              <i style={{ width: `${pct ?? 0}%` }} />
+            </span>
+            <span className={m.node}>
+              {tone === 'done' ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m5 12 4.5 4.5L19 7" />
+                </svg>
+              ) : tone === 'fix' ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 10a8 8 0 1 1 2 8M4 4v6h6" />
+                </svg>
+              ) : null}
+            </span>
           </div>
         );
       })}
-      <div className={m.jNodes} data-junctions="">
-        {JUNCTIONS.map((key, idx) => {
-          const state =
-            look.stop > idx ? 'done' : look.stop === idx && look.tone === 'fix' ? 'fix' : undefined;
-          return <i key={key} className={m.jNode} data-junction={key} data-state={state} />;
-        })}
-      </div>
     </div>
   );
 }
@@ -134,48 +141,72 @@ function Right({ look, words, t }: { look: ChangeLook; words: FlowWords; t: Time
 }
 
 function ChangeRow({
-  c,
+  slot,
   look,
-  colour,
+  threadTitle,
   portTone,
   dim,
   onSelect,
   words,
   t,
 }: {
-  c: DeskFlowChange;
+  slot: ChangeSlot;
   look: ChangeLook;
-  colour: string | undefined;
+  threadTitle: string | undefined;
   portTone?: WayStreamTone | undefined;
   dim?: boolean | undefined;
   onSelect?: (() => void) | undefined;
   words: FlowWords;
   t: TimeOpts;
 }) {
+  const { change: c, placement, y, h } = slot;
   const title = c.title ?? words.change.hidden;
+  const offset = placement === 'full' ? SHIP_X - CODE_X : 0;
+  const named = placement === 'separate' || (placement === 'paired' && c.title && c.title !== threadTitle);
   return (
     <div
-      className={cx(m.tone, m.change, onSelect && f.interactive)}
+      className={cx(f.card, m.tone, m.change, onSelect && f.interactive)}
       data-tone={look.tone}
       data-change={c.id}
       data-stop={c.stop}
       data-dim={dim || undefined}
-      style={colour ? ({ '--who': colour } as CSSProperties) : undefined}
+      data-placement={placement}
+      style={
+        {
+          top: y,
+          height: h,
+          left: SHIP_X - offset,
+          width: SHIP_W + offset,
+          '--rail-offset': `${RAIL_OFFSET}px`,
+        } as CSSProperties
+      }
     >
-      {onSelect && <button type="button" className={f.hit} aria-label={title} onClick={onSelect} />}
+      {onSelect && (
+        <button
+          type="button"
+          className={f.hit}
+          aria-label={title}
+          aria-description={look.say}
+          onClick={onSelect}
+        />
+      )}
       {portTone && <span className={m.changePort} data-port-tone={portTone} aria-hidden="true" />}
-      <div className={m.changeTop}>
-        <span className={m.whoDot} />
-        <b className={m.changeTitle}>{title}</b>
-        {c.project && <span className={m.proj}>{c.project}</span>}
-        <em className={m.changeRight}>
-          <Right look={look} words={words} t={t} />
-        </em>
-      </div>
-      <Journey look={look} parts={c.of} />
-      <div className={m.changeSay}>
-        <span>{look.say}</span>
-        {look.where && <span className={m.where}>{look.where}</span>}
+      {placement === 'full' && (
+        <div className={m.changeTop}>
+          <b>{title}</b>
+          <span>{[c.project, look.where].filter(Boolean).join(' · ')}</span>
+        </div>
+      )}
+      <div className={m.progress} style={{ width: RAIL_W, right: RAIL_INSET - 1 }}>
+        <Journey look={look} parts={c.of} />
+        <div className={m.changeSay}>
+          <span title={look.say}>{named ? title : look.say}</span>
+          {(named || !look.right) && (
+            <em className={m.changeRight}>
+              <Right look={look} words={words} t={t} />
+            </em>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -183,6 +214,7 @@ function ChangeRow({
 
 export function Way({
   ship,
+  shown,
   threads,
   wayStreams,
   countPop,
@@ -196,6 +228,7 @@ export function Way({
   timeZone,
 }: {
   ship: DeskFlowShip;
+  shown: readonly ChangeSlot[];
   threads: readonly DeskFlowThread[];
   wayStreams?: readonly WayStream[] | undefined;
   countPop?: readonly [number, number, number, number] | undefined;
@@ -205,17 +238,12 @@ export function Way({
 } & TimeOpts) {
   const fw = words.flows;
   const t: TimeOpts = { now, at, still, locale, timeZone };
-  const changes = changesInOrder(ship.changes ?? []);
-  const going = changes.filter(onItsWay);
-  const shown = changes.slice(0, ROWS);
-  const hidden = going.slice(ROWS);
   const look = (c: DeskFlowChange) =>
     changeLook(c, fw, { now, candidate: ship.release.candidate, timeZone, locale });
   const rel = releaseLook(ship, fw, { now, timeZone, locale });
   const cand = ship.release.candidate;
   const relPct = rel.pct ?? (rel.tone === 'done' ? 100 : undefined);
   const hasReleaseCargo = (ship.changes ?? []).some((c) => c.stop === 'release' && c.ships !== false);
-  const firstHidden = hidden[0];
 
   const changePorts = new Map<string, WayStreamTone>();
   let relStream: WayStream | undefined;
@@ -231,60 +259,37 @@ export function Way({
       if (ch) changePorts.set(ch.slice(7), s.tone);
     }
   }
-  const changesAnyActive = activeNodes ? shown.some((c) => activeNodes.has(`change:${c.id}`)) : true;
-  const changesCardDim = Boolean(activeNodes && !changesAnyActive);
-
   return (
-    <div className={m.stack} style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: UPPER_H }}>
-      {/* 1. The changes on their way */}
-      <div
-        className={cx(f.card, m.changes)}
-        data-station="changes"
-        data-going={going.length > 0 || undefined}
-        data-dim={changesCardDim || undefined}
-      >
-        <div className={m.stopsHead}>
-          {WAY_STOPS.map((s, i) => (
-            <span key={s}>
-              <b>{i + 1}</b>
-              {fw.stop[s]}
-            </span>
-          ))}
-        </div>
-        {!going.length && (
-          <div className={m.quiet}>
-            <b>{fw.way.quiet}</b>
-            {shown.length > 0 && <span>{fw.way.recent}</span>}
-          </div>
-        )}
-        {shown.map((c) => (
+    <>
+      {shown.map((slot) => {
+        const c = slot.change;
+        return (
           <ChangeRow
             key={c.id}
-            c={c}
+            slot={slot}
             look={look(c)}
-            colour={whoColour(c, threads)}
+            threadTitle={c.thread ? threads.find((t) => t.id === c.thread)?.title : undefined}
             portTone={changePorts.get(c.id)}
-            dim={activeNodes && !changesCardDim ? !activeNodes.has(`change:${c.id}`) : false}
+            dim={!!activeNodes && !activeNodes.has(`change:${c.id}`)}
             onSelect={onSpotlight ? () => onSpotlight({ type: 'change', id: c.id }) : undefined}
             words={fw}
             t={t}
           />
-        ))}
-        {firstHidden && (
-          <div className={m.more}>
-            {hidden.length === 1 && firstHidden.title
-              ? fillWords(fw.way.moreOne, { what: firstHidden.title })
-              : fillWords(fw.way.more, { n: hidden.length })}
-          </div>
-        )}
-      </div>
+        );
+      })}
 
       {/* 2. Whombat's releases */}
       <div
         className={cx(f.card, m.tone, m.release, onSpotlight && f.interactive)}
         data-tone={rel.tone}
         data-station="release"
-        data-dim={activeNodes ? !activeNodes.has('release') : undefined}
+        style={{
+          left: WAY_RELEASE_X,
+          top: WAY_RELEASE_BOX.y,
+          width: WAY_RELEASE_BOX.w,
+          height: WAY_RELEASE_BOX.h,
+        }}
+        data-dim={(activeNodes && !activeNodes.has('release')) || undefined}
       >
         {onSpotlight && (
           <button
@@ -298,7 +303,7 @@ export function Way({
           <span
             className={m.relPortTop}
             data-port-tone={relStream.tone}
-            style={{ left: WAY_RELEASE_CONDUIT_X - SHIP_X }}
+            style={{ left: WAY_RELEASE_CONDUIT_X - WAY_RELEASE_X }}
             aria-hidden="true"
           />
         )}
@@ -342,7 +347,11 @@ export function Way({
       </div>
 
       {/* 3. The phone apps */}
-      <div className={m.twin} data-station="apps">
+      <div
+        className={m.twin}
+        data-station="apps"
+        style={{ left: WAY_RELEASE_X, top: WAY_APPS_Y, width: WAY_RELEASE_BOX.w, height: WAY_APPS_H }}
+      >
         {(['android', 'ios'] as const).map((platform) => {
           const app = ship.apps.find((a) => a.platform === platform);
           const tone: WayTone = app ? appTone(app.job) : 'idle';
@@ -384,13 +393,15 @@ export function Way({
               className={cx(f.card, m.tone, m.app, onSpotlight && f.interactive)}
               data-tone={tone}
               data-app={platform}
-              data-dim={activeNodes ? !activeNodes.has(`app:${platform}`) : undefined}
+              title={say}
+              data-dim={(activeNodes && !activeNodes.has(`app:${platform}`)) || undefined}
             >
               {onSpotlight && (
                 <button
                   type="button"
                   className={f.hit}
                   aria-label={fw.apps[platform]}
+                  aria-description={say}
                   onClick={() => onSpotlight({ type: 'app', platform })}
                 />
               )}
@@ -399,23 +410,23 @@ export function Way({
                 <Mark
                   mark={platform === 'android' ? 'android' : 'iphone'}
                   name={fw.apps[platform]}
-                  size={13}
+                  size={17}
                 />
-                <b>{app?.version ?? fw.apps[platform]}</b>
+                <b>{fw.apps[platform]}</b>
+                <span>{app?.version}</span>
                 <em>{right}</em>
               </div>
               <div className={cx(m.tone, m.relTrack)} data-tone={tone}>
                 {pct > 0 && <i style={{ width: `${pct}%` }} />}
               </div>
-              <span className={m.appSay}>{say}</span>
             </div>
           );
         })}
       </div>
 
-      {/* 4. The safety net today */}
-      <SafetyNet ship={ship} countPop={countPop} dim={activeNodes !== null} words={fw} t={t} />
-    </div>
+      {/* The day’s totals stay at the top even as the rows fill up. */}
+      <SafetyNet ship={ship} countPop={countPop} dim={!!activeNodes} words={fw} t={t} />
+    </>
   );
 }
 
@@ -455,17 +466,18 @@ function SafetyNet({
         : clock
           ? fillWords(w.passed, { clock })
           : fillWords(w.passed, { clock: '' }).replace(/\s*·\s*$/, '');
-  if (!today && !night)
-    return <div className={cx(f.card, m.tone, m.net)} data-tone="idle" data-dim={dim || undefined} />;
+  if (!today && !night) return null;
   return (
     <div
-      className={cx(f.card, m.tone, m.net)}
+      className={cx(m.tone, m.net)}
+      style={{ top: NOW_Y, height: NOW_H }}
       data-tone={tone}
       data-station="today"
       data-dim={dim || undefined}
     >
       {today && (
         <div className={m.netStats}>
+          <em>{words.day}</em>
           <span>
             <b key={countPop?.[0] ?? 0} data-pop={(countPop?.[0] ?? 0) > 0 ? '' : undefined}>
               {today.checked}
@@ -500,19 +512,6 @@ function SafetyNet({
         </div>
       )}
     </div>
-  );
-}
-
-/** The thread card's chip: how the change its thread works on is getting on. */
-export function ThreadChip({ look }: { look: ChangeLook }) {
-  const pct = look.stop > 0 || look.tone !== 'live' ? 100 : (look.pct ?? 50);
-  return (
-    <span className={cx(m.tone, m.chip)} data-tone={look.tone} data-chip="">
-      <i className={m.chipBar}>
-        <i style={{ width: `${pct}%` }} />
-      </i>
-      {look.chip}
-    </span>
   );
 }
 
