@@ -6,9 +6,9 @@ import { WHATS_NEW_MARKDOWN } from './changelog';
 import styles from './WhatsNew.module.css';
 
 /**
- * What's new (`/settings/whats-new`): what changed in Whombat lately, in plain words, newest first. Opened from This Whombat →
- * About and from the notice after an update. The hosted app also serves it without signing in (ManagedRoot), which is
- * where the phone opens it.
+ * What's new as a page (`/settings/whats-new`): what changed in Whombat lately, in plain words, newest first, for links
+ * to it. Inside the app the buttons open it over the page instead (`WhatsNewDialog`). The hosted app also serves it
+ * without signing in (ManagedRoot), which is where the phone opens it.
  */
 export function WhatsNewScreen() {
   const words = useLocaleWords(whatsNewText);

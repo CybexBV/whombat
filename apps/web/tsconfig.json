@@ -16,6 +16,7 @@
     "precompress.ts",
     "boot-preload.ts",
     "version-file.ts",
+    "whats-new-file.ts",
     "e2e-runtime",
     "css-modules"
   ]

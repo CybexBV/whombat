@@ -1,6 +1,41 @@
-/* What's new (`/whats-new`): not in the mocks; the legal pages' reading column inside the app. Tokens only. */
+/* What's new: not in the mocks; the legal pages' reading column inside the app. Tokens only. */
 .scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* The window over a page (`?whatsNew=1`): a fixed heading, the changelog scrolling under it. */
+.dialog {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dialogHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px 32px;
+  border-bottom: 1px solid var(--line2);
+}
+
+.dialogTitle {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-card-title);
+  letter-spacing: var(--type-card-title-tracking);
+}
+
+.dialogBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* The reading column fills the window, so the notes start under the heading. */
+.dialogBody > div {
+  max-width: none;
 }

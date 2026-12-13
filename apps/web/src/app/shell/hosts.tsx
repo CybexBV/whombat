@@ -38,6 +38,7 @@ const PinsPane = lazyNamed(() => import('../../features/messaging/PinsPane'), 'P
 const PlanPane = lazyNamed(() => import('../../features/plans/PlanPane'), 'PlanPane');
 const PlansPane = lazyNamed(() => import('../../features/plans/PlansPane'), 'PlansPane');
 const ApprovalModal = lazyNamed(() => import('../../features/approvals/ApprovalModal'), 'ApprovalModal');
+const WhatsNewDialog = lazyNamed(() => import('../../features/whatsNew/WhatsNewDialog'), 'WhatsNewDialog');
 
 /** Right pane host: the thread, settled, plan, plans or pins pane (400px). */
 export function PaneHost({
@@ -193,6 +194,14 @@ export function ModalHost({ burrow, modal }: { burrow: string; modal: ModalState
           open
           onOpenChange={(open) => {
             if (!open) updateSearch((s) => ({ ...s, approval: undefined }));
+          }}
+        />
+      )}
+      {modal?.kind === 'whatsNew' && (
+        <WhatsNewDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) updateSearch((s) => ({ ...s, whatsNew: undefined }));
           }}
         />
       )}

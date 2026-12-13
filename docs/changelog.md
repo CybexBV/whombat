@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- On the web, What’s new opens in a window over the page you’re on, so you stay where you were when you close it.
 - On the web, All steps on a project opens its plan beside the thread, as the phone app does.
 - You can ask support to set a reviewer for future coding work where you haven’t picked one yet.
 - You can ask support to choose a reviewer for the remaining work in one project without changing who builds it.

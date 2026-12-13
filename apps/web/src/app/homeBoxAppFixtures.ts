@@ -14,9 +14,11 @@ import {
   type FakeHomeHealthPreset,
   type FakeHomePerson,
   type FakeMigrationScenario,
+  type FakeRoomScenario,
   fakeWhombatHomeCall,
   isFakeHomeHealthPreset,
   isFakeMigrationScenario,
+  isFakeRoomScenario,
   FAKE_HOME_KEYS as KEYS,
 } from '@whombat/client/home-box-app/fake';
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
@@ -45,6 +47,12 @@ export const BOX_HEALTH_FIXTURE_KEY = 'whombat:fixture-box-health';
  * `BOX_HEALTH_FIXTURE_KEY` when unset, or keeps the default fixture Home box unchanged when neither is set.
  */
 export const HOME_HEALTH_FIXTURE_KEY = 'whombat:fixture-home-health';
+
+/**
+ * Where the visual checks and a reviewer pick a story for the living room's room-first page (`FAKE_ROOM_SCENARIOS`:
+ * `wall`, `pending`, `offline`, …); without it every room keeps its existing page.
+ */
+export const HOME_ROOM_FIXTURE_KEY = 'whombat:fixture-home-room';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -88,6 +96,17 @@ export function homeMigrationFixtureScenario(): FakeMigrationScenario {
   return isFakeMigrationScenario(stored) ? stored : 'not_started';
 }
 
+/** The living room's story in fixture mode, or undefined for the existing room pages. */
+export function homeRoomFixtureScenario(): FakeRoomScenario | undefined {
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_ROOM_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  return isFakeRoomScenario(stored) ? stored : undefined;
+}
+
 /** Health scenario override for the shared Home box in fixture mode, or undefined to keep the default fixture. */
 export function homeHealthFixture(): FakeHomeHealthPreset | undefined {
   const env = import.meta.env as Record<string, string | undefined>;
@@ -123,18 +142,22 @@ export interface FixtureHomeBoxHubOptions {
   migration?: FakeMigrationScenario;
   /** Health scenario override; `HOME_HEALTH_FIXTURE_KEY` / `BOX_HEALTH_FIXTURE_KEY` by default. */
   health?: FakeHomeHealthOption;
+  /** The living room's story; `HOME_ROOM_FIXTURE_KEY` by default. */
+  room?: FakeRoomScenario;
 }
 
 /** The shared Home box's hub in fixture mode, with the made-up standalone Home box. */
 export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub & { app: FakeHomeApp } {
   const now = options.now ?? (() => new Date());
   const health = options.health ?? homeHealthFixture();
+  const room = options.room ?? homeRoomFixtureScenario();
   const app = createFakeHomeApp({
     as: options.as,
     now,
     migration: options.migration ?? homeMigrationFixtureScenario(),
     energy: homeEnergyFixture(),
     ...(health !== undefined && { health }),
+    ...(room !== undefined && { room }),
   });
   const listeners = new Set<() => void>();
   let kept = true;

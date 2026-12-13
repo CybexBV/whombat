@@ -53,15 +53,20 @@ function clean<T extends object>(value: T): T {
 }
 
 /**
- * Every burrow route: `?approval=<number>` opens the approval modal over the page; `?burrow=<slug>` opens that burrow
- * first and is then taken out of the address (AP-361).
+ * Every burrow route: `?approval=<number>` opens the approval modal over the page, `?whatsNew=1` What's new;
+ * `?burrow=<slug>` opens that burrow first and is then taken out of the address (AP-361).
  */
 export interface BurrowSearch {
   approval?: number;
+  whatsNew?: 1;
   burrow?: string;
 }
 export function validateBurrowSearch(raw: Raw): BurrowSearch {
-  return clean({ approval: positiveInt(raw.approval), burrow: str(raw.burrow) });
+  return clean({
+    approval: positiveInt(raw.approval),
+    whatsNew: flag(raw.whatsNew) && (1 as const),
+    burrow: str(raw.burrow),
+  });
 }
 
 /**

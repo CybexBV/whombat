@@ -3,7 +3,8 @@
  * small close button): a managed Whombat's last update
  * (`appliance.status` → `update.lastUpdate`) compared with the release this browser saw last (`whatsNewNotice`). The
  * first look only remembers, since there is nothing to compare with. The release is kept as seen as soon as the notice
- * shows (and when What's new is open), so it shows once; it stays on this page until What’s new or the close button. An
+ * shows (and when What's new is open), so it shows once; it stays on this page until What’s new or the close button.
+ * What’s new opens over the page (`?whatsNew=1`). An
  * open page asks for the status again when the box comes back after a drop, and every few seconds while an update is
  * being installed (and for a short while after it is back, until it says how its updates stand), which is how an
  * update reaches it. Kept in this browser's storage with when the update was installed, so an older answer never goes
@@ -11,10 +12,8 @@
  * rather than showing at every start.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
 import {
   onSessionReopen,
-  WHATS_NEW_PATH,
   whatsNewNotice,
   whatsNewRefetchInterval,
   whatsNewSeenKey,
@@ -27,7 +26,7 @@ import { useAppServices } from '../app/providers';
 import styles from '../app/shell/ShellLayout.module.css';
 import { cx } from '../components/cx';
 import { APPLIANCE_STATUS_KEY } from '../features/settings/version';
-import { whatsNewOpensFresh } from '../features/whatsNew/freshPage';
+import { useOpenWhatsNew } from '../features/whatsNew/open';
 import { useLocaleWords } from '../i18n/words';
 
 /** The release this browser saw for a Whombat: undefined where its storage can't be read. */
@@ -109,6 +108,7 @@ export function WhatsNewNotice({ onWhatsNew }: { onWhatsNew: boolean }) {
   const id = managed?.applianceId;
   // When the box's session last opened again: for a short while after, a status without update facts is asked again.
   const backAt = useRef(0);
+  const openWhatsNew = useOpenWhatsNew();
   const status = useQuery({
     queryKey: APPLIANCE_STATUS_KEY,
     queryFn: () => sessionOps.applianceStatus(session),
@@ -158,16 +158,18 @@ export function WhatsNewNotice({ onWhatsNew }: { onWhatsNew: boolean }) {
     <div className={styles.notice} role="status" data-testid="whats-new-notice">
       <Sparkles size={15} strokeWidth={1.75} className={styles.noticeSpark} aria-hidden />
       <span className={styles.noticeText}>{newsWords.notice}</span>
-      <Link
-        to={WHATS_NEW_PATH as never}
-        reloadDocument={whatsNewOpensFresh()}
-        className={cx(styles.noticeLink, styles.noticeNext)}
+      <button
+        type="button"
+        className={cx(styles.noticeButton, styles.noticeLink, styles.noticeNext)}
         aria-label={newsWords.see}
-        onClick={close}
+        onClick={() => {
+          close();
+          openWhatsNew();
+        }}
       >
         {newsWords.link}
         <ChevronRight size={15} strokeWidth={1.75} aria-hidden />
-      </Link>
+      </button>
       <button
         type="button"
         className={styles.noticeClose}

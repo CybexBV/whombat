@@ -1,7 +1,7 @@
 /**
  * Which pane and modal the URL asks for. Panes: `?thread=`, `?plan=&step=`, `?plans=1` or `?pins=1` on a branch room, a
  * task chat, Chat and Feedback, and `?settled=1` (the settled threads) on Chat and Feedback. Modal:
- * `?approval=<n>` anywhere in a burrow. The branch room's own side pane is part of that screen, not the shell's.
+ * `?approval=<n>` anywhere in a burrow, and `?whatsNew=1` (What's new) under it. The branch room's own side pane is part of that screen, not the shell's.
  */
 import type { ShellLocation } from './location';
 
@@ -30,7 +30,7 @@ export interface PlanPaneState {
   planId: string;
   stepId?: string;
 }
-export type ModalState = { kind: 'approval'; number: number } | null;
+export type ModalState = { kind: 'approval'; number: number } | { kind: 'whatsNew' } | null;
 
 const flagged = (v: unknown) => v === true || v === 1 || v === '1';
 
@@ -84,5 +84,6 @@ export function paneFor(location: ShellLocation, search: Search): PaneState {
 export function modalFor(search: Search): ModalState {
   const approval = Number(search.approval);
   if (Number.isInteger(approval) && approval > 0) return { kind: 'approval', number: approval };
+  if (flagged(search.whatsNew)) return { kind: 'whatsNew' };
   return null;
 }

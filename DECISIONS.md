@@ -434,6 +434,8 @@ decision gets a row in the section it belongs to.
 | HOM-240 | Owners can save a Home recovery kit encrypted with their passkey and restore with the kit and passkey or the original code. (`home.md`) |
 | HOM-241 | A Home owner or admin can share a preview in private Chat. The app checks and confirms one suggested change with Home. New rules start off. (`home.md`) |
 | HOM-243 | Home API 2.13 ties room choices and feedback to stable targets, keeps private evidence off shared screens and preserves older apps’ light totals. (`home.md`) |
+| HOM-244 | The room pilot separates a light’s current state from earlier results and resuming routines from switching the light. (`home.md`) |
+| HOM-245 | The apps open a room room-first only where Home 2.13 says pilot, use Home’s clock and never resend a write whose answer was lost. (`home.md`) |
 
 ## Conversations and behaviour
 
@@ -707,7 +709,7 @@ decision gets a row in the section it belongs to.
 | D-07 | The product's domain is whombat.com (app.whombat.com is the hosted app). |
 | PUB-01…PUB-27 | Working in public: one root commit, everything that helps work on the code is public. (`public-copy.md`) |
 | LGL-01…LGL-05 | The legal texts name the seller and every third party a Whombat talks to. (`legal-texts.md`) |
-| AP-10060…AP-10065, AP-10125 | What's new in the apps is `docs/changelog.md`, and the apps say when Whombat updated in one slim line. (`docs/app/decisions/whats-new.md`) |
+| AP-10060…AP-10065, AP-10125, AP-10239 | What's new is `docs/changelog.md`, opened over the page on the web; the apps say when Whombat updated in one slim line. (`docs/app/decisions/whats-new.md`) |
 | AP-10126…AP-10128 | Updates shows an update on its way as steps (Download, Prepare, Install, Check), through the restart to “Update installed”. (`docs/app/decisions/update-progress.md`) |
 | AP-10130…AP-10139 | The web message box has an emoji button (phones use their keyboard's), emoji in text use the emoji font, and one to three alone show large. (`docs/app/decisions/composer-emoji.md`) |
 | AP-10140 | A T3 Code job renders as one unified live card in Chat on web and phone with helpers, edited files, plan go-ahead, queue, activity log and model switch. (`docs/app/decisions/job-view.md`) |

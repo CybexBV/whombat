@@ -192,8 +192,9 @@ through the manager and control) and the way back to the account site. Settings 
 name; for the 30 days the old address still works, its page says where the box moved and opens the new one with a device
 link, and the phone keeps the address the box reports ([own-address.md](../app/decisions/own-address.md)). The legal
 pages are
-`apps/web/src/legal/*.md` at `/legal/…`; What’s new at `/settings/whats-new` is `docs/changelog.md`, linked from This Whombat →
-About, and after an update both apps say so once per device ([whats-new.md](../app/decisions/whats-new.md)). Development and the visual harness:
+`apps/web/src/legal/*.md` at `/legal/…`; What’s new is `docs/changelog.md`: on the web a window over the page (`?whatsNew=1`) from Help and about, the
+update notice and the finished update, reading the box's served `/whats-new.txt` on its own page; `/settings/whats-new`
+is its page for links and the phone. After an update both apps say so once per device ([whats-new.md](../app/decisions/whats-new.md)). Development and the visual harness:
 [docs/app/README.md](../app/README.md).
 
 What a person reads follows one word list (your Whombat, Whombat’s helper, machine, app, storage, sign in again,
@@ -237,7 +238,20 @@ the file and can use it with the original passkey on a replacement Home. The own
 before confirming a move. The original paper code also works. A restore leaves control paused.
 On 2.10 an owner can allow signed downloads from Home’s configured HTTPS site in Settings → Updates without Link.
 Both apps use `useHomeInternetUpdates`. With Link off the option permits downloads only. Link has its own switch
-and includes updates. The choice starts off, stays on the box and never travels in a backup. While the
+and includes updates. The choice starts off, stays on the box and never travels in a backup.
+From Home API 2.13 a room whose lights Home runs in its room pilot (`targets` answers `policy: 'pilot'`) opens
+room-first on both apps ([design](../design-handoff/home-room/NOTES.md)): Right now says what the held light reads,
+why and when routines resume, with Turn off or on, Resume and Extend; then each light, and Activity for what happened.
+Every word, fact and allowed action comes from `@whombat/client` `homeBoxApp/roomPilot.ts` (pure, Home's clock, never
+the device's) with the hooks in `roomPilotReact.ts` and the words in `i18n/messages/homeRoom.ts`; the screens are web
+`features/homeBox/HomeRoomPilot.tsx` and phone `screens/homeBox/RoomPilot.tsx`. A choice goes through Home's review
+(`targets.review`, then `targets.choose`); Good night previews this room's lights from the targets, sends one
+`lights.off` and reads `lights.results` light by light. A write whose answer was lost is never sent again: the room is
+read instead, and a second tap gets the first tap's answer. What this visit pressed and chose stays in memory only
+(`roomPilotMemory.ts`); when Home refuses the person a room's read, that memory and every room's lights and results
+leave the cache at once, so the page falls back to what Home still lets them read. Other rooms, older boxes
+and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
+made-up living room's story (`fakeRoomPilot.ts`). While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;
