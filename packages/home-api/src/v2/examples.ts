@@ -43,6 +43,7 @@ import {
   REMOTE_HELP_REFUSED,
 } from './remote-help-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
+import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
@@ -120,6 +121,7 @@ export {
   REMOTE_HELP_VISIT,
 } from './remote-help-examples.js';
 export { OVERRIDDEN_RULE, RULE_2_8_EXAMPLES, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
+export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
@@ -533,6 +535,7 @@ export const CALL_EXAMPLES = {
   ...ENERGY_CALL_EXAMPLES,
   ...PEOPLE_2_8_CALL_EXAMPLES,
   ...CONNECTOR_CALL_EXAMPLES,
+  ...TARGET_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */

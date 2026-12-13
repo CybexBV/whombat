@@ -56,5 +56,6 @@ export {
  * 2.10 lets an owner choose direct updates without Link, list backups and check a recovery code
  * before locking it with their passkey in the app. 2.11 tells each person whether they may stop a running build.
  * 2.12 explains when Home cannot verify the Claude client for sign-in or a build.
+ * 2.13 adds logical targets, plans, decision evidence, diagnostics and per-light feedback.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 12 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 13 };

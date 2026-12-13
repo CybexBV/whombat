@@ -152,7 +152,13 @@ import {
 } from './favourites.js';
 import { HealthCounts, HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
 import { JoinApproval } from './join.js';
-import { HOME_LIGHTS_OFF_MINOR, LightsOffInput, LightsOffOutput } from './lights.js';
+import {
+  HOME_LIGHTS_OFF_MINOR,
+  LightResults,
+  LightResultsInput,
+  LightsOffInput,
+  LightsOffOutput,
+} from './lights.js';
 import {
   DevicePlaced,
   DevicePlaceInput,
@@ -211,6 +217,7 @@ import {
   WayInId,
   You,
 } from './people.js';
+import { PlansInput, PlansPage } from './plans.js';
 import {
   HOME_PRESENCE_MINOR,
   HomePresenceNothing,
@@ -233,6 +240,13 @@ import {
   HomeRemoteHelpVisitsInput,
 } from './remote-help.js';
 import {
+  DeviceImpact,
+  DeviceImpactInput,
+  EnergyDiagnostics,
+  RuleDecisions,
+  RuleDecisionsInput,
+} from './reports.js';
+import {
   HOME_RULES_MINOR,
   RuleDeleteOutput,
   RuleDetail,
@@ -254,6 +268,17 @@ import {
   ScenesInput,
   ScenesList,
 } from './rules.js';
+import {
+  HOME_TARGETS_MINOR,
+  SharedTargetsInput,
+  SharedTargetsPage,
+  TargetChoiceInput,
+  TargetChoiceResult,
+  TargetRequest,
+  TargetReview,
+  TargetsInput,
+  TargetsPage,
+} from './targets.js';
 import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
 import { HOME_VOICE_MINOR, VoiceSetInput, VoiceState } from './voice.js';
 
@@ -536,6 +561,27 @@ export const HomeOverview = Overview.extend({
 export type HomeOverview = z.infer<typeof HomeOverview>;
 
 export const HOME_CALLS = {
+  targets: { ...read(TargetsInput, TargetsPage), since: HOME_TARGETS_MINOR },
+  'targets.shared': {
+    ...read(SharedTargetsInput, SharedTargetsPage),
+    screens: true,
+    since: HOME_TARGETS_MINOR,
+  },
+  'targets.review': { ...read(TargetRequest, TargetReview), since: HOME_TARGETS_MINOR },
+  'targets.choose': {
+    ...read(TargetChoiceInput, TargetChoiceResult),
+    changes: 'devices',
+    since: HOME_TARGETS_MINOR,
+  },
+  'lights.results': { ...read(LightResultsInput, LightResults), since: HOME_TARGETS_MINOR },
+  'rules.decisions': { ...read(RuleDecisionsInput, RuleDecisions), since: HOME_TARGETS_MINOR },
+  'devices.impact': { ...read(DeviceImpactInput, DeviceImpact), ...admin, since: HOME_TARGETS_MINOR },
+  'energy.diagnostics': {
+    ...read(z.strictObject({}), EnergyDiagnostics),
+    ...admin,
+    since: HOME_TARGETS_MINOR,
+  },
+  plans: { ...read(PlansInput, PlansPage), since: HOME_TARGETS_MINOR },
   /* A Whombat's own. */
   boxes: whombat(Nothing, Boxes),
   'boxes.add': whombat(BoxesAddInput, LinkedBox, 'links'),

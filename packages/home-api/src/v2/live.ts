@@ -64,6 +64,12 @@ export const CHANGED_WHAT = [
   'notify',
   'connectors',
   'builder',
+  // 2.13. Invalidate the affected views. Never broadcast a person's result or evidence.
+  'targets',
+  'plans',
+  'light_results',
+  'decisions',
+  'diagnostics',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 

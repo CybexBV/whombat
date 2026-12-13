@@ -40,7 +40,9 @@ import {
   ruleIfUses28,
   ruleWhenUses28,
 } from './rules.js';
+import { HOME_TARGETS_MINOR } from './targets.js';
 
+const CHANGED_213 = new Set(['targets', 'plans', 'light_results', 'decisions', 'diagnostics']);
 const HOME_2_8_MINOR = 8;
 const MAKERS_2_7 = new Set<string>(MAKERS_BEFORE_2_8);
 const UNITS_2_7 = new Set<string>(UNITS_BEFORE_2_8);
@@ -714,12 +716,16 @@ function without28(call: HomeCallName, value: Json): Json {
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. Unchanged for an asker at 2.12 or later. */
+/** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   output: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  if (minor < HOME_TARGETS_MINOR && call === 'lights.off') {
+    const { report, ...legacy } = output as HomeCallOutput<'lights.off'>;
+    return legacy as HomeCallOutput<N>;
+  }
   if (minor >= HOME_CLIENT_CHECK_MINOR) return output;
   if (call === 'builder.status' || call === 'builder.learning.set' || call === 'builder.signout') {
     const { canCancel, build, ...status } = output as HomeCallOutput<'builder.status'>;
@@ -756,6 +762,11 @@ export function answerForMinor<N extends HomeCallName>(
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (minor < HOME_TARGETS_MINOR && message.kind === 'changed') {
+    const what = message.what.filter((w) => !CHANGED_213.has(w));
+    if (!what.length) return null;
+    message = { ...message, what };
+  }
   if (
     minor >= HOME_CONNECTORS_MINOR &&
     minor < HOME_CLIENT_CHECK_MINOR &&
