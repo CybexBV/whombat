@@ -53,7 +53,6 @@ import {
   updateText,
   updateView,
   updateWindowView,
-  WHATS_NEW_PATH,
   whatsNewText,
 } from '@whombat/client/managed';
 import { useBackupCheckpoints, useSessionProtocol } from '@whombat/client/react';
@@ -102,7 +101,7 @@ import { saveBlob } from '../../lib/saveBlob';
 import { useBackupPasskeyTap } from '../../managed/backupPasskey';
 import { BOX_PAGE_TEXT } from '../../managed/pageText';
 import { FingerprintConfirm } from '../mobile/FingerprintConfirm';
-import { whatsNewOpensFresh } from '../whatsNew/freshPage';
+import { useOpenWhatsNew } from '../whatsNew/open';
 import { AgentUpdatesSection, AgentUpdatesSwitch } from './AgentUpdatesSwitch';
 import { BackupOverview, useBackupOptionsShown } from './BackupOverview';
 import { BackupPlacesSection, CurrentPlaceRow } from './BackupPlaces';
@@ -511,25 +510,18 @@ export function ManagedAbout({
   );
 }
 
-/**
- * What's new: the plain-language changelog (`/settings/whats-new`), on Help and about. On the page a box serves it loads
- * afresh, so it has the notes of the version now running.
- */
+/** What's new: the plain-language changelog, on Help and about. Read opens it over the page (`?whatsNew=1`). */
 export function WhatsNewRow() {
   const newsWords = useLocaleWords(whatsNewText);
+  const openWhatsNew = useOpenWhatsNew();
   return (
     <Row
       title={newsWords.link}
       meta={newsWords.linkMeta}
       action={
-        <RouterButtonLink
-          variant="secondary"
-          size="sm"
-          to={WHATS_NEW_PATH as never}
-          reloadDocument={whatsNewOpensFresh()}
-        >
+        <Button variant="secondary" size="sm" onClick={openWhatsNew}>
           {newsWords.open}
-        </RouterButtonLink>
+        </Button>
       }
     />
   );

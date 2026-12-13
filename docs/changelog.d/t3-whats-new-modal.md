@@ -1,0 +1,1 @@
+- On the web, What’s new opens in a window over the page you’re on, so you stay where you were when you close it.

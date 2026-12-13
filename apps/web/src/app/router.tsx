@@ -820,7 +820,7 @@ const deploysRoute = createRoute({
   }),
 });
 
-/** What's new (`/settings/whats-new`): the plain-language changelog, from Help and about and the notice after an update. */
+/** What's new as a page (`/settings/whats-new`), for links; the app's own buttons open it over the page (`?whatsNew=1`). */
 const whatsNewRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'settings/whats-new',

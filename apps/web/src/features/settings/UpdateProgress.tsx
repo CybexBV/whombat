@@ -4,25 +4,21 @@
  * with What’s new once it runs the new version. The steps are the manager's own journal states, read from the status
  * the page already asks for (`followUpdate` in `@whombat/client/managed`).
  */
-import { createLink } from '@tanstack/react-router';
 import {
   followUpdate,
   type UpdateFollow,
   type UpdateStatus,
   updateProgressView,
-  WHATS_NEW_PATH,
   whatsNewText,
 } from '@whombat/client/managed';
 import { Check } from 'lucide-react';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useAppServices } from '../../app/providers';
-import { ButtonLink } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
-import { whatsNewOpensFresh } from '../whatsNew/freshPage';
+import { useOpenWhatsNew } from '../whatsNew/open';
 import styles from './UpdateProgress.module.css';
-
-const RouterButtonLink = createLink(ButtonLink);
 
 /** Whether the box's session is open now. */
 function useSessionOpen(): boolean {
@@ -45,6 +41,7 @@ export function UpdateProgressRow({ follow }: { follow: UpdateFollow }) {
   const { tag: uiLocale } = useWebI18n();
   const view = updateProgressView(follow, uiLocale);
   const news = whatsNewText(uiLocale);
+  const openWhatsNew = useOpenWhatsNew();
   return (
     <div className={styles.progress} role="status" data-testid="update-progress">
       <div className={styles.head}>
@@ -63,14 +60,9 @@ export function UpdateProgressRow({ follow }: { follow: UpdateFollow }) {
           </span>
         </div>
         {view.done ? (
-          <RouterButtonLink
-            variant="secondary"
-            size="sm"
-            to={WHATS_NEW_PATH as never}
-            reloadDocument={whatsNewOpensFresh()}
-          >
+          <Button variant="secondary" size="sm" onClick={openWhatsNew}>
             {news.link}
-          </RouterButtonLink>
+          </Button>
         ) : null}
       </div>
       <ol className={styles.steps} aria-hidden>

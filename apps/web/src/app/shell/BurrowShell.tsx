@@ -277,7 +277,7 @@ function OwnerShell({ burrow }: { burrow: string }) {
             <MovedBanner />
             <PasskeyNotices onSettings={location.kind === 'settings'} />
             {/* After an update: once, with the way to What's new. */}
-            <WhatsNewNotice onWhatsNew={pathname === WHATS_NEW_PATH} />
+            <WhatsNewNotice onWhatsNew={pathname === WHATS_NEW_PATH || modal?.kind === 'whatsNew'} />
             <DeskUnlockNotice burrow={burrow} hidden={onWhombatOverview} />
           </>
         }
