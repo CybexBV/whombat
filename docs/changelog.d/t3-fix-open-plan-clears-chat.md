@@ -1,1 +1,0 @@
-- Open plan in a Chat thread shows the plan beside the thread instead of closing it.
