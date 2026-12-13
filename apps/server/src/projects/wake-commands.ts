@@ -31,6 +31,9 @@ export const wakeProject = defineCommand({
     const m = milestoneOf(project, input.stepId);
     if (!m) return { status: 'not_now' };
     if (m.handoffs[input.key]) return { status: 'seen' };
+    // A stall is measured from the step's last job event: one that came since makes it no stall.
+    if (input.key.startsWith('woke:stall:') && m.handoffs.eventAt !== input.key.slice('woke:stall:'.length))
+      return { status: 'seen' };
     if (project.state !== 'running' || !projectsOn(ctx.burrow)) return { status: 'not_now' };
     if (
       input.key.startsWith('woke:progress:') &&
@@ -53,7 +56,16 @@ export const wakeProject = defineCommand({
     if (!woken) return { status: 'not_now' };
     const milestones = project.milestones.map((x) =>
       x.stepId === m.stepId
-        ? { ...x, handoffs: { ...x.handoffs, [input.key]: woken.dispatchId, progressAt: ctx.at } }
+        ? {
+            ...x,
+            handoffs: {
+              ...x.handoffs,
+              [input.key]: woken.dispatchId,
+              progressAt: ctx.at,
+              // Its council starts now: the wait for its turn is over and its clock starts again.
+              ...(input.key.startsWith('woke:council:') ? { eventAt: ctx.at } : {}),
+            },
+          }
         : x,
     );
     await tx.update(projects).set({ milestones, day, updatedAt: ctx.now }).where(eq(projects.id, project.id));

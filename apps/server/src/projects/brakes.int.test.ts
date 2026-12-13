@@ -24,7 +24,7 @@ import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { createProject, launchSent, resumeProject } from './commands';
+import { createProject, gateDecided, launchSent, resumeProject } from './commands';
 import { landNow } from './gate';
 import { launchProjectThread } from './launch';
 import { DAY_CAPS, LANDED_MARK, MAX_RESTARTS, newMilestone } from './record';
@@ -257,6 +257,77 @@ describe('an approved independent pair', () => {
     await projectsPass(t.services);
     expect((await leads(projectId)).map((l) => l.milestoneId).sort()).toEqual(stepIds.slice(0, 2).sort());
     expect((await row(projectId)).milestones.map((m) => m.state)).toEqual(['running', 'running', 'queued']);
+  });
+});
+
+describe('steps side by side in one repository', () => {
+  it('starts both builders and lands them one after the other', async () => {
+    const { projectId, stepIds } = await approvedProject(3);
+    const [one, two] = stepIds as [string, string];
+    const r = await row(projectId);
+    const folders = [['server/'], ['android/'], ['gateway/']];
+    await db()
+      .update(projects)
+      .set({
+        milestones: r.milestones.map((m, i) => ({
+          ...m,
+          needs: i < 2 ? [] : [one, two],
+          paths: folders[i] ?? [],
+        })),
+      })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    expect((await leads(projectId)).map((l) => l.milestoneId).sort()).toEqual([one, two].sort());
+    expect((await row(projectId)).milestones.map((m) => m.state)).toEqual(['running', 'running', 'queued']);
+    // Each brief named the other's folders, so nothing more is sent. A step that may come to work beside them later
+    // is told to the builders already at work.
+    const threadOf = async (id: string) =>
+      (await leads(projectId)).find((l) => l.milestoneId === id)?.threadId ?? '';
+    expect(sends(await threadOf(one))).toEqual([]);
+    const both = await row(projectId);
+    await db()
+      .update(projects)
+      .set({
+        milestones: both.milestones.map((m, i) => (i === 2 ? { ...m, needs: [], paths: ['web/'] } : m)),
+      })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    expect(sends(await threadOf(one)).filter((x) => x.includes('web/'))).toHaveLength(1);
+    await projectsPass(t.services);
+    expect(sends(await threadOf(one)).filter((x) => x.includes('web/'))).toHaveLength(1);
+    const ready = 'abcdef1234567890abcdef1234567890abcdef12';
+    const now = await row(projectId);
+    await db()
+      .update(projects)
+      .set({
+        milestones: now.milestones.map((m, i) =>
+          i === 0
+            ? { ...m, state: 'landing' as const, approvedCommit: 'aaaaaaa' }
+            : i === 1
+              ? { ...m, state: 'gate' as const, handoffs: { ...m.handoffs, ready } }
+              : m,
+        ),
+      })
+      .where(eq(projects.id, projectId));
+    const gate = () =>
+      t.commit(IDS.dusty, gateDecided, {
+        projectId,
+        stepId: two,
+        commit: ready,
+        unknown: false,
+        sensitive: false,
+      });
+    // The first is landing in the same repository: the second waits at the gate.
+    expect(await gate()).toMatchObject({ status: 'ok', result: { next: 'stale' } });
+    const landing = await row(projectId);
+    await db()
+      .update(projects)
+      .set({
+        milestones: landing.milestones.map((m, i) => (i === 0 ? { ...m, state: 'landed' as const } : m)),
+      })
+      .where(eq(projects.id, projectId));
+    expect(await gate()).toMatchObject({ status: 'ok', result: { next: 'land' } });
   });
 });
 

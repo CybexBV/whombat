@@ -291,7 +291,9 @@ export function projectWorkOf(
         project.pausedWhy !== 'person' &&
         !LIFTS_ITSELF.includes(project.pausedWhy)) ||
       !!project.ask ||
-      (!paused && !!m && billingHeld(m)),
+      (!paused &&
+        ((!!m && billingHeld(m)) ||
+          project.milestones.some((x) => AT_WORK.includes(x.state) && billingHeld(x)))),
     live,
     steps: project.milestones.length,
     done: project.milestones.filter((x) => LANDED.includes(x.state)).length,

@@ -76,6 +76,16 @@ export interface ProjectMilestone {
   dependsOn: string | null;
   /** An approved pair shares its predecessors. The step after it needs both. */
   parallelWithPrevious?: boolean;
+  /**
+   * The steps (their step ids) that must land before this one starts. Absent on a roadmap from before: it waits for
+   * every step before it, as it always did (`parallelWithPrevious` pairs aside).
+   */
+  needs?: string[];
+  /**
+   * The folders and files of its repository this step works in. Two steps in one repository may work at the same time
+   * only when both name paths and none of them overlap.
+   */
+  paths?: string[];
   uses: string | null;
   /** Paths beyond the project's own list that are sensitive here. */
   sensitive: string[];
@@ -132,6 +142,8 @@ export interface ProjectDecision {
   /** For a council's: the council; for the person's: the bundle it went in. */
   councilId?: string | null;
   bundle?: string | null;
+  /** For a council's: the step whose council it was, so only that step's builder is held to it. */
+  stepId?: string | null;
 }
 
 /** A question for the person, waiting for the next bundle or answered. */

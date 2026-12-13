@@ -92,9 +92,12 @@ export function repoBlocker(
   let winner: { projectId: string; title: string; since: string } | null = null;
   for (const other of running) {
     if (!roadmapApproved(other)) continue;
-    const om = readyMilestones(other).find((x) => repoKey(milestoneRepo(other, x)) === key);
-    if (!om) continue;
-    const otherSince = typeof om.handoffs.waitingForSince === 'string' ? om.handoffs.waitingForSince : null;
+    // Its longest wait on this repository counts: two of its steps can be ready at once.
+    const otherSince =
+      readyMilestones(other)
+        .filter((x) => repoKey(milestoneRepo(other, x)) === key)
+        .flatMap((x) => (typeof x.handoffs.waitingForSince === 'string' ? [x.handoffs.waitingForSince] : []))
+        .sort()[0] ?? null;
     if (!otherSince) continue;
     const beatsMe =
       mySince === null || otherSince < mySince || (otherSince === mySince && other.id < project.id);

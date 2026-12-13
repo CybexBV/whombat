@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- A project’s steps that don’t depend on each other now run at the same time, two at most, so projects finish sooner.
 - A project’s council looks again at the builder’s fixes right away, instead of waiting until the next day.
 - The council's elders all sit at the same size, close up like Claude's.
 - On the web, What’s new opens in a window over the page you’re on, so you stay where you were when you close it.

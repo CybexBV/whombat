@@ -50,9 +50,12 @@ import { decisionSent, sendBundle } from './questions';
 import {
   AT_WORK,
   billingHeld,
+  LANDED,
+  landingBeside,
   landingCommit,
   leadReportOf,
   loadProject,
+  mayWorkBeside,
   milestoneOf,
   milestoneRepo,
   milestoneT3ProjectId,
@@ -65,6 +68,7 @@ import {
   stageTriesOf,
   stageWaits,
   testFilesOf,
+  waitsFor,
 } from './record';
 import { roadmapApproved, workGoesOn } from './roadmap';
 import { PROJECT_SHOTS_MAX } from './shots';
@@ -78,7 +82,7 @@ import {
 } from './stages';
 import { stepNumber } from './tell';
 import { picturePath } from './upload';
-import { decidedLines, priorFindings, verification } from './verification';
+import { decidedLines, forStep, priorFindings, verification } from './verification';
 import { isLaunchCapped, stallLimit, wakeFor } from './wake';
 
 /** A lead at work is noted as active at most this often. */
@@ -126,6 +130,35 @@ export function pictureLines(link: PictureLink | null): string[] {
     `  curl -sS --fail-with-body -X POST -H 'content-type: application/json' --data '{"view":"<screen name>","notes":{"1":"…"}}' '${base}${link.path}/notes'`,
     '- When no address answers, say so in your report and go on: pictures never hold a stage up.',
   ];
+}
+
+/**
+ * What a builder must know when another step of the project may work in the same repository at the same time: the
+ * folders that are its own and the ones that are the other step's. Pure.
+ */
+export function besideLines(project: Pick<ProjectRow, 'milestones' | 'repo'>, m: ProjectMilestone): string[] {
+  if (!m.paths?.length) return [];
+  const repo = milestoneRepo(project, m)?.trim().toLowerCase();
+  const others = project.milestones.filter(
+    (x) =>
+      x.stepId !== m.stepId &&
+      !LANDED.includes(x.state) &&
+      !!x.paths?.length &&
+      milestoneRepo(project, x)?.trim().toLowerCase() === repo &&
+      !waitsFor(project, x, m) &&
+      !waitsFor(project, m, x) &&
+      mayWorkBeside(project, x, m),
+  );
+  if (!others.length) return [];
+  return [
+    `- This step works in ${m.paths.join(', ')}. Another step of this project may work in this repository at the same time, in ${[...new Set(others.flatMap((x) => x.paths ?? []))].join(', ')}: leave those alone, and change shared files outside your paths (lockfiles, changelogs, numbered migrations or decisions) only where this step needs it. Merge the default branch into your branch before each stage line.`,
+  ];
+}
+
+/** What a builder was told of the steps beside it, kept short (the list itself can be long): empty when nothing. Pure. */
+export function besideKey(project: Pick<ProjectRow, 'milestones' | 'repo'>, m: ProjectMilestone): string {
+  const text = besideLines(project, m).join('\n');
+  return text ? sendRequestId('beside', text) : '';
 }
 
 /** The lead's brief for a milestone: the step, the project's brief, its stages and the rules of landing. Pure. */
@@ -177,7 +210,7 @@ export function leadBrief(
     '',
     'The project:',
     ...BRIEF_LINES.flatMap(([k, name]) => (project.brief[k] ? [`${name}: ${project.brief[k]}`] : [])),
-    ...(decidedLines(project).length ? ['', ...decidedLines(project)] : []),
+    ...(decidedLines(project, m.stepId).length ? ['', ...decidedLines(project, m.stepId)] : []),
     '',
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
@@ -193,6 +226,7 @@ export function leadBrief(
     ...(sensitive.rules.length
       ? ['- These rules always hold:', ...sensitive.rules.map((r) => `  - ${r}`)]
       : []),
+    ...besideLines(project, m),
     taskListLine(language),
     "- If you can't finish, say why in a few lines and end without a stage line.",
     '- Before each stage line, say in two or three plain sentences what you built and what the person can try, and what is left for them by hand, if anything.',
@@ -270,6 +304,29 @@ async function steerBuilder(
     (m.handoffs.tell && m.handoffs.tell !== m.handoffs.told)
   )
     return;
+  // A step that may come to work beside this one in its repository after its brief: its builder hears whose folders
+  // are whose.
+  const beside = besideLines(project, m).join('\n');
+  const told = besideKey(project, m);
+  if (beside && told !== (m.handoffs.besideSent ?? '') && roadmapApproved(project)) {
+    await callT3(
+      services,
+      connection,
+      't3_thread_send',
+      {
+        threadId: launch.threadId,
+        mode: 'steer',
+        message: `Another step of this project may now work in this repository beside this one. Keep the same stage, checks and handoff.\n${beside}`,
+        clientRequestId: sendRequestId(launch.requestId, 'beside', beside),
+      },
+      'things.action',
+    );
+    await services.pipeline.commit(
+      decisionSent,
+      { projectId: project.id, requestId: launch.requestId, beside: told },
+      projectCommit(project),
+    );
+  }
   // A lead already at work during the update has no count. Its brief included earlier decisions.
   const from =
     typeof m.handoffs.decisionsSent === 'number'
@@ -277,6 +334,15 @@ async function steerBuilder(
       : project.decisions.findIndex((d) => Date.parse(d.at) > launch.sentAt.getTime());
   if (from < 0) return;
   for (const [i, d] of project.decisions.slice(from).entries()) {
+    // A condition on the council of the step beside it is that step's builder's to fix.
+    if (!forStep(d, m.stepId)) {
+      await services.pipeline.commit(
+        decisionSent,
+        { projectId: project.id, requestId: launch.requestId, count: from + i + 1 },
+        projectCommit(project),
+      );
+      continue;
+    }
     const message = [
       'A decision for this project. Apply it where relevant within the approved step. Keep the same stage, checks and handoff.',
       d.title,
@@ -594,6 +660,7 @@ async function lead(
     stage,
     attempt,
     kind: 'lead',
+    beside: besideKey(project, leadMilestone),
     call: {
       ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, ...base }),
       title: launchTitle(await leadName(services.db, project.agentId), title),
@@ -655,6 +722,8 @@ async function recoverStalls(services: Services, project: ProjectRow): Promise<v
       typeof m.handoffs.waitingForProject === 'string' ||
       billingHeld(m) ||
       isLaunchCapped(m, now) ||
+      // Waiting at the gate while the step beside it lands is no stall: its checks are read again after.
+      landingBeside(project, m) ||
       project.ask?.stepId === m.stepId
     )
       continue;
@@ -752,6 +821,7 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       else if (
         m.state === 'gate' &&
         typeof m.handoffs.ready === 'string' &&
+        !landingBeside(project, m) &&
         (await checksHoldForLanding(services, project, m))
       )
         await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));

@@ -208,26 +208,164 @@ export function independentPair(
   );
 }
 
-/** No later work (including a manual landing) can skip either half of a pair. */
-export function predecessorsLanded(project: Schedule, m: ProjectMilestone): boolean {
-  const i = project.milestones.indexOf(m);
-  const previous = project.milestones[i - 1];
-  const together = previous && independentPair(project, previous, m);
+/**
+ * At most this many steps of one project work at the same time: every builder, reviewer and council runs on the
+ * person's own computer, and each extra step is one more thing to follow.
+ */
+export const MAX_AT_WORK = 2;
+
+/**
+ * A path as a list of folder names, for comparing: `server/`, `server` and `./server` are the same, and `.` is the
+ * whole repository (no names, so it overlaps every path). Case is ignored: on a Mac `App` and `app` are one folder.
+ * Pure.
+ */
+const segments = (path: string) =>
+  path
+    .trim()
+    .toLowerCase()
+    .split('/')
+    .filter((part) => part && part !== '.');
+
+/** Whether two repo-relative paths touch the same files: one is the other or lies inside it. Pure. */
+export function pathsOverlap(a: string, b: string): boolean {
+  const x = segments(a);
+  const y = segments(b);
+  const n = Math.min(x.length, y.length);
+  return x.slice(0, n).every((part, i) => part === y[i]);
+}
+
+/**
+ * Whether two steps may work at the same time, besides what they need of each other: in different repositories, or in
+ * one when both name the paths they work in and none of them overlap. A roadmap from before says so only for an
+ * approved pair. Pure.
+ */
+export function mayWorkBeside(project: Schedule, a: ProjectMilestone, b: ProjectMilestone): boolean {
+  if (!a.needs || !b.needs) return independentPair(project, a, b) || independentPair(project, b, a);
+  const ra = milestoneRepo({ repo: project.repo ?? null }, a)
+    ?.trim()
+    .toLowerCase();
+  const rb = milestoneRepo({ repo: project.repo ?? null }, b)
+    ?.trim()
+    .toLowerCase();
+  if (!ra || !rb) return false;
+  if (ra !== rb) return true;
+  const pa = a.paths ?? [];
+  const pb = b.paths ?? [];
+  return !!pa.length && !!pb.length && pa.every((x) => pb.every((y) => !pathsOverlap(x, y)));
+}
+
+/**
+ * Whether another step of the project is landing in this step's repository: two land one after the other, and the
+ * second waits at the gate meanwhile without that counting as a stall. Pure.
+ */
+export function landingBeside(project: Schedule, m: ProjectMilestone): boolean {
+  if (m.state !== 'gate') return false;
+  const repo = milestoneRepo({ repo: project.repo ?? null }, m)
+    ?.trim()
+    .toLowerCase();
   return (
-    i >= 0 &&
-    project.milestones.slice(0, together ? i - 1 : i).every((x) => LANDED.includes(x.state)) &&
-    (!m.dependsOn || project.milestones.some((x) => x.stepId === m.dependsOn && LANDED.includes(x.state)))
+    !!repo &&
+    project.milestones.some(
+      (x) =>
+        x.stepId !== m.stepId &&
+        x.state === 'landing' &&
+        milestoneRepo({ repo: project.repo ?? null }, x)
+          ?.trim()
+          .toLowerCase() === repo,
+    )
   );
 }
 
-/** Normally one step. If one half of a pair waits for its repository the other can still start. */
+/**
+ * The milestones about to be saved, with the clock started again for a step waiting at the gate in a repository where
+ * another step just stopped landing (it landed, or went back to work): the wait doesn't read as a stall before its gate
+ * runs. Pure.
+ */
+export function afterLanding(
+  project: Schedule,
+  milestones: ProjectMilestone[],
+  at: string,
+): ProjectMilestone[] {
+  const key = (x: ProjectMilestone) =>
+    milestoneRepo({ repo: project.repo ?? null }, x)
+      ?.trim()
+      .toLowerCase();
+  const was = new Map(project.milestones.map((x) => [x.stepId, x.state]));
+  const ended = new Set(
+    milestones.flatMap((x) => (was.get(x.stepId) === 'landing' && x.state !== 'landing' ? [key(x)] : [])),
+  );
+  ended.delete(undefined);
+  ended.delete('');
+  if (!ended.size) return milestones;
+  return milestones.map((x) =>
+    x.state === 'gate' && ended.has(key(x)) ? { ...x, handoffs: { ...x.handoffs, eventAt: at } } : x,
+  );
+}
+
+/** The step that finished last: with steps side by side, not always the roadmap's last one. Pure. */
+export function lastFinished(milestones: readonly ProjectMilestone[]): ProjectMilestone | undefined {
+  const when = (m: ProjectMilestone) => m.inBetaAt ?? m.landedAt ?? '';
+  return milestones.reduce<ProjectMilestone | undefined>(
+    (a, b) => (!a || when(b) >= when(a) ? b : a),
+    undefined,
+  );
+}
+
+/**
+ * The steps a step waits for: what its roadmap says, or on a roadmap from before every earlier step except the other
+ * half of an approved pair. Pure.
+ */
+export function needsOf(project: Schedule, m: ProjectMilestone): string[] {
+  if (m.needs) return m.needs;
+  const i = project.milestones.indexOf(m);
+  const previous = project.milestones[i - 1];
+  const together = !!previous && independentPair(project, previous, m);
+  return project.milestones.slice(0, Math.max(0, together ? i - 1 : i)).map((x) => x.stepId);
+}
+
+/** Whether step `a` waits for step `b`, directly or through the steps it needs. Pure. */
+export function waitsFor(project: Schedule, a: ProjectMilestone, b: ProjectMilestone): boolean {
+  const seen = new Set<string>();
+  const queue = [...needsOf(project, a)];
+  while (queue.length) {
+    const id = queue.shift() as string;
+    if (id === b.stepId) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const x = project.milestones.find((y) => y.stepId === id);
+    if (x) queue.push(...needsOf(project, x));
+  }
+  return false;
+}
+
+/** No later work (including a manual landing) can skip a step it needs. */
+export function predecessorsLanded(project: Schedule, m: ProjectMilestone): boolean {
+  const i = project.milestones.indexOf(m);
+  if (i < 0) return false;
+  const landed = (id: string) => project.milestones.some((x) => x.stepId === id && LANDED.includes(x.state));
+  if (m.needs) return m.needs.every(landed);
+  // A roadmap from before: every earlier step, except the other half of an approved pair.
+  const previous = project.milestones[i - 1];
+  const together = previous && independentPair(project, previous, m);
+  return (
+    project.milestones.slice(0, together ? i - 1 : i).every((x) => LANDED.includes(x.state)) &&
+    (!m.dependsOn || landed(m.dependsOn))
+  );
+}
+
+/**
+ * The queued steps that may start now: what they need has landed, fewer than `MAX_AT_WORK` steps are at work, and each
+ * step at work may work beside them. Starting one is read again under the project's lock, so two that couldn't work
+ * beside each other never both start. Pure.
+ */
 export function readyMilestones(project: Schedule): ProjectMilestone[] {
   const active = project.milestones.filter((m) => AT_WORK.includes(m.state));
+  if (active.length >= MAX_AT_WORK) return [];
   return project.milestones.filter(
     (m) =>
       m.state === 'queued' &&
       predecessorsLanded(project, m) &&
-      active.every((x) => independentPair(project, x, m) || independentPair(project, m, x)),
+      active.every((x) => mayWorkBeside(project, x, m)),
   );
 }
 

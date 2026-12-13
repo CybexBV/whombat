@@ -149,7 +149,7 @@ Its record is a `projects` row tied to one plan, whose steps are the milestones;
 that plan (`savePlan` refuses anything else and the code that follows a step's linked work skips it). Whombat starts
 the project's T3 Code threads itself (`projects/launch.ts`): `project.launch_sent` writes the launch with a request id
 made from the record (project, milestone, stage, attempt, kind) and the exact call before it goes out, refusing a second
-lead unless the two steps form an approved pair on different repositories; `project.launch_answered` keeps the thread. Every watcher pass (`projects/sweep.ts`) sends a
+lead unless the two steps may work side by side (`mayWorkBeside`); `project.launch_answered` keeps the thread. Every watcher pass (`projects/sweep.ts`) sends a
 launch still without an answer again with the same call, unless its sign-in was renewed since: then the launch is lost
 and the project pauses (`project.pause`). The threads have no `t3_watches` row, so no ordinary wake, settle or time
 limit touches them, the agent's own sends to them are refused (`projects/guards.ts`), and the project's chat thread is
@@ -200,10 +200,23 @@ live changes through the Whombat's connections are the agent's once the step lan
 they need and says exactly what to run, and the agent's wake for the landed step does that part. A milestone at work that goes on again (`project.resume`, by the person or by itself) while another project's
 milestone holds its repository waits its turn the same way, and the pass drives it once the repository is free
 (`project.repo_turn`); a launch it sent before that T3 Code never answered goes out again only then (`project.launch_sent`).
-An approved `parallelWithPrevious` pairs adjacent independent steps in separate repositories. Neither has a council
-and the second has no `uses`. The pair shares the same earlier dependencies. `readyMilestones` and the launch
-command recheck eligibility. The two steps can run together and land in either order. Later steps wait for both.
-Each step keeps its own repository turn, review, checks and landing. A pause applies to the whole project.
+Each step names the earlier steps it needs (`needs`, from the roadmap's `after`) and the folders it works in (`paths`).
+`readyMilestones` starts a queued step once what it needs has landed, while fewer than `MAX_AT_WORK` (two) steps are
+at work and each of them may work beside it (`mayWorkBeside`: another repository, or the same one with paths that
+don't overlap); `project.milestone_start` and the launch command check it again under the lock. The roadmap refuses
+two steps in one repository that could work at once without such paths (`checkOrder`). A roadmap from before has no
+`needs`: its steps wait for every earlier one, except an approved `parallelWithPrevious` pair in two repositories.
+Each step keeps its own repository turn, review, checks, councils and landing; the gate lets one step of a repository
+land at a time (`landingBeside`; waiting for it is no stall, and `saveMilestones` starts the waiting step's clock
+again when the other stops landing, `afterLanding`), and the builder's brief names the other step's folders
+(`besideLines`); a builder already at work hears them when they change (`steerBuilder`, `besideSent`). One council
+sits at a time in the thread, whichever step it is for: a council wake, or a stage's wake while an advisory council is
+still to start, waits while another council's wake turn or council is still going (`councilWaits`; `linkCouncil`
+refuses a second under the project's lock), and waiting for its turn is no stall; `council_start` prefers the step its wake was for, the day's last council puts a step waiting at
+the gate for its own on tomorrow (`councilCappedDay`), and a council's landing condition carries its step so only that
+step's builder is held to it. `project_landed` without a step number refuses when more than one step could be meant. `projects/order.ts` turns
+the roadmap's order into the record (`milestoneOrder`: a step that started keeps what it needs) and refuses an order
+that lets two steps build over each other (`checkOrder`). A pause applies to the whole project.
 On resume each step checks its repository again, and an unexpected landing is acknowledged only on the step that paused it.
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
 brief (`answerQuestions`), and one waiting on its own long command counts as work going on while its thread showed something new within half an hour (`noteWaiting`, `OWN_WAIT_MS`). The lead works through the milestone's stages in order
@@ -279,7 +292,7 @@ the whole plan item through `t3code/plan-item.ts`; a first read starts about fif
 when no task list is there, looks back up to three hundred more and tries the opening fifty), and the checks from its check verdict.
 Both readers understand bracketed task states. While work continues they read a list outside the latest items or
 cut short again by id once a minute. Changes to tasks count as activity even if the thread length stays the same.
-The live card follows one active step and the plan shows both in a pair.
+The live card follows one active step and the plan shows every step at work.
 `projects/live.ts` keeps both in memory only, so after a restart the next pass reads them again. The builder's and reviewer's briefs ask for a task list in plain words in the Whombat's language
 (`taskListLine`), and the assistant's project summary carries the tasks (`projectContext`).
 

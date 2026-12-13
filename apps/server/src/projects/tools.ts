@@ -221,11 +221,20 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
         'busy',
         'A milestone that is at work or landed stays in the roadmap under its own title, stages, repository and done check: keep it and redraft around it (a stopped or failed milestone can be changed).',
       );
-    if (err instanceof ApiError && err.message === 'parallel')
+    if (err instanceof ApiError && err.message === 'parallel') {
+      const [a, b] = String(err.extra.details ?? '').split(':');
       return refuse(
         'missing',
-        'Use parallelWithPrevious only for an independent pair in different repositories. Omit uses on the second step. Keep steps with councils separate.',
+        `Steps ${a ?? '?'} and ${b ?? '?'} could run at the same time but can’t work beside each other. Give both paths that don’t overlap in their repository, or put one in the other’s after.`,
       );
+    }
+    if (err instanceof ApiError && err.message === 'pair')
+      return refuse(
+        'missing',
+        `Step ${String(err.extra.details ?? '?')} can’t run beside the step before it that way. Use after and paths instead of parallelWithPrevious.`,
+      );
+    if (err instanceof ApiError && err.message === 'after')
+      return refuse('missing', 'A step’s after names only steps before it, by number (1 is the first).');
     if (err instanceof ApiError && err.message === 'unchecked')
       return refuse('missing', 'An optimisation stage needs its named check and target.');
     if (err instanceof ApiError && err.message === 'missing') {

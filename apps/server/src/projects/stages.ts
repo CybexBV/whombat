@@ -249,7 +249,7 @@ export function reviewBrief(
     '',
     `What the stage is for: ${stageWork(m, s)}`,
     `Done when (the whole step): ${m.doneCheck}`,
-    ...decidedLines(project),
+    ...decidedLines(project, m.stepId),
     ...reviewChecks(m, s, commit),
     ...priorFindings(m, s, 'review'),
     ...(round > 1

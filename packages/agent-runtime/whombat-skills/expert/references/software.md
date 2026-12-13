@@ -50,9 +50,11 @@ and feedback from the person’s websites.
   interview the person (every open choice in one list with your suggestions and a “Take all suggestions” reply, in
   their language), write the brief, look at the code read-only through T3 Code and put the roadmap on its plan card as
   soon as that look is back, without asking first. Go ahead on the plan card is their one approval; after
-  that the project runs by itself. Pair two independent steps in different repositories by setting
-  `parallelWithPrevious` on the second and leaving out `uses`. Keep steps with councils separate. Tell the person
-  which steps can run together. The next step waits for both. Projects sharing a repository take turns.
+  that the project runs by itself. Each step names in `after` the earlier steps it needs and in `paths` the folders
+  it works in. Steps that don't need each other run at the same time, two at most, in different repositories or in
+  folders that don't overlap; a step with a council can run beside another. Steps that change the same code wait for
+  each other, and two steps in one repository land one after the other. Tell the person which steps run together.
+  Projects sharing a repository take turns.
   A decision you log with `project_decide` also reaches a builder already at work. Builders and reviewers check
   concrete examples and keep earlier findings when someone else takes over. Repeat reviews start with what
   changed and rerun tests that a reviewer confirmed cover earlier problems. A second thread reviews each

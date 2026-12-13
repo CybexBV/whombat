@@ -107,6 +107,13 @@ describe('a project’s progress', () => {
     expect(roadmapFingerprint([ms('a', { parallelWithPrevious: false })], titles, [], place)).toBe(before);
     expect(roadmapFingerprint([ms('a', { parallelWithPrevious: true })], titles, [], place)).not.toBe(before);
     expect(roadmapFingerprint([ms('a', { byHand: null })], titles, [], place)).toBe(before);
+    // What a step needs counts only when the roadmap names it, in any order.
+    expect(roadmapFingerprint([ms('a', { paths: [] })], titles, [], place)).toBe(before);
+    const two = new Map([...titles, ['b', 'B'], ['c', 'C']]);
+    const order = (needs: string[]) =>
+      roadmapFingerprint([ms('a'), ms('b'), ms('c', { needs })], two, [], place);
+    expect(order(['a', 'b'])).toBe(order(['b', 'a', 'a']));
+    expect(order(['a'])).not.toBe(order(['a', 'b']));
     expect(roadmapFingerprint([ms('a', { byHand: 'Install it on the panel' })], titles, [], place)).not.toBe(
       before,
     );

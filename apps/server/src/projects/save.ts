@@ -16,6 +16,7 @@ import {
 import { lockPlanRow } from '../domain/plans';
 import { forbidden, notFound } from '../lib/errors';
 import {
+  afterLanding,
   MAX_RESTARTS,
   milestoneOf,
   PROJECT_ENDED,
@@ -134,8 +135,12 @@ export async function saveMilestones(
 ): Promise<ProjectRow> {
   // A milestone that changed had a job event now: what a stall is measured from.
   const before = new Map(project.milestones.map((m) => [m.stepId, JSON.stringify(m)]));
-  const milestones = given.map((m) =>
-    before.get(m.stepId) === JSON.stringify(m) ? m : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+  const milestones = afterLanding(
+    project,
+    given.map((m) =>
+      before.get(m.stepId) === JSON.stringify(m) ? m : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+    ),
+    ctx.at,
   );
   const next = { ...project, ...more, milestones } as ProjectRow;
   await tx

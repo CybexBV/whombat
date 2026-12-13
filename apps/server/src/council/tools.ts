@@ -126,6 +126,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
       review: input.kind === 'review',
       title: input.title,
       at: services.clock().toISOString(),
+      dispatchId: ctx.dispatch.id,
     });
     if (!found.ok) return refuse('limit', found.message);
     forProject = found;

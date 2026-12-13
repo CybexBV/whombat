@@ -35,6 +35,7 @@ import { softwareSetupOf } from '../software/setup';
 import { current } from './checked';
 import { councilBarrier } from './councils';
 import { sameBuilder, stageModelsOf } from './models';
+import { checkOrder, milestoneOrder } from './order';
 import {
   AT_WORK,
   attemptOf,
@@ -43,9 +44,12 @@ import {
   clearStage,
   councilWaitsForTomorrow,
   hardTriesOf,
-  independentPair,
+  LANDED,
+  landingBeside,
   landingWaitsOnChecks,
+  lastFinished,
   MAX_TRIES,
+  mayWorkBeside,
   milestoneOf,
   milestoneRepo,
   newMilestone,
@@ -151,6 +155,8 @@ export const launchSent = defineCommand({
     kind: z.enum(['lead', 'review']),
     /** The brief can predate the lock if the agent decided something during launch. */
     decisionCount: z.number().int().nonnegative().optional(),
+    /** What the lead's brief said of a step working beside it. */
+    beside: z.string().max(80).optional(),
     defaultReviewer: z.boolean().optional(),
     /** The call to T3 Code (without its `clientRequestId`, which comes from the record). */
     call: z.record(z.string(), z.unknown()),
@@ -218,7 +224,7 @@ export const launchSent = defineCommand({
         );
       for (const other of others) {
         const peer = milestoneOf(project, other.stepId);
-        if (!peer || !(independentPair(project, peer, m) || independentPair(project, m, peer)))
+        if (!peer || peer.stepId === m.stepId || !mayWorkBeside(project, peer, m))
           throw conflict('second_lead');
       }
     }
@@ -239,7 +245,10 @@ export const launchSent = defineCommand({
     const sent: ProjectMilestone['handoffs'] =
       input.kind === 'review'
         ? { [stageKey(input.stage, 'ReviewSent')]: input.attempt }
-        : { decisionsSent: input.decisionCount ?? project.decisions.length };
+        : {
+            decisionsSent: input.decisionCount ?? project.decisions.length,
+            ...(input.beside !== undefined ? { besideSent: input.beside } : {}),
+          };
     await saveOne(
       tx,
       ctx,
@@ -331,9 +340,11 @@ export const launchAnswered = defineCommand({
       .where(eq(projectLaunches.requestId, row.requestId));
     if (started) {
       const { project, milestone: m } = started;
-      // Only the project's first step says it started: after that, the agent's word that a step landed says what
-      // comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
-      const says = project.milestones[0]?.stepId === m.stepId;
+      // Only a step that starts with the project says it started (the first, or one beside it): after that, the
+      // agent's word that a step landed says what comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
+      const says =
+        project.milestones[0]?.stepId === m.stepId ||
+        (m.needs?.length === 0 && !project.milestones.some((x) => LANDED.includes(x.state)));
       await tx
         .update(projects)
         .set({
@@ -580,7 +591,13 @@ export const stageStalled = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
-    if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since || billingHeld(m))
+    if (
+      !m ||
+      project.state !== 'running' ||
+      m.handoffs.eventAt !== input.since ||
+      billingHeld(m) ||
+      landingBeside(project, m)
+    )
       return { next: 'seen', stop: [] };
     // At the gate or before its order to land, a pass the half hour gave that is read again waits on the checks too.
     const beforeLanding = landingWaitsOnChecks(m);
@@ -906,7 +923,6 @@ export const draftRoadmap = defineCommand({
         locked &&
         (kept.doneCheck !== m.doneCheck ||
           (kept.uses ?? null) !== (m.uses ?? null) ||
-          !!kept.parallelWithPrevious !== !!m.parallelWithPrevious ||
           checkKey(kept.check) !== checkKey(m.check) ||
           (AT_WORK.includes(kept.state) &&
             (nextStages.join(',') !== kept.stages.join(',') || nextRepo !== (kept.repo ?? null))))
@@ -946,8 +962,7 @@ export const draftRoadmap = defineCommand({
           stepId: step.id,
           stages,
           doneCheck: m.doneCheck,
-          parallelWithPrevious: !!m.parallelWithPrevious,
-          dependsOn: steps[i - (m.parallelWithPrevious ? 2 : 1)]?.id ?? null,
+          ...milestoneOrder(input.milestones, i, steps, locked ? kept : undefined),
           uses: m.uses ?? null,
           byHand: m.byHand ?? null,
           sensitive: m.sensitive ?? [],
@@ -963,19 +978,7 @@ export const draftRoadmap = defineCommand({
         }),
       );
     });
-    for (const [i, m] of milestones.entries()) {
-      if (!m.parallelWithPrevious) continue;
-      const partner = milestones[i - 1];
-      if (!partner || !independentPair({ ...project, milestones }, partner, m)) throw conflict('parallel');
-      // A redraft cannot pair a live step with new work while it runs under its old approval.
-      if (
-        [m, partner].some((x) => AT_WORK.includes(x.state)) &&
-        (project.milestones[i]?.stepId !== m.stepId ||
-          project.milestones[i - 1]?.stepId !== partner.stepId ||
-          !project.milestones[i]?.parallelWithPrevious)
-      )
-        throw conflict('started');
-    }
+    checkOrder({ ...project, milestones }, input.milestones);
     if (project.milestones.some((m) => KEPT_STATES.has(m.state) && !taken.has(m.stepId)))
       throw new ApiError('conflict', 'started', {
         details: { message: 'A milestone that has started stays in the roadmap under its own title.' },
@@ -1003,7 +1006,7 @@ export const FINISHED_MILESTONE: readonly string[] = ['done', 'in_beta'];
 export async function finishIfDone(tx: Tx, ctx: ApplyContext, project: ProjectRow): Promise<void> {
   if (isEnded(project) || !project.milestones.length) return;
   if (!project.milestones.every((m) => FINISHED_MILESTONE.includes(m.state))) return;
-  const last = project.milestones.at(-1) as ProjectMilestone;
+  const last = lastFinished(project.milestones) as ProjectMilestone;
   const person = await loadPrincipalRow(tx, project.personId);
   const woken =
     person?.accountId && projectsOn(ctx.burrow)
@@ -1340,6 +1343,8 @@ export const gateDecided = defineCommand({
     )
       return { next: 'stale' };
     if (billingHeld(m) || (await councilBarrier(tx, m, commit))) return { next: 'stale' };
+    // One landing at a time in a repository: the step beside it is read again once that one landed.
+    if (landingBeside(project, m)) return { next: 'stale' };
     if (input.unknown) return { next: await failTry(tx, ctx, project, m, 'gone') };
     if (input.early && m.handoffs.earlyOk !== commit) {
       await pause(tx, ctx, project, 'landed_early', m.stepId);
@@ -1452,7 +1457,8 @@ export const landedChecked = defineCommand({
       landedCommit: input.checked?.toLowerCase() ?? landed,
       landedAt: ctx.at,
     };
-    await finishIfDone(tx, ctx, await saveOne(tx, ctx, project, next));
+    const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? next : x));
+    await finishIfDone(tx, ctx, await saveMilestones(tx, ctx, project, milestones));
     return { next: 'landed' };
   },
 });
