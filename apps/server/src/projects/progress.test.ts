@@ -252,6 +252,10 @@ describe('a project’s progress', () => {
     expect(msg).toContain('merge conflicts');
     expect(msg).toContain('PR #28 has merge conflicts with main');
     expect(msg).toContain('[whombat: stage frontend done');
+    // The builder fixes every finding and the same kind of problem nearby.
+    expect(tellMessage({ ...m, handoffs: { fixWhy: 'review', fixDetail: 'x' } }, 'fix:frontend:1')).toContain(
+      'related paths',
+    );
   });
 
   it('says the review is starting until one was sent, and that it carries on tomorrow when capped', () => {

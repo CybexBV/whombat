@@ -218,7 +218,8 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
     return [
       `The ${stage} stage didn’t pass: ${why}.`,
       ...(detail ? ['', detail, ''] : []),
-      'Fix it on the same branch and push.',
+      'Fix every item on the same branch. Before you push, look for the same kind of problem in the related paths (other callers, orderings, timings, restarts) and fix it there too, with a test, so the next review doesn’t find it.',
+      'Then push.',
       `Then stop and end with a line of its own: ${stageLine(stage)}`,
     ].join('\n');
   }
@@ -276,7 +277,9 @@ export function reviewBrief(
     ...(sensitive.rules.length ? ['- These rules hold:', ...sensitive.rules.map((r) => `  - ${r}`)] : []),
     '',
     taskListLine(language),
-    'List the problems you found, most important first, in a few short lines.',
+    // One blocker a round made a step take a dozen rounds: each fix met the next finding the review hadn't named yet.
+    'Review the whole stage in one pass: don’t stop at the first blocking problem. Look for the same kind of problem in the related paths too (other callers, orderings, timings, restarts), so the builder can fix everything in one round.',
+    'List every blocking problem you found, most important first, each in a short line.',
     `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,
   ].join('\n');
 }

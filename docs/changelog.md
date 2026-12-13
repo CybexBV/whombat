@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- Software projects take fewer review rounds: the reviewer lists every problem at once and the builder fixes them
+  all together.
 - A software project whose step keeps failing its review starts that step again by itself with a fresh builder,
   so it carries on overnight instead of waiting for you.
 - When you ask the assistant something while it is busy, it answers that straight away instead of at the end of its
