@@ -201,6 +201,14 @@ describe('followUpPrompt (SX-08)', () => {
     expect(followUpPrompt(threaded, m)).toContain('reply_in_thread (messageId msg_root)');
   });
 
+  it('leaves the quick answer to a provider that asks for it itself (SX-19)', () => {
+    const ctx = testContext({ dispatch: { ...testContext().dispatch, threadRootId: 'msg_root' } });
+    const prompt = followUpPrompt(ctx, message('msg_f4', 'is the scope still three screens?'), true);
+    for (const fact of ['msg_f4', 'in this turn']) expect(prompt).toContain(fact);
+    expect(prompt).not.toContain('reply_in_thread');
+    expect(prompt).not.toContain('post_message');
+  });
+
   it('says when it didn’t name the agent, outside a DM only (RT-05)', () => {
     const ctx = testContext();
     expect(followUpPrompt(ctx, message('msg_f2', 'and the rest?'))).toContain('They didn’t name you');

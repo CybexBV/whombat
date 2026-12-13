@@ -904,6 +904,21 @@ const planState = (status: string | null): HandoffPlanStep['state'] => {
   return 'next';
 };
 
+/** The states a task list writes in brackets before a task; any other bracketed word is no task. */
+const PLAN_WORDS = new Set([
+  'completed',
+  'complete',
+  'done',
+  'inprogress',
+  'running',
+  'active',
+  'now',
+  'pending',
+  'todo',
+  'notstarted',
+  'queued',
+]);
+
 const steps = (rows: { text: string; status: string | null }[]): HandoffPlanStep[] =>
   rows
     .map((r) => ({ text: cut(r.text.replace(/\s+/g, ' ').trim(), 200), state: planState(r.status) }))
@@ -912,7 +927,8 @@ const steps = (rows: { text: string; status: string | null }[]): HandoffPlanStep
 
 /**
  * T3 Code's plan from its plan item read in full: a to-do tool's call (`todos` of `content` and `status`), a plan's steps
- * (`plan` of `step` and `status`), or a checklist in text (`- [x] …`, `- [ ] …`). Nothing it can't read: no plan.
+ * (`plan` of `step` and `status`), a checklist in text (`- [x] …`, `- [ ] …`) or T3 Code's own list (`[completed] …`,
+ * `[running] …`, `[pending] …`, after a lead paragraph). Nothing it can't read: no plan.
  */
 export function planOf(item: Record<string, unknown>): HandoffPlanStep[] {
   const text = str(item.text) ?? '';
@@ -942,6 +958,10 @@ export function planOf(item: Record<string, unknown>): HandoffPlanStep[] {
   if (pairs.length)
     return steps(pairs.map((m) => ({ text: JSON.parse(`"${m[1]}"`) as string, status: m[2] ?? null })));
   const lines = text.split('\n').flatMap((line) => {
+    // T3 Code's own to-do list: a line per task, its state in brackets (`[completed] Read the page`).
+    const worded = /^\s*(?:[-*]|\d+[.)])?\s*\[([A-Za-z][A-Za-z _-]{1,20})\]\s+(.+)$/.exec(line);
+    const said = worded?.[1]?.toLowerCase().replace(/[\s_-]/g, '');
+    if (worded && said && PLAN_WORDS.has(said)) return [{ text: worded[2] as string, status: said }];
     const m = /^\s*(?:[-*]|\d+[.)])?\s*(\[[ xX~>-]\]|[✓✔☑☐□○●◐→])\s+(.+)$/.exec(line);
     if (!m) return [];
     const mark = m[1] as string;

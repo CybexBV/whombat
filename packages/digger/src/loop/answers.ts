@@ -41,6 +41,18 @@ export const CONTINUE_NOTE = runtimeNote(
   'Your last reply was cut off at the output limit. Carry on exactly where it stopped, without repeating anything.',
 );
 
+/**
+ * Asks for an answer at once to messages the person added while the turn works (steering.md SX-19). The model may not
+ * use tools in that reply, and says nothing when the message needs the work first or the work is nearly done anyway.
+ */
+export const ANSWER_NOW_NOTE = runtimeNote(
+  'The person added the message above while you are still working. If it asks something you can answer now (where things stand, a yes or no, a short fact or choice), answer just that now, in a sentence or two in their language: it is posted to them at once and your work goes on after. Don’t use tools in this reply and don’t give the rest of the work’s result. If it needs the work done first, changes what you are doing, isn’t meant for you, or your next message answers it anyway, reply with only NO_REPLY.',
+);
+/** After an answer given at once: back to the work, without saying that answer again. */
+export const AFTER_ANSWER_NOW_NOTE = runtimeNote(
+  'That answer has been posted to the person. Carry on with the work, taking their message into account; don’t repeat that answer in your final message.',
+);
+
 export type WrapUpReason = 'step_limit' | 'stuck';
 
 /** The note for the last call, without tools, that ends a turn which ran out of steps or kept repeating itself. */

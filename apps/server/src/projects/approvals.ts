@@ -29,6 +29,7 @@ import {
   restarted,
   sendRequestId,
 } from './record';
+import { resumeWork } from './repo-lock';
 import { roadmapApproved, syncPlan } from './roadmap';
 
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';
@@ -71,7 +72,7 @@ export async function projectGoAhead(
       project.state === 'paused' &&
       !!project.pausedWhy &&
       FAILED_STEP_PAUSES.has(project.pausedWhy) &&
-      !milestones.some((m) => AT_WORK.includes(m.state));
+      (milestones.some((m) => m.state === 'failed') || !milestones.some((m) => AT_WORK.includes(m.state)));
     if (project.state === 'roadmap' || resumeFailed) {
       set.state = 'running';
       if (resumeFailed) {
@@ -102,6 +103,7 @@ export async function projectGoAhead(
           ? { ...m, state: 'gate' as const, approvedCommit: null }
           : m,
     );
+    if (resumeFailed) milestones = await resumeWork(ctx.tx, ctx, project, milestones);
     set.milestones = milestones;
   } else {
     // A milestone's design, contract or sensitive change from before, approved as the commit it was offered at.

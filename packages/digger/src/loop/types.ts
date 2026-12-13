@@ -353,6 +353,12 @@ export interface RunDiggerLoopOptions {
   repeatGuard?: RepeatGuardConfig;
   /** Live steering and follow-up queue for this turn. */
   queue?: LoopMessageQueue;
+  /**
+   * A message steered in while the turn is at work (between tool calls) gets an answer at once: one short request
+   * without tools asks for it, and a reply is emitted as a `final` right before that message's `steered`, so the runner
+   * posts it then (steering.md SX-19). Off by default.
+   */
+  answerSteersAtOnce?: boolean;
   /** How many queued messages to drain at each drain point (default `'all'`). */
   queueMode?: QueueDrainMode;
   beforeToolCall?: BeforeToolCallHook;

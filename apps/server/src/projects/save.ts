@@ -58,7 +58,19 @@ export async function pause(
 ): Promise<boolean> {
   if (project.state === 'paused' || isEnded(project)) return false;
   if (await restartInstead(tx, ctx, project, why, stepId)) return false;
-  const paused = { state: 'paused', pausedWhy: why, pausedFrom: project.state, pausedAt: ctx.now } as const;
+  // Going on after an unexpected landing acknowledges only the step the person looked at.
+  const milestones = project.milestones.map((m) =>
+    stepId === m.stepId || m.handoffs.pausedHere
+      ? { ...m, handoffs: { ...m.handoffs, pausedHere: stepId === m.stepId || null } }
+      : m,
+  );
+  const paused = {
+    state: 'paused',
+    pausedWhy: why,
+    pausedFrom: project.state,
+    pausedAt: ctx.now,
+    milestones,
+  } as const;
   const next: ProjectRow = { ...project, ...paused, updatedAt: ctx.now };
   await tx
     .update(projects)

@@ -57,8 +57,8 @@ export const PROJECTS = splitPairs({
     'Ik heb “{title}” gepauzeerd: werk voor stap {step} stond al op de hoofdbranch voordat ik het had gecontroleerd. Kijk even en zeg dan dat ik verder kan.',
   ],
   'project.paused.stalled': [
-    'I stopped “{title}” at step {step}: twice its work had no news for six hours. Tell me how you want to go on.',
-    'Ik ben met “{title}” gestopt bij stap {step}: twee keer gebeurde er zes uur lang niets. Zeg maar hoe je verder wilt.',
+    'I stopped “{title}” at step {step}: it stopped making progress twice. Tell me how you want to go on.',
+    'Ik ben met “{title}” gestopt bij stap {step}: het werk liep twee keer vast. Zeg maar hoe je verder wilt.',
   ],
   // Only a project paused on a check that never reported, from before such a check stopped holding a step, says this.
   'project.resumed.missingCheck': [
@@ -208,10 +208,7 @@ export const PROJECTS = splitPairs({
     'The AI set to build it can’t run in T3 Code now.',
     'De AI die het moet bouwen kan nu niet draaien in T3 Code.',
   ],
-  'project.card.waiting.stalled': [
-    'Twice there was no news for six hours.',
-    'Twee keer gebeurde er zes uur lang niets.',
-  ],
+  'project.card.waiting.stalled': ['The work stalled twice.', 'Het werk liep twee keer vast.'],
   // Whombat's own note of the checks a step waits for, on a card in another language than English; `{names}` are the
   // checks' own names.
   'project.card.checks.running': [

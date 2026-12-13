@@ -151,8 +151,8 @@ Automations. Code finds it by kind
 - **One turn per thread**: the claim never runs two turns in one conversation and thread at once (the top level
   counts as one place), except a run's turn beside the turn that started it, and never two outsiders' turns at once
   anywhere on the box (they share the same profile). Messages during a turn coalesce into
-  the next one; a follow-up of the same person joins the running turn
-  ([steering.md](../decisions/steering.md)).
+  the next one; a follow-up of the same person joins the running turn, and on Digger a question in it is answered
+  at once in a sentence or two while the work goes on ([steering.md](../decisions/steering.md) SX-19).
 - **The engine**. [Digger](digger.md) runs every turn. The runner keeps the person’s profile at
   `$WHOMBAT_HERMES_ROOT`, including memory, skills, history and the ChatGPT sign-in. Outsiders use
   `profiles/_feedback`. A release checks Digger on activation. The manager can switch back to the

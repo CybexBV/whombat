@@ -1148,6 +1148,8 @@ export class DiggerTurnRunner implements TurnRunner {
         ...(this.#cacheTtl ? { cache: { ttl: this.#cacheTtl } } : {}),
         ...(this.#maxModelCalls !== undefined ? { maxModelCalls: this.#maxModelCalls } : {}),
         queue,
+        // A person's question added while the turn works is answered at once, not only with its result (SX-19).
+        answerSteersAtOnce: true,
         beforeModelCall,
         beforeToolCall: async (call, tool) => {
           if (tool) return { allow: true };

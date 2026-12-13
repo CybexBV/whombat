@@ -158,9 +158,13 @@ export function shownProjects<P extends Pick<ProjectRow, 'id' | 'state' | 'pause
  * repository, the one the project stopped at, or the newest landed one waiting for Beta. A step that waits or failed
  * comes before one that landed earlier: it is the one that moves next, and the one a pause's words are about. Pure.
  */
-export function cardMilestone(project: Pick<ProjectRow, 'milestones' | 'ask'>): ProjectMilestone | null {
+export function cardMilestone(
+  project: Pick<ProjectRow, 'milestones' | 'ask'> & Partial<Pick<ProjectRow, 'state'>>,
+): ProjectMilestone | null {
   const ms = project.milestones;
   return (
+    ms.find((m) => m.handoffs.pausedHere && project.state === 'paused') ??
+    ms.find((m) => AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject !== 'string') ??
     ms.find((m) => AT_WORK.includes(m.state)) ??
     (project.ask ? milestoneOf(project, project.ask.stepId) : null) ??
     ms.find((m) => m.state === 'queued' && typeof m.handoffs.waitingForProject === 'string') ??

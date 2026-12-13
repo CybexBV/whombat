@@ -268,6 +268,11 @@ export interface ProviderCapabilities {
    * panel's matrix (the contract's `ProviderCapabilities`); absent: no.
    */
   steering?: boolean;
+  /**
+   * Answers a follow-up's question at once by itself while its work goes on (steering.md SX-19), so the follow-up's
+   * prompt doesn't ask the model to post one. Not in the AI provider panel's matrix either; absent: no.
+   */
+  answersFollowUpsAtOnce?: boolean;
 }
 
 /**

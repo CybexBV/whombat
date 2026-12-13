@@ -40,6 +40,7 @@ import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { createProject, pauseProject, resumeProject } from './commands';
+import { logDecision } from './questions';
 import { MAX_FIX_TRIES, MAX_RESTARTS, MAX_STAGE_FIXES, newMilestone } from './record';
 import { PROJECT_SHOTS_MAX, screenName } from './shots';
 import { RERUN_SHOWS_MS } from './stages';
@@ -211,6 +212,41 @@ async function reviewed(projectId: string, commit: string, answer = 'Fine.\n[who
   await fake().simulateCheckRun({ repo: REPO, sha: commit, name: 'ci', conclusion: 'success' });
   await projectsPass(t.services);
 }
+
+describe('a decision made while a builder works', () => {
+  it('retries the same steer once, skipping what was in the brief and leaving review alone', async () => {
+    const { projectId } = await aProject({});
+    const decide = (choice: string) =>
+      t.commit(IDS.dusty, logDecision, {
+        projectId,
+        level: 'small',
+        title: 'Export',
+        choice,
+        why: 'The importer needs it',
+      });
+    await decide('Use quotes');
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    expect((await launchOf(lead))?.args.message).toContain('Use quotes');
+    const runs = t3.threads.get(lead)?.runs.length;
+    await decide('Use tabs');
+    t3.knobs.failSends = 1;
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    const attempts = t3.calls.filter((c) => c.name === 't3_thread_send' && c.args.threadId === lead);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.args).toMatchObject({ mode: 'steer', message: expect.stringContaining('Use tabs') });
+    expect(attempts[0]?.args.clientRequestId).toBe(attempts[1]?.args.clientRequestId);
+    expect(t3.threads.get(lead)?.runs.length).toBe(runs);
+    expect((await milestone(projectId)).m.handoffs.decisionsSent).toBe(2);
+    await hand(projectId, 'backend', await push());
+    await decide('Use a header');
+    await projectsPass(t.services);
+    expect(sends(lead)).toHaveLength(2);
+    expect(sends(await thread(projectId, 'review'))).toEqual([]);
+  });
+});
 
 describe('the order of stages', () => {
   it.each([
@@ -507,6 +543,9 @@ describe('the second reviewer', () => {
     const lead2Call = await launchOf(lead2);
     expect(lead2Call?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: lastCommit });
     expect(String(lead2Call?.args.message)).toContain(lastCommit);
+    expect(String(lead2Call?.args.message)).toContain('The export has no tests.');
+    expect(String(lead2Call?.args.message)).toContain('Still broken in round 2');
+    expect(sends(lead1).at(-1)).toContain('The export has no tests.');
     expect(String(lead2Call?.args.message)).toContain(`Still broken in round ${MAX_FIX_TRIES}`);
 
     // Exhausting the fresh lead's rounds stops the milestone, and it starts again by itself from the last commit
@@ -1084,7 +1123,7 @@ describe('the checks', () => {
     }
   });
 
-  it('starts the checks over when a half-hour pass waits six hours on a check that started since', async () => {
+  it('starts the checks over when a half-hour pass waits 90 minutes on a check that started since', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
     try {
       const { projectId } = await aProject({ stages: ['backend'] });
@@ -1099,8 +1138,8 @@ describe('the checks', () => {
       await projectsPass(t.services);
       let { m } = await milestone(projectId);
       expect(m.handoffs).toMatchObject({ backendReviewed: b1, backendProvisional: b1 });
-      // Six hours on, the check that started since still runs: the builder hears of it, its review stays.
-      await handedAgo(projectId, 6 * 60 + 1);
+      // 90 minutes on, the check that started since still runs: the builder hears of it, its review stays.
+      await handedAgo(projectId, 91);
       await projectsPass(t.services);
       ({ m } = await milestone(projectId));
       expect(m).toMatchObject({
@@ -1150,7 +1189,7 @@ describe('the checks', () => {
     }
   });
 
-  it('waits at the gate as checks running on a check that started since, and sends it back after six hours', async () => {
+  it('waits at the gate as checks running on a check that started since, and sends it back after 90 minutes', async () => {
     fake().simulateRequiredChecks({ repo: REPO, branch: 'main', checks: ['ci/required'] });
     try {
       const { projectId, planId } = await aProject({ stages: ['backend'] });
@@ -1167,8 +1206,8 @@ describe('the checks', () => {
       expect(m).toMatchObject({ state: 'gate', handoffs: { ready: b1, landingChecks: b1 } });
       const [plan] = await db().select().from(plans).where(eq(plans.id, planId));
       expect(plan?.steps[0]?.stateLabel).toContain('Checks running');
-      // Six hours on, it still runs: back to its builder as its checks, its review kept.
-      await handedAgo(projectId, 6 * 60 + 1);
+      // 90 minutes on, it still runs: back to its builder as its checks, its review kept.
+      await handedAgo(projectId, 91);
       await projectsPass(t.services);
       ({ m } = await milestone(projectId));
       expect(m).toMatchObject({

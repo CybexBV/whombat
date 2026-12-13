@@ -22,6 +22,7 @@ import {
   projects,
 } from '../db/schema/index';
 import { loadSoftware } from '../software/setup';
+import { cardMilestone } from './card';
 import { workOf } from './live';
 import { stageModelsLine, stageModelsOf } from './models';
 import { AT_WORK, hardTriesOf, MAX_TRIES, stageDone } from './record';
@@ -96,7 +97,7 @@ export function projectSummary(
     const activity = typeof m.handoffs.activity === 'string' ? m.handoffs.activity.trim() : '';
     if (activity) lines.push(`   Recent: ${cut(activity.replace(/\s+/g, ' '), 160)}`);
     // Its worker's own task list, so the agent answers “what is it doing?” with what the person sees.
-    if (tasks.length)
+    if (tasks.length && m === cardMilestone(project))
       lines.push(`   Its tasks: ${cut(tasks.map((x) => `${TASK_MARK[x.state]}${x.text}`).join('; '), 300)}`);
     // What its stages handed on so far, and the councils the roadmap named for it.
     const handed = m.stages.flatMap((st) => {
@@ -192,7 +193,7 @@ export function projectSummary(
 
 /** The task list of the builder or reviewer at work on the project's step now, as the pass last read it. */
 async function tasksOf(db: Db, project: ProjectRow): Promise<HandoffPlanStep[]> {
-  const m = project.milestones.find((x) => AT_WORK.includes(x.state));
+  const m = cardMilestone(project);
   if (!m || project.state !== 'running') return [];
   const [launch] = await db
     .select({ connectionId: projectLaunches.connectionId, threadId: projectLaunches.threadId })

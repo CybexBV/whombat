@@ -35,7 +35,6 @@ import {
   launchRefused,
   leadActive,
   leadReported,
-  nextMilestone,
   pauseProject,
   repoTurn,
   stageStalled,
@@ -47,7 +46,7 @@ import { answerQuestions, launchProjectThread, projectCommit, send, stillWorking
 import { readWorkOf, taskListLine } from './live';
 import { modelNoted } from './model-note';
 import { stageSetup } from './models';
-import { sendBundle } from './questions';
+import { decisionSent, sendBundle } from './questions';
 import {
   AT_WORK,
   billingHeld,
@@ -58,10 +57,13 @@ import {
   milestoneRepo,
   milestoneT3ProjectId,
   projectRequestId,
+  readyMilestones,
+  sendRequestId,
   stageDone,
   stageKey,
   stageLine,
   stageTriesOf,
+  stageWaits,
 } from './record';
 import { roadmapApproved, workGoesOn } from './roadmap';
 import { PROJECT_SHOTS_MAX } from './shots';
@@ -75,10 +77,11 @@ import {
 } from './stages';
 import { stepNumber } from './tell';
 import { picturePath } from './upload';
-import { isLaunchCapped, STALL_MS, wakeFor } from './wake';
+import { decidedLines, priorFindings, verification } from './verification';
+import { isLaunchCapped, stallLimit, wakeFor } from './wake';
 
 /** A lead at work is noted as active at most this often. */
-const ACTIVE_NOTE_MS = 5 * 60_000;
+const ACTIVE_NOTE_MS = 60_000;
 
 async function connectionOf(services: Services, id: string | null): Promise<CatalogConnectionRow | null> {
   if (!id) return null;
@@ -95,28 +98,7 @@ const BRIEF_LINES: [keyof ProjectRow['brief'], string][] = [
   ['success', 'Success'],
 ];
 
-/** Most decisions and answers a lead's brief carries: the newest. */
-const DECIDED_SHOWN = 12;
-
-/**
- * What the project decided so far, for a lead or a reviewer: the person's answers to the questions Whombat sent them,
- * and the decisions logged (small ones, a council's), newest last. Empty when there are none. Pure.
- */
-export function decidedLines(project: Partial<Pick<ProjectRow, 'decisions' | 'questions'>>): string[] {
-  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
-  const answered = (project.questions ?? [])
-    .filter((q) => q.answer !== null)
-    .map((q) => ({
-      at: q.answeredAt ?? q.askedAt,
-      line: `- The person: ${cut(q.question, 160)} → ${cut(q.answer ?? '', 200)}`,
-    }));
-  // A person's decision repeats an answer already shown above.
-  const logged = (project.decisions ?? [])
-    .filter((d) => d.level !== 'person')
-    .map((d) => ({ at: d.at, line: `- ${d.level}: ${cut(d.title, 120)} → ${cut(d.choice ?? '', 200)}` }));
-  const all = [...answered, ...logged].sort((a, b) => a.at.localeCompare(b.at)).slice(-DECIDED_SHOWN);
-  return all.length ? ['Decided so far (keep to these):', ...all.map((x) => x.line)] : [];
-}
+export { decidedLines };
 
 /** Where a lead sends its pictures: the box's addresses it may reach, and its own link's path. */
 export interface PictureLink {
@@ -180,11 +162,14 @@ export function leadBrief(
     ...(resumeCommit
       ? [
           `An earlier builder worked on the ${stage} stage up to commit ${resumeCommit}, which is where your worktree starts. Continue from that commit — do not rewrite from scratch.`,
-          ...(fixDetail ? [`Fix these remaining issues from the last check/review:\n${fixDetail}`] : []),
+          ...(fixDetail && m.handoffs.fixWhy !== 'review'
+            ? [`Fix these remaining issues from the last check/review:\n${fixDetail}`]
+            : []),
         ]
       : retry
         ? [`This is try ${attempt}: an earlier try didn't finish.`]
         : []),
+    ...priorFindings(m, stage),
     ...(m.byHand ? [`Left for the person by hand once it is built (never wait for it): ${m.byHand}`] : []),
     // The builder has no way into the Whombat's connections; its agent does the live part once the step lands.
     'You work here, in the repository on this computer. Live changes through the Whombat’s connections (its servers, routers and devices) are its agent’s once the step lands: build and test what they need (scripts, a dry run), and say in your last message exactly what the agent must run, where and in what order.',
@@ -212,6 +197,7 @@ export function leadBrief(
     '- Before each stage line, say in two or three plain sentences what you built and what the person can try, and what is left for them by hand, if anything.',
     ...(pictureLines(pictures).length ? ['', ...pictureLines(pictures)] : []),
     '',
+    ...verification(stage),
     `Start with this stage. ${stageWork(m, stage)}`,
     `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
   ].join('\n');
@@ -268,6 +254,60 @@ function activitySummary(body: unknown): string | null {
   return text.length > 200 ? `${text.slice(0, 199).trimEnd()}…` : text;
 }
 
+/** Decisions made after the brief go to the builder between tools. Never start a turn for a decision. */
+async function steerBuilder(
+  services: Services,
+  connection: CatalogConnectionRow,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  launch: ProjectLaunchRow,
+): Promise<void> {
+  if (
+    !launch.threadId ||
+    m.state !== 'running' ||
+    stageWaits(m) !== 'work' ||
+    (m.handoffs.tell && m.handoffs.tell !== m.handoffs.told)
+  )
+    return;
+  // A lead already at work during the update has no count. Its brief included earlier decisions.
+  const from =
+    typeof m.handoffs.decisionsSent === 'number'
+      ? m.handoffs.decisionsSent
+      : project.decisions.findIndex((d) => Date.parse(d.at) > launch.sentAt.getTime());
+  if (from < 0) return;
+  for (const [i, d] of project.decisions.slice(from).entries()) {
+    const message = [
+      'A decision for this project. Apply it where relevant within the approved step. Keep the same stage, checks and handoff.',
+      d.title,
+      d.choice,
+      d.why,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    await callT3(
+      services,
+      connection,
+      't3_thread_send',
+      {
+        threadId: launch.threadId,
+        mode: 'steer',
+        message,
+        clientRequestId: sendRequestId(launch.requestId, 'decision', d.id),
+      },
+      'things.action',
+    );
+    await services.pipeline.commit(
+      decisionSent,
+      {
+        projectId: project.id,
+        requestId: launch.requestId,
+        count: from + i + 1,
+      },
+      projectCommit(project),
+    );
+  }
+}
+
 /** Reads a lead's thread; once a run ended, its report goes to the record (each run once). */
 async function readLead(
   services: Services,
@@ -295,16 +335,31 @@ async function readLead(
       services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: a lead’s question'),
     );
   if (needs.kind !== 'ended') {
+    if (state.status === 'running' && needs.kind === 'nothing')
+      await steerBuilder(services, connection, project, m, launch).catch((err: unknown) => {
+        if (signedOut(err)) throw err;
+        // The turn may have just finished. Keep reading progress and retry on the next working turn.
+        services.log.warn(
+          { projectId: project.id, err: err instanceof Error ? err.name : 'error' },
+          'project: decision not sent',
+        );
+      });
     // Its task list and helpers, for the work on top of the project's thread.
-    await readWorkOf(services, connection, launch.threadId, state.items);
-    // Work going on is a job event: a long run isn't a stall. Noted at most every few minutes.
+    const taskChanged = await readWorkOf(services, connection, launch.threadId, state.items);
+    // Work going on is a job event: a long run isn't a stall. Ordinary activity is noted at most once a minute.
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
     const activity = activitySummary(raw);
     const moved = state.items !== m.handoffs.items || (activity !== null && activity !== m.handoffs.activity);
-    if (moved && services.clock().getTime() - at >= ACTIVE_NOTE_MS)
+    if (taskChanged || (moved && services.clock().getTime() - at >= ACTIVE_NOTE_MS))
       await services.pipeline.commit(
         leadActive,
-        { projectId: project.id, stepId: m.stepId, items: state.items, ...(activity ? { activity } : {}) },
+        {
+          projectId: project.id,
+          stepId: m.stepId,
+          items: state.items,
+          moved: taskChanged,
+          ...(activity ? { activity } : {}),
+        },
         projectCommit(project),
       );
     return;
@@ -455,6 +510,7 @@ async function lead(
     .where(
       and(
         eq(projectLaunches.projectId, project.id),
+        eq(projectLaunches.milestoneId, m.stepId),
         eq(projectLaunches.kind, 'lead'),
         inArray(projectLaunches.state, ['sent', 'started']),
       ),
@@ -584,7 +640,7 @@ async function freshBase(
 }
 
 /**
- * Work that had no news for six hours starts over once by itself (a fresh builder or reviewer); the second time the
+ * Work that exceeded its idle limit starts over once by itself (a fresh builder or reviewer); the second time the
  * milestone stops and the person is told. A step waiting for the person's own Go ahead, or for tomorrow's launch limit,
  * isn't stalled.
  */
@@ -593,13 +649,14 @@ async function recoverStalls(services: Services, project: ProjectRow): Promise<v
   for (const m of project.milestones) {
     if (
       !AT_WORK.includes(m.state) ||
+      typeof m.handoffs.waitingForProject === 'string' ||
       billingHeld(m) ||
       isLaunchCapped(m, now) ||
       project.ask?.stepId === m.stepId
     )
       continue;
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
-    if (!since || now.getTime() - Date.parse(since) < STALL_MS) continue;
+    if (!since || now.getTime() - Date.parse(since) < stallLimit(m)) continue;
     const res = await services.pipeline.commit(
       stageStalled,
       { projectId: project.id, stepId: m.stepId, since },
@@ -610,20 +667,19 @@ async function recoverStalls(services: Services, project: ProjectRow): Promise<v
 }
 
 /**
- * A step at work that went on again while another project's step held its repository waits its turn: nothing of the
- * project moves (its threads are read once it goes on), and the wait is no stall. The project to drive, else null.
+ * A resumed step may wait on another project. Its independent partner can keep working.
  */
 async function waitsItsTurn(services: Services, project: ProjectRow): Promise<ProjectRow | null> {
-  const held = project.milestones.find(
+  const held = project.milestones.filter(
     (m) => AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string',
   );
-  if (!held) return project;
-  const turn = await services.pipeline.commit(
-    repoTurn,
-    { projectId: project.id, stepId: held.stepId },
-    projectCommit(project),
-  );
-  if (turn.status !== 'ok' || turn.result.waiting) return null;
+  if (!held.length) return project;
+  for (const step of held)
+    await services.pipeline.commit(
+      repoTurn,
+      { projectId: project.id, stepId: step.stepId },
+      projectCommit(project),
+    );
   const now = await loadProject(services.db, project.burrowId, project.id);
   return now?.state === 'running' ? now : null;
 }
@@ -654,15 +710,21 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
           eq(projectLaunches.state, 'started'),
         ),
       );
-    for (const l of leads) await readLead(services, connection, project, l);
-    project = await reload();
+    for (const l of leads) {
+      if (typeof milestoneOf(project, l.milestoneId)?.handoffs.waitingForProject === 'string') continue;
+      await readLead(services, connection, project, l);
+      project = await reload();
+      if (project?.state !== 'running') return;
+    }
     // Nothing starts without the roadmap's approval as it stands now; while a redraft waits for it, the milestone at
     // work goes on under the approval it started with.
     if (project?.state !== 'running') return;
     const live = project;
     if (!roadmapApproved(live) && !live.milestones.some((m) => workGoesOn(live, m))) return;
     const titles = await stepTitles(services, project);
-    for (const m of project.milestones) {
+    for (const step of project.milestones.filter((x) => AT_WORK.includes(x.state))) {
+      const m = milestoneOf(project, step.stepId);
+      if (!m || typeof m.handoffs.waitingForProject === 'string') continue;
       if (!workGoesOn(project, m)) continue;
       const commit = landingCommit(m);
       if (commit && m.councils.length) {
@@ -674,6 +736,8 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
               { projectId: project.id, stepId: m.stepId },
               projectCommit(project),
             );
+          project = await reload();
+          if (project?.state !== 'running') return;
           continue;
         }
       }
@@ -690,14 +754,13 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
         await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));
       else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
         await followLanding(services, connection, project, m);
+      project = await reload();
+      if (project?.state !== 'running') return;
     }
-    project = await reload();
-    if (project?.state !== 'running') return;
     await recoverStalls(services, project);
     project = await reload();
     if (project?.state !== 'running') return;
-    const next = nextMilestone(project);
-    if (next) {
+    for (const next of readyMilestones(project)) {
       await services.pipeline.commit(
         startMilestone,
         { projectId: project.id, stepId: next.stepId },
@@ -706,13 +769,19 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       project = await reload();
       if (project?.state !== 'running') return;
     }
-    const atWork = project.milestones.find((m) => m.state === 'running');
-    if (atWork) await lead(services, connection, project, atWork);
+    for (const step of project.milestones.filter((m) => m.state === 'running')) {
+      if (typeof step.handoffs.waitingForProject === 'string') continue;
+      await lead(services, connection, project, step);
+      project = await reload();
+      if (project?.state !== 'running') return;
+    }
     // Questions for the person go out together, at most once a day; then the agent hears of what happened.
-    if (project.questions.some((q) => q.bundle === null && q.answer === null))
+    if (project.questions.some((q) => q.bundle === null && q.answer === null)) {
       await services.pipeline.commit(sendBundle, { projectId: project.id }, projectCommit(project));
-    const fresh = await reload();
-    if (fresh?.state === 'running') await wakeFor(services, fresh);
+      project = await reload();
+      if (project?.state !== 'running') return;
+    }
+    await wakeFor(services, project);
   } catch (err) {
     if (signedOut(err)) {
       await services.pipeline.commit(

@@ -251,6 +251,23 @@ describe('the plan', () => {
     ]);
   });
 
+  it('reads T3 Code’s own to-do list after its lead paragraph', () => {
+    const text = [
+      'I’ll fix the rooms page in three steps.',
+      '[note] not a task',
+      '[completed] Read the rooms page',
+      '[running] Show an empty room',
+      '[in_progress] Check the Dutch words',
+      '[pending] Write the review',
+    ].join('\n');
+    expect(planOf({ type: 'todo_list', text })).toEqual([
+      { text: 'Read the rooms page', state: 'done' },
+      { text: 'Show an empty room', state: 'now' },
+      { text: 'Check the Dutch words', state: 'now' },
+      { text: 'Write the review', state: 'next' },
+    ]);
+  });
+
   it('reads a cut-off call’s steps, and nothing it can’t read', () => {
     const cut =
       '{"toolName":"TodoWrite","input":{"todos":[{"content":"Read \\"it\\"","status":"completed"},{"cont';

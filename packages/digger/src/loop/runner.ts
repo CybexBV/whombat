@@ -39,6 +39,8 @@ import {
 } from '../writes/types.js';
 import {
   ACT_NOW_NOTE,
+  AFTER_ANSWER_NOW_NOTE,
+  ANSWER_NOW_NOTE,
   announcesActionWithoutDoingIt,
   boostedOutputLimit,
   CONTINUE_NOTE,
@@ -561,6 +563,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     freshIfSessionGone = false,
     queue,
     queueMode = 'all',
+    answerSteersAtOnce = false,
     emit,
   } = options;
 
@@ -742,19 +745,29 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     return typeof raw === 'function' ? raw() : raw;
   };
 
-  const injectQueuedMessages = async (messages: readonly QueuedMessage[]): Promise<void> => {
-    if (messages.length === 0) return;
+  /** Puts queued messages into the conversation; the turn answers them from the next request on. */
+  const appendQueuedMessages = async (messages: readonly QueuedMessage[]): Promise<void> => {
     resetRepeatGuardState(repeatState);
     const modelMsgs: ModelMessage[] = messages.map((m) => ({
       role: 'user',
       content: m.content,
     }));
     await session.appendMany(modelMsgs, { dispatchId });
+  };
+
+  /** Says the session took these messages: the runner reports them delivered and treats what follows as a new request. */
+  const reportSteered = async (messages: readonly QueuedMessage[]): Promise<void> => {
     for (const msg of messages) {
       if (msg.id) {
         await emit({ type: 'steered', id: msg.id });
       }
     }
+  };
+
+  const injectQueuedMessages = async (messages: readonly QueuedMessage[]): Promise<void> => {
+    if (messages.length === 0) return;
+    await appendQueuedMessages(messages);
+    await reportSteered(messages);
   };
 
   // The output limit asked for; raised for the rest of the turn after a tool call was cut off at it.
@@ -1016,6 +1029,58 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
     };
   };
 
+  /**
+   * Messages the person added while the turn works (steering.md SX-19). Left to the model, a question asked mid-turn
+   * was answered only with the turn's result, once ten minutes later, however the follow-up asked for a quick answer.
+   * So the loop asks for it itself: one request with a note and no tool run, whose short reply goes out as a `final`
+   * right before the messages' `steered`, which is when the runner posts an answer given before a follow-up joined
+   * (SX-06). Tool calls, a cut-off or refused reply, `NO_REPLY` and a failure post nothing, and nothing is retried; the
+   * messages join the turn either way. Only when that request and at least one more for the work fit in the turn.
+   */
+  const injectWhileWorking = async (messages: readonly QueuedMessage[]): Promise<'ok' | 'cancelled'> => {
+    if (messages.length === 0) return 'ok';
+    if (!answerSteersAtOnce || requestsSent + 2 > Math.min(hardCap, stepLimit)) {
+      await injectQueuedMessages(messages);
+      return 'ok';
+    }
+    await appendQueuedMessages(messages);
+    const outcome = await answerAtOnce();
+    // In the conversation already: reported even when Stop came meanwhile, so the turn's fate is theirs (SX-12).
+    await reportSteered(messages);
+    return outcome;
+  };
+
+  const answerAtOnce = async (): Promise<'ok' | 'cancelled'> => {
+    const prepared = await prepareModelCall([ANSWER_NOW_NOTE], null);
+    if (!prepared) return 'cancelled';
+    // A hook that asked the model for more than it was given leaves no room for this answer and the work after it.
+    if (requestsSent + 2 > Math.min(hardCap, stepLimit)) return 'ok';
+    modelCalls += 1;
+    await emitModelRequestTiming();
+    requestsSent += 1;
+    const result = await consumeModelStream(transport, prepared.request, signal, emit, now);
+    if (result.kind === 'cancelled' || signal.aborted) return 'cancelled';
+    if (result.kind !== 'complete') return 'ok';
+    usageAcc.recordCall(result.usage);
+    // The request still offers the tools (the history's calls need them and the cached prompt stays the same); a reply
+    // that reaches for one runs nothing and says nothing to the person.
+    if (result.stopReason === 'refusal' || result.stopReason === 'max_tokens' || result.toolCalls.length > 0)
+      return 'ok';
+    const text = result.text.trim();
+    if (!text || isSilentReply(text)) return 'ok';
+    await session.appendMany(
+      [
+        { role: 'user', content: ANSWER_NOW_NOTE },
+        { role: 'assistant', content: text },
+      ],
+      { dispatchId },
+    );
+    // The next request goes back to the work; the note is saved with its reply, so the history never ends on it.
+    carryOnNote = AFTER_ANSWER_NOW_NOTE;
+    await emit({ type: 'final', text, usage: usageAcc.snapshotOrZero() });
+    return 'ok';
+  };
+
   // Pick up any steering messages queued before the first model call.
   if (queue) {
     const earlySteers = queue.drainSteer(queueMode);
@@ -1199,12 +1264,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
           continueInner = false;
         } else {
-          // Inject any steers that arrived during tool execution before the next model call.
+          // Inject any steers that arrived during tool execution before the next model call; while the work goes on,
+          // a question among them is answered at once.
           if (queue) {
             const steers = queue.drainSteer(queueMode);
-            if (steers.length > 0) {
-              await injectQueuedMessages(steers);
-            }
+            if ((await injectWhileWorking(steers)) === 'cancelled') return finishCancelled();
           }
           continueInner = true;
         }

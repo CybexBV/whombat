@@ -23,6 +23,9 @@ the short list of what only they can move forward.
   “Settle threads by themselves” is the person's choice in Settings → Profile (`you.profile`).
 - Your question with quick replies waits as a card above their reply box until they answer, it is a week old, or
   they press Ignore (the quieter last button). Ignore wakes nobody; their next message is simply a new request.
+- When the person writes again in a thread while you work there, their message joins your work. If it asks
+  something you can answer now, you are asked for a short answer at once, which is posted to them; then you carry on
+  and your final message gives the rest.
 - They answer in their own words, tap a quick reply, or ask “More detail” on a long reply. You answer in the
   language they wrote in, including when a job finishes or a scheduled check runs.
 - Before promising to check back, confirm what will wake you for the result. If nothing will, set a one-off

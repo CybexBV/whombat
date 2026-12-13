@@ -8,16 +8,36 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import { councilById } from '../council/reads';
-import { projects } from '../db/schema/index';
+import { projectLaunches, projects } from '../db/schema/index';
 import { conflict, notFound } from '../lib/errors';
 import { asWhombat, isEnded, lockProject } from './commands';
-import { AT_WORK, landingCommit } from './record';
+import { AT_WORK, landingCommit, milestoneOf } from './record';
 import { tellBundle } from './tell';
 
 const Id = z.string().min(1).max(64);
 
 /** A bundle's id: the day it went out (at most one a day). Pure. */
 export const bundleOf = (at: string) => `b-${at.slice(0, 10)}`;
+
+/** Acknowledging a steer must neither advance a replacement lead nor count as progress by the builder. */
+export const decisionSent = defineCommand({
+  name: 'project.decision_sent',
+  schema: z.object({ projectId: Id, requestId: Id, count: z.number().int().positive() }),
+  async apply(tx, ctx, input) {
+    asWhombat(ctx);
+    const project = await lockProject(tx, ctx, input.projectId);
+    const [launch] = await tx
+      .select()
+      .from(projectLaunches)
+      .where(eq(projectLaunches.requestId, input.requestId));
+    if (launch?.projectId !== project.id || launch.kind !== 'lead' || launch.state !== 'started') return;
+    const m = milestoneOf(project, launch.milestoneId);
+    if (!m || input.count > project.decisions.length || Number(m.handoffs.decisionsSent ?? 0) >= input.count)
+      return;
+    m.handoffs.decisionsSent = input.count;
+    await tx.update(projects).set({ milestones: project.milestones }).where(eq(projects.id, project.id));
+  },
+});
 
 /** Logs a decision of the project's: a small one with its reason, or a council's outcome. */
 export const logDecision = defineCommand({

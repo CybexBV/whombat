@@ -20,6 +20,7 @@ import {
   stageTriesOf,
 } from './record';
 import { endLeads, endReviews, pause, saveMilestones, saveOne } from './save';
+import { addFindings } from './verification';
 
 /** Why a stage didn't pass, as the lead is told. */
 export type StageFail =
@@ -38,7 +39,7 @@ export type StageFail =
   /** Told to land, it didn't. */
   | 'landing'
   /** Hard tries, whose stage starts again with a new lead: the run ended unfinished, T3 Code refused the launch,
-   * GitHub didn't have the commit to land, or the work had no news for six hours. */
+   * GitHub didn't have the commit to land, or the work reached its idle limit. */
   | 'unfinished'
   | 'refused'
   | 'gone'
@@ -83,6 +84,9 @@ export async function failStage(
     state: stopped ? 'failed' : 'running',
     handoffs: {
       ...clearStage(m, s),
+      ...(why === 'review' && detail && lastCommit
+        ? { [stageKey(s, 'Findings')]: addFindings(m, s, lastCommit, detail) }
+        : {}),
       [stageKey(s, 'Reviewed')]: m.handoffs[stageKey(s, 'Reviewed')] ?? null,
       [stageKey(s, 'ResumeCommit')]: keepCommit,
       ...(handover ? { [stageKey(s, 'Handover')]: handovers + 1, attempt: attemptOf(m) + 1 } : {}),
@@ -90,7 +94,7 @@ export async function failStage(
       ...(stopped || handover ? { told: null } : {}),
       activity: null,
       fixWhy: why,
-      fixDetail: detail ? detail.slice(0, 2000) : null,
+      fixDetail: detail ? detail.slice(0, 4000) : null,
     },
   };
   const saved = await saveOne(tx, ctx, project, next);

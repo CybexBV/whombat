@@ -48,20 +48,24 @@ function nameOf(ctx: DispatchContext, id: string): string {
 /**
  * A follow-up as the model reads it (SX-08): who added what while it worked, with the message's files, like the turn's
  * request (“Mara is asking you: …”); then that it belongs to this turn, and, when it doesn't name the agent outside a
- * DM, that it may not be for it (reply-to.md RT-05).
+ * DM, that it may not be for it (reply-to.md RT-05). `answeredAtOnce`: the provider itself asks for a quick answer
+ * (SX-19), so the prompt doesn't ask the model to post one with a tool as well.
  */
-export function followUpPrompt(ctx: DispatchContext, m: Message): string {
+export function followUpPrompt(ctx: DispatchContext, m: Message, answeredAtOnce = false): string {
   const note = showsMessageFiles(ctx, m) ? attachmentNote(ctx, m) : null;
   const lines = [
     `${nameOf(ctx, m.authorId)} added this while you were working (message ${m.id}): ${promptText(m)}${note ? ` ${note}` : ''}`.trim(),
     'It is part of what you are doing now: take it into account, and answer it in this turn together with the rest.',
-    // A question asked mid-turn waited for the whole turn's end (once ten minutes, and the person asked why).
-    `If it asks something you can answer now (where things stand, a yes or no) while your work goes on for a while yet, answer that part at once in a sentence or two with ${
-      ctx.dispatch.threadRootId
-        ? `reply_in_thread (messageId ${ctx.dispatch.threadRootId})`
-        : `post_message (conversationId ${ctx.conversation.id})`
-    }, then carry on.`,
   ];
+  // A question asked mid-turn waited for the whole turn's end (once ten minutes, and the person asked why).
+  if (!answeredAtOnce)
+    lines.push(
+      `If it asks something you can answer now (where things stand, a yes or no) while your work goes on for a while yet, answer that part at once in a sentence or two with ${
+        ctx.dispatch.threadRootId
+          ? `reply_in_thread (messageId ${ctx.dispatch.threadRootId})`
+          : `post_message (conversationId ${ctx.conversation.id})`
+      }, then carry on.`,
+    );
   if (ctx.conversation.kind !== 'dm' && !m.mentions.includes(ctx.agent.id))
     lines.push('They didn’t name you; if it isn’t meant for you, carry on without answering it.');
   return lines.join('\n');
@@ -202,7 +206,7 @@ export class TurnFollowUps implements TurnSteering {
       }
       const steer: TurnSteer = {
         id: item.messageId,
-        prompt: `${followUpPrompt(this.#ctx, item.message)}${section ? `\n${section}` : ''}`,
+        prompt: `${followUpPrompt(this.#ctx, item.message, this.#caps.answersFollowUpsAtOnce === true)}${section ? `\n${section}` : ''}`,
         ...(attachments?.length ? { attachments } : {}),
       };
       if (this.#closed) this.#states.set(steer.id, 'refused');

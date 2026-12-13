@@ -8,12 +8,14 @@ import { sameBuilder } from './models';
 import {
   checkNumber,
   DAY_CAPS,
+  launchLimit,
   leadReportOf,
   MAX_FIX_TRIES,
   milestoneRepo,
   milestoneT3ProjectId,
   newMilestone,
   onlyLandingFiles,
+  readyMilestones,
   redraftStoppedMilestone,
   resetFailedMilestone,
   reviewOf,
@@ -159,6 +161,23 @@ describe('what a landing may add', () => {
 });
 
 describe('the day’s caps', () => {
+  it('allows ten launches per approved stage within bounds, without resetting the day', () => {
+    const at = '2026-12-05T10:00:00.000Z';
+    const project = {
+      day: { day: at.slice(0, 10), launches: 100, councils: 0, wakes: 0 },
+      approval: { fingerprint: 'approved', at, by: 'p' },
+      fingerprint: 'approved',
+      milestones: Array.from({ length: 14 }, (_, i) =>
+        newMilestone({ stepId: String(i), stages: ['contract', 'backend'], doneCheck: 'x' }),
+      ),
+    };
+    expect(launchLimit(project)).toBe(280);
+    expect(spendDay(project, at, 'launches')?.launches).toBe(101);
+    expect(spendDay({ ...project, fingerprint: 'draft' }, at, 'launches')).toBeNull();
+    expect(launchLimit({ ...project, milestones: [...project.milestones, ...project.milestones] })).toBe(300);
+    expect(spendDay({ ...project, day: { ...project.day, launches: 280 } }, at, 'launches')).toBeNull();
+  });
+
   it('stop at the cap and start again the next day', () => {
     const at = '2026-12-05T10:00:00.000Z';
     let project = { day: null as ReturnType<typeof spendDay> };
@@ -175,6 +194,21 @@ describe('the day’s caps', () => {
 describe('milestones', () => {
   const m = (stepId: string, state: string, dependsOn: string | null = null) =>
     newMilestone({ stepId, stages: ['backend'], doneCheck: 'x', dependsOn, state: state as 'queued' });
+
+  it('runs only an explicit pair and waits for both even when the second lands first', () => {
+    const a = { ...m('a', 'queued'), repo: 'o/api' };
+    const b = { ...m('b', 'queued'), repo: 'o/web', parallelWithPrevious: true };
+    const c = m('c', 'queued', 'b');
+    const ready = (...milestones: ReturnType<typeof m>[]) =>
+      readyMilestones({ milestones }).map((x) => x.stepId);
+    expect(ready(a, b, c)).toEqual(['a', 'b']);
+    expect(ready(a, { ...b, repo: 'O/API' }, c)).toEqual(['a']);
+    expect(ready(a, { ...b, uses: 'api' }, c)).toEqual(['a']);
+    expect(ready(a, { ...b, dependsOn: 'a' }, c)).toEqual(['a']);
+    expect(ready({ ...a, state: 'landing' }, b, c)).toEqual(['b']);
+    expect(ready({ ...a, state: 'running' }, { ...b, state: 'done' }, c)).toEqual([]);
+    expect(ready({ ...a, state: 'done' }, { ...b, state: 'landed' }, c)).toEqual(['c']);
+  });
 
   it('start one at a time, after the one before landed', () => {
     expect(nextMilestone({ milestones: [m('a', 'queued'), m('b', 'queued', 'a')] })?.stepId).toBe('a');
@@ -218,6 +252,29 @@ describe('milestones', () => {
       expect(isValidSensitivePath(bad), bad).toBe(false);
   });
 
+  it('recovers idle builders sooner than checks and follows up missing Beta releases once', () => {
+    const now = new Date('2026-12-05T19:00:00.000Z');
+    const since = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+    const step = { ...m('a', 'running'), stage: 'backend' as const, handoffs: { eventAt: since(31) } };
+    const events = (x: ReturnType<typeof m>) =>
+      wakeEvents({ state: 'running', milestones: [x], ask: null }, now).map((e) => e.key);
+    expect(events(step)).toEqual([`woke:stall:${since(31)}`]);
+    const checks = { backendCommit: SHA, backendReviewed: SHA };
+    expect(events({ ...step, handoffs: { ...checks, eventAt: since(89) } })).toEqual([]);
+    expect(events({ ...step, handoffs: { ...checks, eventAt: since(91) } })).toEqual([
+      `woke:stall:${since(91)}`,
+    ]);
+    const landed = {
+      ...m('a', 'landed'),
+      runtime: true,
+      landedAt: since(61),
+      handoffs: { 'woke:landed': 'd' },
+    };
+    expect(events(landed)).toEqual(['woke:beta']);
+    expect(events({ ...landed, handoffs: { ...landed.handoffs, 'woke:beta': 'b' } })).toEqual([]);
+    expect(events({ ...landed, state: 'in_beta' })).toEqual([]);
+  });
+
   it('emit periodic check-in and rich failed-try wakes without colliding with stalls', () => {
     const now = new Date('2026-12-05T19:00:00.000Z');
     const recentEvent = new Date(now.getTime() - 5 * 60_000).toISOString();
@@ -240,7 +297,7 @@ describe('milestones', () => {
     expect(line).toContain('Check-in');
     expect(line).toContain('Changing index.html');
 
-    // It comes two hours after the last word in the thread: something said since, or a word for another step, puts it off.
+    // It comes half an hour after the last word in the thread: something said since, or a word for another step, puts it off.
     expect(wakeEvents(project, now, recentEvent)).toEqual([]);
     expect(
       wakeEvents(project, now, new Date(now.getTime() - 3 * PROGRESS_WAKE_MS).toISOString()),

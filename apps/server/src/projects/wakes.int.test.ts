@@ -385,7 +385,7 @@ describe('wakes', () => {
     expect(ctx.project?.event).toContain('Running the tests');
   });
 
-  it('holds a check-in back while something was said in the thread within two hours', async () => {
+  it('holds a check-in back while something was said in the thread within half an hour', async () => {
     const recent = new Date(t.services.clock().getTime() - 5 * 60_000).toISOString();
     const due = new Date(t.services.clock().getTime() - PROGRESS_WAKE_MS - 60_000).toISOString();
     const { projectId } = await aProject({

@@ -11,7 +11,7 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type ProjectMilestone, type ProjectRow, projects } from '../db/schema/index';
-import { AT_WORK, milestoneRepo, nextMilestone } from './record';
+import { AT_WORK, milestoneRepo, readyMilestones } from './record';
 import { roadmapApproved } from './roadmap';
 import { saveOne } from './save';
 
@@ -92,8 +92,8 @@ export function repoBlocker(
   let winner: { projectId: string; title: string; since: string } | null = null;
   for (const other of running) {
     if (!roadmapApproved(other)) continue;
-    const om = nextMilestone(other);
-    if (!om || repoKey(milestoneRepo(other, om)) !== key) continue;
+    const om = readyMilestones(other).find((x) => repoKey(milestoneRepo(other, x)) === key);
+    if (!om) continue;
     const otherSince = typeof om.handoffs.waitingForSince === 'string' ? om.handoffs.waitingForSince : null;
     if (!otherSince) continue;
     const beatsMe =
@@ -144,6 +144,28 @@ export async function findRepoHolder(
 ): Promise<RepoBlocker | null> {
   if (!repoKey(milestoneRepo(project, m))) return null;
   return repoHolder(project, m, await othersOf(tx, project), ctx.now);
+}
+
+/** On every route out of pause, recheck both repositories and restart the idle clock for each active step. */
+export async function resumeWork(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  milestones: ProjectMilestone[],
+): Promise<ProjectMilestone[]> {
+  const others = milestones.some((m) => AT_WORK.includes(m.state)) ? await othersOf(tx, project) : [];
+  return milestones.map((m) => {
+    if (!AT_WORK.includes(m.state)) return m;
+    const holder = repoHolder(project, m, others, ctx.now);
+    return {
+      ...m,
+      handoffs: {
+        ...(holder ? { ...m.handoffs, ...repoWait(m, holder, ctx.at) } : clearRepoWait(m.handoffs)),
+        pausedHere: null,
+        eventAt: ctx.at,
+      },
+    };
+  });
 }
 
 /** The burrow's other open projects that may hold a repository: running or paused. */

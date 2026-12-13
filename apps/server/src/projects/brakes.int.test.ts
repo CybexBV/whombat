@@ -237,6 +237,29 @@ async function firstAtWork(projectId: string) {
     .where(eq(projects.id, projectId));
 }
 
+describe('an approved independent pair', () => {
+  it('launches one builder per repository and holds back the following step', async () => {
+    const { projectId, stepIds } = await approvedProject(3);
+    const r = await row(projectId);
+    const repo = 'example/web';
+    await fake().addRepo({ fullName: repo, defaultBranch: 'main' });
+    await db()
+      .update(projects)
+      .set({
+        milestones: r.milestones.map((m, i) =>
+          i === 1
+            ? { ...m, repo, t3ProjectId: 'mcp:project-2', dependsOn: null, parallelWithPrevious: true }
+            : m,
+        ),
+      })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    await projectsPass(t.services);
+    expect((await leads(projectId)).map((l) => l.milestoneId).sort()).toEqual(stepIds.slice(0, 2).sort());
+    expect((await row(projectId)).milestones.map((m) => m.state)).toEqual(['running', 'running', 'queued']);
+  });
+});
+
 describe('starting nothing', () => {
   it('runs no project while projects are switched off, and refuses its launches', async () => {
     const { projectId, stepIds } = await approvedProject();
@@ -773,7 +796,7 @@ describe('outside the prompt', () => {
       await projectsPass(t.services);
       expect((await row(projectId)).milestones[0]?.fails).toEqual({});
       expect(await leads(projectId)).toHaveLength(1);
-      // That wait counts as work going on, for two hours with nothing new in its thread; then the stall rule decides.
+      // That wait counts as work going on, for half an hour with nothing new in its thread; then the stall rule decides.
       const ago = (ms: number) => new Date(t.services.clock().getTime() - ms).toISOString();
       const lastNoted = async (more: Record<string, string> = {}) => {
         const at = ago(10 * 60_000);

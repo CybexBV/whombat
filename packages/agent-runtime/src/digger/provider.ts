@@ -299,6 +299,7 @@ export class DiggerProvider implements AgentProvider {
       cancel: true,
       usage: true,
       steering: true,
+      answersFollowUpsAtOnce: true,
     };
   }
 

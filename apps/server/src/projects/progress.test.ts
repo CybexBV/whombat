@@ -104,6 +104,8 @@ describe('a project’s progress', () => {
     const titles = new Map([['a', 'A']]);
     const place = { brief: {}, repo: 'o/r' };
     const before = roadmapFingerprint([ms('a')], titles, [], place);
+    expect(roadmapFingerprint([ms('a', { parallelWithPrevious: false })], titles, [], place)).toBe(before);
+    expect(roadmapFingerprint([ms('a', { parallelWithPrevious: true })], titles, [], place)).not.toBe(before);
     expect(roadmapFingerprint([ms('a', { byHand: null })], titles, [], place)).toBe(before);
     expect(roadmapFingerprint([ms('a', { byHand: 'Install it on the panel' })], titles, [], place)).not.toBe(
       before,

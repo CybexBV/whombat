@@ -1083,6 +1083,21 @@ function callTool(
         ];
         return { failed: false, value: { threadId: thread.id, queuedRunId, mode: 'queue' } };
       }
+      if (args.mode === 'steer') {
+        if (thread.status !== 'running') return failure('invalid_request', 'A running target is required.');
+        thread.sent ??= [];
+        thread.sent.push({
+          position: thread.items++,
+          text: String(args.message ?? ''),
+          createdBy: 'agent',
+          creationSource: 'mcp',
+          updatedAt: new Date().toISOString(),
+        });
+        return {
+          failed: false,
+          value: { threadId: thread.id, runId: thread.runs.at(-1), delivery: 'steered' },
+        };
+      }
       const runId = sendTo(thread, String(args.message ?? ''), 'agent');
       return {
         failed: false,

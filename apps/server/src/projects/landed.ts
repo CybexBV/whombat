@@ -20,8 +20,8 @@ import type { Services } from '../services';
 import { isOwnRepository } from '../t3code/finish';
 import { stopThreads } from './approvals';
 import { FINISHED_MILESTONE, finishIfDone } from './commands';
-import { LANDED, milestoneOf, milestoneRepo, STEP_PAUSE_REASONS } from './record';
-import { clearRepoWait } from './repo-lock';
+import { LANDED, milestoneRepo, predecessorsLanded, STEP_PAUSE_REASONS } from './record';
+import { clearRepoWait, resumeWork } from './repo-lock';
 import { roadmapApproved } from './roadmap';
 import { asWhombat, isEnded, lockProject, saveMilestones } from './save';
 
@@ -57,8 +57,7 @@ export const stepLanded = defineCommand({
     if (LANDED.includes(m.state)) throw conflict('already_landed');
     if (input.expectedRepo !== undefined && milestoneRepo(project, m) !== input.expectedRepo)
       throw conflict('repo_changed');
-    const before = m.dependsOn ? milestoneOf(project, m.dependsOn) : null;
-    if (before && !LANDED.includes(before.state)) throw conflict('previous_open');
+    if (!predecessorsLanded(project, m)) throw conflict('previous_open');
     const live = await tx
       .select({
         requestId: projectLaunches.requestId,
@@ -103,6 +102,7 @@ export const stepLanded = defineCommand({
         launchCappedDay: null,
         fixWhy: null,
         fixDetail: null,
+        pausedHere: null,
         stalls: null,
         landFails: null,
         'woke:landed': 'person',
@@ -133,6 +133,7 @@ export const stepLanded = defineCommand({
       project.state === 'paused' &&
       !!project.pausedWhy &&
       STEP_PAUSE_REASONS.has(project.pausedWhy) &&
+      !milestones.some((x) => x.stepId !== m.stepId && x.handoffs.pausedHere) &&
       !milestones.some((x) => x.state === 'failed' || x.state === 'stopped');
     const stateUpdate = liftPause
       ? {
@@ -142,7 +143,9 @@ export const stepLanded = defineCommand({
           pausedAt: null,
         }
       : {};
-    const saved = await saveMilestones(tx, ctx, project, milestones, { decisions, ask, ...stateUpdate });
+    const fresh =
+      stateUpdate.state === 'running' ? await resumeWork(tx, ctx, project, milestones) : milestones;
+    const saved = await saveMilestones(tx, ctx, project, fresh, { decisions, ask, ...stateUpdate });
     await finishIfDone(tx, ctx, saved);
     const started = live.filter((l) => l.state === 'started' && l.threadId);
     if (started.length) {
@@ -168,8 +171,7 @@ export async function confirmStepLanded(
   const m = idx >= 0 ? project.milestones[idx] : null;
   if (!m) return refuse('not_found', 'That step isn’t on this roadmap.');
   if (LANDED.includes(m.state)) return refuse('busy', `Step ${idx + 1} is already landed.`);
-  const before = m.dependsOn ? milestoneOf(project, m.dependsOn) : null;
-  if (before && !LANDED.includes(before.state))
+  if (!predecessorsLanded(project, m))
     return refuse('not_now', 'Confirm or finish the step before this one first.');
   const adapter = services.github.adapter;
   const repo = milestoneRepo(project, m);

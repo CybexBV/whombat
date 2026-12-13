@@ -58,6 +58,11 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
   writes, approvals and file edits run one after another (identical calls in one parallel run share one result), saves
   results in the order the model requested, supports
   steering (`turn.steer` → `turn.steered`) and follow-up queues, and cancels cleanly on Stop (`turn.cancel`).
+- **A question added while it works** (`answerSteersAtOnce`, set by the turn runner): follow-ups that join between
+  tool calls get one request of their own first, with a note to answer now in a sentence or two or reply `NO_REPLY`
+  (tools offered, none run). A reply goes out as a `final` just before their `turn.steered`, which the runner posts
+  at once; then the work carries on, told not to repeat it. Only when that request and one more fit the turn
+  ([steering.md](../decisions/steering.md) SX-19).
 - **Keeping the job going** (`packages/digger/src/loop/retry.ts`, `answers.ts`, `repeat-guard.ts`):
   - a failed model call is retried twice with backoff, then waited out in rounds of 15–60 s (five at most) while the
     provider is overloaded, down, timing out or cut the stream short; never after text streamed, nor for sign-in,
