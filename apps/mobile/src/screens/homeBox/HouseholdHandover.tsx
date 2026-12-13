@@ -264,8 +264,8 @@ export function HouseholdHandoverPage({ box, back }: { box: string; back?: strin
   );
 }
 
-/** The label that says it is all a simulation, at the top of the owner's page in every state of the rehearsal. */
-function SimulationLine({ text }: { text: string }) {
+/** The label that says it is all a simulation, at the top of a simulated page (the rehearsal, optional help). */
+export function SimulationLine({ text }: { text: string }) {
   const theme = useTheme();
   return (
     <View

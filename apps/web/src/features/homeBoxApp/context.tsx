@@ -11,6 +11,7 @@ import { HOME_BOX_STATUS_KEY } from '@whombat/client/home-box/react';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
   type HomeAppApi,
+  type HomeAssistanceSource,
   type HomeConnection,
   type HomeConnectionState,
   type HomeHandoverRehearsal,
@@ -76,6 +77,17 @@ export function useHomeHandover(): HomeHandoverRehearsal | null {
   const hub = here?.hub ?? null;
   const box = here?.box ?? null;
   return useMemo(() => (hub && box ? (hub.handover?.(box) ?? null) : null), [hub, box]);
+}
+
+/**
+ * Optional help for the open Home box, where the app was handed it (fixture mode only: Home API 2.13 has no call for
+ * it); null on every live Home box and on a Whombat's own Home.
+ */
+export function useHomeAssistance(): HomeAssistanceSource | null {
+  const here = useHomeBoxHere();
+  const hub = here?.hub ?? null;
+  const box = here?.box ?? null;
+  return useMemo(() => (hub && box ? (hub.assistance?.(box) ?? null) : null), [hub, box]);
 }
 
 /** The Home screens' calls: the open Home box's, else the Whombat's own Home. */

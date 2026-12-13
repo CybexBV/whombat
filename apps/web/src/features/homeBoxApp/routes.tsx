@@ -3,7 +3,8 @@
  * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's
  * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
  * (`automations/switch-over`), Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
- * under them (`settings/handover`), the move from Home Assistant
+ * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
+ * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant
  * (`migrate`) and the wall screen (`wall`). They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
@@ -11,6 +12,7 @@
 import { type AnyRoute, createRoute, notFound, useSearch } from '@tanstack/react-router';
 import { HOME_TABS } from '@whombat/client/home-box/api';
 import {
+  HomeAssistanceScreen,
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
   HomeHandoverScreen,
@@ -98,6 +100,29 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'routines',
     component: withScreens([HomeSectionScreen], function HomeBoxRoutinesRoute() {
       return <HomeBoxPage view={{ kind: 'household', place: 'routines' }} />;
+    }),
+  });
+
+  // Optional help for one light, under Routines; the page itself says when this Home box has none.
+  const help = createRoute({
+    getParentRoute: () => shell,
+    path: 'routines/help',
+    component: withScreens([HomeAssistanceScreen], function HomeBoxHelpRoute() {
+      return <HomeAssistanceScreen start="help" />;
+    }),
+  });
+  const helpRoutine = createRoute({
+    getParentRoute: () => shell,
+    path: 'routines/help/routine',
+    component: withScreens([HomeAssistanceScreen], function HomeBoxHelpRoutineRoute() {
+      return <HomeAssistanceScreen start="routine" />;
+    }),
+  });
+  const helpNew = createRoute({
+    getParentRoute: () => shell,
+    path: 'routines/help/new',
+    component: withScreens([HomeAssistanceScreen], function HomeBoxHelpNewRoute() {
+      return <HomeAssistanceScreen start="manual" />;
     }),
   });
 
@@ -257,6 +282,9 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     people,
     settings,
     handover,
+    help,
+    helpRoutine,
+    helpNew,
     migrate,
     wall,
     bringIn,

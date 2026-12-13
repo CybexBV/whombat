@@ -4,7 +4,12 @@
  * the made-up Home box. The app's root provides it (`native.ts` on a phone, `fixtures/homeBoxApp.ts` in the demo); a test provides
  * its own. Without it there is no Home box on this phone.
  */
-import type { HomeHandoverRehearsal, HomeIdentityStore, OwnHomeBoxStore } from '@whombat/client/home-box-app';
+import type {
+  HomeAssistanceSource,
+  HomeHandoverRehearsal,
+  HomeIdentityStore,
+  OwnHomeBoxStore,
+} from '@whombat/client/home-box-app';
 import type { FakeHomeApp } from '@whombat/client/home-box-app/fake';
 import type { PasskeyPlatform, PersonalPasskeyListStore } from '@whombat/client/managed';
 import type { InitiatorOptions, WebSocketLike } from '@whombat/secure-channel';
@@ -31,13 +36,15 @@ export interface HomeDevice {
   /** This phone's notifications, for messages from a Home box (Home API 2.8); absent in the demo and in tests. */
   push?: HomePhonePush | null;
   /**
-   * The demo world's made-up Home box, with the Whombat it goes through and its made-up handover rehearsal (Home API
-   * 2.13 has no call for one, so only this world has it); null on a real phone.
+   * The demo world's made-up Home box, with the Whombat it goes through, its made-up handover rehearsal and its made-up
+   * optional help for one light (Home API 2.13 has no call for either, so only this world has them); null on a real
+   * phone.
    */
   demo: {
     app: FakeHomeApp;
     whombat: { device: string; name: string };
     handover?: HomeHandoverRehearsal | null;
+    assistance?: HomeAssistanceSource | null;
   } | null;
 }
 
@@ -57,4 +64,16 @@ export function useHomeHandover(): HomeHandoverRehearsal | null {
   const scope = useHomeBoxScope();
   if (!demo?.handover || !scope || demo.app.box !== scope.box) return null;
   return demo.handover;
+}
+
+/**
+ * The optional help for one light of the Home box these pages are about: only the demo world's made-up one, for its
+ * made-up Home box. A live Home box never has one, whatever its version, the person's role or its devices say, and
+ * shared screens (the wall, widgets) never ask for it.
+ */
+export function useHomeAssistance(): HomeAssistanceSource | null {
+  const demo = useHomeDevice()?.demo ?? null;
+  const scope = useHomeBoxScope();
+  if (!demo?.assistance || !scope || demo.app.box !== scope.box) return null;
+  return demo.assistance;
 }

@@ -3,7 +3,8 @@
  * preference (private) and the household's goals before the Home box's routines, then Advanced rules with what Home
  * plans and the way to the existing Automations. Home 2.13 has no call that saves a household preference, so choosing a
  * temperature only previews it: the preview says nothing was saved, notes a conflict with the household's goal, and
- * ends with Done. There is never a Save here.
+ * ends with Done. There is never a Save here. Where the app was handed optional help, its own cards come first
+ * (`AssistanceEntry`).
  */
 import { formatHomeNumber, type HomeViewOptions, homeRulesWords } from '@whombat/client/home-box';
 import {
@@ -18,6 +19,7 @@ import { CircleAlert, History, Minus, Plus, SlidersHorizontal, Thermometer } fro
 import { useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { useHomeBase } from '../homeBoxApp/context';
+import { AssistanceEntry } from './AssistanceEntry';
 import s from './Household.module.css';
 import { useHomeRulesHere } from './homeRulesContext';
 import {
@@ -98,6 +100,7 @@ export function HouseholdRoutines({ o }: { o: HomeViewOptions }) {
     <div className={s.root} data-household-place="routines">
       <PlaceHead title={w.nav.routines} stamp={stamp} cached={read.cached} titleRef={titleRef} />
       {view ? <Banner read={read} w={w} onRetry={retry} /> : null}
+      <AssistanceEntry o={o} />
       {!view || empty ? (
         <StateNotice read={read} w={w} empty={empty ? w.empty.routines : null} onRetry={retry} />
       ) : (

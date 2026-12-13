@@ -284,7 +284,19 @@ groups handed back in reverse order, the single-use two-minute review) and its r
 (`useHandoverRehearsal`: one request at a time, an older answer ignored, a lost answer read again and never resent, a
 refusal or ended access dropping the report; `useHandoverRoomNotice`). A handback shows as waiting until Check result
 confirms it. Only the owner's page reads the report; the room's line (`HandoverRoomNotice`, the phone's room pages)
-reads only the room and shows only paused or unknown, with no routine names or settings. While the
+reads only the room and shows only paused or unknown, with no routine names or settings. Optional help for one light ([design](../design-handoff/home-assistance/NOTES.md)) is
+Routines → Optional help (web `features/homeBox/HouseholdAssistance.tsx`, routes `/routines/help`, `/routines/help/routine`
+and `/routines/help/new`, with Routines' cards in `AssistanceEntry.tsx`; phone `screens/homeBox/HouseholdAssistance.tsx`,
+route `HomeBoxAssistance`). Home API 2.13 has neither the `assistance` call nor the manual routine review, so it shows
+only where the app holds a help source for that box (`HomeBoxHub.assistance` on the web, `useHomeAssistance` on the
+phone): web fixture mode with `whombat:fixture-home-assistance` and the phone's demo world, both `createFakeAssistance`
+(`fakeAssistance.ts`). Its words and views are `homeBoxApp/assistance.ts` (pure: the report's parser, the original
+decision with unknown for a private or unmapped reason, the suggestion's why) and its behaviour one journey for both
+apps, `assistanceJourney.ts` with `useAssistanceJourney`: which buttons each screen offers, one request at a time, an
+older answer dropped, a lost save or switch read again and never resent, a review's 30 seconds ending on the page,
+ended access clearing everything, and reconnecting or Try again reading the permission first and reopening the
+page the person is on (Routines' cards stay cards, with Room controls, while Home is out of reach). A saved routine stays off until its
+own confirmed Turn on. Shared screens never read it. While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;

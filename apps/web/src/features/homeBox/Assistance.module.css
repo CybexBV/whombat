@@ -1,0 +1,389 @@
+/*
+ * Optional help for one light (docs/design-handoff/home-assistance/help.css), on top of the household parts
+ * (Household.module.css): the simulation stamp beside the way back, the heading with the reading corner, the schedule,
+ * the original decision, the editor's fields and the decision's buttons. Tokens only. Rules that change a household
+ * part (a card's padding, the heading's) sit under `.page`, so they win whichever file the browser reads first. The page measures its own width
+ * like the household pages: the phone's layout below 728px of page.
+ */
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.page {
+  box-sizing: border-box;
+  max-width: var(--max-run);
+  padding: 24px 40px 48px;
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+
+.breadcrumb .back {
+  flex-direction: row;
+}
+
+.sim {
+  margin-left: auto;
+}
+
+/* The heading ---------------------------------------------------------------------------------------------------- */
+
+.page .hero {
+  padding: 8px 26px 8px 30px;
+}
+
+.hero .heroCopy {
+  max-width: 60%;
+  padding: 20px 0;
+}
+
+.page .hero p {
+  max-width: 510px;
+}
+
+.evening {
+  flex: none;
+  width: 35%;
+  max-width: 342px;
+}
+
+/* Cards ---------------------------------------------------------------------------------------------------------- */
+
+.page .bottom {
+  padding-bottom: 22px;
+}
+
+.page .plan {
+  padding: 24px;
+}
+
+.scheduleHead,
+.timing,
+.limit {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.scheduleHead > span:first-child {
+  width: 50px;
+  height: 50px;
+}
+
+.planTitle {
+  margin-top: 4px;
+  font-size: 1.55rem;
+}
+
+.timing {
+  flex-wrap: wrap;
+  margin: 20px 0 4px;
+  padding: 14px 18px;
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+}
+
+.timing strong {
+  font: 500 1.65rem / 1.2 var(--font-mono);
+}
+
+.timing span {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.timing svg {
+  flex: none;
+  color: var(--brand);
+}
+
+.page .effect {
+  margin: 0;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.page .limit {
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--mut);
+  font-size: 0.88rem;
+}
+
+.limit svg {
+  flex: none;
+}
+
+.decision .actions {
+  margin-top: 16px;
+}
+
+.bottom .decision {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.plan .actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plan .actions > button {
+  padding-inline: 12px;
+}
+
+.plan .push,
+.bottom .push {
+  margin-left: auto;
+}
+
+.note {
+  margin-top: 16px;
+}
+
+/* The original decision ------------------------------------------------------------------------------------------ */
+
+.facts {
+  margin: 0 0 16px;
+}
+
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  color: var(--ink2);
+}
+
+.facts > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.facts dt {
+  margin: 0;
+}
+
+.facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+}
+
+/* The permission card -------------------------------------------------------------------------------------------- */
+
+.page .scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  font-size: 0.94rem;
+}
+
+.scope svg {
+  flex: none;
+}
+
+.permission > p {
+  font-size: 0.93rem;
+}
+
+.permission .actions {
+  margin-top: 10px;
+}
+
+/* The editor ----------------------------------------------------------------------------------------------------- */
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.field input,
+.field select {
+  min-width: 0;
+  min-height: 48px;
+  padding: 9px 12px;
+  border: 1px solid var(--mut);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 1rem / 1.4 var(--font-sans);
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--warn-text);
+}
+
+.fieldError {
+  grid-column: 2;
+  margin: -8px 0 0;
+  color: var(--warn-text);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+:global([data-theme="dark"]) .field {
+  color-scheme: dark;
+}
+
+/* The confirmation ----------------------------------------------------------------------------------------------- */
+
+.ask > p {
+  font-size: 0.94rem;
+}
+
+.ask .scheduleHead {
+  margin: 18px 0;
+}
+
+.ask .planTitle {
+  font-size: 1.25rem;
+}
+
+.ask .timing {
+  margin-top: 12px;
+}
+
+/* Two columns: the explanation beside the decision on wide pages, before it on the phone. */
+@container household (min-width: 729px) {
+  .explain > div:first-child {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .explain > div:last-child {
+    grid-row: 1;
+    grid-column: 1;
+  }
+}
+
+/* The phone's layout --------------------------------------------------------------------------------------------- */
+
+@container household (max-width: 728px) {
+  .breadcrumb {
+    gap: 0 8px;
+  }
+
+  .breadcrumb .sim {
+    font-size: 0.72rem;
+  }
+
+  .page .hero {
+    padding: 18px;
+  }
+
+  .hero .heroCopy {
+    display: contents;
+  }
+
+  .evening {
+    display: none;
+  }
+
+  .page .plan,
+  .page .bottom {
+    padding: 18px;
+  }
+
+  .actions > button,
+  .actions > a {
+    flex-grow: 1;
+  }
+
+  .timing {
+    gap: 6px 12px;
+    margin-top: 16px;
+    padding: 12px 14px;
+  }
+
+  .timing span {
+    font-size: 1rem;
+  }
+
+  .timing strong {
+    font-size: 1.45rem;
+  }
+
+  .planTitle {
+    font-size: 1.375rem;
+  }
+
+  .scheduleHead > span:first-child {
+    width: 40px;
+    height: 40px;
+  }
+
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 12px 0;
+  }
+
+  .field select {
+    width: 100%;
+  }
+
+  .fieldError {
+    grid-column: 1;
+    margin: 0;
+  }
+
+  .explain > div:first-child {
+    display: contents;
+  }
+
+  .explain > div:first-child:has(a, [data-assistance-link]) > section:last-child {
+    order: 1;
+  }
+
+  .actions > button,
+  .actions > a,
+  .page :global(a),
+  .field input,
+  .field select {
+    min-height: 48px;
+  }
+}
+
+@container household (max-width: 410px) {
+  .actions > .push {
+    flex-basis: 100%;
+  }
+
+  .form .actions > .push {
+    flex-basis: auto;
+  }
+
+  .breadcrumb .sim {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 10px 16px 32px;
+  }
+}

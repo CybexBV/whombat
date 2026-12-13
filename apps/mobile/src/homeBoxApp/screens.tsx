@@ -1,8 +1,8 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
  * Home box's scope), a room, a device, an automation and the switch-over, Bring in and Set up Compare opened from there
- * (each with `homeBox`, so they stay that Home box's), its settings and People, the owner's Control handover, the move
- * from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
+ * (each with `homeBox`, so they stay that Home box's), its settings and People, the owner's Control handover, Optional
+ * help for one light, the move from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { ComponentProps, ComponentType } from 'react';
@@ -19,6 +19,7 @@ import {
 import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
 import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitchOverScreen';
+import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
 import { HomeBoxMigratePage } from './MigratePage';
@@ -60,6 +61,20 @@ export function HomeBoxHandoverScreen({ route }: ScreenProps<'HomeBoxHandover'>)
       <HouseholdHandoverPage
         box={route.params.box}
         {...(route.params.back !== undefined && { back: route.params.back })}
+      />
+    </HomeBoxScope>
+  );
+}
+
+/** Optional help for one light in Routines: a simulation, only where the app was handed one. */
+export function HomeBoxAssistanceScreen({ route }: ScreenProps<'HomeBoxAssistance'>) {
+  const { box, start, back } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <HouseholdAssistancePage
+        box={box}
+        {...(start !== undefined && { start })}
+        {...(back !== undefined && { back })}
       />
     </HomeBoxScope>
   );

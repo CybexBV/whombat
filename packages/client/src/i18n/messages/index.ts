@@ -18,6 +18,7 @@ import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { FINANCE_STANDING_WORDS } from './financeStanding';
 import { GITHUB_SIGNIN_WORDS } from './github';
+import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
@@ -94,6 +95,7 @@ const AREAS = [
   HOME_ROOM_WORDS,
   HOME_HOUSEHOLD_WORDS,
   HOME_HANDOVER_WORDS,
+  HOME_ASSISTANCE_WORDS,
   HOME_NOTIFY_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

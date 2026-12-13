@@ -207,10 +207,7 @@ export type RootStackParamList = {
   /** Remote help in full: turning it on, and what support did visit by visit (Help and about's REMOTE HELP card). */
   WhombatRemoteHelp: undefined;
   BackupFile: undefined;
-  /**
-   * Backups' options and one backup (backup-options-android.md AP-6853, AP-6856), from Backups; on a Whombat and in the
-   * demo world.
-   */
+  /** Backups' options and one backup (backup-options-android.md AP-6853, AP-6856), on a Whombat and the demo world. */
   BackupOptions: undefined;
   BackupDetail: { checkpointId: string };
   /** Bringing things back from one backup (backup-look.md AP-6950), from its page; never restored after a restart. */
@@ -301,6 +298,8 @@ export type RootStackParamList = {
   HomeBoxPeople: { box: string; back?: string };
   /** The owner's Control handover (docs/design-handoff/home-handover/): a rehearsal only the demo world has. */
   HomeBoxHandover: { box: string; back?: string };
+  /** Optional help for one light in Routines (docs/design-handoff/home-assistance/): a demo-world simulation. */
+  HomeBoxAssistance: { box: string; start?: 'help' | 'routine' | 'manual'; back?: string };
   /**
    * The move from Home Assistant on a Home box (docs/decisions/home.md): the wizard where it was left, Shadow, or Take
    * over. `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home
@@ -658,6 +657,7 @@ export const LINKING_SCREENS = {
   HomeBoxSettings: 'homebox/:box/settings',
   HomeBoxPeople: 'homebox/:box/people',
   HomeBoxHandover: 'homebox/:box/handover',
+  HomeBoxAssistance: 'homebox/:box/help',
   HomeBoxMigrate: {
     path: 'homebox/:box/migrate',
     parse: { take: (v: string) => v === 'true' || v === '1', pick: (v: string) => v === 'true' || v === '1' },

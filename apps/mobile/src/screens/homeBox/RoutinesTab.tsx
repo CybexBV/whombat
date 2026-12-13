@@ -3,7 +3,9 @@
  * at 390 px): the person's own preference (Private) before the household's goals, then the Home box's routines and the
  * advanced rules (what Home plans now, the last decision, and the automations themselves). Choose temperature opens a
  * picker and then a preview that says so: Home API 2.13 has no call that saves a household preference, so the preview
- * ends with Done and never with Save, and nothing is sent. Words and rows come from the shared view.
+ * ends with Done and never with Save, and nothing is sent. Where the app was handed optional help for one light (only
+ * the demo world, `HouseholdAssistance.tsx`), its two cards come first: Your choices and Do it yourself. Words and rows
+ * come from the shared view.
  */
 import { homeRulesWords } from '@whombat/client/home-box';
 import {
@@ -19,6 +21,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { CircleAlert, Eye, SlidersHorizontal, Thermometer } from '../../ui/icons';
+import { AssistanceEntry } from './HouseholdAssistance';
 import { type HouseholdBase, useHousehold } from './householdHere';
 import {
   HouseholdButton,
@@ -79,6 +82,7 @@ export function RoutinesTab({ base, rules }: { base: HouseholdBase; rules: HomeR
   return (
     <View style={{ gap: 14 }}>
       <HouseholdTop base={base} state={state} w={w} stamp={null} empty={empty} />
+      <AssistanceEntry base={base} />
       {view && !empty ? (
         <>
           <HouseholdCard

@@ -238,6 +238,7 @@ export const fixtureWorld: FixtureMode = {
       openWhombat: () => {},
       ...(options.homeJoinMs !== undefined && { joinMs: options.homeJoinMs }),
       ...(options.homeHandoverMs !== undefined && { handoverDelayMs: options.homeHandoverMs }),
+      ...(options.homeAssistanceMs !== undefined && { assistanceDelayMs: options.homeAssistanceMs }),
     });
   },
 };

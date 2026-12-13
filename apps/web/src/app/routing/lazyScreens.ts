@@ -190,6 +190,11 @@ export const HomeBoxSettingsScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
   'HomeBoxSettingsPage',
 );
+/** Routines → Optional help on a shared Home box (fixture mode hands the made-up help). */
+export const HomeAssistanceScreen = lazyRouteComponent(
+  () => import('../../features/homeBox/HouseholdAssistance'),
+  'HomeAssistancePage',
+);
 /** Settings → Owner tools → Control handover on a shared Home box (a rehearsal fixture mode hands it). */
 export const HomeHandoverScreen = lazyRouteComponent(
   () => import('../../features/homeBox/HouseholdHandover'),

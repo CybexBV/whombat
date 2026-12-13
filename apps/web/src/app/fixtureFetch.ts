@@ -267,6 +267,8 @@ export interface WebFixtureOptions {
   homeJoinMs?: number;
   /** How long each answer of the owner's handover rehearsal takes (tests make it short). */
   homeHandoverMs?: number;
+  /** How long each answer of the made-up optional help takes (tests make it short). */
+  homeAssistanceMs?: number;
   /**
    * With the box: its battery in “How it’s doing” (AP-3021), plugged in (`ac`) or on battery. Default:
    * `VITE_FIXTURE_POWER`, else plugged in when there is a desk (a laptop has a battery), else none.
