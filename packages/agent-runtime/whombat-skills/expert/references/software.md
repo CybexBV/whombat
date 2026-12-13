@@ -65,7 +65,8 @@ and feedback from the person’s websites.
   On a roadmap council, use `required: true` for clearance before landing and false for advice. Before
   `council_finish`, log any condition you accept with `project_decide` at level council, its councilId, blocking true
   and the fixes in choice. The builder gets the findings and a fresh council must agree on the exact revision.
-  The project card shows what is left. At two councils in a day the next one waits until tomorrow.
+  The project card shows what is left. At two councils in a day the next one waits until tomorrow; a council
+  looking again at the builder’s fixes doesn’t wait (three times per council).
   While it runs or is paused, the project’s work sits on top of its thread, so the chat with you runs below it. Folded
   (the phone’s default) it is one line: the task at work, GitHub’s checks, or why it waits. Open, it shows the step and
   where it stands, the T3 Code thread at work with an Open link, the builder’s or reviewer’s own task list (done, now,

@@ -20,7 +20,7 @@ import {
   AT_WORK,
   attemptOf,
   billingHeld,
-  DAY_CAPS,
+  councilWaitsForTomorrow,
   hardTriesOf,
   LANDED,
   MAX_FIX_TRIES,
@@ -59,6 +59,10 @@ export interface WakeEvent {
 export function isLaunchCapped(m: Pick<ProjectMilestone, 'handoffs'>, now: Date): boolean {
   return m.handoffs.launchCappedDay === now.toISOString().slice(0, 10);
 }
+
+/** Waiting for tomorrow's council is no stall either: the step carries on by itself. Pure. */
+export const isCouncilCapped = (m: Pick<ProjectMilestone, 'handoffs'>, now: Date): boolean =>
+  m.handoffs.councilCappedDay === now.toISOString().slice(0, 10);
 
 /** Why a hard try failed: its stage starts again with a new builder. */
 const HARD_FAILS = new Set(['unfinished', 'refused', 'gone', 'stalled']);
@@ -101,7 +105,7 @@ export function wakeEvents(
   for (const m of project.milestones) {
     if (typeof m.handoffs.waitingForProject === 'string') continue;
     const before = events.length;
-    const capped = isLaunchCapped(m, now);
+    const capped = isLaunchCapped(m, now) || isCouncilCapped(m, now);
     if (LANDED.includes(m.state)) {
       add(m, 'woke:landed');
       // Release tracking can outlive every builder. A missed release must still reach the agent.
@@ -120,7 +124,7 @@ export function wakeEvents(
       const entry = m.councils[i];
       if (entry) {
         const today = now.toISOString().slice(0, 10);
-        if (project.day?.day === today && project.day.councils >= DAY_CAPS.councils) continue;
+        if (councilWaitsForTomorrow(project, entry, now.toISOString())) continue;
         add(m, `woke:council:${i}:${entry.round ?? 0}:${today}`);
       }
     }
