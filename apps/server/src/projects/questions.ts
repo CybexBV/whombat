@@ -55,6 +55,10 @@ export const logDecision = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
+    // A council's decision belongs to the step whose council it is.
+    const owner = input.councilId
+      ? project.milestones.find((x) => x.councils.some((c) => c.councilId === input.councilId))
+      : undefined;
     if (input.blocking) {
       const m = project.milestones.find(
         (x) => AT_WORK.includes(x.state) && x.councils.some((c) => c.councilId === input.councilId),
@@ -81,6 +85,7 @@ export const logDecision = defineCommand({
         id,
         level: input.level,
         ...(input.councilId ? { councilId: input.councilId } : {}),
+        ...(owner ? { stepId: owner.stepId } : {}),
         title: input.title,
         choice: input.choice,
         why: input.why,

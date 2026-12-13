@@ -9,9 +9,16 @@
  * don't stop the work, so they don't silence it either). Whombat starts the leads itself: a wake is for what only the
  * agent does (decisions, questions for the person, updates in plain words).
  */
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { councilOfThread } from '../council/context';
 import { councilStatusRows } from '../council/reads';
-import { messages, type ProjectMilestone, type ProjectRow, type ProjectStage } from '../db/schema/index';
+import {
+  dispatches,
+  messages,
+  type ProjectMilestone,
+  type ProjectRow,
+  type ProjectStage,
+} from '../db/schema/index';
 import type { Services } from '../services';
 import { buildFacts } from '../t3code/finish';
 import { wakeProject } from './commands';
@@ -23,10 +30,14 @@ import {
   councilWaitsForTomorrow,
   hardTriesOf,
   LANDED,
+  landingBeside,
+  lastFinished,
+  MAX_AT_WORK,
   MAX_FIX_TRIES,
   MAX_RESTARTS,
   MAX_TRIES,
   type MilestonePhase,
+  mayWorkBeside,
   phaseOf,
   readyMilestones,
   restartsOf,
@@ -91,7 +102,7 @@ export function lastWordOf(
 
 /** The events of a project that haven't woken its agent yet; `said` is when something was last posted in its thread. Pure. */
 export function wakeEvents(
-  project: Pick<ProjectRow, 'state' | 'milestones' | 'ask'> & Partial<Pick<ProjectRow, 'day'>>,
+  project: Pick<ProjectRow, 'state' | 'milestones' | 'ask'> & Partial<Pick<ProjectRow, 'day' | 'repo'>>,
   now: Date,
   said: string | null = null,
 ): WakeEvent[] {
@@ -152,7 +163,9 @@ export function wakeEvents(
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
     // Waiting on today's launch limit is never a stall: it carries on automatically tomorrow.
     if (billingHeld(m)) continue;
-    const stalled = !capped && !!since && now.getTime() - Date.parse(since) >= stallLimit(m);
+    // Nor is waiting at the gate while the step beside it lands in the same repository.
+    const stalled =
+      !capped && !landingBeside(project, m) && !!since && now.getTime() - Date.parse(since) >= stallLimit(m);
     if (AT_WORK.includes(m.state) && stalled && !held) add(m, `woke:stall:${since}`);
     // A check-in half an hour after the last word, while it works and nothing else woke the agent for it now.
     if (
@@ -273,7 +286,12 @@ function landedLine(
   if (said) parts.push(`The builder said: ${said}`);
   if (m.byHand) parts.push(`Left for the person by hand: ${m.byHand}`);
   const active = project.milestones.flatMap((step, i) => (AT_WORK.includes(step.state) ? [i + 1] : []));
-  const ready = readyMilestones(project).map((x) => project.milestones.indexOf(x) + 1);
+  // What can start now: at most the room left beside the steps at work, each able to work beside the others.
+  const starting: ProjectMilestone[] = [];
+  for (const x of readyMilestones(project))
+    if (active.length + starting.length < MAX_AT_WORK && starting.every((y) => mayWorkBeside(project, x, y)))
+      starting.push(x);
+  const ready = starting.map((x) => project.milestones.indexOf(x) + 1);
   if (active.length) parts.push(`Work continues on step ${active.join(' and ')}.`);
   if (ready.length)
     parts.push(
@@ -291,7 +309,7 @@ function landedLine(
 /** The word for a project that finished: what is left by hand, step by step. Pure. */
 function finishedLine(project: Pick<ProjectRow, 'milestones'>): string {
   const byHand = project.milestones.flatMap((m, i) => (m.byHand ? [`step ${i + 1}: ${m.byHand}`] : []));
-  const said = saidOf(project.milestones.at(-1));
+  const said = saidOf(lastFinished(project.milestones));
   return [
     'Every step is done: the project finished.',
     byHand.length
@@ -401,6 +419,38 @@ async function lastSaid(services: Services, project: ProjectRow): Promise<string
   return row?.at.toISOString() ?? null;
 }
 
+/**
+ * Whether a council wake has to wait: a council is at work in the thread (one of the project's, or any other), or
+ * another council's wake went out and its turn hasn't finished, so that council may still start. Two steps at work can
+ * both be ready for their council; the second goes once the first one's council is done.
+ */
+async function councilWaits(services: Services, project: ProjectRow, key: string): Promise<boolean> {
+  const here = await councilOfThread(
+    services.db,
+    project.burrowId,
+    project.conversationId,
+    project.threadRootId,
+  );
+  if (here?.state === 'active') return true;
+  const ids = project.milestones.flatMap((x) =>
+    x.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])),
+  );
+  if ((await councilStatusRows(services.db, ids)).some((r) => r.state === 'active')) return true;
+  const sent = project.milestones.flatMap((x) =>
+    Object.entries(x.handoffs).flatMap(([k, v]) => {
+      if (k === key || !k.startsWith('woke:council:') || typeof v !== 'string') return [];
+      const entry = x.councils[Number(k.split(':')[2])];
+      return entry && !entry.councilId ? [v] : [];
+    }),
+  );
+  if (!sent.length) return false;
+  const turns = await services.db
+    .select({ state: dispatches.state })
+    .from(dispatches)
+    .where(inArray(dispatches.id, sent));
+  return turns.some((t) => !['done', 'failed', 'cancelled'].includes(t.state));
+}
+
 /** Each pass: wakes the agent once for each new event of a running project. */
 export async function wakeFor(services: Services, project: ProjectRow): Promise<void> {
   const now = services.clock();
@@ -414,11 +464,7 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
     // Only one council can run in a thread, whichever step it is for. Keep the next wake unspent until its
     // predecessor has finished, and wake for one council a pass.
     if (e.key.startsWith('woke:council:')) {
-      if (councilWoken) continue;
-      const ids = project.milestones.flatMap((x) =>
-        x.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])),
-      );
-      if ((await councilStatusRows(services.db, ids)).some((r) => r.state === 'active')) continue;
+      if (councilWoken || (await councilWaits(services, project, e.key))) continue;
       councilWoken = true;
     }
     const res = await services.pipeline.commit(

@@ -207,8 +207,12 @@ don't overlap); `project.milestone_start` and the launch command check it again 
 two steps in one repository that could work at once without such paths (`checkOrder`). A roadmap from before has no
 `needs`: its steps wait for every earlier one, except an approved `parallelWithPrevious` pair in two repositories.
 Each step keeps its own repository turn, review, checks, councils and landing; the gate lets one step of a repository
-land at a time, and the builder's brief names the other step's folders (`besideLines`). One council sits at a time in
-the thread, whichever step it is for. A pause applies to the whole project.
+land at a time (`landingBeside`; waiting for it is no stall), and the builder's brief names the other step's folders
+(`besideLines`). One council sits at a time in the thread, whichever step it is for: a council wake waits while
+another council's wake turn or council is still going (`councilWaits`), `council_start` prefers the step its wake was
+for, and a council's decision carries its step so only that step's builder is held to it. `projects/order.ts` turns
+the roadmap's order into the record (`milestoneOrder`: a step that started keeps what it needs) and refuses an order
+that lets two steps build over each other (`checkOrder`). A pause applies to the whole project.
 On resume each step checks its repository again, and an unexpected landing is acknowledged only on the step that paused it.
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
 brief (`answerQuestions`), and one waiting on its own long command counts as work going on while its thread showed something new within half an hour (`noteWaiting`, `OWN_WAIT_MS`). The lead works through the milestone's stages in order

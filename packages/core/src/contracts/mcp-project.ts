@@ -45,8 +45,8 @@ export const ProjectTurnContext = z.object({
   projectId: ProjectId,
   /** `interview`, `roadmap`, `running`, `paused`, `finished`, `withdrawn`. */
   state: z.string(),
-  /** Councils of the active step, whose fixes the builder owns. */
-  councilIds: z.array(z.string()).max(5).optional(),
+  /** Councils of the steps at work (two at most, five each), whose fixes their builders own. */
+  councilIds: z.array(z.string()).max(10).optional(),
   /** Where it stands in a few lines, made by Whombat and cut at `PROJECT_SUMMARY_MAX`. */
   summary: z.string().max(PROJECT_SUMMARY_MAX),
   /**

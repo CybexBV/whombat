@@ -54,7 +54,15 @@ async function stillToSit(
 /** The roadmap-named council a project's wake may start now, or why not. */
 export async function projectCouncilFor(
   db: Db,
-  input: { burrowId: string; projectId: string | null; title: string; at: string; review: boolean },
+  input: {
+    burrowId: string;
+    projectId: string | null;
+    title: string;
+    at: string;
+    review: boolean;
+    /** The wake turn starting it: the step that wake was for comes first. */
+    dispatchId?: string;
+  },
 ): Promise<
   | {
       ok: true;
@@ -74,19 +82,24 @@ export async function projectCouncilFor(
     : [];
   if (!project || project.burrowId !== input.burrowId || project.state !== 'running' || !projectsOn(burrow))
     return { ok: false, message: 'A project’s wake starts a council only while its project runs.' };
-  // Two steps can be at work at once: the council is the one a step at work still has to sit, by its title.
-  let m: ProjectMilestone | undefined;
-  let entry: Entry | undefined;
+  // Two steps can be at work at once: the council is the one a step at work still has to sit, by its title. When two
+  // name the same title, the step this wake was for comes first, then one that is ready for its council.
   const named: Entry[] = [];
+  const matches: { m: ProjectMilestone; entry: Entry; rank: number }[] = [];
   for (const x of project.milestones.filter((y) => AT_WORK.includes(y.state))) {
     const free = await stillToSit(db, x);
     named.push(...free);
     const found = free.find((c) => same(c.title, input.title));
-    if (found && !entry) {
-      m = x;
-      entry = found;
-    }
+    if (!found) continue;
+    const woken =
+      !!input.dispatchId &&
+      Object.entries(x.handoffs).some(([k, v]) => k.startsWith('woke:council:') && v === input.dispatchId);
+    const ready = !needsClearance(found) || !!landingCommit(x);
+    matches.push({ m: x, entry: found, rank: woken ? 0 : ready ? 1 : 2 });
   }
+  const best = matches.sort((a, b) => a.rank - b.rank)[0];
+  const m = best?.m;
+  const entry = best?.entry;
   if (!m || !entry)
     return {
       ok: false,

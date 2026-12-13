@@ -35,6 +35,7 @@ import { softwareSetupOf } from '../software/setup';
 import { current } from './checked';
 import { councilBarrier } from './councils';
 import { sameBuilder, stageModelsOf } from './models';
+import { checkOrder, milestoneOrder } from './order';
 import {
   AT_WORK,
   attemptOf,
@@ -44,7 +45,9 @@ import {
   councilWaitsForTomorrow,
   hardTriesOf,
   LANDED,
+  landingBeside,
   landingWaitsOnChecks,
+  lastFinished,
   MAX_TRIES,
   mayWorkBeside,
   milestoneOf,
@@ -332,9 +335,9 @@ export const launchAnswered = defineCommand({
       .where(eq(projectLaunches.requestId, row.requestId));
     if (started) {
       const { project, milestone: m } = started;
-      // Only the project's first step says it started: after that, the agent's word that a step landed says what
-      // comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
-      const says = project.milestones[0]?.stepId === m.stepId;
+      // Only a step that needs no other says it started (the first, or one beside it): after that, the agent's word
+      // that a step landed says what comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
+      const says = project.milestones[0]?.stepId === m.stepId || m.needs?.length === 0;
       await tx
         .update(projects)
         .set({
@@ -833,42 +836,6 @@ async function settleRoadmap(
   return next;
 }
 
-/** Every step before step `i` (0-based) by number; the older pair form leaves out the step just before. Pure. */
-const earlierSteps = (i: number, pair: boolean): number[] =>
-  Array.from({ length: i }, (_, n) => n + 1).filter((n) => !(pair && n === i));
-
-/**
- * What a roadmap's order may say: a step needs only steps before it, and two steps in one repository that may work at
- * the same time both name paths that don't overlap (else one would build over the other). A landed step works beside
- * nothing any more. Pure; throws `parallel` or `after`.
- */
-export function checkOrder(
-  project: Pick<ProjectRow, 'milestones' | 'repo'>,
-  input: readonly { after?: number[] }[],
-) {
-  input.forEach((m, i) => {
-    if (m.after?.some((n) => n > i)) throw conflict('after');
-  });
-  const ms = project.milestones;
-  const before = ms.map(() => new Set<number>());
-  ms.forEach((m, i) => {
-    for (const id of m.needs ?? []) {
-      const k = ms.findIndex((x) => x.stepId === id);
-      if (k < 0 || k >= i) throw conflict('after');
-      before[i]?.add(k);
-      for (const j of before[k] ?? []) before[i]?.add(j);
-    }
-  });
-  const open = (m: ProjectMilestone) => !LANDED.includes(m.state);
-  ms.forEach((b, i) => {
-    for (let k = 0; k < i; k++) {
-      const a = ms[k] as ProjectMilestone;
-      if (!open(a) || !open(b) || before[i]?.has(k) || mayWorkBeside(project, a, b)) continue;
-      throw new ApiError('conflict', 'parallel', { details: `${k + 1}:${i + 1}` });
-    }
-  });
-}
-
 /**
  * Drafts the roadmap as the project's plan, or redrafts it: milestones keep their steps by title (a started one keeps
  * its record), new ones are added, ones left out are cancelled. Refused while the brief misses anything. The roadmap then
@@ -982,11 +949,7 @@ export const draftRoadmap = defineCommand({
           stepId: step.id,
           stages,
           doneCheck: m.doneCheck,
-          // A step that started keeps how it started; what it needs is read only before it starts.
-          parallelWithPrevious: locked ? !!kept.parallelWithPrevious : !!m.parallelWithPrevious && !m.after,
-          dependsOn: steps[i - (m.parallelWithPrevious && !m.after ? 2 : 1)]?.id ?? null,
-          needs: (m.after ?? earlierSteps(i, !!m.parallelWithPrevious)).map((n) => steps[n - 1]?.id ?? ''),
-          paths: [...new Set(m.paths ?? [])],
+          ...milestoneOrder(input.milestones, i, steps, locked ? kept : undefined),
           uses: m.uses ?? null,
           byHand: m.byHand ?? null,
           sensitive: m.sensitive ?? [],
@@ -1030,7 +993,7 @@ export const FINISHED_MILESTONE: readonly string[] = ['done', 'in_beta'];
 export async function finishIfDone(tx: Tx, ctx: ApplyContext, project: ProjectRow): Promise<void> {
   if (isEnded(project) || !project.milestones.length) return;
   if (!project.milestones.every((m) => FINISHED_MILESTONE.includes(m.state))) return;
-  const last = project.milestones.at(-1) as ProjectMilestone;
+  const last = lastFinished(project.milestones) as ProjectMilestone;
   const person = await loadPrincipalRow(tx, project.personId);
   const woken =
     person?.accountId && projectsOn(ctx.burrow)
@@ -1368,16 +1331,7 @@ export const gateDecided = defineCommand({
       return { next: 'stale' };
     if (billingHeld(m) || (await councilBarrier(tx, m, commit))) return { next: 'stale' };
     // One landing at a time in a repository: the step beside it is read again once that one landed.
-    const repo = milestoneRepo(project, m)?.trim().toLowerCase();
-    if (
-      project.milestones.some(
-        (x) =>
-          x.stepId !== m.stepId &&
-          x.state === 'landing' &&
-          milestoneRepo(project, x)?.trim().toLowerCase() === repo,
-      )
-    )
-      return { next: 'stale' };
+    if (landingBeside(project, m)) return { next: 'stale' };
     if (input.unknown) return { next: await failTry(tx, ctx, project, m, 'gone') };
     if (input.early && m.handoffs.earlyOk !== commit) {
       await pause(tx, ctx, project, 'landed_early', m.stepId);

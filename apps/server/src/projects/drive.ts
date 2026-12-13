@@ -51,6 +51,7 @@ import {
   AT_WORK,
   billingHeld,
   LANDED,
+  landingBeside,
   landingCommit,
   leadReportOf,
   loadProject,
@@ -81,7 +82,7 @@ import {
 } from './stages';
 import { stepNumber } from './tell';
 import { picturePath } from './upload';
-import { decidedLines, priorFindings, verification } from './verification';
+import { decidedLines, forStep, priorFindings, verification } from './verification';
 import { isLaunchCapped, stallLimit, wakeFor } from './wake';
 
 /** A lead at work is noted as active at most this often. */
@@ -203,7 +204,7 @@ export function leadBrief(
     '',
     'The project:',
     ...BRIEF_LINES.flatMap(([k, name]) => (project.brief[k] ? [`${name}: ${project.brief[k]}`] : [])),
-    ...(decidedLines(project).length ? ['', ...decidedLines(project)] : []),
+    ...(decidedLines(project, m.stepId).length ? ['', ...decidedLines(project, m.stepId)] : []),
     '',
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
@@ -303,14 +304,9 @@ async function steerBuilder(
       ? m.handoffs.decisionsSent
       : project.decisions.findIndex((d) => Date.parse(d.at) > launch.sentAt.getTime());
   if (from < 0) return;
-  const otherCouncils = new Set(
-    project.milestones.flatMap((x) =>
-      x.stepId === m.stepId ? [] : x.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])),
-    ),
-  );
   for (const [i, d] of project.decisions.slice(from).entries()) {
     // A condition on the council of the step beside it is that step's builder's to fix.
-    if (d.councilId && otherCouncils.has(d.councilId)) {
+    if (!forStep(d, m.stepId)) {
       await services.pipeline.commit(
         decisionSent,
         { projectId: project.id, requestId: launch.requestId, count: from + i + 1 },
@@ -793,6 +789,7 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
       else if (
         m.state === 'gate' &&
         typeof m.handoffs.ready === 'string' &&
+        !landingBeside(project, m) &&
         (await checksHoldForLanding(services, project, m))
       )
         await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));

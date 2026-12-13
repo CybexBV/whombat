@@ -1,15 +1,22 @@
 /** What a builder and its independent reviewer both need to check, including after a handover. */
-import type { ProjectMilestone, ProjectRow, ProjectStage } from '../db/schema/index';
+import type { ProjectDecision, ProjectMilestone, ProjectRow, ProjectStage } from '../db/schema/index';
 import { stageKey } from './record';
 
 /** Most decisions and answers a lead's brief carries: the newest. */
 const DECIDED_SHOWN = 12;
 
+/** Whether a decision holds for this step's builder: any but a council's on another step. Pure. */
+export const forStep = (d: Pick<ProjectDecision, 'stepId'>, stepId: string | undefined): boolean =>
+  !stepId || !d.stepId || d.stepId === stepId;
+
 /**
  * What the project decided so far, for a lead or a reviewer: the person's answers to the questions Whombat sent them,
  * and the decisions logged (small ones, a council's), newest last. Empty when there are none. Pure.
  */
-export function decidedLines(project: Partial<Pick<ProjectRow, 'decisions' | 'questions'>>): string[] {
+export function decidedLines(
+  project: Partial<Pick<ProjectRow, 'decisions' | 'questions'>>,
+  stepId?: string,
+): string[] {
   const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
   const answered = (project.questions ?? [])
     .filter((q) => q.answer !== null)
@@ -19,7 +26,7 @@ export function decidedLines(project: Partial<Pick<ProjectRow, 'decisions' | 'qu
     }));
   // A person's decision repeats an answer already shown above.
   const logged = (project.decisions ?? [])
-    .filter((d) => d.level !== 'person')
+    .filter((d) => d.level !== 'person' && forStep(d, stepId))
     .map((d) => ({ at: d.at, line: `- ${d.level}: ${cut(d.title, 120)} → ${cut(d.choice ?? '', 200)}` }));
   const all = [...answered, ...logged].sort((a, b) => a.at.localeCompare(b.at)).slice(-DECIDED_SHOWN);
   return all.length ? ['Decided so far (keep to these):', ...all.map((x) => x.line)] : [];

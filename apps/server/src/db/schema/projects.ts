@@ -142,6 +142,8 @@ export interface ProjectDecision {
   /** For a council's: the council; for the person's: the bundle it went in. */
   councilId?: string | null;
   bundle?: string | null;
+  /** For a council's: the step whose council it was, so only that step's builder is held to it. */
+  stepId?: string | null;
 }
 
 /** A question for the person, waiting for the next bundle or answered. */

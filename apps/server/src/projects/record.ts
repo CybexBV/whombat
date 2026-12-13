@@ -214,8 +214,15 @@ export function independentPair(
  */
 export const MAX_AT_WORK = 2;
 
-/** A path as a list of folder names, for comparing: `server/` and `server` are the same. Pure. */
-const segments = (path: string) => path.trim().replace(/\/+$/, '').split('/');
+/**
+ * A path as a list of folder names, for comparing: `server/`, `server` and `./server` are the same, and `.` is the
+ * whole repository (no names, so it overlaps every path). Pure.
+ */
+const segments = (path: string) =>
+  path
+    .trim()
+    .split('/')
+    .filter((part) => part && part !== '.');
 
 /** Whether two repo-relative paths touch the same files: one is the other or lies inside it. Pure. */
 export function pathsOverlap(a: string, b: string): boolean {
@@ -243,6 +250,36 @@ export function mayWorkBeside(project: Schedule, a: ProjectMilestone, b: Project
   const pa = a.paths ?? [];
   const pb = b.paths ?? [];
   return !!pa.length && !!pb.length && pa.every((x) => pb.every((y) => !pathsOverlap(x, y)));
+}
+
+/**
+ * Whether another step of the project is landing in this step's repository: two land one after the other, and the
+ * second waits at the gate meanwhile without that counting as a stall. Pure.
+ */
+export function landingBeside(project: Schedule, m: ProjectMilestone): boolean {
+  const repo = milestoneRepo({ repo: project.repo ?? null }, m)
+    ?.trim()
+    .toLowerCase();
+  return (
+    !!repo &&
+    project.milestones.some(
+      (x) =>
+        x.stepId !== m.stepId &&
+        x.state === 'landing' &&
+        milestoneRepo({ repo: project.repo ?? null }, x)
+          ?.trim()
+          .toLowerCase() === repo,
+    )
+  );
+}
+
+/** The step that finished last: with steps side by side, not always the roadmap's last one. Pure. */
+export function lastFinished(milestones: readonly ProjectMilestone[]): ProjectMilestone | undefined {
+  const when = (m: ProjectMilestone) => m.inBetaAt ?? m.landedAt ?? '';
+  return milestones.reduce<ProjectMilestone | undefined>(
+    (a, b) => (!a || when(b) >= when(a) ? b : a),
+    undefined,
+  );
 }
 
 /** Whether step `a` waits for step `b`, directly or through the steps it needs (a roadmap with its order). Pure. */

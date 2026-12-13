@@ -1,10 +1,11 @@
 import { isValidSensitivePath, type SoftwareModel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { checkOrder, nextMilestone } from './commands';
+import { nextMilestone } from './commands';
 import { projectSummary } from './context';
 import { besideLines, leadBrief } from './drive';
 import { sensitiveFor } from './gate';
 import { sameBuilder } from './models';
+import { checkOrder, milestoneOrder } from './order';
 import {
   checkNumber,
   councilWaitsForTomorrow,
@@ -326,6 +327,47 @@ describe('milestones', () => {
     // A landed step works beside nothing any more.
     expect(order(step('1', [], [], 'done'), step('2', []))).not.toThrow();
     expect(() => checkOrder({ repo, milestones: [] }, [{}, { after: [2] }])).toThrow('after');
+  });
+
+  it('read `.` as the whole repository', () => {
+    expect(pathsOverlap('.', 'server/')).toBe(true);
+    expect(pathsOverlap('server/./api', 'server/api/')).toBe(true);
+    expect(pathsOverlap('./android', 'android/app')).toBe(true);
+  });
+
+  it('keep the old order for a roadmap that names none, and what a started step needs', () => {
+    const steps = [{ id: 's1' }, { id: 's2' }, { id: 's3' }];
+    expect(milestoneOrder([{}, {}, {}], 2, steps).needs).toBeUndefined();
+    expect(milestoneOrder([{}, {}, { after: [2, 1, 1] }], 2, steps).needs).toEqual(['s1', 's2']);
+    expect(milestoneOrder([{}, { paths: ['server/'] }, {}], 2, steps).needs).toEqual(['s1', 's2']);
+    const started = { ...m('s3', 'running'), needs: ['s1'] };
+    expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, started).needs).toEqual(['s1']);
+    const old = m('s3', 'running');
+    expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, old).needs).toEqual(['s2']);
+  });
+
+  it('keep two steps at work able to work side by side, and wait for nothing through a landed step', () => {
+    const repo = 'o/link';
+    const step = (stepId: string, state: string, needs: string[], paths: string[]) => ({
+      ...m(stepId, state),
+      needs,
+      paths,
+    });
+    const both = [step('1', 'running', [], ['android/']), step('2', 'running', ['1'], ['gateway/'])];
+    expect(() => checkOrder({ repo, milestones: both }, [{}, {}])).toThrow('parallel');
+    // Step 3 needs only step 2, which landed: it may work beside step 1 when their folders differ.
+    const through = [
+      step('1', 'running', [], ['server/']),
+      step('2', 'done', ['1'], ['server/']),
+      step('3', 'queued', ['2'], ['server/api']),
+    ];
+    expect(() => checkOrder({ repo, milestones: through }, [{}, {}, {}])).toThrow('parallel');
+    expect(() =>
+      checkOrder(
+        { repo, milestones: [through[0], through[1], { ...through[2], paths: ['android/'] }] as never },
+        [{}, {}, {}],
+      ),
+    ).not.toThrow();
   });
 
   it('tell a builder which folders the step beside it works in', () => {
