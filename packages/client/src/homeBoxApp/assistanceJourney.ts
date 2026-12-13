@@ -153,6 +153,17 @@ export interface AssistanceJourneyOptions {
   };
 }
 
+/** The page each screen belongs to; the others (loading, an error, a notice, …) leave it as it was. */
+const PAGE_OF: Partial<Record<AssistanceScreen['kind'], AssistanceStart>> = {
+  entry: 'entry',
+  permission: 'help',
+  report: 'help',
+  proposal: 'help',
+  form: 'manual',
+  manualReview: 'manual',
+  saved: 'routine',
+};
+
 /** An answer that came in after the page moved on: ignored. */
 const DROPPED = Symbol('dropped');
 /** No answer: the source rejected. */
@@ -187,6 +198,9 @@ export function createAssistanceJourney(options: AssistanceJourneyOptions): Assi
   let timer: unknown = null;
   /** The last confirmation sent whose answer was lost, so reading the list knows what to look for. */
   let lostAsk: AssistanceAsk | null = null;
+  // The page the person is on. Try again and a reconnect open it again: a loading or error screen doesn't say which
+  // page it stands for, and Routines' cards must never turn into the help page (or read the report) on their own.
+  let page: AssistanceStart = start;
 
   const emit = () => {
     for (const l of listeners) l();
@@ -198,6 +212,7 @@ export function createAssistanceJourney(options: AssistanceJourneyOptions): Assi
   /** A new screen: its heading takes focus and is said. */
   const show = (screen: AssistanceScreen, patch: Partial<AssistanceJourneyState> = {}) => {
     stopTimer();
+    page = PAGE_OF[screen.kind] ?? page;
     state = { ...state, said: null, ...patch, screen, turn: state.turn + 1 };
     emit();
   };
@@ -280,8 +295,12 @@ export function createAssistanceJourney(options: AssistanceJourneyOptions): Assi
     return true;
   }
 
-  /** Reads the status (and the routines for owners and admins), then opens the start's screen. */
-  async function open(target: AssistanceStart = start) {
+  /**
+   * Reads the status (and the routines for owners and admins), then opens `target`'s screen; a new routine keeps
+   * `draft` when there is one.
+   */
+  async function open(target: AssistanceStart, draft?: AssistancePlan) {
+    page = target;
     show({ kind: 'loading' }, { grant: null, ask: null });
     if (!state.online) return show({ kind: 'error', offline: true });
     const status = await ask(() => source.status());
@@ -302,7 +321,7 @@ export function createAssistanceJourney(options: AssistanceJourneyOptions): Assi
     if (target === 'entry') return show({ kind: 'entry' });
     if (target === 'routine' && manager && state.routine) return show({ kind: 'saved' });
     if (target === 'manual' && manager && !state.routine && !state.blocked)
-      return show({ kind: 'form', light, draft: assistanceFreshPlan(), invalid: false });
+      return show({ kind: 'form', light, draft: draft ?? assistanceFreshPlan(), invalid: false });
     // After a restore Home answers no help until the owner resumes control.
     if (state.blocked === 'restore') return show({ kind: 'paused' });
     if (status.kind === 'off') return permission(light, status.revision);
@@ -623,7 +642,7 @@ export function createAssistanceJourney(options: AssistanceJourneyOptions): Assi
     try {
       switch (command.kind) {
         case 'open':
-          return await open();
+          return await open(page);
         case 'allow':
           return await allow();
         case 'check':
@@ -697,12 +716,13 @@ export function createAssistanceJourney(options: AssistanceJourneyOptions): Assi
         // Writes stop; an open confirmation closes. Any answer on its way is still taken.
         return set({ online: false, ask: null });
       }
-      // Back again: read the status and permissions before anything is offered.
+      // Back again: read the status and permissions before anything is offered, on the page the person is on. A manual
+      // review goes back to its form with the same draft: its review may have ended while the connection was away.
       set({ online: true });
       const s = state.screen;
       if (s.kind === 'form' || s.kind === 'notice' || s.kind === 'left' || state.busy) return;
       set({ busy: 'open' });
-      void open(s.kind === 'saved' ? 'routine' : s.kind === 'entry' ? 'entry' : 'help').finally(() => {
+      void (s.kind === 'manualReview' ? open('manual', s.draft) : open(page)).finally(() => {
         if (!disposed && state.busy) set({ busy: null });
       });
     },

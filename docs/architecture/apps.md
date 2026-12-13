@@ -294,7 +294,8 @@ phone): web fixture mode with `whombat:fixture-home-assistance` and the phone's 
 decision with unknown for a private or unmapped reason, the suggestion's why) and its behaviour one journey for both
 apps, `assistanceJourney.ts` with `useAssistanceJourney`: which buttons each screen offers, one request at a time, an
 older answer dropped, a lost save or switch read again and never resent, a review's 30 seconds ending on the page,
-ended access clearing everything and reconnecting reading the permission first. A saved routine stays off until its
+ended access clearing everything, and reconnecting or Try again reading the permission first and reopening the
+page the person is on (Routines' cards stay cards, with Room controls, while Home is out of reach). A saved routine stays off until its
 own confirmed Turn on. Shared screens never read it. While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its

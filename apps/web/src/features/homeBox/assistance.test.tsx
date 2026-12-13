@@ -108,6 +108,29 @@ describe('Routines', () => {
     expect(document.querySelector('[data-household-row="help"]')).toBeNull();
     expect(document.querySelector('[data-household-row="make"]')).toBeNull();
   });
+
+  it('opened while Home is out of reach, the cards say so and keep the room’s controls; back in reach, they read again', async () => {
+    const user = userEvent.setup();
+    const { hub, help } = open('proposal', ROUTINES);
+    await waitForEl('[data-assistance-entry="entry"]');
+    await act(async () => hub.app.setReachable(false));
+    await user.click(
+      document.querySelector('[data-household-card="manual"] [data-household-row="rooms"]') as HTMLElement,
+    );
+    await waitFor(() => expect(document.querySelector('[data-assistance-entry]')).toBeNull());
+    await user.click(screen.getAllByRole('link', { name: 'Routines' })[0] as HTMLElement);
+    const cards = await waitForEl('[data-assistance-entry="error"]');
+    expect(cards.querySelector('[data-household-notice="offline"]')).toBeTruthy();
+    expect(cards.querySelector('[data-household-row="rooms"]')).toBeTruthy();
+    expect(cards.querySelector('[data-household-row="make"]')).toBeNull();
+
+    // Back in reach: still Routines' cards, never the help page, and the private report is never read.
+    await act(async () => hub.app.setReachable(true));
+    await waitForEl('[data-assistance-entry="entry"] [data-household-row="help"]');
+    expect(document.querySelector('[data-assistance]')).toBeNull();
+    expect(help?.calls).not.toContain('report');
+    expect(help?.writes).toEqual([]);
+  });
 });
 
 describe('the consent preview', () => {

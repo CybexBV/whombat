@@ -65,6 +65,35 @@ async function setup(
 
 const kind = (j: AssistanceJourney) => j.state().screen.kind;
 
+/** Resolves once nothing is on its way and the screen isn't loading: a reconnect's read has its answer. */
+const settled = (j: AssistanceJourney) =>
+  new Promise<void>((resolve) => {
+    let stop = () => {};
+    const check = () => {
+      if (j.state().busy !== null || j.state().screen.kind === 'loading') return;
+      stop();
+      resolve();
+    };
+    stop = j.subscribe(check);
+    check();
+  });
+
+/** A page opened while the connection is away. */
+async function openedOffline(scenario: FakeAssistanceScenario, start: AssistanceStart) {
+  const clock = testClock();
+  const fake = createFakeAssistance({ scenario, role: 'owner', now: clock.now });
+  const journey = createAssistanceJourney({
+    source: fake,
+    role: 'owner',
+    start,
+    online: false,
+    now: clock.now,
+    timers: clock.timers,
+  });
+  await journey.run({ kind: 'open' });
+  return { fake, journey };
+}
+
 describe('permission', () => {
   it('shows what Home would use first, and No thanks gives nothing', async () => {
     const { fake, screen, run, writes } = await setup('ready');
@@ -409,9 +438,56 @@ describe('reads, the session and stale answers', () => {
     expect(writes()).toEqual([]);
     const reads = fake.calls.filter((c) => c === 'status').length;
     journey.session({ online: true, ended: false });
-    await new Promise((r) => setTimeout(r, 5));
+    await settled(journey);
     expect(fake.calls.filter((c) => c === 'status').length).toBe(reads + 1);
     expect(kind(journey)).toBe('permission');
+  });
+
+  it('a page opened while away opens as itself when the connection is back, never as the help page', async () => {
+    const pages: [FakeAssistanceScenario, AssistanceStart, string][] = [
+      ['ready', 'entry', 'entry'],
+      ['proposal', 'entry', 'entry'],
+      ['saved', 'routine', 'saved'],
+      ['ready', 'manual', 'form'],
+      // The ordinary case stays as it was.
+      ['ready', 'help', 'permission'],
+    ];
+    for (const [scenario, start, shown] of pages) {
+      const { journey, fake } = await openedOffline(scenario, start);
+      expect(journey.state().screen).toEqual({ kind: 'error', offline: true });
+      expect(fake.calls).toEqual([]);
+      journey.session({ online: true, ended: false });
+      await settled(journey);
+      expect([scenario, start, kind(journey)]).toEqual([scenario, start, shown]);
+      expect(fake.writes).toEqual([]);
+      // Routines' cards read the permission and the routine, never the private report or a review.
+      if (start === 'entry') expect(fake.calls).toEqual(['status', 'routines']);
+    }
+  });
+
+  it('Try again opens the page the person is on', async () => {
+    for (const [start, shown] of [
+      ['entry', 'entry'],
+      ['manual', 'form'],
+      ['help', 'permission'],
+    ] as const) {
+      const { screen, run, fake } = await setup('offline', { start });
+      expect(screen()).toEqual({ kind: 'error', offline: true });
+      await run({ kind: 'open' });
+      expect([start, screen().kind]).toEqual([start, shown]);
+      expect(fake.calls).not.toContain('report');
+    }
+  });
+
+  it('back during a manual review, the form opens again with the same draft', async () => {
+    const { journey, run, screen, writes } = await setup('ready', { start: 'manual' });
+    await run({ kind: 'submit', plan: { at: '21:30', days: 'weekdays', on: false } });
+    expect(screen().kind).toBe('manualReview');
+    journey.session({ online: false, ended: false });
+    journey.session({ online: true, ended: false });
+    await settled(journey);
+    expect(screen()).toMatchObject({ kind: 'form', draft: { at: '21:30', days: 'weekdays', on: false } });
+    expect(writes()).toEqual([]);
   });
 
   it('access ending drops an answer still on its way', async () => {
