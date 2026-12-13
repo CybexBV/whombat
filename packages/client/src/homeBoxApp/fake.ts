@@ -46,6 +46,13 @@ import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBacku
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
+import {
+  createFakeRoomPilot,
+  FAKE_PILOT_ROOM,
+  type FakeRoomPilot,
+  type FakeRoomScenario,
+} from './fakeRoomPilot';
+import { seedRoomPilotMemory } from './roomPilotMemory';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
 export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
@@ -102,6 +109,11 @@ export interface FakeHomeAppOptions {
   energy?: 'some' | 'none';
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
   health?: FakeHomeHealthOption;
+  /**
+   * A story for the living room's pilot page (Home API 2.13, `./fakeRoomPilot`). Without it the made-up home has no
+   * targets and every room keeps its existing page.
+   */
+  room?: FakeRoomScenario;
 }
 
 export interface FakeHomeApp {
@@ -119,6 +131,8 @@ export interface FakeHomeApp {
   readonly rules: FakeHomeRules;
   /** The move from Home Assistant (Home API 2.4). */
   readonly migration: FakeMigration;
+  /** The living room's pilot story, when one was asked for. */
+  readonly roomPilot: FakeRoomPilot | null;
   /** Takes the Home box out of reach (`false`) or back. */
   setReachable(on: boolean): void;
   /**
@@ -407,6 +421,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   // Favourites and lights off (2.8), on the made-up home's own calls.
+  const roomPilot = options.room ? createFakeRoomPilot({ scenario: options.room, now }) : null;
   const quick = createFakeHomeQuickAccess({
     now,
     home: async (call, input) => {
@@ -739,6 +754,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         // Its overview carries the devices' health too (2.8).
         return decorateHealth(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
       }
+      const roomed = roomPilot?.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        role: role(),
+      });
+      if (roomed) {
+        const out = await roomed;
+        return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
+      }
       const quickly = quick.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         person: youPerson,
         role: role(),
@@ -879,6 +901,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     } as LinkedBox;
   };
 
+  // The app remembers a Good night press for this visit only: the stories start as if it was pressed a minute ago.
+  const roomSeed = roomPilot?.seed();
+  if (roomSeed) seedRoomPilotMemory(connection, FAKE_PILOT_ROOM, roomSeed);
+
   return {
     box: HOME_BOX.key,
     connection,
@@ -896,6 +922,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     home,
     rules,
     migration,
+    roomPilot,
     setReachable(on) {
       if (reachable === on) return;
       reachable = on;
@@ -972,4 +999,11 @@ export {
   type FakeMigrationScenario,
   isFakeMigrationScenario,
 } from '../homeBox/fakeMigration';
+export {
+  FAKE_PILOT_ROOM,
+  FAKE_ROOM_SCENARIOS,
+  type FakeRoomPilot,
+  type FakeRoomScenario,
+  isFakeRoomScenario,
+} from './fakeRoomPilot';
 export { HOME_API as FAKE_HOME_API };

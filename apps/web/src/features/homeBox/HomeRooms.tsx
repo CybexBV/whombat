@@ -1,13 +1,15 @@
 /**
  * Home's Rooms tab and a room's page (docs/decisions/home.md): tiles, each floor's rooms as cards, a room's devices. On
  * a shared Home box at Home API 2.1 also the scenes (the whole home's on Rooms, a room's on its page) and, closing a
- * room's page, its automations.
+ * room's page, its automations. A room on the room-first pilot (Home API 2.13) leads with its lights instead
+ * (`HomeRoomPilot`).
  */
 
 import {
   type HealthCounts,
   type HomeDeviceRowView,
   type HomeFactIcon,
+  type HomeGroupView,
   type HomeViewOptions,
   homeBoxWords,
   homeFloorsView,
@@ -18,6 +20,7 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { type useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
+import { useRoomPilotChoice } from '@whombat/client/home-box-app/react';
 import {
   Activity,
   Blinds,
@@ -40,6 +43,7 @@ import c from './HomeControls.module.css';
 import { HealthMark, HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthHere } from './HomeHealth';
 import { RoomsManageBar } from './HomeManage';
 import { FavouritesCard, PlaceLightsOff, useHomeQuickHere } from './HomeQuick';
+import { RoomPilotPage, useRoomPilotHere } from './HomeRoomPilot';
 import {
   HomeScenesCard,
   RoomRules,
@@ -270,6 +274,63 @@ export function RoomPageView({
   const rules = useHomeRulesHere();
   const quick = useHomeQuickHere();
   const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
+  const pilotHere = useRoomPilotHere();
+  const pilot = useRoomPilotChoice(pilotHere, room) === 'pilot';
+  const groups = (column: readonly HomeGroupView[]) =>
+    column.map((g) => (
+      <section key={g.group} className={styles.card}>
+        <div className={styles.ch}>
+          <span className={cx(styles.ic, g.lit && styles.lit)} aria-hidden="true">
+            <Icon icon={GROUP_ICONS[g.group] ?? Gauge} size={18} />
+          </span>
+          <div className={styles.chText}>
+            <h3>{g.title}</h3>
+            {g.sub ? <small>{g.sub}</small> : null}
+          </div>
+        </div>
+        <DeviceRows rows={g.rows} o={o} />
+      </section>
+    ));
+
+  // The room-first pilot leads with the room's lights; its other rows, scenes and automations stay as they are.
+  if (pilot) {
+    const others = view ? view.columns.map((column) => column.filter((g) => g.group !== 'lights')) : [];
+    const two = others.length > 1 && others.every((column) => column.length > 0);
+    return (
+      <RoomPilotPage
+        here={pilotHere}
+        room={room}
+        name={view?.name ?? null}
+        floor={view?.floor ?? null}
+        o={o}
+        banner={banner}
+        rest={
+          view && q.data ? (
+            <>
+              {view.tiles.some((t) => t.id !== 'lights') ? (
+                <Tiles tiles={view.tiles.filter((t) => t.id !== 'lights')} />
+              ) : null}
+              {rules ? <ScenesCard room={room} roomName={view.name} scenes={q.data.scenes ?? []} /> : null}
+              {others.some((column) => column.length) ? (
+                <div className={two ? styles.two : styles.stack}>
+                  {others.map((column, c) =>
+                    column.length ? (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the two columns are fixed
+                      <div key={c} className={styles.stack}>
+                        {groups(column)}
+                      </div>
+                    ) : null,
+                  )}
+                </div>
+              ) : null}
+              <RoomRules room={room} />
+              {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
+            </>
+          ) : null
+        }
+      />
+    );
+  }
   return (
     <>
       <BackLink target={{ kind: 'tab', tab: 'rooms' }} label={w.section.backToRooms} />
@@ -305,20 +366,7 @@ export function RoomPageView({
                 column.length ? (
                   // biome-ignore lint/suspicious/noArrayIndexKey: the two columns are fixed
                   <div key={c} className={styles.stack}>
-                    {column.map((g) => (
-                      <section key={g.group} className={styles.card}>
-                        <div className={styles.ch}>
-                          <span className={cx(styles.ic, g.lit && styles.lit)} aria-hidden="true">
-                            <Icon icon={GROUP_ICONS[g.group] ?? Gauge} size={18} />
-                          </span>
-                          <div className={styles.chText}>
-                            <h3>{g.title}</h3>
-                            {g.sub ? <small>{g.sub}</small> : null}
-                          </div>
-                        </div>
-                        <DeviceRows rows={g.rows} o={o} />
-                      </section>
-                    ))}
+                    {groups(column)}
                   </div>
                 ) : null,
               )}
