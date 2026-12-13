@@ -1,0 +1,1 @@
+- On the Software screen, follow each thread’s checks, fixes and release on one row, with today’s totals at the top.

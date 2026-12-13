@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER, FIXTURE_FLOWS_VIEW_PIPELINE } from './fixtures';
+import {
+  FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_OLDER,
+  FIXTURE_FLOWS_VIEW_PIPELINE,
+  FIXTURE_FLOWS_VIEW_QUIET,
+} from './fixtures';
 import {
   activeCouncilsOf,
   councilLeadId,
@@ -18,9 +23,11 @@ import {
   WAY_BETA_BOX,
   WAY_BETA_DOT,
   WAY_RELEASE_BAR,
+  WAY_RELEASE_Y,
   WAY_RIVER_BOX,
   WAY_X0,
   WAY_XT,
+  WORK_RIGHT,
   wayAppBar,
   wayRailBox,
   wayRowBox,
@@ -32,7 +39,6 @@ import {
 import { etaText, jobEtaS, newsText, nowSentence, shortCount } from './flowsText';
 import { type WayVisuals, wayVisualsNeedFrames } from './flowsWayDraw';
 import type { DeskFlowSeat, DeskFlowsView, DeskFlowThread } from './types';
-import { changesInOrder } from './wayText';
 import { screenWords } from './words';
 
 describe('the Software page’s flow streams', () => {
@@ -120,6 +126,27 @@ describe('the Software page’s flow streams', () => {
     ).toEqual([]);
   });
 
+  it('keeps the council inlets apart across its top and inside the gap between makers and threads', () => {
+    const { council } = middleLayout([], false, []);
+    const streams = streamsOf(
+      [
+        { who: 'claude', to: 'council', rate: 100 },
+        { who: 'openai', to: 'council', rate: 100 },
+        { who: 'gemini', to: 'council', rate: 100 },
+      ],
+      (who) => (who === 'claude' ? 150 : who === 'openai' ? 270 : 390),
+      () => ({ at: 'council', kind: 'council', y: council.y, top: true }),
+    );
+    expect(new Set(streams.map((s) => s.p3.x)).size).toBe(3);
+    for (const { p0, p1, p2, p3 } of streams) {
+      expect(p0.y).toBe(p1.y);
+      expect(p3.y).toBe(council.y);
+      expect(p2.x).toBe(p3.x);
+      expect(p3.x).toBeGreaterThan(X0);
+      expect(p3.x).toBeLessThan(XT);
+    }
+  });
+
   it('seat the elders in maker order, keeping council order within a maker', () => {
     const seat = (name: string, who: DeskFlowSeat['who']): DeskFlowSeat => ({
       name,
@@ -189,6 +216,50 @@ describe('the Software page’s middle column layout', () => {
     title: id,
     who,
     state: 'working',
+  });
+
+  it('places each linked change beside its own thread and keeps independent changes named', () => {
+    const view = FIXTURE_FLOWS_VIEW;
+    const layout = middleLayout([...view.threads].reverse(), false, view.ship?.changes);
+    expect(layout.changes).toHaveLength(4);
+    for (const row of layout.changes) {
+      if (!row.change.thread) {
+        expect(row.placement).toBe('full');
+        expect(row.y).toBeGreaterThan(layout.threads.at(-1)?.y ?? 0);
+      } else {
+        expect(row.placement).toBe('paired');
+        expect(layout.threads.find((t) => t.id === row.change.thread)).toMatchObject({
+          y: row.y,
+          h: row.h,
+          wide: false,
+        });
+      }
+    }
+  });
+
+  it('keeps a second job connected only to its lead even with six busy threads', () => {
+    const ship = FIXTURE_FLOWS_VIEW.ship;
+    if (!ship) throw new Error('Missing fixture builds');
+    const threads = Array.from({ length: 6 }, (_, i) => thread(`t${i}`));
+    const changes = [
+      { id: 'c1', thread: 't5', stop: 'join', state: 'running' },
+      { id: 'c2', thread: 't5', stop: 'check', state: 'fixing' },
+      { id: 'c3', stop: 'check', state: 'running' },
+    ] as const;
+    const layout = middleLayout(threads, false, changes);
+    const threadRows = new Map(layout.threads.map((r) => [r.id, r]));
+    const lines = wayStreamsOf({
+      threadRows,
+      way: { ...ship, changes: [...changes], release: {}, apps: [] },
+      shownChanges: layout.changes,
+    });
+    expect(layout.changes.map((c) => c.placement)).toEqual(['separate', 'separate', 'paired']);
+    expect(layout.threads.every((t) => !t.wide)).toBe(true);
+    expect(lines.map((s) => s.nodes)).toEqual([
+      ['row:t5', 'change:c2'],
+      ['row:t5', 'change:c1'],
+    ]);
+    expect(lines.find((s) => s.kind === 'fix')?.p3).toEqual(lines.find((s) => s.kind === 'join')?.p0);
   });
 
   it('fits 0 through 6 active threads alongside Whombat and the Council Chamber inside UPPER_H', () => {
@@ -268,9 +339,9 @@ describe('the Software page’s numbers', () => {
 describe('the Software page’s delivery, fix-loop and release streams', () => {
   it('builds check/join left-to-right, amber fix loops right-to-left and vertical drops without a counsel arc', () => {
     const way = FIXTURE_FLOWS_VIEW.ship;
-    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false);
+    const mid = middleLayout(FIXTURE_FLOWS_VIEW.threads, false, way?.changes);
     const threadRows = new Map(mid.threads.map((r) => [r.id, r]));
-    const shownChanges = way?.changes ? changesInOrder(way.changes).slice(0, 3) : [];
+    const shownChanges = mid.changes;
     const streams = wayStreamsOf({
       threadRows,
       way,
@@ -283,20 +354,28 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     expect(join?.comets).toBe(2);
     expect(join?.p0.x).toBe(WAY_X0);
     expect(join?.p3.x).toBe(WAY_XT);
-    expect(join?.p3.y).toBe(wayRowY(1));
+    const finance = threadRows.get('th_finance');
+    const notes = threadRows.get('th_notes');
+    if (!finance || !notes) throw new Error('Missing fixture threads');
+    expect(join?.p3.y).toBe(wayRowY(finance));
 
     const fix = streams.find((s) => s.kind === 'fix');
     expect(fix).toBeDefined();
     expect(fix?.tone).toBe('warn');
     expect(fix?.p0.x).toBe(WAY_XT);
     expect(fix?.p3.x).toBe(WAY_X0);
-    expect(fix?.p0.y).toBe(wayRowY(2));
+    expect(fix?.p0.y).toBe(wayRowY(notes));
 
     const rel = streams.find((s) => s.kind === 'release');
     expect(rel).toBeDefined();
     expect(rel?.tone).toBe('ok');
     expect(rel?.short).toBe(true);
     expect(rel?.dashed).toBe(false);
+    const cargo = shownChanges.find((slot) => slot.change.stop === 'release');
+    if (!cargo) throw new Error('Missing fixture release');
+    expect(rel?.p0).toEqual({ x: WORK_RIGHT, y: wayRowY(cargo) });
+    expect(rel?.p3.x).toBeGreaterThan(WORK_RIGHT);
+    expect(rel?.p3.y).toBe(WAY_RELEASE_Y);
 
     const apps = streams.filter((s) => s.kind === 'app');
     expect(apps.map((a) => a.nodes[1]).sort()).toEqual(['app:android', 'app:ios']);
@@ -324,7 +403,7 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     const streams = wayStreamsOf({
       threadRows,
       way: stoppedWay,
-      shownChanges: stoppedWay.changes,
+      shownChanges: middleLayout(FIXTURE_FLOWS_VIEW.threads, false, stoppedWay.changes).changes,
     });
     expect(streams.map((s) => s.kind)).toEqual(['wait']);
     expect(streams[0]?.dashed).toBe(true);
@@ -408,10 +487,12 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
       expect(x + w).toBeLessThanOrEqual(WAY_RIVER_BOX.x + WAY_RIVER_BOX.width);
       expect(y + h).toBeLessThanOrEqual(WAY_RIVER_BOX.y + WAY_RIVER_BOX.height);
     };
-    for (const quiet of [false, true]) {
-      for (const i of [0, 1, 2]) {
-        const row = wayRowBox(i, quiet);
-        const rail = wayRailBox(i, quiet);
+    for (const view of [FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_QUIET]) {
+      const layout = middleLayout(view.threads, false, view.ship?.changes);
+      expect(layout.changes.length).toBeGreaterThan(0);
+      for (const slot of layout.changes) {
+        const row = wayRowBox(slot);
+        const rail = wayRailBox(slot);
         inside(row.x, row.y, row.w, row.h);
         inside(rail.x, rail.y, rail.w, rail.h);
         expect(rail.y).toBeGreaterThan(row.y);
@@ -427,8 +508,7 @@ describe('the Software page’s delivery, fix-loop and release streams', () => {
     }
 
     const quietVisuals: WayVisuals = {
-      quiet: true,
-      rails: [{ id: 'c1', index: 0, stop: 'out', state: 'passed', who: 'claude' }],
+      rails: [{ id: 'c1', row: { y: UPPER_Y, h: 50 }, stop: 'out', state: 'passed', who: 'claude' }],
       release: { tone: 'idle', pct: undefined, running: false, cargo: [] },
       apps: [
         { platform: 'android', tone: 'done', pct: 100, running: false },
