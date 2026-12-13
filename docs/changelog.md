@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- You can follow tasks as they’re ticked off, and new decisions reach the AI builders while they work.
+- Large projects can do more work each day, recover sooner when stuck and can run two independent
+  steps together when you approve them.
+- Your assistant can answer a quick question while it carries on with a longer task.
 - Software projects take fewer review rounds: the reviewer lists every problem at once and the builder fixes them
   all together.
 - A software project whose step keeps failing its review starts that step again by itself with a fresh builder,
