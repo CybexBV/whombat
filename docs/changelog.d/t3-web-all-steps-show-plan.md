@@ -1,0 +1,1 @@
+- On the web, All steps on a project opens its plan beside the thread, as the phone app does.
