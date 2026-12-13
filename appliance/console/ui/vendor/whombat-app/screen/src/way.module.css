@@ -38,346 +38,359 @@
 .how:focus-visible {
   outline: 2px solid var(--brand);
 }
-.stopsHead,
-.more {
-  height: 18px;
-  display: grid;
-  align-items: center;
-  font: 500 12px var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--mut);
+.headCount {
+  color: var(--ink2);
 }
-.stopsHead {
-  grid-template-columns: repeat(3, 1fr);
-  padding: 0 13px;
-  text-align: center;
+.headFix {
+  color: var(--warn-text);
 }
-.stopsHead span:only-child {
-  grid-column: 1 / -1;
+
+/* One track from Check down to the phones. */
+.journey {
+  z-index: 1;
 }
-.more {
-  font-size: 11px;
-  text-transform: none;
-  letter-spacing: 0;
-}
-.change {
-  border-radius: var(--radius-panel);
-}
-.change[data-dim="true"],
-.app[data-dim="true"],
-.net[data-dim="true"],
-.release[data-dim="true"] {
-  opacity: 0.28;
-}
-.change[data-tone="fix"],
-.release[data-tone="bad"],
-.app[data-tone="bad"] {
-  background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 7%, var(--sf)), var(--sf));
-  border-color: color-mix(in srgb, var(--tone) 36%, var(--line));
-}
-.changePort,
-.relPortTop,
-.appPortTop {
+.railPart {
   position: absolute;
-  display: block;
+  z-index: 2;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line2);
+}
+.railPart[data-lit] {
+  background: color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.stop {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  color: var(--ink2);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.stop i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line2);
+  border-radius: 50%;
+  background: var(--sf);
+}
+.stop:where([data-lit]) i {
+  border-color: var(--ok);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.stop:where([data-lit]) i::after {
+  content: "";
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--ok);
-  box-shadow: 0 0 7px var(--ok);
-  transform: translate(-50%, -50%);
 }
-.changePort {
-  left: 0;
-  top: calc(50% - var(--rail-offset));
-}
-.relPortTop,
-.appPortTop {
-  top: 0;
-  left: 50%;
-}
-.changePort[data-port-tone="warn"],
-.relPortTop[data-port-tone="warn"] {
-  background: var(--warn);
-  box-shadow: 0 0 7px var(--warn);
-}
-.changeTop {
-  display: grid;
-  align-content: center;
-  position: absolute;
-  inset: 0 350px 0 18px;
-  font-size: 13px;
+.stop b {
   color: var(--mut);
-  gap: 3px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
-.changeTop b {
-  font-size: 17px;
-  color: var(--ink);
-  font-weight: 650;
-  letter-spacing: -0.02em;
+
+/* A change at Check or Join: what happens in words, its name below, a thin line for how far it got. */
+.pill {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  column-gap: 10px;
+  padding: 0 12px 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sf2);
 }
-.changeTop b,
-.changeSay span,
+.pill[data-tone="wait"] {
+  border-color: color-mix(in srgb, var(--warn) 26%, var(--line));
+}
+.pill[data-tone="fix"] {
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 9%, var(--sf2));
+}
+.pillSay,
+.pillName,
 .relHead b,
-.relSay,
-.channels em,
-.channels b,
-.changeTop span,
-.appHead span {
+.relSay span,
+.bead,
+.channel span,
+.app span,
+.quiet span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
-.progress {
-  position: absolute;
-  top: calc(50% - var(--rail-offset));
+.pillSay {
+  color: var(--ink);
+  font: 600 14px / 1.2 var(--font-sans);
 }
-.journey {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  height: 0;
+.pill[data-tone="fix"] .pillSay,
+.pill[data-tone="wait"] .pillSay {
+  color: var(--warn-text);
 }
-.seg {
-  position: relative;
-  display: grid;
-  justify-items: center;
+.pillName {
+  grid-column: 1;
+  color: var(--mut);
+  font: 400 12px / 1.25 var(--font-sans);
 }
-.line {
-  position: absolute;
-  left: calc(-50% + 9px);
-  right: calc(50% + 9px);
-  top: -1px;
-  height: 2px;
-  background: var(--line2);
+.pillRight {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--tone-text);
+  font: 500 12px var(--font-mono);
+  font-style: normal;
+  white-space: nowrap;
 }
-.seg:first-child .line {
-  left: 0;
-}
-.line i {
+.fixIcon {
   display: block;
-  height: 100%;
-  background: var(--tone);
-}
-.line[data-ticks]::before {
-  content: "";
-  position: absolute;
-  inset: -2px 0;
-  background:
-    linear-gradient(to left, var(--line2) 1px, transparent 1px) left center / calc(100% / var(--parts)) 100%;
-}
-.node {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  top: 0;
-  transform: translateY(-50%);
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  background: var(--sf);
-  border: 2px solid var(--tone);
-}
-.node svg {
-  display: block;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.7;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.seg[data-tone="done"] .node {
-  color: var(--sf);
-  background: var(--ok);
-  border: none;
+.pill[data-short] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 8px;
 }
-.seg[data-tone="live"] .node,
-.seg[data-tone="fix"] .node,
-.seg[data-tone="wait"] .node {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 13%, transparent);
+.pill[data-short] .pillName {
+  grid-column: 2;
+  grid-row: 1;
 }
-.seg[data-tone="live"] .node::after {
+.pill[data-short] .pillRight {
+  grid-column: 3;
+  grid-row: 1;
+}
+.pillLine {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line);
+  overflow: hidden;
+}
+.pillLine[data-ticks]::before {
   content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(to left, var(--sf2) 1px, transparent 1px) left center / calc(100% / var(--parts)) 100%;
+}
+.pillLine i,
+.relTrack i,
+.appTrack i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tone);
+}
+.port {
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+.port[data-port-tone="warn"] {
+  background: var(--warn);
+  box-shadow: 0 0 8px var(--warn);
+}
+.quiet {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 12px;
+  border: 1px dashed var(--line2);
+  border-radius: 10px;
+  color: var(--mut);
+  font-size: 12px;
+}
+.quiet b {
+  color: var(--ink2);
+  font: 600 14px var(--font-sans);
+}
+
+/* The next release, with the joined changes it takes as beads. */
+.release {
+  position: absolute;
+  z-index: 2;
+  padding-top: 2px;
+}
+.relHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.relHead b {
+  color: var(--ink);
+  font: 600 16px / 1.2 var(--font-sans);
+}
+:where(.release[data-tone="bad"]) .relHead b {
+  color: var(--bad);
+}
+.relHead em,
+.app em {
+  flex: none;
+  margin-left: auto;
+  color: var(--tone-text);
+  font: 500 12px var(--font-mono);
+  font-style: normal;
+}
+.relSay {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  color: var(--mut);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bead {
+  display: block;
+  flex: 0 1 auto;
+  max-width: 180px;
+  padding: 1px 9px 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ok) 12%, var(--sf2));
+  color: var(--ink2);
+  font: 500 12px var(--font-sans);
+  font-style: normal;
+}
+.bead::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--bead);
+  box-shadow: 0 0 6px var(--bead);
+}
+.beadMore {
+  flex: none;
+  font-style: normal;
+}
+.relTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+/* Where it went out. */
+.out {
+  position: absolute;
+  z-index: 2;
+}
+.channel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(50% - 9px);
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.channel[data-station="production"] {
+  left: calc(50% + 9px);
+}
+.channel b,
+.app b {
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.channel em {
+  flex: none;
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 12px;
+  font-style: normal;
+}
+.chanDot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--ok);
 }
-.seg[data-tone="fix"] .node {
-  color: var(--tone);
-  border: 0;
-  background: color-mix(in srgb, var(--warn) 14%, var(--sf));
-}
-.seg[data-tone="idle"] .node {
-  width: 12px;
-  height: 12px;
-  border-color: color-mix(in srgb, var(--mut) 50%, var(--sf));
-}
-.changeSay {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  justify-content: space-between;
-  margin-top: 13px;
-  color: var(--ink2);
-  font-size: 13px;
-  line-height: 1.15;
-}
-.change[data-tone="fix"] .changeSay,
-.change[data-tone="wait"] .changeSay {
-  color: var(--tone-text);
-}
-.changeRight {
-  flex: none;
-  color: var(--tone-text);
-  font: 500 11.5px var(--font-mono);
-}
-:where(.change[data-placement="separate"]) .changeSay span {
-  font-weight: 600;
-}
-/* The release, its two destinations and the phone builds. */
-.release {
-  padding: 16px;
-  background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 5%, var(--sf)), var(--sf));
-}
-.relHead {
-  width: 306px;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--mut);
-  font: 500 12px var(--font-mono);
-  letter-spacing: 0.035em;
-  text-transform: uppercase;
-}
-.relHead b {
-  font-weight: 500;
-}
-.relHead em,
-.appHead em {
-  margin-left: auto;
-  flex: none;
-  color: var(--tone-text);
-  font: 500 12px var(--font-mono);
-  text-transform: none;
-  letter-spacing: 0;
-}
-.toneDot,
-.chanDot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--tone);
-  flex: none;
-}
-.relSay {
-  margin-top: 8px;
-  width: 306px;
-  font-size: 18px;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  font-weight: 650;
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.relTrack {
-  position: absolute;
-  left: 16px;
-  top: 90px;
-  height: 8px;
-  width: 306px;
-  background: var(--line);
-  border-radius: var(--radius-pill);
-  overflow: hidden;
-}
-.relTrack i {
-  display: block;
-  height: 100%;
-  background: var(--tone);
-}
-.channels {
-  position: absolute;
-  top: 12px;
-  bottom: 12px;
-  left: 337px;
-  right: 14px;
-  border-left: 1px solid var(--line);
-  padding-left: 17px;
-  display: grid;
-  grid-template-rows: 1fr 1fr;
-}
-.channels > div {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-content: center;
-  align-items: baseline;
-  gap: 2px 8px;
-  min-width: 0;
-  font-size: 14px;
-}
-.chanName {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 600;
-}
-.chanDot {
-  background: var(--ok);
-}
 .ring {
   background: none;
-  border: 1.5px solid var(--ok);
+  border: 1.5px solid var(--mut);
 }
-.channels b {
-  text-align: right;
-  font-size: 14px;
-  color: var(--ink2);
-  font-weight: 500;
+.chanPulse {
+  animation: chan-pulse 1.8s ease-in-out infinite;
 }
-.channels em {
-  grid-column: 1 / -1;
-  margin-left: 13px;
-  color: var(--mut);
-  font-size: 11.5px;
-  font-style: normal;
-}
-.twin {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+@keyframes chan-pulse {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent);
+  }
 }
 .app {
-  position: relative;
-  padding: 0 12px;
-  border-radius: var(--radius-panel);
+  position: absolute;
   display: flex;
   align-items: center;
-  gap: 9px;
-}
-.appHead {
-  display: contents;
+  gap: 6px;
+  padding-bottom: 3px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 13px;
+  white-space: nowrap;
 }
-.appHead b {
-  font-weight: 600;
-}
-.appHead span {
+.app span {
   color: var(--mut);
 }
-.app .relTrack {
-  left: 12px;
-  right: 12px;
-  width: auto;
-  top: 38px;
-  height: 4px;
+.appTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.pill[data-dim],
+.release[data-dim],
+.channel[data-dim],
+.app[data-dim],
+.net[data-dim] {
+  opacity: 0.28;
 }
 
 /* Totals and the overnight result stay together at the top. */
@@ -634,21 +647,23 @@
   background: var(--tone);
 }
 
-/* The canvas draws only the animated bars. The three stops are shared with the still view. */
-:global([data-canvas-live]) .line,
-:global([data-canvas-live]) .relTrack {
+/* The live canvas draws the track, the lines and the bars with their comets; the still page keeps these. */
+:global([data-canvas-live]) .railPart,
+:global([data-canvas-live]) .pillLine,
+:global([data-canvas-live]) .relTrack,
+:global([data-canvas-live]) .appTrack {
   visibility: hidden;
 }
-:global([data-still]) .netStats b[data-pop] {
+:global([data-still]) .netStats b[data-pop],
+:global([data-still]) .chanPulse {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .netStats b[data-pop] {
+  .netStats b[data-pop],
+  .chanPulse {
     animation: none;
   }
-  .changePort,
-  .relPortTop,
-  .appPortTop {
+  .port {
     box-shadow: none;
   }
 }

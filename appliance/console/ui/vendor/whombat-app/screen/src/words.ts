@@ -149,7 +149,6 @@ function screenCatalog(word: Word) {
     /** The Software page (Whombat software-page.md): its sections, states and notes. */
     flows: {
       models: word('flows.models'),
-      current: word('flows.current'),
       day: word('flows.day'),
       answering: word('flows.answering'),
       quiet: word('flows.quiet'),
@@ -360,6 +359,7 @@ function screenCatalog(word: Word) {
         check: word('flows.stop.check'),
         join: word('flows.stop.join'),
         release: word('flows.stop.release'),
+        out: word('flows.stop.out'),
       },
       change: {
         hidden: word('flows.change.hidden'),
