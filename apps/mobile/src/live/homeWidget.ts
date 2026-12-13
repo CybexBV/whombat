@@ -145,6 +145,11 @@ export interface HomeWidgetSnapshot {
   empty: string;
   tiles: HomeWidgetTile[];
   lightsOff: HomeWidgetTile;
+  /**
+   * When a shared view runs out (epoch ms, this phone's clock); favourites have none. The native widget shows no tiles
+   * from then on and redraws itself at that moment, so an old reading never stays up while the app isn't running.
+   */
+  expiresAt?: number;
 }
 
 const SCHEME = 'whombat://homebox/';
@@ -405,7 +410,21 @@ export function homeWidgetSharedSnapshot(input: HomeWidgetSharedInput): HomeWidg
       url: open,
       act: null,
     },
+    ...(tiles.length && input.shared ? { expiresAt: Date.parse(input.shared.page.expires) } : {}),
   };
+}
+
+/**
+ * The snapshot to save instead when the saved one's shared view ran out: the same without its tiles, saying to open
+ * Home. Null when there is nothing to change. For an app start or return, so a widget written before the app was
+ * stopped is put right as soon as the app runs again.
+ */
+export function homeWidgetRunOut(saved: string | null | undefined, now: number): string | null {
+  const snapshot = readHomeWidgetSnapshot(saved);
+  if (!snapshot || snapshot.expiresAt === undefined || snapshot.expiresAt > now || !snapshot.tiles.length)
+    return null;
+  const { expiresAt: _ranOut, ...rest } = snapshot;
+  return JSON.stringify({ ...rest, tiles: [] } satisfies HomeWidgetSnapshot);
 }
 
 /** A saved snapshot read back from the phone, or null when there is none or it isn't one. */
@@ -420,7 +439,8 @@ export function readHomeWidgetSnapshot(json: string | null | undefined): HomeWid
       typeof value.key !== 'string' ||
       !KEY.test(value.key) ||
       !Array.isArray(value.tiles) ||
-      !value.lightsOff
+      !value.lightsOff ||
+      (value.expiresAt !== undefined && !Number.isFinite(value.expiresAt))
     )
       return null;
     return value as HomeWidgetSnapshot;

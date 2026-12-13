@@ -22,6 +22,7 @@ import {
   type HomeWidgetSharedRead,
   homeWidgetCall,
   homeWidgetDoneText,
+  homeWidgetRunOut,
   homeWidgetShared,
   homeWidgetSharedSnapshot,
   homeWidgetSnapshot,
@@ -259,19 +260,11 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
     const left = Date.parse(last.page.expires) - now();
     if (left <= 0) return;
     setTimeout(() => {
-      const saved = readHomeWidgetSnapshot(store.saved());
-      if (saved?.box !== box || saved.updatedAt !== last.receivedAt || saved.tiles.length === 0) return;
-      const json = JSON.stringify(
-        homeWidgetSharedSnapshot({
-          box,
-          boxName: saved.boxName,
-          key: saved.key,
-          shared: last,
-          locale: saved.locale,
-          now: now(),
-        }),
-      );
-      enqueueStoreWrite(store, () => store.save(json));
+      const raw = store.saved();
+      const saved = readHomeWidgetSnapshot(raw);
+      if (saved?.box !== box || saved.updatedAt !== last.receivedAt) return;
+      const json = homeWidgetRunOut(raw, now());
+      if (json) enqueueStoreWrite(store, () => store.save(json));
     }, left);
   };
 

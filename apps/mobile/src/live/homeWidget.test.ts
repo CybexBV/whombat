@@ -9,6 +9,7 @@ import {
   homeWidgetDoneText,
   homeWidgetIosAvailable,
   homeWidgetOpenUrl,
+  homeWidgetRunOut,
   homeWidgetShared,
   homeWidgetSharedSnapshot,
   homeWidgetSnapshot,
@@ -275,6 +276,26 @@ describe('a Home box at 2.13: its shared view', () => {
     expect(s.tiles.some((t) => t.name.includes('ht_'))).toBe(false);
     // The native widget reads it as it reads the favourites.
     expect(readHomeWidgetSnapshot(json)).toMatchObject({ v: 1, box: BOX, tiles: [{ name: 'Light 1' }, {}] });
+  });
+
+  it('tells the native widget when the view runs out, so it empties even while the app is stopped', () => {
+    const s = homeWidgetSharedSnapshot({ ...input, shared: read });
+    expect(s.expiresAt).toBe(Date.parse(read.page.expires));
+    const json = JSON.stringify(s);
+    // Before then nothing changes; from then on the saved snapshot loses its tiles and keeps saying to open Home.
+    expect(homeWidgetRunOut(json, Date.parse(read.page.expires) - 1)).toBeNull();
+    const ranOut = readHomeWidgetSnapshot(homeWidgetRunOut(json, Date.parse(read.page.expires)));
+    expect(ranOut?.tiles).toEqual([]);
+    expect(ranOut?.expiresAt).toBeUndefined();
+    expect(ranOut?.empty).toBe('Open Home to refresh.');
+    expect(ranOut?.key).toBe(KEY);
+    // Favourites never run out, and a snapshot without tiles has nothing to take away.
+    const favourites = JSON.stringify(
+      homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [light(true)] }),
+    );
+    expect(homeWidgetRunOut(favourites, Number.MAX_SAFE_INTEGER)).toBeNull();
+    expect(homeWidgetRunOut(JSON.stringify({ ...s, tiles: [] }), Number.MAX_SAFE_INTEGER)).toBeNull();
+    expect(homeWidgetSharedSnapshot({ ...input, shared: null }).expiresAt).toBeUndefined();
   });
 
   it('has no tiles once the view expired, or before one was read, and says to open Home', () => {

@@ -3,13 +3,13 @@
  * what replacing a device would touch, the energy diagnostics, and the wall and widget's own expiring projection with
  * neutral labels. Built only from what Home supplied, like the everyday views in `household.ts`.
  */
-import type {
-  DeviceImpact,
-  EnergyDiagnostics,
-  HoldEnd,
+import {
+  type DeviceImpact,
+  type EnergyDiagnostics,
+  type HoldEnd,
   SharedTargetsPage,
-  TargetIntent,
-  TargetPermissions,
+  type TargetIntent,
+  type TargetPermissions,
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeWatts } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
@@ -21,6 +21,35 @@ import {
   homeHouseholdWords,
   householdAsOf,
 } from './household';
+import { ROOM_TARGET_PAGES_MAX, RoomReadError } from './roomPilot';
+
+/**
+ * A shared screen's whole projection: every page of `targets.shared`, in Home's order, as one page that runs out when
+ * its first page does. A repeated target or cursor, or a page that isn't one, fails the read.
+ */
+export async function readSharedTargets(
+  read: (after: string | undefined) => Promise<unknown>,
+): Promise<SharedTargetsPage> {
+  const targets: SharedTargetsPage['targets'] = [];
+  const seen = new Set<string>();
+  let expires: string | null = null;
+  let after: string | undefined;
+  for (let i = 0; i < ROOM_TARGET_PAGES_MAX; i++) {
+    const parsed = SharedTargetsPage.safeParse(await read(after));
+    if (!parsed.success) throw new RoomReadError('invalid shared page');
+    const page = parsed.data;
+    for (const t of page.targets) {
+      if (seen.has(t.target)) throw new RoomReadError('repeated target');
+      seen.add(t.target);
+      targets.push(t);
+    }
+    if (expires === null || Date.parse(page.expires) < Date.parse(expires)) expires = page.expires;
+    if (page.next === null) return { privacy: 'shared', expires, targets, next: null };
+    if (page.next === after) throw new RoomReadError('cursor repeated');
+    after = page.next;
+  }
+  throw new RoomReadError('too many pages');
+}
 
 /** A number with at most one decimal, trailing zero dropped. */
 function short(value: number, locale?: string | null): string {

@@ -50,6 +50,7 @@ import {
   householdDiagnosticsView,
   householdImpactView,
   householdSettingsView,
+  readSharedTargets,
   sharedScreenView,
 } from './householdSetup';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
@@ -71,11 +72,25 @@ function setup(scenario: FakeHouseholdScenario, as: FakeHomePerson = 'member', m
   const api = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
   const denied = new Set<string>();
+  /**
+   * What happens to a call's next use: the network loses it before Home gets it, loses Home's answer, or Home answers
+   * this instead.
+   */
+  const once = new Map<string, 'lose_before' | 'lose_after' | { answer: unknown }>();
+  const lost = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date(NOW).toISOString() });
   const app = {
     call: ((call: string, input: unknown) => {
       calls.push({ call, input });
       if (denied.has(call))
         return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
+      const trick = once.get(call);
+      once.delete(call);
+      if (trick === 'lose_before') return Promise.reject(lost());
+      if (trick === 'lose_after')
+        return api.call(call as never, input as never).then(() => {
+          throw lost();
+        });
+      if (trick) return Promise.resolve(trick.answer);
       return api.call(call as never, input as never);
     }) as typeof api.call,
   };
@@ -83,7 +98,7 @@ function setup(scenario: FakeHouseholdScenario, as: FakeHomePerson = 'member', m
   const qc = makeHomeBoxQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client: qc }, children);
-  return { fake, here, qc, wrapper, calls, denied };
+  return { fake, here, qc, wrapper, calls, denied, once };
 }
 
 /** The household's reads for one story, as the views get them. */
@@ -552,5 +567,114 @@ describe('the house read', () => {
       o: O,
     });
     expect(home.upNext.some((r) => r.id.startsWith('proposal'))).toBe(false);
+  });
+});
+
+describe('a shared view over several pages', () => {
+  it('reads every page as one, running out when the first page does, and refuses a repeated target', async () => {
+    const h = setup('calm');
+    const one = (await must(h.here.app).call('targets.shared', {
+      ref: 'homebox:room:living-room',
+    })) as SharedTargetsPage;
+    expect(one.targets.length).toBeGreaterThan(1);
+    const [head, ...rest] = one.targets;
+    const later = new Date(Date.parse(one.expires) + 60_000).toISOString();
+    const pages: Record<string, SharedTargetsPage> = {
+      first: { ...one, targets: [must(head)], next: 'c2' },
+      c2: { ...one, expires: later, targets: rest, next: null },
+    };
+    const asked: (string | undefined)[] = [];
+    const all = await readSharedTargets(async (after) => {
+      asked.push(after);
+      return pages[after ?? 'first'];
+    });
+    expect(asked).toEqual([undefined, 'c2']);
+    expect(all.targets.map((t) => t.target)).toEqual(one.targets.map((t) => t.target));
+    expect(all.expires).toBe(one.expires);
+    expect(all.next).toBeNull();
+    await expect(
+      readSharedTargets(async (after) => (after ? { ...one, next: null } : { ...one, next: 'again' })),
+    ).rejects.toThrow(/repeated target/);
+  });
+});
+
+describe('a tap on the wall that didn’t go through', () => {
+  const ref = 'homebox:room:living-room';
+
+  async function wall() {
+    const h = setup('calm');
+    const hook = renderHook(
+      () => ({ shared: useSharedTargets(h.here, ref), choice: useSharedChoice(h.here, ref, 'en') }),
+      { wrapper: h.wrapper },
+    );
+    await waitFor(() => expect(hook.result.current.shared.data).toBeDefined());
+    const { page } = must(hook.result.current.shared.data);
+    const view = sharedScreenView({ kind: 'wall', page, receivedAt: NOW, localNow: NOW, o: O });
+    const free = must(
+      view.tiles.find((t) => t.action),
+      'a free light',
+    );
+    const tile = { target: free.target, revision: free.revision, intent: must(free.action).intent };
+    const tap = async () => {
+      let out: Awaited<ReturnType<typeof hook.result.current.choice.choose>> | undefined;
+      await act(async () => {
+        out = await hook.result.current.choice.choose(tile);
+      });
+      return must(out, 'an outcome');
+    };
+    const count = (call: string) => h.calls.filter((c) => c.call === call).length;
+    const chooses = () =>
+      h.calls
+        .filter((c) => c.call === 'targets.choose')
+        .map((c) => c.input as { review: string; request: string });
+    return { h, tap, count, chooses };
+  }
+
+  it('starts afresh after nothing was sent, and a choice Home took is never sent again at that revision', async () => {
+    const { h, tap, count } = await wall();
+    h.once.set('targets.review', 'lose_before');
+    expect(await tap()).toEqual({ ok: false, notice: w.shared.notSent });
+    expect([count('targets.review'), count('targets.choose')]).toEqual([1, 0]);
+    // The light still has the same revision: the next tap asks Home again.
+    expect(await tap()).toEqual({ ok: true, announce: w.shared.waiting });
+    expect([count('targets.review'), count('targets.choose')]).toEqual([2, 1]);
+    // Home took it: tapping the same tile again sends nothing more.
+    expect(await tap()).toEqual({ ok: true, announce: w.shared.waiting });
+    expect([count('targets.review'), count('targets.choose')]).toEqual([2, 1]);
+  });
+
+  it('starts afresh after Home refused the choice', async () => {
+    const { h, tap, count } = await wall();
+    h.once.set('targets.choose', { answer: { status: 'refused', problem: 'waiting' } });
+    expect(await tap()).toEqual({ ok: false, notice: w.shared.refused });
+    expect(await tap()).toEqual({ ok: true, announce: w.shared.waiting });
+    expect([count('targets.review'), count('targets.choose')]).toEqual([2, 2]);
+  });
+
+  it('after a lost answer, asks Home again with the same request, whether or not Home had it', async () => {
+    for (const how of ['lose_before', 'lose_after'] as const) {
+      const { h, tap, count, chooses } = await wall();
+      h.once.set('targets.choose', how);
+      expect(await tap()).toEqual({ ok: false, notice: w.shared.noReply });
+      // Nothing goes again by itself.
+      expect(count('targets.choose')).toBe(1);
+      expect(await tap()).toEqual({ ok: true, announce: w.shared.waiting });
+      // No new review: the same request, which Home answers with its first outcome if it had it.
+      expect([count('targets.review'), count('targets.choose')]).toEqual([1, 2]);
+      const [first, again] = chooses();
+      expect(again).toEqual(first);
+    }
+  });
+
+  it('reviews afresh when the lost choice’s review ran out before Home took it', async () => {
+    const { h, tap, count, chooses } = await wall();
+    h.once.set('targets.choose', 'lose_before');
+    expect(await tap()).toEqual({ ok: false, notice: w.shared.noReply });
+    h.once.set('targets.choose', { answer: { status: 'refused', problem: 'expired' } });
+    expect(await tap()).toEqual({ ok: true, announce: w.shared.waiting });
+    expect([count('targets.review'), count('targets.choose')]).toEqual([2, 3]);
+    const [first, again, fresh] = chooses();
+    expect(again).toEqual(first);
+    expect(fresh?.request).not.toBe(first?.request);
   });
 });

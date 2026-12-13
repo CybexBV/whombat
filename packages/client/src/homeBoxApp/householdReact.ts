@@ -25,6 +25,7 @@ import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
 import { type HouseTargets, homeHouseholdWords, houseHomeNow, readHouseTargets } from './household';
+import { readSharedTargets } from './householdSetup';
 import { homeAppQueryKey } from './react';
 import { roomPilotMemory } from './roomPilotMemory';
 
@@ -192,7 +193,9 @@ export function useSharedTargets(here: HouseholdHere, ref: string, enabled = tru
       const app = here.app;
       if (!app) throw unreachable();
       try {
-        const page = (await app.call('targets.shared', { ref })) as SharedTargetsPage;
+        const page = await readSharedTargets((after) =>
+          app.call('targets.shared', after ? { ref, after } : { ref }),
+        );
         return { page, receivedAt: Date.now() };
       } catch (e) {
         if (refused(e)) dropShared(qc);
@@ -219,15 +222,35 @@ export function useSharedLeave(): () => void {
 
 export type SharedChoiceOutcome = { ok: true; announce: string } | { ok: false; notice: string };
 
+/** A review Home gave for a choice: its single-use id and the request id the choice goes out with. */
+interface SharedReviewed {
+  review: string;
+  request: string;
+}
+
+/** How a tap ended: Home took it, its answer was lost (Home may have it), or nothing came of it. */
+type SharedTried =
+  | { kind: 'taken'; outcome: SharedChoiceOutcome }
+  | { kind: 'lost'; outcome: SharedChoiceOutcome; reviewed: SharedReviewed }
+  | { kind: 'none'; outcome: SharedChoiceOutcome };
+
 /**
  * A choice on a shared screen: Home reviews it, then it is sent once. A refusal or a lost answer reads the projection
  * again and says so; nothing is repeated by itself. Pending targets show “Waiting for a reading” until Check again.
+ *
+ * Taps on a target at one revision share one outcome while it is on its way, and a choice Home took is never sent
+ * again at that revision. A tap that sent nothing, or that Home refused, leaves the next tap free to start afresh.
+ * After a lost answer the next tap asks Home again with the same request, which Home answers with the first outcome
+ * if it had it, so a person can try again without the light being switched twice.
  */
 export function useSharedChoice(here: HouseholdHere, ref: string, locale?: string | null) {
   const qc = useQueryClient();
   const w = homeHouseholdWords(locale);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
-  const sent = useRef(new Map<string, Promise<SharedChoiceOutcome>>());
+  /** Taps on their way, and choices Home took, by target and revision. */
+  const taps = useRef(new Map<string, Promise<SharedChoiceOutcome>>());
+  /** Choices whose answer was lost, by target and revision: the person's next tap sends the same request. */
+  const lost = useRef(new Map<string, SharedReviewed>());
   const readAgain = useCallback(
     () => qc.refetchQueries({ queryKey: homeAppQueryKey('targets.shared', { ref }) }),
     [qc, ref],
@@ -236,51 +259,90 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
   const choose = useCallback(
     (tile: { target: string; revision: number; intent: TargetIntent }): Promise<SharedChoiceOutcome> => {
       const key = `${tile.target}:${tile.revision}`;
-      const already = sent.current.get(key);
+      const already = taps.current.get(key);
       if (already) return already;
-      const run = async (): Promise<SharedChoiceOutcome> => {
-        const app = here.app;
-        if (!app) return { ok: false, notice: w.shared.notSent };
-        const request = {
-          target: tile.target,
-          revision: tile.revision,
-          request: newControlRequest(),
-          choice: { kind: 'set' as const, intent: tile.intent },
-        };
+      const notPending = () => setPending((p) => new Set([...p].filter((t) => t !== tile.target)));
+      const none = (notice: string): SharedTried => ({ kind: 'none', outcome: { ok: false, notice } });
+
+      const send = async (
+        app: HomeAppApi,
+        reviewed: SharedReviewed,
+      ): Promise<SharedTried | 'review_ran_out'> => {
+        setPending((p) => new Set([...p, tile.target]));
+        let answer: TargetChoiceResult;
+        try {
+          answer = (await app.call('targets.choose', {
+            review: reviewed.review,
+            request: reviewed.request,
+            confirmed: true,
+          })) as TargetChoiceResult;
+        } catch (e) {
+          await readAgain().catch(() => {});
+          const error = homeAppError(e);
+          // The answer was lost: Home may or may not have it. Read, say so, never send it again by itself.
+          if (!error || error.code === 'unreachable')
+            return { kind: 'lost', outcome: { ok: false, notice: w.shared.noReply }, reviewed };
+          notPending();
+          if (error.code === 'not_allowed') dropShared(qc);
+          if (error.code === 'expired') return 'review_ran_out';
+          return none(w.shared.notSent);
+        }
+        if (answer.status === 'refused') {
+          notPending();
+          if (answer.problem === 'expired') return 'review_ran_out';
+          await readAgain().catch(() => {});
+          return none(w.shared.refused);
+        }
+        return { kind: 'taken', outcome: { ok: true, announce: w.shared.waiting } };
+      };
+
+      const fresh = async (app: HomeAppApi): Promise<SharedTried> => {
         let review: TargetReview;
         try {
-          review = (await app.call('targets.review', request)) as TargetReview;
+          review = (await app.call('targets.review', {
+            target: tile.target,
+            revision: tile.revision,
+            request: newControlRequest(),
+            choice: { kind: 'set' as const, intent: tile.intent },
+          })) as TargetReview;
         } catch (e) {
           if (refused(e)) dropShared(qc);
           await readAgain().catch(() => {});
-          return { ok: false, notice: w.shared.notSent };
+          return none(w.shared.notSent);
         }
         if (review.status === 'refused') {
           await readAgain().catch(() => {});
-          return { ok: false, notice: w.shared.refused };
+          return none(w.shared.refused);
         }
-        let answer: TargetChoiceResult;
-        setPending((p) => new Set([...p, tile.target]));
-        try {
-          answer = (await app.call('targets.choose', {
-            review: review.review,
-            request: review.request.request,
-            confirmed: true,
-          })) as TargetChoiceResult;
-        } catch {
-          // The answer was lost: Home may or may not have it. Read, say so, never send it again by itself.
+        const sent = await send(app, { review: review.review, request: review.request.request });
+        // Home took too long to be asked: it never took this request, so nothing was sent.
+        if (sent === 'review_ran_out') {
           await readAgain().catch(() => {});
-          return { ok: false, notice: w.shared.noReply };
+          return none(w.shared.notSent);
         }
-        if (answer.status === 'refused') {
-          setPending((p) => new Set([...p].filter((t) => t !== tile.target)));
-          await readAgain().catch(() => {});
-          return { ok: false, notice: w.shared.refused };
-        }
-        return { ok: true, announce: w.shared.waiting };
+        return sent;
       };
-      const outcome = run();
-      sent.current.set(key, outcome);
+
+      const run = async (): Promise<SharedTried> => {
+        const app = here.app;
+        if (!app) return none(w.shared.notSent);
+        const earlier = lost.current.get(key);
+        if (earlier) {
+          const again = await send(app, earlier);
+          // A request Home had would get its first answer; a review that ran out means Home never took it.
+          if (again !== 'review_ran_out') return again;
+        }
+        return fresh(app);
+      };
+
+      const outcome = run().then((tried) => {
+        if (tried.kind === 'lost') lost.current.set(key, tried.reviewed);
+        else lost.current.delete(key);
+        // Only a choice Home took keeps later taps at this revision from sending; anything else may be tried again.
+        if (tried.kind !== 'taken') taps.current.delete(key);
+        return tried.outcome;
+      });
+      taps.current.set(key, outcome);
       return outcome;
     },
     [here.app, qc, readAgain, w],
