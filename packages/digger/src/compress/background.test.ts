@@ -384,4 +384,46 @@ describe('BackgroundCompressor', () => {
     expect(syncThrow.error).toContain('store unavailable');
     expect(compressor3.isRunning('digger:sess-throw')).toBe(false);
   });
+
+  it('uses per-session summaryModel and falls back to the session model if rejected', async () => {
+    const transport = new FakeModelTransport([
+      fakeErrorReply({ message: 'Model not allowed', code: 'request_rejected', retryable: false }),
+      fakeTextReply('## Goal\nSummarized on main model.'),
+    ]);
+    const compressor = new BackgroundCompressor({
+      transport,
+      thresholdRatio: 0.65,
+      reserveTokens: 300,
+      keepRecentTokens: 350,
+    });
+    const session: FakeSessionRecord = {
+      revision: 1,
+      system: 'You are Dusty.',
+      contextWindow: 2000,
+      messages: makeGrowHistory(),
+    };
+    const res = await compressor.schedule('digger:sess-summary-fallback', {
+      getSnapshot() {
+        return {
+          revision: session.revision,
+          model: 'gpt-6.3-astra',
+          summaryModel: 'gpt-6-luna',
+          summaryMaxTokens: 4_096,
+          system: session.system,
+          messages: session.messages,
+          contextWindow: session.contextWindow,
+        };
+      },
+      commit(outcome, expectedRevision) {
+        if (expectedRevision !== session.revision) return false;
+        session.messages = outcome.messages;
+        session.revision += 1;
+        return true;
+      },
+    });
+    expect(res.status).toBe('compacted');
+    expect(transport.requests.map((r) => r.request.model)).toEqual(['gpt-6-luna', 'gpt-6.3-astra']);
+    expect(transport.requests[0]?.request.maxTokens).toBe(4_096);
+    expect(res.outcome?.stats.summaryModel).toBe('gpt-6.3-astra');
+  });
 });

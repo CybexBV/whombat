@@ -65,6 +65,9 @@ export const DEFAULT_UNPINNED_1M_WINDOW = 1_000_000;
 /** Default free token margin reserved for the model's reply and safety headroom (matching Pi). */
 export const DEFAULT_RESERVE_TOKENS = 16_384;
 
+/** Default output token cap for compaction summaries so a slow reasoning model cannot spend tens of thousands of tokens. */
+export const DEFAULT_SUMMARY_MAX_TOKENS = 8_192;
+
 export type CompactionErrorCode = 'truncated' | 'refusal' | 'tool_call' | 'empty';
 
 /** Typed error raised when a summary model call produces an unusable checkpoint. */
@@ -122,6 +125,34 @@ const SUMMARY_FAILURES_NOT_RETRIED: ReadonlySet<ModelErrorCode> = new Set<ModelE
   'cli_missing',
   'gateway_config',
 ]);
+
+/**
+ * Failures that affect the whole account or setup even when falling back from a separate fast summary model to the
+ * turn's main model. A rate limit on the small model alone is allowed to fall back to the main model.
+ */
+const SUMMARY_FALLBACK_BLOCKED: ReadonlySet<ModelErrorCode> = new Set<ModelErrorCode>([
+  'cancelled',
+  'authentication_failed',
+  'logged_out',
+  'billing_error',
+  'extra_usage_blocked',
+  'extra_usage_unknown',
+  'cli_missing',
+  'gateway_config',
+]);
+
+/** Errors from a separate summary model where the main model should still read the full excerpt instead of shrinking it. */
+const SUMMARY_FALLBACK_KEEP_INPUT: ReadonlySet<ModelErrorCode> = new Set<ModelErrorCode>([
+  'request_rejected',
+  'rate_limit',
+  'context_overflow',
+]);
+
+/** True when a failure on a separate `summaryModel` should fall back to the turn's main model. */
+function canFallbackSummaryModel(err: unknown): boolean {
+  if (err instanceof ModelTransportError) return !SUMMARY_FALLBACK_BLOCKED.has(err.code);
+  return true;
+}
 
 /** True when a failed summary call is worth another attempt, or a summary built without the model. */
 export function isRecoverableSummaryFailure(err: unknown): boolean {
@@ -338,6 +369,8 @@ export interface CompactionParams extends CompactionCheckParams {
   summaryModel?: string;
   /** Optional reasoning effort for the summary call (defaults to `'low'`). */
   summaryEffort?: ModelEffort;
+  /** Maximum output tokens for the summary call (defaults to `DEFAULT_SUMMARY_MAX_TOKENS`). */
+  summaryMaxTokens?: number;
   /** Optional focus topic to prioritize in the summary. */
   focusTopic?: string;
   /** Optional ISO date (`YYYY-MM-DD`) for temporal anchoring in the summary prompt. */
@@ -390,6 +423,8 @@ export interface CompactionStats {
   durationMs: number;
   /** Summary calls made (0 when nothing was summarised). */
   summaryAttempts: number;
+  /** Model ID that produced (or last attempted) the summary when a model call was made. */
+  summaryModel?: string;
   /** True when the summary was written without the model after every attempt failed. */
   fallbackUsed: boolean;
   /** Why the last failed summary attempt failed, when one did. */
@@ -486,7 +521,8 @@ function errorText(err: unknown): string {
 }
 
 interface SummaryRequestInput {
-  attempt: number;
+  model: string;
+  inputStep: number;
   messages: readonly ModelMessage[];
   previousSummary?: string;
   isSplitTurn: boolean;
@@ -497,7 +533,7 @@ async function requestSummary(
   params: CompactionParams,
   input: SummaryRequestInput,
 ): Promise<{ text: string; usage: ModelUsage }> {
-  const step = SUMMARY_INPUT_STEPS[Math.min(input.attempt, SUMMARY_INPUT_STEPS.length - 1)] as {
+  const step = SUMMARY_INPUT_STEPS[Math.min(input.inputStep, SUMMARY_INPUT_STEPS.length - 1)] as {
     toolResultChars: number;
     totalChars: number;
   };
@@ -514,12 +550,20 @@ async function requestSummary(
     previousSummaryMaxChars: Math.floor(step.totalChars * 0.4),
   });
 
+  const maxTokens =
+    typeof params.summaryMaxTokens === 'number' &&
+    Number.isFinite(params.summaryMaxTokens) &&
+    params.summaryMaxTokens > 0
+      ? Math.floor(params.summaryMaxTokens)
+      : DEFAULT_SUMMARY_MAX_TOKENS;
+
   const summaryRequest: ModelRequest = {
-    model: params.summaryModel ?? params.model,
+    model: input.model,
     system: prompt.system,
     messages: [{ role: 'user', content: prompt.user }],
     tools: [],
     effort: params.summaryEffort ?? 'low',
+    maxTokens,
     cache: { oneShot: true },
     ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
     ...(params.signal ? { signal: params.signal } : {}),
@@ -627,15 +671,21 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
 
   const requested = Math.floor(params.summaryAttempts ?? 1);
   const maxAttempts = Number.isFinite(requested) ? Math.max(0, requested) : 1;
+  const preferredModel = params.summaryModel?.trim() || params.model;
+  let activeModel = preferredModel;
+  let inputStep = 0;
   let summaryUsage: ModelUsage | undefined;
   let modelSummary: string | null = null;
   let lastError: unknown;
   let attemptsMade = 0;
+  let lastSummaryModel: string | undefined;
   for (let attempt = 0; attempt < maxAttempts && !params.signal?.aborted; attempt += 1) {
     attemptsMade += 1;
+    lastSummaryModel = activeModel;
     try {
       const result = await requestSummary(params, {
-        attempt,
+        model: activeModel,
+        inputStep,
         messages: messagesToSummarize,
         ...(previousForPrompt ? { previousSummary: previousForPrompt } : {}),
         isSplitTurn: cut.isSplitTurn,
@@ -646,8 +696,20 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
     } catch (err) {
       if (err instanceof CompactionError) summaryUsage = addUsage(summaryUsage, err.usage);
       lastError = err;
-      if (params.signal?.aborted || !isRecoverableSummaryFailure(err)) throw err;
+      if (params.signal?.aborted) throw err;
       if (params.keepOnOutage && isOutageFailure(err)) throw err;
+
+      // If a separate fast summary model was rejected or rate-limited, fall back to the turn's main model.
+      if (activeModel !== params.model) {
+        if (!canFallbackSummaryModel(err)) throw err;
+        const keepFullInput = err instanceof ModelTransportError && SUMMARY_FALLBACK_KEEP_INPUT.has(err.code);
+        activeModel = params.model;
+        if (!keepFullInput) inputStep += 1;
+        continue;
+      }
+
+      if (!isRecoverableSummaryFailure(err)) throw err;
+      inputStep += 1;
     }
   }
 
@@ -728,6 +790,7 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
       modifiedFiles: fileOps.modifiedFiles,
       durationMs,
       summaryAttempts: attemptsMade,
+      ...(lastSummaryModel ? { summaryModel: lastSummaryModel } : {}),
       fallbackUsed,
       ...(lastError !== undefined ? { summaryError: errorText(lastError) } : {}),
       trimmedToolOutputs: 0,

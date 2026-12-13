@@ -181,7 +181,7 @@ export async function runProvider(
     delete input.model;
     if (fallback) input.model = fallback;
     timing.setModel(input.model ?? null);
-    if (live) model.apply(input);
+    if (live) model.apply(input, { fallback: true });
     delete input.steering;
     session.id = sessionBefore;
     reply.discardFinal();

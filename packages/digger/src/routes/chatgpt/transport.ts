@@ -144,7 +144,8 @@ export class ChatGptCodexModelTransport implements ModelTransport {
         serviceTier: this.#options.fast ? 'priority' : undefined,
         promptCacheKey: this.#options.sessionId,
         allowCacheRetention: false,
-        allowMaxOutputTokens: true,
+        // The ChatGPT Codex backend rejects `max_output_tokens`, so omit it even when a request sets a cap.
+        allowMaxOutputTokens: false,
       });
       const bodyJson = JSON.stringify(body);
       const fetchImpl = this.#options.fetch ?? globalThis.fetch;

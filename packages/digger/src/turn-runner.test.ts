@@ -2471,4 +2471,117 @@ describe('DiggerTurnRunner prompt, model and skills parity', () => {
     expect(DiggerTurnEvent.safeParse(errors[0]).success).toBe(true);
     await runner.close();
   });
+
+  it('forwards start.contextWindow and start.summaryModel to in-turn compaction and expands aliases on Anthropic API', async () => {
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      // Seed a session large enough to trigger compaction under a 3000-token contextWindow (but far below 200k).
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => transport,
+        compression: { enabled: true, reserveTokens: 400, keepRecentTokens: 400, backgroundEnabled: false },
+        review: { enabled: false },
+      });
+      const seeded = await runner.sessionStore.create();
+      await seeded.appendMany([
+        { role: 'user', content: `old prompt ${'x'.repeat(6000)}` },
+        { role: 'assistant', content: `old answer ${'y'.repeat(6000)}` },
+      ]);
+
+      const seenModels: { model: string; oneShot: boolean }[] = [];
+      const transport: ModelTransport = {
+        name: 'fake-summary-model',
+        async *stream(req) {
+          seenModels.push({ model: req.model, oneShot: Boolean(req.cache?.oneShot) });
+          yield* emitFakeResponse(
+            req,
+            fakeTextReply(req.cache?.oneShot ? '## Goal\nSummarized quickly.' : 'All done.'),
+          );
+        },
+      };
+
+      // 1. Codex gateway route uses `gpt-6-luna` for compaction under `start.contextWindow`.
+      const turn1 = makeTurnContext();
+      const res1 = await runner.run(
+        makeStart(workspaceDir, mcp.url, {
+          resumeSessionId: seeded.id,
+          model: 'gpt-6.3-astra',
+          contextWindow: 3_000,
+          summaryModel: 'gpt-6-luna',
+          route: {
+            kind: 'gateway',
+            stage: 'parity',
+            provider: 'codex',
+            name: 'Fusebox',
+            baseUrl: 'http://127.0.0.1:47104/ai-gateway/codex/v1',
+            home: '/x',
+            credentialRef: 'ref',
+          },
+        }),
+        turn1.ctx,
+      );
+      expect(res1).toEqual({ stopReason: 'end_turn' });
+      expect(seenModels).toEqual([
+        { model: 'gpt-6-luna', oneShot: true },
+        { model: 'gpt-6.3-astra', oneShot: false },
+      ]);
+
+      // 2. Anthropic API key route expands `haiku` alias to canonical `claude-haiku-5-5`.
+      seenModels.length = 0;
+      const seededApi = await runner.sessionStore.create();
+      await seededApi.appendMany([
+        { role: 'user', content: `old prompt ${'x'.repeat(6000)}` },
+        { role: 'assistant', content: `old answer ${'y'.repeat(6000)}` },
+      ]);
+      const turn2 = makeTurnContext();
+      const res2 = await runner.run(
+        makeStart(workspaceDir, mcp.url, {
+          resumeSessionId: seededApi.id,
+          model: 'claude-opus-5-5',
+          contextWindow: 3_000,
+          summaryModel: 'haiku',
+          route: {
+            kind: 'api_key',
+            stage: 'parity',
+            provider: 'claude',
+            apiKeyFile: '/x/key',
+          },
+        }),
+        turn2.ctx,
+      );
+      expect(res2).toEqual({ stopReason: 'end_turn' });
+      expect(seenModels).toEqual([
+        { model: 'claude-haiku-5-5', oneShot: true },
+        { model: 'claude-opus-5-5', oneShot: false },
+      ]);
+
+      // 3. Local route ignores `summaryModel` and keeps its own model.
+      seenModels.length = 0;
+      const seededLocal = await runner.sessionStore.create();
+      await seededLocal.appendMany([
+        { role: 'user', content: `old prompt ${'x'.repeat(6000)}` },
+        { role: 'assistant', content: `old answer ${'y'.repeat(6000)}` },
+      ]);
+      const turn3 = makeTurnContext();
+      const res3 = await runner.run(
+        makeStart(workspaceDir, mcp.url, {
+          resumeSessionId: seededLocal.id,
+          model: 'qwen3',
+          contextWindow: 3_000,
+          summaryModel: 'gpt-6-luna',
+          route: { kind: 'local', stage: 'parity', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen3' },
+        }),
+        turn3.ctx,
+      );
+      expect(res3).toEqual({ stopReason: 'end_turn' });
+      expect(seenModels).toEqual([
+        { model: 'qwen3', oneShot: true },
+        { model: 'qwen3', oneShot: false },
+      ]);
+
+      await runner.close();
+    } finally {
+      await mcp.close();
+    }
+  });
 });

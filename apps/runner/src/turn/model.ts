@@ -8,9 +8,11 @@ import { claudeApiModel, type TurnInput, turnEffortKind } from '@whombat/agent-r
 import {
   type DispatchContext,
   type ModelFallbackReport,
+  modelContextWindow,
   modelFast,
   modelOf,
   type ProviderModel,
+  smallModelIdOf,
   type TurnRanReport,
   turnEffort,
 } from '@whombat/core';
@@ -43,6 +45,7 @@ export class TurnModel {
    */
   readonly wantedFast: boolean | null;
   readonly #ctx: DispatchContext;
+  readonly #live: 'claude' | 'codex' | null;
   readonly #gateway: boolean;
 
   constructor(
@@ -52,19 +55,25 @@ export class TurnModel {
     model: string | undefined,
   ) {
     this.#ctx = turn.ctx;
+    this.#live = live;
     this.#gateway = gateway;
     this.models = live ? (turn.deps.registry.models?.(live) ?? null) : null;
     this.wantedFast = live ? fastFor(turn.ctx.agent.runtime.fast, this.models, model, false) : null;
   }
 
-  /** The input's effort and fast replies for the model it names (none: the tool's default). */
-  apply(input: TurnInput): void {
+  /** The input's effort, fast replies, context window and fast compaction summary model. */
+  apply(input: TurnInput, options?: { fallback?: boolean }): void {
     input.effort = turnEffort(
       this.#ctx.agent.runtime.effort,
       turnEffortKind(this.#ctx),
       effortsOf(this.models, input.model),
     );
     input.fast = fastFor(this.#ctx.agent.runtime.fast, this.models, input.model, this.#gateway);
+    const serverWindow = options?.fallback ? null : (this.#ctx.modelContextWindow ?? null);
+    input.contextWindow = serverWindow ?? modelContextWindow(this.models, input.model);
+    input.summaryModel =
+      this.#ctx.summaryModel ??
+      (this.#live ? smallModelIdOf(this.#live, this.models, this.#ctx.agent.runtime.backgroundModel) : null);
   }
 
   /**

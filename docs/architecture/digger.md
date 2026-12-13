@@ -39,9 +39,9 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
 - **Wire protocol**: `DiggerProvider` (in `packages/agent-runtime`, beside `HermesProvider`) talks to Digger over the
   pod socket with Zod-checked, data-only JSON lines defined in `@whombat/core` (Hermes keeps ACP). `TurnInput` itself
   never crosses the socket:
-  - Runner → Digger: `turn.start` (prompt, attachments, model, effort, policy, persona text, Brave search key, disabled
-    skills, browser access, outside/assessment flags, disabled toolsets, route), `turn.steer`, `turn.cancel`,
-    `turn.ask_answer`, `session.forget`.
+  - Runner → Digger: `turn.start` (prompt, attachments, model, catalog context window, fast compaction summary model,
+    effort, policy, persona text, Brave search key, disabled skills, browser access, outside/assessment flags,
+    disabled toolsets, route), `turn.steer`, `turn.cancel`, `turn.ask_answer`, `session.forget`.
   - Digger → runner: `turn.event` (the runner's existing `TurnEvent` kinds), `turn.ask` (a keyed ask to the person),
     `turn.steered`, `turn.done`, `session.forgotten`.
   - Routes cross the socket as credential homes, 0600 key-file paths or attempt-bound gateway references, never raw API
@@ -148,9 +148,14 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
   with text-extraction fallback on other routes, and honest file references) and feeds native image paths into
   `vision_analyze` deduplication.
 - **Context compression**: `packages/digger/src/turn-compression.ts` wires `compactIfNeeded` into the loop's
-  `beforeModelCall` seam to summarize older history when context nears the model's window without splitting tool
-  call/result pairs, preserves active `todo_list` items in the compaction summary, writes an append-only compaction
-  checkpoint to the session log, counts summary tokens in turn usage, and cancels cleanly on Stop. The first three
+  `beforeModelCall` seam to summarize older history when context nears the model's window (using the catalog's reported
+  `contextWindow` from the provider or AI gateway when present, else Digger's own table and 200k fallback) without
+  splitting tool call/result pairs, preserves active `todo_list` items in the compaction summary, writes an append-only
+  compaction checkpoint to the session log, counts summary tokens in turn usage, and cancels cleanly on Stop. Summary
+  calls run on the provider's fast small model (`haiku`, `gpt-6-luna`/nano/mini, or the agent's `backgroundModel`,
+  omitted on local and custom OpenAI-compatible endpoints) with `maxTokens` capped at `DEFAULT_SUMMARY_MAX_TOKENS`
+  (8,192; omitted on direct ChatGPT Codex requests, which reject `max_output_tokens`) and automatically fall back to the
+  turn's main model if the fast model is rejected or rate-limited. The first three
   messages stay as they are (unless they are large), oversized history is sampled evenly, and each summary adds, built
   without the model (`compress/extras.ts`): the person's own words from the summarised part, an index of exact ids,
   paths, errors and links, reload markers for skills loaded there and, when `session_search` is on, a pointer to it.
