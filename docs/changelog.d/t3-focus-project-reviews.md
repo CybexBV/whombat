@@ -1,1 +1,0 @@
-- When a project needs another review, the reviewer starts with what changed and reuses tests for earlier fixes.
