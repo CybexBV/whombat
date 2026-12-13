@@ -1,0 +1,207 @@
+/**
+ * The room-first page on the web against fixture mode's made-up living room, as Teo (a member, no installer access)
+ * sees it: the light that stayed on after Good night first, with why and until when; reversing it through a review;
+ * Good night's preview and each light's own result; the owner's pause, an offline lamp and a failed read; and every
+ * other room keeping its existing page. Words come from the shared catalog, so rewording doesn't mean editing these.
+ */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { homeBoxPath, homeRoomWords } from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX, type FakeRoomScenario } from '@whombat/client/home-box-app/fake';
+import { afterEach, describe, expect, it } from 'vitest';
+import { type fixtureHomeBoxHub, HOME_ROOM_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const w = homeRoomWords('en');
+const BASE = homeBoxPath(FAKE_HOME_BOX.key);
+const ROOM = `${BASE}/rooms/living-room`;
+const LAMP = 'ht_g4nxa73wsyfkcazv';
+
+type Hub = ReturnType<typeof fixtureHomeBoxHub>;
+
+function open(story: FakeRoomScenario | null, path = ROOM, as: 'owner' | 'member' = 'member') {
+  if (story) localStorage.setItem(HOME_ROOM_FIXTURE_KEY, story);
+  else localStorage.removeItem(HOME_ROOM_FIXTURE_KEY);
+  const services = fixtureServices({ homeBoxes: as });
+  const hub = services.homeBoxes as Hub;
+  // Every call the page makes, to see what it sent and that it never needed an installer's call.
+  const calls: string[] = [];
+  const refused: string[] = [];
+  const session = hub.app.session;
+  const call = session.call.bind(session);
+  session.call = ((name: string, input: unknown) => {
+    calls.push(name);
+    return call(name as never, input as never).catch((e: unknown) => {
+      const code = (e as { error?: { code?: string } }).error?.code;
+      if (code === 'not_allowed' || code === 'only_owner') refused.push(name);
+      throw e;
+    });
+  }) as typeof session.call;
+  const app = renderApp(path, services);
+  const sent = () => calls.filter((c) => c === 'targets.choose' || c === 'lights.off');
+  return { ...app, hub, calls, refused, sent };
+}
+
+const title = () => screen.findByRole('heading', { level: 1, name: 'Living room' });
+const hero = async () => (await waitFor(() => document.querySelector('[data-hero]') as HTMLElement)) ?? null;
+const row = (target: string) => document.querySelector(`[data-target="${target}"]`) as HTMLElement;
+const announced = () => document.querySelector('[role="status"][aria-atomic="true"]')?.textContent ?? '';
+
+afterEach(() => localStorage.removeItem(HOME_ROOM_FIXTURE_KEY));
+
+describe('the room-first page', () => {
+  it('finds the light that stayed on, explains it and reverses the choice without installer access', async () => {
+    const user = userEvent.setup();
+    const { sent, refused } = open('wall');
+    await title();
+    const right = await waitFor(() => {
+      const found = document.querySelector('[data-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes('Reading lamp')) throw new Error('no Right now yet');
+      return found;
+    });
+    // State, why and end come before anything else, with the actions that reverse it.
+    expect(within(right).getByRole('heading', { level: 2 }).textContent).toContain(w.value.on);
+    expect(right.textContent).toContain(w.why.wallBackOn.split('{time}')[0]);
+    expect(right.textContent).toContain(w.end.resume.split('{time}')[0]);
+    for (const name of [w.act.turnOff, w.act.resume, w.act.extend])
+      expect(within(right).getByRole('button', { name: `${name} · Reading lamp` })).toBeTruthy();
+
+    // Its switch is named and described, and opens the review; Escape gives focus back to it.
+    const sw = screen.getByRole('switch', { name: 'Reading lamp' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(document.getElementById(sw.getAttribute('aria-describedby') ?? '')?.textContent).toBeTruthy();
+    await user.click(sw);
+    const review = await screen.findByRole('dialog');
+    expect(review.getAttribute('aria-describedby')).toBeTruthy();
+    expect(within(review).getByRole('heading', { level: 2 }).textContent).toContain(w.act.turnOff);
+    expect(review.contains(document.activeElement)).toBe(true);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(sw));
+    expect(sent()).toEqual([]);
+
+    // Turn off, confirm: the lamp waits for its reading, and the page's title takes focus.
+    await user.click(within(right).getByRole('button', { name: `${w.act.turnOff} · Reading lamp` }));
+    const dialog = await screen.findByRole('dialog');
+    const buttons = within(dialog).getAllByRole('button');
+    await user.click(buttons.at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toEqual(['targets.choose']);
+    await waitFor(() => expect(row(LAMP).textContent).toContain(w.detail.waiting));
+    expect(document.activeElement?.tagName).toBe('H1');
+    expect(announced()).toContain('Reading lamp');
+
+    // Check again only reads; the lamp then reports off.
+    await user.click(within(await hero()).getByRole('button', { name: w.act.check }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Reading lamp' }).getAttribute('aria-checked')).toBe('false'),
+    );
+    expect(sent()).toEqual(['targets.choose']);
+    // Teo is a member: the Home box refused none of the page's calls.
+    expect(refused).toEqual([]);
+  });
+
+  it('previews Good night without sending, then shows each light’s own result and a late reply', async () => {
+    const user = userEvent.setup();
+    const { sent } = open('ready');
+    await title();
+    const night = await screen.findByRole('button', { name: w.night.title });
+    await user.click(night);
+    const preview = await screen.findByRole('dialog');
+    expect(within(preview).getByRole('heading', { level: 2 }).textContent).toBe(w.night.title);
+    expect(sent()).toEqual([]);
+    await user.click(within(preview).getByRole('button', { name: w.night.start }));
+    // The same sheet now shows the press's results: the ceiling light still waits.
+    await waitFor(() =>
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: w.act.check })).toBeTruthy(),
+    );
+    expect(sent()).toEqual(['lights.off']);
+    const results = screen.getByRole('dialog');
+    expect(within(results).getAllByText(w.night.outcome.pending).length).toBe(1);
+    await user.click(within(results).getByRole('button', { name: w.act.check }));
+    await waitFor(() =>
+      expect(within(screen.getByRole('dialog')).queryByRole('button', { name: w.act.check })).toBeNull(),
+    );
+    expect(sent()).toEqual(['lights.off']);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: w.act.done }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Once pressed, the button names its results.
+    expect(screen.getByRole('button', { name: w.night.results })).toBeTruthy();
+  });
+
+  it('moves between Room and Activity by keyboard and keeps it in the address', async () => {
+    const user = userEvent.setup();
+    const { location } = open('wall');
+    await title();
+    const nav = await screen.findByRole('navigation', { name: 'Living room' });
+    const room = within(nav).getByRole('button', { name: w.nav.room });
+    expect(room.getAttribute('aria-current')).toBe('page');
+    within(nav).getByRole('button', { name: w.nav.activity }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(location()).toContain('show=activity'));
+    await screen.findByRole('heading', { level: 2, name: w.today });
+    expect(within(nav).getByRole('button', { name: w.nav.activity }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    await user.click(screen.getByRole('button', { name: w.viewResults }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('respects the owner’s pause: a notice, no switches and no Good night', async () => {
+    open('paused');
+    await title();
+    await screen.findByText(w.notice.paused);
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: w.night.title })).toBeNull();
+    expect(screen.queryByRole('button', { name: `${w.act.turnOff} · Reading lamp` })).toBeNull();
+  });
+
+  it('shows an offline lamp as unknown and offers only Check again', async () => {
+    open('offline');
+    await title();
+    await waitFor(() => expect(row(LAMP)?.textContent).toContain(w.detail.offline));
+    expect(row(LAMP).textContent).toContain(w.value.unknown);
+    expect(within(row(LAMP)).queryByRole('switch')).toBeNull();
+    const right = await hero();
+    expect(
+      within(right)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual([w.act.check]);
+  });
+
+  it('says it can’t reach Home, and Try again reads the room', async () => {
+    const user = userEvent.setup();
+    open('error');
+    await title();
+    const retry = await screen.findByRole('button', { name: w.act.retry });
+    expect(screen.getByText(w.state.errorLine)).toBeTruthy();
+    await user.click(retry);
+    await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(3));
+  });
+
+  it('keeps the existing page for rooms outside the pilot and boxes without it', async () => {
+    const pilot = open('wall', `${BASE}/rooms/kitchen`);
+    await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(pilot.calls).toContain('targets'));
+    await act(async () => {});
+    expect(screen.queryByRole('navigation', { name: 'Kitchen' })).toBeNull();
+    expect(document.querySelector('[data-hero]')).toBeNull();
+    pilot.unmount();
+
+    const plain = open(null);
+    await title();
+    await waitFor(() => expect(plain.calls).toContain('targets'));
+    await act(async () => {});
+    expect(screen.queryByRole('navigation', { name: 'Living room' })).toBeNull();
+    expect(document.querySelector('[data-hero]')).toBeNull();
+  });
+
+  it('keeps a long light name readable', async () => {
+    open('long');
+    await title();
+    const sw = await screen.findByRole('switch', { name: /tall bookcase/ });
+    fireEvent.focus(sw);
+    expect(sw.getAttribute('aria-label')).toContain('Reading lamp by the tall bookcase');
+  });
+});

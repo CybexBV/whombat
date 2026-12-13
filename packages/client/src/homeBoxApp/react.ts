@@ -204,5 +204,6 @@ export * from './modesReact';
 export * from './notifyReact';
 export * from './passkeyReact';
 export * from './quickAccessReact';
+export * from './roomPilotReact';
 export * from './rulesReact';
 export { useHomeTeaching } from './teachingReact';

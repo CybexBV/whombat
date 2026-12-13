@@ -1,0 +1,413 @@
+/**
+ * A room of the room pilot in React (Home API 2.13; docs/decisions/home.md): the room's targets, read
+ * page by page and again before they expire, this visit's Good night press and its results, the person's reviewed
+ * choices and the light they selected. Works in React DOM and React Native, so the web and the phone act the same.
+ *
+ * Every write is reviewed by Home first and sent once: a refusal or a lost answer reads the room again and says so,
+ * and is never repeated. Check again only reads.
+ */
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  HOME_TARGETS_MINOR,
+  type HomeError,
+  type LightsOffOutput,
+  type TargetChoiceResult,
+  type TargetReview,
+} from '@whombat/home-api/v2';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { newControlRequest } from '../homeBox/control';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import type { HomeViewOptions } from '../homeBox/when';
+import { type HomeAppApi, homeAppError } from './api';
+import { homeAppQueryKey } from './react';
+import {
+  homeRoomWords,
+  type RoomChoiceKind,
+  type RoomLightView,
+  type RoomPilotInput,
+  type RoomTargets,
+  readPressResults,
+  readRoomTargets,
+  roomChoiceFits,
+  roomChoiceRequest,
+  roomHomeNow,
+  roomPage,
+  roomPilotView,
+  roomRefusalText,
+} from './roomPilot';
+import {
+  type RoomMemory,
+  type RoomPilotMemory,
+  type RoomPolicy,
+  type RoomPressRead,
+  roomPilotMemory,
+} from './roomPilotMemory';
+
+/** The open Home box as a room needs it: the person's calls, their session (whose memory this is) and the minor. */
+export interface RoomPilotHere {
+  app: HomeAppApi | null;
+  /** The session's connection: the room's memory belongs to it. */
+  connection: object | null;
+  /** The minor both sides speak; null while no session has opened. */
+  minor: number | null;
+}
+
+const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+
+function retryReadOnce(failureCount: number, error: unknown): boolean {
+  return !(error instanceof HomeBoxV2Error) && failureCount < 1;
+}
+
+const NO_MEMORY_OWNER = {};
+
+/** This session's room memory, kept current. */
+export function useRoomMemory(
+  here: RoomPilotHere,
+  room: string,
+): { memory: RoomPilotMemory; room: RoomMemory } {
+  const memory = roomPilotMemory(here.connection ?? NO_MEMORY_OWNER);
+  const subscribe = useCallback((listener: () => void) => memory.subscribe(listener), [memory]);
+  const snapshot = useCallback(() => memory.room(room), [memory, room]);
+  const current = useSyncExternalStore(subscribe, snapshot, snapshot);
+  return { memory, room: current };
+}
+
+function targetsKey(room: string) {
+  return homeAppQueryKey('targets', { room });
+}
+
+function resultsKey(batch: string) {
+  return homeAppQueryKey('lights.results', { batch });
+}
+
+/** How long until the room's read expires at Home's clock, less a second: then it is read again. */
+function untilExpiry(targets: RoomTargets, localNow: number): number {
+  const now = roomHomeNow(targets, localNow);
+  const expires = Math.min(...targets.pages.map(({ page }) => Date.parse(page.expires)));
+  return Math.min(60_000, Math.max(2_000, expires - now - 1_000));
+}
+
+/** The room's targets, every page, for a Home box at 2.13 or later; read again before they expire in the pilot. */
+export function useRoomTargets(here: RoomPilotHere, room: string, options: { keepCurrent?: boolean } = {}) {
+  const keepCurrent = options.keepCurrent ?? true;
+  const { memory } = useRoomMemory(here, room);
+  const enabled = here.app !== null && here.minor !== null && here.minor >= HOME_TARGETS_MINOR;
+  return useQuery<RoomTargets>({
+    queryKey: targetsKey(room),
+    queryFn: async () => {
+      const app = here.app;
+      if (!app) throw unreachable();
+      try {
+        const targets = await readRoomTargets(room, (after) =>
+          app.call('targets', after ? { room, after } : { room }),
+        );
+        const page = roomPage(here.minor, targets);
+        memory.update(room, (m) => (m.policy === page ? m : { ...m, policy: page }));
+        return targets;
+      } catch (e) {
+        // Lost access takes everything of the room away; nothing private stays behind.
+        if (homeAppError(e)?.code === 'not_allowed') memory.clear();
+        throw e;
+      }
+    },
+    enabled,
+    retry: retryReadOnce,
+    // A read a few seconds old serves the page that opens next to it; Check again and Home's own word read anew.
+    staleTime: 5_000,
+    // Only the page itself reads again as the room's read expires, so two parts of one page never both do.
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!keepCurrent || !data || roomPage(here.minor, data) !== 'pilot') return false;
+      return untilExpiry(data, Date.now());
+    },
+  });
+}
+
+/**
+ * Which room page to show (`roomPage`): while the room's first read is on its way, the page Home's last read in this
+ * session chose (the existing page when none). An older box, an `unknown_call` or an invalid answer keep the existing
+ * page.
+ */
+export function useRoomPilotChoice(here: RoomPilotHere, room: string): RoomPolicy {
+  const targets = useRoomTargets(here, room, { keepCurrent: false });
+  const { room: remembered } = useRoomMemory(here, room);
+  if (here.app === null || here.minor === null || here.minor < HOME_TARGETS_MINOR) return 'existing';
+  if (targets.data) return roomPage(here.minor, targets.data) ?? 'existing';
+  if (targets.isError && homeAppError(targets.error)?.code === 'unknown_call') return 'existing';
+  return remembered.policy ?? 'existing';
+}
+
+/** Re-renders now and then so ends and expiries read right as Home's clock moves on. */
+function useTick(ms: number): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return tick;
+}
+
+export type RoomReviewOutcome =
+  | { ok: true; kind: RoomChoiceKind; review: Extract<TargetReview, { status: 'review' }> }
+  | { ok: false; notice: string };
+
+export type RoomChoiceOutcome = { ok: true; announce: string } | { ok: false; notice: string };
+
+export type RoomNightOutcome = { ok: true } | { ok: false; notice: string };
+
+export type RoomCheckOutcome = { changed: boolean; announce: string };
+
+function appendRead(memory: RoomMemory, request: string, read: RoomPressRead): RoomMemory {
+  const press = memory.press;
+  if (!press || press.request !== request) return memory;
+  const last = press.reads.at(-1);
+  if (last && JSON.stringify(last.results) === JSON.stringify(read.results)) return memory;
+  return { ...memory, press: { ...press, reads: [...press.reads, read] } };
+}
+
+async function readResultsInto(
+  qc: QueryClient,
+  app: HomeAppApi,
+  memory: RoomPilotMemory,
+  room: string,
+  fetch: 'fetch' | 'refetch',
+): Promise<void> {
+  const press = memory.room(room).press;
+  const batch = press?.output.report?.batch;
+  if (!press || !batch) return;
+  const read = () =>
+    readPressResults(press, (after) => app.call('lights.results', after ? { batch, after } : { batch }));
+  if (fetch === 'refetch') {
+    await qc.refetchQueries({ queryKey: resultsKey(batch), exact: true });
+    // A query nobody watches doesn't refetch: read it here then.
+    if (
+      !qc
+        .getQueryCache()
+        .find({ queryKey: resultsKey(batch), exact: true })
+        ?.getObserversCount()
+    ) {
+      const got = await read();
+      if (got) memory.update(room, (m) => appendRead(m, press.request, got));
+    }
+    return;
+  }
+  const got = await qc.fetchQuery({ queryKey: resultsKey(batch), queryFn: read, staleTime: 0 });
+  if (got) memory.update(room, (m) => appendRead(m, press.request, got));
+}
+
+/**
+ * A pilot room: its view, kept current, and what the person can do there. `roomName` names it in Good night's words.
+ */
+export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string, o: HomeViewOptions) {
+  const qc = useQueryClient();
+  const targets = useRoomTargets(here, room);
+  const { memory, room: remembered } = useRoomMemory(here, room);
+  const tick = useTick(10_000);
+  const hereRef = useRef(here);
+  hereRef.current = here;
+  const w = homeRoomWords(o.locale);
+
+  // This visit's press: its results, read again when Home says they changed (`light_results`) or on Check again.
+  const press = remembered.press;
+  const batch = press?.output.report?.batch ?? null;
+  const lastRead = press?.reads.at(-1) ?? null;
+  useQuery<RoomPressRead | null>({
+    queryKey: resultsKey(batch ?? 'none'),
+    queryFn: async () => {
+      const app = hereRef.current.app;
+      const current = memory.room(room).press;
+      if (!app || !current?.output.report) throw unreachable();
+      const b = current.output.report.batch;
+      const read = await readPressResults(current, (after) =>
+        app.call('lights.results', after ? { batch: b, after } : { batch: b }),
+      );
+      if (read) memory.update(room, (m) => appendRead(m, current.request, read));
+      return read;
+    },
+    enabled: batch !== null && here.app !== null,
+    // What this visit already read stands until Home says it changed or the person checks again.
+    ...(lastRead ? { initialData: lastRead } : {}),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: retryReadOnce,
+  });
+
+  const input = useMemo((): RoomPilotInput | null => {
+    void tick;
+    if (!targets.data || here.minor === null) return null;
+    return {
+      room,
+      roomName,
+      minor: here.minor,
+      targets: targets.data,
+      memory: remembered,
+      localNow: Date.now(),
+      o,
+    };
+  }, [targets.data, here.minor, remembered, room, roomName, o, tick]);
+  const view = useMemo(() => (input ? roomPilotView(input) : null), [input]);
+  const inputRef = useRef(input);
+  inputRef.current = input;
+
+  const readAgain = useCallback(async () => {
+    await qc.refetchQueries({ queryKey: targetsKey(room), exact: true });
+  }, [qc, room]);
+
+  const focus = useCallback(
+    (target: string | null) => memory.update(room, (m) => (m.focus === target ? m : { ...m, focus: target })),
+    [memory, room],
+  );
+
+  const review = useCallback(
+    async (light: RoomLightView, kind: RoomChoiceKind): Promise<RoomReviewOutcome> => {
+      const app = hereRef.current.app;
+      const now = inputRef.current;
+      const request = roomChoiceRequest(light, kind, newControlRequest());
+      if (!app || !now || !request || !roomChoiceFits(now, request)) {
+        await readAgain().catch(() => {});
+        return { ok: false, notice: w.notice.stale };
+      }
+      try {
+        const answer = (await app.call('targets.review', request)) as TargetReview;
+        if (answer.status === 'refused') {
+          await readAgain().catch(() => {});
+          return { ok: false, notice: roomRefusalText(answer.problem, o.locale) };
+        }
+        return { ok: true, kind, review: answer };
+      } catch (e) {
+        await readAgain().catch(() => {});
+        return { ok: false, notice: refusal(homeAppError(e), w) };
+      }
+    },
+    [readAgain, w, o.locale],
+  );
+
+  const choose = useCallback(
+    async (
+      reviewed: Extract<TargetReview, { status: 'review' }>,
+      kind: RoomChoiceKind,
+    ): Promise<RoomChoiceOutcome> => {
+      const app = hereRef.current.app;
+      const now = inputRef.current;
+      if (!app || !now) return { ok: false, notice: w.notice.nothingSent };
+      const homeNow = roomHomeNow(now.targets, Date.now());
+      // An expired review is asked again, never sent.
+      if (Date.parse(reviewed.expires) <= homeNow) {
+        await readAgain().catch(() => {});
+        return { ok: false, notice: w.notice.changed };
+      }
+      let answer: TargetChoiceResult;
+      try {
+        answer = (await app.call('targets.choose', {
+          review: reviewed.review,
+          request: reviewed.request.request,
+          confirmed: true,
+        })) as TargetChoiceResult;
+      } catch (e) {
+        await readAgain().catch(() => {});
+        const error = homeAppError(e);
+        // The answer was lost: Home may or may not have it. Read, say so, and never send it again by itself.
+        if (!error || error.code === 'unreachable') return { ok: false, notice: w.notice.lost };
+        return { ok: false, notice: refusal(error, w) };
+      }
+      if (answer.status === 'refused') {
+        await readAgain().catch(() => {});
+        return { ok: false, notice: roomRefusalText(answer.problem, o.locale) };
+      }
+      const choice = reviewed.request.choice;
+      memory.update(room, (m) => ({
+        ...m,
+        focus: answer.target,
+        own: [
+          ...m.own,
+          {
+            request: answer.request,
+            target: answer.target,
+            kind,
+            intent: choice.kind === 'set' ? choice.intent : null,
+            at: new Date(homeNow).toISOString(),
+            hold: answer.hold,
+            decision: answer.decision,
+          },
+        ],
+      }));
+      await readAgain().catch(() => {});
+      const light = now.targets.pages.flatMap((p) => p.page.targets).find((t) => t.target === answer.target);
+      const name = light?.name ?? '';
+      const what =
+        choice.kind === 'set'
+          ? choice.intent.action === 'power' && choice.intent.value
+            ? w.activity.onRequested
+            : w.activity.offRequested
+          : choice.kind === 'resume'
+            ? w.activity.resumed
+            : w.act.extend;
+      return { ok: true, announce: `${what}. ${name}` };
+    },
+    [memory, room, readAgain, w, o.locale],
+  );
+
+  const goodNight = useCallback(async (): Promise<RoomNightOutcome> => {
+    const app = hereRef.current.app;
+    if (!app) return { ok: false, notice: w.notice.lostNight };
+    const request = newControlRequest();
+    let output: LightsOffOutput;
+    try {
+      output = (await app.call('lights.off', { where: { room }, request })) as LightsOffOutput;
+    } catch (e) {
+      await readAgain().catch(() => {});
+      const error = homeAppError(e);
+      if (error?.code === 'paused') return { ok: false, notice: w.notice.pausedNothing };
+      if (error?.code === 'not_allowed') return { ok: false, notice: w.notice.notAllowed };
+      return { ok: false, notice: w.notice.lostNight };
+    }
+    memory.update(room, (m) => ({ ...m, press: { request, at: output.at, output, reads: [] } }));
+    try {
+      await readResultsInto(qc, app, memory, room, 'fetch');
+    } catch {
+      // The results are read again on Check again or when Home says they changed.
+    }
+    await readAgain().catch(() => {});
+    return { ok: true };
+  }, [memory, room, qc, readAgain, w]);
+
+  /** Reads the room (and this visit's results) again. Never sends anything. */
+  const checkAgain = useCallback(async (): Promise<RoomCheckOutcome> => {
+    const app = hereRef.current.app;
+    const before = JSON.stringify([
+      qc.getQueryData<RoomTargets>(targetsKey(room))?.pages.map((p) => p.page.targets),
+      memory.room(room).press?.reads.at(-1)?.results,
+    ]);
+    if (app) await readResultsInto(qc, app, memory, room, 'refetch').catch(() => {});
+    // Results come from the press; the room's own reads say what each light reads now.
+    await readAgain().catch(() => {});
+    const after = JSON.stringify([
+      qc.getQueryData<RoomTargets>(targetsKey(room))?.pages.map((p) => p.page.targets),
+      memory.room(room).press?.reads.at(-1)?.results,
+    ]);
+    return { changed: before !== after, announce: before !== after ? '' : w.notice.noNewReading };
+  }, [qc, memory, room, readAgain, w]);
+
+  return {
+    targets,
+    input,
+    view,
+    memory: remembered,
+    focus,
+    review,
+    choose,
+    goodNight,
+    checkAgain,
+    retry: readAgain,
+  };
+}
+
+function refusal(error: HomeError | null, w: ReturnType<typeof homeRoomWords>): string {
+  switch (error?.code) {
+    case 'paused':
+      return w.notice.pausedNothing;
+    case 'not_allowed':
+      return w.notice.notAllowed;
+    default:
+      return w.notice.nothingSent;
+  }
+}

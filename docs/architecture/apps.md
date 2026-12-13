@@ -237,7 +237,18 @@ the file and can use it with the original passkey on a replacement Home. The own
 before confirming a move. The original paper code also works. A restore leaves control paused.
 On 2.10 an owner can allow signed downloads from Home’s configured HTTPS site in Settings → Updates without Link.
 Both apps use `useHomeInternetUpdates`. With Link off the option permits downloads only. Link has its own switch
-and includes updates. The choice starts off, stays on the box and never travels in a backup. While the
+and includes updates. The choice starts off, stays on the box and never travels in a backup.
+From Home API 2.13 a room whose lights Home runs in its room pilot (`targets` answers `policy: 'pilot'`) opens
+room-first on both apps ([design](../design-handoff/home-room/NOTES.md)): Right now says what the held light reads,
+why and when routines resume, with Turn off or on, Resume and Extend; then each light, and Activity for what happened.
+Every word, fact and allowed action comes from `@whombat/client` `homeBoxApp/roomPilot.ts` (pure, Home's clock, never
+the device's) with the hooks in `roomPilotReact.ts` and the words in `i18n/messages/homeRoom.ts`; the screens are web
+`features/homeBox/HomeRoomPilot.tsx` and phone `screens/homeBox/RoomPilot.tsx`. A choice goes through Home's review
+(`targets.review`, then `targets.choose`); Good night previews this room's lights from the targets, sends one
+`lights.off` and reads `lights.results` light by light. A write whose answer was lost is never sent again: the room is
+read instead. What this visit pressed and chose stays in memory only (`roomPilotMemory.ts`). Other rooms, older boxes
+and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
+made-up living room's story (`fakeRoomPilot.ts`). While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;

@@ -2,7 +2,9 @@
  * What a Home box says in the person's sealed session, into the query cache (docs/decisions/home.md). The home's own
  * messages (values, Compare, the box, the pause, rooms/devices/settings changed) patch the Home screens' reads as
  * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; remote
- * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a skipped message or a new session reads everything again.
+ * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a room's
+ * targets, light results and decisions (2.13) read the room again; a skipped message or a new session reads everything
+ * again.
  */
 import type { QueryClient } from '@tanstack/query-core';
 import type { HomeLiveMessage } from '@whombat/home-api/v2';
@@ -84,6 +86,11 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'voice') readAgain(qc, 'voice');
         // Who's home (2.8): its own read.
         if (part === 'presence') readAgain(qc, 'presence');
+        // A room's lights, their results and Home's decisions (2.13): each reader reads its own permitted view again.
+        if (part === 'targets' || part === 'decisions') readAgain(qc, 'targets');
+        if (part === 'light_results') readAgain(qc, 'lights.results');
+        if (part === 'decisions') readAgain(qc, 'rules.decisions');
+        if (part === 'plans') readAgain(qc, 'plans');
       }
       return true;
     }

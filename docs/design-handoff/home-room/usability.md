@@ -61,6 +61,40 @@ The browser exercises the mock. The existing [contract checks](../../../packages
 cover earlier clients, valid channels, limited access and matching measurements. No app build,
 device screen reader, physical equipment, resident trial or migration is part of this design check.
 
+## In the app
+
+The same script runs in the web app with its made-up home, with no Whombat, server or real
+lights. Start it with `pnpm --filter @whombat/web dev:fixtures`. In the browser’s console set who
+is looking and which evening plays, then open the living room:
+
+```js
+localStorage.setItem('whombat:fixture-homeboxes', 'member');
+localStorage.setItem('whombat:fixture-home-room', 'wall');
+location.assign('/homebox/12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL/rooms/living-room');
+```
+
+`wall` is the main task. For the numbered tasks use `another` (1), `ready` then `pending` (2),
+and `offline` and `unknown` (3). The other evenings are `ordinary`, `late`, `timeout`, `paused`,
+`stale`, `conflict`, `failed`, `loading`, `empty`, `error` and `long`. Reload after a change.
+`?show=activity` opens Activity. The phone app shows the same page from the same shared state;
+its practice home is the client’s fake (`createFakeHomeApp({ room })`).
+
+The made-up evening starts a minute before the page opens, so the clock shows today’s times
+instead of 22:00 and 22:01, with the same order and gaps. The wall switch’s pause ends a minute
+after opening: reload to start the evening again. Check again reads the script’s next reading,
+as the design’s does.
+
+| Check | Where it runs |
+|---|---|
+| The resident journey: finds the light, explains it, reverses the choice as a member, only `targets.choose` is written | `apps/web/src/features/homeBox/homeRoomPilot.test.tsx` |
+| Every evening above, Extend and Resume with Home’s own ends, a lost answer not sent again, an expired review | `packages/client/src/homeBoxApp/roomPilotReact.test.tsx` |
+| Home’s clock over the phone’s, Dutch words, the contract’s limits | `packages/client/src/homeBoxApp/roomPilot.test.ts` |
+| The phone’s labels, switch states, tabs, sheets and what Home allows | `apps/mobile/src/screens/homeBox/RoomPilot.render.test.tsx` |
+| Sizes, places and colours against this design at 1440 and 390 in both themes, 320 px with 200 % text | `apps/web/visual/homeRoom.spec.ts` (`pnpm visual`) |
+
+These are automated journeys with a made-up household. They are not a resident trial: that
+session stays a later, optional check by a person.
+
 ## Repeat from the Whombat checkout
 
 Use Node 24, pnpm and a machine configured for browser checks. Run in order.

@@ -435,6 +435,7 @@ decision gets a row in the section it belongs to.
 | HOM-241 | A Home owner or admin can share a preview in private Chat. The app checks and confirms one suggested change with Home. New rules start off. (`home.md`) |
 | HOM-243 | Home API 2.13 ties room choices and feedback to stable targets, keeps private evidence off shared screens and preserves older apps’ light totals. (`home.md`) |
 | HOM-244 | The room pilot separates a light’s current state from earlier results and resuming routines from switching the light. (`home.md`) |
+| HOM-245 | The apps open a room room-first only where Home 2.13 says pilot, use Home’s clock and never resend a write whose answer was lost. (`home.md`) |
 
 ## Conversations and behaviour
 

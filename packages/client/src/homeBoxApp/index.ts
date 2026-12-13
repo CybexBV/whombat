@@ -68,6 +68,8 @@ export * from './people';
 export * from './quickAccess';
 export * from './quickAccessCache';
 export * from './remoteHelp';
+export * from './roomPilot';
+export * from './roomPilotMemory';
 export * from './routes';
 export * from './rulesCache';
 export * from './status';

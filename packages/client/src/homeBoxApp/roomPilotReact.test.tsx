@@ -1,0 +1,337 @@
+// @vitest-environment jsdom
+/**
+ * The room-first page's flows against the made-up living room: what a resident sees for each story, and what reading
+ * again, reviewing, choosing and Good night send and show. The view's words come from the catalog, so these check
+ * facts (values, times, which actions are offered, what was sent), not sentences.
+ */
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { describe, expect, it } from 'vitest';
+import { homeAppApi } from './api';
+import { createFakeHomeApp, type FakeHomePerson, type FakeRoomScenario } from './fake';
+import { makeHomeBoxQueryClient } from './react';
+import { homeRoomWords, roomNightPreview, roomNightResults, roomReviewView } from './roomPilot';
+import { roomPilotMemory } from './roomPilotMemory';
+import { type RoomPilotHere, useRoomPilot, useRoomPilotChoice } from './roomPilotReact';
+
+const NOW = Date.parse('2026-12-12T21:01:30Z');
+const O = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date(NOW) } as const;
+const w = homeRoomWords('en');
+const LAMP = 'ht_g4nxa73wsyfkcazv';
+const CEILING = 'ht_ko4oa5ngrwdz7ovf';
+const DESK = 'ht_byvgpzzvybdeapzf';
+
+/** The value, or the test fails here with what was missing. */
+function must<T>(value: T | null | undefined, what = 'value'): T {
+  if (value === null || value === undefined) throw new Error(`no ${what}`);
+  return value;
+}
+
+function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor = 13) {
+  const fake = createFakeHomeApp({ as, room: scenario, now: () => new Date(NOW) });
+  const api = homeAppApi(() => fake.connection.session());
+  const calls: { call: string; input: unknown }[] = [];
+  const app = {
+    call: ((call: string, input: unknown) => {
+      calls.push({ call, input });
+      return api.call(call as never, input as never);
+    }) as typeof api.call,
+  };
+  const here: RoomPilotHere = { app, connection: fake.connection, minor };
+  const qc = makeHomeBoxQueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client: qc }, children);
+  const hook = renderHook(() => useRoomPilot(here, 'living-room', 'Living room', O), { wrapper });
+  const sent = () => calls.filter((c) => c.call === 'targets.choose' || c.call === 'lights.off');
+  return { fake, hook, here, wrapper, calls, sent };
+}
+
+async function ready(h: ReturnType<typeof setup>) {
+  await waitFor(() => expect(h.hook.result.current.view).not.toBeNull());
+  return h.hook.result.current;
+}
+
+const light = (h: ReturnType<typeof setup>, target: string) => {
+  const found = h.hook.result.current.view?.lights.find((l) => l.target === target);
+  if (!found) throw new Error(`no light ${target}`);
+  return found;
+};
+
+describe('the room-first page', () => {
+  it('finds the light that stayed on after Good night, says why and until when, and offers to reverse it', async () => {
+    const h = setup('wall');
+    const pilot = await ready(h);
+    const view = must(pilot.view);
+    expect(view.focus?.target).toBe(LAMP);
+    expect(view.focus).toMatchObject({ power: 'on', value: 'On', resume: true, extend: true, check: false });
+    expect(view.focus?.set).toEqual({ on: false, label: w.act.turnOff });
+    expect(view.focus?.why).toBe(w.why.wallBackOn.replace('{time}', '22:01'));
+    expect(view.focus?.end).toBe(w.end.resume.replace('{time}', '22:02'));
+    expect(view.count).toContain('1');
+    expect(view.night).toEqual({ label: expect.any(String), results: true });
+    // Its activity: the wall switch, then the press's per-light results, newest first.
+    expect(view.activity.map((r) => [r.time, r.glyph])).toEqual([
+      ['22:01', 'toggle'],
+      ['22:00:25', 'check'],
+      ['22:00:01', 'check'],
+      ['22:00', 'moon'],
+    ]);
+    expect(view.activity.at(-1)?.results).toBe(true);
+    // Good night's results stay apart from what each light reads now.
+    const results = must(roomNightResults(must(pilot.input)));
+    expect(results.complete).toBe(true);
+    expect(results.when).toContain('22:00');
+    expect(results.lines.map((l) => [l.target, l.tone])).toEqual([
+      [LAMP, 'ok'],
+      [CEILING, 'ok'],
+      [DESK, null],
+    ]);
+    // Nothing was sent to find all that.
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('reverses the wall switch with a reviewed Turn off: waiting first, then confirmed, without installer access', async () => {
+    const h = setup('wall', 'member');
+    await ready(h);
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    expect(reviewed.ok).toBe(true);
+    if (!reviewed.ok) return;
+    const words = must(roomReviewView(must(h.hook.result.current.input), reviewed.review, 'set'));
+    expect(words).toMatchObject({ current: '22:02', proposed: '22:31', expired: false });
+    expect(h.sent()).toEqual([]);
+
+    const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+    expect(chosen).toEqual({ ok: true, announce: expect.stringContaining('Reading lamp') });
+    expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
+    // A receipt is not a reading: the lamp waits, and nothing else can be sent for it meanwhile.
+    await waitFor(() => expect(light(h, LAMP).detail).toBe(w.detail.waiting));
+    expect(light(h, LAMP)).toMatchObject({
+      power: 'on',
+      set: null,
+      resume: false,
+      extend: false,
+      check: true,
+    });
+    expect(light(h, LAMP).why).toBe(w.why.youAskedOff);
+
+    await act(() => h.hook.result.current.checkAgain());
+    await waitFor(() => expect(light(h, LAMP).power).toBe('off'));
+    expect(light(h, LAMP).set).toEqual({ on: true, label: w.act.turnOn });
+    expect(h.hook.result.current.view?.count).toContain('0');
+    expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
+  });
+
+  it('extends and resumes with Home’s own ends', async () => {
+    const h = setup('another');
+    await ready(h);
+    expect(light(h, LAMP).why).toBe(w.why.other.replace('{value}', w.value.on).replace('{time}', '22:01'));
+    const extend = await act(() => h.hook.result.current.review(light(h, LAMP), 'extend'));
+    if (!extend.ok) throw new Error(extend.notice);
+    expect(roomReviewView(must(h.hook.result.current.input), extend.review, 'extend')).toMatchObject({
+      current: '22:02',
+      proposed: '22:32',
+    });
+    await act(() => h.hook.result.current.choose(extend.review, 'extend'));
+    await waitFor(() => expect(light(h, LAMP).end).toContain('22:32'));
+
+    const resume = await act(() => h.hook.result.current.review(light(h, LAMP), 'resume'));
+    if (!resume.ok) throw new Error(resume.notice);
+    await act(() => h.hook.result.current.choose(resume.review, 'resume'));
+    await waitFor(() => expect(light(h, LAMP).end).toBeNull());
+    expect(light(h, LAMP).resume).toBe(false);
+  });
+
+  it('keeps a pending light apart from confirmed ones, and a late reply arrives on Check again', async () => {
+    const h = setup('pending');
+    const pilot = await ready(h);
+    expect(pilot.view?.focus?.target).toBe(CEILING);
+    expect(light(h, CEILING)).toMatchObject({
+      power: 'on',
+      detail: w.detail.waiting,
+      check: true,
+      set: null,
+    });
+    let results = must(roomNightResults(must(pilot.input)));
+    expect(results.complete).toBe(false);
+    expect(results.lines.find((l) => l.target === CEILING)?.tone).toBe('warn');
+
+    const checked = await act(() => h.hook.result.current.checkAgain());
+    expect(checked.changed).toBe(true);
+    await waitFor(() => expect(light(h, CEILING).power).toBe('off'));
+    results = must(roomNightResults(must(h.hook.result.current.input)));
+    expect(results.complete).toBe(true);
+    expect(results.lines.find((l) => l.target === CEILING)?.detail).toContain('25');
+    expect(h.hook.result.current.view?.activity.some((r) => r.time === '22:00:25')).toBe(true);
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('says plainly when a light was offline, its cause was unknown, or its reading old, and only offers Check again', async () => {
+    const offline = setup('offline');
+    await ready(offline);
+    expect(light(offline, LAMP)).toMatchObject({
+      power: 'unknown',
+      detail: w.detail.offline,
+      set: null,
+      check: true,
+    });
+    expect(offline.hook.result.current.view?.count).toContain(w.count.unknown.split(' ').at(-1));
+    expect(roomNightResults(must(offline.hook.result.current.input))?.complete).toBe(false);
+
+    const unknown = setup('unknown');
+    await ready(unknown);
+    expect(light(unknown, LAMP)).toMatchObject({
+      power: 'on',
+      why: w.why.unknownWaiting,
+      set: null,
+      check: true,
+    });
+    await act(() => unknown.hook.result.current.checkAgain());
+    await waitFor(() => expect(light(unknown, LAMP).why).toBe(w.why.unknownCheckedOn));
+    expect(light(unknown, LAMP).set).toEqual({ on: false, label: w.act.turnOff });
+
+    const stale = setup('stale');
+    await ready(stale);
+    expect(light(stale, LAMP)).toMatchObject({ power: 'unknown', set: null, resume: false, check: true });
+    expect(light(stale, LAMP).detail).toContain('22:01');
+    await act(() => stale.hook.result.current.checkAgain());
+    await waitFor(() => expect(light(stale, LAMP).power).toBe('on'));
+  });
+
+  it('respects the owner’s pause: a notice, no actions and no Good night', async () => {
+    const h = setup('paused');
+    const pilot = await ready(h);
+    expect(pilot.view).toMatchObject({ paused: true, notice: w.notice.paused, night: null });
+    for (const l of must(pilot.view).lights)
+      expect([l.set, l.resume, l.extend]).toEqual([null, false, false]);
+    expect(roomNightPreview(must(pilot.input)).canStart).toBe(false);
+    expect(await act(() => h.hook.result.current.goodNight())).toEqual({
+      ok: false,
+      notice: w.notice.pausedNothing,
+    });
+  });
+
+  it('asks again when someone else changed the choice in the meantime, and keeps Home’s new end', async () => {
+    const h = setup('conflict');
+    await ready(h);
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    if (!reviewed.ok) throw new Error(reviewed.notice);
+    const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+    expect(chosen.ok).toBe(false);
+    await waitFor(() => expect(light(h, LAMP).end).toContain('22:15'));
+    expect(light(h, LAMP).power).toBe('on');
+  });
+
+  it('tells a refused choice without changing the light', async () => {
+    const h = setup('failed');
+    await ready(h);
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    if (!reviewed.ok) throw new Error(reviewed.notice);
+    const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+    expect(chosen.ok).toBe(false);
+    expect(light(h, LAMP)).toMatchObject({ power: 'on', set: { on: false, label: w.act.turnOff } });
+  });
+
+  it('never sends a review that expired; it reads again instead', async () => {
+    const h = setup('wall');
+    await ready(h);
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    if (!reviewed.ok) throw new Error(reviewed.notice);
+    const old = { ...reviewed.review, expires: '2026-12-12T21:00:00.000Z' };
+    const chosen = await act(() => h.hook.result.current.choose(old, 'set'));
+    expect(chosen.ok).toBe(false);
+    expect(h.sent()).toEqual([]);
+  });
+
+  it('does not resend a choice whose answer was lost', async () => {
+    const h = setup('wall');
+    await ready(h);
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    if (!reviewed.ok) throw new Error(reviewed.notice);
+    h.fake.setReachable(false);
+    const chosen = await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+    expect(chosen).toEqual({ ok: false, notice: w.notice.lost });
+    h.fake.setReachable(true);
+    await act(() => h.hook.result.current.retry());
+    expect(h.calls.filter((c) => c.call === 'targets.choose')).toHaveLength(1);
+  });
+
+  it('previews Good night without sending, then reports each light, pending first and late after', async () => {
+    const h = setup('ready');
+    const pilot = await ready(h);
+    expect(pilot.view?.night).toMatchObject({ results: false });
+    const preview = roomNightPreview(must(pilot.input));
+    expect(preview.canStart).toBe(true);
+    expect(preview.lines.map((l) => [l.target, l.detail])).toEqual([
+      [LAMP, w.night.plan.turnOff],
+      [CEILING, w.night.plan.turnOff],
+      [DESK, w.night.plan.already],
+    ]);
+    expect(h.sent()).toEqual([]);
+
+    expect(await act(() => h.hook.result.current.goodNight())).toEqual({ ok: true });
+    expect(h.sent().map((c) => c.call)).toEqual(['lights.off']);
+    expect(h.sent()[0]?.input).toMatchObject({ where: { room: 'living-room' }, request: expect.any(String) });
+    await waitFor(() => expect(roomNightResults(must(h.hook.result.current.input))).not.toBeNull());
+    let results = must(roomNightResults(must(h.hook.result.current.input)));
+    expect(results.complete).toBe(false);
+    expect(results.lines.find((l) => l.target === CEILING)?.tone).toBe('warn');
+    expect(results.lines.find((l) => l.target === LAMP)?.tone).toBe('ok');
+
+    await act(() => h.hook.result.current.checkAgain());
+    await waitFor(() => expect(roomNightResults(must(h.hook.result.current.input))?.complete).toBe(true));
+    results = must(roomNightResults(must(h.hook.result.current.input)));
+    expect(results.lines.find((l) => l.target === CEILING)?.detail).toContain('25');
+    expect(h.hook.result.current.view?.night).toMatchObject({ results: true });
+    // Check again only reads.
+    expect(h.sent().map((c) => c.call)).toEqual(['lights.off']);
+  });
+
+  it('gives a room with no lights its empty state, and a failed read its retry', async () => {
+    const empty = setup('empty');
+    const view = must((await ready(empty)).view);
+    expect(view.lights).toEqual([]);
+    expect(view.night).toBeNull();
+
+    const failing = setup('error');
+    await waitFor(() => expect(failing.hook.result.current.targets.isError).toBe(true));
+    await act(() => failing.hook.result.current.retry());
+    await waitFor(() => expect(failing.hook.result.current.view?.lights).toHaveLength(3));
+  });
+
+  it('keeps the existing page for rooms outside the pilot, older Home boxes and boxes without targets', async () => {
+    const pilot = setup('wall');
+    const choice = (here: RoomPilotHere, room: string) =>
+      renderHook(() => useRoomPilotChoice(here, room), { wrapper: pilot.wrapper });
+    const living = choice(pilot.here, 'living-room');
+    await waitFor(() => expect(living.result.current).toBe('pilot'));
+    // Home answers the kitchen with the existing policy: the page remembers that and keeps the existing page.
+    const kitchen = choice(pilot.here, 'kitchen');
+    await waitFor(() =>
+      expect(roomPilotMemory(pilot.fake.connection).room('kitchen').policy).toBe('existing'),
+    );
+    expect(kitchen.result.current).toBe('existing');
+
+    const older = choice({ ...pilot.here, minor: 12 }, 'living-room');
+    expect(older.result.current).toBe('existing');
+
+    // A made-up home without the pilot answers `targets` as an unknown call.
+    const plain = createFakeHomeApp({ as: 'member', now: () => new Date(NOW) });
+    const plainHere = {
+      app: homeAppApi(() => plain.connection.session()),
+      connection: plain.connection,
+      minor: 13,
+    };
+    const plainQc = makeHomeBoxQueryClient();
+    const noTargets = renderHook(() => useRoomPilotChoice(plainHere, 'living-room'), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: plainQc }, children),
+    });
+    await waitFor(() =>
+      expect(plainQc.getQueryCache().find({ queryKey: ['whombat'], exact: false })?.state.status).toBe(
+        'error',
+      ),
+    );
+    expect(noTargets.result.current).toBe('existing');
+  });
+});
