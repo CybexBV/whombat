@@ -620,20 +620,18 @@ describe('redrafts', () => {
         })
         .where(eq(projects.id, id));
 
-      // A milestone put in front: the one at work keeps its step and record and goes on; the change waits for Go ahead
-      // on the first step that hasn't started, and nothing new starts before it.
+      // A milestone put in front: the one at work keeps its step and record and goes on, and the change stays inside
+      // the approved brief and repository, so the approval carries over with nothing for the person to press.
       const ahead = [{ title: 'Research', stages: ['design'], doneCheck: 'Notes kept' }, ...MILESTONES];
-      expect(await x.call('project_roadmap', { projectId: id, milestones: ahead })).toMatchObject({
-        status: 'drafted',
-      });
+      const redrafted = await x.call('project_roadmap', { projectId: id, milestones: ahead });
+      expect(redrafted).toMatchObject({ status: 'drafted' });
+      expect(redrafted.message).not.toContain('Go ahead there');
       let row = await projectRow(id);
       expect(row.milestones[1]).toMatchObject({ stepId: first, state: 'running', stage: 'design' });
       expect(row.milestones[0]?.state).toBe('queued');
       expect(row.milestones[0]?.stepId).not.toBe(first);
-      expect(row).toMatchObject({
-        state: 'running',
-        ask: { kind: 'roadmap', stepId: row.milestones[0]?.stepId },
-      });
+      expect(row).toMatchObject({ state: 'running', ask: null });
+      expect(row.approval?.fingerprint).toBe(row.fingerprint);
 
       // Dropping the milestone at work is refused, and changing its stages is refused rather than silently ignored.
       expect(
@@ -652,10 +650,7 @@ describe('redrafts', () => {
         reason: 'busy',
       });
 
-      // Approved again, then the brief changes: the approval no longer covers it.
-      const asked = row.ask?.stepId as string;
-      expect((await t.commit(IDS.mara, startPlanStep, { planId: plan, stepId: asked })).status).toBe('ok');
-      expect(await projectRow(id)).toMatchObject({ state: 'running', ask: null });
+      // The brief changes: the approval no longer covers it.
       await x.call('project_brief', { projectId: id, goal: 'Export invoices as CSV' });
       row = await projectRow(id);
       expect(row).toMatchObject({ state: 'running', ask: { kind: 'roadmap', fingerprint: row.fingerprint } });
@@ -765,7 +760,7 @@ describe('a redraft with a named check', () => {
     }
   });
 
-  it('revises a failed optimisation milestone to backend without check, and Go ahead resumes the tries pause', async () => {
+  it('revises a failed optimisation milestone to backend without check, and the redraft resumes the tries pause', async () => {
     const [root] = await db().select().from(messages).where(eq(messages.id, ROOT));
     if (!root) throw new Error('no root');
     const { ord: _ord, ...copy } = root;
@@ -819,15 +814,19 @@ describe('a redraft with a named check', () => {
         })
         .where(eq(projects.id, id));
 
-      // Redraft step 1 to a plain backend step with no check: stages and stage state actually update.
+      // Redraft step 1 to a plain backend step with no check: stages and stage state actually update, and the change
+      // stays inside the approved brief and repository, so it resumes the failed-step pause by itself, queuing step 1
+      // as backend with nothing for the person to press.
       const plain = { title: 'Measure memory', stages: ['backend'], doneCheck: 'Plain build step' };
       expect(await x.call('project_roadmap', { projectId: id, milestones: [plain, next] })).toMatchObject({
         status: 'drafted',
       });
-      let row = await projectRow(id);
+      const row = await projectRow(id);
+      expect(row).toMatchObject({ state: 'running', pausedWhy: null, ask: null });
+      expect(row.approval?.fingerprint).toBe(row.fingerprint);
       expect(row.milestones[0]).toMatchObject({
         stepId: first,
-        state: 'failed',
+        state: 'queued',
         stages: ['backend'],
         stage: null,
         check: null,
@@ -836,21 +835,6 @@ describe('a redraft with a named check', () => {
       expect(row.milestones[0]?.handoffs.optimisationResumeCommit).toBeUndefined();
       expect(row.milestones[0]?.handoffs.attempt).toBe(4);
       expect(row.milestones[0]?.handoffs.optimisationRound).toBe(2);
-      expect(row.ask).toMatchObject({ kind: 'roadmap', stepId: first });
-
-      // Tapping Go ahead approves AND resumes the failed-step pause immediately, queuing step 1 as backend.
-      expect(
-        (await t.commit(IDS.mara, startPlanStep, { planId: drafted.planId, stepId: first })).status,
-      ).toBe('ok');
-      row = await projectRow(id);
-      expect(row).toMatchObject({ state: 'running', pausedWhy: null, ask: null });
-      expect(row.milestones[0]).toMatchObject({
-        stepId: first,
-        state: 'queued',
-        stages: ['backend'],
-        stage: null,
-        check: null,
-      });
     } finally {
       await x.close();
       if (id)

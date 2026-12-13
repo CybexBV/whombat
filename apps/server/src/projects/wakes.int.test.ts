@@ -270,7 +270,7 @@ describe('wakes', () => {
     expect(ctx.project?.summary.length).toBeGreaterThan(0);
   });
 
-  it('asks once whether a roadmap from before could run steps side by side, and sets their order for Go ahead', async () => {
+  it('asks once whether a roadmap from before could run steps side by side, and sets their order under the approval', async () => {
     const plan = await t.commit(IDS.dusty, createPlan, {
       conversationId: IDS.dmDusty,
       title: 'Roadmap',
@@ -310,18 +310,18 @@ describe('wakes', () => {
       expect(await x.call('project_order', { projectId, steps: [{ step: 2, after: [] }] })).toMatchObject({
         status: 'refused',
       });
-      expect(await x.call('project_order', { projectId, steps: [{ step: 3, after: [1] }] })).toMatchObject({
-        status: 'drafted',
-      });
+      const ordered = await x.call('project_order', { projectId, steps: [{ step: 3, after: [1] }] });
+      expect(ordered).toMatchObject({ status: 'drafted' });
+      expect(ordered.message).not.toContain('Go ahead there');
     } finally {
       await x.close();
     }
     const r = await row(projectId);
     expect(r.milestones.map((m) => m.needs)).toEqual([[], [one], [one]]);
-    // The new order waits for the person's Go ahead; the step at work goes on meanwhile.
+    // The new order stays inside what the person approved: it goes on under their approval, nothing waits for them.
     expect(r.state).toBe('running');
-    expect(r.ask).toMatchObject({ kind: 'roadmap', stepId: two });
-    expect(r.approval?.fingerprint).not.toBe(r.fingerprint);
+    expect(r.ask).toBeNull();
+    expect(r.approval?.fingerprint).toBe(r.fingerprint);
     expect(r.milestones[0]?.state).toBe('running');
   });
 

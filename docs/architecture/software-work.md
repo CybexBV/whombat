@@ -175,11 +175,14 @@ named check) drafts the plan, one step per milestone kept by its title (with opt
 repository overrides; active and landed milestones keep their stages, repository and done check, while a failed or
 stopped milestone takes revised stages, check and repository with stale stage state cleared), moves a buried plan card
 to the end of the thread on redraft (`movePlanToEnd`), and fingerprints
-it with the brief and repositories (`projects/roadmap.ts`); a change to any of them after an approval waits for Go ahead
-again, on the first step that hasn't started, while the milestone at work goes on under the approval it started with
-(`workGoesOn`). A milestone may say what is left for the person by hand (`byHand`), and for a project with screens the
+it with the brief and repositories (`projects/roadmap.ts`). After an approval, a change that keeps the brief, the
+repository and T3 Code project, puts no step in a repository the roadmap didn't work in and keeps every required council
+of an unfinished step (`keepsApproval`) carries the approval over in `settleRoadmap`: it does what a Go ahead on it
+would (`approveRoadmap`), and a failed step it revised starts again from a failed-step pause. Any other change waits
+for Go ahead again, on the first step that hasn't started, while the milestone at work goes on under the approval it
+started with (`workGoesOn`). A milestone may say what is left for the person by hand (`byHand`), and for a project with screens the
 interview shows an HTML mockup of them with the roadmap. The one step waiting for the person shows as a gate; Go ahead on it (`plan.start_step`) goes to
-`projects/approvals.ts`, which stores the approval in the record (and resumes a failed-step brake pause immediately,
+`projects/approvals.ts`, which stores the approval in the record (`approveRoadmap`, and resumes a failed-step brake pause immediately,
 resetting the failed step) and posts nothing, and Cancel on any step withdraws
 the approval, ends launches not started and tells a lead at work to stop; a new Go ahead starts the stopped stage again
 with a new lead (`restarted`). Every turn in the project's thread carries a
@@ -219,7 +222,7 @@ the roadmap's order into the record (`milestoneOrder`: a step that started keeps
 that lets two steps build over each other (`checkOrder`). A running roadmap that names no order, with two or more
 steps still to start, wakes its agent once (`woke:order`, `unordered`) with what each step still to come uses; the
 agent sets an order with `project_order` (`projects/reorder.ts`: only `after` and `paths` change, `reordered`), which
-waits for the person's Go ahead while the step at work goes on. A pause applies to the whole project.
+goes on under the approval the roadmap has. A pause applies to the whole project.
 On resume each step checks its repository again, and an unexpected landing is acknowledged only on the step that paused it.
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
 brief (`answerQuestions`), and one waiting on its own long command counts as work going on while its thread showed something new within half an hour (`noteWaiting`, `OWN_WAIT_MS`). The lead works through the milestone's stages in order

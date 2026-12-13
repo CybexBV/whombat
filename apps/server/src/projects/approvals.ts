@@ -11,6 +11,7 @@ import type { CatalogConnectionRow } from '../connections/types';
 import {
   catalogConnections,
   type ProjectLaunchRow,
+  type ProjectMilestone,
   type ProjectRow,
   projectLaunches,
   projects,
@@ -51,6 +52,70 @@ export async function projectForPlan(ctx: ApplyContext, plan: PlanRow): Promise<
 }
 
 /**
+ * What an approval of the roadmap as it now stands does to the record: the project runs, a milestone Cancel stopped
+ * starts again where it was, one whose lead wasn't told to land yet goes through the gate again (the roadmap's councils
+ * and sensitive list as they are now), and the milestones not started yet take who builds and reviews them from Settings
+ * and the project. With `resume`, a failed-step pause is lifted and the failed milestone starts over. Used for the
+ * person's Go ahead and for a change of Whombat's own that keeps what they approved.
+ */
+export async function approveRoadmap(
+  ctx: ApplyContext,
+  project: ProjectRow,
+  approval: NonNullable<ProjectRow['approval']>,
+  resume: boolean,
+): Promise<
+  Pick<typeof projects.$inferInsert, 'approval' | 'state' | 'pausedWhy' | 'pausedFrom' | 'pausedAt'> & {
+    milestones: ProjectMilestone[];
+  }
+> {
+  const set: Pick<
+    typeof projects.$inferInsert,
+    'approval' | 'state' | 'pausedWhy' | 'pausedFrom' | 'pausedAt'
+  > = {
+    approval,
+  };
+  const resumeFailed =
+    resume &&
+    project.state === 'paused' &&
+    !!project.pausedWhy &&
+    FAILED_STEP_PAUSES.has(project.pausedWhy) &&
+    (project.milestones.some((m) => m.state === 'failed') ||
+      !project.milestones.some((m) => AT_WORK.includes(m.state)));
+  if (project.state === 'roadmap' || resumeFailed) {
+    set.state = 'running';
+    if (resumeFailed) {
+      set.pausedWhy = null;
+      set.pausedFrom = null;
+      set.pausedAt = null;
+    }
+  }
+  // Approved while paused: it goes on running once the person lets it, not back to waiting for this Go ahead.
+  if (
+    project.state === 'paused' &&
+    !resumeFailed &&
+    (project.pausedFrom === 'roadmap' || project.pausedFrom === 'interview')
+  )
+    set.pausedFrom = 'running';
+  const setup = softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null;
+  const prepared = resumeFailed
+    ? project.milestones.map((m) => (m.state === 'failed' ? resetFailedMilestone(m) : m))
+    : project.milestones;
+  let milestones = afterLanding(
+    project,
+    withModels(prepared, stageModelsOf(setup, project.brief)).map((m) =>
+      m.state === 'stopped'
+        ? restarted(m)
+        : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
+          ? { ...m, state: 'gate' as const, approvedCommit: null }
+          : m,
+    ),
+    ctx.at,
+  );
+  if (resumeFailed) milestones = await resumeWork(ctx.tx, ctx, project, milestones);
+  return { ...set, milestones };
+}
+
+/**
  * Go ahead on a project's waiting step: the roadmap's approval (as drafted, by its fingerprint), or a design, contract
  * or sensitive ask left on a record from before those went on by themselves. Stored in the
  * project; the step goes back to what the record says.
@@ -68,48 +133,14 @@ export async function projectGoAhead(
   let milestones = project.milestones;
   if (ask.kind === 'roadmap') {
     if (!project.fingerprint || ask.fingerprint !== project.fingerprint) throw conflict(ROADMAP_CHANGED);
-    set.approval = { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id };
-    const resumeFailed =
-      project.state === 'paused' &&
-      !!project.pausedWhy &&
-      FAILED_STEP_PAUSES.has(project.pausedWhy) &&
-      (milestones.some((m) => m.state === 'failed') || !milestones.some((m) => AT_WORK.includes(m.state)));
-    if (project.state === 'roadmap' || resumeFailed) {
-      set.state = 'running';
-      if (resumeFailed) {
-        set.pausedWhy = null;
-        set.pausedFrom = null;
-        set.pausedAt = null;
-      }
-    }
-    // Approved while paused: it goes on running once the person lets it, not back to waiting for this Go ahead.
-    if (
-      project.state === 'paused' &&
-      !resumeFailed &&
-      (project.pausedFrom === 'roadmap' || project.pausedFrom === 'interview')
-    )
-      set.pausedFrom = 'running';
-    // A milestone Cancel stopped starts again where it was, under the new approval; a failed milestone starts over
-    // when Go ahead resumes its brake pause; one whose lead wasn't told to land yet goes through the gate again, as
-    // the roadmap now says (its councils).
-    // Who builds and reviews each stage, as Settings and the project say now, for the milestones not started yet.
-    const setup = softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null;
-    const prepared = resumeFailed
-      ? milestones.map((m) => (m.state === 'failed' ? resetFailedMilestone(m) : m))
-      : milestones;
-    milestones = afterLanding(
+    const approved = await approveRoadmap(
+      ctx,
       project,
-      withModels(prepared, stageModelsOf(setup, project.brief)).map((m) =>
-        m.state === 'stopped'
-          ? restarted(m)
-          : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit
-            ? { ...m, state: 'gate' as const, approvedCommit: null }
-            : m,
-      ),
-      ctx.at,
+      { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id },
+      true,
     );
-    if (resumeFailed) milestones = await resumeWork(ctx.tx, ctx, project, milestones);
-    set.milestones = milestones;
+    Object.assign(set, approved);
+    milestones = approved.milestones;
   } else {
     // A milestone's design, contract or sensitive change from before, approved as the commit it was offered at.
     milestones = milestones.map((m) =>
