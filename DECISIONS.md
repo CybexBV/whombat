@@ -549,6 +549,7 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-89 | A project's builder lands with the landing's own shipping on (where people try it, never production): Whombat waits for it. (`projects.md`) |
 | PRJ-88 | A project's reviewer lists every blocker in one pass, and the builder fixes them and the same kind nearby before pushing. (`projects.md`) |
 | PRJ-87 | A step the brakes stopped for review rounds, hard tries or stalls starts again by itself twice before the person is asked. (`projects.md`) |
 | PRJ-86 | A required review holds the step until every reviewer clears the revision being landed, including after fixes and retries. (`projects.md`) |

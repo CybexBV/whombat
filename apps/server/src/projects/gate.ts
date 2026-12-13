@@ -61,6 +61,8 @@ export function landNow(commit: string, stage: ProjectStage): string {
   return [
     `Whombat checked commit ${commit}. Land exactly that commit now with the repository's landing command.`,
     'Change nothing else: no new commits besides what the landing adds by itself (the default branch merged in, What’s new, translations, lockfile/fixed hashes, or the app version bump).',
+    // A builder that read “no production releases” in the brief landed with shipping turned off, and the step sat waiting for Beta.
+    'Let the landing ship what it lands as it does by itself (to where people try it, never production): don’t turn that part off. Whombat waits for the step to get there.',
     `When it landed, end with a line of its own: ${LANDED_MARK} <the commit the landing pushed>]`,
     `If the landing can’t run because of something in the branch (a new repository without its landing set up, a check the landing runs that fails), fix only that on the same branch, push, and end with ${stageLine(stage)} instead. Whombat checks the new commit and tells you to land again. If it is blocked by something outside the branch, say what in a few lines and end without a line.`,
   ].join('\n');
