@@ -61,6 +61,10 @@ export interface TurnInput {
   network: boolean;
   /** Provider model id; provider default when omitted. */
   model?: string;
+  /** Context window in tokens for the turn's model when known from the provider or gateway catalog. */
+  contextWindow?: number | null;
+  /** Fast small model on the same route for context compaction summaries. */
+  summaryModel?: string | null;
   /**
    * How hard the model thinks in this turn (Whombat model-effort.md ME-02, ME-03): Claude Code's `--effort`, Codex's
    * `turn/start` `effort`. The runner sets it with `turnEffort` — the agent's own, else automatic for the kind of turn,

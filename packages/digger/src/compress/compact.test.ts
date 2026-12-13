@@ -12,6 +12,7 @@ import {
   compactForOverflow,
   compactHistory,
   compactIfNeeded,
+  DEFAULT_SUMMARY_MAX_TOKENS,
   knownContextWindow,
   OVERFLOW_TARGET_RATIO,
   planCompactionCut,
@@ -897,5 +898,84 @@ describe('Hermes lean-mode compaction', () => {
     expect(knownContextWindow('default')).toBe(200_000);
     expect(knownContextWindow('default[1m]')).toBeNull();
     expect(knownContextWindow('gpt-5.5')).toBeNull();
+  });
+
+  it('caps summary output tokens and uses a separate fast summary model with primary-model fallback', async () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: longText('first-request', 2_000) },
+      { role: 'assistant', content: longText('first-answer', 2_000) },
+      { role: 'user', content: 'continue' },
+    ];
+
+    // Happy path: sends `summaryModel` with default maxTokens cap.
+    const fastOk = new FakeModelTransport([fakeTextReply('## Goal\nFast summary.')]);
+    const ok = await compactHistory({
+      transport: fastOk,
+      model: 'gpt-6.3-astra',
+      summaryModel: 'gpt-6-luna',
+      keepRecentTokens: 50,
+      protectedPrefixCount: 0,
+      summaryAttempts: 3,
+      messages,
+    });
+    expect(fastOk.requests).toHaveLength(1);
+    expect(fastOk.requests[0]?.request.model).toBe('gpt-6-luna');
+    expect(fastOk.requests[0]?.request.maxTokens).toBe(DEFAULT_SUMMARY_MAX_TOKENS);
+    expect(ok.stats.summaryModel).toBe('gpt-6-luna');
+
+    // Rejected or rate-limited small model falls back to the turn's main model with the full excerpt.
+    const rejected = new FakeModelTransport([
+      fakeErrorReply({ message: 'Model not allowed', code: 'request_rejected', retryable: false }),
+      fakeTextReply('## Goal\nMain model summary.'),
+    ]);
+    const fallbackOk = await compactHistory({
+      transport: rejected,
+      model: 'gpt-6.3-astra',
+      summaryModel: 'gpt-6-luna',
+      summaryMaxTokens: 4_096,
+      keepRecentTokens: 50,
+      protectedPrefixCount: 0,
+      summaryAttempts: 3,
+      messages,
+    });
+    expect(rejected.requests.map((r) => r.request.model)).toEqual(['gpt-6-luna', 'gpt-6.3-astra']);
+    expect(rejected.requests[0]?.request.maxTokens).toBe(4_096);
+    expect(rejected.requests[1]?.request.maxTokens).toBe(4_096);
+    expect(rejected.requests[1]?.request.messages).toEqual(rejected.requests[0]?.request.messages);
+    expect(fallbackOk.stats.summaryModel).toBe('gpt-6.3-astra');
+
+    // Small-model rate limit falls back to the main model; auth failure does not.
+    const rateLimited = new FakeModelTransport([
+      fakeErrorReply({ message: 'Luna busy', code: 'rate_limit', retryable: true }),
+      fakeTextReply('## Goal\nRecovered on main.'),
+    ]);
+    const recovered = await compactHistory({
+      transport: rateLimited,
+      model: 'gpt-6.3-astra',
+      summaryModel: 'gpt-6-luna',
+      keepRecentTokens: 50,
+      protectedPrefixCount: 0,
+      summaryAttempts: 2,
+      messages,
+    });
+    expect(rateLimited.requests.map((r) => r.request.model)).toEqual(['gpt-6-luna', 'gpt-6.3-astra']);
+    expect(recovered.stats.summaryModel).toBe('gpt-6.3-astra');
+
+    const loggedOut = new FakeModelTransport([
+      fakeErrorReply({ message: 'Signed out', code: 'logged_out', retryable: false }),
+      fakeTextReply('## Goal\nNever reached.'),
+    ]);
+    await expect(
+      compactHistory({
+        transport: loggedOut,
+        model: 'gpt-6.3-astra',
+        summaryModel: 'gpt-6-luna',
+        keepRecentTokens: 50,
+        protectedPrefixCount: 0,
+        summaryAttempts: 2,
+        messages,
+      }),
+    ).rejects.toMatchObject({ code: 'logged_out' });
+    expect(loggedOut.requests).toHaveLength(1);
   });
 });

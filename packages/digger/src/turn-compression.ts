@@ -54,8 +54,12 @@ export interface TurnCompressionOptions {
   readonly keepRecentTokens?: number;
   /** Timeout for one compaction summary call in milliseconds. */
   readonly timeoutMs?: number;
+  /** Optional fast model for compaction summary calls (defaults to the turn's model). */
+  readonly summaryModel?: string;
   /** Reasoning effort for compaction summary calls (default `'low'`). */
   readonly summaryEffort?: ModelEffort;
+  /** Output token cap for compaction summary calls (default `DEFAULT_SUMMARY_MAX_TOKENS`). */
+  readonly summaryMaxTokens?: number;
   /** In-turn summary calls tried before writing the summary without the model (default 3, as Hermes). */
   readonly summaryAttempts?: number;
   /** Write the in-turn summary without the model when every attempt fails (default `true`). */
@@ -208,7 +212,9 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
           ...(opts?.thresholdRatio !== undefined ? { thresholdRatio: opts.thresholdRatio } : {}),
           ...(opts?.reserveTokens !== undefined ? { reserveTokens: opts.reserveTokens } : {}),
           ...(opts?.keepRecentTokens !== undefined ? { keepRecentTokens: opts.keepRecentTokens } : {}),
+          ...(opts?.summaryModel ? { summaryModel: opts.summaryModel } : {}),
           ...(opts?.summaryEffort ? { summaryEffort: opts.summaryEffort } : {}),
+          ...(opts?.summaryMaxTokens !== undefined ? { summaryMaxTokens: opts.summaryMaxTokens } : {}),
           ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
           // With no request left the summary is written without the model, so the turn stays within its limit.
           summaryAttempts: requestsLeft === undefined ? attempts : Math.min(attempts, requestsLeft),
@@ -272,8 +278,9 @@ export function createCompactionBeforeModelCall(params: InTurnCompactionHookPara
               ? `${outcome.stats.trimmedToolOutputs} tool output(s) cut`
               : '',
           ].filter(Boolean);
+          const modelNote = outcome.stats.summaryModel ? ` via ${outcome.stats.summaryModel}` : '';
           params.log(
-            `turn ${params.dispatchId}: compacted context ${outcome.stats.messagesBefore}→${withTodos.length} messages (${outcome.stats.tokensBefore}→${outcome.stats.tokensAfter} est. tokens)${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`,
+            `turn ${params.dispatchId}: compacted context ${outcome.stats.messagesBefore}→${withTodos.length} messages (${outcome.stats.tokensBefore}→${outcome.stats.tokensAfter} est. tokens${modelNote} in ${outcome.stats.durationMs}ms)${notes.length > 0 ? `; ${notes.join('; ')}` : ''}`,
           );
         } else if (force) {
           params.log(
@@ -345,6 +352,8 @@ export interface ScheduleBackgroundCompressionParams {
   readonly tools?: readonly ModelToolDefinition[];
   readonly cacheTtl?: '5m' | '1h';
   readonly contextWindow?: number;
+  readonly summaryModel?: string;
+  readonly summaryMaxTokens?: number;
   readonly todoStore: TodoStore | null;
   readonly now: () => number;
   readonly log: (message: string) => void;
@@ -374,6 +383,8 @@ export function scheduleSessionBackgroundCompression(
           ...(params.tools ? { tools: params.tools } : {}),
           ...(params.cacheTtl ? { cache: { ttl: params.cacheTtl } } : {}),
           ...(params.contextWindow !== undefined ? { contextWindow: params.contextWindow } : {}),
+          ...(params.summaryModel ? { summaryModel: params.summaryModel } : {}),
+          ...(params.summaryMaxTokens !== undefined ? { summaryMaxTokens: params.summaryMaxTokens } : {}),
           todayIsoDate: new Date(params.now()).toISOString().slice(0, 10),
         };
       },
@@ -393,7 +404,7 @@ export function scheduleSessionBackgroundCompression(
           await params.sessionStore
             .recordAuxUsage(params.sessionId, {
               task: 'background_compression',
-              model: params.model,
+              model: outcome.stats.summaryModel ?? params.model,
               usage: auxUsage,
               dispatchId: params.dispatchId,
               atMs: params.now(),
@@ -401,8 +412,9 @@ export function scheduleSessionBackgroundCompression(
             .catch(() => {});
         }
         if (applied) {
+          const via = outcome.stats.summaryModel ? ` via ${outcome.stats.summaryModel}` : '';
           params.log(
-            `session ${params.sessionId}: background compacted ${outcome.stats.messagesBefore}→${withTodos.length} messages`,
+            `session ${params.sessionId}: background compacted ${outcome.stats.messagesBefore}→${withTodos.length} messages${via} in ${outcome.stats.durationMs}ms`,
           );
         }
         return applied;

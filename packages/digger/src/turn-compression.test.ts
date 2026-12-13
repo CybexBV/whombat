@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  BackgroundCompressor,
   estimateMessagesTokens,
   formatCompactionSummaryMessage,
   isCompactionSummaryMessage,
@@ -12,7 +13,7 @@ import { FakeModelTransport, fakeErrorReply, fakeTextReply } from './model/fake.
 import type { ModelMessage, ModelToolDefinition } from './model/types.js';
 import { SessionStore } from './session/store.js';
 import { TODO_INJECTION_HEADER, TodoStore } from './tools/index.js';
-import { createCompactionBeforeModelCall } from './turn-compression.js';
+import { createCompactionBeforeModelCall, scheduleSessionBackgroundCompression } from './turn-compression.js';
 
 const tempDirs: string[] = [];
 
@@ -377,5 +378,47 @@ describe('in-turn compaction hook', () => {
     expect(summary).toContain('Copy the photos');
     expect(summary).not.toContain('Check the NAS schedule (in_progress)');
     expect(summary.split(TODO_INJECTION_HEADER)).toHaveLength(2);
+  });
+
+  it('schedules background compaction with summaryModel and records the actual model in aux usage', async () => {
+    const { store, session } = await sessionWith([
+      { role: 'user', content: longText('old-1', 2_400) },
+      { role: 'assistant', content: longText('old-2', 2_400) },
+      { role: 'user', content: longText('old-3', 2_400) },
+      { role: 'assistant', content: longText('old-4', 2_400) },
+      { role: 'user', content: 'latest' },
+    ]);
+    const transport = new FakeModelTransport([
+      fakeTextReply('## Goal\nFast background checkpoint.', {
+        usage: { inputTokens: 900, uncachedInputTokens: 900, outputTokens: 120 },
+      }),
+    ]);
+    const compressor = new BackgroundCompressor({
+      thresholdRatio: 0.5,
+      reserveTokens: 300,
+      keepRecentTokens: 200,
+    });
+    const logs: string[] = [];
+    const result = await scheduleSessionBackgroundCompression({
+      compressor,
+      sessionStore: store,
+      sessionId: session.id,
+      dispatchId: 'd-bg-1',
+      transport,
+      model: 'gpt-6.3-astra',
+      contextWindow: 3_000,
+      summaryModel: 'gpt-6-luna',
+      summaryMaxTokens: 4_096,
+      todoStore: null,
+      now: () => 2_000,
+      log: (line) => logs.push(line),
+      retainTransport: () => () => {},
+    });
+    expect(result.status).toBe('compacted');
+    expect(transport.requests).toHaveLength(1);
+    expect(transport.requests[0]?.request.model).toBe('gpt-6-luna');
+    expect(transport.requests[0]?.request.maxTokens).toBe(4_096);
+    expect(logs[0]).toContain('via gpt-6-luna');
+    await compressor.close();
   });
 });

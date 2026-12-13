@@ -47,4 +47,25 @@ describe('the gateway’s ChatGPT model list', () => {
     for (const body of [null, {}, { models: [null, false, 1] }, { data: {} }])
       expect(listedChatgptModels(body)).toEqual([]);
   });
+
+  it('keeps positive context windows from Codex and OpenAI lists and ignores bad values', () => {
+    expect(
+      listedChatgptModels({
+        models: [
+          { slug: 'gpt-6.3-astra', visibility: 'list', context_window: 272_000 },
+          { slug: 'gpt-6-luna', visibility: 'list', max_input_tokens: '200000' },
+          { slug: 'gpt-bad-zero', visibility: 'list', context_window: 0 },
+          { slug: 'gpt-bad-huge', visibility: 'list', context_window: 99_999_999 },
+        ],
+      }),
+    ).toEqual([
+      { id: 'gpt-6.3-astra', efforts: null, contextWindow: 272_000 },
+      { id: 'gpt-6-luna', efforts: null, contextWindow: 200_000 },
+      { id: 'gpt-bad-zero', efforts: null },
+      { id: 'gpt-bad-huge', efforts: null },
+    ]);
+    expect(listedChatgptModels({ data: [{ id: 'gpt-6.3-astra', context_window: 272_000 }] })).toEqual([
+      { id: 'gpt-6.3-astra', efforts: null, contextWindow: 272_000 },
+    ]);
+  });
 });

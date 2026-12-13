@@ -148,6 +148,7 @@ describe('ChatGptCodexModelTransport', () => {
       model: 'gpt-6-sol',
       system: 'You are Dusty.',
       effort: 'medium',
+      maxTokens: 4_096,
       tools: [
         {
           name: 'check_status',
@@ -174,11 +175,13 @@ describe('ChatGptCodexModelTransport', () => {
       instructions?: string;
       reasoning?: { effort: string };
       store?: boolean;
+      max_output_tokens?: number;
     };
     expect(body.store).toBe(false);
     expect(body.instructions).toBe('You are Dusty.');
     expect(body.service_tier).toBe('priority');
     expect(body.reasoning?.effort).toBe('medium');
+    expect(body.max_output_tokens).toBeUndefined();
 
     const rateLimit = events.find((e) => e.type === 'rate_limit');
     expect(rateLimit?.type).toBe('rate_limit');

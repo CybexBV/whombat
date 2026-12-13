@@ -48,6 +48,10 @@ export interface BackgroundSessionSnapshot {
   lastUsage?: ContextUsageAnchor | null;
   contextWindow?: number;
   maxTokens?: number;
+  /** Optional per-session fast model for the summary call (overrides compressor default). */
+  summaryModel?: string;
+  /** Optional per-session output token cap for the summary call. */
+  summaryMaxTokens?: number;
   focusTopic?: string;
   todayIsoDate?: string;
   /** The session's id, named in the summary so lost detail can be found with `session_search`. */
@@ -108,6 +112,8 @@ export interface BackgroundCompressorOptions {
   summaryModel?: string;
   /** Optional reasoning effort for summary calls (default `'low'`). */
   summaryEffort?: ModelEffort;
+  /** Optional output token cap for summary calls (default `DEFAULT_SUMMARY_MAX_TOKENS`). */
+  summaryMaxTokens?: number;
   /** Per-call timeout for background summary calls in milliseconds. */
   timeoutMs?: number;
   /** Maximum concurrent background compactions across idle sessions (default 1). */
@@ -146,6 +152,7 @@ export class BackgroundCompressor {
   readonly #protectedPrefixCount?: number;
   readonly #summaryModel?: string;
   readonly #summaryEffort?: ModelEffort;
+  readonly #summaryMaxTokens?: number;
   readonly #timeoutMs?: number;
   readonly #maxConcurrent: number;
   readonly #failureCooldownMs: number;
@@ -169,6 +176,7 @@ export class BackgroundCompressor {
     this.#protectedPrefixCount = options.protectedPrefixCount;
     this.#summaryModel = options.summaryModel;
     this.#summaryEffort = options.summaryEffort;
+    this.#summaryMaxTokens = options.summaryMaxTokens;
     this.#timeoutMs = options.timeoutMs;
     this.#maxConcurrent = Math.max(1, Math.floor(options.maxConcurrent ?? DEFAULT_BACKGROUND_MAX_CONCURRENT));
     this.#failureCooldownMs = Math.max(
@@ -406,6 +414,8 @@ export class BackgroundCompressor {
         return complete({ sessionId: originalSessionId, status: 'skipped_disabled' });
       }
 
+      const summaryModel = snapshot.summaryModel ?? this.#summaryModel;
+      const summaryMaxTokens = snapshot.summaryMaxTokens ?? this.#summaryMaxTokens;
       const outcome = await compactHistory({
         transport,
         model: snapshot.model,
@@ -421,8 +431,11 @@ export class BackgroundCompressor {
         thresholdRatio: this.#thresholdRatio,
         keepRecentTokens,
         protectedPrefixCount,
-        ...(this.#summaryModel ? { summaryModel: this.#summaryModel } : {}),
+        ...(summaryModel ? { summaryModel } : {}),
         ...(this.#summaryEffort ? { summaryEffort: this.#summaryEffort } : {}),
+        ...(summaryMaxTokens !== undefined ? { summaryMaxTokens } : {}),
+        // When a separate fast summary model is used, allow one fallback try on the session's main model.
+        summaryAttempts: summaryModel && summaryModel !== snapshot.model ? 2 : 1,
         ...(snapshot.focusTopic ? { focusTopic: snapshot.focusTopic } : {}),
         ...(snapshot.todayIsoDate ? { todayIsoDate: snapshot.todayIsoDate } : {}),
         ...(snapshot.sessionId ? { sessionId: snapshot.sessionId } : {}),

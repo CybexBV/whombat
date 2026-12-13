@@ -5,8 +5,10 @@
 import {
   type ChatProvider,
   type ChatRuntime,
+  CLAUDE_SMALL_MODEL,
   type ProviderModel,
   type RetitleOutcome,
+  smallModelOf,
   THREAD_TITLE_LINE_MAX,
   THREAD_TITLE_LINES_MAX,
   THREAD_TITLE_READ_MAX,
@@ -15,11 +17,7 @@ import {
   type ThreadTitleTurn,
 } from '@whombat/core';
 
-/** Claude Code's name for its smallest model, whatever its version (Digger knows it too). */
-export const CLAUDE_SMALL_MODEL = 'haiku';
-
-/** ChatGPT's smallest models by their names, best first. */
-const CODEX_SMALL: readonly RegExp[] = [/luna/i, /(^|[-_])nano([-_]|$)/i, /(^|[-_])mini([-_]|$)/i];
+export { CLAUDE_SMALL_MODEL };
 
 /**
  * What a title turn runs on: the provider's smallest, fastest model, with its least effort. Claude: Haiku. ChatGPT: the
@@ -32,11 +30,7 @@ export function titleRuntime(
   backgroundModel?: string | null,
 ): ChatRuntime {
   if (provider === 'local') return { provider };
-  const listed = models ?? [];
-  const pick =
-    provider === 'claude'
-      ? (listed.find((m) => /haiku/i.test(m.id)) ?? null)
-      : (CODEX_SMALL.map((re) => listed.find((m) => re.test(m.id))).find((m) => m) ?? null);
+  const pick = smallModelOf(provider, models);
   const model = pick?.id ?? (provider === 'claude' ? CLAUDE_SMALL_MODEL : (backgroundModel ?? undefined));
   const effort = pick?.efforts[0];
   return { provider, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
