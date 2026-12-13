@@ -1,0 +1,80 @@
+/* The room and Settings use the same frame and controls as the other Home examples. */
+main { padding-top:24px }
+.breadcrumb { margin-bottom:12px; min-height:44px }
+.breadcrumb .stamp { margin-left:auto }
+.groups { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:18px }
+.groups button { padding:14px 18px; text-align:left; justify-content:start; gap:14px; font-size:1rem;
+  background:var(--sf); border:1px solid var(--line2); border-radius:var(--radius-panel) }
+.groups button:hover { background:var(--sel) }
+.groups button[aria-pressed=true] { color:var(--btnfg); background:var(--btn); border-color:var(--btn) }
+.groups [aria-pressed=true] small { color:inherit }
+.groups small { font-size:.875rem; line-height:1.28 }
+.groups button span { min-width:0 }
+.choice .kicker { color:var(--ok-text) }
+.waiting .kicker { color:var(--warn-text) }
+.choice h2 { margin:12px 0 }
+.choice p:last-child { margin-bottom:0 }
+.choice .actions { margin-top:18px }
+.choice .quiet { padding-bottom:0; margin-top:18px }
+.quiet,.route,.verdict { display:flex; align-items:center; gap:8px; line-height:1.45; font-size:.89rem }
+.quiet { color:var(--mut); border-top:1px solid var(--line); padding:14px 0 8px }
+.route { flex-wrap:wrap; gap:4px 8px }
+.route .icon,.quiet .icon { width:16px; height:16px }
+.card .path { font-size:.95rem; margin:0 0 18px }
+.verdict { padding:12px 14px; border-radius:var(--radius-button); margin-bottom:10px; font-weight:500 }
+.difference { padding:16px 0 18px; border-top:1px solid var(--line) }
+.when strong { font-size:1.03rem }
+.dates { font:400 .8125rem/1.5 var(--font-mono); color:var(--mut); margin-top:4px }
+.results { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:12px 0;
+  background:var(--sf2); border-radius:var(--radius-button-large); margin:14px 0 }
+.results div { padding:0 16px }
+.results div+div { border-left:1px solid var(--line2) }
+.results small { color:var(--ink2); font-size:.87rem; margin:0 0 4px }
+.results strong { font-size:1.2rem }
+.results div:nth-child(2) { color:var(--ok-text) }
+.lock { padding-block:4px }
+.lock small { line-height:1.5 }
+.resident { padding:20px 36px }
+.resident .corner { width:39%; max-width:342px }
+.resident p { max-width:460px }
+.resident p + p { margin-top:14px }
+dialog .row { border-bottom:1px solid var(--line); padding:12px 0 }
+dialog .row+p { margin-top:16px }
+dialog .row+.row { border-top:0 }
+@media (min-width:761px) {
+  .several .when { display:flex; align-items:baseline; gap:4px 10px; flex-wrap:wrap; justify-content:space-between }
+  .several .difference { padding:9px 0 }
+  .several .results { margin:8px 0; padding:8px 0 }
+  .several .results div { display:flex; flex-wrap:wrap; gap:3px 8px; align-items:baseline; padding:0 10px }
+  .several .results strong { font-size:1.04rem }
+  .several .results small { margin:0 }
+  .several .difference p { font-size:.93rem }
+  .several .dates { margin:0 }
+  .card:has(.route) .row { padding:10px 0 }
+}
+@media (max-width:1180px) {
+  .groups button { padding:13px; gap:9px }
+  .results div { padding:0 10px }
+}
+@media (max-width:760px) {
+  main { padding-top:10px }
+  .breadcrumb { gap:3px; margin-bottom:8px }
+  .groups { gap:6px; margin-bottom:14px }
+  .groups button { min-width:0; text-align:center; font-size:.9rem; flex-direction:column; padding:10px 4px; gap:6px;
+    justify-content:flex-start; line-height:1.25 }
+  .groups small { display:none }
+  .choice h2 { margin:10px 0 }
+  .choice .actions { margin-top:14px }
+  .results div { padding:0 7px }
+  .results small { font-size:.8175rem }
+  .results strong { font-size:1.025rem }
+  .resident { padding:20px }
+  .resident h2 { max-width:none }
+  .resident .corner { display:block; margin:14px auto 0; width:78%; max-width:256px }
+  .lock { padding-block:2px }
+  dialog .actions button { flex:auto }
+}
+@media (max-width:370px) {
+  .groups button { font-size:.842rem }
+  .resident .corner { display:none }
+}

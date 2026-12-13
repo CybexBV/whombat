@@ -67,6 +67,12 @@ the combined installer with `--keep-guests`.
   still waiting, not confirmed); a private reason says so instead of guessing. Settings starts with the person's own
   presence sharing (Stop sharing clears it at once); setup, what replacing a device would touch and diagnostics show
   only for someone Home lets set up or diagnose the home.
+- Control handover (Settings → Owner tools, the owner only) is a rehearsal in the demo world: no Home box offers it yet,
+  and it never changes a device. Per group (Lights, Blinds, Energy and climate) it shows who controls it, the original
+  and proposed routines, a week's differences and what blocks a proposal. An interrupted handover keeps both routines
+  paused; Check again only reads, Review handback asks once, and control counts as back only after Check result
+  confirms it. Wall switches and safety protections keep working. A room whose light routines are paused says so in
+  plain words, without the owner's routines or settings.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,

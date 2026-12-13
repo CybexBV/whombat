@@ -33,6 +33,7 @@ import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } f
 import { HomeChatHost } from './questionHost';
 import {
   HomeBoxAddScreen,
+  HomeBoxHandoverScreen,
   HomeBoxMigrateScreen,
   HomeBoxPeopleScreen,
   HomeBoxScreen,
@@ -136,6 +137,7 @@ export function HomeOnlyRoot({
                       <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
                       <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
                       <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
+                      <Stack.Screen name="HomeBoxHandover" component={HomeBoxHandoverScreen} />
                       <Stack.Screen name="Account" component={AccountScreen} />
                       <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
                       <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />

@@ -16,6 +16,7 @@ import {
 import {
   createHomeConnection,
   type HomeConnection,
+  type HomeHandoverRehearsal,
   type HomeIdentityStore,
   type HomeInvite,
   type HomeSeen,
@@ -83,6 +84,11 @@ export interface HomeBoxHub {
   haLooking(): boolean;
   /** Opens the app's sessions with the person's own Whombats for a while, so the move can ask them. */
   holdWhombats(): void;
+  /**
+   * A handover rehearsal for a Home box, where the app was handed one. Only fixture mode has one: Home API 2.13 has no
+   * call for it, so the browser's own hub never offers it and a live Home box never shows the owner's handover page.
+   */
+  handover?(box: string): HomeHandoverRehearsal | null;
 }
 
 export interface HomeBoxHubOptions {

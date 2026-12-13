@@ -1,7 +1,7 @@
 /**
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, from Home API 2.13 the
- * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets
- * (`HouseholdSettings.tsx`), for its owner the
+ * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, and the owner's
+ * Control handover where the app has a rehearsal (`HouseholdSettings.tsx`), for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
  * that move stands (`migrateParts.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
@@ -73,6 +73,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         onDevices={() =>
           navigation.navigate({ name: 'HomeBox', params: { box: here.box, tab: 'devices' }, merge: true })
         }
+        onHandover={() => navigation.navigate('HomeBoxHandover', { box: here.box, back: w.title })}
       />
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>

@@ -8,7 +8,10 @@
 import { HomeBoxV2Error, type WhombatHomeApi } from '@whombat/client/home-box/v2';
 import { type HomeSeen, joinCodeOf } from '@whombat/client/home-box-app';
 import {
+  createFakeHandover,
   createFakeHomeApp,
+  type FakeHandover,
+  type FakeHandoverScenario,
   type FakeHomeApp,
   type FakeHomeHealthOption,
   type FakeHomeHealthPreset,
@@ -17,6 +20,7 @@ import {
   type FakeMigrationScenario,
   type FakeRoomScenario,
   fakeWhombatHomeCall,
+  isFakeHandoverScenario,
   isFakeHomeHealthPreset,
   isFakeHouseholdScenario,
   isFakeMigrationScenario,
@@ -62,6 +66,13 @@ export const HOME_ROOM_FIXTURE_KEY = 'whombat:fixture-home-room';
  * brings the living room's pilot with it (`HOME_ROOM_FIXTURE_KEY`'s story, or `wall`).
  */
 export const HOME_HOUSEHOLD_FIXTURE_KEY = 'whombat:fixture-home-household';
+
+/**
+ * Where the visual checks and a reviewer pick a story for the owner's handover rehearsal (`FAKE_HANDOVER_SCENARIOS`:
+ * `ready`, `interrupted`, `active`, `outside`, …): Settings → Owner tools → Control handover, and the living room's line
+ * about its light routines. Without it there is no rehearsal, as on every live Home box.
+ */
+export const HOME_HANDOVER_FIXTURE_KEY = 'whombat:fixture-home-handover';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -127,6 +138,17 @@ export function homeHouseholdFixtureScenario(): FakeHouseholdScenario | undefine
   return isFakeHouseholdScenario(stored) ? stored : undefined;
 }
 
+/** The handover rehearsal's story in fixture mode, or undefined for none. */
+export function homeHandoverFixtureScenario(): FakeHandoverScenario | undefined {
+  let stored: string | null = null;
+  try {
+    stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_HANDOVER_FIXTURE_KEY);
+  } catch {
+    stored = null;
+  }
+  return isFakeHandoverScenario(stored) ? stored : undefined;
+}
+
 /** Health scenario override for the shared Home box in fixture mode, or undefined to keep the default fixture. */
 export function homeHealthFixture(): FakeHomeHealthPreset | undefined {
   const env = import.meta.env as Record<string, string | undefined>;
@@ -166,10 +188,16 @@ export interface FixtureHomeBoxHubOptions {
   room?: FakeRoomScenario;
   /** The household views' story; `HOME_HOUSEHOLD_FIXTURE_KEY` by default. */
   household?: FakeHouseholdScenario;
+  /** The handover rehearsal's story; `HOME_HANDOVER_FIXTURE_KEY` by default, none when neither names one. */
+  handover?: FakeHandoverScenario | false;
+  /** How long the made-up rehearsal takes to answer (tests make it 0). */
+  handoverDelayMs?: number;
 }
 
 /** The shared Home box's hub in fixture mode, with the made-up standalone Home box. */
-export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub & { app: FakeHomeApp } {
+export function fixtureHomeBoxHub(
+  options: FixtureHomeBoxHubOptions,
+): HomeBoxHub & { app: FakeHomeApp; rehearsal: FakeHandover | null } {
   const now = options.now ?? (() => new Date());
   const health = options.health ?? homeHealthFixture();
   const room = options.room ?? homeRoomFixtureScenario();
@@ -183,6 +211,16 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
     ...(room !== undefined && { room }),
     ...(household !== undefined && { household }),
   });
+  // One rehearsal for the page's life: a reload starts its story again.
+  const handoverStory =
+    options.handover === false ? undefined : (options.handover ?? homeHandoverFixtureScenario());
+  const rehearsal = handoverStory
+    ? createFakeHandover({
+        scenario: handoverStory,
+        owner: options.as === 'owner',
+        delayMs: options.handoverDelayMs ?? 250,
+      })
+    : null;
   const listeners = new Set<() => void>();
   let kept = true;
   // A name given in its Settings or on Manage, as the browser's own list would keep it.
@@ -221,6 +259,8 @@ export function fixtureHomeBoxHub(options: FixtureHomeBoxHubOptions): HomeBoxHub
 
   return {
     app,
+    rehearsal,
+    handover: (box) => (kept && box === app.box ? rehearsal : null),
     subscribe(listener) {
       listeners.add(listener);
       return () => {

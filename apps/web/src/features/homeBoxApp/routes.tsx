@@ -2,7 +2,8 @@
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Home from Home API 2.13, Rooms below it),
  * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's
  * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
- * (`automations/switch-over`), Bring in, Set up Compare, People, its settings, the move from Home Assistant
+ * (`automations/switch-over`), Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
+ * under them (`settings/handover`), the move from Home Assistant
  * (`migrate`) and the wall screen (`wall`). They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
@@ -12,6 +13,7 @@ import { HOME_TABS } from '@whombat/client/home-box/api';
 import {
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
+  HomeHandoverScreen,
   HomeJoinScreen,
   HomeMigrateScreen,
   HomePeopleScreen,
@@ -121,6 +123,15 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'settings',
     component: withScreens([HomeBoxSettingsScreen], function HomeBoxSettingsRoute() {
       return <HomeBoxSettingsScreen />;
+    }),
+  });
+
+  // The owner's handover rehearsal, under Settings; the page itself says when this Home box has none.
+  const handover = createRoute({
+    getParentRoute: () => shell,
+    path: 'settings/handover',
+    component: withScreens([HomeHandoverScreen], function HomeBoxHandoverRoute() {
+      return <HomeHandoverScreen />;
     }),
   });
 
@@ -245,6 +256,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     activity,
     people,
     settings,
+    handover,
     migrate,
     wall,
     bringIn,

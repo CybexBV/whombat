@@ -81,19 +81,22 @@ type Said = { n: number; what: 'focus' | 'results' };
 
 /**
  * The pilot room's page between the back row and today's rows: its heading, Room and Activity, and the sheets.
- * `children` (today's rows for everything that isn't a light) shows under Room.
+ * `top` (the room's line about its light routines) shows under the heading on both; `children` (today's rows for
+ * everything that isn't a light) under Room.
  */
 export function RoomPilotSection({
   pilot,
   roomName,
   floor,
   locale,
+  top,
   children,
 }: {
   pilot: RoomPilotState;
   roomName: string;
   floor: string | null;
   locale: string | null | undefined;
+  top?: ReactNode;
   children?: ReactNode;
 }) {
   const w = homeRoomWords(locale);
@@ -227,6 +230,7 @@ export function RoomPilotSection({
       <Tabs tab={tab} onTab={setTab} label={roomName} w={w} />
       {view?.notice ? <PilotNotice icon={CirclePause} text={view.notice} /> : null}
       {notice ? <PilotNotice icon={CircleAlert} text={notice} /> : null}
+      {top}
       {problem ? (
         <StateCard problem={problem} w={w} busy={busy !== null} onRetry={() => void pilot.retry()} />
       ) : view ? (

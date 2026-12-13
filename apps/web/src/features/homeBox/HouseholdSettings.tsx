@@ -8,6 +8,7 @@
 import { homeList } from '@whombat/client/home-box';
 import { useHomeDevices } from '@whombat/client/home-box/react';
 import {
+  homeHandoverWords,
   homePresenceSpoken,
   householdDiagnosticsView,
   householdImpactView,
@@ -21,9 +22,19 @@ import {
   useHomePresence,
   useHomePresenceChanges,
 } from '@whombat/client/home-box-app/react';
-import { Activity, CircleAlert, House, Monitor, Plug, RefreshCw, Users, WifiOff } from 'lucide-react';
+import {
+  Activity,
+  CircleAlert,
+  House,
+  ListChecks,
+  Monitor,
+  Plug,
+  RefreshCw,
+  Users,
+  WifiOff,
+} from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import type { HomeBoxHere } from '../homeBoxApp/context';
+import { type HomeBoxHere, useHomeHandover } from '../homeBoxApp/context';
 import s from './Household.module.css';
 import {
   Announcer,
@@ -52,6 +63,8 @@ export function HouseholdSettings({ here: box }: { here: HomeBoxHere }) {
   const { said, say } = useAnnouncer();
   const privacyRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  const handover = useHomeHandover();
+  const hw = useMemo(() => homeHandoverWords(o.locale), [o.locale]);
   const house = read.input?.house ?? null;
   const view = householdSettingsView({
     permissions: housePermissions(house),
@@ -142,6 +155,18 @@ export function HouseholdSettings({ here: box }: { here: HomeBoxHere }) {
               data="widgets"
             />
           </Card>
+          {/* Only where the app was handed a rehearsal (fixture mode), and only for the owner. */}
+          {handover && box.role === 'owner' ? (
+            <Card title={hw.ownerTools} data="owner-tools">
+              <Row
+                icon={ListChecks}
+                title={hw.title}
+                detail={hw.entryDetail}
+                href={`${box.base}/settings/handover`}
+                data="handover"
+              />
+            </Card>
+          ) : null}
         </div>
       </div>
       <Announcer said={said} />

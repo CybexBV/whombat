@@ -4,13 +4,19 @@
  * switcher, opens with today's Home screens and People, and Settings → Whombat Home lists it. The demo's Whombat
  * answers its own Home calls with the made-up ones (`fakeWhombatHomeCall`), so joining shows the letters the made-up
  * Home box shows. Its move from Home Assistant hasn't started, and the demo's Whombat reaches the made-up Home
- * Assistant, so the move runs from its first step to Take over and Hand back. Nothing reaches a network; the phone's own
- * list lives in memory.
+ * Assistant, so the move runs from its first step to Take over and Hand back. Its owner's Settings also offer the
+ * made-up handover rehearsal (Control handover), and its living room the room's line beside it: Home API 2.13 has no
+ * call for either, so only this world shows them. Nothing reaches a network; the phone's own list lives in memory.
  */
 
 import { parseHomeV2Output, type WhombatHomeApi } from '@whombat/client/home-box/v2';
 import { memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
-import { createFakeHomeApp, type FakeHomeApp, fakeWhombatHomeCall } from '@whombat/client/home-box-app/fake';
+import {
+  createFakeHandover,
+  createFakeHomeApp,
+  type FakeHomeApp,
+  fakeWhombatHomeCall,
+} from '@whombat/client/home-box-app/fake';
 import type { HomeDevice } from '../homeBoxApp/device';
 import { memoryHomeIdentityStore } from '../homeBoxApp/stores';
 
@@ -41,7 +47,12 @@ export function demoHomeDevice(whombatName = 'Home Whombat', now?: () => Date): 
     identity: memoryHomeIdentityStore(),
     appVersion: 'demo',
     phoneName: () => 'Phone',
-    demo: { app: demoHomeApp(whombatName, now), whombat: { device: DEMO_WHOMBAT, name: whombatName } },
+    demo: {
+      app: demoHomeApp(whombatName, now),
+      whombat: { device: DEMO_WHOMBAT, name: whombatName },
+      // The rehearsal's proposal, one for the app's life, slow enough to show that it is being read.
+      handover: createFakeHandover({ scenario: 'ready', delayMs: 150 }),
+    },
   };
   return device;
 }

@@ -13,6 +13,7 @@ import {
   type HomeAppApi,
   type HomeConnection,
   type HomeConnectionState,
+  type HomeHandoverRehearsal,
   type HomeRole,
   homeAppApi,
   homeBoxPath,
@@ -64,6 +65,17 @@ const HomeBoxContext = createContext<HomeBoxHere | null>(null);
 /** The shared Home box open now, or null on a Whombat's own pages. */
 export function useHomeBoxHere(): HomeBoxHere | null {
   return useContext(HomeBoxContext);
+}
+
+/**
+ * The handover rehearsal of the open Home box, where the app was handed one (fixture mode only: Home API 2.13 has no
+ * call for it); null on every live Home box and on a Whombat's own Home.
+ */
+export function useHomeHandover(): HomeHandoverRehearsal | null {
+  const here = useHomeBoxHere();
+  const hub = here?.hub ?? null;
+  const box = here?.box ?? null;
+  return useMemo(() => (hub && box ? (hub.handover?.(box) ?? null) : null), [hub, box]);
 }
 
 /** The Home screens' calls: the open Home box's, else the Whombat's own Home. */

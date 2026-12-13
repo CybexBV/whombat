@@ -273,7 +273,18 @@ display (`HouseholdWall.tsx`) and the Android widget read only `targets.shared` 
 nothing after its expiry or a backward clock jump, and no private reason or movement. A wall tap is reviewed and sent once (`useSharedChoice`): a choice Home took is never sent again at
 that revision, a tap that sent nothing or that Home refused leaves the next tap free, and after a lost answer the next
 tap repeats the same request, which Home answers with the first outcome if it had it. A box below 2.13 keeps the pages above.
-In fixture mode `whombat:fixture-home-household` picks the made-up household's story (`fakeHousehold.ts`). While the
+In fixture mode `whombat:fixture-home-household` picks the made-up household's story (`fakeHousehold.ts`). The owner's handover rehearsal ([design](../design-handoff/home-handover/NOTES.md)) is Settings → Owner tools →
+Control handover (web `features/homeBox/HouseholdHandover.tsx`, route `/settings/handover`; phone
+`screens/homeBox/HouseholdHandover.tsx`, route `HomeBoxHandover`). Home API 2.13 has no rehearsal call, so it shows
+only where the app holds a rehearsal source for that box (`HomeBoxHub.handover` on the web, `useHomeHandover` on the
+phone): web fixture mode with `whombat:fixture-home-handover` and the phone's demo world, both
+`createFakeHandover` (`fakeHandover.ts`); a live box shows no entry. Its words, views and rules are
+`homeBoxApp/handover.ts` (pure: the report's parser, which accepts only a dry run, the action each group offers now,
+groups handed back in reverse order, the single-use two-minute review) and its reads `handoverReact.ts`
+(`useHandoverRehearsal`: one request at a time, an older answer ignored, a lost answer read again and never resent, a
+refusal or ended access dropping the report; `useHandoverRoomNotice`). A handback shows as waiting until Check result
+confirms it. Only the owner's page reads the report; the room's line (`HandoverRoomNotice`, the phone's room pages)
+reads only the room and shows only paused or unknown, with no routine names or settings. While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;
