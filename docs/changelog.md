@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- In the demo world, Routines has Optional help: see what Home would use for one light before you agree, read why it
+  last switched, and for owners review a suggested time, make your own routine, or save one that stays off until you
+  turn it on.
 - In the demo, a Home owner can practise handing control back to their old routines (Settings → Owner tools →
   Control handover), and the room says plainly when its light routines are paused. It is a simulation and changes
   nothing.
