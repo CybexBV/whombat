@@ -48,6 +48,8 @@ export {
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export * from './api';
+export * from './assistance';
+export * from './assistanceJourney';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
 export * from './connection';
 export * from './deviceSetup';
