@@ -3,6 +3,7 @@ import type { ProjectMilestone } from '../db/schema/index';
 import type { StoredStep } from '../domain/plans';
 import { projectSummary } from './context';
 import { decidedLines, leadBrief, leadSummaryOf, pictureLines } from './drive';
+import { landNow } from './gate';
 import { newMilestone, phaseOf } from './record';
 import { roadmapFingerprint, stepsFromRecord, workGoesOn } from './roadmap';
 import { type LostCheck, stoppedDetail, tellMessage } from './stages';
@@ -240,6 +241,12 @@ describe('a project’s progress', () => {
       [step('a')],
     );
     expect(byPerson[0]).toMatchObject({ state: 'queued', stateLabel: 'Frontend · Paused' });
+  });
+
+  it('tells the builder to land with its shipping on, never production', () => {
+    const msg = landNow('abc1234', 'backend');
+    expect(msg).toContain('abc1234');
+    expect(msg).toContain('never production');
   });
 
   it('tells the builder to merge the base branch when a pull request has conflicts', () => {
