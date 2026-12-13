@@ -2024,9 +2024,10 @@ describe('councils', () => {
     await projectsPass(t.services);
     expect((await milestone(projectId)).m.state).toBe('gate');
     expect(sends(lead).filter((x) => x.includes('Land exactly'))).toHaveLength(1);
-    // Two councils sat today, but a re-check of the same council after fixes doesn't wait for tomorrow.
+    // Re-checks of the same council after fixes count in nothing and don't wait for tomorrow: only the first sitting
+    // is in the day's councils.
     const recheck = await milestone(projectId);
-    expect(recheck.project.day?.councils).toBe(2);
+    expect(recheck.project.day?.councils).toBe(1);
     expect(recheck.m.councils[0]?.councilId).toBeNull();
     expect(recheck.m.handoffs.councilCappedDay ?? null).toBeNull();
     await projectsPass(t.services);
