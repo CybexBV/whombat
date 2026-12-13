@@ -155,7 +155,11 @@ export const connectionCatalogRoutes = [
       account.id,
       await fallbackPath(services, account.id),
     );
-    return { returnPath: outcome.location, connectionId: outcome.connectionId };
+    return {
+      returnPath: outcome.location,
+      connectionId: outcome.connectionId,
+      ...(outcome.hostedUrl ? { returnUrl: outcome.hostedUrl } : {}),
+    };
   }),
 
   route(api.connections.startNextcloud, async (ctx) =>

@@ -7,6 +7,7 @@ import {
   heldGoogleConnect,
   holdGoogleConnect,
   isManagedConnectionReturn,
+  isOtherPage,
   readGoogleReturn,
   withConnectError,
 } from './google';
@@ -157,6 +158,24 @@ describe('managed Google connect (AG-14)', () => {
       query: {},
       body: { state: 'oas_2', code: 'abc', iss: 'https://a.example' },
     });
+  });
+
+  it('goes back to the hosted app a sign-in started on, given this page', async () => {
+    const returnPath = '/hq/settings?tab=connections&connected=cloudflare&connection=con_1';
+    const returnUrl = `https://app.example.com${returnPath}`;
+    const call = vi.fn(async () => ({
+      status: 200,
+      body: { returnPath, connectionId: 'con_1', returnUrl },
+      requestId: 'r',
+    }));
+    const session = { call } as unknown as ApplianceSession;
+    const back = { provider: 'connection' as const, code: 'abc', state: 'oas_3', error: null };
+    await expect(finishGoogleConnection(session, back, 'https://home.example.com')).resolves.toBe(returnUrl);
+    expect(isOtherPage(returnUrl)).toBe(true);
+    // Already there, or no page to compare (the phone app): the path.
+    await expect(finishGoogleConnection(session, back, 'https://app.example.com')).resolves.toBe(returnPath);
+    await expect(finishGoogleConnection(session, back)).resolves.toBe(returnPath);
+    expect(isOtherPage(returnPath)).toBe(false);
   });
 
   it('sends once the session is open, and gives up when it can’t get through', () => {

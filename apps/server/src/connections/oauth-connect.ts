@@ -52,7 +52,7 @@ import {
   tokenRequest,
 } from './oauth';
 import { createPending, pendingState, takePending } from './pending';
-import { appRedirectUri, haClientId, returnAddressProblem } from './redirect';
+import { appRedirectUri, haClientId, hostedReturnOrigin, returnAddressProblem } from './redirect';
 import { type ConnectionViewer, connectionRow, isVisibleTo, requireRoom, visibleConnection } from './store';
 
 export const OAUTH_SIGN_INS = ['ha_oauth', 'mcp_oauth', 'app_oauth'] as const;
@@ -79,6 +79,8 @@ interface OAuthPendingState {
   scope?: string | null;
   /** The access level chosen for a new connection (Look only or Manage); omitted on reconnect or older clients. */
   access?: ConnectionAccessLevel;
+  /** The hosted app the sign-in started on, when it comes back to this Whombat's own page instead. */
+  returnOrigin?: string;
 }
 
 const LOCAL_ORIGIN = 'http://whombat.invalid';
@@ -138,6 +140,7 @@ export async function startConnectionOAuth(
   const noReturn = returnAddressProblem(services.config);
   if (noReturn) throw connectionError('not_supported', { catalogId: entry.id }, noReturn);
   const redirectUri = appRedirectUri(services.config, entry.id);
+  const returnOrigin = hostedReturnOrigin(services.config, body.returnOrigin);
   const verifier = newCodeVerifier();
   let state: OAuthPendingState;
   let authorize: URL;
@@ -148,6 +151,7 @@ export async function startConnectionOAuth(
     fields,
     baseUrl,
     ...(!connectionId && body.access ? { access: body.access } : {}),
+    ...(returnOrigin ? { returnOrigin } : {}),
   };
   if (method.kind === 'ha_oauth') {
     await requireDestination(services, [baseUrl]);
@@ -272,6 +276,8 @@ export interface FinishQuery {
 export interface FinishOutcome {
   location: string;
   connectionId: string | null;
+  /** `location` on the hosted app the sign-in started on, when that isn't this page. */
+  hostedUrl?: string;
 }
 
 function sameIssuer(a: string, b: string): boolean {
@@ -291,6 +297,13 @@ export async function finishConnectionOAuth(
   const taken = await takePending(services, query.state, accountId, OAUTH_SIGN_INS);
   const returnPath = taken.kind === 'unknown' ? null : taken.row.returnPath;
   const pendingForFail = taken.kind === 'taken' && accountId ? taken.row : null;
+  // Read once the state is known to be this account's: an unknown one stays where the service sent the browser.
+  let returnOrigin: string | null = null;
+  const back = (location: string, connectionId: string | null): FinishOutcome => ({
+    location,
+    connectionId,
+    ...(returnOrigin ? { hostedUrl: `${returnOrigin}${location}` } : {}),
+  });
   const fail = async (code: ConnectionConnectError): Promise<FinishOutcome> => {
     if (pendingForFail?.burrowId && accountId && parseGuideReturn(pendingForFail.returnPath)) {
       await services.guides.afterConnectionOAuth({
@@ -301,14 +314,12 @@ export async function finishConnectionOAuth(
         outcome: { error: code },
       });
     }
-    return {
-      location: withParams(returnPath ?? fallbackPath, { connect_error: code }, fallbackPath),
-      connectionId: null,
-    };
+    return back(withParams(returnPath ?? fallbackPath, { connect_error: code }, fallbackPath), null);
   };
   if (taken.kind !== 'taken' || !accountId) return fail('invalid_state');
   const pending = taken.row;
   const st = pendingState<OAuthPendingState>(services, pending);
+  returnOrigin = st.returnOrigin ?? null;
   // RFC 9207: an `iss` must be the issuer the sign-in started with; a server that promises one must send it. Checked
   // before an `error` is acted on: an error from another server means nothing here (connection-signin.md SG-19d).
   if (st.issuer && (query.iss ? !sameIssuer(query.iss, st.issuer) : st.issParameter))
@@ -415,14 +426,10 @@ export async function finishConnectionOAuth(
       { accountId, catalogId: entry.id, connectionId: saved.row.id },
       'catalog connection signed in',
     );
-    return {
-      location: withParams(
-        pending.returnPath,
-        { connected: entry.id, connection: saved.row.id },
-        fallbackPath,
-      ),
-      connectionId: saved.row.id,
-    };
+    return back(
+      withParams(pending.returnPath, { connected: entry.id, connection: saved.row.id }, fallbackPath),
+      saved.row.id,
+    );
   } catch (err) {
     const code =
       err instanceof ApiError ? (err.extra.details as { code?: string } | undefined)?.code : undefined;

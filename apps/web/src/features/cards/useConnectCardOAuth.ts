@@ -47,7 +47,7 @@ export function useConnectCardOAuth(
     try {
       const result = await startOAuth.mutateAsync({
         params: { burrow },
-        body: cardOAuthStartBody(oauth),
+        body: { ...cardOAuthStartBody(oauth), returnOrigin: window.location.origin },
       });
       if (result.status !== 'ok') {
         setProblem(CONNECT_FORM_TEXT.notThrough);
