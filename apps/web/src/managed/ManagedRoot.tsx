@@ -39,7 +39,6 @@ import {
   hostedOrgOf,
   isManagedConnectionReturn,
   isNotNearby,
-  isOtherPage,
   isRetired,
   journeyDevice,
   type KnownAppliance,
@@ -1309,8 +1308,6 @@ function GoogleReturnFlow({
     (to: string) => {
       holdGoogleConnect(tabStorage, null);
       if (known) registry.setLastUsed(known.device);
-      // A sign-in started on the hosted app goes back there.
-      if (isOtherPage(to)) return window.location.replace(to);
       replaceWith(to);
     },
     [known, registry],
@@ -1356,7 +1353,7 @@ function GoogleFinish({
       sent.current = true;
       if (next === 'give_up') onDone(withConnectError(returnTo, 'exchange_failed'));
       else
-        finishGoogleConnection(session, back, window.location.origin).then(onDone, () =>
+        finishGoogleConnection(session, back).then(onDone, () =>
           onDone(withConnectError(returnTo, 'exchange_failed')),
         );
     };
