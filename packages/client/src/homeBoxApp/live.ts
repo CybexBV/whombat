@@ -88,10 +88,18 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'presence') readAgain(qc, 'presence');
         // A room's lights, their results and Home's decisions (2.13): each reader reads its own permitted view again.
         // When the person's own access changed, so may what they see of a room: a room they lost goes at once.
-        if (part === 'targets' || part === 'decisions' || part === 'you') readAgain(qc, 'targets');
+        if (part === 'targets' || part === 'decisions' || part === 'light_results' || part === 'you')
+          readAgain(qc, 'targets');
         if (part === 'light_results' || part === 'you') readAgain(qc, 'lights.results');
-        if (part === 'decisions') readAgain(qc, 'rules.decisions');
-        if (part === 'plans') readAgain(qc, 'plans');
+        if (part === 'decisions' || part === 'you') readAgain(qc, 'rules.decisions');
+        if (part === 'plans' || part === 'you') readAgain(qc, 'plans');
+        // A shared screen's projection, and the owner's diagnostics: only their own readers hold them.
+        if (part === 'targets' || part === 'decisions' || part === 'light_results' || part === 'you')
+          readAgain(qc, 'targets.shared');
+        if (part === 'diagnostics' || part === 'you') {
+          readAgain(qc, 'energy.diagnostics');
+          readAgain(qc, 'devices.impact');
+        }
       }
       return true;
     }

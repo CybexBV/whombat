@@ -196,7 +196,7 @@ export function RoomPilotSheets({
 }
 
 /** A sheet's top: its picture and Close, the title, the line under it, then what it holds. */
-function Frame({
+export function Frame({
   icon: Icon,
   title,
   sub,
@@ -206,7 +206,7 @@ function Frame({
 }: {
   icon: LucideIcon;
   title: string;
-  sub: string;
+  sub?: string | null;
   close: string;
   onClose: () => void;
   children: ReactNode;
@@ -256,9 +256,11 @@ function Frame({
       >
         {title}
       </Text>
-      <Text size={16} lh={1.45} color={theme.colors.ink2}>
-        {sub}
-      </Text>
+      {sub ? (
+        <Text size={16} lh={1.45} color={theme.colors.ink2}>
+          {sub}
+        </Text>
+      ) : null}
       {children}
     </SheetScrollView>
   );

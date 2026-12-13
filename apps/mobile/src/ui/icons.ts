@@ -123,6 +123,7 @@ export { default as LightbulbOff } from 'lucide-react-native/icons/lightbulb-off
 export { default as LinkIcon } from 'lucide-react-native/icons/link';
 export { default as ListChecks } from 'lucide-react-native/icons/list-checks';
 export { default as Lock } from 'lucide-react-native/icons/lock';
+export { default as LockKeyhole } from 'lucide-react-native/icons/lock-keyhole';
 export { default as LockOpen } from 'lucide-react-native/icons/lock-open';
 export { default as Luggage } from 'lucide-react-native/icons/luggage';
 export { default as Mail } from 'lucide-react-native/icons/mail';

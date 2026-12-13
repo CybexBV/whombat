@@ -166,7 +166,7 @@ at its own address and kept with the Whombats the phone joined, and opens one; a
 is said per Whombat. It signs in to no account; the account sign-in keeps its own ways. Sign-in and security
 shows it as one row with Remove, and “Use your passkey on all your Whombats” while others the phone is in lack it; a
 line in the strip offers “Use your passkey here too” (`managed/YourPasskey.tsx`, `managed/yourPasskey.ts`,
-[one-passkey.md](../app/decisions/one-passkey.md)). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; a second widget, Whombat Home, shows the favourites of the Whombat Home box opened last (Home API 2.8 or later) and All lights off from a snapshot the app writes while that box is open (`src/live/homeWidget.ts`, `HomeWidgetBridge`), and each tap opens the app with its tile's link and a secret key, so the app does it in the person's own sealed session (`HomeWidgetTaps`; `docs/decisions/home.md` HOM-199, HOM-200); the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
+[one-passkey.md](../app/decisions/one-passkey.md)). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; a second widget, Whombat Home, shows the favourites of the Whombat Home box opened last (Home API 2.8 or later) and All lights off from a snapshot the app writes while that box is open (`src/live/homeWidget.ts`, `HomeWidgetBridge`), and each tap opens the app with its tile's link and a secret key, so the app does it in the person's own sealed session (`HomeWidgetTaps`; `docs/decisions/home.md` HOM-199, HOM-200); for a box on Home API 2.13 it draws the box's shared view instead (`targets.shared` for its lights, read again on `targets` and before it expires): neutral labels, the time Home was read in its header, tiles that only open the app, and Open Home to refresh once it expired (the snapshot carries `expiresAt`; the native widget hides the tiles from then on and an alarm redraws it at that moment, so it empties while the app is stopped, and the app empties a run-out snapshot as it starts or comes back); the Home widget writes nothing on an iPhone until `HOME_WIDGET_IOS_ACCESS` says its App Group is provisioned and a signed build was checked on an iPhone, and the app works the same without it; the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
 ([ios-parity.md](../app/decisions/ios-parity.md), [mobile-live.md](../decisions/mobile-live.md)).
 Connections' title is one status sentence true to the worst state (`homeStatus` in
 `packages/client/src/home/greeting.ts`, with what the assistant fixed from Home's `doneToday`). What needs the person is
@@ -215,8 +215,8 @@ the email schedule when the box can send mail. Owners can also change Link’s o
 where Link offers them (`settings/NotificationEmail.tsx`). Whombat Home is an independent box opened
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
-Rooms, Devices, Energy, Automations, Compare, People and Settings, with its own controls, recovery code, backups,
-updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`).
+Rooms, Devices, Energy, Automations, Compare, People and Settings (from Home API 2.13 Home, Rooms, Routines, Energy
+and Activity first, below), with its own controls, recovery code, backups, updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`).
 An owner or admin with an open Whombat of their own can ask a private Chat about energy or a device.
 The app reads a snapshot directly from Home. It previews the destination and exact message, including any
 optional cost or readings, before sharing. Only the app has the two sessions. A proposal returns as
@@ -251,7 +251,29 @@ read instead, and a second tap gets the first tap's answer. What this visit pres
 (`roomPilotMemory.ts`); when Home refuses the person a room's read, that memory and every room's lights and results
 leave the cache at once, so the page falls back to what Home still lets them read. Other rooms, older boxes
 and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
-made-up living room's story (`fakeRoomPilot.ts`). While the
+made-up living room's story (`fakeRoomPilot.ts`).
+A Home box that speaks Home API 2.13 opens on the household places on every screen
+([design](../design-handoff/home-everywhere/NOTES.md)): Home (what needs the person and what happens next), Rooms,
+Routines (the household's goals before the advanced rules), Energy (why comfort, charging and cost came out as they
+did) and Activity (what Home decided, its original reason and what replied later); Settings puts the person's own
+presence sharing first and the owner's setup, a device's replacement impact and the energy diagnostics apart, offered
+only where `targets` says the session may configure or diagnose. On the web the sidebar holds them and below 1024 px
+they are bottom tabs (`features/homeBoxApp/HomeBoxShell.tsx`, routes `/homebox/<key>`, `/rooms`, `/routines`, `/energy`,
+`/activity`; screens `features/homeBox/Household*.tsx`); on the phone they lead the Home box's tab row
+(`screens/homeBox/HouseholdHomeTab.tsx`, `RoutinesTab.tsx`, `HouseholdEnergyCard.tsx`, `ActivityTab.tsx`,
+`HouseholdSettings.tsx`). Every word and fact comes from `@whombat/client` `homeBoxApp/household.ts` and
+`householdSetup.ts` (pure, Home's clock), the reads from `householdReact.ts` (`targets` across the house, `plans`,
+`rules.decisions`, `devices.impact`, `energy.diagnostics`, `targets.shared`) and the words from
+`i18n/messages/homeHousehold.ts`. Only what Home supplied is shown: a missing price, reading, charge or reply stays
+unknown and a plan's proposal never shows as a next step. Home API 2.13 has no call that saves a household preference,
+so a routine's edit is a preview that says so. Withdrawing presence is `presence.share.set` with sharing off. When Home
+refuses one of these reads, everything the app holds of the person's household goes from the cache at once. The wall
+display (`HouseholdWall.tsx`) and the Android widget read only `targets.shared` (the wall every page of it,
+`readSharedTargets`): neutral labels (Light 1, Blind 1), when Home was read, nothing after its expiry, and no private
+reason or movement. A wall tap is reviewed and sent once (`useSharedChoice`): a choice Home took is never sent again at
+that revision, a tap that sent nothing or that Home refused leaves the next tap free, and after a lost answer the next
+tap repeats the same request, which Home answers with the first outcome if it had it. A box below 2.13 keeps the pages above.
+In fixture mode `whombat:fixture-home-household` picks the made-up household's story (`fakeHousehold.ts`). While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;

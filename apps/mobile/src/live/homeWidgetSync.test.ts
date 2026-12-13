@@ -215,6 +215,185 @@ describe('keeping the widget up to date', () => {
   });
 });
 
+describe('a Home box at 2.13', () => {
+  const NOW = Date.parse('2026-12-12T21:01:30Z');
+  const page = (expires: number) => ({
+    privacy: 'shared',
+    expires: new Date(expires).toISOString(),
+    targets: [
+      {
+        target: 'ht_g4nxa73wsyfkcazv',
+        revision: 7,
+        kind: 'light',
+        power: 'on',
+        percent: null,
+        basis: 'measured',
+        result: 'confirmed',
+        end: null,
+        controls: ['power'],
+      },
+    ],
+    next: null,
+  });
+
+  function sharedBox() {
+    let clock = NOW;
+    const box = fakeConnection(13);
+    box.call.mockImplementation(async (name: string) => {
+      if (name === 'targets.shared') return page(clock + 600_000);
+      throw new Error(`no ${name} at 2.13`);
+    });
+    const store = fakeStore();
+    const options = {
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => 'en-GB',
+      store,
+      newKey: () => KEY,
+      settleMs: 0,
+      now: () => clock,
+    };
+    return {
+      box,
+      store,
+      options,
+      tick: async (ms: number) => {
+        clock += ms;
+        await vi.advanceTimersByTimeAsync(ms);
+      },
+    };
+  }
+
+  it('writes its shared view, not the favourites, and reads it again when Home says so', async () => {
+    const { box, store, options } = sharedBox();
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await settle();
+    expect(box.call).toHaveBeenCalledWith('targets.shared', { ref: 'homebox:lights' });
+    expect(box.call.mock.calls.some(([name]) => name === 'favourites')).toBe(false);
+    expect(store.snapshot()).toMatchObject({
+      box: BOX,
+      updatedAt: NOW,
+      tiles: [{ name: 'Light 1', act: null }],
+    });
+
+    // A favourites' reading changes nothing here.
+    const writes = store.save.mock.calls.length;
+    box.send({
+      type: 'message',
+      message: { kind: 'values', changes: [{ value: 'dev_lamp.on', reading: { kind: 'on', on: false } }] },
+    });
+    expect(store.save.mock.calls.length).toBe(writes);
+
+    box.send({ type: 'message', message: { kind: 'changed', what: ['targets'] } });
+    await settle();
+    await settle();
+    expect(box.call.mock.calls.filter(([name]) => name === 'targets.shared')).toHaveLength(2);
+    stop();
+  });
+
+  it('empties the widget when its view expires and nothing can read it again', async () => {
+    vi.useFakeTimers();
+    const { box, store, options, tick } = sharedBox();
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await tick(0);
+    expect(store.snapshot()?.tiles).toHaveLength(1);
+    box.set({ phase: 'closed', why: 'unreachable' });
+    await tick(599_000);
+    expect(store.snapshot()?.tiles).toHaveLength(1);
+    await tick(1_000);
+    expect(store.snapshot()).toMatchObject({ tiles: [], empty: 'Open Home to refresh.' });
+    stop();
+  });
+
+  it('empties the widget at expiry after its pages closed', async () => {
+    vi.useFakeTimers();
+    const { box, store, options, tick } = sharedBox();
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await tick(0);
+    stop();
+    await tick(600_000);
+    expect(store.snapshot()).toMatchObject({ box: BOX, tiles: [] });
+  });
+
+  it('takes the widget away when Home refuses the view', async () => {
+    const { box, store, options } = sharedBox();
+    box.call.mockRejectedValueOnce(new HomeBoxV2Error({ code: 'not_allowed' } as never));
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await settle();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(store.clear).toHaveBeenCalledWith(BOX);
+    stop();
+  });
+
+  it('writes and reads nothing on an iPhone whose widget is off', async () => {
+    const { box, store, options } = sharedBox();
+    const stop = startHomeWidgetSync({ ...options, writable: false });
+    box.open();
+    box.set({ phase: 'refused' });
+    await settle();
+    expect(box.call).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(store.clear).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('paginates targets.shared, takes earliest expiry, refreshes on light_results and empties if stopped after expiry', async () => {
+    let clock = NOW;
+    const box = fakeConnection(13);
+    const t1 = page(NOW + 600_000).targets[0];
+    const t2 = { ...t1, target: 'ht_secondlightaaaaa' };
+    box.call.mockImplementation(async (name: string, input: unknown) => {
+      if (name !== 'targets.shared') throw new Error(`unexpected ${name}`);
+      const after = (input as { after?: string } | null | undefined)?.after;
+      if (!after)
+        return {
+          privacy: 'shared',
+          expires: new Date(clock + 600_000).toISOString(),
+          targets: [t1],
+          next: 'p2',
+        };
+      return {
+        privacy: 'shared',
+        expires: new Date(clock + 30_000).toISOString(),
+        targets: [t2],
+        next: null,
+      };
+    });
+    const store = fakeStore();
+    const stop = startHomeWidgetSync({
+      box: BOX,
+      connection: box.connection,
+      boxName: () => 'Home',
+      locale: () => 'en-GB',
+      store,
+      newKey: () => KEY,
+      settleMs: 0,
+      now: () => clock,
+    });
+    box.open();
+    await settle();
+    expect(store.snapshot()?.tiles).toHaveLength(2);
+    expect(store.snapshot()?.expiresAt).toBe(NOW + 30_000);
+
+    const before = box.call.mock.calls.length;
+    box.send({ type: 'message', message: { kind: 'changed', what: ['light_results'] } });
+    await settle();
+    await settle();
+    expect(box.call.mock.calls.length).toBeGreaterThan(before);
+
+    // Stopping after expiry immediately empties stored tiles.
+    clock = NOW + 60_000;
+    stop();
+    await settle();
+    expect(store.snapshot()?.tiles).toEqual([]);
+  });
+});
+
 describe('a tap on the widget', () => {
   const saved = JSON.stringify(
     homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [lamp(true)], locale: 'en-GB' }),

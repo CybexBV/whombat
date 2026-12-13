@@ -1,12 +1,13 @@
 /**
- * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Rooms), `/homebox/<key>/<tab>`, a room's
+ * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Home from Home API 2.13, Rooms below it),
+ * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's
  * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
  * (`automations/switch-over`), Bring in, Set up Compare, People, its settings, the move from Home Assistant
  * (`migrate`) and the wall screen (`wall`). They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
-import { type AnyRoute, createRoute, notFound, redirect, useSearch } from '@tanstack/react-router';
+import { type AnyRoute, createRoute, notFound, useSearch } from '@tanstack/react-router';
 import { HOME_TABS } from '@whombat/client/home-box/api';
 import {
   HomeBoxSettingsScreen,
@@ -73,15 +74,40 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
-  const rooms = createRoute({
+  const start = createRoute({
     getParentRoute: () => shell,
     path: '/',
+    component: withScreens([HomeSectionScreen], function HomeBoxStartRoute() {
+      return <HomeBoxPage view={{ kind: 'home' }} />;
+    }),
+  });
+
+  // Rooms' own address, where Home is the start (Home API 2.13); below that the page goes to the start, which is Rooms.
+  const rooms = createRoute({
+    getParentRoute: () => shell,
+    path: 'rooms',
     component: withScreens([HomeSectionScreen], function HomeBoxRoomsRoute() {
       return <HomeBoxPage view={{ kind: 'tab', tab: 'rooms' }} />;
     }),
   });
 
-  // Static paths win over `$tab`, so `people`, `settings`, `bring-in` and `migrate` are never taken for a tab.
+  const routines = createRoute({
+    getParentRoute: () => shell,
+    path: 'routines',
+    component: withScreens([HomeSectionScreen], function HomeBoxRoutinesRoute() {
+      return <HomeBoxPage view={{ kind: 'household', place: 'routines' }} />;
+    }),
+  });
+
+  const activity = createRoute({
+    getParentRoute: () => shell,
+    path: 'activity',
+    component: withScreens([HomeSectionScreen], function HomeBoxActivityRoute() {
+      return <HomeBoxPage view={{ kind: 'household', place: 'activity' }} />;
+    }),
+  });
+
+  // Static paths win over `$tab`, so `rooms`, `people`, `settings`, `bring-in` and `migrate` are never taken for a tab.
   const people = createRoute({
     getParentRoute: () => shell,
     path: 'people',
@@ -149,9 +175,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: '$tab',
     validateSearch: validateHomeSearch,
     beforeLoad: ({ params }) => {
-      const { box, tab: name } = params as { box: string; tab: string };
-      if (name === 'rooms')
-        throw redirect({ to: `/homebox/${encodeURIComponent(box)}` as never, replace: true });
+      const { tab: name } = params as { box: string; tab: string };
       if (!(HOME_TABS as readonly string[]).includes(name)) throw notFound();
     },
     component: withScreens([HomeSectionScreen], function HomeBoxTabRoute() {
@@ -215,7 +239,10 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
   });
 
   return shell.addChildren([
+    start,
     rooms,
+    routines,
+    activity,
     people,
     settings,
     migrate,

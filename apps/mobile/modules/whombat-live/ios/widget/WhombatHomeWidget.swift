@@ -27,6 +27,15 @@ struct HomeWidgetData: Decodable {
   let empty: String
   let tiles: [Tile]
   let lightsOff: Tile
+  /// When a shared view runs out (epoch ms, the phone's clock); favourites have none. From then on no tiles show,
+  /// whether or not the app runs to write the widget again.
+  var expiresAt: Double? = nil
+
+  /// What shows at `date`: the snapshot as written, or without its tiles once its shared view ran out.
+  func shown(at date: Date) -> HomeWidgetData {
+    guard let ms = expiresAt, !ms.isFinite || ms <= 0 || date.timeIntervalSince1970 * 1000 >= ms else { return self }
+    return HomeWidgetData(v: v, box: box, boxName: boxName, open: open, empty: empty, tiles: [], lightsOff: lightsOff)
+  }
 }
 
 private struct HomeWidgetWords {
@@ -118,7 +127,8 @@ struct WhombatHomeProvider: TimelineProvider {
 
   func getSnapshot(in context: Context, completion: @escaping (WhombatHomeEntry) -> Void) {
     if let data = Self.read() {
-      completion(WhombatHomeEntry(date: Date(), data: data))
+      let now = Date()
+      completion(WhombatHomeEntry(date: now, data: data.shown(at: now)))
     } else if context.isPreview {
       completion(.sample(at: Date()))
     } else {
@@ -127,8 +137,16 @@ struct WhombatHomeProvider: TimelineProvider {
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<WhombatHomeEntry>) -> Void) {
-    // The app redraws the widget whenever it writes a new snapshot; nothing changes on its own in between.
-    completion(Timeline(entries: [WhombatHomeEntry(date: Date(), data: Self.read())], policy: .never))
+    // The app redraws the widget whenever it writes a new snapshot. The one thing that changes on its own is a shared
+    // view running out: a second entry at that moment shows it without its tiles.
+    let now = Date()
+    let data = Self.read()
+    var entries = [WhombatHomeEntry(date: now, data: data?.shown(at: now))]
+    if let data, let ms = data.expiresAt, !data.tiles.isEmpty {
+      let end = Date(timeIntervalSince1970: ms / 1000)
+      if end > now { entries.append(WhombatHomeEntry(date: end, data: data.shown(at: end))) }
+    }
+    completion(Timeline(entries: entries, policy: .never))
   }
 }
 

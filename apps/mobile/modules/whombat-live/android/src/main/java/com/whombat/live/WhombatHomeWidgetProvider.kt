@@ -1,5 +1,6 @@
 package com.whombat.live
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -20,14 +21,29 @@ import android.widget.RemoteViews
 class WhombatHomeWidgetProvider : AppWidgetProvider() {
   override fun onReceive(context: Context, intent: Intent) {
     super.onReceive(context, intent)
-    if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) refreshAll(context)
+    when (intent.action) {
+      ACTION_EXPIRE,
+      Intent.ACTION_TIME_CHANGED,
+      Intent.ACTION_MY_PACKAGE_REPLACED,
+      -> refreshAll(context)
+    }
   }
 
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    val nowMs = System.currentTimeMillis()
     val snapshot = HomeWidgetStore.read(context)
     for (id in appWidgetIds) {
-      appWidgetManager.updateAppWidget(id, buildViews(context, snapshot, appWidgetManager.getAppWidgetOptions(id)))
+      appWidgetManager.updateAppWidget(
+        id,
+        buildViews(context, snapshot, appWidgetManager.getAppWidgetOptions(id), nowMs),
+      )
     }
+    scheduleExpiry(context, snapshot, nowMs)
+  }
+
+  override fun onDisabled(context: Context) {
+    super.onDisabled(context)
+    cancelExpiry(context)
   }
 
   override fun onAppWidgetOptionsChanged(
@@ -36,11 +52,16 @@ class WhombatHomeWidgetProvider : AppWidgetProvider() {
     appWidgetId: Int,
     newOptions: Bundle,
   ) {
-    appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, HomeWidgetStore.read(context), newOptions))
+    appWidgetManager.updateAppWidget(
+      appWidgetId,
+      buildViews(context, HomeWidgetStore.read(context), newOptions, System.currentTimeMillis()),
+    )
   }
 
   companion object {
     private const val REQUEST_BASE = 4300
+    private const val EXPIRE_REQUEST_CODE = 4299
+    internal const val ACTION_EXPIRE = "com.whombat.live.ACTION_HOME_WIDGET_EXPIRE"
     /** Widgets at least this tall (dp) show eight favourites, shorter ones four. */
     private const val TALL_DP = 220
 
@@ -84,9 +105,43 @@ class WhombatHomeWidgetProvider : AppWidgetProvider() {
     fun refreshAll(context: Context) {
       val manager = AppWidgetManager.getInstance(context) ?: return
       val ids = manager.getAppWidgetIds(ComponentName(context, WhombatHomeWidgetProvider::class.java))
-      if (ids.isEmpty()) return
+      if (ids.isEmpty()) {
+        cancelExpiry(context)
+        return
+      }
+      val nowMs = System.currentTimeMillis()
       val snapshot = HomeWidgetStore.read(context)
-      for (id in ids) manager.updateAppWidget(id, buildViews(context, snapshot, manager.getAppWidgetOptions(id)))
+      for (id in ids) {
+        manager.updateAppWidget(id, buildViews(context, snapshot, manager.getAppWidgetOptions(id), nowMs))
+      }
+      scheduleExpiry(context, snapshot, nowMs)
+    }
+
+    /** Draws the widget again as its shared view runs out, whether or not the app is running then. */
+    private fun scheduleExpiry(context: Context, snapshot: HomeWidgetSnapshot?, nowMs: Long) {
+      val at = snapshot?.expiresAt
+      if (snapshot == null || at == null || at <= nowMs || snapshot.tiles.isEmpty()) {
+        cancelExpiry(context)
+        return
+      }
+      val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+      val pending = expireIntent(context, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
+      runCatching {
+        // Plain RTC doesn't wake a sleeping phone: Android delivers it as the phone wakes, before the widget is seen.
+        alarmManager.set(AlarmManager.RTC, at, pending)
+      }
+    }
+
+    private fun cancelExpiry(context: Context) {
+      val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+      val pending = expireIntent(context, PendingIntent.FLAG_NO_CREATE) ?: return
+      runCatching { alarmManager.cancel(pending) }
+      pending.cancel()
+    }
+
+    private fun expireIntent(context: Context, flags: Int): PendingIntent? {
+      val intent = Intent(context, WhombatHomeWidgetProvider::class.java).setAction(ACTION_EXPIRE)
+      return PendingIntent.getBroadcast(context, EXPIRE_REQUEST_CODE, intent, flags or PendingIntent.FLAG_IMMUTABLE)
     }
 
     /** How many favourites fit: eight in a tall widget, four otherwise. */
@@ -95,7 +150,12 @@ class WhombatHomeWidgetProvider : AppWidgetProvider() {
       return if (tall >= TALL_DP) 8 else 4
     }
 
-    private fun buildViews(context: Context, snapshot: HomeWidgetSnapshot?, options: Bundle?): RemoteViews {
+    private fun buildViews(
+      context: Context,
+      snapshot: HomeWidgetSnapshot?,
+      options: Bundle?,
+      nowMs: Long,
+    ): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.whombat_home_widget)
       if (snapshot == null) {
         val words = LiveLocale.localized(context)
@@ -123,7 +183,7 @@ class WhombatHomeWidgetProvider : AppWidgetProvider() {
         linkIntent(context, snapshot.lightsOff.url, REQUEST_BASE + 1),
       )
 
-      val shown = snapshot.tiles.take(tilesFor(options))
+      val shown = snapshot.tilesAt(nowMs).take(tilesFor(options))
       views.setViewVisibility(R.id.whombat_home_empty, if (shown.isEmpty()) View.VISIBLE else View.GONE)
       views.setTextViewText(R.id.whombat_home_empty, snapshot.empty)
       val rows = if (shown.isEmpty()) 0 else (shown.size + 1) / 2

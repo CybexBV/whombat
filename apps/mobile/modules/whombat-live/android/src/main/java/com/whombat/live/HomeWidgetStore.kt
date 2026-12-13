@@ -25,7 +25,18 @@ data class HomeWidgetSnapshot(
   val empty: String,
   val tiles: List<HomeWidgetTile>,
   val lightsOff: HomeWidgetTile,
+  /**
+   * When a shared view runs out (epoch ms, the phone's clock), or null for favourites, which don't. From then on the
+   * widget shows no tiles, even when the app isn't running to write it again: an old reading must not stay on the home
+   * screen as if it were current.
+   */
+  val expiresAt: Long? = null,
 ) {
+  /** The tiles to draw at `nowMs`: none once the shared view ran out. */
+  fun tilesAt(nowMs: Long): List<HomeWidgetTile> = if (expired(nowMs)) emptyList() else tiles
+
+  fun expired(nowMs: Long): Boolean = expiresAt != null && nowMs >= expiresAt
+
   companion object {
     private const val VERSION = 1
     private const val TILES_MAX = 8
@@ -58,6 +69,13 @@ data class HomeWidgetSnapshot(
       if (box.isEmpty() || boxName.isEmpty() || !ownLink(open)) return null
       val list = obj.optJSONArray("tiles") ?: return null
       val tiles = (0 until minOf(list.length(), TILES_MAX)).mapNotNull { tile(list.optJSONObject(it)) }
+      val expiresAt: Long? =
+        if (obj.has("expiresAt") && !obj.isNull("expiresAt")) {
+          val parsed = obj.optLong("expiresAt", -1L)
+          if (parsed > 0L) parsed else 0L
+        } else {
+          null
+        }
       return HomeWidgetSnapshot(
         box = box,
         boxName = boxName,
@@ -65,6 +83,7 @@ data class HomeWidgetSnapshot(
         empty = obj.optString("empty").trim(),
         tiles = tiles,
         lightsOff = lightsOff,
+        expiresAt = expiresAt,
       )
     }
   }

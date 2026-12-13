@@ -28,6 +28,7 @@ import { homeClock, homeDayKey } from '../homeBox/when';
 import { HOME_ROOM_WORDS } from '../i18n/messages/homeRoom';
 import { clientTree, type ReadTree } from '../i18n/tree';
 import type { RoomMemory, RoomPolicy, RoomPress, RoomPressRead } from './roomPilotMemory';
+import { confirmedFeedbackAt, lightReadingPower, targetCurrent } from './targetFreshness';
 
 export type RoomWords = ReadTree<typeof HOME_ROOM_WORDS.tree>;
 
@@ -226,17 +227,12 @@ function glyphOf(name: string): RoomGlyph {
 }
 
 function fresh(t: LogicalTarget, now: number): boolean {
-  if (t.state.basis === 'unknown' || t.state.freshness.state !== 'fresh') return false;
-  return Date.parse(t.state.freshness.at) <= now && now < Date.parse(t.state.freshness.validUntil);
+  return targetCurrent(t, now);
 }
 
 /** What the light reads: from its switch, or its level on a dimmer-only bulb; unknown without a reading. */
 function readingPower(t: LogicalTarget): RoomPower {
-  if (t.state.basis === 'unknown') return 'unknown';
-  const r = t.state.reading;
-  if (r.kind === 'on') return r.on ? 'on' : 'off';
-  if (r.kind === 'number' && r.unit === '%') return r.value > 0 ? 'on' : 'off';
-  return 'unknown';
+  return lightReadingPower(t);
 }
 
 /** What the room shows: a fresh reading's power; a stale or missing one is unknown, with its last value said apart. */
@@ -313,9 +309,9 @@ function originUnknown(c: Ctx, t: LogicalTarget): boolean {
   return Boolean(d && d.reason === 'unknown' && !c.commands.has(d.request));
 }
 
-/** Since the press, has the light reported off now? Then the press's own wait or silence no longer explains it. */
+/** Since the press, has the light measured off now? An inferred reading never clears a pending confirmation. */
 function offNow(c: Ctx, t: LogicalTarget): boolean {
-  return fresh(t, c.now) && readingPower(t) === 'off';
+  return t.state.basis === 'measured' && fresh(t, c.now) && readingPower(t) === 'off';
 }
 
 function problemDetail(c: Ctx, problem: TargetProblem | null): string | null {
@@ -440,11 +436,18 @@ function confirmedAt(d: TargetDecision): string | null {
   return d.result.feedback.status === 'confirmed' ? d.result.feedback.at : d.at;
 }
 
+/** Whether a hold is still active at Home's clock `c.now` (an expired timed hold is over). */
+function holdActive(c: Ctx, end: HoldEnd): boolean {
+  if (!('at' in end)) return true;
+  const at = Date.parse(end.at);
+  return Number.isFinite(at) && at > c.now;
+}
+
 /** Home's own reason for its last decision, used only while the light still reads what that decision chose. */
 function decisionWhy(c: Ctx, t: LogicalTarget): string | null {
   const d = t.decision;
   if (d?.result.kind !== 'chosen' || c.commands.has(d.request)) return null;
-  if (d.result.feedback.status !== 'confirmed') return null;
+  if (confirmedFeedbackAt(d, c.now) === null) return null;
   const chosen = chosenPower(d);
   const power = readingPower(t);
   if (chosen === null || power === 'unknown' || chosen !== (power === 'on')) return null;
@@ -480,7 +483,7 @@ function detailOf(c: Ctx, t: LogicalTarget): string | null {
   if (r?.status === 'not_confirmed' && !offNow(c, t)) return d.notConfirmed;
   if (originUnknown(c, t)) return d.originUnknown;
   if (!fresh(t, c.now)) return lastSeen(c, t) ?? problemDetail(c, t.unavailable) ?? d.noReading;
-  if (t.hold) {
+  if (t.hold && holdActive(c, t.hold.end)) {
     const at = holdEndText(c, t.hold.end);
     if (at) return c.w.end.until.replace('{time}', at);
     if (t.hold.end.kind === 'session') return c.w.end.sessionUntil;
@@ -519,7 +522,7 @@ function lightView(c: Ctx, t: LogicalTarget): RoomLightView {
   const extend = Boolean(t.hold?.extend) && fits({ kind: 'extend', seconds: ROOM_EXTEND_SECONDS });
   const active = Boolean(set || resume || extend);
   let end: string | null = null;
-  if (t.hold) {
+  if (t.hold && holdActive(c, t.hold.end)) {
     const at = holdEndText(c, t.hold.end);
     if (at) end = (active ? c.w.end.resume : c.w.end.choice).replace('{time}', at);
     else if (t.hold.end.kind === 'session') end = active ? c.w.end.sessionResume : c.w.end.sessionChoice;

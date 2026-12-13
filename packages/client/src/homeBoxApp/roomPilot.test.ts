@@ -115,3 +115,111 @@ describe('homeRoomWords', () => {
     expect(Object.keys(nl.why)).toEqual(Object.keys(en.why));
   });
 });
+
+describe('stale dependencies and inferred confirmation guards', () => {
+  it('drops live status when a required dependency ages out, and never lets an inferred reading clear pending Good night', async () => {
+    const page = await livingRoomPage();
+    const baseAt = Date.parse(page.at);
+    const first = page.targets[0];
+    if (!first) throw new Error('no light');
+
+    // Aged required dependency -> room is not live and light cannot be set.
+    const depPage: TargetsPage = {
+      ...page,
+      targets: [
+        {
+          ...first,
+          dependencies: [
+            {
+              source: 'bridge.health',
+              freshness: {
+                state: 'fresh',
+                at: new Date(baseAt - 10_000).toISOString(),
+                validUntil: new Date(baseAt + 5_000).toISOString(),
+              },
+              required: true,
+            },
+          ],
+        },
+      ],
+    };
+    const depView = roomPilotView({
+      room: 'living-room',
+      roomName: 'Living room',
+      minor: 13,
+      targets: { room: 'living-room', pages: [{ page: depPage, receivedAt: NOW }] },
+      memory: EMPTY_ROOM_MEMORY,
+      localNow: NOW + 10_000,
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+    });
+    expect(depView.live).toBe(false);
+    expect(depView.lights[0]?.set).toBeNull();
+    expect(depView.lights[0]?.check).toBe(true);
+
+    // Inferred off reading while Good night is pending must keep waiting state.
+    const inferredPage: TargetsPage = {
+      ...page,
+      targets: [
+        {
+          ...first,
+          state: {
+            basis: 'inferred',
+            reading: { kind: 'on', on: false },
+            source: first.channels.power ?? 'dev.power',
+            freshness: {
+              state: 'fresh',
+              at: new Date(baseAt - 2_000).toISOString(),
+              validUntil: new Date(baseAt + 120_000).toISOString(),
+            },
+          },
+          hold: null,
+          decision: null,
+        },
+      ],
+    };
+    const inferredView = roomPilotView({
+      room: 'living-room',
+      roomName: 'Living room',
+      minor: 13,
+      targets: { room: 'living-room', pages: [{ page: inferredPage, receivedAt: NOW }] },
+      memory: {
+        ...EMPTY_ROOM_MEMORY,
+        press: {
+          request: 'night-inferred-1',
+          at: new Date(baseAt - 5_000).toISOString(),
+          output: {
+            where: { room: 'living-room' },
+            switched: 1,
+            alreadyOff: 0,
+            failed: [],
+            at: new Date(baseAt - 5_000).toISOString(),
+            report: {
+              batch: 'batch-inf-1',
+              request: 'night-inferred-1',
+              expires: new Date(baseAt + 120_000).toISOString(),
+            },
+          },
+          reads: [
+            {
+              at: new Date(baseAt - 3_000).toISOString(),
+              results: [
+                {
+                  target: first.target,
+                  device: first.device,
+                  value: first.channels.power ?? 'dev.power',
+                  command: 'cmd-1',
+                  status: 'pending',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      localNow: NOW,
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+    });
+    expect(inferredView.lights[0]?.check).toBe(true);
+    expect(inferredView.lights[0]?.set).toBeNull();
+    expect(inferredView.lights[0]?.detail).toBe(homeRoomWords('en').detail.waiting);
+  });
+});

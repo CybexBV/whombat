@@ -19,6 +19,7 @@ import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeViewOptions } from '../homeBox/when';
 import { type HomeAppApi, homeAppError } from './api';
+import { dropHousehold } from './householdReact';
 import { homeAppQueryKey } from './react';
 import {
   homeRoomWords,
@@ -42,6 +43,7 @@ import {
   type RoomPressRead,
   roomPilotMemory,
 } from './roomPilotMemory';
+import { earliestFreshValidUntil } from './targetFreshness';
 
 /** The open Home box as a room needs it: the person's calls, their session (whose memory this is) and the minor. */
 export interface RoomPilotHere {
@@ -93,13 +95,13 @@ function forget(qc: QueryClient, key: readonly unknown[]): void {
 }
 
 /**
- * Home refused the person a room's read: they lost access. Everything private of their rooms goes at once: this
- * session's memory of them (presses, choices, the selected light), every room's lights and every press's results.
+ * Home refused the person a room's read: they lost access. Everything private of their rooms and household goes at
+ * once: this session's memory (presses, choices, the selected light), every room's lights, plans, decisions, shared
+ * projections and press results.
  */
-function dropRooms(qc: QueryClient, memory: RoomPilotMemory): void {
+function dropRooms(qc: QueryClient, memory: RoomPilotMemory, connection: object | null): void {
   memory.clear();
-  forget(qc, homeAppQueryKey('targets'));
-  forget(qc, homeAppQueryKey('lights.results'));
+  dropHousehold(qc, connection);
 }
 
 /** Home refused this press's results to the person: the press and what was read of it go. */
@@ -110,11 +112,16 @@ function dropPress(qc: QueryClient, memory: RoomPilotMemory, room: string, batch
 
 const refused = (e: unknown) => homeAppError(e)?.code === 'not_allowed';
 
-/** How long until the room's read expires at Home's clock, less a second: then it is read again. */
+/** How long until the room's read or its soonest fresh target reading expires at Home's clock, less a second. */
 function untilExpiry(targets: RoomTargets, localNow: number): number {
   const now = roomHomeNow(targets, localNow);
-  const expires = Math.min(...targets.pages.map(({ page }) => Date.parse(page.expires)));
-  return Math.min(60_000, Math.max(2_000, expires - now - 1_000));
+  const pageExpires = Math.min(...targets.pages.map(({ page }) => Date.parse(page.expires)));
+  const readingExpires = earliestFreshValidUntil(
+    targets.pages.flatMap((p) => p.page.targets),
+    now,
+  );
+  const next = readingExpires !== null ? Math.min(pageExpires, readingExpires) : pageExpires;
+  return Math.min(60_000, Math.max(2_000, next - now - 1_000));
 }
 
 /** The room's targets, every page, for a Home box at 2.13 or later; read again before they expire in the pilot. */
@@ -136,8 +143,8 @@ export function useRoomTargets(here: RoomPilotHere, room: string, options: { kee
         memory.update(room, (m) => (m.policy === page ? m : { ...m, policy: page }));
         return targets;
       } catch (e) {
-        // Lost access takes everything of the rooms away; nothing private stays behind, on screen or in the cache.
-        if (refused(e)) dropRooms(qc, memory);
+        // Lost access takes everything of the rooms and household away; nothing private stays in the cache.
+        if (refused(e)) dropRooms(qc, memory, here.connection);
         throw e;
       }
     },

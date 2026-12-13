@@ -44,6 +44,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
@@ -114,6 +115,12 @@ export interface FakeHomeAppOptions {
    * targets and every room keeps its existing page.
    */
   room?: FakeRoomScenario;
+  /**
+   * A story for the household views (Home API 2.13, `./fakeHousehold`): goals, plans, decisions, the owner's impact and
+   * diagnostics and the wall's shared projection. It brings the living room's pilot with it (its `room` story, or
+   * `wall`).
+   */
+  household?: FakeHouseholdScenario;
 }
 
 export interface FakeHomeApp {
@@ -133,6 +140,8 @@ export interface FakeHomeApp {
   readonly migration: FakeMigration;
   /** The living room's pilot story, when one was asked for. */
   readonly roomPilot: FakeRoomPilot | null;
+  /** The household views' story, when one was asked for. */
+  readonly household: FakeHousehold | null;
   /** Takes the Home box out of reach (`false`) or back. */
   setReachable(on: boolean): void;
   /**
@@ -421,7 +430,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   // Favourites and lights off (2.8), on the made-up home's own calls.
-  const roomPilot = options.room ? createFakeRoomPilot({ scenario: options.room, now }) : null;
+  const roomStory = options.room ?? (options.household ? 'wall' : undefined);
+  const roomPilot = roomStory ? createFakeRoomPilot({ scenario: roomStory, now }) : null;
+  const household =
+    options.household && roomPilot ? createFakeHousehold({ scenario: options.household, roomPilot }) : null;
   const quick = createFakeHomeQuickAccess({
     now,
     home: async (call, input) => {
@@ -754,6 +766,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         // Its overview carries the devices' health too (2.8).
         return decorateHealth(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
       }
+      const housed = household?.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        role: role(),
+      });
+      if (housed) {
+        const out = await housed;
+        return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
+      }
       const roomed = roomPilot?.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
       });
@@ -923,6 +942,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     rules,
     migration,
     roomPilot,
+    household,
     setReachable(on) {
       if (reachable === on) return;
       reachable = on;
@@ -999,6 +1019,13 @@ export {
   type FakeMigrationScenario,
   isFakeMigrationScenario,
 } from '../homeBox/fakeMigration';
+export {
+  FAKE_HOUSEHOLD_SCENARIOS,
+  FAKE_IMPACT_DEVICE,
+  type FakeHousehold,
+  type FakeHouseholdScenario,
+  isFakeHouseholdScenario,
+} from './fakeHousehold';
 export {
   FAKE_PILOT_ROOM,
   FAKE_ROOM_SCENARIOS,

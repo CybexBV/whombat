@@ -199,6 +199,7 @@ export * from './discoveryReact';
 export * from './energyReact';
 export * from './healthReact';
 export * from './homeQuestionReact';
+export * from './householdReact';
 export * from './migrateReact';
 export * from './modesReact';
 export * from './notifyReact';

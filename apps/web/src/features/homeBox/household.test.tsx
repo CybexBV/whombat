@@ -1,0 +1,250 @@
+/**
+ * Whombat Home on each screen in the web app (Home API 2.13) against fixture mode's made-up household, as Teo (a
+ * member) and Mara (the owner) see it: Home leads with the car's out-of-reach goal and takes them to its energy plan,
+ * a preference preview shows its conflict and never saves, Energy keeps a missing price unknown, Activity says a
+ * private reason is private, Settings shows the setup only to the owner and stops sharing on Home, and the wall shows
+ * neutral labels only. A Home box below 2.13 keeps today's frame and pages. Words come from the shared catalogs, so
+ * rewording doesn't mean editing these.
+ */
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { homeBoxWords } from '@whombat/client/home-box';
+import { homeBoxAppWords, homeBoxPath, homeHouseholdWords } from '@whombat/client/home-box-app';
+import { FAKE_HOME_BOX, type FakeHouseholdScenario } from '@whombat/client/home-box-app/fake';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  type fixtureHomeBoxHub,
+  HOME_HEALTH_FIXTURE_KEY,
+  HOME_HOUSEHOLD_FIXTURE_KEY,
+  HOME_ROOM_FIXTURE_KEY,
+} from '../../app/homeBoxAppFixtures';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const w = homeHouseholdWords('en');
+const W = homeBoxAppWords('en');
+const T = homeBoxWords('en');
+const BASE = homeBoxPath(FAKE_HOME_BOX.key);
+// The living room's lights in the made-up home: a shared screen never names them.
+const LIGHT_NAMES = ['Reading lamp', 'Ceiling light', 'Desk lamp'];
+// What changes something on Home; a preview or a read sends none of these.
+const WRITES = ['targets.choose', 'targets.review', 'presence.share.set', 'energy.tariff.set'];
+
+type Hub = ReturnType<typeof fixtureHomeBoxHub>;
+
+/** The household's story (null: none) for `as`, recording every call the pages make with what they sent. */
+function setUp(story: FakeHouseholdScenario | null, as: 'owner' | 'member' = 'member') {
+  if (story) localStorage.setItem(HOME_HOUSEHOLD_FIXTURE_KEY, story);
+  else localStorage.removeItem(HOME_HOUSEHOLD_FIXTURE_KEY);
+  const services = fixtureServices({ homeBoxes: as });
+  const hub = services.homeBoxes as Hub;
+  const calls: { name: string; input: unknown }[] = [];
+  const session = hub.app.session;
+  const call = session.call.bind(session);
+  session.call = ((name: string, input: unknown) => {
+    calls.push({ name, input });
+    return call(name as never, input as never);
+  }) as typeof session.call;
+  const named = () => calls.map((c) => c.name);
+  const writes = () => named().filter((n) => WRITES.includes(n));
+  return { services, hub, calls, named, writes };
+}
+
+function open(story: FakeHouseholdScenario | null, path: string, as: 'owner' | 'member' = 'member') {
+  const here = setUp(story, as);
+  return { ...here, ...renderApp(path, here.services) };
+}
+
+const waitForEl = (selector: string) =>
+  waitFor(() => {
+    const found = document.querySelector(selector);
+    if (!found) throw new Error(`no ${selector} yet`);
+    return found as HTMLElement;
+  });
+
+const announced = () => document.querySelector('[data-household-said]')?.textContent ?? '';
+
+afterEach(() => {
+  for (const key of [HOME_HOUSEHOLD_FIXTURE_KEY, HOME_ROOM_FIXTURE_KEY, HOME_HEALTH_FIXTURE_KEY])
+    localStorage.removeItem(key);
+});
+
+describe('Whombat Home on a Home box at 2.13', () => {
+  it('leads Home with the car’s out-of-reach goal, and See energy plan opens its plan', async () => {
+    const user = userEvent.setup();
+    const { writes } = open('ready', BASE);
+    const hero = await waitFor(() => {
+      const found = document.querySelector('[data-household-hero]') as HTMLElement | null;
+      if (!found?.textContent?.includes(w.goal.chargeShort)) throw new Error('no charging goal yet');
+      return found;
+    });
+    expect(screen.getByRole('heading', { level: 1, name: w.nav.home })).toBeTruthy();
+    // The frame has the household's places, then People and Settings; Home is the page.
+    const places = screen.getByRole('navigation', { name: W.nav.label });
+    for (const name of [w.nav.rooms, w.nav.routines, w.nav.energy, w.nav.activity, W.nav.people])
+      expect(within(places).getByRole('link', { name })).toBeTruthy();
+    expect(within(places).getByRole('link', { name: w.nav.home }).getAttribute('aria-current')).toBe('page');
+
+    await user.click(within(hero).getByRole('link', { name: w.act.seeEnergy }));
+    const charging = await waitForEl('[data-household-charging="blocked"]');
+    expect(charging.textContent).toContain(w.problem.protection);
+    expect(screen.getByRole('heading', { level: 1, name: w.nav.energy })).toBeTruthy();
+    expect(within(places).getByRole('link', { name: w.nav.energy }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    expect(writes()).toEqual([]);
+  });
+
+  it('previews a preference outside the household goal with its conflict, and has no Save', async () => {
+    const user = userEvent.setup();
+    const { writes } = open('ready', `${BASE}/routines`);
+    const choose = await screen.findByRole('button', { name: w.act.choose });
+    await user.click(choose);
+    const picker = await screen.findByRole('dialog');
+    const picked = () =>
+      Number(picker.querySelector('[data-household-picked]')?.getAttribute('data-household-picked'));
+    // Up past the living room's 20–22 °C goal.
+    while (picked() <= 22) await user.click(within(picker).getByRole('button', { name: w.act.higher }));
+    await user.click(within(picker).getByRole('button', { name: w.act.preview }));
+
+    const preview = await screen.findByRole('dialog');
+    await waitFor(() => expect(preview.querySelector('[data-household-notice="conflict"]')).toBeTruthy());
+    expect(preview.querySelector('[data-household-notice="conflict"]')?.textContent).toContain('20–22 °C');
+    expect(preview.textContent).toContain(w.routines.unsaved);
+    // Done is the only thing to press: nothing is saved, and nothing was sent.
+    expect(
+      within(preview)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual([w.act.done]);
+    expect(writes()).toEqual([]);
+
+    // Closing gives focus back to the button that opened it.
+    await user.click(within(preview).getByRole('button', { name: w.act.done }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(choose));
+  });
+
+  it('keeps a missing price and a missing charging reading unknown when Home’s readings are old', async () => {
+    const user = userEvent.setup();
+    const here = setUp('stale', 'owner');
+    // No tariff on this home: Home can't know the price.
+    await here.hub.app.session.call('energy.tariff.set' as never, { tariff: null } as never);
+    renderApp(`${BASE}/energy`, here.services);
+    const charging = await waitForEl('[data-household-charging]');
+    expect(charging.textContent).toContain(w.problem.missing);
+    await waitFor(() =>
+      expect(document.querySelector('[data-household-price]')?.textContent).toBe(w.energy.costUnknown),
+    );
+    // How to reach the goal: the charger's reading is unknown, never a number.
+    await user.click(within(charging).getByRole('button', { name: w.act.reachGoal }));
+    const facts = await screen.findByRole('dialog');
+    expect(facts.textContent).toContain(w.comfort.unknown);
+    expect(facts.textContent).not.toMatch(/\d+ A\b/);
+    // The existing Energy tab stays below the household's part.
+    expect(document.querySelector('[data-household-place="energy"]')).toBeTruthy();
+  });
+
+  it('says a private reason is private on Activity', async () => {
+    open('private', `${BASE}/activity`);
+    expect(await screen.findByRole('heading', { level: 1, name: w.nav.activity })).toBeTruthy();
+    const reasons = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[data-household-reason]')];
+      if (!found.length) throw new Error('no reasons yet');
+      return found;
+    });
+    expect(reasons.some((r) => r.textContent?.includes(w.activity.private))).toBe(true);
+  });
+
+  it('shows the setup only to the owner, and Stop sharing tells Home at once', async () => {
+    const user = userEvent.setup();
+    const member = open('ready', `${BASE}/settings`);
+    const share = await waitForEl('[data-household-row="share"]');
+    await waitFor(() => expect(within(share).getByRole('button', { name: w.act.stopSharing })).toBeTruthy());
+    expect(document.querySelector('[data-household-card="setup"]')).toBeNull();
+
+    await user.click(within(share).getByRole('button', { name: w.act.stopSharing }));
+    await waitFor(() => expect(announced()).toBe(w.settings.stopped));
+    expect(member.calls.filter((c) => c.name === 'presence.share.set').map((c) => c.input)).toEqual([
+      { sharing: false },
+    ]);
+    await waitFor(() => expect(share.textContent).toContain(w.settings.shareOff));
+    member.unmount();
+
+    open('ready', `${BASE}/settings`, 'owner');
+    const setup = await waitForEl('[data-household-card="setup"]');
+    expect(
+      within(setup)
+        .getByRole('link', { name: new RegExp(w.settings.devices) })
+        .getAttribute('href'),
+    ).toBe(`${BASE}/devices`);
+  });
+
+  it('shows the wall’s lights by neutral labels only, and asks before changing one', async () => {
+    const user = userEvent.setup();
+    const { named } = open('ready', `${BASE}/wall`);
+    const wall = await waitForEl('[data-household-wall="ready"]');
+    await waitFor(() => expect(wall.querySelector('[data-household-tile]')).toBeTruthy());
+    const labels = [...wall.querySelectorAll('[data-household-tile]')].map((t) =>
+      t.getAttribute('data-household-tile'),
+    );
+    expect(labels).toEqual(expect.arrayContaining(['Light 1', 'Light 2', 'Light 3']));
+    for (const name of LIGHT_NAMES) expect(wall.textContent).not.toContain(name);
+    // The wall reads only its own shared view.
+    expect(named().filter((n) => n.startsWith('targets'))).toEqual(['targets.shared']);
+
+    // A light the person may change has one action, named with its label (a held one has none).
+    const tile = [...wall.querySelectorAll<HTMLElement>('[data-household-tile]')].find((t) =>
+      t.querySelector('button'),
+    ) as HTMLElement;
+    const action = within(tile).getByRole('button');
+    expect(action.getAttribute('aria-label')).toContain(tile.getAttribute('data-household-tile'));
+    await user.click(action);
+    const confirm = await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(action));
+    expect(confirm.textContent).toBeTruthy();
+    expect(named()).not.toContain('targets.choose');
+
+    // Leaving the wall goes to Home's start.
+    await user.click(screen.getByRole('button', { name: w.act.leaveWall }));
+    await waitForEl('[data-household-place="home"]');
+  });
+
+  it('shows an expired wall view as unavailable', async () => {
+    open('expired', `${BASE}/wall`);
+    const wall = await waitForEl('[data-household-wall="unavailable"]');
+    await waitFor(() => expect(wall.textContent).toContain(w.shared.unavailable));
+    expect(wall.querySelector('[data-household-tile]')).toBeNull();
+  });
+});
+
+describe('a Home box below 2.13', () => {
+  it('keeps today’s frame and pages, and asks nothing of the household', async () => {
+    localStorage.setItem(HOME_HEALTH_FIXTURE_KEY, 'legacy');
+    const first = open(null, BASE);
+    await waitForEl('[data-home-section="paired"]');
+    expect(await screen.findByText('Kitchen')).toBeTruthy();
+    const places = screen.getByRole('navigation', { name: W.nav.label });
+    expect(
+      within(places)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('data-nav')),
+    ).toEqual(['home', 'people', 'settings']);
+    expect(within(places).getByRole('link', { name: W.nav.home }).getAttribute('aria-current')).toBe('page');
+    // Rooms is the start, in its tabs.
+    const tabs = screen.getByRole('navigation', { name: T.tabs.label });
+    expect(within(tabs).getByRole('link', { name: T.tabs.rooms }).getAttribute('aria-current')).toBe('page');
+    expect(document.querySelector('[data-household-place]')).toBeNull();
+    expect(document.querySelector('[data-household-tabs]')).toBeNull();
+    first.unmount();
+
+    // Routines has no page there: it goes to the start.
+    const routines = open(null, `${BASE}/routines`);
+    await waitFor(() => expect(routines.history.location.pathname).toBe(BASE));
+    expect(await screen.findByText('Kitchen')).toBeTruthy();
+    expect(document.querySelector('[data-household-place]')).toBeNull();
+    for (const call of ['plans', 'rules.decisions', 'targets.shared'])
+      expect([...first.named(), ...routines.named()]).not.toContain(call);
+  });
+});

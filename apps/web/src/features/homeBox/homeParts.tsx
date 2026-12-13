@@ -24,15 +24,20 @@ import {
   type PairedBox,
   type Unit,
 } from '@whombat/client/home-box';
+import { householdSpoken } from '@whombat/client/home-box-app';
 import { ChevronLeft, Eye, type LucideIcon } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { TimeChart, type TimeSeries } from '../../components/charts';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useHomeBase } from '../homeBoxApp/context';
+import { useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 
 export type HomeView =
+  /** A shared Home box's own start (`/homebox/<key>`): Home from Home API 2.13, Rooms below it. */
+  | { kind: 'home' }
+  /** Routines and Activity, on a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/). */
+  | { kind: 'household'; place: 'routines' | 'activity' }
   | { kind: 'tab'; tab: HomeTab }
   | { kind: 'room'; room: string }
   | { kind: 'device'; device: string }
@@ -61,16 +66,20 @@ export type Words = ReturnType<typeof homeBoxWords>;
 
 /**
  * The address of a page of Home, for links: under `/home` on a Whombat's own Home, under `/homebox/<key>` in a shared
- * Home box (`base`, its pages' start).
+ * Home box (`base`, its pages' start). On a Home box at Home API 2.13 (`household`) its start is Home, and Rooms has an
+ * address of its own (`/rooms`).
  */
 export function homePath(
   target: HomeTarget,
   base = '/home',
+  household = false,
 ): { to: string; params?: Record<string, string> } {
   if (base !== '/home') {
     switch (target.kind) {
       case 'tab':
-        return { to: target.tab === 'rooms' ? base : `${base}/${target.tab}` };
+        return {
+          to: target.tab === 'rooms' ? (household ? `${base}/rooms` : base) : `${base}/${target.tab}`,
+        };
       case 'room':
         return { to: `${base}/rooms/${encodeURIComponent(target.room)}` };
       case 'device':
@@ -115,7 +124,9 @@ export function HomeLink({
   'aria-current'?: 'page';
   'aria-label'?: string;
 }) {
-  const { to, params } = homePath(target, useHomeBase());
+  const here = useHomeBoxHere();
+  const household = householdSpoken(here?.version?.major === 2 ? here.version.minor : null);
+  const { to, params } = homePath(target, useHomeBase(), household);
   return (
     // Only the page itself is current: Rooms (`/home`) isn't marked on the pages under it.
     <Link

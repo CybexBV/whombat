@@ -1,0 +1,100 @@
+name: home-client-consistency
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: home-client-consistency-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Measure unmarked stale readings and conflicting confirmed states
+        id: measure
+        continue-on-error: true
+        run: |
+          status=0
+          node scripts/measure-home-client-consistency.ts \
+            --target 0 \
+            --scale 2 \
+            --repeat 2 \
+            --json home-client-consistency.json \
+            --markdown home-client-consistency.md || status=$?
+          if [ -f home-client-consistency.md ]; then
+            cat home-client-consistency.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - name: Publish Check Run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPO: ${{ github.repository }}
+          CAN_PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ ! -f home-client-consistency.json ]; then
+            echo "home-client-consistency.json was not generated" >&2
+            exit 1
+          fi
+          node -e '
+            const fs = require("node:fs");
+            async function main() {
+              const data = JSON.parse(fs.readFileSync("home-client-consistency.json", "utf8"));
+              const md = fs.readFileSync("home-client-consistency.md", "utf8");
+              if (process.env.CAN_PUBLISH === "true") {
+                const name = "Unmarked stale readings or conflicting confirmed states across supported clients";
+                const payload = {
+                  name,
+                  head_sha: process.env.HEAD_SHA,
+                  status: "completed",
+                  conclusion: data.passed ? "success" : "failure",
+                  output: {
+                    title: name,
+                    summary: data.summary,
+                    text: md,
+                  },
+                };
+                const res = await fetch(`https://api.github.com/repos/${process.env.REPO}/check-runs`, {
+                  method: "POST",
+                  headers: {
+                    authorization: `Bearer ${process.env.GH_TOKEN}`,
+                    accept: "application/vnd.github+json",
+                    "x-github-api-version": "2022-11-28",
+                    "content-type": "application/json",
+                    "user-agent": "whombat-home-client-consistency",
+                  },
+                  body: JSON.stringify(payload),
+                });
+                const body = await res.text();
+                if (!res.ok) {
+                  console.error(`Failed to publish Check Run (${res.status}): ${body}`);
+                  process.exit(1);
+                }
+                const created = JSON.parse(body);
+                console.log(`Published Check Run #${created.id}: ${created.name} (${created.conclusion}) — ${created.output?.summary}`);
+              } else {
+                console.log(`Fork pull request: skipping Checks API publish (summary=${data.summary}, passed=${data.passed})`);
+              }
+              if (!data.passed) process.exit(1);
+            }
+            main().catch((err) => { console.error(err); process.exit(1); });
+          '
