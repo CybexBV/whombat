@@ -556,6 +556,7 @@ decision gets a row in the section it belongs to.
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
 | PRJ-96 | The owner can name a reviewer for remaining stages that still use Default on one approved roadmap. Reviews already sent keep their model. (`projects.md`) |
+| PRJ-97 | A council's re-check of the builder's fixes doesn't wait for tomorrow: three re-checks per council are outside the day's two. (`projects.md`) |
 | PRJ-95 | Repeat reviews start with the changes and reuse tests the reviewer verified for older findings. Each commit still needs an independent verdict. (`projects.md`) |
 | PRJ-94 | Idle projects recover after 30 minutes, checks get 90 minutes and a missing Beta update gets a follow-up after an hour. (`projects.md`) |
 | PRJ-93 | Builders and reviewers check stage-specific scenarios and keep earlier findings through retries and handovers. (`projects.md`) |

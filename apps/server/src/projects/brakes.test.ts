@@ -7,7 +7,9 @@ import { sensitiveFor } from './gate';
 import { sameBuilder } from './models';
 import {
   checkNumber,
+  councilWaitsForTomorrow,
   DAY_CAPS,
+  FREE_COUNCIL_RECHECKS,
   launchLimit,
   leadReportOf,
   MAX_FIX_TRIES,
@@ -225,6 +227,17 @@ describe('the day’s caps', () => {
     expect(spendDay({ ...project, fingerprint: 'draft' }, at, 'launches')).toBeNull();
     expect(launchLimit({ ...project, milestones: [...project.milestones, ...project.milestones] })).toBe(300);
     expect(spendDay({ ...project, day: { ...project.day, launches: 280 } }, at, 'launches')).toBeNull();
+  });
+
+  it('let a council re-check its fixes after the day’s two councils, up to a limit', () => {
+    const at = '2026-12-05T10:00:00.000Z';
+    const full = { day: { day: at.slice(0, 10), launches: 0, councils: DAY_CAPS.councils, wakes: 0 } };
+    expect(councilWaitsForTomorrow(full, { round: 0 }, at)).toBe(true);
+    expect(councilWaitsForTomorrow(full, {}, at)).toBe(true);
+    for (let round = 1; round <= FREE_COUNCIL_RECHECKS; round++)
+      expect(councilWaitsForTomorrow(full, { round }, at)).toBe(false);
+    expect(councilWaitsForTomorrow(full, { round: FREE_COUNCIL_RECHECKS + 1 }, at)).toBe(true);
+    expect(councilWaitsForTomorrow(full, { round: 0 }, '2026-12-06T00:00:01.000Z')).toBe(false);
   });
 
   it('stop at the cap and start again the next day', () => {

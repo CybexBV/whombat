@@ -41,8 +41,7 @@ import {
   billingHeld,
   checksReadAgain,
   clearStage,
-  DAY_CAPS,
-  dayOf,
+  councilWaitsForTomorrow,
   hardTriesOf,
   independentPair,
   landingWaitsOnChecks,
@@ -1258,9 +1257,7 @@ export const stageAdvance = defineCommand({
       ...m.handoffs,
       [stageKey(s, 'Done')]: commit,
       [stageKey(s, 'TestFiles')]: null,
-      ...(!following &&
-      m.councils.some((c) => !c.councilId) &&
-      dayOf(project, ctx.at).councils >= DAY_CAPS.councils
+      ...(!following && m.councils.some((c) => !c.councilId && councilWaitsForTomorrow(project, c, ctx.at))
         ? { councilCappedDay: ctx.at.slice(0, 10) }
         : {}),
       [stageKey(s, 'LastFix')]:
