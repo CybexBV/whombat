@@ -70,10 +70,10 @@ done
 # Each elder's head as a square of its agreeing painting (x, y, side in the master's pixels): the heads differ in
 # height and width, so each has its own.
 declare -A FACES=(
-  [scholar]=289:100:470
-  [tinker]=288:122:450
-  [weaver]=291:116:440
-  [wanderer]=235:92:500
+  [scholar]=173:44:620
+  [tinker]=211:96:580
+  [weaver]=186:96:580
+  [wanderer]=178:26:600
 )
 for master in "$src"/council/*-*.webp; do
   name=$(basename "$master" .webp)
