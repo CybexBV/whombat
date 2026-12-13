@@ -34,6 +34,7 @@ export { default as Bug } from 'lucide-react-native/icons/bug';
 export { default as Cable } from 'lucide-react-native/icons/cable';
 export { default as Calendar } from 'lucide-react-native/icons/calendar';
 export { default as CalendarClock } from 'lucide-react-native/icons/calendar-clock';
+export { default as CalendarDays } from 'lucide-react-native/icons/calendar-days';
 export { default as Camera } from 'lucide-react-native/icons/camera';
 export { default as Car } from 'lucide-react-native/icons/car';
 export { default as Cctv } from 'lucide-react-native/icons/cctv';

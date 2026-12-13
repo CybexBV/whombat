@@ -5,13 +5,14 @@
  * answers its own Home calls with the made-up ones (`fakeWhombatHomeCall`), so joining shows the letters the made-up
  * Home box shows. Its move from Home Assistant hasn't started, and the demo's Whombat reaches the made-up Home
  * Assistant, so the move runs from its first step to Take over and Hand back. Its owner's Settings also offer the
- * made-up handover rehearsal (Control handover), and its living room the room's line beside it: Home API 2.13 has no
- * call for either, so only this world shows them. Nothing reaches a network; the phone's own list lives in memory.
+ * made-up handover rehearsal (Control handover), its living room the room's line beside it, and Routines the made-up
+ * optional help for the reading lamp: Home API 2.13 has no call for any of them, so only this world shows them. Nothing reaches a network; the phone's own list lives in memory.
  */
 
 import { parseHomeV2Output, type WhombatHomeApi } from '@whombat/client/home-box/v2';
 import { memoryOwnHomeBoxStore } from '@whombat/client/home-box-app';
 import {
+  createFakeAssistance,
   createFakeHandover,
   createFakeHomeApp,
   type FakeHomeApp,
@@ -52,6 +53,8 @@ export function demoHomeDevice(whombatName = 'Home Whombat', now?: () => Date): 
       whombat: { device: DEMO_WHOMBAT, name: whombatName },
       // The rehearsal's proposal, one for the app's life, slow enough to show that it is being read.
       handover: createFakeHandover({ scenario: 'ready', delayMs: 150 }),
+      // Optional help for the reading lamp, off at first, for Mara as the owner; as slow as the rehearsal.
+      assistance: createFakeAssistance({ scenario: 'ready', role: 'owner', delayMs: 150 }),
     },
   };
   return device;
