@@ -31,6 +31,7 @@ import { HOME_NOTIFY_WORDS } from './homeNotify';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RECOVERY_WORDS } from './homeRecovery';
+import { HOME_ROOM_WORDS } from './homeRoom';
 import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOME_TEACHING_WORDS } from './homeTeaching';
@@ -88,6 +89,7 @@ const AREAS = [
   HOME_ENERGY_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
+  HOME_ROOM_WORDS,
   HOME_NOTIFY_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

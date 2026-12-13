@@ -50,6 +50,13 @@ the combined installer with `--keep-guests`.
   sets thermostats, from a room's rows, a device's Set it here and Energy (the car charger, the Victron). A change shows
   only once the device confirms it (“Waiting…” until then). Home Assistant still runs beside it during a move, so its
   automations may change something back; the row then says who set what and that something else changed it.
+- A room whose lights Home runs in its room pilot (from Home 2.13, only where Home says so) opens on Right now: the light
+  Home is holding, what it reads, why (the wall switch, someone else, you, or “not known yet”) and when routines take
+  over again, with Turn off or Turn on, Resume (routines take over, the light stays as it is) and Extend (30 minutes
+  more). Then each light with its reading, and Recent activity; Activity has the day's whole list. Each choice first
+  shows what Home will do and until when, and asks once. Good night in the room's head shows which lights will go off
+  and which already are, then reports per light: confirmed off, still waiting, already off, offline or not confirmed.
+  Check again only reads; it never sends twice. Other rooms keep the usual page.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
@@ -225,6 +232,9 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “My phone doesn't say when I'm home” → the person must share whether they're home, turn on “Use this phone's location”
   and allow location “Always” (with precise location on). Without the home's location in Settings the phone can't
   tell; an admin sets it. On a locked iPhone the news can wait until the phone is unlocked and the app opens.
+- “Good night left a light on” → open the room: Right now says which light, why (often the wall switch) and when
+  routines take over again; Turn off there, or Resume to let routines decide. A light that says Waiting or Offline
+  hasn't reported back; Check again reads it again without sending anything.
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
   device didn't report back.
