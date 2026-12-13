@@ -93,7 +93,7 @@ export async function projectCouncilFor(
     if (!found) continue;
     const woken =
       !!input.dispatchId &&
-      Object.entries(x.handoffs).some(([k, v]) => k.startsWith('woke:council:') && v === input.dispatchId);
+      Object.entries(x.handoffs).some(([k, v]) => k.startsWith('woke:') && v === input.dispatchId);
     const ready = !needsClearance(found) || !!landingCommit(x);
     matches.push({ m: x, entry: found, rank: woken ? 0 : ready ? 1 : 2 });
   }

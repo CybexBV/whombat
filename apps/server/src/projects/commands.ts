@@ -38,6 +38,7 @@ import { sameBuilder, stageModelsOf } from './models';
 import { checkOrder, milestoneOrder } from './order';
 import {
   AT_WORK,
+  afterLanding,
   attemptOf,
   billingHeld,
   checksReadAgain,
@@ -1443,7 +1444,12 @@ export const landedChecked = defineCommand({
       landedCommit: input.checked?.toLowerCase() ?? landed,
       landedAt: ctx.at,
     };
-    await finishIfDone(tx, ctx, await saveOne(tx, ctx, project, next));
+    const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? next : x));
+    await finishIfDone(
+      tx,
+      ctx,
+      await saveMilestones(tx, ctx, project, afterLanding(project, milestones, m.stepId, ctx.at)),
+    );
     return { next: 'landed' };
   },
 });

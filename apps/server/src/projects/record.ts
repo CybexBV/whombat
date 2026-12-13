@@ -257,6 +257,7 @@ export function mayWorkBeside(project: Schedule, a: ProjectMilestone, b: Project
  * second waits at the gate meanwhile without that counting as a stall. Pure.
  */
 export function landingBeside(project: Schedule, m: ProjectMilestone): boolean {
+  if (m.state !== 'gate') return false;
   const repo = milestoneRepo({ repo: project.repo ?? null }, m)
     ?.trim()
     .toLowerCase();
@@ -270,6 +271,30 @@ export function landingBeside(project: Schedule, m: ProjectMilestone): boolean {
           ?.trim()
           .toLowerCase() === repo,
     )
+  );
+}
+
+/**
+ * The milestones once step `landed` has landed: a step waiting at the gate behind it in the same repository has its
+ * clock started again, so the wait doesn't read as a stall before its gate runs. Pure.
+ */
+export function afterLanding(
+  project: Schedule,
+  milestones: ProjectMilestone[],
+  landed: string,
+  at: string,
+): ProjectMilestone[] {
+  const key = (x: ProjectMilestone) =>
+    milestoneRepo({ repo: project.repo ?? null }, x)
+      ?.trim()
+      .toLowerCase();
+  const step = milestones.find((x) => x.stepId === landed);
+  const repo = step && key(step);
+  if (!repo) return milestones;
+  return milestones.map((x) =>
+    x.stepId !== landed && x.state === 'gate' && key(x) === repo
+      ? { ...x, handoffs: { ...x.handoffs, eventAt: at } }
+      : x,
   );
 }
 

@@ -445,8 +445,9 @@ async function councilWaits(
     Object.entries(x.handoffs).flatMap(([k, v]) => {
       if (!k.startsWith('woke:council:') || typeof v !== 'string') return [];
       const [, , index, round] = k.split(':');
-      // This council's own earlier wakes are of sittings that are over; another's counts only for its sitting now.
-      if (x.stepId === stepId && index === key.split(':')[2]) return [];
+      // A wake counts only for the sitting its council is at now (earlier sittings are over), and only while its
+      // turn runs.
+      if (x.stepId === stepId && k === key) return [];
       const entry = x.councils[Number(index)];
       return entry && !entry.councilId && Number(round) === (entry.round ?? 0) ? [v] : [];
     }),

@@ -7,7 +7,7 @@ import type { ProjectMilestoneInput } from '@whombat/core';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
 import type { StoredStep } from '../domain/plans';
 import { ApiError, conflict } from '../lib/errors';
-import { AT_WORK, LANDED, mayWorkBeside, needsOf } from './record';
+import { AT_WORK, independentPair, LANDED, mayWorkBeside, needsOf } from './record';
 
 type Order = Pick<ProjectMilestone, 'parallelWithPrevious' | 'dependsOn' | 'needs' | 'paths'>;
 
@@ -44,9 +44,10 @@ export function milestoneOrder(
     return {
       parallelWithPrevious: !!started.parallelWithPrevious,
       dependsOn: started.dependsOn,
-      // A step from before that started waits for nothing any more.
-      needs: started.needs ?? [],
-      paths,
+      // A step from before that started waits for nothing any more; a redraft that names no order leaves it as it was.
+      needs: started.needs ?? (ordered ? [] : undefined),
+      // Left out, its folders stay: the step beside it was started on them.
+      paths: m.paths !== undefined ? paths : (started.paths ?? []),
     };
   return { ...own, needs, paths };
 }
@@ -65,6 +66,14 @@ export function checkOrder(
     if (m.after?.some((n) => n > i)) throw conflict('after');
   });
   const ms = project.milestones;
+  // The older pair form still holds only for an independent pair in two repositories.
+  ms.forEach((m, i) => {
+    const previous = ms[i - 1];
+    if (!m.needs && m.parallelWithPrevious && !LANDED.includes(m.state)) {
+      if (!previous || !independentPair(project, previous, m))
+        throw new ApiError('conflict', 'parallel', { details: `${i}:${i + 1}` });
+    }
+  });
   const open = (m: ProjectMilestone) => !LANDED.includes(m.state);
   const before = ms.map(() => new Set<number>());
   ms.forEach((m, i) => {

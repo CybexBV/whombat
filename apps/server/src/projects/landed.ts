@@ -20,7 +20,7 @@ import type { Services } from '../services';
 import { isOwnRepository } from '../t3code/finish';
 import { stopThreads } from './approvals';
 import { FINISHED_MILESTONE, finishIfDone } from './commands';
-import { LANDED, milestoneRepo, predecessorsLanded, STEP_PAUSE_REASONS } from './record';
+import { afterLanding, LANDED, milestoneRepo, predecessorsLanded, STEP_PAUSE_REASONS } from './record';
 import { clearRepoWait, resumeWork } from './repo-lock';
 import { roadmapApproved } from './roadmap';
 import { asWhombat, isEnded, lockProject, saveMilestones } from './save';
@@ -108,7 +108,12 @@ export const stepLanded = defineCommand({
         'woke:landed': 'person',
       },
     };
-    const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? next : x));
+    const milestones = afterLanding(
+      project,
+      project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
+      m.stepId,
+      ctx.at,
+    );
     const decisions = [
       ...project.decisions,
       {

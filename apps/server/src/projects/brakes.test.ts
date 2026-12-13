@@ -7,10 +7,12 @@ import { sensitiveFor } from './gate';
 import { sameBuilder } from './models';
 import { checkOrder, milestoneOrder } from './order';
 import {
+  afterLanding,
   checkNumber,
   councilWaitsForTomorrow,
   DAY_CAPS,
   FREE_COUNCIL_RECHECKS,
+  landingBeside,
   launchLimit,
   leadReportOf,
   MAX_FIX_TRIES,
@@ -302,6 +304,27 @@ describe('milestones', () => {
     const four = step('4', 'queued', [], ['docs/']);
     expect(ready({ ...one, state: 'running' }, { ...two, state: 'gate' }, four)).toEqual([]);
     expect(pathsOverlap('server/', 'server/callsvc/main.go')).toBe(true);
+    // Only a step waiting at the gate waits for the landing beside it, and its clock starts again after.
+    const landingOne = { ...one, state: 'landing' as const };
+    expect(
+      landingBeside(
+        { repo, milestones: [landingOne, { ...two, state: 'gate' as const }] },
+        { ...two, state: 'gate' as const },
+      ),
+    ).toBe(true);
+    expect(
+      landingBeside({ repo, milestones: [landingOne, two] }, { ...two, state: 'running' as const }),
+    ).toBe(false);
+    const after = afterLanding(
+      { repo, milestones: [] },
+      [
+        { ...one, state: 'landed' as const },
+        { ...two, state: 'gate' as const },
+      ],
+      '1',
+      'now',
+    );
+    expect(after[1]?.handoffs.eventAt).toBe('now');
     expect(pathsOverlap('apps/web', 'apps/web-admin/')).toBe(false);
     expect(mayWorkBeside({ repo, milestones: [one, two] }, one, two)).toBe(true);
   });
@@ -344,6 +367,13 @@ describe('milestones', () => {
     expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, started).needs).toEqual(['s1']);
     const old = m('s3', 'running');
     expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, old).needs).toEqual([]);
+    // A redraft that names no order leaves a step from before as it was, and a started step keeps its folders.
+    expect(milestoneOrder([{}, {}, {}], 2, steps, old).needs).toBeUndefined();
+    const working = { ...started, paths: ['android/'] };
+    expect(milestoneOrder([{}, {}, { after: [2] }], 2, steps, working).paths).toEqual(['android/']);
+    expect(milestoneOrder([{}, {}, { after: [2], paths: ['ios/'] }], 2, steps, working).paths).toEqual([
+      'ios/',
+    ]);
     // A roadmap that names no order: each step waits for the ones before it, as always.
     expect(() =>
       checkOrder(
