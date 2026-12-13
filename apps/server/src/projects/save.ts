@@ -15,7 +15,14 @@ import {
 } from '../db/schema/index';
 import { lockPlanRow } from '../domain/plans';
 import { forbidden, notFound } from '../lib/errors';
-import { PROJECT_ENDED } from './record';
+import {
+  MAX_RESTARTS,
+  milestoneOf,
+  PROJECT_ENDED,
+  resetFailedMilestone,
+  restartsOf,
+  SELF_RESTARTS,
+} from './record';
 import { syncPlan } from './roadmap';
 import { PAUSE_NOTICE, tellProject } from './tell';
 
@@ -50,6 +57,7 @@ export async function pause(
   vars?: Record<string, string>,
 ): Promise<boolean> {
   if (project.state === 'paused' || isEnded(project)) return false;
+  if (await restartInstead(tx, ctx, project, why, stepId)) return false;
   const paused = { state: 'paused', pausedWhy: why, pausedFrom: project.state, pausedAt: ctx.now } as const;
   const next: ProjectRow = { ...project, ...paused, updatedAt: ctx.now };
   await tx
@@ -60,6 +68,32 @@ export async function pause(
   if (plan) await syncPlan(ctx, plan, next);
   const notice = PAUSE_NOTICE[why];
   if (notice && ctx.actor.kind === 'agent') await tellProject(ctx, project, notice, stepId, vars);
+  return true;
+}
+
+/**
+ * A step a brake stopped for a technical reason (its review rounds, hard tries or stalls ran out) starts again by
+ * itself instead of waiting for the person: it is queued as the person's go-on would, keeping the last pushed commit
+ * and what the last round found, so a fresh builder carries on from there. The agent is woken to say so (and may log a
+ * direction for the builder); the person is asked only once the restarts ran out. Returns whether it restarted.
+ */
+async function restartInstead(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  why: string,
+  stepId: string | null | undefined,
+): Promise<boolean> {
+  if (project.state !== 'running' || !SELF_RESTARTS.has(why) || !stepId) return false;
+  const m = milestoneOf(project, stepId);
+  if (m?.state !== 'failed') return false;
+  const n = restartsOf(m);
+  if (n >= MAX_RESTARTS) return false;
+  const reset = resetFailedMilestone(m);
+  await saveOne(tx, ctx, project, {
+    ...reset,
+    handoffs: { ...reset.handoffs, restarts: n + 1, restartWhy: why, restartAt: ctx.at },
+  });
   return true;
 }
 

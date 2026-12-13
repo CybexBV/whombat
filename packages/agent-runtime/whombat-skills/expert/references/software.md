@@ -120,7 +120,8 @@ and feedback from the person’s websites.
   waiting for their yes on a card, or Off.
 - “Why didn’t the job start?” → T3 Code not connected at Manage, the computer asleep, or nothing on the person’s
   Software development choices can run now (then ask them which AI).
-- “Why did my project pause?” → `project_read`. Usual causes: too many failed tries, T3 Code refusing to start the
+- “Why did my project pause?” → `project_read`. A step that keeps failing review, checks or tries starts again by
+  itself twice with a fresh builder before it pauses. Usual causes: still failing after those restarts, T3 Code refusing to start the
   builder twice for the same reason (the summary says what T3 Code said), work stuck for hours twice, the T3 Code
   sign-in ended, or the day’s limit was reached (it carries on by itself the next day). Say why in one sentence
   and offer to carry on.

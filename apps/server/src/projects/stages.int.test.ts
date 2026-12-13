@@ -40,7 +40,7 @@ import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { createProject, pauseProject, resumeProject } from './commands';
-import { MAX_FIX_TRIES, MAX_STAGE_FIXES, newMilestone } from './record';
+import { MAX_FIX_TRIES, MAX_RESTARTS, MAX_STAGE_FIXES, newMilestone } from './record';
 import { PROJECT_SHOTS_MAX, screenName } from './shots';
 import { RERUN_SHOWS_MS } from './stages';
 import { projectsPass } from './sweep';
@@ -460,7 +460,7 @@ describe('optimisation', () => {
 });
 
 describe('the second reviewer', () => {
-  it('sends the same lead back, hands over once to a fresh lead from the last commit, and stops after exhausting both', async () => {
+  it('sends the same lead back, hands over once to a fresh lead from the last commit, and starts again by itself after both', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);
     const lead1 = await thread(projectId, 'lead');
@@ -509,21 +509,32 @@ describe('the second reviewer', () => {
     expect(String(lead2Call?.args.message)).toContain(lastCommit);
     expect(String(lead2Call?.args.message)).toContain(`Still broken in round ${MAX_FIX_TRIES}`);
 
-    // Exhausting the fresh lead's rounds stops the milestone and pauses with stage_tries, keeping the last commit.
+    // Exhausting the fresh lead's rounds stops the milestone, and it starts again by itself from the last commit
+    // instead of pausing for the person.
     for (let round = MAX_FIX_TRIES + 1; round <= MAX_STAGE_FIXES; round++) {
       await projectsPass(t.services);
       lastCommit = await push();
       await hand(projectId, 'backend', lastCommit);
-      await reviewed(projectId, lastCommit, '[whombat: review failed]');
+      await reviewed(projectId, lastCommit, `- Still broken in round ${round}.\n[whombat: review failed]`);
     }
     ({ project, m } = await milestone(projectId));
-    expect(m).toMatchObject({ state: 'failed', fails: { backend: MAX_STAGE_FIXES } });
+    expect(project.state).toBe('running');
+    expect(m).toMatchObject({
+      state: 'queued',
+      fails: {},
+      handoffs: { restarts: 1, restartWhy: 'stage_tries' },
+    });
     expect(m.handoffs.backendResumeCommit).toBe(lastCommit);
-    expect(project).toMatchObject({ state: 'paused', pausedWhy: 'stage_tries' });
-    const all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
+    let all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
     expect(all.filter((l) => l.kind === 'lead')).toHaveLength(2);
     // One more review than rounds: the one that gave no verdict.
     expect(all.filter((l) => l.kind === 'review')).toHaveLength(MAX_STAGE_FIXES + 1);
+    await projectsPass(t.services);
+    all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
+    expect(all.filter((l) => l.kind === 'lead')).toHaveLength(3);
+    const lead3Call = await launchOf(await thread(projectId, 'lead'));
+    expect(lead3Call?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: lastCommit });
+    expect(String(lead3Call?.args.message)).toContain(`Still broken in round ${MAX_STAGE_FIXES}`);
   });
 });
 
@@ -1756,7 +1767,10 @@ describe('paused before Go ahead', () => {
     expect(await thread(projectId, 'lead')).toBeTruthy();
   });
   it('stops the milestone at the third refusal and starts the stage over, without the stopped lead’s commit', async () => {
-    const { projectId } = await aProject({ stages: ['backend'], handoffs: { backendHard: 2 } });
+    const { projectId } = await aProject({
+      stages: ['backend'],
+      handoffs: { backendHard: 2, restarts: MAX_RESTARTS },
+    });
     await projectsPass(t.services);
     const b1 = await push();
     t3.knobs.missingBases = [b1];

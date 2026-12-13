@@ -27,7 +27,7 @@ import { useVaultNetForTests } from '../vault/net';
 import { createProject, launchSent, resumeProject } from './commands';
 import { landNow } from './gate';
 import { launchProjectThread } from './launch';
-import { DAY_CAPS, LANDED_MARK, newMilestone } from './record';
+import { DAY_CAPS, LANDED_MARK, MAX_RESTARTS, newMilestone } from './record';
 import { OWN_WAIT_MS } from './stages';
 import { projectsPass } from './sweep';
 
@@ -321,9 +321,44 @@ describe('starting nothing', () => {
   });
 });
 
+/** Marks a project's steps as having started again by themselves as often as they may. */
+async function restartsSpent(projectId: string) {
+  const r = await row(projectId);
+  await db()
+    .update(projects)
+    .set({
+      milestones: r.milestones.map((m) => ({ ...m, handoffs: { ...m.handoffs, restarts: MAX_RESTARTS } })),
+    })
+    .where(eq(projects.id, projectId));
+}
+
 describe('tries', () => {
-  it('stops a milestone after three hard tries and asks the person', async () => {
+  it('starts a milestone again by itself after three hard tries, without asking the person', async () => {
+    const { projectId } = await approvedProject();
+    const since = t.services.clock();
+    for (let n = 1; n <= 3; n++) {
+      await projectsPass(t.services);
+      t3.finish(await liveLead(projectId), 'I could not get the tests to pass.');
+    }
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    expect(r.state).toBe('running');
+    expect(r.milestones[0]).toMatchObject({
+      state: 'running',
+      handoffs: { restarts: 1, restartWhy: 'tries' },
+    });
+    expect(r.milestones[0]?.handoffs.backendHard ?? null).toBeNull();
+    // A fresh builder is at work and the agent is woken once to say so; nobody asks the person.
+    expect(await leads(projectId)).toHaveLength(4);
+    expect(
+      Object.keys(r.milestones[0]?.handoffs ?? {}).filter((k) => k.startsWith('woke:restart:')),
+    ).toHaveLength(1);
+    expect((await notices(since)).some((m) => m.text.includes('failed three times'))).toBe(false);
+  });
+
+  it('stops a milestone after three hard tries and asks the person once its restarts ran out', async () => {
     const { projectId, stepIds } = await approvedProject();
+    await restartsSpent(projectId);
     const since = t.services.clock();
     for (let n = 1; n <= 3; n++) {
       await projectsPass(t.services);

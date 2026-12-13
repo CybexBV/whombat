@@ -212,7 +212,11 @@ commit), a commit GitHub doesn't have to land, and a stall. A lead's refused lau
 (`fixDetail`), which its wake and the agent's summary carry; T3 Code refusing it twice in a row for the same reason
 stops the milestone at once (`refused`), also on the first try after the person let it go on unchanged. Work with no news for six hours starts over once by itself
 (`project.stalled`): a fresh builder from the last pushed commit, a fresh reviewer, or the builder told the checks never
-finished; the second stall stops the milestone (`stalled`). Lead and reviewer briefs also treat physical hardware or
+finished; the second stall stops the milestone (`stalled`). A milestone these brakes stopped (`stage_tries`, `tries`,
+`stalled`) starts again by itself up to twice (`MAX_RESTARTS`, `restarts` on its handoffs) instead of pausing: it is
+queued as the person's go-on would, keeping its resume commit and the last findings, so a fresh builder carries on from
+there, and the agent is woken once (`woke:restart:<at>`) to say so and may log a direction with `project_decide`. Only
+then does the project pause for the person, whose go-on gives the step its restarts again. Lead and reviewer briefs also treat physical hardware or
 multi-day live done checks as automated scripts, simulated/VM tests and runbooks in the repo. Only the project's first
 lead posts a quiet kickoff line; the plan card's step label shows the stage and phase live (`stepsFromRecord`,
 `phaseOf`; Being reviewed only while this round's review launch is sent or started, `<stage>ReviewSent`, else Starting
