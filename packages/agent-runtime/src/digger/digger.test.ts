@@ -221,6 +221,7 @@ describe('DiggerProvider against DiggerServer in-process', () => {
       cancel: true,
       usage: true,
       steering: true,
+      answersFollowUpsAtOnce: true,
     });
     expect(new DiggerProvider({ kind: 'codex', root: join(dir, 'hermes') }).capabilities()).toMatchObject({
       images: true,

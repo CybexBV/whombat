@@ -467,7 +467,7 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
         message: {
           ...steerCtx.trigger,
           id: 'msg_steer_1',
-          text: 'Actually focus on backups instead.',
+          text: 'Did the file change? Actually focus on backups instead.',
         },
         attachments: [],
       },
@@ -479,6 +479,7 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
       interval: 15,
     });
     expect(outcomes.get('dsp_e2e_steer')?.[0]?.outcome).toBe('done');
+    expect(fallbackMcp.posts.at(-2)?.text).toContain('Yes, the file changed.');
     expect(fallbackMcp.posts.at(-1)?.text).toContain('Switched focus to backups as steered');
 
     // 4. Mid-turn Stop: cancel via progress response while model call is in flight.

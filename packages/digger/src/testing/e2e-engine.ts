@@ -135,9 +135,13 @@ function makeScenarioTransport(
 
   if (dispatchId === 'dsp_e2e_steer') {
     // Call 1 runs a slow MCP tool (`wait_for_steer`) so the runner can deliver `turn.steer` mid-turn;
-    // Call 2 sees the steered message in history and answers with it.
+    // The next call answers the question, then the work continues with the changed request.
     return new FakeModelTransport([
       fakeToolCallReply([{ id: 'tc_e2e_wait', name: 'mcp__whombat__wait_for_steer', input: {} }]),
+      (req) =>
+        fakeTextReply(
+          userPromptText(req).includes('Did the file change?') ? 'Yes, the file changed.' : 'NO_REPLY',
+        ),
       (req) => {
         const allUser = userPromptText(req);
         const steered = allUser.includes('focus on backups instead');
