@@ -32,6 +32,11 @@ export const MODEL_FAST = ['off', 'on'] as const;
 export const ModelFast = z.enum(MODEL_FAST);
 export type ModelFast = z.infer<typeof ModelFast>;
 
+/** Largest model context window accepted from a provider or gateway catalog (10M tokens). */
+export const MODEL_CONTEXT_WINDOW_MAX = 10_000_000;
+export const ModelContextWindow = z.number().int().positive().max(MODEL_CONTEXT_WINDOW_MAX);
+export type ModelContextWindow = z.infer<typeof ModelContextWindow>;
+
 /** One model a tool offers, as the tool itself lists it. */
 export const ProviderModel = z.object({
   /** What the tool takes (`--model`, Codex's `model`); an agent stores it as `runtime.model`. */
@@ -49,6 +54,8 @@ export const ProviderModel = z.object({
    * nothing about speed is sent with it.
    */
   fast: ModelFast.nullable().optional(),
+  /** Known context window in tokens from the provider or gateway catalog; absent or null when not reported. */
+  contextWindow: ModelContextWindow.nullable().optional(),
 });
 export type ProviderModel = z.infer<typeof ProviderModel>;
 
@@ -113,6 +120,50 @@ export function modelFast(
   id: string | null | undefined,
 ): ModelFast | null {
   return modelOf(models, id)?.fast ?? null;
+}
+
+/** Context window in tokens of the model of `models` named `id` (absent: the default); null when not reported. */
+export function modelContextWindow(
+  models: readonly ProviderModel[] | null | undefined,
+  id: string | null | undefined,
+): number | null {
+  return modelOf(models, id)?.contextWindow ?? null;
+}
+
+/** Claude Code's name for its smallest, fastest model, whatever its version. */
+export const CLAUDE_SMALL_MODEL = 'haiku';
+
+/** ChatGPT's smallest, fastest models by their names, best first. */
+const CODEX_SMALL_MODELS: readonly RegExp[] = [/luna/i, /(^|[-_])nano([-_]|$)/i, /(^|[-_])mini([-_]|$)/i];
+
+/**
+ * The provider's smallest, fastest listed model, for lightweight work like thread titles and compaction summaries.
+ * Null for local models or when the list has no matching small model.
+ */
+export function smallModelOf(
+  provider: 'claude' | 'codex' | 'local',
+  models: readonly ProviderModel[] | null | undefined,
+): ProviderModel | null {
+  if (provider === 'local') return null;
+  const listed = models ?? [];
+  if (provider === 'claude') return listed.find((m) => /haiku/i.test(m.id)) ?? null;
+  return CODEX_SMALL_MODELS.map((re) => listed.find((m) => re.test(m.id))).find((m) => m) ?? null;
+}
+
+/**
+ * Model id of the provider's smallest, fastest model: the matching listed model, else Claude's `haiku` alias or the
+ * configured `backgroundModel` for Codex. Null for local models or when none is known.
+ */
+export function smallModelIdOf(
+  provider: 'claude' | 'codex' | 'local',
+  models: readonly ProviderModel[] | null | undefined,
+  backgroundModel?: string | null,
+): string | null {
+  if (provider === 'local') return null;
+  const pick = smallModelOf(provider, models);
+  if (pick) return pick.id;
+  if (provider === 'claude') return CLAUDE_SMALL_MODEL;
+  return backgroundModel?.trim() || null;
 }
 
 /**

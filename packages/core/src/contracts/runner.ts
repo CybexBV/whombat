@@ -78,19 +78,11 @@ import {
 import { AheadDispatchContext } from '../domain/looks-ahead.js';
 import { AGENT_NOTES_MAX } from '../domain/memory.js';
 import { Message } from '../domain/message.js';
-import { ModelFallbackReport, TurnRanReport } from '../domain/models.js';
+import { ModelContextWindow, ModelFallbackReport, ModelId, TurnRanReport } from '../domain/models.js';
 import { RunnerStatus } from '../domain/providers.js';
 import { Run } from '../domain/run.js';
 import { SCHEDULE_PROMPT_MAX, ScheduleWhen } from '../domain/schedules.js';
 import { SearchResult } from '../domain/search.js';
-import {
-  ConsoleCols,
-  ConsoleInputText,
-  ConsoleOffset,
-  ConsoleOutputData,
-  ConsoleRows,
-  ProviderConsoleId,
-} from '../domain/signins.js';
 import { SpendUsage } from '../domain/spend.js';
 import {
   TASK_RESULT_MAX,
@@ -102,14 +94,7 @@ import {
 import { ThreadTitleContext } from '../domain/thread-title.js';
 import { TrackerItemKind } from '../domain/tracker.js';
 import { UpdateNoteFacts } from '../domain/update-note.js';
-import {
-  USAGE_ERROR_MAX,
-  USAGE_PLAN_MAX,
-  USAGE_WINDOWS_MAX,
-  UsageCredentialKind,
-  UsageProvider,
-  UsageWindow,
-} from '../domain/usage.js';
+import { USAGE_PLAN_MAX, USAGE_WINDOWS_MAX, UsageProvider, UsageWindow } from '../domain/usage.js';
 import { LanguageCode, LocaleTag } from '../i18n/schema.js';
 import {
   AccountId,
@@ -162,9 +147,22 @@ import {
   MemoryWrites,
   PastSessions,
 } from './runner-sessions.js';
+import { signInEndpoints } from './runner-signin.js';
 import { T3_HANDOFFS_MAX, T3_THREADS_MAX, T3HandoffContext, T3ThreadUpdate } from './runner-t3.js';
 import { VaultDispatchContext } from './vault.js';
 
+export {
+  ConsoleSignInEvent,
+  CredentialMeta,
+  CredentialProviderName,
+  DeviceSignInDone,
+  ProbeUsage,
+  SIGNIN_METHODS,
+  type SignInMethod,
+  SignInMethodName,
+  SignInRequest,
+  signInEndpoints,
+} from './runner-signin.js';
 export {
   CHANGED_ELSEWHERE_HOURS,
   CHANGED_ELSEWHERE_MAX,
@@ -1038,6 +1036,10 @@ export const DispatchContext = z.object({
    * provider, route and cross-provider gateway fallback). Present on Digger turns; absent on Hermes turns.
    */
   diggerStage: DiggerRouteStage.optional(),
+  /** Context window in tokens for the turn's model when known from the server or gateway catalog. */
+  modelContextWindow: ModelContextWindow.nullable().optional(),
+  /** Fast small model on the same route for context compaction summaries; absent uses the turn's own model. */
+  summaryModel: ModelId.nullable().optional(),
   /** This turn runs on the burrow's model on its network (0.124, CT-1172). Null: it doesn't. */
   localModel: LocalModelDispatchContext.nullable(),
   /** The person's web search (Whombat web-search.md). Null or absent: none. */
@@ -1459,253 +1461,6 @@ export const GitCredentialsResponse = z.object({
 });
 
 const D = z.object({ dispatchId: DispatchId });
-
-/* Runner sign-in executor (MA-10, PV-12): the server relays sign-in steps to the runner, which runs the provider
- * CLIs as its own user in the credential homes — one per provider, the person's (Whombat one-person.md OP-09,
- * contracts 3.0, CT-1503). A `submitSecret` request carries a secret: never logged. */
-
-export const CredentialProviderName = z.enum(['claude', 'codex', 'github']);
-const SignInTarget = z.object({
-  loginId: z.string().regex(/^plg_[A-Za-z0-9_-]{8,40}$/),
-  provider: CredentialProviderName,
-  authMode: z
-    .string()
-    .min(1)
-    .max(32)
-    .regex(/^[a-z][a-z0-9_]*$/),
-});
-const SignInFailure = z.object({
-  ok: z.literal(false),
-  code: z.string().max(64),
-  message: z.string().max(500),
-});
-
-/**
- * What a usage probe read (CT-155): the runner asks the unmodified CLI in the person's own credential home (Claude
- * Code's stream-json `control_request` `get_usage` with `skip_behaviors`, no model turn; Codex app-server
- * `account/rateLimits/read`), never the credential files (SUB-03). `error`: the probe ran but usage couldn't be read
- * (the CLI lacks the request, it answered without windows); the windows are then what it could read, often none.
- */
-export const ProbeUsage = z.object({
-  provider: UsageProvider,
-  kind: UsageCredentialKind,
-  plan: z.string().max(USAGE_PLAN_MAX).nullable(),
-  windows: z.array(UsageWindow).max(USAGE_WINDOWS_MAX),
-  observedAt: Timestamp,
-  error: z.string().max(USAGE_ERROR_MAX).nullable(),
-});
-export type ProbeUsage = z.infer<typeof ProbeUsage>;
-
-/** One stored sign-in's metadata (no secret). */
-export const CredentialMeta = z.object({
-  v: z.literal(1),
-  provider: CredentialProviderName,
-  authMode: z.string().max(32),
-  createdAt: Timestamp,
-  expiresAt: Timestamp.nullable(),
-  verified: z.enum(['valid', 'unverified']),
-  verifiedAt: Timestamp.nullable(),
-  /** The person confirmed they created this token (Codex access tokens). */
-  creatorAttested: z.boolean(),
-  /** GitHub: the login the sign-in belongs to, when gh said. */
-  login: z.string().max(100).nullable(),
-  /**
-   * The last run's signal about this sign-in, until it clears (a good run clears it): `until` is when a quota resets
-   * or when to look at an outage again (null: until the next good run).
-   */
-  signal: z
-    .object({
-      state: z.enum(['quota_exhausted', 'auth_expired', 'auth_revoked', 'outage']),
-      at: Timestamp,
-      until: Timestamp.nullable(),
-    })
-    .nullable(),
-});
-
-/**
- * The requests the server queues for the runner (`signin.poll`) and the result each method answers with
- * (`signin.answer`): method → params and result schemas.
- */
-export const SIGNIN_METHODS = {
-  submitSecret: {
-    params: SignInTarget.extend({
-      secret: z.string().min(8).max(4_096),
-      expiresAt: Timestamp.nullable(),
-      creatorAttested: z.boolean(),
-    }),
-    result: z.union([
-      z.object({
-        ok: z.literal(true),
-        verified: z.enum(['valid', 'unverified']),
-        login: z.string().max(100).nullable(),
-      }),
-      SignInFailure,
-    ]),
-  },
-  startDevice: {
-    params: SignInTarget,
-    result: z.union([
-      z.object({
-        ok: z.literal(true),
-        device: z.object({
-          verificationUri: z.url().max(500),
-          userCode: z.string().max(40),
-          expiresAt: Timestamp,
-        }),
-      }),
-      SignInFailure,
-    ]),
-  },
-  cancel: { params: z.object({ loginId: SignInTarget.shape.loginId }), result: z.null() },
-  logout: {
-    params: z.object({ provider: CredentialProviderName }),
-    result: z.object({ removed: z.boolean(), authMode: z.string().max(32).nullable() }),
-  },
-  /** The sign-ins in the credential homes, one per provider at most. */
-  list: {
-    params: z.object({}),
-    result: z.array(z.object({ provider: CredentialProviderName, meta: CredentialMeta })).max(3),
-  },
-  /** The person's GitHub token for one git operation or API call (null: none). */
-  githubToken: { params: z.object({}), result: z.string().max(1_024).nullable() },
-  /**
-   * The sign-in console (CT-71): start the fixed login command in a PTY with the provider's credential home (staged
-   * like every sign-in), sized `cols`×`rows`. The runner
-   * then reports output and the exit through `signin.console`, and stops the process by itself after the TTL.
-   */
-  consoleStart: {
-    params: z.object({
-      consoleId: ProviderConsoleId,
-      provider: z.literal('claude'),
-      authMode: z.literal('subscription_cli'),
-      cols: ConsoleCols,
-      rows: ConsoleRows,
-      /** When the runner stops it on its own (the server's `expiresAt`). */
-      expiresAt: Timestamp,
-    }),
-    result: z.union([z.object({ ok: z.literal(true) }), SignInFailure]),
-  },
-  /** Keystrokes for a running console, in order (the server applies `seq` before relaying). Never logged. */
-  consoleInput: {
-    params: z.object({ consoleId: ProviderConsoleId, data: ConsoleInputText }),
-    result: z.union([z.object({ ok: z.literal(true) }), SignInFailure]),
-  },
-  consoleResize: {
-    params: z.object({ consoleId: ProviderConsoleId, cols: ConsoleCols, rows: ConsoleRows }),
-    result: z.union([z.object({ ok: z.literal(true) }), SignInFailure]),
-  },
-  /** Stop a console (cancelled or expired); the runner still reports its exit. */
-  consoleStop: {
-    params: z.object({ consoleId: ProviderConsoleId, reason: z.enum(['cancelled', 'expired']) }),
-    result: z.null(),
-  },
-  /**
-   * Read the person's subscription usage for one provider (CT-155), on the probe schedule or when they ask
-   * (`usage.refresh`).
-   */
-  usageProbe: {
-    params: z.object({ provider: UsageProvider }),
-    result: z.union([z.object({ ok: z.literal(true), usage: ProbeUsage }), SignInFailure]),
-  },
-} as const;
-export type SignInMethod = keyof typeof SIGNIN_METHODS;
-export const SignInMethodName = z.enum(Object.keys(SIGNIN_METHODS) as [SignInMethod, ...SignInMethod[]]);
-
-export const SignInRequest = z.object({
-  id: z.string().min(1).max(64),
-  method: SignInMethodName,
-  /** Validated against `SIGNIN_METHODS[method].params`. */
-  params: z.unknown(),
-});
-export type SignInRequest = z.infer<typeof SignInRequest>;
-
-/** A device sign-in finished (the runner reports it on its own after `startDevice`). */
-export const DeviceSignInDone = z.discriminatedUnion('ok', [
-  z.object({
-    loginId: SignInTarget.shape.loginId,
-    ok: z.literal(true),
-    login: z.string().max(100).nullable(),
-  }),
-  z.object({
-    loginId: SignInTarget.shape.loginId,
-    ok: z.literal(false),
-    state: z.enum(['expired', 'failed', 'cancelled']),
-    code: z.string().max(64),
-    message: z.string().max(500),
-  }),
-]);
-
-/**
- * What a sign-in console did (CT-71), reported by the runner as it happens: output bytes in order (`offset` is the
- * byte offset of the first one, so a repeated report is recognized), then one `exit`. The runner decides `state`: after
- * exit 0 it asks the CLI's own status (`claude auth status`) and reports `completed` only when that says signed in.
- * Output may echo what the person typed: never logged.
- */
-export const ConsoleSignInEvent = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('output'),
-    consoleId: ProviderConsoleId,
-    offset: ConsoleOffset,
-    data: ConsoleOutputData,
-  }),
-  z.object({
-    kind: z.literal('exit'),
-    consoleId: ProviderConsoleId,
-    /** Null when a signal stopped it. */
-    exitCode: z.number().int().min(-255).max(255).nullable(),
-    state: z.enum(['completed', 'failed', 'cancelled', 'expired']),
-    /** `failed`/`expired`: the `provider.*` code and explanation. */
-    error: z.object({ code: z.string().max(64), message: z.string().max(500) }).nullable(),
-  }),
-]);
-export type ConsoleSignInEvent = z.infer<typeof ConsoleSignInEvent>;
-
-export const signInEndpoints = {
-  poll: endpoint({
-    id: 'signin.poll',
-    method: 'POST',
-    path: '/signin/poll',
-    base: RUNNER_PREFIX,
-    auth: 'runner',
-    summary: 'Long-poll for sign-in steps to run (managed appliances; loopback only).',
-    body: z.object({ waitMs: z.number().int().min(0).max(30_000).optional() }),
-    response: z.object({ requests: z.array(SignInRequest).max(64) }),
-  }),
-  answer: endpoint({
-    id: 'signin.answer',
-    method: 'POST',
-    path: '/signin/answer',
-    base: RUNNER_PREFIX,
-    auth: 'runner',
-    summary: 'The result of one sign-in step (`SIGNIN_METHODS[method].result`), or why it failed.',
-    body: z.discriminatedUnion('ok', [
-      z.object({ id: z.string().max(64), ok: z.literal(true), result: z.unknown() }),
-      z.object({ id: z.string().max(64), ok: z.literal(false), error: z.string().max(1_000) }),
-    ]),
-    response: z.object({ ok: z.boolean() }),
-  }),
-  event: endpoint({
-    id: 'signin.event',
-    method: 'POST',
-    path: '/signin/event',
-    base: RUNNER_PREFIX,
-    auth: 'runner',
-    summary: 'A device sign-in finished.',
-    body: z.object({ done: DeviceSignInDone }),
-    response: z.object({ ok: z.literal(true) }),
-  }),
-  console: endpoint({
-    id: 'signin.console',
-    method: 'POST',
-    path: '/signin/console',
-    base: RUNNER_PREFIX,
-    auth: 'runner',
-    summary:
-      'Sign-in console output and exits, in order (CT-71). The answer names consoles the server no longer knows, which the runner stops.',
-    body: z.object({ events: z.array(ConsoleSignInEvent).min(1).max(64) }),
-    response: z.object({ ok: z.literal(true), unknown: z.array(ProviderConsoleId).max(64) }),
-  }),
-};
 
 /**
  * The guard found a consequential command (AC-40) and asks whether it may run (`runner.authorizeCommand`). The runner

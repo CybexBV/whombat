@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { AgentModelRuntime, AgentRuntime } from './agent.js';
 import {
   AGENT_EFFORTS,
+  CLAUDE_SMALL_MODEL,
   effortsFor,
+  modelContextWindow,
   modelOf,
   type ProviderModel,
   ProviderModel as ProviderModelSchema,
+  smallModelIdOf,
+  smallModelOf,
   turnEffort,
 } from './models.js';
 import { ProviderCheck } from './providers.js';
@@ -77,5 +81,38 @@ describe('schemas', () => {
     expect(ProviderCheck.parse({ ...check, models: claude }).models).toHaveLength(3);
     expect(ProviderCheck.parse(check).models).toBeUndefined();
     expect(() => ProviderModelSchema.parse({ ...claude[0], id: '' })).toThrow();
+    expect(ProviderModelSchema.parse({ ...claude[0], contextWindow: 272_000 }).contextWindow).toBe(272_000);
+    expect(() => ProviderModelSchema.parse({ ...claude[0], contextWindow: 0 })).toThrow();
+  });
+
+  it('reads model context windows and picks each provider’s smallest fast model', () => {
+    const codex: ProviderModel[] = [
+      {
+        id: 'gpt-6.3-astra',
+        label: 'GPT-6.3 Astra',
+        description: null,
+        efforts: ['low', 'medium', 'high', 'xhigh'],
+        isDefault: true,
+        contextWindow: 272_000,
+      },
+      {
+        id: 'gpt-6-luna',
+        label: 'GPT-6 Luna',
+        description: null,
+        efforts: ['low', 'medium'],
+        isDefault: false,
+        contextWindow: 200_000,
+      },
+    ];
+    expect(modelContextWindow(codex, 'gpt-6.3-astra')).toBe(272_000);
+    expect(modelContextWindow(codex, undefined)).toBe(272_000);
+    expect(modelContextWindow(claude, 'opus')).toBeNull();
+    expect(smallModelOf('codex', codex)?.id).toBe('gpt-6-luna');
+    expect(smallModelOf('claude', claude)?.id).toBe('haiku');
+    expect(smallModelOf('local', codex)).toBeNull();
+    expect(smallModelIdOf('codex', codex)).toBe('gpt-6-luna');
+    expect(smallModelIdOf('codex', [], 'gpt-6-sol')).toBe('gpt-6-sol');
+    expect(smallModelIdOf('claude', [])).toBe(CLAUDE_SMALL_MODEL);
+    expect(smallModelIdOf('local', codex, 'gpt-6-sol')).toBeNull();
   });
 });

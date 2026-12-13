@@ -2,6 +2,7 @@
 import { chatgptModelLabel } from '@whombat/agent-runtime/providers';
 import {
   AGENT_EFFORTS,
+  MODEL_CONTEXT_WINDOW_MAX,
   MODEL_ID_MAX,
   PROVIDER_MODELS_MAX,
   type ProviderModel,
@@ -17,10 +18,23 @@ const REFRESH_MS = 15 * 60_000;
 const RETRY_MS = 60_000;
 const KEEP_MS = 24 * 60 * 60_000;
 
-type Listed = Pick<ProviderModel, 'id'> & { efforts: ProviderModel['efforts'] | null };
+type Listed = Pick<ProviderModel, 'id'> & {
+  efforts: ProviderModel['efforts'] | null;
+  contextWindow?: number;
+};
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function positiveContextWindow(value: unknown): number | null {
+  const n =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+$/.test(value)
+        ? Number(value)
+        : NaN;
+  return Number.isInteger(n) && n > 0 && n <= MODEL_CONTEXT_WINDOW_MAX ? n : null;
 }
 
 /** Plain OpenAI lists mix ChatGPT with other providers, image generators, speech and search models. */
@@ -48,7 +62,9 @@ export function listedChatgptModels(body: unknown): Listed[] {
     const efforts = Array.isArray(levels)
       ? AGENT_EFFORTS.filter((e) => levels.some((level) => record(level).effort === e))
       : null;
-    out.set(id, { id, efforts });
+    const contextWindow =
+      positiveContextWindow(m.context_window) ?? positiveContextWindow(m.max_input_tokens);
+    out.set(id, { id, efforts, ...(contextWindow ? { contextWindow } : {}) });
     if (out.size === PROVIDER_MODELS_MAX) break;
   }
   return [...out.values()];
@@ -121,14 +137,16 @@ export class GatewayModels {
     const last = this.#entries.get(connectionId)?.last;
     if (!last || this.services.clock().getTime() - last.at >= KEEP_MS) return runner;
     return ProviderModels.parse(
-      last.models.map(({ id, efforts }) => {
+      last.models.map(({ id, efforts, contextWindow }) => {
         const local = runner?.find((m) => m.id === id);
+        const window = contextWindow ?? local?.contextWindow ?? null;
         return {
           id,
           label: chatgptModelLabel(id),
           description: null,
           efforts: efforts ?? local?.efforts ?? [],
           isDefault: local?.isDefault ?? false,
+          ...(window ? { contextWindow: window } : {}),
         };
       }),
     );

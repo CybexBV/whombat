@@ -4,6 +4,7 @@
  * the workspace for coding work, a few burrow facts and a fresh per-dispatch agent token for `/mcp`.
  */
 import {
+  type AgentModelRuntime,
   ALSO_APPROVED_MAX,
   type Approval,
   BrowserSite,
@@ -17,11 +18,13 @@ import {
   keyRows,
   MCP_PATH,
   type Message,
+  modelContextWindow,
   PLAN_MAX_STEPS,
   type Plan,
   type PrincipalLite,
   projectsOn,
   quietTurn,
+  smallModelIdOf,
   softwareOn,
 } from '@whombat/core';
 import { DEFAULT_LOCALE, formatLocaleOf, LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
@@ -36,6 +39,7 @@ import { channelsHiddenInTurn } from '../channels/access';
 import { turnTopic } from '../chats/read';
 import { readsRoomWindow } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
+import { providerModels } from '../chats/thread-runtime';
 import { loadBurrowRow } from '../commit/pipeline';
 import { connectionsContextFor } from '../connections/context';
 import { councilOfTurn } from '../council/context';
@@ -192,6 +196,32 @@ export function toDispatch(row: DispatchRow): DispatchContextType['dispatch'] {
 /** How many of a claim's reads run at once: the pool holds ten connections, and commits need some of them meanwhile. */
 const CLAIM_READS_AT_ONCE = 4;
 
+/** Resolves the turn model's context window and fast compaction summary model from the server's active catalog. */
+function turnModelCompactionMeta(
+  services: Services,
+  turnRuntime: AgentModelRuntime,
+  ownRuntime: AgentModelRuntime,
+  gateway: GatewayDispatchContext | null | undefined,
+): { modelContextWindow?: number; summaryModel?: string } {
+  if (turnRuntime.provider === 'local') return {};
+  const activeGateway =
+    gateway && gateway.provider === turnRuntime.provider
+      ? {
+          connectionId: gateway.connectionId,
+          claude: gateway.provider === 'claude',
+          codex: gateway.provider === 'codex',
+        }
+      : null;
+  const models = providerModels(services, turnRuntime.provider, null, activeGateway);
+  const window = modelContextWindow(models, turnRuntime.model);
+  const background = turnRuntime.provider === ownRuntime.provider ? ownRuntime.backgroundModel : null;
+  const summary = smallModelIdOf(turnRuntime.provider, models, background);
+  return {
+    ...(window ? { modelContextWindow: window } : {}),
+    ...(summary ? { summaryModel: summary } : {}),
+  };
+}
+
 export async function buildDispatchContext(
   services: Services,
   row: DispatchRow,
@@ -300,6 +330,7 @@ export async function buildDispatchContext(
       gateway: route.gateway ?? null,
       ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
       ...(row.engine === 'digger' ? { diggerStage: route.diggerStage ?? ('parity' as const) } : {}),
+      ...turnModelCompactionMeta(services, turnRuntime, agent.runtime, route.gateway),
       localModel,
       webSearch: null,
       browser: null,
@@ -783,6 +814,7 @@ export async function buildDispatchContext(
     gateway: route.gateway ?? null,
     ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
     ...(runnerRow.engine === 'digger' ? { diggerStage: route.diggerStage ?? ('parity' as const) } : {}),
+    ...turnModelCompactionMeta(services, turnRuntime, agent.runtime, route.gateway),
     localModel,
     // The person's Brave Search key for Hermes's `web_search`: their own turns only, never an assessment's or an
     // outsiders' turn.

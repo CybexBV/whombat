@@ -502,6 +502,9 @@ export function chatgptModelsFrom(answer: Record<string, unknown>): ProviderMode
     const id = typeof m.id === 'string' ? m.id.trim() : '';
     if (!id || id.length > MODEL_ID_MAX || out.some((x) => x.id === id)) continue;
     const levels = Array.isArray(m.efforts) ? m.efforts : [];
+    const rawWindow = m.contextWindow ?? m.context_window;
+    const contextWindow =
+      typeof rawWindow === 'number' && Number.isInteger(rawWindow) && rawWindow > 0 ? rawWindow : null;
     out.push({
       id,
       label: chatgptModelLabel(id),
@@ -510,6 +513,7 @@ export function chatgptModelsFrom(answer: Record<string, unknown>): ProviderMode
       isDefault: m.isDefault === true && !out.some((x) => x.isDefault),
       // Hermes's priority tier, off unless a turn asks (CR-06).
       ...(m.fast === true ? { fast: 'off' as const } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
     });
   }
   const kept = out.slice(0, PROVIDER_MODELS_MAX);

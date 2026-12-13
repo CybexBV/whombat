@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { AgentEffort, DiggerRoute, DiggerTurnEvent, DiggerTurnStart } from '@whombat/core';
 import { buildSteerUserMessage, buildTurnUserMessage, capabilitiesForRoute } from './attachments/index.js';
 import type { BrowserDriver, BrowserTurnAccess, HostResolver } from './browser/index.js';
-import { ClaudeModelTransport, ClaudeSparePool, isClaudeSpareEnabled } from './claude/index.js';
+import { ALIASES, ClaudeModelTransport, ClaudeSparePool, isClaudeSpareEnabled } from './claude/index.js';
 import { BackgroundCompressor, isCompactionSummaryMessage } from './compress/index.js';
 import {
   buildSystemPrompt,
@@ -57,6 +57,7 @@ import {
   type ReviewCoordinatorOptions,
   type ReviewUsageReport,
 } from './review/index.js';
+import { DEFAULT_OPENAI_BASE_URL, trimTrailingSlashes } from './routes/index.js';
 import type { TurnContext, TurnResult, TurnRunner } from './runner.js';
 import { SessionStore } from './session/index.js';
 import { defaultWhombatSkillsDir, renderSkillsIndex, SkillCatalog, SkillManager } from './skills/index.js';
@@ -161,6 +162,32 @@ function toModelEffort(effort: AgentEffort | null | undefined): ModelEffort | un
   if (!effort) return undefined;
   if (effort === 'ultra') return 'max';
   return effort;
+}
+
+/**
+ * Resolves the optional fast summary model for a turn's route so compaction avoids stalling on slow reasoning models.
+ * Custom OpenAI-compatible endpoints and local servers keep the turn's own model; Anthropic API keys expand short
+ * Claude aliases (such as `haiku`) to their canonical model ID.
+ */
+function resolveTurnSummaryModel(
+  requested: string | null | undefined,
+  mainModel: string,
+  route: DiggerRoute,
+): string | undefined {
+  const trimmed = requested?.trim();
+  if (!trimmed) return undefined;
+  if (route.kind === 'local' || route.kind === 'none') return undefined;
+  if (route.kind === 'api_key' && route.provider === 'codex') {
+    const customBase = route.baseUrl?.trim();
+    if (customBase && trimTrailingSlashes(customBase) !== DEFAULT_OPENAI_BASE_URL) return undefined;
+  }
+  const isAnthropicApi =
+    (route.kind === 'api_key' && route.provider === 'claude') ||
+    (route.kind === 'own_plan' && (route.provider ?? 'claude') === 'claude' && route.authMode === 'api_key');
+  const normalized = isAnthropicApi
+    ? (ALIASES[trimmed.replace(/\[1m\]$/, '')] ?? trimmed.replace(/\[1m\]$/, ''))
+    : trimmed;
+  return normalized === mainModel ? undefined : normalized;
 }
 
 function systemBlocksOf(stablePrefix: string, sessionSuffix: string): readonly ModelTextBlock[] | undefined {
@@ -424,7 +451,9 @@ export class DiggerTurnRunner implements TurnRunner {
         : {}),
       ...(comp?.reserveTokens !== undefined ? { reserveTokens: comp.reserveTokens } : {}),
       ...(comp?.keepRecentTokens !== undefined ? { keepRecentTokens: comp.keepRecentTokens } : {}),
+      ...(comp?.summaryModel ? { summaryModel: comp.summaryModel } : {}),
       ...(comp?.summaryEffort ? { summaryEffort: comp.summaryEffort } : {}),
+      ...(comp?.summaryMaxTokens !== undefined ? { summaryMaxTokens: comp.summaryMaxTokens } : {}),
       ...(comp?.timeoutMs !== undefined ? { timeoutMs: comp.timeoutMs } : {}),
       ...(comp?.backgroundMaxConcurrent !== undefined ? { maxConcurrent: comp.backgroundMaxConcurrent } : {}),
       ...(comp?.backgroundFailureCooldownMs !== undefined
@@ -1115,11 +1144,23 @@ export class DiggerTurnRunner implements TurnRunner {
       });
 
       // 9. Wire automatic in-turn context compression (`compactIfNeeded`) + optional caller `beforeModelCall`.
+      const turnContextWindow = this.#compressionOptions?.contextWindow ?? start.contextWindow ?? undefined;
+      const turnSummaryModel =
+        this.#compressionOptions?.summaryModel ??
+        resolveTurnSummaryModel(start.summaryModel, model, start.route);
+      const turnCompressionOptions: TurnCompressionOptions | undefined =
+        this.#compressionOptions || turnContextWindow !== undefined || turnSummaryModel
+          ? {
+              ...this.#compressionOptions,
+              ...(turnContextWindow !== undefined ? { contextWindow: turnContextWindow } : {}),
+              ...(turnSummaryModel ? { summaryModel: turnSummaryModel } : {}),
+            }
+          : undefined;
       const beforeModelCall = createCompactionBeforeModelCall({
         transport,
         dispatchId: start.dispatchId,
         todoStore,
-        ...(this.#compressionOptions ? { options: this.#compressionOptions } : {}),
+        ...(turnCompressionOptions ? { options: turnCompressionOptions } : {}),
         ...(this.#cacheTtl ? { cacheTtl: this.#cacheTtl } : {}),
         ...(this.#beforeModelCall ? { callerHook: this.#beforeModelCall } : {}),
         now: this.#now,
@@ -1224,6 +1265,7 @@ export class DiggerTurnRunner implements TurnRunner {
           cwd: start.cwd,
           ...(commandsHome ? { commandsHome } : {}),
           ...(effort ? { effort } : {}),
+          ...(turnContextWindow !== undefined ? { contextWindow: turnContextWindow } : {}),
           ...(this.#cacheTtl ? { cacheTtl: this.#cacheTtl } : {}),
         });
         if (scheduledReview.scheduled) {
@@ -1247,8 +1289,10 @@ export class DiggerTurnRunner implements TurnRunner {
             ...(systemBlocks ? { system: systemBlocks } : {}),
             tools: advertisedModelTools,
             ...(this.#cacheTtl ? { cacheTtl: this.#cacheTtl } : {}),
-            ...(this.#compressionOptions?.contextWindow !== undefined
-              ? { contextWindow: this.#compressionOptions.contextWindow }
+            ...(turnContextWindow !== undefined ? { contextWindow: turnContextWindow } : {}),
+            ...(turnSummaryModel ? { summaryModel: turnSummaryModel } : {}),
+            ...(this.#compressionOptions?.summaryMaxTokens !== undefined
+              ? { summaryMaxTokens: this.#compressionOptions.summaryMaxTokens }
               : {}),
             todoStore,
             now: this.#now,

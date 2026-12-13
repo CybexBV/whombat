@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { AgentProvider } from '../domain/agent.js';
 import { DIGGER_SESSION_PREFIX, DiggerRouteStage } from '../domain/engine.js';
 import { GatewayKind, GatewayProvider, GatewayRefusalCode } from '../domain/gateway.js';
-import { AgentEffort, FastSkippedReason, ModelId } from '../domain/models.js';
+import { AgentEffort, FastSkippedReason, ModelContextWindow, ModelId } from '../domain/models.js';
 import { KeyId } from '../keys/catalog.js';
 import { utf8ByteLength } from '../text/utf8.js';
 import { ProbeUsage } from './runner.js';
@@ -383,6 +383,10 @@ export const DiggerTurnStart = z.object({
   prompt: z.string().max(DIGGER_PROMPT_MAX),
   attachments: z.array(DiggerAttachment).max(DIGGER_ATTACHMENTS_MAX),
   model: z.string().min(1).max(200).nullable().optional(),
+  /** Known context window in tokens from the provider or gateway catalog; absent falls back to Digger's own table. */
+  contextWindow: ModelContextWindow.nullable().optional(),
+  /** Fast small model on the same route for context compaction summaries; absent uses the turn's own model. */
+  summaryModel: z.string().min(1).max(200).nullable().optional(),
   effort: AgentEffort.nullable().optional(),
   fast: z.boolean().nullable().optional(),
   cwd: z.string().min(1).max(DIGGER_PATH_MAX),

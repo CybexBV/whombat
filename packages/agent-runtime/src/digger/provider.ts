@@ -486,6 +486,8 @@ export class DiggerProvider implements AgentProvider {
         path: a.path,
       })),
       model: await this.#turnModel(input),
+      ...(input.contextWindow ? { contextWindow: input.contextWindow } : {}),
+      ...(input.summaryModel ? { summaryModel: input.summaryModel } : {}),
       effort: turnEffortOf(input),
       fast: input.fast ?? null,
       cwd: input.cwd,
