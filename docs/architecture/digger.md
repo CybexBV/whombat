@@ -274,8 +274,11 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
     over `fetch` using the turn's base URL and optional 0600 `local-model.key` file.
 - **Development box and tests**: `pnpm dev` runs Digger turns by default on the machine's local sign-in when present,
   or falls back to an in-process scripted fake model transport (`packages/digger/src/scripted.ts`) when explicitly
-  enabled outside production (double-gated against `NODE_ENV=production` and live runners). Digger's Claude client
-  tests run in the signed clients job so a Claude Code release that breaks Digger is caught before shipping.
+  enabled outside production (double-gated against `NODE_ENV=production` and live runners). Every six hours the
+  [client job](../../appliance/docs/runbooks/client-latest-tested.md) checks Anthropic's latest Claude Code.
+  It updates the signed channel only when the runtime and Digger suites pass, including the real executable
+  checks in both. The development dependency stays fixed. Boxes with Claude Code enabled check the channel
+  hourly by default and verify the download from Anthropic against its signed digest.
 
 ## Timing and yardstick
 

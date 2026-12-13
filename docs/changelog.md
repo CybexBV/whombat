@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- Whombat automatically updates Claude Code when a new release passes its tests.
 - You can follow tasks as they’re ticked off, and new decisions reach the AI builders while they work.
 - Large projects can do more work each day, recover sooner when stuck and can run two independent
   steps together when you approve them.

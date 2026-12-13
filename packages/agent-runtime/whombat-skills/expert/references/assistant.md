@@ -24,6 +24,9 @@ run on, and what you remember.
   like OpenRouter or Google Gemini, or a model server on their network) and the AI gateway. Digger runs
   every turn. People can carry on in older chats and keep their skills, memory and sign-ins. Whombat
   can also forget conversations saved by an older engine.
+  - If Claude Code is installed, Whombat updates it automatically. Whombat checks new releases every six
+    hours and offers only versions that pass its tests. The box usually checks every hour. ChatGPT needs
+    no separate program.
 - When the AI gateway doesn't answer, turns fall back to the person's own subscription, never to an API key.
 - Memory (`agent.memory`): what you remember about the person, kept in your memory files and read in their turns.
   Notes: what they wrote for you to read in every chat. They read and edit both.

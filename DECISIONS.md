@@ -78,6 +78,7 @@ decision gets a row in the section it belongs to.
 | EA-14 | The agent takes back its own waiting asks with `withdraw_approval`; each card then reads “taken back”, with no notice and no wake. (`essentials-agents.md`) |
 | EA-15 | Yeses to the agent's plain asks given while its turn still waits join that turn, so approving a row of cards wakes it once. (`essentials-agents.md`) |
 | CDS-01…CDS-03, CDS-05, DGR-81 | Claude subscriptions and the Claude gateway use Digger’s DirectSDK implementation and the signed Claude Code client. (`digger.md`) |
+| DGR-83 | The signed channel follows Anthropic’s latest Claude Code when the runtime and Digger suites pass with the real executable. (`digger.md`) |
 | CDS-06 | Claude runs as on anyone's computer: its own caller name, its reporting on, and never paid extra usage. (`claude-directsdk.md`) |
 | HN-02, HN-03 | ChatGPT uses the existing profile and sign-in lock. Whombat handles sign-in, model listing and plan usage. (`digger.md`) |
 | HN-07 | A thread keeps its provider when it opens on Digger. (`digger.md`) |

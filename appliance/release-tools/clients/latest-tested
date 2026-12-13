@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# The “latest tested” job (SUB-09, CT-74; docs/runbooks/client-latest-tested.md). For Claude Code it finds upstream's
-# latest release, and when the published client channel doesn't have it yet it tests it: the official artifact checked
-# against the vendor digest, a scratch clone of Whombat moved to that version (bump-pins.mjs), the provider fixture
-# regenerated from the new executable when Whombat still has one, the agent-runtime tests run (the offline binary tests
-# included). Only a version whose tests pass is built into a bundle and published in a new signed channel; without new
-# versions the channel is re-signed before it expires. It never changes Whombat's committed pins and never pushes.
-# Claude Code only: ChatGPT runs on Hermes's own provider with no client, so Codex is no longer tested or published;
-# Codex bundles already in the channel stay until withdrawn (IN-432; Whombat HN-04). Never past the version Whombat's
-# branch pins (CLAUDE_BUNDLE.version, the newest Claude Code Nous's DirectSDK is known to handle, Whombat HN-K08): a newer
-# upstream release is held back and the pin itself is tested instead; `--version claude=X` is a person's explicit
-# choice and isn't held back (IN-433). The channel is the GitHub repository's (Whombat LNK-24; ONE-01: one environment):
-# signed in the publisher's clone of it and uploaded there (its files, then its role, `tufrepo gh-clients`), which
-# every box reads. A repository named in WB_CLIENTS_REPO that isn't the clone (DEV's, before it was retired) publishes
-# there and is mirrored into the clone byte for byte, as before ONE-01.
+# Test Anthropic's latest Claude Code in a scratch clone. Its exact version and hashes replace the
+# development dependency there only. Publish the signed channel only after both suites exercise that
+# executable. ChatGPT runs in Digger without a client. See docs/runbooks/client-latest-tested.md.
 #
 #   latest-tested [--dry-run] [--retry-failed] [--only claude] [--version claude=version]
 #
@@ -93,19 +82,26 @@ fi
 keyargs=()
 [ -n "$KEY" ] && keyargs=(--key-file "$KEY")
 
-pinned() { # Claude Code's version pinned on Whombat's branch ("" when it can't be read)
-  git -C "$WHOMBAT" show "$BRANCH:packages/agent-runtime/src/providers/bundles.ts" 2>/dev/null |
-    sed -n "/^export const CLAUDE_BUNDLE/,/^  version:/s/^  version: '\([0-9][0-9.]*\)',.*/\1/p" | head -n1
-}
-
 current() { # provider → the channel's newest version for ARCH ("" when none)
   "$cc" show --repo "$REPO" 2>/dev/null |
     jq -r --arg p "$1" --arg a "$ARCH" '[.payload.bundles[] | select(.provider == $p and .arch == $a)][0].version // ""' 2>/dev/null || true
 }
 
+# Both suites allow developers without Claude Code or namespace isolation to skip the real binary.
+# For publication we need proof that every check in the relevant file actually ran.
+test_client() {
+  local package="$1" file="$2" report="$w/$1.json"
+  pnpm --filter "@whombat/$package" test --reporter=default --reporter=json --outputFile.json="$report"
+  jq -e --arg file "/packages/$package/src/$file" '
+    [.testResults[] | select(.name | endswith($file)) | .assertionResults[]] |
+    length > 0 and all(.status == "passed")
+  ' "$report" >/dev/null || { echo "Missing, skipped or failed Claude Code checks in $file" >&2; return 1; }
+}
+
 # test_version provider version → bundle JSON in $STATE/bundles on success.
 test_version() {
-  local p="$1" v="$2" w="$STATE/work/$1-$2" logf="$STATE/logs/$1-$2-$(date -u +%Y%m%dT%H%M%SZ).log"
+  local p="$1" v="$2" w="$STATE/work/$1-$2" logf
+  logf="$STATE/logs/$1-$2-$(date -u +%Y%m%dT%H%M%SZ).log"
   local out="$STATE/bundles/$p-$v-$ARCH.json"
   log "testing $p $v (log $logf)"
   # A bundle that passed before stays until this run's own passes: the dev stack seeds its client channel from it.
@@ -128,10 +124,10 @@ test_version() {
       # the new executable, and the bundle names its digest.
       pnpm --filter @whombat/agent-runtime provider:fixtures --only "$p"
     fi
-    pnpm --filter @whombat/agent-runtime test
-    if [ "$p" = claude ] && [ -d packages/digger ]; then
-      pnpm --filter @whombat/digger test
-    fi
+    # Both suites resolve the scratch clone's npm binary. The runtime checks its digest against the download.
+    unset WHOMBAT_CLAUDE_PATH
+    test_client agent-runtime providers/bundles.test.ts
+    test_client digger claude/real-binary.test.ts
     if [ -n "$fixture" ]; then
       digest="sha256:$(sha256sum "$fixture" | cut -d' ' -f1)"
     else
@@ -168,24 +164,21 @@ for p in $only; do
   v="${forced[$p]:-}"
   if [ -z "$v" ]; then
     v="$("$cc" latest --provider "$p")" || { log "$p: upstream's latest release is unknown; skipped"; failed=1; continue; }
-    pin="$(pinned)"
-    if [ -z "$pin" ]; then
-      log "$p: can't read the version Whombat's $BRANCH pins; skipped (IN-433)"
-      failed=1
-      continue
-    fi
-    if [ "$(printf '%s\n%s\n' "$v" "$pin" | sort -V | tail -n1)" != "$pin" ]; then
-      log "$p: upstream $v is newer than Whombat's pin $pin, the newest DirectSDK is known to handle; $pin instead (IN-433)"
-      v="$pin"
-    fi
   fi
-  cur="$(current "$p")"
-  if [ "$cur" = "$v" ] && [ -z "${forced[$p]:-}" ]; then
-    log "$p: $v is already in the channel"
+  if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    log "$p: invalid release version; skipped"
+    failed=1
     continue
   fi
-  if [ -f "$STATE/markers/$p-$v-$ARCH.failed" ] && [ "$retry" = 0 ] && [ -z "${forced[$p]:-}" ]; then
-    log "$p: $v failed before ($(cat "$STATE/markers/$p-$v-$ARCH.failed")); --retry-failed to test it again"
+  cur="$(current "$p")"
+  if [ -z "${forced[$p]:-}" ] && [ -n "$cur" ] && [ "$(printf '%s\n' "$cur" "$v" | sort -V | tail -n1)" = "$cur" ]; then
+    log "$p: channel $cur is up to date (upstream $v)"
+    continue
+  fi
+  # A network outage or a fix on main should not leave a release waiting for a manual retry.
+  marker="$STATE/markers/$p-$v-$ARCH.failed"
+  if [ -f "$marker" ] && [ "$retry" = 0 ] && [ -z "${forced[$p]:-}" ] && [ -n "$(find "$marker" -mmin -1440)" ]; then
+    log "$p: $v failed in the last day ($(cat "$marker")); --retry-failed to test again now"
     continue
   fi
   log "$p: upstream $v, channel ${cur:-none}"
