@@ -1,1 +1,0 @@
-- Tap a thread on the Software screen to read its title and follow its connections without the page showing through.
