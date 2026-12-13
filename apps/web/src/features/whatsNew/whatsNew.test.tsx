@@ -1,6 +1,6 @@
 /**
- * What's new: the page built from the plain-language changelog, its row in Help and about's VERSION, and the
- * one-time “Whombat updated · See what’s new” notice after an update.
+ * What's new: the page built from the plain-language changelog, the window that shows it over any page, its row in Help
+ * and about's VERSION, and the one-time “Whombat updated · See what’s new” notice after an update.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -10,11 +10,12 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useRouterState,
 } from '@tanstack/react-router';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WHATS_NEW_PATH, WHATS_NEW_TEXT, whatsNewSeenKey } from '@whombat/client/managed';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, Suspense, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/Toast';
 
@@ -68,7 +69,9 @@ vi.mock('../settings/AgentUpdatesSwitch', () => ({
 }));
 
 const { whatsNewMarkdown, WHATS_NEW_MARKDOWN } = await import('./changelog');
-const { whatsNewOpensFresh } = await import('./freshPage');
+const { whatsNewReadsFresh } = await import('./freshPage');
+const { ModalHost } = await import('../../app/shell/hosts');
+const { modalFor } = await import('../../app/shell/shellState');
 const { WhatsNewScreen } = await import('./WhatsNewScreen');
 const { WhatsNewNotice, claimRelease, forgetWhatsNewNotices } = await import('../../managed/WhatsNewNotice');
 const { WhatsNewRow } = await import('../settings/ManagedTabs');
@@ -103,13 +106,24 @@ function status(release: string | null) {
   };
 }
 
-/** `ui` at `path` in a router that also has the What's new page, under a fresh query cache. */
+/** The shell's modals, as the address asks for them (`?whatsNew=1`). */
+function Modals() {
+  const search = useRouterState({ select: (s) => s.location.search });
+  return (
+    <Suspense fallback={null}>
+      <ModalHost burrow="test" modal={modalFor(search as Record<string, unknown>)} />
+    </Suspense>
+  );
+}
+
+/** `ui` at `path` in a router that also has the What's new page and the shell's modals, under a fresh query cache. */
 function renderAt(ui: ReactNode, path = '/') {
   const root = createRootRoute({
     component: () => (
       <>
         {ui}
         <Outlet />
+        <Modals />
       </>
     ),
   });
@@ -180,54 +194,73 @@ describe('What’s new page', () => {
   });
 });
 
+/** A served file's answer, as `fetch` gives it. */
+const served = (body: string, type: string) =>
+  vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': type } }));
+
 describe('Help and about', () => {
-  it('VERSION has What’s new, which opens the page', async () => {
+  it('VERSION has What’s new, which opens over the page and closes back to it', async () => {
     const user = userEvent.setup();
-    renderAt(version);
+    const { router } = renderAt(version);
     const updates = await screen.findByRole('region', { name: 'VERSION' });
     expect(within(updates).getByText(WHATS_NEW_TEXT.link)).toBeTruthy();
-    await user.click(within(updates).getByRole('link', { name: WHATS_NEW_TEXT.open }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeTruthy();
+    await user.click(within(updates).getByRole('button', { name: WHATS_NEW_TEXT.open }));
+    const dialog = await screen.findByRole('dialog', { name: WHATS_NEW_TEXT.link });
+    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.search).toEqual({ whatsNew: 1 });
+    // The changelog's days, under the window's own heading instead of the page's title.
+    expect(within(dialog).getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0);
+    expect(within(dialog).queryByRole('heading', { level: 1 })).toBeNull();
+    // The page stays under it (hidden from assistive technology while the window is open).
+    expect(document.querySelector('section[aria-label="VERSION"]')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(router.state.location.search).toEqual({});
   });
 
-  it('on the page a box or the hosted app serves, What’s new loads afresh, with the notes of the version now running', async () => {
-    // A page open across an update still runs the version from before it: the browser loads the page again.
-    expect(whatsNewOpensFresh()).toBe(false);
-    vi.stubEnv('VITE_WHOMBAT_TARGET', 'hosted');
-    expect(whatsNewOpensFresh()).toBe(true);
+  it('on the box’s own page, What’s new shows the notes the box serves now', async () => {
+    // A page open across an update still has the version from before it built in: the box serves the new notes.
+    expect(whatsNewReadsFresh()).toBe(false);
+    vi.stubEnv('VITE_WHOMBAT_TARGET', 'box');
+    expect(whatsNewReadsFresh()).toBe(true);
+    const fetch = served(
+      '# What’s new in Whombat\n\n## 13 December 2026\n\n- A line from the new version.\n',
+      'text/plain; charset=utf-8',
+    );
+    vi.stubGlobal('fetch', fetch);
+    try {
+      renderAt(null, '/?whatsNew=1');
+      const dialog = await screen.findByRole('dialog', { name: WHATS_NEW_TEXT.link });
+      expect(await within(dialog).findByText('A line from the new version.')).toBeTruthy();
+      expect(fetch).toHaveBeenCalledWith('/whats-new.txt', { cache: 'no-cache' });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows the notes it was built with where the served ones can’t be read, and on the hosted app', async () => {
+    // A page's address answers with the app itself (HTML): that isn't the notes.
+    const fetch = served('<!doctype html><p>A line from the app page.</p>', 'text/html');
+    vi.stubGlobal('fetch', fetch);
     vi.stubEnv('VITE_WHOMBAT_TARGET', 'box');
     try {
-      const user = userEvent.setup();
-      window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
-      ops.status.mockResolvedValue(status('whombat-20261127.2'));
-      const { router } = renderAt(
-        <>
-          {version}
-          <WhatsNewNotice onWhatsNew={false} />
-        </>,
-      );
-      // Each click's navigation, awaited instead of a guessed wait.
-      const navigations: Promise<unknown>[] = [];
-      const navigate = router.navigate.bind(router);
-      vi.spyOn(router, 'navigate').mockImplementation((options) => {
-        const done = navigate(options);
-        navigations.push(done);
-        return done;
-      });
-      const see = await screen.findByRole('link', { name: WHATS_NEW_TEXT.see });
-      const read = within(screen.getByRole('region', { name: 'VERSION' })).getByRole('link', {
-        name: WHATS_NEW_TEXT.open,
-      });
-      for (const link of [read, see]) expect(link.getAttribute('href')).toBe(WHATS_NEW_PATH);
-      await user.click(see);
-      await user.click(read);
-      await act(() => Promise.all(navigations));
-      expect(navigations).toHaveLength(2);
-      expect(router.state.location.pathname).toBe('/');
-      expect(screen.queryByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeNull();
-      expect(notice()).toBeNull();
-      expect(seenRelease()).toBe('whombat-20261127.2');
+      const first = renderAt(null, '/?whatsNew=1');
+      const dialog = await screen.findByRole('dialog', { name: WHATS_NEW_TEXT.link });
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+      await act(async () => {});
+      expect(within(dialog).getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0);
+      expect(within(dialog).queryByText(/A line from the app page/)).toBeNull();
+      first.unmount();
+      fetch.mockClear();
+      vi.stubEnv('VITE_WHOMBAT_TARGET', 'hosted');
+      expect(whatsNewReadsFresh()).toBe(false);
+      renderAt(null, '/?whatsNew=1');
+      const hosted = await screen.findByRole('dialog', { name: WHATS_NEW_TEXT.link });
+      expect(within(hosted).getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0);
+      expect(fetch).not.toHaveBeenCalled();
     } finally {
+      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
   });
@@ -256,7 +289,7 @@ describe('the notice after an update', () => {
     const first = renderAt(<WhatsNewNotice onWhatsNew={false} />);
     const shown = await screen.findByTestId('whats-new-notice');
     expect(within(shown).getByText(WHATS_NEW_TEXT.notice)).toBeTruthy();
-    expect(within(shown).getByRole('link', { name: WHATS_NEW_TEXT.see })).toBeTruthy();
+    expect(within(shown).getByRole('button', { name: WHATS_NEW_TEXT.see })).toBeTruthy();
     // Shown once: kept as seen as soon as it shows.
     expect(seenRelease()).toBe('whombat-20261127.2');
 
@@ -429,13 +462,14 @@ describe('the notice after an update', () => {
     }
   });
 
-  it('See what’s new opens the page and counts as seen', async () => {
+  it('See what’s new opens it over the page and counts as seen', async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(seenEntry, 'whombat-20261126.5');
     ops.status.mockResolvedValue(status('whombat-20261127.2'));
-    renderAt(<WhatsNewNotice onWhatsNew={false} />);
-    await user.click(await screen.findByRole('link', { name: WHATS_NEW_TEXT.see }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeTruthy();
+    const { router } = renderAt(<WhatsNewNotice onWhatsNew={false} />);
+    await user.click(await screen.findByRole('button', { name: WHATS_NEW_TEXT.see }));
+    expect(await screen.findByRole('dialog', { name: WHATS_NEW_TEXT.link })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/');
     expect(notice()).toBeNull();
     expect(seenRelease()).toBe('whombat-20261127.2');
   });

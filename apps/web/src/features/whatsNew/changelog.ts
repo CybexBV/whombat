@@ -4,11 +4,8 @@
  * (appliance/nix/lib/sources.nix).
  */
 import changelog from '../../../../../docs/changelog.md?raw';
+import { whatsNewMarkdown } from './markdown';
 
-/** The page people read: the changelog without the note for those who keep it, which follows its first `---`. */
-export function whatsNewMarkdown(text: string): string {
-  const cut = text.search(/^---[ \t]*$/m);
-  return `${(cut === -1 ? text : text.slice(0, cut)).trimEnd()}\n`;
-}
+export { whatsNewMarkdown } from './markdown';
 
 export const WHATS_NEW_MARKDOWN = whatsNewMarkdown(changelog);

@@ -709,7 +709,7 @@ decision gets a row in the section it belongs to.
 | D-07 | The product's domain is whombat.com (app.whombat.com is the hosted app). |
 | PUB-01…PUB-27 | Working in public: one root commit, everything that helps work on the code is public. (`public-copy.md`) |
 | LGL-01…LGL-05 | The legal texts name the seller and every third party a Whombat talks to. (`legal-texts.md`) |
-| AP-10060…AP-10065, AP-10125 | What's new in the apps is `docs/changelog.md`, and the apps say when Whombat updated in one slim line. (`docs/app/decisions/whats-new.md`) |
+| AP-10060…AP-10065, AP-10125, AP-10239 | What's new is `docs/changelog.md`, opened over the page on the web; the apps say when Whombat updated in one slim line. (`docs/app/decisions/whats-new.md`) |
 | AP-10126…AP-10128 | Updates shows an update on its way as steps (Download, Prepare, Install, Check), through the restart to “Update installed”. (`docs/app/decisions/update-progress.md`) |
 | AP-10130…AP-10139 | The web message box has an emoji button (phones use their keyboard's), emoji in text use the emoji font, and one to three alone show large. (`docs/app/decisions/composer-emoji.md`) |
 | AP-10140 | A T3 Code job renders as one unified live card in Chat on web and phone with helpers, edited files, plan go-ahead, queue, activity log and model switch. (`docs/app/decisions/job-view.md`) |

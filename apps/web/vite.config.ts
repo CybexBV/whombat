@@ -10,6 +10,7 @@ import { hostedHardening, sandboxHeaders } from './hosted';
 import { precompress } from './precompress';
 import { NO_FLASH_SCRIPT } from './src/app/theme/noFlash';
 import { contractsVersion, versionFile } from './version-file';
+import { whatsNewFile } from './whats-new-file';
 
 /** Warm TCP + TLS to Control on hosted pages while boot JS downloads and parses. */
 function preconnectControl(controlUrl: string): Plugin {
@@ -309,6 +310,7 @@ export default defineConfig(({ mode, command }) => {
       bootPreload(env.VITE_FIXTURES ? null : BOOT_MODULES[target]),
       sandboxHeaders(),
       versionFile({ version, build: build.id, buildNumber: build.number }),
+      whatsNewFile(),
       // The box serves these (Whombat direct-connection.md DC-08); the hosted build's static host compresses itself.
       ...(target === 'box' ? [precompress()] : []),
       hostedHardening({
