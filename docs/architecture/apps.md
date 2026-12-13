@@ -246,7 +246,9 @@ the device's) with the hooks in `roomPilotReact.ts` and the words in `i18n/messa
 `features/homeBox/HomeRoomPilot.tsx` and phone `screens/homeBox/RoomPilot.tsx`. A choice goes through Home's review
 (`targets.review`, then `targets.choose`); Good night previews this room's lights from the targets, sends one
 `lights.off` and reads `lights.results` light by light. A write whose answer was lost is never sent again: the room is
-read instead. What this visit pressed and chose stays in memory only (`roomPilotMemory.ts`). Other rooms, older boxes
+read instead, and a second tap gets the first tap's answer. What this visit pressed and chose stays in memory only
+(`roomPilotMemory.ts`); when Home refuses the person a room's read, that memory and every room's lights and results
+leave the cache at once, so the page falls back to what Home still lets them read. Other rooms, older boxes
 and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
 made-up living room's story (`fakeRoomPilot.ts`). While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set

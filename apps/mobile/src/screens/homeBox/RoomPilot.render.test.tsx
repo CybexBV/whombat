@@ -5,6 +5,8 @@
  * pause and an offline lamp offer nothing to send, and a room outside the pilot keeps today's page. Words come from the
  * catalog, so these check facts (names, values, which buttons and switches there are, what was sent), not sentences.
  */
+
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   fillQuick,
   type HomeAppApi,
@@ -79,9 +81,13 @@ function hereFor(scenario: FakeRoomScenario, as: FakeHomePerson = 'member') {
   const name = homeBoxName(entry);
   const base = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
+  // Calls Home refuses to this person from now on, as when an owner takes their access away.
+  const denied = new Set<string>();
   const app: HomeAppApi = {
     call: ((call, input) => {
       calls.push({ call, input });
+      if (denied.has(call))
+        return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
       return base.call(call, input);
     }) as HomeAppApi['call'],
   };
@@ -103,7 +109,7 @@ function hereFor(scenario: FakeRoomScenario, as: FakeHomePerson = 'member') {
   };
   /** What changes something at home: a choice or a Good night press. */
   const sent = () => calls.filter((c) => c.call === 'targets.choose' || c.call === 'lights.off');
-  return { here, fake, calls, sent };
+  return { here, fake, calls, sent, denied };
 }
 
 async function drawRoom(here: HomeBoxHere, room = 'living-room') {
@@ -324,6 +330,27 @@ describe('a pilot room on the phone', () => {
     await failing.until(() => failing.switchNamed(LAMP) !== undefined);
     expect(failing.texts()).not.toContain(w.state.errorTitle);
     await failing.screen.unmount();
+  });
+
+  it('takes the room-first page away at once when Home refuses the person, and sends nothing', async () => {
+    const { here, sent, denied } = hereFor('wall');
+    const room = await drawRoom(here);
+    await room.until(() => room.texts().includes(showing(LAMP, w.value.on)));
+    denied.add('targets');
+    denied.add('lights.results');
+    // Pulling down reads the room again, as a live word from Home does.
+    const refresh = room.screen.all('ScrollView').find((n) => n.props.refreshControl)?.props.refreshControl;
+    expect(refresh?.props.onRefresh).toBeTypeOf('function');
+    await act(async () => {
+      refresh?.props.onRefresh?.();
+    });
+    await room.until(() => !room.texts().includes(w.rightNow));
+    expect(room.pressables('tab')).toEqual([]);
+    expect(room.texts().some((t) => t.includes(w.why.wallBackOn.split('{time}')[0] ?? '-'))).toBe(false);
+    // Today's page takes its place, showing only what Home still lets this person read.
+    expect(room.labels()).not.toContain(w.night.title);
+    expect(sent()).toEqual([]);
+    await room.screen.unmount();
   });
 
   it('keeps today’s page for a room outside the pilot', async () => {

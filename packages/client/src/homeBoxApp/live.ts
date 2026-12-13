@@ -87,8 +87,9 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         // Who's home (2.8): its own read.
         if (part === 'presence') readAgain(qc, 'presence');
         // A room's lights, their results and Home's decisions (2.13): each reader reads its own permitted view again.
-        if (part === 'targets' || part === 'decisions') readAgain(qc, 'targets');
-        if (part === 'light_results') readAgain(qc, 'lights.results');
+        // When the person's own access changed, so may what they see of a room: a room they lost goes at once.
+        if (part === 'targets' || part === 'decisions' || part === 'you') readAgain(qc, 'targets');
+        if (part === 'light_results' || part === 'you') readAgain(qc, 'lights.results');
         if (part === 'decisions') readAgain(qc, 'rules.decisions');
         if (part === 'plans') readAgain(qc, 'plans');
       }

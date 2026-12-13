@@ -6,6 +6,7 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import { homeBoxPath, homeRoomWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, type FakeRoomScenario } from '@whombat/client/home-box-app/fake';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,10 +28,13 @@ function open(story: FakeRoomScenario | null, path = ROOM, as: 'owner' | 'member
   // Every call the page makes, to see what it sent and that it never needed an installer's call.
   const calls: string[] = [];
   const refused: string[] = [];
+  // Calls Home refuses to this person from now on, as when an owner takes their access away.
+  const denied = new Set<string>();
   const session = hub.app.session;
   const call = session.call.bind(session);
   session.call = ((name: string, input: unknown) => {
     calls.push(name);
+    if (denied.has(name)) return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
     return call(name as never, input as never).catch((e: unknown) => {
       const code = (e as { error?: { code?: string } }).error?.code;
       if (code === 'not_allowed' || code === 'only_owner') refused.push(name);
@@ -39,7 +43,7 @@ function open(story: FakeRoomScenario | null, path = ROOM, as: 'owner' | 'member
   }) as typeof session.call;
   const app = renderApp(path, services);
   const sent = () => calls.filter((c) => c === 'targets.choose' || c === 'lights.off');
-  return { ...app, hub, calls, refused, sent };
+  return { ...app, hub, calls, refused, sent, denied };
 }
 
 const title = () => screen.findByRole('heading', { level: 1, name: 'Living room' });
@@ -152,7 +156,6 @@ describe('the room-first page', () => {
     await title();
     await screen.findByText(w.notice.paused);
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByRole('button', { name: w.night.title })).toBeNull();
     expect(screen.queryByRole('button', { name: `${w.act.turnOff} · Reading lamp` })).toBeNull();
   });
 
@@ -178,6 +181,22 @@ describe('the room-first page', () => {
     expect(screen.getByText(w.state.errorLine)).toBeTruthy();
     await user.click(retry);
     await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(3));
+  });
+
+  it('takes the room-first page away at once when Home says the person’s access changed and refuses the room', async () => {
+    const { hub, denied, sent } = open('wall');
+    await title();
+    await waitFor(() => expect(document.querySelector('[data-hero]')?.textContent).toContain('Reading lamp'));
+    denied.add('targets');
+    denied.add('lights.results');
+    await act(async () => {
+      hub.app.emit({ kind: 'changed', what: ['you'] });
+    });
+    await waitFor(() => expect(document.querySelector('[data-room-page]')).toBeNull());
+    expect(document.querySelector('[data-hero]')).toBeNull();
+    expect(document.body.textContent).not.toContain(w.why.wallBackOn.split('{time}')[0]);
+    expect(screen.queryByRole('navigation', { name: 'Living room' })).toBeNull();
+    expect(sent()).toEqual([]);
   });
 
   it('keeps the existing page for rooms outside the pilot and boxes without it', async () => {

@@ -80,6 +80,36 @@ function resultsKey(batch: string) {
   return homeAppQueryKey('lights.results', { batch });
 }
 
+/**
+ * Takes what the queries matching `key` hold out of the cache. A query a page still shows keeps its place with its data
+ * gone, so that page shows its error and doesn't read again in a loop; one nobody shows goes altogether.
+ */
+function forget(qc: QueryClient, key: readonly unknown[]): void {
+  const cache = qc.getQueryCache();
+  for (const query of cache.findAll({ queryKey: key })) {
+    if (query.getObserversCount() > 0) query.setState({ data: undefined, dataUpdatedAt: 0 });
+    else cache.remove(query);
+  }
+}
+
+/**
+ * Home refused the person a room's read: they lost access. Everything private of their rooms goes at once: this
+ * session's memory of them (presses, choices, the selected light), every room's lights and every press's results.
+ */
+function dropRooms(qc: QueryClient, memory: RoomPilotMemory): void {
+  memory.clear();
+  forget(qc, homeAppQueryKey('targets'));
+  forget(qc, homeAppQueryKey('lights.results'));
+}
+
+/** Home refused this press's results to the person: the press and what was read of it go. */
+function dropPress(qc: QueryClient, memory: RoomPilotMemory, room: string, batch: string): void {
+  memory.update(room, (m) => (m.press?.output.report?.batch === batch ? { ...m, press: null } : m));
+  forget(qc, resultsKey(batch));
+}
+
+const refused = (e: unknown) => homeAppError(e)?.code === 'not_allowed';
+
 /** How long until the room's read expires at Home's clock, less a second: then it is read again. */
 function untilExpiry(targets: RoomTargets, localNow: number): number {
   const now = roomHomeNow(targets, localNow);
@@ -90,6 +120,7 @@ function untilExpiry(targets: RoomTargets, localNow: number): number {
 /** The room's targets, every page, for a Home box at 2.13 or later; read again before they expire in the pilot. */
 export function useRoomTargets(here: RoomPilotHere, room: string, options: { keepCurrent?: boolean } = {}) {
   const keepCurrent = options.keepCurrent ?? true;
+  const qc = useQueryClient();
   const { memory } = useRoomMemory(here, room);
   const enabled = here.app !== null && here.minor !== null && here.minor >= HOME_TARGETS_MINOR;
   return useQuery<RoomTargets>({
@@ -105,8 +136,8 @@ export function useRoomTargets(here: RoomPilotHere, room: string, options: { kee
         memory.update(room, (m) => (m.policy === page ? m : { ...m, policy: page }));
         return targets;
       } catch (e) {
-        // Lost access takes everything of the room away; nothing private stays behind.
-        if (homeAppError(e)?.code === 'not_allowed') memory.clear();
+        // Lost access takes everything of the rooms away; nothing private stays behind, on screen or in the cache.
+        if (refused(e)) dropRooms(qc, memory);
         throw e;
       }
     },
@@ -175,8 +206,16 @@ async function readResultsInto(
   const press = memory.room(room).press;
   const batch = press?.output.report?.batch;
   if (!press || !batch) return;
-  const read = () =>
-    readPressResults(press, (after) => app.call('lights.results', after ? { batch, after } : { batch }));
+  const read = async () => {
+    try {
+      return await readPressResults(press, (after) =>
+        app.call('lights.results', after ? { batch, after } : { batch }),
+      );
+    } catch (e) {
+      if (refused(e)) dropPress(qc, memory, room, batch);
+      throw e;
+    }
+  };
   if (fetch === 'refetch') {
     await qc.refetchQueries({ queryKey: resultsKey(batch), exact: true });
     // A query nobody watches doesn't refetch: read it here then.
@@ -218,11 +257,16 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
       const current = memory.room(room).press;
       if (!app || !current?.output.report) throw unreachable();
       const b = current.output.report.batch;
-      const read = await readPressResults(current, (after) =>
-        app.call('lights.results', after ? { batch: b, after } : { batch: b }),
-      );
-      if (read) memory.update(room, (m) => appendRead(m, current.request, read));
-      return read;
+      try {
+        const read = await readPressResults(current, (after) =>
+          app.call('lights.results', after ? { batch: b, after } : { batch: b }),
+        );
+        if (read) memory.update(room, (m) => appendRead(m, current.request, read));
+        return read;
+      } catch (e) {
+        if (refused(e)) dropPress(qc, memory, room, b);
+        throw e;
+      }
     },
     enabled: batch !== null && here.app !== null,
     // What this visit already read stands until Home says it changed or the person checks again.
@@ -281,7 +325,12 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     [readAgain, w, o.locale],
   );
 
-  const choose = useCallback(
+  // Each write reaches Home once: a second tap while one is on its way, or on a review already sent, gets the same
+  // answer instead of a second request.
+  const sentChoices = useRef(new Map<string, Promise<RoomChoiceOutcome>>());
+  const nightOnItsWay = useRef<Promise<RoomNightOutcome> | null>(null);
+
+  const sendChoice = useCallback(
     async (
       reviewed: Extract<TargetReview, { status: 'review' }>,
       kind: RoomChoiceKind,
@@ -346,7 +395,21 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     [memory, room, readAgain, w, o.locale],
   );
 
-  const goodNight = useCallback(async (): Promise<RoomNightOutcome> => {
+  const choose = useCallback(
+    (
+      reviewed: Extract<TargetReview, { status: 'review' }>,
+      kind: RoomChoiceKind,
+    ): Promise<RoomChoiceOutcome> => {
+      const sent = sentChoices.current.get(reviewed.review);
+      if (sent) return sent;
+      const outcome = sendChoice(reviewed, kind);
+      sentChoices.current.set(reviewed.review, outcome);
+      return outcome;
+    },
+    [sendChoice],
+  );
+
+  const sendNight = useCallback(async (): Promise<RoomNightOutcome> => {
     const app = hereRef.current.app;
     if (!app) return { ok: false, notice: w.notice.lostNight };
     const request = newControlRequest();
@@ -369,6 +432,15 @@ export function useRoomPilot(here: RoomPilotHere, room: string, roomName: string
     await readAgain().catch(() => {});
     return { ok: true };
   }, [memory, room, qc, readAgain, w]);
+
+  const goodNight = useCallback((): Promise<RoomNightOutcome> => {
+    if (nightOnItsWay.current) return nightOnItsWay.current;
+    const outcome = sendNight().finally(() => {
+      nightOnItsWay.current = null;
+    });
+    nightOnItsWay.current = outcome;
+    return outcome;
+  }, [sendNight]);
 
   /** Reads the room (and this visit's results) again. Never sends anything. */
   const checkAgain = useCallback(async (): Promise<RoomCheckOutcome> => {

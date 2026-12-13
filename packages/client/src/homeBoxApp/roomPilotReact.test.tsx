@@ -8,9 +8,10 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
+import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeAppApi } from './api';
 import { createFakeHomeApp, type FakeHomePerson, type FakeRoomScenario } from './fake';
-import { makeHomeBoxQueryClient } from './react';
+import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
 import { homeRoomWords, roomNightPreview, roomNightResults, roomReviewView } from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
 import { type RoomPilotHere, useRoomPilot, useRoomPilotChoice } from './roomPilotReact';
@@ -32,9 +33,13 @@ function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor 
   const fake = createFakeHomeApp({ as, room: scenario, now: () => new Date(NOW) });
   const api = homeAppApi(() => fake.connection.session());
   const calls: { call: string; input: unknown }[] = [];
+  // Calls Home refuses to this person from now on, as when an owner takes their access away.
+  const denied = new Set<string>();
   const app = {
     call: ((call: string, input: unknown) => {
       calls.push({ call, input });
+      if (denied.has(call))
+        return Promise.reject(new HomeBoxV2Error({ code: 'not_allowed', need: 'member' }));
       return api.call(call as never, input as never);
     }) as typeof api.call,
   };
@@ -44,8 +49,16 @@ function setup(scenario: FakeRoomScenario, as: FakeHomePerson = 'member', minor 
     createElement(QueryClientProvider, { client: qc }, children);
   const hook = renderHook(() => useRoomPilot(here, 'living-room', 'Living room', O), { wrapper });
   const sent = () => calls.filter((c) => c.call === 'targets.choose' || c.call === 'lights.off');
-  return { fake, hook, here, wrapper, calls, sent };
+  return { fake, hook, here, wrapper, calls, sent, denied, qc };
 }
+
+/** What the cache still holds for a call: every query's data, none when they are gone or empty. */
+const cached = (h: ReturnType<typeof setup>, call: 'targets' | 'lights.results') =>
+  h.qc
+    .getQueryCache()
+    .findAll({ queryKey: homeAppQueryKey(call) })
+    .map((q) => q.state.data)
+    .filter((data) => data !== undefined && data !== null);
 
 async function ready(h: ReturnType<typeof setup>) {
   await waitFor(() => expect(h.hook.result.current.view).not.toBeNull());
@@ -254,6 +267,81 @@ describe('the room-first page', () => {
     h.fake.setReachable(true);
     await act(() => h.hook.result.current.retry());
     expect(h.calls.filter((c) => c.call === 'targets.choose')).toHaveLength(1);
+  });
+
+  it('sends each write once when it is tapped twice, or again on a review already sent', async () => {
+    const h = setup('wall');
+    await ready(h);
+    const reviewed = await act(() => h.hook.result.current.review(light(h, LAMP), 'set'));
+    if (!reviewed.ok) throw new Error(reviewed.notice);
+    const [first, second] = await act(() =>
+      Promise.all([
+        h.hook.result.current.choose(reviewed.review, 'set'),
+        h.hook.result.current.choose(reviewed.review, 'set'),
+      ]),
+    );
+    expect(first.ok).toBe(true);
+    expect(second).toEqual(first);
+    await act(() => h.hook.result.current.choose(reviewed.review, 'set'));
+    expect(h.sent().map((c) => c.call)).toEqual(['targets.choose']);
+
+    const night = setup('ready');
+    await ready(night);
+    const outcomes = await act(() =>
+      Promise.all([night.hook.result.current.goodNight(), night.hook.result.current.goodNight()]),
+    );
+    expect(outcomes).toEqual([{ ok: true }, { ok: true }]);
+    expect(night.sent().map((c) => c.call)).toEqual(['lights.off']);
+  });
+
+  it('takes the room away at once when Home refuses the person: nothing private stays on screen or in the cache', async () => {
+    const h = setup('wall');
+    const choice = renderHook(() => useRoomPilotChoice(h.here, 'living-room'), { wrapper: h.wrapper });
+    await ready(h);
+    await waitFor(() => expect(choice.result.current).toBe('pilot'));
+    // Another room read earlier in this session, and the evening's Good night with its results.
+    const kitchen = setup('wall');
+    const other = await kitchen.here.app?.call('targets', { room: 'living-room' });
+    h.qc.setQueryData(homeAppQueryKey('targets', { room: 'kitchen' }), other);
+    expect(h.hook.result.current.memory.press).not.toBeNull();
+    expect(cached(h, 'lights.results')).not.toEqual([]);
+
+    h.denied.add('targets');
+    h.denied.add('lights.results');
+    await act(() => h.hook.result.current.retry());
+    await waitFor(() => expect(h.hook.result.current.targets.isError).toBe(true));
+    expect(h.hook.result.current.view).toBeNull();
+    expect(h.hook.result.current.input).toBeNull();
+    expect(h.hook.result.current.memory).toMatchObject({ press: null, own: [], focus: null, policy: null });
+    expect(cached(h, 'targets')).toEqual([]);
+    expect(cached(h, 'lights.results')).toEqual([]);
+    // The page falls back to the existing room page, which says what Home allows.
+    expect(choice.result.current).toBe('existing');
+    // It never read in a loop, and never sent anything.
+    expect(h.calls.filter((c) => c.call === 'targets').length).toBeLessThan(6);
+    expect(h.sent()).toEqual([]);
+
+    // Access back: Try again shows the room again.
+    h.denied.clear();
+    await act(() => h.hook.result.current.retry());
+    await waitFor(() => expect(h.hook.result.current.view?.lights).toHaveLength(3));
+  });
+
+  it('drops a press whose results Home refuses, and keeps the room as it reads now', async () => {
+    const h = setup('wall');
+    await ready(h);
+    expect(h.hook.result.current.memory.press).not.toBeNull();
+    h.denied.add('lights.results');
+    await act(() => h.hook.result.current.checkAgain());
+    await waitFor(() => expect(h.hook.result.current.memory.press).toBeNull());
+    expect(cached(h, 'lights.results')).toEqual([]);
+    const view = must(h.hook.result.current.view);
+    expect(view.lights.map((l) => [l.target, l.power])).toEqual([
+      [LAMP, 'on'],
+      [CEILING, 'off'],
+      [DESK, 'off'],
+    ]);
+    expect(view.night).toMatchObject({ results: false });
   });
 
   it('previews Good night without sending, then reports each light, pending first and late after', async () => {
