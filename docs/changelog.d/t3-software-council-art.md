@@ -1,1 +1,0 @@
-- On the box’s Software screen, Gemini and the other council members use the same portraits as in the app.

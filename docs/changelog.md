@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- On the box’s Software screen, Gemini and the other council members use the same portraits as in the app.
 - The Software page has a new layout: the AI models, the coding threads and one track from checking a change to your
   phone, each in its own column, with the council at a desk and both build machines in a row below.
 - After you sign in to a service from app.whombat.com, you come back to app.whombat.com instead of your Whombat's own
