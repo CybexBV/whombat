@@ -1,1 +1,0 @@
-- Whombat automatically updates Claude Code when a new release passes its tests.
