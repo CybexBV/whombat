@@ -78,10 +78,19 @@ export const isCouncilCapped = (m: Pick<ProjectMilestone, 'handoffs'>, now: Date
 /** Why a hard try failed: its stage starts again with a new builder. */
 const HARD_FAILS = new Set(['unfinished', 'refused', 'gone', 'stalled']);
 
+/** Whether a step at work has an advisory council still to start: its stage's wake may start it. Pure. */
+const advisoryToStart = (m: ProjectMilestone) =>
+  m.state === 'running' && m.councils.some((c) => !c.councilId && !c.required && !c.hold);
+
 /** Whether a stage that passed is worth a word before its step lands: a design's mockups, or a council to start. Pure. */
 function stageTells(m: ProjectMilestone, st: ProjectStage): boolean {
-  if (m.state === 'running' && m.councils.some((c) => !c.councilId && !c.required && !c.hold)) return true;
+  if (advisoryToStart(m)) return true;
   return st === 'design' && st !== m.stages.at(-1);
+}
+
+/** Whether a wake may start a council: the gate's own, or a stage's while an advisory council is still to start. Pure. */
+function startsCouncil(m: ProjectMilestone | undefined, key: string): boolean {
+  return key.startsWith('woke:council:') || (!!m && key.startsWith('woke:stage:') && advisoryToStart(m));
 }
 
 /**
@@ -292,7 +301,8 @@ function landedLine(
     if (active.length + starting.length < MAX_AT_WORK && starting.every((y) => mayWorkBeside(project, x, y)))
       starting.push(x);
   const ready = starting.map((x) => project.milestones.indexOf(x) + 1);
-  if (active.length) parts.push(`Work continues on step ${active.join(' and ')}.`);
+  if (active.length)
+    parts.push(`Work continues on step${active.length > 1 ? 's' : ''} ${active.join(' and ')}.`);
   if (ready.length)
     parts.push(
       ready.length > 1
@@ -443,11 +453,13 @@ async function councilWaits(
   if ((await councilStatusRows(services.db, ids)).some((r) => r.state === 'active')) return true;
   const sent = project.milestones.flatMap((x) =>
     Object.entries(x.handoffs).flatMap(([k, v]) => {
-      if (!k.startsWith('woke:council:') || typeof v !== 'string') return [];
+      if (typeof v !== 'string' || (x.stepId === stepId && k === key)) return [];
+      // A stage's wake may start its step's advisory council while its turn runs.
+      if (k.startsWith('woke:stage:')) return advisoryToStart(x) ? [v] : [];
+      if (!k.startsWith('woke:council:')) return [];
       const [, , index, round] = k.split(':');
       // A wake counts only for the sitting its council is at now (earlier sittings are over), and only while its
       // turn runs.
-      if (x.stepId === stepId && k === key) return [];
       const entry = x.councils[Number(index)];
       return entry && !entry.councilId && Number(round) === (entry.round ?? 0) ? [v] : [];
     }),
@@ -468,12 +480,19 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
   if (events.some((e) => e.key.startsWith('woke:progress:')))
     events = wakeEvents(project, now, await lastSaid(services, project));
   let councilWoken = false;
+  // Steps whose council waits for another: waiting for its turn is no stall.
+  const waiting = new Set<string>();
   for (const e of events) {
     if (e.key === 'woke:beta' && (await buildFacts(services).channel()) !== 'development') continue;
+    if (e.key.startsWith('woke:stall:') && waiting.has(e.stepId)) continue;
     // Only one council can run in a thread, whichever step it is for. Keep the next wake unspent until its
     // predecessor has finished, and wake for one council a pass.
-    if (e.key.startsWith('woke:council:')) {
-      if (councilWoken || (await councilWaits(services, project, e.stepId, e.key))) continue;
+    const m = project.milestones.find((x) => x.stepId === e.stepId);
+    if (startsCouncil(m, e.key)) {
+      if (councilWoken || (await councilWaits(services, project, e.stepId, e.key))) {
+        waiting.add(e.stepId);
+        continue;
+      }
       councilWoken = true;
     }
     const res = await services.pipeline.commit(

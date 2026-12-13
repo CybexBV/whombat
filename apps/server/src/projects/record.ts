@@ -216,11 +216,13 @@ export const MAX_AT_WORK = 2;
 
 /**
  * A path as a list of folder names, for comparing: `server/`, `server` and `./server` are the same, and `.` is the
- * whole repository (no names, so it overlaps every path). Pure.
+ * whole repository (no names, so it overlaps every path). Case is ignored: on a Mac `App` and `app` are one folder.
+ * Pure.
  */
 const segments = (path: string) =>
   path
     .trim()
+    .toLowerCase()
     .split('/')
     .filter((part) => part && part !== '.');
 
@@ -275,26 +277,28 @@ export function landingBeside(project: Schedule, m: ProjectMilestone): boolean {
 }
 
 /**
- * The milestones once step `landed` has landed: a step waiting at the gate behind it in the same repository has its
- * clock started again, so the wait doesn't read as a stall before its gate runs. Pure.
+ * The milestones about to be saved, with the clock started again for a step waiting at the gate in a repository where
+ * another step just stopped landing (it landed, or went back to work): the wait doesn't read as a stall before its gate
+ * runs. Pure.
  */
 export function afterLanding(
   project: Schedule,
   milestones: ProjectMilestone[],
-  landed: string,
   at: string,
 ): ProjectMilestone[] {
   const key = (x: ProjectMilestone) =>
     milestoneRepo({ repo: project.repo ?? null }, x)
       ?.trim()
       .toLowerCase();
-  const step = milestones.find((x) => x.stepId === landed);
-  const repo = step && key(step);
-  if (!repo) return milestones;
+  const was = new Map(project.milestones.map((x) => [x.stepId, x.state]));
+  const ended = new Set(
+    milestones.flatMap((x) => (was.get(x.stepId) === 'landing' && x.state !== 'landing' ? [key(x)] : [])),
+  );
+  ended.delete(undefined);
+  ended.delete('');
+  if (!ended.size) return milestones;
   return milestones.map((x) =>
-    x.stepId !== landed && x.state === 'gate' && key(x) === repo
-      ? { ...x, handoffs: { ...x.handoffs, eventAt: at } }
-      : x,
+    x.state === 'gate' && ended.has(key(x)) ? { ...x, handoffs: { ...x.handoffs, eventAt: at } } : x,
   );
 }
 

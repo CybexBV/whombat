@@ -280,6 +280,22 @@ describe('steps side by side in one repository', () => {
     await projectsPass(t.services);
     expect((await leads(projectId)).map((l) => l.milestoneId).sort()).toEqual([one, two].sort());
     expect((await row(projectId)).milestones.map((m) => m.state)).toEqual(['running', 'running', 'queued']);
+    // Each brief named the other's folders, so nothing more is sent. A step that may come to work beside them later
+    // is told to the builders already at work.
+    const threadOf = async (id: string) =>
+      (await leads(projectId)).find((l) => l.milestoneId === id)?.threadId ?? '';
+    expect(sends(await threadOf(one))).toEqual([]);
+    const both = await row(projectId);
+    await db()
+      .update(projects)
+      .set({
+        milestones: both.milestones.map((m, i) => (i === 2 ? { ...m, needs: [], paths: ['web/'] } : m)),
+      })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+    expect(sends(await threadOf(one)).filter((x) => x.includes('web/'))).toHaveLength(1);
+    await projectsPass(t.services);
+    expect(sends(await threadOf(one)).filter((x) => x.includes('web/'))).toHaveLength(1);
     const ready = 'abcdef1234567890abcdef1234567890abcdef12';
     const now = await row(projectId);
     await db()

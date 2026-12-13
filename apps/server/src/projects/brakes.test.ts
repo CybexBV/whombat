@@ -315,16 +315,29 @@ describe('milestones', () => {
     expect(
       landingBeside({ repo, milestones: [landingOne, two] }, { ...two, state: 'running' as const }),
     ).toBe(false);
+    const waiting = { repo, milestones: [landingOne, { ...two, state: 'gate' as const }] };
     const after = afterLanding(
-      { repo, milestones: [] },
+      waiting,
       [
         { ...one, state: 'landed' as const },
         { ...two, state: 'gate' as const },
       ],
-      '1',
       'now',
     );
     expect(after[1]?.handoffs.eventAt).toBe('now');
+    // A landing that goes back to work starts the waiting step's clock again too; one that goes on landing doesn't.
+    const back = afterLanding(
+      waiting,
+      [
+        { ...one, state: 'running' as const },
+        { ...two, state: 'gate' as const },
+      ],
+      'now',
+    );
+    expect(back[1]?.handoffs.eventAt).toBe('now');
+    const still = afterLanding(waiting, [landingOne, { ...two, state: 'gate' as const }], 'now');
+    expect(still[1]?.handoffs.eventAt).toBeUndefined();
+    expect(pathsOverlap('App/', 'app/main.ts')).toBe(true);
     expect(pathsOverlap('apps/web', 'apps/web-admin/')).toBe(false);
     expect(mayWorkBeside({ repo, milestones: [one, two] }, one, two)).toBe(true);
   });

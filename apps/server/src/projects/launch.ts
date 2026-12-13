@@ -43,6 +43,8 @@ export interface ProjectLaunch {
   defaultReviewer?: boolean;
   /** The call's arguments as T3 Code takes them (title, message, place, model, runtime mode). */
   call: Record<string, unknown>;
+  /** What a lead's brief said of a step working beside it: the builder is told again only when that changes. */
+  beside?: string;
 }
 
 export const projectCommit = (project: Pick<ProjectRow, 'burrowId' | 'agentId'>): CommitOptions => ({
@@ -140,6 +142,7 @@ export async function launchProjectThread(
         kind: launch.kind,
         defaultReviewer: launch.defaultReviewer,
         decisionCount: project.decisions.length,
+        ...(launch.beside !== undefined ? { beside: launch.beside } : {}),
         call: launch.call,
       },
       projectCommit(project),

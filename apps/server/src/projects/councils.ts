@@ -23,7 +23,7 @@ import {
   spendDay,
 } from './record';
 import { workGoesOn } from './roadmap';
-import { asWhombat, lockProject, saveOne } from './save';
+import { asWhombat, lockProject, saveMilestones, saveOne } from './save';
 import { failStage } from './tries';
 
 type Entry = ProjectMilestone['councils'][number];
@@ -158,13 +158,16 @@ export async function linkCouncil(
   const councils = m.councils.map((c, i) =>
     i === at ? { ...c, councilId: input.councilId, reviewCommit: input.reviewCommit } : c,
   );
-  await saveOne(
-    tx,
-    ctx,
-    project,
-    { ...m, councils, handoffs: { ...m.handoffs, councilCappedDay: null } },
-    day ? { day } : {},
-  );
+  const today = ctx.at.slice(0, 10);
+  const milestones = project.milestones.map((x) => {
+    if (x.stepId === m.stepId) return { ...m, councils, handoffs: { ...m.handoffs, councilCappedDay: null } };
+    // The day's last council went to this step: one beside it at the gate for its own now waits for tomorrow.
+    const next = x.state === 'gate' ? x.councils.find((c) => !c.councilId) : undefined;
+    return day && next && councilWaitsForTomorrow({ day }, next, ctx.at)
+      ? { ...x, handoffs: { ...x.handoffs, councilCappedDay: today } }
+      : x;
+  });
+  await saveMilestones(tx, ctx, project, milestones, day ? { day } : {});
   return true;
 }
 

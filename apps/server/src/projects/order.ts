@@ -71,7 +71,7 @@ export function checkOrder(
     const previous = ms[i - 1];
     if (!m.needs && m.parallelWithPrevious && !LANDED.includes(m.state)) {
       if (!previous || !independentPair(project, previous, m))
-        throw new ApiError('conflict', 'parallel', { details: `${i}:${i + 1}` });
+        throw new ApiError('conflict', 'pair', { details: `${i + 1}` });
     }
   });
   const open = (m: ProjectMilestone) => !LANDED.includes(m.state);

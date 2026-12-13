@@ -298,6 +298,28 @@ async function steerBuilder(
     (m.handoffs.tell && m.handoffs.tell !== m.handoffs.told)
   )
     return;
+  // A step that came to work beside this one in its repository after its brief: its builder hears whose folders are
+  // whose.
+  const beside = besideLines(project, m).join('\n');
+  if (beside && beside !== (m.handoffs.besideSent ?? '')) {
+    await callT3(
+      services,
+      connection,
+      't3_thread_send',
+      {
+        threadId: launch.threadId,
+        mode: 'steer',
+        message: `Another step of this project now works in this repository beside this one. Keep the same stage, checks and handoff.\n${beside}`,
+        clientRequestId: sendRequestId(launch.requestId, 'beside', beside),
+      },
+      'things.action',
+    );
+    await services.pipeline.commit(
+      decisionSent,
+      { projectId: project.id, requestId: launch.requestId, beside },
+      projectCommit(project),
+    );
+  }
   // A lead already at work during the update has no count. Its brief included earlier decisions.
   const from =
     typeof m.handoffs.decisionsSent === 'number'
@@ -631,6 +653,7 @@ async function lead(
     stage,
     attempt,
     kind: 'lead',
+    beside: besideLines(project, leadMilestone).join('\n'),
     call: {
       ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, ...base }),
       title: launchTitle(await leadName(services.db, project.agentId), title),

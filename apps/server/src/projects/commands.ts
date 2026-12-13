@@ -38,13 +38,13 @@ import { sameBuilder, stageModelsOf } from './models';
 import { checkOrder, milestoneOrder } from './order';
 import {
   AT_WORK,
-  afterLanding,
   attemptOf,
   billingHeld,
   checksReadAgain,
   clearStage,
   councilWaitsForTomorrow,
   hardTriesOf,
+  LANDED,
   landingBeside,
   landingWaitsOnChecks,
   lastFinished,
@@ -155,6 +155,8 @@ export const launchSent = defineCommand({
     kind: z.enum(['lead', 'review']),
     /** The brief can predate the lock if the agent decided something during launch. */
     decisionCount: z.number().int().nonnegative().optional(),
+    /** What the lead's brief said of a step working beside it. */
+    beside: z.string().max(4000).optional(),
     defaultReviewer: z.boolean().optional(),
     /** The call to T3 Code (without its `clientRequestId`, which comes from the record). */
     call: z.record(z.string(), z.unknown()),
@@ -243,7 +245,10 @@ export const launchSent = defineCommand({
     const sent: ProjectMilestone['handoffs'] =
       input.kind === 'review'
         ? { [stageKey(input.stage, 'ReviewSent')]: input.attempt }
-        : { decisionsSent: input.decisionCount ?? project.decisions.length };
+        : {
+            decisionsSent: input.decisionCount ?? project.decisions.length,
+            ...(input.beside !== undefined ? { besideSent: input.beside } : {}),
+          };
     await saveOne(
       tx,
       ctx,
@@ -335,9 +340,11 @@ export const launchAnswered = defineCommand({
       .where(eq(projectLaunches.requestId, row.requestId));
     if (started) {
       const { project, milestone: m } = started;
-      // Only a step that needs no other says it started (the first, or one beside it): after that, the agent's word
-      // that a step landed says what comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
-      const says = project.milestones[0]?.stepId === m.stepId || m.needs?.length === 0;
+      // Only a step that starts with the project says it started (the first, or one beside it): after that, the
+      // agent's word that a step landed says what comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
+      const says =
+        project.milestones[0]?.stepId === m.stepId ||
+        (m.needs?.length === 0 && !project.milestones.some((x) => LANDED.includes(x.state)));
       await tx
         .update(projects)
         .set({
@@ -584,7 +591,13 @@ export const stageStalled = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
-    if (!m || project.state !== 'running' || m.handoffs.eventAt !== input.since || billingHeld(m))
+    if (
+      !m ||
+      project.state !== 'running' ||
+      m.handoffs.eventAt !== input.since ||
+      billingHeld(m) ||
+      landingBeside(project, m)
+    )
       return { next: 'seen', stop: [] };
     // At the gate or before its order to land, a pass the half hour gave that is read again waits on the checks too.
     const beforeLanding = landingWaitsOnChecks(m);
@@ -1445,11 +1458,7 @@ export const landedChecked = defineCommand({
       landedAt: ctx.at,
     };
     const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? next : x));
-    await finishIfDone(
-      tx,
-      ctx,
-      await saveMilestones(tx, ctx, project, afterLanding(project, milestones, m.stepId, ctx.at)),
-    );
+    await finishIfDone(tx, ctx, await saveMilestones(tx, ctx, project, milestones));
     return { next: 'landed' };
   },
 });

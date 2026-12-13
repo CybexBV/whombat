@@ -20,7 +20,7 @@ import type { Services } from '../services';
 import { isOwnRepository } from '../t3code/finish';
 import { stopThreads } from './approvals';
 import { FINISHED_MILESTONE, finishIfDone } from './commands';
-import { afterLanding, LANDED, milestoneRepo, predecessorsLanded, STEP_PAUSE_REASONS } from './record';
+import { AT_WORK, LANDED, milestoneRepo, predecessorsLanded, STEP_PAUSE_REASONS } from './record';
 import { clearRepoWait, resumeWork } from './repo-lock';
 import { roadmapApproved } from './roadmap';
 import { asWhombat, isEnded, lockProject, saveMilestones } from './save';
@@ -108,12 +108,7 @@ export const stepLanded = defineCommand({
         'woke:landed': 'person',
       },
     };
-    const milestones = afterLanding(
-      project,
-      project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
-      m.stepId,
-      ctx.at,
-    );
+    const milestones = project.milestones.map((x) => (x.stepId === m.stepId ? next : x));
     const decisions = [
       ...project.decisions,
       {
@@ -169,10 +164,13 @@ export async function confirmStepLanded(
   input: { step?: number; commit: string; why: string },
   actor: { burrowId: string; actorId: string },
 ): Promise<ProjectLandedOutput> {
+  const open = project.milestones.filter((x) => !LANDED.includes(x.state));
+  const atWork = open.filter((x) => AT_WORK.includes(x.state));
+  // With steps side by side the first one not landed may not be the one meant: then the number is needed.
+  if (input.step === undefined && (atWork.length > 1 || (atWork.length === 1 && atWork[0] !== open[0])))
+    return refuse('missing', 'More than one step could be the one that landed: give its number.');
   const idx =
-    input.step !== undefined
-      ? input.step - 1
-      : project.milestones.findIndex((x) => !LANDED.includes(x.state));
+    input.step !== undefined ? input.step - 1 : project.milestones.indexOf(open[0] as ProjectMilestone);
   const m = idx >= 0 ? project.milestones[idx] : null;
   if (!m) return refuse('not_found', 'That step isn’t on this roadmap.');
   if (LANDED.includes(m.state)) return refuse('busy', `Step ${idx + 1} is already landed.`);
@@ -231,7 +229,8 @@ export async function confirmStepLanded(
   );
   if (res.status !== 'ok') return refuse('not_now', 'That step couldn’t be marked landed now.');
   const { milestoneState, projectState } = res.result;
-  const nextStep = idx + 2 <= project.milestones.length ? idx + 2 : null;
+  const after = project.milestones.findIndex((x, i) => i !== idx && !LANDED.includes(x.state));
+  const nextStep = after >= 0 ? after + 1 : null;
   const message =
     projectState === 'finished'
       ? `Step ${idx + 1} confirmed landed (${resolved.commit.slice(0, 10)}): every step is done.`

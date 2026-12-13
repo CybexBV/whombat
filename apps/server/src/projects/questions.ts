@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import { councilById } from '../council/reads';
-import { projectLaunches, projects } from '../db/schema/index';
+import { type ProjectMilestone, projectLaunches, projects } from '../db/schema/index';
 import { conflict, notFound } from '../lib/errors';
 import { asWhombat, isEnded, lockProject } from './commands';
 import { AT_WORK, landingCommit, milestoneOf } from './record';
@@ -22,7 +22,13 @@ export const bundleOf = (at: string) => `b-${at.slice(0, 10)}`;
 /** Acknowledging a steer must neither advance a replacement lead nor count as progress by the builder. */
 export const decisionSent = defineCommand({
   name: 'project.decision_sent',
-  schema: z.object({ projectId: Id, requestId: Id, count: z.number().int().positive() }),
+  schema: z.object({
+    projectId: Id,
+    requestId: Id,
+    count: z.number().int().positive().optional(),
+    /** What the builder was told of a step working beside it. */
+    beside: z.string().max(4000).optional(),
+  }),
   async apply(tx, ctx, input) {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
@@ -32,9 +38,15 @@ export const decisionSent = defineCommand({
       .where(eq(projectLaunches.requestId, input.requestId));
     if (launch?.projectId !== project.id || launch.kind !== 'lead' || launch.state !== 'started') return;
     const m = milestoneOf(project, launch.milestoneId);
-    if (!m || input.count > project.decisions.length || Number(m.handoffs.decisionsSent ?? 0) >= input.count)
-      return;
-    m.handoffs.decisionsSent = input.count;
+    if (!m) return;
+    if (input.beside !== undefined) m.handoffs.besideSent = input.beside;
+    const { count } = input;
+    if (
+      count !== undefined &&
+      count <= project.decisions.length &&
+      Number(m.handoffs.decisionsSent ?? 0) < count
+    )
+      m.handoffs.decisionsSent = count;
     await tx.update(projects).set({ milestones: project.milestones }).where(eq(projects.id, project.id));
   },
 });
@@ -55,10 +67,8 @@ export const logDecision = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
-    // A council's decision belongs to the step whose council it is.
-    const owner = input.councilId
-      ? project.milestones.find((x) => x.councils.some((c) => c.councilId === input.councilId))
-      : undefined;
+    // A landing condition belongs to the step whose council set it; any other decision is the project's.
+    let owner: ProjectMilestone | undefined;
     if (input.blocking) {
       const m = project.milestones.find(
         (x) => AT_WORK.includes(x.state) && x.councils.some((c) => c.councilId === input.councilId),
@@ -77,6 +87,7 @@ export const logDecision = defineCommand({
         commit: entry.reviewCommit ?? landingCommit(m),
         condition: [...new Set([entry.hold?.condition, input.choice].filter(Boolean))].join('\n'),
       };
+      owner = m;
     }
     const id = `dec-${project.decisions.length + 1}`;
     const decisions = [
