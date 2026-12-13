@@ -3,7 +3,7 @@ import { SidePane } from '../../components/SidePane';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { useNavigateHref, useSearchUpdate } from '../routing/navigation';
-import type { ModalState, PaneState } from './shellState';
+import type { ModalState, PaneState, PlanPaneState } from './shellState';
 import type { ThreadOrigin } from './threadOrigin';
 
 const paneChunks: (() => Promise<unknown>)[] = [];
@@ -60,27 +60,43 @@ export function PaneHost({
   const updateSearch = useSearchUpdate();
   const navigateHref = useNavigateHref();
   if (!pane) return null;
+  const planPane = (plan: PlanPaneState) => (
+    <SidePane width="thread" aria-label={t('panes.plan')}>
+      <PlanPane
+        key={plan.planId}
+        burrow={burrow}
+        planId={plan.planId}
+        stepId={plan.stepId}
+        onClose={() => updateSearch((s) => ({ ...s, plan: undefined, step: undefined }))}
+      />
+    </SidePane>
+  );
   if (pane.kind === 'thread') {
     const room = pane.room;
+    // A plan opened from a room's thread sits beside it; closing the plan leaves the thread as it was.
+    const besidePlan = pane.plan ? planPane(pane.plan) : null;
     const closeToRoom = () => updateSearch((s) => ({ ...s, thread: undefined, focus: undefined }));
     if (pane.channel)
       return (
-        <SidePane
-          width="full"
-          aria-label={t('panes.thread')}
-          data-pane="thread"
-          data-focus
-          data-beside={beside || undefined}
-          takeFocus={!beside}
-        >
-          <ChannelThreadPane
-            key={pane.threadId}
-            burrow={burrow}
-            threadId={pane.threadId}
-            channel={pane.channel}
-            onClose={() => void closeToRoom()}
-          />
-        </SidePane>
+        <>
+          <SidePane
+            width="full"
+            aria-label={t('panes.thread')}
+            data-pane="thread"
+            data-focus
+            data-beside={beside || undefined}
+            takeFocus={!beside}
+          >
+            <ChannelThreadPane
+              key={pane.threadId}
+              burrow={burrow}
+              threadId={pane.threadId}
+              channel={pane.channel}
+              onClose={() => void closeToRoom()}
+            />
+          </SidePane>
+          {besidePlan}
+        </>
       );
     // A room's thread has one way out: back to where it was opened from, else its room.
     const back = room
@@ -91,35 +107,38 @@ export function PaneHost({
     // Focus mode (ui-improvements.md AP-304) keeps the same tree, so the reply draft survives the switch; another
     // thread is a new pane (its own draft, chips and scroll; web-messages.md WX-04).
     return (
-      <SidePane
-        width={pane.focus ? 'full' : 'thread'}
-        aria-label={t('panes.thread')}
-        data-pane="thread"
-        data-focus={pane.focus || undefined}
-        data-beside={beside || undefined}
-        takeFocus={!beside}
-      >
-        <ThreadPane
-          key={pane.threadId}
-          burrow={burrow}
-          threadId={pane.threadId}
-          focus={pane.focus}
-          onFocusChange={(focus) =>
-            // A room's thread is always full width: its back link goes back to the room (AP-2415).
-            pane.room && !focus
-              ? updateSearch((s) => ({ ...s, thread: undefined, focus: undefined }))
-              : updateSearch((s) => ({ ...s, focus: focus ? 1 : undefined }))
-          }
-          onClose={() => updateSearch((s) => ({ ...s, thread: undefined, focus: undefined }))}
-          {...(room && back
-            ? {
-                chatRoom: room,
-                back,
-                renderSubject: (subject) => <SubjectChip burrow={burrow} subject={subject} />,
-              }
-            : {})}
-        />
-      </SidePane>
+      <>
+        <SidePane
+          width={pane.focus ? 'full' : 'thread'}
+          aria-label={t('panes.thread')}
+          data-pane="thread"
+          data-focus={pane.focus || undefined}
+          data-beside={beside || undefined}
+          takeFocus={!beside}
+        >
+          <ThreadPane
+            key={pane.threadId}
+            burrow={burrow}
+            threadId={pane.threadId}
+            focus={pane.focus}
+            onFocusChange={(focus) =>
+              // A room's thread is always full width: its back link goes back to the room (AP-2415).
+              pane.room && !focus
+                ? updateSearch((s) => ({ ...s, thread: undefined, focus: undefined }))
+                : updateSearch((s) => ({ ...s, focus: focus ? 1 : undefined }))
+            }
+            onClose={() => updateSearch((s) => ({ ...s, thread: undefined, focus: undefined }))}
+            {...(room && back
+              ? {
+                  chatRoom: room,
+                  back,
+                  renderSubject: (subject) => <SubjectChip burrow={burrow} subject={subject} />,
+                }
+              : {})}
+          />
+        </SidePane>
+        {besidePlan}
+      </>
     );
   }
   if (pane.kind === 'settled') {
@@ -147,19 +166,7 @@ export function PaneHost({
       </SidePane>
     );
   }
-  if (pane.kind === 'plan') {
-    return (
-      <SidePane width="thread" aria-label={t('panes.plan')}>
-        <PlanPane
-          key={pane.planId}
-          burrow={burrow}
-          planId={pane.planId}
-          stepId={pane.stepId}
-          onClose={() => updateSearch((s) => ({ ...s, plan: undefined, step: undefined }))}
-        />
-      </SidePane>
-    );
-  }
+  if (pane.kind === 'plan') return planPane(pane);
   if (pane.kind === 'pins') {
     return (
       <SidePane width="thread" aria-label={t('common.pinnedMessages')}>

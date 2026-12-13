@@ -117,7 +117,10 @@ export function useShellKeyboard(options: ShellKeyboardOptions) {
           void updateSearch((prev) => ({ ...prev, focus: undefined }));
           return;
         case 'closePane':
-          if (s.pane?.kind === 'thread' && s.pane.room && s.origin) navigateHref(s.origin.href);
+          // A plan beside a room's thread closes first, back to the thread.
+          if (s.pane?.kind === 'thread' && s.pane.plan)
+            void updateSearch((prev) => ({ ...prev, plan: undefined, step: undefined }));
+          else if (s.pane?.kind === 'thread' && s.pane.room && s.origin) navigateHref(s.origin.href);
           else if (s.pane?.kind === 'thread')
             void updateSearch((prev) => ({ ...prev, thread: undefined, focus: undefined }));
           else if (s.pane?.kind === 'plan' || s.pane?.kind === 'plans')

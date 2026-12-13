@@ -7,6 +7,7 @@ import {
   settingsRedirect,
   validateBranchSearch,
   validateConversationSearch,
+  validateRoomSearch,
   validateSettingsSearch,
 } from './search';
 
@@ -42,6 +43,17 @@ describe('search param validators', () => {
       stepId: 'stp_2',
     });
     expect(paneFor({ kind: 'run', number: 1 }, { plan: 'pln_1' })).toBeNull();
+  });
+
+  it('keeps a room’s thread open under its plan', () => {
+    expect(validateRoomSearch({ plan: 'pln_1', thread: 'msg_1' })).toEqual({
+      plan: 'pln_1',
+      thread: 'msg_1',
+    });
+    expect(validateRoomSearch({ plan: 'pln_1', thread: 'msg_1', new: '1' })).toEqual({
+      plan: 'pln_1',
+      thread: 'msg_1',
+    });
   });
 
   it('opens the pins pane with ?pins=1, one pane at a time (essentials-messages.md AP-445)', () => {
