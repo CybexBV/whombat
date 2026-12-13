@@ -441,6 +441,7 @@ decision gets a row in the section it belongs to.
 | HOM-248 | Home’s handover preview keeps both automations paused after interruption until a fresh owner decision, shows residents only the room status and never authorises a transfer. (`home.md`) |
 | HOM-249 | The apps show the handover rehearsal only where handed a made-up one, to the owner alone; a handback waits for Check result, and residents get a plain room line. (`home.md`) |
 | HOM-250 | Home’s optional help design keeps a resident’s choices private, sends edits to a fresh manual review and leaves each saved routine off until separately enabled. (`home.md`) |
+| HOM-251 | The apps show optional help only where handed a made-up source; writes go one at a time, lost ones are read again and a saved routine turns on only after its own ask. (`home.md`) |
 
 ## Conversations and behaviour
 

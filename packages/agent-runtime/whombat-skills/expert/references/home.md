@@ -73,6 +73,13 @@ the combined installer with `--keep-guests`.
   paused; Check again only reads, Review handback asks once, and control counts as back only after Check result
   confirms it. Wall switches and safety protections keep working. A room whose light routines are paused says so in
   plain words, without the owner's routines or settings.
+- Optional help (Routines → Optional help) is a simulation in the demo world: no Home box offers it yet, and it never
+  changes a device. One person lets Home use their own confirmed on and off choices for one light for up to 7 days,
+  after seeing what Home would use; No thanks shares nothing. Home explains the light's last decision (what started it,
+  what held it back, what the lamp reported; a private reason stays hidden). Owners and admins can get a suggested time:
+  Decline, Edit it into their own routine, or Save turned off, which ends the permission. A saved routine stays off until
+  they turn it on in its own confirmation. Stop using my choices clears the report and any suggestion. Do it yourself
+  (the room's controls, Make a routine) always works without help. Shared screens never show any of it.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
