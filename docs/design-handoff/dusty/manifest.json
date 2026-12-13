@@ -806,10 +806,11 @@
         1024,
         1024
       ],
-      "madeFrom": "references/01-dusty-character.png",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "the earlier approved/council/scholar-waiting.webp, enlarged to the weaver's head size as a layout",
+      "prompt": "prompts/council-reframe.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "note": "repainted at the weaver's framing (head about 600 px wide), its paws back on the bottom edge",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/scholar-thinking.webp",
@@ -818,10 +819,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/scholar-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/scholar-waiting.webp, with the earlier scholar-thinking for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/scholar-answered.webp",
@@ -830,10 +831,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/scholar-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/scholar-waiting.webp, with the earlier scholar-answered for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/scholar-agrees.webp",
@@ -842,10 +843,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/scholar-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/scholar-waiting.webp, with the earlier scholar-agrees for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/scholar-doubts.webp",
@@ -854,10 +855,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/scholar-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/scholar-waiting.webp, with the earlier scholar-doubts for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/scholar-resting.webp",
@@ -866,10 +867,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/scholar-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/scholar-waiting.webp, with the earlier scholar-resting for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/tinker-waiting.webp",
@@ -878,11 +879,11 @@
         1024,
         1024
       ],
-      "madeFrom": "the earlier approved/council/tinker-waiting.webp, shrunk to the scholar's head size as a layout",
+      "madeFrom": "the earlier approved/council/tinker-waiting.webp, enlarged to the weaver's head size as a layout",
       "prompt": "prompts/council-reframe.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "note": "repainted at the scholar's framing (head about 440 px wide), its body painted down to the bottom edge",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
+      "note": "repainted at the weaver's framing (head about 600 px wide), its paws back on the bottom edge",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/tinker-thinking.webp",
@@ -894,7 +895,7 @@
       "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-thinking for the face and paws",
       "prompt": "prompts/council-reframe-poses.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/tinker-answered.webp",
@@ -906,7 +907,7 @@
       "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-answered for the face and paws",
       "prompt": "prompts/council-reframe-poses.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/tinker-agrees.webp",
@@ -918,7 +919,7 @@
       "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-agrees for the face and paws",
       "prompt": "prompts/council-reframe-poses.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/tinker-doubts.webp",
@@ -930,7 +931,7 @@
       "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-doubts for the face and paws",
       "prompt": "prompts/council-reframe-poses.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/tinker-resting.webp",
@@ -942,84 +943,11 @@
       "madeFrom": "approved/council/tinker-waiting.webp, with the earlier tinker-resting for the face and paws",
       "prompt": "prompts/council-reframe-poses.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/weaver-waiting.webp",
       "use": "council card, the weaver (third seat), pose waiting",
-      "size": [
-        1024,
-        1024
-      ],
-      "madeFrom": "the earlier approved/council/weaver-waiting.webp, shrunk to the scholar's head size as a layout",
-      "prompt": "prompts/council-reframe.md",
-      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "note": "repainted at the scholar's framing (head about 440 px wide), its body painted down to the bottom edge",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
-    },
-    {
-      "file": "approved/council/weaver-thinking.webp",
-      "use": "council card, the weaver (third seat), pose thinking",
-      "size": [
-        1024,
-        1024
-      ],
-      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-thinking for the face and paws",
-      "prompt": "prompts/council-reframe-poses.md",
-      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
-    },
-    {
-      "file": "approved/council/weaver-answered.webp",
-      "use": "council card, the weaver (third seat), pose answered",
-      "size": [
-        1024,
-        1024
-      ],
-      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-answered for the face and paws",
-      "prompt": "prompts/council-reframe-poses.md",
-      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
-    },
-    {
-      "file": "approved/council/weaver-agrees.webp",
-      "use": "council card, the weaver (third seat), pose agrees",
-      "size": [
-        1024,
-        1024
-      ],
-      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-agrees for the face and paws",
-      "prompt": "prompts/council-reframe-poses.md",
-      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
-    },
-    {
-      "file": "approved/council/weaver-doubts.webp",
-      "use": "council card, the weaver (third seat), pose doubts",
-      "size": [
-        1024,
-        1024
-      ],
-      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-doubts for the face and paws",
-      "prompt": "prompts/council-reframe-poses.md",
-      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
-    },
-    {
-      "file": "approved/council/weaver-resting.webp",
-      "use": "council card, the weaver (third seat), pose resting",
-      "size": [
-        1024,
-        1024
-      ],
-      "madeFrom": "approved/council/weaver-waiting.webp, with the earlier weaver-resting for the face and paws",
-      "prompt": "prompts/council-reframe-poses.md",
-      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
-      "approved": "2026-12-13, John (“go ahead and ship it”: the elders at one size)"
-    },
-    {
-      "file": "approved/council/wanderer-waiting.webp",
-      "use": "council card, the wanderer (fourth seat), pose waiting",
       "size": [
         1024,
         1024
@@ -1030,16 +958,89 @@
       "approved": "2026-12-02, John"
     },
     {
+      "file": "approved/council/weaver-thinking.webp",
+      "use": "council card, the weaver (third seat), pose thinking",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-answered.webp",
+      "use": "council card, the weaver (third seat), pose answered",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-agrees.webp",
+      "use": "council card, the weaver (third seat), pose agrees",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-doubts.webp",
+      "use": "council card, the weaver (third seat), pose doubts",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/weaver-resting.webp",
+      "use": "council card, the weaver (third seat), pose resting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "approved/council/weaver-waiting.webp",
+      "prompt": "prompts/council.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-12-02, John"
+    },
+    {
+      "file": "approved/council/wanderer-waiting.webp",
+      "use": "council card, the wanderer (fourth seat), pose waiting",
+      "size": [
+        1024,
+        1024
+      ],
+      "madeFrom": "the earlier approved/council/wanderer-waiting.webp, enlarged to the weaver's head size as a layout",
+      "prompt": "prompts/council-reframe.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "note": "repainted at the weaver's framing (head about 600 px wide), its paws back on the bottom edge",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
+    },
+    {
       "file": "approved/council/wanderer-thinking.webp",
       "use": "council card, the wanderer (fourth seat), pose thinking",
       "size": [
         1024,
         1024
       ],
-      "madeFrom": "approved/council/wanderer-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/wanderer-waiting.webp, with the earlier wanderer-thinking for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/wanderer-answered.webp",
@@ -1048,10 +1049,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/wanderer-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/wanderer-waiting.webp, with the earlier wanderer-answered for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/wanderer-agrees.webp",
@@ -1060,10 +1061,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/wanderer-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/wanderer-waiting.webp, with the earlier wanderer-agrees for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/wanderer-doubts.webp",
@@ -1072,10 +1073,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/wanderer-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/wanderer-waiting.webp, with the earlier wanderer-doubts for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/wanderer-resting.webp",
@@ -1084,10 +1085,10 @@
         1024,
         1024
       ],
-      "madeFrom": "approved/council/wanderer-waiting.webp",
-      "prompt": "prompts/council.md",
-      "made": "Codex image_gen, GPT-6.2 Sol",
-      "approved": "2026-12-02, John"
+      "madeFrom": "approved/council/wanderer-waiting.webp, with the earlier wanderer-resting for the face and paws",
+      "prompt": "prompts/council-reframe-poses.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-12-13, John (“change the rest instead of changing Claude”)"
     },
     {
       "file": "approved/council/room.webp",
