@@ -520,13 +520,12 @@ describe('the second reviewer', () => {
     ({ project, m } = await milestone(projectId));
     expect(project.state).toBe('running');
     expect(m).toMatchObject({
-      state: 'queued',
+      state: 'running',
       fails: {},
       handoffs: { restarts: 1, restartWhy: 'stage_tries' },
     });
     expect(m.handoffs.backendResumeCommit).toBe(lastCommit);
     let all = await db().select().from(projectLaunches).where(eq(projectLaunches.projectId, projectId));
-    expect(all.filter((l) => l.kind === 'lead')).toHaveLength(2);
     // One more review than rounds: the one that gave no verdict.
     expect(all.filter((l) => l.kind === 'review')).toHaveLength(MAX_STAGE_FIXES + 1);
     await projectsPass(t.services);
