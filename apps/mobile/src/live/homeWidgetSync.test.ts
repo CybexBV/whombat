@@ -341,6 +341,56 @@ describe('a Home box at 2.13', () => {
     expect(store.clear).not.toHaveBeenCalled();
     stop();
   });
+
+  it('reads every page of targets.shared with earliest expiry, rejects invalid pages and refreshes on pause', async () => {
+    const { box, store, options } = sharedBox();
+    const page1 = { ...page(NOW + 600_000), next: 'c2' };
+    const page2 = {
+      privacy: 'shared',
+      expires: new Date(NOW + 180_000).toISOString(),
+      targets: [
+        {
+          target: 'ht_ko4oa5ngrwdz7ovf',
+          revision: 2,
+          kind: 'light',
+          power: 'off',
+          percent: null,
+          basis: 'measured',
+          result: 'confirmed',
+          end: null,
+          controls: ['power'],
+        },
+      ],
+      next: null,
+    };
+    box.call.mockImplementation(async (_name: string, input: unknown) =>
+      (input as { after?: string })?.after === 'c2' ? page2 : page1,
+    );
+    const stop = startHomeWidgetSync(options);
+    box.open();
+    await settle();
+    await settle();
+    expect(store.snapshot()?.tiles).toHaveLength(2);
+    expect(store.snapshot()?.expiresAt).toBe(Date.parse(page2.expires));
+
+    // Owner pause/resume live control message triggers a fresh shared read.
+    const callsBefore = box.call.mock.calls.length;
+    box.send({ type: 'message', message: { kind: 'control' } });
+    await settle();
+    await settle();
+    expect(box.call.mock.calls.length).toBeGreaterThan(callsBefore);
+
+    // Invalid shared projection (confirmed + inferred) fails closed and clears the widget.
+    box.call.mockResolvedValueOnce({
+      ...page(NOW + 600_000),
+      targets: [{ ...page(NOW + 600_000).targets[0], basis: 'inferred', result: 'confirmed' }],
+    });
+    box.send({ type: 'message', message: { kind: 'changed', what: ['targets'] } });
+    await settle();
+    await settle();
+    expect(store.clear).toHaveBeenCalledWith(BOX);
+    stop();
+  });
 });
 
 describe('a tap on the widget', () => {

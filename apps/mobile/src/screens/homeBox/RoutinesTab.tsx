@@ -15,7 +15,7 @@ import {
   houseTargetList,
 } from '@whombat/client/home-box-app';
 import { useHomeRules } from '@whombat/client/home-box-app/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { CircleAlert, Eye, SlidersHorizontal, Thermometer } from '../../ui/icons';
@@ -49,6 +49,9 @@ export function RoutinesTab({ base, rules }: { base: HouseholdBase; rules: HomeR
   const [sheet, setSheet] = useState<RoutinesSheet | null>(null);
   const shown = useShownSheet(sheet);
   const [draft, setDraft] = useState(PREFERENCE_START);
+  useEffect(() => {
+    if (state.cached) setSheet(null);
+  }, [state.cached]);
   const view = input ? householdRoutinesView(input) : null;
   const routines = (all.data?.rules ?? []).map((r) =>
     householdRoutineRow({ id: r.rule, name: r.name, enabled: r.on }, base.o.locale),
@@ -92,13 +95,15 @@ export function RoutinesTab({ base, rules }: { base: HouseholdBase; rules: HomeR
               }}
               first
             />
-            <HouseholdMore
-              label={w.act.choose}
-              onPress={() => {
-                setDraft(PREFERENCE_START);
-                setSheet('pick');
-              }}
-            />
+            {state.cached ? null : (
+              <HouseholdMore
+                label={w.act.choose}
+                onPress={() => {
+                  setDraft(PREFERENCE_START);
+                  setSheet('pick');
+                }}
+              />
+            )}
           </HouseholdCard>
           <HouseholdCard title={w.routines.goals}>
             {view.goals.length ? (

@@ -14,6 +14,7 @@ export {
   type DiscoveryNeed,
   type FavouriteRef,
   type FavouriteRow,
+  HOME_TARGETS_MINOR,
   type HomeError,
   type HomeInvite,
   type HomeOverview,

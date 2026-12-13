@@ -32,6 +32,7 @@ import { type HomeBoxHere, HomeBoxHereProvider } from '../../homeBoxApp/here';
 import { renderOnPhone } from '../../test/render';
 import { HomeScreen } from './HomeScreen';
 import { HouseholdSettingsPart } from './HouseholdSettings';
+import { householdState } from './householdHere';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 // The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
@@ -292,5 +293,31 @@ describe('Settings at 2.13', () => {
       { sharing: false },
     ]);
     await settings.screen.unmount();
+  });
+
+  it('marks an expired house snapshot cached on the phone even while the session stays open', async () => {
+    const { here } = hereFor('ready');
+    const targets = await here.app.call('targets', {});
+    const house = { pages: [{ page: targets, receivedAt: NOW }] };
+    const query = {
+      data: house,
+      error: null,
+      isError: false,
+      isFetching: false,
+      status: 'success',
+      refetch: vi.fn(),
+    } as never;
+    const base = {
+      phase: 'open' as const,
+      reconnect: vi.fn(),
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+      here: { minor: 13 },
+    };
+    const fresh = householdState(base, house, [query], NOW + 1_000);
+    expect(fresh).toMatchObject({ problem: null, cached: false, active: true, asOf: null });
+    const expiredAt = NOW + (Date.parse(targets.expires) - Date.parse(targets.at)) + 5_000;
+    const expired = householdState(base, house, [query], expiredAt);
+    expect(expired).toMatchObject({ problem: null, cached: true, active: false });
+    expect(expired.asOf).toBeTruthy();
   });
 });

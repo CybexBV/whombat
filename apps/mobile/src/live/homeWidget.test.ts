@@ -305,6 +305,44 @@ describe('a Home box at 2.13: its shared view', () => {
     expect(homeWidgetSharedSnapshot({ ...input, shared: null }).tiles).toEqual([]);
   });
 
+  it('visibly qualifies pending, inferred and unconfirmed tiles and fails closed on backward clock jump', () => {
+    const base = read.page.targets[0];
+    if (!base) throw new Error('expected at least one shared target');
+    const mixed: HomeWidgetSharedRead = {
+      receivedAt: NOW,
+      page: {
+        privacy: 'shared',
+        expires: new Date(NOW + 600_000).toISOString(),
+        targets: [
+          base,
+          { ...base, target: 'ht_ko4oa5ngrwdz7ovf', basis: 'inferred', result: 'unknown' },
+          {
+            ...base,
+            target: 'ht_byvgpzzvybdeapzf',
+            basis: 'measured',
+            result: 'pending',
+            controls: [],
+          },
+          {
+            ...base,
+            target: 'ht_bridgeplugaaaaaa',
+            basis: 'measured',
+            result: 'not_confirmed',
+          },
+        ],
+        next: null,
+      },
+    };
+    const s = homeWidgetSharedSnapshot({ ...input, shared: mixed, now: NOW });
+    expect(s.tiles[0]?.place).toBeNull();
+    expect(s.tiles[1]?.place).toBe('Estimated');
+    expect(s.tiles[2]?.place).toBe('Waiting for a reading');
+    expect(s.tiles[3]?.place).toBe('No confirmation came back');
+    // Clock jumped backward before updatedAt: fail closed and clear tiles.
+    const back = readHomeWidgetSnapshot(homeWidgetRunOut(JSON.stringify(s), NOW - 1_000));
+    expect(back?.tiles).toEqual([]);
+  });
+
   it('keeps a box below 2.13 on the favourites widget, with its acts', () => {
     const s = homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [light(true)] });
     expect(s.tiles[0]).toMatchObject({ name: 'Kitchen lamp', place: 'Kitchen' });

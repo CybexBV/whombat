@@ -181,30 +181,42 @@ export function householdDiagnosticsView(
         : m.billing.value === m.selected.value
           ? dw.billingSame
           : dw.billingOther;
+    const liveBad = m.live !== null && m.live.state !== 'available';
     const live =
-      m.live?.watts !== null && m.live?.watts !== undefined
-        ? ` · ${fill(dw.live, { watts: formatHomeWatts(m.live.watts, o.locale) })}`
-        : '';
+      m.live === null
+        ? ''
+        : m.live.state === 'available'
+          ? m.live.watts !== null
+            ? ` · ${fill(dw.live, { watts: formatHomeWatts(m.live.watts, o.locale) })}`
+            : ''
+          : m.live.watts !== null
+            ? ` · ${dw.health[m.live.state]} (${formatHomeWatts(m.live.watts, o.locale)})`
+            : ` · ${dw.health[m.live.state]}`;
     rows.push({
       id: `meter:${m.role}`,
       glyph: 'gauge',
-      tone: m.selected.state === 'available' ? null : 'amber',
+      tone: m.selected.state === 'available' && !liveBad ? null : 'amber',
       title: fill(dw.meter, { role: dw.role[m.role] }),
       detail: `${fill(dw.meterDetail, { state: dw.health[m.selected.state], billing })}${live}`,
       to: null,
     });
   }
+  const loadBase =
+    d.homeLoad.source === 'calculated'
+      ? dw.homeLoadCalculated
+      : d.homeLoad.source === 'victron'
+        ? dw.homeLoadMeasured
+        : dw.homeLoadNone;
+  const loadHealth =
+    d.homeLoad.source !== 'none' && d.homeLoad.state !== 'available'
+      ? ` · ${dw.health[d.homeLoad.state]}`
+      : '';
   rows.push({
     id: 'home-load',
     glyph: 'house',
     tone: d.homeLoad.state === 'available' ? null : 'amber',
     title: dw.homeLoad,
-    detail:
-      d.homeLoad.source === 'calculated'
-        ? dw.homeLoadCalculated
-        : d.homeLoad.source === 'victron'
-          ? dw.homeLoadMeasured
-          : dw.homeLoadNone,
+    detail: `${loadBase}${loadHealth}`,
     to: null,
   });
   const ctl = d.controller;
@@ -249,21 +261,23 @@ export function householdDiagnosticsView(
     });
     const t = ctl.tariff;
     const source = t.source === 'none' ? dw.source.none : dw.source[t.source];
+    const tariffHealth = t.state !== 'available' ? ` · ${dw.health[t.state]}` : '';
+    const tariffBase =
+      t.perKwh === null
+        ? dw.tariffNone
+        : t.fallback && t.externalState
+          ? fill(dw.tariffFallback, {
+              price: euro(t.perKwh),
+              source,
+              state: dw.health[t.externalState].toLocaleLowerCase(),
+            })
+          : fill(dw.tariffDetail, { price: euro(t.perKwh), source });
     rows.push({
       id: 'tariff',
       glyph: 'clock',
-      tone: t.fallback ? 'amber' : null,
+      tone: t.fallback || t.state !== 'available' ? 'amber' : null,
       title: dw.tariff,
-      detail:
-        t.perKwh === null
-          ? dw.tariffNone
-          : t.fallback && t.externalState
-            ? fill(dw.tariffFallback, {
-                price: euro(t.perKwh),
-                source,
-                state: dw.health[t.externalState].toLocaleLowerCase(),
-              })
-            : fill(dw.tariffDetail, { price: euro(t.perKwh), source }),
+      detail: t.perKwh === null ? tariffBase : `${tariffBase}${tariffHealth}`,
       to: null,
     });
   }
@@ -322,8 +336,8 @@ export function sharedScreenView(input: {
   receivedAt: number | null;
   localNow: number;
   o: HomeViewOptions;
-  /** Targets this screen has a choice on its way for. */
-  pending?: ReadonlySet<string>;
+  /** Targets this screen has a choice on its way for (a revision map clears once Home advances the revision). */
+  pending?: ReadonlySet<string> | ReadonlyMap<string, number>;
 }): SharedScreenView {
   const w = homeHouseholdWords(input.o.locale);
   const title =
@@ -338,14 +352,25 @@ export function sharedScreenView(input: {
   });
   if (input.kind !== 'wall') return none(w.shared.unavailable);
   const page = input.page;
-  if (!page || input.receivedAt === null || Date.parse(page.expires) <= input.localNow)
+  const expiresMs = page ? Date.parse(page.expires) : Number.NaN;
+  if (
+    !page ||
+    input.receivedAt === null ||
+    !Number.isFinite(input.receivedAt) ||
+    !Number.isFinite(input.localNow) ||
+    !Number.isFinite(expiresMs) ||
+    input.localNow < input.receivedAt ||
+    expiresMs <= input.localNow
+  )
     return none(w.shared.unavailable);
   let lights = 0;
   let blinds = 0;
   const tiles = page.targets.map((t): SharedTileView => {
     const label =
       t.kind === 'light' ? fill(w.shared.light, { n: ++lights }) : fill(w.shared.blind, { n: ++blinds });
-    const known = t.basis !== 'unknown';
+    // Confirmed requires a measured reading; reject conflicting unvalidated entries defensively.
+    const conflictingConfirmed = t.result === 'confirmed' && t.basis !== 'measured';
+    const known = t.basis !== 'unknown' && !conflictingConfirmed;
     const value = !known
       ? w.shared.unknown
       : t.kind === 'light'
@@ -357,7 +382,11 @@ export function sharedScreenView(input: {
         : t.percent === null
           ? w.shared.unknown
           : fill(w.shared.percentOpen, { n: short(t.percent, input.o.locale) });
-    const pending = t.result === 'pending' || (input.pending?.has(t.target) ?? false);
+    const localPending =
+      input.pending instanceof Map
+        ? input.pending.get(t.target) === t.revision
+        : (input.pending?.has(t.target) ?? false);
+    const pending = t.result === 'pending' || localPending;
     const held = t.result === 'held' || t.end !== null;
     const hint = pending
       ? w.shared.waiting

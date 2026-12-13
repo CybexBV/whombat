@@ -7,7 +7,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
+  type EnergyDiagnostics,
   HOME_TARGETS_MINOR,
+  type LogicalTarget,
   type PlansPage,
   type RuleDecisions,
   type SharedTargetsPage,
@@ -53,6 +55,7 @@ import {
   readSharedTargets,
   sharedScreenView,
 } from './householdSetup';
+import { applyHomeLiveMessage } from './live';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
 import { roomPilotMemory } from './roomPilotMemory';
 
@@ -676,5 +679,253 @@ describe('a tap on the wall that didn’t go through', () => {
     const [first, again, fresh] = chooses();
     expect(again).toEqual(first);
     expect(fresh?.request).not.toBe(first?.request);
+  });
+
+  it('keeps pending intact and says noReply when Check again fails, and clears pending once Home advances revision', async () => {
+    const h = setup('calm');
+    const hook = renderHook(
+      () => ({ shared: useSharedTargets(h.here, ref), choice: useSharedChoice(h.here, ref, 'en') }),
+      { wrapper: h.wrapper },
+    );
+    await waitFor(() => expect(hook.result.current.shared.data).toBeDefined());
+    const { page } = must(hook.result.current.shared.data);
+    const view = sharedScreenView({ kind: 'wall', page, receivedAt: NOW, localNow: NOW, o: O });
+    const free = must(view.tiles.find((t) => t.action));
+    await act(async () => {
+      await hook.result.current.choice.choose({
+        target: free.target,
+        revision: free.revision,
+        intent: must(free.action).intent,
+      });
+    });
+    expect(hook.result.current.choice.pending.get(free.target)).toBe(free.revision);
+
+    // A failed Check again must not clear pending or falsely claim updated.
+    h.once.set('targets.shared', 'lose_before');
+    let checked = '';
+    await act(async () => {
+      checked = await hook.result.current.choice.check();
+    });
+    expect(checked).toBe(w.shared.noReply);
+    expect(hook.result.current.choice.pending.get(free.target)).toBe(free.revision);
+
+    // When Home delivers a confirmed newer revision, pending for the old revision clears in sharedScreenView.
+    const nextPage: SharedTargetsPage = {
+      ...page,
+      targets: page.targets.map((t) =>
+        t.target === free.target
+          ? { ...t, revision: free.revision + 1, power: 'off', basis: 'measured', result: 'confirmed' }
+          : t,
+      ),
+    };
+    const nextView = sharedScreenView({
+      kind: 'wall',
+      page: nextPage,
+      receivedAt: NOW,
+      localNow: NOW,
+      o: O,
+      pending: hook.result.current.choice.pending,
+    });
+    const updatedTile = must(nextView.tiles.find((t) => t.target === free.target));
+    expect(updatedTile.pending).toBe(false);
+    expect(updatedTile.hint).toBe(w.shared.measured);
+  });
+});
+
+describe('stale readings and conflicting confirmations across clients', () => {
+  it('flags expired readings and stale dependencies, switches expired snapshots to As of, and keeps stale plans unknown', async () => {
+    const { input } = await read('calm');
+    const firstPage = must(input.house?.pages[0]);
+    const expiredAt = Date.parse(firstPage.page.at) + 30_000;
+    const later = Date.parse(firstPage.page.at) + 60_000;
+    const modifiedTargets: LogicalTarget[] = firstPage.page.targets.map((t, i) => {
+      if (t.kind === 'climate' && t.state.basis !== 'unknown' && t.state.freshness.state === 'fresh') {
+        return {
+          ...t,
+          state: {
+            ...t.state,
+            freshness: { ...t.state.freshness, validUntil: new Date(expiredAt).toISOString() },
+          },
+        };
+      }
+      if (i === 0) {
+        return {
+          ...t,
+          capabilities: [],
+          dependencies: [
+            {
+              source: 'lux.value',
+              freshness: {
+                state: 'stale',
+                at: new Date(NOW - 3_600_000).toISOString(),
+                validUntil: new Date(NOW - 1_800_000).toISOString(),
+              },
+              required: true,
+            },
+          ],
+        };
+      }
+      return t;
+    });
+    const house = {
+      pages: [{ page: { ...firstPage.page, targets: modifiedTargets }, receivedAt: firstPage.receivedAt }],
+    };
+    const stalePlans: PlansPage = {
+      ...must(input.plans),
+      plans: must(input.plans).plans.map((p) =>
+        p.specialist === 'charging'
+          ? {
+              ...p,
+              inputs: [
+                {
+                  source: 'grid.l1',
+                  freshness: {
+                    state: 'stale',
+                    at: new Date(NOW - 3_600_000).toISOString(),
+                    validUntil: new Date(NOW - 600_000).toISOString(),
+                  },
+                },
+              ],
+            }
+          : p,
+      ),
+    };
+    const localLater = firstPage.receivedAt + (later - Date.parse(firstPage.page.at));
+    const home = householdHomeView({ ...input, house, plans: stalePlans, localNow: localLater });
+    const climate = must(modifiedTargets.find((t) => t.kind === 'climate'));
+    expect(home.attention.some((n) => n.id === `stale:${climate.target}`)).toBe(true);
+    expect(home.attention.some((n) => n.id === `stale:${modifiedTargets[0]?.target}`)).toBe(true);
+    expect(
+      householdEnergyView({ ...input, house, plans: stalePlans, localNow: localLater }).charging.state,
+    ).toBe('unknown');
+    // Past page expiry: Home stamps As of rather than Live.
+    const pastExpiry =
+      firstPage.receivedAt + (Date.parse(firstPage.page.expires) - Date.parse(firstPage.page.at)) + 5_000;
+    const expiredHome = householdHomeView({ ...input, house, localNow: pastExpiry });
+    expect(expiredHome.current).toBe(false);
+    expect(expiredHome.stamp).not.toContain('Live');
+    // Stale battery freshness keeps reserve unknown.
+    const staleBattery = householdEnergyView({
+      ...input,
+      battery: {
+        percent: 64,
+        freshness: {
+          state: 'stale',
+          at: new Date(NOW - 3_600_000).toISOString(),
+          validUntil: new Date(NOW - 1_800_000).toISOString(),
+        },
+      },
+    });
+    expect(staleBattery.reserve.title).toBe(w.energy.reserveUnknown);
+  });
+
+  it('marks stale meter live watts, stale homeLoad and stale controller tariff in English and Dutch', () => {
+    const diag: EnergyDiagnostics = {
+      meters: [
+        {
+          role: 'grid',
+          origin: 'manual',
+          selected: { value: 'smart-meter.power', returnValue: null, state: 'available' },
+          billing: { value: 'smart-meter.power', returnValue: null, mode: 'power' },
+          live: { values: ['smart-meter.power'], state: 'stale', watts: 1350 },
+        },
+      ],
+      billingTariff: null,
+      homeAssistant: 'disconnected',
+      homeLoad: { source: 'calculated', values: ['smart-meter.power'], state: 'stale' },
+      controller: {
+        mode: 'actief',
+        grid: {
+          source: 'victron',
+          values: ['victron.grid'],
+          watts: 3300,
+          state: 'available',
+          fallback: false,
+        },
+        phases: {
+          source: 'selected',
+          values: [],
+          amps: [5, 5, 5],
+          singlePhase: false,
+          state: 'available',
+          fallback: false,
+        },
+        tariff: { source: 'spot', fallback: false, perKwh: 0.31, externalState: null, state: 'stale' },
+      },
+    };
+    for (const opts of [O, NL]) {
+      const dw = homeHouseholdWords(opts.locale).diagnostics;
+      const view = householdDiagnosticsView(diag, opts);
+      const meter = must(view.rows.find((r) => r.id === 'meter:grid'));
+      const load = must(view.rows.find((r) => r.id === 'home-load'));
+      const tariff = must(view.rows.find((r) => r.id === 'tariff'));
+      expect(meter.tone).toBe('amber');
+      expect(meter.detail).toContain(dw.health.stale);
+      expect(load.tone).toBe('amber');
+      expect(load.detail).toContain(dw.health.stale);
+      expect(tariff.tone).toBe('amber');
+      expect(tariff.detail).toContain(dw.health.stale);
+    }
+  });
+
+  it('rejects future-dated confirmations, fails closed on bad shared timestamps, and invalidates on consent/pause', async () => {
+    const { input } = await read('calm');
+    const firstPage = must(input.house?.pages[0]);
+    const lamp = must(firstPage.page.targets.find((t) => t.kind === 'light'));
+    const futureAt = new Date(Date.parse(firstPage.page.at) + 60_000).toISOString();
+    const withFuture: LogicalTarget = {
+      ...lamp,
+      decision: {
+        request: 'req-future-1',
+        at: firstPage.page.at,
+        requested: { action: 'power', value: false },
+        reason: 'manual',
+        result: {
+          kind: 'chosen',
+          chosen: { action: 'power', value: false },
+          channel: must(lamp.channels.power),
+          feedback: { status: 'confirmed', at: futureAt, reading: { kind: 'on', on: false } },
+        },
+      },
+    };
+    const house = {
+      pages: [{ page: { ...firstPage.page, targets: [withFuture] }, receivedAt: firstPage.receivedAt }],
+    };
+    expect(householdHomeView({ ...input, house }).lastReply?.tone).not.toBe('sage');
+    expect(householdActivityView({ ...input, house }).events[0]?.tone).not.toBe('sage');
+
+    const shared = TARGET_FIXTURES.shared as unknown as SharedTargetsPage;
+    expect(
+      sharedScreenView({
+        kind: 'wall',
+        page: { ...shared, expires: 'bad-date' },
+        receivedAt: NOW,
+        localNow: NOW,
+        o: O,
+      }).state,
+    ).toBe('unavailable');
+    expect(
+      sharedScreenView({ kind: 'wall', page: shared, receivedAt: NOW, localNow: NOW - 1_000, o: O }).state,
+    ).toBe('unavailable');
+
+    const qc = makeHomeBoxQueryClient();
+    for (const call of ['targets', 'targets.shared', 'plans', 'rules.decisions'] as const)
+      qc.setQueryData(homeAppQueryKey(call), { ok: true });
+    applyHomeLiveMessage(qc, { kind: 'changed', what: ['presence'] });
+    expect(qc.getQueryState(homeAppQueryKey('rules.decisions'))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(homeAppQueryKey('plans'))?.isInvalidated).toBe(true);
+
+    const qc2 = makeHomeBoxQueryClient();
+    for (const call of ['targets', 'targets.shared', 'plans'] as const)
+      qc2.setQueryData(homeAppQueryKey(call), { ok: true });
+    applyHomeLiveMessage(qc2, {
+      kind: 'control',
+      paused: true,
+      since: new Date(NOW).toISOString(),
+      by: 'Mara',
+    });
+    expect(qc2.getQueryState(homeAppQueryKey('targets'))?.isInvalidated).toBe(true);
+    expect(qc2.getQueryState(homeAppQueryKey('targets.shared'))?.isInvalidated).toBe(true);
+    expect(qc2.getQueryState(homeAppQueryKey('plans'))?.isInvalidated).toBe(true);
   });
 });

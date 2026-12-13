@@ -24,6 +24,8 @@ import {
   householdHomeView,
   householdPause,
   householdSpoken,
+  houseNextTransitionMs,
+  houseSnapshotAt,
 } from '@whombat/client/home-box-app';
 import {
   type HouseholdHere,
@@ -150,6 +152,16 @@ export function useHouseholdRead(
   const homeBox = useHomeApi();
   const overview = useHomeOverview(homeBox);
   const tick = useTick(10_000);
+  const [boundaryTick, setBoundaryTick] = useState(0);
+  // Schedule an exact re-render at the next page or target reading expiry so stale states flip immediately.
+  useEffect(() => {
+    void tick;
+    void boundaryTick;
+    const wait = houseNextTransitionMs(house.data ?? null, Date.now());
+    if (wait === null) return;
+    const id = setTimeout(() => setBoundaryTick((n) => n + 1), Math.min(wait, 60_000));
+    return () => clearTimeout(id);
+  }, [house.data, tick, boundaryTick]);
   const rooms = useMemo(
     () => new Map((overview.data?.floors ?? []).flatMap((f) => f.rooms.map((r) => [r.id, r.name] as const))),
     [overview.data],
@@ -166,6 +178,7 @@ export function useHouseholdRead(
 
   const input = useMemo((): HouseholdInput | null => {
     void tick;
+    void boundaryTick;
     if (!house.data) return null;
     return {
       minor,
@@ -178,11 +191,22 @@ export function useHouseholdRead(
       localNow: Date.now(),
       o,
     };
-  }, [house.data, plans.data, decisions.data, rooms, needs.rules, needs.devices, minor, o, tick]);
+  }, [
+    house.data,
+    plans.data,
+    decisions.data,
+    rooms,
+    needs.rules,
+    needs.devices,
+    minor,
+    o,
+    tick,
+    boundaryTick,
+  ]);
 
   const current = input ? houseCurrent(minor, input.house, input.localNow) : false;
   const cached = input !== null && (!open || !current);
-  const first = house.data?.pages[0]?.page.at;
+  const snapAt = houseSnapshotAt(house.data ?? null);
   const retry = useCallback(async () => {
     const results = await Promise.all(
       [house, ...(needs.plans ? [plans] : []), ...(needs.decisions ? [decisions] : [])].map((q) =>
@@ -197,7 +221,7 @@ export function useHouseholdRead(
     input,
     active: open && current,
     cached,
-    asOf: first ? householdAsOf(Date.parse(first), o) : null,
+    asOf: snapAt !== null ? householdAsOf(snapAt, o) : null,
     pause: householdPause(house.data ?? null),
     retry,
   };

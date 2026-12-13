@@ -9,10 +9,12 @@
 import {
   type HouseholdRow,
   homeHouseholdWords,
+  houseCurrent,
   householdDiagnosticsView,
   householdImpactView,
   householdSettingsView,
   householdSpoken,
+  houseNextTransitionMs,
   housePermissions,
 } from '@whombat/client/home-box-app';
 import {
@@ -57,8 +59,17 @@ export function HouseholdSettingsPart({ here, onDevices }: { here: HomeBoxHere; 
   const [sheet, setSheet] = useState<SettingsSheet | null>(null);
   const shown = useShownSheet(sheet);
   const [device, setDevice] = useState<{ id: string; name: string } | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    void tick;
+    const wait = houseNextTransitionMs(house.data ?? null, Date.now());
+    if (wait === null) return;
+    const id = setTimeout(() => setTick((n) => n + 1), Math.min(wait, 60_000));
+    return () => clearTimeout(id);
+  }, [house.data, tick]);
   // Home answers impact and diagnostics only while this session is open and current; a sheet from before closes.
-  const active = open && house.data !== undefined;
+  const active =
+    open && house.data !== undefined && houseCurrent(pilotHere.minor ?? 0, house.data, Date.now());
   useEffect(() => {
     if (!active) setSheet((s) => (s === 'widgets' ? s : null));
   }, [active]);

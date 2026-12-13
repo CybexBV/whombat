@@ -57,8 +57,24 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [asking, setAsking] = useState<SharedTileView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [expiryTick, setExpiryTick] = useState(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const open = box.state.phase === 'open';
+  const expiresAt = shared.data ? Date.parse(shared.data.page.expires) : Number.NaN;
+  // Flip the wall to unavailable right when the projection expires instead of waiting for the 15 s clock tick.
+  useEffect(() => {
+    void expiryTick;
+    if (!Number.isFinite(expiresAt)) return;
+    const left = expiresAt - Date.now();
+    if (left <= 0) return;
+    const id = setTimeout(() => setExpiryTick((n) => n + 1), Math.min(left + 20, 60_000));
+    return () => clearTimeout(id);
+  }, [expiresAt, expiryTick]);
+  // Clear the shared projection immediately if Home refuses access or removes this device.
+  useEffect(() => {
+    if (box.state.phase === 'refused' || (box.state.phase === 'closed' && box.state.why === 'removed'))
+      drop();
+  }, [box.state, drop]);
   const view = sharedScreenView({
     kind: 'wall',
     page: shared.data?.page ?? null,
@@ -67,6 +83,15 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
     o,
     pending: choice.pending,
   });
+  // Close an open confirmation sheet synchronously as soon as the session drops, the projection expires or the target moves on.
+  const activeAsking = (() => {
+    if (!asking || !open || view.state !== 'ready') return null;
+    const current = view.tiles.find((t) => t.target === asking.target);
+    return current?.action && current.revision === asking.revision ? asking : null;
+  })();
+  useEffect(() => {
+    if (asking && !activeAsking) setAsking(null);
+  }, [asking, activeAsking]);
   // The home's own clock, read as Home's other times are: 24 hours, in the home's time zone when it says it.
   const time = new Intl.DateTimeFormat(formatLocaleOf(tag), {
     hour: '2-digit',
@@ -80,7 +105,7 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
     void navigate({ to: box.base as never });
   };
   const confirm = async () => {
-    const tile = asking;
+    const tile = activeAsking;
     if (!tile?.action || busy) return;
     setBusy(true);
     try {
@@ -178,23 +203,23 @@ export function HouseholdWall({ here: box }: { here: HomeBoxHere }) {
         </div>
         <Announcer said={said} />
       </main>
-      {asking?.action ? (
+      {activeAsking?.action ? (
         <Sheet
           open
           wall
           onClose={() => setAsking(null)}
-          title={asking.label}
+          title={activeAsking.label}
           data="wall-confirm"
           actions={
             <>
               <Button onClick={() => setAsking(null)}>{w.act.cancel}</Button>
               <Button primary onClick={() => void confirm()} disabled={busy}>
-                {asking.action.label}
+                {activeAsking.action.label}
               </Button>
             </>
           }
         >
-          <p>{asking.action.confirm}</p>
+          <p>{activeAsking.action.confirm}</p>
         </Sheet>
       ) : null}
     </div>

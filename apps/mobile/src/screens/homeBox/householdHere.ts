@@ -7,13 +7,17 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
+  HOME_TARGETS_MINOR,
   type HomeConnectionState,
   type HouseholdInput,
   type HouseholdLink,
   type HouseTargets,
   homeAppError,
+  houseCurrent,
   householdAsOf,
   householdPause,
+  houseNextTransitionMs,
+  houseSnapshotAt,
 } from '@whombat/client/home-box-app';
 import {
   type HouseholdHere,
@@ -21,6 +25,7 @@ import {
   useHouseTargets,
   useRuleDecisions,
 } from '@whombat/client/home-box-app/react';
+import { useEffect, useState } from 'react';
 
 /** What every household tab gets from the Home page. */
 export interface HouseholdBase {
@@ -61,12 +66,13 @@ function refused(q: UseQueryResult<unknown>): boolean {
 
 /**
  * The state a household tab starts with, from the reads it shows. Access ended wins; then the reads it has (shown as
- * they are, cached while the session is away); then a read that failed; then still reading.
+ * they are, cached while the session is away or the snapshot expired); then a read that failed; then still reading.
  */
 export function householdState(
-  base: Pick<HouseholdBase, 'phase' | 'reconnect' | 'o'>,
+  base: Pick<HouseholdBase, 'phase' | 'reconnect' | 'o'> & { here?: Pick<HouseholdHere, 'minor'> },
   house: HouseTargets | undefined,
   queries: readonly UseQueryResult<unknown>[],
+  localNow = Date.now(),
 ): HouseholdState {
   const retry = () => {
     if (base.phase === 'closed') base.reconnect();
@@ -74,15 +80,17 @@ export function householdState(
   };
   const lost = base.phase === 'refused' || queries.some(refused);
   const read = queries.every((q) => q.data !== undefined);
-  const first = house?.pages[0]?.page.at;
+  const snapAt = houseSnapshotAt(house ?? null);
   if (lost) return { problem: 'lost', cached: false, active: false, asOf: null, pause: null, retry };
   if (read) {
-    const cached = base.phase !== 'open';
+    const minor = base.here?.minor ?? HOME_TARGETS_MINOR;
+    const current = house ? houseCurrent(minor, house, localNow) : false;
+    const cached = base.phase !== 'open' || !current;
     return {
       problem: null,
       cached,
       active: !cached,
-      asOf: cached && first ? householdAsOf(Date.parse(first), base.o) : null,
+      asOf: cached && snapAt !== null ? householdAsOf(snapAt, base.o) : null,
       pause: householdPause(house ?? null),
       retry,
     };
@@ -106,8 +114,22 @@ export function useHousehold(base: HouseholdBase, need: { decisions?: boolean } 
   const house = useHouseTargets(base.here);
   const plans = useHomePlans(base.here);
   const decisions = useRuleDecisions(base.here, need.decisions === true);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), 10_000);
+    return () => clearInterval(id);
+  }, []);
+  // Flip to cached/stale at the exact page or reading expiry boundary as Home's clock advances.
+  useEffect(() => {
+    void tick;
+    const wait = houseNextTransitionMs(house.data ?? null, Date.now());
+    if (wait === null) return;
+    const id = setTimeout(() => setTick((n) => n + 1), Math.min(wait, 60_000));
+    return () => clearTimeout(id);
+  }, [house.data, tick]);
+  const localNow = Date.now();
   const queries: UseQueryResult<unknown>[] = need.decisions ? [house, plans, decisions] : [house, plans];
-  const state = householdState(base, house.data, queries);
+  const state = householdState(base, house.data, queries, localNow);
   const input: HouseholdInput | null =
     state.problem === null && house.data && plans.data
       ? {
@@ -116,7 +138,7 @@ export function useHousehold(base: HouseholdBase, need: { decisions?: boolean } 
           plans: plans.data,
           decisions: decisions.data ?? null,
           rooms: base.rooms,
-          localNow: Date.now(),
+          localNow,
           o: base.o,
         }
       : null;

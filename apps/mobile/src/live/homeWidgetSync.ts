@@ -13,7 +13,7 @@
  */
 
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
-import { homeAppErrorText } from '@whombat/client/home-box-app';
+import { homeAppErrorText, RoomReadError, readSharedTargets } from '@whombat/client/home-box-app';
 import { mobileTranslator } from '../i18n/translate';
 import {
   HOME_WIDGET_SHARED_REF,
@@ -69,7 +69,7 @@ export interface HomeWidgetStore {
 /** What makes the Home box read the favourites again. */
 const READ_AGAIN_ON = new Set(['favourites', 'devices', 'rooms', 'scenes', 'you']);
 /** What makes a 2.13 Home box's shared view read again. */
-const SHARED_READ_AGAIN_ON = new Set(['targets', 'you']);
+const SHARED_READ_AGAIN_ON = new Set(['targets', 'decisions', 'rooms', 'devices', 'you']);
 
 const refreshListeners = new Set<(box: string) => void>();
 
@@ -236,17 +236,24 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
   ): Promise<void> => {
     const mine = ++reads;
     try {
-      const page = (await session.call('targets.shared', {
-        ref: HOME_WIDGET_SHARED_REF,
-      })) as HomeWidgetSharedRead['page'];
+      const page = await readSharedTargets((after) =>
+        session.call(
+          'targets.shared',
+          after ? { ref: HOME_WIDGET_SHARED_REF, after } : { ref: HOME_WIDGET_SHARED_REF },
+        ),
+      );
       if (stopped || mine !== reads) return;
       rows = null;
       shared = { page, receivedAt: now() };
       write();
     } catch (error) {
       if (stopped || mine !== reads) return;
-      // Home took the view away from this person: the widget goes with it.
-      if (error instanceof HomeBoxV2Error && error.error.code === 'not_allowed') return forget();
+      // Home took the view away or answered with an invalid shared projection: fail closed and clear the widget.
+      if (
+        (error instanceof HomeBoxV2Error && error.error.code === 'not_allowed') ||
+        error instanceof RoomReadError
+      )
+        return forget();
       // Not now (the session dropped, say): the next open, change or the expiry reads again.
     }
     untilExpiry();
@@ -333,6 +340,8 @@ export function startHomeWidgetSync(options: HomeWidgetSyncOptions): () => void 
     } else if (message.kind === 'changed' && 'what' in message) {
       const on = speaksShared() ? SHARED_READ_AGAIN_ON : READ_AGAIN_ON;
       if (message.what.some((w) => on.has(w))) soon();
+    } else if (message.kind === 'control' && speaksShared()) {
+      soon();
     }
   });
   const onRefresh = (which: string) => {

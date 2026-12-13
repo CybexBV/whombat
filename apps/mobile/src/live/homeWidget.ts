@@ -375,11 +375,13 @@ export function homeWidgetSharedSnapshot(input: HomeWidgetSharedInput): HomeWidg
     localNow: now,
     o: { locale: input.locale ?? null },
   });
+  const expiresMs = input.shared ? Date.parse(input.shared.page.expires) : Number.NaN;
   const tiles = view.tiles.slice(0, HOME_WIDGET_TILES_MAX).map(
     (t): HomeWidgetTile => ({
       id: `t:${t.target}`,
       name: t.label,
-      place: null,
+      // Visually qualify non-confirmed/inferred/held tiles on the widget without exposing personal names.
+      place: t.hint !== w.shared.measured && t.hint !== t.value ? t.hint : null,
       state: t.value,
       on: t.lit,
       hint: t.hint,
@@ -410,7 +412,7 @@ export function homeWidgetSharedSnapshot(input: HomeWidgetSharedInput): HomeWidg
       url: open,
       act: null,
     },
-    ...(tiles.length && input.shared ? { expiresAt: Date.parse(input.shared.page.expires) } : {}),
+    ...(tiles.length && Number.isFinite(expiresMs) ? { expiresAt: expiresMs } : {}),
   };
 }
 
@@ -421,8 +423,9 @@ export function homeWidgetSharedSnapshot(input: HomeWidgetSharedInput): HomeWidg
  */
 export function homeWidgetRunOut(saved: string | null | undefined, now: number): string | null {
   const snapshot = readHomeWidgetSnapshot(saved);
-  if (!snapshot || snapshot.expiresAt === undefined || snapshot.expiresAt > now || !snapshot.tiles.length)
-    return null;
+  if (!snapshot || snapshot.expiresAt === undefined || !snapshot.tiles.length) return null;
+  const backward = Number.isFinite(snapshot.updatedAt) && snapshot.updatedAt > 0 && now < snapshot.updatedAt;
+  if (Number.isFinite(now) && snapshot.expiresAt > now && !backward) return null;
   const { expiresAt: _ranOut, ...rest } = snapshot;
   return JSON.stringify({ ...rest, tiles: [] } satisfies HomeWidgetSnapshot);
 }

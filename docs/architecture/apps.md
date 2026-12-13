@@ -268,9 +268,9 @@ they are bottom tabs (`features/homeBoxApp/HomeBoxShell.tsx`, routes `/homebox/<
 unknown and a plan's proposal never shows as a next step. Home API 2.13 has no call that saves a household preference,
 so a routine's edit is a preview that says so. Withdrawing presence is `presence.share.set` with sharing off. When Home
 refuses one of these reads, everything the app holds of the person's household goes from the cache at once. The wall
-display (`HouseholdWall.tsx`) and the Android widget read only `targets.shared` (the wall every page of it,
-`readSharedTargets`): neutral labels (Light 1, Blind 1), when Home was read, nothing after its expiry, and no private
-reason or movement. A wall tap is reviewed and sent once (`useSharedChoice`): a choice Home took is never sent again at
+display (`HouseholdWall.tsx`) and the Android widget read only `targets.shared` (both every page of it,
+`readSharedTargets`): neutral labels (Light 1, Blind 1), status beside any non-confirmed reading, when Home was read,
+nothing after its expiry or a backward clock jump, and no private reason or movement. A wall tap is reviewed and sent once (`useSharedChoice`): a choice Home took is never sent again at
 that revision, a tap that sent nothing or that Home refused leaves the next tap free, and after a lost answer the next
 tap repeats the same request, which Home answers with the first outcome if it had it. A box below 2.13 keeps the pages above.
 In fixture mode `whombat:fixture-home-household` picks the made-up household's story (`fakeHousehold.ts`). While the

@@ -19,6 +19,8 @@ import {
   type LogicalTarget,
   type PlansPage,
   type RuleDecisions,
+  type SourceFreshness,
+  type SpecialistPlan,
   type TargetDecision,
   type TargetIntent,
   type TargetPermissions,
@@ -116,6 +118,49 @@ export function housePermissions(house: HouseTargets | null): TargetPermissions 
   return house?.pages[0]?.page.permissions ?? null;
 }
 
+/** Earliest valid snapshot time (`at`) across the house read's pages; null before the first read. */
+export function houseSnapshotAt(house: HouseTargets | null): number | null {
+  if (!house?.pages.length) return null;
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const { page } of house.pages) {
+    const at = Date.parse(page.at);
+    if (Number.isFinite(at) && at < earliest) earliest = at;
+  }
+  return Number.isFinite(earliest) ? earliest : null;
+}
+
+/** Whether a single source freshness window is valid and fresh at `now` (Home's clock). */
+export function sourceFresh(f: SourceFreshness, now: number): boolean {
+  if (f.state !== 'fresh') return false;
+  const at = Date.parse(f.at);
+  const until = Date.parse(f.validUntil);
+  return Number.isFinite(at) && Number.isFinite(until) && at <= now && now < until;
+}
+
+/**
+ * Milliseconds until the next page expiry or fresh reading/dependency expiry on Home's clock, or null when nothing
+ * currently valid is scheduled to expire. Used by screens to flip immediately to cached/stale at the exact boundary.
+ */
+export function houseNextTransitionMs(house: HouseTargets | null, localNow: number): number | null {
+  if (!house?.pages.length) return null;
+  const now = houseHomeNow(house, localNow);
+  let next = Number.POSITIVE_INFINITY;
+  const consider = (iso: string) => {
+    const at = Date.parse(iso);
+    if (Number.isFinite(at) && at > now && at < next) next = at;
+  };
+  for (const { page } of house.pages) {
+    consider(page.expires);
+    for (const t of page.targets) {
+      if (t.state.basis !== 'unknown' && t.state.freshness.state === 'fresh')
+        consider(t.state.freshness.validUntil);
+      for (const d of t.dependencies)
+        if (d.required && d.freshness.state === 'fresh') consider(d.freshness.validUntil);
+    }
+  }
+  return Number.isFinite(next) ? Math.max(50, next - now + 20) : null;
+}
+
 /** Whether the house read can still be acted on: every page valid, not ahead of Home's clock and not expired. */
 export function houseCurrent(minor: number, house: HouseTargets | null, localNow: number): boolean {
   if (!house?.pages.length) return false;
@@ -196,7 +241,7 @@ export interface HouseholdInput {
   localNow: number;
   o: HomeViewOptions;
   /** The battery's last reported charge, when Home supplied one; null when it said it has none. */
-  battery?: { percent: number } | null;
+  battery?: { percent: number; freshness?: SourceFreshness } | null;
   /** The person's tariff when Home answered `energy.tariff`; undefined while unknown. */
   tariff?: EnergyTariff | null;
 }
@@ -292,16 +337,25 @@ const KIND_GLYPH: Record<LogicalTarget['kind'], HouseholdGlyph> = {
 
 function fresh(t: LogicalTarget, now: number): boolean {
   if (t.state.basis === 'unknown') return false;
-  const f = t.state.freshness;
-  return f.state === 'fresh' && Date.parse(f.at) <= now && now < Date.parse(f.validUntil);
+  return sourceFresh(t.state.freshness, now);
 }
 
-/** A light's power now: from a fresh reading only; a stale or missing one is unknown. */
+function dependenciesFresh(t: LogicalTarget, now: number): boolean {
+  return t.dependencies.every((d) => !d.required || sourceFresh(d.freshness, now));
+}
+
+function planCurrent(p: SpecialistPlan, now: number): boolean {
+  const at = Date.parse(p.at);
+  const exp = Date.parse(p.expires);
+  return Number.isFinite(at) && Number.isFinite(exp) && at <= now && now < exp;
+}
+
+/** A light's power now: from a fresh switch or brightness (%) reading only; a stale or non-% one is unknown. */
 function powerNow(t: LogicalTarget, now: number): 'on' | 'off' | 'unknown' {
   if (!fresh(t, now) || t.state.basis === 'unknown') return 'unknown';
   const r = t.state.reading;
   if (r.kind === 'on') return r.on ? 'on' : 'off';
-  if (r.kind === 'number') return r.value > 0 ? 'on' : 'off';
+  if (r.kind === 'number' && r.unit === '%') return r.value > 0 ? 'on' : 'off';
   return 'unknown';
 }
 
@@ -401,7 +455,7 @@ function blockedGoals(c: Ctx, plans: PlansPage | null): HouseholdNotice[] {
   if (!plans) return [];
   const out = new Map<string, HouseholdNotice>();
   for (const plan of plans.plans) {
-    if (Date.parse(plan.expires) <= c.now) continue;
+    if (!planCurrent(plan, c.now)) continue;
     const problems = [
       ...new Set(
         plan.steps
@@ -441,8 +495,10 @@ export function householdPause(house: HouseTargets | null): 'paused' | 'restore'
 /* Home ------------------------------------------------------------------------------------------------------------ */
 
 export interface HouseholdHomeView {
-  /** Live and Home's time, for the header. */
+  /** Live and Home's time, or “As of” once the house read expired. */
   stamp: string;
+  /** Whether the house read is still current at Home's clock. */
+  current: boolean;
   pause: 'paused' | 'restore' | null;
   /** The first needs the person most; empty when nothing does. */
   attention: HouseholdNotice[];
@@ -482,7 +538,8 @@ function targetNotices(c: Ctx): HouseholdNotice[] {
       t.unavailable !== 'unsupported' &&
       (t.unavailable === 'stale' ||
         t.unavailable === 'missing' ||
-        (t.state.basis !== 'unknown' && t.state.freshness.state === 'stale'))
+        (t.state.basis !== 'unknown' && !fresh(t, c.now)) ||
+        !dependenciesFresh(t, c.now))
     )
       out.push({
         id: `stale:${t.target}`,
@@ -535,7 +592,7 @@ function holdRows(c: Ctx): HouseholdRow[] {
     const end = hold.end;
     if ('at' in end) {
       const at = Date.parse(end.at);
-      if (at <= c.now) continue;
+      if (!Number.isFinite(at) || at <= c.now) continue;
       rows.push({
         at,
         row: {
@@ -575,7 +632,7 @@ const SPECIALIST_GLYPH: Record<string, HouseholdGlyph> = {
 function planRows(c: Ctx, plans: PlansPage | null, limit: number): HouseholdRow[] {
   if (!plans) return [];
   const steps = plans.plans
-    .filter((p) => Date.parse(p.expires) > c.now)
+    .filter((p) => planCurrent(p, c.now))
     .flatMap((p) =>
       p.steps
         .filter((s) => s.blocked === null && Date.parse(s.at) >= c.now)
@@ -596,12 +653,42 @@ function planRows(c: Ctx, plans: PlansPage | null, limit: number): HouseholdRow[
   });
 }
 
+function readingMatchesIntent(
+  chosen: TargetIntent,
+  reading: { kind: string; on?: boolean; state?: string; value?: number; unit?: string },
+): boolean {
+  if (chosen.action === 'power') return reading.kind === 'on' && reading.on === chosen.value;
+  if (chosen.action === 'stop') return reading.kind === 'state' && reading.state === 'stop';
+  const unit = chosen.action === 'setpoint' ? '°C' : chosen.action === 'current' ? 'A' : '%';
+  return reading.kind === 'number' && reading.unit === unit && reading.value === chosen.value;
+}
+
 function decisionFeedback(
   d: TargetDecision,
-): { status: 'confirmed'; at: string } | { status: Exclude<string, 'confirmed'> } {
+  now: number,
+):
+  | {
+      status: 'confirmed';
+      at: string;
+      reading: { kind: string; value?: number; unit?: string; on?: boolean; open?: boolean; state?: string };
+    }
+  | { status: 'held' | 'pending' | 'not_confirmed' | 'failed' | 'superseded' | 'unknown' } {
   if (d.result.kind === 'held') return { status: 'held' };
   const f = d.result.feedback;
-  return f.status === 'confirmed' ? { status: 'confirmed', at: f.at } : { status: f.status };
+  if (f.status === 'confirmed') {
+    const fAt = Date.parse(f.at);
+    const dAt = Date.parse(d.at);
+    if (
+      !Number.isFinite(fAt) ||
+      !Number.isFinite(dAt) ||
+      fAt < dAt ||
+      fAt > now ||
+      !readingMatchesIntent(d.result.chosen, f.reading)
+    )
+      return { status: 'unknown' };
+    return { status: 'confirmed', at: f.at, reading: f.reading };
+  }
+  return { status: f.status };
 }
 
 function lastReplyRow(c: Ctx): HouseholdRow | null {
@@ -610,15 +697,14 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
     .sort((a, b) => {
       const at = (t: LogicalTarget) => {
         const d = t.decision as TargetDecision;
-        const f = decisionFeedback(d);
-        return f.status === 'confirmed' && 'at' in f ? Date.parse(f.at) : Date.parse(d.at);
+        const f = decisionFeedback(d, c.now);
+        return f.status === 'confirmed' ? Date.parse(f.at) : Date.parse(d.at);
       };
       return at(b) - at(a);
     })[0];
   if (latest?.decision?.result.kind !== 'chosen') return null;
   const d = latest.decision;
-  const result = latest.decision.result;
-  const f = result.feedback;
+  const f = decisionFeedback(d, c.now);
   let detail: string;
   let tone: HouseholdTone = 'amber';
   if (f.status === 'confirmed') {
@@ -646,10 +732,16 @@ function lastReplyRow(c: Ctx): HouseholdRow | null {
 /** Home: what needs the person, the house now, what happens next and the last reply. */
 export function householdHomeView(input: HouseholdInput): HouseholdHomeView {
   const c = ctxOf(input);
+  const current = houseCurrent(input.minor, input.house, input.localNow);
+  const snapAt = houseSnapshotAt(input.house);
   const attention = [...blockedGoals(c, input.plans), ...targetNotices(c)];
   const climate = c.targets.filter((t) => t.kind === 'climate').map((t) => climateRow(c, t));
   return {
-    stamp: fill(c.w.stamp.live, { time: clock(c, c.now) }),
+    stamp:
+      current || snapAt === null
+        ? fill(c.w.stamp.live, { time: clock(c, c.now) })
+        : householdAsOf(snapAt, input.o),
+    current,
     pause: householdPause(input.house),
     attention,
     around: [...roomRows(c), ...climate],
@@ -733,7 +825,7 @@ export function householdRoutinesView(input: HouseholdInput): HouseholdRoutinesV
   const c = ctxOf(input);
   const goals = [...c.goals].sort((a, b) => a.priority - b.priority).map((g) => goalRow(c, g));
   const plans = (input.plans?.plans ?? [])
-    .filter((p) => Date.parse(p.expires) > c.now)
+    .filter((p) => planCurrent(p, c.now))
     .map((p) => {
       const blocked = p.steps.filter((s) => s.blocked !== null).length;
       const steps =
@@ -865,12 +957,19 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
   const chargers = c.targets.filter((t) => t.kind === 'charging');
   const goal = c.goals.filter((g) => g.wanted.kind === 'charge').sort((a, b) => a.priority - b.priority)[0];
   const plan = (input.plans?.plans ?? []).find(
-    (p) =>
-      p.specialist === 'charging' && Date.parse(p.expires) > c.now && (!goal || p.goals.includes(goal.goal)),
+    (p) => p.specialist === 'charging' && planCurrent(p, c.now) && (!goal || p.goals.includes(goal.goal)),
   );
   const problems = plan
     ? [...new Set(plan.steps.map((s) => s.blocked).filter((p): p is TargetProblem => p !== null))]
     : [];
+  const planInputsFresh = Boolean(plan?.inputs.every((i) => sourceFresh(i.freshness, c.now)));
+  const planChargers = plan?.steps.length
+    ? plan.steps
+        .map((s) => c.byId.get(s.target))
+        .filter((t): t is LogicalTarget => t !== undefined && t.kind === 'charging')
+    : chargers;
+  const chargersFresh =
+    planChargers.length > 0 && planChargers.every((t) => fresh(t, c.now) && dependenciesFresh(t, c.now));
   const facts = chargingFacts(c, chargers);
   let charging: HouseholdEnergyView['charging'];
   if (goal?.wanted.kind !== 'charge')
@@ -904,7 +1003,7 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
           },
         ],
       };
-    else if (plan && chargers.some((t) => fresh(t, c.now)))
+    else if (plan && planInputsFresh && chargersFresh)
       charging = { state: 'ok', headline, detail: c.w.energy.onTrack, reasons: [], facts };
     else charging = { state: 'unknown', headline, detail: c.w.energy.unknown, reasons: [], facts };
   }
@@ -920,7 +1019,10 @@ export function householdEnergyView(input: HouseholdInput): HouseholdEnergyView 
           detail: c.w.energy.noLimit,
           to: null,
         };
-  const battery = input.battery ?? null;
+  const battery =
+    input.battery && (!input.battery.freshness || sourceFresh(input.battery.freshness, c.now))
+      ? input.battery
+      : null;
   const reserve: HouseholdRow = {
     id: 'reserve',
     glyph: 'battery',
@@ -1006,7 +1108,7 @@ function choiceLine(c: Ctx, t: LogicalTarget, d: TargetDecision): string {
 function feedbackLine(c: Ctx, d: TargetDecision): string {
   if (d.result.kind === 'held')
     return fill(c.w.activity.feedback.held, { why: problemText(c, d.result.problem) }).trim();
-  const f = d.result.feedback;
+  const f = decisionFeedback(d, c.now);
   if (f.status === 'confirmed') {
     const seconds = Math.round((Date.parse(f.at) - Date.parse(d.at)) / 1000);
     if (seconds === 0) return c.w.activity.feedback.confirmedNow;
@@ -1014,7 +1116,7 @@ function feedbackLine(c: Ctx, d: TargetDecision): string {
       ? fill(c.w.activity.feedback.confirmed, { seconds })
       : fill(c.w.activity.feedback.confirmedAt, { time: whenText(c, f.at) });
   }
-  return c.w.activity.feedback[f.status];
+  return c.w.activity.feedback[f.status === 'held' ? 'unknown' : f.status];
 }
 
 type Check = {
@@ -1126,7 +1228,7 @@ export function householdActivityView(input: HouseholdInput): HouseholdActivityV
     .filter((t): t is LogicalTarget & { decision: TargetDecision } => t.decision !== null)
     .map((t) => {
       const d = t.decision;
-      const f = decisionFeedback(d);
+      const f = decisionFeedback(d, c.now);
       return {
         id: `decision:${t.target}:${d.request}`,
         atMs: Date.parse(d.at),
@@ -1146,8 +1248,10 @@ export function householdActivityView(input: HouseholdInput): HouseholdActivityV
       const replies = (d.replies ?? []).map((r) => {
         const device = input.devices?.get(r.device) ?? r.device;
         const said =
-          r.status === 'confirmed' && r.confirmed
-            ? fill(c.w.activity.reply.confirmed, { value: readingText(r.confirmed, c) })
+          r.status === 'confirmed'
+            ? r.confirmed
+              ? fill(c.w.activity.reply.confirmed, { value: readingText(r.confirmed, c) })
+              : c.w.activity.reply.not_confirmed
             : c.w.activity.reply[r.status];
         return `${device} · ${said}`;
       });

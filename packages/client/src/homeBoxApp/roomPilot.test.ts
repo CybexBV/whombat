@@ -115,3 +115,204 @@ describe('homeRoomWords', () => {
     expect(Object.keys(nl.why)).toEqual(Object.keys(en.why));
   });
 });
+
+describe('conflicting confirmations and expired Good night presses', () => {
+  it('never claims you switched a light On when your confirmed decision was Off', async () => {
+    const page = await livingRoomPage();
+    const lamp = page.targets.find((t) => t.kind === 'light');
+    if (!lamp) throw new Error('no light');
+    const modified: TargetsPage = {
+      ...page,
+      targets: [
+        {
+          ...lamp,
+          state: {
+            basis: 'measured',
+            reading: { kind: 'on', on: true },
+            source: lamp.channels.power ?? 'lamp.on',
+            freshness: {
+              state: 'fresh',
+              at: new Date(NOW - 5_000).toISOString(),
+              validUntil: new Date(NOW + 600_000).toISOString(),
+            },
+          },
+          hold: {
+            origin: 'yours',
+            scope: 'target',
+            end: { kind: 'timer', at: new Date(NOW + 600_000).toISOString() },
+            resume: true,
+            extend: true,
+          },
+          decision: {
+            request: 'req-off',
+            at: new Date(NOW - 60_000).toISOString(),
+            requested: { action: 'power', value: false },
+            reason: 'manual',
+            result: {
+              kind: 'chosen',
+              chosen: { action: 'power', value: false },
+              channel: lamp.channels.power ?? 'lamp.on',
+              feedback: {
+                status: 'confirmed',
+                at: new Date(NOW - 55_000).toISOString(),
+                reading: { kind: 'on', on: false },
+              },
+            },
+          },
+        },
+      ],
+    };
+    const w = homeRoomWords('en');
+    const view = roomPilotView({
+      room: 'living-room',
+      roomName: 'Living room',
+      minor: 13,
+      targets: { room: 'living-room', pages: [{ page: modified, receivedAt: NOW }] },
+      memory: {
+        ...EMPTY_ROOM_MEMORY,
+        own: [
+          {
+            request: 'req-off',
+            target: lamp.target,
+            kind: 'set',
+            intent: { action: 'power', value: false },
+            at: new Date(NOW - 60_000).toISOString(),
+            hold: modified.targets[0]?.hold ?? null,
+            decision: modified.targets[0]?.decision ?? null,
+          },
+        ],
+      },
+      localNow: NOW,
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+    });
+    const wrong = w.why.yours.replace('{value}', w.value.on).split('{time}')[0] ?? 'You chose On';
+    expect(view.lights[0]?.why).not.toContain(wrong);
+  });
+
+  it('lets a newer confirmed wall decision supersede an older pending Good night press and ignores an expired press', async () => {
+    const page = await livingRoomPage();
+    const lamp = page.targets.find((t) => t.kind === 'light');
+    if (!lamp) throw new Error('no light');
+    const w = homeRoomWords('en');
+    const channel = lamp.channels.power ?? 'lamp.on';
+    const withWall: TargetsPage = {
+      ...page,
+      targets: [
+        {
+          ...lamp,
+          state: {
+            basis: 'measured',
+            reading: { kind: 'on', on: true },
+            source: channel,
+            freshness: {
+              state: 'fresh',
+              at: new Date(NOW - 5_000).toISOString(),
+              validUntil: new Date(NOW + 600_000).toISOString(),
+            },
+          },
+          hold: {
+            origin: 'wall',
+            scope: 'target',
+            end: { kind: 'timer', at: new Date(NOW + 600_000).toISOString() },
+            resume: true,
+            extend: true,
+          },
+          decision: {
+            request: 'req-wall-new',
+            at: new Date(NOW - 10_000).toISOString(),
+            requested: { action: 'power', value: true },
+            reason: 'wall',
+            result: {
+              kind: 'chosen',
+              chosen: { action: 'power', value: true },
+              channel,
+              feedback: {
+                status: 'confirmed',
+                at: new Date(NOW - 10_000).toISOString(),
+                reading: { kind: 'on', on: true },
+              },
+            },
+          },
+        },
+      ],
+    };
+    const superseded = roomPilotView({
+      room: 'living-room',
+      roomName: 'Living room',
+      minor: 13,
+      targets: { room: 'living-room', pages: [{ page: withWall, receivedAt: NOW }] },
+      memory: {
+        ...EMPTY_ROOM_MEMORY,
+        press: {
+          request: 'req-night',
+          at: new Date(NOW - 120_000).toISOString(),
+          output: {
+            where: { room: 'living-room' },
+            at: new Date(NOW - 120_000).toISOString(),
+            switched: 1,
+            alreadyOff: 0,
+            failed: [],
+            report: { batch: 'b1', request: 'req-night', expires: new Date(NOW + 300_000).toISOString() },
+          },
+          reads: [
+            {
+              at: new Date(NOW - 115_000).toISOString(),
+              results: [
+                {
+                  target: lamp.target,
+                  device: lamp.device,
+                  value: channel,
+                  status: 'pending',
+                  command: 'cmd-old',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      localNow: NOW,
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+    });
+    expect(superseded.lights[0]?.why).not.toBe(w.why.nightWaiting);
+    expect(superseded.lights[0]?.set).not.toBeNull();
+
+    const expiredPress = roomPilotView({
+      room: 'living-room',
+      roomName: 'Living room',
+      minor: 13,
+      targets: { room: 'living-room', pages: [{ page: { ...page, targets: [lamp] }, receivedAt: NOW }] },
+      memory: {
+        ...EMPTY_ROOM_MEMORY,
+        press: {
+          request: 'req-night-exp',
+          at: new Date(NOW - 900_000).toISOString(),
+          output: {
+            where: { room: 'living-room' },
+            at: new Date(NOW - 900_000).toISOString(),
+            switched: 1,
+            alreadyOff: 0,
+            failed: [],
+            report: { batch: 'b2', request: 'req-night-exp', expires: new Date(NOW - 1_000).toISOString() },
+          },
+          reads: [
+            {
+              at: new Date(NOW - 895_000).toISOString(),
+              results: [
+                {
+                  target: lamp.target,
+                  device: lamp.device,
+                  value: channel,
+                  status: 'pending',
+                  command: 'cmd-exp',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      localNow: NOW,
+      o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
+    });
+    expect(expiredPress.lights[0]?.why).not.toBe(w.why.nightWaiting);
+  });
+});

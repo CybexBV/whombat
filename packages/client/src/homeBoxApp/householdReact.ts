@@ -10,11 +10,11 @@
  */
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  type DeviceImpact,
-  type EnergyDiagnostics,
+  DeviceImpact,
+  EnergyDiagnostics,
   HOME_TARGETS_MINOR,
-  type PlansPage,
-  type RuleDecisions,
+  PlansPage,
+  RuleDecisions,
   type SharedTargetsPage,
   type TargetChoiceResult,
   type TargetIntent,
@@ -27,6 +27,7 @@ import { type HomeAppApi, homeAppError } from './api';
 import { type HouseTargets, homeHouseholdWords, houseHomeNow, readHouseTargets } from './household';
 import { readSharedTargets } from './householdSetup';
 import { homeAppQueryKey } from './react';
+import { ROOM_TARGET_PAGES_MAX, RoomReadError } from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
 
 /** The open Home box as the household views need it. */
@@ -119,15 +120,17 @@ export function useHouseTargets(here: HouseholdHere, enabled = true) {
 /** Home's household goals and its specialists' plans. A plan explains; it never authorises a write. */
 export function useHomePlans(here: HouseholdHere, enabled = true) {
   const queryFn = useGuarded(here, async (app) => {
-    const first = (await app.call('plans', {})) as PlansPage;
-    const goals = [...first.goals];
-    const plans = [...first.plans];
-    let next = first.next;
-    for (let i = 0; next !== null && i < 20; i++) {
-      const page = (await app.call('plans', { after: next })) as PlansPage;
-      goals.push(...page.goals);
-      plans.push(...page.plans);
-      next = page.next === next ? null : page.next;
+    const first = PlansPage.safeParse(await app.call('plans', {}));
+    if (!first.success) throw new RoomReadError('invalid plans page');
+    const goals = [...first.data.goals];
+    const plans = [...first.data.plans];
+    let next = first.data.next;
+    for (let i = 0; next !== null && i < ROOM_TARGET_PAGES_MAX; i++) {
+      const page = PlansPage.safeParse(await app.call('plans', { after: next }));
+      if (!page.success) throw new RoomReadError('invalid plans page');
+      goals.push(...page.data.goals);
+      plans.push(...page.data.plans);
+      next = page.data.next === next ? null : page.data.next;
     }
     // Proposals are dropped here: a preview or proposal never shows as Home's next step.
     return { goals, plans, next: null } satisfies PlansPage;
@@ -143,7 +146,19 @@ export function useHomePlans(here: HouseholdHere, enabled = true) {
 
 /** The routines' decisions with the evidence they kept then and the replies that came later. */
 export function useRuleDecisions(here: HouseholdHere, enabled = true) {
-  const queryFn = useGuarded(here, (app) => app.call('rules.decisions', {}) as Promise<RuleDecisions>);
+  const queryFn = useGuarded(here, async (app) => {
+    const first = RuleDecisions.safeParse(await app.call('rules.decisions', {}));
+    if (!first.success) throw new RoomReadError('invalid decisions page');
+    const decisions = [...first.data.decisions];
+    let next = first.data.next;
+    for (let i = 0; next !== null && i < ROOM_TARGET_PAGES_MAX; i++) {
+      const page = RuleDecisions.safeParse(await app.call('rules.decisions', { after: next }));
+      if (!page.success) throw new RoomReadError('invalid decisions page');
+      decisions.push(...page.data.decisions);
+      next = page.data.next === next ? null : page.data.next;
+    }
+    return { decisions, next: null } satisfies RuleDecisions;
+  });
   return useQuery<RuleDecisions>({
     queryKey: homeAppQueryKey('rules.decisions'),
     queryFn,
@@ -155,10 +170,11 @@ export function useRuleDecisions(here: HouseholdHere, enabled = true) {
 
 /** What a device's replacement would touch. Home answers it to an admin or the owner only. */
 export function useDeviceImpact(here: HouseholdHere, device: string | null, enabled = true) {
-  const queryFn = useGuarded(
-    here,
-    (app) => app.call('devices.impact', { device: device ?? '' }) as Promise<DeviceImpact>,
-  );
+  const queryFn = useGuarded(here, async (app) => {
+    const parsed = DeviceImpact.safeParse(await app.call('devices.impact', { device: device ?? '' }));
+    if (!parsed.success) throw new RoomReadError('invalid device impact');
+    return parsed.data;
+  });
   return useQuery<DeviceImpact>({
     queryKey: homeAppQueryKey('devices.impact', { device }),
     queryFn,
@@ -169,7 +185,11 @@ export function useDeviceImpact(here: HouseholdHere, device: string | null, enab
 
 /** The controller's energy inputs, each with its own freshness. Home answers it to an admin or the owner only. */
 export function useEnergyDiagnostics(here: HouseholdHere, enabled = true) {
-  const queryFn = useGuarded(here, (app) => app.call('energy.diagnostics', {}) as Promise<EnergyDiagnostics>);
+  const queryFn = useGuarded(here, async (app) => {
+    const parsed = EnergyDiagnostics.safeParse(await app.call('energy.diagnostics', {}));
+    if (!parsed.success) throw new RoomReadError('invalid energy diagnostics');
+    return parsed.data;
+  });
   return useQuery<EnergyDiagnostics>({
     queryKey: homeAppQueryKey('energy.diagnostics'),
     queryFn,
@@ -208,7 +228,9 @@ export function useSharedTargets(here: HouseholdHere, ref: string, enabled = tru
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      return Math.min(60_000, Math.max(2_000, Date.parse(data.page.expires) - Date.now() - 1_000));
+      const expiresMs = Date.parse(data.page.expires);
+      if (!Number.isFinite(expiresMs)) return false;
+      return Math.min(60_000, Math.max(2_000, expiresMs - Date.now() - 1_000));
     },
   });
 }
@@ -246,29 +268,50 @@ type SharedTried =
 export function useSharedChoice(here: HouseholdHere, ref: string, locale?: string | null) {
   const qc = useQueryClient();
   const w = homeHouseholdWords(locale);
-  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  /** Target → revision where a choice is pending, so a newer revision from Home clears it automatically. */
+  const [pending, setPending] = useState<ReadonlyMap<string, number>>(() => new Map());
   /** Taps on their way, and choices Home took, by target and revision. */
   const taps = useRef(new Map<string, Promise<SharedChoiceOutcome>>());
   /** Choices whose answer was lost, by target and revision: the person's next tap sends the same request. */
   const lost = useRef(new Map<string, SharedReviewed>());
-  const readAgain = useCallback(
-    () => qc.refetchQueries({ queryKey: homeAppQueryKey('targets.shared', { ref }) }),
-    [qc, ref],
-  );
+  // A new connection or view forgets reviews and pending marks from the earlier session.
+  useEffect(() => {
+    void here.connection;
+    void ref;
+    taps.current.clear();
+    lost.current.clear();
+    setPending(new Map());
+  }, [here.connection, ref]);
+  const readAgain = useCallback(async (): Promise<boolean> => {
+    const key = homeAppQueryKey('targets.shared', { ref });
+    await qc.refetchQueries({ queryKey: key, exact: true });
+    const state = qc.getQueryState(key);
+    return state !== undefined && state.status === 'success' && !state.error;
+  }, [qc, ref]);
 
   const choose = useCallback(
     (tile: { target: string; revision: number; intent: TargetIntent }): Promise<SharedChoiceOutcome> => {
       const key = `${tile.target}:${tile.revision}`;
       const already = taps.current.get(key);
       if (already) return already;
-      const notPending = () => setPending((p) => new Set([...p].filter((t) => t !== tile.target)));
+      const notPending = () =>
+        setPending((p) => {
+          if (!p.has(tile.target)) return p;
+          const next = new Map(p);
+          next.delete(tile.target);
+          return next;
+        });
       const none = (notice: string): SharedTried => ({ kind: 'none', outcome: { ok: false, notice } });
 
       const send = async (
         app: HomeAppApi,
         reviewed: SharedReviewed,
       ): Promise<SharedTried | 'review_ran_out'> => {
-        setPending((p) => new Set([...p, tile.target]));
+        setPending((p) => {
+          const next = new Map(p);
+          next.set(tile.target, tile.revision);
+          return next;
+        });
         let answer: TargetChoiceResult;
         try {
           answer = (await app.call('targets.choose', {
@@ -277,7 +320,7 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
             confirmed: true,
           })) as TargetChoiceResult;
         } catch (e) {
-          await readAgain().catch(() => {});
+          await readAgain().catch(() => false);
           const error = homeAppError(e);
           // The answer was lost: Home may or may not have it. Read, say so, never send it again by itself.
           if (!error || error.code === 'unreachable')
@@ -290,7 +333,7 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
         if (answer.status === 'refused') {
           notPending();
           if (answer.problem === 'expired') return 'review_ran_out';
-          await readAgain().catch(() => {});
+          await readAgain().catch(() => false);
           return none(w.shared.refused);
         }
         return { kind: 'taken', outcome: { ok: true, announce: w.shared.waiting } };
@@ -307,17 +350,17 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
           })) as TargetReview;
         } catch (e) {
           if (refused(e)) dropShared(qc);
-          await readAgain().catch(() => {});
+          await readAgain().catch(() => false);
           return none(w.shared.notSent);
         }
         if (review.status === 'refused') {
-          await readAgain().catch(() => {});
+          await readAgain().catch(() => false);
           return none(w.shared.refused);
         }
         const sent = await send(app, { review: review.review, request: review.request.request });
         // Home took too long to be asked: it never took this request, so nothing was sent.
         if (sent === 'review_ran_out') {
-          await readAgain().catch(() => {});
+          await readAgain().catch(() => false);
           return none(w.shared.notSent);
         }
         return sent;
@@ -348,10 +391,11 @@ export function useSharedChoice(here: HouseholdHere, ref: string, locale?: strin
     [here.app, qc, readAgain, w],
   );
 
-  /** Check again: only reads. Pending marks go once the projection itself says what happened. */
+  /** Check again: only reads. Pending marks clear only once a fresh projection actually came back. */
   const check = useCallback(async (): Promise<string> => {
-    await readAgain().catch(() => {});
-    setPending(new Set());
+    const ok = await readAgain().catch(() => false);
+    if (!ok) return w.shared.noReply;
+    setPending(new Map());
     return w.shared.updated;
   }, [readAgain, w]);
 

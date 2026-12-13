@@ -27,13 +27,17 @@ struct HomeWidgetData: Decodable {
   let empty: String
   let tiles: [Tile]
   let lightsOff: Tile
+  /// When the snapshot was saved (epoch ms, the phone's clock); backward clock jumps fail closed for shared views.
+  var updatedAt: Double? = nil
   /// When a shared view runs out (epoch ms, the phone's clock); favourites have none. From then on no tiles show,
   /// whether or not the app runs to write the widget again.
   var expiresAt: Double? = nil
 
-  /// What shows at `date`: the snapshot as written, or without its tiles once its shared view ran out.
+  /// What shows at `date`: the snapshot as written, or without its tiles once its shared view ran out or clock jumped back.
   func shown(at date: Date) -> HomeWidgetData {
-    guard let ms = expiresAt, date.timeIntervalSince1970 * 1000 >= ms else { return self }
+    let nowMs = date.timeIntervalSince1970 * 1000
+    let backward = updatedAt.map { $0 > 0 && nowMs < $0 } ?? false
+    guard let ms = expiresAt, nowMs >= ms || backward else { return self }
     return HomeWidgetData(v: v, box: box, boxName: boxName, open: open, empty: empty, tiles: [], lightsOff: lightsOff)
   }
 }
