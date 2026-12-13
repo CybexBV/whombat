@@ -1,1 +1,0 @@
-- A project’s steps that don’t depend on each other now run at the same time, two at most, so projects finish sooner.
