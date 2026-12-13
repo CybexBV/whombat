@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- Tap a thread on the Software screen to read its title and follow its connections without the page showing through.
 - On the Software screen, follow each thread’s checks, fixes and release on one row, with today’s totals at the top.
 - Dusty no longer asks you to press Go ahead again when it adjusts a project’s steps or their order. It tells you
   what changed in a line and carries on. Only a change to the project’s goal or repository still asks.
