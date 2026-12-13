@@ -273,7 +273,7 @@ screens and folds on narrow ones and on the phone, which folds it when the keybo
 per thread. Open, it shows the thread at work with its AI and Open link, the builder's or reviewer's own task list (done,
 now, still to do) and its helpers at work while that one works (`tasks`, `helpers`), or GitHub's checks one by one while
 the step waits for them (`checks`), what comes after the phase (`phase`), the next step to start (`next`) and a link to
-the plan card's steps (`planId`: the web scrolls to the plan card, the phone opens the plan). The project pass reads the
+the plan's steps (`planId`: the web opens the plan in the pane beside the thread, the phone opens the plan). The project pass reads the
 task list and helpers from the thread at work when it has new items, the way a job's watch does (`t3code/progress.ts`,
 the whole plan item through `t3code/plan-item.ts`; a first read starts about fifty items before the thread's end and,
 when no task list is there, looks back up to three hundred more and tries the opening fifty), and the checks from its check verdict.
