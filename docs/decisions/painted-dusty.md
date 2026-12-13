@@ -151,4 +151,13 @@ weaver's framing), so their heads came out a third to a half bigger in the same 
 
 | # | Decision | Why |
 |---|---|---|
-| PD-50 | **Every elder at one framing**: in its 1024 × 1024 master the top of the head (or what sits on it) about 110 px from the top, the head about 440 px wide at its widest, the body painted down to the bottom edge, as the scholar. An elder off that framing is repainted to it, its poses edits of its new `waiting` (`prompts/council-reframe.md`); the export never shrinks one. | At one table they must look the same distance away. A painting cut close under the chin can't be shrunk: its head would sink below the others'. |
+| PD-50 | *Superseded by PD-51.* **Every elder at one framing**: in its 1024 × 1024 master the top of the head (or what sits on it) about 110 px from the top, the head about 440 px wide at its widest, the body painted down to the bottom edge, as the scholar. An elder off that framing is repainted to it, its poses edits of its new `waiting` (`prompts/council-reframe.md`); the export never shrinks one. | At one table they must look the same distance away. A painting cut close under the chin can't be shrunk: its head would sink below the others'. |
+
+## The elders at the weaver's size (2026-12-13)
+
+With the four at the scholar's size, John: “I like the old Claude version better. Perhaps we should change the rest
+instead of changing Claude.”
+
+| # | Decision | Why |
+|---|---|---|
+| PD-51 | **Every elder at the weaver's framing**: close up, in its 1024 × 1024 master the head about 600 px wide at the cheeks, the chin about 600 px down, both paws on the bottom edge and the body cut flat there. One off it is repainted to it, its poses edits of its new `waiting` (`prompts/council-reframe.md`); the export never rescales one. Supersedes PD-50. | John liked the weaver's close look best, and at one table they must look the same distance away. Rescaling a painting cuts off its paws or sinks its head. |
