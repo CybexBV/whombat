@@ -64,6 +64,7 @@ import {
   stageLine,
   stageTriesOf,
   stageWaits,
+  testFilesOf,
 } from './record';
 import { roadmapApproved, workGoesOn } from './roadmap';
 import { PROJECT_SHOTS_MAX } from './shots';
@@ -169,7 +170,7 @@ export function leadBrief(
       : retry
         ? [`This is try ${attempt}: an earlier try didn't finish.`]
         : []),
-    ...priorFindings(m, stage),
+    ...priorFindings(m, stage, 'handover'),
     ...(m.byHand ? [`Left for the person by hand once it is built (never wait for it): ${m.byHand}`] : []),
     // The builder has no way into the Whombat's connections; its agent does the live part once the step lands.
     'You work here, in the repository on this computer. Live changes through the Whombat’s connections (its servers, routers and devices) are its agent’s once the step lands: build and test what they need (scripts, a dry run), and say in your last message exactly what the agent must run, where and in what order.',
@@ -197,7 +198,7 @@ export function leadBrief(
     '- Before each stage line, say in two or three plain sentences what you built and what the person can try, and what is left for them by hand, if anything.',
     ...(pictureLines(pictures).length ? ['', ...pictureLines(pictures)] : []),
     '',
-    ...verification(stage),
+    ...verification(stage, resumeCommit && m.handoffs.fixWhy === 'review' ? 'fix' : 'build'),
     `Start with this stage. ${stageWork(m, stage)}`,
     `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
   ].join('\n');
@@ -395,6 +396,7 @@ async function readLead(
   const unfinished = report.kind === 'none' || (m.state === 'landing' && report.kind !== 'landed');
   const said = unfinished ? answer?.trim().slice(0, 2000) : undefined;
   const summary = unfinished ? undefined : leadSummaryOf(answer);
+  const testFiles = report.kind === 'stage' ? testFilesOf(answer) : undefined;
   await services.pipeline.commit(
     leadReported,
     {
@@ -404,6 +406,7 @@ async function readLead(
       report,
       ...(said ? { detail: said } : {}),
       ...(summary ? { summary } : {}),
+      ...(testFiles ? { testFiles } : {}),
     },
     projectCommit(project),
   );

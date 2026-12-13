@@ -38,11 +38,53 @@ const scenarios: Record<ProjectStage, string> = {
     'Compare the same workload and environment before and after, repeat the measurement, include a large input and check identical results and failure behaviour.',
 };
 
-export function verification(stage: ProjectStage): string[] {
+export function verification(
+  stage: ProjectStage,
+  role: 'build' | 'fix' | 'review' | 'recheck' = 'build',
+): string[] {
+  const repeat = role === 'fix' || role === 'recheck';
+  const builder = role === 'build' || role === 'fix';
   return [
-    'For this stage, turn each relevant done criterion into a concrete scenario before you start. Check the expected result against the observed result. Use the repository’s tests or a simulation for external systems.',
+    repeat
+      ? 'Start with the fixes and affected paths. Run the existing regression tests together. Check their assertions against the reported failures. Add separate simulations only for gaps, changed assumptions or uncertain results.'
+      : 'Map each applicable done criterion to a test or simulation. Check expected against observed results. Reuse existing tests for cases they cover.',
     scenarios[stage],
-    'Before handing off, give concise evidence for each applicable scenario and identify anything unverified. Keep evidence in your report, before its final line.',
+    ...(builder
+      ? [
+          'Fix the shared cause. Test affected variants together, including one ordinary case that must stay unchanged. Keep a regression test for each failure.',
+          'Immediately before the stage line, list up to eight key test files as [whombat: tests <space-separated repository-relative paths>]. Omit if none apply.',
+        ]
+      : []),
+    'Batch related reads and checks. Start with file names and targeted excerpts, expanding where needed. Report brief evidence by scenario and any gaps before the final line.',
+  ];
+}
+
+/** A previous verdict is a starting point for inspection, never approval of any part of the new commit. */
+export function reviewChecks(m: ProjectMilestone, stage: ProjectStage, commit: string): string[] {
+  const files = m.handoffs[stageKey(stage, 'TestFiles')];
+  const base = m.handoffs[stageKey(stage, 'ResumeCommit')];
+  const history = m.handoffs[stageKey(stage, 'Findings')];
+  const recheck =
+    typeof base === 'string' &&
+    /^[a-f0-9]{7,64}$/.test(base) &&
+    base !== commit &&
+    typeof history === 'string' &&
+    history.startsWith(`Commit ${base}:\n`);
+  return [
+    ...(recheck
+      ? [
+          `If ${base} is an ancestor, start with git diff --stat ${base} HEAD and inspect the changes since the failed review. Otherwise review from the stage start. Check the whole stage either way.`,
+        ]
+      : []),
+    ...(typeof files === 'string' && files && m.handoffs[stageKey(stage, 'Commit')] === commit
+      ? [`Test files suggested by the builder for this commit (verify independently): ${files}`]
+      : []),
+    ...verification(stage, recheck ? 'recheck' : 'review'),
+    ...(recheck
+      ? [
+          'Only if you independently verified that passing committed tests cover ALL earlier findings, including earlier regressions, list those files immediately before your verdict: [whombat: regressions <space-separated repository-relative test paths>]. Omit if uncertain or more than eight files. Report any remaining or new failures in full.',
+        ]
+      : []),
   ];
 }
 
@@ -61,7 +103,11 @@ export function addFindings(
   return combined.join('\n\n');
 }
 
-export function priorFindings(m: ProjectMilestone, stage: ProjectStage): string[] {
+export function priorFindings(
+  m: ProjectMilestone,
+  stage: ProjectStage,
+  audience: 'handover' | 'fix' | 'review',
+): string[] {
   const history = m.handoffs[stageKey(stage, 'Findings')];
   const text =
     typeof history === 'string'
@@ -69,9 +115,32 @@ export function priorFindings(m: ProjectMilestone, stage: ProjectStage): string[
       : m.stage === stage && m.handoffs.fixWhy === 'review'
         ? m.handoffs.fixDetail
         : null;
-  return typeof text === 'string' && text.trim()
-    ? [
-        `Previous review findings, newest first. Recheck each case for regressions and keep fixes that already work:\n${text}`,
-      ]
-    : [];
+  if (typeof text !== 'string' || !text.trim()) return [];
+  const tests = m.handoffs[stageKey(stage, 'RegressionTests')];
+  const previous = m.handoffs[stageKey(stage, 'ResumeCommit')];
+  const detail = m.handoffs.fixDetail;
+  // Match the exact report so a heading inside a finding can never hide part of the current review.
+  const latest =
+    m.handoffs.fixWhy === 'review' &&
+    typeof previous === 'string' &&
+    typeof detail === 'string' &&
+    detail.trim()
+      ? `Commit ${previous}:\n${detail.trim()}`
+      : null;
+  if (!latest || !(text === latest || text.startsWith(`${latest}\n\n`))) {
+    return [`Previous findings, newest first. Check for regressions:\n${text}`];
+  }
+  const older = text.slice(latest.length).trim();
+  // Only an independent review can retire the older prose. A fresh lead still gets the complete history.
+  const covered = audience !== 'handover' && typeof tests === 'string' && tests;
+  return [
+    `Last failed review for this stage. Verify each finding:\n${latest}`,
+    ...(covered
+      ? [
+          `Run and inspect these regression tests covering the earlier cases: ${tests}. Check for removed or weakened coverage and investigate any gaps.`,
+        ]
+      : older.length
+        ? [`Earlier cases for regression tests. Reopen only if still broken:\n${older}`]
+        : []),
+  ];
 }

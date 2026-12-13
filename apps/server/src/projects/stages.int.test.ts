@@ -496,6 +496,49 @@ describe('optimisation', () => {
 });
 
 describe('the second reviewer', () => {
+  it('keeps new blockers and reuses only regression coverage confirmed by the independent reviewer', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const reviewMessage = async () =>
+      String((await launchOf(await thread(projectId, 'review')))?.args.message);
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    expect(await reviewMessage()).not.toContain('git diff');
+    await reviewed(projectId, b1, 'Duplicate export\n[whombat: review failed]');
+    await projectsPass(t.services);
+    const b2 = await push(['tests/export.ts'], b1);
+    t3.finish(lead, `Fixed.\n[whombat: tests tests/export.ts]\n[whombat: stage backend done ${b2}]`);
+    await projectsPass(t.services);
+    const second = await reviewMessage();
+    expect(second).toContain(`git diff --stat ${b1} HEAD`);
+    expect(second).toContain('tests/export.ts');
+    expect(second).toContain('Duplicate export');
+    await reviewed(
+      projectId,
+      b2,
+      'Missing header\n[whombat: regressions tests/duplicates.ts]\n[whombat: review failed]',
+    );
+    await projectsPass(t.services);
+    const fix = sends(lead).at(-1);
+    expect(fix).toContain('Missing header');
+    expect(fix).toContain('tests/duplicates.ts');
+    expect(fix).not.toContain('Duplicate export');
+    const b3 = await push(undefined, b2);
+    await hand(projectId, 'backend', b3);
+    const third = await reviewMessage();
+    expect(third).toContain(`git diff --stat ${b2} HEAD`);
+    expect(third).toContain('Missing header');
+    expect(third).toContain('tests/duplicates.ts');
+    expect(third).not.toContain('tests/export.ts');
+    expect(third).not.toContain('Duplicate export');
+    // Without renewed confirmation the next builder sees the full history again.
+    await reviewed(projectId, b3, 'Wrong quote\n[whombat: review failed]');
+    await projectsPass(t.services);
+    expect(sends(lead).at(-1)).toContain('Duplicate export');
+    expect(sends(lead).at(-1)).toContain('Wrong quote');
+  });
+
   it('sends the same lead back, hands over once to a fresh lead from the last commit, and starts again by itself after both', async () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);

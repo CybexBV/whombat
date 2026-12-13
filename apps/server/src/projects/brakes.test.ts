@@ -25,10 +25,12 @@ import {
   stageTriesOf,
   stageWaits,
   targetMet,
+  testFilesOf,
   triesOf,
   WHOMBAT_SENSITIVE,
 } from './record';
 import { checkVerdict, reviewBrief } from './stages';
+import { priorFindings } from './verification';
 import { isLaunchCapped, PROGRESS_WAKE_MS, STALL_MS, wakeEvents, wakeLine } from './wake';
 
 const SHA = 'ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12';
@@ -57,6 +59,53 @@ describe('a lead’s report', () => {
 });
 
 describe('a review’s verdict', () => {
+  it('keeps the entire current report, and all reports when the builder changes or the base is uncertain', () => {
+    const detail = 'First failure\n\nCommit 123abcd:\nSecond failure';
+    const handoffs = {
+      backendFindings: `Commit ${SHA}:\n${detail}\n\nCommit 234abcd:\nOld failure`,
+      backendRegressionTests: 'test/old.ts',
+      backendResumeCommit: SHA,
+      fixWhy: 'review',
+      fixDetail: detail,
+    };
+    const m = newMilestone({ stepId: 'a', stages: ['backend'], doneCheck: 'x', handoffs });
+    const review = priorFindings(m, 'backend', 'review').join('\n');
+    expect(review).toContain('Second failure');
+    expect(review).not.toContain('Old failure');
+    expect(priorFindings(m, 'backend', 'handover').join('\n')).toContain('Old failure');
+    const other = { ...m, handoffs: { ...handoffs, backendResumeCommit: 'abc4567' } };
+    expect(priorFindings(other, 'backend', 'review').join('\n')).toContain('Old failure');
+  });
+
+  it('takes only whole lists of relative test paths immediately before the matching report', () => {
+    const report = (files: string) => `[whombat: tests ${files}]\n[whombat: stage backend done ${SHA}]`;
+    expect(testFilesOf(report('test/a.ts test/b.spec.js test/a.ts'))).toBe('test/a.ts test/b.spec.js');
+    for (const invalid of [
+      '../test.ts',
+      'test/../file.js',
+      '/other/test.js',
+      'test.ts && run',
+      'a.ts '.repeat(9).trim(),
+    ]) {
+      expect(testFilesOf(report(`test/a.ts ${invalid}`))).toBeUndefined();
+    }
+    expect(testFilesOf(report('test/a.ts').replace('tests', 'regressions'))).toBeUndefined();
+    expect(testFilesOf(report('test/a.ts').replace(']\n', ']\n\n'))).toBe('test/a.ts');
+    expect(testFilesOf(report('test/a.ts').replace(']\n', ']\nMore text\n'))).toBeUndefined();
+    const result = reviewOf(
+      'Fix [export](/work/review/src/export.ts:7)\n[whombat: regressions test/export.ts]\n[whombat: review failed]',
+      '/work/review/',
+    );
+    expect(result).toEqual({
+      passed: false,
+      findings: 'Fix [export](src/export.ts:7)',
+      regressionTests: 'test/export.ts',
+    });
+    expect(
+      reviewOf('[whombat: regressions test/a.ts]\n[whombat: review failed]').regressionTests,
+    ).toBeUndefined();
+  });
+
   it('passes only with its line, and keeps what it found', () => {
     expect(reviewOf('All good.\n[whombat: review passed]')).toEqual({ passed: true, findings: 'All good.' });
     expect(reviewOf('- No tests.\n[whombat: review failed]')).toEqual({

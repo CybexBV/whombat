@@ -26,6 +26,7 @@ import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
+import { rec, str } from '../things/words';
 import { checkBilling, checksRefused, checksRerun, landingChecksWait, stageChecked } from './checked';
 import {
   launchRefused,
@@ -66,7 +67,7 @@ import {
 } from './record';
 import { stepNumber } from './tell';
 import type { StageFail } from './tries';
-import { decidedLines, priorFindings, verification } from './verification';
+import { decidedLines, priorFindings, reviewChecks, verification } from './verification';
 
 /**
  * How long after the lead handed a commit on its checks may still turn up: with none by then the repository has none to
@@ -220,10 +221,9 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
     return [
       `The ${stage} stage didn’t pass: ${why}.`,
       ...(detail && m.handoffs.fixWhy !== 'review' ? ['', detail, ''] : []),
-      ...priorFindings(m, stage),
-      ...verification(stage),
-      'Fix every item on the same branch. Before you push, look for the same kind of problem in the related paths (other callers, orderings, timings, restarts) and fix it there too, with a test, so the next review doesn’t find it.',
-      'Then push.',
+      ...priorFindings(m, stage, 'fix'),
+      ...verification(stage, 'fix'),
+      'Fix all outstanding issues on the same branch. Check related paths for the same problem, including other callers, orderings, timings and restarts. Run the required checks and push.',
       `Then stop and end with a line of its own: ${stageLine(stage)}`,
     ].join('\n');
   }
@@ -250,13 +250,13 @@ export function reviewBrief(
     `What the stage is for: ${stageWork(m, s)}`,
     `Done when (the whole step): ${m.doneCheck}`,
     ...decidedLines(project),
-    ...verification(s),
-    ...priorFindings(m, s),
+    ...reviewChecks(m, s, commit),
+    ...priorFindings(m, s, 'review'),
     ...(round > 1
       ? [
           '',
           `This is review round ${round} for this stage.`,
-          'Check first that any earlier review findings are fixed. Do not fail the review for minor style preferences or fresh nitpicks that were not blocking before — fail only for real bugs, broken tests or builds, spec/contract violations, security or sensitive-file issues, or unfixed items from above.',
+          'Block on real defects, broken tests or builds, contract or requirement violations, security or sensitive-file issues. Leave unrelated improvements and style preferences out.',
           ...(round >= 4
             ? [
                 'This stage has already been through several review rounds. Focus strictly on blocking correctness, safety, sensitive files and contract compliance; pass once no real defect remains.',
@@ -281,8 +281,8 @@ export function reviewBrief(
     '',
     taskListLine(language),
     // One blocker a round made a step take a dozen rounds: each fix met the next finding the review hadn't named yet.
-    'Review the whole stage in one pass: don’t stop at the first blocking problem. Look for the same kind of problem in the related paths too (other callers, orderings, timings, restarts), so the builder can fix everything in one round.',
-    'List every blocking problem, most important first, each in a short line with its location, a reproducing case and the wrong result. Group related failures. Keep the report under 4000 characters.',
+    'Review the whole stage in one pass. Check related paths for the same failure across callers, orderings and restarts. Batch related probes using the repository’s fixtures.',
+    'List every blocking problem, most important first. Group by cause with repository-relative file and line, minimal inputs, expected and actual results. Keep the report under 4000 characters.',
     `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,
   ].join('\n');
 }
@@ -573,10 +573,10 @@ async function review(
     );
     return;
   }
-  const { passed, findings } = reviewOf(answer);
+  const verdict = reviewOf(answer, str(rec(rec(raw).thread).worktreePath));
   await services.pipeline.commit(
     reviewReported,
-    { projectId: project.id, stepId: m.stepId, stage: s, commit, passed, findings },
+    { projectId: project.id, stepId: m.stepId, stage: s, commit, ...verdict },
     projectCommit(project),
   );
 }

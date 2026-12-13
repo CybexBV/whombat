@@ -210,7 +210,13 @@ and either tells the same lead to go on (`project.lead_told`) or, when the next 
 builder (`sameBuilder`), ends the current lead so the next stage's builder launches from that passed commit. A stage
 starts only once the one before it passed. The builder and reviewer both receive the relevant scenarios and check
 each done criterion against observed results (`projects/verification.ts`). The stage retains up to 12,000 characters
-of findings by commit, newest first, through fixes and changes of builder. A failed review or check sends the lead back with what was wrong for up to
+of findings by commit, newest first, through fixes and changes of builder. A builder can name the test files for its
+commit on a `[whombat: tests …]` line immediately before the stage line. The reviewer checks them independently.
+After a failure the next review starts with changes since that reviewed commit when it is an ancestor and checks
+the whole stage. A reviewer that confirms passing committed tests for all previous findings can name those files
+on a `[whombat: regressions …]` line immediately before a failed verdict. The next fix and review get the new
+findings and those tests to run and inspect. Missing or invalid references and fresh builders get the retained
+history in full. Neither list counts as a verdict. A failed review or check sends the lead back with what was wrong for up to
 six fix rounds (`MAX_FIX_TRIES`; review round 2+ carries the round number and prior findings to focus on real fixes and
 blockers), then hands over automatically once to a fresh lead starting from the last valid pushed commit for three more
 rounds (`MAX_STAGE_FIXES`) before pausing (`stage_tries`). Hard tries count apart (`<stage>Hard`, three): a run that

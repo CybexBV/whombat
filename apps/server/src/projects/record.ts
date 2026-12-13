@@ -368,12 +368,52 @@ const REVIEW = /^[\s`*_]*\[whombat: review (passed|failed)\][\s`*_.]*$/gim;
 /** Whether a reviewer's answer has a verdict line at all. Pure. */
 export const hasVerdict = (answer: string | null | undefined) => (answer ?? '').match(REVIEW) !== null;
 
+/** A test list belongs only to the report it immediately precedes. Ignore the whole list on any bad path. */
+export function testFilesOf(
+  answer: string | null | undefined,
+  kind: 'tests' | 'regressions' = 'tests',
+): string | undefined {
+  const marker = kind === 'tests' ? '[whombat: tests ' : '[whombat: regressions ';
+  const lines = answer
+    ?.trim()
+    .split(/\r?\n/)
+    .filter((line) => line.trim());
+  const last = lines?.at(-1);
+  const line = lines?.at(-2)?.trim();
+  if (!last || !line?.startsWith(marker) || !line.endsWith(']')) return;
+  if (
+    kind === 'tests' ? leadReportOf(last).kind !== 'stage' : !hasVerdict(last) || !/review failed/i.test(last)
+  )
+    return;
+  const paths = line.slice(marker.length, -1);
+  const files = paths.split(/\s+/);
+  if (
+    paths.length > 1000 ||
+    files.length > 8 ||
+    files.some((file) => !/^\w[\w./-]*\.\w+$/.test(file) || file.split('/').includes('..'))
+  )
+    return;
+  return [...new Set(files)].join(' ');
+}
+
 /** The reviewer's verdict (the last line counts; none is a failed review) and what it found, short. Pure. */
-export function reviewOf(answer: string | null | undefined): { passed: boolean; findings: string } {
+export function reviewOf(
+  answer: string | null | undefined,
+  worktree?: string | null,
+): { passed: boolean; findings: string; regressionTests?: string } {
   let passed = false;
   for (const m of (answer ?? '').matchAll(REVIEW)) passed = m[1]?.toLowerCase() === 'passed';
-  const findings = (answer ?? '').replace(REVIEW, '').trim();
-  return { passed, findings: findings.slice(0, 4000) };
+  // The next reader has a different worktree. Keep file locations portable and leave room for every finding.
+  const root = worktree?.replace(/\/+$/, '');
+  const regressionTests = testFilesOf(answer, 'regressions');
+  const body = (answer ?? '').replace(REVIEW, '').trim();
+  const report = regressionTests ? body.slice(0, body.lastIndexOf('[whombat: regressions ')).trimEnd() : body;
+  const findings = root ? report.replaceAll(`](${root}/`, '](') : report;
+  return {
+    passed,
+    findings: findings.slice(0, 4000),
+    ...(regressionTests && findings ? { regressionTests } : {}),
+  };
 }
 
 /* Stages --------------------------------------------------------------------------------------------- */
@@ -402,6 +442,8 @@ export const stageKey = (
     | 'Handover'
     | 'Hard'
     | 'Findings'
+    | 'TestFiles'
+    | 'RegressionTests'
     | 'LastFix'
     | 'ReviewSent'
     | 'Provisional',
@@ -595,6 +637,7 @@ export const clearStage = (m: ProjectMilestone, s: ProjectStage): ProjectMilesto
   billingJob: null,
   billingName: null,
   [stageKey(s, 'Commit')]: null,
+  [stageKey(s, 'TestFiles')]: null,
   [stageKey(s, 'Reviewed')]: null,
   [stageKey(s, 'Checked')]: null,
   [stageKey(s, 'Done')]: null,
@@ -632,6 +675,8 @@ const STAGE_HANDOFF_PARTS = [
   'Handover',
   'Hard',
   'Findings',
+  'TestFiles',
+  'RegressionTests',
   'LastFix',
   'ReviewSent',
   'Provisional',
@@ -715,6 +760,8 @@ export function redraftStoppedMilestone(
   if (checkChanged && nextStages.includes('optimisation')) {
     const handoffs: ProjectMilestone['handoffs'] = { ...kept.handoffs };
     delete handoffs.optimisationFindings;
+    delete handoffs.optimisationTestFiles;
+    delete handoffs.optimisationRegressionTests;
     delete handoffs.optimisationChecked;
     delete handoffs.optimisationProvisional;
     delete handoffs.optimisationDone;
