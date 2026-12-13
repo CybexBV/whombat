@@ -1,0 +1,93 @@
+# Home API 2.13
+
+The contract lives in `@whombat/home-api/v2`. Home implements it in its existing controller.
+It needs only the local Home session. This package defines messages and examples. It enables
+no new policy, grant, equipment command or service by itself.
+
+## Reading a room
+
+Agree on the lower minor. Use `readCall` before dispatch, `askerRefusal` with the session's
+identity, then the call's own output schema, `answerForMinor` and `liveForMinor`. At 2.12 and
+below keep the existing room, device, widget and rule views. Do not invent a hold, confirmation
+or new control. A 2.13 app that gets `unknown_call` can show the older view. After an invalid
+answer, expiry or lost access, clear affected controls and refresh. Never retry a write through
+an older call.
+
+- `targets` gives a person a page of logical targets. A bulb's switch and dimmer share a target
+  and revision. Other bulbs on that bridge have their own. Keep the identity through rediscovery.
+  Home maps each action to its exact value in `channels` before offering any controls, including
+  before the first choice. Bind the reported power to that switch, or to brightness on a dimmer-only bulb.
+  Rebinding invalidates old reviews. Check the physical channel and kind again before dispatch.
+- Show a measurement, an estimate or unknown as supplied. Keep the requested value, chosen action
+  and subsequent feedback separate. Only a fresh matching reading can confirm a state. It cannot
+  prove who caused it. Unknown origin stays unknown. Never infer wall input from a change alone.
+- Use `targetView` with the agreed minor and trusted time. Its controls are candidates for review.
+  Unknown kinds and actions, stale required sources, pauses, protection and incomplete transfers
+  grant nothing. `ask` requires confirmation each time. The box decides permission for each caller.
+- `targets.shared` returns only shown lights and blinds. A screen needs its screens job and the
+  exact widget in its trusted `shows`. Check current scope and lock state on Home. Wall and widget
+  clients keep only this projection, separately from personal caches. Drop it on expiry or revocation.
+  Unknown power is distinct from off. Keep names, identity, presence, session keys, history and
+  diagnostics out of this view. A guest mode switch grants nothing. Unsupported guest or installer
+  grants confer no role. A restricted voice route cannot use the personal calls.
+
+## Making a choice
+
+1. Send `targets.review` with the target, revision, request ID and choice. Home resolves the saved
+   duration, including zero, or the specialist's deadline, schedule change or session end.
+   A session identifier stays inside Home. Show the current and proposed ends before replacing
+   another choice. Ask again if the duration, target, binding or boundary changes.
+2. On approval, `targets.choose` carries only Home's single-use review, the same request ID and
+   confirmation. Bind the review to the caller, route, target, revision, choice, terms and expiry.
+   Recheck permissions, consent, freshness, hold, pause, independent protection and the sole writer
+   at acceptance and dispatch. Use the existing command queue and audit. Repeated IDs return the
+   original outcome. A refused choice leaves the old hold intact. A stale review requires a new
+   choice. Use the existing envelope errors for access, invalid input, busy, expired and oversized
+   answers. A review or choice can also return `refused` with a specific `TargetProblem`.
+3. Respect the order Home accepted, even when replies arrive out of order. An unsent second press
+   cannot move the first hold. Resume and expiry only permit fresh planning. Preserve valid holds
+   through restart and handover. During transfer or rollback, drain unresolved writes and check
+   the next writer can honour the holds before enabling it. An interrupted transfer has no writer.
+   Restores stay paused. Local physical controls and equipment protection remain independent.
+
+## Reports and changes
+
+- Send `lights.off` with a request ID. Its `switched` count includes pending writes and counts
+  devices. Use the optional report to read `lights.results` by batch for the original caller only.
+  Follow every page. Correlate batch, target, device, value and command. A new press after expiry
+  gets a new batch. Keep refused and unconfirmed commands distinct from pending and confirmed ones.
+  All four carry a command ID. Already off, unsupported and held bulbs have no command ID.
+  Unreachable can happen before or after a command. Missing results stay unknown.
+  Screens receive only their shared view. Never repeat a press to poll it.
+- `rules.decisions` separates fixed decision-time evidence from later replies. Keep the original
+  readings, comparisons, thresholds, offsets and failed alternatives for public decisions.
+  If any part of the decision is private, send only `{trigger: 'private'}` as evidence, with null
+  replies and no truncation flag set. This includes motion and personal presence in alternatives.
+  Missing evidence is null. A clipped snapshot says so. Never reconstruct it from
+  today's rule. `devices.impact` and `energy.diagnostics` require admin or owner. Return only the
+  caller's favourites. Keep selected meter, billing, household load, controller inputs, fallback
+  sources and each phase's freshness distinct.
+- `plans` describes goals and specialist plans. Optional proposals confer no authority. Bind any
+  shared suggestion to the approved share and person, recheck consent and expiry, then review
+  the exact choice. With no suggestion or outside connection, local planning stands on its own.
+- In the existing `changed` event use `targets`, `plans`, `light_results`, `decisions` and
+  `diagnostics` only for authorised readers, including after late feedback. Invalidate affected
+  caches on permission or consent changes and reconnect. Read the permitted view again.
+  For 2.12 and earlier send each supported topic once, keeping the message within 20 entries.
+  Keep each answer below 60,000 UTF-8 bytes. Stop before a row overflows and return `next` as
+  the next request's `after`. Bind cursors to caller and scope. If a single answer cannot fit,
+  return `too_big`.
+
+## Offline verification
+
+From the Whombat checkout with Node 24, run in order
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec vitest run packages/home-api/test/v2-targets.test.ts packages/home-api/test/v2-roundtrip.test.ts
+```
+
+Import `TARGET_CALL_EXAMPLES` and `TARGET_FIXTURES` from `@whombat/home-api/v2/examples`.
+Check that the 2.12 answer has no report, a second bulb confirms 25 seconds later on the same
+batch, an interrupted handover keeps the hold, and a private field fails the shared schema.
+No box, migration or physical trial is needed.

@@ -26,6 +26,7 @@ import {
   type SceneSet,
   sceneSetsUse28,
 } from './rules.js';
+import { SharedTargetsInput } from './targets.js';
 
 export { HOME_CALL_NAME_RE, HomeCallNameText } from '../envelope.js';
 
@@ -94,7 +95,7 @@ export function readCall(
  */
 export type HomeAsker =
   | { who: 'person'; role: HomeRole }
-  | { who: 'screen'; jobs: readonly LinkJob[] }
+  | { who: 'screen'; jobs: readonly LinkJob[]; shows?: readonly string[] }
   | { who: 'agent'; role: HomeRole; jobs: readonly LinkJob[] };
 
 /**
@@ -115,7 +116,12 @@ export function askerRefusal(
       return roleMay(asker.role, need) ? null : { code: 'not_allowed', need };
     case 'screen':
       if (!spec.screens) return { code: 'not_allowed', need };
-      return asker.jobs.includes('screens') ? null : { code: 'job_off', job: 'screens' };
+      if (!asker.jobs.includes('screens')) return { code: 'job_off', job: 'screens' };
+      if (call === 'targets.shared') {
+        const view = SharedTargetsInput.safeParse(input);
+        if (!view.success || !asker.shows?.includes(view.data.ref)) return { code: 'not_allowed', need };
+      }
+      return null;
     case 'agent':
       if (!spec.agents || !roleMay(asker.role, need)) return { code: 'not_allowed', need };
       return asker.jobs.includes('agents') ? null : { code: 'job_off', job: 'agents' };

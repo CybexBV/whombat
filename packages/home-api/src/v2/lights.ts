@@ -8,9 +8,11 @@
  * (`member`, `admin`, `owner`, and a wall screen whose widgets cover `where`) may call it; assistants never do.
  */
 import { z } from 'zod';
-import { Count, DeviceId, FloorId, Name, RoomId, Timestamp } from '../common.js';
+import { Cursor } from '../calls.js';
+import { Count, DeviceId, deviceOfValue, FloorId, Name, RoomId, Timestamp, ValueId } from '../common.js';
 import { RequestId } from '../control.js';
 import { parseHomeWidgetRef } from '../widgets.js';
+import { fitsHomePage, TargetId } from './targets.js';
 
 /** The minor of major 2 that brings `lights.off`. */
 export const HOME_LIGHTS_OFF_MINOR = 8;
@@ -41,10 +43,45 @@ export const LightsOffFailure = z.object({
 });
 export type LightsOffFailure = z.infer<typeof LightsOffFailure>;
 
+/** The batch is unique even when the press id is reused after its retry window. */
+export const LightBatch = z.strictObject({ batch: RequestId, request: RequestId, expires: Timestamp });
+export const LightResultsInput = z.strictObject({ batch: RequestId, after: Cursor.optional() });
+const Bulb = z.strictObject({ target: TargetId, device: DeviceId, value: ValueId });
+/** Only a command that entered the controller has an ID. A lost connection can precede or follow dispatch. */
+export const LightResult = z
+  .discriminatedUnion('status', [
+    Bulb.extend({ status: z.enum(['confirmed', 'pending', 'not_confirmed', 'refused']), command: RequestId }),
+    Bulb.extend({ status: z.literal('unreachable'), command: RequestId.nullable() }),
+    Bulb.extend({ status: z.enum(['already_off', 'held']), command: z.null() }),
+    Bulb.extend({ status: z.literal('unsupported'), value: ValueId.nullable(), command: z.null() }),
+  ])
+  .refine((r) => r.value === null || deviceOfValue(r.value) === r.device);
+export type LightResult = z.infer<typeof LightResult>;
+export const LightResults = LightBatch.extend({
+  at: Timestamp,
+  results: z.array(LightResult).max(100),
+  next: Cursor.nullable(),
+})
+  .refine((p) => {
+    const unique = (items: (string | null)[]) => {
+      const known = items.filter((item) => item !== null);
+      return new Set(known).size === known.length;
+    };
+    return (
+      unique(p.results.map((r) => r.target)) &&
+      unique(p.results.map((r) => r.value)) &&
+      unique(p.results.map((r) => r.command))
+    );
+  })
+  .refine(fitsHomePage);
+export type LightResults = z.infer<typeof LightResults>;
+
 export const LightsOffOutput = z.object({
   where: LightsWhere,
   /** How many lights were switched off (confirmed or on their way). */
   switched: Count,
+  /** From 2.13. Read lights.results after a press and again on change, without sending it twice. */
+  report: LightBatch.optional(),
   /** Controllable lights in `where` that were already off and needed no command. */
   alreadyOff: Count,
   /** Lights that couldn't be switched off or didn't confirm in time. */
