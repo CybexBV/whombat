@@ -68,7 +68,7 @@ and feedback from the person’s websites.
   (the phone’s default) it is one line: the task at work, GitHub’s checks, or why it waits. Open, it shows the step and
   where it stands, the T3 Code thread at work with an Open link, the builder’s or reviewer’s own task list (done, now,
   still to do) and its helpers, GitHub’s checks one by one while the step waits for them, the next step and All steps
-  (the plan card). Its dot glows and its clock runs only while the builder builds, fixes or lands or the reviewer
+  (opens the plan). Its dot glows and its clock runs only while the builder builds, fixes or lands or the reviewer
   reviews, not while the checks run, the landing waits for its go, or the step waits for its repository, the day’s
   limit or Beta. The card follows one active step while the plan shows both. A tick on a task may take about a minute
   to show. To pause or carry on, the person tells you.

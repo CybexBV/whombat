@@ -4,7 +4,7 @@
  * step, who works on it and their task list, the helpers at work, folding and opening, and waiting for the person.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { Message, ProjectWork } from '@whombat/core';
+import type { ProjectWork } from '@whombat/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CODE_PROJECT_PAUSED_THREAD, CODE_PROJECT_THREAD } from '../../app/codeFixtures';
 import { ASSISTANT_NAME } from '../../app/oneFixtures';
@@ -67,7 +67,7 @@ describe('a project’s work on top of its thread', () => {
     );
     expect(block.querySelector('[data-project-helper="subagent"]')).toBeTruthy();
     expect(block.querySelector('[data-project-next]')?.textContent).toContain('Scenes on the start page');
-    // The fixture thread has no plan card: no way to it.
+    // The fixture's project has no plan: no way to it.
     expect(block.querySelector('[data-project-all-steps]')).toBeNull();
     // One polite line for what is being done now, not the whole list.
     expect(within(block).getByRole('status').textContent).toBe('Check what an empty room shows');
@@ -179,35 +179,21 @@ describe('a project waiting for GitHub’s checks', () => {
 });
 
 describe('All steps', () => {
-  const plan = {
-    id: 'msg_test-plan',
-    card: { kind: 'plan', plan: { id: 'pln_test' } },
-  } as unknown as Message;
-  const other = { id: 'msg_test-other', card: null } as unknown as Message;
-
-  it('scrolls to the project’s plan card when it is loaded', () => {
-    const show = vi.fn();
+  it('opens the project’s plan', () => {
+    const openPlan = vi.fn();
     render(
       <ProjectWorks
         works={[work({ planId: 'pln_test' as ProjectWork['planId'], next: { n: 4, title: 'Time limits' } })]}
         agent="Dusty"
-        messages={[other, plan]}
-        show={show}
+        openPlan={openPlan}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /All steps/ }));
-    expect(show).toHaveBeenCalledWith('msg_test-plan');
+    expect(openPlan).toHaveBeenCalledWith('pln_test');
   });
 
-  it('isn’t offered when the plan card isn’t among the loaded messages', () => {
-    render(
-      <ProjectWorks
-        works={[work({ planId: 'pln_test' as ProjectWork['planId'] })]}
-        agent="Dusty"
-        messages={[other]}
-        show={vi.fn()}
-      />,
-    );
+  it('isn’t offered when the project has no plan', () => {
+    render(<ProjectWorks works={[work({ planId: null })]} agent="Dusty" openPlan={vi.fn()} />);
     expect(document.querySelector('[data-project-all-steps]')).toBeNull();
   });
 });

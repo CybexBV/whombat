@@ -576,6 +576,8 @@ function ThreadPaneBody({
   // A project Whombat runs from here: its work on top of the thread while it runs or is paused.
   const allProjects = useProjectWorks(burrow, conversationId, !inChannel);
   const projectsHere = useMemo(() => threadProjects(allProjects, threadId), [allProjects, threadId]);
+  // “All steps” opens the plan beside the thread, as the plan card's Open plan does; the thread stays where it was.
+  const openPlan = (planId: string) => void updateSearch((s) => ({ ...s, plan: planId, step: undefined }));
   // The latest job handed to T3 Code from here, ended too while the box still lists it (its receipt).
   const jobHandoff = useMemo(() => {
     const last = jobHandoffs(allHandoffs, threadId).at(-1) ?? null;
@@ -895,7 +897,7 @@ function ThreadPaneBody({
                 ) : null}
               </>
             }
-            stateLine={(show) => (
+            stateLine={
               <>
                 {threaded && settled ? (
                   <div className={viewStyles.settledLine} data-settled-line="">
@@ -910,9 +912,9 @@ function ThreadPaneBody({
                     </button>
                   </div>
                 ) : null}
-                <ProjectWorks works={projectsHere} agent={words.name} messages={messages} show={show} />
+                <ProjectWorks works={projectsHere} agent={words.name} openPlan={openPlan} />
               </>
-            )}
+            }
             replyHint={settled ? SETTLE_WORDS.replyOpens : (channel?.hint ?? null)}
             focusCard={focusCard}
             aboveReply={

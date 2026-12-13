@@ -13,7 +13,7 @@ import {
   projectTone,
   projectWorkWords,
 } from '@whombat/client';
-import type { Message, ProjectWork } from '@whombat/core';
+import type { ProjectWork } from '@whombat/core';
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -56,34 +56,32 @@ function wideScreen(): boolean {
   }
 }
 
-/** The project's plan card among the thread's loaded messages: where “All steps” goes. */
-function planMessage(messages: readonly Message[], planId: string | null): string | null {
-  if (!planId) return null;
-  const m = messages.find((x) => x.card?.kind === 'plan' && x.card.plan.id === planId);
-  return m?.id ?? null;
-}
-
 /**
- * The projects of a thread on top of it, one block each. `show` scrolls the thread to a message and highlights it; the
- * plan's card has to be among `messages` (the loaded ones) for “All steps” to show.
+ * The projects of a thread on top of it, one block each. `openPlan` opens a project's plan in the pane beside the
+ * thread, as the phone opens it, so its steps show at once wherever its card is in the thread.
  */
 export function ProjectWorks({
   works,
   agent,
-  messages,
-  show,
+  openPlan,
 }: {
   works: readonly ProjectWork[];
   agent: string | null;
-  messages: readonly Message[];
-  show: (messageId: string) => void;
+  openPlan: (planId: string) => void;
 }) {
   if (!works.length) return null;
   return (
     <div className={styles.stack} data-project-works="">
       {works.map((w) => {
-        const plan = planMessage(messages, w.planId ?? null);
-        return <ProjectCard key={w.id} work={w} agent={agent} onAllSteps={plan ? () => show(plan) : null} />;
+        const planId = w.planId ?? null;
+        return (
+          <ProjectCard
+            key={w.id}
+            work={w}
+            agent={agent}
+            onAllSteps={planId ? () => openPlan(planId) : null}
+          />
+        );
       })}
     </div>
   );
@@ -97,7 +95,7 @@ export function ProjectCard({
   work: ProjectWork;
   /** The assistant's name, for what to tell it when the project waits for the person. */
   agent?: string | null;
-  /** Scrolls the thread to the project's plan card; null when that card isn't loaded. */
+  /** Opens the project's plan; null when it has none. */
   onAllSteps?: (() => void) | null;
 }) {
   const locale = currentLocale();
