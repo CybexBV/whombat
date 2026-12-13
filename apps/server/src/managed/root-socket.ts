@@ -60,6 +60,9 @@
  *   GET  /trackers/findings?connectionId=con_…  the mirrored monitoring findings and the connection's findings cursor
  *   POST /automations/plans                     draft an automation recipe as the box owner and post its plan card in
  *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
+ *   GET  /software/reviewers?burrowId=…          saved models per kind of work and the settings hash
+ *   POST /software/reviewers?burrowId=…          fill empty reviewer lists at the owner's request
+ *                                               `{kinds, reviewer, expectedSetupHash}` → `{changed}`
  *   POST /projects/<id>/landed                  confirm a step already merged into its repository's default branch
  *                                               (verified on GitHub): `{step?, commit, why}` → `{step, milestoneState, …}`
  *   POST /projects/<id>/default-reviewer        choose a reviewer for stages still on Default, at the owner's request
@@ -75,21 +78,26 @@ import {
   AUTOMATION_PLAN_THINKING_MAX,
   AutomationId,
   AutomationKey,
+  BurrowId,
   ConnectionId,
   ConversationId,
   FinanceAdministrationCreateBody,
   FinanceAdministrationInput,
   FinanceMailSourceUpsertBody,
   FinanceMailTrialBody,
+  kindSetupOf,
   PostalAddress,
   PROJECT_MILESTONES_MAX,
   ProjectId,
+  SaveSoftwareBody,
   SoftwareModel,
+  WORK_KINDS,
+  WorkKind,
 } from '@whombat/core';
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
-import { chosenAi } from '../council/members';
+import { chosenAi, providerOptions } from '../council/members';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -115,6 +123,8 @@ import { openProjectById } from '../projects/root-reads';
 import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
 import { t3Caps } from '../software/choose';
+import { saveSoftware } from '../software/commands';
+import { loadSoftware, setupHash } from '../software/setup';
 import { trackerFindingsForRoot } from '../trackers/root-reads';
 import { approvalRootAnswer } from './approval-root';
 import { chatRootAnswer } from './chat-root';
@@ -193,6 +203,8 @@ export async function rootAnswer(
   if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
   if (parts[0] === 'trackers') return trackerRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'automations') return automationRootAnswer(services, method, parts.slice(1), body);
+  if (pathname === '/software/reviewers')
+    return reviewerSettings(services, method, searchParams.get('burrowId'), body);
   if (parts[0] === 'projects') return projectRootAnswer(services, method, parts.slice(1), body);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
@@ -431,6 +443,56 @@ async function automationRootAnswer(
   return ok({ automationId: res.result.automationId, planId: res.result.planId });
 }
 
+const Reviewer = SoftwareModel.pick({ provider: true, model: true, effort: true }).strict();
+const ReviewerSettingsBody = z.strictObject({
+  kinds: z.array(WorkKind).min(1).max(WORK_KINDS.length),
+  reviewer: Reviewer,
+  expectedSetupHash: SaveSoftwareBody.shape.expectedSetupHash.unwrap(),
+});
+
+/** Only fill empty reviewer lists. A concurrent edit to the form invalidates the save under the write lock. */
+async function reviewerSettings(
+  services: Services,
+  method: string,
+  id: string | null,
+  body: unknown,
+): Promise<Answer> {
+  const who = BurrowId.safeParse(id);
+  if (!who.success) return problem(400, 'bad_request', 'Give a burrowId.');
+  const burrowId = who.data;
+  const current = await loadSoftware(services.db, burrowId);
+  if (!current) return problem(404, 'not_found', 'No such burrow.');
+  const { setup, on, projects } = current;
+  const hash = setupHash(setup);
+  if (method === 'GET') return ok({ on, projects, kinds: setup.kinds, setupHash: hash });
+  if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
+  const parsed = ReviewerSettingsBody.safeParse(body);
+  if (!parsed.success) return problem(400, 'bad_request', 'Give kinds, reviewer and expectedSetupHash.');
+  const { reviewer, expectedSetupHash } = parsed.data;
+  if (hash !== expectedSetupHash) return problem(409, 'conflict', 'Read the software settings again.');
+  const owner = await thePerson(services.db, burrowId);
+  if (!owner || owner.memberAccess !== null) return problem(403, 'forbidden', 'Owner unavailable.');
+  const kinds = { ...setup.kinds };
+  const changed = [...new Set(parsed.data.kinds)].filter((k) => !kindSetupOf(setup, k).reviewers.length);
+  if (!changed.length) return ok({ changed });
+  const caps = await t3Caps(services, burrowId, [reviewer]);
+  if (!caps || !chosenAi(caps.providers, { ...reviewer, fast: null }))
+    return problem(409, 'unavailable', 'T3 Code cannot use this reviewer at that effort.');
+  for (const kind of changed) kinds[kind] = { ...kindSetupOf(setup, kind), reviewers: [reviewer] };
+  const res = await services.pipeline.commit(
+    saveSoftware,
+    {
+      setup: { kinds, council: setup.council, rules: setup.rules },
+      expectedSetupHash,
+      options: providerOptions(caps.providers),
+    },
+    { burrowId, actorId: owner.id },
+  );
+  if (res.status !== 'ok') return problem(409, res.status, 'The reviewers were not saved.');
+  services.log.info({ changed }, 'root socket: saved software reviewers');
+  return ok({ changed });
+}
+
 /** Project changes requested by the owner through Look and fix. */
 async function projectRootAnswer(
   services: Services,
@@ -444,7 +506,7 @@ async function projectRootAnswer(
   const projectId = ProjectId.safeParse(rest[0]);
   if (!projectId.success) return problem(400, 'bad_request', 'Give a projectId (prj_…).');
   if (rest[1] === 'default-reviewer') {
-    const choice = SoftwareModel.pick({ provider: true, model: true, effort: true }).strict().safeParse(body);
+    const choice = Reviewer.safeParse(body);
     if (!choice.success) return problem(400, 'bad_request', 'Give a provider, model and effort.');
     const project = await openProjectById(services.db, projectId.data);
     if (!project) return problem(404, 'not_found', 'There is no such open project.');

@@ -565,7 +565,7 @@ decision gets a row in the section it belongs to.
 | PRJ-87 | A step the brakes stopped for review rounds, hard tries or stalls starts again by itself twice before the person is asked. (`projects.md`) |
 | PRJ-86 | A required review holds the step until every reviewer clears the revision being landed, including after fixes and retries. (`projects.md`) |
 | PRJ-01…PRJ-85 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
-| SDV-01…SDV-25 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
+| SDV-01…SDV-26 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |

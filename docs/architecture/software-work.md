@@ -104,6 +104,10 @@ input names the choices to change. The server merges those into the saved form, 
 and binds the approval to a hash of the saved settings and their timestamp. The save checks that hash under the
 write lock. Whombat reads back the result before reporting that the settings were verified.
 
+When the owner asks support to set reviewers for future work, the root socket reads the saved models per
+kind and a hash of the full setup. It checks the requested model and effort with T3 Code and fills only empty
+reviewer lists for the requested kinds. The owner's Settings command checks the hash again under the write lock.
+
 The live card, prompt picker and repository defaults share the paged project list in `t3code/project-repo.ts`.
 When a provider omits models, `software/capabilities.ts` searches for missing saved choices by model id on the
 same provider account. A council reads current providers again when it starts.

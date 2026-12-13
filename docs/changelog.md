@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- You can ask support to set a reviewer for future coding work where you haven’t picked one yet.
 - You can ask support to choose a reviewer for the remaining work in one project without changing who builds it.
 - When a project needs another review, the reviewer starts with what changed and reuses tests for earlier fixes.
 - Long chats on slower reasoning models no longer pause for minutes to summarize earlier messages: Whombat summarizes
