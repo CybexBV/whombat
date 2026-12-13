@@ -117,6 +117,11 @@ export function readGoogleReturn(location: Pick<Location, 'pathname' | 'search'>
   };
 }
 
+/** Whether a finished connect goes to another page (a full address), not a path on this one. */
+export function isOtherPage(to: string): boolean {
+  return /^https?:\/\//i.test(to);
+}
+
 /** The return path with `connect_error=<code>`, for a return that can't be finished (no state, no answer). */
 export function withConnectError(returnTo: string, code: string): string {
   const [path, query = ''] = returnTo.split('?', 2) as [string, string?];
@@ -125,8 +130,16 @@ export function withConnectError(returnTo: string, code: string): string {
   return `${path}?${q.toString()}`;
 }
 
-/** Finishes the connect on the appliance (`connections.finishGoogle`) and answers the path to go to. */
-export async function finishGoogleConnection(session: ApplianceSession, back: GoogleReturn): Promise<string> {
+/**
+ * Finishes the connect on the appliance (`connections.finishGoogle`) and answers the path to go to. `here`: this page's
+ * origin. A catalog sign-in started on the hosted app comes back to the Whombat's own page; given `here`, the answer
+ * is then the full address on the hosted app (`returnUrl`), so the person ends where they started.
+ */
+export async function finishGoogleConnection(
+  session: ApplianceSession,
+  back: GoogleReturn,
+  here?: string,
+): Promise<string> {
   if (!back.state) throw new Error('Google sent no state');
   if (back.provider === 'connection') {
     const r = await session.call(connectionCatalogEndpoints.finishOAuth, {
@@ -140,7 +153,9 @@ export async function finishGoogleConnection(session: ApplianceSession, back: Go
       },
     });
     if (r.status < 200 || r.status >= 300) throw new Error(`connections.finishOAuth answered ${r.status}`);
-    return FinishConnectionOAuthResponse.parse(r.body).returnPath;
+    const done = FinishConnectionOAuthResponse.parse(r.body);
+    if (here && done.returnUrl && new URL(done.returnUrl).origin !== here) return done.returnUrl;
+    return done.returnPath;
   }
   const r = await session.call(
     back.provider === 'microsoft' ? connectionEndpoints.finishMicrosoft : connectionEndpoints.finishGoogle,

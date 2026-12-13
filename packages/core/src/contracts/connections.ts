@@ -150,6 +150,11 @@ export const StartConnectionOAuthBody = z.object({
   access: ConnectionAccessLevel.optional(),
   connectionId: ConnectionId.optional(),
   returnTo: ReturnPath,
+  /**
+   * The origin of the page that started the sign-in. The service sends the browser back to the Whombat's own address;
+   * when the sign-in started on the hosted app, the finish sends the person back there (`returnUrl`).
+   */
+  returnOrigin: z.string().url().max(300).optional(),
 });
 export type StartConnectionOAuthBody = z.input<typeof StartConnectionOAuthBody>;
 
@@ -183,6 +188,13 @@ export type FinishConnectionOAuthBody = z.infer<typeof FinishConnectionOAuthBody
 export const FinishConnectionOAuthResponse = z.object({
   returnPath: ReturnLocation,
   connectionId: ConnectionId.nullable(),
+  /** The return path on the hosted app the sign-in started on (`returnOrigin`), when that isn't this page. */
+  returnUrl: z
+    .string()
+    .url()
+    .max(1400)
+    .refine((value) => /^https?:\/\//i.test(value), 'must be an http or https URL')
+    .optional(),
 });
 export type FinishConnectionOAuthResponse = z.infer<typeof FinishConnectionOAuthResponse>;
 

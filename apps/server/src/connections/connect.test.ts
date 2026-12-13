@@ -5,6 +5,7 @@
  */
 import { CATALOG, catalogEntry } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { useBoxPageAsApp } from '../config';
 import { KeyCustody } from '../keys/custody';
 import { ApiError } from '../lib/errors';
 import { type CheckOutcome, externalNameFrom, mcpAnswer, serviceChoices } from './checks';
@@ -19,7 +20,7 @@ import { repairText } from './notify';
 import { authServerCandidates, parseWwwAuthenticate, protectedResourceCandidates } from './oauth';
 import { withParams } from './oauth-connect';
 import { provisionUrl } from './provision/run';
-import { appRedirectUri, haClientId, mcpRedirectUris } from './redirect';
+import { appRedirectUri, haClientId, hostedReturnOrigin, mcpRedirectUris } from './redirect';
 
 const outcome = (json: unknown): CheckOutcome => ({
   ok: true,
@@ -178,6 +179,19 @@ describe('where sign-ins come back (CX-D04, CX-D05)', () => {
     const mcp = CATALOG.filter((e) => e.signIn.some((m) => m.kind === 'mcp_oauth')).map((e) => e.id);
     expect(mcp).toEqual(expect.arrayContaining(['notion', 'custom_mcp']));
     expect(mcpRedirectUris(config)).toEqual(mcp.map((id) => `https://app.whombat.com/connect/${id}`));
+  });
+
+  it('sends a sign-in started on the hosted app back there, and nowhere else', () => {
+    const box = { WHOMBAT_APP_URL: 'https://app.whombat.com' };
+    // Before the box has a page of its own, the hosted app is where the service comes back: nothing to send on.
+    expect(hostedReturnOrigin(box, 'https://app.whombat.com')).toBeNull();
+    useBoxPageAsApp(box, () => 'https://home.example.com/');
+    expect(hostedReturnOrigin(box, 'https://app.whombat.com')).toBe('https://app.whombat.com');
+    expect(hostedReturnOrigin(box, 'https://home.example.com')).toBeNull();
+    expect(hostedReturnOrigin(box, 'https://evil.example.com')).toBeNull();
+    expect(hostedReturnOrigin(box, 'not a url')).toBeNull();
+    expect(hostedReturnOrigin(box, undefined)).toBeNull();
+    expect(hostedReturnOrigin({ WHOMBAT_APP_URL: undefined }, 'https://app.whombat.com')).toBeNull();
   });
 });
 

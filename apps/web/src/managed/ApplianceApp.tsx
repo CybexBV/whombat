@@ -24,6 +24,7 @@ import {
   googleFinishStep,
   heldGoogleConnect,
   holdGoogleConnect,
+  isOtherPage,
   type KnownAppliance,
   type ManagedWhombats,
   pushKindOf,
@@ -643,6 +644,8 @@ export function ApplianceApp({
     const fallback = held?.returnTo ?? '/connected';
     const done = (to: string) => {
       holdGoogleConnect(tabStorage, null);
+      // A sign-in started on the hosted app goes back there.
+      if (isOtherPage(to)) return window.location.replace(to);
       window.history.replaceState(null, '', to);
       returnedCb.current?.();
     };
@@ -658,7 +661,7 @@ export function ApplianceApp({
       returnSent.current = true;
       if (next === 'give_up') done(withConnectError(fallback, 'exchange_failed'));
       else
-        finishGoogleConnection(setup.raw, back).then(done, () =>
+        finishGoogleConnection(setup.raw, back, window.location.origin).then(done, () =>
           done(withConnectError(fallback, 'exchange_failed')),
         );
     };

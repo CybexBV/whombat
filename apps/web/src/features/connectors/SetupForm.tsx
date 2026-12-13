@@ -383,7 +383,11 @@ export function SetupForm({
         }
         const result = await startOAuth.mutateAsync({
           params: { burrow },
-          body: oauthStartBody(entry, shown, draft(current), method.kind, target),
+          // The service comes back to the Whombat's own page; from there the person returns here.
+          body: {
+            ...oauthStartBody(entry, shown, draft(current), method.kind, target),
+            returnOrigin: window.location.origin,
+          },
         });
         if (result.status === 'ok') leave(result.data.authorizeUrl);
       }

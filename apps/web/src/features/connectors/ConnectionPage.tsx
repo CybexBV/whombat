@@ -941,6 +941,7 @@ function SignInSection({
           fields: conn.fields,
           connectionId: conn.id,
           returnTo,
+          returnOrigin: window.location.origin,
         },
       });
       if (result.status === 'ok') leave(result.data.authorizeUrl);

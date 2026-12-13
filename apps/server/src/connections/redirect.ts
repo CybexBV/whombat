@@ -45,6 +45,22 @@ export function returnAddressProblem(
   return null;
 }
 
+/**
+ * Where to send the person once a sign-in has finished on this Whombat's own page: the hosted app, when that is where
+ * they started it (`startedOn`) and it isn't this page. Null otherwise: they stay where the service sent them. Only
+ * the hosted app this Whombat knows, so a start can't send the browser anywhere else.
+ */
+export function hostedReturnOrigin(config: RedirectConfig, startedOn: string | undefined): string | null {
+  if (!startedOn || !config.WHOMBAT_APP_URL) return null;
+  try {
+    const hosted = new URL(config.WHOMBAT_APP_URL).origin;
+    if (new URL(startedOn).origin !== hosted) return null;
+    return new URL(managedAppOrigin(config)).origin === hosted ? null : hosted;
+  } catch {
+    return null;
+  }
+}
+
 /** The hosted UI's route for an entry. */
 export function managedCallbackPath(catalogId: string): string {
   return `/connect/${catalogId}`;

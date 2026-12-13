@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- After you sign in to a service from app.whombat.com, you come back to app.whombat.com instead of your Whombat's own
+  address.
 - Whombat Home opens on Home, Rooms, Routines, Energy and Activity in the web app, the phone app and on the wall
   display: what needs you and what happens next, why heating or charging came out the way it did, and what Home
   decided and heard back later, with your own privacy kept apart from the owner's setup.
