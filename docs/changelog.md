@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 13 December 2026
 
+- Threads in Chat get a short title that says what they're about, written by your assistant's quickest model.
+  Right-click a thread (or long-press it on your phone) to rename it, ask for a new title, settle it and more.
 - Whombat automatically updates Claude Code when a new release passes its tests.
 - You can follow tasks as they’re ticked off, and new decisions reach the AI builders while they work.
 - Large projects can do more work each day, recover sooner when stuck and can run two independent
