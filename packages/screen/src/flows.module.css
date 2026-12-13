@@ -9,6 +9,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* The enlarged view sits over the live grid. Keep the two headings and moving paths apart. */
+  background: var(--bg);
 }
 
 .stage {
@@ -295,6 +297,16 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A selected thread can use a second line for its full name. */
+.headline:has(:where(.clear)) b {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  font-size: 21px;
+  white-space: normal;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 /* Model name, current rate with its last hour, and the pooled allowance. */
