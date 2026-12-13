@@ -555,6 +555,7 @@ describe('OAuth connect cards', () => {
         fields: { url: 'https://gehoord.example/api/mcp' },
         access: 'read',
         returnTo,
+        returnOrigin: window.location.origin,
       },
     ]);
   });
