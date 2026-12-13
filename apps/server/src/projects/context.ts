@@ -229,8 +229,8 @@ export async function projectContext(
     for (const s of plan?.steps ?? []) titles.set(s.id, s.title);
   }
   const councilIds = project.milestones
-    .find((x) => AT_WORK.includes(x.state))
-    ?.councils.flatMap((c) => (c.councilId ? [c.councilId] : []));
+    .filter((x) => AT_WORK.includes(x.state))
+    .flatMap((x) => x.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])));
   const woke = wakeId ? eventOfWake(project, wakeId) : null;
   // The step's pictures offered to this wake go with its event.
   const pictures = woke && wakeId ? await picturesLine(db, wakeId) : null;

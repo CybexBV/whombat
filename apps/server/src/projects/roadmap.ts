@@ -57,6 +57,8 @@ export function roadmapFingerprint(
     | 'repo'
     | 'byHand'
     | 'parallelWithPrevious'
+    | 'needs'
+    | 'paths'
   >[],
   titles: ReadonlyMap<string, string>,
   sensitive: readonly string[],
@@ -71,6 +73,9 @@ export function roadmapFingerprint(
       doneCheck: m.doneCheck,
       uses: m.uses,
       ...(m.parallelWithPrevious ? { parallelWithPrevious: true } : {}),
+      // Only a roadmap drafted with its order has these, so a roadmap from before keeps its fingerprint.
+      ...(m.needs ? { needs: m.needs.map((id) => milestones.findIndex((x) => x.stepId === id) + 1) } : {}),
+      ...(m.paths?.length ? { paths: [...m.paths].sort() } : {}),
       sensitive: [...m.sensitive].sort(),
       check: checkKey(m.check),
       councils: m.councils.map((c) => ({ title: c.title, question: c.question, required: c.required })),

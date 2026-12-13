@@ -28,6 +28,7 @@ import {
   MAX_TRIES,
   type MilestonePhase,
   phaseOf,
+  readyMilestones,
   restartsOf,
   stageDone,
   stageKey,
@@ -246,7 +247,11 @@ const saidOf = (m: ProjectMilestone | undefined) =>
   typeof m?.handoffs.leadSaid === 'string' && m.handoffs.leadSaid.trim() ? m.handoffs.leadSaid.trim() : null;
 
 /** The word for a step that landed: how many rounds it took, what the builder said, what is left by hand. Pure. */
-function landedLine(project: Pick<ProjectRow, 'milestones'>, m: ProjectMilestone, n: number): string {
+function landedLine(
+  project: Pick<ProjectRow, 'milestones'> & Partial<Pick<ProjectRow, 'repo'>>,
+  m: ProjectMilestone,
+  n: number,
+): string {
   const parts = [`Step ${n} landed.`];
   const rounds = m.stages.reduce(
     (sum, st) => sum + Math.max(stageTriesOf(m, st), Number(m.handoffs[stageKey(st, 'Round')] ?? 1) - 1),
@@ -264,8 +269,15 @@ function landedLine(project: Pick<ProjectRow, 'milestones'>, m: ProjectMilestone
   if (said) parts.push(`The builder said: ${said}`);
   if (m.byHand) parts.push(`Left for the person by hand: ${m.byHand}`);
   const active = project.milestones.flatMap((step, i) => (AT_WORK.includes(step.state) ? [i + 1] : []));
+  const ready = readyMilestones(project).map((x) => project.milestones.indexOf(x) + 1);
   if (active.length) parts.push(`Work continues on step ${active.join(' and ')}.`);
-  else {
+  if (ready.length)
+    parts.push(
+      ready.length > 1
+        ? `Steps ${ready.join(' and ')} start next, at the same time.`
+        : `Step ${ready[0]} starts next${active.length ? ', beside it' : ''}.`,
+    );
+  else if (!active.length) {
     const next = project.milestones.findIndex((x) => x.state === 'queued');
     parts.push(next >= 0 ? `Step ${next + 1} starts next.` : 'That was the last step.');
   }
@@ -287,7 +299,7 @@ function finishedLine(project: Pick<ProjectRow, 'milestones'>): string {
 
 /** The line a wake turn reads for its event. Pure. */
 export function wakeLine(
-  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day'] },
+  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day']; repo?: ProjectRow['repo'] },
   stepId: string,
   key: string,
 ): string {
@@ -356,7 +368,7 @@ export function wakeLine(
 
 /** The event a project's wake turn was started for, from the keys its milestones keep. Pure. */
 export function eventOfWake(
-  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day'] },
+  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day']; repo?: ProjectRow['repo'] },
   dispatchId: string,
 ): string | null {
   for (const m of project.milestones)
@@ -392,15 +404,16 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
   // The record says a check-in is due: a word posted in the thread since (an answer to the person) puts it off.
   if (events.some((e) => e.key.startsWith('woke:progress:')))
     events = wakeEvents(project, now, await lastSaid(services, project));
+  let councilWoken = false;
   for (const e of events) {
     if (e.key === 'woke:beta' && (await buildFacts(services).channel()) !== 'development') continue;
-    // Only one council can run in a thread. Keep the next wake unspent until its predecessor has finished.
+    // Only one council can run in a thread, whichever step it is for. Keep the next wake unspent until its
+    // predecessor has finished, and wake for one council a pass.
     if (e.key.startsWith('woke:council:')) {
-      const ids =
-        project.milestones
-          .find((x) => x.stepId === e.stepId)
-          ?.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])) ?? [];
+      if (councilWoken) continue;
+      const ids = project.milestones.flatMap((x) => x.councils.flatMap((c) => (c.councilId ? [c.councilId] : [])));
       if ((await councilStatusRows(services.db, ids)).some((r) => r.state === 'active')) continue;
+      councilWoken = true;
     }
     const res = await services.pipeline.commit(
       wakeProject,

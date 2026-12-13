@@ -56,7 +56,9 @@ export const logDecision = defineCommand({
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
     if (input.blocking) {
-      const m = project.milestones.find((x) => AT_WORK.includes(x.state));
+      const m = project.milestones.find(
+        (x) => AT_WORK.includes(x.state) && x.councils.some((c) => c.councilId === input.councilId),
+      );
       const entry = m?.councils.find((c) => c.councilId === input.councilId);
       if (
         input.level !== 'council' ||

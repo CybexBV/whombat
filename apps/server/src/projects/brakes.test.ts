@@ -1,8 +1,8 @@
 import { isValidSensitivePath, type SoftwareModel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { nextMilestone } from './commands';
+import { checkOrder, nextMilestone } from './commands';
 import { projectSummary } from './context';
-import { leadBrief } from './drive';
+import { besideLines, leadBrief } from './drive';
 import { sensitiveFor } from './gate';
 import { sameBuilder } from './models';
 import {
@@ -10,11 +10,13 @@ import {
   DAY_CAPS,
   launchLimit,
   leadReportOf,
+  mayWorkBeside,
   MAX_FIX_TRIES,
   milestoneRepo,
   milestoneT3ProjectId,
   newMilestone,
   onlyLandingFiles,
+  pathsOverlap,
   readyMilestones,
   redraftStoppedMilestone,
   resetFailedMilestone,
@@ -257,6 +259,67 @@ describe('milestones', () => {
     expect(ready({ ...a, state: 'landing' }, b, c)).toEqual(['b']);
     expect(ready({ ...a, state: 'running' }, { ...b, state: 'done' }, c)).toEqual([]);
     expect(ready({ ...a, state: 'done' }, { ...b, state: 'landed' }, c)).toEqual(['c']);
+  });
+
+  it('run steps that need nothing of each other side by side, two at most, in folders that don’t overlap', () => {
+    const repo = 'o/link';
+    const step = (stepId: string, state: string, needs: string[], paths: string[] = []) => ({
+      ...m(stepId, state),
+      needs,
+      paths,
+    });
+    const ready = (...milestones: ReturnType<typeof step>[]) =>
+      readyMilestones({ repo, milestones }).map((x) => x.stepId);
+    const one = step('1', 'queued', [], ['gateway/privileged/']);
+    const two = step('2', 'queued', [], ['server/']);
+    const three = step('3', 'queued', ['2'], ['android/']);
+    expect(ready(one, two, three)).toEqual(['1', '2']);
+    // Overlapping or missing paths in one repository: one after the other.
+    expect(ready({ ...one, paths: ['server/callsvc'] }, two, three)).toEqual(['1', '2']);
+    expect(ready({ ...one, state: 'running', paths: ['server/callsvc'] }, two, three)).toEqual([]);
+    expect(ready({ ...one, state: 'running', paths: [] }, two, three)).toEqual([]);
+    expect(ready({ ...one, state: 'running' }, two, three)).toEqual(['2']);
+    // Another repository needs no paths.
+    expect(ready({ ...one, state: 'running', paths: [], repo: 'o/gateway' }, { ...two, paths: [] })).toEqual([
+      '2',
+    ]);
+    // What a step needs lands first, and two at work is the most.
+    expect(ready({ ...one, state: 'running' }, { ...two, state: 'done' }, three)).toEqual(['3']);
+    const four = step('4', 'queued', [], ['docs/']);
+    expect(ready({ ...one, state: 'running' }, { ...two, state: 'gate' }, four)).toEqual([]);
+    expect(pathsOverlap('server/', 'server/callsvc/main.go')).toBe(true);
+    expect(pathsOverlap('apps/web', 'apps/web-admin/')).toBe(false);
+    expect(mayWorkBeside({ repo }, one, two)).toBe(true);
+  });
+
+  it('refuse an order that would let two steps build over each other', () => {
+    const repo = 'o/link';
+    const step = (stepId: string, needs: string[], paths: string[] = [], state = 'queued') => ({
+      ...m(stepId, state),
+      needs,
+      paths,
+    });
+    const order = (...milestones: ReturnType<typeof step>[]) => () =>
+      checkOrder(
+        { repo, milestones },
+        milestones.map(() => ({})),
+      );
+    expect(order(step('1', []), step('2', ['1']))).not.toThrow();
+    expect(order(step('1', [], ['gateway/']), step('2', [], ['server/']))).not.toThrow();
+    expect(order(step('1', [], ['server/']), step('2', [], ['server/callsvc/']))).toThrow('parallel');
+    expect(order(step('1', []), step('2', [], ['server/']))).toThrow('parallel');
+    // A landed step works beside nothing any more.
+    expect(order(step('1', [], [], 'done'), step('2', []))).not.toThrow();
+    expect(() => checkOrder({ repo, milestones: [] }, [{}, { after: [2] }])).toThrow('after');
+  });
+
+  it('tell a builder which folders the step beside it works in', () => {
+    const repo = 'o/link';
+    const a = { ...m('a', 'running'), needs: [], paths: ['android/'] };
+    const b = { ...m('b', 'queued'), needs: [], paths: ['gateway/'] };
+    expect(besideLines({ repo, milestones: [a, b] }, a).join('\n')).toContain('gateway/');
+    expect(besideLines({ repo, milestones: [a, { ...b, needs: ['a'] }] }, a)).toEqual([]);
+    expect(besideLines({ repo, milestones: [a, { ...b, repo: 'o/other' }] }, a)).toEqual([]);
   });
 
   it('start one at a time, after the one before landed', () => {

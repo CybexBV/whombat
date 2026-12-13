@@ -44,9 +44,10 @@ import {
   DAY_CAPS,
   dayOf,
   hardTriesOf,
-  independentPair,
+  LANDED,
   landingWaitsOnChecks,
   MAX_TRIES,
+  mayWorkBeside,
   milestoneOf,
   milestoneRepo,
   newMilestone,
@@ -219,8 +220,7 @@ export const launchSent = defineCommand({
         );
       for (const other of others) {
         const peer = milestoneOf(project, other.stepId);
-        if (!peer || !(independentPair(project, peer, m) || independentPair(project, m, peer)))
-          throw conflict('second_lead');
+        if (!peer || peer.stepId === m.stepId || !mayWorkBeside(project, peer, m)) throw conflict('second_lead');
       }
     }
     const day = spendDay(project, ctx.at, 'launches');
@@ -833,13 +833,46 @@ async function settleRoadmap(
   return next;
 }
 
+/** Every step before step `i` (0-based) by number; the older pair form leaves out the step just before. Pure. */
+const earlierSteps = (i: number, pair: boolean): number[] =>
+  Array.from({ length: i }, (_, n) => n + 1).filter((n) => !(pair && n === i));
+
+/**
+ * What a roadmap's order may say: a step needs only steps before it, and two steps in one repository that may work at
+ * the same time both name paths that don't overlap (else one would build over the other). A landed step works beside
+ * nothing any more. Pure; throws `parallel` or `after`.
+ */
+export function checkOrder(project: Pick<ProjectRow, 'milestones' | 'repo'>, input: readonly { after?: number[] }[]) {
+  input.forEach((m, i) => {
+    if (m.after?.some((n) => n > i)) throw conflict('after');
+  });
+  const ms = project.milestones;
+  const before = ms.map(() => new Set<number>());
+  ms.forEach((m, i) => {
+    for (const id of m.needs ?? []) {
+      const k = ms.findIndex((x) => x.stepId === id);
+      if (k < 0 || k >= i) throw conflict('after');
+      before[i]?.add(k);
+      for (const j of before[k] ?? []) before[i]?.add(j);
+    }
+  });
+  const open = (m: ProjectMilestone) => !LANDED.includes(m.state);
+  ms.forEach((b, i) => {
+    for (let k = 0; k < i; k++) {
+      const a = ms[k] as ProjectMilestone;
+      if (!open(a) || !open(b) || before[i]?.has(k) || mayWorkBeside(project, a, b)) continue;
+      throw new ApiError('conflict', 'parallel', { details: `${k + 1}:${i + 1}` });
+    }
+  });
+}
+
 /**
  * Drafts the roadmap as the project's plan, or redrafts it: milestones keep their steps by title (a started one keeps
  * its record), new ones are added, ones left out are cancelled. Refused while the brief misses anything. The roadmap then
  * waits for the person's Go ahead; a redraft after an approval needs a new one before anything more starts.
  */
 const DraftRoadmapSchema = ProjectRoadmapInput.extend({
-  /** Resolved per-milestone T3 Code project & repo (keyed by milestone index), when a milestone names another repo. */
+/** Resolved per-milestone T3 Code project & repo (keyed by milestone index), when a milestone names another repo. */
   places: z
     .record(
       z.string(),
@@ -907,7 +940,6 @@ export const draftRoadmap = defineCommand({
         locked &&
         (kept.doneCheck !== m.doneCheck ||
           (kept.uses ?? null) !== (m.uses ?? null) ||
-          !!kept.parallelWithPrevious !== !!m.parallelWithPrevious ||
           checkKey(kept.check) !== checkKey(m.check) ||
           (AT_WORK.includes(kept.state) &&
             (nextStages.join(',') !== kept.stages.join(',') || nextRepo !== (kept.repo ?? null))))
@@ -947,8 +979,11 @@ export const draftRoadmap = defineCommand({
           stepId: step.id,
           stages,
           doneCheck: m.doneCheck,
-          parallelWithPrevious: !!m.parallelWithPrevious,
-          dependsOn: steps[i - (m.parallelWithPrevious ? 2 : 1)]?.id ?? null,
+          // A step that started keeps how it started; what it needs is read only before it starts.
+          parallelWithPrevious: locked ? !!kept.parallelWithPrevious : !!m.parallelWithPrevious && !m.after,
+          dependsOn: steps[i - (m.parallelWithPrevious && !m.after ? 2 : 1)]?.id ?? null,
+          needs: (m.after ?? earlierSteps(i, !!m.parallelWithPrevious)).map((n) => steps[n - 1]?.id ?? ''),
+          paths: [...new Set(m.paths ?? [])],
           uses: m.uses ?? null,
           byHand: m.byHand ?? null,
           sensitive: m.sensitive ?? [],
@@ -964,19 +999,7 @@ export const draftRoadmap = defineCommand({
         }),
       );
     });
-    for (const [i, m] of milestones.entries()) {
-      if (!m.parallelWithPrevious) continue;
-      const partner = milestones[i - 1];
-      if (!partner || !independentPair({ ...project, milestones }, partner, m)) throw conflict('parallel');
-      // A redraft cannot pair a live step with new work while it runs under its old approval.
-      if (
-        [m, partner].some((x) => AT_WORK.includes(x.state)) &&
-        (project.milestones[i]?.stepId !== m.stepId ||
-          project.milestones[i - 1]?.stepId !== partner.stepId ||
-          !project.milestones[i]?.parallelWithPrevious)
-      )
-        throw conflict('started');
-    }
+    checkOrder({ ...project, milestones }, input.milestones);
     if (project.milestones.some((m) => KEPT_STATES.has(m.state) && !taken.has(m.stepId)))
       throw new ApiError('conflict', 'started', {
         details: { message: 'A milestone that has started stays in the roadmap under its own title.' },
@@ -1343,6 +1366,17 @@ export const gateDecided = defineCommand({
     )
       return { next: 'stale' };
     if (billingHeld(m) || (await councilBarrier(tx, m, commit))) return { next: 'stale' };
+    // One landing at a time in a repository: the step beside it is read again once that one landed.
+    const repo = milestoneRepo(project, m)?.trim().toLowerCase();
+    if (
+      project.milestones.some(
+        (x) =>
+          x.stepId !== m.stepId &&
+          x.state === 'landing' &&
+          milestoneRepo(project, x)?.trim().toLowerCase() === repo,
+      )
+    )
+      return { next: 'stale' };
     if (input.unknown) return { next: await failTry(tx, ctx, project, m, 'gone') };
     if (input.early && m.handoffs.earlyOk !== commit) {
       await pause(tx, ctx, project, 'landed_early', m.stepId);

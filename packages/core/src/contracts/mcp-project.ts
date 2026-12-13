@@ -114,9 +114,22 @@ export const ProjectMilestoneInput = z.object({
   stages: z.array(ProjectStage).min(1).max(5),
   /** What “done” means for it, checked before it counts as finished. */
   doneCheck: Text,
-  /** What it uses of the milestone before it (the link kept with it); null for the first. */
+  /** What it uses of the steps it needs (the link kept with it); null when it needs none. */
   uses: Text.nullable().optional(),
-  /** Together with the preceding step, only for independent work in two different repositories. */
+  /**
+   * The earlier steps it needs landed before it starts, by number (1 is the first step). Left out: every earlier step.
+   * `[]`: it starts with the first. Steps that don't need each other run at the same time, two at most.
+   */
+  after: z.array(z.number().int().min(1).max(PROJECT_MILESTONES_MAX)).max(PROJECT_MILESTONES_MAX).optional(),
+  /**
+   * The repo-relative folders or files it works in (`server/`, `android/app/`). Two steps in the same repository run
+   * at the same time only when both name paths and none overlap; otherwise one waits for the other.
+   */
+  paths: z
+    .array(z.string().trim().min(1).max(200).refine(isValidSensitivePath, 'A repo-relative file or folder path.'))
+    .max(20)
+    .optional(),
+  /** The older form of `after`: together with the preceding step, for independent work in two repositories. */
   parallelWithPrevious: z.boolean().optional(),
   /**
    * What the person does by hand once it is built, if anything (installing on real hardware, a week of live readings),
@@ -273,7 +286,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. For independent pairs in separate repositories, set parallelWithPrevious on the second step only, without uses. Keep councils separate. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Give each milestone `after` (the earlier steps it needs, by number; [] for none) and `paths` (the repository folders it works in): steps that don’t need each other run at the same time, two at most, when they are in different repositories or their paths don’t overlap. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,

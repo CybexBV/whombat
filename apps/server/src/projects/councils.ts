@@ -73,15 +73,25 @@ export async function projectCouncilFor(
     : [];
   if (!project || project.burrowId !== input.burrowId || project.state !== 'running' || !projectsOn(burrow))
     return { ok: false, message: 'A project’s wake starts a council only while its project runs.' };
-  const m = project.milestones.find((x) => AT_WORK.includes(x.state));
-  const named = m ? await stillToSit(db, m) : [];
-  const entry = named.find((c) => same(c.title, input.title));
+  // Two steps can be at work at once: the council is the one a step at work still has to sit, by its title.
+  let m: ProjectMilestone | undefined;
+  let entry: Entry | undefined;
+  const named: Entry[] = [];
+  for (const x of project.milestones.filter((y) => AT_WORK.includes(y.state))) {
+    const free = await stillToSit(db, x);
+    named.push(...free);
+    const found = free.find((c) => same(c.title, input.title));
+    if (found && !entry) {
+      m = x;
+      entry = found;
+    }
+  }
   if (!m || !entry)
     return {
       ok: false,
       message: named.length
-        ? `Here a council starts only as one the roadmap names for the step at work, by its title: ${named.map((c) => `“${c.title}”`).join(', ')}.`
-        : 'The step at work names no council still to sit: none starts here.',
+        ? `Here a council starts only as one the roadmap names for a step at work, by its title: ${named.map((c) => `“${c.title}”`).join(', ')}.`
+        : 'No step at work names a council still to sit: none starts here.',
     };
   if (dayOf(project, input.at).councils >= DAY_CAPS.councils)
     return { ok: false, message: 'This project sat its two councils today: this one waits for tomorrow.' };
