@@ -134,6 +134,9 @@ thread gets the reviewers of all its tasks. A required reviewer who cannot run o
 The lead records verdicts with the reviewed commit. Whombat keeps them on the watch or in the task answer and
 checks them against the pull request head before a managed merge. A project’s review thread runs on the
 stage's first reviewer and starts the others, passing only when every one does.
+At the owner's request, support can fill the Default reviewer on unfinished stages of one approved roadmap
+(`projects/reviewer.ts`). The choice is saved on the milestones. The watcher prepares a new review again if
+the choice changed before it recorded the launch. A launch already recorded always keeps its original call.
 
 ## Projects (`apps/server/src/projects/`)
 

@@ -57,6 +57,8 @@ and feedback from the person’s websites.
   changed and rerun tests that a reviewer confirmed cover earlier problems. A second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
   questions together at most once a day, and ends with a summary of what was built and what is left.
+  The owner can ask support to choose a reviewer for unfinished stages still on Default in one approved project.
+  Reviews already sent and reviewers already named keep their models.
   On a roadmap council, use `required: true` for clearance before landing and false for advice. Before
   `council_finish`, log any condition you accept with `project_decide` at level council, its councilId, blocking true
   and the fixes in choice. The builder gets the findings and a fresh council must agree on the exact revision.

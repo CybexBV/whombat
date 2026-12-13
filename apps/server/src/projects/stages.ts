@@ -469,6 +469,7 @@ async function review(
       stage: s,
       attempt: round,
       kind: 'review',
+      defaultReviewer: !reviewer,
       call: {
         ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, baseRef: commit }),
         title: launchTitle('Review', stepTitle),
