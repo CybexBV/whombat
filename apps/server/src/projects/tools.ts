@@ -221,6 +221,11 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
         'busy',
         'A milestone that is at work or landed stays in the roadmap under its own title, stages, repository and done check: keep it and redraft around it (a stopped or failed milestone can be changed).',
       );
+    if (err instanceof ApiError && err.message === 'parallel')
+      return refuse(
+        'missing',
+        'Use parallelWithPrevious only for an independent pair in different repositories. Omit uses on the second step. Keep steps with councils separate.',
+      );
     if (err instanceof ApiError && err.message === 'unchecked')
       return refuse('missing', 'An optimisation stage needs its named check and target.');
     if (err instanceof ApiError && err.message === 'missing') {

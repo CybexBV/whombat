@@ -1,8 +1,8 @@
 /**
  * What wakes a project's agent (docs/decisions/projects.md): a step landed, a stage passed that has something to show
  * before the step lands (a design's mockups) or a council to start, a hard try failed or a fresh builder took over, a
- * check-in two hours after the last word in its thread while it works, or a stall Whombat can't start over by itself
- * (no news for six hours). Review
+ * check-in half an hour after the last word in its thread while it works, or a stall Whombat can't start over by itself
+ * (no recent progress). Review
  * and check rounds are quiet: the plan card shows them, and the word when the step lands says how many it took. Each
  * event has a key kept on its milestone, so the same event wakes the agent once whatever runs twice; nothing wakes a
  * paused project, and only a Go ahead the person owes holds failures, stalls and check-ins back (questions sent to them
@@ -13,6 +13,7 @@ import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { councilStatusRows } from '../council/reads';
 import { messages, type ProjectMilestone, type ProjectRow, type ProjectStage } from '../db/schema/index';
 import type { Services } from '../services';
+import { buildFacts } from '../t3code/finish';
 import { wakeProject } from './commands';
 import { projectCommit } from './launch';
 import {
@@ -35,10 +36,15 @@ import {
 import { stepNumber } from './tell';
 
 /** No job event this long while a milestone is at work is a stall. */
-export const STALL_MS = 6 * 3600_000;
+export const STALL_MS = 30 * 60_000;
+
+/** Checks have their own recovery windows. Give a healthy CI run time to finish. */
+export function stallLimit(m: ProjectMilestone): number {
+  return phaseOf(m) === 'checks' ? 90 * 60_000 : STALL_MS;
+}
 
 /** How long after the last word in its thread the agent posts a calm check-in while a step works; the card shows the rest. */
-export const PROGRESS_WAKE_MS = 2 * 3600_000;
+export const PROGRESS_WAKE_MS = 30 * 60_000;
 
 /** The longest line a wake turn reads for its event (its pictures come on top). */
 const EVENT_SHOWN = 1500;
@@ -92,10 +98,21 @@ export function wakeEvents(
   };
   const held = !!project.ask;
   for (const m of project.milestones) {
+    if (typeof m.handoffs.waitingForProject === 'string') continue;
     const before = events.length;
     const capped = isLaunchCapped(m, now);
-    if (LANDED.includes(m.state)) add(m, 'woke:landed');
-    else if (AT_WORK.includes(m.state))
+    if (LANDED.includes(m.state)) {
+      add(m, 'woke:landed');
+      // Release tracking can outlive every builder. A missed release must still reach the agent.
+      if (
+        m.state === 'landed' &&
+        m.runtime === true &&
+        m.landedAt &&
+        m.handoffs['woke:landed'] &&
+        now.getTime() - Date.parse(m.landedAt) >= 60 * 60_000
+      )
+        add(m, 'woke:beta');
+    } else if (AT_WORK.includes(m.state))
       for (const st of m.stages) if (stageDone(m, st) && stageTells(m, st)) add(m, `woke:stage:${st}`);
     if (m.state === 'gate') {
       const i = m.councils.findIndex((c) => !c.councilId);
@@ -130,9 +147,9 @@ export function wakeEvents(
     const since = typeof m.handoffs.eventAt === 'string' ? m.handoffs.eventAt : null;
     // Waiting on today's launch limit is never a stall: it carries on automatically tomorrow.
     if (billingHeld(m)) continue;
-    const stalled = !capped && !!since && now.getTime() - Date.parse(since) >= STALL_MS;
+    const stalled = !capped && !!since && now.getTime() - Date.parse(since) >= stallLimit(m);
     if (AT_WORK.includes(m.state) && stalled && !held) add(m, `woke:stall:${since}`);
-    // A check-in two hours after the last word, while it works and nothing else woke the agent for it now.
+    // A check-in half an hour after the last word, while it works and nothing else woke the agent for it now.
     if (
       events.length === before &&
       AT_WORK.includes(m.state) &&
@@ -144,7 +161,9 @@ export function wakeEvents(
     )
       add(m, `woke:progress:${word}`);
   }
-  return events;
+  // The check-in is for the whole thread. A pair needs only one, and any real event takes priority.
+  const real = events.filter((event) => !event.key.startsWith('woke:progress:'));
+  return real.length ? real : events.slice(0, 1);
 }
 
 const cut = (text: string, max: number) =>
@@ -168,14 +187,14 @@ const FAILED: Record<string, string> = {
   refused: 'T3 Code didn’t start the builder; a new one starts',
   gone: 'GitHub didn’t have the commit to land; a new builder starts the stage again',
   stalled:
-    'the builder had no news for six hours; a new builder starts the stage again from its last pushed commit',
+    'the builder had no recent progress; a new builder starts the stage again from its last pushed commit',
 };
 
 /** Why a stopped step started again by itself, by its brake. */
 const RESTART_WORDS: Record<string, string> = {
   stage_tries: 'work didn’t pass review and checks after all its rounds and a fresh builder',
   tries: 'builders stopped without finishing three times',
-  stalled: 'work had no news for six hours twice',
+  stalled: 'work had no recent progress twice',
 };
 
 /** Where a milestone stands, in words for the agent. */
@@ -229,7 +248,10 @@ const saidOf = (m: ProjectMilestone | undefined) =>
 /** The word for a step that landed: how many rounds it took, what the builder said, what is left by hand. Pure. */
 function landedLine(project: Pick<ProjectRow, 'milestones'>, m: ProjectMilestone, n: number): string {
   const parts = [`Step ${n} landed.`];
-  const rounds = m.stages.reduce((sum, st) => sum + stageTriesOf(m, st), 0);
+  const rounds = m.stages.reduce(
+    (sum, st) => sum + Math.max(stageTriesOf(m, st), Number(m.handoffs[stageKey(st, 'Round')] ?? 1) - 1),
+    0,
+  );
   const lastFix = [...m.stages]
     .reverse()
     .map((st) => m.handoffs[stageKey(st, 'LastFix')])
@@ -241,8 +263,12 @@ function landedLine(project: Pick<ProjectRow, 'milestones'>, m: ProjectMilestone
   const said = saidOf(m);
   if (said) parts.push(`The builder said: ${said}`);
   if (m.byHand) parts.push(`Left for the person by hand: ${m.byHand}`);
-  const following = project.milestones[n];
-  parts.push(following ? `Step ${n + 1} starts next.` : 'That was the last step.');
+  const active = project.milestones.flatMap((step, i) => (AT_WORK.includes(step.state) ? [i + 1] : []));
+  if (active.length) parts.push(`Work continues on step ${active.join(' and ')}.`);
+  else {
+    const next = project.milestones.findIndex((x) => x.state === 'queued');
+    parts.push(next >= 0 ? `Step ${next + 1} starts next.` : 'That was the last step.');
+  }
   return parts.join(' ');
 }
 
@@ -267,6 +293,10 @@ export function wakeLine(
 ): string {
   const n = stepNumber(project, stepId);
   const m = project.milestones.find((x) => x.stepId === stepId);
+  if (key === 'woke:beta')
+    return m?.state === 'landed'
+      ? `Step ${n} landed over an hour ago but this box still has no Beta build with it. Check the release and update status now. Use the repository’s normal Beta recovery only within the approved scope. Never publish to production. Report any remaining blocker plainly.`
+      : `Step ${n} has reached this box.`;
   if (key === 'woke:finished') return cut(finishedLine(project), EVENT_SHOWN);
   if (key === 'woke:landed') return m ? cut(landedLine(project, m, n), EVENT_SHOWN) : `Step ${n} landed.`;
   if (key.startsWith('woke:council:')) {
@@ -320,7 +350,7 @@ export function wakeLine(
       1000,
     );
   }
-  if (key.startsWith('woke:stall:')) return `Step ${n} has had no news for six hours.`;
+  if (key.startsWith('woke:stall:')) return `Step ${n} has had no recent progress.`;
   return `Step ${n} moved on.`;
 }
 
@@ -363,6 +393,7 @@ export async function wakeFor(services: Services, project: ProjectRow): Promise<
   if (events.some((e) => e.key.startsWith('woke:progress:')))
     events = wakeEvents(project, now, await lastSaid(services, project));
   for (const e of events) {
+    if (e.key === 'woke:beta' && (await buildFacts(services).channel()) !== 'development') continue;
     // Only one council can run in a thread. Keep the next wake unspent until its predecessor has finished.
     if (e.key.startsWith('woke:council:')) {
       const ids =

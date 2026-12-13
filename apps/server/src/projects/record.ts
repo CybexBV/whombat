@@ -39,7 +39,7 @@ export const WHOMBAT_SENSITIVE: readonly string[] = [
   'apps/server/src/commit/',
 ];
 
-/** States in which a milestone is at work (one at a time), and after which the next may start. */
+/** States in which a milestone is at work, and after which dependent steps may start. */
 export const AT_WORK: readonly string[] = ['running', 'gate', 'landing'];
 export const LANDED: readonly string[] = ['landed', 'in_beta', 'done'];
 
@@ -185,13 +185,54 @@ export function withMilestone(
   return next;
 }
 
-/** The milestone that may start now: the first queued one whose milestone before it landed. Pure. */
-export function nextMilestone(project: Pick<ProjectRow, 'milestones'>): ProjectMilestone | null {
-  if (project.milestones.some((m) => AT_WORK.includes(m.state))) return null;
-  const m = project.milestones.find((x) => x.state === 'queued');
-  if (!m) return null;
-  const before = m.dependsOn ? milestoneOf(project, m.dependsOn) : null;
-  return !before || LANDED.includes(before.state) ? m : null;
+type Schedule = Pick<ProjectRow, 'milestones'> & Partial<Pick<ProjectRow, 'repo'>>;
+
+/** Recheck the repositories at start too, in case the project changed its default repository. */
+export function independentPair(
+  project: Schedule,
+  first: ProjectMilestone,
+  second: ProjectMilestone,
+): boolean {
+  const a = (first.repo ?? project.repo)?.trim().toLowerCase();
+  const b = (second.repo ?? project.repo)?.trim().toLowerCase();
+  return (
+    !!a &&
+    !!b &&
+    a !== b &&
+    !!second.parallelWithPrevious &&
+    !first.parallelWithPrevious &&
+    !second.uses &&
+    !first.councils.length &&
+    !second.councils.length &&
+    project.milestones.indexOf(second) === project.milestones.indexOf(first) + 1
+  );
+}
+
+/** No later work (including a manual landing) can skip either half of a pair. */
+export function predecessorsLanded(project: Schedule, m: ProjectMilestone): boolean {
+  const i = project.milestones.indexOf(m);
+  const previous = project.milestones[i - 1];
+  const together = previous && independentPair(project, previous, m);
+  return (
+    i >= 0 &&
+    project.milestones.slice(0, together ? i - 1 : i).every((x) => LANDED.includes(x.state)) &&
+    (!m.dependsOn || project.milestones.some((x) => x.stepId === m.dependsOn && LANDED.includes(x.state)))
+  );
+}
+
+/** Normally one step. If one half of a pair waits for its repository the other can still start. */
+export function readyMilestones(project: Schedule): ProjectMilestone[] {
+  const active = project.milestones.filter((m) => AT_WORK.includes(m.state));
+  return project.milestones.filter(
+    (m) =>
+      m.state === 'queued' &&
+      predecessorsLanded(project, m) &&
+      active.every((x) => independentPair(project, x, m) || independentPair(project, m, x)),
+  );
+}
+
+export function nextMilestone(project: Schedule): ProjectMilestone | null {
+  return readyMilestones(project)[0] ?? null;
 }
 
 /** A milestone as it starts: queued, nothing tried. */
@@ -232,7 +273,7 @@ export const milestoneT3ProjectId = (
   m: Pick<ProjectMilestone, 't3ProjectId'>,
 ): string | null => m.t3ProjectId ?? project.t3ProjectId ?? null;
 
-/** What a project may use in one day (the box's date): launches, councils and wakes of the agent. */
+/** Minimum daily budgets, reset at UTC midnight. */
 export const DAY_CAPS = { launches: 100, councils: 2, wakes: 120 } as const;
 export type DayCounter = keyof typeof DAY_CAPS;
 
@@ -245,10 +286,18 @@ export function dayOf(project: Pick<ProjectRow, 'day'>, at: string): ProjectDay 
   return project.day?.day === day ? project.day : { day, launches: 0, councils: 0, wakes: 0 };
 }
 
-/** Today's counts with one more `what`, or null when the cap is reached. Pure. */
-export function spendDay(project: Pick<ProjectRow, 'day'>, at: string, what: DayCounter): ProjectDay | null {
+type Budget = Pick<ProjectRow, 'day'> & Partial<Pick<ProjectRow, 'milestones' | 'approval' | 'fingerprint'>>;
+
+/** Allow a builder and a full set of reviews per approved stage. A redraft can't grant more launches. */
+export function launchLimit(project: Budget): number {
+  if (!project.approval || project.approval.fingerprint !== project.fingerprint) return DAY_CAPS.launches;
+  const stages = project.milestones?.reduce((n, m) => n + m.stages.length, 0) ?? 0;
+  return Math.min(300, Math.max(DAY_CAPS.launches, stages * (1 + MAX_STAGE_FIXES)));
+}
+
+export function spendDay(project: Budget, at: string, what: DayCounter): ProjectDay | null {
   const today = dayOf(project, at);
-  if (today[what] >= DAY_CAPS[what]) return null;
+  if (today[what] >= (what === 'launches' ? launchLimit(project) : DAY_CAPS[what])) return null;
   return { ...today, [what]: today[what] + 1 };
 }
 
@@ -324,7 +373,7 @@ export function reviewOf(answer: string | null | undefined): { passed: boolean; 
   let passed = false;
   for (const m of (answer ?? '').matchAll(REVIEW)) passed = m[1]?.toLowerCase() === 'passed';
   const findings = (answer ?? '').replace(REVIEW, '').trim();
-  return { passed, findings: findings.length > 1500 ? `${findings.slice(0, 1500)}…` : findings };
+  return { passed, findings: findings.slice(0, 4000) };
 }
 
 /* Stages --------------------------------------------------------------------------------------------- */
@@ -352,6 +401,7 @@ export const stageKey = (
     | 'ResumeCommit'
     | 'Handover'
     | 'Hard'
+    | 'Findings'
     | 'LastFix'
     | 'ReviewSent'
     | 'Provisional',
@@ -462,7 +512,7 @@ export const provisionalPass = (m: Pick<ProjectMilestone, 'handoffs'>, s: Projec
 /**
  * Whether the stage at work passed its review and its checks only on the half hour: it moves on once they are read
  * again, so while that read waits on a check that started since, it still waits on its checks, for the plan card and
- * for the six-hour stall alike. Pure.
+ * for the stall timer alike. Pure.
  */
 export function checksReadAgain(m: Pick<ProjectMilestone, 'stage' | 'handoffs'>): boolean {
   const s = m.stage;
@@ -485,7 +535,7 @@ export function landingCommit(
 
 /**
  * Whether that read before the order to land waits on a check that started since (or on GitHub's answer): the step
- * waits on its checks then, for the plan card and the six-hour stall, rather than deciding or landing. Pure.
+ * waits on its checks then, for the plan card and the stall timer, rather than deciding or landing. Pure.
  */
 export function landingWaitsOnChecks(
   m: Pick<ProjectMilestone, 'state' | 'handoffs' | 'approvedCommit'>,
@@ -563,6 +613,7 @@ export function resetFailedMilestone(m: ProjectMilestone): ProjectMilestone {
       tell: null,
       told: null,
       landFails: null,
+      pausedHere: null,
       activity: null,
       launchCappedDay: null,
       restarts: null,
@@ -580,6 +631,7 @@ const STAGE_HANDOFF_PARTS = [
   'ResumeCommit',
   'Handover',
   'Hard',
+  'Findings',
   'LastFix',
   'ReviewSent',
   'Provisional',
@@ -662,6 +714,7 @@ export function redraftStoppedMilestone(
 
   if (checkChanged && nextStages.includes('optimisation')) {
     const handoffs: ProjectMilestone['handoffs'] = { ...kept.handoffs };
+    delete handoffs.optimisationFindings;
     delete handoffs.optimisationChecked;
     delete handoffs.optimisationProvisional;
     delete handoffs.optimisationDone;

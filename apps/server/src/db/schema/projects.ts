@@ -74,6 +74,8 @@ export interface ProjectMilestone {
   byHand?: string | null;
   /** The milestone it builds on (its step id) and what of it it uses. */
   dependsOn: string | null;
+  /** An approved pair shares its predecessors. The step after it needs both. */
+  parallelWithPrevious?: boolean;
   uses: string | null;
   /** Paths beyond the project's own list that are sensitive here. */
   sensitive: string[];

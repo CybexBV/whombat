@@ -47,6 +47,7 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 |---|---|
 | HE-01, HE-32, DGR-79 | **Digger is the only appliance engine.** Roll back with the previous release. (`digger.md`) |
+| SX-19 | When a question joins a turn between tools, Digger makes one bounded attempt to answer it before continuing. (`steering.md`) |
 | DGR-01, DGR-02, DGR-11, DGR-12, DGR-71 | Digger runs every supported turn on Node 24 and opens older threads with their conversation window. (`digger.md`) |
 | DGR-03…DGR-06, DGR-72 | One warm Digger handles four turns by default, up to 16. Browser tabs stay separate and profile changes quiesce the pod. (`digger.md`) |
 | DGR-07…DGR-10, DGR-13 | Digger speaks Zod JSON lines over attempt-bound pod sockets. Threads record engine apart from provider and use `digger:` session ids. (`digger.md`) |
@@ -526,7 +527,7 @@ decision gets a row in the section it belongs to.
 | SD-89…SD-93 | GitHub Actions is a connection of its own, watching runners and workflow runs. (`service-dashboards.md`) |
 | SD-96…SD-99, SD-S40 | Jellyfin, qBittorrent and Frigate are connections with pages in slots. (`service-dashboards.md`) |
 | T3-01…T3-28, T3-42, T3-43 | T3 Code is a connection through its MCP server: a pairing code, its tools, its threads waking the agent. (`t3code.md`, `docs/app/decisions/t3code-handoff.md`) |
-| T3-30…T3-41 | A job handed to T3 Code shows its progress in its thread. (`t3code.md`, `docs/app/decisions/job-view.md`) |
+| T3-30…T3-41 | T3 Code jobs and projects show the worker’s task list, including status words in brackets and tasks updated in place. (`t3code.md`, `docs/app/decisions/job-view.md`) |
 | T3-49…T3-54 | A hand-over to T3 Code loses nothing: the person's own words go to the thread unchanged. (`t3code.md`, `docs/app/decisions/job-view.md`) |
 | T3-55…T3-61 | A job's result is a message in T3 Code's own words, posted in the person's thread. (`t3code.md`, `docs/app/decisions/job-result.md`) |
 | T3-62…T3-65 | Whombat settles a T3 Code thread only after two quiet hours, so what it left running can finish. (`t3code.md`) |
@@ -549,6 +550,11 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-94 | Idle projects recover after 30 minutes, checks get 90 minutes and a missing Beta update gets a follow-up after an hour. (`projects.md`) |
+| PRJ-93 | Builders and reviewers check stage-specific scenarios and keep earlier findings through retries and handovers. (`projects.md`) |
+| PRJ-92 | Whombat forwards each new project decision to builders at work between tool calls. (`projects.md`) |
+| PRJ-91 | A project gets ten daily launches per approved stage, with a minimum of 100 and a maximum of 300. (`projects.md`) |
+| PRJ-90 | Two independent steps in separate repositories may work together when the approved roadmap pairs them, and later steps wait for both. (`projects.md`) |
 | PRJ-89 | A project's builder lands with the landing's own shipping on (where people try it, never production): Whombat waits for it. (`projects.md`) |
 | PRJ-88 | A project's reviewer lists every blocker in one pass, and the builder fixes them and the same kind nearby before pushing. (`projects.md`) |
 | PRJ-87 | A step the brakes stopped for review rounds, hard tries or stalls starts again by itself twice before the person is asked. (`projects.md`) |

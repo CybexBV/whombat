@@ -116,6 +116,8 @@ export const ProjectMilestoneInput = z.object({
   doneCheck: Text,
   /** What it uses of the milestone before it (the link kept with it); null for the first. */
   uses: Text.nullable().optional(),
+  /** Together with the preceding step, only for independent work in two different repositories. */
+  parallelWithPrevious: z.boolean().optional(),
   /**
    * What the person does by hand once it is built, if anything (installing on real hardware, a week of live readings),
    * in a plain sentence: said before the Go ahead and again at the end. Whombat never waits for it.
@@ -271,7 +273,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. For independent pairs in separate repositories, set parallelWithPrevious on the second step only, without uses. Keep councils separate. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card; a change after that needs their Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,

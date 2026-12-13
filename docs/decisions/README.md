@@ -285,7 +285,7 @@ them. How the split was made: `docs.md`.
   finish line per job (pull request, landed, Beta) checked by Whombat itself, a big plan waits for the person, the
   council rule in the brief, and the person's own scheduled checks.
 - `projects.md` — projects Whombat runs from interview to Beta through T3 Code: the record tied to a plan, launches
-  from the record, one lead at a time, milestones followed until the project ends, behind an off switch.
+  from the record, one lead per step with approved pairs in separate repositories, milestones followed until the project ends, behind an off switch.
 - `software-development.md` — Settings → Software development: the switch (projects part of it), which AI builds and
   reviews each kind of coding work at which effort, its fallback, the council when none is named, the standing rules.
 - `delegation-recovery.md` — retrying independent GitHub verification without another review, narrow handling of plan

@@ -66,6 +66,7 @@ import {
 } from './record';
 import { stepNumber } from './tell';
 import type { StageFail } from './tries';
+import { decidedLines, priorFindings, verification } from './verification';
 
 /**
  * How long after the lead handed a commit on its checks may still turn up: with none by then the repository has none to
@@ -74,7 +75,7 @@ import type { StageFail } from './tries';
 export const NO_CHECKS_MS = 30 * 60_000;
 
 /** How long a lead or reviewer waiting on its own long command counts as working while its thread shows nothing new. */
-export const OWN_WAIT_MS = 2 * 3600_000;
+export const OWN_WAIT_MS = 30 * 60_000;
 
 /** How long to wait before asking GitHub again whether an open pull request for a commit has merge conflicts. */
 const CONFLICT_RECHECK_MS = 2 * 60_000;
@@ -172,7 +173,7 @@ const FAIL_WORDS: Record<StageFail, string> = {
   unfinished: 'the run ended without finishing the stage',
   refused: 'T3 Code didn’t start the work',
   gone: 'GitHub doesn’t have the commit to land',
-  stalled: 'the earlier builder had no news for six hours: start from its last pushed commit',
+  stalled: 'the earlier builder stopped making progress: start from its last pushed commit',
 };
 
 /** What the lead is sent for the record's `tell`: the next stage, or what to fix. Pure. */
@@ -183,6 +184,7 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
     return [
       `The stage before passed. Go on with the next stage now, on the same branch.`,
       stageWork(m, stage),
+      ...verification(stage),
       `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
     ].join('\n');
   if (what === 'fix') {
@@ -217,7 +219,9 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
     }
     return [
       `The ${stage} stage didn’t pass: ${why}.`,
-      ...(detail ? ['', detail, ''] : []),
+      ...(detail && m.handoffs.fixWhy !== 'review' ? ['', detail, ''] : []),
+      ...priorFindings(m, stage),
+      ...verification(stage),
       'Fix every item on the same branch. Before you push, look for the same kind of problem in the related paths (other callers, orderings, timings, restarts) and fix it there too, with a test, so the next review doesn’t find it.',
       'Then push.',
       `Then stop and end with a line of its own: ${stageLine(stage)}`,
@@ -228,7 +232,8 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
 
 /** The second reviewer's brief for a stage's commit: read only, with the discipline checklist. Pure. */
 export function reviewBrief(
-  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones' | 'sensitive'>,
+  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones' | 'sensitive'> &
+    Partial<Pick<ProjectRow, 'decisions' | 'questions'>>,
   m: ProjectMilestone,
   s: ProjectStage,
   commit: string,
@@ -237,10 +242,6 @@ export function reviewBrief(
   language: 'en' | 'nl' = 'en',
 ): string {
   const sensitive = sensitiveFor(project, m);
-  const prevFindings =
-    round > 1 && m.handoffs.fixWhy === 'review' && typeof m.handoffs.fixDetail === 'string'
-      ? m.handoffs.fixDetail.trim()
-      : '';
   return [
     `You are the second reviewer of the ${s} stage of step ${stepNumber(project, m.stepId)} of “${project.title}”: ${stepTitle}.`,
     `Your worktree starts at commit ${commit}; if it doesn’t, fetch and check out that commit.`,
@@ -248,11 +249,13 @@ export function reviewBrief(
     '',
     `What the stage is for: ${stageWork(m, s)}`,
     `Done when (the whole step): ${m.doneCheck}`,
+    ...decidedLines(project),
+    ...verification(s),
+    ...priorFindings(m, s),
     ...(round > 1
       ? [
           '',
           `This is review round ${round} for this stage.`,
-          ...(prevFindings ? [`Previous review asked to fix:\n${prevFindings}`] : []),
           'Check first that any earlier review findings are fixed. Do not fail the review for minor style preferences or fresh nitpicks that were not blocking before — fail only for real bugs, broken tests or builds, spec/contract violations, security or sensitive-file issues, or unfixed items from above.',
           ...(round >= 4
             ? [
@@ -279,7 +282,7 @@ export function reviewBrief(
     taskListLine(language),
     // One blocker a round made a step take a dozen rounds: each fix met the next finding the review hadn't named yet.
     'Review the whole stage in one pass: don’t stop at the first blocking problem. Look for the same kind of problem in the related paths too (other callers, orderings, timings, restarts), so the builder can fix everything in one round.',
-    'List every blocking problem you found, most important first, each in a short line.',
+    'List every blocking problem, most important first, each in a short line with its location, a reproducing case and the wrong result. Group related failures. Keep the report under 4000 characters.',
     `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,
   ].join('\n');
 }
@@ -528,9 +531,9 @@ async function review(
     );
   if (needs.kind !== 'ended') {
     // Its task list and helpers, for the work on top of the project's thread.
-    await readWorkOf(services, connection, existing.threadId, state.items);
+    const taskChanged = await readWorkOf(services, connection, existing.threadId, state.items);
     const at = typeof m.handoffs.eventAt === 'string' ? Date.parse(m.handoffs.eventAt) : 0;
-    if (services.clock().getTime() - at >= 5 * 60_000) {
+    if (taskChanged || services.clock().getTime() - at >= 60_000) {
       const steps = shownSteps(mergeSteps([], raw));
       const detail = steps
         .slice(-2)
@@ -542,7 +545,8 @@ async function review(
         {
           projectId: project.id,
           stepId: m.stepId,
-          items: typeof m.handoffs.items === 'number' ? m.handoffs.items : 0,
+          items: state.items,
+          moved: taskChanged,
           activity: activity.slice(0, 200),
         },
         projectCommit(project),
@@ -1197,7 +1201,7 @@ async function checks(
 /**
  * Before every order to land, at the gate, right before the first goes out and before one sent again because T3 Code
  * missed it: when the last stage's checks passed only on the half hour, they are read once more, so a check that
- * started since must pass (still running: it waits, as the step's checks, for the card and the six-hour stall; red: the
+ * started since must pass (still running: it waits, as the step's checks, for the card and the stall timer; red: the
  * stage goes back to its builder). True when the order may go out, and once it went out.
  */
 export async function checksHoldForLanding(

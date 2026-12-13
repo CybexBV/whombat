@@ -47,7 +47,16 @@ export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'r
 export function roadmapFingerprint(
   milestones: readonly Pick<
     ProjectMilestone,
-    'stepId' | 'stages' | 'doneCheck' | 'uses' | 'sensitive' | 'check' | 'councils' | 'repo' | 'byHand'
+    | 'stepId'
+    | 'stages'
+    | 'doneCheck'
+    | 'uses'
+    | 'sensitive'
+    | 'check'
+    | 'councils'
+    | 'repo'
+    | 'byHand'
+    | 'parallelWithPrevious'
   >[],
   titles: ReadonlyMap<string, string>,
   sensitive: readonly string[],
@@ -61,6 +70,7 @@ export function roadmapFingerprint(
       stages: m.stages,
       doneCheck: m.doneCheck,
       uses: m.uses,
+      ...(m.parallelWithPrevious ? { parallelWithPrevious: true } : {}),
       sensitive: [...m.sensitive].sort(),
       check: checkKey(m.check),
       councils: m.councils.map((c) => ({ title: c.title, question: c.question, required: c.required })),

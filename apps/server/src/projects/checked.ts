@@ -114,7 +114,7 @@ export const stageChecked = defineCommand({
 
 /**
  * The read before an order to land waits on a check that started since (or on GitHub's answer): kept, so the step shows
- * its checks running and the six-hour stall sends it back to its builder, rather than waiting at the gate for ever.
+ * its checks running and the 90-minute stall sends it back to its builder, rather than waiting at the gate for ever.
  */
 export const landingChecksWait = defineCommand({
   name: 'project.landing_checks_wait',

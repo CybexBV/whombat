@@ -136,6 +136,7 @@ export async function launchProjectThread(
         stage: launch.stage,
         attempt: launch.attempt,
         kind: launch.kind,
+        decisionCount: project.decisions.length,
         call: launch.call,
       },
       projectCommit(project),
