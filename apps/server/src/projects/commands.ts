@@ -32,6 +32,7 @@ import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { softwareSetupOf } from '../software/setup';
+import { kickPass } from '../t3code/kick';
 import { approveRoadmap } from './approvals';
 import { current } from './checked';
 import { councilBarrier } from './councils';
@@ -47,6 +48,7 @@ import {
   hardTriesOf,
   LANDED,
   landingBeside,
+  landingInProject,
   landingWaitsOnChecks,
   lastFinished,
   MAX_TRIES,
@@ -58,6 +60,7 @@ import {
   readyMilestones,
   redraftStoppedMilestone,
   resetFailedMilestone,
+  reviewNotesOf,
   spendDay,
   stageDone,
   stageKey,
@@ -66,7 +69,7 @@ import {
   stageWaits,
   withMilestone,
 } from './record';
-import { clearRepoWait, findRepoBlocker, findRepoHolder, noteRepoWait, resumeWork } from './repo-lock';
+import { checkWidened, clearRepoWait, findRepoBlocker, noteRepoWait, resumeWork } from './repo-lock';
 import {
   checkKey,
   keepsApproval,
@@ -88,10 +91,12 @@ import {
   pause,
   saveMilestones,
   saveOne,
+  timedMilestones,
 } from './save';
 import { offerPictures } from './shots';
 import { tellLeadStarted, tellProject } from './tell';
 import { failStage, failTry, landingFailed } from './tries';
+import { heldForLanding } from './turns';
 
 export { leadActive, wakeProject } from './wake-commands';
 export { asWhombat, isEnded, lockProject, withMilestone };
@@ -451,7 +456,11 @@ export const resumeProject = defineCommand({
       for (const m of project.milestones)
         if (m.state === 'landing' && (!pausedStep || m.stepId === pausedStep.stepId))
           await endLeads(tx, ctx, project.id, m.stepId);
-    const fresh = back === 'running' ? await resumeWork(tx, ctx, project, milestones) : milestones;
+    const fresh = timedMilestones(
+      ctx,
+      project,
+      back === 'running' ? await resumeWork(tx, ctx, project, milestones) : milestones,
+    );
     await tx
       .update(projects)
       .set({
@@ -476,6 +485,9 @@ export const resumeProject = defineCommand({
       const m = fresh.find((x) => x.state === 'running');
       await tellProject(ctx, project, 'project.resumed.missingCheck', m?.stepId, {}, { notify: false });
     }
+    // It goes on in the pass right after this, not at the next tick.
+    const services = ctx.services;
+    ctx.after(async () => kickPass(services));
     return { resumed: true };
   },
 });
@@ -827,6 +839,8 @@ export async function settleRoadmap(
   >,
   steps: readonly StoredStep[],
 ): Promise<ProjectRow> {
+  // A step at work given wider folders can't take ones another project's step works in now.
+  if (change.milestones) await checkWidened(tx, ctx, project, change.milestones);
   const base = { ...project, ...change };
   const titles = new Map(steps.map((s) => [s.id, s.title]));
   const fingerprint = roadmapFingerprint(base.milestones, titles, base.sensitive, base);
@@ -1110,31 +1124,6 @@ export const startMilestone = defineCommand({
   },
 });
 
-/**
- * A step at work that went on again while another project's step held its repository: it goes on once no other
- * project's step works there, and waits its turn meanwhile, as a queued step does. Returns whether it still waits.
- */
-export const repoTurn = defineCommand({
-  name: 'project.repo_turn',
-  schema: z.object({ projectId: Id, stepId: Id }),
-  async apply(tx, ctx, input): Promise<{ waiting: boolean }> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    const m = milestoneOf(project, input.stepId);
-    if (project.state !== 'running') return { waiting: true };
-    if (!m || !AT_WORK.includes(m.state) || typeof m.handoffs.waitingForProject !== 'string')
-      return { waiting: false };
-    const holder = await findRepoHolder(tx, ctx, project, m);
-    if (holder) {
-      await noteRepoWait(tx, ctx, project, m, holder);
-      return { waiting: true };
-    }
-    // Its turn: saved as a change, so the stall clock counts from now.
-    await saveOne(tx, ctx, project, { ...m, handoffs: clearRepoWait(m.handoffs) });
-    return { waiting: false };
-  },
-});
-
 const Commit = z.string().regex(/^[0-9a-f]{7,64}$/i);
 
 /**
@@ -1259,6 +1248,8 @@ export const reviewReported = defineCommand({
         ...m.handoffs,
         [stageKey(input.stage, 'Reviewed')]: input.commit.toLowerCase(),
         [`${input.stage}Review`]: 'passed',
+        // What it noted without blocking reaches the next stage's builder as suggestions.
+        [stageKey(input.stage, 'Notes')]: reviewNotesOf(input.findings),
         activity: null,
       },
     });
@@ -1376,8 +1367,8 @@ export const gateDecided = defineCommand({
     )
       return { next: 'stale' };
     if (billingHeld(m) || (await councilBarrier(tx, m, commit))) return { next: 'stale' };
-    // One landing at a time in a repository: the step beside it is read again once that one landed.
-    if (landingBeside(project, m)) return { next: 'stale' };
+    // One landing at a time in a repository, of this project or another: the step is read again once that one landed.
+    if (landingInProject(project, m) || (await heldForLanding(tx, ctx, project, m))) return { next: 'stale' };
     if (input.unknown) return { next: await failTry(tx, ctx, project, m, 'gone') };
     if (input.early && m.handoffs.earlyOk !== commit) {
       await pause(tx, ctx, project, 'landed_early', m.stepId);
@@ -1391,6 +1382,7 @@ export const gateDecided = defineCommand({
         ...m.handoffs,
         landTold: null,
         landedReport: null,
+        landingHeldBy: null,
         ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
         // The agent's word on the landing says so: one message, not a notice of its own beside it.
         sensitiveLanded: input.sensitive ? true : null,
@@ -1430,7 +1422,7 @@ export const landingNoted = defineCommand({
     if (m?.state !== 'landing' || m.approvedCommit !== input.commit.toLowerCase()) return { noted: false };
     const handoffs = {
       ...m.handoffs,
-      ...(input.told ? { landTold: m.approvedCommit } : {}),
+      ...(input.told ? { landTold: m.approvedCommit, landingHeldBy: null } : {}),
       ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
     };
     const next = { ...m, handoffs };

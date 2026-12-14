@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- Projects move on faster: the next step starts as soon as the one before is done, reviews stop only for real
+  problems, and two projects can work in the same repository at once when they change different parts of it.
 - With Software development on, every change you ask Dusty for runs as a project. For a small, clear change Dusty
   doesn’t ask questions first: it tells you what it will do and puts the plan up for your Go ahead.
 - Projects no longer have a switch of their own or need Beta: they come with Software development.

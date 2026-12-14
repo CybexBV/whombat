@@ -20,6 +20,7 @@ import type { PlanRow } from '../domain/plans';
 import { conflict, forbidden } from '../lib/errors';
 import type { Services } from '../services';
 import { softwareSetupOf } from '../software/setup';
+import { kickPass } from '../t3code/kick';
 import { callT3 } from '../things/kinds/business/t3code';
 import { stageModelsOf, withModels } from './models';
 import {
@@ -33,6 +34,7 @@ import {
 } from './record';
 import { resumeWork } from './repo-lock';
 import { roadmapApproved, syncPlan } from './roadmap';
+import { timedMilestones } from './save';
 
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';
 export const NOTHING_WAITS = 'Nothing in this project waits for your go-ahead here.';
@@ -112,7 +114,7 @@ export async function approveRoadmap(
     ctx.at,
   );
   if (resumeFailed) milestones = await resumeWork(ctx.tx, ctx, project, milestones);
-  return { ...set, milestones };
+  return { ...set, milestones: timedMilestones(ctx, project, milestones) };
 }
 
 /**
@@ -157,7 +159,15 @@ export async function projectGoAhead(
     milestones,
     ask: null,
   });
+  // The first builder starts in the pass right after this, not at the next tick.
+  nextPassNow(ctx);
   return { kind: ask.kind };
+}
+
+/** Once the person's word is committed, the watcher runs a pass at once so the project acts on it. */
+function nextPassNow(ctx: ApplyContext): void {
+  const services = ctx.services;
+  ctx.after(async () => kickPass(services));
 }
 
 /**
@@ -186,10 +196,14 @@ export async function projectWithdraw(ctx: ApplyContext, plan: PlanRow, project:
       );
   const stopped = new Set(live.filter((l) => l.state === 'started').map((l) => l.milestoneId));
   // A milestone at work stops; one the gate let land is stopped too: its lead is told not to land.
-  const milestones = project.milestones.map((m) =>
-    ['running', 'gate', 'landing'].includes(m.state) || stopped.has(m.stepId)
-      ? { ...m, state: 'stopped' as const }
-      : m,
+  const milestones = timedMilestones(
+    ctx,
+    project,
+    project.milestones.map((m) =>
+      ['running', 'gate', 'landing'].includes(m.state) || stopped.has(m.stepId)
+        ? { ...m, state: 'stopped' as const }
+        : m,
+    ),
   );
   const first = milestones.find((m) => !['done', 'in_beta', 'landed'].includes(m.state));
   const ask =
@@ -215,6 +229,7 @@ export async function projectWithdraw(ctx: ApplyContext, plan: PlanRow, project:
     })
     .where(eq(projects.id, project.id));
   await syncPlan(ctx, plan, { state: nextState, pausedWhy: project.pausedWhy, milestones, ask });
+  nextPassNow(ctx);
   const started = live.filter((l) => l.state === 'started' && l.threadId);
   if (started.length) {
     const services = ctx.services;
