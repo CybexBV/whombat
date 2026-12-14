@@ -356,14 +356,15 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
           <div className={s.scenes}>
             {section.scenes.map((x) => {
               const key = `scene:${x.scene}`;
-              const done = ctx.press?.key === key && ctx.press.state === 'done';
+              // Lit once it is all set; one that went partly says so in its note instead.
+              const done = ctx.press?.key === key && ctx.press.state === 'done' && !ctx.press.scene;
               return (
                 <button
                   key={x.scene}
                   type="button"
                   className={cx(s.scene, done && s.sceneOn)}
                   aria-busy={ctx.press?.key === key && ctx.press.state === 'sending'}
-                  onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene })}
+                  onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
                 >
                   <Icon icon={SCENE_ICON} size={18} />
                   <span>{x.name}</span>

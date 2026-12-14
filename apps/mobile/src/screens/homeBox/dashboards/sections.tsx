@@ -461,14 +461,15 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {section.scenes.map((x) => {
               const key = `scene:${x.scene}`;
-              const done = ctx.press?.key === key && ctx.press.state === 'done';
+              // Lit once it is all set; one that went partly says so in its note instead.
+              const done = ctx.press?.key === key && ctx.press.state === 'done' && !ctx.press.scene;
               return (
                 <Touchable
                   key={x.scene}
                   accessibilityLabel={x.name}
                   accessibilityState={{ busy: ctx.press?.key === key && ctx.press.state === 'sending' }}
                   disabled={ctx.still}
-                  onPress={() => ctx.act(key, { kind: 'scene', scene: x.scene })}
+                  onPress={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
                   feedback="wash"
                   ringRadius={14}
                   style={{
