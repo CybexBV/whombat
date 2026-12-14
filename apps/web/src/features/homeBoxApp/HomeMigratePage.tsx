@@ -78,6 +78,7 @@ import {
   type LucideIcon,
   Plug,
   RefreshCw,
+  Sparkle,
   Sparkles,
   Thermometer,
   TriangleAlert,
@@ -938,7 +939,7 @@ function RoomsStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
       <div className={m.body}>
         {aiNote ? (
           <p className={sortCss.rnote} role="status" data-home-move-ai-note={aiNote.key}>
-            <Icon icon={Sparkles} size={16} />
+            <Icon icon={Sparkle} size={16} />
             <span>{aiNote.text}</span>
             <button
               type="button"

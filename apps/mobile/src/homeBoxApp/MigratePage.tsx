@@ -87,6 +87,7 @@ import {
   type LucideIcon,
   Plug,
   RefreshCw,
+  Sparkle,
   Sparkles,
   Thermometer,
   TriangleAlert,
@@ -933,7 +934,7 @@ function RoomsStep({ ctx, onSort }: { ctx: MoveCtx; onSort: () => void }) {
             backgroundColor: theme.colors.sf2,
           }}
         >
-          <Sparkles size={16} color={theme.colors.mut} strokeWidth={1.75} />
+          <Sparkle size={16} color={theme.colors.mut} strokeWidth={1.75} />
           <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
             {aiNote.text}
           </Text>

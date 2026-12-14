@@ -180,6 +180,7 @@ export { default as Siren } from 'lucide-react-native/icons/siren';
 export { default as SlidersHorizontal } from 'lucide-react-native/icons/sliders-horizontal';
 export { default as SlidersVertical } from 'lucide-react-native/icons/sliders-vertical';
 export { default as Smartphone } from 'lucide-react-native/icons/smartphone';
+export { default as Sparkle } from 'lucide-react-native/icons/sparkle';
 export { default as Sparkles } from 'lucide-react-native/icons/sparkles';
 export { default as Speaker } from 'lucide-react-native/icons/speaker';
 export { default as Square } from 'lucide-react-native/icons/square';

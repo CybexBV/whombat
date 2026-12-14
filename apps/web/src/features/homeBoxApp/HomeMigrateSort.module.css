@@ -10,6 +10,17 @@
 }
 
 /* What it does: a ticked row per part. */
+/* The dashboards mock sets its cards 22px under the steps; the move's other steps keep their own 20px. */
+.body {
+  margin-top: 22px;
+}
+
+/* A card's title stays beside its icon on a phone, where the move's card heads may wrap. */
+.ch > div {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .picks {
   min-width: 0;
   margin: 0;

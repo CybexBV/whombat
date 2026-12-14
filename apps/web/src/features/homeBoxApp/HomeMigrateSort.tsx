@@ -44,7 +44,7 @@ import {
   LayoutGrid,
   type LucideIcon,
   Shield,
-  Sparkles,
+  Sparkle,
   TriangleAlert,
   Undo2,
   X,
@@ -177,7 +177,7 @@ function Start({
   return (
     <div data-home-migrate-step="sort" data-home-move-ai="start">
       <StepsHead ctx={ctx} step="sort" title={v.title} lead={v.lead} titleClass={s.big} />
-      <div className={m.body}>
+      <div className={cx(m.body, s.body)}>
         {v.off ? (
           <p className={cx(s.rnote, s.rnoteWarn)} data-home-move-ai-off={v.off.why}>
             <Icon icon={TriangleAlert} size={16} />
@@ -195,7 +195,7 @@ function Start({
           <EndNote ctx={ctx} ai={ai} />
         )}
         <section className={m.card}>
-          <div className={m.ch}>
+          <div className={cx(m.ch, s.ch)}>
             <div>
               <h3>{v.what}</h3>
               <small>{v.whatSub}</small>
@@ -227,7 +227,7 @@ function Start({
           </fieldset>
         </section>
         <section className={m.card}>
-          <div className={m.ch}>
+          <div className={cx(m.ch, s.ch)}>
             <span className={m.ic} aria-hidden="true">
               <Icon icon={Shield} size={18} />
             </span>
@@ -262,7 +262,7 @@ function Start({
           </div>
           {v.who ? (
             <div className={s.who}>
-              <Icon icon={Sparkles} size={16} />
+              <Icon icon={Sparkle} size={16} />
               <span>{v.who}</span>
             </div>
           ) : null}
@@ -292,7 +292,7 @@ function Start({
           onClick={go}
           data-home-move-ai-start=""
         >
-          <Icon icon={Sparkles} size={16} />
+          <Icon icon={Sparkle} size={16} />
           {start.isPending ? ctx.w.ai.starting : v.start}
         </button>
       </div>
@@ -311,7 +311,7 @@ function Running({ ctx, ai }: { ctx: Ctx; ai: MoveAi }) {
   return (
     <div data-home-migrate-step="sort" data-home-move-ai="running">
       <StepsHead ctx={ctx} step="sort" title={v.title} lead={v.lead} titleClass={s.big} />
-      <div className={m.body}>
+      <div className={cx(m.body, s.body)}>
         <section className={m.card}>
           <ol className={s.steps} aria-live="polite">
             {v.steps.map((step) => (
@@ -417,7 +417,7 @@ function Ready({
   return (
     <div data-home-migrate-step="sort" data-home-move-ai="ready">
       <StepsHead ctx={ctx} step="sort" title={v.title} sub={v.sub} titleClass={s.big} />
-      <div className={m.body}>
+      <div className={cx(m.body, s.body)}>
         <EndNote ctx={ctx} ai={ai} />
         <section className={cx(m.card, s.sumt)}>
           {v.tiles.map((t) => (
@@ -502,7 +502,7 @@ function Group({
 }) {
   return (
     <section className={m.card} data-home-move-ai-group={g.kind}>
-      <div className={m.ch}>
+      <div className={cx(m.ch, s.ch)}>
         <span className={m.ic} aria-hidden="true">
           <Icon icon={GROUP_ICONS[g.kind]} size={18} />
         </span>

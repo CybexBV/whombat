@@ -52,7 +52,7 @@ import {
   type LucideIcon,
   RotateCcw,
   Shield,
-  Sparkles,
+  Sparkle,
   TriangleAlert,
   X,
   Zap,
@@ -300,7 +300,7 @@ function Start({
           <Button
             label={start.isPending ? ctx.w.ai.starting : v.start}
             size="lg"
-            icon={Sparkles}
+            icon={Sparkle}
             disabled={!!v.off || parts.length === 0}
             busy={start.isPending}
             onPress={go}
@@ -406,7 +406,7 @@ function Start({
               borderTopColor: theme.colors.line,
             }}
           >
-            <Sparkles size={16} color={theme.colors.mut} strokeWidth={1.75} />
+            <Sparkle size={16} color={theme.colors.mut} strokeWidth={1.75} />
             <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
               {v.who}
             </Text>

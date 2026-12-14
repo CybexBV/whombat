@@ -9,6 +9,7 @@
 
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
+import { BrandMark } from '@whombat/brand/react';
 import {
   type HomeBoxApi,
   type HomeRuleNames,
@@ -892,12 +893,20 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
   const view = rest ? homeSwitchOverView(rest, { ...r.o, role: r.role, roomOrder: r.roomOrder }) : null;
   const s = rw.switchOver;
   return (
-    <>
+    <div className={checking ? t.movePage : undefined}>
       <BackLink target={{ kind: 'tab', tab: 'automations' }} label={rw.page.back} />
+      {checking ? (
+        <p className={t.kick}>
+          <BrandMark mark="homeassistant" size={14} />
+          {checking.kick}
+        </p>
+      ) : null}
       <div className={styles.top}>
-        <h1 className={cx(styles.title, styles.titleSmall)}>{checking ? checking.title : s.title}</h1>
+        <h1 className={cx(styles.title, !checking && styles.titleSmall)}>
+          {checking ? checking.title : s.title}
+        </h1>
       </div>
-      <p className={styles.sub}>
+      <p className={cx(styles.sub, checking && t.moveLead)}>
         <span>{checking ? checking.lead : s.sub}</span>
         {r.may ? <HaAnswers app={r.app} rw={rw} o={r.o} /> : null}
       </p>
@@ -1012,7 +1021,7 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
           </>
         ) : null}
       </div>
-    </>
+    </div>
   );
 }
 

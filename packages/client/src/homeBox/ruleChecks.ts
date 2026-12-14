@@ -16,7 +16,7 @@ import {
   type RuleComparison,
   type RuleRow,
 } from '@whombat/home-api/v2';
-import { fillWords } from '../homeBoxApp/words';
+import { fillWords, homeMigrateWords } from '../homeBoxApp/words';
 import { homeRuleNeedsLook, homeRulesMayChange, homeRulesWords } from './rules';
 import { formatHomeCount } from './views';
 import { type HomeViewOptions, homeClock, homeSince } from './when';
@@ -179,6 +179,8 @@ export interface HomeTakeOverView {
   sections: { section: HomeTakeOverSection; title: string; sub: string; entries: HomeTakeOverEntry[] }[];
   /** The rules shown here: the switch-over's other sections leave them out. */
   rules: ReadonlySet<string>;
+  /** The move's kicker: the page is one of the move's, so it names Home Assistant. */
+  kick: string;
   title: string;
   lead: string;
   rule: string;
@@ -310,6 +312,7 @@ export function homeTakeOverView(
     },
     sections,
     rules: new Set(rows.map((r) => r.rule.rule)),
+    kick: homeMigrateWords(o.locale).kick,
     title: w.title,
     lead: w.lead,
     rule: w.rule,

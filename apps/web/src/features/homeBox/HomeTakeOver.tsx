@@ -25,7 +25,6 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
 import c from './HomeControls.module.css';
-import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
 import t from './HomeTakeOver.module.css';
 import { homeRulePath } from './homeParts';
@@ -186,18 +185,23 @@ export function AnywayAsk({
 }) {
   const ask = rows ? homeTakeOverAsk(rows, r.o) : null;
   return (
-    <Modal open={!!rows} onOpenChange={(open) => !open && onClose()}>
+    <Modal open={!!rows} onOpenChange={(open) => !open && onClose()} padded={false} className={t.dlg}>
       {ask && rows ? (
         <div data-home-takeover-ask="">
-          <ModalTitle className={x.askTitle}>{ask.title}</ModalTitle>
+          <ModalTitle className={t.dlgTitle}>{ask.title}</ModalTitle>
           <p className={t.ask}>{ask.text}</p>
-          <div className={x.askActs}>
-            <button type="button" className={styles.btn} onClick={onClose} data-home-takeover-keep="">
+          <div className={t.dacts}>
+            <button
+              type="button"
+              className={cx(styles.btn, t.lg)}
+              onClick={onClose}
+              data-home-takeover-keep=""
+            >
               {ask.keep}
             </button>
             <button
               type="button"
-              className={cx(styles.btn, t.pri)}
+              className={cx(styles.btn, t.lg, t.pri)}
               onClick={() => {
                 const first = rows[0]?.rule;
                 onClose();
