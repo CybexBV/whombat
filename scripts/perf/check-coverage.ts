@@ -115,18 +115,20 @@ export function parseGoTestJson(stdout: string, exitCode: number, expectedTest: 
   return { passed: true, passedCount };
 }
 
-interface VitestFileResult {
+export const GUARD_TEST_FILE = 'scripts/perf/tests/00-coverage-check.test.ts';
+
+export interface VitestFileResult {
   name: string;
   status: string;
   assertionResults?: readonly { status: string }[];
 }
 
-interface VitestJsonReport {
+export interface VitestJsonReport {
   success?: boolean;
   testResults?: readonly VitestFileResult[];
 }
 
-interface BenchComparison {
+export interface BenchComparison {
   workload: string;
   candidateVariant: string;
   speedupMedian: number;
@@ -134,19 +136,19 @@ interface BenchComparison {
   candidate: { medianMs: number };
 }
 
-interface GoBenchRow {
+export interface GoBenchRow {
   name: string;
   medianNsPerOp: number;
 }
 
-interface BenchPathReport {
+export interface BenchPathReport {
   id: string;
   skipped?: string;
   comparisons?: readonly BenchComparison[];
   goBenchmarks?: readonly GoBenchRow[];
 }
 
-interface BenchRunReport {
+export interface BenchRunReport {
   reports?: readonly BenchPathReport[];
 }
 
@@ -167,9 +169,26 @@ export interface CoverageReport {
   percentage: number;
   coveredPaths: number;
   totalPaths: number;
+  harnessGuardsPassed: boolean;
+  harnessGuardsCount: number;
+  unitExit: number;
+  intExit: number;
+  benchExit: number;
+  overallPassed: boolean;
   durationSec: number;
   summary: string;
   paths: PathCoverageRow[];
+}
+
+export interface EvaluateCoverageInput {
+  unitExit: number;
+  intExit: number;
+  benchExit: number;
+  unitReport: VitestJsonReport | null;
+  intReport: VitestJsonReport | null;
+  goResults: ReadonlyMap<string, GoNamedTestResult>;
+  benchReport: BenchRunReport | null;
+  durationSec: number;
 }
 
 function parseCli(argv: readonly string[]): {
@@ -266,7 +285,7 @@ export function formatBestSpeedup(entry: BenchPathReport | undefined): string {
       }
     }
     if (bestDropIn > 0) return `${bestDropIn.toFixed(2)}x`;
-    if (bestExperimental > 0) return `${bestExperimental.toFixed(2)}x (exp)`;
+    if (bestExperimental > 0) return 'n/a (exp only)';
     return 'n/a';
   }
   if (entry.goBenchmarks && entry.goBenchmarks.length > 0) {
@@ -289,10 +308,123 @@ export function formatBestSpeedup(entry: BenchPathReport | undefined): string {
       }
     }
     if (bestDropIn > 0) return `${bestDropIn.toFixed(2)}x`;
-    if (bestExperimental > 0) return `${bestExperimental.toFixed(2)}x (exp)`;
+    if (bestExperimental > 0) return 'n/a (exp only)';
     return 'pass';
   }
   return 'n/a';
+}
+
+export function evaluateCoverageReport(input: EvaluateCoverageInput): CoverageReport {
+  const { unitExit, intExit, benchExit, unitReport, intReport, goResults, benchReport, durationSec } = input;
+  const benchById = new Map((benchReport?.reports ?? []).map((r) => [r.id, r]));
+  const guardStatus = vitestFileStatus(unitReport, GUARD_TEST_FILE);
+  const harnessGuardsPassed =
+    unitExit === 0 &&
+    unitReport?.success === true &&
+    intExit === 0 &&
+    intReport?.success === true &&
+    benchExit === 0 &&
+    guardStatus.passed &&
+    guardStatus.count > 0;
+
+  const rows: PathCoverageRow[] = CRITICAL_PATHS.map((spec) => {
+    const testSpecs = PATH_TESTS[spec.id] ?? [];
+    let testsPassed = testSpecs.length > 0;
+    let testsPassedCount = 0;
+    for (const ts of testSpecs) {
+      if (ts.kind === 'unit') {
+        const st = vitestFileStatus(unitReport, ts.target);
+        testsPassed = testsPassed && st.passed;
+        testsPassedCount += st.count;
+      } else if (ts.kind === 'int') {
+        const st = vitestFileStatus(intReport, ts.target);
+        testsPassed = testsPassed && st.passed;
+        testsPassedCount += st.count;
+      } else {
+        const goRes = goResults.get(ts.target);
+        const ok = Boolean(goRes?.passed && goRes.passedCount > 0);
+        testsPassed = testsPassed && ok;
+        if (ok && goRes) testsPassedCount += goRes.passedCount;
+      }
+    }
+
+    const bench = benchById.get(spec.id);
+    let benchmarkPassed = false;
+    let benchmarkSamples = 0;
+    if (bench && !bench.skipped) {
+      if (spec.kind === 'node' && bench.comparisons && bench.comparisons.length > 0) {
+        benchmarkSamples = bench.comparisons.length;
+        benchmarkPassed = bench.comparisons.every(
+          (c) =>
+            Number.isFinite(c.baseline.medianMs) &&
+            c.baseline.medianMs > 0 &&
+            Number.isFinite(c.candidate.medianMs) &&
+            c.candidate.medianMs > 0,
+        );
+      } else if (spec.kind === 'go' && bench.goBenchmarks && bench.goBenchmarks.length > 0) {
+        benchmarkSamples = bench.goBenchmarks.length;
+        benchmarkPassed = bench.goBenchmarks.every(
+          (g) => Number.isFinite(g.medianNsPerOp) && g.medianNsPerOp > 0,
+        );
+      }
+    }
+
+    return {
+      id: spec.id,
+      slug: spec.slug,
+      title: spec.title,
+      testsPassed,
+      testsPassedCount,
+      benchmarkPassed,
+      benchmarkSamples,
+      bestSpeedup: formatBestSpeedup(bench),
+      covered: harnessGuardsPassed && testsPassed && benchmarkPassed,
+    };
+  });
+
+  const coveredPaths = rows.filter((r) => r.covered).length;
+  const totalPaths = rows.length;
+  const percentage = totalPaths > 0 ? Math.round((coveredPaths / totalPaths) * 1000) / 10 : 0;
+  const overallPassed = harnessGuardsPassed && coveredPaths === totalPaths;
+
+  const guardLine = harnessGuardsPassed
+    ? `Harness & dataset guards (\`00-coverage-check.test.ts\`): PASS (${guardStatus.count} tests; unitExit=0, intExit=0, benchExit=0)`
+    : `Harness & dataset guards (\`00-coverage-check.test.ts\`): FAIL (guard=${guardStatus.passed ? `PASS(${guardStatus.count})` : 'FAIL'}, unitExit=${unitExit}, unitSuccess=${String(unitReport?.success === true)}, intExit=${intExit}, intSuccess=${String(intReport?.success === true)}, benchExit=${benchExit})`;
+
+  const tableLines = [
+    '| Path | Title | Correctness Tests | Reproducible Before/After Bench | Best Drop-in Quick Speedup | Covered |',
+    '|---|---|---|---:|---:|---|',
+    ...rows.map(
+      (r) =>
+        `| ${r.id} | ${r.title} | ${r.testsPassed ? `PASS (${r.testsPassedCount})` : 'FAIL'} | ${r.benchmarkPassed ? `PASS (${r.benchmarkSamples})` : 'FAIL'} | ${r.bestSpeedup} | ${r.covered ? 'yes' : 'no'} |`,
+    ),
+    '',
+    guardLine,
+    '',
+    '*Note:* `Best Drop-in Quick Speedup` excludes experimental/contract-gated probes (`1c`, `3b`, `6a`/`6b` `verifyChain`, `8s-c`, `13b FULL`), which are still executed and verified for finite before/after timings.',
+  ];
+
+  const summary = [
+    `${percentage}% (${coveredPaths}/${totalPaths} selected critical paths passed reproducible before/after benchmarks and correctness checks in ${durationSec}s)`,
+    '',
+    ...tableLines,
+  ].join('\n');
+
+  return {
+    checkName: CHECK_NAME,
+    percentage,
+    coveredPaths,
+    totalPaths,
+    harnessGuardsPassed,
+    harnessGuardsCount: guardStatus.count,
+    unitExit,
+    intExit,
+    benchExit,
+    overallPassed,
+    durationSec,
+    summary,
+    paths: rows,
+  };
 }
 
 function main(): void {
@@ -306,7 +438,7 @@ function main(): void {
 
   try {
     console.log('[perf-coverage] 1/4 Running unit equivalence suites...');
-    runCmd('pnpm', [
+    const unitExit = runCmd('pnpm', [
       'exec',
       'vitest',
       'run',
@@ -318,7 +450,7 @@ function main(): void {
     ]);
 
     console.log('[perf-coverage] 2/4 Running Postgres 17 integration equivalence suites (3 files)...');
-    runCmd('pnpm', [
+    const intExit = runCmd('pnpm', [
       'exec',
       'vitest',
       'run',
@@ -344,7 +476,7 @@ function main(): void {
     console.log(
       `[perf-coverage] 4/4 Running reproducible before/after benchmarks across all ${CRITICAL_PATHS.length} paths (rounds=${cli.rounds}, --quick)...`,
     );
-    runCmd('pnpm', [
+    const benchExit = runCmd('pnpm', [
       'exec',
       'tsx',
       'scripts/perf/run.ts',
@@ -358,102 +490,26 @@ function main(): void {
     const unitReport = readJson<VitestJsonReport>(unitJsonPath);
     const intReport = readJson<VitestJsonReport>(intJsonPath);
     const benchReport = readJson<BenchRunReport>(benchJsonPath);
-    const benchById = new Map((benchReport?.reports ?? []).map((r) => [r.id, r]));
-
-    const rows: PathCoverageRow[] = CRITICAL_PATHS.map((spec) => {
-      const testSpecs = PATH_TESTS[spec.id] ?? [];
-      let testsPassed = testSpecs.length > 0;
-      let testsPassedCount = 0;
-      for (const ts of testSpecs) {
-        if (ts.kind === 'unit') {
-          const st = vitestFileStatus(unitReport, ts.target);
-          testsPassed = testsPassed && st.passed;
-          testsPassedCount += st.count;
-        } else if (ts.kind === 'int') {
-          const st = vitestFileStatus(intReport, ts.target);
-          testsPassed = testsPassed && st.passed;
-          testsPassedCount += st.count;
-        } else {
-          const goRes = goResults.get(ts.target);
-          const ok = Boolean(goRes?.passed && goRes.passedCount > 0);
-          testsPassed = testsPassed && ok;
-          if (ok && goRes) testsPassedCount += goRes.passedCount;
-        }
-      }
-
-      const bench = benchById.get(spec.id);
-      let benchmarkPassed = false;
-      let benchmarkSamples = 0;
-      if (bench && !bench.skipped) {
-        if (spec.kind === 'node' && bench.comparisons && bench.comparisons.length > 0) {
-          benchmarkSamples = bench.comparisons.length;
-          benchmarkPassed = bench.comparisons.every(
-            (c) =>
-              Number.isFinite(c.baseline.medianMs) &&
-              c.baseline.medianMs > 0 &&
-              Number.isFinite(c.candidate.medianMs) &&
-              c.candidate.medianMs > 0,
-          );
-        } else if (spec.kind === 'go' && bench.goBenchmarks && bench.goBenchmarks.length > 0) {
-          benchmarkSamples = bench.goBenchmarks.length;
-          benchmarkPassed = bench.goBenchmarks.every(
-            (g) => Number.isFinite(g.medianNsPerOp) && g.medianNsPerOp > 0,
-          );
-        }
-      }
-
-      return {
-        id: spec.id,
-        slug: spec.slug,
-        title: spec.title,
-        testsPassed,
-        testsPassedCount,
-        benchmarkPassed,
-        benchmarkSamples,
-        bestSpeedup: formatBestSpeedup(bench),
-        covered: testsPassed && benchmarkPassed,
-      };
-    });
-
-    const coveredPaths = rows.filter((r) => r.covered).length;
-    const totalPaths = rows.length;
-    const percentage = totalPaths > 0 ? Math.round((coveredPaths / totalPaths) * 1000) / 10 : 0;
     const durationSec = Math.round(((Date.now() - started) / 1000) * 10) / 10;
 
-    const tableLines = [
-      '| Path | Title | Correctness Tests | Reproducible Before/After Bench | Best Drop-in Quick Speedup | Covered |',
-      '|---|---|---|---:|---:|---|',
-      ...rows.map(
-        (r) =>
-          `| ${r.id} | ${r.title} | ${r.testsPassed ? `PASS (${r.testsPassedCount})` : 'FAIL'} | ${r.benchmarkPassed ? `PASS (${r.benchmarkSamples})` : 'FAIL'} | ${r.bestSpeedup} | ${r.covered ? 'yes' : 'no'} |`,
-      ),
-      '',
-      '*Note:* `Best Drop-in Quick Speedup` excludes experimental/contract-gated probes (`1c`, `3b`, `6a`/`6b` `verifyChain`, `8s-c`, `13b FULL`), which are still executed and verified for finite before/after timings.',
-    ];
-
-    const summary = [
-      `${percentage}% (${coveredPaths}/${totalPaths} selected critical paths passed reproducible before/after benchmarks and correctness checks in ${durationSec}s)`,
-      '',
-      ...tableLines,
-    ].join('\n');
-
-    const report: CoverageReport = {
-      checkName: CHECK_NAME,
-      percentage,
-      coveredPaths,
-      totalPaths,
+    const report = evaluateCoverageReport({
+      unitExit,
+      intExit,
+      benchExit,
+      unitReport,
+      intReport,
+      goResults,
+      benchReport,
       durationSec,
-      summary,
-      paths: rows,
-    };
+    });
 
     if (cli.jsonPath) {
       mkdirSync(dirname(cli.jsonPath), { recursive: true });
       writeFileSync(cli.jsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
     }
 
-    console.log(`\n${summary}\n`);
-    if (percentage < 100 && !cli.allowFail) {
+    console.log(`\n${report.summary}\n`);
+    if ((!report.overallPassed || report.percentage < 100) && !cli.allowFail) {
       process.exitCode = 1;
     }
   } finally {

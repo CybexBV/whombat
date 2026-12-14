@@ -28,13 +28,15 @@ const repo = process.env.GITHUB_REPOSITORY;
 const headSha = process.env.HEAD_SHA;
 const canWriteChecks = process.env.CAN_WRITE_CHECKS === 'true';
 
+const passed = report.overallPassed !== false && percentage >= 100;
+
 if (token && repo && headSha && canWriteChecks) {
   const apiBase = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
   const payload = {
     name: report.checkName,
     head_sha: headSha,
     status: 'completed',
-    conclusion: percentage >= 100 ? 'success' : 'failure',
+    conclusion: passed ? 'success' : 'failure',
     output: {
       title: `${percentage}% (${report.coveredPaths}/${report.totalPaths} selected critical paths verified)`,
       summary: report.summary,
@@ -57,6 +59,6 @@ if (token && repo && headSha && canWriteChecks) {
   }
 }
 
-if (percentage < 100) {
+if (!passed) {
   process.exit(1);
 }

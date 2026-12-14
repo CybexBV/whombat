@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { formatBestSpeedup, parseGoTestJson } from '../check-coverage.ts';
+import {
+  type BenchPathReport,
+  evaluateCoverageReport,
+  formatBestSpeedup,
+  type GoNamedTestResult,
+  GUARD_TEST_FILE,
+  parseGoTestJson,
+  type VitestJsonReport,
+} from '../check-coverage.ts';
+import { CRITICAL_PATHS } from '../run.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
@@ -114,12 +123,22 @@ function assertCanonicalDatasetEvidence(data: CanonicalDataset): void {
   }
 
   // Reject missing/empty Path 01 1c 2x2 candidate observations & commits/s throughput.
-  expect(data.nodeCandidateObservations.length).toBeGreaterThanOrEqual(4);
-  for (const obs of data.nodeCandidateObservations) {
-    expect(Number.isFinite(obs.medianMs) && obs.medianMs > 0).toBe(true);
-    expect(Number.isFinite(obs.opsPerSec) && obs.opsPerSec > 0).toBe(true);
-    expect(Number.isFinite(obs.unitsPerSec) && (obs.unitsPerSec ?? 0) > 0).toBe(true);
-    expect(Number.isFinite(obs.gcUsPerOp) && obs.gcUsPerOp >= 0).toBe(true);
+  const expectedPath01Cells = [
+    'concurrent8RunLog[sync=on,event=per-call]',
+    'concurrent8RunLog[sync=on,event=coalesced]',
+    'concurrent8RunLog[sync=off,event=per-call]',
+    'concurrent8RunLog[sync=off,event=coalesced]',
+  ];
+  expect(data.nodeCandidateObservations.length).toBeGreaterThanOrEqual(expectedPath01Cells.length);
+  for (const wl of expectedPath01Cells) {
+    const obs = data.nodeCandidateObservations.find(
+      (o) => o.pathId === '01' && o.variant === '1c' && o.workload === wl,
+    );
+    expect(obs, `missing Path 01 1c observation ${wl}`).toBeDefined();
+    expect(Number.isFinite(obs?.medianMs) && (obs?.medianMs ?? 0) > 0).toBe(true);
+    expect(Number.isFinite(obs?.opsPerSec) && (obs?.opsPerSec ?? 0) > 0).toBe(true);
+    expect(Number.isFinite(obs?.unitsPerSec) && (obs?.unitsPerSec ?? 0) > 0).toBe(true);
+    expect(Number.isFinite(obs?.gcUsPerOp) && (obs?.gcUsPerOp ?? -1) >= 0).toBe(true);
   }
 
   // Reject null/missing GC or throughput on every Node comparison row.
@@ -328,7 +347,7 @@ describe('perf coverage check guards', () => {
           },
         ],
       }),
-    ).toBe('45.72x (exp)');
+    ).toBe('n/a (exp only)');
 
     expect(
       formatBestSpeedup({
@@ -343,7 +362,17 @@ describe('perf coverage check guards', () => {
           },
         ],
       }),
-    ).toBe('8.49x (exp)');
+    ).toBe('n/a (exp only)');
+
+    expect(
+      formatBestSpeedup({
+        id: '13',
+        goBenchmarks: [
+          { name: 'BenchmarkPerfSQLiteIngestFullBaseline16', medianNsPerOp: 16_900_000 },
+          { name: 'BenchmarkPerfSQLiteIngestFullGroupCommit16', medianNsPerOp: 4_050_000 },
+        ],
+      }),
+    ).toBe('n/a (exp only)');
 
     expect(
       formatBestSpeedup({
@@ -356,6 +385,122 @@ describe('perf coverage check guards', () => {
         ],
       }),
     ).toBe('6.14x');
+  });
+
+  it('evaluateCoverageReport fails closed when 00-coverage-check.test.ts or any suite exit code fails', () => {
+    const unitFiles = [
+      GUARD_TEST_FILE,
+      'scripts/perf/tests/02-localize.test.ts',
+      'scripts/perf/tests/03-protocol-codec.test.ts',
+      'scripts/perf/tests/04-noise-transport.test.ts',
+      'scripts/perf/tests/05-realtime-event-log.test.ts',
+      'scripts/perf/tests/06-audit-crypto.test.ts',
+      'scripts/perf/tests/07-chat-markdown.test.ts',
+      'scripts/perf/tests/09-agent-net.test.ts',
+      'scripts/perf/tests/10-digger-redaction.test.ts',
+      'scripts/perf/tests/11-digger-walk-guard.test.ts',
+      'scripts/perf/tests/12-client-inbox-cache.test.ts',
+    ];
+    const intFiles = [
+      'scripts/perf/tests/01-commit-pipeline.int.test.ts',
+      'scripts/perf/tests/02-home-overview.int.test.ts',
+      'scripts/perf/tests/08-postgres-chats-search.int.test.ts',
+    ];
+    const mkVitestReport = (files: readonly string[], failedFile?: string): VitestJsonReport => ({
+      success: failedFile === undefined,
+      testResults: files.map((f) => ({
+        name: `/repo/${f}`,
+        status: f === failedFile ? 'failed' : 'passed',
+        assertionResults: [{ status: f === failedFile ? 'failed' : 'passed' }],
+      })),
+    });
+    const goResults = new Map<string, GoNamedTestResult>([
+      ['./internal/rules', { passed: true, passedCount: 1 }],
+      ['./internal/hub', { passed: true, passedCount: 1 }],
+    ]);
+    const benchReports: BenchPathReport[] = CRITICAL_PATHS.map((p) =>
+      p.kind === 'go'
+        ? {
+            id: p.id,
+            goBenchmarks: [
+              { name: 'BenchmarkPerfEqualParamBaseline', medianNsPerOp: 600 },
+              { name: 'BenchmarkPerfEqualParamFast', medianNsPerOp: 100 },
+            ],
+          }
+        : {
+            id: p.id,
+            comparisons: [
+              {
+                workload: 'ordinary',
+                candidateVariant: `${Number(p.id)}a`,
+                speedupMedian: 2.5,
+                baseline: { medianMs: 10 },
+                candidate: { medianMs: 4 },
+              },
+            ],
+          },
+    );
+
+    const passing = evaluateCoverageReport({
+      unitExit: 0,
+      intExit: 0,
+      benchExit: 0,
+      unitReport: mkVitestReport(unitFiles),
+      intReport: mkVitestReport(intFiles),
+      goResults,
+      benchReport: { reports: benchReports },
+      durationSec: 12.3,
+    });
+    expect(passing.overallPassed).toBe(true);
+    expect(passing.harnessGuardsPassed).toBe(true);
+    expect(passing.coveredPaths).toBe(13);
+    expect(passing.percentage).toBe(100);
+
+    // Failing 00-coverage-check.test.ts must NOT report 100% coverage even when all 13 path suites pass.
+    const failedGuard = evaluateCoverageReport({
+      unitExit: 1,
+      intExit: 0,
+      benchExit: 0,
+      unitReport: mkVitestReport(unitFiles, GUARD_TEST_FILE),
+      intReport: mkVitestReport(intFiles),
+      goResults,
+      benchReport: { reports: benchReports },
+      durationSec: 12.3,
+    });
+    expect(failedGuard.harnessGuardsPassed).toBe(false);
+    expect(failedGuard.overallPassed).toBe(false);
+    expect(failedGuard.coveredPaths).toBe(0);
+    expect(failedGuard.percentage).toBe(0);
+
+    // Non-zero unitExit alone (e.g. crash/unhandled error after path tests passed) must also fail closed.
+    const badUnitExit = evaluateCoverageReport({
+      unitExit: 1,
+      intExit: 0,
+      benchExit: 0,
+      unitReport: mkVitestReport(unitFiles),
+      intReport: mkVitestReport(intFiles),
+      goResults,
+      benchReport: { reports: benchReports },
+      durationSec: 12.3,
+    });
+    expect(badUnitExit.harnessGuardsPassed).toBe(false);
+    expect(badUnitExit.overallPassed).toBe(false);
+    expect(badUnitExit.percentage).toBe(0);
+
+    // Non-zero intExit or benchExit must also fail closed.
+    const badBenchExit = evaluateCoverageReport({
+      unitExit: 0,
+      intExit: 0,
+      benchExit: 1,
+      unitReport: mkVitestReport(unitFiles),
+      intReport: mkVitestReport(intFiles),
+      goResults,
+      benchReport: { reports: benchReports },
+      durationSec: 12.3,
+    });
+    expect(badBenchExit.harnessGuardsPassed).toBe(false);
+    expect(badBenchExit.overallPassed).toBe(false);
+    expect(badBenchExit.percentage).toBe(0);
   });
 
   it('with-isolated-pg.sh reads full startup logs without a pipefail grep -q pipe', () => {
@@ -398,10 +543,14 @@ describe('perf coverage check guards', () => {
     delete (p01Row as unknown as Record<string, unknown>).candidateUnitsPerSec;
     expect(() => assertCanonicalDatasetEvidence(missingUnits)).toThrow();
 
-    // 4. Empty Path 01 candidate observations must fail.
+    // 4. Empty or partial Path 01 1c 2x2 candidate observations must fail.
     const emptyCandObs = structuredClone(base);
     (emptyCandObs as unknown as Record<string, unknown>).nodeCandidateObservations = [];
     expect(() => assertCanonicalDatasetEvidence(emptyCandObs)).toThrow();
+    const partialCandObs = structuredClone(base);
+    (partialCandObs as unknown as Record<string, unknown>).nodeCandidateObservations =
+      base.nodeCandidateObservations.slice(1);
+    expect(() => assertCanonicalDatasetEvidence(partialCandObs)).toThrow();
 
     // 5. Missing SHA-256 fingerprints on an ephemeral snapshot run must fail.
     const missingHashes = structuredClone(base);
