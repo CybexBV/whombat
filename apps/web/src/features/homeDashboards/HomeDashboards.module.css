@@ -425,9 +425,16 @@ button.chip {
 }
 
 /* All off's question. */
+/* All off's question, the size of the mock's dialog rather than the app's wider default. */
+.askBox {
+  max-width: 540px;
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+}
 .ask {
   display: grid;
   gap: 8px;
+  padding: 24px 24px 20px;
 }
 .ask h2 {
   margin: 0;
@@ -448,8 +455,15 @@ button.chip {
   margin-top: 10px;
 }
 @media (max-width: 600px) {
+  .ask {
+    padding: 20px 16px 28px;
+  }
   .askActs {
     flex-direction: column-reverse;
+  }
+  .askActs button {
+    width: 100%;
+    height: 48px;
   }
 }
 

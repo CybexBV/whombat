@@ -172,7 +172,7 @@ function AllOffChip({
         {chip.figure}
         {chip.label ? <small>{chip.label}</small> : null}
       </button>
-      <Modal open={asking} onOpenChange={setAsking}>
+      <Modal open={asking} onOpenChange={setAsking} padded={false} className={s.askBox}>
         <div className={s.ask} data-dash-lights-off-ask={off.press}>
           <ModalTitle>{off.ask.title}</ModalTitle>
           <ModalDescription>{off.ask.text}</ModalDescription>
