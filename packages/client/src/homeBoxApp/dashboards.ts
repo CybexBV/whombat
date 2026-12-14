@@ -2,11 +2,14 @@
  * Home's dashboards (Home API 2.14; docs/decisions/home.md HOM-252, docs/design-handoff/home-dashboards/): what each
  * page and section of a dashboard shows, from the Home box's `dashboard` answer kept current by live readings. Pure and
  * shared, so the web and the phone draw one dashboard the same way; the apps only lay it out. A reference that is gone
- * (`missing`, or a value the answer doesn't carry) is skipped, never drawn half.
+ * (`missing`, or a value the answer doesn't carry) is skipped, never drawn half. From 2.15 an answer resolves one page
+ * (HOM-267): `dashResolves` says whether the one at hand is the page's.
  */
 import { formatLocaleOf } from '@whombat/core/i18n';
 import type { Reading } from '@whombat/home-api';
 import {
+  DASHBOARD_PAGES_MAX,
+  DASHBOARD_WHOLE_PAGES_MAX,
   type DashboardAccent,
   type DashboardIcon,
   type DashboardPage,
@@ -16,6 +19,7 @@ import {
   type DashboardValue,
   type DashboardView,
   deviceOfValue,
+  HOME_DASHBOARD_PAGES_MINOR,
   HOME_DASHBOARDS_MINOR,
   type HomeApiVersion,
   type HomeRole,
@@ -31,6 +35,18 @@ export function homeDashboardsSpoken(
   api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
 ): boolean {
   return !!api && api.major === 2 && api.minor >= HOME_DASHBOARDS_MINOR;
+}
+
+/** Whether a Home box answers a dashboard one page at a time (Home API 2.15 on); below it every page comes at once. */
+export function homeDashboardPagesSpoken(
+  api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
+): boolean {
+  return !!api && api.major === 2 && api.minor >= HOME_DASHBOARD_PAGES_MINOR;
+}
+
+/** The most pages a dashboard may have on this Home box: 2.14 keeps a whole dashboard to fewer. */
+export function dashPagesMax(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): number {
+  return homeDashboardPagesSpoken(api) ? DASHBOARD_PAGES_MAX : DASHBOARD_WHOLE_PAGES_MAX;
 }
 
 export function homeDashboardWords(locale?: string | null) {
@@ -769,6 +785,16 @@ export function dashPage(view: DashboardView, key: string | null | undefined): D
   const pages = view.dashboard.pages;
   if (!key) return pages[0] ?? null;
   return pages.find((p) => p.key === key) ?? null;
+}
+
+/**
+ * Whether this answer resolves the page `key` (the first without one). A whole answer (below 2.15) resolves every page;
+ * from 2.15 an answer resolves the page it names, and the Home box answers a key it doesn't have with the first page.
+ * While another page's answer stands in, the apps draw the page's frame and wait with its sections.
+ */
+export function dashResolves(view: DashboardView, key: string | null | undefined): boolean {
+  if (view.page === undefined) return true;
+  return view.page === (dashPage(view, key) ?? view.dashboard.pages[0])?.key;
 }
 
 /** A page's head: its title, its line (a room's floor and “2 of 6 lights”, or its subtitle) and whether a light is on. */

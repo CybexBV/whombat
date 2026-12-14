@@ -29,9 +29,15 @@ import {
   dashSectionOf,
   type HomeDashboardWords,
   homeAppError,
+  homeDashboardPagesSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
-import { useHomeDashboard, useHomeDashboardSave, useHomeScenes } from '@whombat/client/home-box-app/react';
+import {
+  useHomeDashboard,
+  useHomeDashboardPageNames,
+  useHomeDashboardSave,
+  useHomeScenes,
+} from '@whombat/client/home-box-app/react';
 import {
   Blinds,
   ChartLine,
@@ -60,7 +66,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { type DragEvent, useMemo, useReducer, useState } from 'react';
+import { type DragEvent, useEffect, useMemo, useReducer, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
@@ -96,7 +102,9 @@ type Action = DashEdit | { type: 'reset'; draft: DashDraft };
 function reduce(state: Draft, a: Action): Draft {
   if (a.type === 'reset') return { draft: a.draft, changed: false };
   const next = dashEdit(state.draft, a);
-  return next === state.draft ? state : { draft: next, changed: state.changed || a.type !== 'page' };
+  // Opening a page, or its names coming in, isn't an edit of the person's.
+  const theirs = a.type !== 'page' && a.type !== 'names';
+  return next === state.draft ? state : { draft: next, changed: state.changed || theirs };
 }
 
 export function HomeDashboardEdit({
@@ -111,7 +119,8 @@ export function HomeDashboardEdit({
   o: HomeViewOptions;
 }) {
   const w = homeDashboardWords(o.locale);
-  const read = useHomeDashboard(here.app, id);
+  const paged = homeDashboardPagesSpoken(here.state.phase === 'open' ? here.state.api : here.version);
+  const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
   // Kept above the editor, which opens again on the newer revision after a conflict.
   const [problem, setProblem] = useState<string | null>(null);
   if (!read.data)
@@ -234,6 +243,11 @@ function Editor({
   const navigate = useNavigate();
   const back = `${here.base}/dashboards/${view.dashboard.id}`;
   const page = draft.pages[draft.page];
+  // The names on the page being edited, from its own answer (Home API 2.15), for its item chips.
+  const names = useHomeDashboardPageNames(here.app, view, page?.key);
+  useEffect(() => {
+    if (names) edit({ type: 'names', names });
+  }, [names]);
 
   const done = () => {
     setProblem(null);

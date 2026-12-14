@@ -10,8 +10,11 @@ import {
   dashLight,
   dashManageRows,
   dashPage,
+  dashPagesMax,
+  dashResolves,
   dashSections,
   dashSpark,
+  homeDashboardPagesSpoken,
   homeDashboardsSpoken,
 } from './dashboards';
 import { dashboardWithReadings } from './dashboardsCache';
@@ -44,10 +47,13 @@ describe('a dashboard’s figures and greeting', () => {
     expect(at('2026-12-14T03:30:00Z')).toMatch(/evening/i);
   });
 
-  it('is offered from Home API 2.14', () => {
+  it('is offered from Home API 2.14, a page at a time from 2.15', () => {
     expect(homeDashboardsSpoken({ major: 2, minor: 14 })).toBe(true);
     expect(homeDashboardsSpoken({ major: 2, minor: 13 })).toBe(false);
     expect(homeDashboardsSpoken(null)).toBe(false);
+    expect(homeDashboardPagesSpoken({ major: 2, minor: 15 })).toBe(true);
+    expect(homeDashboardPagesSpoken({ major: 2, minor: 14 })).toBe(false);
+    expect(dashPagesMax({ major: 2, minor: 14 })).toBeLessThan(dashPagesMax({ major: 2, minor: 15 }));
   });
 });
 
@@ -132,6 +138,26 @@ describe('managing dashboards', () => {
     );
     expect(family.missing).toEqual([]);
     expect(family.rooms.length).toBeGreaterThan(0);
+    // From 2.15 the answer resolves one page, the first without a key; the structure is whole.
+    expect(family.page).toBe('home');
+    expect(dashResolves(family, 'energy')).toBe(false);
+    const kitchen = DashboardView.parse(
+      await owner.session.call('dashboard', { id: FAKE_DASHBOARD_IDS.family, page: 'kitchen' }),
+    );
+    expect(kitchen.page).toBe('kitchen');
+    expect(kitchen.dashboard.pages).toEqual(family.dashboard.pages);
+    expect(kitchen.scenes.length).toBeGreaterThan(0);
+    expect(kitchen.values.every((v) => !v.value.startsWith('victron-gx.'))).toBe(true);
+    // A Home box at 2.14 answers every page at once and doesn't know `page`.
+    const before = createFakeHomeApp({ as: 'owner', wholeDashboards: true });
+    const whole = DashboardView.parse(
+      await before.session.call('dashboard', { id: FAKE_DASHBOARD_IDS.family }),
+    );
+    expect(whole.page).toBeUndefined();
+    expect(whole.values.length).toBeGreaterThan(kitchen.values.length);
+    await expect(
+      before.session.call('dashboard', { id: FAKE_DASHBOARD_IDS.family, page: 'kitchen' }),
+    ).rejects.toMatchObject({ error: { code: 'invalid_input', paths: ['page'] } });
 
     await owner.session.call('dashboards.start.set', { id: FAKE_DASHBOARD_IDS.family });
     expect(DashboardsList.parse(await owner.session.call('dashboards', {})).start).toBe(

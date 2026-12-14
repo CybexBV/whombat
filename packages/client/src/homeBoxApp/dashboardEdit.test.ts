@@ -1,5 +1,10 @@
-import { DashboardsSaveInput, DashboardView } from '@whombat/home-api/v2';
-import { DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
+import {
+  DASHBOARD_PAGES_MAX,
+  DASHBOARD_WHOLE_PAGES_MAX,
+  DashboardsSaveInput,
+  DashboardView,
+} from '@whombat/home-api/v2';
+import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import {
   type DashDraft,
@@ -137,5 +142,27 @@ describe('editing a dashboard', () => {
     expect(dashPageKey('Living room', [])).toBe('living-room');
     expect(dashPageKey('Living room', ['living-room'])).toBe('living-room-2');
     expect(dashPageKey('Één', [])).toMatch(/^[a-z0-9-]{1,32}$/);
+  });
+
+  it('takes in the names of pages read later, and keeps those it has', () => {
+    const draft = dashDraftOf(DashboardView.parse(DASHBOARD_CALL_EXAMPLES.dashboard.output));
+    const added = dashEdit(draft, {
+      type: 'names',
+      names: { 'victron-gx.sun': 'Sun now', 'kitchen-ceiling.on': 'Renamed' },
+    });
+    expect(added.names['victron-gx.sun']).toBe('Sun now');
+    expect(added.names['kitchen-ceiling.on']).toBe(draft.names['kitchen-ceiling.on']);
+    expect(dashEdit(added, { type: 'names', names: { 'victron-gx.sun': 'Again' } })).toBe(added);
+  });
+
+  it('keeps a dashboard within 2.14’s pages for a Home box that answers it whole', () => {
+    const fill = (whole: boolean) => {
+      let draft: DashDraft = { ...dashDraftNew('Many', 'Home', false), whole };
+      for (let i = 0; i < 50; i++) draft = dashEdit(draft, { type: 'pageAdd', title: `Page ${i}` });
+      return draft;
+    };
+    expect(fill(true).pages).toHaveLength(DASHBOARD_WHOLE_PAGES_MAX);
+    expect(fill(false).pages).toHaveLength(DASHBOARD_PAGES_MAX);
+    expect(dashDraftOf(view).whole).toBe(true);
   });
 });

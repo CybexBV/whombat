@@ -1,7 +1,8 @@
 /**
- * Home's dashboards on the phone, drawn over the made-up shared Home box speaking Home API 2.14: Home opens on the
- * person's start dashboard (or stays Home as it was without one), the pencil shows only for who may change it, Manage
- * makes another dashboard the person's start, and the editor saves the dashboard at its next revision.
+ * Home's dashboards on the phone, drawn over the made-up shared Home box speaking Home API 2.15 (and 2.14): Home opens on
+ * the person's start dashboard (or stays Home as it was without one) and a page with its own answer, the pencil shows
+ * only for who may change it, Manage makes another dashboard the person's start, and the editor saves the dashboard at
+ * its next revision.
  */
 import {
   type DashboardsList,
@@ -59,8 +60,8 @@ const W = homeDashboardWords('en');
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
 const WAS_HOME = 'Home as it was';
 
-function hereFor(as: FakeHomePerson, dashboards: 'none' | 'family') {
-  const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT, dashboards });
+function hereFor(as: FakeHomePerson, dashboards: 'none' | 'family', wholeDashboards = false) {
+  const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT, dashboards, wholeDashboards });
   const entry = fake.entry();
   const state = fake.connection.state();
   const name = homeBoxName(entry);
@@ -117,12 +118,12 @@ async function until(screen: Drawn, check: () => boolean, ms = 5000) {
 
 const hasButton = (screen: Drawn, label: string) => screen.buttons().some((b) => b.label === label);
 
-function drawStart(here: HomeBoxHere) {
+function drawStart(here: HomeBoxHere, page?: string) {
   return drawIn(
     here,
     <HomeBoxStart
       navigation={navigationStub() as unknown as Nav}
-      page={undefined}
+      page={page}
       tab={undefined}
       fallback={<Text>{WAS_HOME}</Text>}
     />,
@@ -147,6 +148,16 @@ describe('the start dashboard on the phone', () => {
   it('stays Home as it was for someone without a start', async () => {
     const screen = await drawStart(hereFor('owner', 'none'));
     await until(screen, () => screen.texts().includes(WAS_HOME));
+  });
+
+  it('opens a room’s page with its own sections, from a Home box at 2.15 and at 2.14', async () => {
+    for (const whole of [false, true]) {
+      const screen = await drawStart(hereFor('owner', 'family', whole), 'kitchen');
+      // Blinds is a section of the kitchen's page only.
+      await until(screen, () => screen.texts().includes('Blinds'));
+      expect(screen.texts()).toContain('Kitchen');
+      expect(screen.texts()).not.toContain(W.page.loading);
+    }
   });
 });
 

@@ -2,7 +2,9 @@
  * A Home dashboard in the phone app. Home opens on the person's start dashboard when they chose one (else Home as it
  * was); its nav row has the dashboard's name with a menu of the others and Manage dashboards, the pencil for who may
  * change it, and ⋯ with Rooms and devices, Manage dashboards and Settings. Every other page has Back to the first
- * page, named after it. The pages with `bar` float as a pill bar at the bottom, 14 from the sides.
+ * page, named after it. The pages with `bar` float as a pill bar at the bottom, 14 from the sides. From Home API 2.15
+ * each page is read on its own (HOM-267): the bar's pages are read ahead, and a page as a finger presses its link;
+ * until a page's answer comes, the frame stays and only its sections wait.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -13,13 +15,20 @@ import {
   dashHead,
   dashMayChange,
   dashPage,
+  dashResolves,
   dashSections,
   homeBoxAppWords,
+  homeDashboardPagesSpoken,
   homeDashboardsSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
-import { useHomeDashboard, useHomeDashboardAct, useHomeDashboards } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import {
+  useHomeDashboard,
+  useHomeDashboardAct,
+  useHomeDashboardPrefetch,
+  useHomeDashboards,
+} from '@whombat/client/home-box-app/react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
@@ -104,7 +113,8 @@ export function DashboardScreen({
 }) {
   const o = useHomeOptions();
   const w = homeDashboardWords(o.locale);
-  const read = useHomeDashboard(here.app, id);
+  const paged = here.state.phase === 'open' && homeDashboardPagesSpoken(here.state.api);
+  const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
   if (!read.data) {
     if (read.isError && asStart && fallback) return <>{fallback}</>;
     return (
@@ -130,6 +140,7 @@ export function DashboardScreen({
       pageKey={pageKey}
       o={o}
       asStart={asStart}
+      paged={paged}
       navigation={navigation}
       {...(back !== undefined && { back })}
     />
@@ -142,6 +153,7 @@ function Dashboard({
   pageKey,
   o,
   asStart,
+  paged,
   navigation,
   back,
 }: {
@@ -150,6 +162,8 @@ function Dashboard({
   pageKey: string | null;
   o: HomeViewOptions;
   asStart: boolean;
+  /** Each page is read on its own (Home API 2.15). */
+  paged: boolean;
   navigation: Nav;
   back?: string;
 }) {
@@ -168,6 +182,14 @@ function Dashboard({
   const page = dashPage(view, pageKey);
   const first = view.dashboard.pages[0];
   const id = view.dashboard.id;
+  // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
+  const ready = dashResolves(view, pageKey);
+  const readAhead = useHomeDashboardPrefetch(here.app, id, paged);
+  const firstKey = first?.key;
+  const prefetch = useCallback(
+    (key: string) => readAhead(key === firstKey ? null : key),
+    [readAhead, firstKey],
+  );
 
   // A page of this dashboard: the bar's pages change in place; the others open over this one, with Back to it.
   const setPage = (key: string) =>
@@ -185,11 +207,12 @@ function Dashboard({
     act: (key, what) => void act(key, what),
     press,
     open,
+    prefetch,
     still: here.state.phase !== 'open',
   };
   const sections = useMemo(
-    () => (page ? dashSections({ view, page, homeLights, o }) : []),
-    [view, page, homeLights, o],
+    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
+    [view, page, ready, homeLights, o],
   );
 
   // A tap that didn't go says so once.
@@ -206,6 +229,12 @@ function Dashboard({
   const head = page ? dashHead(view, page, homeLights, o) : null;
   const showBar = bar.length > 1;
   const onFirst = !page || head?.first === true;
+  // The bar's other pages, read ahead once this one is here, so a tap on the bar opens at once.
+  const barKeys = bar.map((b) => b.key).join(' ');
+  useEffect(() => {
+    if (!ready) return;
+    for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
+  }, [ready, barKeys, current, prefetch]);
 
   return (
     <Screen>
@@ -271,6 +300,8 @@ function Dashboard({
             <DashQuiet text={w.page.noPage} />
             <Button label={first?.title ?? w.top.back} onPress={() => setPage(first?.key ?? '')} />
           </View>
+        ) : !ready ? (
+          <DashQuiet text={w.page.loading} />
         ) : sections.length === 0 ? (
           <DashQuiet text={w.page.empty} />
         ) : (
@@ -309,6 +340,7 @@ function Dashboard({
                 accessibilityRole="tab"
                 accessibilityLabel={b.count ? `${b.title}, ${w.chips.lights(b.count)}` : b.title}
                 accessibilityState={{ selected: b.current }}
+                onPressIn={() => prefetch(b.key)}
                 onPress={() => setPage(b.key)}
                 feedback="wash"
                 ringRadius={18}
