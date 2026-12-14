@@ -284,6 +284,8 @@ export async function startT3Code(): Promise<T3CodeStub> {
   const sessions = new Map<string, string>();
   /** Launches' `clientRequestId`s and the threads they started, per sign-in (its token). */
   const launchIds = new Map<string, string>();
+  /** Sends' `clientRequestId`s and T3 Code's answer to each, per sign-in: a send it knows isn't delivered again. */
+  const sendIds = new Map<string, unknown>();
 
   const stub: T3CodeStub = {
     port: 0,
@@ -688,29 +690,37 @@ export async function startT3Code(): Promise<T3CodeStub> {
         const base = strategy?.type === 'worktree' ? String(strategy.baseRef ?? 'HEAD') : null;
         const missing =
           name === 't3_thread_launch' && base !== null && stub.knobs.missingBases.includes(base);
+        const sendKey =
+          name === 't3_thread_send' && typeof args.clientRequestId === 'string'
+            ? `${token}\n${args.clientRequestId}`
+            : null;
         const answer = refused
           ? failure('orchestration_error', 'The operation could not be completed.')
-          : missing
-            ? failure(
-                'invalid_request',
-                `Base ref '${base}' was not found in the project. No thread was created. Pass a branch, tag, or commit that exists there, or set startFromOrigin:true if it exists only on a remote.`,
-              )
-            : name === 't3_project_list'
-              ? { failed: false, value: { projects: stub.knobs.projects, nextCursor: null } }
-              : name === 't3_thread_launch' &&
-                  typeof args.clientRequestId === 'string' &&
-                  launchIds.has(`${token}\n${args.clientRequestId}`)
-                ? // T3 Code keeps a launch's id per sign-in and gives back the thread it already started for it.
-                  launchAnswer(stub.threads.get(launchIds.get(`${token}\n${args.clientRequestId}`) ?? ''))
-                : callTool(
-                    name,
-                    name === 't3_thread_list' && stub.knobs.listHidesSubagents
-                      ? { ...args, includeSubagents: false }
-                      : args,
-                    access,
-                    stub.threads,
-                    stub.knobs,
-                  );
+          : sendKey && sendIds.has(sendKey)
+            ? // T3 Code keeps a send's id per sign-in and answers it again without delivering it twice.
+              { failed: false, value: sendIds.get(sendKey) }
+            : missing
+              ? failure(
+                  'invalid_request',
+                  `Base ref '${base}' was not found in the project. No thread was created. Pass a branch, tag, or commit that exists there, or set startFromOrigin:true if it exists only on a remote.`,
+                )
+              : name === 't3_project_list'
+                ? { failed: false, value: { projects: stub.knobs.projects, nextCursor: null } }
+                : name === 't3_thread_launch' &&
+                    typeof args.clientRequestId === 'string' &&
+                    launchIds.has(`${token}\n${args.clientRequestId}`)
+                  ? // T3 Code keeps a launch's id per sign-in and gives back the thread it already started for it.
+                    launchAnswer(stub.threads.get(launchIds.get(`${token}\n${args.clientRequestId}`) ?? ''))
+                  : callTool(
+                      name,
+                      name === 't3_thread_list' && stub.knobs.listHidesSubagents
+                        ? { ...args, includeSubagents: false }
+                        : args,
+                      access,
+                      stub.threads,
+                      stub.knobs,
+                    );
+        if (sendKey && !answer.failed) sendIds.set(sendKey, answer.value);
         if (name === 't3_thread_launch' && !answer.failed && typeof args.clientRequestId === 'string') {
           const started = (answer.value as { threadId?: string }).threadId;
           if (started) launchIds.set(`${token}\n${args.clientRequestId}`, started);
