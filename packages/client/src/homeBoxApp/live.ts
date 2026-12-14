@@ -11,6 +11,7 @@ import type { HomeLiveMessage, MoveAi, MoveAiLive } from '@whombat/home-api/v2';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
 import { applyHomeBoxMessage } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
+import { patchDashboardReadings } from './dashboardsCache';
 import { patchFavouriteReadings } from './quickAccessCache';
 import { patchHomeRuleRun } from './rulesCache';
 
@@ -75,6 +76,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
     case 'values':
       // From 2.8 the person's favourites show the same values.
       patchFavouriteReadings(qc, message.changes);
+      // From 2.14 the dashboards show them too.
+      patchDashboardReadings(qc, message.changes);
       return applyHomeBoxMessage(qc, message);
     case 'compare':
     case 'box':
@@ -110,6 +113,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'favourites' || part === 'rooms' || part === 'devices' || part === 'scenes')
           readAgain(qc, 'favourites');
         if (part === 'mode') readAgain(qc, 'mode');
+        // Dashboards (2.14): the list and the dashboards themselves, which name rooms, devices and scenes; a person's
+        // start choice comes as `people`.
+        if (part === 'dashboards' || part === 'people') readAgain(qc, 'dashboards');
+        if (part === 'dashboards' || part === 'rooms' || part === 'devices' || part === 'scenes')
+          readAgain(qc, 'dashboard');
+        if (part === 'dashboards') readAgain(qc, 'ha.dashboards');
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
         if (part === 'voice') readAgain(qc, 'voice');
         // Who's home (2.8): its own read.

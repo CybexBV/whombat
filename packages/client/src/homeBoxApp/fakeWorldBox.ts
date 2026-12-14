@@ -57,6 +57,7 @@ import {
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
 import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
@@ -425,6 +426,23 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       return answered?.ok ? (answered.output as { scenes: SceneRow[] }).scenes : [];
     },
     changed: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['favourites'] }),
+  });
+  // Dashboards (2.14), over the made-up home's own values.
+  const dashboards = createFakeHomeDashboards({
+    now,
+    home: async (call, input) => {
+      const { body } = await made.call({ api: HOME_API_1, lang: 'en', call, input });
+      return body as { ok: true; output: unknown } | { ok: false; error: HomeError };
+    },
+    scenes: async () => {
+      const out = await rules.answer('scenes', {}, { role: 'owner', name: 'Owner' });
+      const answered = out ? await out : null;
+      return answered?.ok ? (answered.output as { scenes: SceneRow[] }).scenes : [];
+    },
+    owner: home.people.find((p) => p.role === 'owner')?.person ?? 'owner',
+    admin: home.people.find((p) => p.role === 'admin')?.person ?? 'admin',
+    changed: (what, person) =>
+      live((conn) => person === null || conn.person === person, { kind: 'changed', what: [what] }),
   });
   // Adding Zigbee, Hue and Matter devices and the voice assistants (2.8), into the made-up home.
   const deviceSetup = made.homeState
@@ -1042,6 +1060,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           const out = await moved;
           return out.ok ? { ...out, output: health.decorate(call, out.output) } : out;
         }
+        const dashed = dashboards.answer(call, input, { person: person.person, role: person.role });
+        if (dashed) return dashed;
         const quickly = quick.answer(call, input, { person: person.person, role: person.role });
         if (quickly) return quickly;
         const sorted = moveAi.answer(call, input, { role: person.role });

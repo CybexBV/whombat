@@ -446,6 +446,7 @@ decision gets a row in the section it belongs to.
 | HOM-253 | The AI move only suggests, each with evidence; a person accepts one by one or all safe ones, safety ones are the owner’s, and a new rule starts off. (`home.md`) |
 | HOM-254 | A rule from Home Assistant takes over after its check matched or on the owner’s word; a rule the apps can’t show can only be switched or removed. (`home.md`) |
 | HOM-255 | An app below Home API 2.14 sees 2.13: new fields and messages are left out, and 2.14’s errors reach it as a request to update. (`home.md`) |
+| HOM-256 | Home opens on a dashboard only for someone who picked a start; an edit saves at its revision, and a conflict opens the newer version, never overwriting it. (`home.md`) |
 
 ## Conversations and behaviour
 

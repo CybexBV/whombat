@@ -10,6 +10,25 @@ import type { HomeOnlyStart } from '../homeBoxApp/homeOnly';
 
 export type HomeBoxPage = 'home' | 'settings' | 'people';
 
+/**
+ * A Home box's dashboards (Home API 2.14): Manage dashboards, one dashboard on a page of it (`page`; its first without
+ * one), its editor, and bringing one in from Home Assistant. `back` is the “‹ …” label.
+ */
+export type DashParams = {
+  HomeBoxDashboards: { box: string; back?: string };
+  HomeBoxDashboard: { box: string; dashboard: string; page?: string; back?: string };
+  HomeBoxDashboardEdit: { box: string; dashboard: string; page?: string };
+  HomeBoxDashboardBringIn: { box: string; back?: string };
+};
+
+/** Where those open from a link; Bring in before a dashboard's id, which would take its word. */
+export const DASH_LINKS = {
+  HomeBoxDashboards: 'homebox/:box/dashboards',
+  HomeBoxDashboardBringIn: 'homebox/:box/dashboards/bring-in',
+  HomeBoxDashboard: 'homebox/:box/dashboards/:dashboard',
+  HomeBoxDashboardEdit: 'homebox/:box/dashboards/:dashboard/edit',
+} as const;
+
 export type HomeLink =
   | { to: 'box'; box: string; page: HomeBoxPage }
   /** `invite`: the part after `#` when it is an invite; null opens Add a Whombat Home as it is. */

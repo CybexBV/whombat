@@ -1,0 +1,740 @@
+/**
+ * Editing a dashboard (Home API 2.14; docs/design-handoff/home-dashboards/ decision 24): the whole dashboard as a draft
+ * the person changes page by page (move, remove, the bar), section by section (move, remove, its title, a new one of a
+ * kind) and item by item, saved once with the revision they started from. Pure, so the web and the phone edit alike;
+ * a change that would break the contract (an empty section, a link to a removed page, a sixth bar page) never happens.
+ */
+
+import type { DeviceRow, Reading } from '@whombat/home-api';
+import {
+  DASHBOARD_BAR_MAX,
+  DASHBOARD_PAGE_SECTIONS_MAX,
+  DASHBOARD_PAGES_MAX,
+  type Dashboard,
+  type DashboardIcon,
+  DashboardInput,
+  type DashboardPage,
+  type DashboardSection,
+  type DashboardSectionKind,
+  type DashboardsSaveInput,
+  type DashboardView,
+  deviceOfValue,
+} from '@whombat/home-api/v2';
+import { dashLight } from './dashboards';
+
+export interface DashDraft {
+  id: string | undefined;
+  name: string;
+  shared: boolean;
+  /** The revision the person started from; null for a new dashboard. */
+  revision: number | null;
+  pages: DashboardPage[];
+  /** The page whose sections are shown. */
+  page: number;
+  /** Names of what the draft names, for the item chips: from the answer, and from what the person picked. */
+  names: Record<string, string>;
+}
+
+/** The kinds a section can be, in the order “What kind?” lists them. */
+export const DASH_KINDS: readonly DashboardSectionKind[] = [
+  'greeting',
+  'chips',
+  'people',
+  'rooms',
+  'pages',
+  'readings',
+  'lights',
+  'all_lights',
+  'scenes',
+  'blinds',
+  'climate',
+  'switches',
+  'energy',
+  'charger',
+  'note',
+];
+
+/** How many items each kind may hold. */
+export const DASH_KIND_MAX: Partial<Record<DashboardSectionKind, number>> = {
+  chips: 6,
+  rooms: 32,
+  pages: 16,
+  readings: 12,
+  lights: 48,
+  scenes: 12,
+  blinds: 24,
+  switches: 32,
+};
+
+/** What the person picks for a kind: values, rooms, scenes or pages; nothing for a kind that names nothing. */
+export type DashPickKind = 'values' | 'rooms' | 'scenes' | 'pages' | 'note' | null;
+export function dashPickKind(kind: DashboardSectionKind): DashPickKind {
+  switch (kind) {
+    case 'greeting':
+    case 'chips':
+    case 'readings':
+    case 'lights':
+    case 'blinds':
+    case 'climate':
+    case 'switches':
+      return 'values';
+    case 'rooms':
+      return 'rooms';
+    case 'scenes':
+      return 'scenes';
+    case 'pages':
+      return 'pages';
+    case 'note':
+      return 'note';
+    default:
+      return null;
+  }
+}
+
+/** The names a dashboard's answer gives what it names: values (lights by their device's name), rooms, scenes. */
+export function dashNames(view: DashboardView): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const v of view.values)
+    names[v.value] =
+      v.deviceKind === 'light' || v.name === v.deviceName ? v.deviceName : `${v.deviceName} · ${v.name}`;
+  for (const l of view.lights) names[l.value] = l.name;
+  for (const r of view.rooms) names[`room:${r.room}`] = r.name;
+  for (const s of view.scenes) names[`scene:${s.scene}`] = s.name;
+  return names;
+}
+
+/** A draft of a stored dashboard, opened on its first page (or `page`). */
+export function dashDraftOf(view: DashboardView, page = 0): DashDraft {
+  const d: Dashboard = view.dashboard;
+  return {
+    id: d.id,
+    name: d.name,
+    shared: d.shared,
+    revision: d.revision,
+    pages: structuredClone(d.pages) as DashboardPage[],
+    page: Math.min(Math.max(0, page), d.pages.length - 1),
+    names: dashNames(view),
+  };
+}
+
+/** A new dashboard: one page, empty but for a greeting. */
+export function dashDraftNew(name: string, firstPage: string, shared: boolean): DashDraft {
+  return {
+    id: undefined,
+    name,
+    shared,
+    revision: null,
+    pages: [
+      {
+        key: 'home',
+        title: firstPage,
+        icon: 'home',
+        accent: 'blue',
+        room: null,
+        bar: true,
+        sections: [{ kind: 'greeting', mode: true }],
+      },
+    ],
+    page: 0,
+    names: {},
+  };
+}
+
+/** The save the draft makes: the whole dashboard, with the revision it was edited from. */
+export function dashDraftSave(draft: DashDraft): DashboardsSaveInput {
+  const dashboard = {
+    ...(draft.id ? { id: draft.id } : {}),
+    name: draft.name,
+    shared: draft.shared,
+    pages: draft.pages,
+  };
+  return { dashboard, ...(draft.revision !== null ? { revision: draft.revision } : {}) };
+}
+
+/** Whether the draft is a dashboard the Home box takes: the contract's own checks. */
+export function dashDraftValid(draft: DashDraft): boolean {
+  return DashboardInput.safeParse(dashDraftSave(draft).dashboard).success;
+}
+
+/* Items ---------------------------------------------------------------------------------------------------------- */
+
+/** One thing a section names, as the editor shows it: a chip with its name. */
+export interface DashItem {
+  key: string;
+  name: string;
+}
+
+function nameOf(draft: Pick<DashDraft, 'names' | 'pages'>, ref: string): string {
+  if (ref.startsWith('page:')) {
+    const key = ref.slice(5);
+    return draft.pages.find((p) => p.key === key)?.title ?? key;
+  }
+  return draft.names[ref] ?? draft.names[deviceOfValue(ref)] ?? ref;
+}
+
+/** A section's items, in order; empty for a kind that names nothing. `lightsOn` names the lights-on chip. */
+export function dashItems(
+  draft: Pick<DashDraft, 'names' | 'pages'>,
+  s: DashboardSection,
+  lightsOn: string,
+): DashItem[] {
+  const n = (ref: string) => nameOf(draft, ref);
+  switch (s.kind) {
+    case 'greeting':
+      return [s.temperature, s.wind].filter((v): v is string => !!v).map((v) => ({ key: v, name: n(v) }));
+    case 'chips':
+      return s.chips.map((c, i) =>
+        c.kind === 'value'
+          ? { key: `${i}:${c.value}`, name: c.label ?? n(c.value) }
+          : { key: `${i}:lights`, name: lightsOn },
+      );
+    case 'rooms':
+      return s.rooms.map((t) => ({ key: t.room, name: n(`room:${t.room}`) }));
+    case 'pages':
+      return s.pages.map((p) => ({ key: p.page, name: n(`page:${p.page}`) }));
+    case 'readings':
+      return s.items.map((it) => ({ key: it.value, name: it.label ?? n(it.value) }));
+    case 'lights':
+      return s.lights.map((v) => ({ key: v, name: n(v) }));
+    case 'scenes':
+      return s.scenes.map((sc) => ({ key: sc, name: n(`scene:${sc}`) }));
+    case 'blinds':
+      return s.blinds.map((v) => ({ key: v, name: n(v) }));
+    case 'climate':
+      return [s.temperature, s.setpoint, s.humidity, s.floor, s.mode]
+        .filter((v): v is string => !!v)
+        .map((v) => ({ key: v, name: n(v) }));
+    case 'switches':
+      return s.items.map((it) => ({ key: it.value, name: it.label ?? n(it.value) }));
+    default:
+      return [];
+  }
+}
+
+/** The section without its item `index`; null when that was its last (the section goes, it can't be empty). */
+function withoutItem(s: DashboardSection, index: number): DashboardSection | null {
+  const drop = <T>(list: readonly T[]): T[] => list.filter((_, i) => i !== index);
+  switch (s.kind) {
+    case 'greeting': {
+      const items = [s.temperature, s.wind].filter((v): v is string => !!v);
+      const gone = items[index];
+      const next = { ...s };
+      if (gone === s.temperature) delete next.temperature;
+      else if (gone === s.wind) delete next.wind;
+      return next;
+    }
+    case 'chips':
+      return s.chips.length > 1 ? { ...s, chips: drop(s.chips) } : null;
+    case 'rooms':
+      return s.rooms.length > 1 ? { ...s, rooms: drop(s.rooms) } : null;
+    case 'pages':
+      return s.pages.length > 1 ? { ...s, pages: drop(s.pages) } : null;
+    case 'readings':
+      return s.items.length > 1 ? { ...s, items: drop(s.items) } : null;
+    case 'lights':
+      return s.lights.length > 1 ? { ...s, lights: drop(s.lights) } : null;
+    case 'scenes':
+      return s.scenes.length > 1 ? { ...s, scenes: drop(s.scenes) } : null;
+    case 'blinds':
+      return s.blinds.length > 1 ? { ...s, blinds: drop(s.blinds) } : null;
+    case 'switches':
+      return s.items.length > 1 ? { ...s, items: drop(s.items) } : null;
+    case 'climate': {
+      const keys = (['temperature', 'setpoint', 'humidity', 'floor', 'mode'] as const).filter((k) => s[k]);
+      const key = keys[index];
+      if (key === 'temperature') return null;
+      const next = { ...s };
+      if (key) delete next[key];
+      return next;
+    }
+    default:
+      return s;
+  }
+}
+
+function moved<T>(list: readonly T[], index: number, by: -1 | 1): T[] {
+  const to = index + by;
+  if (index < 0 || index >= list.length || to < 0 || to >= list.length) return [...list];
+  const next = [...list];
+  const [item] = next.splice(index, 1);
+  next.splice(to, 0, item as T);
+  return next;
+}
+
+function itemsMoved(s: DashboardSection, index: number, by: -1 | 1): DashboardSection {
+  switch (s.kind) {
+    case 'chips':
+      return { ...s, chips: moved(s.chips, index, by) };
+    case 'rooms':
+      return { ...s, rooms: moved(s.rooms, index, by) };
+    case 'pages':
+      return { ...s, pages: moved(s.pages, index, by) };
+    case 'readings':
+      return { ...s, items: moved(s.items, index, by) };
+    case 'lights':
+      return { ...s, lights: moved(s.lights, index, by) };
+    case 'scenes':
+      return { ...s, scenes: moved(s.scenes, index, by) };
+    case 'blinds':
+      return { ...s, blinds: moved(s.blinds, index, by) };
+    case 'switches':
+      return { ...s, items: moved(s.items, index, by) };
+    default:
+      return s;
+  }
+}
+
+/** Every link to page `key` taken out of the sections: chips and tiles stay without it, a page row goes. */
+function unlinked(sections: readonly DashboardSection[], key: string): DashboardSection[] {
+  const out: DashboardSection[] = [];
+  for (const s of sections) {
+    if (s.kind === 'chips')
+      out.push({
+        ...s,
+        chips: s.chips.map((c) => {
+          if (c.page !== key) return c;
+          const { page: _gone, ...rest } = c;
+          return rest as typeof c;
+        }),
+      });
+    else if (s.kind === 'rooms')
+      out.push({
+        ...s,
+        rooms: s.rooms.map((t) => {
+          if (t.page !== key) return t;
+          const { page: _gone, ...rest } = t;
+          return rest;
+        }),
+      });
+    else if (s.kind === 'pages') {
+      const pages = s.pages.filter((p) => p.page !== key);
+      if (pages.length > 0) out.push({ ...s, pages });
+    } else out.push(s);
+  }
+  return out;
+}
+
+/** A page key from a title, unique in the dashboard: `living-room`, `living-room-2`. */
+export function dashPageKey(title: string, taken: readonly string[]): string {
+  const base =
+    title
+      .normalize('NFKD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 28) || 'page';
+  let key = base;
+  for (let n = 2; taken.includes(key); n++) key = `${base}-${n}`;
+  return key;
+}
+
+/* Changes -------------------------------------------------------------------------------------------------------- */
+
+export type DashEdit =
+  | { type: 'page'; index: number }
+  | { type: 'pageMove'; index: number; by: -1 | 1 }
+  | { type: 'pageRemove'; index: number }
+  | { type: 'pageAdd'; title: string; icon?: DashboardIcon; room?: string | null }
+  | { type: 'pageBar'; index: number }
+  | { type: 'pageTitle'; index: number; title: string }
+  | { type: 'name'; name: string }
+  | { type: 'sectionMove'; index: number; by: -1 | 1 }
+  | { type: 'sectionRemove'; index: number }
+  | { type: 'sectionTitle'; index: number; title: string }
+  | { type: 'sectionAdd'; section: DashboardSection; names?: Record<string, string> }
+  | { type: 'itemRemove'; section: number; item: number }
+  | { type: 'itemMove'; section: number; item: number; by: -1 | 1 }
+  /** More items for a section, from the picker's new section of its kind: what it doesn't have yet, up to its most. */
+  | { type: 'itemsAdd'; section: number; from: DashboardSection; names?: Record<string, string> };
+
+function onPage(draft: DashDraft, change: (sections: DashboardSection[]) => DashboardSection[]): DashDraft {
+  const pages = draft.pages.map((p, i) =>
+    i === draft.page ? { ...p, sections: change([...p.sections]) } : p,
+  );
+  return { ...draft, pages };
+}
+
+/** One change to the draft; one the dashboard can't take leaves it as it was. */
+export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
+  switch (e.type) {
+    case 'page':
+      return e.index >= 0 && e.index < draft.pages.length ? { ...draft, page: e.index } : draft;
+    case 'pageMove': {
+      const pages = moved(draft.pages, e.index, e.by);
+      const current = draft.pages[draft.page]?.key;
+      return {
+        ...draft,
+        pages,
+        page: Math.max(
+          0,
+          pages.findIndex((p) => p.key === current),
+        ),
+      };
+    }
+    case 'pageRemove': {
+      const gone = draft.pages[e.index];
+      if (!gone || draft.pages.length <= 1) return draft;
+      const pages = draft.pages
+        .filter((_, i) => i !== e.index)
+        .map((p) => ({ ...p, sections: unlinked(p.sections, gone.key) }));
+      const current = draft.pages[draft.page]?.key;
+      const at = pages.findIndex((p) => p.key === current);
+      return { ...draft, pages, page: at >= 0 ? at : 0 };
+    }
+    case 'pageAdd': {
+      if (draft.pages.length >= DASHBOARD_PAGES_MAX) return draft;
+      const title = e.title.trim() || 'Page';
+      const key = dashPageKey(
+        title,
+        draft.pages.map((p) => p.key),
+      );
+      const page: DashboardPage = {
+        key,
+        title: title.slice(0, 80),
+        icon: e.icon ?? 'home',
+        accent: 'neutral',
+        room: e.room ?? null,
+        bar: false,
+        sections: [],
+      };
+      return { ...draft, pages: [...draft.pages, page], page: draft.pages.length };
+    }
+    case 'pageBar': {
+      const page = draft.pages[e.index];
+      if (!page) return draft;
+      if (!page.bar && draft.pages.filter((p) => p.bar).length >= DASHBOARD_BAR_MAX) return draft;
+      return { ...draft, pages: draft.pages.map((p, i) => (i === e.index ? { ...p, bar: !p.bar } : p)) };
+    }
+    case 'pageTitle': {
+      const title = e.title.trim();
+      if (!title) return draft;
+      return {
+        ...draft,
+        pages: draft.pages.map((p, i) => (i === e.index ? { ...p, title: title.slice(0, 80) } : p)),
+      };
+    }
+    case 'name': {
+      const name = e.name.trim();
+      return name ? { ...draft, name: name.slice(0, 80) } : draft;
+    }
+    case 'sectionMove':
+      return onPage(draft, (s) => moved(s, e.index, e.by));
+    case 'sectionRemove':
+      return onPage(draft, (s) => s.filter((_, i) => i !== e.index));
+    case 'sectionTitle':
+      return onPage(draft, (list) =>
+        list.map((s, i) => {
+          if (i !== e.index) return s;
+          const title = e.title.trim().slice(0, 40);
+          const next = { ...s };
+          if (title) next.title = title;
+          else delete next.title;
+          return next;
+        }),
+      );
+    case 'sectionAdd': {
+      const page = draft.pages[draft.page];
+      if (!page || page.sections.length >= DASHBOARD_PAGE_SECTIONS_MAX) return draft;
+      const next = onPage(draft, (s) => [...s, e.section]);
+      return e.names ? { ...next, names: { ...draft.names, ...e.names } } : next;
+    }
+    case 'itemRemove':
+      return onPage(draft, (list) => {
+        const s = list[e.section];
+        if (!s) return list;
+        const next = withoutItem(s, e.item);
+        return next === null
+          ? list.filter((_, i) => i !== e.section)
+          : list.map((x, i) => (i === e.section ? next : x));
+      });
+    case 'itemMove':
+      return onPage(draft, (list) => list.map((s, i) => (i === e.section ? itemsMoved(s, e.item, e.by) : s)));
+    case 'itemsAdd': {
+      const next = onPage(draft, (list) =>
+        list.map((s, i) => (i === e.section ? (itemsAdded(s, e.from) ?? s) : s)),
+      );
+      return e.names ? { ...next, names: { ...draft.names, ...e.names } } : next;
+    }
+  }
+}
+
+/** Items of `from` appended to `s` where they are new, up to the kind's most; null when the kinds differ. */
+function itemsAdded(s: DashboardSection, from: DashboardSection): DashboardSection | null {
+  const join = <T>(a: readonly T[], b: readonly T[], key: (x: T) => string, max: number): T[] => {
+    const seen = new Set(a.map(key));
+    return [...a, ...b.filter((x) => !seen.has(key(x)))].slice(0, max);
+  };
+  const max = DASH_KIND_MAX[s.kind] ?? 32;
+  if (s.kind !== from.kind) return null;
+  switch (s.kind) {
+    case 'greeting': {
+      const f = from as typeof s;
+      return {
+        ...s,
+        ...(f.temperature ? { temperature: f.temperature } : {}),
+        ...(f.wind ? { wind: f.wind } : {}),
+      };
+    }
+    case 'chips':
+      return {
+        ...s,
+        chips: join(
+          s.chips,
+          (from as typeof s).chips,
+          (c) => (c.kind === 'value' ? c.value : 'lights_on'),
+          max,
+        ),
+      };
+    case 'rooms':
+      return { ...s, rooms: join(s.rooms, (from as typeof s).rooms, (r) => r.room, max) };
+    case 'pages':
+      return { ...s, pages: join(s.pages, (from as typeof s).pages, (p) => p.page, max) };
+    case 'readings':
+      return { ...s, items: join(s.items, (from as typeof s).items, (r) => r.value, max) };
+    case 'lights':
+      return { ...s, lights: join(s.lights, (from as typeof s).lights, (v) => v, max) };
+    case 'scenes':
+      return { ...s, scenes: join(s.scenes, (from as typeof s).scenes, (v) => v, max) };
+    case 'blinds':
+      return { ...s, blinds: join(s.blinds, (from as typeof s).blinds, (v) => v, max) };
+    case 'switches':
+      return { ...s, items: join(s.items, (from as typeof s).items, (r) => r.value, max) };
+    case 'climate':
+      return { ...(from as typeof s), ...(s.title ? { title: s.title } : {}) };
+    default:
+      return s;
+  }
+}
+
+/** Whether a section's items can be added to: a kind that names things. */
+export function dashCanAddItems(s: DashboardSection): boolean {
+  return dashPickKind(s.kind) !== null && s.kind !== 'note';
+}
+
+/* What the person picks ------------------------------------------------------------------------------------------ */
+
+/** A value the picker offers: from the home's devices, with its room and reading now. */
+export interface DashPickValue {
+  value: string;
+  /** What the editor's chip calls it. */
+  name: string;
+  device: string;
+  deviceName: string;
+  deviceKind: string;
+  room: string | null;
+  roomName: string | null;
+  reading: Reading | null;
+  writable: boolean;
+  range: { kind: string; unit?: string; states?: readonly string[] } | null;
+}
+
+/** Whether a value suits a kind's picker. */
+export function dashPickFits(kind: DashboardSectionKind, v: DashPickValue): boolean {
+  const r = v.reading;
+  const number = r?.kind === 'number';
+  switch (kind) {
+    case 'readings':
+    case 'chips':
+      return number;
+    case 'greeting':
+      return number && (r.unit === '°C' || r.unit === 'm/s');
+    case 'lights':
+      return (
+        v.deviceKind === 'light' &&
+        (v.range?.kind === 'on' || (v.range?.kind === 'number' && v.range.unit === '%'))
+      );
+    case 'blinds':
+      return (
+        v.deviceKind === 'blind' && v.writable && (v.range?.kind === 'number' || v.range?.kind === 'open')
+      );
+    case 'climate':
+      return number && r.unit === '°C';
+    case 'switches':
+      return r?.kind === 'on' || r?.kind === 'open' || r?.kind === 'state' || r?.kind === 'presence';
+    default:
+      return false;
+  }
+}
+
+/** A light picked twice (by its switch and its level) counts once: one value per device. */
+function oncePerDevice(values: readonly DashPickValue[]): DashPickValue[] {
+  const seen = new Set<string>();
+  return values.filter((v) => {
+    if (seen.has(v.device)) return false;
+    seen.add(v.device);
+    return true;
+  });
+}
+
+/** What the person picked for a new section of a kind. */
+export interface DashPicks {
+  values?: readonly DashPickValue[];
+  /** Every value of the picked values' devices, for a climate's set point, humidity and mode. */
+  deviceValues?: readonly DashPickValue[];
+  rooms?: readonly { room: string; name: string; page?: string }[];
+  scenes?: readonly { scene: string; name: string }[];
+  pages?: readonly string[];
+  text?: string;
+  chart?: boolean;
+  all?: boolean;
+  lightsOn?: boolean;
+  style?: 'tiles' | 'rows';
+}
+
+/** A new section of `kind` from the person's picks, with the names its chips show; null when it would be empty. */
+export function dashSectionOf(
+  kind: DashboardSectionKind,
+  picks: DashPicks,
+): { section: DashboardSection; names: Record<string, string> } | null {
+  const names: Record<string, string> = {};
+  const values = (picks.values ?? []).slice(0, DASH_KIND_MAX[kind] ?? 32);
+  for (const v of values) names[v.value] = v.name;
+  for (const r of picks.rooms ?? []) names[`room:${r.room}`] = r.name;
+  for (const s of picks.scenes ?? []) names[`scene:${s.scene}`] = s.name;
+  const ids = values.map((v) => v.value);
+  switch (kind) {
+    case 'greeting': {
+      const temperature = values.find((v) => v.reading?.kind === 'number' && v.reading.unit === '°C');
+      const wind = values.find((v) => v.reading?.kind === 'number' && v.reading.unit === 'm/s');
+      return {
+        section: {
+          kind,
+          mode: true,
+          ...(temperature ? { temperature: temperature.value } : {}),
+          ...(wind ? { wind: wind.value } : {}),
+        },
+        names,
+      };
+    }
+    case 'chips': {
+      const chips: Extract<DashboardSection, { kind: 'chips' }>['chips'] = [
+        ...(picks.lightsOn ? [{ kind: 'lights_on' as const }] : []),
+        ...ids.map((value) => ({ kind: 'value' as const, value })),
+      ].slice(0, 6);
+      return chips.length > 0 ? { section: { kind, chips }, names } : null;
+    }
+    case 'readings':
+      return ids.length > 0
+        ? { section: { kind, items: ids.map((value) => ({ value, chart: picks.chart ?? true })) }, names }
+        : null;
+    case 'lights': {
+      const lights = oncePerDevice(values).map((v) => v.value);
+      for (const v of values) names[v.device] = v.deviceName;
+      return lights.length > 0
+        ? { section: { kind, lights, all: picks.all ?? lights.length > 1 }, names }
+        : null;
+    }
+    case 'blinds': {
+      const blinds = oncePerDevice(values).map((v) => v.value);
+      return blinds.length > 0 ? { section: { kind, blinds }, names } : null;
+    }
+    case 'switches':
+      return ids.length > 0 ? { section: { kind, items: ids.map((value) => ({ value })) }, names } : null;
+    case 'climate': {
+      const t = values[0];
+      if (!t) return null;
+      const same = (picks.deviceValues ?? []).filter((v) => v.device === t.device && v.value !== t.value);
+      const setpoint = same.find((v) => v.writable && v.range?.kind === 'number' && v.range.unit === '°C');
+      const humidity = same.find(
+        (v) => v.reading?.kind === 'number' && v.reading.unit === '%' && !v.writable,
+      );
+      const mode = same.find(
+        (v) => v.writable && v.range?.kind === 'state' && !v.range.states?.includes('stop'),
+      );
+      const floor = same.find(
+        (v) => v !== setpoint && v.reading?.kind === 'number' && v.reading.unit === '°C',
+      );
+      for (const v of [setpoint, humidity, mode, floor]) if (v) names[v.value] = v.name;
+      return {
+        section: {
+          kind,
+          temperature: t.value,
+          ...(setpoint ? { setpoint: setpoint.value } : {}),
+          ...(humidity ? { humidity: humidity.value } : {}),
+          ...(floor ? { floor: floor.value } : {}),
+          ...(mode ? { mode: mode.value } : {}),
+        },
+        names,
+      };
+    }
+    case 'rooms': {
+      const rooms = (picks.rooms ?? [])
+        .slice(0, 32)
+        .map((r) => ({ room: r.room, ...(r.page ? { page: r.page } : {}) }));
+      return rooms.length > 0 ? { section: { kind, style: picks.style ?? 'tiles', rooms }, names } : null;
+    }
+    case 'scenes': {
+      const scenes = (picks.scenes ?? []).slice(0, 12).map((s) => s.scene);
+      return scenes.length > 0 ? { section: { kind, scenes }, names } : null;
+    }
+    case 'pages': {
+      const pages = (picks.pages ?? []).slice(0, 16).map((page) => ({ page }));
+      return pages.length > 0 ? { section: { kind, pages }, names } : null;
+    }
+    case 'note': {
+      const text = (picks.text ?? '').trim().slice(0, 280);
+      return text ? { section: { kind, text }, names } : null;
+    }
+    case 'people':
+    case 'all_lights':
+    case 'energy':
+    case 'charger':
+      return { section: { kind }, names };
+  }
+}
+
+/** The values of the home's devices the picker offers, grouped by room in the devices' order. */
+export function dashPickGroups(
+  kind: DashboardSectionKind,
+  values: readonly DashPickValue[],
+  find: string,
+  noRoom: string,
+): { room: string; values: DashPickValue[] }[] {
+  const q = find.trim().toLocaleLowerCase();
+  const groups = new Map<string, DashPickValue[]>();
+  for (const v of values) {
+    if (!dashPickFits(kind, v)) continue;
+    if (q && !`${v.name} ${v.deviceName} ${v.roomName ?? ''}`.toLocaleLowerCase().includes(q)) continue;
+    const room = v.roomName ?? noRoom;
+    groups.set(room, [...(groups.get(room) ?? []), v]);
+  }
+  return [...groups].map(([room, list]) => ({
+    room,
+    values: kind === 'lights' || kind === 'blinds' ? oncePerDevice(list) : list,
+  }));
+}
+
+/** A light's name as the picker and the chips show it: its device's. */
+export function dashLightName(view: DashboardView, value: string): string | null {
+  return dashLight(view, value, {})?.name ?? null;
+}
+
+/** The values the picker offers, from the home's devices (`devices`): each device's main value and the ones after it. */
+export function dashPickValues(rows: readonly DeviceRow[]): DashPickValue[] {
+  const out: DashPickValue[] = [];
+  for (const row of rows)
+    for (const v of [row.main, ...row.more]) {
+      if (!v) continue;
+      const range = v.range ?? null;
+      out.push({
+        value: v.id,
+        name: row.kind === 'light' || v.name === row.name ? row.name : `${row.name} · ${v.name}`,
+        device: row.id,
+        deviceName: row.name,
+        deviceKind: row.kind,
+        room: row.room,
+        roomName: row.roomName,
+        reading: v.reading,
+        writable: v.writable ?? false,
+        range: range
+          ? {
+              kind: range.kind,
+              ...('unit' in range && range.unit ? { unit: range.unit } : {}),
+              ...('states' in range ? { states: range.states } : {}),
+            }
+          : null,
+      });
+    }
+  return out;
+}

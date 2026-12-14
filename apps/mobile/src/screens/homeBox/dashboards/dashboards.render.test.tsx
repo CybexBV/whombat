@@ -1,0 +1,205 @@
+/**
+ * Home's dashboards on the phone, drawn over the made-up shared Home box speaking Home API 2.14: Home opens on the
+ * person's start dashboard (or stays Home as it was without one), the pencil shows only for who may change it, Manage
+ * makes another dashboard the person's start, and the editor saves the dashboard at its next revision.
+ */
+import {
+  type DashboardsList,
+  type DashboardView,
+  homeAppApi,
+  homeBoxName,
+  homeBoxStatus,
+  homeConnectionView,
+  homeDashboardWords,
+  homePowers,
+  homeSessionApi,
+} from '@whombat/client/home-box-app';
+import {
+  createFakeHomeApp,
+  FAKE_DASHBOARD_IDS,
+  type FakeHomePerson,
+} from '@whombat/client/home-box-app/fake';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
+import type { ComponentProps, ReactNode } from 'react';
+import { act } from 'react-test-renderer';
+import { describe, expect, it, vi } from 'vitest';
+import { BurrowProvider } from '../../../data/BurrowProvider';
+import { FIXTURE_BURROW } from '../../../data/config';
+import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
+import { renderOnPhone } from '../../../test/render';
+import { Text } from '../../../theme/Text';
+import { HomeBoxStart } from './DashboardScreen';
+import { DashboardEditPage } from './EditScreen';
+import { DashboardsManagePage } from './ManageScreen';
+
+vi.mock('../../../ui/haptics', () => ({ haptic: vi.fn() }));
+vi.mock('../../../navigation/hooks', () => ({
+  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+}));
+// The page's frame is every page's; drawn plainly here, its back row as a button named by its words.
+vi.mock('../../../ui/headers', async () => {
+  const { createElement } = await import('react');
+  const { Pressable, View } = await import('react-native');
+  return {
+    BackBar: ({ label, onPress, right }: { label: string; onPress: () => void; right?: ReactNode }) =>
+      createElement(
+        View,
+        null,
+        createElement(Pressable, { accessibilityRole: 'button', accessibilityLabel: `‹ ${label}`, onPress }),
+        right ?? null,
+      ),
+    Screen: ({ children }: { children: ReactNode }) => children,
+  };
+});
+vi.mock('../../../ui/places', () => ({ PlacesButton: () => null }));
+vi.mock('../../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
+vi.mock('../../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+
+const W = homeDashboardWords('en');
+const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
+const WAS_HOME = 'Home as it was';
+
+function hereFor(as: FakeHomePerson, dashboards: 'none' | 'family') {
+  const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT, dashboards });
+  const entry = fake.entry();
+  const state = fake.connection.state();
+  const name = homeBoxName(entry);
+  const app = homeAppApi(() => fake.session);
+  const here: HomeBoxHere = {
+    box: fake.box,
+    entry,
+    name,
+    connection: fake.connection,
+    state,
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
+    app,
+    api: homeSessionApi({
+      app,
+      status: () => homeBoxStatus(entry, fake.connection.state(), { openedAt: null }),
+    }),
+    role: as,
+    powers: homePowers(as),
+    forget: () => {},
+  };
+  return here;
+}
+
+function navigationStub() {
+  return { canGoBack: () => true, goBack: vi.fn(), navigate: vi.fn(), push: vi.fn(), setParams: vi.fn() };
+}
+type Nav = ComponentProps<typeof HomeBoxStart>['navigation'];
+
+async function drawIn(here: HomeBoxHere, page: ReactNode) {
+  const screen = await renderOnPhone(
+    <HomeBoxHereProvider value={here}>
+      <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+        {page}
+      </BurrowProvider>
+    </HomeBoxHereProvider>,
+    { inner: createFixtureFetch() },
+  );
+  await screen.settle();
+  return screen;
+}
+
+type Drawn = Awaited<ReturnType<typeof drawIn>>;
+
+/** The made-up Home box answers after a moment, as a real one does: waits for it. */
+async function until(screen: Drawn, check: () => boolean, ms = 5000) {
+  for (let waited = 0; waited < ms && !check(); waited += 50) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await screen.settle();
+  }
+  if (!check()) throw new Error(`still waiting: ${screen.texts().join(' | ')}`);
+}
+
+const hasButton = (screen: Drawn, label: string) => screen.buttons().some((b) => b.label === label);
+
+function drawStart(here: HomeBoxHere) {
+  return drawIn(
+    here,
+    <HomeBoxStart
+      navigation={navigationStub() as unknown as Nav}
+      page={undefined}
+      tab={undefined}
+      fallback={<Text>{WAS_HOME}</Text>}
+    />,
+  );
+}
+
+describe('the start dashboard on the phone', () => {
+  it('opens Home on the person’s start dashboard, with its pencil for the owner', async () => {
+    const screen = await drawStart(hereFor('owner', 'family'));
+    await until(screen, () => hasButton(screen, W.top.edit));
+    expect(screen.texts()).toContain('Family');
+    expect(screen.texts()).not.toContain(WAS_HOME);
+    expect(hasButton(screen, W.top.menuLabel)).toBe(true);
+  });
+
+  it('shows a member the shared dashboard without the pencil', async () => {
+    const screen = await drawStart(hereFor('member', 'family'));
+    await until(screen, () => hasButton(screen, W.top.menuLabel));
+    expect(hasButton(screen, W.top.edit)).toBe(false);
+  });
+
+  it('stays Home as it was for someone without a start', async () => {
+    const screen = await drawStart(hereFor('owner', 'none'));
+    await until(screen, () => screen.texts().includes(WAS_HOME));
+  });
+});
+
+describe('Manage dashboards on the phone', () => {
+  it('makes another dashboard the person’s start', async () => {
+    const here = hereFor('owner', 'family');
+    const screen = await drawIn(
+      here,
+      <DashboardsManagePage here={here} navigation={navigationStub() as unknown as Nav} back={undefined} />,
+    );
+    await until(screen, () => screen.texts().includes(W.manage.yourStart));
+    expect(hasButton(screen, W.manage.bringIn)).toBe(true);
+    const make = screen.buttons().find((b) => b.label === W.manage.makeStart && !b.disabled);
+    if (!make) throw new Error('no Make it my start');
+    await make.press();
+    const startNow = async () => ((await here.app.call('dashboards', {})) as DashboardsList).start;
+    for (let n = 0; n < 50 && (await startNow()) === FAKE_DASHBOARD_IDS.family; n++) await screen.settle();
+    expect(await startNow()).not.toBe(FAKE_DASHBOARD_IDS.family);
+  });
+});
+
+describe('the phone editor', () => {
+  it('takes a section out and saves the dashboard at its next revision', async () => {
+    const here = hereFor('owner', 'family');
+    const read = async () =>
+      (await here.app.call('dashboard', { id: FAKE_DASHBOARD_IDS.family })) as DashboardView;
+    const before = await read();
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <DashboardEditPage
+        here={here}
+        id={FAKE_DASHBOARD_IDS.family}
+        pageKey="home"
+        navigation={navigation as unknown as Nav}
+      />,
+    );
+    await until(screen, () => hasButton(screen, W.edit.done));
+    const removes = () => screen.buttons().filter((b) => b.label === W.edit.remove);
+    const count = removes().length;
+    expect(count).toBeGreaterThan(1);
+    await removes()[0]?.press();
+    await screen.settle();
+    expect(removes().length).toBe(count - 1);
+    await screen
+      .buttons()
+      .find((b) => b.label === W.edit.done)
+      ?.press();
+    await until(screen, () => navigation.goBack.mock.calls.length > 0);
+    const after = await read();
+    expect(after.dashboard.revision).toBe(before.dashboard.revision + 1);
+    expect(after.dashboard.pages[0]?.sections.length).toBe(
+      (before.dashboard.pages[0]?.sections.length ?? 0) - 1,
+    );
+  });
+});

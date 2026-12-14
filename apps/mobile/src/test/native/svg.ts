@@ -13,6 +13,7 @@ export const Rect = (props: Props) => createElement('Rect', props);
 export const Defs = (props: Props) => createElement('Defs', props);
 export const LinearGradient = (props: Props) => createElement('LinearGradient', props);
 export const Stop = (props: Props) => createElement('Stop', props);
+export const Line = (props: Props) => createElement('Line', props);
 export const Polyline = (props: Props) => createElement('Polyline', props);
 export const Text = (props: Props) => createElement('SvgText', props);
 

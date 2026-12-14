@@ -252,6 +252,25 @@ read instead, and a second tap gets the first tap's answer. What this visit pres
 leave the cache at once, so the page falls back to what Home still lets them read. Other rooms, older boxes
 and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
 made-up living room's story (`fakeRoomPilot.ts`).
+A Home box that speaks Home API 2.14 has dashboards ([design](../design-handoff/home-dashboards/NOTES.md),
+[contract](../contracts/home-dashboards.md)): Home opens on the person's start dashboard (`dashboards` answers `start`),
+with Rooms and devices one tap away; without a start, or below 2.14, Home opens as below (web
+`features/homeDashboards/HomeDashboard.tsx`, `HomeDashboardStart` in `HomeSection.tsx`; phone `HomeBoxStart` in
+`screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). A page draws its sections in one column on
+a phone and in columns on a desk; the pages with `bar` are the phone's floating pill bar and the desk's pill row, and
+every other page has Back to the first. Its controls send the calls Home's other pages send (`control`, `lights.off`,
+`scenes.apply`) and respect read-only values and the person's role; readings follow the live `values` messages
+(`dashboardsCache.ts`) and the small charts read `history` (`useHomeDashboardSparks`). Manage dashboards
+(`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
+and deletes; Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
+and lists what it left out and why, with a link to the move for Home's AI; Edit (`/dashboards/<id>/edit`, phone
+`HomeBoxDashboardEdit`) reorders and removes pages, sections and items, adds a section and picks what it shows, and
+saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
+(`conflict`: their version opens) or it grew too big (`too_big`). The words, views and edits are `@whombat/client`
+`homeBoxApp/dashboards.ts`, `dashboardEdit.ts` and `dashboardEnergy.ts` (pure), the reads and writes
+`dashboardsReact.ts` (a live `changed: dashboards` reads them again) and the words `i18n/messages/homeDashboards.ts`;
+the made-up Home box answers them in `homeBox/fakeDashboards.ts`, and in web fixture mode
+`whombat:fixture-home-dashboards` = `family` gives everyone a start.
 A Home box that speaks Home API 2.13 opens on the household places on every screen
 ([design](../design-handoff/home-everywhere/NOTES.md)): Home (what needs the person and what happens next), Rooms,
 Routines (the household's goals before the advanced rules), Energy (why comfort, charging and cost came out as they

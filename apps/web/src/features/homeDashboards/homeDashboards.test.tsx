@@ -1,0 +1,208 @@
+/**
+ * Home's dashboards on a shared Home box: the start dashboard in place of Home (or Home as it was without one),
+ * Manage dashboards, Bring in from Home Assistant and the editor's save, against the fixture world's made-up Home box
+ * (`@whombat/client/home-box-app/fake`) speaking Home API 2.14.
+ */
+import { QueryClient } from '@tanstack/react-query';
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { render, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { homeDashboardWords } from '@whombat/client/home-box-app';
+import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
+import { useHomeBoxQueryClient, useHomeDashboard } from '@whombat/client/home-box-app/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
+import { Providers } from '../../app/providers';
+import { type AppServices, createAppServices } from '../../app/services';
+import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from '../homeBoxApp/context';
+import { HomeDashboardStart } from './HomeDashboard';
+import { HomeDashboardEdit } from './HomeDashboardEdit';
+import { HomeDashboardsBringIn, HomeDashboardsManage } from './HomeDashboardsManage';
+
+const W = homeDashboardWords('en');
+const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+
+function services(as: 'owner' | 'admin' | 'member', starts: 'none' | 'family'): AppServices {
+  localStorage.setItem(HOME_DASHBOARDS_FIXTURE_KEY, starts);
+  return createAppServices({
+    fixtures: { homeBoxes: as, homeJoinMs: 1 },
+    queryClient: new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }),
+  });
+}
+
+afterEach(() => localStorage.removeItem(HOME_DASHBOARDS_FIXTURE_KEY));
+
+function renderIn(app: AppServices, ui: ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => ui }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    notFoundMode: 'root',
+  });
+  return render(
+    <Providers services={app}>
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+}
+
+function InHomeBox({ children }: { children: ReactNode }) {
+  const hub = useHomeHub();
+  const entry = useHomeBoxEntries(hub)[0];
+  const connection = hub && entry ? hub.connection(entry.box) : null;
+  const client = useHomeBoxQueryClient(entry?.box ?? '');
+  if (!hub || !entry || !connection) return null;
+  return (
+    <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
+      {children}
+    </HomeBoxProvider>
+  );
+}
+
+/** The screen once the Home box is open, with the `here` it needs. */
+function Here({
+  children,
+}: {
+  children: (here: NonNullable<ReturnType<typeof useHomeBoxHere>>) => ReactNode;
+}) {
+  const here = useHomeBoxHere();
+  return here && here.state.phase === 'open' ? children(here) : null;
+}
+
+async function found(selector: string): Promise<HTMLElement> {
+  return waitFor(
+    () => {
+      const el = document.querySelector(selector);
+      if (!el) throw new Error(`no ${selector} yet`);
+      return el as HTMLElement;
+    },
+    { timeout: 5_000 },
+  );
+}
+
+function buttonNamed(text: string): HTMLButtonElement {
+  const button = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
+  if (!button) throw new Error(`no button “${text}”`);
+  return button;
+}
+
+describe('the start', () => {
+  it('opens on the person’s start dashboard, with Rooms and devices one tap away', async () => {
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <HomeDashboardStart o={O} fallback={<p data-was-home="">Home as it was</p>} />
+      </InHomeBox>,
+    );
+    const dash = await found(`[data-dash="${FAKE_DASHBOARD_IDS.family}"]`);
+    expect(dash.dataset.dashPage).toBe('home');
+    expect(document.querySelector('[data-was-home]')).toBeNull();
+    expect((await found('[data-dash-rooms]')).textContent).toContain(W.top.roomsDevices);
+    // The owner may change the shared dashboard.
+    expect(document.querySelector('[data-dash-edit]')).not.toBeNull();
+  });
+
+  it('stays Home as it was for someone without a start', async () => {
+    renderIn(
+      services('owner', 'none'),
+      <InHomeBox>
+        <HomeDashboardStart o={O} fallback={<p data-was-home="">Home as it was</p>} />
+      </InHomeBox>,
+    );
+    await found('[data-was-home]');
+    expect(document.querySelector('[data-dash]')).toBeNull();
+  });
+});
+
+describe('Manage dashboards', () => {
+  it('lists the dashboards with the person’s start and makes another one the start', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Here>{(here) => <HomeDashboardsManage here={here} o={O} />}</Here>
+      </InHomeBox>,
+    );
+    const family = await found(`[data-dash-row="${FAKE_DASHBOARD_IDS.family}"]`);
+    expect(family.textContent).toContain(W.manage.yourStart);
+    const evening = await found(`[data-dash-row="${FAKE_DASHBOARD_IDS.evening}"]`);
+    const make = [...evening.querySelectorAll('button')].find((b) => b.textContent === W.manage.makeStart);
+    await user.click(make as HTMLButtonElement);
+    await waitFor(() => expect(evening.textContent).toContain(W.manage.yourStart));
+    expect(family.textContent).not.toContain(W.manage.yourStart);
+    // Owners bring dashboards in from Home Assistant.
+    expect(document.querySelector('[data-dash-bring-in]')).not.toBeNull();
+  });
+
+  it('offers a member no Bring in', async () => {
+    renderIn(
+      services('member', 'family'),
+      <InHomeBox>
+        <Here>{(here) => <HomeDashboardsManage here={here} o={O} />}</Here>
+      </InHomeBox>,
+    );
+    await found(`[data-dash-row="${FAKE_DASHBOARD_IDS.family}"]`);
+    expect(document.querySelector('[data-dash-bring-in]')).toBeNull();
+  });
+});
+
+describe('Bring in', () => {
+  it('copies a Home Assistant dashboard and lists what stayed behind, with the AI move after', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Here>{(here) => <HomeDashboardsBringIn here={here} o={O} />}</Here>
+      </InHomeBox>,
+    );
+    const wall = await waitFor(() => {
+      const radio = [...document.querySelectorAll('[role="radio"]')].find((r) =>
+        r.textContent?.includes('dashboard-wall'),
+      );
+      if (!radio) throw new Error('no Home Assistant dashboards yet');
+      return radio as HTMLElement;
+    });
+    await user.click(wall);
+    await user.click(buttonNamed(W.bringIn.go));
+    const done = await found('[role="status"]');
+    expect(done.textContent).toContain('Wall tablet');
+    expect(document.querySelectorAll('[data-dash-not-copied]').length).toBeGreaterThan(0);
+    expect((await found('[data-dash-ai-move]')).getAttribute('href')).toMatch(/\/migrate$/);
+  });
+});
+
+describe('the editor', () => {
+  it('takes a section out, adds a note and saves the dashboard at its next revision', async () => {
+    const user = userEvent.setup();
+    let revisionNow = 0;
+    function Revision() {
+      const here = useHomeBoxHere();
+      revisionNow =
+        useHomeDashboard(here?.app ?? null, FAKE_DASHBOARD_IDS.family).data?.dashboard.revision ?? 0;
+      return null;
+    }
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Revision />
+        <Here>
+          {(here) => <HomeDashboardEdit here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="home" o={O} />}
+        </Here>
+      </InHomeBox>,
+    );
+    await found('[data-dash-edit-section="people"]');
+    const before = revisionNow;
+    const people = document.querySelector('[data-dash-edit-section="people"]') as HTMLElement;
+    const remove = people.querySelector(`button[aria-label="${W.edit.remove}"]`) as HTMLButtonElement;
+    await user.click(remove);
+    expect(document.querySelector('[data-dash-edit-section="people"]')).toBeNull();
+
+    await user.click(await found('[data-dash-kind="note"]'));
+    await user.type(await found(`textarea[aria-label="${W.edit.pick.note}"]`), 'Bins out on Tuesday');
+    await user.click(await found('[data-dash-pick-add]'));
+    await found('[data-dash-edit-section="note"]');
+
+    await user.click(await found('[data-dash-done]'));
+    await waitFor(() => expect(revisionNow).toBe(before + 1));
+  });
+});

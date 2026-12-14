@@ -30,6 +30,14 @@ the combined installer with `--keep-guests`.
   Sign out (on the phone: the home's Settings → You). Owners and admins rename it in its Settings or on Manage your
   boxes. Its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox. The owner sees a red count on People while someone
   waits to join.
+- Dashboards (Home boxes on Home API 2.14): Home opens on the person's start dashboard, with Rooms and devices one tap
+  away in its ⋯ menu; someone without a start sees Home as before. A dashboard has pages (those marked for the bar are
+  the phone's floating bar and the desktop's pill row) made of sections: a greeting, chips, people, rooms, page links,
+  readings, lights, all lights, scenes, blinds, climate, switches, energy, the car charger and a note. Each person
+  picks their own start in Manage dashboards. A shared dashboard is everyone's and only owners and admins change it; a
+  personal one only its maker sees and changes. Owners and admins bring a dashboard in from Home Assistant: Home copies
+  what it can and lists what it left out and why (a custom card, a value Home doesn't have, a card it can't draw, too
+  many). Edit (the pencil) moves and removes pages, sections and items and adds sections; Done saves it all at once.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
   offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
   Add a box in the app), entering that 8-letter code adds the box to the account, waits for its web address, and opens
@@ -234,6 +242,10 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   another, only while nothing is taken over: hand everything back first) and the Migrate from Home Assistant row (where
   the move stands, Open goes back in). Home → Automations → switch-over shows what Home Assistant still runs, room by
   room.
+- Dashboards: Home's dashboard name opens the others and Manage dashboards; ⋯ has Rooms and devices, Manage dashboards
+  and Settings; the pencil edits the dashboard when the person may change it. Manage dashboards has New dashboard,
+  Bring in from Home Assistant (owners and admins), and per row Make it my start, Open and ⋯ (Rename, Share with
+  everyone or Only me, Delete).
 - People: Waiting to join first (check the code, then “Yes, as member”, “Yes, as admin” or “No”), then You (your name,
   Rename, your ways in), Everyone (the owner changes a role from the menu beside a person), then Invites (Make an
   invite: for whom, lasting one to fourteen days, a week unless changed). A member or admin ends with Leave this home.
@@ -244,6 +256,8 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   yourself in its People on a phone or browser it does know and open it on this one, or join it from this phone on the
   same Wi-Fi with Add a box (the owner says yes). Trying again doesn't help. When the person's passkey already opens it,
   “Sign in with your passkey” there lets this device in.
+- “Someone else changed this dashboard” → another person saved it first; theirs opens, so make the change again.
+  “This dashboard got too big to save” → take out a page or some sections, then Done again.
 - “Can't reach the Home box” → its own Link is off (or has no address yet), the phone isn't on the home network, or the
   Home box is off. The page keeps the last values and tries again by itself; Try again tries at once.
 - “The invite has no address” → the owner switches on the Home box's own Link and makes a new invite, or the person uses

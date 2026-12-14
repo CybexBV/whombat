@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- Whombat Home opens on your own dashboard, like the one you had in Home Assistant: pick your start, make dashboards
+  for everyone or just you, change them right on the page, and bring yours in from Home Assistant.
 - Moving from Home Assistant has a new step, Sort it out: Home's AI answers the move's questions and suggests
   dashboards and automations, each showing why, and nothing changes until you accept it.
 - An automation from Home Assistant now takes over only once Home has seen it do what Home Assistant did; the owner

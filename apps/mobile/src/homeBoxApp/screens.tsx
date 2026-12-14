@@ -8,6 +8,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { ComponentProps, ComponentType } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import type { RootStackParamList } from '../navigation/routes';
+import { HomeBoxStart } from '../screens/homeBox/dashboards/DashboardScreen';
 import { HomeBringInScreen as BringIn } from '../screens/homeBox/HomeBringInScreen';
 import { HomeDeviceScreen as Device } from '../screens/homeBox/HomeDeviceScreen';
 import { HomeMappingScreen as Mapping } from '../screens/homeBox/HomeMappingScreen';
@@ -31,9 +32,16 @@ type ScreenProps<N extends keyof RootStackParamList> = NativeStackScreenProps<Ro
 
 /** A Home box's own Home page: today's Home screens, talking to that Home box in the person's session. */
 export function HomeBoxScreen(props: ScreenProps<'HomeBox'>) {
+  const { tab, page } = props.route.params;
   return (
     <HomeBoxScope box={props.route.params.box}>
-      <HomeScreen {...(props as unknown as ComponentProps<typeof HomeScreen>)} />
+      {/* The person's start dashboard, when they chose one; else Home as it was. */}
+      <HomeBoxStart
+        navigation={props.navigation}
+        tab={tab}
+        page={page}
+        fallback={<HomeScreen {...(props as unknown as ComponentProps<typeof HomeScreen>)} />}
+      />
     </HomeBoxScope>
   );
 }

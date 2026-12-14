@@ -5,6 +5,19 @@
  * own stores for the device's key and its own list.
  */
 
+/** The 2.14 dashboard shapes the apps draw, so they need no direct dependency on the Home API package. */
+export type {
+  Dashboard,
+  DashboardAccent,
+  DashboardIcon,
+  DashboardPage,
+  DashboardSection,
+  DashboardSectionKind,
+  DashboardsBringInOutput,
+  DashboardsList,
+  DashboardView,
+  HaDashboard,
+} from '@whombat/home-api/v2';
 // The contract's names the apps use with these, so an app needs no dependency of its own on the contract.
 export {
   type BoxHandle,
@@ -56,6 +69,10 @@ export * from './assistance';
 export * from './assistanceJourney';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
 export * from './connection';
+export * from './dashboardEdit';
+export * from './dashboardEnergy';
+export * from './dashboards';
+export * from './dashboardsCache';
 export * from './deviceSetup';
 export * from './discovery';
 export * from './energy';

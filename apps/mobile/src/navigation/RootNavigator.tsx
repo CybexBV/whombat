@@ -854,6 +854,35 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .HomeBoxMigrateScreen
             }
           />
+          {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard, its editor and Bring in. */}
+          <Stack.Screen
+            name="HomeBoxDashboards"
+            getComponent={() =>
+              (require('../homeBoxApp/dashboardScreens') as typeof import('../homeBoxApp/dashboardScreens'))
+                .HomeBoxDashboardsScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxDashboard"
+            getComponent={() =>
+              (require('../homeBoxApp/dashboardScreens') as typeof import('../homeBoxApp/dashboardScreens'))
+                .HomeBoxDashboardScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxDashboardEdit"
+            getComponent={() =>
+              (require('../homeBoxApp/dashboardScreens') as typeof import('../homeBoxApp/dashboardScreens'))
+                .HomeBoxDashboardEditScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxDashboardBringIn"
+            getComponent={() =>
+              (require('../homeBoxApp/dashboardScreens') as typeof import('../homeBoxApp/dashboardScreens'))
+                .HomeBoxDashboardBringInScreen
+            }
+          />
           <Stack.Screen
             name="HomeBoxAdd"
             getComponent={() =>

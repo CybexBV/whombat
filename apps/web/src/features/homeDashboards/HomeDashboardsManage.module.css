@@ -1,0 +1,775 @@
+/*
+ * Managing dashboards, bringing one in from Home Assistant, and edit mode. The page's own parts (buttons, cards,
+ * labels) are in HomeDashboards.module.css; a class here that styles one of those inside these screens is its own
+ * name (`ebtn`, `pbtn`, …), since a module's classes don't reach another's.
+ */
+/* Managing dashboards and bringing one in. */
+.page {
+  max-width: 1120px;
+  padding: 28px 40px 48px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.wz {
+  max-width: 1040px;
+}
+.page .btnLg {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+.ptop {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.ptop h1 {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.acts {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sub {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: var(--mut);
+}
+.dlRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+  min-height: 72px;
+}
+.dlRow:first-child {
+  border-top: 0;
+}
+.dlRow b {
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dlRow small {
+  display: block;
+  font-size: 13px;
+  color: var(--mut);
+  margin-top: 2px;
+}
+.dlActs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.chipOk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ok-text);
+  background: var(--ok-bg);
+}
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+.lead {
+  margin: 8px 0 0;
+  font-size: 15.5px;
+  color: var(--ink2);
+  line-height: 1.55;
+  max-width: 760px;
+}
+.body {
+  display: grid;
+  gap: 16px;
+  margin-top: 22px;
+  max-width: 1040px;
+}
+.pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 15px 20px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  background: none;
+  width: 100%;
+  text-align: left;
+  font-size: inherit;
+}
+.pick[aria-checked="true"] {
+  background: var(--sel);
+}
+.pick b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pick small {
+  display: block;
+  font-size: 13px;
+  color: var(--mut);
+  margin-top: 2px;
+}
+.radio {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.75px var(--line2);
+  flex: none;
+  margin-top: 2px;
+}
+.radioOn {
+  box-shadow: inset 0 0 0 6px var(--btn);
+}
+.cbox {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.75px var(--line2);
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.cboxOn {
+  background: var(--btn);
+  box-shadow: none;
+  color: var(--btnfg);
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.formrow {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+.formrow:first-child {
+  border-top: 0;
+}
+.formrow > b,
+.formrow > label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.field {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line2);
+  background: var(--bg);
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--ink);
+  width: 100%;
+  min-width: 0;
+}
+.field:focus {
+  border-color: var(--ink2);
+  box-shadow: 0 0 0 3px var(--sel);
+  outline: none;
+}
+.segc {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid var(--line2);
+  gap: 2px;
+}
+.segc button {
+  border: 0;
+  background: none;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--ink2);
+}
+.segc button[aria-pressed="true"] {
+  background: var(--btn);
+  color: var(--btnfg);
+  font-weight: 600;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.foot .note2 {
+  font-size: 13px;
+  color: var(--mut);
+  margin-right: auto;
+}
+.okbanner {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-line);
+}
+.okbanner b {
+  display: block;
+  font-size: 16.5px;
+}
+.okbanner p {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--ink2);
+  line-height: 1.5;
+}
+.tick {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ok);
+  color: var(--btnfg);
+  flex: none;
+}
+.nc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 4px 18px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+.nc .mono {
+  font-size: 12px;
+  color: var(--mut);
+}
+.nc .why {
+  font-size: 13.5px;
+  color: var(--ink2);
+  line-height: 1.45;
+}
+.aicard {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 18px 20px;
+}
+.aicard > :first-child {
+  --acc: var(--chart4);
+}
+.aicard b {
+  display: block;
+  font-size: 16px;
+}
+.aicard p {
+  margin: 4px 0 12px;
+  font-size: 14px;
+  color: var(--ink2);
+  line-height: 1.5;
+}
+.dialog {
+  display: grid;
+  gap: 16px;
+}
+.dialog h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.dialog p {
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.dialogActs {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.error {
+  color: var(--warn-text);
+  font-size: 13.5px;
+}
+
+/* Edit mode. */
+.editbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--btn);
+  color: var(--btnfg);
+  margin-bottom: 18px;
+}
+.editbar b {
+  font-size: 15px;
+}
+.editbar small {
+  opacity: 0.7;
+  font-size: 13px;
+}
+.editbar .acts .ebtn {
+  color: var(--btnfg);
+  border-color: color-mix(in srgb, var(--btnfg) 35%, transparent);
+}
+.editbar .acts .ebtnPri {
+  background: var(--btnfg);
+  color: var(--btn);
+  border-color: var(--btnfg);
+}
+.elayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 24px;
+  align-items: start;
+}
+.epages {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.epage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 6px 0 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line2);
+  background: var(--sf);
+  font-size: 14px;
+}
+.epage[aria-current] {
+  border-color: var(--ink2);
+  font-weight: 600;
+  box-shadow: 0 0 0 3px var(--sel);
+}
+.epageName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  height: 34px;
+  padding: 0 4px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.grip {
+  width: 16px;
+  height: 28px;
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--mut);
+  cursor: grab;
+  flex: none;
+}
+.grip:active {
+  cursor: grabbing;
+}
+.epageOpts {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.epageTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 200px;
+  max-width: 360px;
+}
+.x {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--mut);
+  cursor: pointer;
+}
+.x:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.barMark {
+  font: 500 10px var(--font-mono);
+  color: var(--mut);
+  letter-spacing: 0.04em;
+}
+.eadd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--line2);
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink2);
+  cursor: pointer;
+}
+.eitems .eadd {
+  height: 34px;
+  font-size: 13px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+.eaddWide {
+  width: 100%;
+  height: 56px;
+  border-radius: 16px;
+  margin-top: 12px;
+}
+.esec {
+  border: 1px solid var(--line2);
+  border-radius: 16px;
+  background: var(--sf);
+  margin-top: 12px;
+}
+.eh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 10px;
+}
+.kind {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.ttl {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  background: none;
+  color: var(--ink);
+}
+.ttl::placeholder {
+  color: var(--mut);
+  font-weight: 400;
+}
+.ehActs {
+  display: flex;
+  gap: 4px;
+}
+.ehActs button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--ink2);
+}
+.ehActs button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.eitems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 12px 40px;
+}
+.eitem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 2px 0 4px;
+  border-radius: 10px;
+  background: var(--sf2);
+  font-size: 13.5px;
+}
+.eitem .x {
+  width: 24px;
+  height: 24px;
+}
+.panel {
+  position: sticky;
+  top: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line2);
+  background: var(--sf);
+  box-shadow: 0 12px 30px -16px color-mix(in srgb, var(--ink) 30%, transparent);
+  overflow: hidden;
+}
+.phd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px 10px;
+}
+.phd b {
+  font-size: 16.5px;
+}
+.phd > .pspacer + * {
+  flex: none;
+}
+.kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px 16px 16px;
+}
+.kindBtn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+.kindBtn svg {
+  color: var(--ink2);
+}
+.kindBtn b {
+  font-size: 14px;
+}
+.kindBtn small {
+  font-size: 12px;
+  color: var(--mut);
+  line-height: 1.35;
+}
+.vlist {
+  max-height: 460px;
+  overflow: auto;
+}
+.vh {
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mut);
+  padding: 12px 16px 4px;
+}
+.vrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  min-height: 52px;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.vrow:hover {
+  background: var(--sel);
+}
+.vrow b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.vrow small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--mut);
+}
+.vrow .vval {
+  font-size: 13px;
+}
+.pback {
+  padding: 0 4px;
+}
+.pbody {
+  padding: 0 16px;
+}
+.ptitle {
+  display: block;
+  font-size: 16.5px;
+}
+.pfind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin-top: 10px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line2);
+  background: var(--bg);
+  color: var(--mut);
+}
+.pfind:focus-within {
+  border-color: var(--ink2);
+}
+.pfind input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  outline: none;
+}
+.popts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+  align-items: center;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.pmax {
+  margin-left: auto;
+  color: var(--mut);
+}
+.pfoot {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  align-items: center;
+}
+.pfoot .pbtn {
+  flex: 1;
+}
+.pcount {
+  cursor: default;
+}
+.ptext {
+  margin: 4px 16px 12px;
+  width: calc(100% - 32px);
+  min-height: 96px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line2);
+  background: var(--bg);
+  font: inherit;
+  color: var(--ink);
+  resize: vertical;
+}
+
+/* The phone's layout. */
+@container dash (max-width: 600px) {
+  .eitems {
+    padding-left: 12px;
+  }
+  .page {
+    padding: 18px 16px 32px;
+  }
+  .ptop h1 {
+    font-size: 28px;
+  }
+  .dlRow {
+    flex-wrap: wrap;
+    padding: 13px 16px;
+  }
+  .dlActs {
+    width: 100%;
+    padding-left: 48px;
+  }
+  .formrow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 16px;
+  }
+  .field {
+    height: 44px;
+  }
+  .segc button {
+    height: 38px;
+  }
+  .nc {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 11px 16px;
+  }
+  .aicard {
+    flex-direction: column;
+    padding: 16px;
+  }
+  .editbar {
+    flex-wrap: wrap;
+  }
+  .editbar .acts {
+    width: 100%;
+  }
+  .editbar .acts .ebtn {
+    flex: 1;
+  }
+  .elayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eh {
+    flex-wrap: wrap;
+  }
+  .ttl {
+    order: 3;
+    flex-basis: 100%;
+    height: 44px;
+  }
+  .ehActs button {
+    width: 44px;
+    height: 44px;
+  }
+  .eitems .eadd {
+    height: 44px;
+  }
+}
