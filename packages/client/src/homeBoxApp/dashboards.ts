@@ -247,7 +247,16 @@ export function dashLight(
   const sw = half('switch', isSwitch);
   const lvl = half('level', isLevel);
   const level = lvl?.reading?.kind === 'number' ? Math.round(lvl.reading.value) : null;
-  const on = sw?.reading?.kind === 'on' ? sw.reading.on : level !== null ? level > 0 : (listed?.on ?? false);
+  // The Home box names a light by its switch where it has one, and then only the switch says it is on: a level it
+  // remembers while off never does. Only a light named by its level follows it.
+  const on =
+    sw?.reading?.kind === 'on'
+      ? sw.reading.on
+      : listed && dashLightPart(listed.value) !== 'level'
+        ? listed.on
+        : level !== null
+          ? level > 0
+          : (listed?.on ?? false);
   const w = homeDashboardWords(o.locale).values;
   const dimmable = lvl !== null && lvl.control !== null;
   const state = on

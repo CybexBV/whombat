@@ -11,18 +11,20 @@ import { dashLightPart, dashSameChannel } from './dashboards';
 
 const DASHBOARD = [QUERY_ROOT, 'homeBox', { call: 'dashboard' }] as const;
 
-/** Whether a light reading says it is on: a switch on, or a level above nothing. */
-function lightOn(reading: Reading | null): boolean | null {
+/** Whether a light reading says it is on: a switch on, or (`byLevel`, a light without a switch) a level above nothing. */
+function lightOn(reading: Reading | null | undefined, byLevel: boolean): boolean | null {
   if (reading?.kind === 'on') return reading.on;
-  if (reading?.kind === 'number' && reading.unit === '%') return reading.value > 0;
+  if (byLevel && reading?.kind === 'number' && reading.unit === '%') return reading.value > 0;
   return null;
 }
 
 /**
  * A dashboard's answer with new readings in: its values, its lights' `on` and its rooms' lights on. From Home API 2.15
  * a page's answer lists a room tile's lights and All lights only in `lights`, not in `values`, so a light follows the
- * new readings of its own channel directly: its own value, else that channel's switch, else its level. Another channel
- * of the device, or a reading that is neither half (a battery's percentage), never moves it.
+ * new readings of its own channel directly. The Home box names a light by its switch where it has one, and then only
+ * that switch moves it: a level it remembers while off never turns it on. A light named by its level has no switch and
+ * follows its level. Another channel of the device, or a reading that is neither half (a battery's percentage), never
+ * moves it.
  */
 export function dashboardWithReadings(
   view: DashboardView,
@@ -51,7 +53,6 @@ export function dashboardWithReadings(
   for (const v of values) add({ value: v.value, reading: v.reading, part: dashLightPart(v.value, v) });
   for (const [value, reading] of byValue)
     if (!listed.has(value)) add({ value, reading, part: dashLightPart(value) });
-  // A light's `on` follows its switch; a light without one follows its level.
   const delta = new Map<string, number>();
   let changedLights = false;
   const lights = view.lights.map((l) => {
@@ -60,8 +61,8 @@ export function dashboardWithReadings(
     const own = (byDevice.get(deviceOfValue(l.value)) ?? []).filter((v) => dashSameChannel(v.value, l.value));
     const named = own.find((v) => v.value === l.value);
     const sw = own.find((v) => v.part === 'switch' && v.reading?.kind === 'on');
-    const lvl = own.find((v) => v.part === 'level' && v.reading?.kind === 'number' && v.reading.unit === '%');
-    const on = lightOn(named?.reading ?? sw?.reading ?? lvl?.reading ?? null);
+    const byLevel = (named ? named.part : dashLightPart(l.value)) === 'level';
+    const on = byLevel ? lightOn((sw ?? named)?.reading, !sw) : lightOn((named ?? sw)?.reading, false);
     if (on === null || on === l.on) return l;
     changedLights = true;
     if (l.room) delta.set(l.room, (delta.get(l.room) ?? 0) + (on ? 1 : -1));
