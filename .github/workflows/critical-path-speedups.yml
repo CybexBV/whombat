@@ -1,0 +1,47 @@
+# Verifies reproducible before/after benchmarks and correctness equivalence checks across all 13 selected
+# critical paths (Node 24, Postgres 17 over Unix socket with fsync=on, and Go -race) and publishes the
+# measured coverage percentage as a GitHub Check Run.
+name: critical-path-speedups
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  checks: write
+concurrency:
+  group: critical-path-speedups-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+jobs:
+  critical-path-speedups:
+    name: critical-path-speedups
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: hosts/go.mod
+          cache-dependency-path: hosts/go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Measure critical-path benchmark and correctness coverage
+        run: >-
+          scripts/perf/with-isolated-pg.sh --local-docker
+          pnpm exec tsx scripts/perf/check-coverage.ts
+          --json "$RUNNER_TEMP/critical-path-coverage.json"
+          --rounds 1
+          --allow-fail
+      - name: Publish check run summary
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CAN_WRITE_CHECKS: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: node scripts/perf/publish-check-run.mjs "$RUNNER_TEMP/critical-path-coverage.json"

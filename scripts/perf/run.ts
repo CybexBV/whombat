@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, hostname, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { AbbaSummary, CandidateObservation, WorkerPayload } from './lib/runner-process.ts';
 import { bundleWorker, runMultiVariantAbbaFull, runWorkerProcess } from './lib/runner-process.ts';
@@ -475,4 +476,7 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const isEntry = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isEntry) {
+  await main();
+}

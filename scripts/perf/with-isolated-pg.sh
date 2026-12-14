@@ -47,12 +47,16 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 PG_IMAGE="${POSTGRES_IMAGE:-postgres:17}"
+PG_CPUS="$(nproc 2>/dev/null || echo 2)"
+if [ "$PG_CPUS" -gt 4 ]; then
+  PG_CPUS=4
+fi
 CID=$(docker run -d --rm \
   --volume "${SOCK_DIR}:/var/run/postgresql" \
   --env POSTGRES_USER=whombat \
   --env POSTGRES_HOST_AUTH_METHOD=trust \
   --env POSTGRES_DB=whombat \
-  --cpus 4 \
+  --cpus "$PG_CPUS" \
   --memory 2g \
   "$PG_IMAGE" \
   -c listen_addresses= \

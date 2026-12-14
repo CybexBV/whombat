@@ -1,7 +1,7 @@
 # Whombat Critical-Path Speedup Exploration Report
 
 **Coverage:** 13 / 13 selected critical paths (**100%**) with reproducible before/after benchmarks, isolated experimental prototypes, and automated correctness and security equivalence suites.
-**Production impact on this branch:** Zero. No production defaults, root build/test configs, lockfiles, `go.mod`, or sensitive directories were modified (see [critical-path-speedups.md](../decisions/critical-path-speedups.md)).
+**Production impact on this branch:** Zero. No production defaults, root package/build/test configs, lockfiles, `go.mod`, or sensitive directories were modified (see [critical-path-speedups.md](../decisions/critical-path-speedups.md)). The dedicated CI workflow `.github/workflows/critical-path-speedups.yml` runs all 13 correctness suites and quick reproducible before/after benchmarks to publish the named coverage Check Run.
 
 ---
 
@@ -81,6 +81,10 @@ PERF_DATABASE_URL="postgres://whombat@/whombat?host=/path/to/pgsock" \
 
 # 5. Fast smoke check (2 rounds, --quick) on specific CPU paths
 pnpm exec tsx scripts/perf/run.ts --path 03,07,09 --rounds 2 --quick --skip-pg --skip-go
+
+# 6. Automated 13-path coverage & correctness check (what .github/workflows/critical-path-speedups.yml runs)
+PERF_DATABASE_URL="postgres://whombat@/whombat?host=/path/to/pgsock" \
+  pnpm exec tsx scripts/perf/check-coverage.ts --json /tmp/critical-path-coverage.json --rounds 1
 ```
 
 ---
