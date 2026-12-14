@@ -22,6 +22,7 @@ export default defineConfig({
       'scripts/file-size',
       'scripts/decision-rows',
       'scripts/digger',
+      'scripts/perf',
       'scripts/i18n',
       'apps/web/css-modules',
     ],
