@@ -187,6 +187,8 @@
   height: 36px;
   color: var(--mut);
   transition: transform var(--duration-toggle);
+  /* Turned, it paints above the row's toggle; a click on it must still reach the toggle and fold the block. */
+  pointer-events: none;
 }
 
 .block[data-open] .chevron {

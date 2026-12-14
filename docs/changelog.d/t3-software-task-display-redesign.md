@@ -1,0 +1,1 @@
+- The arrow at the end of a software project’s strip folds it again, not only opens it.
