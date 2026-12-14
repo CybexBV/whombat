@@ -4,6 +4,7 @@
 import { and, eq, inArray, isNotNull, isNull, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { burrows, projectShots, projects } from '../db/schema/index';
+import type { ViewProject } from './view';
 
 /**
  * Plan ids among `planIds` that belong to a project which should not count as actively working on Home:
@@ -25,6 +26,31 @@ export async function hiddenProjectPlanIds(db: Db | Tx, planIds: readonly string
     if (row.planId && (row.state !== 'running' || row.projectsOn !== true)) hidden.add(row.planId);
   }
   return hidden;
+}
+
+/** The projects whose roadmaps are among `planIds`, by plan id: what a plan's card and pane show of its project. */
+export async function projectsOfPlans(
+  db: Db | Tx,
+  planIds: readonly string[],
+): Promise<Map<string, ViewProject>> {
+  if (!planIds.length) return new Map();
+  const rows = await db
+    .select({
+      planId: projects.planId,
+      id: projects.id,
+      state: projects.state,
+      repo: projects.repo,
+      brief: projects.brief,
+      approval: projects.approval,
+      milestones: projects.milestones,
+      decisions: projects.decisions,
+      pausedAt: projects.pausedAt,
+      createdAt: projects.createdAt,
+      endedAt: projects.endedAt,
+    })
+    .from(projects)
+    .where(inArray(projects.planId, [...new Set(planIds)]));
+  return new Map(rows.flatMap(({ planId, ...project }) => (planId ? [[planId, project] as const] : [])));
 }
 
 /**

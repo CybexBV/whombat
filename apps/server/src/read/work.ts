@@ -14,7 +14,6 @@ import {
   prChecks,
   prCommits,
   prFiles,
-  projects,
   prReviewers,
   pullRequests,
   repos,
@@ -24,6 +23,7 @@ import {
   runs,
 } from '../db/schema/index';
 import { iso, isoOrNull } from '../lib/time';
+import { projectsOfPlans } from '../projects/reads';
 import { planProjectOf } from '../projects/view';
 import { groupRows } from './group';
 export type RunRow = typeof runs.$inferSelect;
@@ -36,18 +36,16 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
   const out = new Map<string, Plan>();
   if (ids.length === 0) return out;
   const rows = await db
-    .select({ plan: plans, canvasSlug: canvases.slug, project: projects })
+    .select({ plan: plans, canvasSlug: canvases.slug })
     .from(plans)
     .leftJoin(canvases, eq(canvases.id, plans.canvasId))
-    // A project's roadmap carries its project, for the plan's card and pane.
-    .leftJoin(projects, eq(projects.planId, plans.id))
     .where(inArray(plans.id, [...new Set(ids)]));
   // The linked work's numbers for links (“Run #1907”, “approval #12”), resolved per read.
   const steps = rows.flatMap((r) => r.plan.steps);
   const runIds = [...new Set(steps.flatMap((s) => (s.runId ? [s.runId] : [])))];
   const approvalIds = [...new Set(steps.flatMap((s) => (s.approvalId ? [s.approvalId] : [])))];
   const automationRunIds = [...new Set(steps.flatMap((s) => (s.automationRunId ? [s.automationRunId] : [])))];
-  const [runNumbers, approvalNumbers, automationNumbers] = await Promise.all([
+  const [runNumbers, approvalNumbers, automationNumbers, projectOf] = await Promise.all([
     runIds.length
       ? db.select({ id: runs.id, number: runs.number }).from(runs).where(inArray(runs.id, runIds))
       : [],
@@ -63,13 +61,19 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
           .from(automationRuns)
           .where(inArray(automationRuns.id, automationRunIds))
       : [],
+    // A project's roadmap carries its project, for the plan's card and pane.
+    projectsOfPlans(
+      db,
+      rows.map((r) => r.plan.id),
+    ),
   ]);
   const runNumberById = new Map(runNumbers.map((r) => [r.id, r.number]));
   const approvalNumberById = new Map(approvalNumbers.map((r) => [r.id, r.number]));
   const automationNumberById = new Map(automationNumbers.map((r) => [r.id, r.number]));
   const numberOf = (numbers: ReadonlyMap<string, number>, id: string | null | undefined) =>
     (id ? numbers.get(id) : undefined) ?? null;
-  for (const { plan, canvasSlug, project } of rows) {
+  for (const { plan, canvasSlug } of rows) {
+    const project = projectOf.get(plan.id);
     out.set(plan.id, {
       id: plan.id,
       burrowId: plan.burrowId,
