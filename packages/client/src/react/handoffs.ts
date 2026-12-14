@@ -15,10 +15,12 @@ import {
   HandoffQueueText,
   type HandoffSendBody,
   type HandoffStopBody,
+  type ProjectControlBody,
 } from '@whombat/core/contracts';
 import { useState } from 'react';
 import type { CommitResult } from '../http/types';
 import type { jobWords } from '../job';
+import { projectPressed } from '../projectWork';
 import { queryKeys } from '../query/keys';
 import { useWhombat } from './context';
 import { queryHook } from './queries';
@@ -213,6 +215,49 @@ export function useJobActions(burrow: string, conversationId: string) {
     onSuccess: keep,
   });
   return { answer, send, stop, queue, configure };
+}
+
+/**
+ * The press of the person a project is for on its card (Whombat projects.md): Pause, Carry on or Try again. The card
+ * changes at once, as it will look, and the answer's hand-overs replace it; a press that didn't go through puts the card
+ * back and reads it again (it may have moved meanwhile).
+ */
+export function useProjectControl(burrow: string, conversationId: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const key = queryKeys.endpoint(api.conversations.handoffs, { params: { burrow, conversationId } });
+  const undo = (before: ConversationHandoffs | undefined) => {
+    if (before) qc.setQueryData<ConversationHandoffs>(key, before);
+    void qc.invalidateQueries({ queryKey: key });
+  };
+  return useMutation<
+    CommitResult<ConversationHandoffs>,
+    Error,
+    ProjectControlBody,
+    { before: ConversationHandoffs | undefined }
+  >({
+    mutationFn: (body) =>
+      client.request(api.conversations.projectControl, { params: { burrow, conversationId }, body }),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<ConversationHandoffs>(key);
+      if (before?.projects) {
+        const at = new Date().toISOString();
+        qc.setQueryData<ConversationHandoffs>(key, {
+          ...before,
+          projects: before.projects.map((p) =>
+            p.id === body.projectId ? projectPressed(p, body.action, at) : p,
+          ),
+        });
+      }
+      return { before };
+    },
+    onError: (_err, _body, context) => undo(context?.before),
+    onSuccess: (result, _body, context) => {
+      if (result.status !== 'ok') return undo(context?.before);
+      qc.setQueryData<ConversationHandoffs>(key, (old) => withKeptProjects(old, result.data));
+    },
+  });
 }
 
 /**

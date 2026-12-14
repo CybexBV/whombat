@@ -311,8 +311,11 @@ export const FINANCE_FOCUSED_REVIEW_MINOR = 133;
 // Minor 134 adds threads' titles: `ChatThread.title`, `chats.renameThread`, `chats.retitleThread`, their `channels.*`
 // and the `thread.titled` frame (`THREAD_TITLES_MINOR`).
 export const THREAD_TITLES_MINOR = 134;
+// Minor 135 adds the buttons on a project's card: `conversations.projectControl` and `ProjectWork`'s `control`,
+// `pausedAt`, `phaseAt` and `beside` (`PROJECT_CONTROLS_MINOR`).
+export const PROJECT_CONTROLS_MINOR = 135;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 134 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 135 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

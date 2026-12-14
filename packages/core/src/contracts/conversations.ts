@@ -79,6 +79,19 @@ export const HandoffStopBody = z.object({
 });
 export type HandoffStopBody = z.infer<typeof HandoffStopBody>;
 
+/**
+ * `conversations.projectControl` (session minor 135; Whombat projects.md): the press of the person a project is for on
+ * its card. `pause` stops its builder and reviewers in T3 Code and pauses it; `resume` lets it go on (Carry on, or Try
+ * again for a step that kept failing). A press the project moved past meanwhile changes nothing and says so.
+ */
+export const ProjectControlBody = z.object({
+  projectId: z.string().min(1).max(64),
+  action: z.enum(['pause', 'resume']),
+  /** For `resume`: the pause the card showed (`ProjectWork.pausedAt`), so a press after a new pause does nothing. */
+  pausedAt: Timestamp.optional(),
+});
+export type ProjectControlBody = z.infer<typeof ProjectControlBody>;
+
 /** T3 Code can read back 16,000 Unicode code points. Never save a change we can’t read back. */
 export const HandoffQueueText = z
   .string()
@@ -404,6 +417,16 @@ export const conversationEndpoints = {
       'Stop a running job handed to T3 Code (`t3_thread_interrupt`). Answers with the conversation’s hand-overs.',
     params: BC,
     body: HandoffStopBody,
+    response: ConversationHandoffs,
+  }),
+  projectControl: endpoint({
+    id: 'conversations.projectControl',
+    method: 'POST',
+    path: '/burrows/:burrow/conversations/:conversationId/projects/control',
+    summary:
+      'The person a project is for pauses it from its card (its builder and reviewers stop in T3 Code) or lets it go on. Answers with the conversation’s hand-overs.',
+    params: BC,
+    body: ProjectControlBody,
     response: ConversationHandoffs,
   }),
   handoffQueueItem: endpoint({

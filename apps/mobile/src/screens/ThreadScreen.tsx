@@ -69,7 +69,7 @@ import {
 } from '../ui/headers';
 import { JobPanel } from '../ui/job';
 import { ErrorState, SkeletonRows } from '../ui/primitives';
-import { ProjectWorkBar } from '../ui/projectCard';
+import { ProjectWorkBar, useProjectPress } from '../ui/projectCard';
 import { SubjectChip } from '../ui/subjectChip';
 import { SettleButton, SettledThreadLine, ShareThreadButton } from '../ui/threadSettle';
 import { useWhombatName } from '../ui/whombatButton';
@@ -174,6 +174,8 @@ export function ThreadScreen({ route, navigation }: Props) {
   const projects = useProjectWorks(slug, room ? conversationId : null);
   // By the thread's root, as the web does: a thread opened from one of its replies shows its project too.
   const projectsHere = useMemo(() => threadProjects(projects, rootId), [projects, rootId]);
+  // The cards' Pause and Carry on: the Whombat offers them only to the person the project is for.
+  const projectPress = useProjectPress(slug, conversationId);
   const threadWord = tMobile('screens2.thread.thread');
   const openPlan = useCallback(
     (planId: string) => navigation.navigate('Plan', { planId, back: threadWord }),
@@ -245,7 +247,14 @@ export function ThreadScreen({ route, navigation }: Props) {
       {projectsHere.length ? (
         <View testID="thread-projects" style={{ paddingHorizontal: 12, paddingTop: 8, gap: 8 }}>
           {projectsHere.map((p) => (
-            <ProjectWorkBar key={p.id} work={p} agent={agent?.name ?? null} onOpenPlan={openPlan} />
+            <ProjectWorkBar
+              key={p.id}
+              work={p}
+              agent={agent?.name ?? null}
+              onOpenPlan={openPlan}
+              onPress={owner ? projectPress.press : null}
+              pressing={projectPress.pressing === p.id}
+            />
           ))}
         </View>
       ) : null}

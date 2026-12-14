@@ -128,6 +128,8 @@ const TABLE = {
   'conversations.handoffAnswer': NEVER,
   'conversations.handoffSend': NEVER,
   'conversations.handoffStop': NEVER,
+  // Its pause stops threads in T3 Code after the commit: outside its receipt.
+  'conversations.projectControl': NEVER,
   'conversations.handoffQueue': NEVER,
   'conversations.handoffQueueItem': READ,
   'conversations.handoffConfigure': NEVER,

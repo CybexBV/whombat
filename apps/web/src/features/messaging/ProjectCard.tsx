@@ -2,23 +2,28 @@
  * A software project Whombat runs from this thread (Whombat docs/decisions/projects.md), pinned on top of the thread
  * under its head, so the chat with the assistant runs below it with nothing between the last message and the reply
  * box. Folded it is one line (what is being done now); open it shows the step, who works on it, their task list, the
- * helpers and checks still at work, what comes next and a way to the plan. It has none of a job's controls: the
- * project's threads are Whombat's to drive, and the person pauses a project by telling the assistant.
+ * helpers and checks still at work, the project's other steps at work, what comes next and a way to the plan. Its one
+ * button is the person's: Pause while it runs, Carry on (or Try again) while it is paused; the project's threads stay
+ * Whombat's to drive. A project paused for more than a day is one slim line until the person opens it.
  */
 import {
   handoffMinutes,
   handoffWords,
   type ProjectCardView,
   projectCard,
-  projectTone,
+  projectTicks,
   projectWorkWords,
 } from '@whombat/client';
+import { useProjectControl } from '@whombat/client/react';
 import type { ProjectWork } from '@whombat/core';
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useId, useState } from 'react';
+import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { currentLocale } from '../../i18n/provider';
+import { useToastIfAny } from '../../lib/toast';
+import { outcomeText, refusalText } from '../conversations/refusal';
 import job from './JobView.module.css';
 import styles from './ProjectCard.module.css';
 import { useTicker } from './useRoom';
@@ -56,18 +61,56 @@ function wideScreen(): boolean {
   }
 }
 
+/** A press of a project card's button: what it asks the Whombat for. */
+export type ProjectPress = (work: ProjectWork, action: 'pause' | 'resume') => void;
+
+/**
+ * The cards' buttons for a conversation: the card changes at once, and a press that didn't go through (the project
+ * moved on meanwhile, the Whombat is away) says why in a toast while the card goes back to how the Whombat has it.
+ * `pressing` is the project whose press is on its way.
+ */
+export function useProjectPress(
+  burrow: string,
+  conversationId: string | null | undefined,
+): { press: ProjectPress; pressing: string | null } {
+  const control = useProjectControl(burrow, conversationId ?? '');
+  const toast = useToastIfAny();
+  const press: ProjectPress = (work, action) => {
+    if (!conversationId) return;
+    const failed = projectWorkWords(currentLocale()).failed[action];
+    // A Carry on says which pause it ends, so a second press after the project stopped again does nothing twice.
+    const body = {
+      projectId: work.id,
+      action,
+      ...(action === 'resume' && work.pausedAt ? { pausedAt: work.pausedAt } : {}),
+    };
+    control.mutateAsync(body).then(
+      (r) => {
+        if (r.status !== 'ok') toast?.show(outcomeText(r));
+      },
+      (err: unknown) => toast?.show(refusalText(err, failed)),
+    );
+  };
+  return { press, pressing: control.isPending ? (control.variables?.projectId ?? null) : null };
+}
+
 /**
  * The projects of a thread on top of it, one block each. `openPlan` opens a project's plan in the pane beside the
- * thread, as the phone opens it, so its steps show at once wherever its card is in the thread.
+ * thread, as the phone opens it, so its steps show at once wherever its card is in the thread. `onPress`: the cards'
+ * buttons; none without it.
  */
 export function ProjectWorks({
   works,
   agent,
   openPlan,
+  onPress = null,
+  pressing = null,
 }: {
   works: readonly ProjectWork[];
   agent: string | null;
   openPlan: (planId: string) => void;
+  onPress?: ProjectPress | null;
+  pressing?: string | null;
 }) {
   if (!works.length) return null;
   return (
@@ -80,6 +123,8 @@ export function ProjectWorks({
             work={w}
             agent={agent}
             onAllSteps={planId ? () => openPlan(planId) : null}
+            onPress={onPress}
+            pressing={pressing === w.id}
           />
         );
       })}
@@ -91,28 +136,83 @@ export function ProjectCard({
   work,
   agent = null,
   onAllSteps = null,
+  onPress = null,
+  pressing = false,
 }: {
   work: ProjectWork;
   /** The assistant's name, for what to tell it when the project waits for the person. */
   agent?: string | null;
   /** Opens the project's plan; null when it has none. */
   onAllSteps?: (() => void) | null;
+  /** The card's button pressed; no button without it. */
+  onPress?: ProjectPress | null;
+  /** Its press is on its way: the button waits. */
+  pressing?: boolean;
 }) {
   const locale = currentLocale();
   const words = projectWorkWords(locale);
-  // Only a builder or reviewer at work makes the block tick: not a step waiting for its checks, the day's limit or Beta.
-  const now = useTicker(projectTone(work) === 'live', 30_000);
+  // A builder or reviewer at work makes the block tick, and so does a step that says how long it has waited.
+  const now = useTicker(projectTicks(work), 30_000);
   const view = projectCard(work, now, locale, agent);
   // Remembered per thread (a project without one: per project).
   const place = work.rootId ?? work.id;
   const [open, setOpen] = useState(() => readOpen(place) ?? wideScreen());
+  // A long pause shows as one slim line until the person opens it; then the card is as it always was.
+  const [unfolded, setUnfolded] = useState(false);
   const bodyId = useId();
   const toggle = () => {
     setOpen(!open);
     writeOpen(place, !open);
   };
-  const clock = view.since !== null ? handoffMinutes(view.since, now) : null;
+  const clock = view.since !== null ? handoffMinutes(view.since, now) : view.waitTime;
   const stepHead = [view.stepLine, view.stepTitle].filter(Boolean).join(' · ') || view.title;
+  const control =
+    view.control && onPress ? (
+      <Button
+        variant="secondary"
+        size="sm"
+        className={styles.control}
+        disabled={pressing}
+        aria-busy={pressing || undefined}
+        onClick={() => view.control && onPress(work, view.control.action)}
+        data-project-control={view.control.kind}
+      >
+        {view.control.label}
+      </Button>
+    ) : null;
+  if (view.longPaused && !unfolded)
+    return (
+      <section
+        className={styles.block}
+        data-project-card={work.state}
+        data-project-slim=""
+        aria-label={view.title}
+      >
+        <div className={cx(styles.top, styles.slim)}>
+          <button
+            type="button"
+            className={styles.head}
+            aria-expanded={false}
+            title={words.show}
+            onClick={() => {
+              setUnfolded(true);
+              setOpen(true);
+            }}
+            data-project-toggle=""
+          >
+            <Mark tone="calm" />
+            <span className={styles.slimLine}>
+              <span className={styles.slimTitle}>{view.title}</span>
+              <span className={styles.slimSince}> · {view.pausedLine}</span>
+            </span>
+          </button>
+          {control}
+          <span className={styles.chevron} aria-hidden="true">
+            <Icon icon={ChevronDown} size={16} />
+          </span>
+        </div>
+      </section>
+    );
   return (
     <section
       className={styles.block}
@@ -121,39 +221,42 @@ export function ProjectCard({
       data-open={open ? '' : undefined}
       aria-label={view.title}
     >
-      <button
-        type="button"
-        className={styles.head}
-        aria-expanded={open}
-        aria-controls={bodyId}
-        title={open ? words.hide : words.show}
-        onClick={toggle}
-        data-project-toggle=""
-      >
-        <Mark tone={view.tone} />
-        <span className={styles.lines}>
-          {open ? (
-            <>
-              <span className={styles.line1}>{stepHead}</span>
-              {(view.label || clock) && (
-                <span className={styles.line2}>
-                  {view.label}
-                  {view.label && clock && ' · '}
-                  {clock && <span data-project-clock="">{clock}</span>}
-                </span>
-              )}
-            </>
-          ) : (
-            <>
-              <span className={cx(styles.line1, view.tone === 'warn' && styles.wrap)}>{view.headline}</span>
-              {view.sub && <span className={styles.line2}>{view.sub}</span>}
-            </>
-          )}
-        </span>
+      <div className={styles.top}>
+        <button
+          type="button"
+          className={styles.head}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          title={open ? words.hide : words.show}
+          onClick={toggle}
+          data-project-toggle=""
+        >
+          <Mark tone={view.tone} />
+          <span className={styles.lines}>
+            {open ? (
+              <>
+                <span className={styles.line1}>{stepHead}</span>
+                {(view.label || clock) && (
+                  <span className={styles.line2}>
+                    {view.label}
+                    {view.label && clock && ' · '}
+                    {clock && <span data-project-clock="">{clock}</span>}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <span className={cx(styles.line1, view.tone === 'warn' && styles.wrap)}>{view.headline}</span>
+                {view.sub && <span className={styles.line2}>{view.sub}</span>}
+              </>
+            )}
+          </span>
+        </button>
+        {control}
         <span className={styles.chevron} aria-hidden="true">
           <Icon icon={ChevronDown} size={16} />
         </span>
-      </button>
+      </div>
       {/* What is being done now, said once when it changes: the list under it would be too much every few seconds. */}
       <p className={styles.srOnly} role="status">
         {view.headline}
@@ -186,6 +289,8 @@ function Body({
   // While GitHub's checks run nobody works on the step: the checks say what it waits for.
   const thread = view.checks ? null : view.thread;
   const showActivity = !view.tasks && !view.checks && !!view.activity && view.tone !== 'warn';
+  // How long the step has waited for its checks, the final check or Beta, when no line says what goes on.
+  const showWaited = !!view.waited && !showActivity && !view.tasks;
   return (
     <>
       {thread && (
@@ -284,8 +389,31 @@ function Body({
             aria-hidden="true"
           />
           <span className={styles.activityText}>{view.activity}</span>
-          {view.ago && <span className={styles.ago}>· {view.ago}</span>}
+          {(view.ago ?? view.waitTime) && <span className={styles.ago}>· {view.ago ?? view.waitTime}</span>}
         </p>
+      )}
+      {showWaited && (
+        <p className={styles.activity} data-project-waited="">
+          <span className={job.liveDot} data-tone="quiet" aria-hidden="true" />
+          <span className={styles.activityText}>{view.waited}</span>
+        </p>
+      )}
+      {view.beside.length > 0 && (
+        <div className={styles.beside} data-project-beside="">
+          <p className={styles.besideHead}>{words.besideHead}</p>
+          <ul className={styles.rows}>
+            {view.beside.map((b) => (
+              <li key={b.line} className={styles.row} data-state="beside">
+                <span className={styles.mark} aria-hidden="true" />
+                <span className={styles.text}>
+                  {b.line}
+                  {b.label && <span className={styles.aside}> · {b.label}</span>}
+                </span>
+                <span className={styles.right}>{b.time}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {view.waiting && (
         <p className={styles.waiting} data-tone={view.tone}>

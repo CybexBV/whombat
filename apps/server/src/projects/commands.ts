@@ -130,13 +130,20 @@ export { attemptOf };
  */
 export const resumeProject = defineCommand({
   name: 'project.resume',
-  schema: z.object({ projectId: Id, onlyWhy: z.literal('missing_check').optional() }),
-  async apply(tx, ctx, input): Promise<{ resumed: boolean }> {
+  schema: z.object({
+    projectId: Id,
+    onlyWhy: z.literal('missing_check').optional(),
+    /** The pause the person's card showed: when it paused again since, nothing changes (`changed`). */
+    pausedAt: z.string().min(1).max(40).optional(),
+  }),
+  async apply(tx, ctx, input): Promise<{ resumed: boolean; changed?: boolean }> {
     const project = await lockProject(tx, ctx, input.projectId);
     if (ctx.actor.kind === 'person' && ctx.actor.id !== project.personId)
       throw forbidden('Only the person the project is for lets it go on.');
     if (project.state !== 'paused') return { resumed: false };
     if (input.onlyWhy && project.pausedWhy !== input.onlyWhy) return { resumed: false };
+    if (input.pausedAt && project.pausedAt && project.pausedAt.getTime() !== Date.parse(input.pausedAt))
+      return { resumed: false, changed: true };
     const from: ProjectState = project.pausedFrom ?? 'interview';
     const pausedStep = project.milestones.find((m) => m.handoffs.pausedHere);
     const milestones = project.milestones.map((m): ProjectMilestone => {
@@ -904,7 +911,11 @@ export const leadReported = defineCommand({
     const m = milestoneOf(project, input.stepId);
     // Paused, the run's end is read again once it goes on.
     if (!m || m.handoffs.leadRun === input.runId || project.state !== 'running') return { next: 'seen' };
-    const seen: ProjectMilestone = { ...m, handoffs: { ...m.handoffs, leadRun: input.runId } };
+    // A run read is no longer one the person's pause may have stopped.
+    const seen: ProjectMilestone = {
+      ...m,
+      handoffs: { ...m.handoffs, leadRun: input.runId, pauseStopped: null },
+    };
     const withSeen = {
       ...project,
       milestones: project.milestones.map((x) => (x.stepId === m.stepId ? seen : x)),
@@ -1083,7 +1094,11 @@ export const leadTold = defineCommand({
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
     if (!m || m.handoffs.tell !== input.tell) return { told: false };
-    await saveOne(tx, ctx, project, { ...m, handoffs: { ...m.handoffs, told: input.tell } });
+    // What the builder does from here is this, not the run a pause stopped.
+    await saveOne(tx, ctx, project, {
+      ...m,
+      handoffs: { ...m.handoffs, told: input.tell, pauseStopped: null },
+    });
     return { told: true };
   },
 });
@@ -1179,7 +1194,7 @@ export const landingNoted = defineCommand({
     if (m?.state !== 'landing' || m.approvedCommit !== input.commit.toLowerCase()) return { noted: false };
     const handoffs = {
       ...m.handoffs,
-      ...(input.told ? { landTold: m.approvedCommit, landingHeldBy: null } : {}),
+      ...(input.told ? { landTold: m.approvedCommit, landingHeldBy: null, pauseStopped: null } : {}),
       ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
     };
     const next = { ...m, handoffs };

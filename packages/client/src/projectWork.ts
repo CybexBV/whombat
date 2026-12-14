@@ -1,14 +1,22 @@
 /**
  * A software project Whombat runs from a thread (Whombat docs/decisions/projects.md): its live card at the thread's end,
- * in words the web and the phone draw alike. The card only shows: the project's T3 Code threads are Whombat's to drive,
- * so it has none of a job card's controls. Pure, no DOM and no React Native.
+ * in words the web and the phone draw alike. Its one button is the person's Pause, Carry on or Try again
+ * (`conversations.projectControl`); the project's T3 Code threads stay Whombat's to drive. A card paused for more than
+ * a day folds to one slim line. Pure, no DOM and no React Native.
  */
-import type { HandoffPlanStep, ProjectPhase, ProjectWork, ProjectWorkCheck } from '@whombat/core';
+import type {
+  HandoffPlanStep,
+  ProjectControl,
+  ProjectPhase,
+  ProjectWork,
+  ProjectWorkCheck,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { handoffMinutes } from './handoff';
 import { clientTree } from './i18n/catalog';
 import { WORK_AREA_WORDS } from './i18n/messages/chatWork/work';
 import { type JobMaker, jobMaker, shortModelLabel } from './job';
+import { relativeDay } from './managed/backup-options';
 
 const words = (locale?: string | null) => clientTree(locale, WORK_AREA_WORDS).project;
 
@@ -34,6 +42,58 @@ export type ProjectTone = 'live' | 'warn' | 'calm';
 export const projectTone = (p: Pick<ProjectWork, 'state' | 'needsYou' | 'live'>): ProjectTone =>
   p.needsYou ? 'warn' : p.state === 'running' && p.live ? 'live' : 'calm';
 
+/** The phases a step waits in, whose card says since when, in the words' keys. */
+const WAITS: Partial<Record<ProjectPhase, 'checks' | 'gate' | 'beta'>> = {
+  checks: 'checks',
+  gate: 'gate',
+  beta: 'beta',
+};
+
+/** When the step began to wait in its phase, while the card says so; else null. */
+const waitStart = (p: Pick<ProjectWork, 'state' | 'needsYou' | 'phase' | 'phaseAt'>): number | null =>
+  p.state === 'running' && !p.needsYou && p.phase && WAITS[p.phase] ? ms(p.phaseAt) : null;
+
+/** Whether a card's clock moves: its builder or reviewer works, or it says how long the step has waited. */
+export const projectTicks = (p: ProjectWork): boolean => projectTone(p) === 'live' || waitStart(p) !== null;
+
+/** A project paused for more than this folds to one slim line on top of its thread. */
+export const PROJECT_LONG_PAUSE_MS = 24 * 60 * 60_000;
+
+/**
+ * The card as it shows the moment the person pressed its button, before the Whombat's answer replaces it: paused and
+ * still, or going on. Pure.
+ */
+export function projectPressed(p: ProjectWork, action: 'pause' | 'resume', at: string): ProjectWork {
+  if (action === 'pause')
+    return {
+      ...p,
+      state: 'paused',
+      needsYou: false,
+      live: false,
+      label: null,
+      waiting: null,
+      activity: null,
+      activityAt: null,
+      phase: null,
+      phaseAt: null,
+      tasks: [],
+      helpers: [],
+      checks: [],
+      pausedAt: at,
+      control: 'carryOn',
+      beside: [],
+    };
+  return {
+    ...p,
+    state: 'running',
+    needsYou: false,
+    label: null,
+    waiting: null,
+    pausedAt: null,
+    control: 'pause',
+  };
+}
+
 /** “Step 5 of 8”, or null between steps. */
 export const projectStepLine = (
   p: Pick<ProjectWork, 'step' | 'steps'>,
@@ -50,6 +110,20 @@ export interface ProjectCardThread {
   model: string | null;
   maker: JobMaker;
   program: string | null;
+}
+
+/** The card's button: which it is, what it asks the Whombat for, and its words. */
+export interface ProjectCardControl {
+  kind: ProjectControl;
+  action: 'pause' | 'resume';
+  label: string;
+}
+
+/** Another step at work beside the card's: “Step 4 of 6 · Polish”, its label and how long it has waited. */
+export interface ProjectBesideRow {
+  line: string;
+  label: string | null;
+  time: string | null;
 }
 
 export interface ProjectCardView {
@@ -92,6 +166,18 @@ export interface ProjectCardView {
   next: string | null;
   /** The project's plan, whose card in the thread lists every step. */
   planId: string | null;
+  /** The person's button; null for anyone else and on a Whombat from before it. */
+  control: ProjectCardControl | null;
+  /** “Waiting for checks · 12m”: the step waits for its checks, the final check or Beta; null otherwise. */
+  waited: string | null;
+  /** Its time alone (“12m”), for the open card's head and its activity line. */
+  waitTime: string | null;
+  /** “Paused since yesterday”; null while it runs. */
+  pausedLine: string | null;
+  /** Paused for more than a day: it folds to one slim line (its title, since when, its button). */
+  longPaused: boolean;
+  /** The project's other steps at work beside this one. */
+  beside: ProjectBesideRow[];
 }
 
 export interface ProjectTaskRow {
@@ -175,6 +261,11 @@ export function projectCard(
     : null;
   const doing = tasks?.find((x) => x.state === 'now') ?? tasks?.find((x) => x.state === 'next') ?? null;
   const parts = (...xs: (string | null | undefined)[]) => xs.filter(Boolean).join(' · ');
+  const waitFrom = waitStart(p);
+  const waitKey = p.phase ? WAITS[p.phase] : undefined;
+  const waitTime = waitFrom !== null ? handoffMinutes(waitFrom, nowMs) : null;
+  const waited = waitTime && waitKey ? interpolate(w.waits[waitKey], { time: waitTime }) : null;
+  const besideSub = (p.beside ?? []).map((b) => interpolate(w.besideSub, { n: b.n }));
   let headline: string;
   let sub: string;
   if (tone === 'warn') {
@@ -182,7 +273,7 @@ export function projectCard(
     sub = parts(stepLine, p.state === 'running' ? label : agent ? interpolate(w.tellAgent, { agent }) : null);
   } else if (checks) {
     const done = checkList.filter((c) => c.state === 'passed').length;
-    headline = w.checksRunning;
+    headline = waited ?? w.checksRunning;
     sub = parts(stepLine, label, interpolate(w.checksDone, { done, total: checkList.length }));
   } else if (doing) {
     headline = doing.text;
@@ -192,9 +283,11 @@ export function projectCard(
       helpers.length ? interpolate(w.moreAtWork, { count: helpers.length }) : null,
     );
   } else {
-    headline = (tone === 'live' ? p.activity : null) ?? p.step?.title ?? p.title;
+    headline = (tone === 'live' ? p.activity : null) ?? waited ?? p.step?.title ?? p.title;
     sub = parts(stepLine, label);
   }
+  sub = parts(sub, ...besideSub);
+  const pausedMs = p.state === 'paused' ? ms(p.pausedAt) : null;
   const afterKey = p.state === 'running' && !p.needsYou && !p.waiting && p.phase ? THEN[p.phase] : undefined;
   if (
     !p.needsYou &&
@@ -228,6 +321,24 @@ export function projectCard(
     after: afterKey ? w.after[afterKey] : null,
     next: p.next ? interpolate(w.next, { title: p.next.title }) : null,
     planId: p.planId ?? null,
+    control: p.control
+      ? { kind: p.control, action: p.control === 'pause' ? 'pause' : 'resume', label: w.control[p.control] }
+      : null,
+    waited,
+    waitTime,
+    pausedLine:
+      pausedMs !== null && p.pausedAt
+        ? interpolate(w.pausedSince, { day: relativeDay(p.pausedAt, new Date(nowMs), locale) })
+        : null,
+    longPaused: pausedMs !== null && nowMs - pausedMs > PROJECT_LONG_PAUSE_MS,
+    beside: (p.beside ?? []).map((b) => {
+      const from = b.phase && WAITS[b.phase] ? ms(b.phaseAt) : null;
+      return {
+        line: [interpolate(w.step, { n: b.n, of: Math.max(p.steps, b.n) }), b.title].join(' · '),
+        label: b.label,
+        time: from !== null ? handoffMinutes(from, nowMs) : null,
+      };
+    }),
   };
 }
 

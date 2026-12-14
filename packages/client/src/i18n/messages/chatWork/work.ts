@@ -323,6 +323,19 @@ export const WORK_AREA_WORDS = treeCatalogs(
       background: 'in the background',
       show: 'Show the work',
       hide: 'Hide the work',
+      control: { pause: 'Pause', carryOn: 'Carry on', tryAgain: 'Try again' },
+      failed: {
+        pause: 'It couldn’t be paused. Try again in a moment.',
+        resume: 'It couldn’t go on. Try again in a moment.',
+      },
+      waits: {
+        checks: 'Waiting for checks · {time}',
+        gate: 'Final check · {time}',
+        beta: 'Waiting for Beta · {time}',
+      },
+      pausedSince: 'Paused since {day}',
+      besideSub: 'step {n} at work too',
+      besideHead: 'Also at work',
     },
   },
   {
@@ -645,6 +658,19 @@ export const WORK_AREA_WORDS = treeCatalogs(
       background: 'op de achtergrond',
       show: 'Toon het werk',
       hide: 'Verberg het werk',
+      control: { pause: 'Pauzeren', carryOn: 'Ga verder', tryAgain: 'Probeer opnieuw' },
+      failed: {
+        pause: 'Pauzeren lukte niet. Probeer het zo nog eens.',
+        resume: 'Verder gaan lukte niet. Probeer het zo nog eens.',
+      },
+      waits: {
+        checks: 'Wacht op de checks · {time}',
+        gate: 'Laatste controle · {time}',
+        beta: 'Wacht op Beta · {time}',
+      },
+      pausedSince: 'Gepauzeerd sinds {day}',
+      besideSub: 'stap {n} is ook bezig',
+      besideHead: 'Ook bezig',
     },
   },
 );

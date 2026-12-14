@@ -29,8 +29,9 @@ import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { PERSONS_TURN } from '../t3code/brief';
 import { ownTurn } from '../vault/self-serve';
 import { codePromptOf } from './code';
-import { createProject, draftRoadmap, pauseProject, resumeProject, writeBrief } from './commands';
+import { createProject, draftRoadmap, resumeProject, writeBrief } from './commands';
 import { projectContext, projectOfChatThread } from './context';
+import { pauseWork, stopForPause } from './controls';
 import { confirmStepLanded } from './landed';
 import { answerQuestion, askPerson, logDecision } from './questions';
 import { loadProject } from './record';
@@ -432,18 +433,23 @@ const projectPause: ToolHandler<'project_pause'> = async (ctx, input): Promise<P
     return refuse('not_now', 'Only the person pauses a project or lets it go on, in their own turn.');
   const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
   if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  // The person's pause stops what works on it now, as the card's Pause does.
   const res = input.pause
-    ? await ctx.services.pipeline.commit(pauseProject, { projectId: project.id, why: 'person' }, opts(ctx))
+    ? await ctx.services.pipeline.commit(pauseWork, { projectId: project.id }, opts(ctx))
     : await ctx.services.pipeline.commit(resumeProject, { projectId: project.id }, opts(ctx));
   if (res.status !== 'ok') return refuse('not_now', 'That couldn’t be done now.');
+  if (input.pause && 'stop' in res.result) await stopForPause(ctx.services, project.id, res.result.stop);
   const after = await loadProject(ctx.services.db, ctx.burrowId, project.id);
   const state = after?.state ?? project.state;
   const resumed = !input.pause && (res.result as { resumed?: boolean }).resumed === true;
+  const paused = input.pause && (res.result as { paused?: boolean }).paused === true;
   return {
     status: 'ok',
     state,
     message: input.pause
-      ? 'Paused: nothing of it starts until the person lets it go on.'
+      ? paused
+        ? 'Paused: its builder and reviewers stopped, and nothing of it starts until the person lets it go on.'
+        : 'It wasn’t running.'
       : !resumed
         ? 'It wasn’t paused.'
         : state === 'roadmap'

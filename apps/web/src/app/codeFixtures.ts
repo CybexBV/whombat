@@ -410,6 +410,7 @@ export function codeWorld({
       // i18n-ignore: the made-up roadmap's next step
       next: { n: 6, title: 'Scenes on the start page' },
       planId: null,
+      control: 'pause',
     }),
     project({
       id: 'prj_fixturescreens',
@@ -422,6 +423,8 @@ export function codeWorld({
       step: { n: 2, title: 'Remote control' },
       label: 'Backend · Paused',
       waiting: 'This step didn’t pass review and checks after several tries.',
+      pausedAt: ago(40),
+      control: 'tryAgain',
       thread: {
         kind: 'lead',
         title: `${ASSISTANT_NAME} - Remote control`,

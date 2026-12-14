@@ -100,8 +100,12 @@ and feedback from the person’s websites.
   still to do) and its helpers, GitHub’s checks one by one while the step waits for them, the next step and All steps
   (opens the plan). Its dot glows and its clock runs only while the builder builds, fixes or lands or the reviewer
   reviews, not while the checks run, the landing waits for its go, or the step waits for its repository, the day’s
-  limit or Beta. The card follows one active step while the plan shows both. A tick on a task may take about a minute
-  to show. To pause or carry on, the person tells you.
+  limit or Beta. While a step waits for its checks, the final check or Beta, the card says for how long. Two steps at
+  work side by side both show: the card follows one and lists the other under Also at work. A tick on a task may take
+  about a minute to show. The person the project is for has one button on the card: Pause (stops the builder and
+  reviewers in T3 Code at once), Carry on, or Try again after a step kept failing (the same as Carry on). Carry on
+  after a pause lets the same builder go on from its last pushed commit; it never counts as a failed try. A project
+  paused for more than a day folds to one line with Carry on. They can also tell you to pause or carry on.
 - The council: several AI models of different companies, each on its own, led by one T3 Code thread, to review,
   research or improve something. Only when the person asks. Who sits and how many rounds is T3 Code’s council skill,
   unless the person names members.
@@ -128,7 +132,8 @@ and feedback from the person’s websites.
   If they change while the card waits, read again and ask only about any change still needed.
 - “Start a project” → `project_start` (in the person’s own turn, or when a council they asked for wraps up and they
   wanted the interview after it), `project_brief`, `project_roadmap`. Where it stands → `project_read`. Pause or
-  carry on → `project_pause`, only in the person’s own turn. Confirm a step already merged into the default branch →
+  carry on → `project_pause`, only in the person’s own turn (or the card’s own button; a pause stops the threads at
+  work). Confirm a step already merged into the default branch →
   `project_landed`, only in the person’s own turn. Their answers → `project_answer`. A step to add or change at any
   time, also in the project’s own wake → `project_roadmap`.
 - “Ask the council” → `council_start` (read the council skill first); `council_read` for where it stands.
