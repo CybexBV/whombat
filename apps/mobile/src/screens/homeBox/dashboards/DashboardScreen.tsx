@@ -13,6 +13,7 @@ import {
   type DashboardView,
   dashBar,
   dashHead,
+  dashLightsOffNote,
   dashMayChange,
   dashPage,
   dashResolves,
@@ -29,7 +30,7 @@ import {
   useHomeDashboards,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
-import { ScrollView, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
 import type { HomeBoxHere } from '../../../homeBoxApp/here';
@@ -44,11 +45,15 @@ import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { useHomeOptions } from '../parts';
 import { Aic, DASH_ICONS, DASH_SIDE, DashMenu, DashQuiet, useAccent } from './parts';
-import { type DashCtx, DashSections } from './sections';
+import { type DashCtx, type DashRow, DashRowView, dashRows } from './sections';
 
 type Nav = NativeStackScreenProps<RootStackParamList, 'HomeBox'>['navigation'];
 
 /** The Home box these pages are about, when it speaks Home API 2.14; null elsewhere. */
+
+/** The space between a page's rows, as between its sections. */
+const RowGap = () => <View style={{ height: 10 }} />;
+
 export function useDashboardsHere(): HomeBoxHere | null {
   const here = useHomeBoxScope();
   if (!here || here.view.notYours) return null;
@@ -222,7 +227,13 @@ function Dashboard({
     told.current = press;
     if (press.state === 'paused') showToast(w.page.paused);
     else if (press.state === 'failed') showToast(w.page.failedAct);
-  }, [press, w]);
+    else if (press.state === 'done' && press.lightsOff) {
+      // All off went, but a light or two didn't switch off: name them.
+      const note = dashLightsOffNote(press.lightsOff, o);
+      if (note) showToast(note);
+    }
+  }, [press, w, o]);
+  const rows = useMemo(() => dashRows(sections), [sections]);
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);
@@ -259,60 +270,69 @@ function Dashboard({
               : { label: head?.back ?? w.top.back, go: () => setPage(first?.key ?? '') }
         }
       />
-      <ScrollView
+      {/* A page may list up to 96 lights: a list draws only the rows on screen. */}
+      <FlatList<DashRow>
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: DASH_SIDE,
           paddingTop: 6,
           paddingBottom: (showBar ? 96 : 28) + insets.bottom,
-          gap: 10,
         }}
-      >
-        {head && !head.first ? (
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
-                {head.title}
-              </Text>
-              {head.line ? (
-                <Text size={14} color={theme.colors.mut} style={{ marginTop: 4 }}>
-                  {head.line}
+        data={page && ready ? rows : []}
+        keyExtractor={(row) => row.key}
+        extraData={ctx}
+        initialNumToRender={12}
+        windowSize={9}
+        renderItem={({ item }) => <DashRowView row={item} ctx={ctx} />}
+        ItemSeparatorComponent={RowGap}
+        ListHeaderComponent={
+          head && !head.first ? (
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
+                  {head.title}
                 </Text>
-              ) : null}
+                {head.line ? (
+                  <Text size={14} color={theme.colors.mut} style={{ marginTop: 4 }}>
+                    {head.line}
+                  </Text>
+                ) : null}
+              </View>
+              <View>
+                <Aic icon={DASH_ICONS[head.icon]} size={52} iconSize={24} color={accent(head.accent)} />
+                {head.lit ? (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      right: -2,
+                      top: -2,
+                      width: 10,
+                      height: 10,
+                      borderRadius: 5,
+                      borderWidth: 2,
+                      borderColor: theme.colors.bg,
+                      backgroundColor: theme.chart.chart2,
+                    }}
+                  />
+                ) : null}
+              </View>
             </View>
-            <View>
-              <Aic icon={DASH_ICONS[head.icon]} size={52} iconSize={24} color={accent(head.accent)} />
-              {head.lit ? (
-                <View
-                  style={{
-                    position: 'absolute',
-                    right: -2,
-                    top: -2,
-                    width: 10,
-                    height: 10,
-                    borderRadius: 5,
-                    borderWidth: 2,
-                    borderColor: theme.colors.bg,
-                    backgroundColor: theme.chart.chart2,
-                  }}
-                />
-              ) : null}
+          ) : null
+        }
+        ListHeaderComponentStyle={head && !head.first ? { marginBottom: 10 } : undefined}
+        ListEmptyComponent={
+          !page ? (
+            <View style={{ gap: 12 }}>
+              <DashQuiet text={w.page.noPage} />
+              <Button label={first?.title ?? w.top.back} onPress={() => setPage(first?.key ?? '')} />
             </View>
-          </View>
-        ) : null}
-        {!page ? (
-          <View style={{ gap: 12 }}>
-            <DashQuiet text={w.page.noPage} />
-            <Button label={first?.title ?? w.top.back} onPress={() => setPage(first?.key ?? '')} />
-          </View>
-        ) : !ready ? (
-          <DashQuiet text={w.page.loading} />
-        ) : sections.length === 0 ? (
-          <DashQuiet text={w.page.empty} />
-        ) : (
-          <DashSections sections={sections} ctx={ctx} />
-        )}
-      </ScrollView>
+          ) : !ready ? (
+            <DashQuiet text={w.page.loading} />
+          ) : (
+            <DashQuiet text={w.page.empty} />
+          )
+        }
+      />
       {showBar ? (
         <View
           accessibilityRole="tablist"

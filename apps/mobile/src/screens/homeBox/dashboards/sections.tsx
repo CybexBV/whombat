@@ -1,9 +1,9 @@
 /**
  * A Home dashboard's sections in the phone app, each kind as the mock draws it at phone width: the greeting with the
- * mode chip, chips, people, room tiles two a row (or rows), page rows, readings with today's line, lights with All
+ * mode chip, chips with All off, people, room tiles two a row (or rows), page rows, readings with today's line, lights with All
  * lights, every light on with All lights off, scenes, blinds ▲ ■ ▼, climate with its set point and modes, switches,
  * energy, the charger and a note. Controls send through the dashboard's tap hook and stay greyed while control is
- * paused.
+ * paused. A page is drawn as rows (`dashRows`) for a list that draws only what is on screen: a page may list 96 lights.
  */
 
 import { useQuery } from '@tanstack/react-query';
@@ -16,6 +16,7 @@ import {
   type DashBlindView,
   type DashboardView,
   type DashChipIcon,
+  type DashChipView,
   type DashClimateView,
   type DashLightView,
   type DashSectionView,
@@ -40,8 +41,8 @@ import {
 } from '@whombat/client/home-box-app/react';
 import Flame from 'lucide-react-native/icons/flame';
 import Snowflake from 'lucide-react-native/icons/snowflake';
-import { Fragment, type ReactNode, useMemo } from 'react';
-import { View } from 'react-native';
+import { type ReactNode, useMemo } from 'react';
+import { Alert, View, type ViewStyle } from 'react-native';
 import { HumanAvatar } from '../../../avatars/Avatars';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
@@ -109,6 +110,7 @@ const CHIP_ICONS: Record<DashChipIcon, LucideIcon> = {
   battery: BatteryMedium,
   sun: Sun,
   plug: Plug,
+  power: Power,
 };
 const MODE_ICONS: Record<PlaceMode, LucideIcon> = {
   home: House,
@@ -118,17 +120,99 @@ const MODE_ICONS: Record<PlaceMode, LucideIcon> = {
 };
 const CLIMATE_ICONS = { flame: Flame, snowflake: Snowflake, power: Power } as const;
 
+/**
+ * A page as rows for a list: a section is one row, except that each light card of a lights section and of the lights
+ * on now is a row of its own, so a long page draws only the cards on screen.
+ */
+export type DashRow =
+  | { key: string; kind: 'section'; section: DashSectionView }
+  | { key: string; kind: 'lightsTop'; section: Extract<DashSectionView, { kind: 'lights' }> }
+  | { key: string; kind: 'everyTop'; section: Extract<DashSectionView, { kind: 'all_lights' }> }
+  | { key: string; kind: 'light'; light: DashLightView };
+
+export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
+  return sections.flatMap((section): DashRow[] => {
+    const lights = (list: readonly DashLightView[]) =>
+      list.map((light): DashRow => ({ key: `${section.key}:${light.key}`, kind: 'light', light }));
+    if (section.kind === 'lights')
+      return [{ key: `${section.key}:top`, kind: 'lightsTop', section }, ...lights(section.lights)];
+    if (section.kind === 'all_lights')
+      return [{ key: `${section.key}:top`, kind: 'everyTop', section }, ...lights(section.lights)];
+    return [{ key: section.key, kind: 'section', section }];
+  });
+}
+
+/** One row of a page, its parts 10 apart as the page has them. */
+export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
+  return (
+    <View style={{ gap: 10 }}>
+      {row.kind === 'section' ? (
+        <Section section={row.section} ctx={ctx} />
+      ) : row.kind === 'lightsTop' ? (
+        <LightsTop section={row.section} ctx={ctx} />
+      ) : row.kind === 'everyTop' ? (
+        <EveryLightOn lights={row.section.lights} title={row.section.title} ctx={ctx} />
+      ) : (
+        <LightCard light={row.light} ctx={ctx} />
+      )}
+    </View>
+  );
+}
+
 export function DashSections({ sections, ctx }: { sections: readonly DashSectionView[]; ctx: DashCtx }) {
   return (
     <View style={{ gap: 10 }}>
-      {sections.map((section) => (
-        <Fragment key={section.key}>
-          <Section section={section} ctx={ctx} />
-        </Fragment>
+      {dashRows(sections).map((row) => (
+        <DashRowView key={row.key} row={row} ctx={ctx} />
       ))}
     </View>
   );
 }
+
+/**
+ * An “All off” chip: it asks first with the count (a chip on a start page is easy to touch and may reach every light),
+ * then switches its place's lights off. Busy while that runs; the page says what didn't go.
+ */
+function AllOffChip({
+  chip,
+  off,
+  ctx,
+  style,
+}: {
+  chip: DashChipView;
+  off: NonNullable<DashChipView['off']>;
+  ctx: DashCtx;
+  style: ViewStyle;
+}) {
+  const theme = useTheme();
+  const busy = ctx.press?.key === off.press && ctx.press.state === 'sending';
+  return (
+    <Touchable
+      accessibilityRole="button"
+      accessibilityLabel={chip.spoken}
+      accessibilityState={{ busy }}
+      disabled={busy || ctx.still}
+      onPress={() =>
+        Alert.alert(off.ask.title, off.ask.text, [
+          { text: off.ask.no, style: 'cancel' },
+          { text: off.ask.yes, onPress: () => ctx.act(off.press, { kind: 'lightsOff', where: off.where }) },
+        ])
+      }
+      feedback="wash"
+      ringRadius={12}
+      style={[style, (busy || ctx.still) && { opacity: 0.6 }]}
+      testID={`dash-lights-off-${off.press}`}
+    >
+      <Power size={15} color={theme.chart.chart2} strokeWidth={1.75} />
+      <Text size={13.5} weight={500} mono numberOfLines={1}>
+        {chip.figure}
+      </Text>
+    </Touchable>
+  );
+}
+
+/** The spacers a short last row of chips takes, at most two. */
+const ROW_GAPS = ['gap-1', 'gap-2'] as const;
 
 /** A pressable that opens a page, or plain content when it has none. */
 function PageTap({
@@ -176,49 +260,58 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
   switch (section.kind) {
     case 'greeting':
       return <Greeting hello={section.hello} when={section.when} mode={section.mode} ctx={ctx} />;
-    case 'chips':
+    case 'chips': {
+      const chipStyle = (lit_: boolean) => ({
+        flex: 1,
+        minHeight: 44,
+        flexDirection: 'row' as const,
+        alignItems: 'center' as const,
+        justifyContent: 'center' as const,
+        gap: 6,
+        paddingHorizontal: 8,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: lit_ ? tint(lit, 0.45) : theme.colors.line,
+        backgroundColor: lit_ ? tint(lit, 0.08) : theme.colors.sf,
+      });
+      // Three to a row, as the mock has them; a short last row keeps the same widths.
+      const rows: (typeof section.chips)[] = [];
+      for (let i = 0; i < section.chips.length; i += 3) rows.push(section.chips.slice(i, i + 3));
       return (
         <>
           {label(null)}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {section.chips.map((c) => (
-              <PageTap
-                key={c.key}
-                ctx={ctx}
-                page={c.page}
-                label={c.spoken}
-                style={{
-                  flex: 1,
-                  minHeight: 44,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  paddingHorizontal: 8,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: c.lit ? tint(lit, 0.45) : theme.colors.line,
-                  backgroundColor: c.lit ? tint(lit, 0.08) : theme.colors.sf,
-                }}
-              >
-                {(() => {
-                  const Icon = CHIP_ICONS[c.icon];
-                  return (
-                    <Icon
-                      size={15}
-                      color={c.lit ? lit : c.icon === 'bolt' ? theme.chart.chart1 : theme.colors.ink2}
-                      strokeWidth={1.75}
-                    />
-                  );
-                })()}
-                <Text size={13.5} weight={500} mono numberOfLines={1}>
-                  {c.unit ? `${c.figure} ${c.unit}` : c.figure}
-                </Text>
-              </PageTap>
-            ))}
-          </View>
+          {rows.map((row) => (
+            <View key={row.map((c) => c.key).join(' ')} style={{ flexDirection: 'row', gap: 8 }}>
+              {row.map((c) =>
+                c.off ? (
+                  <AllOffChip key={c.key} chip={c} off={c.off} ctx={ctx} style={chipStyle(false)} />
+                ) : (
+                  <PageTap key={c.key} ctx={ctx} page={c.page} label={c.spoken} style={chipStyle(c.lit)}>
+                    {(() => {
+                      const Icon = CHIP_ICONS[c.icon];
+                      return (
+                        <Icon
+                          size={15}
+                          color={c.lit ? lit : c.icon === 'bolt' ? theme.chart.chart1 : theme.colors.ink2}
+                          strokeWidth={1.75}
+                        />
+                      );
+                    })()}
+                    <Text size={13.5} weight={500} mono numberOfLines={1}>
+                      {c.unit ? `${c.figure} ${c.unit}` : c.figure}
+                    </Text>
+                  </PageTap>
+                ),
+              )}
+              {/* A short last row keeps its chips a third wide, as the rows above. */}
+              {rows.length > 1
+                ? ROW_GAPS.slice(0, 3 - row.length).map((gap) => <View key={gap} style={{ flex: 1 }} />)
+                : null}
+            </View>
+          ))}
         </>
       );
+    }
     case 'people':
       return <People ctx={ctx} title={section.title} />;
     case 'rooms':
@@ -335,17 +428,9 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
         </>
       );
     case 'lights':
-      return (
-        <>
-          {label(w.room.lights, section.count)}
-          {section.all ? <AllLightsCard all={section.all} sectionKey={section.key} ctx={ctx} /> : null}
-          {section.lights.map((l) => (
-            <LightCard key={l.key} light={l} ctx={ctx} />
-          ))}
-        </>
-      );
     case 'all_lights':
-      return <EveryLightOn lights={section.lights} title={section.title} ctx={ctx} />;
+      // Drawn as rows of their own (`dashRows`).
+      return null;
     case 'scenes':
       return (
         <>
@@ -804,6 +889,24 @@ function AllLightsCard({
   );
 }
 
+/** A lights section's label and its All lights card; its lights are rows of their own. */
+function LightsTop({
+  section,
+  ctx,
+}: {
+  section: Extract<DashSectionView, { kind: 'lights' }>;
+  ctx: DashCtx;
+}) {
+  const title = section.title ?? ctx.w.room.lights;
+  return (
+    <>
+      <DashLabel right={section.count ?? null}>{title}</DashLabel>
+      {section.all ? <AllLightsCard all={section.all} sectionKey={section.key} ctx={ctx} /> : null}
+    </>
+  );
+}
+
+/** The lights on now: All lights off, then the label or that none is on; the cards are rows of their own. */
 function EveryLightOn({
   lights,
   title,
@@ -843,12 +946,7 @@ function EveryLightOn({
         </Text>
       </Touchable>
       {lights.length > 0 ? (
-        <>
-          <DashLabel>{w.onNow.replace('{n}', String(lights.length))}</DashLabel>
-          {lights.map((l) => (
-            <LightCard key={l.key} light={l} ctx={ctx} />
-          ))}
-        </>
+        <DashLabel>{w.onNow.replace('{n}', String(lights.length))}</DashLabel>
       ) : (
         <DashQuiet text={w.noneOn} />
       )}
