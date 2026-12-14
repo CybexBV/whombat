@@ -40,6 +40,7 @@ import {
   stageStalled,
   startMilestone,
 } from './commands';
+import { goOnAfterPause, stoppedByPause } from './controls';
 import { councilBarrier, councilFindings, resolveCouncil } from './councils';
 import { followLanding, landingOnMain, runGate, sensitiveFor } from './gate';
 import { answerQuestions, launchProjectThread, projectCommit, send, stillWorking } from './launch';
@@ -482,6 +483,11 @@ async function readLead(
     const seen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
     const head = await landedHead(services, project, m, m.approvedCommit, seen);
     if (head) report = { kind: 'landed', commit: head };
+  }
+  // The person's pause stopped this run: the builder goes on from where it stopped, which is no failed try.
+  if (report.kind === 'none' && stoppedByPause(m, launch)) {
+    await goOnAfterPause(services, connection, project, m, launch, runId);
+    return;
   }
   // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.
   if (report.kind !== 'none') {

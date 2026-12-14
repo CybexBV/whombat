@@ -93,7 +93,7 @@ import { channelMentionables } from './mentionList';
 import { useMessageUrl } from './messageLink';
 import { foldMessages } from './model';
 import { awaitOptimisticThread, isPendingOptimisticThread } from './optimisticThreads';
-import { ProjectWorks } from './ProjectCard';
+import { ProjectWorks, useProjectPress } from './ProjectCard';
 import { usePendingDeletes } from './pendingDeletes';
 import { QuestionCard } from './QuestionCard';
 import { QuickReplies } from './QuickReplies';
@@ -576,6 +576,8 @@ function ThreadPaneBody({
   // A project Whombat runs from here: its work on top of the thread while it runs or is paused.
   const allProjects = useProjectWorks(burrow, conversationId, !inChannel);
   const projectsHere = useMemo(() => threadProjects(allProjects, threadId), [allProjects, threadId]);
+  // The cards' Pause and Carry on: the Whombat offers them only to the person the project is for.
+  const projectPress = useProjectPress(burrow, conversationId);
   // “All steps” opens the plan beside the thread, as the plan card's Open plan does; the thread stays where it was.
   const openPlan = (planId: string) => void updateSearch((s) => ({ ...s, plan: planId, step: undefined }));
   // The latest job handed to T3 Code from here, ended too while the box still lists it (its receipt).
@@ -912,7 +914,13 @@ function ThreadPaneBody({
                     </button>
                   </div>
                 ) : null}
-                <ProjectWorks works={projectsHere} agent={words.name} openPlan={openPlan} />
+                <ProjectWorks
+                  works={projectsHere}
+                  agent={words.name}
+                  openPlan={openPlan}
+                  onPress={projectPress.press}
+                  pressing={projectPress.pressing}
+                />
               </>
             }
             replyHint={settled ? SETTLE_WORDS.replyOpens : (channel?.hint ?? null)}

@@ -343,7 +343,8 @@ export function eventForMember(
         ...(h.planWaiting !== undefined ? { planWaiting: false } : {}),
       })),
       // A project's card says where it stands, never what its builder works on (its tasks, helpers and checks), its
-      // page in T3 Code (the owner's) or what it waits for, which can name another of the owner's projects.
+      // page in T3 Code (the owner's) or what it waits for, which can name another of the owner's projects. Its button
+      // is the owner's.
       ...(event.projects !== undefined
         ? {
             projects: event.projects.map((p) => ({
@@ -351,6 +352,7 @@ export function eventForMember(
               waiting: null,
               activity: null,
               activityAt: null,
+              ...(p.control !== undefined ? { control: null } : {}),
               thread: p.thread ? { ...p.thread, url: null } : null,
               ...(p.tasks !== undefined ? { tasks: [] } : {}),
               ...(p.helpers !== undefined ? { helpers: [] } : {}),

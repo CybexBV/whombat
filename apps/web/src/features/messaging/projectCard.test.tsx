@@ -197,3 +197,87 @@ describe('All steps', () => {
     expect(document.querySelector('[data-project-all-steps]')).toBeNull();
   });
 });
+
+describe('the card’s button', () => {
+  const controlOf = (block: HTMLElement) => block.querySelector<HTMLButtonElement>('[data-project-control]');
+
+  it('pauses the project at once and lets it go on again', async () => {
+    open(CODE_PROJECT_THREAD);
+    const block = await blockIn('running');
+    expect(controlOf(block)?.textContent).toBe('Pause');
+    fireEvent.click(controlOf(block) as HTMLButtonElement);
+    const paused = await blockIn('paused');
+    // Nobody works on it any more: no clock and no task list.
+    expect(paused.querySelector('[data-project-clock]')).toBeNull();
+    expect(paused.querySelector('[data-project-task]')).toBeNull();
+    await waitFor(() => expect(controlOf(paused)?.disabled).toBe(false));
+    expect(controlOf(paused)?.getAttribute('data-project-control')).toBe('carryOn');
+    fireEvent.click(controlOf(paused) as HTMLButtonElement);
+    const again = await blockIn('running');
+    await waitFor(() => expect(controlOf(again)?.getAttribute('data-project-control')).toBe('pause'));
+  });
+
+  it('says Try again on a step that didn’t get through', async () => {
+    open(CODE_PROJECT_PAUSED_THREAD);
+    const block = await blockIn('paused');
+    expect(controlOf(block)?.textContent).toBe('Try again');
+  });
+
+  it('isn’t there for anyone the Whombat doesn’t offer it to', () => {
+    render(<ProjectCard work={work({ control: null })} onPress={vi.fn()} />);
+    expect(document.querySelector('[data-project-control]')).toBeNull();
+  });
+});
+
+describe('a project paused for more than a day', () => {
+  const longAgo = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString();
+
+  it('is one slim line with since when and Carry on, and opens on a tap', () => {
+    const onPress = vi.fn();
+    const paused = work({ state: 'paused', label: null, pausedAt: longAgo, control: 'carryOn' });
+    render(<ProjectCard work={paused} onPress={onPress} />);
+    const block = document.querySelector<HTMLElement>('[data-project-slim]') as HTMLElement;
+    expect(block.textContent).toContain('Guest Wi-Fi page');
+    expect(block.textContent).toContain('Paused since');
+    expect(block.querySelector('[data-project-body]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Carry on' }));
+    expect(onPress).toHaveBeenCalledWith(paused, 'resume');
+    fireEvent.click(toggleOf(block) as HTMLButtonElement);
+    expect(document.querySelector('[data-project-slim]')).toBeNull();
+    expect(document.querySelector('[data-project-body]')?.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('keeps a shorter pause as a full card', () => {
+    render(<ProjectCard work={work({ state: 'paused', pausedAt: new Date().toISOString() })} />);
+    expect(document.querySelector('[data-project-slim]')).toBeNull();
+  });
+});
+
+describe('a step that waits, and two steps side by side', () => {
+  it('says how long it has waited for its checks and shows the other step at work', () => {
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    render(
+      <ProjectCard
+        work={work({
+          phase: 'checks',
+          phaseAt: minutesAgo(12),
+          label: 'Backend · Checks running',
+          beside: [
+            { n: 4, title: 'Share sheet', label: 'Frontend · Building', phase: 'building', phaseAt: null },
+          ],
+        })}
+      />,
+    );
+    const block = document.querySelector<HTMLElement>('[data-project-card]') as HTMLElement;
+    if (toggleOf(block)?.getAttribute('aria-expanded') === 'false')
+      fireEvent.click(toggleOf(block) as HTMLButtonElement);
+    expect(block.querySelector('[data-project-clock]')?.textContent).toBe('12m');
+    expect(block.querySelector('[data-project-waited]')?.textContent).toContain('12m');
+    const beside = block.querySelector('[data-project-beside]');
+    expect(beside?.textContent).toContain('Step 4 of 6');
+    expect(beside?.textContent).toContain('Share sheet');
+    fireEvent.click(toggleOf(block) as HTMLButtonElement);
+    expect(toggleOf(block)?.textContent).toContain('12m');
+    expect(toggleOf(block)?.textContent).toContain('step 4');
+  });
+});

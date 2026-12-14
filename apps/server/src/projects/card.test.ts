@@ -34,6 +34,8 @@ const project = (more: Partial<CardProject> = {}): CardProject => ({
   state: 'running',
   pausedWhy: null,
   pausedFrom: null,
+  pausedAt: null,
+  updatedAt: new Date('2026-12-07T16:20:00Z'),
   ask: null,
   planId: 'pln_1',
   milestones: [
@@ -304,6 +306,111 @@ describe('a project’s live card', () => {
       needsYou: false,
       waiting: tServer(null, 'project.card.waiting.missingCheck'),
     });
+  });
+
+  it('offers the person Pause while it runs, Try again after a step kept failing, else Carry on', () => {
+    expect(projectWorkOf(project(), STEPS, null, null)).toMatchObject({ control: 'pause', pausedAt: null });
+    const paused = (pausedWhy: string) =>
+      projectWorkOf(
+        project({
+          state: 'paused',
+          pausedWhy,
+          pausedFrom: 'running',
+          pausedAt: new Date('2026-12-08T09:00:00Z'),
+        }),
+        STEPS,
+        null,
+        null,
+      );
+    for (const why of ['tries', 'stage_tries', 'stalled', 'refused'])
+      expect(paused(why)).toMatchObject({ control: 'tryAgain', pausedAt: '2026-12-08T09:00:00.000Z' });
+    for (const why of ['person', 'signin', 'landed_early', 'missing_check'])
+      expect(paused(why)?.control).toBe('carryOn');
+    // A pause from before its time was kept counts from the project's last change.
+    expect(
+      projectWorkOf(
+        project({ state: 'paused', pausedWhy: 'person', pausedFrom: 'running' }),
+        STEPS,
+        null,
+        null,
+      )?.pausedAt,
+    ).toBe('2026-12-07T16:20:00.000Z');
+  });
+
+  it('says since when a step waits for its checks, the final check or Beta, and not while someone works', () => {
+    const at = (b: ProjectMilestone) =>
+      projectWorkOf(project({ milestones: [ms('a', { state: 'in_beta' }), b] }), STEPS, null, null);
+    // The checks run from when the commit was handed on, with its review.
+    expect(
+      at(
+        ms('b', {
+          state: 'running',
+          stage: 'frontend',
+          handoffs: {
+            frontendCommit: 'abc1234',
+            frontendReviewed: 'abc1234',
+            frontendAt: '2026-12-07T16:00:00Z',
+          },
+        }),
+      ),
+    ).toMatchObject({ phase: 'checks', phaseAt: '2026-12-07T16:00:00.000Z' });
+    expect(
+      at(
+        ms('b', {
+          state: 'gate',
+          stage: 'frontend',
+          handoffs: { ready: 'abc1234', gateAt: '2026-12-07T16:10:00Z' },
+        }),
+      ),
+    ).toMatchObject({ phase: 'gate', phaseAt: '2026-12-07T16:10:00.000Z' });
+    expect(at(ms('b', { state: 'landed', landedAt: '2026-12-07T16:15:00Z' }))).toMatchObject({
+      phase: 'beta',
+      phaseAt: '2026-12-07T16:15:00.000Z',
+    });
+    // Building, or a record that didn't keep the time: nothing to count.
+    expect(at(ms('b', { state: 'running', stage: 'frontend' }))?.phaseAt).toBeNull();
+    expect(
+      at(ms('b', { state: 'gate', stage: 'frontend', handoffs: { ready: 'abc1234' } }))?.phaseAt,
+    ).toBeNull();
+  });
+
+  it('shows the other step at work beside the card’s, and none while paused', () => {
+    const two = project({
+      milestones: [
+        ms('a', { state: 'in_beta' }),
+        ms('b', { state: 'running', stage: 'frontend' }),
+        ms('c', {
+          state: 'running',
+          stage: 'backend',
+          handoffs: {
+            backendCommit: 'def5678',
+            backendReviewed: 'def5678',
+            backendAt: '2026-12-07T16:05:00Z',
+          },
+        }),
+      ],
+    });
+    const card = projectWorkOf(two, STEPS, null, null);
+    expect(card?.step).toEqual({ n: 2, title: 'Rooms page' });
+    expect(card?.beside).toEqual([
+      {
+        n: 3,
+        title: 'Polish',
+        label: expect.any(String),
+        phase: 'checks',
+        phaseAt: '2026-12-07T16:05:00.000Z',
+      },
+    ]);
+    expect(card?.beside?.[0]?.label).toBeTruthy();
+    expect(ProjectWork.safeParse(card).success).toBe(true);
+    expect(
+      projectWorkOf(
+        { ...two, state: 'paused', pausedWhy: 'person', pausedFrom: 'running' },
+        STEPS,
+        null,
+        null,
+      )?.beside,
+    ).toEqual([]);
   });
 
   it('shows the running projects before the paused ones, each the newest first, up to the cap', () => {
