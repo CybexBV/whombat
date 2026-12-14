@@ -49,6 +49,11 @@ export interface FakeHomeRules {
   setHaAnswers(on: boolean): void;
   /** The rules as they are now, for tests. */
   rows(): RuleRow[];
+  /**
+   * Gives a rule what a Home box at 2.14 says of it (tests): whether the apps may change it, its check before it takes
+   * over, and the Home Assistant automation it takes over with others.
+   */
+  setCheck(rule: string, fields: Pick<RuleRow, 'editable' | 'check' | 'group'>): void;
 }
 
 export interface FakeHomeRulesOptions {
@@ -90,6 +95,7 @@ const RULE_CALLS = [
   'rules.draft',
   'rules.save',
   'rules.switch',
+  'rules.check',
   'rules.delete',
   'scenes',
   'scenes.draft',
@@ -1219,13 +1225,41 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
         return { ok: true, output: next };
       }
+      case 'rules.check': {
+        if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
+        const r = rules.get(input.rule as string);
+        if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
+        const check = r.check ?? { state: 'waiting' as const, matched: 0, differed: 0, since: iso(-DAY) };
+        return { ok: true, output: { rule: r.rule, check, comparisons: check.last ? [check.last] : [] } };
+      }
       case 'rules.switch': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
         const on = input.on === true;
+        if (input.anyway === true && who.role !== 'owner')
+          return refuse({ code: 'not_allowed', need: 'owner' });
+        // From 2.14 a rule takes over with its group, and only once every check matched or on the owner's word.
+        const group = r.group ? [...rules.values()].filter((x) => x.group === r.group) : [r];
+        const waiting = group.find((x) => x.check && x.check.state !== 'matched');
+        if (on && waiting?.check && input.anyway !== true)
+          return refuse({
+            code: 'check_needed',
+            rule: waiting.rule,
+            state: waiting.check.state,
+          } as HomeError);
         if (on && r.takesOver.length && !haAnswers)
           return refuse({ code: 'home_assistant', problem: 'unreachable' } as HomeError);
+        for (const other of group)
+          if (other.rule !== r.rule)
+            rules.set(other.rule, {
+              ...other,
+              on,
+              takesOver: other.takesOver.map((c) => ({
+                ...c,
+                state: on ? ('off' as const) : ('on' as const),
+              })),
+            });
         const by = { who: 'person' as const, name: who.name };
         const takesOver = r.takesOver.map((c) =>
           on || haAnswers
@@ -1339,5 +1373,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       haAnswers = on;
     },
     rows: () => listed(),
+    setCheck(rule, fields) {
+      const r = rules.get(rule);
+      if (r) rules.set(rule, { ...r, ...fields });
+    },
   };
 }

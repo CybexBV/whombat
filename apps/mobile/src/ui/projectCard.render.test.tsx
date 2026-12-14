@@ -8,7 +8,7 @@ import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { raiseKeyboard } from '../test/native/react-native';
 import { renderOnPhone } from '../test/render';
-import { ProjectWorkBar } from './projectCard';
+import { type ProjectPress, ProjectWorkBar } from './projectCard';
 
 const opened = vi.fn();
 vi.mock('../navigation/hooks', () => ({ useOpenUrl: () => opened }));
@@ -57,8 +57,10 @@ const work = (over: Partial<ProjectWork> = {}): ProjectWork => ({
   ...over,
 });
 
-async function draw(w: ProjectWork, onOpenPlan = vi.fn()) {
-  const phone = await renderOnPhone(<ProjectWorkBar work={w} agent="Dusty" onOpenPlan={onOpenPlan} />);
+async function draw(w: ProjectWork, onOpenPlan = vi.fn(), onPress: ProjectPress | null = null) {
+  const phone = await renderOnPhone(
+    <ProjectWorkBar work={w} agent="Dusty" onOpenPlan={onOpenPlan} onPress={onPress} />,
+  );
   const ids = () =>
     ['View', 'ScrollView', 'Text'].flatMap((type) =>
       phone.all(type).map((n) => String(n.props.testID ?? '')),
@@ -198,6 +200,91 @@ describe('a project’s work on top of its thread, on the phone', () => {
     try {
       await head()?.press();
       expect(phone.buttons().some((b) => b.label === 'All steps')).toBe(false);
+    } finally {
+      await phone.unmount();
+    }
+  });
+});
+
+describe('the phone card’s button', () => {
+  it('pauses a running project, and is only there when the Whombat offers it', async () => {
+    const onPress = vi.fn();
+    const running = work({ control: 'pause' });
+    const { phone, has } = await draw(running, vi.fn(), onPress);
+    try {
+      expect(has('project-control-pause')).toBe(true);
+      await phone
+        .buttons()
+        .find((b) => b.label === 'Pause')
+        ?.press();
+      expect(onPress).toHaveBeenCalledWith(running, 'pause');
+    } finally {
+      await phone.unmount();
+    }
+    const none = await draw(work({ control: null }), vi.fn(), onPress);
+    try {
+      expect(none.phone.buttons().some((b) => b.label === 'Pause')).toBe(false);
+    } finally {
+      await none.phone.unmount();
+    }
+  });
+
+  it('folds a project paused for more than a day to one line with Carry on, and opens on a tap', async () => {
+    const onPress = vi.fn();
+    const paused = work({
+      state: 'paused',
+      live: false,
+      label: null,
+      activity: null,
+      activityAt: null,
+      pausedAt: ago(3 * 24 * 60),
+      control: 'carryOn',
+    });
+    const { phone, has, text } = await draw(paused, vi.fn(), onPress);
+    try {
+      expect(has('project-work-slim')).toBe(true);
+      expect(text()).toContain('Guest Wi-Fi page');
+      expect(text()).toContain('Paused since');
+      await phone
+        .buttons()
+        .find((b) => b.label === 'Carry on')
+        ?.press();
+      expect(onPress).toHaveBeenCalledWith(paused, 'resume');
+      await phone
+        .buttons()
+        .find((b) => b.label.includes('Paused since'))
+        ?.press();
+      expect(has('project-work-slim')).toBe(false);
+      expect(has('project-work-calm')).toBe(true);
+    } finally {
+      await phone.unmount();
+    }
+  });
+});
+
+describe('a step that waits, and two steps side by side, on the phone', () => {
+  it('says how long the step has waited for its checks and shows the other step at work', async () => {
+    const waiting = work({
+      live: false,
+      phase: 'checks',
+      phaseAt: ago(12),
+      label: 'Backend · Checks running',
+      activity: null,
+      activityAt: null,
+      tasks: [],
+      helpers: [],
+      beside: [
+        { n: 4, title: 'Time limits', label: 'Frontend · Building', phase: 'building', phaseAt: null },
+      ],
+    });
+    const { phone, has, head, text } = await draw(waiting);
+    try {
+      expect(text()).toContain('Waiting for checks · 12m');
+      expect(text()).toContain('step 4 at work too');
+      await head()?.press();
+      expect(has('project-waited')).toBe(true);
+      expect(has('project-beside')).toBe(true);
+      expect(text()).toContain('Step 4 of 6 · Time limits');
     } finally {
       await phone.unmount();
     }

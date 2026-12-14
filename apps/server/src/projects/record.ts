@@ -654,6 +654,7 @@ export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
  * A handoff key of one stage: its commit, the review's, the checks', its end. `Approved` is only read from records
  * made while a design or contract still waited for the person. `Provisional` is the commit whose checks passed only
  * because the half hour was over. `Notes` is what a passing review noted without blocking, for the next stage.
+ * `Reviewer` is the reviewer thread a failed review keeps for the stage's next round (`projects/review-reuse.ts`).
  */
 export const stageKey = (
   s: ProjectStage,
@@ -674,7 +675,8 @@ export const stageKey = (
     | 'LastFix'
     | 'ReviewSent'
     | 'Provisional'
-    | 'Notes',
+    | 'Notes'
+    | 'Reviewer',
 ) => `${s}${what}`;
 
 const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
@@ -879,7 +881,14 @@ export function resetFailedMilestone(m: ProjectMilestone): ProjectMilestone {
     fails: {},
     handoffs: {
       ...m.handoffs,
-      ...(m.stage ? { [stageKey(m.stage, 'Handover')]: null, [stageKey(m.stage, 'Hard')]: null } : {}),
+      // A step that starts again gets a fresh reviewer too.
+      ...(m.stage
+        ? {
+            [stageKey(m.stage, 'Handover')]: null,
+            [stageKey(m.stage, 'Hard')]: null,
+            [stageKey(m.stage, 'Reviewer')]: null,
+          }
+        : {}),
       stalls: null,
       tell: null,
       told: null,
@@ -910,6 +919,7 @@ const STAGE_HANDOFF_PARTS = [
   'ReviewSent',
   'Provisional',
   'Notes',
+  'Reviewer',
 ] as const;
 
 const TRANSIENT_STAGE_HANDOFFS = [
@@ -1033,7 +1043,13 @@ export function restarted(m: ProjectMilestone): ProjectMilestone {
       ...(open ? clearStage(m, open) : m.handoffs),
       // A review sent before Cancel is never this one's.
       ...(round ? { [round]: Number(m.handoffs[round] ?? 1) + 1 } : {}),
-      ...(open ? { [stageKey(open, 'ResumeCommit')]: null, [stageKey(open, 'Handover')]: null } : {}),
+      ...(open
+        ? {
+            [stageKey(open, 'ResumeCommit')]: null,
+            [stageKey(open, 'Handover')]: null,
+            [stageKey(open, 'Reviewer')]: null,
+          }
+        : {}),
       attempt: attemptOf(m) + 1,
       ready: null,
       landTold: null,

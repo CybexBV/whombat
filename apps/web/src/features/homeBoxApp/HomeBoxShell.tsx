@@ -61,6 +61,7 @@ import {
 } from './context';
 import { HomeBoxMeMenu } from './HomeBoxMeMenu';
 import styles from './HomeBoxShell.module.css';
+import { HomeMoveAiDoneHere } from './HomeMoveAiDone';
 import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomeNameKept } from './HomeRename';
 import type { HomeBoxHub } from './hub';
@@ -122,6 +123,7 @@ export function HomeBoxShell() {
           <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
           <HomeNotifyHere />
           <HomeNameKept />
+          <HomeMoveAiDoneHere />
         </HomeBoxProvider>
       ) : (
         <Notice tone="bad" line={w.session.notFound} />

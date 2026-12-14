@@ -35,10 +35,11 @@ import {
   homeMigrateProblemText,
   homeMigrateRoomsView,
   homeMigrateScreen,
-  homeMigrateStepsView,
   homeMigrateTokenLine,
   homeMigrateWords,
   homeMigrationSpoken,
+  homeMoveAiShown,
+  homeMoveAiWaiting,
   type Migration,
   type MigrationStep,
 } from '@whombat/client/home-box-app';
@@ -53,6 +54,8 @@ import {
   useHomeImportReview,
   useHomeMigration,
   useHomeMigrationSet,
+  useHomeMoveAi,
+  useHomeMoveAiProposals,
   useHomePlace,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
@@ -75,6 +78,7 @@ import {
   type LucideIcon,
   Plug,
   RefreshCw,
+  Sparkle,
   Sparkles,
   Thermometer,
   TriangleAlert,
@@ -99,8 +103,10 @@ import hb from '../homeBox/HomeBox.module.css';
 import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
-import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
+import { Chip, type Ctx, HaMark, StepsHead } from './HomeMigrateBits';
 import { ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
+import { SortStep } from './HomeMigrateSort';
+import sortCss from './HomeMigrateSort.module.css';
 
 const ICONS: Record<HomeMigrateIcon, LucideIcon> = {
   cable: Cable,
@@ -143,17 +149,21 @@ function Migrate({ here }: { here: HomeBoxHere }) {
     [tag, timeZone],
   );
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { take?: true; pick?: true };
+  const search = useSearch({ strict: false }) as { take?: true; pick?: true; sort?: true };
   const home = homeBoxName(here.entry);
   const can = homeMigrateMayRun(here.role);
   const spoken = homeMigrationSpoken(here.version);
   const migration = useHomeMigration(here.app, can && spoken);
+  // Sort it out, Home's AI answering the move's questions, is step 3 of 5 for owners and admins from Home API 2.14.
+  const sort = can && spoken && homeMoveAiShown(here.version, here.role);
   // Take over chosen on step 4, now in Shadow, or on Home's card: its steps show before control is Home's.
   const [takeOver, setTakeOver] = useState(search.take === true);
   const later = () => void navigate({ to: here.base as never });
-  const ctx: Ctx = { here, home, o, w, later };
+  const ctx: Ctx = { here, home, o, w, later, sort };
   const picked = () =>
     void navigate({ to: `${here.base}/migrate` as never, search: {} as never, replace: true });
+  const toSort = () =>
+    void navigate({ to: `${here.base}/migrate` as never, search: { sort: true } as never });
 
   if (!can || !spoken)
     return (
@@ -180,6 +190,14 @@ function Migrate({ here }: { here: HomeBoxHere }) {
         <PickStep ctx={ctx} m={data} onPicked={picked} />
       </Frame>
     );
+  // Sort it out opens from Bring in's Continue, Rooms' Back, its notice or a link; the Home box's own step stays
+  // Rooms and devices meanwhile, so leaving it there changes nothing.
+  if (sort && search.sort && !showTakeOver && screen !== 'home_assistant')
+    return (
+      <Frame wide>
+        <SortStep ctx={ctx} m={data} onNext={picked} />
+      </Frame>
+    );
   return (
     <Frame>
       {showTakeOver ? (
@@ -187,16 +205,16 @@ function Migrate({ here }: { here: HomeBoxHere }) {
       ) : screen === 'shadow' ? (
         <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} />
       ) : (
-        <Wizard ctx={ctx} m={data} step={screen} onTakeOver={() => setTakeOver(true)} />
+        <Wizard ctx={ctx} m={data} step={screen} onSort={toSort} onTakeOver={() => setTakeOver(true)} />
       )}
     </Frame>
   );
 }
 
-function Frame({ children }: { children: ReactNode }) {
+function Frame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className={m.scroll}>
-      <div className={m.page} data-home-migrate-page="">
+      <div className={cx(m.page, wide && m.wide)} data-home-migrate-page="">
         {children}
       </div>
     </div>
@@ -209,61 +227,29 @@ function Wizard({
   ctx,
   m: mig,
   step,
+  onSort,
   onTakeOver,
 }: {
   ctx: Ctx;
   m: Migration;
   step: MigrationStep;
+  onSort: () => void;
   onTakeOver: () => void;
 }) {
   switch (step) {
     case 'home_assistant':
       return <PickStep ctx={ctx} m={mig} />;
     case 'bring_in':
-      return <BringInStep ctx={ctx} />;
+      return <BringInStep ctx={ctx} onSort={onSort} />;
     case 'rooms':
-      return <RoomsStep ctx={ctx} />;
+      return <RoomsStep ctx={ctx} onSort={onSort} />;
     default:
       return <ChooseStep ctx={ctx} m={mig} onTakeOver={onTakeOver} />;
   }
 }
 
 function WizHead({ ctx, step, title, lead }: { ctx: Ctx; step: MigrationStep; title: string; lead: string }) {
-  const v = homeMigrateStepsView(step, ctx.o);
-  return (
-    <>
-      <p className={m.kick}>
-        <HaMark size={14} />
-        {v.kick}
-      </p>
-      <div className={m.top}>
-        <h1 className={m.title}>{title}</h1>
-      </div>
-      <p className={m.lead}>{lead}</p>
-      <ol className={m.stepper} aria-label={v.kick}>
-        {v.steps.map((s) => (
-          <li
-            key={s.step}
-            className={cx(s.state === 'done' && m.stepDone)}
-            aria-current={s.state === 'now' ? 'step' : undefined}
-          >
-            <i aria-hidden="true">{s.state === 'done' ? <Icon icon={Check} size={14} /> : s.n}</i>
-            <span>{s.label}</span>
-          </li>
-        ))}
-      </ol>
-      <div className={m.pstep}>
-        <small>
-          {v.stepOf} · <b>{v.now}</b>
-        </small>
-        <div className={m.bars} aria-hidden="true">
-          {v.steps.map((s) => (
-            <i key={s.step} className={cx(s.state === 'done' && m.barDone, s.state === 'now' && m.barNow)} />
-          ))}
-        </div>
-      </div>
-    </>
-  );
+  return <StepsHead ctx={ctx} step={step} title={title} lead={lead} />;
 }
 
 /** The foot of a step: Back, a note, Later and the step's own button; on a phone the button first. */
@@ -274,6 +260,7 @@ function WizFoot({
   note,
   busy = false,
   disabled = false,
+  onBack,
 }: {
   ctx: Ctx;
   step: MigrationStep;
@@ -281,17 +268,21 @@ function WizFoot({
   note?: string | null;
   busy?: boolean;
   disabled?: boolean;
+  /** Back goes elsewhere than the Home box's step before: Rooms and devices back to Sort it out. */
+  onBack?: () => void;
 }) {
   const set = useHomeMigrationSet(ctx.here.app);
   const toast = useToast();
   const prev = homeMigratePrevStep(step);
-  const back = prev
-    ? () =>
-        set.mutate(
-          { do: 'step', step: prev },
-          { onError: (e) => toast.show(homeMigrateProblemText(e, ctx.o)) },
-        )
-    : null;
+  const back = onBack
+    ? onBack
+    : prev
+      ? () =>
+          set.mutate(
+            { do: 'step', step: prev },
+            { onError: (e) => toast.show(homeMigrateProblemText(e, ctx.o)) },
+          )
+      : null;
   const backBtn = (wide: boolean) =>
     back ? (
       <button
@@ -763,7 +754,7 @@ function PickDirect({
 
 /* Step 2: Bring in ---------------------------------------------------------------------------------------------- */
 
-function BringInStep({ ctx }: { ctx: Ctx }) {
+function BringInStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
   const { here, o, w } = ctx;
   const toast = useToast();
   const { preview, commit } = useHomeBringIn(here.api, null);
@@ -774,8 +765,12 @@ function BringInStep({ ctx }: { ctx: Ctx }) {
     read({ kind: 'home_assistant' });
   }, [read]);
   const view: HomeMigrateBringInView | null = preview.data ? homeMigrateBringInView(preview.data, o) : null;
+  // The Home box's next step is Rooms and devices; where Sort it out is a step, it shows first.
   const next = () =>
-    set.mutate({ do: 'step', step: 'rooms' }, { onError: (e) => toast.show(homeMigrateProblemText(e, o)) });
+    set.mutate(
+      { do: 'step', step: 'rooms' },
+      { onSuccess: ctx.sort ? onSort : undefined, onError: (e) => toast.show(homeMigrateProblemText(e, o)) },
+    );
   const bring = () => {
     if (!preview.data) return;
     if (!view?.submit) return next();
@@ -891,9 +886,17 @@ const GUESS_ICONS = {
   note: Info,
 } as const;
 
-function RoomsStep({ ctx }: { ctx: Ctx }) {
+function RoomsStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
   const { here, o, w } = ctx;
   const toast = useToast();
+  const ai = useHomeMoveAi(here.app, !!ctx.sort);
+  const proposals = useHomeMoveAiProposals(here.app, !!ctx.sort && ai.data?.state === 'ready');
+  const aiNote =
+    ai.data?.state === 'running'
+      ? { text: w.ai.workTitle, open: w.ai.workOpen, key: 'running' }
+      : homeMoveAiWaiting(ai.data, proposals.data)
+        ? { text: w.ai.done, open: w.ai.doneOpen, key: 'ready' }
+        : null;
   const overview = useHomeOverview(here.api);
   const review = useHomeImportReview(here.app);
   const devices = useHomeDevices(here.api, { limit: 200 });
@@ -934,6 +937,20 @@ function RoomsStep({ ctx }: { ctx: Ctx }) {
     <div data-home-migrate-step="rooms">
       <WizHead ctx={ctx} step="rooms" title={w.rooms.h1} lead={w.rooms.lead} />
       <div className={m.body}>
+        {aiNote ? (
+          <p className={sortCss.rnote} role="status" data-home-move-ai-note={aiNote.key}>
+            <Icon icon={Sparkle} size={16} />
+            <span>{aiNote.text}</span>
+            <button
+              type="button"
+              className={cx(m.btn, m.sm, sortCss.go)}
+              onClick={onSort}
+              data-home-move-ai-open=""
+            >
+              {aiNote.open}
+            </button>
+          </p>
+        ) : null}
         <div className={m.two}>
           <section className={m.card} data-home-migrate-rooms="">
             <div className={m.ch}>
@@ -1162,6 +1179,7 @@ function RoomsStep({ ctx }: { ctx: Ctx }) {
       <WizFoot
         ctx={ctx}
         step="rooms"
+        onBack={ctx.sort ? onSort : undefined}
         primary={{
           label: w.continue,
           onClick: () => set.mutate({ do: 'step', step: 'choose' }, { onError: fail }),

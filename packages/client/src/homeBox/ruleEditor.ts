@@ -179,6 +179,8 @@ export function homeDraftRefusal(
       return error.what === 'scenes' ? r.fullScenes : r.fullRules;
     case 'not_allowed':
       return r.notAllowed;
+    case 'rule_not_editable':
+      return r.notEditable;
     case 'unreachable':
       return r.unreachable;
     default:

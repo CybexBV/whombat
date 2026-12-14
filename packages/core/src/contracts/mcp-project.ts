@@ -2,7 +2,8 @@
  * The agent's tools for a project (Whombat docs/decisions/projects.md): starting one in the person's thread, writing
  * down what the interview found, drafting the roadmap and reading where the project stands. Spread into `MCP_TOOLS`
  * (`./mcp`); `personal: true`, and served only while projects are switched on and a T3 Code connection manages. The
- * roadmap's approval is never a tool: only the person's Go ahead on the plan card gives it.
+ * roadmap's approval is never a tool: only the person's Go ahead on the plan card gives it, or their own `/code` message
+ * when they let it go on with its recommendations.
  */
 import { z } from 'zod';
 import { SoftwareKindSetup } from '../domain/software.js';
@@ -65,6 +66,11 @@ export type ProjectTurnContext = z.infer<typeof ProjectTurnContext>;
 export const ProjectStartInput = z.object({
   /** What it is, in the person's words (“Invoice export redesign”). */
   title: z.string().trim().min(1).max(160),
+  /**
+   * What success looks like, when it is clear already (a `/code` prompt that says it); kept in the brief. A `/code`
+   * prompt's project without it takes “The change works as asked.”
+   */
+  success: Text.optional(),
 });
 export const ProjectStartOutput = z.discriminatedUnion('status', [
   z.object({
@@ -293,7 +299,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_start',
     title: 'Start a project',
     description:
-      'Starts a project in this thread: any change to code while software development is on, or work the person asks to run as one, which Whombat runs through T3 Code from a brief to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. For a small, clear change keep your recommendation with project_brief and start the read-only look in the same turn; otherwise interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap.',
+      'Starts a project in this thread: any change to code while software development is on, or work the person asks to run as one, which Whombat runs through T3 Code from a brief to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. For a small, clear change keep your recommendation with project_brief and start the read-only look in the same turn; otherwise interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap. For the person’s /code prompt sent to be merged, Whombat takes the brief from the prompt: no interview and no look, draft its one step with project_roadmap right after.',
     input: ProjectStartInput,
     output: ProjectStartOutput,
     requiredKey: null,
@@ -315,7 +321,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first. Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Give each milestone `after` (the earlier steps it needs, by number; [] for none) and `paths` (the repository folders it works in): steps that don’t need each other run at the same time, two at most, when they are in different repositories or their paths don’t overlap. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card. After that, a change that keeps the brief and the repository goes on under their approval; only a change to either, a step in another repository or a dropped required council waits for Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first (not for a /code prompt: its words say what to do). Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Give each milestone `after` (the earlier steps it needs, by number; [] for none) and `paths` (the repository folders it works in): steps that don’t need each other run at the same time, two at most, when they are in different repositories or their paths don’t overlap. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card. After that, a change that keeps the brief and the repository goes on under their approval; only a change to either, a step in another repository or a dropped required council waits for Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,

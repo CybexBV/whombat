@@ -301,11 +301,10 @@ export type RootStackParamList = DashParams & {
   /** Optional help for one light in Routines (docs/design-handoff/home-assistance/): a demo-world simulation. */
   HomeBoxAssistance: { box: string; start?: 'help' | 'routine' | 'manual'; back?: string };
   /**
-   * The move from Home Assistant on a Home box (docs/decisions/home.md): the wizard where it was left, Shadow, or Take
-   * over. `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home
-   * Assistant (Change in Settings).
+   * The move from Home Assistant (docs/decisions/home.md): the wizard where it was left, Shadow or Take over. `take`:
+   * Take over's steps; `pick`: another Home Assistant (Change in Settings); `sort`: Sort it out, the AI's step.
    */
-  HomeBoxMigrate: { box: string; back?: string; take?: boolean; pick?: boolean };
+  HomeBoxMigrate: { box: string; back?: string; take?: boolean; pick?: boolean; sort?: boolean };
   /**
    * Add a Whombat Home: through one of the person's Whombats, by the six letters on its screen or an owner's invite
    * (`invite`: the invite link, or its part after `#`).
@@ -593,6 +592,8 @@ export function routeForLink(
 export const APP_SCHEME = 'whombat';
 export const LINKING_PREFIXES = [`${APP_SCHEME}://`];
 
+const linkFlag = (v: string) => v === 'true' || v === '1'; // a yes/no in a link's query
+
 export const LINKING_SCREENS = {
   Tabs: {
     screens: {
@@ -660,7 +661,7 @@ export const LINKING_SCREENS = {
   HomeBoxAssistance: 'homebox/:box/help',
   HomeBoxMigrate: {
     path: 'homebox/:box/migrate',
-    parse: { take: (v: string) => v === 'true' || v === '1', pick: (v: string) => v === 'true' || v === '1' },
+    parse: { take: linkFlag, pick: linkFlag, sort: linkFlag },
   },
   ...DASH_LINKS,
   HomeBoxAdd: 'home/join',

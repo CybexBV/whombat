@@ -1366,6 +1366,32 @@ export function createChatChannelFixtures(
         total: h.itemCount ?? items.length,
       });
     }
+    // A project's Pause or Carry on: paused and still, or back at work (a carried-on project's reviewer goes on).
+    if (route === `POST /conversations/${conversation.id}/projects/control`) {
+      const payload = await body<{ projectId?: string; action?: string }>(req);
+      const at = code.projects.findIndex((x) => x.id === payload.projectId);
+      const was = code.projects[at];
+      if (!was) return json({ error: { code: 'not_found', message: 'That project has ended.' } }, 404);
+      if ((payload.action === 'pause') !== (was.state === 'running'))
+        return json({ error: { code: 'conflict', message: 'It had changed meanwhile.' } }, 409);
+      code.projects[at] =
+        payload.action === 'pause'
+          ? {
+              ...was,
+              state: 'paused',
+              live: false,
+              label: null,
+              activity: null,
+              activityAt: null,
+              tasks: [],
+              helpers: [],
+              phase: null,
+              pausedAt: new Date().toISOString(),
+              control: 'carryOn',
+            }
+          : { ...was, state: 'running', needsYou: false, waiting: null, pausedAt: null, control: 'pause' };
+      return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
+    }
     // A job's question answered, message sent, stopped, queue updated or model switched.
     if (
       route === `POST /conversations/${conversation.id}/handoffs/answer` ||

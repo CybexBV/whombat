@@ -5,27 +5,32 @@
  * helpers, GitHub's checks while the step waits for them, what comes next and All steps (the plan). It folds itself
  * when the keyboard comes up, and stays as the person left it for the rest of the app's session.
  *
- * It only shows: the project's threads are Whombat's to drive, so it has none of a job's controls (the person pauses a
- * project by telling the assistant). The head, Open in T3 Code and All steps are at least 44pt (iOS) / 48dp (Android).
+ * Its one button is the person's: Pause while it runs, Carry on (or Try again) while it is paused; the project's threads
+ * stay Whombat's to drive. A project paused for more than a day is one slim line until the person taps it. The head, the
+ * button, Open in T3 Code and All steps are at least 44pt (iOS) / 48dp (Android).
  */
 import {
   handoffMinutes,
   handoffWords,
   type ProjectCardView,
+  problemText,
   projectCard,
-  projectTone,
+  projectTicks,
   projectWorkWords,
 } from '@whombat/client';
+import { useProjectControl } from '@whombat/client/react';
 import type { ProjectWork } from '@whombat/core';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Keyboard, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
+import { showFailure, showNotThrough } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from './glanceColors';
 import { Check, ChevronDown, ChevronUp, ExternalLink, X } from './icons';
 import { makerDotColor } from './jobControls';
+import { Button } from './primitives';
 import { Touchable } from './Touchable';
 
 type Theme = ReturnType<typeof useTheme>;
@@ -43,6 +48,39 @@ function useClock(on: boolean): number {
 
 /** Open or folded, per project in its thread, for as long as the app runs: folded until the person opens it. */
 const opened = new Map<string, boolean>();
+
+/** A press of a project card's button: what it asks the Whombat for. */
+export type ProjectPress = (work: ProjectWork, action: 'pause' | 'resume') => void;
+
+/**
+ * The cards' buttons for a conversation: the card changes at once, and a press that didn't go through (the project
+ * moved on meanwhile, the Whombat is away) says why while the card goes back to how the Whombat has it. `pressing` is
+ * the project whose press is on its way.
+ */
+export function useProjectPress(
+  slug: string,
+  conversationId: string | null | undefined,
+): { press: ProjectPress; pressing: string | null } {
+  const { rawLocale } = useI18n();
+  const control = useProjectControl(slug, conversationId ?? '');
+  const press: ProjectPress = (work, action) => {
+    if (!conversationId) return;
+    const failed = projectWorkWords(rawLocale).failed[action];
+    // A Carry on says which pause it ends, so a second press after the project stopped again does nothing twice.
+    const body = {
+      projectId: work.id,
+      action,
+      ...(action === 'resume' && work.pausedAt ? { pausedAt: work.pausedAt } : {}),
+    };
+    control.mutateAsync(body).then(
+      (r) => {
+        if (r.status !== 'ok') showNotThrough(r, failed, rawLocale);
+      },
+      (err: unknown) => showFailure(problemText(err, failed, rawLocale), rawLocale),
+    );
+  };
+  return { press, pressing: control.isPending ? (control.variables?.projectId ?? null) : null };
+}
 
 /** Folded again as the keyboard comes up: iOS says it before the keyboard moves, Android once it is there. */
 function useFoldsForKeyboard(fold: () => void) {
@@ -63,6 +101,8 @@ const hasBody = (view: ProjectCardView, planId: string | null) =>
     view.helpers.length ||
     view.checks ||
     (view.tone === 'live' && view.activity) ||
+    view.waited ||
+    view.beside.length ||
     view.waiting ||
     view.after ||
     view.next ||
@@ -76,12 +116,18 @@ export function ProjectWorkBar({
   work,
   agent,
   onOpenPlan,
+  onPress = null,
+  pressing = false,
 }: {
   work: ProjectWork;
   /** The assistant's name, for what to tell it while the project waits for the person. */
   agent?: string | null;
   /** Opens the project's plan (every step). */
   onOpenPlan?: (planId: string) => void;
+  /** The card's button pressed; no button without it. */
+  onPress?: ProjectPress | null;
+  /** Its press is on its way: the button waits. */
+  pressing?: boolean;
 }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
@@ -98,10 +144,11 @@ export function ProjectWorkBar({
       setOpenState(false);
     }, [key]),
   );
-  // Only a builder or reviewer at work makes it tick: not checks, a step waiting for its repository, the day's limit or
-  // Beta.
-  const now = useClock(projectTone(work) === 'live');
+  // A builder or reviewer at work makes it tick, and so does a step that says how long it has waited.
+  const now = useClock(projectTicks(work));
   const view = projectCard(work, now, rawLocale, agent);
+  // A long pause shows as one slim line until the person taps it; then the card is as it always was.
+  const [unfolded, setUnfolded] = useState(false);
   const warn = view.tone === 'warn';
   const live = view.tone === 'live';
   const planId = onOpenPlan ? view.planId : null;
@@ -113,9 +160,72 @@ export function ProjectWorkBar({
     ? [view.stepLine, view.stepTitle ?? (view.stepLine ? null : view.title)].filter(Boolean).join(' · ')
     : view.headline;
   const under = stepHead
-    ? [view.label, view.since !== null ? handoffMinutes(view.since, now) : null].filter(Boolean).join(' · ')
+    ? [view.label, view.since !== null ? handoffMinutes(view.since, now) : view.waitTime]
+        .filter(Boolean)
+        .join(' · ')
     : view.sub;
   const words = projectWorkWords(rawLocale);
+  const control =
+    view.control && onPress ? (
+      <View style={{ paddingRight: 8 }} testID={`project-control-${view.control.kind}`}>
+        <Button
+          label={view.control.label}
+          variant="secondary"
+          busy={pressing}
+          onPress={() => view.control && onPress(work, view.control.action)}
+          accessibilityHint={view.title}
+        />
+      </View>
+    ) : null;
+  if (view.longPaused && !unfolded)
+    return (
+      <View
+        testID="project-work-slim"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          borderWidth: 1,
+          borderColor: theme.colors.line2,
+          borderRadius: 14,
+          backgroundColor: theme.colors.sf,
+        }}
+      >
+        <Touchable
+          onPress={() => {
+            setUnfolded(true);
+            setOpen(true);
+          }}
+          feedback="wash"
+          accessibilityRole="button"
+          accessibilityState={{ expanded: false }}
+          accessibilityLabel={[view.title, view.pausedLine].filter(Boolean).join('. ')}
+          accessibilityHint={words.show}
+          ringRadius={13}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            minHeight: 48,
+            paddingLeft: 12,
+            paddingRight: 6,
+          }}
+        >
+          <StateMark tone="calm" />
+          <Text size={13.5} lh={1.3} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+            <Text size={13.5} weight={600} color={theme.colors.ink}>
+              {view.title}
+            </Text>
+            <Text size={13.5} color={theme.colors.mut}>
+              {` · ${view.pausedLine ?? ''}`}
+            </Text>
+          </Text>
+          <ChevronDown size={16} color={theme.colors.mut} />
+        </Touchable>
+        {control}
+      </View>
+    );
   return (
     <View
       testID={`project-work-${view.tone}`}
@@ -134,53 +244,64 @@ export function ProjectWorkBar({
           backgroundColor: warn ? tint(theme.colors.warn, theme.dark ? 0.09 : 0.08) : undefined,
         }}
       >
-        <Touchable
-          onPress={() => setOpen(!open)}
-          disabled={!body}
-          feedback="wash"
-          accessibilityRole="button"
-          accessibilityState={body ? { expanded: open } : undefined}
-          accessibilityLabel={[view.spoken, view.headline].join('. ')}
-          accessibilityHint={body ? (open ? words.hide : words.show) : undefined}
-          ringRadius={13}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            minHeight: 52,
-            paddingVertical: 8,
-            paddingLeft: 12,
-            paddingRight: body ? 6 : 12,
-          }}
-        >
-          <StateMark tone={view.tone} />
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <Text
-              size={14}
-              weight={600}
-              lh={1.3}
-              color={warn ? theme.colors.warnText : theme.colors.ink}
-              numberOfLines={warn && !stepHead ? 2 : 1}
-              testID="project-work-headline"
-            >
-              {top}
-            </Text>
-            {under ? (
-              <Text size={12.5} lh={1.3} color={theme.colors.mut} numberOfLines={1} testID="project-work-sub">
-                {under}
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Touchable
+            onPress={() => setOpen(!open)}
+            disabled={!body}
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityState={body ? { expanded: open } : undefined}
+            accessibilityLabel={[view.spoken, view.headline].join('. ')}
+            accessibilityHint={body ? (open ? words.hide : words.show) : undefined}
+            ringRadius={13}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              minHeight: 52,
+              paddingVertical: 8,
+              paddingLeft: 12,
+              paddingRight: body || control ? 6 : 12,
+            }}
+          >
+            <StateMark tone={view.tone} />
+            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+              <Text
+                size={14}
+                weight={600}
+                lh={1.3}
+                color={warn ? theme.colors.warnText : theme.colors.ink}
+                numberOfLines={warn && !stepHead ? 2 : 1}
+                testID="project-work-headline"
+              >
+                {top}
               </Text>
-            ) : null}
-          </View>
-          {body ? (
-            <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-              {open ? (
-                <ChevronUp size={16} color={theme.colors.mut} />
-              ) : (
-                <ChevronDown size={16} color={theme.colors.mut} />
-              )}
+              {under ? (
+                <Text
+                  size={12.5}
+                  lh={1.3}
+                  color={theme.colors.mut}
+                  numberOfLines={1}
+                  testID="project-work-sub"
+                >
+                  {under}
+                </Text>
+              ) : null}
             </View>
-          ) : null}
-        </Touchable>
+            {body ? (
+              <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                {open ? (
+                  <ChevronUp size={16} color={theme.colors.mut} />
+                ) : (
+                  <ChevronDown size={16} color={theme.colors.mut} />
+                )}
+              </View>
+            ) : null}
+          </Touchable>
+          {control}
+        </View>
         {open && body ? (
           <ScrollView
             style={{
@@ -338,6 +459,36 @@ function WorkBody({
           <Text size={13.5} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }} testID="project-activity">
             {view.ago ? `${view.activity} · ${view.ago}` : view.activity}
           </Text>
+        </View>
+      ) : null}
+
+      {view.waited && !view.tasks ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+          <View style={{ width: 18, alignItems: 'center', paddingTop: 7 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.mut }} />
+          </View>
+          <Text size={13.5} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }} testID="project-waited">
+            {view.waited}
+          </Text>
+        </View>
+      ) : null}
+
+      {view.beside.length ? (
+        <View testID="project-beside">
+          <Text size={11.5} weight={600} lh={1.4} color={theme.colors.mut}>
+            {w.besideHead}
+          </Text>
+          {view.beside.map((b) => (
+            <Row
+              key={`beside-${b.line}`}
+              testID="project-beside-step"
+              spoken={[b.line, b.label, b.time].filter(Boolean).join(', ')}
+              mark={<RingMark border="solid" live />}
+              text={b.line}
+              after={b.label}
+              right={b.time}
+            />
+          ))}
         </View>
       ) : null}
 

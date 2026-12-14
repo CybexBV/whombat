@@ -3,7 +3,8 @@
  * Code: an empty project becomes a full roadmap through the agent's tools, the roadmap can't be offered while the brief
  * misses a field, only the person the project is for approves it (with Go ahead, which posts nothing), Cancel withdraws
  * it (a launch not started is cancelled, a lead at work is told to stop), and each kind of turn in the project's thread
- * gets its short summary while an outsiders' turn gets none. Postgres because each step is a commit.
+ * gets its short summary while an outsiders' turn gets none. A `/code` prompt sent to be merged is a project of one
+ * step, which the person's own message approves when they let it go on. Postgres because each step is a commit.
  */
 import { api, buildPath, newId, PROJECT_SUMMARY_MAX } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
@@ -26,6 +27,7 @@ import {
   vaultNetworks,
 } from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
+import { runCodePrompt } from '../prompts/commands';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { T3Watcher } from '../t3code/watch';
@@ -1069,6 +1071,123 @@ describe('the switch', () => {
       expect(row).toEqual({ projects: true, software: true });
     } finally {
       await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
+    }
+  });
+});
+
+describe('a /code prompt sent to be merged', () => {
+  const WORDS = 'Fix the date in the export header.\nUse the invoice’s own date.';
+  const STEP = {
+    title: 'Fix the header date',
+    stages: ['bugfix'],
+    doneCheck: 'The header shows the invoice’s date.',
+  };
+
+  /** Mara's /code prompt on Whombat, and the turn it queued for Dusty, with its tools. */
+  async function codeTurn(options: { goOn: boolean; merge: boolean }) {
+    const sent = await t.commit(IDS.mara, runCodePrompt, {
+      conversationId: IDS.dmDusty,
+      project: { id: 'mcp:project-1', title: 'Whombat' },
+      text: WORDS,
+      ...options,
+    });
+    if (sent.status !== 'ok') throw new Error('not sent');
+    const { messageId } = sent.result as { messageId: string };
+    const [queued] = await db()
+      .select({ id: dispatches.id })
+      .from(dispatches)
+      .where(and(eq(dispatches.messageId, messageId), eq(dispatches.state, 'queued')));
+    if (!queued) throw new Error('no turn queued');
+    await db().update(dispatches).set({ state: 'running' }).where(eq(dispatches.id, queued.id));
+    return { messageId, x: await turn({ dispatchId: queued.id }) };
+  }
+
+  /** The turn's project, started and drafted as the agent's note with the prompt says. */
+  async function asProject(x: Awaited<ReturnType<typeof turn>>) {
+    const started = await x.call('project_start', { title: 'Export header date' });
+    expect(started).toMatchObject({ status: 'started', missing: [] });
+    const drafted = await x.call('project_roadmap', { projectId: started.projectId, milestones: [STEP] });
+    expect(drafted).toMatchObject({ status: 'drafted' });
+    return started.projectId as string;
+  }
+
+  const leadsOf = (id: string) =>
+    db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, id), eq(projectLaunches.kind, 'lead')));
+
+  async function end(id: string) {
+    await db()
+      .update(projects)
+      .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+      .where(eq(projects.id, id));
+  }
+
+  it('starts its one step at once on the person’s own message when they let it go on, with their words', async () => {
+    const { messageId, x } = await codeTurn({ goOn: true, merge: true });
+    let id = '';
+    try {
+      // A T3 Code thread of its own is refused: it is a project.
+      const launch = await x.call('connection_call', {
+        connection: 't3',
+        tool: 't3_thread_launch',
+        arguments: { projectId: 'mcp:project-1', title: 'Fix it', message: WORDS, workKind: 'bugfix' },
+      });
+      expect(launch).toMatchObject({ status: 'blocked' });
+      expect(JSON.stringify(launch)).toContain('project_start');
+      id = await asProject(x);
+    } finally {
+      await x.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, x.id));
+    }
+    const row = await projectRow(id);
+    expect(row).toMatchObject({ state: 'running', ask: null, repo: REPO, t3ProjectId: 'mcp:project-1' });
+    expect(row.brief).toMatchObject({ goal: WORDS, fromPrompt: messageId });
+    expect(row.approval).toMatchObject({ fingerprint: row.fingerprint, by: IDS.mara, message: messageId });
+    const { projectsPass } = await import('./sweep');
+    await projectsPass(t.services);
+    const [lead, ...more] = await leadsOf(id);
+    expect(more).toEqual([]);
+    const call = t3.calls.find(
+      (c) => c.name === 't3_thread_launch' && c.args.clientRequestId === lead?.requestId,
+    );
+    expect(String(call?.args.message)).toContain(WORDS);
+    await end(id);
+  });
+
+  it('waits for the Go ahead when the person didn’t let it go on', async () => {
+    const { x } = await codeTurn({ goOn: false, merge: true });
+    let id = '';
+    try {
+      id = await asProject(x);
+    } finally {
+      await x.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, x.id));
+    }
+    const row = await projectRow(id);
+    expect(row).toMatchObject({ state: 'roadmap', approval: null });
+    expect(row.ask?.kind).toBe('roadmap');
+    const { projectsPass } = await import('./sweep');
+    await projectsPass(t.services);
+    expect(await leadsOf(id)).toEqual([]);
+    await end(id);
+  });
+
+  it('stays one T3 Code job when it leaves its work on a branch', async () => {
+    const { x } = await codeTurn({ goOn: true, merge: false });
+    try {
+      const res = await x.call('connection_call', {
+        connection: 't3',
+        tool: 't3_thread_launch',
+        arguments: { projectId: 'mcp:project-1', title: 'Fix it', message: WORDS, workKind: 'bugfix' },
+      });
+      expect(res).toMatchObject({ status: 'ok' });
+      expect(JSON.parse(res.content).threadId).toBeTruthy();
+      expect(await x.call('project_read', {})).toMatchObject({ status: 'refused', reason: 'not_found' });
+    } finally {
+      await x.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, x.id));
     }
   });
 });

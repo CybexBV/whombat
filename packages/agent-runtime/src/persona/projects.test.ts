@@ -43,6 +43,18 @@ describe('projectTurnLines', () => {
     expect(projectTurnLines(woken, NO).join('\n')).toContain('what the builder couldn’t reach');
   });
 
+  it('stays silent on a check-in with nothing worth a message, with its no-reply word', () => {
+    const woken = DispatchContext.parse({
+      ...mention,
+      dispatch: { ...mention.dispatch, trigger: 'project' },
+      project: { projectId: 'prj_one', state: 'running', summary: 'Now: step 1.', event: 'Check-in.' },
+    });
+    const text = projectTurnLines(woken, NO).join('\n');
+    expect(text).toContain('on a check-in');
+    expect(text).toContain('end with only NO_REPLY');
+    expect(text).not.toContain('{noReply}');
+  });
+
   it('offers the quick reply that takes all suggestions in the language the person is answered in', () => {
     const text = projectTurnLines(inProject('interview', 'nl'), NO).join('\n');
     expect(text).toContain('REPLIES: Neem alle voorstellen over');

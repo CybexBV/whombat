@@ -26,7 +26,7 @@ import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { kickPass } from '../t3code/kick';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
-import { callT3 } from '../things/kinds/business/t3code';
+import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
 import { checkBilling, checksRefused, checksRerun, landingChecksWait, stageChecked } from './checked';
 import {
@@ -66,6 +66,15 @@ import {
   stageWaits,
   targetMet,
 } from './record';
+import {
+  keptReviewerOf,
+  mayReuse,
+  reusableFrom,
+  reviewerWho,
+  roundRan,
+  type SentFrom,
+  sentFromOf,
+} from './review-reuse';
 import { stepNumber } from './tell';
 import type { StageFail } from './tries';
 import { decidedLines, priorFindings, reviewChecks, verification } from './verification';
@@ -294,10 +303,12 @@ export const REAL_DEFECTS =
 export const REVIEW_TESTS =
   'Run the tests this change touches and the ones you need to check a finding, never the whole suite: the builder’s own run and GitHub’s checks cover the rest.';
 
+type BriefProject = Pick<ProjectRow, 'title' | 'repo' | 'milestones' | 'sensitive'> &
+  Partial<Pick<ProjectRow, 'decisions' | 'questions'>>;
+
 /** The second reviewer's brief for a stage's commit: read only, with the discipline checklist. Pure. */
 export function reviewBrief(
-  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones' | 'sensitive'> &
-    Partial<Pick<ProjectRow, 'decisions' | 'questions'>>,
+  project: BriefProject,
   m: ProjectMilestone,
   s: ProjectStage,
   commit: string,
@@ -312,6 +323,42 @@ export function reviewBrief(
     '',
     `What the stage is for: ${stageWork(m, s)}`,
     `Done when (the whole step): ${m.doneCheck}`,
+    ...reviewRound(project, m, s, commit, round, language),
+  ].join('\n');
+}
+
+/**
+ * A later round sent to the reviewer that found what the new commit fixes, in its own thread: it knows the stage and the
+ * change already, so it hears of the new commit, what changed since the review that failed, the earlier findings and
+ * the checklist. Pure.
+ */
+export function reReviewBrief(
+  project: BriefProject,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+  round: number,
+  language: 'en' | 'nl' = 'en',
+): string {
+  return [
+    `The builder handed on a new commit for the ${s} stage of step ${stepNumber(project, m.stepId)}: ${commit}. Review it as you did the last one.`,
+    `Fetch it and check out exactly that commit in your worktree (git fetch origin ${commit}, then git checkout --detach ${commit}).`,
+    'Read only: never commit, push, land or change any branch. Whombat reads only your verdict on this commit.',
+    '',
+    ...reviewRound(project, m, s, commit, round, language),
+  ].join('\n');
+}
+
+/** What every review round reads after its opening: the checks, the findings so far and the checklist. Pure. */
+function reviewRound(
+  project: BriefProject,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+  round: number,
+  language: 'en' | 'nl',
+): string[] {
+  return [
     ...decidedLines(project, m.stepId),
     ...reviewChecks(m, s, commit),
     ...priorFindings(m, s, 'review'),
@@ -333,7 +380,7 @@ export function reviewBrief(
     'Review the whole stage in one pass. Check related paths for the same failure across callers, orderings and restarts. Batch related probes using the repository’s fixtures.',
     'List every blocking problem, most important first. Group by cause with repository-relative file and line, minimal inputs, expected and actual results. Put notes that don’t block under “Notes” after them. Keep the report under 4000 characters.',
     `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,
-  ].join('\n');
+  ];
 }
 
 async function reviewThread(
@@ -342,7 +389,7 @@ async function reviewThread(
   m: ProjectMilestone,
   s: ProjectStage,
   round: number,
-): Promise<{ state: string; threadId: string | null } | null> {
+): Promise<{ state: string; threadId: string | null; call: Record<string, unknown> } | null> {
   const requestId = projectRequestId({
     projectId: project.id,
     milestoneId: m.stepId,
@@ -351,7 +398,7 @@ async function reviewThread(
     kind: 'review',
   });
   const [row] = await services.db
-    .select({ state: projectLaunches.state, threadId: projectLaunches.threadId })
+    .select({ state: projectLaunches.state, threadId: projectLaunches.threadId, call: projectLaunches.call })
     .from(projectLaunches)
     .where(eq(projectLaunches.requestId, requestId));
   return row ?? null;
@@ -474,7 +521,29 @@ async function noteCheckWaiting(
   );
 }
 
-/** Starts the stage's review once (a thread per handed-on commit), then reads its verdict when its run ended. */
+/**
+ * Where the stage's kept reviewer thread stands when it may take this round; null when it can't (gone, at work, waiting
+ * on a question, or its last run didn't end cleanly): then a fresh reviewer starts.
+ */
+async function keptReviewerFrom(
+  services: Services,
+  connection: CatalogConnectionRow,
+  threadId: string,
+): Promise<SentFrom | null> {
+  try {
+    const raw = await callT3(services, connection, 't3_thread_read', stateArgs(threadId, 0), 'things.read');
+    return reusableFrom(threadStateOf(raw));
+  } catch (err) {
+    if (err instanceof T3Failure) return null;
+    throw err;
+  }
+}
+
+/**
+ * Starts the stage's review once per handed-on commit, then reads its verdict when its run ended. The first round
+ * launches a reviewer thread; a later round goes to the reviewer kept from the round before while it may take it
+ * (`projects/review-reuse.ts`), else to a fresh one.
+ */
 async function review(
   services: Services,
   connection: CatalogConnectionRow,
@@ -513,36 +582,47 @@ async function review(
     const reviewer = k.reviewers[0] ?? null;
     const caps = reviewer ? await t3Caps(services, project.burrowId, k.reviewers) : null;
     const ai = reviewer ? chooseReviewer(reviewer, caps) : null;
+    const selection = ai?.use === 'model' ? ai.selection : null;
+    const language = languageOf(await burrowLocale(services, project.burrowId));
+    // The stage's other reviewers are started by the first, and every one of them must pass.
+    const others = reviewLines(k, caps, 'project');
+    const kept = keptReviewerOf(m, s);
+    const from = mayReuse(kept, reviewerWho(selection))
+      ? await keptReviewerFrom(services, connection, kept.threadId)
+      : null;
     const out = await launchProjectThread(services, project, {
       milestoneId: m.stepId,
       stage: s,
       attempt: round,
       kind: 'review',
       defaultReviewer: !reviewer,
-      call: {
-        ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, baseRef: commit }),
-        title: launchTitle('Review', stepTitle),
-        // The stage's other reviewers are started by this one, and every one of them must pass.
-        message: withReviewers(
-          reviewBrief(
-            project,
-            m,
-            s,
-            commit,
-            stepTitle,
-            round,
-            languageOf(await burrowLocale(services, project.burrowId)),
-          ),
-          reviewLines(k, caps, 'project'),
-        ) as string,
-        runtimeMode: 'full-access',
-        ...(ai?.use === 'model' ? { modelSelection: ai.selection } : {}),
-      },
+      call:
+        kept && from
+          ? {
+              threadId: kept.threadId,
+              message: withReviewers(reReviewBrief(project, m, s, commit, round, language), others) as string,
+              mode: 'auto',
+              // For the card: the thread's own title and AI.
+              title: launchTitle('Review', stepTitle),
+              ...(selection ? { modelSelection: selection } : {}),
+              from,
+            }
+          : {
+              ...placeArgs({ kind: 'worktree', projectId: t3ProjectId, baseRef: commit }),
+              title: launchTitle('Review', stepTitle),
+              message: withReviewers(
+                reviewBrief(project, m, s, commit, stepTitle, round, language),
+                others,
+              ) as string,
+              runtimeMode: 'full-access',
+              ...(selection ? { modelSelection: selection } : {}),
+            },
     });
+    // A refused launch is a hard try; a round the kept reviewer couldn't take goes to a fresh one, which is none.
     if (out.status === 'refused')
       await services.pipeline.commit(
         launchRefused,
-        { projectId: project.id, stepId: m.stepId, kind: 'review', round, refused: true },
+        { projectId: project.id, stepId: m.stepId, kind: 'review', round, refused: !from },
         projectCommit(project),
       );
     return;
@@ -573,6 +653,9 @@ async function review(
   );
   const state = threadStateOf(raw);
   if (!state) return;
+  // A round sent to the kept reviewer: until its own run shows, the thread still shows the round before's.
+  const sentFrom = sentFromOf(existing.call);
+  if (sentFrom && !roundRan(state, sentFrom)) return;
   const needs = needsOf(state);
   // A reviewer's question waits for nobody: it is answered as a lead's is.
   if (needs.kind === 'pending' && state.activity.asks)
@@ -612,7 +695,15 @@ async function review(
     });
     return;
   }
-  const answer = await readLastAnswer(services, connection, existing.threadId, state.items);
+  // Only this round's answer: one given before its commit was sent there is the round before's.
+  const answer = await readLastAnswer(
+    services,
+    connection,
+    existing.threadId,
+    state.items,
+    undefined,
+    sentFrom?.items,
+  );
   // A run that ended without a verdict line (it crashed, or was stopped) said nothing about the commit: the same
   // commit gets a new review, counted as a hard try, rather than the builder fixing findings nobody wrote.
   if (!hasVerdict(answer)) {
@@ -624,9 +715,23 @@ async function review(
     return;
   }
   const verdict = reviewOf(answer, str(rec(rec(raw).thread).worktreePath));
+  // The thread that gave it, kept for the next round should this one fail: how many rounds it reviewed, and who.
+  const kept = keptReviewerOf(m, s);
+  const rounds = sentFrom && kept?.threadId === existing.threadId ? kept.rounds + 1 : sentFrom ? 2 : 1;
   const read = await services.pipeline.commit(
     reviewReported,
-    { projectId: project.id, stepId: m.stepId, stage: s, commit, ...verdict },
+    {
+      projectId: project.id,
+      stepId: m.stepId,
+      stage: s,
+      commit,
+      ...verdict,
+      reviewer: {
+        threadId: existing.threadId,
+        rounds,
+        who: reviewerWho(existing.call.modelSelection),
+      },
+    },
     projectCommit(project),
   );
   // The verdict moved the stage (on, or back to its builder): the next hop runs right after this pass, not at the

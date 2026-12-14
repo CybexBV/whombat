@@ -46,6 +46,7 @@ import { HomeRoomScreen } from './HomeRoomScreen';
 import { HomeRuleEditScreen, HomeSceneEditScreen } from './HomeRuleEditor';
 import { HomeRuleScreen } from './HomeRuleScreen';
 import { HomeScreen } from './HomeScreen';
+import { HomeSwitchOverScreen } from './HomeSwitchOverScreen';
 import { HomeLearningSettings, HomeTeachingPanel } from './HomeTeaching';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -344,6 +345,67 @@ describe('Home’s automations on the phone', () => {
     expect(fake.rules.rows().some((r) => r.rule === id)).toBe(false);
     expect(navigation.goBack).toHaveBeenCalled();
     ask.mockRestore();
+    await screen.unmount();
+  });
+
+  it('takes a rule over once its check matched, and asks the owner before taking one over anyway', async () => {
+    const { here, fake, rule } = hereFor('owner');
+    const since = '2026-12-07T00:00:00+01:00';
+    const night = rule('Good night');
+    const blinds = rule('Blinds closed at night');
+    fake.rules.setCheck(night, { check: { state: 'waiting', matched: 1, differed: 0, since } });
+    fake.rules.setCheck(blinds, { check: { state: 'matched', matched: 4, differed: 0, since } });
+    const navigation = navigationStub();
+    const ask = vi.spyOn(Alert, 'alert');
+    const screen = await drawIn(
+      here,
+      <HomeSwitchOverScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeSwitchOverScreen>['navigation']}
+        route={{ key: 'over', name: 'HomeSwitchOver', params: { back: R.tab.label } }}
+      />,
+    );
+    await until(() => screen.texts().includes(R.check.title));
+    await screen
+      .buttons()
+      .find((b) => b.label === R.check.take)
+      ?.press();
+    await until(() => fake.rules.rows().find((r) => r.rule === blinds)?.on === true);
+    expect(fake.rules.rows().find((r) => r.rule === blinds)?.on).toBe(true);
+
+    await screen
+      .buttons()
+      .find((b) => b.label === R.check.anyway)
+      ?.press();
+    expect(ask).toHaveBeenCalledTimes(1);
+    const [title, , choices] = ask.mock.calls[0] ?? [];
+    expect(title).toBe(R.check.dlgTitle);
+    await act(async () => {
+      (choices as { text: string; onPress?: () => void }[])
+        .find((c) => c.text === R.check.anyway)
+        ?.onPress?.();
+    });
+    await until(() => fake.rules.rows().find((r) => r.rule === night)?.on === true);
+    expect(fake.rules.rows().find((r) => r.rule === night)?.on).toBe(true);
+    ask.mockRestore();
+    await screen.unmount();
+  });
+
+  it('says a rule the app can’t show in full can’t be changed here, and offers no Edit', async () => {
+    const { here, fake, rule } = hereFor('owner');
+    const id = rule('Afternoon sun');
+    fake.rules.setCheck(id, { editable: false });
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeRuleScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: id, back: R.tab.label } }}
+      />,
+    );
+    expect(screen.texts()).toContain(R.lock.locked);
+    expect(screen.texts()).toContain(R.lock.text);
+    const edit = homeRuleEditorWords('en').open.edit;
+    expect(screen.buttons().some((b) => b.label === edit || b.label.startsWith(`${edit} `))).toBe(false);
     await screen.unmount();
   });
 

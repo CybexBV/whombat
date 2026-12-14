@@ -42,6 +42,11 @@ export interface ProjectBrief {
    * (docs/decisions/software-development.md): the interview asks only whether it should.
    */
   software?: StageModels;
+  /**
+   * The person's `/code` message the project came from (`projects/code.ts`): its goal is that prompt's words, which
+   * its builder reads unchanged.
+   */
+  fromPrompt?: string;
 }
 
 /** Who builds and reviews each stage: Settings → Software development's kinds, a project's own where it differs. */
@@ -190,6 +195,8 @@ export interface ProjectApproval {
   fingerprint: string;
   at: string;
   by: string;
+  /** The person's `/code` message that gave it in advance; absent for a Go ahead on the plan card. */
+  message?: string;
 }
 
 export const projects = pgTable(

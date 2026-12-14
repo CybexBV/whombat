@@ -8,8 +8,10 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   type HomeRulePageRunView,
+  homeRuleCheckLine,
   homeRuleEditorWords,
   homeRuleHaLine,
+  homeRuleLockView,
   homeRulePageView,
   homeRuleRowView,
   homeRuleSettingsLine,
@@ -17,7 +19,12 @@ import {
   homeRulesWords,
 } from '@whombat/client/home-box';
 import { type HomeRole, homeAppError } from '@whombat/client/home-box-app';
-import { useHomeRule, useHomeRuleDelete, useHomeRuleRuns } from '@whombat/client/home-box-app/react';
+import {
+  useHomeRule,
+  useHomeRuleDelete,
+  useHomeRuleRuns,
+  useHomeRules,
+} from '@whombat/client/home-box-app/react';
 import { type ReactNode, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useI18n } from '../../i18n';
@@ -35,6 +42,7 @@ import { HOME_SIDE, HomeCard, HomeCardHead, HomeDot, HomeReading, useHomeOptions
 import { HomeAssistantButton, HomeEditorButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
 import { useHomeRulesHere, useHomeRulesKit } from './rulesHere';
 import type { RuleDetail, RuleRow, RuleRun } from './rulesTypes';
+import { HomeRuleLocked, HomeRuleLockFoot, useHomeCheckNeeded } from './takeOver';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HomeRule'>;
 
@@ -53,6 +61,14 @@ export function HomeRuleScreen({ navigation, route }: Props) {
   const [all, setAll] = useState(false);
   const runs = useHomeRuleRuns(app, rule, { all });
   const kit = useHomeRulesKit(rules, o);
+  // The rules list is read already: a refused take over asks about the rule's whole group.
+  const list = useHomeRules(app, { enabled: rules !== null });
+  useHomeCheckNeeded(
+    kit.switching,
+    list.data?.rules ?? (detail.data ? [detail.data] : undefined),
+    rules?.role,
+    o,
+  );
   const { card } = useHomeControls(here, o);
   const remove = useHomeRuleDelete(app);
   const [deleteFailed, setDeleteFailed] = useState(false);
@@ -140,6 +156,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
               )
             }
             onChange={() => navigation.push('HomeRuleEdit', { rule, back: data.name, ...boxParam })}
+            onTakeOver={() => navigation.push('HomeSwitchOver', { back: data.name, ...boxParam })}
             onDevice={(device) => navigation.push('HomeDevice', { device, back: data.name, ...boxParam })}
             onDelete={askDelete}
             deleting={remove.isPending}
@@ -165,6 +182,7 @@ function RulePage({
   pauseCard,
   onEdit,
   onChange,
+  onTakeOver,
   onDevice,
   onDelete,
   deleting,
@@ -184,6 +202,8 @@ function RulePage({
   onEdit: () => void;
   /** The app's own editor; a program of the Home box's own has none. */
   onChange: () => void;
+  /** Take over, where the rule's check stands among the others. */
+  onTakeOver: () => void;
   onDevice: (device: string) => void;
   onDelete: (view: { deleteAsk: string }) => void;
   deleting: boolean;
@@ -212,6 +232,8 @@ function RulePage({
   const waiting = pending ? homeRuleHaLine(row, { ...o, switching: pending }) : null;
   const onWord = detail.on ? w.page.on : w.page.off;
   const program = detail.body.kind === 'program';
+  const lock = homeRuleLockView(detail, o);
+  const checkLine = homeRuleCheckLine(detail, o);
 
   return (
     <>
@@ -264,6 +286,7 @@ function RulePage({
           )}
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 }}>
+          {lock ? <HomeRuleLocked lock={lock} /> : null}
           <Text size={15} color={theme.colors.mut}>
             {view.where}
           </Text>
@@ -294,7 +317,8 @@ function RulePage({
             {w.page.sentenceNote}
           </Text>
         </View>
-        {may && !program ? (
+        {lock ? <HomeRuleLockFoot lock={lock} /> : null}
+        {may && !program && !lock ? (
           <View
             style={{
               paddingVertical: 10,
@@ -331,6 +355,21 @@ function RulePage({
         ) : null}
       </HomeCard>
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
+      {checkLine ? (
+        <Touchable
+          accessibilityRole="link"
+          feedback="fade"
+          ringRadius={6}
+          onPress={onTakeOver}
+          testID="home-rule-check"
+          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+        >
+          <Clock size={16} color={theme.colors.mut} strokeWidth={1.75} />
+          <Text size={13.5} lh={1.5} color={theme.colors.mut} style={{ flex: 1 }}>
+            {checkLine}
+          </Text>
+        </Touchable>
+      ) : null}
 
       <HomeCard>
         <HomeCardHead icon={Clock} title={w.page.lately} sub={w.page.latelySub} />

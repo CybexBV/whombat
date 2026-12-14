@@ -44,6 +44,8 @@ export {
   type ManualProbeProblem,
   type Migration,
   type MigrationStep,
+  type MoveAi,
+  type MoveAiPart,
   type NotifyDeviceRow,
   type NotifyRegisterOutput,
   type NotifySettings,
@@ -54,6 +56,8 @@ export {
   type PlaceMode,
   type PlaceModeState,
   type PresenceState,
+  type Proposal,
+  type ProposalKind,
   readHomeInviteLink,
   type ShellyGeneration,
   type WayInKind,
@@ -83,6 +87,7 @@ export * from './live';
 export * from './menu';
 export * from './migrate';
 export * from './modes';
+export * from './moveAi';
 export * from './notify';
 export * from './own';
 export * from './ownLink';

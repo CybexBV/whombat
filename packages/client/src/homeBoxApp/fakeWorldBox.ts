@@ -70,6 +70,7 @@ import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
@@ -381,6 +382,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     now,
     read: async (call, input) =>
       ((await made.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
+  });
+  // Sort it out (Home API 2.14): the AI move's suggestions, from the contract's examples, for owners and admins.
+  const moveAi = createFakeMoveAi({
+    now,
+    emit: (message) => live((conn) => roleOf(conn.person) !== 'member', message),
   });
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
@@ -1058,6 +1064,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (dashed) return dashed;
         const quickly = quick.answer(call, input, { person: person.person, role: person.role });
         if (quickly) return quickly;
+        const sorted = moveAi.answer(call, input, { role: person.role });
+        if (sorted) return sorted;
         const ruled = rules.answer(call, input, { role: person.role, name: person.name });
         if (ruled) return ruled;
         const energized = energy.answer(call, input);

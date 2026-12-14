@@ -22,6 +22,7 @@ vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/job', () => ({ JobPanel: () => null }));
 vi.mock('../ui/projectCard', () => ({
   ProjectWorkBar: ({ work }: { work: ProjectWork }) => <View testID={`project-${work.id}`} />,
+  useProjectPress: () => ({ press: () => {}, pressing: null }),
 }));
 vi.mock('../ui/primitives', () => ({ ErrorState: () => null, SkeletonRows: () => null }));
 vi.mock('../ui/subjectChip', () => ({ SubjectChip: () => null }));

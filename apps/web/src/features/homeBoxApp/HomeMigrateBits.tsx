@@ -4,8 +4,12 @@
  */
 import { BrandMark } from '@whombat/brand/react';
 import type { HomeViewOptions } from '@whombat/client/home-box';
-import type { HomeMigrateWords } from '@whombat/client/home-box-app';
-import { TriangleAlert } from 'lucide-react';
+import {
+  type HomeMigrateFlowStep,
+  type HomeMigrateWords,
+  homeMigrateStepsView,
+} from '@whombat/client/home-box-app';
+import { Check, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -51,4 +55,60 @@ export interface Ctx {
   o: HomeViewOptions;
   w: HomeMigrateWords;
   later: () => void;
+  /** The AI move is a step of the move here (owners and admins, Home API 2.14): five steps, Sort it out third. */
+  sort?: boolean;
+}
+
+/** A step's head: the kicker, its title, the line under it, and the stepper (on a phone, “Step 2 of 4” over bars). */
+export function StepsHead({
+  ctx,
+  step,
+  title,
+  lead,
+  sub,
+  titleClass,
+}: {
+  ctx: Ctx;
+  step: HomeMigrateFlowStep;
+  title: string;
+  lead?: string | null;
+  sub?: string | null;
+  titleClass?: string;
+}) {
+  const v = homeMigrateStepsView(step, ctx.o, !!ctx.sort);
+  return (
+    <>
+      <p className={m.kick}>
+        <HaMark size={14} />
+        {v.kick}
+      </p>
+      <div className={m.top}>
+        <h1 className={cx(m.title, titleClass)}>{title}</h1>
+      </div>
+      {lead ? <p className={m.lead}>{lead}</p> : null}
+      {sub ? <p className={m.sub}>{sub}</p> : null}
+      <ol className={cx(m.stepper, ctx.sort && m.stepper5)} aria-label={v.kick}>
+        {v.steps.map((s) => (
+          <li
+            key={s.step}
+            className={cx(s.state === 'done' && m.stepDone)}
+            aria-current={s.state === 'now' ? 'step' : undefined}
+          >
+            <i aria-hidden="true">{s.state === 'done' ? <Icon icon={Check} size={14} /> : s.n}</i>
+            <span>{s.label}</span>
+          </li>
+        ))}
+      </ol>
+      <div className={m.pstep}>
+        <small>
+          {v.stepOf} · <b>{v.now}</b>
+        </small>
+        <div className={m.bars} aria-hidden="true">
+          {v.steps.map((s) => (
+            <i key={s.step} className={cx(s.state === 'done' && m.barDone, s.state === 'now' && m.barNow)} />
+          ))}
+        </div>
+      </div>
+    </>
+  );
 }

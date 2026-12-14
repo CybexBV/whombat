@@ -256,14 +256,17 @@ export function lastAnswerOf(body: unknown, max: number = T3_ANSWER_MAX): string
 
 /**
  * The thread's latest assistant message as read: its item, its text and, when T3 Code cut it off, where the rest goes
- * on (`nextTextOffset`, read with `itemId` and `textOffset`). Null when it has none.
+ * on (`nextTextOffset`, read with `itemId` and `textOffset`). Null when it has none; with `after`, when it has none at
+ * or after that position (a message without a position doesn't count then).
  */
 export function lastAnswerItemOf(
   body: unknown,
+  after?: number,
 ): { itemId: string | null; text: string; more: number | null } | null {
   const item = list(rec(body).items)
     .map(rec)
     .filter((i) => str(i.type) === 'assistant_message' && str(i.text)?.trim())
+    .filter((i) => after === undefined || (typeof i.position === 'number' && i.position >= after))
     .at(-1);
   return item ? answerPartOf(item) : null;
 }

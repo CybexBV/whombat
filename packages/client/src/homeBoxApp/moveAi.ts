@@ -1,0 +1,544 @@
+/**
+ * The AI move from Home Assistant in the apps (Home API 2.14, `move-ai.ts`; docs/decisions/home.md, the design in
+ * `docs/design-handoff/home-dashboards/`, screens `move` to `move-ready`): “Let Home sort it out” is step 3 of the move,
+ * between Bring in and Rooms and devices. What its screens say, from `move.ai` and `move.ai.proposals`: what the AI may
+ * look at and what goes to it, its fixed steps while it works, and “What Home decided”, each suggestion with its reason,
+ * evidence and confidence. Pure and shared by the web and the phone; the pages bring their own reads and buttons.
+ */
+import {
+  HOME_MOVE_AI_MINOR,
+  type HomeApiVersion,
+  type HomeRole,
+  MIGRATION_STEPS,
+  type MigrationStep,
+  MOVE_AI_STEPS,
+  type MoveAi,
+  type MoveAiCannot,
+  type MoveAiPart,
+  type MoveAiProblem,
+  type MoveAiProposals,
+  type MoveAiStep,
+  type Proposal,
+  type ProposalKind,
+  proposalSafeForBulk,
+} from '@whombat/home-api/v2';
+import { formatHomeCount } from '../homeBox/views';
+import { type HomeViewOptions, homeClock } from '../homeBox/when';
+import { fillWords, homeMigrateWords } from './words';
+
+type Vars = Record<string, string | number>;
+const fill = (text: string, vars: Vars) =>
+  fillWords(text, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
+const words = (o: HomeViewOptions) => homeMigrateWords(o.locale).ai;
+
+/* Who, which version, where ------------------------------------------------------------------------------------- */
+
+/** Whether a Home box offers the AI move: Home API 2 from the minor that brought it. */
+export function homeMoveAiSpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
+  return !!api && api.major === 2 && api.minor >= HOME_MOVE_AI_MINOR;
+}
+
+/** Whether this person sees the AI move: owners and admins, on a Home box that has it. */
+export function homeMoveAiShown(
+  api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
+  role: HomeRole | null | undefined,
+): boolean {
+  return homeMoveAiSpoken(api) && (role === 'owner' || role === 'admin');
+}
+
+/** A step of the move as the apps show it: the Home box's four, and Sort it out between Bring in and Rooms. */
+export type HomeMigrateFlowStep = MigrationStep | 'sort';
+
+/** The move's steps as the stepper shows them: five with the AI move, else the Home box's four. */
+export function homeMigrateFlowSteps(withSort: boolean): HomeMigrateFlowStep[] {
+  if (!withSort) return [...MIGRATION_STEPS];
+  const [ha, bring, ...rest] = MIGRATION_STEPS;
+  return [ha, bring, 'sort', ...rest] as HomeMigrateFlowStep[];
+}
+
+/* Before it starts ---------------------------------------------------------------------------------------------- */
+
+/** What the parts' lines count: Bring in's open questions, Home Assistant's dashboards, the automations it runs. */
+export interface HomeMoveAiFacts {
+  /** Bring in's open questions; null while unknown. */
+  open?: number | null;
+  /** Home Assistant's dashboards and the custom cards in them; null while unknown. */
+  dashboards?: { count: number; cards: number } | null;
+  /** Home Assistant's automations Home hasn't taken over; null while unknown. */
+  automations?: number | null;
+  /** Who signed the AI in (the owner), by name; null while unknown. */
+  owner?: string | null;
+}
+
+export interface HomeMoveAiPartView {
+  part: MoveAiPart;
+  label: string;
+  sub: string;
+}
+
+/** Why it can't start now, and whether the way out is in Settings. */
+export interface HomeMoveAiOffView {
+  why: MoveAiCannot;
+  title: string;
+  text: string | null;
+  settings: boolean;
+}
+
+export interface HomeMoveAiStartView {
+  title: string;
+  lead: string;
+  what: string;
+  whatSub: string;
+  parts: HomeMoveAiPartView[];
+  sent: string;
+  sentSub: string;
+  yesLabel: string;
+  noLabel: string;
+  yes: string[];
+  no: string[];
+  /** Which AI and who signed it in; null while none is. */
+  who: string | null;
+  off: HomeMoveAiOffView | null;
+  start: string;
+  skip: string;
+  time: string;
+  offGo: string;
+}
+
+const SENT_LINES = [
+  ['names', 'yes1'],
+  ['automations', 'yes2'],
+  ['scenes', 'yes2'],
+  ['dashboards', 'yes3'],
+] as const;
+const NEVER_LINES = [
+  ['passwords', 'no1'],
+  ['tokens', 'no1'],
+  ['addresses', 'no2'],
+  ['locations', 'no3'],
+  ['history', 'no4'],
+] as const;
+
+/** Lines in order, each once, for what the disclosure names. */
+function lines<K extends string, L extends string>(
+  given: readonly string[],
+  map: readonly (readonly [K, L])[],
+): L[] {
+  const out: L[] = [];
+  for (const [what, line] of map) if (given.includes(what) && !out.includes(line)) out.push(line);
+  return out;
+}
+
+/** Why the AI move can't start, in words: a title and the way out. */
+export function homeMoveAiOff(why: MoveAiCannot, o: HomeViewOptions = {}): HomeMoveAiOffView {
+  const w = words(o).off;
+  switch (why) {
+    case 'learning_off':
+      return { why, title: w.learning_off, text: w.learning_offText, settings: true };
+    case 'signed_out':
+      return { why, title: w.signed_out, text: w.signed_outText, settings: true };
+    default:
+      return { why, title: w[why], text: null, settings: false };
+  }
+}
+
+export function homeMoveAiStartView(
+  ai: Pick<MoveAi, 'can' | 'disclosure'>,
+  facts: HomeMoveAiFacts = {},
+  o: HomeViewOptions = {},
+): HomeMoveAiStartView {
+  const w = words(o);
+  const count = (n: number) => formatHomeCount(n, o.locale);
+  const dash = facts.dashboards;
+  const parts: HomeMoveAiPartView[] = [
+    {
+      part: 'answers',
+      label: w.answers,
+      sub: facts.open != null ? fill(w.answersSub, { count: count(facts.open) }) : w.answersSubNone,
+    },
+    {
+      part: 'dashboards',
+      label: w.dashboards,
+      sub: dash
+        ? fill(w.dashboardsSub, { count: count(dash.count), cards: count(dash.cards) })
+        : w.dashboardsSubNone,
+    },
+    {
+      part: 'automations',
+      label: w.automations,
+      sub:
+        facts.automations != null
+          ? fill(w.automationsSub, { count: count(facts.automations) })
+          : w.automationsSubNone,
+    },
+  ];
+  const d = ai.disclosure;
+  return {
+    title: w.title,
+    lead: w.lead,
+    what: w.what,
+    whatSub: w.whatSub,
+    parts,
+    sent: w.sent,
+    sentSub: w.sentSub,
+    yesLabel: w.yes,
+    noLabel: w.no,
+    yes: lines(d.sends, SENT_LINES).map((k) => w[k]),
+    no: lines(d.never, NEVER_LINES).map((k) => w[k]),
+    who: d.to ? (facts.owner ? fill(w.who, { who: facts.owner }) : w.whoOwner) : null,
+    off: ai.can.start ? null : homeMoveAiOff(ai.can.why ?? 'busy', o),
+    start: w.start,
+    skip: w.skip,
+    time: w.time,
+    offGo: w.offGo,
+  };
+}
+
+/** The parts Start sends: those ticked, in the contract's order. */
+export function homeMoveAiParts(ticked: ReadonlySet<MoveAiPart>): MoveAiPart[] {
+  return (['answers', 'dashboards', 'automations'] as const).filter((p) => ticked.has(p));
+}
+
+/* While it works ------------------------------------------------------------------------------------------------ */
+
+export interface HomeMoveAiStepView {
+  step: Exclude<MoveAiStep, 'ready'>;
+  label: string;
+  sub: string | null;
+  state: 'done' | 'now' | 'wait' | 'skipped';
+}
+
+export interface HomeMoveAiRunningView {
+  title: string;
+  lead: string;
+  steps: HomeMoveAiStepView[];
+  cancel: string;
+  time: string;
+}
+
+/** Which part each of the middle steps works on; reading and checking are always done. */
+const STEP_PART: Partial<Record<MoveAiStep, MoveAiPart>> = {
+  rooms: 'answers',
+  dashboards: 'dashboards',
+  automations: 'automations',
+};
+
+export function homeMoveAiRunningView(
+  run: NonNullable<MoveAi['run']>,
+  o: HomeViewOptions = {},
+): HomeMoveAiRunningView {
+  const w = words(o);
+  const at = MOVE_AI_STEPS.indexOf(run.step);
+  const done: Partial<Record<MoveAiStep, string>> = {
+    rooms: w.st.answersDone(run.counts.answers),
+    dashboards: w.st.dashboardsDone(run.counts.dashboards),
+    automations: w.st.rulesDone(run.counts.rules),
+  };
+  const steps: HomeMoveAiStepView[] = MOVE_AI_STEPS.filter(
+    (s): s is Exclude<MoveAiStep, 'ready'> => s !== 'ready',
+  ).map((step, i) => {
+    const part = STEP_PART[step];
+    if (part && !run.parts.includes(part))
+      return { step, label: w.st[step], sub: w.st.notAsked, state: 'skipped' };
+    const state = i < at ? 'done' : i === at ? 'now' : 'wait';
+    const sub = step === 'checking' ? w.st.checkingSub : state === 'done' ? (done[step] ?? null) : null;
+    return { step, label: w.st[step], sub, state };
+  });
+  return {
+    title: w.workTitle,
+    lead: fill(w.workLead, { time: homeClock(run.started, o) }),
+    steps,
+    cancel: w.cancel,
+    time: w.time,
+  };
+}
+
+/** Why the last run ended without being ready, in words; null when it didn't. */
+export function homeMoveAiEndNote(
+  ai: Pick<MoveAi, 'state' | 'problem'>,
+  o: HomeViewOptions = {},
+): { tone: 'warn' | 'plain'; title: string; text: string | null } | null {
+  const w = words(o);
+  if (ai.state === 'cancelled') return { tone: 'plain', title: w.cancelled, text: null };
+  if (ai.state === 'failed')
+    return {
+      tone: 'warn',
+      title: w.failed,
+      text: ai.problem ? w.problem[ai.problem as MoveAiProblem] : null,
+    };
+  return null;
+}
+
+/** A refusal of the AI move's calls, in words: why it can't start, it had stopped, or anything else. */
+export function homeMoveAiProblemText(error: unknown, o: HomeViewOptions = {}): string {
+  const w = words(o);
+  const e = (error as { error?: { code?: string; problem?: string } } | null)?.error;
+  if (e?.code === 'move_ai' && e.problem) {
+    if (e.problem === 'not_running') return w.notRunning;
+    return homeMoveAiOff(e.problem as MoveAiCannot, o).title;
+  }
+  return w.decideFailed;
+}
+
+/* What Home decided --------------------------------------------------------------------------------------------- */
+
+export type HomeProposalTone = 'ok' | 'plain' | 'warn';
+
+export interface HomeProposalView {
+  id: string;
+  kind: ProposalKind;
+  says: string;
+  why: string;
+  evidence: { kind: string; ref: string; says: string }[];
+  confidence: { tone: HomeProposalTone; label: string };
+  /** The Safety chip; null when it isn't about safety. */
+  safety: string | null;
+  state: Proposal['state'];
+  /** Accepted or Declined, as a chip; null while it waits. */
+  chip: { tone: HomeProposalTone; label: string } | null;
+  /** Not sure, on an answer: it stays a question. */
+  lowNote: string | null;
+  /**
+   * What its buttons are: Decline and Accept (`decide`, Accept the primary one for safety), only a line why not
+   * (`owner_only`, `stale`), or nothing (decided, or what stays).
+   */
+  act: 'decide' | 'owner_only' | 'stale' | 'none';
+  /** The line instead of buttons. */
+  note: string | null;
+  primary: boolean;
+  /** What stays in Home Assistant: its automation and why, the row's two lines. */
+  stays: { automation: string; reason: string } | null;
+}
+
+export type HomeMoveAiEntry =
+  | { type: 'one'; item: HomeProposalView }
+  | {
+      type: 'group';
+      key: string;
+      /** `Good night · 2 of Home’s automations take over together`, the name apart. */
+      name: string;
+      after: string;
+      /** Accept both: every one still proposed, and the owner's when one is about safety; null otherwise. */
+      accept: { label: string; ids: string[] } | null;
+      items: HomeProposalView[];
+    };
+
+export interface HomeMoveAiGroupView {
+  kind: ProposalKind;
+  title: string;
+  sub: string;
+  entries: HomeMoveAiEntry[];
+  /** Suggestions hidden under “n more”; 0 when all show. */
+  more: number;
+  moreLabel: string | null;
+}
+
+export interface HomeMoveAiReadyView {
+  title: string;
+  sub: string;
+  tiles: { key: 'safe' | 'look' | 'unsure' | 'stays'; label: string; value: string; sub: string }[];
+  acceptAll: { label: string; count: number };
+  /** Decline the rest: what Accept all wouldn't take, still proposed; for an admin, never a safety one. */
+  declineRest: { label: string; ids: string[] };
+  again: string;
+  /** A suggestion's two buttons. */
+  accept: string;
+  decline: string;
+  groups: HomeMoveAiGroupView[];
+  /** Nothing to show. */
+  none: string | null;
+  next: string;
+  footNote: string;
+}
+
+const CONFIDENCE_TONE = { high: 'ok', medium: 'plain', low: 'warn' } as const;
+const KIND_ORDER: ProposalKind[] = ['answer', 'dashboard', 'rule', 'stays'];
+/** How many entries a group shows before “n more”. */
+export const HOME_MOVE_AI_SHOWN = 4;
+
+export function homeProposalView(
+  p: Proposal,
+  role: HomeRole | null | undefined,
+  o: HomeViewOptions = {},
+): HomeProposalView {
+  const w = words(o);
+  const owner = role === 'owner';
+  const stays = p.kind === 'stays';
+  const act: HomeProposalView['act'] =
+    stays || p.state === 'accepted' || p.state === 'declined'
+      ? 'none'
+      : p.state === 'stale'
+        ? 'stale'
+        : p.safety && !owner
+          ? 'owner_only'
+          : 'decide';
+  return {
+    id: p.id,
+    kind: p.kind,
+    says: p.says,
+    why: p.why,
+    evidence: p.evidence.map((e) => ({ kind: w.evKinds[e.kind], ref: e.ref, says: e.says })),
+    confidence: { tone: CONFIDENCE_TONE[p.confidence], label: w[p.confidence] },
+    safety: p.safety ? w.safety : null,
+    state: p.state,
+    chip:
+      stays || p.state === 'proposed' || p.state === 'stale'
+        ? null
+        : p.state === 'accepted'
+          ? { tone: 'ok', label: w.accepted }
+          : { tone: 'plain', label: w.declined },
+    lowNote: p.kind === 'answer' && p.confidence === 'low' && p.state === 'proposed' ? w.lowNote : null,
+    act,
+    note: act === 'owner_only' ? w.ownerOnly : act === 'stale' ? w.stale : null,
+    primary: p.safety && act === 'decide',
+    stays: p.kind === 'stays' ? { automation: p.payload.automation, reason: p.payload.reason } : null,
+  };
+}
+
+function groupTitles(kind: ProposalKind, o: HomeViewOptions): { title: string; sub: string } {
+  const g = words(o).g;
+  switch (kind) {
+    case 'answer':
+      return { title: g.answers, sub: g.answersSub };
+    case 'dashboard':
+      return { title: g.dashboards, sub: g.dashboardsSub };
+    case 'rule':
+      return { title: g.rules, sub: g.rulesSub };
+    default:
+      return { title: g.stays, sub: g.staysSub };
+  }
+}
+
+/** A kind's entries: rules from one Home Assistant automation in one box, where it first comes; the rest one by one. */
+function entriesOf(
+  items: readonly Proposal[],
+  role: HomeRole | null | undefined,
+  o: HomeViewOptions,
+): HomeMoveAiEntry[] {
+  const w = words(o);
+  const byGroup = new Map<string, Proposal[]>();
+  for (const p of items) if (p.group) byGroup.set(p.group, [...(byGroup.get(p.group) ?? []), p]);
+  const out: HomeMoveAiEntry[] = [];
+  const seen = new Set<string>();
+  for (const p of items) {
+    const members = p.group ? (byGroup.get(p.group) ?? []) : [];
+    if (!p.group || members.length < 2) {
+      out.push({ type: 'one', item: homeProposalView(p, role, o) });
+      continue;
+    }
+    if (seen.has(p.group)) continue;
+    seen.add(p.group);
+    const all = members.every((m) => m.state === 'proposed');
+    const allowed = role === 'owner' || members.every((m) => !m.safety);
+    const together = fill(w.together, { name: '\u0000', count: members.length });
+    const [, after = ''] = together.split('\u0000');
+    out.push({
+      type: 'group',
+      key: p.group,
+      name: p.subject,
+      after,
+      accept:
+        all && allowed
+          ? {
+              label: members.length === 2 ? w.acceptBoth : fill(w.acceptGroup, { count: members.length }),
+              ids: members.map((m) => m.id),
+            }
+          : null,
+      items: members.map((m) => homeProposalView(m, role, o)),
+    });
+  }
+  return out;
+}
+
+const entrySize = (e: HomeMoveAiEntry) => (e.type === 'one' ? 1 : e.items.length);
+
+export function homeMoveAiReadyView(
+  ai: Pick<MoveAi, 'run'>,
+  proposals: Pick<MoveAiProposals, 'counts'> & { items: readonly Proposal[] },
+  role: HomeRole | null | undefined,
+  o: HomeViewOptions & { open?: ReadonlySet<ProposalKind> } = {},
+): HomeMoveAiReadyView {
+  const w = words(o);
+  const items = proposals.items;
+  const count = (n: number) => formatHomeCount(n, o.locale);
+  const proposed = items.filter((p) => p.state === 'proposed' && p.kind !== 'stays');
+  const look = proposed.filter((p) => p.safety).length;
+  const unsure = proposed.filter((p) => !p.safety && p.confidence === 'low').length;
+  const stays = items.filter((p) => p.kind === 'stays').length;
+  const safe = proposals.counts.safe;
+  const owner = role === 'owner';
+  const groups: HomeMoveAiGroupView[] = [];
+  for (const kind of KIND_ORDER) {
+    const these = items.filter((p) => p.kind === kind);
+    if (!these.length) continue;
+    const entries = entriesOf(these, role, o);
+    const openAll = o.open?.has(kind) ?? false;
+    const shown = openAll ? entries : entries.slice(0, HOME_MOVE_AI_SHOWN);
+    const more = these.length - shown.reduce((n, e) => n + entrySize(e), 0);
+    const t = groupTitles(kind, o);
+    groups.push({
+      kind,
+      title: `${t.title} · ${count(these.length)}`,
+      sub: t.sub,
+      entries: shown,
+      more,
+      moreLabel: more > 0 ? fill(w.moreN, { count: count(more) }) : null,
+    });
+  }
+  const ended = ai.run?.ended ?? null;
+  return {
+    title: w.readyTitle,
+    sub: w.readySub(items.length, { time: ended ? homeClock(ended, o) : '' }),
+    tiles: [
+      { key: 'safe', label: w.safe, value: count(safe), sub: w.safeSub },
+      { key: 'look', label: w.look, value: count(look), sub: w.lookSub },
+      { key: 'unsure', label: w.unsure, value: count(unsure), sub: w.unsureSub },
+      { key: 'stays', label: w.stays, value: count(stays), sub: w.staysSub },
+    ],
+    acceptAll: { label: fill(w.acceptAll, { count: count(safe) }), count: safe },
+    declineRest: {
+      label: w.declineAll,
+      ids: proposed.filter((p) => !proposalSafeForBulk(p) && (owner || !p.safety)).map((p) => p.id),
+    },
+    again: w.again,
+    accept: w.accept,
+    decline: w.decline,
+    groups,
+    none: items.length === 0 ? w.none : null,
+    next: w.next,
+    footNote: w.footNote,
+  };
+}
+
+/** Which screen of Sort it out shows: before it starts, while it works, or what it decided. */
+export type HomeMoveAiScreen = 'start' | 'running' | 'ready';
+
+/**
+ * The screen for the AI move as it stands: running while a run goes; what it decided once a run made suggestions (a
+ * stopped or failed one keeps those it made); otherwise before it starts. `again`: Try again was pressed, so the person
+ * sees what goes to the AI once more before a new run.
+ */
+export function homeMoveAiScreen(
+  ai: Pick<MoveAi, 'state' | 'run'>,
+  made: number,
+  again = false,
+): HomeMoveAiScreen {
+  if (ai.state === 'running') return 'running';
+  if (again || ai.state === 'idle' || !ai.run) return 'start';
+  if (ai.state === 'ready') return 'ready';
+  return made > 0 ? 'ready' : 'start';
+}
+
+/** The notice when a run is ready, with its button. */
+export function homeMoveAiDoneNotice(o: HomeViewOptions = {}): { text: string; open: string } {
+  const w = words(o);
+  return { text: w.done, open: w.doneOpen };
+}
+
+/** Whether Rooms and devices points back to what Home decided: a run is ready and something waits for a person. */
+export function homeMoveAiWaiting(
+  ai: Pick<MoveAi, 'state'> | null | undefined,
+  proposals: Pick<MoveAiProposals, 'counts'> | null | undefined,
+): boolean {
+  return !!ai && ai.state === 'ready' && !!proposals && proposals.counts.proposed > 0;
+}
