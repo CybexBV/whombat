@@ -1,0 +1,1079 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"rackoon/internal/hub/store"
+	"rackoon/internal/proto"
+	"rackoon/internal/rules"
+)
+
+/* -----------------------------------------------------------------------------
+ * 13a: Per-server structural topology comparison for parent detection caching
+ * -------------------------------------------------------------------------- */
+
+func guestsTopologyEqual(a, b []proto.Guest, checkNames bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if checkNames && (a[i].Name != b[i].Name || a[i].ID != b[i].ID) {
+			return false
+		}
+		if !slices.Equal(a[i].Addresses, b[i].Addresses) {
+			return false
+		}
+	}
+	return true
+}
+
+func platformGuests(p *proto.Platform) []proto.Guest {
+	if p == nil {
+		return nil
+	}
+	return p.Guests
+}
+
+func pveGuestsSlice(p *proto.PVE) []proto.Guest {
+	if p == nil {
+		return nil
+	}
+	return p.Guests
+}
+
+// reportTopologyEqual returns true iff prev and next carry identical host addresses and
+// guest topology (including Docker guest addresses, which populate byAddr even though
+// Docker guest names are skipped in computeParentsLocked).
+func reportTopologyEqual(prev, next *proto.Report) bool {
+	if prev == next {
+		return true
+	}
+	if prev == nil || next == nil {
+		return false
+	}
+	if !slices.Equal(prev.Host.Addresses, next.Host.Addresses) {
+		return false
+	}
+	// Docker guests populate byAddr (only names are skipped).
+	if !guestsTopologyEqual(platformGuests(prev.Docker), platformGuests(next.Docker), false) {
+		return false
+	}
+	if !guestsTopologyEqual(platformGuests(prev.Incus), platformGuests(next.Incus), true) {
+		return false
+	}
+	if !guestsTopologyEqual(platformGuests(prev.Libvirt), platformGuests(next.Libvirt), true) {
+		return false
+	}
+	if !guestsTopologyEqual(pveGuestsSlice(prev.PVE), pveGuestsSlice(next.PVE), true) {
+		return false
+	}
+	return true
+}
+
+// applyReportParentsFast mirrors ingestReport's report swap but only invalidates the
+// cached parent map when the server's topology actually changed.
+func (h *Hub) applyReportParentsFast(id string, next *proto.Report) map[string]string {
+	h.mu.Lock()
+	s := h.servers[id]
+	prev := s.report
+	s.report = next
+	if len(next.Host.Addresses) > 0 {
+		s.meta.Address = cleanText(next.Host.Addresses[0], 64)
+	}
+	if !reportTopologyEqual(prev, next) {
+		h.parentsChangedLocked()
+	}
+	parents := h.detectParentsLocked()
+	h.mu.Unlock()
+	return parents
+}
+
+// applyReportParentsBaseline mirrors current ingestReport unconditionally dropping the cache.
+func (h *Hub) applyReportParentsBaseline(id string, next *proto.Report) map[string]string {
+	h.mu.Lock()
+	s := h.servers[id]
+	s.report = next
+	if len(next.Host.Addresses) > 0 {
+		s.meta.Address = cleanText(next.Host.Addresses[0], 64)
+	}
+	h.parentsChangedLocked()
+	parents := h.detectParentsLocked()
+	h.mu.Unlock()
+	return parents
+}
+
+func makeFleetHub(serverCount, guestsPerHost int) (*Hub, []string) {
+	h := &Hub{
+		servers: map[string]*srvState{},
+		now:     time.Now,
+	}
+	ids := make([]string, 0, serverCount)
+	// First quarter are hypervisors hosting deterministic non-colliding guests;
+	// remaining servers are guests running on those hypervisors.
+	hvCount := max(1, serverCount/4)
+	for i := 0; i < hvCount; i++ {
+		id := fmt.Sprintf("hv-%02d", i)
+		ids = append(ids, id)
+		pveGuests := make([]proto.Guest, 0, guestsPerHost)
+		dockerGuests := make([]proto.Guest, 0, guestsPerHost)
+		for g := 0; g < guestsPerHost; g++ {
+			pveGuests = append(pveGuests, proto.Guest{
+				ID:        fmt.Sprintf("%d", 100+g),
+				Name:      fmt.Sprintf("vm-%02d-%02d", i, g),
+				Kind:      "vm",
+				State:     proto.StateRunning,
+				Addresses: []string{fmt.Sprintf("10.100.%d.%d", i+1, g+10)},
+			})
+			dockerGuests = append(dockerGuests, proto.Guest{
+				ID:        fmt.Sprintf("dk-%02d-%02d", i, g),
+				Name:      fmt.Sprintf("app-%02d-%02d", i, g),
+				Kind:      "container",
+				State:     proto.StateRunning,
+				Addresses: []string{fmt.Sprintf("10.100.%d.%d", 100+i, g+10)},
+			})
+		}
+		h.servers[id] = &srvState{
+			meta: store.Server{
+				ID:       id,
+				Hostname: fmt.Sprintf("hv-%02d.example.com", i),
+				Address:  fmt.Sprintf("10.100.0.%d", i+1),
+			},
+			report: &proto.Report{
+				Host:   proto.HostInfo{Hostname: fmt.Sprintf("hv-%02d.example.com", i), Addresses: []string{fmt.Sprintf("10.100.0.%d", i+1)}},
+				PVE:    &proto.PVE{Node: id, Guests: pveGuests},
+				Docker: &proto.Platform{Guests: dockerGuests},
+			},
+		}
+	}
+	for i := hvCount; i < serverCount; i++ {
+		id := fmt.Sprintf("guest-%02d", i)
+		ids = append(ids, id)
+		hvIdx := (i - hvCount) % hvCount
+		gIdx := ((i - hvCount) / hvCount) % guestsPerHost
+		addr := fmt.Sprintf("10.100.%d.%d", hvIdx+1, gIdx+10)
+		// Every third guest matches via a Docker guest's address (verifying Docker byAddr!).
+		if i%3 == 0 {
+			addr = fmt.Sprintf("10.100.%d.%d", 100+hvIdx, gIdx+10)
+		}
+		h.servers[id] = &srvState{
+			meta: store.Server{
+				ID:       id,
+				Hostname: fmt.Sprintf("guest-%02d.example.com", i),
+				Address:  addr,
+			},
+			report: &proto.Report{
+				Host: proto.HostInfo{Hostname: fmt.Sprintf("guest-%02d.example.com", i), Addresses: []string{addr}},
+			},
+		}
+	}
+	return h, ids
+}
+
+func cloneReportWithMetrics(r *proto.Report, cpuPct float64) *proto.Report {
+	cp := *r
+	cp.CPU.UsagePct = cpuPct
+	cp.Host.Addresses = slices.Clone(r.Host.Addresses)
+	if r.PVE != nil {
+		p := *r.PVE
+		p.Guests = slices.Clone(r.PVE.Guests)
+		cp.PVE = &p
+	}
+	if r.Docker != nil {
+		d := *r.Docker
+		d.Guests = slices.Clone(r.Docker.Guests)
+		cp.Docker = &d
+	}
+	return &cp
+}
+
+/* -----------------------------------------------------------------------------
+ * 13b: Chunked multi-row VALUES + Synchronous Group-Commit Batcher for SQLite
+ * -------------------------------------------------------------------------- */
+
+const maxRowsPerValuesStmt = 300 // 300 * 3 = 900 bind params (strictly <= SQLITE_MAX_VARIABLE_NUMBER 999)
+
+type perfSeriesKey struct{ server, name string }
+
+type perfRawRow struct {
+	seriesID int64
+	ts       int64
+	val      float64
+}
+
+type perfSQLiteWriter struct {
+	db       *sql.DB
+	seriesMu sync.Mutex
+	seriesID map[perfSeriesKey]int64
+}
+
+func openPerfSQLiteWriter(dbPath string, syncMode string) (*perfSQLiteWriter, error) {
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(10000)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "synchronous("+syncMode+")")
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "temp_store(MEMORY)")
+	q.Add("_txlock", "immediate")
+	db, err := sql.Open("sqlite", "file:"+dbPath+"?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(0)
+	return &perfSQLiteWriter{
+		db:       db,
+		seriesID: map[perfSeriesKey]int64{},
+	}, nil
+}
+
+func (w *perfSQLiteWriter) Close() error { return w.db.Close() }
+
+var errPerfTooManySeries = errors.New("too many series for this server")
+
+func (w *perfSQLiteWriter) seriesIDTx(ctx context.Context, tx *sql.Tx, server, name string, created map[perfSeriesKey]int64, serverCounts map[string]int) (int64, error) {
+	k := perfSeriesKey{server, name}
+	if id, ok := created[k]; ok {
+		return id, nil
+	}
+	w.seriesMu.Lock()
+	id, ok := w.seriesID[k]
+	w.seriesMu.Unlock()
+	if ok {
+		return id, nil
+	}
+	n, hasCount := serverCounts[server]
+	if !hasCount {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM series WHERE server_id = ?`, server).Scan(&n); err != nil {
+			return 0, err
+		}
+		serverCounts[server] = n
+	}
+	if n >= store.MaxSeriesPerServer {
+		return 0, errPerfTooManySeries
+	}
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO series(server_id, name) VALUES (?, ?)`, server, name)
+	if err != nil {
+		return 0, err
+	}
+	if aff, _ := res.RowsAffected(); aff > 0 {
+		serverCounts[server] = n + 1
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM series WHERE server_id = ? AND name = ?`, server, name).Scan(&id); err != nil {
+		return 0, err
+	}
+	created[k] = id
+	return id, nil
+}
+
+func execChunkedMetricsRows(ctx context.Context, tx *sql.Tx, rows []perfRawRow) (int, error) {
+	inserted := 0
+	for start := 0; start < len(rows); start += maxRowsPerValuesStmt {
+		end := min(start+maxRowsPerValuesStmt, len(rows))
+		chunk := rows[start:end]
+		var sb strings.Builder
+		sb.WriteString(`INSERT OR IGNORE INTO metrics_raw(series_id, ts, value) VALUES `)
+		args := make([]any, 0, len(chunk)*3)
+		for i, r := range chunk {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteString(`(?,?,?)`)
+			args = append(args, r.seriesID, r.ts, r.val)
+		}
+		res, err := tx.ExecContext(ctx, sb.String(), args...)
+		if err != nil {
+			return 0, err
+		}
+		if k, _ := res.RowsAffected(); k > 0 {
+			inserted += int(k)
+		}
+	}
+	return inserted, nil
+}
+
+func (w *perfSQLiteWriter) prepareSampleRowsTx(ctx context.Context, tx *sql.Tx, server string, samples []store.Sample, created map[perfSeriesKey]int64, serverCounts map[string]int) ([]perfRawRow, int64, error) {
+	minTS := int64(math.MaxInt64)
+	rows := make([]perfRawRow, 0, len(samples)*16)
+	for _, sm := range samples {
+		if sm.TS < minTS {
+			minTS = sm.TS
+		}
+		names := make([]string, 0, len(sm.Values))
+		for n := range sm.Values {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			v := sm.Values[n]
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			id, err := w.seriesIDTx(ctx, tx, server, n, created, serverCounts)
+			if errors.Is(err, errPerfTooManySeries) {
+				continue
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+			rows = append(rows, perfRawRow{seriesID: id, ts: sm.TS, val: v})
+		}
+	}
+	return rows, minTS, nil
+}
+
+// InsertSamplesChunked inserts one server's samples using chunked multi-row VALUES (<= 300 rows/stmt).
+func (w *perfSQLiteWriter) InsertSamplesChunked(ctx context.Context, server string, samples []store.Sample) (int, int64, error) {
+	if len(samples) == 0 {
+		return 0, 0, nil
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+	created := map[perfSeriesKey]int64{}
+	serverCounts := map[string]int{}
+	rows, minTS, err := w.prepareSampleRowsTx(ctx, tx, server, samples, created, serverCounts)
+	if err != nil {
+		return 0, 0, err
+	}
+	inserted, err := execChunkedMetricsRows(ctx, tx, rows)
+	if err != nil {
+		return 0, 0, err
+	}
+	w.seriesMu.Lock()
+	if err := tx.Commit(); err != nil {
+		w.seriesMu.Unlock()
+		return 0, 0, err
+	}
+	for k, id := range created {
+		w.seriesID[k] = id
+	}
+	w.seriesMu.Unlock()
+	return inserted, minTS, nil
+}
+
+// InsertAlert writes an alert on the same writer connection to model concurrent alert contention.
+func (w *perfSQLiteWriter) InsertAlert(ctx context.Context, a rules.Alert) error {
+	_, err := w.db.ExecContext(ctx, `INSERT INTO alerts(id, server_id, key, rule, entity, severity, title, detail,
+		banner_title, banner_detail, link, status_note, state, opened_at, resolved_at, code, params)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.Server, a.Key, a.Rule, a.Entity, a.Severity, a.Title, a.Detail, a.BannerTitle, a.BannerDetail, a.Link,
+		a.StatusNote, a.State, a.OpenedAt.UnixMilli(), nil, a.Code, "{}")
+	return err
+}
+
+// sampleBatcher implements synchronous group-commit batching over perfSQLiteWriter:
+// callers block until COMMIT finishes, guaranteeing durability and read-your-writes.
+type sampleBatchReq struct {
+	ctx     context.Context
+	server  string
+	samples []store.Sample
+	done    chan sampleBatchRes
+}
+
+type sampleBatchRes struct {
+	inserted int
+	minTS    int64
+	err      error
+}
+
+type sampleBatcher struct {
+	w        *perfSQLiteWriter
+	maxBatch int
+	linger   time.Duration
+	ch       chan sampleBatchReq
+	stop     chan struct{}
+	wg       sync.WaitGroup
+}
+
+func newSampleBatcher(w *perfSQLiteWriter, maxBatch int, linger time.Duration) *sampleBatcher {
+	b := &sampleBatcher{
+		w:        w,
+		maxBatch: maxBatch,
+		linger:   linger,
+		ch:       make(chan sampleBatchReq, maxBatch*2),
+		stop:     make(chan struct{}),
+	}
+	b.wg.Add(1)
+	go b.loop()
+	return b
+}
+
+func (b *sampleBatcher) Submit(ctx context.Context, server string, samples []store.Sample) (int, int64, error) {
+	if len(samples) == 0 {
+		return 0, 0, nil
+	}
+	req := sampleBatchReq{
+		ctx:     ctx,
+		server:  server,
+		samples: samples,
+		done:    make(chan sampleBatchRes, 1),
+	}
+	select {
+	case b.ch <- req:
+	case <-ctx.Done():
+		return 0, 0, ctx.Err()
+	}
+	select {
+	case res := <-req.done:
+		return res.inserted, res.minTS, res.err
+	case <-ctx.Done():
+		return 0, 0, ctx.Err()
+	}
+}
+
+func (b *sampleBatcher) Close() {
+	close(b.stop)
+	b.wg.Wait()
+}
+
+func (b *sampleBatcher) loop() {
+	defer b.wg.Done()
+	for {
+		var first sampleBatchReq
+		select {
+		case first = <-b.ch:
+		case <-b.stop:
+			return
+		}
+		batch := make([]sampleBatchReq, 1, b.maxBatch)
+		batch[0] = first
+
+		// Drain immediately available peers, or coalesce up to linger window when under load.
+		if b.linger > 0 {
+			timer := time.NewTimer(b.linger)
+		drainLinger:
+			for len(batch) < b.maxBatch {
+				select {
+				case req := <-b.ch:
+					batch = append(batch, req)
+				case <-timer.C:
+					break drainLinger
+				case <-b.stop:
+					break drainLinger
+				}
+			}
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		} else {
+			for len(batch) < b.maxBatch {
+				select {
+				case req := <-b.ch:
+					batch = append(batch, req)
+				default:
+					goto flush
+				}
+			}
+		}
+	flush:
+		b.flushBatch(batch)
+	}
+}
+
+func (b *sampleBatcher) flushBatch(batch []sampleBatchReq) {
+	ctx := context.Background()
+	tx, err := b.w.db.BeginTx(ctx, nil)
+	if err != nil {
+		for _, r := range batch {
+			r.done <- sampleBatchRes{err: err}
+		}
+		return
+	}
+	defer tx.Rollback()
+
+	created := map[perfSeriesKey]int64{}
+	serverCounts := map[string]int{}
+	results := make([]sampleBatchRes, len(batch))
+
+	for i, r := range batch {
+		rows, minTS, err := b.w.prepareSampleRowsTx(ctx, tx, r.server, r.samples, created, serverCounts)
+		if err != nil {
+			for _, req := range batch {
+				req.done <- sampleBatchRes{err: err}
+			}
+			return
+		}
+		ins, err := execChunkedMetricsRows(ctx, tx, rows)
+		if err != nil {
+			for _, req := range batch {
+				req.done <- sampleBatchRes{err: err}
+			}
+			return
+		}
+		results[i] = sampleBatchRes{inserted: ins, minTS: minTS}
+	}
+
+	b.w.seriesMu.Lock()
+	commitErr := tx.Commit()
+	if commitErr == nil {
+		for k, id := range created {
+			b.w.seriesID[k] = id
+		}
+	}
+	b.w.seriesMu.Unlock()
+
+	for i, r := range batch {
+		if commitErr != nil {
+			r.done <- sampleBatchRes{err: commitErr}
+		} else {
+			r.done <- results[i]
+		}
+	}
+}
+
+func setupPerfDB(tb testing.TB, syncMode string, serverIDs []string) (string, *store.Store) {
+	tb.Helper()
+	dbPath := filepath.Join(tb.TempDir(), "hub.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		tb.Fatalf("store.Open: %v", err)
+	}
+	st.Close()
+	// Insert enrolled server rows once via the writer handle before reopening store.
+	w, err := openPerfSQLiteWriter(dbPath, syncMode)
+	if err != nil {
+		tb.Fatalf("openPerfSQLiteWriter: %v", err)
+	}
+	ctx := context.Background()
+	nowMS := time.Now().UTC().UnixMilli()
+	for _, id := range serverIDs {
+		if _, err := w.db.ExecContext(ctx, `INSERT INTO servers(id, hostname, grp, location, rc_console, rc_power, cert_serial,
+			cert_not_after, machine_id, created_at, agent_version, address) VALUES (?, ?, 'Lab', '', 0, 0, ?, 0, ?, ?, '1.0.0', '10.100.0.10')`,
+			id, id+".example.com", "c-"+id, "m-"+id, nowMS); err != nil {
+			w.Close()
+			tb.Fatalf("insert server %s: %v", id, err)
+		}
+	}
+	w.Close()
+	st, err = store.Open(dbPath)
+	if err != nil {
+		tb.Fatalf("store.Open reopen: %v", err)
+	}
+	return dbPath, st
+}
+
+func makeMetricSample(ts int64, metricCount int) store.Sample {
+	vals := make(map[string]float64, metricCount)
+	vals["cpu_pct"] = 42.5
+	vals["mem_pct"] = 61.2
+	vals["load1"] = 1.45
+	vals["net_rx_mbps"] = 12.3
+	vals["net_tx_mbps"] = 8.9
+	vals["disk_read_mbs"] = 3.1
+	vals["disk_write_mbs"] = 5.4
+	vals["temp_max_c"] = 58.0
+	for i := len(vals); i < metricCount; i++ {
+		vals[fmt.Sprintf("vol_pct:fs:/mnt/d%02d", i)] = float64(20 + (i % 60))
+	}
+	return store.Sample{TS: ts, Values: vals}
+}
+
+/* -----------------------------------------------------------------------------
+ * Fast Equivalence & Race Tests (< 2s under `go test -race`)
+ * -------------------------------------------------------------------------- */
+
+func TestPerfHubEquivalence(t *testing.T) {
+	// 1. Parent detection equivalence (unchanged reports, Docker byAddr, topology changes).
+	hBase, ids := makeFleetHub(16, 4)
+	hFast, _ := makeFleetHub(16, 4)
+
+	hBase.mu.RLock()
+	pBase0 := hBase.detectParentsLocked()
+	hBase.mu.RUnlock()
+	hFast.mu.RLock()
+	pFast0 := hFast.detectParentsLocked()
+	hFast.mu.RUnlock()
+	if !equalStringMap(pBase0, pFast0) {
+		t.Fatalf("initial parent maps differ: fast=%v base=%v", pFast0, pBase0)
+	}
+	if len(pFast0) == 0 {
+		t.Fatal("expected non-empty parent map")
+	}
+
+	// Topology-unchanged report (only CPU changes) keeps identical parent map.
+	nextUnchanged := cloneReportWithMetrics(hBase.servers[ids[0]].report, 91.2)
+	pBase1 := hBase.applyReportParentsBaseline(ids[0], nextUnchanged)
+	pFast1 := hFast.applyReportParentsFast(ids[0], cloneReportWithMetrics(hFast.servers[ids[0]].report, 91.2))
+	if !equalStringMap(pBase1, pFast1) {
+		t.Fatalf("unchanged-topology parent maps differ: fast=%v base=%v", pFast1, pBase1)
+	}
+
+	// Topology-changing report: Docker guest address change must invalidate cache & match baseline!
+	nextChangedBase := cloneReportWithMetrics(hBase.servers[ids[0]].report, 50.0)
+	nextChangedBase.Docker.Guests[0].Addresses = []string{"10.100.250.99"}
+	nextChangedFast := cloneReportWithMetrics(hFast.servers[ids[0]].report, 50.0)
+	nextChangedFast.Docker.Guests[0].Addresses = []string{"10.100.250.99"}
+	pBase2 := hBase.applyReportParentsBaseline(ids[0], nextChangedBase)
+	pFast2 := hFast.applyReportParentsFast(ids[0], nextChangedFast)
+	if !equalStringMap(pBase2, pFast2) {
+		t.Fatalf("changed-docker-addr parent maps differ: fast=%v base=%v", pFast2, pBase2)
+	}
+
+	// 2. Duration alert (TempHigh) transitions through rules.Engine.
+	eng := rules.NewEngine()
+	eng.NewID = func() string { return "al_hub_temp" }
+	t0 := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
+	hotRep := &proto.Report{
+		Sensors: []proto.Sensor{{ID: "cpu0", Label: "CPU 0", TempC: 85, LimitC: 90}},
+	}
+	managed := func(rule, _ string) bool { return rule != rules.RuleHeartbeatMissing }
+	if ch := eng.EvaluateScoped("srv-a", rules.HostConditions(hotRep), managed, t0); len(ch.Opened) != 0 {
+		t.Fatalf("TempHigh opened prematurely: %+v", ch.Opened)
+	}
+	if ch := eng.EvaluateScoped("srv-a", rules.HostConditions(hotRep), managed, t0.Add(rules.TempHighFor)); len(ch.Opened) != 1 || ch.Opened[0].Rule != rules.RuleTempHigh {
+		t.Fatalf("expected TempHigh to open after TempHighFor, got %+v", ch.Opened)
+	}
+
+	// 3. SQLite batch ingest equivalence on real disk temp dir (NORMAL):
+	//    exact inserted/minTS, duplicates, NaN/Inf skip, MaxSeriesPerServer=512, read-your-writes, and concurrent InsertAlert.
+	ctx := context.Background()
+	serverIDs := []string{"srv-1", "srv-2", "srv-3", "srv-4", "srv-cap"}
+	basePath, baseStore := setupPerfDB(t, "NORMAL", serverIDs)
+	defer baseStore.Close()
+	_ = basePath
+
+	fastPath, fastSetup := setupPerfDB(t, "NORMAL", serverIDs)
+	fastSetup.Close()
+	fastWriter, err := openPerfSQLiteWriter(fastPath, "NORMAL")
+	if err != nil {
+		t.Fatalf("openPerfSQLiteWriter: %v", err)
+	}
+	defer fastWriter.Close()
+
+	ts1 := int64(1784112000)
+	sm := makeMetricSample(ts1, 20)
+	sm.Values["nan_bad"] = math.NaN()
+	sm.Values["inf_bad"] = math.Inf(1)
+
+	bIns, bMin, err := baseStore.InsertSamples(ctx, "srv-1", []store.Sample{sm, sm})
+	if err != nil {
+		t.Fatalf("baseline InsertSamples: %v", err)
+	}
+	fIns, fMin, err := fastWriter.InsertSamplesChunked(ctx, "srv-1", []store.Sample{sm, sm})
+	if err != nil {
+		t.Fatalf("chunked InsertSamples: %v", err)
+	}
+	if bIns != fIns || bMin != fMin {
+		t.Fatalf("duplicate/NaN sample mismatch: fast=(%d,%d) base=(%d,%d)", fIns, fMin, bIns, bMin)
+	}
+
+	// Verify MaxSeriesPerServer (512) enforcement identically.
+	bigVals := make(map[string]float64, store.MaxSeriesPerServer+20)
+	for i := 0; i < store.MaxSeriesPerServer+20; i++ {
+		bigVals[fmt.Sprintf("s_%04d", i)] = float64(i)
+	}
+	bCapIns, _, err := baseStore.InsertSamples(ctx, "srv-cap", []store.Sample{{TS: ts1, Values: bigVals}})
+	if err != nil {
+		t.Fatalf("baseline cap InsertSamples: %v", err)
+	}
+	fCapIns, _, err := fastWriter.InsertSamplesChunked(ctx, "srv-cap", []store.Sample{{TS: ts1, Values: bigVals}})
+	if err != nil {
+		t.Fatalf("chunked cap InsertSamples: %v", err)
+	}
+	if bCapIns != store.MaxSeriesPerServer || fCapIns != bCapIns {
+		t.Fatalf("MaxSeriesPerServer mismatch: fast=%d base=%d want=%d", fCapIns, bCapIns, store.MaxSeriesPerServer)
+	}
+
+	// Verify synchronous group-commit batcher: read-your-writes + concurrent InsertAlert under -race!
+	batcher := newSampleBatcher(fastWriter, 16, 2*time.Millisecond)
+	defer batcher.Close()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 16)
+	for i, sid := range []string{"srv-1", "srv-2", "srv-3", "srv-4"} {
+		i, sid := i, sid
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ts := ts1 + int64(60*(i+1))
+			ins, minT, err := batcher.Submit(ctx, sid, []store.Sample{makeMetricSample(ts, 12)})
+			if err != nil {
+				errs <- fmt.Errorf("batcher submit %s: %w", sid, err)
+				return
+			}
+			if ins != 12 || minT != ts {
+				errs <- fmt.Errorf("batcher result %s: got (%d,%d), want (12,%d)", sid, ins, minT, ts)
+				return
+			}
+			// Read-your-writes immediately after Submit returns!
+			var count int
+			if err := fastWriter.db.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM metrics_raw mr JOIN series s ON s.id = mr.series_id WHERE s.server_id = ? AND mr.ts = ?`,
+				sid, ts).Scan(&count); err != nil {
+				errs <- fmt.Errorf("read-your-writes query %s: %w", sid, err)
+				return
+			}
+			if count != 12 {
+				errs <- fmt.Errorf("read-your-writes %s: got %d rows, want 12", sid, count)
+			}
+		}()
+	}
+	// Concurrent InsertAlert writer contention.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for k := 0; k < 4; k++ {
+			err := fastWriter.InsertAlert(ctx, rules.Alert{
+				ID: fmt.Sprintf("al_race_%d", k), Server: "srv-3", Key: fmt.Sprintf("k_%d", k),
+				Rule: rules.RuleTempHigh, Entity: "cpu0", Severity: rules.SevWarning,
+				Text:  rules.Text{Title: "Hot", Detail: "Hot", BannerTitle: "Hot", BannerDetail: "Hot", Code: rules.RuleTempHigh},
+				State: rules.AlertOpen, OpenedAt: t0,
+			})
+			if err != nil {
+				errs <- fmt.Errorf("concurrent InsertAlert %d: %w", k, err)
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Fatal(e)
+	}
+}
+
+func equalStringMap(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+/* -----------------------------------------------------------------------------
+ * Benchmarks: 13a Parent Detection & 13b SQLite Ingest (NORMAL and FULL on disk)
+ * -------------------------------------------------------------------------- */
+
+func BenchmarkPerfParentsUnchangedBaseline(b *testing.B) {
+	h, ids := makeFleetHub(40, 20)
+	next := cloneReportWithMetrics(h.servers[ids[0]].report, 55.5)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = h.applyReportParentsBaseline(ids[0], next)
+	}
+}
+
+func BenchmarkPerfParentsUnchangedFast(b *testing.B) {
+	h, ids := makeFleetHub(40, 20)
+	// Alternate two distinct clones with identical topology so pointer equality (prev == next)
+	// never short-circuits and every iteration executes the full structural comparison.
+	repA := cloneReportWithMetrics(h.servers[ids[0]].report, 55.5)
+	repB := cloneReportWithMetrics(h.servers[ids[0]].report, 56.0)
+	_ = h.applyReportParentsFast(ids[0], repA)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if i&1 == 0 {
+			_ = h.applyReportParentsFast(ids[0], repB)
+		} else {
+			_ = h.applyReportParentsFast(ids[0], repA)
+		}
+	}
+}
+
+func BenchmarkPerfParentsChangingBaseline(b *testing.B) {
+	h, ids := makeFleetHub(40, 20)
+	repA := cloneReportWithMetrics(h.servers[ids[0]].report, 50.0)
+	repB := cloneReportWithMetrics(h.servers[ids[0]].report, 50.0)
+	repB.PVE.Guests[0].Addresses = []string{"10.100.240.1"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if i&1 == 0 {
+			_ = h.applyReportParentsBaseline(ids[0], repA)
+		} else {
+			_ = h.applyReportParentsBaseline(ids[0], repB)
+		}
+	}
+}
+
+func BenchmarkPerfParentsChangingFast(b *testing.B) {
+	h, ids := makeFleetHub(40, 20)
+	repA := cloneReportWithMetrics(h.servers[ids[0]].report, 50.0)
+	repB := cloneReportWithMetrics(h.servers[ids[0]].report, 50.0)
+	repB.PVE.Guests[0].Addresses = []string{"10.100.240.1"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if i&1 == 0 {
+			_ = h.applyReportParentsFast(ids[0], repA)
+		} else {
+			_ = h.applyReportParentsFast(ids[0], repB)
+		}
+	}
+}
+
+func benchSQLiteIngestBaseline(b *testing.B, syncMode string) {
+	const numServers = 16
+	serverIDs := make([]string, numServers)
+	for i := range serverIDs {
+		serverIDs[i] = fmt.Sprintf("srv-%02d", i)
+	}
+	dbPath, st := setupPerfDB(b, syncMode, serverIDs)
+	if syncMode == "FULL" {
+		st.Close()
+		// Reopen raw writer with PRAGMA synchronous=FULL using per-row prepared statements matching baseline.
+		w, err := openPerfSQLiteWriter(dbPath, "FULL")
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer w.Close()
+		ctx := context.Background()
+		ts := int64(1784112000)
+		// Prime series IDs before timing steady-state reports.
+		for _, sid := range serverIDs {
+			_, _, _ = w.InsertSamplesChunked(ctx, sid, []store.Sample{makeMetricSample(ts, 24)})
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			ts++
+			tx, err := w.db.BeginTx(ctx, nil)
+			if err != nil {
+				b.Fatal(err)
+			}
+			stmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO metrics_raw(series_id, ts, value) VALUES (?, ?, ?)`)
+			if err != nil {
+				tx.Rollback()
+				b.Fatal(err)
+			}
+			sid := serverIDs[i%numServers]
+			sm := makeMetricSample(ts, 24)
+			created := map[perfSeriesKey]int64{}
+			counts := map[string]int{}
+			for name, val := range sm.Values {
+				id, err := w.seriesIDTx(ctx, tx, sid, name, created, counts)
+				if err != nil {
+					stmt.Close()
+					tx.Rollback()
+					b.Fatal(err)
+				}
+				if _, err := stmt.ExecContext(ctx, id, sm.TS, val); err != nil {
+					stmt.Close()
+					tx.Rollback()
+					b.Fatal(err)
+				}
+			}
+			stmt.Close()
+			if err := tx.Commit(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		return
+	}
+	defer st.Close()
+	ctx := context.Background()
+	ts := int64(1784112000)
+	for _, sid := range serverIDs {
+		_, _, _ = st.InsertSamples(ctx, sid, []store.Sample{makeMetricSample(ts, 24)})
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ts++
+		if _, _, err := st.InsertSamples(ctx, serverIDs[i%numServers], []store.Sample{makeMetricSample(ts, 24)}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func benchSQLiteIngestChunked(b *testing.B, syncMode string) {
+	const numServers = 16
+	serverIDs := make([]string, numServers)
+	for i := range serverIDs {
+		serverIDs[i] = fmt.Sprintf("srv-%02d", i)
+	}
+	dbPath, st := setupPerfDB(b, syncMode, serverIDs)
+	st.Close()
+	w, err := openPerfSQLiteWriter(dbPath, syncMode)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer w.Close()
+	ctx := context.Background()
+	ts := int64(1784112000)
+	for _, sid := range serverIDs {
+		_, _, _ = w.InsertSamplesChunked(ctx, sid, []store.Sample{makeMetricSample(ts, 24)})
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ts++
+		if _, _, err := w.InsertSamplesChunked(ctx, serverIDs[i%numServers], []store.Sample{makeMetricSample(ts, 24)}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func benchSQLiteIngestGroupCommit(b *testing.B, syncMode string) {
+	const numServers = 16
+	serverIDs := make([]string, numServers)
+	for i := range serverIDs {
+		serverIDs[i] = fmt.Sprintf("srv-%02d", i)
+	}
+	dbPath, st := setupPerfDB(b, syncMode, serverIDs)
+	st.Close()
+	w, err := openPerfSQLiteWriter(dbPath, syncMode)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer w.Close()
+	ctx := context.Background()
+	baseTS := int64(1784112000)
+	for _, sid := range serverIDs {
+		_, _, _ = w.InsertSamplesChunked(ctx, sid, []store.Sample{makeMetricSample(baseTS, 24)})
+	}
+	batcher := newSampleBatcher(w, numServers, 0)
+	defer batcher.Close()
+
+	// Measure burst of 16 concurrent servers submitting reports simultaneously (all wait for COMMIT).
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ts := baseTS + int64(i+1)
+		var wg sync.WaitGroup
+		wg.Add(numServers)
+		for s := 0; s < numServers; s++ {
+			sid := serverIDs[s]
+			go func() {
+				defer wg.Done()
+				if _, _, err := batcher.Submit(ctx, sid, []store.Sample{makeMetricSample(ts, 24)}); err != nil {
+					b.Error(err)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+}
+
+func benchSQLiteIngestBaseline16(b *testing.B, syncMode string) {
+	const numServers = 16
+	serverIDs := make([]string, numServers)
+	for i := range serverIDs {
+		serverIDs[i] = fmt.Sprintf("srv-%02d", i)
+	}
+	dbPath, st := setupPerfDB(b, syncMode, serverIDs)
+	ctx := context.Background()
+	baseTS := int64(1784112000)
+	if syncMode == "FULL" {
+		st.Close()
+		w, err := openPerfSQLiteWriter(dbPath, "FULL")
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer w.Close()
+		for _, sid := range serverIDs {
+			_, _, _ = w.InsertSamplesChunked(ctx, sid, []store.Sample{makeMetricSample(baseTS, 24)})
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			ts := baseTS + int64(i+1)
+			var wg sync.WaitGroup
+			wg.Add(numServers)
+			for s := 0; s < numServers; s++ {
+				sid := serverIDs[s]
+				go func() {
+					defer wg.Done()
+					tx, err := w.db.BeginTx(ctx, nil)
+					if err != nil {
+						b.Error(err)
+						return
+					}
+					stmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO metrics_raw(series_id, ts, value) VALUES (?, ?, ?)`)
+					if err != nil {
+						tx.Rollback()
+						b.Error(err)
+						return
+					}
+					sm := makeMetricSample(ts, 24)
+					created := map[perfSeriesKey]int64{}
+					counts := map[string]int{}
+					for name, val := range sm.Values {
+						id, err := w.seriesIDTx(ctx, tx, sid, name, created, counts)
+						if err != nil {
+							stmt.Close()
+							tx.Rollback()
+							b.Error(err)
+							return
+						}
+						if _, err := stmt.ExecContext(ctx, id, sm.TS, val); err != nil {
+							stmt.Close()
+							tx.Rollback()
+							b.Error(err)
+							return
+						}
+					}
+					stmt.Close()
+					if err := tx.Commit(); err != nil {
+						b.Error(err)
+					}
+				}()
+			}
+			wg.Wait()
+		}
+		return
+	}
+	defer st.Close()
+	for _, sid := range serverIDs {
+		_, _, _ = st.InsertSamples(ctx, sid, []store.Sample{makeMetricSample(baseTS, 24)})
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ts := baseTS + int64(i+1)
+		var wg sync.WaitGroup
+		wg.Add(numServers)
+		for s := 0; s < numServers; s++ {
+			sid := serverIDs[s]
+			go func() {
+				defer wg.Done()
+				if _, _, err := st.InsertSamples(ctx, sid, []store.Sample{makeMetricSample(ts, 24)}); err != nil {
+					b.Error(err)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+}
+
+func BenchmarkPerfSQLiteIngestNormalBaseline(b *testing.B) { benchSQLiteIngestBaseline(b, "NORMAL") }
+func BenchmarkPerfSQLiteIngestNormalChunked(b *testing.B)  { benchSQLiteIngestChunked(b, "NORMAL") }
+func BenchmarkPerfSQLiteIngestNormalBaseline16(b *testing.B) {
+	benchSQLiteIngestBaseline16(b, "NORMAL")
+}
+func BenchmarkPerfSQLiteIngestNormalGroupCommit16(b *testing.B) {
+	benchSQLiteIngestGroupCommit(b, "NORMAL")
+}
+
+func BenchmarkPerfSQLiteIngestFullBaseline(b *testing.B)   { benchSQLiteIngestBaseline(b, "FULL") }
+func BenchmarkPerfSQLiteIngestFullChunked(b *testing.B)    { benchSQLiteIngestChunked(b, "FULL") }
+func BenchmarkPerfSQLiteIngestFullBaseline16(b *testing.B) { benchSQLiteIngestBaseline16(b, "FULL") }
+func BenchmarkPerfSQLiteIngestFullGroupCommit16(b *testing.B) {
+	benchSQLiteIngestGroupCommit(b, "FULL")
+}

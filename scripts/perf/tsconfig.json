@@ -1,0 +1,36 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"],
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@whombat/core": ["../../packages/core/src/index.ts"],
+      "@whombat/core/*": ["../../packages/core/src/*.ts"],
+      "@whombat/protocol": ["../../packages/protocol/src/index.ts"],
+      "@whombat/protocol/*": ["../../packages/protocol/src/*.ts", "../../packages/protocol/src/*/index.ts"],
+      "@whombat/secure-channel": ["../../packages/secure-channel/src/index.ts"],
+      "@whombat/secure-channel/*": [
+        "../../packages/secure-channel/src/*.ts",
+        "../../packages/secure-channel/src/*/index.ts"
+      ],
+      "@whombat/client": ["../../packages/client/src/index.ts"],
+      "@whombat/client/*": ["../../packages/client/src/*.ts", "../../packages/client/src/*/index.ts"],
+      "@whombat/digger": ["../../packages/digger/src/index.ts"],
+      "@whombat/digger/*": ["../../packages/digger/src/*.ts", "../../packages/digger/src/*/index.ts"],
+      "@whombat/fixtures": ["../../packages/fixtures/src/index.ts"],
+      "postgres": ["../../apps/server/node_modules/postgres/types/index.d.ts"],
+      "drizzle-orm": ["../../apps/server/node_modules/drizzle-orm/index.d.ts"],
+      "drizzle-orm/*": ["../../apps/server/node_modules/drizzle-orm/*"],
+      "zod": ["../../packages/core/node_modules/zod/index.d.ts"],
+      "fflate": ["../../packages/protocol/node_modules/fflate/lib/index.d.ts"],
+      "@tanstack/query-core": [
+        "../../packages/client/node_modules/@tanstack/query-core/build/modern/index.d.ts"
+      ],
+      "@noble/curves/*": ["../../packages/core/node_modules/@noble/curves/*"],
+      "@noble/hashes/*": ["../../packages/core/node_modules/@noble/hashes/*"],
+      "uint8arraylist": ["../../packages/secure-channel/node_modules/uint8arraylist/dist/src/index.d.ts"]
+    }
+  },
+  "include": ["./**/*.ts"]
+}
