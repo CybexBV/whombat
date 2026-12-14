@@ -908,9 +908,10 @@ function Does({ does, decided }: { does: HomeProposalDoes; decided: boolean }) {
   return (
     <View
       accessible
-      accessibilityLabel={[does.label, does.title, ...does.rows.map((r) => `${r.label}: ${r.text}`)].join(
-        '. ',
-      )}
+      accessibilityLabel={[does.label, does.title, ...does.rows.map((r) => `${r.label}: ${r.text}`)]
+        // A line that ends a sentence of its own gets no second full stop.
+        .map((line) => line.replace(/[.!?…]$/, ''))
+        .join('. ')}
       style={{
         gap: 4,
         padding: 11,
