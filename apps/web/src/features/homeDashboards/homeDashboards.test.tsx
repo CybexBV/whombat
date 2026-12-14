@@ -368,6 +368,57 @@ describe('the editor', () => {
     expect(added?.textContent).toContain(W.edit.offItem.replace('{place}', W.chips.home));
   });
 
+  it('finds Lights on and All off rows as it finds values, and keeps what was picked', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Here>
+          {(here) => <HomeDashboardEdit here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="home" o={O} />}
+        </Here>
+      </InHomeBox>,
+    );
+    await found('[data-dash-edit-section="people"]');
+    const before = document.querySelectorAll('[data-dash-edit-section="chips"]').length;
+    await user.click(await found('[data-dash-kind="chips"]'));
+    const offs = await found('[data-dash-pick-offs]');
+    const rows = () => [...document.querySelectorAll<HTMLElement>('[data-dash-picker] [role="checkbox"]')];
+    const offRows = () => [
+      ...(document
+        .querySelector('[data-dash-pick-offs]')
+        ?.querySelectorAll<HTMLElement>('[role="checkbox"]') ?? []),
+    ];
+    const lightsOn = () => rows().some((r) => r.textContent === W.edit.lightsOn);
+    expect(lightsOn()).toBe(true);
+    // A room's own All off row, by the room's name.
+    const room = offs.querySelectorAll<HTMLElement>('[role="checkbox"]')[offRows().length - 1];
+    const roomName = room?.querySelector('b')?.textContent ?? '';
+    expect(roomName).not.toBe('');
+    await user.click(room as HTMLElement);
+    const find = await found(`[data-dash-picker] input[aria-label="${W.edit.find}"]`);
+    await user.type(find, roomName.toUpperCase());
+    expect(lightsOn()).toBe(false);
+    expect(offRows().map((r) => r.querySelector('b')?.textContent)).toEqual([roomName]);
+    // “All off” finds every All off row, and nothing else of Lights on.
+    await user.clear(find);
+    await user.type(find, W.edit.allOff);
+    expect(lightsOn()).toBe(false);
+    expect(offRows().length).toBeGreaterThan(2);
+    // Nothing found says so.
+    await user.clear(find);
+    await user.type(find, 'zzz-nothing');
+    expect(rows()).toHaveLength(0);
+    expect(document.querySelector('[data-dash-pick-offs]')).toBeNull();
+    expect(document.querySelector('[data-dash-picker]')?.textContent).toContain(W.edit.nothing);
+    // The room picked before stays picked though Find hides it, and is added.
+    await user.click(await found('[data-dash-pick-add]'));
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-dash-edit-section="chips"]').length).toBe(before + 1),
+    );
+    const added = [...document.querySelectorAll('[data-dash-edit-section="chips"]')].at(-1);
+    expect(added?.textContent).toContain(W.edit.offItem.replace('{place}', roomName));
+  });
+
   it('keeps each section’s title with it when a section of the same kind moves or goes', async () => {
     const user = userEvent.setup();
     let saved: string[] = [];

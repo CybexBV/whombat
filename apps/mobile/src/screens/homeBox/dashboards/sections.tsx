@@ -204,9 +204,26 @@ function AllOffChip({
       testID={`dash-lights-off-${off.press}`}
     >
       <Power size={15} color={theme.chart.chart2} strokeWidth={1.75} />
-      <Text size={13.5} weight={500} mono numberOfLines={1}>
-        {chip.figure}
-      </Text>
+      {chip.label ? (
+        // A floor's or a room's chip names its place under “All off”: a third of a phone is too narrow for both on one line.
+        <View style={{ flexShrink: 1, minWidth: 0 }}>
+          <Text size={13.5} weight={500} mono numberOfLines={1}>
+            {chip.figure}
+          </Text>
+          <Text
+            size={11.5}
+            color={theme.colors.mut}
+            numberOfLines={1}
+            testID={`dash-lights-off-place-${off.press}`}
+          >
+            {chip.label}
+          </Text>
+        </View>
+      ) : (
+        <Text size={13.5} weight={500} mono numberOfLines={1}>
+          {chip.figure}
+        </Text>
+      )}
     </Touchable>
   );
 }

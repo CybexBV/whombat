@@ -23,6 +23,7 @@ import {
   dashFigure,
   dashItems,
   dashKindMax,
+  dashPickFound,
   dashPickGroups,
   dashPickKind,
   dashPickValues,
@@ -718,6 +719,9 @@ function Picker({
     .filter((_, i) => i !== draft.page)
     .map((p) => ({ key: p.key, title: p.title }));
   const groups = pick === 'values' ? dashPickGroups(kind, values, find, e.noRoom) : [];
+  // Find goes by Lights on and All off too; one picked and hidden by it stays picked.
+  const lightsOnShown = kind === 'chips' && dashPickFound(find, e.lightsOn);
+  const offsShown = offs.filter((r) => dashPickFound(find, e.allOff, r.name, r.line));
 
   const made = ((): Made | null => {
     switch (pick) {
@@ -764,7 +768,7 @@ function Picker({
     (pick === 'scenes' && scenes.isPending);
   const empty =
     !loading &&
-    ((pick === 'values' && groups.length === 0 && kind !== 'chips') ||
+    ((pick === 'values' && groups.length === 0 && !lightsOnShown && offsShown.length === 0) ||
       (pick === 'rooms' && rooms.length === 0) ||
       (pick === 'scenes' && sceneList.length === 0) ||
       (pick === 'pages' && pageList.length === 0));
@@ -855,11 +859,11 @@ function Picker({
       </div>
       <div className={ms.vlist}>
         {loading ? <p className={ms.vh}>{e.loading}</p> : null}
-        {kind === 'chips' ? row(LIGHTS_ON, e.lightsOn, null, null) : null}
-        {offs.length > 0 ? (
+        {lightsOnShown ? row(LIGHTS_ON, e.lightsOn, null, null) : null}
+        {offsShown.length > 0 ? (
           <div data-dash-pick-offs="">
             <p className={ms.vh}>{e.allOff}</p>
-            {offs.map((r) => row(r.key, r.name, r.line, null))}
+            {offsShown.map((r) => row(r.key, r.name, r.line, null))}
           </div>
         ) : null}
         {groups.map((g) => (

@@ -169,8 +169,15 @@ function AllOffChip({
         data-dash-lights-off={off.press}
       >
         <Icon icon={Power} size={16} />
-        {chip.figure}
-        {chip.label ? <small>{chip.label}</small> : null}
+        {chip.label ? (
+          // A floor's or a room's chip names its place on every width: after “All off”, or under it when narrow.
+          <span className={s.chipPlace}>
+            {chip.figure}
+            <small>{chip.label}</small>
+          </span>
+        ) : (
+          chip.figure
+        )}
       </button>
       <Modal open={asking} onOpenChange={setAsking} padded={false} className={s.askBox}>
         <div className={s.ask} data-dash-lights-off-ask={off.press}>

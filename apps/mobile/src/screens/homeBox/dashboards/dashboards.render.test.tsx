@@ -213,6 +213,42 @@ describe('All off and a page of many lights on the phone', () => {
     await until(screen, () => lights() > 0);
     expect(lights()).toBe(96);
   });
+
+  it('names a floor’s or a room’s All off chip by its place, under “All off”', async () => {
+    const here = hereFor('owner', 'many');
+    const screen = await drawIn(
+      here,
+      <DashboardScreen
+        here={here}
+        id={FAKE_DASHBOARD_IDS.everyLight}
+        pageKey={null}
+        asStart={false}
+        back={undefined}
+        navigation={navigationStub() as unknown as Nav}
+      />,
+    );
+    const textOf = (node: ReactTestInstance): string =>
+      node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+    // Each All off chip as drawn: its spoken label (with the place, if it has one) and the words it shows.
+    const chips = () =>
+      screen
+        .all('Pressable')
+        .filter((n) => String(n.props.accessibilityLabel ?? '').startsWith(W.chips.allOff))
+        .map((n) => ({
+          spoken: String(n.props.accessibilityLabel),
+          shown: n.findAll((c) => c.type === 'Text').map((t) => textOf(t)),
+        }));
+    await until(screen, () => chips().length >= 5);
+    const placed = chips().filter((c) => c.spoken.startsWith(`${W.chips.allOff}, `));
+    // The whole home's chip and four of a floor or a room.
+    expect(placed).toHaveLength(chips().length - 1);
+    for (const c of placed) {
+      const place = c.spoken.slice(`${W.chips.allOff}, `.length).split('. ')[0] ?? '';
+      expect(place).not.toBe('');
+      expect(c.shown).toEqual([W.chips.allOff, place]);
+    }
+    expect(chips().find((c) => !placed.includes(c))?.shown).toEqual([W.chips.allOff]);
+  });
 });
 
 describe('a dashboard opened over another screen', () => {
@@ -378,6 +414,52 @@ describe('the phone editor', () => {
     await until(screen, () => navigation.goBack.mock.calls.length > 0);
     const saved = (await read()).dashboard.pages[0]?.sections ?? [];
     expect(saved.filter((s) => s.kind === 'note').map((s) => s.title)).toEqual(['Kitchen']);
+  });
+});
+
+describe('the phone editor’s Find', () => {
+  it('finds Lights on and All off rows as it finds values', async () => {
+    const here = hereFor('owner', 'family');
+    const screen = await drawIn(
+      here,
+      <DashboardEditPage
+        here={here}
+        id={FAKE_DASHBOARD_IDS.family}
+        pageKey="home"
+        navigation={navigationStub() as unknown as Nav}
+      />,
+    );
+    await until(screen, () => hasButton(screen, W.edit.done));
+    const tap = async (match: (label: string) => boolean) => {
+      const node = screen.all('Pressable').find((n) => match(String(n.props.accessibilityLabel ?? '')));
+      if (!node) throw new Error('nothing to tap');
+      await act(async () => node.props.onPress?.({}));
+      await screen.settle();
+    };
+    await tap((l) => l === W.edit.addSection);
+    await tap((l) => l.startsWith(`${W.kinds.chips.name}. `));
+    const ticks = () =>
+      screen
+        .all('Pressable')
+        .filter((n) => n.props.accessibilityRole === 'checkbox')
+        .map((n) => String(n.props.accessibilityLabel));
+    // The whole home's All off row, then each floor's and each room's with its floor.
+    await until(screen, () => ticks().includes(W.chips.home));
+    expect(ticks()).toContain(W.edit.lightsOn);
+    const room = ticks().at(-1) ?? '';
+    const roomName = room.split(', ')[0] ?? '';
+    expect(roomName).not.toBe('');
+    const type = async (text: string) => {
+      const field = screen.all('TextInput').find((n) => n.props.accessibilityLabel === W.edit.find);
+      await act(async () => field?.props.onChangeText?.(text));
+      await screen.settle();
+    };
+    await type(roomName.toLocaleUpperCase());
+    expect(ticks()).not.toContain(W.edit.lightsOn);
+    expect(ticks().filter((t) => t.startsWith(`${roomName}, `))).toEqual([room]);
+    expect(ticks()).not.toContain(W.chips.home);
+    await type(W.edit.lightsOn);
+    expect(ticks()).toEqual([W.edit.lightsOn]);
   });
 });
 

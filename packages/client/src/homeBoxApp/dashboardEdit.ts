@@ -829,6 +829,15 @@ export function dashSectionOf(
   }
 }
 
+/**
+ * Whether the picker's Find keeps a row: what was typed is in the row's words, in any case. Every row it lists goes by
+ * it, a value as much as Lights on or an All off (by “All off” and its place).
+ */
+export function dashPickFound(find: string, ...words: readonly (string | null | undefined)[]): boolean {
+  const q = find.trim().toLocaleLowerCase();
+  return !q || words.filter(Boolean).join(' ').toLocaleLowerCase().includes(q);
+}
+
 /** The values of the home's devices the picker offers, grouped by room in the devices' order. */
 export function dashPickGroups(
   kind: DashboardSectionKind,
@@ -836,11 +845,10 @@ export function dashPickGroups(
   find: string,
   noRoom: string,
 ): { room: string; values: DashPickValue[] }[] {
-  const q = find.trim().toLocaleLowerCase();
   const groups = new Map<string, DashPickValue[]>();
   for (const v of values) {
     if (!dashPickFits(kind, v)) continue;
-    if (q && !`${v.name} ${v.deviceName} ${v.roomName ?? ''}`.toLocaleLowerCase().includes(q)) continue;
+    if (!dashPickFound(find, v.name, v.deviceName, v.roomName)) continue;
     const room = v.roomName ?? noRoom;
     groups.set(room, [...(groups.get(room) ?? []), v]);
   }
