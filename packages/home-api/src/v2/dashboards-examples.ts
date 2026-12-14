@@ -2,7 +2,8 @@
  * Examples of Home API 2.14's dashboards (`dashboards.ts`) in the design's made-up home, Linden Lane: Mara's shared
  * “Home” dashboard opens on a greeting, the rooms and the energy, with a page for the kitchen, the living room, every
  * light and the energy; the hall tablet's dashboard came in from Home Assistant. The living room's floor lamp was
- * removed after the dashboard named it, so `dashboard` lists it as missing. `examples.ts` merges these with the rest.
+ * removed after the dashboard named it, so the whole answer lists it as missing. From 2.15 `dashboard` answers one page
+ * (`dashboard-pages.ts`): the example opens the kitchen's. `examples.ts` merges these with the rest.
  */
 
 const AT = '2026-12-14T09:20:00+01:00';
@@ -191,7 +192,7 @@ const value = (
   control,
 });
 
-/** Everything `dashboard` resolves for Mara's dashboard. */
+/** Everything `dashboard` resolves for Mara's dashboard below 2.15, every page at once. */
 const homeView = {
   dashboard: DASHBOARD_HOME,
   mine: true,
@@ -338,6 +339,29 @@ const homeView = {
   missing: [{ kind: 'value', value: 'living-room-floor-lamp.on' }],
 } as const;
 
+export const DASHBOARD_WHOLE_VIEW = homeView;
+
+/** The kitchen's page of Mara's dashboard, as `dashboard` answers it from 2.15: the cupboards' dimmer brings its switch. */
+const KITCHEN_VALUES: readonly string[] = [
+  'kitchen-ceiling.on',
+  'kitchen-dining-table.on',
+  'kitchen-cupboards.level',
+  'kitchen-cupboards.on',
+  'kitchen-thermostat.temperature',
+  'kitchen-thermostat.set-to',
+  'kitchen-thermostat.mode',
+];
+const kitchenView = {
+  dashboard: DASHBOARD_HOME,
+  mine: true,
+  page: 'kitchen',
+  values: homeView.values.filter((v) => KITCHEN_VALUES.includes(v.value)),
+  rooms: homeView.rooms.filter((r) => r.room === 'kitchen'),
+  lights: homeView.lights.filter((l) => l.room === 'kitchen'),
+  scenes: homeView.scenes,
+  missing: [],
+} as const;
+
 const summary = {
   id: DASHBOARD_IDS.home,
   name: 'Home',
@@ -369,7 +393,7 @@ export const DASHBOARD_CALL_EXAMPLES = {
       start: DASHBOARD_IDS.home,
     },
   },
-  dashboard: { input: { id: DASHBOARD_IDS.home }, output: homeView },
+  dashboard: { input: { id: DASHBOARD_IDS.home, page: 'kitchen' }, output: kitchenView },
   'dashboards.save': {
     input: {
       dashboard: { id: DASHBOARD_IDS.home, name: 'Home', shared: true, pages: homePages },
@@ -488,6 +512,11 @@ export const DASHBOARD_REFUSED = [
       },
     },
     why: 'only Home’s own sections',
+  },
+  {
+    call: 'dashboard',
+    input: { id: DASHBOARD_IDS.home, page: 'Living room' },
+    why: 'a page by its key',
   },
   {
     call: 'dashboards.bringIn',

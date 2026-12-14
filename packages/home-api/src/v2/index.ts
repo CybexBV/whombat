@@ -72,6 +72,7 @@ export * from './app-session.js';
 export * from './builder.js';
 export * from './calls.js';
 export * from './connectors.js';
+export * from './dashboard-pages.js';
 export * from './dashboards.js';
 export * from './device-setup.js';
 export * from './discovery.js';

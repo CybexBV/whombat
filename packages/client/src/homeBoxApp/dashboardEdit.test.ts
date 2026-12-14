@@ -1,5 +1,5 @@
 import { DashboardsSaveInput, DashboardView } from '@whombat/home-api/v2';
-import { DASHBOARD_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import {
   type DashDraft,
@@ -14,7 +14,7 @@ import {
   dashSectionOf,
 } from './dashboardEdit';
 
-const view = DashboardView.parse(DASHBOARD_CALL_EXAMPLES.dashboard.output);
+const view = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
 const keys = (d: DashDraft) => d.pages.map((p) => p.key);
 
 const pick = (over: Partial<DashPickValue>): DashPickValue => ({

@@ -1,5 +1,5 @@
 import { DashboardsBringInOutput, DashboardsList, DashboardView } from '@whombat/home-api/v2';
-import { DASHBOARD_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 import {
@@ -17,7 +17,7 @@ import {
 import { dashboardWithReadings } from './dashboardsCache';
 import { createFakeHomeApp } from './fake';
 
-const view = DashboardView.parse(DASHBOARD_CALL_EXAMPLES.dashboard.output);
+const view = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
 const o = { locale: 'en', now: new Date('2026-12-14T09:20:00+01:00'), timeZone: 'Europe/Amsterdam' };
 
 describe('a dashboard’s figures and greeting', () => {

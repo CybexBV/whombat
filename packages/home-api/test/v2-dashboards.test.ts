@@ -1,34 +1,46 @@
 /** Home API 2.14: dashboards (`dashboards.ts`). */
 import { describe, expect, it } from 'vitest';
-import { CALL_EXAMPLES, DASHBOARD_ERRORS, DASHBOARD_HOME } from '../src/v2/examples.js';
+import { CALL_EXAMPLES, DASHBOARD_ERRORS, DASHBOARD_HOME, DASHBOARD_WHOLE_VIEW } from '../src/v2/examples.js';
 import {
+  answerForMinor,
   askerRefusal,
   DASHBOARD_BAR_MAX,
   DASHBOARD_ICONS,
   DASHBOARD_ITEMS_MAX,
   DASHBOARD_LIGHTS_MAX,
   DASHBOARD_NOT_COPIED_MAX,
+  DASHBOARD_PAGE_LIGHTS_MAX,
+  DASHBOARD_PAGE_ROOMS_MAX,
+  DASHBOARD_PAGE_SCENES_MAX,
+  DASHBOARD_PAGE_SECTIONS_MAX,
+  DASHBOARD_PAGE_VALUES_MAX,
   DASHBOARD_PAGES_MAX,
+  DASHBOARD_PAGES_MAX_BYTES,
   DASHBOARD_ROOMS_MAX,
   DASHBOARD_SCENES_MAX,
   DASHBOARD_SECTION_KINDS,
   DASHBOARD_SECTIONS_MAX,
   DASHBOARD_VALUES_MAX,
+  DASHBOARD_WHOLE_PAGES_MAX,
   DashboardInput,
   type DashboardPage,
   DashboardsBringInOutput,
   DashboardsList,
   DashboardView,
+  dashboardFitsWhole,
+  dashboardPageRefs,
   dashboardRefs,
   deviceOfValue,
   errorForMinor,
   HOME_API,
   HOME_CALLS,
+  HOME_DASHBOARD_PAGES_MINOR,
   HOME_DASHBOARDS_MAX,
   HOME_DASHBOARDS_MINOR,
   HOME_MESSAGE_MAX_BYTES,
   homeJsonBytes,
   liveForMinor,
+  MoveAiProposals,
   readCall,
 } from '../src/v2/index.js';
 
@@ -52,9 +64,9 @@ const sceneId = (i: number) =>
 const NAME = 'Living room ceiling light 000';
 const AT = '2026-12-14T09:20:00+01:00';
 
-/** A dashboard at every whole-dashboard limit at once. */
+/** A dashboard at every one of 2.14's whole-dashboard limits at once. */
 function largestPages(): DashboardPage[] {
-  const pages: DashboardPage[] = Array.from({ length: DASHBOARD_PAGES_MAX }, (_, i) => ({
+  const pages: DashboardPage[] = Array.from({ length: DASHBOARD_WHOLE_PAGES_MAX }, (_, i) => ({
     key: `living-room-east-wing-${pad(i)}`,
     title: `Living room east wing ${pad(i)}`,
     subtitle: 'Lights, blinds, scenes and the climate',
@@ -111,7 +123,9 @@ describe('Home API 2.14: dashboards', () => {
     expect(HOME_DASHBOARDS_MINOR).toBe(14);
     for (const name of CALLS) {
       expect(HOME_CALLS[name].since, name).toBe(HOME_DASHBOARDS_MINOR);
-      const { input } = CALL_EXAMPLES[name];
+      // 2.14's `dashboard` has no page (2.15's below).
+      const input =
+        name === 'dashboard' ? { id: CALL_EXAMPLES.dashboard.input.id } : CALL_EXAMPLES[name].input;
       expect(readCall('home_box', name, input, 13, 14).ok, name).toBe(false);
       expect(readCall('home_box', name, input, 14, 13).ok, name).toBe(false);
       expect(readCall('home_box', name, input, 14, 14).ok, name).toBe(true);
@@ -144,8 +158,9 @@ describe('Home API 2.14: dashboards', () => {
     expect(new Set(DASHBOARD_ICONS).size).toBe(DASHBOARD_ICONS.length);
   });
 
-  it('resolves everything the example names, or lists it as missing', () => {
-    const view = DashboardView.parse(CALL_EXAMPLES.dashboard.output);
+  it('resolves everything the whole example names, or lists it as missing', () => {
+    const view = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
+    expect(view.page).toBeUndefined();
     const refs = dashboardRefs(view.dashboard.pages);
     const resolved = new Set(view.values.map((v) => v.value));
     const missing = new Set(view.missing.flatMap((m) => (m.kind === 'value' ? [m.value] : [])));
@@ -164,7 +179,7 @@ describe('Home API 2.14: dashboards', () => {
     }
   });
 
-  it('keeps a dashboard within its limits across pages', () => {
+  it('tells a dashboard within 2.14’s limits on a whole dashboard, which stays valid as it was', () => {
     const pages = largestPages();
     const refs = dashboardRefs(pages);
     expect(refs.values).toHaveLength(DASHBOARD_VALUES_MAX);
@@ -172,19 +187,19 @@ describe('Home API 2.14: dashboards', () => {
     expect(refs.scenes).toHaveLength(DASHBOARD_SCENES_MAX);
     expect(refs.items).toBe(DASHBOARD_ITEMS_MAX);
     expect(pages.reduce((n, p) => n + p.sections.length, 0)).toBe(DASHBOARD_SECTIONS_MAX);
-    const input = (p: DashboardPage[]) =>
-      DashboardInput.safeParse({ name: 'Everything', shared: true, pages: p });
-    expect(input(pages).success).toBe(true);
+    expect(DashboardInput.safeParse({ name: 'Everything', shared: true, pages }).success).toBe(true);
+    const fits = (p: DashboardPage[]) => dashboardFitsWhole(p);
+    expect(fits(pages)).toBe(true);
     const first = pages[0] as DashboardPage;
     const withSection = (section: DashboardPage['sections'][number]) => [
       { ...first, sections: [...first.sections, section] },
       ...pages.slice(1),
     ];
-    expect(input(withSection({ kind: 'energy' })).success, 'a section too many').toBe(false);
+    expect(fits(withSection({ kind: 'energy' })), 'a section too many').toBe(false);
     const fewer = pages.map((p) => ({ ...p, sections: p.sections.filter((s) => s.kind !== 'note') }));
     const fewerFirst = fewer[0] as DashboardPage;
     const plus = (section: DashboardPage['sections'][number]) =>
-      input([{ ...fewerFirst, sections: [...fewerFirst.sections, section] }, ...fewer.slice(1)]).success;
+      fits([{ ...fewerFirst, sections: [...fewerFirst.sections, section] }, ...fewer.slice(1)]);
     expect(plus({ kind: 'note', text: 'One more note.' }), 'a note is no item').toBe(true);
     expect(plus({ kind: 'lights', lights: [valueId(0)], all: false }), 'an item too many').toBe(false);
     // In place of one room tile (two items), one item that is a value or a scene too many.
@@ -196,7 +211,7 @@ describe('Home API 2.14: dashboards', () => {
         return { ...p, sections: p.sections.filter((_, n) => n !== at) };
       });
       const lessFirst = less[0] as DashboardPage;
-      return input([{ ...lessFirst, sections: [...lessFirst.sections, section] }, ...less.slice(1)]).success;
+      return fits([{ ...lessFirst, sections: [...lessFirst.sections, section] }, ...less.slice(1)]);
     };
     expect(swap({ kind: 'lights', lights: [valueId(0)], all: false }), 'within every limit').toBe(true);
     expect(
@@ -205,10 +220,15 @@ describe('Home API 2.14: dashboards', () => {
     ).toBe(false);
     expect(swap({ kind: 'scenes', scenes: [sceneId(DASHBOARD_SCENES_MAX)] }), 'a scene too many').toBe(false);
     expect(
-      input(pages.map((p, i) => ({ ...p, bar: i <= DASHBOARD_BAR_MAX }))).success,
+      DashboardInput.safeParse({
+        name: 'Everything',
+        shared: true,
+        pages: pages.map((p, i) => ({ ...p, bar: i <= DASHBOARD_BAR_MAX })),
+      }).success,
       'a page too many in the bar',
     ).toBe(false);
-    expect(input([...pages, { ...first, key: 'one-more' }]).success, 'a page too many').toBe(false);
+    expect(fits([...pages, { ...first, key: 'one-more' }]), 'a page too many').toBe(false);
+    expect(DASHBOARD_PAGES_MAX).toBeGreaterThan(DASHBOARD_WHOLE_PAGES_MAX);
   });
 
   it('answers the largest dashboard, the longest list and the biggest Bring in within one message', () => {
@@ -311,5 +331,355 @@ describe('Home API 2.14: dashboards', () => {
     expect(
       DashboardInput.safeParse({ name: 'Home', shared: true, pages, maker: DASHBOARD_HOME.maker }).success,
     ).toBe(false);
+  });
+});
+
+/* Home API 2.15: a dashboard answered one page at a time (`dashboard-pages.ts`). */
+
+const value = (id: string, room: string) => ({
+  value: id,
+  deviceName: NAME,
+  name: 'Brightness',
+  deviceKind: 'light',
+  room,
+  reading: { kind: 'number', value: 75.5, unit: '%' },
+  control: { word: 'brightness', range: { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } },
+});
+const pageOf = (key: string, i: number, room: string | null): DashboardPage => ({
+  key,
+  title: `Living room east wing ${pad(i)}`,
+  subtitle: 'Lights, blinds, scenes and the climate',
+  icon: DASHBOARD_ICONS[i % DASHBOARD_ICONS.length] ?? 'home',
+  accent: 'violet',
+  room,
+  bar: i < DASHBOARD_BAR_MAX,
+  sections: [],
+});
+const lightsOf = (ids: string[]): DashboardPage['sections'][number] => ({
+  kind: 'lights',
+  title: 'Ceiling lights',
+  lights: ids,
+  all: true,
+});
+
+/**
+ * The largest dashboard 2.15 keeps: 40 pages, the first at every limit of a page (its values in lights, its scenes,
+ * and a tile for each room whose page it opens), the others filled with lights until the pages are at their size cap.
+ */
+function largestPagedPages(): DashboardPage[] {
+  const pages = Array.from({ length: DASHBOARD_PAGES_MAX }, (_, i) =>
+    pageOf(`living-room-east-wing-${pad(i)}`, i, i === 0 ? null : roomId(i - 1)),
+  );
+  const first = pages[0] as DashboardPage;
+  for (let v = 0; v < DASHBOARD_PAGE_VALUES_MAX; v += 8)
+    first.sections.push(lightsOf(Array.from({ length: 8 }, (_, n) => valueId(v + n))));
+  for (let sc = 0; sc < DASHBOARD_PAGE_SCENES_MAX; sc += 12)
+    first.sections.push({
+      kind: 'scenes',
+      title: 'Scenes',
+      scenes: Array.from({ length: 12 }, (_, n) => sceneId(sc + n)),
+    });
+  first.sections.push({
+    kind: 'rooms',
+    title: 'Rooms',
+    style: 'tiles',
+    rooms: pages.slice(1, DASHBOARD_PAGE_ROOMS_MAX + 1).map((p) => ({ room: p.room as string, page: p.key })),
+  });
+  // The other pages' lights, four to a section, round the pages until one more wouldn't fit the size cap.
+  for (let n = 0; ; n++) {
+    const page = pages[1 + (n % (pages.length - 1))] as DashboardPage;
+    page.sections.push(lightsOf([0, 1, 2, 3].map((k) => valueId(100 + n * 4 + k))));
+    if (
+      homeJsonBytes(pages) > DASHBOARD_PAGES_MAX_BYTES ||
+      page.sections.length > DASHBOARD_PAGE_SECTIONS_MAX
+    ) {
+      page.sections.pop();
+      break;
+    }
+  }
+  return pages;
+}
+
+/** The first page's answer at every limit of a page's answer. */
+function largestPageView(pages: DashboardPage[]) {
+  return {
+    dashboard: {
+      id: 'hb_homeaaaaaaaaaaaa',
+      name: 'Everything in the house',
+      shared: true,
+      maker: 'hp_maraokaforaaaaaa',
+      madeBy: 'bring_in',
+      revision: 1_000,
+      changed: AT,
+      pages,
+    },
+    mine: true,
+    page: pages[0]?.key,
+    values: Array.from({ length: DASHBOARD_PAGE_VALUES_MAX }, (_, i) => value(valueId(i), roomId(i % 24))),
+    rooms: Array.from({ length: DASHBOARD_PAGE_ROOMS_MAX }, (_, i) => ({
+      room: roomId(i),
+      name: `Living room east wing ${pad(i)}`,
+      floor: 'Ground floor east wing',
+      lightsOn: 12,
+      lightsTotal: 24,
+    })),
+    lights: Array.from({ length: DASHBOARD_PAGE_LIGHTS_MAX }, (_, i) => ({
+      value: valueId(i).replace('brightness', 'on'),
+      name: NAME,
+      room: roomId(i % 24),
+      on: true,
+    })),
+    scenes: Array.from({ length: DASHBOARD_PAGE_SCENES_MAX }, (_, i) => ({
+      scene: sceneId(i),
+      name: `Evening with friends ${pad(i)}`,
+      room: roomId(i % 24),
+    })),
+    missing: [],
+  };
+}
+
+/**
+ * A whole house the way the move from Home Assistant makes it: 30 pages, about 200 values, a page per room that its
+ * tile opens, with ids as long as a real home's.
+ */
+function wholeHousePages(): DashboardPage[] {
+  const ROOMS = 20;
+  const room = (r: number) => `upstairs-bedroom-${pad(r)}`;
+  const v = (r: number, what: string) => `${room(r)}-${what}`;
+  const pages: DashboardPage[] = [
+    {
+      key: 'home',
+      title: 'Home',
+      icon: 'home',
+      accent: 'blue',
+      room: null,
+      bar: true,
+      sections: [
+        {
+          kind: 'greeting',
+          temperature: 'weather-station.temperature',
+          wind: 'weather-station.wind',
+          mode: true,
+        },
+        {
+          kind: 'chips',
+          chips: [
+            { kind: 'lights_on', page: 'lights' },
+            { kind: 'value', value: 'victron-gx.battery', label: 'Battery', page: 'energy' },
+          ],
+        },
+        { kind: 'people', title: 'Who’s home' },
+        {
+          kind: 'rooms',
+          title: 'Rooms',
+          style: 'tiles',
+          rooms: Array.from({ length: ROOMS }, (_, r) => ({
+            room: room(r),
+            page: room(r),
+            temperature: `${v(r, 'climate')}.temperature`,
+          })),
+        },
+      ],
+    },
+  ];
+  for (let r = 0; r < ROOMS; r++)
+    pages.push({
+      key: room(r),
+      title: `Upstairs bedroom ${pad(r)}`,
+      icon: 'bed',
+      accent: 'amber',
+      room: room(r),
+      bar: false,
+      sections: [
+        {
+          kind: 'lights',
+          title: 'Lights',
+          lights: [0, 1, 2, 3, 4].map((n) => `${v(r, `light-${n}`)}.on`),
+          all: true,
+        },
+        { kind: 'blinds', title: 'Blinds', blinds: [`${v(r, 'blind')}.closed`] },
+        {
+          kind: 'climate',
+          title: 'Climate',
+          temperature: `${v(r, 'climate')}.temperature`,
+          setpoint: `${v(r, 'climate')}.set-to`,
+          humidity: `${v(r, 'climate')}.humidity`,
+        },
+        { kind: 'scenes', title: 'Scenes', scenes: [sceneId(r)] },
+      ],
+    });
+  for (let o = 0; o < 9; o++)
+    pages.push({
+      key: o === 0 ? 'lights' : o === 1 ? 'energy' : `outside-${o}`,
+      title: o === 0 ? 'Lights' : o === 1 ? 'Energy' : `Outside ${o}`,
+      icon: o === 0 ? 'light' : o === 1 ? 'bolt' : 'garden',
+      accent: 'green',
+      room: null,
+      bar: o < 2,
+      sections:
+        o === 0
+          ? [{ kind: 'all_lights' }]
+          : [
+              {
+                kind: 'switches',
+                title: 'Switches',
+                items: Array.from({ length: 6 }, (_, n) => ({
+                  value: `garden-socket-${o}-${n}.on`,
+                  label: 'Socket',
+                })),
+              },
+              {
+                kind: 'readings',
+                items: Array.from({ length: 4 }, (_, n) => ({
+                  value: `garden-meter-${o}-${n}.power`,
+                  chart: true,
+                })),
+              },
+            ],
+    });
+  return pages;
+}
+
+describe('Home API 2.15: a dashboard one page at a time', () => {
+  it('is 2.15, and takes a page only from an asker at 2.15', () => {
+    expect(HOME_DASHBOARD_PAGES_MINOR).toBe(15);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_DASHBOARD_PAGES_MINOR);
+    const { input } = CALL_EXAMPLES.dashboard;
+    expect(input.page).toBe('kitchen');
+    expect(readCall('home_box', 'dashboard', input, 15, 15)).toMatchObject({ ok: true });
+    expect(readCall('home_box', 'dashboard', input, 14, 15)).toEqual({
+      ok: false,
+      error: { code: 'invalid_input', paths: ['page'] },
+    });
+    expect(readCall('home_box', 'dashboard', { id: input.id }, 14, 15)).toMatchObject({ ok: true });
+  });
+
+  it('answers what one page names resolved, with the whole dashboard unresolved', () => {
+    const view = DashboardView.parse(CALL_EXAMPLES.dashboard.output);
+    expect(view.page).toBe('kitchen');
+    expect(view.dashboard.pages.map((p) => p.key)).toEqual(DASHBOARD_HOME.pages.map((p) => p.key));
+    const refs = dashboardPageRefs(view.dashboard.pages, view.page);
+    const resolved = new Set(view.values.map((v) => v.value));
+    for (const v of refs.values) expect(resolved.has(v), v).toBe(true);
+    // The cupboards' dimmer brings its switch; nothing of another page comes along.
+    expect(resolved.has('kitchen-cupboards.on')).toBe(true);
+    expect(resolved.has('weather-station.temperature')).toBe(false);
+    expect(view.rooms.map((r) => r.room)).toEqual(refs.rooms);
+    expect(view.scenes.map((s) => s.scene)).toEqual(refs.scenes);
+  });
+
+  it('names a page’s own rooms and those of the pages it opens, and the first page for a key it doesn’t have', () => {
+    const pages = DASHBOARD_HOME.pages as unknown as DashboardPage[];
+    // The first page's tiles name three rooms; its chips open Lights and Energy, which are about no room.
+    expect(dashboardPageRefs(pages, 'home').rooms.sort()).toEqual(['hall', 'kitchen', 'living-room']);
+    expect(dashboardPageRefs(pages, undefined)).toEqual(dashboardPageRefs(pages, 'home'));
+    expect(dashboardPageRefs(pages, 'garden')).toEqual(dashboardPageRefs(pages, 'home'));
+    const rows: DashboardPage = {
+      ...pageOf('rows', 0, null),
+      sections: [{ kind: 'pages', pages: [{ page: 'kitchen' }, { page: 'energy' }] }],
+    };
+    expect(dashboardPageRefs([...pages, rows], 'rows').rooms).toEqual(['kitchen']);
+  });
+
+  it('keeps each page within its limits and the pages within their size, past 2.14’s whole limits', () => {
+    const save = (p: DashboardPage[]) => DashboardInput.safeParse({ name: 'House', shared: true, pages: p });
+    const pages = largestPagedPages();
+    expect(dashboardFitsWhole(pages)).toBe(false);
+    expect(pages).toHaveLength(DASHBOARD_PAGES_MAX);
+    expect(homeJsonBytes(pages)).toBeLessThanOrEqual(DASHBOARD_PAGES_MAX_BYTES);
+    expect(homeJsonBytes(pages)).toBeGreaterThan(DASHBOARD_PAGES_MAX_BYTES - 300);
+    const first = dashboardPageRefs(pages, pages[0]?.key);
+    expect(first.values).toHaveLength(DASHBOARD_PAGE_VALUES_MAX);
+    expect(first.scenes).toHaveLength(DASHBOARD_PAGE_SCENES_MAX);
+    expect(first.rooms).toHaveLength(DASHBOARD_PAGE_ROOMS_MAX);
+    expect(save(pages).success).toBe(true);
+
+    const withFirst = (section: DashboardPage['sections'][number]) => {
+      const [head, ...rest] = pages as [DashboardPage, ...DashboardPage[]];
+      return [{ ...head, sections: [...head.sections, section] }, ...rest];
+    };
+    // Smaller than the other sections, so the pages' size stays within its cap.
+    const trimmed = pages.map((p, i) =>
+      i === pages.length - 1 ? { ...p, sections: p.sections.slice(2) } : p,
+    );
+    const plus = (section: DashboardPage['sections'][number]) => {
+      const [head, ...rest] = trimmed as [DashboardPage, ...DashboardPage[]];
+      return save([{ ...head, sections: [...head.sections, section] }, ...rest]).success;
+    };
+    expect(plus({ kind: 'note', text: 'One more note.' }), 'within every limit').toBe(true);
+    expect(plus(lightsOf([valueId(900)])), 'a value too many on a page').toBe(false);
+    expect(plus({ kind: 'scenes', scenes: [sceneId(DASHBOARD_PAGE_SCENES_MAX)] }), 'a scene too many').toBe(
+      false,
+    );
+    // A note of a few lines, past the few bytes the filled pages left.
+    const long = 'The blinds close by themselves when the afternoon sun comes round. '.repeat(4).trim();
+    expect(save(withFirst({ kind: 'note', text: long })).success, 'too many bytes').toBe(false);
+    expect(save([...trimmed, pageOf('one-more', 9, null)]).success, 'a page too many').toBe(false);
+  });
+
+  it('answers the largest structure with the largest page within one message', () => {
+    const pages = largestPagedPages();
+    const view = DashboardView.parse(largestPageView(pages));
+    const bytes = homeJsonBytes({ ok: true, api: HOME_API, output: view });
+    expect(bytes).toBeLessThan(HOME_MESSAGE_MAX_BYTES - 1_500);
+
+    const brought = DashboardsBringInOutput.parse({
+      dashboard: view.dashboard,
+      notCopied: Array.from({ length: DASHBOARD_NOT_COPIED_MAX }, (_, i) => ({
+        what: `custom:living-room-east-wing-button-card-${pad(i)}`,
+        why: 'custom_card',
+      })),
+    });
+    expect(homeJsonBytes({ ok: true, api: HOME_API, output: brought })).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
+  });
+
+  it('keeps a whole house in one dashboard', () => {
+    const pages = wholeHousePages();
+    const refs = dashboardRefs(pages);
+    expect(pages).toHaveLength(30);
+    expect(refs.values.length).toBeGreaterThanOrEqual(200);
+    expect(dashboardFitsWhole(pages)).toBe(false);
+    expect(DashboardInput.safeParse({ name: 'House', shared: true, pages }).success).toBe(true);
+    for (const page of pages)
+      expect(dashboardPageRefs(pages, page.key).values.length, page.key).toBeLessThanOrEqual(
+        DASHBOARD_PAGE_VALUES_MAX,
+      );
+  });
+
+  it('keeps 2.14 askers to whole dashboards within 2.14’s limits', () => {
+    const big = wholeHousePages();
+    const saveOf = (pages: readonly DashboardPage[]) => ({
+      dashboard: { name: 'House', shared: true, pages },
+    });
+    expect(readCall('home_box', 'dashboards.save', saveOf(big), 14, 15)).toEqual({
+      ok: false,
+      error: { code: 'invalid_input', paths: ['dashboard.pages'] },
+    });
+    expect(readCall('home_box', 'dashboards.save', saveOf(big), 15, 15)).toMatchObject({ ok: true });
+    expect(readCall('home_box', 'dashboards.save', saveOf(largestPages()), 14, 15)).toMatchObject({
+      ok: true,
+    });
+
+    const view = DashboardView.parse(CALL_EXAMPLES.dashboard.output);
+    expect(answerForMinor('dashboard', view, 14)).not.toHaveProperty('page');
+    expect(answerForMinor('dashboard', view, 15)).toHaveProperty('page', 'kitchen');
+
+    const list = DashboardsList.parse(CALL_EXAMPLES.dashboards.output);
+    const long = { ...list, dashboards: list.dashboards.map((d) => ({ ...d, pages: DASHBOARD_PAGES_MAX })) };
+    expect(answerForMinor('dashboards', long, 14).dashboards.map((d) => d.pages)).toEqual([32, 32]);
+    expect(answerForMinor('dashboards', long, 15).dashboards.map((d) => d.pages)).toEqual([40, 40]);
+
+    const proposals = MoveAiProposals.parse(CALL_EXAMPLES['move.ai.proposals'].output);
+    const shown = proposals.items.find((p) => p.kind === 'dashboard');
+    expect(shown).toBeDefined();
+    if (shown?.kind !== 'dashboard') return;
+    const house = {
+      ...shown,
+      id: 'hm_bighouseaaaaaaaa',
+      payload: { dashboard: { ...shown.payload.dashboard, pages: big } },
+    };
+    const both = { ...proposals, items: [shown, house] };
+    expect(answerForMinor('move.ai.proposals', both, 14).items).toEqual([shown]);
+    expect(answerForMinor('move.ai.proposals', both, 15).items).toEqual([shown, house]);
   });
 });
