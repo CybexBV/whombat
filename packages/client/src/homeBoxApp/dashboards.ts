@@ -253,8 +253,7 @@ export function dashLight(
   const several =
     view.lights.some((l) => deviceOfValue(l.value) === device && dashChannel(l.value) !== channel) ||
     view.values.some(
-      (v) =>
-        deviceOfValue(v.value) === device && dashChannel(v.value) !== channel && dashLightPart(v.value, v),
+      (v) => deviceOfValue(v.value) === device && dashChannel(v.value) !== channel && dashLightPart(v.value),
     );
   return {
     key: channel ? `${device}:${channel}` : device,
