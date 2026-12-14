@@ -762,7 +762,7 @@ export const WORK_AREA_WORDS = treeCatalogs(
         checks: 'Checks van GitHub',
         gate: 'Laatste controle',
         land: 'Samenvoegen',
-        beta: 'Beta',
+        beta: 'Bèta',
         spoken: '{word}, {state}',
         state: { done: 'klaar', now: 'nu', next: 'komt nog' },
       },
@@ -770,12 +770,12 @@ export const WORK_AREA_WORDS = treeCatalogs(
     },
     projectPlan: {
       kind: 'Project',
-      kindIn: 'Project · {repo}',
+      kindIn: 'Project in {repo}',
       steps: { one: '{count} stap', other: '{count} stappen' },
       builds: '{who} bouwt',
       reviews: '{who} beoordeelt',
       council: 'een raad moet akkoord gaan',
-      open: 'Open project',
+      open: 'Project openen',
       state: {
         interview: 'Wordt gepland',
         roadmap: 'Wacht op jouw akkoord',
@@ -800,7 +800,7 @@ export const WORK_AREA_WORDS = treeCatalogs(
       tell: 'Wil je iets veranderen? Zeg het {agent} in de chat.',
       stepState: {
         next: 'Hierna',
-        queued: 'Later',
+        queued: 'Straks',
         working: 'Bezig',
         landed: 'Binnen',
         inBeta: 'Op Beta',
