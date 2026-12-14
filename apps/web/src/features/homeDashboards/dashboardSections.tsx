@@ -17,6 +17,7 @@ import {
   type DashClimateView,
   type DashLightView,
   type DashSectionView,
+  dashLightToggle,
   type HomeAppApi,
   type HomeDashboardWords,
   homeModesSpoken,
@@ -496,8 +497,8 @@ function Readings({
 /* Lights ------------------------------------------------------------------------------------------------------- */
 
 function switchLight(ctx: DashCtx, l: DashLightView, next: boolean) {
-  if (l.switch) ctx.act(l.key, { kind: 'control', target: l.switch, value: next });
-  else if (l.dim) ctx.act(l.key, { kind: 'control', target: l.dim, value: next ? 100 : 0 });
+  const set = dashLightToggle(l, next);
+  if (set) ctx.act(l.key, { kind: 'control', ...set });
 }
 
 function LightCard({ light: l, ctx }: { light: DashLightView; ctx: DashCtx }) {
@@ -541,9 +542,7 @@ function AllLightsCard({
 }) {
   const w = ctx.w.room;
   const key = `all:${sectionKey}`;
-  const switches = all.lights.flatMap((l) =>
-    l.switch ? [l.switch] : l.dim ? [{ ...l.dim, toLevel: true as const }] : [],
-  );
+  const switches = all.lights.filter((l) => dashLightToggle(l, true) !== null);
   const dims = all.lights.flatMap((l) => (l.dim ? [l.dim] : []));
   const on = all.on > 0;
   return (
@@ -562,10 +561,7 @@ function AllLightsCard({
           onChange={(next) =>
             ctx.act(key, {
               kind: 'controls',
-              targets: switches.map((t) => ({
-                target: t,
-                value: 'toLevel' in t ? (next ? 100 : 0) : next,
-              })),
+              targets: switches.flatMap((l) => dashLightToggle(l, next) ?? []),
             })
           }
         />

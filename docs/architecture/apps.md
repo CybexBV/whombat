@@ -270,7 +270,7 @@ A device with several channels (`on`, `on-2`; `position-2` with its `move-2`) is
 halves, its Stop, its controls and its live readings are matched by the channel (`dashChannel`), and a value that is
 neither half of a light (a battery's percentage, a colour) never switches it. A light named by its switch is on only by
 that switch, so a level it remembers while off never turns it on; a light named by its level (it has no switch) follows
-its level. A blind that only moves (`up`, `down`, `stop`) is moved with ▲ and ▼. The editor's picker offers each
+its level and is switched on and off by it, with 100 and 0 (`dashLightToggle`). A blind that only moves (`up`, `down`, `stop`) is moved with ▲ and ▼. The editor's picker offers each
 channel once, by its own name, and a blind that only moves too (`dashPickValues`, `dashPickGroups`). Manage dashboards
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
 and deletes; Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard

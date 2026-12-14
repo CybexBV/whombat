@@ -246,6 +246,17 @@ export function dashLight(
     (named && is(named) ? named : values.find((v) => is(v) && dashLightPart(v.value, v) === part)) ?? null;
   const sw = half('switch', isSwitch);
   const lvl = half('level', isLevel);
+  // A light the Home box lists by its level has no switch: it is switched by that level, to 100 and 0.
+  const listedLevel =
+    listed !== undefined &&
+    (listed.value === lvl?.value ||
+      dashLightPart(
+        listed.value,
+        view.values.find((v) => v.value === listed.value),
+      ) === 'level');
+  const listedTarget = listed
+    ? { device, control: listed.value.slice(device.length + 1), value: listed.value }
+    : null;
   const level = lvl?.reading?.kind === 'number' ? Math.round(lvl.reading.value) : null;
   // The Home box names a light by its switch where it has one, and then only the switch says it is on: a level it
   // remembers while off never does. Only a light named by its level follows it.
@@ -279,15 +290,25 @@ export function dashLight(
     on,
     level: dimmable ? (on ? (level ?? 100) : 0) : null,
     dimmable,
-    // A light the answer lists only by its switch (every light on, for All lights) still switches by that value.
-    switch: sw
-      ? targetOf(sw)
-      : listed
-        ? { device, control: listed.value.slice(device.length + 1), value: listed.value }
-        : null,
-    dim: lvl ? targetOf(lvl) : null,
+    // A light the answer lists only by its switch (every light on, for All lights) still switches by that value, and
+    // one it lists only by its level by that level.
+    switch: sw ? targetOf(sw) : listedLevel ? null : listedTarget,
+    dim: lvl ? targetOf(lvl) : listedLevel ? listedTarget : null,
     state,
   };
+}
+
+/**
+ * What switching a light on or off sends: true or false to its switch, or 100 and 0 to the level of a light that has
+ * only a level, which the Home box refuses a true or false for. Null when it has neither.
+ */
+export function dashLightToggle(
+  light: Pick<DashLightView, 'switch' | 'dim'>,
+  on: boolean,
+): { target: DashTarget; value: boolean | number } | null {
+  if (light.switch) return { target: light.switch, value: on };
+  if (light.dim) return { target: light.dim, value: on ? 100 : 0 };
+  return null;
 }
 
 /** “All lights” for a section's lights: how many are on, and the average brightness of those on. */
