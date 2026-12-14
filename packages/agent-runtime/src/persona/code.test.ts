@@ -129,6 +129,11 @@ describe('where code work goes (t3code.md)', () => {
       'project_start',
     );
     expect(job({ softwareDevelopment: false })).not.toContain('project_start');
+    // A look back can't start one: it recommends the project, and the person's answer starts it.
+    const wake = job({ dispatch: { trigger: 't3_thread' } });
+    expect(wake).not.toContain('project_start');
+    expect(wake).toContain('REPLIES');
+    expect(wake).not.toContain('including a fix after research');
   });
 
   it('leaves it alone without T3 Code or with one that looks only', () => {

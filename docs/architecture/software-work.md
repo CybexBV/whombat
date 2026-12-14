@@ -115,11 +115,14 @@ same provider account. A council reads current providers again when it starts.
 While it is on, every coding job reads it (`software/choose.ts`, `software/handover.ts`). The agent's turns say so
 (`softwareDevelopment` in the dispatch context), and each `t3_thread_launch` names its kind of work as `workKind` and
 each checklist task its `kind`. A `t3_thread_send` giving a finished thread a new job also names its `workKind`.
-In a turn that may start a project (the owner's own, or the wrap-up of a council they started: `mayStartProject`),
-a change to code is a project, never a job of its own (`projects/route.ts`, before the hand-over): a new
-`t3_thread_launch` whose `workKind` isn't `research` is refused with what to do instead (`project_start`, or in a
-project's thread `project_roadmap`), and so is a send to a look that ended (an idle watch with no finish line, no plan
-waiting and not a `/code` job's) unless it is a look again (`research`).
+In a turn for the owner, a change to code is a project, never a job of its own (`projects/route.ts`, before the
+hand-over): a new `t3_thread_launch` whose `workKind` isn't `research` (or is, with a finish line) is refused with what
+to do instead, and so is a send to a look that ended (an idle watch with no finish line, no plan waiting, not a
+council's or checklist task's thread and not a `/code` job's) unless it is a look again (`research`). A turn that may
+start a project (the owner's own, or the wrap-up of a council they started: `mayStartProject`) hears `project_start`;
+a wake for them (a look or job back, their yes, a reminder, a job's note, more detail, a council still at work) can't
+start one and hears to recommend it with a quick reply whose answer starts it; a project's thread hears
+`project_roadmap`. The prompt says the same (`changesAreProjects`, `changesWaitForThem`).
 A send that steers a job, answers its plan or follows up on a job that changed code goes on, and so do a member's
 ask, an automation's step, an outsider's turn, `/code`, a report's fix that didn't land, the fix a website report
 was handed over for, and a release or hands-on job the agent names with `oneOff` (`release`, `hands-on`). A council

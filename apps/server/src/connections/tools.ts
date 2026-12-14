@@ -336,6 +336,7 @@ export const CONNECTION_TOOL_HANDLERS: {
         reportTurn: !!c.reportTurn,
         prompt: !!prompt,
         followsUpFix,
+        finishLine: taken.finishLine,
       });
       if (route) return { status: 'blocked', eventId: null, message: route };
       // Software development: the job's kind of work picks who builds it, and the standing rules apply.

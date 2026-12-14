@@ -41,10 +41,11 @@ const db = () => t.services.db;
 const launches = () => t3.calls.filter((c) => c.name === 't3_thread_launch');
 
 /** A turn of Dusty's for Mara in the thread: its tools, a T3 Code call through the connection, and its context. */
-async function turn() {
+async function turn(trigger?: 't3_thread') {
   const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
     onBehalfOfAccountId: mara,
     threadRootId: ROOT,
+    ...(trigger ? { trigger } : {}),
   });
   const mcp = await mcpClient(t.baseUrl, d.token);
   return {
@@ -275,6 +276,16 @@ describe('a hand-over to T3 Code', () => {
     await a.end();
     expect(res).toMatchObject({ status: 'blocked' });
     expect(JSON.stringify(res)).toContain('project_start');
+    expect(launches()).toHaveLength(before);
+  });
+
+  it('is recommended instead when a look’s wake would change code: only the owner’s answer starts it', async () => {
+    const a = await turn('t3_thread');
+    const before = launches().length;
+    const res = await a.t3('t3_thread_launch', job('bugfix', { oneOff: undefined }));
+    await a.end();
+    expect(res).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(res)).toContain('REPLIES');
     expect(launches()).toHaveLength(before);
   });
 

@@ -177,7 +177,7 @@ export const launchSent = defineCommand({
       if (existing.state !== 'sent')
         return { status: existing.state as 'lost' | 'refused' | 'ended', requestId };
     }
-    // Projects switched off is the pause of them all.
+    // Software development switched off is the pause of every project.
     if (project.state === 'paused' || isEnded(project) || !projectsOn(ctx.burrow))
       return { status: 'paused', requestId };
     // A step waiting its turn on its repository starts nothing, a launch sent before it went on again included: that
@@ -1393,7 +1393,7 @@ export const gateDecided = defineCommand({
         landedReport: null,
         ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
         // The agent's word on the landing says so: one message, not a notice of its own beside it.
-        ...(input.sensitive ? { sensitiveLanded: true } : {}),
+        sensitiveLanded: input.sensitive ? true : null,
       },
     };
     // A sensitive change doesn't wait for the person: its reviewer checked those files closely, and the agent's word

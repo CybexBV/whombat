@@ -293,7 +293,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_start',
     title: 'Start a project',
     description:
-      'Starts a project in this thread when the person asks for one: a large piece of work Whombat runs through T3 Code from an interview to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. Interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap.',
+      'Starts a project in this thread: any change to code while software development is on, or work the person asks to run as one, which Whombat runs through T3 Code from a brief to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. For a small, clear change keep your recommendation with project_brief and start the read-only look in the same turn; otherwise interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap.',
     input: ProjectStartInput,
     output: ProjectStartOutput,
     requiredKey: null,

@@ -59,7 +59,7 @@ export const softwareEndpoints = {
     method: 'GET',
     path: '/burrows/:burrow/software',
     summary:
-      'Settings → Software development: the switch and the projects switch, which AI builds and reviews each kind of coding work, the council when none is named, the standing rules, and what T3 Code can run now.',
+      'Settings → Software development: the switch (projects follow it), which AI builds and reviews each kind of coding work, the council when none is named, the standing rules, and what T3 Code can run now.',
     params: B,
     response: SoftwareResponse,
   }),

@@ -1,10 +1,11 @@
 /**
- * Every change to code is a project while software development is on (docs/decisions/projects.md): in a turn that may
- * start a project, new work for T3 Code that would change code is refused with what to do instead. Looks (a question
- * that changes nothing), steering a job at work, answering its plan and a follow-up on a job that ran go on as before,
- * and so does every turn that can't start a project (an automation's step, a member's ask, a report, a project's own
- * wake), a report's fix that didn't land, the fix a website report was handed over for, and a release or hands-on job
- * the agent names as a one-off: those keep the single T3 Code job.
+ * Every change to code is a project while software development is on (docs/decisions/projects.md): in a turn for the
+ * person, new work for T3 Code that would change code is refused with what to do instead. Their own turn starts the
+ * project; a wake for them (a look back, a yes, a reminder) can't, so the agent recommends it and the person's answer
+ * starts it. Looks (a question that changes nothing), steering a job at work, answering its plan and a follow-up on a
+ * job that ran go on as before, and so does every turn that isn't the person's (an automation's step, a member's ask,
+ * a report), a report's fix that didn't land, the fix a website report was handed over for, and a release or hands-on
+ * job the agent names as a one-off: those keep the single T3 Code job.
  */
 import { projectsOn } from '@whombat/core';
 import { eq } from 'drizzle-orm';
@@ -21,11 +22,29 @@ import { councilOriginOf, mayStartProject } from './start-gate';
 /** Work that is one job by nature, never a project: shipping a release, or work on a device in the person's hands. */
 export const ONE_OFFS = ['release', 'hands-on'] as const;
 
+/**
+ * Wakes that work for the person without being their turn: a look or job back, their yes, a reminder they set, a job's
+ * note, more detail they asked for, their project. A change found there is still a project, which only their own turn
+ * starts. Automations, Looks, checklist tasks and website reports keep their own ways.
+ */
+const PERSONS_WAKES: ReadonlySet<string> = new Set([
+  't3_thread',
+  'approval_granted',
+  'task_finished',
+  'notify',
+  'schedule',
+  'expand',
+  'project',
+]);
+
 const START_TEXT =
   'While software development is on, every change to code is a project. Start one in this thread with project_start: for a small, clear change keep your own recommendation with project_brief in the same turn and look at the code read-only at once, so the roadmap goes up for their Go ahead. Only shipping a release or work on a device in their hands is a job of its own (oneOff "release" or "hands-on"). Nothing ran.';
 
 const LOOK_TEXT =
   'That thread only looked at the code and has ended. To ask it more, send with workKind "research"; a change to the code is a project (project_start). Nothing ran.';
+
+const WAKE_TEXT =
+  'While software development is on, every change to code is a project, and only the person’s own message starts one. Say in a line what you recommend and end with a REPLIES line whose first reply asks for it (in a council, inside council_finish): their answer starts the project. Nothing ran.';
 
 const REDRAFT_TEXT =
   'This thread is a project, and its builders make every change in it: add or change a step with project_roadmap (a change inside the brief needs no new Go ahead), or log a direction for the builder at work with project_decide. Nothing ran.';
@@ -44,13 +63,16 @@ export async function projectRouteRefusal(
     reportTurn: boolean;
     prompt: boolean;
     followsUpFix: boolean;
+    /** The finish line the call named; a look has none. */
+    finishLine?: string;
   },
 ): Promise<string | null> {
   const { workKind, oneOff, threadId } = call.args;
   if (call.reportTurn || call.prompt || call.followsUpFix) return null;
   if (call.tool !== 't3_thread_launch' && call.tool !== 't3_thread_send') return null;
-  // A look changes nothing, and a one-off is a job of its own.
-  if (workKind === 'research' || (ONE_OFFS as readonly unknown[]).includes(oneOff)) return null;
+  // A look changes nothing (one with a finish line would), and a one-off is a job of its own.
+  if (workKind === 'research' && !call.finishLine) return null;
+  if ((ONE_OFFS as readonly unknown[]).includes(oneOff)) return null;
   if (call.tool === 't3_thread_launch') {
     // A launch without its kind is refused as it is (`softwareHandover`).
     if (workKind === undefined) return null;
@@ -60,13 +82,18 @@ export async function projectRouteRefusal(
     if (typeof threadId !== 'string') return null;
     const watch = await handoverWatch(ctx.services.db, ctx.burrowId, call.connectionId, threadId);
     if (!watch || watch.state !== 'idle' || watch.goAheadSince || watch.finishLine !== null) return null;
+    // A council's or a checklist task's thread finishes as it is.
+    if (watch.councilId || watch.delegationTaskId) return null;
     if (await fromCode(ctx, watch.originDispatchId)) return null;
   }
   const council =
     ctx.dispatch.trigger === 'council' ? await councilOriginOf(ctx.services.db, ctx.dispatch) : null;
-  // Only where a project could start: the person's own turn, or a council they asked for (finished or not: its
-  // findings become a project, never a job of their own).
-  if (!mayStartProject(ctx.dispatch, council ? { ...council, finished: true } : null)) return null;
+  // The person's own turn and a council they asked for start projects (a council's findings become a project, never a
+  // job of their own, so one still at work is held to it too); a wake for them recommends one.
+  const starts = mayStartProject(ctx.dispatch, council);
+  const wake = PERSONS_WAKES.has(ctx.dispatch.trigger) && !ctx.dispatch.askedById && !ctx.dispatch.capped;
+  if (!starts && !wake && !mayStartProject(ctx.dispatch, council ? { ...council, finished: true } : null))
+    return null;
   const [burrow] = await ctx.services.db
     .select({ software: burrows.software })
     .from(burrows)
@@ -85,7 +112,8 @@ export async function projectRouteRefusal(
     ctx.dispatch.threadRootId ?? (trigger ? (trigger.threadRootId ?? trigger.id) : null),
   );
   if (workKind === undefined) return LOOK_TEXT;
-  return open ? REDRAFT_TEXT : START_TEXT;
+  if (open) return REDRAFT_TEXT;
+  return starts ? START_TEXT : WAKE_TEXT;
 }
 
 /** Whether the turn that handed a thread its work was a `/code` prompt's, whose job has its own finish. */
