@@ -469,7 +469,8 @@ describe('tries', () => {
     expect(await leads(projectId)).toHaveLength(3);
     // No bare notice: the agent is woken once with the cause, to tell the person and recommend.
     const posted = await notices(since);
-    expect(posted.some((m) => m.text.includes('Started step 1'))).toBe(true);
+    // A project of one step names itself once when it starts.
+    expect(posted.some((m) => m.text.startsWith('Started “Invoice export”'))).toBe(true);
     expect(posted.some((m) => m.text.includes('failed three times'))).toBe(false);
     const paused = Object.entries(r.milestones[0]?.handoffs ?? {}).filter(([k]) =>
       k.startsWith('woke:paused:'),

@@ -69,7 +69,7 @@ import {
 } from '@whombat/core';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
 import { burrow, deployApproval, jobQueueFixture, mara } from '@whombat/fixtures';
-import { CODE_CHECKS_THREAD, codeWorld } from './codeFixtures';
+import { CODE_CHECKS_THREAD, codeWorld, projectGoAhead } from './codeFixtures';
 import { COUNCIL_SHOT_ID, councilShotBytes, councilThreads, pressCouncil } from './councilFixtures';
 import { COUNCIL_PROVIDER_OPTIONS } from './councilSetupFixtures';
 import {
@@ -494,6 +494,7 @@ export function createChatChannelFixtures(
         work: new Map<string, ThreadWork>(),
         handoffs: [],
         projects: [],
+        plans: [],
         settled: [],
         repos: new Map(),
       };
@@ -1317,6 +1318,19 @@ export function createChatChannelFixtures(
     }
     if (route === `GET /conversations/${conversation.id}/handoffs`)
       return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
+    // The software projects' plans (their cards and panes), and Go ahead on a roadmap that waits for it.
+    const projectPlan = /^\/plans\/([^/]+)(?:\/steps\/([^/]+)\/start)?$/.exec(rest);
+    const plan = projectPlan
+      ? code.plans.find((p) => p.id === decodeURIComponent(projectPlan[1] ?? ''))
+      : null;
+    if (plan && req.method === 'GET' && !projectPlan?.[2]) return json({ plan });
+    if (plan && req.method === 'POST' && projectPlan?.[2]) {
+      const stepId = decodeURIComponent(projectPlan[2]);
+      if (!plan.steps.some((s) => s.id === stepId && s.state === 'gate'))
+        return json({ error: { code: 'conflict', message: 'Nothing waits for your go-ahead here.' } }, 409);
+      projectGoAhead(plan, stepId, new Date(clock()).toISOString());
+      return json({ plan, dispatchId: null, messageId: null, automationRunNumber: null });
+    }
     const queued = new RegExp(`^/conversations/${conversation.id}/handoffs/([^/]+)/queue/([^/]+)$`).exec(
       rest,
     );

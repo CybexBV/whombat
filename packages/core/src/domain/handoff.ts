@@ -483,5 +483,10 @@ export const ProjectWork = z.object({
   control: ProjectControl.nullable().optional(),
   /** The project's other steps at work beside this one. */
   beside: z.array(ProjectWorkBeside).max(PROJECT_BESIDE_MAX).optional(),
+  /*
+   * Absent from a Whombat from before them.
+   */
+  /** Where the step stands in a few words, without its kind of work (“Being reviewed”, not “Frontend · Being reviewed”). */
+  status: z.string().max(160).nullable().optional(),
 });
 export type ProjectWork = z.infer<typeof ProjectWork>;

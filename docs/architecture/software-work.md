@@ -325,7 +325,8 @@ queued as the person's go-on would, keeping its resume commit and the last findi
 there, and the agent is woken once (`woke:restart:<at>`) to say so and may log a direction with `project_decide`. Only
 then does the project pause for the person, whose go-on gives the step its restarts again. Lead and reviewer briefs also treat physical hardware or
 multi-day live done checks as automated scripts, simulated/VM tests and runbooks in the repo. Only the project's first
-lead posts a quiet kickoff line; the plan card's step label shows the stage and phase live (`stepsFromRecord`,
+lead posts a quiet kickoff line, naming a project of one step once (and none for a `/code` project whose prompt was
+its own go-ahead: the agent's line in that turn says it started); the plan card's step label shows the stage and phase live (`stepsFromRecord`,
 `phaseOf`; Being reviewed only while this round's review launch is sent or started, `<stage>ReviewSent`, else Starting
 the review). Active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`), cleared
 whenever a stage commit, review or landing transition finishes, and what a lead says it built is kept for the word when
@@ -377,13 +378,19 @@ that conversation as not sent, so the next pass tries again. A member's frame le
 (it can name another project), the page and the tasks, helpers and checks, as for a hand-over. The thread rows say
 “Project · step n of N · label” (`threadWorkLine`); the thread's head leaves it out, as the work above says it.
 
-Folded, the work is one line: the task at work, “GitHub’s checks are running” or why it waits for the person, and under
-it the step, its label and how many helpers work beside it (`projectCard` in `@whombat/client`). It opens on wide web
-screens and folds on narrow ones and on the phone, which folds it when the keyboard shows; the person's choice is kept
-per thread. Open, it shows the thread at work with its AI and Open link, the builder's or reviewer's own task list (done,
-now, still to do) and its helpers at work while that one works (`tasks`, `helpers`), or GitHub's checks one by one while
-the step waits for them (`checks`), what comes after the phase (`phase`), the next step to start (`next`) and a link to
-the plan's steps (`planId`: the web opens the plan in the pane beside the thread, the phone opens the plan). The project pass reads the
+The work says the same whether open or folded (`projectCard` in `@whombat/client`): its first line what is being done
+now (the task at work, “GitHub’s checks are running”, why it waits for the person, else the step's `status`: its label
+without the kind of work), its second the step's number only when the roadmap has more than one step, the task's place
+on its worker's list and who does what (the model of the thread at work: “Gemini 4 Neon is building”), and how many
+helpers work beside it. A project of one step never names its step apart from itself. It opens on wide web screens and
+folds on narrow ones; the person's choice is kept per thread. Open, it shows the step's way (`way`: Building › Review ›
+GitHub’s checks › Landing, Beta added once the step waits for it, the stop it is at marked; none while it is paused or
+waits for the person), the builder's or reviewer's own task list (done, now, still to do) and its helpers at work while
+that one works (`tasks`, `helpers`), or GitHub's checks one by one while the step waits for them (`checks`), then Open
+in T3 Code, the next step to start (`next`) and Whole project (`planId`: the web opens the project in the pane beside
+the thread). On the phone it is always one line, which folds away while the keyboard shows; a tap opens the project's
+screen (the plan), or opens the work in place when an older Whombat sent no plan.
+The project pass reads the
 task list and helpers from the thread at work when it has new items, the way a job's watch does (`t3code/progress.ts`,
 the whole plan item through `t3code/plan-item.ts`; a first read starts about fifty items before the thread's end and,
 when no task list is there, looks back up to three hundred more and tries the opening fifty), and the checks from its check verdict.
@@ -393,6 +400,21 @@ The card follows one active step; the project's other steps at work side by side
 label and how long they have waited (`beside`, `besideSteps`, at most three), and the folded line says so.
 `projects/live.ts` keeps both in memory only, so after a restart the next pass reads them again. The builder's and reviewer's briefs ask for a task list in plain words in the Whombat's language
 (`taskListLine`), and the assistant's project summary carries the tasks (`projectContext`).
+
+A project's plan carries the project (`Plan.project`, `projects/view.ts`, joined in `loadPlans`, so `plans.get`,
+`plans.list` and `plan.updated` carry it): its state, repository, goal (what counts as done, else the start of the
+request), the person's request, each step with its kinds, builder, reviewers, whether a council must agree, where it
+stands, when it landed and reached Beta, the builder's summary (`leadSaid`), the measured number before and after, its
+landed change on GitHub and what is left by hand, and what happened (made, the go-ahead, each step's start, landing and
+Beta, a council's or the person's decisions, a pause, the end; from the record's own times, at most 40). The apps word
+it (`projectPlan` in `@whombat/client`). The plan's card in the chat is the project's start and end
+(`projectPlanCard`): its repository, name, goal, steps and who builds them and Open project; before the go-ahead its
+steps with Go ahead, after the end how it ended, and never the live status. The plan opens as the project
+(`projectPane`; web `ProjectPane.tsx` in the plan pane, phone `ProjectPlanScreen.tsx`): its state, goal and request,
+every step with who works on it and the step at work's task, the results of landed steps, what happened, and that
+changes go through the assistant; the phone's adds the step's way, its task list, Pause and Open in T3 Code. A plan
+without a project looks as before. A project started in a thread gives the thread its name (`titleFromProject`)
+unless the person named it.
 
 A lead's brief carries a picture link on the box's direct listener (`projects/upload.ts`,
 `/project-shots/<request id>/<key>`, the key Whombat's signature of the launch's request id). The lead sends a

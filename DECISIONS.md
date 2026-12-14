@@ -567,7 +567,11 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
-| PRJ-143 | A `/code` project is built by Settings' builders, not an AI named in the `/code` dialog; the agent says so when one was named. (`projects.md`) |
+| PRJ-147 | A project says once that it started: a self-approved `/code` project only in the agent's line, naming no AI; a one-step project names itself once. (`projects.md`) |
+| PRJ-146 | When a project starts in a thread, the thread takes the project's name unless the person named it; `project_start` asks for a short name. (`projects.md`) |
+| PRJ-145 | A plan carries its project (`Plan.project`): goal, steps, results and history from the record; `ProjectWork` adds `status`, its label without the kind. (`projects.md`) |
+| PRJ-144 | A project shows once per place: the work on top says now and the step's way, its chat card its start and end, its plan opens as the whole project. (`projects.md`) |
+| PRJ-143 | A `/code` project is built by Settings' builders, not an AI named in the `/code` dialog. (`projects.md`) |
 | PRJ-142 | A `/code` project's goal is the prompt's own words, recorded with the message, and its builder reads them unchanged. (`projects.md`) |
 | PRJ-141 | Go on with its recommendations on `/code` approves the one-step roadmap from the person's own message, server-side, on its first draft only. (`projects.md`) |
 | PRJ-140 | While software development is on, `/code` with Merge is a one-step project from the prompt: no interview, no look; Merge off stays one job. (`projects.md`) |

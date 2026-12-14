@@ -1,12 +1,18 @@
 /**
  * A software project's work on top of its thread (Whombat projects.md), against the fixture world's project threads
- * (`codeFixtures.ts`) and, for the moments the fixtures don't hold (GitHub's checks, the plan's card), on its own: the
- * step, who works on it and their task list, the helpers at work, folding and opening, and waiting for the person.
+ * (`codeFixtures.ts`) and, for the moments the fixtures don't hold (GitHub's checks, a long pause), on its own: what
+ * is happening now in the same two lines open or folded, where the step is on its way, the task list, the helpers at
+ * work, the ways to T3 Code and to the whole project, and waiting for the person.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { projectWorkWords } from '@whombat/client';
 import type { ProjectWork } from '@whombat/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { CODE_PROJECT_PAUSED_THREAD, CODE_PROJECT_THREAD } from '../../app/codeFixtures';
+import {
+  CODE_PROJECT_PAUSED_THREAD,
+  CODE_PROJECT_SPEED_THREAD,
+  CODE_PROJECT_THREAD,
+} from '../../app/codeFixtures';
 import { ASSISTANT_NAME } from '../../app/oneFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 import { ProjectCard, ProjectWorks } from './ProjectCard';
@@ -32,6 +38,7 @@ const blockIn = async (state: 'running' | 'paused') =>
     return el;
   });
 
+const words = projectWorkWords();
 const toggleOf = (block: HTMLElement) => block.querySelector<HTMLButtonElement>('[data-project-toggle]');
 const tasks = (block: HTMLElement, state: string) =>
   block.querySelectorAll(`[data-project-task="${state}"]`).length;
@@ -44,20 +51,30 @@ describe('a project’s work on top of its thread', () => {
     expect(block.closest('[data-thread-scroll]')).toBeNull();
     const toggle = toggleOf(block);
     expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    // What is being done now, then the step of the longer roadmap and who does it.
+    expect(toggle?.textContent).toContain('Check what an empty room shows');
     expect(toggle?.textContent).toContain('Step 5 of 8');
-    expect(toggle?.textContent).toContain('Rooms page');
+    expect(toggle?.textContent).toContain('Opus 5.5');
+    // The step's title once, under the head.
+    expect(block.querySelector('[data-project-step]')?.textContent).toBe('Rooms page');
     // Its reviewer is at work: the clock runs.
     expect(block.querySelector('[data-project-clock]')).toBeTruthy();
-    // Who works on it, on which AI, and its thread in T3 Code.
+    // Where the step is on its way: built, in review now, the checks and landing still to come.
+    const way = within(block).getByRole('list', { name: words.way.label });
+    expect(
+      [...way.querySelectorAll('[data-project-way-item]')].map((x) => x.getAttribute('data-state')),
+    ).toEqual(['done', 'now', 'next', 'next']);
+    expect(way.querySelector('[aria-current="step"]')?.getAttribute('data-project-way-item')).toBe('review');
+    // Its thread in T3 Code, at the foot; no separate builder row, no line about what comes after.
     expect(block.querySelector('[data-project-thread]')?.getAttribute('data-project-thread')).toBe(
       'Review - Rooms page',
     );
-    expect(within(block).getByText('Opus 5.5')).toBeTruthy();
     expect(
       within(block)
         .getByRole('link', { name: /Open in T3 Code/ })
         .getAttribute('href'),
     ).toMatch(/review-rooms-page$/);
+    expect(block.textContent).not.toContain(words.review);
     // The reviewer's task list: two done, one now, two still to do; the task at work is said with its state.
     expect([tasks(block, 'done'), tasks(block, 'now'), tasks(block, 'next')]).toEqual([2, 1, 2]);
     expect(within(block).getByText(/Check what an empty room shows, now/)).toBeTruthy();
@@ -67,8 +84,10 @@ describe('a project’s work on top of its thread', () => {
     );
     expect(block.querySelector('[data-project-helper="subagent"]')).toBeTruthy();
     expect(block.querySelector('[data-project-next]')?.textContent).toContain('Scenes on the start page');
-    // The fixture's project has no plan: no way to it.
-    expect(block.querySelector('[data-project-all-steps]')).toBeNull();
+    // The whole project opens beside the thread.
+    fireEvent.click(within(block).getByRole('button', { name: words.wholeProject }));
+    const project = await screen.findByRole('complementary', { name: 'Project' });
+    expect(await within(project).findByRole('heading', { name: 'Whombat Home stage two' })).toBeTruthy();
     // One polite line for what is being done now, not the whole list.
     expect(within(block).getByRole('status').textContent).toBe('Check what an empty room shows');
     // The head doesn't say the project a second time.
@@ -77,11 +96,13 @@ describe('a project’s work on top of its thread', () => {
     expect(pane.textContent).not.toMatch(/Project · step/);
   });
 
-  it('folds to the task at work and remembers that for the thread', async () => {
+  it('folds to the same two lines and remembers that for the thread', async () => {
     const first = open(CODE_PROJECT_THREAD);
     const block = await blockIn('running');
     const toggle = toggleOf(block) as HTMLButtonElement;
+    const head = toggle.textContent;
     fireEvent.click(toggle);
+    expect(toggle.textContent).toBe(head);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(block.querySelector('[data-project-body]')?.hasAttribute('hidden')).toBe(true);
     expect(block.querySelector('[data-project-task]')).toBeNull();
@@ -99,19 +120,33 @@ describe('a project’s work on top of its thread', () => {
     expect(tasks(again, 'now')).toBe(1);
   });
 
-  it('says why a paused project waits and what to tell the assistant', async () => {
+  it('says why a paused project waits and what to tell the assistant, once', async () => {
     open(CODE_PROJECT_PAUSED_THREAD);
     const block = await blockIn('paused');
     expect(block.getAttribute('data-tone')).toBe('warn');
-    expect(block.textContent).toContain('Paused');
-    expect(block.textContent).toContain('review and checks');
-    // Nobody works on it while it waits: no clock and no task list.
-    expect(block.querySelector('[data-project-clock]')).toBeNull();
-    expect(block.querySelector('[data-project-task]')).toBeNull();
     const toggle = toggleOf(block) as HTMLButtonElement;
-    fireEvent.click(toggle);
     expect(toggle.textContent).toContain('review and checks');
     expect(toggle.textContent).toContain(ASSISTANT_NAME);
+    // Said in the head, not again under it.
+    expect(block.querySelector('[data-project-body]')?.textContent).not.toContain('review and checks');
+    // Nobody works on it while it waits: no clock, no way and no task list.
+    expect(block.querySelector('[data-project-clock]')).toBeNull();
+    expect(block.querySelector('[data-project-way]')).toBeNull();
+    expect(block.querySelector('[data-project-task]')).toBeNull();
+  });
+
+  it('calls a project of one step by what is being done, never its step’s title', async () => {
+    open(CODE_PROJECT_SPEED_THREAD);
+    const block = await blockIn('running');
+    const toggle = toggleOf(block) as HTMLButtonElement;
+    expect(toggle.textContent).toContain('Task 1 of 8');
+    expect(toggle.textContent).not.toMatch(/Step 1 of 1/);
+    expect(block.textContent).not.toContain('Measure the busiest pages and try competing ways');
+    expect(block.querySelector('[data-project-step]')).toBeNull();
+    expect(tasks(block, 'now') + tasks(block, 'next')).toBe(8);
+    // A project of one step has nothing next.
+    expect(block.querySelector('[data-project-next]')).toBeNull();
+    expect(block.querySelector('[data-project-whole]')).toBeTruthy();
   });
 });
 
@@ -172,14 +207,17 @@ describe('a project waiting for GitHub’s checks', () => {
     ]);
     expect(rows[0]?.textContent).toContain('public-ci');
     expect(rows[1]?.textContent).toContain('passed');
+    expect(block.querySelector('[data-project-way-item="checks"]')?.getAttribute('aria-current')).toBe(
+      'step',
+    );
     fireEvent.click(toggleOf(block) as HTMLButtonElement);
     expect(toggleOf(block)?.textContent).toMatch(/checks/);
     expect(toggleOf(block)?.textContent).toContain('1 of 4');
   });
 });
 
-describe('All steps', () => {
-  it('opens the project’s plan', () => {
+describe('Whole project', () => {
+  it('opens the project’s pane', () => {
     const openPlan = vi.fn();
     render(
       <ProjectWorks
@@ -188,13 +226,13 @@ describe('All steps', () => {
         openPlan={openPlan}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /All steps/ }));
+    fireEvent.click(screen.getByRole('button', { name: words.wholeProject }));
     expect(openPlan).toHaveBeenCalledWith('pln_test');
   });
 
   it('isn’t offered when the project has no plan', () => {
     render(<ProjectWorks works={[work({ planId: null })]} agent="Dusty" openPlan={vi.fn()} />);
-    expect(document.querySelector('[data-project-all-steps]')).toBeNull();
+    expect(document.querySelector('[data-project-whole]')).toBeNull();
   });
 });
 
@@ -254,7 +292,7 @@ describe('a project paused for more than a day', () => {
 });
 
 describe('a step that waits, and two steps side by side', () => {
-  it('says how long it has waited for its checks and shows the other step at work', () => {
+  it('says once how long it has waited for its checks and shows the other step at work', () => {
     const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
     render(
       <ProjectCard
@@ -271,8 +309,10 @@ describe('a step that waits, and two steps side by side', () => {
     const block = document.querySelector<HTMLElement>('[data-project-card]') as HTMLElement;
     if (toggleOf(block)?.getAttribute('aria-expanded') === 'false')
       fireEvent.click(toggleOf(block) as HTMLButtonElement);
-    expect(block.querySelector('[data-project-clock]')?.textContent).toBe('12m');
-    expect(block.querySelector('[data-project-waited]')?.textContent).toContain('12m');
+    // How long it has waited is in the head, and only there.
+    expect(toggleOf(block)?.textContent).toContain('12m');
+    expect(toggleOf(block)?.textContent?.match(/12m/g)).toHaveLength(1);
+    expect(block.querySelector('[data-project-waited]')).toBeNull();
     const beside = block.querySelector('[data-project-beside]');
     expect(beside?.textContent).toContain('Step 4 of 6');
     expect(beside?.textContent).toContain('Share sheet');

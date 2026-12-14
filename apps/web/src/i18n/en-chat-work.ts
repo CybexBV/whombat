@@ -9,6 +9,11 @@ export const EN_CHAT_WORK = {
   'panes.plan': 'Plan',
   'panes.plans': 'Plans',
   'panes.pinned': 'Pinned',
+  // A software project's pane (its plan, shown as the whole project).
+  'panes.project': 'Project',
+  'plans.closeProject': 'Close project',
+  'plans.projectRunsIn': '{agent} runs it in T3 Code',
+  'plans.projectStep': 'Step {n} · {title}',
   // Canvases
   'canvases.title': 'Canvases',
   'canvases.count': { one: '{n} canvas in {burrow}.', other: '{n} canvases in {burrow}.' },

@@ -42,6 +42,10 @@ const SAME_IN_DUTCH = new Set([
   'Prompts',
   'Prompt',
   'Project',
+  // The kinds of work a project step runs, as Dutch developers say them.
+  'Contract',
+  'Backend',
+  'Frontend',
   'GitHub',
   'Mail',
   'Monitoring',

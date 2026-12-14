@@ -23,6 +23,8 @@ import {
   runs,
 } from '../db/schema/index';
 import { iso, isoOrNull } from '../lib/time';
+import { projectsOfPlans } from '../projects/reads';
+import { planProjectOf } from '../projects/view';
 import { groupRows } from './group';
 export type RunRow = typeof runs.$inferSelect;
 export type ApprovalRow = typeof approvals.$inferSelect;
@@ -43,7 +45,7 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
   const runIds = [...new Set(steps.flatMap((s) => (s.runId ? [s.runId] : [])))];
   const approvalIds = [...new Set(steps.flatMap((s) => (s.approvalId ? [s.approvalId] : [])))];
   const automationRunIds = [...new Set(steps.flatMap((s) => (s.automationRunId ? [s.automationRunId] : [])))];
-  const [runNumbers, approvalNumbers, automationNumbers] = await Promise.all([
+  const [runNumbers, approvalNumbers, automationNumbers, projectOf] = await Promise.all([
     runIds.length
       ? db.select({ id: runs.id, number: runs.number }).from(runs).where(inArray(runs.id, runIds))
       : [],
@@ -59,6 +61,11 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
           .from(automationRuns)
           .where(inArray(automationRuns.id, automationRunIds))
       : [],
+    // A project's roadmap carries its project, for the plan's card and pane.
+    projectsOfPlans(
+      db,
+      rows.map((r) => r.plan.id),
+    ),
   ]);
   const runNumberById = new Map(runNumbers.map((r) => [r.id, r.number]));
   const approvalNumberById = new Map(approvalNumbers.map((r) => [r.id, r.number]));
@@ -66,6 +73,7 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
   const numberOf = (numbers: ReadonlyMap<string, number>, id: string | null | undefined) =>
     (id ? numbers.get(id) : undefined) ?? null;
   for (const { plan, canvasSlug } of rows) {
+    const project = projectOf.get(plan.id);
     out.set(plan.id, {
       id: plan.id,
       burrowId: plan.burrowId,
@@ -92,6 +100,12 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
         ? { messageId: plan.sourceMessageId, threadRootId: plan.sourceThreadRootId }
         : null,
       messageId: plan.messageId,
+      project: project
+        ? planProjectOf(
+            project,
+            plan.steps.map((s) => s.id),
+          )
+        : null,
     });
   }
   return out;

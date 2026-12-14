@@ -57,6 +57,7 @@ export * from './notifications';
 export * from './onePassword';
 export * from './paths';
 export * from './places';
+export * from './projectPlan';
 export * from './projectWork';
 export * from './prompts';
 export * from './pullRequests';
