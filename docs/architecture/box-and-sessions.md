@@ -374,25 +374,23 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (the widget's choice, else those the build feed's jobs name and the one T3 Code runs on; `software-machines.ts`)
   with their processor, memory, disk and 1-hour history, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCanvas`, `flowsWayDraw.ts`,
-  `flowsMoments.ts`, `FlowsCouncil`, `FlowsWay`, `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 stage.
-  The summary, newest event, daily totals and overnight check sit above the work. Three columns follow. The left
-  has the model cards with the last hour and weekly allowances, and under them two small server cards (temperature,
-  processor and memory now beside their last hour, and the first of their current work with how many more). The
-  middle has the threads as two-line cards (title and time, then activity, step and model, with the half-hour trail)
-  and Whombat, and under them the council, its elders behind a desk with a name plate each and the round at the top
-  right (its lead has a matching glow and seat dots; tapping another lead selects its council). The right is *On its
-  way*, the whole height. `pageLayout` in `flowsLayout.ts` puts the threads in the order of their changes, and
-  `journeyLayout` lays *On its way* out as one track from Check through Join and Release to Out: a pill for each
-  change at Check or Join, what went out today (`outToday` in `wayText.ts`) in the room the pills leave, the release
-  block with its joined changes as beads, and Beta, Production and the phone apps at the bottom. Without `changes`
-  the build feed gets the tests, land and CI cards.
-  Two cropped canvases share a display-paced loop at up to 60 frames a second. Model streams flow into threads,
-  Whombat and the council. Green connections carry checks and joins forward to a change's pill, amber flows carry
-  fixes back and dashed lines show waits. Comets run down the track while a release is built and goes out. Streams
-  keep their motion across snapshots (`flowsMotion.ts`). Changes between snapshots trigger progress, release and
-  counter animations.
-  A tap traces a card’s connections across both canvases and the question mark opens “How it works”. Reduced motion
-  and editing use still paths and bars.
+  `flowsMoments.ts`, `FlowsCouncil`, `FlowsWay`, `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 GPU-native stage
+  with a top live pulse strip, three AI model cards with smooth sparklines and combined weekly bars on the left, two
+  cropped HiDPI `<canvas>` rivers sharing one display-paced frame loop at up to 60 a second (each stream keeps its
+  motion between views, `flowsMotion.ts`, so a new view never makes it jump) — model tokens flowing left-to-right into
+  T3 Code threads (each card's pill saying what it is busy with, its step and for how long beside its change's chip,
+  and its last half hour as a thin coloured line along its foot), a dedicated Whombat card and a split Council Chamber
+  in the middle (reading cached T3 Code reviewer
+  scores and verdicts, switching across multiple active councils, showing per-seat timers, open-ended round pips,
+  wrapping synthesis, last-council resting summaries, and a matching lantern glow with live seat dots on the active
+  council's lead thread), and hand-off streams in the colour of their change's state, reverse amber fix loops and vertical release and
+  phone-app drops flowing into *On its way* on the right (with canvas 3-stop transit rails and scanning check comets, maker-coloured cargo beads on the
+  Release bar, one-off transition moments diffed between snapshots for passed parts/stops, fixes turning green, conduit
+  bead drops, Beta landings, phone-app completions and safety-net counter pops, end-to-end tap tracing across both
+  rivers, the next release, the apps, the day's safety net and a “How it works” panel over the page; a feed without
+  `changes` gets the tests, land and CI cards), and two full-width server cards with radial gauges, 1-hour oscilloscopes
+  and 3-column workloads across the bottom, falling back to static paths and CSS bars under reduced motion or while
+  editing.
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.

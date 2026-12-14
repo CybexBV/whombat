@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- The Software page is back to its earlier layout: the AI models on the left, the threads and the council in the middle, “On its way” on the right and the two machines along the bottom.
 - Home dashboards have an “All off” button for the whole home, a floor or a room: it asks first, then switches those
   lights off and tells you if any stayed on.
 - A Home dashboard page can hold up to 96 lights and still scrolls smoothly, and Manage dashboards shows every dashboard
