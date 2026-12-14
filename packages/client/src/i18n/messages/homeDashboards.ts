@@ -32,6 +32,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
     },
     lightsOff: {
       title: { one: 'Switch off 1 light?', other: 'Switch off {count} lights?' },
+      titleAny: 'Switch off the lights?',
       home: 'Every light in the home that’s on now goes off.',
       place: '{place}: every light that’s on now goes off.',
       yes: 'Switch off',
@@ -315,6 +316,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
     },
     lightsOff: {
       title: { one: '1 lamp uitzetten?', other: '{count} lampen uitzetten?' },
+      titleAny: 'De lampen uitzetten?',
       home: 'Elke lamp in huis die nu aan is, gaat uit.',
       place: '{place}: elke lamp die nu aan is, gaat uit.',
       yes: 'Uitzetten',

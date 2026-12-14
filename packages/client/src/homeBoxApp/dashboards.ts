@@ -23,6 +23,7 @@ import {
   type DashboardValue,
   type DashboardView,
   dashboardLightsOffWhere,
+  dashboardRefs,
   deviceOfValue,
   HOME_DASHBOARD_LIGHTS_MINOR,
   HOME_DASHBOARD_PAGES_MINOR,
@@ -229,7 +230,7 @@ export function dashLightPart(value: string, listed?: DashLightPartOf | null): '
 
 /** One light: one channel of its device, with its switch and, where it dims, its level. */
 export interface DashLightView {
-  /** Its device, and its channel on a device with several. */
+  /** The light's own id: its row's value, else its switch's, else the value that names it. */
   key: string;
   name: string;
   /** Its room's name, where the light lists the room (All lights). */
@@ -249,9 +250,64 @@ const isSwitch = (v: DashboardValue) =>
 const isLevel = (v: DashboardValue) =>
   v.control?.range.kind === 'number' && v.control.range.unit === '%' && v.deviceKind === 'light';
 
+/** Whether the answer lists `value` as gone: a light named by it is skipped, never drawn by another value beside it. */
+function goneValue(view: DashboardView, value: string): boolean {
+  return view.missing.some((m) => m.kind === 'value' && m.value === value);
+}
+
+const outsideLightsOf = new WeakMap<DashboardView, ReadonlySet<string>>();
+
 /**
- * A light named by its switch or its level, with the other half the answer carries beside it: of the same channel, so
- * each light of a device with several is its own. Null when the answer has neither (it went away).
+ * The values the dashboard names outside its `lights` sections. The answer carries them for those sections, so one of
+ * them beside a light says nothing about which light's it is.
+ */
+function valuesOutsideLights(view: DashboardView): ReadonlySet<string> {
+  let out = outsideLightsOf.get(view);
+  if (!out) {
+    out = new Set(dashboardRefs(view.dashboard.pages).others);
+    outsideLightsOf.set(view, out);
+  }
+  return out;
+}
+
+/**
+ * The one light of `device` in an answer that doesn't say which switch and which level are one light's (below Home
+ * API 2.16, where each light a section names comes as two values): its switch, its level and its row, but only where
+ * nothing else can be meant. The device shows the answer one light, at most one switch and one level, all of one
+ * channel. A device with several channels gets null, and each of its values goes by itself: the names of a bridge's
+ * endpoints don't say which level is which switch's (`on`, `on-ep2` and the second one's `brightness`). A light named
+ * by its level has no switch, so a switch beside it is another's.
+ */
+function soleLight(
+  view: DashboardView,
+  device: string,
+): { switch: string | null; level: string | null; row: DashboardLight | null } | null {
+  const parts = new Map<string, 'switch' | 'level'>();
+  for (const v of view.values) {
+    if (deviceOfValue(v.value) !== device) continue;
+    const part = dashLightPart(v.value, v);
+    if (part) parts.set(v.value, part);
+  }
+  const rows = view.lights.filter((l) => deviceOfValue(l.value) === device);
+  for (const row of rows) {
+    if (!parts.has(row.value)) parts.set(row.value, dashLightPart(row.value) ?? 'switch');
+    if (row.level) parts.set(row.level.value, 'level');
+  }
+  const ids = [...parts.keys()];
+  const switches = ids.filter((id) => parts.get(id) === 'switch');
+  const levels = ids.filter((id) => parts.get(id) === 'level');
+  if (rows.length > 1 || switches.length > 1 || levels.length > 1) return null;
+  if (new Set(ids.map(dashChannel)).size > 1) return null;
+  const row = rows[0] ?? null;
+  if (row && parts.get(row.value) === 'level' && switches.length > 0) return null;
+  return { switch: switches[0] ?? null, level: levels[0] ?? null, row };
+}
+
+/**
+ * A light named by its switch or its level. From Home API 2.16 a light a `lights` section names is its own row, which
+ * names its switch and level exactly: it is found by either id and by nothing else. Below 2.16 the answer carries the
+ * light's other half beside it, which is taken only where the device leaves no doubt (`soleLight`). Null when the
+ * answer lists it as gone, or has nothing of it.
  */
 export function dashLight(
   view: DashboardView,
@@ -259,23 +315,52 @@ export function dashLight(
   o: HomeViewOptions,
   withRoom = false,
 ): DashLightView | null {
+  if (goneValue(view, valueId)) return null;
+  const row =
+    view.lights.find((l) => dashLightRowCarries(l) && l.value === valueId) ??
+    view.lights.find((l) => dashLightRowCarries(l) && l.level?.value === valueId);
+  if (row) return rowLight(view, row, o, withRoom);
+  return answerLight(
+    view,
+    valueId,
+    view.lights.find((l) => l.value === valueId),
+    o,
+    withRoom,
+  );
+}
+
+/** A light from what an answer below 2.16 carries of it: its own value, its row, and its other half where it is sure. */
+function answerLight(
+  view: DashboardView,
+  valueId: string,
+  row: DashboardLight | undefined,
+  o: HomeViewOptions,
+  withRoom: boolean,
+): DashLightView | null {
   const device = deviceOfValue(valueId);
   const channel = dashChannel(valueId);
-  const listed =
-    view.lights.find((l) => l.value === valueId) ??
-    view.lights.find((l) => dashSameChannel(l.value, valueId));
-  // From Home API 2.16 a light a `lights` section names is its own row, with its level and whether it is set here.
-  if (listed && dashLightRowCarries(listed)) return rowLight(view, listed, o, withRoom);
-  const values = view.values.filter((v) => dashSameChannel(v.value, valueId));
-  const named = values.find((v) => v.value === valueId);
+  const named = view.values.find((v) => v.value === valueId);
+  const sole = soleLight(view, device);
+  const outside = valuesOutsideLights(view);
+  // Another value is this light's only on a device with one light, of its channel, and not named for itself elsewhere.
+  const ofIt = (id: string | null | undefined): string | null =>
+    id && id !== valueId && sole && dashChannel(id) === channel && !outside.has(id) ? id : null;
+  const answerValue = (id: string | null) => (id ? (view.values.find((v) => v.value === id) ?? null) : null);
+  const listed = row ?? (sole?.row && ofIt(sole.row.value) ? sole.row : undefined);
   if (!named && !listed) return null;
   // Only a light is one: a value the Home box doesn't list as a light, of a device it no longer counts one (it became a
   // socket's power, say), is left out as a value that is gone is, never drawn or switched as a light.
   if (!listed && named?.deviceKind !== 'light') return null;
-  const half = (part: 'switch' | 'level', is: (v: DashboardValue) => boolean) =>
-    (named && is(named) ? named : values.find((v) => is(v) && dashLightPart(v.value, v) === part)) ?? null;
-  const sw = half('switch', isSwitch);
-  const lvl = half('level', isLevel);
+  const half = (is: (v: DashboardValue) => boolean, other: string | null | undefined) => {
+    if (named && is(named)) return named;
+    const v = answerValue(ofIt(other));
+    return v && is(v) ? v : null;
+  };
+  const sw = half(isSwitch, sole?.switch);
+  const lvl = half(isLevel, sole?.level);
+  // The Home box lists a light by its level only when it has no switch. One named by a level it doesn't list that way
+  // has a switch the answer doesn't tie to it: never drawn by its level alone, which may remember a brightness while off.
+  if (!listed && !sw && named && dashLightPart(named.value, named) === 'level') return null;
   // A light the Home box lists by its level has no switch: it is switched by that level, to 100 and 0.
   const listedLevel =
     listed !== undefined &&
@@ -314,7 +399,8 @@ export function dashLight(
       (v) => deviceOfValue(v.value) === device && dashChannel(v.value) !== channel && dashLightPart(v.value),
     );
   return {
-    key: channel ? `${device}:${channel}` : device,
+    // One light, however the section names it: by its row, else by its switch, else by the value itself.
+    key: listed?.value ?? sw?.value ?? valueId,
     name: listed?.name ?? (own ? (several ? `${own.deviceName} · ${own.name}` : own.deviceName) : device),
     room: withRoom && roomId ? (view.rooms.find((r) => r.room === roomId)?.name ?? null) : null,
     on,
@@ -348,8 +434,6 @@ function rowLight(
   o: HomeViewOptions,
   withRoom: boolean,
 ): DashLightView {
-  const device = deviceOfValue(row.value);
-  const channel = dashChannel(row.value);
   const level = row.level ?? null;
   const byLevel = level !== null && level.value === row.value;
   const dimmable = level?.control === true;
@@ -361,7 +445,7 @@ function rowLight(
       : w.on
     : w.off;
   return {
-    key: channel ? `${device}:${channel}` : device,
+    key: row.value,
     name: row.name,
     room: withRoom && row.room ? (view.rooms.find((r) => r.room === row.room)?.name ?? null) : null,
     on: row.on,
@@ -428,7 +512,8 @@ export type DashChipIcon =
  */
 export interface DashLightsOffView {
   where: LightsWhere;
-  on: number;
+  /** How many are on in the whole place; null while the home's count isn't known, and then it asks without a number. */
+  on: number | null;
   /** The press's key, one per place: every chip of the place is busy while its lights go off. */
   press: string;
   ask: { title: string; text: string; yes: string; no: string };
@@ -978,8 +1063,10 @@ export function dashLightsOffKey(where: LightsWhere): string {
 }
 
 /**
- * An “All off” chip as the page draws it, or null while nothing is on in its place or the place is gone: the whole
- * home's lights on from the overview (`homeLights`), a floor's from the answer's `floors`, a room's from its `rooms`.
+ * An “All off” chip as the page draws it, or null while nothing is on in its place or the place is gone. `lights.off`
+ * switches the whole place, so its count is the whole place's: the home's lights on from the overview (`homeLights`), a
+ * floor's from the answer's `floors`, a room's from its `rooms`. The page's own lights are only some of the home's:
+ * without the overview the chip shows while one of them is on, and asks without a number.
  */
 function offChip(
   input: DashPageInput,
@@ -989,9 +1076,9 @@ function offChip(
   const { view, o } = input;
   const w = homeDashboardWords(o.locale);
   const where = dashboardLightsOffWhere(c);
-  let on: number;
+  let on: number | null;
   let place: string | null = null;
-  if ('home' in where) on = input.homeLights?.on ?? view.lights.filter((l) => l.on).length;
+  if ('home' in where) on = input.homeLights?.on ?? null;
   else if ('floor' in where) {
     const floor = view.floors?.find((f) => f.floor === where.floor);
     if (!floor) return null;
@@ -1003,7 +1090,7 @@ function offChip(
     on = room.lightsOn;
     place = room.name;
   }
-  if (on <= 0) return null;
+  if (on === null ? !view.lights.some((l) => l.on) : on <= 0) return null;
   const label = w.chips.allOff;
   return {
     key: `${j}-off`,
@@ -1011,7 +1098,7 @@ function offChip(
     figure: label,
     unit: null,
     label: place,
-    spoken: [place ? `${label}, ${place}` : label, w.rooms.lightsOn(on)].join('. '),
+    spoken: [place ? `${label}, ${place}` : label, ...(on === null ? [] : [w.rooms.lightsOn(on)])].join('. '),
     lit: false,
     page: null,
     off: {
@@ -1019,7 +1106,7 @@ function offChip(
       on,
       press: `off:${dashLightsOffKey(where)}`,
       ask: {
-        title: w.lightsOff.title(on, { count: on }),
+        title: on === null ? w.lightsOff.titleAny : w.lightsOff.title(on, { count: on }),
         text: place ? fill(w.lightsOff.place, { place }) : w.lightsOff.home,
         yes: w.lightsOff.yes,
         no: w.lightsOff.no,
