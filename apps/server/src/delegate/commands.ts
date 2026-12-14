@@ -30,7 +30,7 @@ import {
   SUGGESTIONS_MAX,
   Suggestion,
 } from '@whombat/core';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { councilHandedOver, councilOffered, councilPutAside } from '../council/commands';
@@ -49,7 +49,6 @@ import {
   delegations,
   delegationTasks,
   messages,
-  projects,
   pullRequests,
 } from '../db/schema/index';
 import { cardNews, joinCard, placeCard } from '../domain/card-move';
@@ -59,6 +58,7 @@ import { postUnderCard } from '../domain/under-card';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
+import { approvedProjectInThread } from '../projects/reads';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { reviewEvidence, reviewsPassed } from '../software/review-evidence';
@@ -2488,18 +2488,16 @@ export const projectTookOver = defineCommand({
     if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent ends a checklist a project took over.');
     const d = await loadDelegation(tx, ctx.burrow.id, input.delegationId);
     if (d?.stage !== 'offer' || d.handedAt || !d.threadRootId) return;
-    const [project] = await tx
-      .select({ id: projects.id })
-      .from(projects)
+    const [taken] = await tx
+      .select({ id: delegations.id })
+      .from(delegations)
       .where(
         and(
-          eq(projects.conversationId, d.conversationId),
-          eq(projects.threadRootId, d.threadRootId),
-          isNotNull(projects.approval),
+          eq(delegations.id, d.id),
+          approvedProjectInThread(delegations.conversationId, delegations.threadRootId),
         ),
-      )
-      .limit(1);
-    if (!project) return;
+      );
+    if (!taken) return;
     await endDelegation(ctx, d, { stopped: true, note: DELEGATION_TEXT.project });
   },
 });

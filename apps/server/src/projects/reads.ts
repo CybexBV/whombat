@@ -86,3 +86,16 @@ export function projectShotRetainsAttachment(attachmentId: SQLWrapper, endedAfte
       and (p.ended_at is null or p.ended_at > ${endedAfter.toISOString()}::timestamptz)
   )`;
 }
+
+/**
+ * SQL predicate that holds when the thread `threadRootId` of `conversationId` holds a project with the person's Go
+ * ahead: the project does that thread's work now.
+ */
+export function approvedProjectInThread(conversationId: SQLWrapper, threadRootId: SQLWrapper): SQL {
+  return sql`exists (
+    select 1 from ${projects} p
+    where p.conversation_id = ${conversationId}
+      and p.thread_root_id = ${threadRootId}
+      and p.approval is not null
+  )`;
+}

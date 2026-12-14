@@ -31,7 +31,6 @@ import {
   delegationColumns,
   delegations,
   delegationTasks,
-  projects,
   pullRequests,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
@@ -40,6 +39,7 @@ import { githubRefused } from '../github/service';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
+import { approvedProjectInThread } from '../projects/reads';
 import type { Services } from '../services';
 import { softwareFor, t3Caps } from '../software/choose';
 import { withRules } from '../software/handover';
@@ -980,14 +980,13 @@ export async function sweepDelegations(services: Services): Promise<void> {
   const takenOver = await services.db
     .select({ id: delegations.id, burrowId: delegations.burrowId, agentId: delegations.agentId })
     .from(delegations)
-    .innerJoin(
-      projects,
+    .where(
       and(
-        eq(projects.conversationId, delegations.conversationId),
-        eq(projects.threadRootId, delegations.threadRootId),
+        eq(delegations.stage, 'offer'),
+        isNull(delegations.handedAt),
+        approvedProjectInThread(delegations.conversationId, delegations.threadRootId),
       ),
     )
-    .where(and(eq(delegations.stage, 'offer'), isNull(delegations.handedAt), isNotNull(projects.approval)))
     .limit(10);
   for (const q of takenOver)
     await services.pipeline
