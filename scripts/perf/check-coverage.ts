@@ -77,7 +77,11 @@ export function parseGoTestJson(stdout: string, exitCode: number, expectedTest: 
       sawFail = true;
     } else if (ev.Action === 'skip' && ev.Test === expectedTest) {
       expectedSkipped = true;
-    } else if (ev.Action === 'output' && typeof ev.Output === 'string' && ev.Output.includes('[no tests to run]')) {
+    } else if (
+      ev.Action === 'output' &&
+      typeof ev.Output === 'string' &&
+      ev.Output.includes('[no tests to run]')
+    ) {
       noTestsToRun = true;
     }
   }
@@ -316,8 +320,14 @@ function main(): void {
 
     console.log('[perf-coverage] 3/4 Running Go hosts equivalence suites with -race (-json fail-closed)...');
     const goResults = new Map<string, GoNamedTestResult>([
-      ['./internal/rules', runGoNamedTest('./internal/rules', 'TestPerfRulesEquivalence', join(REPO_ROOT, 'hosts'))],
-      ['./internal/hub', runGoNamedTest('./internal/hub', 'TestPerfHubEquivalence', join(REPO_ROOT, 'hosts'))],
+      [
+        './internal/rules',
+        runGoNamedTest('./internal/rules', 'TestPerfRulesEquivalence', join(REPO_ROOT, 'hosts')),
+      ],
+      [
+        './internal/hub',
+        runGoNamedTest('./internal/hub', 'TestPerfHubEquivalence', join(REPO_ROOT, 'hosts')),
+      ],
     ]);
 
     console.log(
