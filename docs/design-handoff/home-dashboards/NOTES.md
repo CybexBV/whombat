@@ -31,6 +31,7 @@ pictures or figures.
 | `all-off-any` | 1 · The same before the app knows how many are on in the whole home: “Switch off the lights?”, without a number. |
 | `all-off-failed` | 1 · After All off, one light stayed on: the chips say 1 light and keep All off, the rooms are dark, and a note names the light that didn't switch off. |
 | `room` | 2 · The Kitchen's page: header with floor and “2 of 6 lights”, readings with today's line, All lights with switch and dimmer, three scenes, six lights, two blinds, climate with − + and Heating · Cooling · Off. |
+| `scene-partly` | 2 · The Kitchen's page after Evening went partly: Home left out the driveway gate (Bring in made Evening, and such a scene never opens a door, gate, lock or valve), so the button doesn't light and a note says what wasn't set. |
 | `lights` | 3 · All lights: 7 of 52 on, All lights off, the lights on now with their room. |
 | `energy` | 3 · Energy: sun, grid, battery and use now with today's lines, today's bars, the battery, measured by plugs. |
 | `charger` | 3 · Charger: not connected, the last charge, this month, current; Charging and Current; the last charges. |
@@ -60,13 +61,13 @@ a longer screen taken whole, a dialog at the frame's own size. Retake them with 
 has one under `node_modules/.pnpm/playwright@*/node_modules/playwright/`).
 
 - Desktop, both themes (`<screen>-desktop-<theme>.png`): every screen in the table.
-- The iPhone app, both themes (`<screen>-app-<theme>.png`): `start`, `all-off`, `all-off-failed`, `room`, `lights`,
-  `energy`, `charger`, `dashboards`, `edit`, `edit-pick`, `edit-chips`, `move`, `move-ready`, `move-decided`, `rule`,
+- The iPhone app, both themes (`<screen>-app-<theme>.png`): `start`, `all-off`, `all-off-failed`, `room`,
+  `scene-partly`, `lights`, `energy`, `charger`, `dashboards`, `edit`, `edit-pick`, `edit-chips`, `move`, `move-ready`, `move-decided`, `rule`,
   `takeover`, `anyway`.
 - The web at phone width, dark (`<screen>-phone-dark.png`): `start`, `room`, `lights`.
-- Dutch, light: `start`, `all-off`, `room`, `dashboards`, `bringin-done`, `edit-chips`, `move`, `move-ready`,
-  `move-decided`, `rule`, `takeover` (`<screen>-desktop-nl.png`) and the app's `start`, `all-off`, `room`, `move-ready`
-  (`<screen>-app-nl.png`).
+- Dutch, light: `start`, `all-off`, `room`, `scene-partly`, `dashboards`, `bringin-done`, `edit-chips`, `move`,
+  `move-ready`, `move-decided`, `rule`, `takeover` (`<screen>-desktop-nl.png`) and the app's `start`, `all-off`,
+  `room`, `scene-partly`, `move-ready` (`<screen>-app-nl.png`).
 - Who looks: `move-ready-admin-desktop-light.png`, `move-decided-admin-desktop-light.png`,
   `takeover-admin-desktop-light.png`, `dashboards-member-desktop-light.png`.
 
@@ -115,6 +116,7 @@ has one under `node_modules/.pnpm/playwright@*/node_modules/playwright/`).
 | 39 | **Many dashboards, many lights.** The list holds every dashboard a person may see: up to 16 shared and 8 of their own, 24 in all; the name menu and the start picker scroll. When one more can't be made, the note says which limit: the shared ones or their own. A page lists up to 96 lights; the phone draws only the cards on screen and the web leaves cards off screen undrawn, so a long page scrolls smoothly. |
 | 40 | **After accepting a dashboard.** The accepted suggestion keeps “Accepted”, with Make it my start (or “Your start”) and Open it for the dashboard Home saved, found by the id Home gives with the accept. |
 | 41 | **A safety item now.** A suggestion can become a safety item after it was made (Home checks again when it is accepted). It then gets the amber wash, the Safety chip and a line with a shield: “Home counts this as a safety item now. Accept it on its own.” The owner accepts it on its own with its primary Accept; an admin sees “Only the owner accepts this” and “… so the owner accepts it”. After Accept all, a note says how many waited. |
+| 42 | **A scene that went partly.** A scene button lights only when everything it sets went. When the Home box refused some of it (a scene Bring in made never opens a door, gate, lock or valve, so it leaves those steps out) or some of it didn't report back, the button stays as it was and a note says which, by name, as All off names its lights: what Home didn't set first, then what didn't report back, the first three of each and the rest counted (“Evening is partly set: Home didn’t set the driveway gate.”). When nothing was set it says so (“… isn’t set: …”). A room's scene line under its buttons uses the same words. |
 
 ## The words
 
@@ -226,6 +228,7 @@ room, device and dashboard names in the mock are the home's own data, not words 
 | `rm.cooling` | Cooling | Koelen |
 | `rm.climOff` | Off | Uit |
 | `rm.valve` | Floor heating valve {p} open | Klep vloerverwarming {p} open |
+| `rm.sceneNotSet` | {scene} is partly set: Home didn’t set {devices}. | {scene} staat deels klaar: Thuis heeft {devices} niet ingesteld. |
 | `rm.up` | Up | Omhoog |
 | `rm.stop` | Stop | Stop |
 | `rm.down` | Down | Omlaag |

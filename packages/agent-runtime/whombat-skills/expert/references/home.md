@@ -145,7 +145,9 @@ the combined installer with `--keep-guests`.
   the home (150 m unless they pick 100 m to 1 km) and tells the home only Home or Away when they arrive or leave. It needs
   location “Always” and the home's location in Settings (an admin sets it).
 - Scenes: buttons on a room's page and, for the whole home, on Rooms; pressing one sets its devices, not while control
-  is paused. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
+  is paused. When it couldn't set everything (Home refused some of it, such as a door or gate a scene from Home
+  Assistant never opens, or some of it didn't report back) the line under the buttons, or on a dashboard a note, names
+  what Home didn't set and what didn't report back. A value an automation set says so (“The automation “…” set …”); the Home box's own doing says “Home”.
   Owners and admins make one with New scene on the Scenes card (pick values, or “Use how the room is now”), and change
   or delete one after pressing Edit scenes.
 - Favourites (from Home 2.8): each person keeps their own, up to 24 lights, switches, blinds, thermostats and scenes,

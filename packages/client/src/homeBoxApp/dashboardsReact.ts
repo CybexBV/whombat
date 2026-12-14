@@ -8,30 +8,38 @@
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Reading } from '@whombat/home-api';
-import type {
-  ControlValue,
-  Dashboard,
-  DashboardsBringInInput,
-  DashboardsBringInOutput,
-  DashboardsList,
-  DashboardsSaveInput,
-  DashboardView,
-  HaDashboards,
-  HomeError,
-  LightsOffOutput,
-  LightsWhere,
+import {
+  type ControlValue,
+  type Dashboard,
+  type DashboardsBringInInput,
+  type DashboardsBringInOutput,
+  type DashboardsList,
+  type DashboardsSaveInput,
+  type DashboardView,
+  deviceOfValue,
+  type HaDashboards,
+  type HomeError,
+  type LightsOffOutput,
+  type LightsWhere,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeBoxApi } from '../homeBox/api';
 import { newControlRequest } from '../homeBox/control';
 import { homeBoxQueryKey } from '../homeBox/react';
+import type { HomeSceneOutcome } from '../homeBox/rules';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeDay } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
 import { dashNames } from './dashboardEdit';
-import { type DashSpark, type DashTarget, dashSpark } from './dashboards';
+import {
+  DASH_SCENE_NOTE_NAMES,
+  type DashSceneMissed,
+  type DashSpark,
+  type DashTarget,
+  dashSpark,
+} from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
 import { homeAppQueryKey } from './react';
 
@@ -290,8 +298,11 @@ export function useHomeDashboardBringIn(api: HomeAppApi | null) {
 /** How a tap on the dashboard is going, by the key of what was tapped. */
 export type DashPress =
   | { key: string; state: 'sending' }
-  /** Done; All lights off and “All off” say what came of it, also which lights didn't switch off. */
-  | { key: string; state: 'done'; lightsOff?: LightsOffOutput }
+  /**
+   * Done; All lights off and “All off” say what came of it, also which lights didn't switch off, and a scene that
+   * didn't all go what it didn't set or didn't hear back from.
+   */
+  | { key: string; state: 'done'; lightsOff?: LightsOffOutput; scene?: DashSceneMissed }
   | { key: string; state: 'paused' }
   | { key: string; state: 'failed'; error: HomeError | null };
 
@@ -300,7 +311,8 @@ export type DashAct =
   | { kind: 'control'; target: DashTarget; value: ControlValue }
   /** Several values at once (All lights): each its own request. */
   | { kind: 'controls'; targets: readonly { target: DashTarget; value: ControlValue }[] }
-  | { kind: 'scene'; scene: string }
+  /** A scene's button, with the name it shows. */
+  | { kind: 'scene'; scene: string; name: string }
   | { kind: 'lightsOff'; where: LightsWhere };
 
 /** How long “done” stays on a scene's button. */
@@ -309,12 +321,16 @@ const DONE_MS = 2000;
 /**
  * Taps on a dashboard: a control, several at once, a scene or All lights off. The answer's readings go into every
  * dashboard read in the cache; a lost answer is asked once more with the same request id, so nothing is sent twice.
+ * `names` names the values the page shows (`dashValueNames`), for the note of a scene that didn't all go; a value it
+ * doesn't name is named by its device's page.
  */
-export function useHomeDashboardAct(api: HomeAppApi | null) {
+export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: string) => string | null) {
   const qc = useQueryClient();
   const [press, setPress] = useState<DashPress | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
+  const namesRef = useRef(names);
+  namesRef.current = names;
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -347,6 +363,7 @@ export function useHomeDashboardAct(api: HomeAppApi | null) {
         if (out.reading) patchDashboardReadings(qc, [{ value: out.value, reading: out.reading }]);
       };
       let lightsOff: LightsOffOutput | undefined;
+      let scene: DashSceneMissed | undefined;
       try {
         if (what.kind === 'control') await control(what.target, what.value);
         else if (what.kind === 'controls') {
@@ -356,7 +373,14 @@ export function useHomeDashboardAct(api: HomeAppApi | null) {
         } else if (what.kind === 'scene') {
           if (!current) throw unreachable();
           const request = newControlRequest();
-          await once(() => current.call('scenes.apply', { scene: what.scene, request }));
+          const out = await once(() => current.call('scenes.apply', { scene: what.scene, request }));
+          // Some of it was refused or didn't report back: the note names those, not a plain “done”.
+          if (out.outcome === 'partly')
+            scene = {
+              name: what.name,
+              output: out,
+              names: await sceneMissedNames(current, out, namesRef.current),
+            };
         } else {
           if (!current) throw unreachable();
           const request = newControlRequest();
@@ -367,7 +391,7 @@ export function useHomeDashboardAct(api: HomeAppApi | null) {
         // A scene or All lights off sets many values at once: read the dashboards again for all of them.
         if (what.kind === 'scene' || what.kind === 'lightsOff') readAgain(qc, 'dashboard');
         if (!mounted.current) return;
-        setPress(lightsOff ? { key, state: 'done', lightsOff } : { key, state: 'done' });
+        setPress({ key, state: 'done', ...(lightsOff ? { lightsOff } : {}), ...(scene ? { scene } : {}) });
         timer.current = setTimeout(() => {
           if (mounted.current) setPress((p) => (p?.key === key && p.state === 'done' ? null : p));
         }, DONE_MS);
@@ -383,6 +407,42 @@ export function useHomeDashboardAct(api: HomeAppApi | null) {
   );
   const clear = useCallback(() => setPress(null), []);
   return { press, act, clear };
+}
+
+/**
+ * Names for the values of a scene's press that were refused or didn't report back: the page's own names first, then
+ * the device's page for those it doesn't name, only as many devices as the note names. A page that can't be read
+ * leaves its values unnamed; the note counts them.
+ */
+async function sceneMissedNames(
+  api: HomeAppApi,
+  out: HomeSceneOutcome,
+  names: ((value: string) => string | null) | undefined,
+): Promise<Record<string, string>> {
+  const named: Record<string, string> = {};
+  const unnamed = new Map<string, string[]>();
+  for (const v of out.values) {
+    if (v.outcome !== 'refused' && v.outcome !== 'not_confirmed') continue;
+    const name = names?.(v.value);
+    if (name) named[v.value] = name;
+    else {
+      const device = deviceOfValue(v.value);
+      unnamed.set(device, [...(unnamed.get(device) ?? []), v.value]);
+    }
+  }
+  // The note names a few of what wasn't set and a few of what didn't report back.
+  const read = [...unnamed.keys()].slice(0, DASH_SCENE_NOTE_NAMES * 2);
+  await Promise.all(
+    read.map(async (device) => {
+      try {
+        const page = await api.call('device', { device });
+        for (const value of unnamed.get(device) ?? []) named[value] = page.device.name;
+      } catch {
+        // Unnamed: the note counts it with the rest.
+      }
+    }),
+  );
+  return named;
 }
 
 /* Today's lines ------------------------------------------------------------------------------------------------- */

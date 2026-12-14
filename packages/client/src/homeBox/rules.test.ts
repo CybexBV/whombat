@@ -16,6 +16,7 @@ import type { HomeRulesAll } from '../homeBoxApp/rulesCache';
 import { QUERY_ROOT } from '../query/keys';
 import { homeLastSetText, homePauseCardView } from './control';
 import {
+  type HomeSceneOutcome,
   homeRuleHaLine,
   homeRuleNames,
   homeRulePageView,
@@ -373,7 +374,105 @@ describe('scenes', () => {
     expect(partly.text).toContain('cupboard lights');
     expect(homeSceneLine('Dinner', { paused: true }, o).text).toBe(w.paused);
   });
+
+  // The Home box refuses a value it may not set (a scene Bring in made never opens a gate) or can't send: that is no
+  // “didn't report back”, which is for a value sent that didn't confirm.
+  const names = homeRuleNames([
+    { id: 'garage-door', name: 'Garage door', room: null, roomName: null, main: null, more: [] },
+    {
+      id: 'kitchen-cupboards',
+      name: 'Cupboard lights',
+      room: 'kitchen',
+      roomName: 'Kitchen',
+      main: null,
+      more: [],
+    },
+    {
+      id: 'kitchen-ceiling',
+      name: 'Ceiling light',
+      room: 'kitchen',
+      roomName: 'Kitchen',
+      main: null,
+      more: [],
+    },
+  ] as never);
+  const w = homeRulesWords('en').scenes;
+  const partly = (values: HomeSceneOutcome['values'], more: Parameters<typeof homeSceneLine>[2] = {}) =>
+    homeSceneLine('Leaving', { outcome: 'partly', values }, { ...o, names, ...more });
+
+  it('says what wasn’t set apart from what didn’t report back', () => {
+    const refused = partly([
+      { value: 'kitchen-ceiling.on', outcome: 'confirmed' },
+      { value: 'garage-door.on', outcome: 'refused' },
+    ]);
+    expect(refused).toMatchObject({ warn: true, clearAfterMs: null });
+    expect(refused.text).toContain('garage door');
+    expect(refused.text).not.toContain(w.partly.split('{devices}')[1] as string);
+
+    const both = partly([
+      { value: 'garage-door.on', outcome: 'refused' },
+      { value: 'kitchen-cupboards.level', outcome: 'not_confirmed' },
+      { value: 'kitchen-ceiling.on', outcome: 'confirmed' },
+    ]);
+    expect(both.text.indexOf('garage door')).toBeGreaterThan(-1);
+    expect(both.text.indexOf('cupboard lights')).toBeGreaterThan(both.text.indexOf('garage door'));
+
+    // A device with one value refused and another not confirmed is told once, as not set.
+    const once = partly([
+      { value: 'garage-door.on', outcome: 'refused' },
+      { value: 'garage-door.position', outcome: 'not_confirmed' },
+      { value: 'kitchen-ceiling.on', outcome: 'confirmed' },
+    ]);
+    expect(once.text).toBe(refused.text);
+  });
+
+  it('says nothing was set when every value was refused', () => {
+    const none = partly([{ value: 'garage-door.on', outcome: 'refused' }]);
+    expect(none.text).not.toBe(partly([...SET, { value: 'garage-door.on', outcome: 'refused' }]).text);
+    expect(none.text).toContain('garage door');
+    expect(partly([{ value: 'shed-door.on', outcome: 'refused' }]).text).toBe(
+      w.notSetNoNames.replace('{scene}', 'Leaving'),
+    );
+  });
+
+  it('names a few and counts the rest, unnamed ones too', () => {
+    const line = partly(
+      [
+        { value: 'garage-door.on', outcome: 'refused' },
+        { value: 'kitchen-cupboards.on', outcome: 'refused' },
+        { value: 'shed-door.on', outcome: 'refused' },
+        { value: 'side-gate.on', outcome: 'refused' },
+        ...SET,
+      ],
+      { most: 1 },
+    );
+    expect(line.text).toContain('garage door');
+    expect(line.text).not.toContain('cupboard lights');
+    expect(line.text).toContain('3');
+    // Named by the value where the caller knows it (a light of a bridge), else by its device.
+    const byValue = partly([{ value: 'bridge.on-2', outcome: 'not_confirmed' }, ...SET], {
+      nameOf: (v) => (v === 'bridge.on-2' ? 'Porch light' : null),
+    });
+    expect(byValue.text).toContain('porch light');
+  });
+
+  it('says it in Dutch', () => {
+    const nl = homeRulesWords('nl').scenes;
+    const line = homeSceneLine(
+      'Vertrekken',
+      {
+        outcome: 'partly',
+        values: [{ value: 'garage-door.on', outcome: 'refused' }, ...SET],
+      },
+      { ...o, locale: 'nl', names },
+    );
+    expect(line.text).toBe(
+      nl.partlyNotSet.replace('{scene}', 'Vertrekken').replace('{devices}', 'garage door'),
+    );
+  });
 });
+
+const SET = [{ value: 'kitchen-ceiling.level', outcome: 'confirmed' as const }];
 
 describe('Edit with the assistant', () => {
   it('uses a Whombat of the person’s with the Assistant job, the one carrying the session first', async () => {

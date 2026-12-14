@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- When a scene button on a Home dashboard couldn't set everything, it now says what Home didn't set and what didn't
+  report back, instead of looking done.
 - On a dashboard, each light's switch and brightness slider control that light only, also on a bridge with several
   lights, and “All off” for the whole home no longer asks with a count that is too low.
 - A Home dashboard's “All off” button for a floor or a room now shows its place on a phone too, and the dashboard

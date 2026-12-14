@@ -17,7 +17,9 @@ import {
   dashMayChange,
   dashPage,
   dashResolves,
+  dashSceneNote,
   dashSections,
+  dashValueNames,
   homeBoxAppWords,
   homeDashboardPagesSpoken,
   homeDashboardsSpoken,
@@ -183,7 +185,8 @@ function Dashboard({
     () => (lightsOn !== undefined && lightsOf !== undefined ? { on: lightsOn, of: lightsOf } : null),
     [lightsOn, lightsOf],
   );
-  const { press, act } = useHomeDashboardAct(here.app);
+  const names = useMemo(() => dashValueNames(view), [view]);
+  const { press, act } = useHomeDashboardAct(here.app, names);
   const page = dashPage(view, pageKey);
   const first = view.dashboard.pages[0];
   const id = view.dashboard.id;
@@ -230,6 +233,10 @@ function Dashboard({
     else if (press.state === 'done' && press.lightsOff) {
       // All off went, but a light or two didn't switch off: name them.
       const note = dashLightsOffNote(press.lightsOff, o);
+      if (note) showToast(note);
+    } else if (press.state === 'done' && press.scene) {
+      // The scene went partly: what wasn't set and what didn't report back, by name.
+      const note = dashSceneNote(press.scene, o);
       if (note) showToast(note);
     }
   }, [press, w, o]);

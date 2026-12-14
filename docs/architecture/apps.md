@@ -264,7 +264,9 @@ each page is read on its own (`dashboard {id, page}`): every page is its own cac
 while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
 and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each
 page's names in as it is opened (`useHomeDashboardPageNames`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
-`scenes.apply`) and respect read-only values and the person's role; readings, room tiles and All lights follow the live `values` messages
+`scenes.apply`) and respect read-only values and the person's role; a scene that went partly lights no button and
+leaves a note naming what the Home box refused and what didn't report back (`dashSceneNote`, the room's `homeSceneLine`
+words; names from the page, else each device's page); readings, room tiles and All lights follow the live `values` messages
 (`dashboardsCache.ts`, from the page's own `lights` on a 2.15 answer, and a light's level and its floor's count from 2.16) and the small charts read `history` (`useHomeDashboardSparks`).
 From Home API 2.16 a light a `lights` section names is drawn from its own row (`control`, `level`), a page holds up to
 96 of them, and a page of many lights draws only what is near the screen: on the phone the page is a `FlatList` with

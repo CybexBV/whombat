@@ -36,6 +36,7 @@ import {
   type LightsWhere,
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
+import { type HomeSceneOutcome, homeSceneLine } from '../homeBox/rules';
 import type { HomeViewOptions } from '../homeBox/when';
 import { formatHomePercent } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
@@ -1129,6 +1130,47 @@ export function dashLightsOffNote(out: Pick<LightsOffOutput, 'failed'>, o: HomeV
   const shown = out.failed.slice(0, 3).map((f) => f.name);
   const names = n > shown.length ? `${shown.join(', ')}, …` : shown.join(', ');
   return homeDashboardWords(o.locale).lightsOff.failed(n, { count: n, names });
+}
+
+/** How many of what a scene didn't set (and of what didn't report back) its note names before it counts the rest. */
+export const DASH_SCENE_NOTE_NAMES = 3;
+
+/** What a scene's press didn't get done, kept for its note: the Home box's answer and the names to say it with. */
+export interface DashSceneMissed {
+  /** The scene's name, as its button says it. */
+  name: string;
+  output: HomeSceneOutcome;
+  /** A name for each value that wasn't set or didn't report back, where one is known. */
+  names: Readonly<Record<string, string>>;
+}
+
+/**
+ * The names a dashboard gives the values it names: a light by its own name (its switch and its level), any other value
+ * by its device's. Null for a value it doesn't name.
+ */
+export function dashValueNames(
+  view: Pick<DashboardView, 'lights' | 'values'>,
+): (value: string) => string | null {
+  const names = new Map<string, string>();
+  for (const v of view.values) names.set(v.value, v.deviceName);
+  for (const l of view.lights) {
+    names.set(l.value, l.name);
+    if (l.level) names.set(l.level.value, l.name);
+  }
+  return (value) => names.get(value) ?? null;
+}
+
+/**
+ * What a scene's press says when it didn't all go: what the Home box didn't set (it refused or left those out) and what
+ * didn't report back, by name, as the room's scene line says it. Null when everything went.
+ */
+export function dashSceneNote(missed: DashSceneMissed, o: HomeViewOptions): string | null {
+  if (missed.output.outcome !== 'partly') return null;
+  return homeSceneLine(missed.name, missed.output, {
+    ...o,
+    nameOf: (value) => missed.names[value] ?? null,
+    most: DASH_SCENE_NOTE_NAMES,
+  }).text;
 }
 
 /**
