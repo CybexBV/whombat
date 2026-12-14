@@ -34,6 +34,26 @@ export interface FakeMoveAiOptions {
   saveDashboard?: (dashboard: Extract<Proposal, { kind: 'dashboard' }>['payload']['dashboard']) => void;
 }
 
+/**
+ * The contract's example answer is about a pantry light the made-up home doesn't have. Here it answers the made-up
+ * home's own question about its bedside lamp, so the card names a device, a room and a question the home knows.
+ */
+const BEDSIDE_GUESS = 'guess:room-number:knx_light_bedroom_lamp';
+function inThisHome(p: Proposal): Proposal {
+  if (p.kind !== 'answer') return p;
+  return {
+    ...p,
+    subject: BEDSIDE_GUESS,
+    says: 'The bedside lamp is in the bedroom.',
+    why: 'Its KNX name starts with the bedroom’s number, and Home Assistant puts it in the Bedroom area.',
+    evidence: [
+      { kind: 'entity', ref: 'light.bedside_lamp', says: 'Named “Bedside lamp”.' },
+      { kind: 'area', ref: 'bedroom', says: 'Its area in Home Assistant.' },
+    ],
+    payload: { item: BEDSIDE_GUESS, answer: 'right', room: 'bedroom' },
+  };
+}
+
 const CALLS = ['move.ai', 'move.ai.start', 'move.ai.cancel', 'move.ai.proposals', 'move.ai.decide'];
 const RUN = 'mv_fakeRunAaaa';
 const PART_KINDS: Record<MoveAiPart, Proposal['kind'][]> = {
@@ -61,9 +81,9 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
     timer = null;
     if (ai.state !== 'running' || !ai.run) return;
     const parts = ai.run.parts;
-    items = (Object.values(PROPOSALS) as unknown as Proposal[]).filter((p) =>
-      parts.some((part) => PART_KINDS[part].includes(p.kind)),
-    );
+    items = (Object.values(PROPOSALS) as unknown as Proposal[])
+      .filter((p) => parts.some((part) => PART_KINDS[part].includes(p.kind)))
+      .map(inThisHome);
     ai = {
       ...ai,
       state: 'ready',

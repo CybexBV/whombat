@@ -630,6 +630,18 @@
   overflow-wrap: anywhere;
 }
 
+/* On a phone's width a long label would squeeze the words beside it: each label goes above its words. */
+@media (max-width: 719px) {
+  .does dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .does .drow + .drow dt {
+    margin-top: 6px;
+  }
+}
+
 .decided .does {
   opacity: 0.75;
 }

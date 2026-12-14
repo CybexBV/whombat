@@ -149,7 +149,11 @@ function answerDoes(
       rows.push({
         key: 'room',
         label: a.room,
-        text: target ? change(before, after) : `${ARROW.trim()} ${roomName(room ?? '')}`,
+        text: target
+          ? change(before, after)
+          : answer === 'changed'
+            ? `${ARROW.trim()} ${roomName(room ?? '')}`
+            : fill(a.keep, { name: roomName(room ?? '') }),
       });
     const kindBefore = device ? (kinds[device.kind] ?? device.kind) : null;
     const kindAfter = answer === 'changed' && kind ? (kinds[kind] ?? kind) : null;
@@ -169,7 +173,8 @@ function answerDoes(
     if (target?.kind === 'room' && target.floor)
       rows.push({ key: 'floor', label: a.floor, text: target.floor.name });
   }
-  return { label: w.label, title: target?.name ?? p.subject, rows };
+  // The AI names the question by its id; a question no longer in Home's list has no name to show, so say what it is.
+  return { label: w.label, title: target?.name ?? a.question, rows };
 }
 
 /* A rule, from its body ------------------------------------------------------------------------------------------ */
@@ -386,10 +391,11 @@ function dashboardDoes(
       const name = dw.kinds[s.kind].name;
       return n === null ? name : `${name} · ${n}`;
     });
-    const room = page.room ? (names.room(page.room) ?? page.room) : null;
+    // A page's room adds something only when Home knows its name and the title doesn't say it already.
+    const room = page.room ? names.room(page.room) : null;
     rows.push({
       key: `page:${page.key}`,
-      label: room && room !== page.title ? `${page.title} (${room})` : page.title,
+      label: room && room.toLowerCase() !== page.title.toLowerCase() ? `${page.title} (${room})` : page.title,
       text: sections.length ? sections.join(', ') : dw.page.empty,
     });
   }

@@ -396,5 +396,9 @@ describe('what a suggestion does, in Home’s words', () => {
   it('names ids where Home doesn’t know them yet', () => {
     const does = homeProposalDoes(P.rule, undefined, o);
     expect(does?.rows.find((r) => r.key === 'then')?.text).toContain('hall-ceiling');
+    // A question Home no longer lists has no name: the card says what it is, never the question's id.
+    const answer = homeProposalDoes(P.answer, undefined, o);
+    expect(answer?.title).not.toContain('guess:');
+    expect(answer?.rows.find((r) => r.key === 'room')?.text).toContain('kitchen');
   });
 });

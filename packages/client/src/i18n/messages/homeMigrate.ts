@@ -544,6 +544,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       does: {
         label: 'What Home does',
         answer: {
+          question: 'One of Bring in’s questions',
           asked: 'Home asked',
           room: 'Room',
           kind: 'Kind',
@@ -1169,6 +1170,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       does: {
         label: 'Wat Thuis doet',
         answer: {
+          question: 'Een van de vragen van Binnenhalen',
           asked: 'Thuis vroeg',
           room: 'Ruimte',
           kind: 'Soort',
