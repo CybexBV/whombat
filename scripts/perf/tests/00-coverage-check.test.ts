@@ -456,12 +456,12 @@ describe('perf coverage check guards', () => {
     expect(passing.coveredPaths).toBe(13);
     expect(passing.percentage).toBe(100);
 
-    // Failing 00-coverage-check.test.ts must NOT report 100% coverage even when all 13 path suites pass.
+    // Failing 00-coverage-check.test.ts must NOT report 100% coverage even with all exit codes 0 and success=true.
     const failedGuard = evaluateCoverageReport({
-      unitExit: 1,
+      unitExit: 0,
       intExit: 0,
       benchExit: 0,
-      unitReport: mkVitestReport(unitFiles, GUARD_TEST_FILE),
+      unitReport: { ...mkVitestReport(unitFiles, GUARD_TEST_FILE), success: true },
       intReport: mkVitestReport(intFiles),
       goResults,
       benchReport: { reports: benchReports },
@@ -472,7 +472,22 @@ describe('perf coverage check guards', () => {
     expect(failedGuard.coveredPaths).toBe(0);
     expect(failedGuard.percentage).toBe(0);
 
-    // Non-zero unitExit alone (e.g. crash/unhandled error after path tests passed) must also fail closed.
+    // unitReport.success === false with exit code 0 must also fail closed.
+    const badUnitSuccess = evaluateCoverageReport({
+      unitExit: 0,
+      intExit: 0,
+      benchExit: 0,
+      unitReport: { ...mkVitestReport(unitFiles), success: false },
+      intReport: mkVitestReport(intFiles),
+      goResults,
+      benchReport: { reports: benchReports },
+      durationSec: 12.3,
+    });
+    expect(badUnitSuccess.harnessGuardsPassed).toBe(false);
+    expect(badUnitSuccess.overallPassed).toBe(false);
+    expect(badUnitSuccess.percentage).toBe(0);
+
+    // Non-zero unitExit alone (e.g. crash/unhandled error after path tests passed) must fail closed.
     const badUnitExit = evaluateCoverageReport({
       unitExit: 1,
       intExit: 0,
@@ -487,7 +502,22 @@ describe('perf coverage check guards', () => {
     expect(badUnitExit.overallPassed).toBe(false);
     expect(badUnitExit.percentage).toBe(0);
 
-    // Non-zero intExit or benchExit must also fail closed.
+    // Isolated non-zero intExit must also fail closed.
+    const badIntExit = evaluateCoverageReport({
+      unitExit: 0,
+      intExit: 1,
+      benchExit: 0,
+      unitReport: mkVitestReport(unitFiles),
+      intReport: mkVitestReport(intFiles),
+      goResults,
+      benchReport: { reports: benchReports },
+      durationSec: 12.3,
+    });
+    expect(badIntExit.harnessGuardsPassed).toBe(false);
+    expect(badIntExit.overallPassed).toBe(false);
+    expect(badIntExit.percentage).toBe(0);
+
+    // Isolated non-zero benchExit must also fail closed.
     const badBenchExit = evaluateCoverageReport({
       unitExit: 0,
       intExit: 0,
@@ -543,14 +573,17 @@ describe('perf coverage check guards', () => {
     delete (p01Row as unknown as Record<string, unknown>).candidateUnitsPerSec;
     expect(() => assertCanonicalDatasetEvidence(missingUnits)).toThrow();
 
-    // 4. Empty or partial Path 01 1c 2x2 candidate observations must fail.
+    // 4. Empty or missing named Path 01 1c 2x2 candidate observations must fail (even when length === 4).
     const emptyCandObs = structuredClone(base);
     (emptyCandObs as unknown as Record<string, unknown>).nodeCandidateObservations = [];
     expect(() => assertCanonicalDatasetEvidence(emptyCandObs)).toThrow();
-    const partialCandObs = structuredClone(base);
-    (partialCandObs as unknown as Record<string, unknown>).nodeCandidateObservations =
-      base.nodeCandidateObservations.slice(1);
-    expect(() => assertCanonicalDatasetEvidence(partialCandObs)).toThrow();
+    const missingNamedCell = structuredClone(base);
+    const dupCells = [...base.nodeCandidateObservations];
+    const firstCell = dupCells[0];
+    expect(firstCell).toBeDefined();
+    if (firstCell) dupCells[dupCells.length - 1] = structuredClone(firstCell);
+    (missingNamedCell as unknown as Record<string, unknown>).nodeCandidateObservations = dupCells;
+    expect(() => assertCanonicalDatasetEvidence(missingNamedCell)).toThrow();
 
     // 5. Missing SHA-256 fingerprints on an ephemeral snapshot run must fail.
     const missingHashes = structuredClone(base);

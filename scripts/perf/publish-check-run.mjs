@@ -28,7 +28,7 @@ const repo = process.env.GITHUB_REPOSITORY;
 const headSha = process.env.HEAD_SHA;
 const canWriteChecks = process.env.CAN_WRITE_CHECKS === 'true';
 
-const passed = report.overallPassed !== false && percentage >= 100;
+const passed = report.overallPassed === true && percentage >= 100;
 
 if (token && repo && headSha && canWriteChecks) {
   const apiBase = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
