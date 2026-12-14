@@ -20,6 +20,11 @@ const PromptOptions = z.object({
   connectionId: z.string(),
   merge: z.boolean(),
   goOn: z.boolean(),
+  /**
+   * The prompt's words as a project takes them while software development is on: what the person wrote and chose,
+   * without the lines only a single T3 Code job needs (merging, going on). Absent from a message from before it.
+   */
+  words: z.string().optional(),
 });
 export type PromptOptions = z.infer<typeof PromptOptions>;
 

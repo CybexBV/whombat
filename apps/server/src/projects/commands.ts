@@ -26,7 +26,6 @@ import {
   projects,
 } from '../db/schema/index';
 import { lockPlanRow, type StoredStep } from '../domain/plans';
-import { thePerson } from '../domain/the-person';
 import { wakeQuietly } from '../domain/wake';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -35,6 +34,7 @@ import { softwareSetupOf } from '../software/setup';
 import { kickPass } from '../t3code/kick';
 import { approveRoadmap } from './approvals';
 import { current } from './checked';
+import { approveByPrompt } from './code';
 import { councilBarrier } from './councils';
 import { sameBuilder, stageModelsOf } from './models';
 import { checkOrder, milestoneOrder } from './order';
@@ -98,44 +98,13 @@ import { tellLeadStarted, tellProject } from './tell';
 import { failStage, failTry, landingFailed } from './tries';
 import { heldForLanding } from './turns';
 
+export { createProject } from './create';
 export { leadActive, wakeProject } from './wake-commands';
 export { asWhombat, isEnded, lockProject, withMilestone };
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
 const Stage = z.enum(PROJECT_STAGES);
-
-/** Starts a project in a thread of the person's Chat: its interview comes first. */
-export const createProject = defineCommand({
-  name: 'project.create',
-  schema: z.object({
-    title: z.string().trim().min(1).max(160),
-    conversationId: Id,
-    threadRootId: Id.nullable(),
-    connectionId: Id.optional(),
-  }),
-  async apply(tx, ctx, input): Promise<{ projectId: string }> {
-    asWhombat(ctx);
-    const conversation = await loadConversationRow(tx, input.conversationId);
-    if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
-    const person = await thePerson(tx, ctx.burrow.id);
-    if (!person) throw conflict('This Whombat has nobody to run a project for.');
-    const id = newId('project');
-    await tx.insert(projects).values({
-      id,
-      burrowId: ctx.burrow.id,
-      title: input.title,
-      conversationId: conversation.id,
-      threadRootId: input.threadRootId,
-      agentId: ctx.actor.id,
-      personId: person.id,
-      connectionId: input.connectionId ?? null,
-      createdAt: ctx.now,
-      updatedAt: ctx.now,
-    });
-    return { projectId: id };
-  },
-});
 
 /** What the launch's commit said to do. */
 export type LaunchVerdict =
@@ -909,12 +878,21 @@ const DraftRoadmapSchema = ProjectRoadmapInput.extend({
       z.object({ t3ProjectId: z.string().min(1).max(300), repo: z.string().min(1).max(300) }),
     )
     .optional(),
+  /**
+   * The person's `/code` message this turn answers, when the project came from it: its first draft may be approved by
+   * that message (`projects/code.ts`), which the command reads again itself.
+   */
+  byPrompt: Id.optional(),
 });
 
 export const draftRoadmap = defineCommand({
   name: 'project.roadmap',
   schema: DraftRoadmapSchema,
-  async apply(tx, ctx, input): Promise<{ planId: string; waits: boolean; paused: boolean }> {
+  async apply(
+    tx,
+    ctx,
+    input,
+  ): Promise<{ planId: string; waits: boolean; paused: boolean; byPrompt: boolean }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
@@ -1033,10 +1011,18 @@ export const draftRoadmap = defineCommand({
     // Steps the redraft leaves out: cancelled, kept for history.
     for (const old of plan.steps) if (!taken.has(old.id)) steps.push({ ...old, state: 'cancelled' });
     const sensitive = [...new Set([...project.sensitive, ...(input.sensitive ?? [])])];
-    const next = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
+    const drafted = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
+    // The person's `/code` message may have given this first draft its go-ahead in advance.
+    const byPrompt = input.byPrompt ? await approveByPrompt(ctx, drafted, input.byPrompt, !hadPlan) : null;
+    const next = byPrompt ?? drafted;
     await syncPlan(ctx, plan, next, steps);
     if (hadPlan) await movePlanToEnd(ctx, plan);
-    return { planId: plan.id, waits: !roadmapApproved(next), paused: next.state === 'paused' };
+    return {
+      planId: plan.id,
+      waits: !roadmapApproved(next),
+      paused: next.state === 'paused',
+      byPrompt: !!byPrompt,
+    };
   },
 });
 
