@@ -37,6 +37,8 @@ const scenarios: Record<ProjectStage, string> = {
     'Walk through entry, success, empty, loading, failure and retry. Check long text, both themes, narrow screens and keyboard use where supported.',
   contract:
     'Trace each producer and consumer. Round-trip valid, missing, unknown, invalid and older fields. Check defaults, version compatibility and which callers may read and change each field.',
+  bugfix:
+    'Reproduce the failure first and keep it as a regression test. Check the cause, not only the symptom, and look for the same fault on paths beside it.',
   backend:
     'Trace each caller through storage and the result people see. Test overlapping requests, duplicates, delays, out-of-order results, partial failure, cancellation and restart. Check who can see or change the result.',
   frontend:

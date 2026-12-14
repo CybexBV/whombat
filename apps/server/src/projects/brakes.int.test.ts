@@ -30,6 +30,7 @@ import { launchProjectThread } from './launch';
 import { DAY_CAPS, LANDED_MARK, MAX_RESTARTS, newMilestone } from './record';
 import { OWN_WAIT_MS } from './stages';
 import { projectsPass } from './sweep';
+import { eventOfWake } from './wake';
 
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
 
@@ -88,7 +89,7 @@ beforeAll(async () => {
     .from(catalogConnections)
     .where(eq(catalogConnections.catalogId, 't3code'));
   connectionId = row?.id ?? '';
-  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+  await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
   await fake().addRepo({ fullName: REPO, defaultBranch: 'main' });
   await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Start', files: ['README.md'] });
 });
@@ -332,9 +333,9 @@ describe('steps side by side in one repository', () => {
 });
 
 describe('starting nothing', () => {
-  it('runs no project while projects are switched off, and refuses its launches', async () => {
+  it('runs no project while software development is off, and refuses its launches', async () => {
     const { projectId, stepIds } = await approvedProject();
-    await db().update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+    await db().update(burrows).set({ projects: false, software: false }).where(eq(burrows.id, t.burrowId));
     try {
       await projectsPass(t.services);
       expect(await leads(projectId)).toHaveLength(0);
@@ -348,7 +349,7 @@ describe('starting nothing', () => {
       });
       expect(sent).toMatchObject({ status: 'ok', result: { status: 'paused' } });
     } finally {
-      await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+      await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
     }
   });
 
@@ -466,10 +467,17 @@ describe('tries', () => {
     expect(r.milestones[0]).toMatchObject({ stepId: stepIds[0], state: 'failed', fails: {} });
     expect(r.milestones[0]?.handoffs.backendHard).toBe(3);
     expect(await leads(projectId)).toHaveLength(3);
+    // No bare notice: the agent is woken once with the cause, to tell the person and recommend.
     const posted = await notices(since);
-    expect(posted.length).toBe(2);
     expect(posted.some((m) => m.text.includes('Started step 1'))).toBe(true);
-    expect(posted.some((m) => m.text.includes('failed three times'))).toBe(true);
+    expect(posted.some((m) => m.text.includes('failed three times'))).toBe(false);
+    const paused = Object.entries(r.milestones[0]?.handoffs ?? {}).filter(([k]) =>
+      k.startsWith('woke:paused:'),
+    );
+    expect(paused).toHaveLength(1);
+    const event = eventOfWake(r, String(paused[0]?.[1]));
+    expect(event).toContain('step 1');
+    expect(event).toContain('three times');
     // Paused: the next pass starts nothing.
     await projectsPass(t.services);
     expect(await leads(projectId)).toHaveLength(3);
@@ -519,10 +527,9 @@ describe('landing', () => {
     expect(r.ask).toBeNull();
     expect(r.milestones[0]).toMatchObject({ state: 'landing', approvedCommit: commit });
     expect(sends(thread)).toEqual([landNow(commit, 'backend')]);
-    // The person is told it lands, quietly, with its commit.
-    const told = await notices(since);
-    expect(told).toHaveLength(1);
-    expect(told[0]?.text).toContain(commit);
+    // No notice of its own: the agent's word on the landing says it changed sensitive files.
+    expect(await notices(since)).toHaveLength(0);
+    expect(r.milestones[0]?.handoffs.sensitiveLanded).toBe(true);
 
     // The default branch moves on meanwhile; Whombat notes it before the landing.
     const moved = await fake().simulateCommitOn({

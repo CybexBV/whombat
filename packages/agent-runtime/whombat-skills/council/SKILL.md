@@ -83,7 +83,10 @@ go on can fix that, `council_tell` instead of finishing.
 
 When the person asks to stop: `council_finish` with `stopped` and one line of where it got to.
 
-When a review or research came up with a list of things to do in a project, offer them right after `council_finish`,
-in the same turn, as a checklist the person can hand to T3 Code: `delegate_offer` (the `whombat:delegate` skill, without
+When a review or research came up with a list of things to do in a project while software development is on,
+recommend in `council_finish`'s own conclusion (nothing after it: its card is the turn's answer) what you would do (most valuable first, failing checks before the rest)
+and what you would leave out and why, with quick replies whose first takes your recommendation: their yes starts a
+project in this thread, never a checklist. While it is off, offer them right after `council_finish`, in the same turn,
+as a checklist the person can hand to T3 Code: `delegate_offer` (the `whombat:delegate` skill, without
 `council`: that council has ended), one task per item, its brief from the findings. Your intro says they are the
 council's, and the person ticks what they want.

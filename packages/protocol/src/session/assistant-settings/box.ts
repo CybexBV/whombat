@@ -149,7 +149,8 @@ export const BOX_SETTINGS = {
   ),
   'burrows.setAiGateway': ask('advanced.ai', 'Send the AI through the AI gateway, or stop'),
   'burrows.setDiggerAllTurns': NONE,
-  'burrows.setProjects': ask('dev.software', 'Let Whombat run projects through T3 Code, or stop'),
+  // Projects follow software development (`software.setOn`); older apps' own switch changes nothing.
+  'burrows.setProjects': NONE,
   'burrows.setDiggerNewChats': NONE,
   // A model's or web search's key is typed by the person on the card; the assistant fills in the rest.
   'burrows.setLocalModel': typed(

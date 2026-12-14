@@ -161,7 +161,8 @@ export const burrows = pgTable('burrows', {
    */
   accent: text('accent').$type<BurrowAccent>(),
   /**
-   * Whether Whombat may run projects (docs/decisions/projects.md). Default false; off pauses every project at once.
+   * Kept equal to `software` for older apps, which read it as the projects switch: projects follow software
+   * development (docs/decisions/projects.md), and `projectsOn` reads `software`.
    */
   projects: boolean('projects').notNull().default(false),
   /**

@@ -151,17 +151,9 @@ export function useSetDiggerNewChats(burrow: string) {
   return useWrite(api.burrows.setDiggerNewChats, (qc, data) => applyBurrow(qc, burrow, data.burrow));
 }
 
-/** Switch whether Whombat may run projects (projects.md); updates the burrow in bootstrap and `burrows.get`. */
-export function useSetProjects(burrow: string) {
-  return useWrite(api.burrows.setProjects, (qc, data) => {
-    applyBurrow(qc, burrow, data.burrow);
-    void qc.invalidateQueries({ queryKey: queryKeys.scope('software.get') });
-  });
-}
-
 /* Software development (Whombat software.md) ---------------------------------------------------------------------- */
 
-/** Settings → Software development: the switches, what is set, and what T3 Code can run now. */
+/** Settings → Software development: the switch, what is set, and what T3 Code can run now. */
 export const useSoftware = queryHook(api.software.get);
 
 /** Turn software development on or off; the burrow (its `software` and `projects`) and the page are read again. */

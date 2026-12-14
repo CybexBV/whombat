@@ -943,7 +943,7 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
     ...t3ThreadTurnLines(ctx, NO_REPLY),
     ...councilTurnLines(ctx, NO_REPLY),
     // The project this thread is (projects.md).
-    ...projectTurnLines(ctx),
+    ...projectTurnLines(ctx, NO_REPLY),
     // Tasks handed to T3 Code ended, or the person wrote where their card is (delegate.md).
     ...delegationTurnLines(ctx, NO_REPLY),
     ...undoRequestLines(ctx),

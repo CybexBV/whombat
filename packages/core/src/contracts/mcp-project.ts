@@ -10,10 +10,10 @@ import { PlanId, ProjectId } from '../ids.js';
 import type { McpTool } from './mcp.js';
 
 /** The stages a milestone may run, always in this order. */
-export const ProjectStage = z.enum(['design', 'contract', 'backend', 'frontend', 'optimisation']);
+export const ProjectStage = z.enum(['design', 'contract', 'bugfix', 'backend', 'frontend', 'optimisation']);
 export type ProjectStage = z.infer<typeof ProjectStage>;
 
-/** The brief's fields the interview must fill before the roadmap can be offered. */
+/** The brief's fields, as the interview fills them. */
 export const PROJECT_BRIEF_FIELDS = [
   'goal',
   'audience',
@@ -23,6 +23,11 @@ export const PROJECT_BRIEF_FIELDS = [
   'success',
 ] as const;
 export type ProjectBriefField = (typeof PROJECT_BRIEF_FIELDS)[number];
+/**
+ * The fields the roadmap waits for: what it is for and how everyone knows it worked. The rest is filled when the
+ * interview found something to say, so a small change needs no answers.
+ */
+export const PROJECT_BRIEF_REQUIRED = ['goal', 'success'] as const satisfies readonly ProjectBriefField[];
 
 /** Longest brief field, milestone text and summary a turn is given. */
 export const PROJECT_FIELD_MAX = 2000;
@@ -107,11 +112,13 @@ export function isValidSensitivePath(entry: string): boolean {
 export const ProjectMilestoneInput = z.object({
   title: z.string().trim().min(1).max(160),
   /**
-   * The stages it runs, in any order (they run design, contract, backend, frontend, optimisation).
+   * The stages it runs, in any order (they run design, contract, bugfix, backend, frontend, optimisation). A bug fix
+   * is its own stage (`bugfix`: the cause found, a test that failed before the fix), with the builder Settings has for
+   * bug fixes.
    * Use `design` only for UI/screen mockups (HTML or pictures approved before `frontend`) — never for architecture
    * decisions or API specs (use `contract` or `backend` for those).
    */
-  stages: z.array(ProjectStage).min(1).max(5),
+  stages: z.array(ProjectStage).min(1).max(6),
   /** What “done” means for it, checked before it counts as finished. */
   doneCheck: Text,
   /** What it uses of the steps it needs (the link kept with it); null when it needs none. */
@@ -286,7 +293,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_start',
     title: 'Start a project',
     description:
-      'Starts a project in this thread when the person asks for one: a large piece of work Whombat runs through T3 Code from an interview to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. Interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap.',
+      'Starts a project in this thread: any change to code while software development is on, or work the person asks to run as one, which Whombat runs through T3 Code from a brief to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. For a small, clear change keep your recommendation with project_brief and start the read-only look in the same turn; otherwise interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap.',
     input: ProjectStartInput,
     output: ProjectStartOutput,
     requiredKey: null,

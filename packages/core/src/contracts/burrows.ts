@@ -243,7 +243,7 @@ export const burrowEndpoints = {
     method: 'PUT',
     path: '/burrows/:burrow/projects',
     summary:
-      'Let Whombat run projects, or stop (key burrow.manage; Whombat projects.md): while on, the assistant can interview the person, draft a roadmap and, once they approve it, run its milestones through T3 Code by itself; off pauses every project at once (nothing starts, wakes or lands) and keeps them as they are. Only while this Whombat gets Beta updates. Signs `burrow.projects_changed` (System).',
+      'Kept for older apps (key burrow.manage; Whombat projects.md): projects run whenever software development is on, so asking for the state they already have changes nothing and any other change is refused with what to do instead (`software.setOn`).',
     params: B,
     body: SetProjectsBody,
     response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),

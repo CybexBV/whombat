@@ -1,8 +1,8 @@
 /**
  * A project's part of each T3 Code watcher pass (docs/decisions/projects.md): launches without an answer are looked at
  * again, running projects move on, landed milestones are followed to Beta, pictures no word of the agent carried are
- * posted, and threads the project is done with are settled in T3 Code. Only on a Whombat with projects switched on:
- * off, nothing of a project runs.
+ * posted, and threads the project is done with are settled in T3 Code. Only on a Whombat with software development
+ * switched on: off, nothing of a project runs.
  */
 import { projectsOn } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -99,7 +99,7 @@ const sendCards = (services: Services, on: ReadonlySet<string>) =>
 
 export async function projectsPass(services: Services): Promise<void> {
   const on = new Set(
-    (await services.db.select({ id: burrows.id, projects: burrows.projects }).from(burrows))
+    (await services.db.select({ id: burrows.id, software: burrows.software }).from(burrows))
       .filter((b) => projectsOn(b))
       .map((b) => b.id),
   );

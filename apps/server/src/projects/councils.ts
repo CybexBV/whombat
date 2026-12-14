@@ -74,7 +74,7 @@ export async function projectCouncilFor(
   | { ok: false; message: string }
 > {
   const [burrow] = await db
-    .select({ projects: burrows.projects })
+    .select({ software: burrows.software })
     .from(burrows)
     .where(eq(burrows.id, input.burrowId));
   const [project] = input.projectId

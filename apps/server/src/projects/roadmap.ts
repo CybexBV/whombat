@@ -4,7 +4,7 @@
  * project's commands write a project's plan (`roadmap: 'project'`).
  */
 import { createHash } from 'node:crypto';
-import { PROJECT_BRIEF_FIELDS, type ProjectMilestoneInput } from '@whombat/core';
+import { PROJECT_BRIEF_FIELDS, PROJECT_BRIEF_REQUIRED, type ProjectMilestoneInput } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import {
@@ -38,7 +38,7 @@ const PHASE_LABEL: Record<MilestonePhase, ServerMessageKey> = {
 
 /** What the interview hasn't filled yet: brief fields, and the T3 Code project the work happens in. Pure. */
 export function missingOf(project: Pick<ProjectRow, 'brief' | 't3ProjectId' | 'repo'>): string[] {
-  const missing: string[] = PROJECT_BRIEF_FIELDS.filter((f) => !project.brief[f]?.trim());
+  const missing: string[] = PROJECT_BRIEF_REQUIRED.filter((f) => !project.brief[f]?.trim());
   if (!project.t3ProjectId || !project.repo) missing.push('project');
   return missing;
 }
@@ -155,7 +155,7 @@ export function workGoesOn(
 }
 
 /** The order stages run in, whatever order the roadmap named them. Pure. */
-const STAGE_ORDER = ['design', 'contract', 'backend', 'frontend', 'optimisation'] as const;
+const STAGE_ORDER = ['design', 'contract', 'bugfix', 'backend', 'frontend', 'optimisation'] as const;
 export function orderedStages(stages: readonly ProjectMilestoneInput['stages'][number][]) {
   return STAGE_ORDER.filter((s) => stages.includes(s));
 }
@@ -176,6 +176,7 @@ const STATE_STEP: Record<MilestoneState, { state: StoredStep['state']; label: Se
 const STAGE_LABEL: Record<ProjectStage, ServerMessageKey> = {
   design: 'project.stage.design',
   contract: 'project.stage.contract',
+  bugfix: 'project.stage.bugfix',
   backend: 'project.stage.backend',
   frontend: 'project.stage.frontend',
   optimisation: 'project.stage.optimisation',

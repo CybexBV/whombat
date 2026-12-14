@@ -686,7 +686,8 @@ export interface ServedSelection {
    */
   council?: boolean;
   /**
-   * Projects are switched on and a T3 Code connection manages (projects.md): the project's tools. Absent: no.
+   * Software development (and with it projects) is on and a T3 Code connection manages (projects.md): the project's
+   * tools, and no checklist cards. Absent: no.
    */
   projects?: boolean;
   /** The burrow has a Custom connection (an MCP server or API set up by hand): `connection_look`. Absent: no. */
@@ -787,6 +788,9 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   // What Whombat watches is the person's to change: never from an automation's own step (on-purpose.md).
   if ((name === 'watch_checks' || name === 'quiet_until' || name === 'thing_watch') && sel.automationStep)
     return false;
+  // While software development is on, no new checklist cards: the assistant recommends what to do and a project does
+  // it. The card's other tools stay, so a card still open can finish (delegate.md).
+  if (name === 'delegate_offer' && sel.projects) return false;
   // A council runs on T3 Code, when the person asks: never from an automation's step (council.md CNL-05).
   // Tasks handed to T3 Code from a checklist card are the person's too (delegate.md).
   if (

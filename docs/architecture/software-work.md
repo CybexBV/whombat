@@ -96,9 +96,9 @@ reviewers, whether they must agree and a fallback; the council when none is name
 full access, the usual finish line per repository). Anything left out is Default, T3 Code's own choice. `software.get`
 reads it with what T3 Code can run now (`council/setups.ts` `t3Providers`, the same cached `orchestrator_capabilities`
 the picker reads), marks saved models it can't run (`missingModels`) and lists the repositories of T3 Code's projects;
-`software.save` keeps each model with T3 Code's names for it. `software.setOn` needs a working T3 Code connection and
-moves `burrows.projects` with it: on where projects may run, off always, so projects run only inside software
-development (`setProjects` refuses to turn them on alone). The assistant reads the page through its settings tools and
+`software.save` keeps each model with T3 Code's names for it. `software.setOn` needs a working T3 Code connection;
+projects run exactly while software development is on (`projectsOn` reads `burrows.software`), and it moves
+`burrows.projects` with it for older apps, whose own projects switch (`setProjects`) changes nothing any more. The assistant reads the page through its settings tools and
 may only suggest a change, which waits for the owner's yes (access `ask`). For `software.save`, the assistant's
 input names the choices to change. The server merges those into the saved form, shows the old and new values,
 and binds the approval to a hash of the saved settings and their timestamp. The save checks that hash under the
@@ -115,8 +115,21 @@ same provider account. A council reads current providers again when it starts.
 While it is on, every coding job reads it (`software/choose.ts`, `software/handover.ts`). The agent's turns say so
 (`softwareDevelopment` in the dispatch context), and each `t3_thread_launch` names its kind of work as `workKind` and
 each checklist task its `kind`. A `t3_thread_send` giving a finished thread a new job also names its `workKind`.
+In a turn for the owner, a change to code is a project, never a job of its own (`projects/route.ts`, before the
+hand-over): a new `t3_thread_launch` whose `workKind` isn't `research` (or is, with a finish line) is refused with what
+to do instead, and so is a send to a look that ended (an idle watch with no finish line, no plan waiting, not a
+council's or checklist task's thread and not a `/code` job's) unless it is a look again (`research`). A turn that may
+start a project (the owner's own, or the wrap-up of a council they started: `mayStartProject`) hears `project_start`;
+a wake for them (a look or job back, their yes, a reminder, a job's note, more detail, a council still at work) can't
+start one and hears to recommend it with a quick reply whose answer starts it; a project's thread hears
+`project_roadmap`. The prompt says the same (`changesAreProjects`, `changesWaitForThem`).
+A send that steers a job, answers its plan or follows up on a job that changed code goes on, and so do a member's
+ask, an automation's step, an outsider's turn, `/code`, a report's fix that didn't land, the fix a website report
+was handed over for, and a release or hands-on job the agent names with `oneOff` (`release`, `hands-on`). A council
+that would change code itself (`improve`) is refused while software development is on: it reviews, and its findings
+become a project.
 The configured builder is applied first with `t3_thread_configure` through the same connection checks. Steering
-a run and answering a plan keep its choices. Whombat takes `workKind` (and `defaultModel`) out before T3 Code sees the call.
+a run and answering a plan keep its choices. Whombat takes `workKind` (and `defaultModel`, `oneOff`) out before T3 Code sees the call.
 `chooseModel` picks who builds from the kind's builder and what T3 Code runs now: the builder at its effort (its own
 effort when it no longer takes that one), T3 Code's own choice when the model is gone, the fallback when the builder's
 company can't run, and otherwise nothing, so the launch is refused and the agent asks the person. A `modelSelection`
@@ -144,7 +157,9 @@ the choice changed before it recorded the launch. A launch already recorded alwa
 
 ## Projects (`apps/server/src/projects/`)
 
-A project is Whombat running a large piece of work from interview to Beta ([projects.md](../decisions/projects.md)).
+A project is Whombat running a change to code, from one line to a large piece of work, from its brief to Beta
+([projects.md](../decisions/projects.md)). Stages run design, contract, bugfix, backend, frontend, optimisation; a
+bugfix stage takes Settings' Bug fix builder and reviewers and must pass the repository's checks.
 Its record is a `projects` row tied to one plan, whose steps are the milestones; only the project's own code changes
 that plan (`savePlan` refuses anything else and the code that follows a step's linked work skips it). Whombat starts
 the project's T3 Code threads itself (`projects/launch.ts`): `project.launch_sent` writes the launch with a request id
@@ -161,13 +176,17 @@ failed, work the person withdrew) is settled in T3 Code by the pass a minute lat
 waits for nothing (`t3code/settle.ts` `settleRefusal`); a paused project's threads stay open, and after a day Whombat
 leaves one it couldn't settle to T3 Code's own auto-settle (`project_launches.settled_at`, `settle_looked_at`).
 
-Projects are switched on per Whombat (`burrows.projects`, Beta only), and only while software development is on (below); off, nothing below runs. The interview happens in
+Projects run while software development is on (`projectsOn`); off, nothing below runs. The brief waits only for its
+goal, what success looks like and the repository (`PROJECT_BRIEF_REQUIRED`), so for a small, clear change the agent
+keeps its own recommendation in the first turn and starts the read-only look in that same turn; a look back before the
+person's answers posts nothing. The interview happens in
 the person's own turns through the agent's project tools (`projects/tools.ts`): `project_start` opens the record in the
 thread (also from the wake of a council the person started themselves, once that council finished, when they asked
 for the interview after it; never in a capped turn: `projects/start-gate.ts`), the interview asks every open choice at
 once with Whombat's suggestions and a “Take all suggestions” reply in the person's language (a post or card a turn in
 the project's thread makes without a thread goes into that thread: `projectThreadForPost`), `project_brief` fills the
-brief and picks the T3 Code project and its repository, and `project_roadmap` (also in the `t3_thread` wake that brings
+brief and picks the T3 Code project and its repository (also in the wrap-up of a council the person started, once it
+finished), and `project_roadmap` (also in that wrap-up, in the project's own wake in its thread, and in the `t3_thread` wake that brings
 back the answer of the read-only look the person's interview turn handed to T3 Code, read from what that wake tells of
 the thread (`t3_watches.told`), when that thread works in the project's own repository through the project's T3 Code
 connection (`t3_watches.repo`), while the project is in its interview with a complete brief; refused while anything is missing, a `sensitive` entry isn't a repo-relative path, or an optimisation stage has no
@@ -189,8 +208,8 @@ with a new lead (`restarted`). Every turn in the project's thread carries a
 short summary of the record (`projects/context.ts`, `DispatchContext.project`), the step at work first with its phase,
 rounds and last news and finished steps folded, which the persona turns into its project lines.
 
-Once approved, the watcher pass runs the project (`projects/drive.ts`, only with the switch on and the project
-running). Besides its tick, the watcher runs a pass at once when a project's next hop is due (`kickPass`,
+Once approved, the watcher pass runs the project (`projects/drive.ts`, only while software development is on and the
+project runs). Besides its tick, the watcher runs a pass at once when a project's next hop is due (`kickPass`,
 `t3code/kick.ts`: a pass now when none runs, else one more right after the running one, once however many kicks came):
 after the person's Go ahead or Cancel and after `project.resume`, once committed, and in the pass after a builder's
 report, a review's verdict, a red check or a landing check moved a step, or a step reached the gate (the gate reads the
@@ -348,8 +367,8 @@ can clear the hold. A missing result keeps it waiting.
 
 The last stage's commit goes through the gate
 (`projects/gate.ts`): GitHub's compare of the whole branch with the default branch (`project.gate`); a change to a
-sensitive file lands too, with a quiet line to the person and its commit, because the lead's and reviewer's briefs
-named those files and the reviewer checked them line by line. The roadmap’s advisory councils must finish. A required council runs in a worktree
+sensitive file lands too (`sensitiveLanded` on its handoffs, which the agent's word on the landing mentions), because
+the lead's and reviewer's briefs named those files and the reviewer checked them line by line. The roadmap’s advisory councils must finish. A required council runs in a worktree
 at the exact commit ready to land. A condition accepted with `project_decide` (`blocking`, `councilId`, before
 `council_finish`) also requires clearance. Each seat must explicitly agree. A missing verdict or a changed commit
 calls a fresh council through a project wake, subject to the daily limit. Objections go to the builder and stay with the
@@ -367,7 +386,9 @@ most): it fixes only what blocked the landing, the commit it hands on is reviewe
 goes straight on) and goes through the gate again, and the next order to land carries a new request id. The lead's
 brief tells it to set a new repository up for landing in its first stage. Failed tries (a launch T3 Code
 refuses is one) and an ended sign-in pause the project, and `projects/tell.ts` says why in
-its thread; hitting the daily launch cap (`ProjectDay`, ten launches per approved stage between 100 and 300 per day, 2 councils, 120 wakes with 24 reserved for real
+its thread, except for a step that kept failing or stalling (`tries`, `refused`, `stage_tries`, `stalled`): then the
+agent is woken once with the cause and the last try (`woke:paused:<at>`, `projects/save.ts`) to tell the person what
+went wrong and what it recommends, and may redraft the step, with the notice only when it can't be woken; hitting the daily launch cap (`ProjectDay`, ten launches per approved stage between 100 and 300 per day, 2 councils, 120 wakes with 24 reserved for real
 milestone events) marks `launchCappedDay`, posts one quiet notice, surfaces the wait in the summary and suppresses
 check-ins and stalls until it resumes automatically the next day; the person pauses it or lets it go on in their own turn (`project_pause`, `project.resume`), or confirms a step whose commit is already on the default branch (`project_landed`, `project.step_landed`, verified on GitHub; before launching a fresh lead from a saved resume commit already on the default branch, Whombat pauses with `landed_early` instead of spinning up zero-diff builders). While it is
 paused, reports and checks wait (their commands refuse a project that isn't running), the plan card clears its `active` step (`syncPlan` marks it `blocked` on a brake pause or `queued` on a person pause, labelled Paused), and Chat/Home stop showing it as working while still keeping open projects out of automatic and bulk settling; going on restarts the stall
@@ -472,17 +493,19 @@ Setup and operation: `docs/github.md`.
   `domain/card-move.ts`, [card-moves.md](../decisions/card-moves.md)); a checklist's card moves the same way. The
   person's own presses change a card where it is; the agent's words while it works (`council_note`) and its conclusion
   (`council_finish`) are replies of their own in the thread (`domain/under-card.ts`): the first quiet, the conclusion
-  telling the person. The final card has every round's scores and the plan. A review or a research of a project offers
-  what it found to change as a plain checklist right after `council_finish` (the wake names the project,
-  `DispatchContext.council.project`); a council's own plan never goes on a checklist (`delegate_offer` with `council`
-  is refused).
+  telling the person. The final card has every round's scores and the plan. A review or a research of a project
+  (the wake names it, `DispatchContext.council.project`) ends, while software development is on, with the agent's
+  recommendation of what to do and what to leave out in `council_finish`, whose first quick reply takes it and starts
+  a project in the thread; with it off, the agent offers what it found as a plain checklist right after
+  `council_finish`. A council's own plan never goes on a checklist (`delegate_offer` with `council` is refused).
   A turn whose council or checklist tool went through (its contract's success status: `started`, `told`, `offered`,
   `finished` or `ok`) posts none of its own final words: the runner leaves the card as its answer (`CARD_ANSWER_TOOLS` in
   `apps/runner/src/turn/reply.ts`). `councils.stop`, and a finish while the lead still works, tell the lead to stop and to cancel
   its reviewers (`t3_thread_send` with `restart`; an interrupt only when it can't be told, tried again until T3 Code
   answers); a council that finished with its lead done settles the lead thread in T3 Code once it is quiet. A council without a lead
   thread (one from before it, or one whose lead never started) is ended by the sweep.
-- **Delegations** (`apps/server/src/delegate/`, [delegate.md](../decisions/delegate.md)): with T3 Code at Manage, the
+- **Delegations** (`apps/server/src/delegate/`, [delegate.md](../decisions/delegate.md)): with T3 Code at Manage and
+  software development off (while it is on, `delegate_offer` isn't served and a card still open finishes as it is), the
   agent offers up to twelve ordinary tasks as one `delegation` card (`delegate_offer`, the built-in `whombat:delegate`
   skill), a checklist the person ticks (`delegations.pick`) and hands over (`delegations.start`). The person chooses
   the AI (model, effort, fast tier) of one task or of every task (`delegations.setAi`, from `delegations.models`);

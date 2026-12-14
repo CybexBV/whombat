@@ -41,10 +41,11 @@ const db = () => t.services.db;
 const launches = () => t3.calls.filter((c) => c.name === 't3_thread_launch');
 
 /** A turn of Dusty's for Mara in the thread: its tools, a T3 Code call through the connection, and its context. */
-async function turn() {
+async function turn(trigger?: 't3_thread') {
   const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
     onBehalfOfAccountId: mara,
     threadRootId: ROOT,
+    ...(trigger ? { trigger } : {}),
   });
   const mcp = await mcpClient(t.baseUrl, d.token);
   return {
@@ -157,12 +158,17 @@ afterAll(async () => {
   await t3?.close();
 });
 
+/**
+ * A job of its own. While software development is on, a change the owner asks for is a project, so the jobs here that
+ * change code are the one-offs that stay single jobs (work on a device in their hands).
+ */
 const job = (workKind: string | undefined, extra: Record<string, unknown> = {}) => ({
   projectId: 'mcp:project-1',
   title: `A ${workKind ?? 'nameless'} job`,
   message: 'Do the work.',
   workspaceStrategy: { type: 'worktree', branch: `work/${workKind ?? 'none'}` },
   ...(workKind ? { workKind } : {}),
+  ...(workKind && workKind !== 'research' ? { oneOff: 'hands-on' } : {}),
   ...extra,
 });
 
@@ -204,8 +210,9 @@ describe('a hand-over to T3 Code', () => {
       runtimeMode: 'full-access',
       workspaceStrategy: { type: 'worktree', startFromOrigin: true },
     });
-    // Whombat's own argument never reaches T3 Code.
+    // Whombat's own arguments never reach T3 Code.
     expect(call?.args).not.toHaveProperty('workKind');
+    expect(call?.args).not.toHaveProperty('oneOff');
     expect(String(call?.args.message)).toContain('Start from the latest code:');
     // Its reviewer is started by the thread itself once the change is ready, and must agree before it goes further.
     expect(String(call?.args.message)).toContain(REVIEWERS_MARK);
@@ -262,6 +269,26 @@ describe('a hand-over to T3 Code', () => {
     expect(res.content).toContain('no longer in T3 Code');
   });
 
+  it('is a project instead when it changes code in the owner’s own turn, and nothing runs', async () => {
+    const a = await turn();
+    const before = launches().length;
+    const res = await a.t3('t3_thread_launch', job('backend', { oneOff: undefined }));
+    await a.end();
+    expect(res).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(res)).toContain('project_start');
+    expect(launches()).toHaveLength(before);
+  });
+
+  it('is recommended instead when a look’s wake would change code: only the owner’s answer starts it', async () => {
+    const a = await turn('t3_thread');
+    const before = launches().length;
+    const res = await a.t3('t3_thread_launch', job('bugfix', { oneOff: undefined }));
+    await a.end();
+    expect(res).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(res)).toContain('REPLIES');
+    expect(launches()).toHaveLength(before);
+  });
+
   it('gives a look no finish line', async () => {
     const a = await turn();
     const res = await a.t3('t3_thread_launch', job('research'));
@@ -271,53 +298,18 @@ describe('a hand-over to T3 Code', () => {
   });
 });
 
-describe('a checklist’s tasks', () => {
-  it('need their kind of work, and are offered with its builder', async () => {
+describe('a checklist', () => {
+  it('isn’t offered while software development is on: a list of changes is one project', async () => {
     const a = await turn();
-    const nameless = await a.call('delegate_offer', {
-      title: 'Tidy the site',
-      intro: 'Tick the ones you want.',
-      project: 'Demo site',
-      tasks: [{ title: 'Faster pages', brief: 'Make the pages load faster.' }],
-    });
-    expect(nameless.status).not.toBe('offered');
-    expect(JSON.stringify(nameless)).toContain('kind');
     const res = await a.call('delegate_offer', {
       title: 'Tidy the site',
       intro: 'Tick the ones you want.',
       project: 'Demo site',
-      tasks: [
-        { title: 'Faster answers', brief: 'Make the API answer faster.', kind: 'backend' },
-        { title: 'Tidier screens', brief: 'Tidy the screens.', kind: 'frontend' },
-      ],
+      tasks: [{ title: 'Faster answers', brief: 'Make the API answer faster.', kind: 'backend' }],
     });
     await a.end();
-    expect(res).toMatchObject({ status: 'offered' });
-    const tasks = await db()
-      .select()
-      .from(delegationTasks)
-      .where(eq(delegationTasks.delegationId, res.delegationId));
-    const byTitle = Object.fromEntries(tasks.map((x) => [x.title, x]));
-    expect(byTitle['Faster answers']).toMatchObject({ provider: 'codex', model: 'gpt-6.1-sol' });
-    expect(byTitle['Tidier screens']).toMatchObject({ provider: 'claudeAgent', model: 'claude-opus-5-5' });
-    expect(byTitle['Faster answers']?.workKind).toBe('backend');
-
-    // Handed over: the backend task's thread starts its reviewer; the frontend one has none.
-    const before = launches().length;
-    const ep = api.delegations.start;
-    const started = await t.api.inject({
-      method: ep.method,
-      url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
-      headers: { cookie },
-      payload: { delegationId: res.delegationId },
-    });
-    expect(started.statusCode).toBe(200);
-    const sent = launches().slice(before);
-    const backend = sent.find((c) => String(c.args.message).includes('Make the API answer faster.'));
-    const frontend = sent.find((c) => String(c.args.message).includes('Tidy the screens.'));
-    expect(String(backend?.args.message)).toContain(REVIEWERS_MARK);
-    expect(backend?.args.runtimeMode).toBe('full-access');
-    expect(String(frontend?.args.message)).not.toContain(REVIEWERS_MARK);
+    expect(res.status).not.toBe('offered');
+    expect(await db().select().from(delegationTasks)).toHaveLength(0);
   });
 });
 
@@ -338,6 +330,20 @@ describe('a council nobody named members for', () => {
     ]);
     const [row] = await db().select().from(councils).where(eq(councils.id, res.councilId));
     expect(row).toMatchObject({ roundsMax: 2, target: 8, setupName: null });
+  });
+
+  it('reviews instead of changing code itself, as changes are projects', async () => {
+    const a = await turn();
+    const res = await a.call('council_start', {
+      kind: 'improve',
+      title: 'Faster site',
+      question: 'Make the site faster.',
+      intro: 'I asked the council.',
+      project: 'Demo site',
+    });
+    await a.end();
+    expect(res).toMatchObject({ status: 'refused', reason: 'limit' });
+    expect(res.message).toContain('"review"');
   });
 });
 
@@ -369,10 +375,18 @@ it('switches builders and applies the new review and finish rules when research 
     .set({ state: 'idle', status: 'completed', runEndedAt: t.services.clock() })
     .where(eq(t3Watches.threadId, threadId));
   const b = await turn();
+  // A change after a look is a project in the owner's own turn; a one-off goes on to the same thread.
+  const asProject = await b.t3('t3_thread_send', { threadId, message: 'Fix it', workKind: 'backend' });
+  expect(asProject).toMatchObject({ status: 'blocked' });
+  // Without a kind, the ended look is asked again only as a look.
+  expect(await b.t3('t3_thread_send', { threadId, message: 'And the export?' })).toMatchObject({
+    status: 'blocked',
+  });
   const follow = await b.t3('t3_thread_send', {
     threadId,
     message: 'Implement the backend fix',
     workKind: 'backend',
+    oneOff: 'hands-on',
   });
   await b.end();
   expect(follow).toMatchObject({ status: 'ok', isError: false });

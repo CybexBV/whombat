@@ -80,10 +80,18 @@ async function startersTurn(ctx: ToolContext) {
 }
 
 /**
- * A turn that may draft `project`'s roadmap: the person's own, or the wake that brings back the read-only look at the
- * repository their interview turn handed to T3 Code, so the roadmap goes up as soon as the look is in.
+ * A turn that may draft `project`'s roadmap: the person's own; the wake that brings back the read-only look at the
+ * repository their interview turn handed to T3 Code, so the roadmap goes up as soon as the look is in; the wrap-up of a
+ * council they asked for, in the project's thread; or the project's own wake, which adds or changes a step when a pause
+ * or a finding needs one. A draft is only offered: inside the brief it goes on under the Go ahead already given,
+ * otherwise it waits for theirs on the plan card.
  */
 async function draftersTurn(ctx: ToolContext, project: ProjectRow) {
+  const inThread =
+    ctx.dispatch.conversationId === project.conversationId &&
+    ctx.dispatch.threadRootId === project.threadRootId;
+  if (ctx.dispatch.trigger === 'project') return inThread ? project : null;
+  if (ctx.dispatch.trigger === 'council') return inThread ? startersTurn(ctx) : null;
   if (ctx.dispatch.trigger !== 't3_thread') return personsTurn(ctx);
   const looks = await lookOriginsOf(ctx.services.db, ctx.dispatch.id);
   if (!mayDraftFromLook(ctx.dispatch, project, looks)) return null;
@@ -134,14 +142,23 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
     status: 'started',
     projectId: res.result.projectId,
     missing,
-    message: `Interview the person: every open choice at once in one short numbered list, each with your suggestion, and one quick reply that takes all your suggestions, in their language. ${missingText(missing)}`,
+    message: `For a small, clear change keep your recommendation with project_brief now and start the read-only look; otherwise interview the person: every open choice at once in one short numbered list, each with your suggestion, and one quick reply that takes all your suggestions, in their language. ${missingText(missing)}`,
   };
 };
 
 const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<ProjectBriefOutput> => {
-  if (!(await personsTurn(ctx))) return refuse('not_now', 'The brief is written in the person’s own turns.');
+  if (!(await startersTurn(ctx)))
+    return refuse(
+      'not_now',
+      'The brief is written in the person’s own turns, or once a council they asked for has finished.',
+    );
   const project = await projectFor(ctx, input.projectId);
-  if (!project) return refuse('not_found', 'That project isn’t here.');
+  // A council's wrap-up writes the brief of its own thread's project only.
+  const elsewhere =
+    ctx.dispatch.trigger === 'council' &&
+    (project?.conversationId !== ctx.dispatch.conversationId ||
+      project?.threadRootId !== ctx.dispatch.threadRootId);
+  if (!project || elsewhere) return refuse('not_found', 'That project isn’t here.');
   let place: { connectionId: string; t3ProjectId: string; repo: string } | undefined;
   if (input.project) {
     const connection = await councilConnection(ctx.services.db, ctx.burrowId);
@@ -170,7 +187,7 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
   if (!(await (project && !project.endedAt ? draftersTurn(ctx, project) : personsTurn(ctx))))
     return refuse(
       'not_now',
-      'The roadmap is drafted in the person’s own turns, or when the look at the code their interview asked for is back.',
+      'The roadmap is drafted in the person’s own turns, when the look at the code their interview asked for is back, at the end of a council they asked for, or in the project’s own wake in its thread.',
     );
   if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
   const badSensitive = [
@@ -216,7 +233,9 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
       planId: res.result.planId,
       message: res.result.waits
         ? 'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.'
-        : 'The change is on the plan card and goes on under the approval the person already gave: nothing waits for them. Tell them in one line what changed and why; don’t ask them to press anything.',
+        : res.result.paused
+          ? 'The change is on the plan card under the approval the person already gave, and the project stays paused: it goes on when they tell you to carry on. Tell them in one line what changed and recommend carrying on.'
+          : 'The change is on the plan card and goes on under the approval the person already gave: nothing waits for them. Tell them in one line what changed and why; don’t ask them to press anything.',
     };
   } catch (err) {
     if (err instanceof ApiError && err.message === 'started')

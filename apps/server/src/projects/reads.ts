@@ -15,7 +15,7 @@ export async function hiddenProjectPlanIds(db: Db | Tx, planIds: readonly string
     .select({
       planId: projects.planId,
       state: projects.state,
-      projectsOn: burrows.projects,
+      projectsOn: burrows.software,
     })
     .from(projects)
     .leftJoin(burrows, eq(burrows.id, projects.burrowId))
@@ -28,7 +28,7 @@ export async function hiddenProjectPlanIds(db: Db | Tx, planIds: readonly string
 }
 
 /**
- * Threads in `conversationId` that have a running project while projects are switched on for its burrow.
+ * Threads in `conversationId` that have a running project while software development (and with it projects) is on.
  */
 export async function runningProjectThreads(
   db: Db | Tx,
@@ -45,7 +45,7 @@ export async function runningProjectThreads(
         eq(projects.conversationId, conversationId),
         isNull(projects.endedAt),
         eq(projects.state, 'running'),
-        eq(burrows.projects, true),
+        eq(burrows.software, true),
         rootIds ? inArray(projects.threadRootId, [...rootIds]) : isNotNull(projects.threadRootId),
       ),
     );

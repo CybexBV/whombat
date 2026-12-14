@@ -154,6 +154,8 @@ export function stageWork(m: ProjectMilestone, s: ProjectStage): string {
       return 'Design: commit the mockups to the repository (HTML or pictures, where the repository keeps its designs). Once it passes review, the frontend is built against exactly that commit.';
     case 'contract':
       return 'Contract: commit the contract (the schemas, types or API the parts share) with its tests. Once it passes review, the backend is built against exactly that commit.';
+    case 'bugfix':
+      return 'Bug fix: find the cause first, write a test that fails without the fix, then fix the cause (not the symptom). The repository’s checks must pass on your commit.';
     case 'backend':
       return `Backend: build it${fixed('contract', 'contract')}, with tests. The repository’s checks must pass on your commit.`;
     case 'frontend':

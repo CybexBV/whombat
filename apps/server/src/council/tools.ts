@@ -133,6 +133,13 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   }
   // A project's council asks the roadmap's question as the person approved it.
   const question = forProject?.question ?? input.question;
+  const software = await softwareFor(services, ctx.burrowId);
+  // While software development is on, a change to code is a project: a council reviews, and its findings become one.
+  if (input.kind === 'improve' && software)
+    return refuse(
+      'limit',
+      'While software development is on, changes to code are projects: run this council as a review (kind "review"), and its findings become a project once the person says yes. Nothing started.',
+    );
   const here = await councilOfThread(services.db, ctx.burrowId, ctx.dispatch.conversationId, threadRootId);
   if (here?.state === 'active')
     return refuse('busy', 'A council is already at work in this thread: finish or stop it first.');
@@ -146,7 +153,6 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   // development names, else T3 Code's own council (what its last council sat, else Whombat's default; its lead sits
   // its skill's members and the card follows). How it runs is the skill's too, unless Settings or the person set
   // rounds or a score.
-  const software = await softwareFor(services, ctx.burrowId);
   const settingsSeats = !input.members?.length && (software?.council.seats.length ?? 0) >= 2;
   const fromSettings = settingsSeats
     ? pickSeats(

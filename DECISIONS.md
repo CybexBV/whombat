@@ -554,7 +554,7 @@ decision gets a row in the section it belongs to.
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | DLR-01…DLR-09 | Checklists recover lost launches and GitHub checks, keeping each task’s turn and review. (`delegation-recovery.md`) |
 | CNL-01…CNL-96, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code, with no automatic background council sync. (`council.md`) |
-| DLG-01…DLG-S11 | Tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
+| DLG-01…DLG-S11 | With software development off, tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-13 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
@@ -569,6 +569,15 @@ decision gets a row in the section it belongs to.
 | PRJ-113 | A project's next hop runs at once: the watcher is kicked after Go ahead, Cancel, resume and each step that moved. (`projects.md`) |
 | PRJ-112 | Landings go one at a time per repository across projects, an order to land held back too; waiting for that is no stall. (`projects.md`) |
 | PRJ-111 | Steps of different projects share a repository when both name folders that don't overlap; one naming none holds it all. (`projects.md`) |
+| PRJ-101 | While software development is on, every change to code the owner asks for is a project; only looks, releases, hands-on work and others' work stay single jobs. (`projects.md`) |
+| PRJ-102 | Projects run whenever software development is on, with no switch or Beta rule of their own; on Production a Whombat step is done once landed. (`projects.md`) |
+| PRJ-103 | A brief needs only goal, success and repository; a small, clear change takes the agent's recommendation and its look starts in the same turn. (`projects.md`) |
+| PRJ-104 | A finished council the owner started may write the brief and roadmap; a project's own wake may redraft its roadmap. (`projects.md`) |
+| PRJ-105 | A council's findings end in the agent's recommendation with quick replies, and a yes starts a project; findings group into one to three steps. (`projects.md`) |
+| PRJ-106 | No new checklist cards while software development is on; cards still open finish as they are. (`projects.md`) |
+| PRJ-107 | A bug fix is a project stage of its own, built and reviewed as Settings has it for bug fixes. (`projects.md`) |
+| PRJ-108 | A step that kept failing pauses with the agent's word on the cause and what it recommends, not a bare notice. (`projects.md`) |
+| PRJ-109 | A step that changes sensitive files lands without a notice of its own; the agent's landed update says so. (`projects.md`) |
 | PRJ-100 | Whombat's own roadmap changes keep the person's approval; only a new brief, repository or dropped required council asks Go ahead again. (`projects.md`) |
 | PRJ-99 | A roadmap without an order is looked at once: the agent sets one with `project_order` when steps needn't wait. (`projects.md`) |
 | PRJ-96 | The owner can name a reviewer for remaining stages that still use Default on one approved roadmap. Reviews already sent keep their model. (`projects.md`) |
@@ -583,7 +592,7 @@ decision gets a row in the section it belongs to.
 | PRJ-88 | A project's reviewer lists every blocker in one pass, and the builder fixes them and the same kind nearby before pushing. (`projects.md`) |
 | PRJ-87 | A step the brakes stopped for review rounds, hard tries or stalls starts again by itself twice before the person is asked. (`projects.md`) |
 | PRJ-86 | A required review holds the step until every reviewer clears the revision being landed, including after fixes and retries. (`projects.md`) |
-| PRJ-01…PRJ-85 | A project is a record tied to one plan, behind a Beta switch; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
+| PRJ-01…PRJ-85 | A project is a record tied to one plan; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
 | SDV-01…SDV-26 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
