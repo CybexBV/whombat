@@ -123,6 +123,16 @@ export async function titleFromProject(
   if (!threadedRoom(conv)) return;
   const title = cleanThreadTitle(projectTitle);
   if (!title) return;
+  // Only a thread of this room that is still there takes the name; the project starts either way.
+  const [root] = await ctx.tx
+    .select({
+      conversationId: messages.conversationId,
+      threadRootId: messages.threadRootId,
+      deletedAt: messages.deletedAt,
+    })
+    .from(messages)
+    .where(eq(messages.id, rootId));
+  if (!root || root.conversationId !== conv.id || root.threadRootId || root.deletedAt) return;
   const row = await titleRow(ctx.tx, rootId);
   if (row?.titleBy === 'person' || (row?.title === title && row.state === 'done')) return;
   const named = {

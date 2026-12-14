@@ -102,7 +102,7 @@ describe('the project a plan carries', () => {
       request: 'msg_prompt',
       startedAt: '2026-12-14T13:21:13.262Z',
     });
-    const [a, b] = view.steps;
+    const [a, b] = view?.steps ?? [];
     expect(a).toMatchObject({
       stepId: 'stp_a',
       state: 'inBeta',
@@ -114,14 +114,14 @@ describe('the project a plan carries', () => {
       change: 'https://github.com/example/shop/commit/abc1234',
     });
     expect(b).toMatchObject({ stepId: 'stp_b', state: 'working', builder: null, change: null });
-    expect(planProjectOf(project(), ['stp_b', 'stp_a']).steps.map((s) => s.stepId)).toEqual([
+    expect(planProjectOf(project(), ['stp_b', 'stp_a'])?.steps.map((s) => s.stepId)).toEqual([
       'stp_b',
       'stp_a',
     ]);
   });
 
   it('tells what happened, the newest first, without the small decisions', () => {
-    const kinds = planProjectOf(project(), ['stp_a', 'stp_b']).history.map((e) => [e.kind, e.n]);
+    const kinds = planProjectOf(project(), ['stp_a', 'stp_b'])?.history.map((e) => [e.kind, e.n]);
     expect(kinds).toEqual([
       ['started', 2],
       ['inBeta', 1],
@@ -135,6 +135,14 @@ describe('the project a plan carries', () => {
       project({ state: 'finished', endedAt: new Date('2026-12-14T15:00:00Z') }),
       [],
     );
-    expect(ended.history[0]).toMatchObject({ kind: 'finished' });
+    expect(ended?.history[0]).toMatchObject({ kind: 'finished' });
+  });
+
+  it('leaves out a step that isn’t a plan step, and gives no project for a record the apps can’t read', () => {
+    const odd = project();
+    const extra = { ...odd.milestones[0], stepId: 'earlier' } as (typeof odd.milestones)[number];
+    const view = planProjectOf({ ...odd, milestones: [...odd.milestones, extra] }, ['stp_a', 'stp_b']);
+    expect(view?.steps.map((s) => s.stepId)).toEqual(['stp_a', 'stp_b']);
+    expect(planProjectOf({ ...odd, id: 'x'.repeat(65) }, ['stp_a', 'stp_b'])).toBeNull();
   });
 });

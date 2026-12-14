@@ -7,12 +7,13 @@
 import {
   MessageId,
   PLAN_PROJECT_HISTORY_MAX,
-  type PlanProject,
+  PlanProject,
   type PlanProjectEvent,
   type PlanProjectMeasure,
   type PlanProjectStep,
   type PlanProjectStepState,
   RepoFullName,
+  StepId,
 } from '@whombat/core';
 import type { MilestoneState, ProjectMilestone, ProjectRow } from '../db/schema/index';
 
@@ -152,16 +153,20 @@ export function projectHistory(project: ViewProject, order: readonly string[]): 
     .map(({ e }) => e);
 }
 
-/** The project of a plan, as the plan carries it. `order`: the plan's step ids in its order. Pure. */
-export function planProjectOf(project: ViewProject, order: readonly string[]): PlanProject {
+/**
+ * The project of a plan, as the plan carries it; null when its record doesn't fit what the apps read, so an odd record
+ * never keeps the plan itself from being saved or sent. `order`: the plan's step ids in its order. Pure.
+ */
+export function planProjectOf(project: ViewProject, order: readonly string[]): PlanProject | null {
   const repo = repoOf(project.repo);
-  const byStep = new Map(project.milestones.map((m) => [m.stepId, m]));
+  const steps = project.milestones.filter((m) => StepId.safeParse(m.stepId).success);
+  const byStep = new Map(steps.map((m) => [m.stepId, m]));
   // The plan's order; a milestone the plan lost still shows, after the rest.
   const ordered = [
     ...order.flatMap((id) => byStep.get(id) ?? []),
-    ...project.milestones.filter((m) => !order.includes(m.stepId)),
+    ...steps.filter((m) => !order.includes(m.stepId)),
   ];
-  return {
+  const view = PlanProject.safeParse({
     id: project.id,
     state: project.state,
     repo,
@@ -173,5 +178,6 @@ export function planProjectOf(project: ViewProject, order: readonly string[]): P
     endedAt: isoOf(project.endedAt),
     steps: ordered.slice(0, 30).map((m) => projectStepOf(m, repo)),
     history: projectHistory(project, order),
-  };
+  });
+  return view.success ? view.data : null;
 }
