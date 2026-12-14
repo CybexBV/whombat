@@ -106,6 +106,10 @@ describe('the wizard', () => {
     await found('[data-home-migrate-group="devices"]');
     await user.click(await enabled('[data-home-migrate-continue]'));
 
+    // Home's AI may sort out the rest: step 3 of 5, skipped here.
+    await found('[data-home-move-ai="start"]');
+    await user.click(await enabled('[data-home-move-ai-skip]'));
+
     // A guess answered Right says it was checked.
     await found('[data-home-migrate-step="rooms"]');
     const right = await found('[data-home-migrate-guess] [data-home-migrate-right]');
@@ -150,8 +154,11 @@ describe('the wizard', () => {
       </InHomeBox>,
     );
     await found('[data-home-migrate-step="rooms"]');
+    // Back is Sort it out, step 3 of 5, which changes nothing until Start; Skip comes back.
     await user.click(await enabled('[data-home-migrate-back]'));
-    await found('[data-home-migrate-step="bring_in"]');
+    await found('[data-home-move-ai="start"]');
+    await user.click(await enabled('[data-home-move-ai-skip]'));
+    await found('[data-home-migrate-step="rooms"]');
   });
 
   it('tells a member the move is an owner’s or admin’s', async () => {
@@ -163,6 +170,60 @@ describe('the wizard', () => {
     );
     await found('[data-home-migrate="not-yours"]');
     expect(document.querySelector('[data-home-migrate-step]')).toBeNull();
+  });
+});
+
+describe('Sort it out', () => {
+  // The made-up Home box suggests what the contract's examples do: three safe ones, one about safety, one that stays.
+  const SAFETY = 'hm_blindswindaaaaaa';
+  const PANTRY = 'hm_pantrylightaaaaa';
+
+  it('shows what goes to the AI, runs once started, and accepts the safe suggestions; safety stays the owner’s', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'rooms'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+      '/?sort=1',
+    );
+    const start = await found('[data-home-move-ai="start"]');
+    expect(start.textContent).toContain('Step 3 of 5');
+    expect(start.textContent).toContain(W.ai.no1);
+    expect(document.querySelector<HTMLInputElement>('[data-home-move-ai-part="answers"]')?.checked).toBe(
+      true,
+    );
+    await user.click(await enabled('[data-home-move-ai-start]'));
+    await found('[data-home-move-ai="running"]');
+    expect(document.querySelector('[data-home-move-ai-cancel]')).not.toBeNull();
+
+    await found('[data-home-move-ai="ready"]');
+    expect(document.querySelector('[data-home-move-ai-tile="safe"]')?.textContent).toContain('3');
+    expect(document.querySelector(`[data-home-move-ai-accept="${SAFETY}"]`)).not.toBeNull();
+    await user.click(await enabled('[data-home-move-ai-accept-all]'));
+    await found(`[data-home-move-ai-proposal="${PANTRY}"][data-state="accepted"]`);
+    expect(
+      document.querySelector(`[data-home-move-ai-proposal="${SAFETY}"]`)?.getAttribute('data-state'),
+    ).toBe('proposed');
+
+    // Try again shows what goes to the AI once more before a new run.
+    await user.click(await enabled('[data-home-move-ai-again]'));
+    await found('[data-home-move-ai="start"]');
+  });
+
+  it('leaves a safety suggestion to the owner when an admin looks', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('admin', 'rooms'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+      '/?sort=1',
+    );
+    await user.click(await enabled('[data-home-move-ai-start]'));
+    const safety = await found(`[data-home-move-ai-proposal="${SAFETY}"]`);
+    expect(safety.textContent).toContain(W.ai.ownerOnly);
+    expect(document.querySelector(`[data-home-move-ai-accept="${SAFETY}"]`)).toBeNull();
   });
 });
 

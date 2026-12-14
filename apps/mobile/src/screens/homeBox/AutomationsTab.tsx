@@ -33,6 +33,7 @@ import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
 import { HomeEditorButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
 import type { RuleRow } from './rulesTypes';
+import { useHomeCheckNeeded } from './takeOver';
 
 export function AutomationsTab({
   rules,
@@ -54,6 +55,7 @@ export function AutomationsTab({
   const [find, setFind] = useState('');
   const kit = useHomeRulesKit(rules, o);
   const { names, roomOrder, assistant, options, switching, asking } = kit;
+  useHomeCheckNeeded(switching, all.data?.rules, rules.role, o);
   const back = w.tab.label;
   const onOpen = (rule: RuleRow) => navigation.push('HomeRule', { rule: rule.rule, back, homeBox });
   const onSwitchOver = () => navigation.push('HomeSwitchOver', { back, homeBox });

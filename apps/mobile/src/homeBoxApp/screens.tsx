@@ -82,14 +82,16 @@ export function HomeBoxAssistanceScreen({ route }: ScreenProps<'HomeBoxAssistanc
 
 /** The move from Home Assistant: where it was left, Shadow, or Take over. */
 export function HomeBoxMigrateScreen({ route, navigation }: ScreenProps<'HomeBoxMigrate'>) {
-  const { box, back, take, pick } = route.params;
+  const { box, back, take, pick, sort } = route.params;
   return (
     <HomeBoxScope box={box}>
       <HomeBoxMigratePage
         {...(back !== undefined && { back })}
         take={take === true}
         pick={pick === true}
+        sort={sort === true}
         onPicked={() => navigation.setParams({ pick: false })}
+        onSort={(open) => navigation.setParams({ sort: open })}
       />
     </HomeBoxScope>
   );

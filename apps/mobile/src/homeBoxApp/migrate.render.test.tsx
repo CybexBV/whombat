@@ -24,7 +24,7 @@ import {
   type FakeMigrationScenario,
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useState } from 'react';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
@@ -121,6 +121,12 @@ const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
 type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
 
 /** The made-up Home box reports back after a moment, as a real one does: waits for it, in real time. */
+/** The page as its screen holds it: Sort it out opens and closes by the route's `sort`. */
+function Moving() {
+  const [sort, setSort] = useState(false);
+  return <HomeBoxMigratePage onPicked={() => {}} sort={sort} onSort={setSort} />;
+}
+
 async function until(screen: Drawn, check: () => boolean, ms = 6000) {
   for (let waited = 0; waited < ms && !check(); waited += 50) {
     await act(async () => {
@@ -199,7 +205,7 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
       <HomeDeviceContext.Provider value={device}>
         {inWhombat(
           <HomeBoxScope box={demo.app.box}>
-            <HomeBoxMigratePage onPicked={() => {}} />
+            <Moving />
           </HomeBoxScope>,
         )}
       </HomeDeviceContext.Provider>,
@@ -210,7 +216,7 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     await until(screen, () => screen.texts().includes(fillWords(W.pick.h1, { home })));
     await until(screen, () => screen.texts().includes(W.pick.works));
     expect(screen.texts()).toContain(W.pick.cant);
-    expect(screen.texts().some((t) => t.startsWith(fillWords(W.stepOf, { n: '1' })))).toBe(true);
+    expect(screen.texts().some((t) => t.startsWith(fillWords(W.stepOf5, { n: '1' })))).toBe(true);
     // Later is in the bar.
     expect(screen.buttons().some((b) => b.label === W.later)).toBe(true);
     // An address and a token stay one press away, and the list one press back.
@@ -227,14 +233,23 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     expect(screen.buttons().some((b) => b.label === `‹ ${W.steps.home_assistant}`)).toBe(true);
     await press(screen, (l) => /^Bring in \d+ devices?$/.test(l));
 
-    // 3. Rooms and devices: a guess checked with Right says so.
+    // 3. Sort it out: what goes to the AI, the run, and what it decided; the safe ones are accepted at once.
+    await until(screen, () => screen.texts().includes(W.ai.title));
+    expect(screen.texts()).toContain(W.ai.no1);
+    await press(screen, W.ai.start);
+    await until(screen, () => screen.texts().includes(W.ai.readyTitle));
+    await press(screen, fillWords(W.ai.acceptAll, { count: '3' }));
+    await until(screen, () => screen.texts().includes(W.ai.accepted));
+    await press(screen, W.ai.next);
+
+    // 4. Rooms and devices: a guess checked with Right says so.
     await until(screen, () => screen.texts().includes(W.rooms.h1));
     await until(screen, () => screen.buttons().some((b) => b.label.startsWith(`${W.rooms.right}: `)));
     await press(screen, (l) => l.startsWith(`${W.rooms.right}: `));
     await until(screen, () => screen.texts().some((t) => t.startsWith(W.rooms.checked)));
     await press(screen, W.continue);
 
-    // 4. Shadow or Take over: Shadow first.
+    // 5. Shadow or Take over: Shadow first.
     await until(screen, () => screen.texts().includes(W.choose.h1));
     await press(screen, W.choose.startShadow);
 

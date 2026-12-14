@@ -18,8 +18,12 @@ import {
   type HomeSwitchOverView,
   type HomeViewOptions,
   homeRoomRulesCount,
+  homeRuleCheckLine,
+  homeRuleChecksSpoken,
+  homeRuleEditable,
   homeRuleEditorWords,
   homeRuleHaLine,
+  homeRuleLockView,
   homeRuleNames,
   homeRulePageView,
   homeRuleProblemNote,
@@ -34,6 +38,7 @@ import {
   homeSince,
   homeSwitchOverCard,
   homeSwitchOverView,
+  homeTakeOverView,
   NO_RULE_NAMES,
   type Overview,
 } from '@whombat/client/home-box';
@@ -59,6 +64,7 @@ import {
   Clock,
   Cloud,
   Info,
+  Lock,
   type LucideIcon,
   Pause,
   Pencil,
@@ -83,6 +89,8 @@ import c from './HomeControls.module.css';
 import { SceneEditorDialog } from './HomeRuleEditor';
 import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
+import { CheckNeededHere, TakeOverChecks } from './HomeTakeOver';
+import t from './HomeTakeOver.module.css';
 import { useHomeControls } from './homeControls';
 import {
   BackLink,
@@ -187,7 +195,12 @@ export function HomeRulesProvider({
       switching,
     };
   }
-  return <RulesContext.Provider value={value}>{children}</RulesContext.Provider>;
+  return (
+    <RulesContext.Provider value={value}>
+      {children}
+      {value && homeRuleChecksSpoken(here?.version) ? <CheckNeededHere r={value} /> : null}
+    </RulesContext.Provider>
+  );
 }
 
 /**
@@ -274,10 +287,16 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
   const view = homeRuleRowView(row, { ...r.o, switching: pending, failed });
   // Handed back and not taken yet: the note says where it stands, so the Home Assistant line would only repeat it.
   const ha = row.problem?.problem === 'counterpart' ? null : view.ha;
+  const lock = homeRuleLockView(row, r.o);
   return (
     <div className={cx(x.rule, first && x.first)} data-home-rule={row.rule} data-home-rule-on={row.on}>
       <Link to={homeRulePath(r.base, row.rule) as never} className={x.name}>
         {view.name}
+        {lock ? (
+          <span className={t.lockMark} title={lock.locked} data-home-rule-locked="">
+            <Icon icon={Lock} size={14} aria-label={lock.locked} />
+          </span>
+        ) : null}
       </Link>
       {view.where ? <div className={x.where}>{view.where}</div> : null}
       <p className={x.says}>{view.says}</p>
@@ -306,7 +325,9 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
         )}
       </div>
       <div className={x.side}>
-        {r.may && row.kind === 'steps' ? <EditLink rule={row.rule} label={row.name} /> : null}
+        {r.may && row.kind === 'steps' && homeRuleEditable(row) ? (
+          <EditLink rule={row.rule} label={row.name} />
+        ) : null}
         {r.may ? (
           <RuleSwitch rule={row.rule} on={row.on} label={view.switchLabel} switching={r.switching} />
         ) : (
@@ -597,6 +618,8 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const failedNote = failed ? rw.note.notTaken : null;
   const problem = d ? homeRuleProblemNote(d, o) : null;
   const gone = detail.isError && homeAppError(detail.error)?.code === 'not_found';
+  const lock = d ? homeRuleLockView(d, o) : null;
+  const checkLine = d ? homeRuleCheckLine(d, o) : null;
   return (
     <>
       <BackLink target={{ kind: 'tab', tab: 'automations' }} label={rw.page.back} />
@@ -604,7 +627,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
         <h1 className={cx(styles.title, styles.titleSmall)}>{d?.name ?? ' '}</h1>
         {d ? (
           <div className={x.pageActs}>
-            {r.may && d.kind === 'steps' ? <EditLink rule={d.rule} label={d.name} /> : null}
+            {r.may && d.kind === 'steps' && !lock ? <EditLink rule={d.rule} label={d.name} /> : null}
             {r.may ? (
               <span className={x.switchWord}>
                 <span aria-hidden="true">
@@ -626,6 +649,12 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
       </div>
       {view ? (
         <p className={styles.sub}>
+          {lock ? (
+            <span className={t.locked} data-home-rule-locked="">
+              <Icon icon={Lock} size={15} />
+              {lock.locked}
+            </span>
+          ) : null}
           <span>{view.where}</span>
           <span>{view.made}</span>
         </p>
@@ -663,7 +692,27 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 {d.says}
                 <small>{rw.page.sentenceNote}</small>
               </p>
+              {lock ? (
+                <>
+                  <div className={t.steps}>{lock.more}</div>
+                  <div className={t.lockline} data-home-rule-lock="">
+                    <Icon icon={Lock} size={18} />
+                    <div>
+                      <b>{lock.locked}</b>
+                      <p>{lock.text}</p>
+                    </div>
+                  </div>
+                </>
+              ) : null}
             </section>
+            {checkLine ? (
+              <p className={styles.shadow} data-home-rule-check="">
+                <Icon icon={Clock} size={18} />
+                <Link to={homeSwitchOverPath(r.base) as never} className={t.checkLink}>
+                  {checkLine}
+                </Link>
+              </p>
+            ) : null}
             {problem ? (
               <p className={cx(x.note, styles.notice)} data-home-rule-note="">
                 <Icon icon={TriangleAlert} size={15} />
@@ -833,23 +882,30 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
   const rw = useLocaleWords(homeRulesWords);
   if (!r) return null;
   const all = r.rules.data?.rules;
-  const view = all ? homeSwitchOverView(all, { ...r.o, role: r.role, roomOrder: r.roomOrder }) : null;
+  // From 2.14 a rule takes over only once its check matched: those still checked come first, with their checks.
+  const take =
+    all && homeRuleChecksSpoken({ major: 2, minor: r.minor })
+      ? homeTakeOverView(all, { ...r.o, role: r.role })
+      : null;
+  const checking = take && take.rules.size > 0 ? take : null;
+  const rest = all && checking ? all.filter((row) => !checking.rules.has(row.rule)) : all;
+  const view = rest ? homeSwitchOverView(rest, { ...r.o, role: r.role, roomOrder: r.roomOrder }) : null;
   const s = rw.switchOver;
   return (
     <>
       <BackLink target={{ kind: 'tab', tab: 'automations' }} label={rw.page.back} />
       <div className={styles.top}>
-        <h1 className={cx(styles.title, styles.titleSmall)}>{s.title}</h1>
+        <h1 className={cx(styles.title, styles.titleSmall)}>{checking ? checking.title : s.title}</h1>
       </div>
       <p className={styles.sub}>
-        <span>{s.sub}</span>
+        <span>{checking ? checking.lead : s.sub}</span>
         {r.may ? <HaAnswers app={r.app} rw={rw} o={r.o} /> : null}
       </p>
       <div className={styles.body}>
         {banner}
         {r.rules.isError ? (
           <Problem w={w} text={rw.tab.loadError} onRetry={() => void r.rules.refetch()} />
-        ) : view && view.total === 0 ? (
+        ) : view && view.total === 0 && !checking ? (
           <section className={styles.card}>
             <div className={styles.notice}>
               <span>{s.none}</span>
@@ -857,39 +913,42 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
           </section>
         ) : view ? (
           <>
-            <section className={styles.card}>
-              <div className={x.sovTop}>
-                <div>
-                  <div className={x.sovFigure}>
-                    {view.counts.taken}
-                    <small>{fillWords(s.of, { count: String(view.total) })}</small>
+            {checking ? <TakeOverChecks r={r} view={checking} /> : null}
+            {checking ? null : (
+              <section className={styles.card}>
+                <div className={x.sovTop}>
+                  <div>
+                    <div className={x.sovFigure}>
+                      {view.counts.taken}
+                      <small>{fillWords(s.of, { count: String(view.total) })}</small>
+                    </div>
+                    <div className={x.sovLabel}>{s.runBy}</div>
                   </div>
-                  <div className={x.sovLabel}>{s.runBy}</div>
-                </div>
-                <div className={x.bar}>
-                  <SwitchOverBar view={view} />
-                  <div className={x.key} aria-hidden="true">
-                    <span>
-                      <i className={x.done} />
-                      {fillWords(s.keyTaken, { count: String(view.counts.taken) })}
-                    </span>
-                    <span>
-                      <i className={x.look} />
-                      {fillWords(s.keyLook, { count: String(view.counts.look) })}
-                    </span>
-                    <span>
-                      <i className={x.ha} />
-                      {fillWords(s.keyStill, { count: String(view.counts.still) })}
-                    </span>
-                    <span>
-                      <i className={x.both} />
-                      {fillWords(s.keyBoth, { count: String(view.counts.both) })}
-                    </span>
+                  <div className={x.bar}>
+                    <SwitchOverBar view={view} />
+                    <div className={x.key} aria-hidden="true">
+                      <span>
+                        <i className={x.done} />
+                        {fillWords(s.keyTaken, { count: String(view.counts.taken) })}
+                      </span>
+                      <span>
+                        <i className={x.look} />
+                        {fillWords(s.keyLook, { count: String(view.counts.look) })}
+                      </span>
+                      <span>
+                        <i className={x.ha} />
+                        {fillWords(s.keyStill, { count: String(view.counts.still) })}
+                      </span>
+                      <span>
+                        <i className={x.both} />
+                        {fillWords(s.keyBoth, { count: String(view.counts.both) })}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </section>
-            <ShadowLine text={s.explain} icon={Info} />
+              </section>
+            )}
+            <ShadowLine text={checking ? checking.foot : s.explain} icon={checking ? ArrowLeftRight : Info} />
             {view.sections.map((sec) => (
               <section key={sec.section} className={styles.card} data-home-switchover-section={sec.section}>
                 <CardHead

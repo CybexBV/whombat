@@ -7,7 +7,7 @@
  * again.
  */
 import type { QueryClient } from '@tanstack/query-core';
-import type { HomeLiveMessage } from '@whombat/home-api/v2';
+import type { HomeLiveMessage, MoveAi, MoveAiLive } from '@whombat/home-api/v2';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
 import { applyHomeBoxMessage } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
@@ -34,6 +34,12 @@ const HEALTH_CALLS = ['health', 'overview', 'devices', 'device', 'room'] as cons
 /** What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home. */
 const MIGRATION_CALLS = ['migration', 'import.review', 'overview', 'homeAssistant'] as const;
 
+/** The AI move from Home Assistant, from Home API 2.14: where it stands and its suggestions. */
+const MOVE_AI_CALLS = ['move.ai', 'move.ai.proposals'] as const;
+
+/** Where the last `move_ai` live message is kept: outside the Home box's reads, so reading everything again keeps it. */
+export const HOME_MOVE_AI_LIVE_KEY = [QUERY_ROOT, 'homeBoxLive', 'move_ai'] as const;
+
 /** The person's phone messages, from Home API 2.8: their devices and their settings (both say whether Link is on). */
 const NOTIFY_CALLS = ['notify.devices', 'notify.settings'] as const;
 
@@ -45,6 +51,22 @@ function readAgain(qc: QueryClient, call: string): void {
 function readRemoteHelpAgain(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'remoteHelp.get'] });
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'remoteHelp.visits'] });
+}
+
+/**
+ * The AI move's run moved on or ended (2.14): its step and state into `move.ai` at once, the message kept for the
+ * notice that it is done (`useHomeMoveAiDone`), and once it ended, everything about it read again.
+ */
+function applyMoveAiLive(qc: QueryClient, message: MoveAiLive): void {
+  qc.setQueriesData<MoveAi>({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'move.ai' }] }, (old) =>
+    old?.run && old.run.id === message.run
+      ? { ...old, state: message.state, problem: message.problem, run: { ...old.run, step: message.step } }
+      : old,
+  );
+  qc.setQueryData(HOME_MOVE_AI_LIVE_KEY, message);
+  if (message.state !== 'running' || message.step === 'ready')
+    for (const call of MOVE_AI_CALLS) readAgain(qc, call);
+  else readAgain(qc, 'move.ai');
 }
 
 /** One message of the Home box's own, into the cache. Returns false for a known kind that doesn't fit. */
@@ -81,6 +103,7 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
+        if (part === 'move_ai') for (const call of MOVE_AI_CALLS) readAgain(qc, call);
         if (part === 'health') for (const call of HEALTH_CALLS) readAgain(qc, call);
         if (part === 'remote_help') readRemoteHelpAgain(qc);
         // From 2.8: the person's favourites, which name rooms, devices and scenes; the home mode.
@@ -116,6 +139,9 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
     }
     case 'connector_build':
       readAgain(qc, 'builder.status');
+      return true;
+    case 'move_ai':
+      applyMoveAiLive(qc, message);
       return true;
     case 'rule_ran':
       // An automation acted (or didn't, and why): its row's last run and its page's runs.

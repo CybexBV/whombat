@@ -164,9 +164,10 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     getParentRoute: () => shell,
     path: 'migrate',
     // `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home Assistant.
-    validateSearch: (search: Record<string, unknown>): { take?: true; pick?: true } => ({
+    validateSearch: (search: Record<string, unknown>): { take?: true; pick?: true; sort?: true } => ({
       ...(search.take ? { take: true as const } : {}),
       ...(search.pick ? { pick: true as const } : {}),
+      ...(search.sort ? { sort: true as const } : {}),
     }),
     component: withScreens([HomeMigrateScreen], function HomeBoxMigrateRoute() {
       return <HomeMigrateScreen />;

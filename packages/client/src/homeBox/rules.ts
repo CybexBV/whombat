@@ -674,7 +674,7 @@ export interface HomeSwitchOverRow {
   state: string;
   section: HomeSwitchOverSection;
   rule: RuleRow;
-  /** What its button does: switch the automation on (Switch over, Switch on) or off (Hand back); none in Needs a look. */
+  /** What its button does: switch the automation on (Take over, Switch on) or off (Hand back); none in Needs a look. */
   action: { label: string; on: boolean } | null;
 }
 

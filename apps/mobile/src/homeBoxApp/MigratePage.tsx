@@ -30,10 +30,11 @@ import {
   homeMigrateProblemText,
   homeMigrateRoomsView,
   homeMigrateScreen,
-  homeMigrateStepsView,
   homeMigrateTokenLine,
   homeMigrateWords,
   homeMigrationSpoken,
+  homeMoveAiShown,
+  homeMoveAiWaiting,
   type Migration,
   type MigrationStep,
 } from '@whombat/client/home-box-app';
@@ -48,6 +49,8 @@ import {
   useHomeImportReview,
   useHomeMigration,
   useHomeMigrationSet,
+  useHomeMoveAi,
+  useHomeMoveAiProposals,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
@@ -95,7 +98,8 @@ import { HomeConnectionLine } from './ConnectionLine';
 import type { HomeBoxHere } from './here';
 import { useHomeBoxScope } from './here';
 import { ShadowScreen, TakeOverScreen } from './MigrateRun';
-import { Kicker, type MoveCtx, MoveFrame, MoveTitle } from './migrateFrame';
+import { SortStep } from './MigrateSort';
+import { Kicker, type MoveCtx, MoveFrame, StepHead } from './migrateFrame';
 import { MoveChip, SplitText, useMayMigrate, useMigrateWhombats } from './migrateParts';
 import { Choices, Face, SelectField } from './parts';
 
@@ -117,17 +121,33 @@ export function HomeBoxMigratePage({
   back,
   take = false,
   pick = false,
+  sort = false,
   onPicked,
+  onSort = () => {},
 }: {
   back?: string;
   take?: boolean;
   pick?: boolean;
+  /** Sort it out shows (Home API 2.14, owners and admins). */
+  sort?: boolean;
   /** Another Home Assistant was picked from Settings: the page goes on to where the move stands. */
   onPicked: () => void;
+  /** Opens Sort it out (true) or leaves it for where the move stands (false). */
+  onSort?: (open: boolean) => void;
 }) {
   const here = useHomeBoxScope();
   if (!here) return null;
-  return <Migrate here={here} back={back ?? here.name} take={take} pick={pick} onPicked={onPicked} />;
+  return (
+    <Migrate
+      here={here}
+      back={back ?? here.name}
+      take={take}
+      pick={pick}
+      sort={sort}
+      onPicked={onPicked}
+      onSort={onSort}
+    />
+  );
 }
 
 function Migrate({
@@ -135,13 +155,17 @@ function Migrate({
   back,
   take,
   pick,
+  sort: sortOpen,
   onPicked,
+  onSort,
 }: {
   here: HomeBoxHere;
   back: string;
   take: boolean;
   pick: boolean;
+  sort: boolean;
   onPicked: () => void;
+  onSort: (open: boolean) => void;
 }) {
   const { rawLocale } = useI18n();
   const navigation = useAppNavigation();
@@ -154,7 +178,10 @@ function Migrate({
   const [takeOver, setTakeOver] = useState(take);
   const leave = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('HomeBox', { box: here.box });
-  const ctx: MoveCtx = { here, home: here.name, o, w, back, leave };
+  // Sort it out, Home's AI answering the move's questions, is step 3 of 5 for owners and admins from Home API 2.14.
+  const sort = can && here.state.phase === 'open' && homeMoveAiShown(here.state.api, here.role);
+  const ctx: MoveCtx = { here, home: here.name, o, w, back, leave, sort };
+  const set = useHomeMigrationSet(here.app);
 
   if (!can) {
     const state = here.state;
@@ -194,14 +221,35 @@ function Migrate({
   if (pick && screen !== 'home_assistant' && homeMigrateMayChangeHa(data))
     return <PickStep ctx={ctx} m={data} onPicked={onPicked} />;
   if (showTakeOver) return <TakeOverScreen ctx={ctx} m={data} onHandedBack={() => setTakeOver(false)} />;
+  // Sort it out opens from Bring in's Continue, Rooms' Back, its notice or a link; the Home box's own step stays Rooms
+  // and devices meanwhile, so leaving it there changes nothing.
+  if (sort && sortOpen && screen !== 'home_assistant' && screen !== 'shadow') {
+    const fail = (e: unknown) => toasts.show(homeMigrateProblemText(e, o));
+    return (
+      <SortStep
+        ctx={ctx}
+        m={data}
+        onBack={() =>
+          screen === 'bring_in'
+            ? onSort(false)
+            : set.mutate({ do: 'step', step: 'bring_in' }, { onSuccess: () => onSort(false), onError: fail })
+        }
+        onNext={() =>
+          screen === 'bring_in'
+            ? set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: () => onSort(false), onError: fail })
+            : onSort(false)
+        }
+      />
+    );
+  }
   if (screen === 'shadow') return <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} />;
   switch (screen) {
     case 'home_assistant':
       return <PickStep ctx={ctx} m={data} />;
     case 'bring_in':
-      return <BringInStep ctx={ctx} />;
+      return <BringInStep ctx={ctx} onSort={() => onSort(true)} />;
     case 'rooms':
-      return <RoomsStep ctx={ctx} />;
+      return <RoomsStep ctx={ctx} onSort={() => onSort(true)} />;
     default:
       return <ChooseStep ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} />;
   }
@@ -217,69 +265,25 @@ function FootNote({ text }: { text: string }) {
   );
 }
 
-/** A step's head: the kicker, its title and lead, and “Step 2 of 4 · Bring in” over four bars. */
-function StepHead({
-  ctx,
-  step,
-  title,
-  lead,
-}: {
-  ctx: MoveCtx;
-  step: MigrationStep;
-  title: string;
-  lead: string;
-}) {
-  const theme = useTheme();
-  const v = homeMigrateStepsView(step, ctx.o);
-  return (
-    <View style={{ gap: 12 }}>
-      <Kicker w={ctx.w} />
-      <MoveTitle title={title} lead={lead} />
-      <View style={{ gap: 7, marginTop: 2 }} accessible accessibilityLabel={`${v.stepOf}: ${v.now}`}>
-        <Text size={13} color={theme.colors.mut}>
-          {`${v.stepOf} · `}
-          <Text size={13} weight={600} color={theme.colors.ink}>
-            {v.now}
-          </Text>
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 5 }}>
-          {v.steps.map((s) => (
-            <View
-              key={s.step}
-              style={{
-                flex: 1,
-                height: 4,
-                borderRadius: 2,
-                backgroundColor:
-                  s.state === 'done'
-                    ? theme.colors.ok
-                    : s.state === 'now'
-                      ? theme.colors.ink
-                      : theme.colors.line2,
-              }}
-            />
-          ))}
-        </View>
-      </View>
-    </View>
-  );
-}
-
 /** A step's frame: Back to the step before (on the first, out of the page), Later, and the foot. */
 function StepFrame({
   ctx,
   step,
   foot,
+  onBack,
   children,
 }: {
   ctx: MoveCtx;
   step: MigrationStep;
   foot: ReactNode;
+  /** Back goes elsewhere than the Home box's step before: Rooms and devices back to Sort it out. */
+  onBack?: () => void;
   children: ReactNode;
 }) {
   const set = useHomeMigrationSet(ctx.here.app);
   const prev = homeMigratePrevStep(step);
   const back = () => {
+    if (onBack) return onBack();
     if (!prev) return ctx.leave();
     if (set.isPending) return;
     set.mutate({ do: 'step', step: prev }, { onError: (e) => toasts.show(homeMigrateProblemText(e, ctx.o)) });
@@ -287,7 +291,7 @@ function StepFrame({
   return (
     <MoveFrame
       ctx={ctx}
-      backLabel={prev ? ctx.w.steps[prev] : ctx.back}
+      backLabel={onBack ? ctx.w.steps.sort : prev ? ctx.w.steps[prev] : ctx.back}
       onBack={back}
       later
       foot={foot}
@@ -669,7 +673,7 @@ function PickDirect({
 
 /* Step 2: Bring in ---------------------------------------------------------------------------------------------- */
 
-function BringInStep({ ctx }: { ctx: MoveCtx }) {
+function BringInStep({ ctx, onSort }: { ctx: MoveCtx; onSort: () => void }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
   const { preview, commit } = useHomeBringIn(here.api, null);
@@ -681,7 +685,9 @@ function BringInStep({ ctx }: { ctx: MoveCtx }) {
   }, [read]);
   const view = preview.data ? homeMigrateBringInView(preview.data, o) : null;
   const fail = (e: unknown) => toasts.show(homeMigrateProblemText(e, o));
-  const next = () => set.mutate({ do: 'step', step: 'rooms' }, { onError: fail });
+  // The Home box's next step is Rooms and devices; where Sort it out is a step, it shows first.
+  const next = () =>
+    set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: ctx.sort ? onSort : undefined, onError: fail });
   const bring = () => {
     if (!preview.data) return;
     if (!view?.submit) return next();
@@ -849,9 +855,17 @@ const GUESS_ICONS: Record<'room' | 'floor' | 'merge' | 'sensor' | 'note', Lucide
   note: Info,
 };
 
-function RoomsStep({ ctx }: { ctx: MoveCtx }) {
+function RoomsStep({ ctx, onSort }: { ctx: MoveCtx; onSort: () => void }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
+  const ai = useHomeMoveAi(here.app, !!ctx.sort);
+  const proposals = useHomeMoveAiProposals(here.app, !!ctx.sort && ai.data?.state === 'ready');
+  const aiNote =
+    ai.data?.state === 'running'
+      ? { text: w.ai.workTitle, open: w.ai.workOpen, key: 'running' }
+      : homeMoveAiWaiting(ai.data, proposals.data)
+        ? { text: w.ai.done, open: w.ai.doneOpen, key: 'ready' }
+        : null;
   const navigation = useAppNavigation();
   const overview = useHomeOverview(here.api);
   const review = useHomeImportReview(here.app);
@@ -893,6 +907,7 @@ function RoomsStep({ ctx }: { ctx: MoveCtx }) {
     <StepFrame
       ctx={ctx}
       step="rooms"
+      onBack={ctx.sort ? onSort : undefined}
       foot={
         <>
           <FootNote text={w.rooms.footNote} />
@@ -906,6 +921,25 @@ function RoomsStep({ ctx }: { ctx: MoveCtx }) {
       }
     >
       <StepHead ctx={ctx} step="rooms" title={w.rooms.h1} lead={w.rooms.lead} />
+      {aiNote ? (
+        <View
+          testID={`home-move-ai-note-${aiNote.key}`}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            padding: 12,
+            borderRadius: 12,
+            backgroundColor: theme.colors.sf2,
+          }}
+        >
+          <Sparkles size={16} color={theme.colors.mut} strokeWidth={1.75} />
+          <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
+            {aiNote.text}
+          </Text>
+          <HomeSmallButton label={aiNote.open} onPress={onSort} />
+        </View>
+      ) : null}
       <HomeCard>
         <HomeCardHead icon={House} title={w.rooms.rooms} sub={roomsView?.sub} />
         {roomsView?.floors.map((f) => (

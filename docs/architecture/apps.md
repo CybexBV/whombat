@@ -323,7 +323,7 @@ the screen's unlock. The screen page sends each control as `screen.control` on t
 screen again at once (`screenMode/ScreenMode.tsx`); in fixture mode `/use-as-screen?as=kitchenwall` is the kitchen wall
 against the made-up Home box ([home.md](../decisions/home.md)). With the fixture's Home box paired, the fake screens add the kitchen wall
 (`desk/fakeHomebox.ts`). A shared Home box at Home API 2.1 adds Automations (web `features/homeBox/HomeRules.tsx`,
-`/homebox/<key>/automations`, an automation's page and the switch-over page under it; phone `screens/homeBox/
+`/homebox/<key>/automations`, an automation's page and the take-over page under it; phone `screens/homeBox/
 AutomationsTab.tsx`, `HomeRuleScreen.tsx`, `HomeSwitchOverScreen.tsx`), a room's Scenes card and Automations here, and
 Rooms' whole-home scenes. Which Home API the Home box speaks comes from its session (`api` on the open connection); the
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
@@ -334,6 +334,11 @@ Owners and admins also edit them in the apps: the automation editor (web `HomeRu
 from a room's Scenes card share the form, its mapping to the rule's body and its checks (`homeBox/ruleForm.ts`, words
 `homeBox/ruleEditor.ts`); `useHomeDraft` sends `rules.draft` or `scenes.draft` as the form settles and Save sends
 `rules.save` or `scenes.save` with that draft.
+From Home API 2.14 a rule from Home Assistant carries its check and its group ([home.md](../decisions/home.md)
+HOM-254): the take-over page (web `HomeTakeOver.tsx`, phone `screens/homeBox/takeOver.tsx`) lists each rule's check
+with its last comparison from `rules.check`, takes a group over together, and turns `check_needed` into the owner's
+“Take over anyway” (`rules.switch` with `anyway`); a rule with `editable: false` shows “Can't be changed here” and no
+Edit. Their views are `homeBox/ruleChecks.ts`.
 From Home API 2.8 Rooms starts with the person's favourites (web `features/homeBox/HomeQuick.tsx`, phone
 `screens/homeBox/QuickAccess.tsx`): tiles that act in one tap and an edit mode over `favourites.set`, with “All lights
 off” (`lights.off`) for the home, each floor and each room; the tile's action, the list's order, what can be added and
@@ -458,6 +463,13 @@ Whombats the app holds a session with (the hub's `haWhombats` over the pool's se
 Whombats link no Home box), whose new token, named after the home, goes straight to the Home box with
 `homeAssistant.set`. Without a Whombat that reaches one, or on the person's choice, step 1 takes a Home Assistant
 address and an administrator's token instead, the same `homeAssistant.set`. Bring in, Compare's matching, the shadow week and the automations' pairs are Home's own reads.
+From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it out (HOM-253; web
+`HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;
+the box's own step stays at rooms. It starts `move.ai.start` after the disclosure, follows the run through the
+`move_ai` live message, then shows every page of `move.ai.proposals` grouped by kind, each with its evidence and how
+sure Home is, and sends `move.ai.decide`. Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
+ends elsewhere in the app shows a notice that opens it (web `HomeMoveAiDone.tsx`, phone `moveAiDone.tsx`). The made-up
+Home box's run is `homeBoxApp/fakeMoveAi.ts`.
 Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
 and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
 live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is

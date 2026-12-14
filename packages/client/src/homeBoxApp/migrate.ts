@@ -32,6 +32,7 @@ import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_SETUP_WORDS } from '../i18n/messages/homeSetup';
+import { type HomeMigrateFlowStep, homeMigrateFlowSteps } from './moveAi';
 import { fillWords, homeMigrateWords } from './words';
 
 type Vars = Record<string, string | number>;
@@ -116,7 +117,7 @@ export function homeMigrateProblemText(error: unknown, o: HomeViewOptions = {}):
 /* The steps' head ------------------------------------------------------------------------------------------------ */
 
 export interface HomeMigrateStepView {
-  step: MigrationStep;
+  step: HomeMigrateFlowStep;
   n: number;
   label: string;
   state: 'done' | 'now' | 'later';
@@ -125,23 +126,32 @@ export interface HomeMigrateStepView {
 export interface HomeMigrateStepsView {
   kick: string;
   steps: HomeMigrateStepView[];
-  /** `Step 2 of 4`. */
+  /** `Step 2 of 4`, or `Step 3 of 5` with the AI move. */
   stepOf: string;
   now: string;
 }
 
-export function homeMigrateStepsView(step: MigrationStep, o: HomeViewOptions = {}): HomeMigrateStepsView {
+/**
+ * The stepper: the Home box's four steps, or five with the AI move's Sort it out between Bring in and Rooms and devices
+ * (`withSort`, for owners and admins on a Home box that has it).
+ */
+export function homeMigrateStepsView(
+  step: HomeMigrateFlowStep,
+  o: HomeViewOptions = {},
+  withSort = step === 'sort',
+): HomeMigrateStepsView {
   const w = words(o);
-  const at = MIGRATION_STEPS.indexOf(step);
+  const all = homeMigrateFlowSteps(withSort);
+  const at = all.indexOf(step);
   return {
     kick: w.kick,
-    steps: MIGRATION_STEPS.map((s, i) => ({
+    steps: all.map((s, i) => ({
       step: s,
       n: i + 1,
       label: w.steps[s],
       state: i < at ? 'done' : i === at ? 'now' : 'later',
     })),
-    stepOf: fill(w.stepOf, { n: at + 1 }),
+    stepOf: fill(withSort ? w.stepOf5 : w.stepOf, { n: at + 1 }),
     now: w.steps[step],
   };
 }

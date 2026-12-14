@@ -184,18 +184,26 @@ the combined installer with `--keep-guests`.
   If Claude is unavailable, check the sign-in and the plan. Home checks Claude against its signed Home update
   before running it. If the file does not match, check for a Home update. There is no separate Claude update.
   Never ask for a code or API key in chat. The owner enters it in Home.
-- Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps. First pick the
+- Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps (five from 2.14). First pick the
   Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
   Whombats reaches (the Whombats the app is signed in to; on the phone the open one, and the others with All Whombats
   on), each tested live, and the Whombat that reaches the one picked makes the Home box a token of its own there,
   named “Whombat Home · ” and the home's name. Without such a Whombat, or with “Enter an address and token yourself”,
   the person enters its URL (for example `http://homeassistant.local:8123`) and a long-lived administrator access
   token; the Home box tests the connection live. Next is Bring in (rooms, devices, automations and
-  scenes, read at once), Rooms and devices (check each guess, move a device to its room), then Shadow or Take over.
+  scenes, read at once), from 2.14 Sort it out (optional: after the person agrees to what it sends, Home's AI answers
+  the move's questions, suggests dashboards and rules, and names what stays in Home Assistant; each suggestion shows its
+  evidence and how sure it is, and nothing changes until a person accepts it; Accept all takes only the safe ones, and
+  a safety rule is the owner's to accept one at a time), Rooms and devices (check each guess, move a device to its
+  room), then Shadow or Take over.
   Shadow only listens: Home reads every device and sends nothing, control rests, and each day gets a score against what
   Home Assistant did. After seven good days in a row Home offers Take over; it never takes over by itself. Take over
   goes in stages: control (the owner's), then automations and scenes room by room, then the energy manager. Each
   finished step has Hand back, and Hand back everything returns Home Assistant to how it ran and Home to listening.
+  From 2.14 each rule from Home Assistant waits until Home has seen it do what Home Assistant did (its check: waiting,
+  matched, different or can't check); rules from one Home Assistant automation take over together, and only the owner
+  can take one over anyway. A rule the apps can't show in full says “Can't be changed here”: it can be switched on or
+  off or removed, not edited.
   Nothing is ever deleted in Home Assistant. Later keeps the person's place.
 
 ## Asking a Whombat about Home

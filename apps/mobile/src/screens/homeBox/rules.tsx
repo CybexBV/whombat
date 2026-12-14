@@ -14,8 +14,10 @@ import {
   type HomeSwitchOverCardView,
   type HomeSwitchOverSection,
   type HomeViewOptions,
+  homeRuleEditable,
   homeRuleEditorWords,
   homeRuleHaLine,
+  homeRuleLockView,
   homeRuleRowView,
   homeRulesWords,
   homeSceneLine,
@@ -38,6 +40,7 @@ import {
   Check,
   CircleMinus,
   Clock,
+  Lock,
   type LucideIcon,
   Pause,
   Pencil,
@@ -369,6 +372,8 @@ export function HomeRuleRow({
   // A rule kept from working says so in its note; the Home Assistant line would only contradict it.
   const ha = row.problem ? null : view.ha;
   const word = homeRulesWords(o.locale).tab;
+  const lock = homeRuleLockView(row, o);
+  const change = onChange && row.kind === 'steps' && homeRuleEditable(row);
   return (
     <View
       style={{
@@ -383,16 +388,17 @@ export function HomeRuleRow({
         <View style={{ flex: 1, minWidth: 0 }}>
           <Touchable
             accessibilityRole="link"
-            accessibilityLabel={view.name}
+            accessibilityLabel={lock ? `${view.name}, ${lock.locked}` : view.name}
             feedback="fade"
             ringRadius={6}
             hitSlop={{ top: 10, bottom: 10, left: 0, right: 0 }}
             onPress={onOpen}
-            style={{ alignSelf: 'flex-start' }}
+            style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6 }}
           >
             <Text size={15} weight={700} lh={1.35} tracking={-0.005}>
               {view.name}
             </Text>
+            {lock ? <Lock size={14} color={theme.colors.mut} strokeWidth={1.75} /> : null}
           </Touchable>
           {view.where ? (
             <Text size={13} color={theme.colors.mut} style={{ marginTop: 1 }}>
@@ -412,11 +418,11 @@ export function HomeRuleRow({
               </>
             )}
           </View>
-          {may && ((edit && onEdit) || (onChange && row.kind === 'steps')) ? (
+          {may && ((edit && onEdit) || change) ? (
             <View
               style={{ marginTop: 6, marginLeft: -8, flexDirection: 'row', flexWrap: 'wrap', columnGap: 4 }}
             >
-              {onChange && row.kind === 'steps' ? (
+              {change ? (
                 <HomeEditorButton
                   label={homeRuleEditorWords(o.locale).open.edit}
                   spoken={`${homeRuleEditorWords(o.locale).open.edit} ${row.name}`}
