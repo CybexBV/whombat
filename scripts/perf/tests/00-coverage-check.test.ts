@@ -5,6 +5,159 @@ import { formatBestSpeedup, parseGoTestJson } from '../check-coverage.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
+interface CanonicalDataset {
+  runs: readonly {
+    runId: string;
+    measuredGitSha: string;
+    baseCommitSha: string;
+    snapshotKind: string;
+    reachableFromBranch: boolean;
+    measuredFileSha256?: Record<string, string>;
+    supportingSnapshotSha?: string;
+    supportingSnapshotFileSha256?: Record<string, string>;
+  }[];
+  nodeBaselineObservations: readonly {
+    pathId: string;
+    workload: string;
+    medianMs: number;
+    p95Ms: number;
+    opsPerSec: number;
+    gcUsPerOp: number;
+    extra?: { dutchStrings?: number; overviewJsonBytes?: number };
+  }[];
+  nodeComparisons: readonly {
+    pathId: string;
+    workload: string;
+    candidateVariant: string;
+    baselineMedianMs: number;
+    candidateMedianMs: number;
+    baselineOpsPerSec: number;
+    candidateOpsPerSec: number;
+    baselineUnitsPerSec?: number;
+    candidateUnitsPerSec?: number;
+    baselineGcUsPerOp: number;
+    candidateGcUsPerOp: number;
+    baselineGcDurationMs: number;
+    candidateGcDurationMs: number;
+    baselineTotalOps: number;
+    candidateTotalOps: number;
+    speedupMedian: number;
+    speedupCi95Low: number;
+    speedupCi95High: number;
+    noiseFloorRatio: number;
+  }[];
+  nodeCandidateObservations: readonly {
+    pathId: string;
+    variant: string;
+    workload: string;
+    medianMs: number;
+    p95Ms: number;
+    opsPerSec: number;
+    unitsPerSec?: number;
+    gcUsPerOp: number;
+  }[];
+  goBenchmarks: readonly {
+    runId: string;
+    pathId: string;
+    name: string;
+    medianNsPerOp: number;
+    superseded?: boolean;
+  }[];
+}
+
+function assertCanonicalDatasetEvidence(data: CanonicalDataset): void {
+  expect(data.runs.length).toBeGreaterThanOrEqual(5);
+  const sha256Re = /^[0-9a-f]{64}$/;
+  const ephemeralRuns = data.runs.filter((r) => r.snapshotKind === 'ephemeral-fast-test-snapshot');
+  expect(ephemeralRuns).toHaveLength(3);
+  for (const run of data.runs) {
+    expect(run).not.toHaveProperty('host');
+    expect(typeof run.measuredGitSha).toBe('string');
+    expect(typeof run.baseCommitSha).toBe('string');
+    expect(typeof run.reachableFromBranch).toBe('boolean');
+    if (run.snapshotKind === 'ephemeral-fast-test-snapshot') {
+      expect(run.reachableFromBranch).toBe(false);
+      expect(run.measuredFileSha256 && Object.keys(run.measuredFileSha256).length).toBeGreaterThan(0);
+      for (const digest of Object.values(run.measuredFileSha256 ?? {})) {
+        expect(digest).toMatch(sha256Re);
+      }
+    } else if (run.snapshotKind === 'uncommitted-working-tree') {
+      expect(run.reachableFromBranch).toBe(false);
+      expect(run.supportingSnapshotSha).toBeTruthy();
+      expect(
+        run.supportingSnapshotFileSha256 && Object.keys(run.supportingSnapshotFileSha256).length,
+      ).toBeGreaterThan(0);
+      for (const digest of Object.values(run.supportingSnapshotFileSha256 ?? {})) {
+        expect(digest).toMatch(sha256Re);
+      }
+    } else {
+      expect(run.snapshotKind).toBe('committed-branch-sha');
+      expect(run.reachableFromBranch).toBe(true);
+      expect(run.measuredFileSha256 && Object.keys(run.measuredFileSha256).length).toBeGreaterThan(0);
+      for (const digest of Object.values(run.measuredFileSha256 ?? {})) {
+        expect(digest).toMatch(sha256Re);
+      }
+    }
+  }
+
+  // Reject missing/empty Path 02 E2E baseline observations (EN vs NL overview timings & sizes).
+  expect(data.nodeBaselineObservations.length).toBeGreaterThanOrEqual(2);
+  for (const wl of ['overview.en.miss', 'overview.nl.miss']) {
+    const obs = data.nodeBaselineObservations.find((o) => o.pathId === '02' && o.workload === wl);
+    expect(obs, `missing Path 02 baseline observation ${wl}`).toBeDefined();
+    expect(Number.isFinite(obs?.medianMs) && (obs?.medianMs ?? 0) > 0).toBe(true);
+    expect(Number.isFinite(obs?.p95Ms) && (obs?.p95Ms ?? 0) > 0).toBe(true);
+    expect(Number.isFinite(obs?.opsPerSec) && (obs?.opsPerSec ?? 0) > 0).toBe(true);
+    expect(Number.isFinite(obs?.gcUsPerOp) && (obs?.gcUsPerOp ?? -1) >= 0).toBe(true);
+    expect(obs?.extra?.dutchStrings).toBe(446);
+    expect(obs?.extra?.overviewJsonBytes).toBe(50178);
+  }
+
+  // Reject missing/empty Path 01 1c 2x2 candidate observations & commits/s throughput.
+  expect(data.nodeCandidateObservations.length).toBeGreaterThanOrEqual(4);
+  for (const obs of data.nodeCandidateObservations) {
+    expect(Number.isFinite(obs.medianMs) && obs.medianMs > 0).toBe(true);
+    expect(Number.isFinite(obs.opsPerSec) && obs.opsPerSec > 0).toBe(true);
+    expect(Number.isFinite(obs.unitsPerSec) && (obs.unitsPerSec ?? 0) > 0).toBe(true);
+    expect(Number.isFinite(obs.gcUsPerOp) && obs.gcUsPerOp >= 0).toBe(true);
+  }
+
+  // Reject null/missing GC or throughput on every Node comparison row.
+  expect(data.nodeComparisons.length).toBe(283);
+  const coveredIds = new Set<string>();
+  for (const c of data.nodeComparisons) {
+    coveredIds.add(c.pathId);
+    expect(Number.isFinite(c.baselineMedianMs) && c.baselineMedianMs > 0).toBe(true);
+    expect(Number.isFinite(c.candidateMedianMs) && c.candidateMedianMs > 0).toBe(true);
+    expect(Number.isFinite(c.baselineOpsPerSec) && c.baselineOpsPerSec > 0).toBe(true);
+    expect(Number.isFinite(c.candidateOpsPerSec) && c.candidateOpsPerSec > 0).toBe(true);
+    expect(Number.isFinite(c.baselineGcUsPerOp) && c.baselineGcUsPerOp >= 0).toBe(true);
+    expect(Number.isFinite(c.candidateGcUsPerOp) && c.candidateGcUsPerOp >= 0).toBe(true);
+    expect(Number.isFinite(c.baselineGcDurationMs) && c.baselineGcDurationMs >= 0).toBe(true);
+    expect(Number.isFinite(c.candidateGcDurationMs) && c.candidateGcDurationMs >= 0).toBe(true);
+    expect(Number.isFinite(c.baselineTotalOps) && c.baselineTotalOps > 0).toBe(true);
+    expect(Number.isFinite(c.candidateTotalOps) && c.candidateTotalOps > 0).toBe(true);
+    expect(Number.isFinite(c.speedupMedian) && c.speedupMedian > 0).toBe(true);
+    expect(Number.isFinite(c.speedupCi95Low) && c.speedupCi95Low > 0).toBe(true);
+    expect(Number.isFinite(c.speedupCi95High) && c.speedupCi95High >= c.speedupCi95Low).toBe(true);
+    expect(Number.isFinite(c.noiseFloorRatio) && c.noiseFloorRatio >= 1).toBe(true);
+    if (c.pathId === '01' && c.workload === 'concurrent8RunLog') {
+      expect(Number.isFinite(c.baselineUnitsPerSec) && (c.baselineUnitsPerSec ?? 0) > 0).toBe(true);
+      expect(Number.isFinite(c.candidateUnitsPerSec) && (c.candidateUnitsPerSec ?? 0) > 0).toBe(true);
+    }
+  }
+
+  const activeGo = data.goBenchmarks.filter((g) => !g.superseded);
+  expect(activeGo.length).toBeGreaterThanOrEqual(18);
+  for (const g of activeGo) {
+    expect(Number.isFinite(g.medianNsPerOp) && g.medianNsPerOp > 0).toBe(true);
+    coveredIds.add(g.pathId);
+  }
+  for (let i = 1; i <= 13; i++) {
+    expect(coveredIds.has(String(i).padStart(2, '0'))).toBe(true);
+  }
+}
+
 describe('perf coverage check guards', () => {
   it('parseGoTestJson passes when the named test actually executes and passes', () => {
     const ndjson = [
@@ -135,6 +288,50 @@ describe('perf coverage check guards', () => {
 
     expect(
       formatBestSpeedup({
+        id: '06',
+        comparisons: [
+          {
+            workload: 'canonicalJson',
+            candidateVariant: '6a',
+            speedupMedian: 1.67,
+            baseline: { medianMs: 0.0024 },
+            candidate: { medianMs: 0.00145 },
+          },
+          {
+            workload: 'signEnvelope',
+            candidateVariant: '6b',
+            speedupMedian: 23.1,
+            baseline: { medianMs: 0.443 },
+            candidate: { medianMs: 0.019 },
+          },
+          {
+            workload: 'verifyChain 1000',
+            candidateVariant: '6b',
+            speedupMedian: 45.72,
+            baseline: { medianMs: 760.6 },
+            candidate: { medianMs: 16.71 },
+          },
+        ],
+      }),
+    ).toBe('23.10x');
+
+    expect(
+      formatBestSpeedup({
+        id: '06',
+        comparisons: [
+          {
+            workload: 'verifyChain 1000',
+            candidateVariant: '6b',
+            speedupMedian: 45.72,
+            baseline: { medianMs: 760.6 },
+            candidate: { medianMs: 16.71 },
+          },
+        ],
+      }),
+    ).toBe('45.72x (exp)');
+
+    expect(
+      formatBestSpeedup({
         id: '01',
         comparisons: [
           {
@@ -168,52 +365,49 @@ describe('perf coverage check guards', () => {
     expect(script).toContain('SELECT 1');
   });
 
-  it('committed canonical dataset covers all 13 paths, all runs, and stays sanitized', () => {
+  it('committed canonical dataset covers all 13 paths, all runs, non-null GC/throughput/observations, and fingerprints', () => {
     const raw = readFileSync(resolve(REPO_ROOT, 'docs/perf/critical-path-speedups-data.json'), 'utf8');
     expect(raw).not.toMatch(/\/(scratch|home|Users)\//);
     expect(raw).not.toContain('adversarial_redos');
 
-    const data = JSON.parse(raw) as {
-      runs: readonly Record<string, unknown>[];
-      nodeComparisons: readonly {
-        pathId: string;
-        workload: string;
-        candidateVariant: string;
-        baselineMedianMs: number;
-        candidateMedianMs: number;
-        speedupMedian: number;
-        speedupCi95Low: number;
-        speedupCi95High: number;
-        noiseFloorRatio: number;
-      }[];
-      goBenchmarks: readonly {
-        runId: string;
-        name: string;
-        medianNsPerOp: number;
-        superseded?: boolean;
-      }[];
-    };
+    const data = JSON.parse(raw) as CanonicalDataset;
+    assertCanonicalDatasetEvidence(data);
+  });
 
-    expect(data.runs.length).toBeGreaterThanOrEqual(5);
-    for (const run of data.runs) {
-      expect(run).not.toHaveProperty('host');
-      expect(typeof run.measuredGitSha).toBe('string');
-    }
-    const coveredIds = new Set<string>();
-    for (const c of data.nodeComparisons) {
-      coveredIds.add(c.pathId);
-      expect(Number.isFinite(c.baselineMedianMs) && c.baselineMedianMs > 0).toBe(true);
-      expect(Number.isFinite(c.candidateMedianMs) && c.candidateMedianMs > 0).toBe(true);
-      expect(Number.isFinite(c.speedupMedian) && c.speedupMedian > 0).toBe(true);
-      expect(Number.isFinite(c.speedupCi95Low) && c.speedupCi95Low > 0).toBe(true);
-      expect(Number.isFinite(c.speedupCi95High) && c.speedupCi95High >= c.speedupCi95Low).toBe(true);
-      expect(Number.isFinite(c.noiseFloorRatio) && c.noiseFloorRatio >= 1).toBe(true);
-    }
-    const activeGo = data.goBenchmarks.filter((g) => !g.superseded);
-    expect(activeGo.length).toBeGreaterThanOrEqual(18);
-    coveredIds.add('13');
-    for (let i = 1; i <= 13; i++) {
-      expect(coveredIds.has(String(i).padStart(2, '0'))).toBe(true);
-    }
+  it('rejects missing or empty evidence in canonical dataset records', () => {
+    const base = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'docs/perf/critical-path-speedups-data.json'), 'utf8'),
+    ) as CanonicalDataset;
+
+    // 1. Null GC field on a comparison row must fail.
+    const nullGc = structuredClone(base);
+    (nullGc.nodeComparisons[0] as unknown as Record<string, unknown>).baselineGcUsPerOp = null;
+    expect(() => assertCanonicalDatasetEvidence(nullGc)).toThrow();
+
+    // 2. Empty Path 02 baseline observations must fail.
+    const emptyBaselineObs = structuredClone(base);
+    (emptyBaselineObs as unknown as Record<string, unknown>).nodeBaselineObservations = [];
+    expect(() => assertCanonicalDatasetEvidence(emptyBaselineObs)).toThrow();
+
+    // 3. Missing Path 01 concurrent8RunLog commits/s (unitsPerSec) must fail.
+    const missingUnits = structuredClone(base);
+    const p01Row = missingUnits.nodeComparisons.find(
+      (c) => c.pathId === '01' && c.workload === 'concurrent8RunLog',
+    );
+    expect(p01Row).toBeDefined();
+    delete (p01Row as unknown as Record<string, unknown>).candidateUnitsPerSec;
+    expect(() => assertCanonicalDatasetEvidence(missingUnits)).toThrow();
+
+    // 4. Empty Path 01 candidate observations must fail.
+    const emptyCandObs = structuredClone(base);
+    (emptyCandObs as unknown as Record<string, unknown>).nodeCandidateObservations = [];
+    expect(() => assertCanonicalDatasetEvidence(emptyCandObs)).toThrow();
+
+    // 5. Missing SHA-256 fingerprints on an ephemeral snapshot run must fail.
+    const missingHashes = structuredClone(base);
+    const eph = missingHashes.runs.find((r) => r.snapshotKind === 'ephemeral-fast-test-snapshot');
+    expect(eph).toBeDefined();
+    (eph as unknown as Record<string, unknown>).measuredFileSha256 = {};
+    expect(() => assertCanonicalDatasetEvidence(missingHashes)).toThrow();
   });
 });

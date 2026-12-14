@@ -44,6 +44,17 @@ const PATH_TESTS: Readonly<
 /** Experimental, non-durable, approximate, or platform-only ceiling probes excluded from drop-in speedups. */
 export const EXPERIMENTAL_NODE_CEILINGS: ReadonlySet<string> = new Set(['1c', '3b', '8s-c']);
 
+export function isExperimentalNodeComparison(
+  pathId: string,
+  comparison: Pick<BenchComparison, 'candidateVariant' | 'workload'>,
+): boolean {
+  if (EXPERIMENTAL_NODE_CEILINGS.has(comparison.candidateVariant)) return true;
+  // Native OpenSSL Ed25519 verification changes accepted edge-case signatures (CPS-05) and is
+  // experimental pending a compatibility decision; RFC 8032 signing (`signEnvelope`) is drop-in.
+  if (pathId === '06' && comparison.workload.startsWith('verifyChain')) return true;
+  return false;
+}
+
 export function isExperimentalGoBench(name: string): boolean {
   return name.startsWith('BenchmarkPerfSQLiteIngestFull');
 }
@@ -248,7 +259,7 @@ export function formatBestSpeedup(entry: BenchPathReport | undefined): string {
     let bestExperimental = 0;
     for (const c of entry.comparisons) {
       if (!Number.isFinite(c.speedupMedian) || c.speedupMedian <= 0) continue;
-      if (EXPERIMENTAL_NODE_CEILINGS.has(c.candidateVariant)) {
+      if (isExperimentalNodeComparison(entry.id, c)) {
         if (c.speedupMedian > bestExperimental) bestExperimental = c.speedupMedian;
       } else if (c.speedupMedian > bestDropIn) {
         bestDropIn = c.speedupMedian;
@@ -417,7 +428,7 @@ function main(): void {
           `| ${r.id} | ${r.title} | ${r.testsPassed ? `PASS (${r.testsPassedCount})` : 'FAIL'} | ${r.benchmarkPassed ? `PASS (${r.benchmarkSamples})` : 'FAIL'} | ${r.bestSpeedup} | ${r.covered ? 'yes' : 'no'} |`,
       ),
       '',
-      '*Note:* `Best Drop-in Quick Speedup` excludes experimental/non-default ceiling probes (`1c`, `3b`, `8s-c`, `13b FULL`), which are still executed and verified for finite before/after timings.',
+      '*Note:* `Best Drop-in Quick Speedup` excludes experimental/contract-gated probes (`1c`, `3b`, `6a`/`6b` `verifyChain`, `8s-c`, `13b FULL`), which are still executed and verified for finite before/after timings.',
     ];
 
     const summary = [
