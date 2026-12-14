@@ -63,21 +63,24 @@ export function HomeBoxStart({
   fallback: ReactNode;
 }) {
   const here = useDashboardsHere();
-  const list = useHomeDashboards(here?.app ?? null, here !== null && tab === undefined);
-  if (!here || tab !== undefined || list.isError) return <>{fallback}</>;
-  // Wait for the list once: Rooms flashing before the dashboard would be worse than a moment of nothing.
-  if (!list.data) return <Screen>{null}</Screen>;
-  if (!list.data.start) return <>{fallback}</>;
-  return (
-    <DashboardScreen
-      here={here}
-      id={list.data.start}
-      pageKey={page ?? null}
-      asStart
-      navigation={navigation}
-      fallback={fallback}
-    />
-  );
+  const asked = here !== null && tab === undefined;
+  const list = useHomeDashboards(here?.app ?? null, asked);
+  const start = asked && !list.isError ? list.data?.start : null;
+  if (here && start)
+    return (
+      <DashboardScreen
+        here={here}
+        id={start}
+        pageKey={page ?? null}
+        asStart
+        navigation={navigation}
+        fallback={fallback}
+      />
+    );
+  // Wait for the list once: Rooms flashing before the dashboard would be worse than a moment of nothing. Home as it was
+  // is drawn hidden meanwhile, in the same place it stays in, so its reads start at once and it never mounts again.
+  const waiting = asked && !list.isError && !list.data;
+  return <View style={{ flex: 1, display: waiting ? 'none' : 'flex' }}>{fallback}</View>;
 }
 
 /** One dashboard, on the page `pageKey` (its first without one). */

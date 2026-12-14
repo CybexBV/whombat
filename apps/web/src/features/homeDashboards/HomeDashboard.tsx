@@ -46,21 +46,23 @@ export function HomeDashboardStart({ o, fallback }: { o: HomeViewOptions; fallba
   const here = useDashboardsHere();
   const list = useHomeDashboards(here?.app ?? null, here !== null);
   const search = useSearch({ strict: false }) as { page?: string };
-  if (!here || list.isError) return <>{fallback}</>;
-  // Wait for the list once: a flash of Rooms before the dashboard would be worse than a moment of nothing.
-  if (!list.data) return null;
-  const start = list.data.start;
-  if (!start) return <>{fallback}</>;
-  return (
-    <HomeDashboardPage
-      here={here}
-      id={start}
-      pageKey={search.page ?? null}
-      o={o}
-      asStart
-      fallback={fallback}
-    />
-  );
+  const start = here && !list.isError ? list.data?.start : null;
+  if (here && start)
+    return (
+      <HomeDashboardPage
+        here={here}
+        id={start}
+        pageKey={search.page ?? null}
+        o={o}
+        asStart
+        fallback={fallback}
+      />
+    );
+  // Wait for the list once: a flash of Rooms before the dashboard would be worse than a moment of nothing. Home as it
+  // was is drawn hidden meanwhile, in the same place it stays in, so its reads start at once and it never mounts again:
+  // what it read is there should the Home box go out of reach before the list comes.
+  const waiting = here !== null && !list.isError && !list.data;
+  return <div style={{ display: waiting ? 'none' : 'contents' }}>{fallback}</div>;
 }
 
 /** One dashboard, on the page `pageKey` (its first without one). */
