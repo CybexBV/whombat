@@ -129,6 +129,9 @@ the combined installer with `--keep-guests`.
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
   stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching
   it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too.
+  An automation's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
+  or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
+  page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
 - Owners and admins make and change automations themselves: New automation on Automations, or Edit on one (its row or
   its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
   own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own

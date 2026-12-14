@@ -380,7 +380,10 @@ AutomationsTab.tsx`, `HomeRuleScreen.tsx`, `HomeSwitchOverScreen.tsx`), a room's
 Rooms' whole-home scenes. Which Home API the Home box speaks comes from its session (`api` on the open connection); the
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
 patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
-scenes `homeBox/fakeRules.ts`. Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
+scenes `homeBox/fakeRules.ts`. An automation's page lists what each run sent and how each went (`rules.runs`); from Home
+API 2.17 a step the Home box left out because a scene from Home Assistant never sets a door, gate, lock or valve
+(`not_for_scenes`) says so beside it, and the run's line names what Home left out apart from what didn't report back
+(`homeRunLine`). Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
 Owners and admins also edit them in the apps: the automation editor (web `HomeRuleEditor.tsx` at
 `/automations/new` and `/automations/<rule>/edit`, phone `screens/homeBox/HomeRuleEditor.tsx`) and the scene editor
 from a room's Scenes card share the form, its mapping to the rule's body and its checks (`homeBox/ruleForm.ts`, words

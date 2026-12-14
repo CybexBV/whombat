@@ -31,7 +31,9 @@
  * couldn't read (`dashboardFitsBefore216`), and no `dashboards` or `safety` in `move.ai.decide`'s answer, which
  * reaches it as the refusal it had when `safety` names any (`moveAiDecideRefusalForMinor`). The Home box answers its
  * `dashboard` as 2.15 resolved it, or `too_big` for a dashboard it couldn't read, brings in within 2.15's rules, and
- * refuses its save over a dashboard that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`).
+ * refuses its save over a dashboard that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`). From 2.17 an
+ * asker at 2.16 or below hears a step of a run that a scene from Home Assistant may not set as refused `read_only`,
+ * never `not_for_scenes`.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -71,6 +73,7 @@ import {
   ruleIfUses28,
   ruleWhenUses28,
 } from './rules.js';
+import { HOME_RUN_NOT_FOR_SCENES_MINOR } from './run-not-for-scenes.js';
 import { HOME_TARGETS_MINOR } from './targets.js';
 
 const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
@@ -833,6 +836,27 @@ function dashboardBefore216<D extends { pages: readonly DashboardPage[] }>(dashb
  * `control` and `level`, `floors`, missing floors and lights past 48 in a `dashboard` answer, the AI move's dashboard
  * suggestions such an asker couldn't read, and `move.ai.decide`'s `dashboards` and `safety`.
  */
+/**
+ * `rules.runs` as 2.16 says it: a step left out because a scene from Home Assistant may not set it is refused
+ * `read_only`, which a 2.16 reader knows; everything else stays as it is, the same object when nothing changes.
+ */
+function without217<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  if (call !== 'rules.runs') return given;
+  const out = given as HomeCallOutput<'rules.runs'>;
+  if (!out.runs.some((run) => run.sent.some((s) => s.refused === 'not_for_scenes'))) return given;
+  const runs = out.runs.map((run) =>
+    run.sent.some((s) => s.refused === 'not_for_scenes')
+      ? {
+          ...run,
+          sent: run.sent.map((s) =>
+            s.refused === 'not_for_scenes' ? { ...s, refused: 'read_only' as const } : s,
+          ),
+        }
+      : run,
+  );
+  return { ...out, runs } as HomeCallOutput<N>;
+}
+
 function without216<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
@@ -893,7 +917,8 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before216 = minor < HOME_2_16_MINOR ? without216(call, given, minor) : given;
+  const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, given) : given;
+  const before216 = minor < HOME_2_16_MINOR ? without216(call, before217, minor) : before217;
   const before215 = minor < HOME_DASHBOARD_PAGES_MINOR ? without215(call, before216) : before216;
   const output = (
     minor < HOME_RULE_CHECKS_MINOR ? without214(call, before215 as Json) : before215

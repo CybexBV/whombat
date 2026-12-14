@@ -541,6 +541,50 @@ export const RULE_2_8_EXAMPLES = {
   },
 } as const;
 
+/* Home API 2.17: a step a scene from Home Assistant may not set --------------------------------------------------- */
+
+const leavingRun = {
+  run: 'hn_leavingrunaaaaaa',
+  at: '2026-12-12T08:40:00+01:00',
+  because: {
+    by: 'when',
+    part: 'do',
+    when: { on: 'time', at: '08:40', days: ['mon', 'tue', 'wed', 'thu', 'fri'] },
+    reading: null,
+  },
+  outcome: 'partly',
+  notMet: null,
+  sent: [
+    {
+      device: 'hall-ceiling',
+      value: 'hall-ceiling.on',
+      wanted: { kind: 'on', on: false },
+      request: 'rule-leaving-0001',
+      state: 'confirmed',
+      refused: null,
+    },
+    {
+      device: 'garden-gate',
+      value: 'garden-gate.open',
+      wanted: { kind: 'open', open: false },
+      request: 'rule-leaving-0002',
+      state: 'refused',
+      refused: 'not_for_scenes',
+    },
+  ],
+} as const;
+
+/**
+ * From 2.17: on weekday mornings “Leaving” runs the scene Bring in made from Home Assistant's `scene.leaving`, which
+ * switches the hall light off and closes the gate. A scene from Home Assistant never opens or closes a gate, so the
+ * Home box left that step out (`not_for_scenes`) and the run went partly. An asker below 2.17 hears that step refused
+ * as `read_only` (`answerForMinor`).
+ */
+export const RULE_RUNS_NOT_FOR_SCENES = {
+  input: { rule: 'hr_leavinghomeaaaaa', limit: 20 },
+  output: { runs: [leavingRun], next: null },
+} as const;
+
 /** A live value change after a person moved a blind a rule had set. */
 export const OVERRIDDEN_RULE = {
   kind: 'values',

@@ -460,6 +460,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     now,
     owner: PEOPLE.mara.name,
     emit,
+    minor: boxMinor,
     person: (id) => people.find((p) => p.person === id)?.name ?? null,
     device: async (device) => {
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
