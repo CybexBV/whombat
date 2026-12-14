@@ -59,7 +59,7 @@ import { seedRoomPilotMemory } from './roomPilotMemory';
 
 /** The made-up dashboards' ids, for tests that open one. */
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
-export { FAKE_TWO_CHANNEL_DASHBOARD } from './fakeDashboardChannels';
+export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
 export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */

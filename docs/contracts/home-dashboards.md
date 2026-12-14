@@ -20,11 +20,13 @@ below 2.15, exactly 2.14; below 2.16, exactly 2.15.
   (`control`) and its level (`level`: the value, its percent now and whether it is set here; null for a light that
   only switches). `values` hold only what the page names outside its `lights` sections. After the named lights,
   `lights` lists those of the rooms the page shows, of the floors its chips name and, with `all_lights`, of the whole
-  home, on first, while the answer fits, up to 96. Below 2.16 a light's switch brings its dimmer as a value and the
-  other way round.
+  home, on first, while the answer fits, up to 96. The apps find a light by the exact switch or level its row names.
+  Below 2.16 a light's switch brings its dimmer as a value and the other way round, without saying which goes with
+  which: the apps take them as one light only on a device that shows the answer one light of one channel.
 - From 2.16 an “All off” chip (`{kind: 'lights_off', where?: {floor} | {room}}`) stands for the lights of the whole
   home, or of the floor or room it names. The apps show it while any light there is on; a tap asks first, saying how
-  many are on, then calls `lights.off` (`dashboardLightsOffWhere`). The answer carries what it needs: a room in
+  many are on in that whole place (without a number while the apps don't know the home's), then calls `lights.off`
+  (`dashboardLightsOffWhere`). The answer carries what it needs: a room in
   `rooms`, a floor in `floors` (its rooms and lights on now; up to 8 floors on a page), the whole home from the
   overview's lights tile. A floor that is gone is `missing`.
 - From 2.15 `dashboard` takes `{id, page}` and answers the whole dashboard unresolved (every page and section) with

@@ -636,7 +636,7 @@
 </div>
 <div class="screens-row">
   <div class="seg">Dashboard <div id="seg-screen-a">
-    <button data-s="start">1 Start page</button><button data-s="all-off">All off asks</button><button data-s="all-off-failed">One stayed on</button><button data-s="room">2 A room</button><button data-s="lights">3 All lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
+    <button data-s="start">1 Start page</button><button data-s="all-off">All off asks</button><button data-s="all-off-any">Asks, count unknown</button><button data-s="all-off-failed">One stayed on</button><button data-s="room">2 A room</button><button data-s="lights">3 All lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
   </div></div>
   <div class="seg">Manage <div id="seg-screen-b">
     <button data-s="dashboards">4 Dashboards</button><button data-s="bringin">Bring in</button><button data-s="bringin-done">Brought in</button><button data-s="edit">Edit</button><button data-s="edit-pick">Edit · pick values</button><button data-s="edit-chips">Edit · pick figures</button>
@@ -764,6 +764,8 @@ const W = {
   'c.allOff': ['All off', 'Alles uit'], 'c.allOffLabel': ['All off. {n} lights on', 'Alles uit. {n} lampen aan'],
   // All off: what it asks first, and what a light that stays on says
   'lo.title': ['Switch off {n} lights?', '{n} lampen uitzetten?'],
+  // Before the app knows how many are on in the whole home: the page's own lights are only some of them
+  'lo.titleAny': ['Switch off the lights?', 'De lampen uitzetten?'],
   'lo.home': ['Every light in the home that’s on now goes off.', 'Elke lamp in huis die nu aan is, gaat uit.'],
   'lo.yes': ['Switch off', 'Uitzetten'], 'lo.no': ['Cancel', 'Annuleren'],
   'lo.failed1': ['1 light didn’t switch off: {names}.', '1 lamp ging niet uit: {names}.'],
@@ -1007,7 +1009,7 @@ const BAR = [
   { key: 'energy', title: ['Energy', 'Energie'], ic: 'zap', acc: 'green' },
   { key: 'charger', title: ['Charger', 'Laadpaal'], ic: 'charger', acc: 'cyan' },
 ];
-const pageOf = (s) => ({ start: 'home', 'all-off': 'home', 'all-off-failed': 'home', lights: 'lights', energy: 'energy', charger: 'charger', room: 'kitchen' })[s];
+const pageOf = (s) => ({ start: 'home', 'all-off': 'home', 'all-off-any': 'home', 'all-off-failed': 'home', lights: 'lights', energy: 'energy', charger: 'charger', room: 'kitchen' })[s];
 const ACC = { home: 'blue', lights: 'amber', energy: 'green', charger: 'cyan', kitchen: 'amber' };
 
 /* ----- Small drawings ----- */
@@ -1036,7 +1038,7 @@ function homeSide() {
     <nav class="nav" aria-label="Home box">${a('home', 'home', 'nav.home')}${a('people', 'users', 'nav.people')}${a('settings', 'gear', 'nav.settings')}</nav>
     <div class="me"><i class="${w.cls}" aria-hidden="true">${w.ini}</i><span class="tx"><b>${w.name}</b><small>${t(w.role)}</small></span></div></aside>`;
 }
-const DASH_SCREENS = ['start', 'all-off', 'all-off-failed', 'room', 'lights', 'energy', 'charger'];
+const DASH_SCREENS = ['start', 'all-off', 'all-off-any', 'all-off-failed', 'room', 'lights', 'energy', 'charger'];
 function navrow() {
   const s = state.screen;
   const dname = D('Family', 'Gezin');
@@ -1091,7 +1093,7 @@ function roomTile(id) {
 function start(after = '') {
   const failed = after === 'failed';
   const lit = failed ? t('c.light1') : t('c.lights', { n: 7 });
-  const off = `<button class="dchip off" aria-label="${t('c.allOffLabel', { n: failed ? 1 : 7 })}" aria-haspopup="dialog">${icon('power', 16)}${t('c.allOff')}</button>`;
+  const off = `<button class="dchip off" aria-label="${after === 'any' ? t('c.allOff') : t('c.allOffLabel', { n: failed ? 1 : 7 })}" aria-haspopup="dialog">${icon('power', 16)}${t('c.allOff')}</button>`;
   const p = (who, where) => { const w = WHO[who]; return `<div class="person${where === 'away' ? ' away' : ''}"><span class="av" style="background:${w.tone}" aria-hidden="true">${w.ini}<i class="${where}"></i></span><span><b>${w.first}</b><small>${t(`p.${where}`)}</small></span></div>`; };
   const prow = (ic, name, s, go = '', cls = '') => `<a href="#" class="prow" data-go="${go}">${aic(ic, 'neutral', 'sm off')}<b>${name}</b><span class="s ${cls}">${s}</span>${icon('right', 16)}</a>`;
   const sw = (ic, name, s, cls, ctl) => `<div class="swi">${aic(ic, cls || 'neutral', `sm${cls ? '' : ' off'}`)}<span class="tx"><b>${name}</b><small class="${cls}">${s}</small></span>${ctl}</div>`;
@@ -1109,11 +1111,12 @@ function start(after = '') {
       ${sw('gate', D('Driveway gate', 'Hek oprit'), t('v.open'), 'warn', toggle(true, D('Driveway gate', 'Hek oprit')))}
       ${sw('garage', D('Garage door', 'Garagedeur'), t('v.closed'), '', toggle(false, D('Garage door', 'Garagedeur')))}
       ${sw('door', D('Barn door', 'Schuurdeur'), t('v.closed'), '', '')}</div>
-  </div>${failed ? `<div class="toast" role="status">${icon('alert', 18)}<span>${t('lo.failed1', { names: D('Barn light', 'Schuurlamp') })}</span></div>` : ''}${after === 'ask' ? allOffAsk() : ''}`;
+  </div>${failed ? `<div class="toast" role="status">${icon('alert', 18)}<span>${t('lo.failed1', { names: D('Barn light', 'Schuurlamp') })}</span></div>` : ''}${after === 'ask' ? allOffAsk(true) : after === 'any' ? allOffAsk(false) : ''}`;
 }
-// All off asks first, with the count: it may reach every light in the home.
-function allOffAsk() {
-  return `<div class="scrim" role="presentation"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-h"><h2 id="dlg-h">${t('lo.title', { n: 7 })}</h2><p>${t('lo.home')}</p><div class="dacts"><button class="btn lg">${t('lo.no')}</button><button class="btn lg pri">${icon('power', 16)}${t('lo.yes')}</button></div></div></div>`;
+// All off asks first, with the count of the whole home: it may reach every light in the home. Until the app knows that
+// count it asks without a number, never with the page's own lights.
+function allOffAsk(counted) {
+  return `<div class="scrim" role="presentation"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-h"><h2 id="dlg-h">${counted ? t('lo.title', { n: 7 }) : t('lo.titleAny')}</h2><p>${t('lo.home')}</p><div class="dacts"><button class="btn lg">${t('lo.no')}</button><button class="btn lg pri">${icon('power', 16)}${t('lo.yes')}</button></div></div></div>`;
 }
 
 /* ----- 2 A room's page (the Kitchen) ----- */
@@ -1391,13 +1394,13 @@ function takeover(dialog = false) {
 }
 
 const SCREENS = {
-  start: () => start(), 'all-off': () => start('ask'), 'all-off-failed': () => start('failed'), room, lights, energy, charger, dashboards, bringin, 'bringin-done': bringinDone,
+  start: () => start(), 'all-off': () => start('ask'), 'all-off-any': () => start('any'), 'all-off-failed': () => start('failed'), room, lights, energy, charger, dashboards, bringin, 'bringin-done': bringinDone,
   edit: () => edit(false), 'edit-pick': () => edit(true), 'edit-chips': () => edit(true, 'chips'),
   move: () => move(false), 'move-off': () => move(true), 'move-running': moveRunning, 'move-ready': () => moveReady(false), 'move-decided': () => moveReady(true),
   rule, takeover: () => takeover(false), anyway: () => takeover(true),
 };
 // Screens with a dialog over them: the frame keeps its own size.
-const DIALOGS = ['anyway', 'all-off'];
+const DIALOGS = ['anyway', 'all-off', 'all-off-any'];
 function render() {
   const app = document.getElementById('app');
   document.documentElement.dataset.theme = state.theme;

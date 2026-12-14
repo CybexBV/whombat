@@ -135,7 +135,11 @@ export function dashNames(view: DashboardView): Record<string, string> {
     names[v.value] =
       (v.deviceKind === 'light' && dashLightPart(v.value, v) ? dashLightName(view, v.value) : null) ??
       (v.name === v.deviceName ? v.deviceName : `${v.deviceName} · ${v.name}`);
-  for (const l of view.lights) names[l.value] = l.name;
+  for (const l of view.lights) {
+    names[l.value] = l.name;
+    // From 2.16 a light's row names its level too, by which a section may name the light.
+    if (l.level) names[l.level.value] ??= l.name;
+  }
   for (const r of view.rooms) names[`room:${r.room}`] = r.name;
   for (const f of view.floors ?? []) names[`floor:${f.floor}`] = f.name;
   for (const s of view.scenes) names[`scene:${s.scene}`] = s.name;

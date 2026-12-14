@@ -739,12 +739,14 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
       if (namedDevices.has(dp.device.id)) continue;
       namedDevices.add(dp.device.id);
       const level = levelOf(dp.values, dp.device.id);
+      // A light by its switch where it has one, however the section names it.
+      const main = switchOf(dp.values, dp.device.id) ?? v;
       named.push({
-        value: id,
+        value: main.id,
         name: dp.device.name,
         room: dp.device.room,
         on: lightOn(dp.values, dp.device.id),
-        control: Boolean(v.writable && v.range),
+        control: Boolean(main.writable && main.range),
         level: level
           ? { value: level.id, percent: percentOf(level), control: Boolean(level.writable && level.range) }
           : null,

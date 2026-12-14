@@ -1,7 +1,8 @@
 /**
- * A made-up page of a dashboard (Home API 2.15) whose devices have several channels, for the tests of how the apps draw
- * and control them: a two-channel dimmer that also reports a battery, a double blind with a Stop per channel, and a
- * screen that only moves up and down.
+ * A made-up page of a dashboard whose devices have several channels, for the tests of how the apps draw and control
+ * them: a two-channel dimmer that also reports a battery, a double blind with a Stop per channel, and a screen that only
+ * moves up and down. As a Home box at 2.16 answers it, each light a row naming its switch and level, and as one at 2.15
+ * did, each light as two values beside each other.
  */
 import { type DashboardPage, DashboardView } from '@whombat/home-api/v2';
 import { DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
@@ -31,8 +32,11 @@ const page: DashboardPage = {
   ],
 };
 
-/** The hall's page: the left light on at 60 %, the right one off; the left blind 20 % closed, the right one closed. */
-export const FAKE_TWO_CHANNEL_DASHBOARD: DashboardView = DashboardView.parse({
+/**
+ * The hall's page from a Home box at 2.15: the left light on at 60 %, the right one off; the left blind 20 % closed, the
+ * right one closed.
+ */
+export const FAKE_TWO_CHANNEL_DASHBOARD_2_15: DashboardView = DashboardView.parse({
   dashboard: { ...DASHBOARD_WHOLE_VIEW.dashboard, pages: [page] },
   mine: true,
   page: 'hall',
@@ -107,4 +111,32 @@ export const FAKE_TWO_CHANNEL_DASHBOARD: DashboardView = DashboardView.parse({
   ],
   scenes: [],
   missing: [],
+});
+
+/**
+ * The same page from a Home box at 2.16: each light a row with its switch and its level, and among the values only what
+ * the page names outside its lights section.
+ */
+export const FAKE_TWO_CHANNEL_DASHBOARD: DashboardView = DashboardView.parse({
+  ...FAKE_TWO_CHANNEL_DASHBOARD_2_15,
+  values: FAKE_TWO_CHANNEL_DASHBOARD_2_15.values.filter((v) => v.deviceKind !== 'light'),
+  lights: [
+    {
+      value: 'hall-dimmer.on',
+      name: 'Hall left',
+      room: 'hall',
+      on: true,
+      control: true,
+      level: { value: 'hall-dimmer.level', percent: 60, control: true },
+    },
+    {
+      value: 'hall-dimmer.on-2',
+      name: 'Hall right',
+      room: 'hall',
+      on: false,
+      control: true,
+      level: { value: 'hall-dimmer.level-2', percent: 0, control: true },
+    },
+  ],
+  floors: [],
 });

@@ -271,12 +271,17 @@ From Home API 2.16 a light a `lights` section names is drawn from its own row (`
 one row a light card (`dashRows` in `sections.tsx`), on the web a light card off screen is skipped
 (`content-visibility`). An “All off” chip for the whole home, a floor or a room shows among the figures (up to 6,
 three to a row) while a light there is on, a floor's or a room's with its place's name on every width (under “All off”
-where the chip is narrow), counted from the overview's lights, the answer's `floors` or its room; a tap
-asks first with how many (a dialog on the web, `Alert` on the phone), then sends `lights.off` for that place, the
-chip busy meanwhile, and a toast says when Home is paused or which lights didn't switch off (`dashLightsOffNote`).
-A device with several channels (`on`, `on-2`; `position-2` with its `move-2`) is one light or blind per channel: its
-halves, its Stop, its controls and its live readings are matched by the channel (`dashChannel`), and a value that is
-neither half of a light (a battery's percentage, a colour) never switches it; a value the Home box doesn't list as a
+where the chip is narrow), counted from the whole place: the overview's lights for the home, the answer's `floors` or
+its room; a tap asks first with how many (a dialog on the web, `Alert` on the phone), or without a number while the
+overview's count for the home isn't known (the page's own lights are only some of the home's), then sends `lights.off`
+for that place, the chip busy meanwhile, and a toast says when Home is paused or which lights didn't switch off
+(`dashLightsOffNote`). From 2.16 a light is found by the exact switch or level its row names, and controlled and kept
+current by those two only; a value the answer lists in `missing` is never drawn. Below 2.16 the answer doesn't say
+which level is which switch's, so a switch and a level are one light only on a device that shows the answer one light
+of one channel, and never with a value the page names for itself elsewhere (`soleLight`); on a device with several, each
+light goes by its own switch without a dimmer, and one named by a level the answer ties to no switch is left out. A
+blind's Stop is matched by its channel (`position-2` with `move-2`). Each light follows only its own values' live
+readings, never another light's of the same device or a battery's percentage; a value the Home box doesn't list as a
 light, of a device that isn't one (any more), is left out of a lights section (`dashLight`). A light named by its switch is on only by
 that switch, so a level it remembers while off never turns it on; a light named by its level (it has no switch) follows
 its level and is switched on and off by it, with 100 and 0 (`dashLightToggle`). A blind that only moves (`up`, `down`, `stop`) is moved with ▲ and ▼. The editor's picker offers each
