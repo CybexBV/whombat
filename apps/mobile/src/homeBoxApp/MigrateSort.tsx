@@ -650,6 +650,15 @@ function Ready({
           onMore={() => setOpen((o) => new Set([...o, g.kind]))}
         />
       ))}
+      {v.cut ? (
+        <HomeCard>
+          <View style={{ padding: 16 }}>
+            <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
+              {v.cut}
+            </Text>
+          </View>
+        </HomeCard>
+      ) : null}
     </Frame>
   );
 }
