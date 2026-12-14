@@ -78,7 +78,8 @@ for _ in $(seq 1 240); do
     docker logs "$CID" >&2 || true
     exit 1
   fi
-  if docker logs "$CID" 2>&1 | grep -q 'PostgreSQL init process complete' \
+  logs="$(docker logs "$CID" 2>&1 || true)"
+  if [[ "$logs" == *'PostgreSQL init process complete'* ]] \
     && docker exec "$CID" psql -h /var/run/postgresql -U whombat -d whombat -Atqc 'SELECT 1' >/dev/null 2>&1; then
     READY=1
     break

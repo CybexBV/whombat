@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	_ "modernc.org/sqlite"
 
@@ -84,8 +85,8 @@ func reportTopologyEqual(prev, next *proto.Report) bool {
 	return true
 }
 
-// applyReportParentsFast mirrors ingestReport's report swap but only invalidates the
-// cached parent map when the server's topology actually changed.
+// applyReportParentsFast mirrors ingestReport's report swap paired with a snapshot read
+// (hub.go:506, 542), invalidating the cached parent map only when the server's topology changed.
 func (h *Hub) applyReportParentsFast(id string, next *proto.Report) map[string]string {
 	h.mu.Lock()
 	s := h.servers[id]
@@ -102,7 +103,8 @@ func (h *Hub) applyReportParentsFast(id string, next *proto.Report) map[string]s
 	return parents
 }
 
-// applyReportParentsBaseline mirrors current ingestReport unconditionally dropping the cache.
+// applyReportParentsBaseline mirrors current ingestReport unconditionally dropping the parent
+// cache so the next snapshot read (hub.go:506, 542) must rebuild computeParentsLocked.
 func (h *Hub) applyReportParentsBaseline(id string, next *proto.Report) map[string]string {
 	h.mu.Lock()
 	s := h.servers[id]
@@ -183,19 +185,60 @@ func makeFleetHub(serverCount, guestsPerHost int) (*Hub, []string) {
 	return h, ids
 }
 
+func cloneStrings(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = strings.Clone(s)
+	}
+	return out
+}
+
+func cloneGuests(in []proto.Guest) []proto.Guest {
+	if in == nil {
+		return nil
+	}
+	out := make([]proto.Guest, len(in))
+	for i, g := range in {
+		g.ID = strings.Clone(g.ID)
+		g.Name = strings.Clone(g.Name)
+		g.Kind = strings.Clone(g.Kind)
+		g.Addresses = cloneStrings(g.Addresses)
+		out[i] = g
+	}
+	return out
+}
+
+// cloneReportWithMetrics produces a report with independently allocated string backing arrays
+// and guest address slices (matching freshly json.Unmarshal'd agent reports so Go string ==
+// cannot short-circuit on shared backing pointers).
 func cloneReportWithMetrics(r *proto.Report, cpuPct float64) *proto.Report {
 	cp := *r
 	cp.CPU.UsagePct = cpuPct
-	cp.Host.Addresses = slices.Clone(r.Host.Addresses)
+	cp.Host.Hostname = strings.Clone(r.Host.Hostname)
+	cp.Host.Addresses = cloneStrings(r.Host.Addresses)
 	if r.PVE != nil {
 		p := *r.PVE
-		p.Guests = slices.Clone(r.PVE.Guests)
+		p.Node = strings.Clone(r.PVE.Node)
+		p.Guests = cloneGuests(r.PVE.Guests)
 		cp.PVE = &p
 	}
 	if r.Docker != nil {
 		d := *r.Docker
-		d.Guests = slices.Clone(r.Docker.Guests)
+		d.Guests = cloneGuests(r.Docker.Guests)
 		cp.Docker = &d
+	}
+	if r.Incus != nil {
+		inc := *r.Incus
+		inc.Guests = cloneGuests(r.Incus.Guests)
+		cp.Incus = &inc
+	}
+	if r.Libvirt != nil {
+		lv := *r.Libvirt
+		lv.Guests = cloneGuests(r.Libvirt.Guests)
+		cp.Libvirt = &lv
 	}
 	return &cp
 }
@@ -378,8 +421,11 @@ func (w *perfSQLiteWriter) InsertAlert(ctx context.Context, a rules.Alert) error
 	return err
 }
 
-// sampleBatcher implements synchronous group-commit batching over perfSQLiteWriter:
-// callers block until COMMIT finishes, guaranteeing durability and read-your-writes.
+// sampleBatcher is an experimental synchronous group-commit batcher over perfSQLiteWriter
+// (explored primarily for non-default PRAGMA synchronous=FULL; production store.go:53 runs
+// synchronous=NORMAL where channel batching regresses). Callers block until COMMIT finishes
+// (durability + read-your-writes), with two prototype caveats: a per-server error fails the
+// whole batch for all co-batched callers, and Close() does not unblock concurrent Submit()s.
 type sampleBatchReq struct {
 	ctx     context.Context
 	server  string
@@ -610,24 +656,99 @@ func TestPerfHubEquivalence(t *testing.T) {
 		t.Fatal("expected non-empty parent map")
 	}
 
-	// Topology-unchanged report (only CPU changes) keeps identical parent map.
-	nextUnchanged := cloneReportWithMetrics(hBase.servers[ids[0]].report, 91.2)
-	pBase1 := hBase.applyReportParentsBaseline(ids[0], nextUnchanged)
+	// Topology-unchanged report (only CPU changes) keeps identical parent map, and
+	// cloneReportWithMetrics must allocate independent string and address-slice memory.
+	orig := hBase.servers[ids[0]].report
+	cloneA := cloneReportWithMetrics(orig, 91.2)
+	cloneB := cloneReportWithMetrics(orig, 92.4)
+	if unsafe.StringData(cloneA.Host.Addresses[0]) == unsafe.StringData(cloneB.Host.Addresses[0]) {
+		t.Fatal("cloneReportWithMetrics aliased Host.Addresses string backing memory")
+	}
+	if unsafe.SliceData(cloneA.PVE.Guests[0].Addresses) == unsafe.SliceData(cloneB.PVE.Guests[0].Addresses) {
+		t.Fatal("cloneReportWithMetrics aliased PVE Guest.Addresses slice")
+	}
+	if unsafe.StringData(cloneA.PVE.Guests[0].Name) == unsafe.StringData(cloneB.PVE.Guests[0].Name) ||
+		unsafe.StringData(cloneA.PVE.Guests[0].ID) == unsafe.StringData(cloneB.PVE.Guests[0].ID) ||
+		unsafe.StringData(cloneA.PVE.Guests[0].Addresses[0]) == unsafe.StringData(cloneB.PVE.Guests[0].Addresses[0]) {
+		t.Fatal("cloneReportWithMetrics aliased PVE guest string backing memory")
+	}
+	if unsafe.SliceData(cloneA.Docker.Guests[0].Addresses) == unsafe.SliceData(cloneB.Docker.Guests[0].Addresses) ||
+		unsafe.StringData(cloneA.Docker.Guests[0].Addresses[0]) == unsafe.StringData(cloneB.Docker.Guests[0].Addresses[0]) {
+		t.Fatal("cloneReportWithMetrics aliased Docker guest address backing memory")
+	}
+
+	pBase1 := hBase.applyReportParentsBaseline(ids[0], cloneA)
 	pFast1 := hFast.applyReportParentsFast(ids[0], cloneReportWithMetrics(hFast.servers[ids[0]].report, 91.2))
 	if !equalStringMap(pBase1, pFast1) {
 		t.Fatalf("unchanged-topology parent maps differ: fast=%v base=%v", pFast1, pBase1)
 	}
 
-	// Topology-changing report: Docker guest address change must invalidate cache & match baseline!
-	nextChangedBase := cloneReportWithMetrics(hBase.servers[ids[0]].report, 50.0)
-	nextChangedBase.Docker.Guests[0].Addresses = []string{"10.100.250.99"}
-	nextChangedFast := cloneReportWithMetrics(hFast.servers[ids[0]].report, 50.0)
-	nextChangedFast.Docker.Guests[0].Addresses = []string{"10.100.250.99"}
-	pBase2 := hBase.applyReportParentsBaseline(ids[0], nextChangedBase)
-	pFast2 := hFast.applyReportParentsFast(ids[0], nextChangedFast)
-	if !equalStringMap(pBase2, pFast2) {
-		t.Fatalf("changed-docker-addr parent maps differ: fast=%v base=%v", pFast2, pBase2)
+	// Topology-changing reports across every platform field computeParentsLocked reads:
+	// Docker addresses, host addresses, and PVE/Incus/Libvirt guest name, ID, address, add, remove.
+	checkTopologyStep := func(label string, serverID string, mutate func(r *proto.Report)) {
+		t.Helper()
+		nb := cloneReportWithMetrics(hBase.servers[serverID].report, 50.0)
+		nf := cloneReportWithMetrics(hFast.servers[serverID].report, 50.0)
+		mutate(nb)
+		mutate(nf)
+		pb := hBase.applyReportParentsBaseline(serverID, nb)
+		pf := hFast.applyReportParentsFast(serverID, nf)
+		if !equalStringMap(pb, pf) {
+			t.Fatalf("%s parent maps differ: fast=%v base=%v", label, pf, pb)
+		}
 	}
+	guestServerID := ids[len(ids)-1]
+	guestHostShort := strings.SplitN(hBase.servers[guestServerID].meta.Hostname, ".", 2)[0]
+	guestAddr := hBase.servers[guestServerID].meta.Address
+
+	checkTopologyStep("docker-addr-change", ids[0], func(r *proto.Report) {
+		r.Docker.Guests[0].Addresses = []string{"10.100.250.99"}
+	})
+	checkTopologyStep("host-addr-change", guestServerID, func(r *proto.Report) {
+		r.Host.Addresses = []string{"10.100.250.99"}
+	})
+	checkTopologyStep("pve-guest-addr-change", ids[0], func(r *proto.Report) {
+		r.PVE.Guests[0].Addresses = []string{"10.100.250.10"}
+	})
+	checkTopologyStep("pve-guest-name-change", ids[0], func(r *proto.Report) {
+		r.PVE.Guests[0].Name = guestHostShort
+	})
+	checkTopologyStep("pve-guest-id-change", ids[0], func(r *proto.Report) {
+		r.PVE.Guests[0].ID = guestHostShort
+	})
+	checkTopologyStep("pve-guest-remove", ids[0], func(r *proto.Report) {
+		r.PVE.Guests = r.PVE.Guests[1:]
+	})
+	checkTopologyStep("incus-guest-add", ids[1], func(r *proto.Report) {
+		r.Incus = &proto.Platform{Guests: []proto.Guest{{ID: "inc-1", Name: guestHostShort, Kind: "container", Addresses: []string{"10.100.251.1"}}}}
+	})
+	checkTopologyStep("incus-guest-addr-change", ids[1], func(r *proto.Report) {
+		r.Incus.Guests[0].Addresses = []string{guestAddr}
+	})
+	checkTopologyStep("incus-guest-name-change", ids[1], func(r *proto.Report) {
+		r.Incus.Guests[0].Name = "renamed-incus"
+	})
+	checkTopologyStep("incus-guest-id-change", ids[1], func(r *proto.Report) {
+		r.Incus.Guests[0].ID = guestHostShort
+	})
+	checkTopologyStep("incus-guest-remove", ids[1], func(r *proto.Report) {
+		r.Incus.Guests = nil
+	})
+	checkTopologyStep("libvirt-guest-add", ids[2], func(r *proto.Report) {
+		r.Libvirt = &proto.Platform{Guests: []proto.Guest{{ID: "lv-1", Name: "lv-vm", Kind: "vm", Addresses: []string{guestAddr}}}}
+	})
+	checkTopologyStep("libvirt-guest-name-change", ids[2], func(r *proto.Report) {
+		r.Libvirt.Guests[0].Name = guestHostShort
+	})
+	checkTopologyStep("libvirt-guest-id-change", ids[2], func(r *proto.Report) {
+		r.Libvirt.Guests[0].ID = guestHostShort
+	})
+	checkTopologyStep("libvirt-guest-addr-change", ids[2], func(r *proto.Report) {
+		r.Libvirt.Guests[0].Addresses = []string{"10.100.252.99"}
+	})
+	checkTopologyStep("libvirt-guest-remove", ids[2], func(r *proto.Report) {
+		r.Libvirt.Guests = nil
+	})
 
 	// 2. Duration alert (TempHigh) transitions through rules.Engine.
 	eng := rules.NewEngine()
@@ -780,8 +901,9 @@ func BenchmarkPerfParentsUnchangedBaseline(b *testing.B) {
 
 func BenchmarkPerfParentsUnchangedFast(b *testing.B) {
 	h, ids := makeFleetHub(40, 20)
-	// Alternate two distinct clones with identical topology so pointer equality (prev == next)
-	// never short-circuits and every iteration executes the full structural comparison.
+	// Alternate two deeply cloned reports (distinct string backing bytes and guest address slices)
+	// with identical topology so neither report-pointer equality nor Go string backing-pointer
+	// equality can short-circuit the structural comparison.
 	repA := cloneReportWithMetrics(h.servers[ids[0]].report, 55.5)
 	repB := cloneReportWithMetrics(h.servers[ids[0]].report, 56.0)
 	_ = h.applyReportParentsFast(ids[0], repA)

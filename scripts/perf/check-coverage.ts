@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CRITICAL_PATHS } from './run.ts';
 
 export const CHECK_NAME =
@@ -16,7 +17,9 @@ export const CHECK_NAME =
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 
-const PATH_TESTS: Readonly<Record<string, readonly { kind: 'unit' | 'int' | 'go'; target: string }[]>> = {
+const PATH_TESTS: Readonly<
+  Record<string, readonly { kind: 'unit' | 'int' | 'go'; target: string; testName?: string }[]>
+> = {
   '01': [{ kind: 'int', target: 'scripts/perf/tests/01-commit-pipeline.int.test.ts' }],
   '02': [
     { kind: 'unit', target: 'scripts/perf/tests/02-localize.test.ts' },
@@ -33,10 +36,69 @@ const PATH_TESTS: Readonly<Record<string, readonly { kind: 'unit' | 'int' | 'go'
   '11': [{ kind: 'unit', target: 'scripts/perf/tests/11-digger-walk-guard.test.ts' }],
   '12': [{ kind: 'unit', target: 'scripts/perf/tests/12-client-inbox-cache.test.ts' }],
   '13': [
-    { kind: 'go', target: './internal/rules' },
-    { kind: 'go', target: './internal/hub' },
+    { kind: 'go', target: './internal/rules', testName: 'TestPerfRulesEquivalence' },
+    { kind: 'go', target: './internal/hub', testName: 'TestPerfHubEquivalence' },
   ],
 };
+
+/** Experimental, non-durable, approximate, or platform-only ceiling probes excluded from drop-in speedups. */
+export const EXPERIMENTAL_NODE_CEILINGS: ReadonlySet<string> = new Set(['1c', '3b', '8s-c']);
+
+export function isExperimentalGoBench(name: string): boolean {
+  return name.startsWith('BenchmarkPerfSQLiteIngestFull');
+}
+
+export interface GoNamedTestResult {
+  passed: boolean;
+  passedCount: number;
+  reason?: string;
+}
+
+export function parseGoTestJson(stdout: string, exitCode: number, expectedTest: string): GoNamedTestResult {
+  let expectedPassed = false;
+  let expectedSkipped = false;
+  let sawFail = false;
+  let noTestsToRun = false;
+  let passedCount = 0;
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith('{')) continue;
+    let ev: { Action?: string; Test?: string; Output?: string };
+    try {
+      ev = JSON.parse(line) as { Action?: string; Test?: string; Output?: string };
+    } catch {
+      continue;
+    }
+    if (ev.Action === 'pass' && typeof ev.Test === 'string' && ev.Test.length > 0) {
+      passedCount += 1;
+      if (ev.Test === expectedTest) expectedPassed = true;
+    } else if (ev.Action === 'fail') {
+      sawFail = true;
+    } else if (ev.Action === 'skip' && ev.Test === expectedTest) {
+      expectedSkipped = true;
+    } else if (ev.Action === 'output' && typeof ev.Output === 'string' && ev.Output.includes('[no tests to run]')) {
+      noTestsToRun = true;
+    }
+  }
+
+  if (exitCode !== 0) {
+    return { passed: false, passedCount, reason: `go test exited with code ${exitCode}` };
+  }
+  if (noTestsToRun) {
+    return { passed: false, passedCount: 0, reason: `go test matched no tests for ${expectedTest}` };
+  }
+  if (sawFail) {
+    return { passed: false, passedCount, reason: `go test recorded a failure while running ${expectedTest}` };
+  }
+  if (expectedSkipped) {
+    return { passed: false, passedCount: 0, reason: `expected Go test ${expectedTest} was skipped` };
+  }
+  if (!expectedPassed || passedCount === 0) {
+    return { passed: false, passedCount, reason: `expected Go test ${expectedTest} did not run and pass` };
+  }
+  return { passed: true, passedCount };
+}
 
 interface VitestFileResult {
   name: string;
@@ -147,18 +209,55 @@ function vitestFileStatus(
   };
 }
 
-function formatBestSpeedup(entry: BenchPathReport | undefined): string {
+function runGoNamedTest(pkg: string, expectedTest: string, cwd: string): GoNamedTestResult {
+  const res = spawnSync('go', ['test', '-race', '-count=1', '-json', '-run', `^${expectedTest}$`, pkg], {
+    cwd,
+    encoding: 'utf8',
+    env: process.env,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const stdout = res.stdout ?? '';
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith('{')) continue;
+    try {
+      const ev = JSON.parse(line) as { Action?: string; Output?: string };
+      if (ev.Action === 'output' && typeof ev.Output === 'string') {
+        process.stdout.write(ev.Output);
+      }
+    } catch {
+      // ignore non-JSON lines
+    }
+  }
+  if (res.stderr) process.stderr.write(res.stderr);
+  const parsed = parseGoTestJson(stdout, res.status ?? 1, expectedTest);
+  if (!parsed.passed) {
+    console.error(`[perf-coverage] Go test ${pkg} (${expectedTest}) failed: ${parsed.reason}`);
+  }
+  return parsed;
+}
+
+export function formatBestSpeedup(entry: BenchPathReport | undefined): string {
   if (!entry || entry.skipped) return 'n/a';
   if (entry.comparisons && entry.comparisons.length > 0) {
-    let best = 0;
+    let bestDropIn = 0;
+    let bestExperimental = 0;
     for (const c of entry.comparisons) {
-      if (Number.isFinite(c.speedupMedian) && c.speedupMedian > best) best = c.speedupMedian;
+      if (!Number.isFinite(c.speedupMedian) || c.speedupMedian <= 0) continue;
+      if (EXPERIMENTAL_NODE_CEILINGS.has(c.candidateVariant)) {
+        if (c.speedupMedian > bestExperimental) bestExperimental = c.speedupMedian;
+      } else if (c.speedupMedian > bestDropIn) {
+        bestDropIn = c.speedupMedian;
+      }
     }
-    return best > 0 ? `${best.toFixed(2)}x` : 'n/a';
+    if (bestDropIn > 0) return `${bestDropIn.toFixed(2)}x`;
+    if (bestExperimental > 0) return `${bestExperimental.toFixed(2)}x (exp)`;
+    return 'n/a';
   }
   if (entry.goBenchmarks && entry.goBenchmarks.length > 0) {
     const byName = new Map(entry.goBenchmarks.map((g) => [g.name, g.medianNsPerOp]));
-    let best = 0;
+    let bestDropIn = 0;
+    let bestExperimental = 0;
     for (const [name, fastNs] of byName) {
       if (!name.endsWith('Fast') && !name.endsWith('GroupCommit16')) continue;
       const baseName = name.endsWith('Fast')
@@ -167,10 +266,16 @@ function formatBestSpeedup(entry: BenchPathReport | undefined): string {
       const baseNs = byName.get(baseName);
       if (baseNs && fastNs > 0) {
         const ratio = baseNs / fastNs;
-        if (ratio > best) best = ratio;
+        if (isExperimentalGoBench(name)) {
+          if (ratio > bestExperimental) bestExperimental = ratio;
+        } else if (ratio > bestDropIn) {
+          bestDropIn = ratio;
+        }
       }
     }
-    return best > 0 ? `${best.toFixed(2)}x` : 'pass';
+    if (bestDropIn > 0) return `${bestDropIn.toFixed(2)}x`;
+    if (bestExperimental > 0) return `${bestExperimental.toFixed(2)}x (exp)`;
+    return 'pass';
   }
   return 'n/a';
 }
@@ -185,7 +290,7 @@ function main(): void {
   const benchJsonPath = join(workDir, 'bench.json');
 
   try {
-    console.log('[perf-coverage] 1/4 Running unit equivalence suites (10 files)...');
+    console.log('[perf-coverage] 1/4 Running unit equivalence suites...');
     runCmd('pnpm', [
       'exec',
       'vitest',
@@ -209,17 +314,11 @@ function main(): void {
       `--outputFile=${intJsonPath}`,
     ]);
 
-    console.log('[perf-coverage] 3/4 Running Go hosts equivalence suites with -race...');
-    const goRulesExit = runCmd(
-      'go',
-      ['test', '-race', '-count=1', '-v', '-run', '^TestPerfRulesEquivalence$', './internal/rules'],
-      join(REPO_ROOT, 'hosts'),
-    );
-    const goHubExit = runCmd(
-      'go',
-      ['test', '-race', '-count=1', '-v', '-run', '^TestPerfHubEquivalence$', './internal/hub'],
-      join(REPO_ROOT, 'hosts'),
-    );
+    console.log('[perf-coverage] 3/4 Running Go hosts equivalence suites with -race (-json fail-closed)...');
+    const goResults = new Map<string, GoNamedTestResult>([
+      ['./internal/rules', runGoNamedTest('./internal/rules', 'TestPerfRulesEquivalence', join(REPO_ROOT, 'hosts'))],
+      ['./internal/hub', runGoNamedTest('./internal/hub', 'TestPerfHubEquivalence', join(REPO_ROOT, 'hosts'))],
+    ]);
 
     console.log(
       `[perf-coverage] 4/4 Running reproducible before/after benchmarks across all ${CRITICAL_PATHS.length} paths (rounds=${cli.rounds}, --quick)...`,
@@ -254,9 +353,10 @@ function main(): void {
           testsPassed = testsPassed && st.passed;
           testsPassedCount += st.count;
         } else {
-          const ok = ts.target === './internal/rules' ? goRulesExit === 0 : goHubExit === 0;
+          const goRes = goResults.get(ts.target);
+          const ok = Boolean(goRes?.passed && goRes.passedCount > 0);
           testsPassed = testsPassed && ok;
-          if (ok) testsPassedCount += 1;
+          if (ok && goRes) testsPassedCount += goRes.passedCount;
         }
       }
 
@@ -300,12 +400,14 @@ function main(): void {
     const durationSec = Math.round(((Date.now() - started) / 1000) * 10) / 10;
 
     const tableLines = [
-      '| Path | Title | Correctness Tests | Reproducible Before/After Bench | Best Quick Speedup | Covered |',
+      '| Path | Title | Correctness Tests | Reproducible Before/After Bench | Best Drop-in Quick Speedup | Covered |',
       '|---|---|---|---:|---:|---|',
       ...rows.map(
         (r) =>
           `| ${r.id} | ${r.title} | ${r.testsPassed ? `PASS (${r.testsPassedCount})` : 'FAIL'} | ${r.benchmarkPassed ? `PASS (${r.benchmarkSamples})` : 'FAIL'} | ${r.bestSpeedup} | ${r.covered ? 'yes' : 'no'} |`,
       ),
+      '',
+      '*Note:* `Best Drop-in Quick Speedup` excludes experimental/non-default ceiling probes (`1c`, `3b`, `8s-c`, `13b FULL`), which are still executed and verified for finite before/after timings.',
     ];
 
     const summary = [
@@ -338,4 +440,6 @@ function main(): void {
   }
 }
 
-main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}
