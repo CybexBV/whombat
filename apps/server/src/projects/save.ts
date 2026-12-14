@@ -26,6 +26,7 @@ import {
 } from './record';
 import { syncPlan } from './roadmap';
 import { PAUSE_NOTICE, tellProject } from './tell';
+import { logPhaseEnds, timeSteps } from './timing';
 
 export const isEnded = (p: Pick<ProjectRow, 'state'>) =>
   (PROJECT_ENDED as readonly string[]).includes(p.state);
@@ -135,13 +136,25 @@ export async function saveMilestones(
 ): Promise<ProjectRow> {
   // A milestone that changed had a job event now: what a stall is measured from.
   const before = new Map(project.milestones.map((m) => [m.stepId, JSON.stringify(m)]));
-  const milestones = afterLanding(
-    project,
-    given.map((m) =>
-      before.get(m.stepId) === JSON.stringify(m) ? m : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+  // Each phase that ended is logged with how long it took, once the save is committed.
+  const timed = timeSteps(
+    project.milestones,
+    afterLanding(
+      project,
+      given.map((m) =>
+        before.get(m.stepId) === JSON.stringify(m)
+          ? m
+          : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+      ),
+      ctx.at,
     ),
     ctx.at,
   );
+  const milestones = timed.milestones;
+  if (timed.ended.length) {
+    const log = ctx.services.log;
+    ctx.after(async () => logPhaseEnds(log, project.id, timed.ended));
+  }
   const next = { ...project, ...more, milestones } as ProjectRow;
   await tx
     .update(projects)
