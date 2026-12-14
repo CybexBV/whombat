@@ -342,8 +342,8 @@ describe('a council nobody named members for', () => {
       project: 'Demo site',
     });
     await a.end();
-    expect(res).toMatchObject({ status: 'refused' });
-    expect(JSON.stringify(res)).toContain('"review"');
+    expect(res).toMatchObject({ status: 'refused', reason: 'limit' });
+    expect(res.message).toContain('"review"');
   });
 });
 
