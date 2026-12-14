@@ -271,7 +271,7 @@ export function reviewChecklist(
  * first review three times in four spent a third of a step's time on rounds about things that weren't defects.
  */
 export const REAL_DEFECTS =
-  'Fail the review only for real defects: wrong behaviour, missing or failing tests for what the stage changes, a broken contract or requirement, a security problem, a sensitive file changed without reason, or a break of the repository’s own rules. Everything else (style, naming, a nicer way, unrelated improvements) goes in your report as notes the builder may take, never as a reason to fail.';
+  'Fail the review only for real defects: wrong behaviour, missing or failing tests for what the stage changes, a broken contract or requirement, a security problem, a sensitive file changed without reason, a break of the repository’s own rules, or what the checklist rules out (secrets, debug leftovers, commented-out code, changes outside the stage). Everything else (style, naming, a nicer way, unrelated improvements) goes in your report as notes the builder may take, never as a reason to fail.';
 
 /** Which tests a reviewer runs: the builder's own run and GitHub's checks cover the rest. */
 export const REVIEW_TESTS =

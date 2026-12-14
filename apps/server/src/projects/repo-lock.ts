@@ -36,6 +36,13 @@ export const repoKey = (repo: string | null | undefined): string | null => repo?
  */
 export const PAUSE_HOLDS_MS = 24 * 3600_000;
 
+/**
+ * How long a paused project's landing keeps other projects' landings in the repository waiting: as long as a landing
+ * may run by itself (`LANDING_OWN_WAIT_MS`). A landing that stopped has nothing going on, and a day of it would hold
+ * every other project at its gate.
+ */
+export const PAUSED_LANDING_HOLDS_MS = 90 * 60_000;
+
 type Other = Pick<
   ProjectRow,
   'id' | 'title' | 'state' | 'repo' | 'approval' | 'fingerprint' | 'milestones' | 'pausedAt' | 'updatedAt'
@@ -125,7 +132,9 @@ export function repoBlocker(
 
 /**
  * The other project whose step at work holds folders a step at work of `project` that went on again works in
- * (`worksOn`), and not itself waiting for its turn (two that went on again never wait for each other). Pure.
+ * (`worksOn`), and not itself waiting for its turn (two that went on again never wait for each other). A step whose
+ * work is done (at the gate or landing) waits for no one's work: only one landing at a time counts there
+ * (`landingHolder`), and the other project's step would wait at its gate for this one's landing. Pure.
  */
 export function repoHolder(
   project: Pick<ProjectRow, 'id' | 'repo' | 'milestones'>,
@@ -133,6 +142,7 @@ export function repoHolder(
   others: readonly Other[],
   now: Date,
 ): RepoBlocker | null {
+  if (m.state === 'gate' || m.state === 'landing') return null;
   const fullRepo = milestoneRepo(project, m);
   const key = repoKey(fullRepo);
   if (!key || !fullRepo) return null;
@@ -143,7 +153,8 @@ export function repoHolder(
 /**
  * The other project whose step is landing in the repository `m` waits at the gate for: landings go one at a time per
  * repository, whatever their folders, as the landing merges the newest default branch. A paused one's landing holds it
- * for a day of pause, as its other work does. Pure.
+ * for `PAUSED_LANDING_HOLDS_MS`; one that waits its turn (from before a step at the gate stopped waiting) lands nothing.
+ * Pure.
  */
 export function landingHolder(
   project: Pick<ProjectRow, 'id' | 'repo'>,
@@ -157,8 +168,12 @@ export function landingHolder(
   const holder = others.find(
     (o) =>
       o.id !== project.id &&
-      holds(o, now) &&
-      o.milestones.some((om) => om.state === 'landing' && repoKey(milestoneRepo(o, om)) === key),
+      (o.state === 'running' ||
+        (o.state === 'paused' &&
+          now.getTime() - (o.pausedAt ?? o.updatedAt).getTime() < PAUSED_LANDING_HOLDS_MS)) &&
+      o.milestones.some(
+        (om) => om.state === 'landing' && !waitsTurn(om) && repoKey(milestoneRepo(o, om)) === key,
+      ),
   );
   return holder ? blockedBy(holder, fullRepo) : null;
 }

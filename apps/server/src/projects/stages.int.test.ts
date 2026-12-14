@@ -513,7 +513,7 @@ describe('the second reviewer', () => {
     t3.finish(lead, `Fixed.\n[whombat: tests tests/export.ts]\n[whombat: stage backend done ${b2}]`);
     await projectsPass(t.services);
     const second = await reviewMessage();
-    expect(second).toContain(`git diff --stat ${b1} HEAD`);
+    expect(second).toContain(`${b1}..HEAD`);
     expect(second).toContain('tests/export.ts');
     expect(second).toContain('Duplicate export');
     await reviewed(
@@ -529,7 +529,7 @@ describe('the second reviewer', () => {
     const b3 = await push(undefined, b2);
     await hand(projectId, 'backend', b3);
     const third = await reviewMessage();
-    expect(third).toContain(`git diff --stat ${b2} HEAD`);
+    expect(third).toContain(`${b2}..HEAD`);
     expect(third).toContain('Missing header');
     expect(third).toContain('tests/duplicates.ts');
     expect(third).not.toContain('tests/export.ts');

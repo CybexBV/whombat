@@ -281,6 +281,9 @@ export function phaseWords(
     return m.handoffs.waitingForPaused
       ? `waiting for its turn: “${m.handoffs.waitingForProject}”, which is paused, holds its repository until it goes on or a day has passed`
       : `waiting for its turn: “${m.handoffs.waitingForProject}” works on its repository`;
+  // Landings go one at a time per repository.
+  if (m.state === 'gate' && typeof m.handoffs.landingHeldBy === 'string')
+    return `passed, waiting to land: “${m.handoffs.landingHeldBy}” lands in its repository first`;
   const stage = m.stage && m.state === 'running' ? `${m.stage} stage: ` : '';
   const fixes = m.stage ? stageTriesOf(m, m.stage) : 0;
   const round =

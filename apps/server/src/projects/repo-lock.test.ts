@@ -5,6 +5,7 @@ import {
   clearRepoWait,
   landingHolder,
   PAUSE_HOLDS_MS,
+  PAUSED_LANDING_HOLDS_MS,
   repoBlocker,
   repoHolder,
   repoKey,
@@ -268,5 +269,30 @@ describe('per-repository coordination across projects', () => {
       pausedAt: ago(PAUSE_HOLDS_MS + 60_000),
     });
     expect(landingHolder(b, gate, [longPaused], NOW)).toBeNull();
+    // A landing that stopped holds the others only as long as a landing may run.
+    const stopped = (pausedFor: number) =>
+      proj('prj_a', 'A', [ms('a1', { state: 'landing' })], { state: 'paused', pausedAt: ago(pausedFor) });
+    expect(landingHolder(b, gate, [stopped(60_000)], NOW)).toMatchObject({ projectId: 'prj_a' });
+    expect(landingHolder(b, gate, [stopped(PAUSED_LANDING_HOLDS_MS + 60_000)], NOW)).toBeNull();
+  });
+
+  it('never makes a landing wait for another project’s step that waits at its gate for it', () => {
+    // A paused for a day while landing; B took the folders meanwhile and reached its gate. A goes on again.
+    const landing = ms('a1', { state: 'landing', paths: ['server'] });
+    const a = proj('prj_a', 'A', [landing]);
+    const bGate = ms('b1', { state: 'gate', paths: ['server'] });
+    const bWorking = ms('b1', { state: 'running', stage: 'backend', paths: ['server'] });
+    expect(holder(a, landing, [proj('prj_b', 'B', [bGate])])).toBeNull();
+    expect(holder(a, landing, [proj('prj_b', 'B', [bWorking])])).toBeNull();
+    expect(
+      holder(a, ms('a1', { state: 'gate', paths: ['server'] }), [proj('prj_b', 'B', [bWorking])]),
+    ).toBeNull();
+    // B's gate waits for A's landing, never the other way round.
+    expect(landingHolder(proj('prj_b', 'B', [bGate]), bGate, [a], NOW)).toMatchObject({ projectId: 'prj_a' });
+    // A landing step still marked as waiting its turn (saved before this rule) holds nobody's landing.
+    const waiting = ms('a1', { state: 'landing', handoffs: { waitingForProject: 'B' } });
+    expect(
+      landingHolder(proj('prj_b', 'B', [bGate]), bGate, [proj('prj_a', 'A', [waiting])], NOW),
+    ).toBeNull();
   });
 });

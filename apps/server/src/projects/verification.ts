@@ -80,7 +80,7 @@ export function reviewChecks(m: ProjectMilestone, stage: ProjectStage, commit: s
   return [
     ...(recheck
       ? [
-          `If ${base} is an ancestor, start with git diff --stat ${base} HEAD and inspect the changes since the failed review. Otherwise review from the stage start. Check the whole stage either way.`,
+          `If ${base} is an ancestor, start with git log --first-parent --no-merges --stat ${base}..HEAD (the builder’s own commits since the failed review, without the default branch it merged in) and inspect those changes. Otherwise review from the stage start. Check the whole stage either way.`,
         ]
       : []),
     ...(typeof files === 'string' && files && m.handoffs[stageKey(stage, 'Commit')] === commit

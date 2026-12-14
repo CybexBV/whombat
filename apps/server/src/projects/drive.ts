@@ -155,7 +155,7 @@ export function besideLines(project: Pick<ProjectRow, 'milestones' | 'repo'>, m:
   );
   if (!others.length) return [];
   return [
-    `- This step works in ${m.paths.join(', ')}. Another step of this project may work in this repository at the same time, in ${[...new Set(others.flatMap((x) => x.paths ?? []))].join(', ')}: leave those alone, and change shared files outside your paths (lockfiles, changelogs, numbered migrations or decisions) only where this step needs it. Merge the default branch into your branch before each stage line.`,
+    `- This step works in ${m.paths.join(', ')}. Another step of this project may work in this repository at the same time, in ${[...new Set(others.flatMap((x) => x.paths ?? []))].join(', ')}: leave those alone, and change shared files outside your paths (lockfiles, changelogs, numbered migrations or decisions) only where this step needs it. Merge the default branch into your branch before a stage line only when it changed files you change too; the landing merges the rest.`,
   ];
 }
 
@@ -166,7 +166,7 @@ export function besideLines(project: Pick<ProjectRow, 'milestones' | 'repo'>, m:
 export function pathsLines(m: Pick<ProjectMilestone, 'paths'>): string[] {
   if (!m.paths?.length) return [];
   return [
-    `- This step works in ${m.paths.join(', ')}. Other work may go on in this repository at the same time, in other folders: keep your changes to yours, change shared files outside them (lockfiles, changelogs, numbered migrations or decisions) only where this step needs it, and merge the default branch into your branch before each stage line.`,
+    `- This step works in ${m.paths.join(', ')}. Other work may go on in this repository at the same time, in other folders: keep your changes to yours, change shared files outside them (lockfiles, changelogs, numbered migrations or decisions) only where this step needs it, and merge the default branch into your branch before a stage line only when it changed files you change too; the landing merges the rest.`,
   ];
 }
 
@@ -244,7 +244,10 @@ export function leadBrief(
     ...(sensitive.rules.length
       ? ['- These rules always hold:', ...sensitive.rules.map((r) => `  - ${r}`)]
       : []),
-    ...(besideLines(project, m).length ? besideLines(project, m) : pathsLines(m)),
+    ...(() => {
+      const beside = besideLines(project, m);
+      return beside.length ? beside : pathsLines(m);
+    })(),
     taskListLine(language),
     "- If you can't finish, say why in a few lines and end without a stage line.",
     '- Before each stage line, check your commit against the second reviewer’s checklist below yourself and fix what it finds first. A review’s notes besides its blocking problems are suggestions: take them where they are cheap and in this stage’s scope.',
