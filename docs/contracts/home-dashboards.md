@@ -49,7 +49,8 @@ below 2.15, exactly 2.14; below 2.16, exactly 2.15.
   the last shared ones are left out. It never hears an “All off” chip (a chips section left without one drops out),
   a row's `control` or `level`, `floors` or a missing floor, and at most 48 lights. It opens a dashboard only while
   that keeps within 2.15's rules once its chips are left out (`dashboardFitsBefore216`), resolved as 2.15 resolved
-  it, else `too_big`. It saves within 2.15's rules (`readCall` answers `invalid_input` past them), and replacing a
+  it, else `too_big`. It saves within 2.15's rules (`readCall` answers `invalid_input` past them), Bring in for it
+  stays within them and lists the rest as `too_many`, and replacing a
   dashboard that holds what 2.15 can't say answers `unsupported_version` (`dashboardSaveRefusalForMinor`), so its app
   says to update instead of saving without what it never saw. It doesn't see an AI suggestion past those rules.
 - `dashboards.save` creates (no id) or replaces a whole dashboard. Pass the `revision` the person edited; a newer

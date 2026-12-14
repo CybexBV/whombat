@@ -26,9 +26,10 @@
  * without one drops out), a row's `control` or `level`, `floors`, or a missing floor. It opens a dashboard only while
  * that keeps within 2.15's rules once its chips are left out (`dashboardFitsBefore216`), resolved as 2.15 resolved it,
  * each light's other half as a value and at most 48 lights listed; a larger one is `too_big` to it. It saves within
- * 2.15's rules, and replacing a dashboard that holds what 2.15 can't say (an “All off” chip, more lights) answers
- * `unsupported_version`, so its app says to update instead of saving the dashboard without what it never saw. It sees
- * no suggestion of the AI move past those rules or with an “All off” chip.
+ * 2.15's rules, Bring in for it stays within them (listing the rest as `too_many`), and replacing a dashboard that
+ * holds what 2.15 can't say (an “All off” chip, more lights) answers `unsupported_version`, so its app says to update
+ * instead of saving the dashboard without what it never saw. It sees no suggestion of the AI move past those rules or
+ * with an “All off” chip.
  */
 import { z } from 'zod';
 import { FloorId, Percent, RoomId, ValueId } from '../common.js';

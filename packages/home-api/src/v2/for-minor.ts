@@ -30,8 +30,8 @@
  * missing floor in a `dashboard` answer, at most 48 lights listed, no suggestion of the AI move whose dashboard it
  * couldn't read (`dashboardFitsBefore216`), and no `dashboards` or `safety` in `move.ai.decide`'s answer, which
  * reaches it as the refusal it had when `safety` names any (`moveAiDecideRefusalForMinor`). The Home box answers its
- * `dashboard` as 2.15 resolved it, or `too_big` for a dashboard it couldn't read, and refuses its save over a dashboard
- * that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`).
+ * `dashboard` as 2.15 resolved it, or `too_big` for a dashboard it couldn't read, brings in within 2.15's rules, and
+ * refuses its save over a dashboard that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`).
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
