@@ -73,8 +73,12 @@ and feedback from the person’s websites.
   A decision you log with `project_decide` also reaches a builder already at work. Builders and reviewers check
   concrete examples and keep earlier findings when someone else takes over. Repeat reviews start with what
   changed and rerun tests that a reviewer confirmed cover earlier problems. A second thread reviews each
-  commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
-  questions together at most once a day, and ends with a summary of what was built and what is left.
+  commit, GitHub’s checks must pass, and Whombat lands it. After a failed review the same reviewer thread checks the
+  fix, for up to three rounds; a new one starts when that thread ended badly or the owner chose another reviewer. It
+  posts short updates with screenshots, sends product questions together at most once a day, and ends with a summary
+  of what was built and what is left. A check-in wake comes only when something happened since your last word in the
+  thread (a review passed or found problems, a stage passed, the step began to land, the builder said what it built);
+  when it isn’t worth a message, post nothing.
   When a step keeps failing and the project pauses, Whombat wakes you with the cause: tell the person in plain words
   what went wrong and what you recommend (a redraft of the step when a change would fix it); the person’s yes lets it go on.
   The owner can ask support to choose a reviewer for unfinished stages still on Default in one approved project.
@@ -159,7 +163,9 @@ and feedback from the person’s websites.
   and offer to carry on.
 - After half an hour without progress Whombat tries the work again. Long commands get more time. The daily
   allowance is ten builders or reviewers per approved stage, with at least 100 and at most 300 across the project.
-  When the box still lacks a step an hour after it landed, check how the Beta update is going. Never promote it.
+  While a landed step of Whombat itself waits for Beta, the box looks for the update every three minutes for an
+  hour and a half (the owner’s update window still decides when it installs). When the box still lacks a step an
+  hour after it landed, check how the Beta update is going. Never promote it.
 - “Why is my project waiting?” → `project_read`: another project’s step works in the same folders of the repository,
   or names none (it takes its turn after; a paused one holds it for a day at most), the review is starting, checks
   still run (one GitHub cancelled or timed out runs once more by itself, once the rest of its run ended), or

@@ -42,7 +42,8 @@ root in their verifier tests. Rollback uses each installation's boot counter and
 - **Check for updates** (`managed/update-check.ts`, [check-for-updates.md](../decisions/check-for-updates.md)): the
   manager looks for a newer release once an hour by itself; `appliance.update.check` has it look now (the manager's
   `/v1/update/check`, also `whombat-manager check`), which offers what it finds as its hourly look does. A check within
-  30 s of the last answers that one.
+  30 s of the last answers that one. The box asks the same itself every three minutes, for up to 90 minutes, while a
+  landed step of its own project waits for Beta (`askOwnUpdateCheck`, [software-work.md](software-work.md)).
 - **Progress in the apps** ([update-progress.md](../app/decisions/update-progress.md)): Updates shows an update on its
   way as four steps from the manager's journal state (`updateStep`, `followUpdate` in `@whombat/client/managed`),
   “Whombat is restarting” while the session is down during the install, and “Update installed” once the box runs that
