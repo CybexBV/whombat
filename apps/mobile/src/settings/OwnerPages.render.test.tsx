@@ -30,7 +30,6 @@ vi.mock('@whombat/client/react', async (load) => ({
   useMyRole: () => ({ known: true, role: 'owner' }),
   useSoftware: () => ({ data: box.software, refetch: box.refresh }),
   useSetSoftwareOn: () => ({ mutateAsync: box.save }),
-  useSetProjects: () => ({ mutateAsync: box.save }),
 }));
 vi.mock('@whombat/client/finance/status', () => ({
   useFinanceStatus: () => ({
@@ -60,13 +59,11 @@ it('shows the disk warning, saves Finance and refreshes after opening the busine
   }
 });
 
-it('keeps the switches separate and opens the coding choices', async () => {
+it('has one switch, for software development, and opens the coding choices', async () => {
   const phone = await renderOnPhone(<SettingsSoftwareScreen />);
   try {
     const switches = phone.all('Switch');
-    expect(switches.map((s) => s.props.value)).toEqual([true, false]);
-    await act(async () => switches[1]?.props.onValueChange(true));
-    expect(box.save).toHaveBeenCalledWith({ params: { burrow: 'example' }, body: { projects: true } });
+    expect(switches.map((s) => s.props.value)).toEqual([true]);
     await act(async () => switches[0]?.props.onValueChange(false));
     expect(box.save).toHaveBeenCalledWith({ params: { burrow: 'example' }, body: { on: false } });
     await phone.buttons()[0]?.press();

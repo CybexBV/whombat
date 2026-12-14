@@ -17,9 +17,8 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 
 ## Settings → Software development (`dev.software`)
 
-Software development through T3 Code: on or off, projects, which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps.
+Software development through T3 Code: on or off (on, every change to code runs as a project), which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps.
 
-- Let Whombat run projects through T3 Code, or stop — `burrows.setProjects` · change, always asks
 - Read which AI builds and reviews each kind of coding work — `software.get` · read
 - Change which AI builds and reviews each kind of coding work — `software.save` · change, always asks
 - Turn software development on or off — `software.setOn` · change, always asks

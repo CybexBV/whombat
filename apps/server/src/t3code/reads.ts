@@ -32,6 +32,10 @@ export async function handoverWatch(db: Db, burrowId: string, connectionId: stri
       goAheadSince: t3Watches.goAheadSince,
       repo: t3Watches.repo,
       merge: t3Watches.merge,
+      finishLine: t3Watches.finishLine,
+      originDispatchId: t3Watches.originDispatchId,
+      councilId: t3Watches.councilId,
+      delegationTaskId: t3Watches.delegationTaskId,
     })
     .from(t3Watches)
     .where(

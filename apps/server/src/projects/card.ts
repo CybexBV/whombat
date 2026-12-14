@@ -447,7 +447,7 @@ export async function conversationProjects(
   conversationId: string,
 ): Promise<ProjectWork[]> {
   const [burrow] = await services.db
-    .select({ projects: burrows.projects })
+    .select({ software: burrows.software })
     .from(burrows)
     .where(eq(burrows.id, burrowId));
   if (!projectsOn(burrow)) return [];
@@ -484,9 +484,9 @@ const sentCards = new WeakMap<Services, Map<string, SentCard>>();
 
 /**
  * Sends the hand-overs again of each conversation whose project card changed since the last pass (its step, phase,
- * activity, pause or thread) or whose project no longer shows one (it ended, or projects were switched off), so the
+ * activity, pause or thread) or whose project no longer shows one (it ended, or software development was switched off), so the
  * card at the thread's end follows the work without a reload. A conversation whose cards couldn't be sent counts as
- * not sent: the next pass tries again. `on`: the burrows with projects switched on.
+ * not sent: the next pass tries again. `on`: the burrows with software development switched on.
  */
 export async function publishProjectCards(services: Services, on: ReadonlySet<string>): Promise<void> {
   const before = sentCards.get(services) ?? new Map<string, SentCard>();

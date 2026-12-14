@@ -7,6 +7,7 @@ import {
   type CouncilProviderOption,
   canonicalJson,
   defaultSoftwareSetup,
+  projectsOn,
   type SoftwareModel,
   type SoftwareModelPlace,
   SoftwareSetup,
@@ -34,12 +35,12 @@ export async function loadSoftware(
   burrowId: string,
 ): Promise<{ on: boolean; projects: boolean; setup: SoftwareSetupSaved } | null> {
   const [row] = await db
-    .select({ software: burrows.software, projects: burrows.projects, softwareSetup: burrows.softwareSetup })
+    .select({ software: burrows.software, softwareSetup: burrows.softwareSetup })
     .from(burrows)
     .where(eq(burrows.id, burrowId))
     .limit(1);
   if (!row) return null;
-  return { on: softwareOn(row), projects: row.projects === true, setup: softwareSetupOf(row) };
+  return { on: softwareOn(row), projects: projectsOn(row), setup: softwareSetupOf(row) };
 }
 
 /** Whether T3 Code runs this model now, at this effort (null: the model's own). */

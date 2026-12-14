@@ -307,12 +307,12 @@ function turnFacts(
       return !!row && (await askedByMember(db, row));
     }),
     council,
-    // Projects run through the same T3 Code connection as the council, so only the switch is read on top.
+    // Projects run through the same T3 Code connection as the council, wherever software development is on.
     projects: once(async () => {
       const agentRow = await agent();
       if (!agentRow || !(await council())) return false;
       const [burrow] = await db
-        .select({ projects: burrows.projects })
+        .select({ software: burrows.software })
         .from(burrows)
         .where(eq(burrows.id, agentRow.burrowId));
       return projectsOn(burrow);

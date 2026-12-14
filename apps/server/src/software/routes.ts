@@ -9,7 +9,6 @@ import { councilConnection } from '../council/run';
 import { lastT3Council, t3Providers } from '../council/setups';
 import { burrows } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
-import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
 import { burrowView } from '../read/views';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
@@ -25,16 +24,15 @@ const personOnly = (kind: string) => {
 /** The page as the person reads it. */
 export async function softwareView(services: Services, burrowId: string): Promise<SoftwareResponse> {
   const [row] = await services.db
-    .select({ software: burrows.software, projects: burrows.projects, softwareSetup: burrows.softwareSetup })
+    .select({ software: burrows.software, softwareSetup: burrows.softwareSetup })
     .from(burrows)
     .where(eq(burrows.id, burrowId))
     .limit(1);
   if (!row) throw notFound('This Whombat is gone.');
-  const [t3, sat, connection, channel] = await Promise.all([
+  const [t3, sat, connection] = await Promise.all([
     t3Providers(services, burrowId),
     lastT3Council(services.db, burrowId),
     councilConnection(services.db, burrowId),
-    updateChannelOf(services),
   ]);
   const setup = softwareSetupOf(row);
   const options = t3.providers ? providerOptions(t3.providers) : null;
@@ -52,8 +50,9 @@ export async function softwareView(services: Services, burrowId: string): Promis
     }
   return {
     on: row.software === true,
-    projects: row.projects === true,
-    projectsAllowed: row.projects === true || betaOnlyAllowed(channel, services.config.NODE_ENV),
+    // Projects are part of software development, wherever it is on; older apps still read these two.
+    projects: row.software === true,
+    projectsAllowed: true,
     setup,
     options,
     t3: t3.t3,

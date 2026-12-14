@@ -14,7 +14,7 @@ import { choiceLine, chooseBuilder, KIND_WORDS, modelWords, softwareFor, t3Caps 
 import { requiredReviewsFor, reviewLines, withReviewers } from './review';
 
 /** Whombat's own arguments to `t3_thread_launch`, taken out before T3 Code sees the call. */
-const OWN_ARGS = ['workKind', 'defaultModel'] as const;
+const OWN_ARGS = ['workKind', 'defaultModel', 'oneOff'] as const;
 
 /** The line a launch's message carries once, when every job starts from the latest code. */
 export const PULL_FIRST_MARK = 'Start from the latest code:';

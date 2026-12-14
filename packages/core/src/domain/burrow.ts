@@ -74,8 +74,8 @@ export const Burrow = z.object({
    */
   diggerAllTurns: z.boolean().optional(),
   /**
-   * Whether Whombat may run projects (Whombat projects.md): interviews, roadmaps and the work in T3 Code that follows.
-   * Absent or false = off, and then nothing of a project runs or wakes. Switched with `burrows.setProjects`.
+   * Whether projects run (Whombat projects.md): always the same as `software`, which decides it (`projectsOn`); kept
+   * for older apps, and set with `software.setOn`.
    */
   projects: z.boolean().optional(),
   /**
@@ -97,9 +97,12 @@ export function diggerNewChatsOn(burrow: { diggerNewChats?: boolean | null } | n
   return burrow?.diggerNewChats === true;
 }
 
-/** Whether Whombat may run projects (default: off). */
-export function projectsOn(burrow: { projects?: boolean | null } | null | undefined): boolean {
-  return burrow?.projects === true;
+/**
+ * Whether Whombat runs projects: wherever software development is on, as every change to code is a project there
+ * (docs/decisions/projects.md). `burrows.projects` is only kept in step for older releases.
+ */
+export function projectsOn(burrow: { software?: boolean | null } | null | undefined): boolean {
+  return burrow?.software === true;
 }
 
 /** Whether every turn Digger can run starts on Digger (default: off). */

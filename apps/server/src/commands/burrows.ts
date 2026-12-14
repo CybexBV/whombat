@@ -69,7 +69,6 @@ import {
   localModelKeyOf,
   sealLocalModelKey,
 } from '../local-model/store';
-import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
 import { agentRuntimeOf, loadPrincipalRow, toActor } from '../read/principals';
 import { burrowView } from '../read/views';
 import type { Services } from '../services';
@@ -539,44 +538,23 @@ export const setDiggerAllTurns = defineCommand({
   },
 });
 
-const PROJECTS_NEED_SOFTWARE_TEXT = 'Turn software development on first: projects are part of it.';
-
-const PROJECTS_BETA_ONLY_TEXT =
-  'Projects can only be switched on while this Whombat gets Beta updates (Settings → This Whombat → About → Updates).';
+const PROJECTS_FOLLOW_SOFTWARE_TEXT =
+  'Projects are how software development works: they run whenever it is on. Turn software development on or off instead.';
 
 /**
- * Whether Whombat may run projects (projects.md). On only on a box that follows Beta, as Digger; off always, and off
- * pauses every project at once: nothing starts, wakes or lands while it is off, and everything is kept.
+ * Projects have no switch of their own any more (projects.md): they run wherever software development is on, and
+ * turning that off pauses them all. An older app's projects switch gets this answer; the same state is a no-op.
  */
 export const setProjects = defineCommand({
   name: 'set_projects',
   schema: SetProjectsBody,
   requiredKey: () => manage('change whether Whombat may run projects'),
-  async apply(tx, ctx, input) {
+  async apply(_tx, ctx, input) {
     if (input.projects === projectsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
-    // Projects are part of software development: they run only while it is on.
-    if (input.projects && !softwareOn(ctx.burrow))
-      throw new ApiError('conflict', PROJECTS_NEED_SOFTWARE_TEXT, { details: { code: 'software_off' } });
-    if (input.projects && !betaOnlyAllowed(await updateChannelOf(ctx.services), ctx.services.config.NODE_ENV))
-      throw new ApiError('conflict', PROJECTS_BETA_ONLY_TEXT, { details: { code: 'beta_only' } });
-    const [row] = await tx
-      .update(burrows)
-      .set({ projects: input.projects })
-      .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
-    const event = await ctx.emit({
-      type: 'burrow.projects_changed',
-      kind: 'System',
-      text: input.projects ? 'Let Whombat run projects' : 'Stopped Whombat running projects',
-      where: burrowWhere(ctx.services, ctx.burrow.slug),
-      payload: { projects: input.projects },
+    throw new ApiError('conflict', PROJECTS_FOLLOW_SOFTWARE_TEXT, {
+      details: { code: softwareOn(ctx.burrow) ? 'software_on' : 'software_off' },
     });
-    if (row) {
-      ctx.burrow = row;
-      await publishBurrow(ctx, row, event.id);
-    }
-    return { burrowId: ctx.burrow.id, eventId: event.id };
   },
 });
 

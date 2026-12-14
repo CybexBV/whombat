@@ -500,7 +500,7 @@ export const LANDED_MARK = '[whombat: landed';
 /** The line a lead ends a stage with. Pure. */
 export const stageLine = (s: ProjectStage) => `${STAGE_MARK} ${s} done <the commit you pushed>]`;
 const MARK =
-  /^[\s`*_]*\[whombat: (?:stage (design|contract|backend|frontend|optimisation) done|(landed)) `?([0-9a-f]{7,64})`?\][\s`*_.]*$/gim;
+  /^[\s`*_]*\[whombat: (?:stage (design|contract|bugfix|backend|frontend|optimisation) done|(landed)) `?([0-9a-f]{7,64})`?\][\s`*_.]*$/gim;
 
 export type LeadReport =
   | { kind: 'stage'; stage: ProjectStage; commit: string }
@@ -579,7 +579,7 @@ export function reviewOf(
 /* Stages --------------------------------------------------------------------------------------------- */
 
 /** Stages whose commit must pass the repository's checks (the optimisation stage: its named check). */
-const CHECKED_STAGES: readonly ProjectStage[] = ['backend', 'frontend', 'optimisation'];
+const CHECKED_STAGES: readonly ProjectStage[] = ['bugfix', 'backend', 'frontend', 'optimisation'];
 
 export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
 

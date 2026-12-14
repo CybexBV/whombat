@@ -52,7 +52,6 @@ import {
   MAX_TRIES,
   mayWorkBeside,
   milestoneOf,
-  milestoneRepo,
   newMilestone,
   nextMilestone,
   projectRequestId,
@@ -178,7 +177,7 @@ export const launchSent = defineCommand({
       if (existing.state !== 'sent')
         return { status: existing.state as 'lost' | 'refused' | 'ended', requestId };
     }
-    // Projects switched off is the pause of them all.
+    // Software development switched off is the pause of every project.
     if (project.state === 'paused' || isEnded(project) || !projectsOn(ctx.burrow))
       return { status: 'paused', requestId };
     // A step waiting its turn on its repository starts nothing, a launch sent before it went on again included: that
@@ -833,9 +832,10 @@ export async function settleRoadmap(
   const fingerprint = roadmapFingerprint(base.milestones, titles, base.sensitive, base);
   const approved = !!project.approval && project.approval.fingerprint === fingerprint;
   if (!approved && project.approval && keepsApproval(project, base)) {
+    // A failed step changed, split or replaced by others is revised: it starts over.
     const revised = project.milestones.some((m) => {
       const now = base.milestones.find((x) => x.stepId === m.stepId);
-      return m.state === 'failed' && !!now && definition(now) !== definition(m);
+      return m.state === 'failed' && (!now || definition(now) !== definition(m));
     });
     const carried = await approveRoadmap(
       ctx,
@@ -900,7 +900,7 @@ const DraftRoadmapSchema = ProjectRoadmapInput.extend({
 export const draftRoadmap = defineCommand({
   name: 'project.roadmap',
   schema: DraftRoadmapSchema,
-  async apply(tx, ctx, input): Promise<{ planId: string; waits: boolean }> {
+  async apply(tx, ctx, input): Promise<{ planId: string; waits: boolean; paused: boolean }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
@@ -1022,7 +1022,7 @@ export const draftRoadmap = defineCommand({
     const next = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
     await syncPlan(ctx, plan, next, steps);
     if (hadPlan) await movePlanToEnd(ctx, plan);
-    return { planId: plan.id, waits: !roadmapApproved(next) };
+    return { planId: plan.id, waits: !roadmapApproved(next), paused: next.state === 'paused' };
   },
 });
 
@@ -1392,29 +1392,20 @@ export const gateDecided = defineCommand({
         landTold: null,
         landedReport: null,
         ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
+        // The agent's word on the landing says so: one message, not a notice of its own beside it.
+        sensitiveLanded: input.sensitive ? true : null,
       },
     };
-    // A sensitive change doesn't wait for the person: its reviewer checked those files closely, and the person is told
-    // in a quiet line as it lands. An ask for it left on a record from before is withdrawn.
+    // A sensitive change doesn't wait for the person: its reviewer checked those files closely, and the agent's word
+    // on the landing tells them. An ask for it left on a record from before is withdrawn.
     const leftover = project.ask?.kind === 'sensitive' && project.ask.stepId === m.stepId;
-    const saved = await saveMilestones(
+    await saveMilestones(
       tx,
       ctx,
       project,
       project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
       leftover ? { ask: null } : {},
     );
-    if (input.sensitive) {
-      const repo = milestoneRepo(saved, m);
-      await tellProject(
-        ctx,
-        saved,
-        'project.passed.sensitive',
-        m.stepId,
-        { link: repo ? `https://github.com/${repo}/commit/${commit}` : commit },
-        { notify: false },
-      );
-    }
     return { next: 'land' };
   },
 });

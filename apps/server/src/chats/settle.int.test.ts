@@ -762,18 +762,27 @@ describe('settling finished threads', () => {
     await insertProject('prj_settle_run', runningRoot, 'running');
     await insertProject('prj_settle_pause', pausedRoot, 'paused');
     await insertProject('prj_settle_road', roadmapRoot, 'roadmap');
-    await t.services.db.update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+    await t.services.db
+      .update(burrows)
+      .set({ projects: true, software: true })
+      .where(eq(burrows.id, t.burrowId));
     try {
       const open = (await threads('?state=open')).threads;
       expect(open.find((th) => th.rootId === runningRoot)?.handedOver).toBe(true);
       expect(open.find((th) => th.rootId === pausedRoot)?.handedOver).toBeUndefined();
       expect(open.find((th) => th.rootId === roadmapRoot)?.handedOver).toBeUndefined();
 
-      // Projects switched off: even a running project stops showing as handed over.
-      await t.services.db.update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+      // Software development off: even a running project stops showing as handed over.
+      await t.services.db
+        .update(burrows)
+        .set({ projects: false, software: false })
+        .where(eq(burrows.id, t.burrowId));
       const whenOff = (await threads('?state=open')).threads;
       expect(whenOff.find((th) => th.rootId === runningRoot)?.handedOver).toBeUndefined();
-      await t.services.db.update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+      await t.services.db
+        .update(burrows)
+        .set({ projects: true, software: true })
+        .where(eq(burrows.id, t.burrowId));
 
       // Quiet days and bulk "Settle finished" leave every open project alone (paused and roadmap included).
       for (const id of [runningRoot, pausedRoot, roadmapRoot]) await readUpTo(id, id);
@@ -796,7 +805,10 @@ describe('settling finished threads', () => {
         .update(projects)
         .set({ state: 'withdrawn', endedAt: now })
         .where(inArray(projects.id, ['prj_settle_run', 'prj_settle_pause', 'prj_settle_road']));
-      await t.services.db.update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+      await t.services.db
+        .update(burrows)
+        .set({ projects: false, software: false })
+        .where(eq(burrows.id, t.burrowId));
     }
   });
 });

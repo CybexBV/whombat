@@ -19,10 +19,17 @@ import { plans } from './work';
 export type ProjectState = 'interview' | 'roadmap' | 'running' | 'paused' | 'finished' | 'withdrawn';
 
 /** The stages a milestone may run, always in this order. */
-export const PROJECT_STAGES = ['design', 'contract', 'backend', 'frontend', 'optimisation'] as const;
+export const PROJECT_STAGES = [
+  'design',
+  'contract',
+  'bugfix',
+  'backend',
+  'frontend',
+  'optimisation',
+] as const;
 export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
-/** What the interview fills in; every field is needed before the roadmap can be offered for approval. */
+/** What the interview fills in; the goal, success and the repository are needed before the roadmap is offered. */
 export interface ProjectBrief {
   goal?: string;
   audience?: string;

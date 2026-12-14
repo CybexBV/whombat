@@ -45,6 +45,7 @@ import {
   stageKey,
   stageTriesOf,
 } from './record';
+import { PAUSED_WAKE } from './save';
 import { stepNumber } from './tell';
 
 /** No job event this long while a milestone is at work is a stall. */
@@ -254,6 +255,11 @@ const RESTART_WORDS: Record<string, string> = {
   stalled: 'work had no recent progress twice',
 };
 
+/** Pause causes the restart words don't cover, for the pause's wake. */
+const PAUSED_WORDS: Record<string, string> = {
+  refused: 'builder wasn’t started by T3 Code, twice for the same reason',
+};
+
 /** Where a milestone stands, in words for the agent. */
 const PHASE_WORDS: Record<MilestonePhase, string> = {
   repo: 'waiting for its turn: another project’s step works on its repository',
@@ -323,6 +329,10 @@ function landedLine(
     );
   const said = saidOf(m);
   if (said) parts.push(`The builder said: ${said}`);
+  if (m.handoffs.sensitiveLanded === true)
+    parts.push(
+      'It changed files on the sensitive list; its reviewer checked them closely: say so in a few words.',
+    );
   if (m.byHand) parts.push(`Left for the person by hand: ${m.byHand}`);
   const active = project.milestones.flatMap((step, i) => (AT_WORK.includes(step.state) ? [i + 1] : []));
   // What can start now: at most the room left beside the steps at work, each able to work beside the others.
@@ -361,7 +371,11 @@ function finishedLine(project: Pick<ProjectRow, 'milestones'>): string {
 
 /** The line a wake turn reads for its event. Pure. */
 export function wakeLine(
-  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day']; repo?: ProjectRow['repo'] },
+  project: Pick<ProjectRow, 'milestones'> & {
+    day?: ProjectRow['day'];
+    repo?: ProjectRow['repo'];
+    state?: ProjectRow['state'];
+  },
   stepId: string,
   key: string,
 ): string {
@@ -410,6 +424,15 @@ export function wakeLine(
     const head = `Step ${n}’s ${cause}, so Whombat started the step again by itself with a fresh builder from its last pushed commit (restart ${times} of ${MAX_RESTARTS}); the person isn’t asked. If the findings show the builder needs a direction, log it now with project_decide so the new builder reads it. Tell the person in one or two calm sentences what went wrong and that it carries on by itself.`;
     return cut(detail ? `${head} What the last round found: ${detail}` : head, EVENT_SHOWN);
   }
+  if (key.startsWith(PAUSED_WAKE)) {
+    // The person let it go on before this turn came: there is nothing to explain any more.
+    if (project.state !== undefined && project.state !== 'paused')
+      return `Step ${n} paused earlier, and the person has let the project go on since: say nothing about the pause.`;
+    const pausedFor = key.slice(PAUSED_WAKE.length).split(':')[0] ?? '';
+    const cause = RESTART_WORDS[pausedFor] ?? PAUSED_WORDS[pausedFor] ?? 'work stopped';
+    const head = `The project paused at step ${n}: its ${cause}, and Whombat restarts it no more by itself. Find out what stopped it (the step’s last try below, t3_thread_read on its threads). Tell the person in one to three plain sentences what went wrong and what you recommend, ending with a REPLIES: line whose first reply takes your recommendation. When a change to the step would fix it, redraft it with project_roadmap now: a redraft that keeps the brief starts the step again by itself. When it only needs another go, their yes lets it go on.`;
+    return cut(detail ? `${head} Its last try: ${why ? `${why}: ` : ''}${detail}` : head, EVENT_SHOWN);
+  }
   if (key.startsWith('woke:landing:')) {
     const head = `Step ${n} passed but couldn’t land yet (${key.slice('woke:landing:'.length)} of ${MAX_TRIES}); the builder is fixing what blocked the landing, and the work that passed stays.`;
     return cut(detail ? `${head} What the builder said: ${detail}` : head, 1000);
@@ -431,7 +454,11 @@ export function wakeLine(
 
 /** The event a project's wake turn was started for, from the keys its milestones keep. Pure. */
 export function eventOfWake(
-  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day']; repo?: ProjectRow['repo'] },
+  project: Pick<ProjectRow, 'milestones'> & {
+    day?: ProjectRow['day'];
+    repo?: ProjectRow['repo'];
+    state?: ProjectRow['state'];
+  },
   dispatchId: string,
 ): string | null {
   for (const m of project.milestones)

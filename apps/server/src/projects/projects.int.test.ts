@@ -95,7 +95,7 @@ beforeAll(async () => {
     .where(eq(catalogConnections.catalogId, 't3code'));
   connectionId = row?.id ?? '';
   await fake().addRepo({ fullName: REPO, defaultBranch: 'main' });
-  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+  await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
 });
 
 afterAll(async () => {

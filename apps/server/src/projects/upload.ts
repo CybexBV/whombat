@@ -86,7 +86,7 @@ async function ownerOf(services: Services, requestId: string, key: string): Prom
   const project = await loadProject(services.db, launch.burrowId, launch.projectId);
   if (!project || isEnded(project)) return null;
   const [burrow] = await services.db
-    .select({ projects: burrows.projects })
+    .select({ software: burrows.software })
     .from(burrows)
     .where(eq(burrows.id, project.burrowId));
   if (!projectsOn(burrow)) return null;

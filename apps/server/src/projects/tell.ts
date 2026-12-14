@@ -34,7 +34,6 @@ export type ProjectNotice =
   | 'project.capped.launches'
   | 'project.model.fellBack'
   | 'project.model.gone'
-  | 'project.passed.sensitive'
   | 'project.finished'
   | 'project.milestone.started'
   | 'project.milestone.startedWith';
@@ -42,6 +41,7 @@ export type ProjectNotice =
 const STAGE_KEY: Record<ProjectStage, ServerMessageKey> = {
   design: 'project.stage.design',
   contract: 'project.stage.contract',
+  bugfix: 'project.stage.bugfix',
   backend: 'project.stage.backend',
   frontend: 'project.stage.frontend',
   optimisation: 'project.stage.optimisation',
