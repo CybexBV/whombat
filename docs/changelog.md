@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- With software development on, a `/code` prompt set to merge runs as a one-step project: Settings’ builder and
+  reviewers check it before it lands. With “Go on with its recommendations” it starts right away; otherwise tap Go
+  ahead on its plan.
 - Projects move on faster: the next step starts as soon as the one before is done, reviews stop only for real
   problems, and two projects can work in the same repository at once when they change different parts of it.
 - With Software development on, every change you ask Dusty for runs as a project. For a small, clear change Dusty
