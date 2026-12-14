@@ -641,7 +641,8 @@ function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
             })}
             {/* The last row keeps the first row's widths. */}
             {Array.from({ length: columns - row.length }, (_, k) => (
-              <View key={`room-${k}`} style={{ flex: 1 }} />
+              // biome-ignore lint/suspicious/noArrayIndexKey: empty places, all alike; only their number counts
+              <View key={k} style={{ flex: 1 }} />
             ))}
           </View>
         ))}
