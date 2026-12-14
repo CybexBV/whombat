@@ -18,6 +18,7 @@ import type {
   DashboardView,
   HaDashboards,
   HomeError,
+  LightsOffOutput,
   LightsWhere,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -289,7 +290,8 @@ export function useHomeDashboardBringIn(api: HomeAppApi | null) {
 /** How a tap on the dashboard is going, by the key of what was tapped. */
 export type DashPress =
   | { key: string; state: 'sending' }
-  | { key: string; state: 'done' }
+  /** Done; All lights off and “All off” say what came of it, also which lights didn't switch off. */
+  | { key: string; state: 'done'; lightsOff?: LightsOffOutput }
   | { key: string; state: 'paused' }
   | { key: string; state: 'failed'; error: HomeError | null };
 
@@ -344,6 +346,7 @@ export function useHomeDashboardAct(api: HomeAppApi | null) {
         )) as { value: string; reading: Reading | null };
         if (out.reading) patchDashboardReadings(qc, [{ value: out.value, reading: out.reading }]);
       };
+      let lightsOff: LightsOffOutput | undefined;
       try {
         if (what.kind === 'control') await control(what.target, what.value);
         else if (what.kind === 'controls') {
@@ -357,12 +360,14 @@ export function useHomeDashboardAct(api: HomeAppApi | null) {
         } else {
           if (!current) throw unreachable();
           const request = newControlRequest();
-          await once(() => current.call('lights.off', { where: what.where, request }));
+          lightsOff = (await once(() =>
+            current.call('lights.off', { where: what.where, request }),
+          )) as LightsOffOutput;
         }
         // A scene or All lights off sets many values at once: read the dashboards again for all of them.
         if (what.kind === 'scene' || what.kind === 'lightsOff') readAgain(qc, 'dashboard');
         if (!mounted.current) return;
-        setPress({ key, state: 'done' });
+        setPress(lightsOff ? { key, state: 'done', lightsOff } : { key, state: 'done' });
         timer.current = setTimeout(() => {
           if (mounted.current) setPress((p) => (p?.key === key && p.state === 'done' ? null : p));
         }, DONE_MS);

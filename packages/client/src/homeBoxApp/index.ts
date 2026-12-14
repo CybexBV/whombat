@@ -5,11 +5,12 @@
  * own stores for the device's key and its own list.
  */
 
-/** The 2.14 dashboard shapes the apps draw, so they need no direct dependency on the Home API package. */
+/** The dashboard shapes the apps draw (2.14 to 2.16), so they need no direct dependency on the Home API package. */
 export type {
   Dashboard,
   DashboardAccent,
   DashboardIcon,
+  DashboardLightsPlace,
   DashboardPage,
   DashboardSection,
   DashboardSectionKind,

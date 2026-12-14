@@ -1,13 +1,29 @@
-import { DashboardsBringInOutput, DashboardsList, DashboardView } from '@whombat/home-api/v2';
-import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
+import {
+  type DashboardPage,
+  DashboardsBringInOutput,
+  DashboardsList,
+  DashboardView,
+  HOME_DASHBOARDS_LIST_MAX,
+  HOME_DASHBOARDS_MAX,
+  HOME_PERSONAL_DASHBOARDS_MAX,
+} from '@whombat/home-api/v2';
+import {
+  DASHBOARD_ALL_OFF_VIEW,
+  DASHBOARD_CALL_EXAMPLES,
+  DASHBOARD_KITCHEN_VIEW_2_15,
+  DASHBOARD_WHOLE_VIEW,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 import {
   dashBar,
   dashFigure,
+  dashFullText,
   dashHead,
   dashHello,
   dashLight,
+  dashLightsMax,
+  dashLightsOffNote,
   dashLightToggle,
   dashManageRows,
   dashPage,
@@ -300,6 +316,87 @@ describe('a dashboard’s pages', () => {
   });
 });
 
+describe('All off and the lights a page carries (Home API 2.16)', () => {
+  const allOff = DashboardView.parse(DASHBOARD_ALL_OFF_VIEW);
+  const evening = dashPage(allOff, 'evening');
+  if (!evening) throw new Error('no evening page');
+  const chipsOf = (v: DashboardView, homeLights: { on: number; of: number } | null) => {
+    const page = dashPage(v, 'evening');
+    if (!page) throw new Error('no evening page');
+    const chips = dashSections({ view: v, page, homeLights, o }).find((s) => s.kind === 'chips');
+    return chips?.kind === 'chips' ? chips.chips : [];
+  };
+
+  it('shows an All off chip for the whole home, a floor and a room, each with what is on there', () => {
+    const chips = chipsOf(allOff, { on: 5, of: 52 });
+    expect(chips.map((c) => c.off?.where)).toEqual([
+      { home: true },
+      { floor: 'ground-floor' },
+      { room: 'kitchen' },
+    ]);
+    expect(chips.map((c) => c.off?.on)).toEqual([5, 2, allOff.rooms[0]?.lightsOn]);
+    expect(chips.map((c) => c.label)).toEqual([null, 'Ground floor', 'Kitchen']);
+    // Each place has its own press, so one place's chip is busy while its lights go off.
+    expect(new Set(chips.map((c) => c.off?.press)).size).toBe(3);
+    // It asks first, with how many.
+    expect(chips[0]?.off?.ask.title).toContain('5');
+    expect(chips[1]?.off?.ask.text).toContain('Ground floor');
+  });
+
+  it('hides an All off chip while nothing is on in its place, or its place is gone', () => {
+    const dark = {
+      ...allOff,
+      rooms: allOff.rooms.map((r) => ({ ...r, lightsOn: 0 })),
+      floors: allOff.floors?.map((f) => ({ ...f, lightsOn: 0 })),
+    };
+    expect(chipsOf(dark, { on: 0, of: 52 })).toEqual([]);
+    const gone = { ...allOff, rooms: [], floors: [] };
+    expect(chipsOf(gone, { on: 3, of: 52 }).map((c) => c.off?.where)).toEqual([{ home: true }]);
+  });
+
+  it('says which lights didn’t switch off, the first three by name', () => {
+    const failed = ['Hall ceiling', 'Cupboards', 'Porch', 'Garden'].map((name, i) => ({
+      device: `light-${i}`,
+      name,
+      why: 'unreachable' as const,
+    }));
+    expect(dashLightsOffNote({ failed: [] }, o)).toBeNull();
+    expect(dashLightsOffNote({ failed: failed.slice(0, 1) }, o)).toContain('Hall ceiling');
+    const four = dashLightsOffNote({ failed }, o);
+    expect(four).toContain('4');
+    expect(four).toContain('Porch');
+    expect(four).not.toContain('Garden');
+  });
+
+  it('draws a named light from its own row, with its level, and keeps it current', () => {
+    const cupboards = dashLight(allOff, 'kitchen-cupboards.level', o);
+    expect(cupboards).toMatchObject({ on: false, dimmable: true, level: 0 });
+    expect(cupboards?.dim?.value).toBe('kitchen-cupboards.level');
+    expect(cupboards?.switch?.value).toBe('kitchen-cupboards.on');
+    const lit = dashboardWithReadings(allOff, [
+      { value: 'kitchen-cupboards.level', reading: { kind: 'number', value: 40, unit: '%' } },
+      { value: 'kitchen-cupboards.on', reading: { kind: 'on', on: true } },
+    ]);
+    expect(dashLight(lit, 'kitchen-cupboards.level', o)).toMatchObject({ on: true, level: 40 });
+    // The ground floor's count moves with its light.
+    expect(lit.floors?.[0]?.lightsOn).toBe(3);
+    // A 2.15 answer still draws the light from its values.
+    const before = DashboardView.parse(DASHBOARD_KITCHEN_VIEW_2_15);
+    expect(dashLight(before, 'kitchen-cupboards.level', o)).toMatchObject({ dimmable: true });
+  });
+
+  it('lets a page name 96 lights from 2.16, 48 before, and says which dashboards are full', () => {
+    expect(dashLightsMax({ major: 2, minor: 16 })).toBe(96);
+    expect(dashLightsMax({ major: 2, minor: 15 })).toBe(48);
+    expect(dashFullText(true, { major: 2, minor: 16 }, o)).toContain('16');
+    expect(dashFullText(false, { major: 2, minor: 16 }, o)).toContain('8');
+    expect(dashFullText(false, { major: 2, minor: 16 }, o)).not.toBe(
+      dashFullText(true, { major: 2, minor: 16 }, o),
+    );
+    expect(dashFullText(false, { major: 2, minor: 15 }, o)).toContain('16');
+  });
+});
+
 describe('managing dashboards', () => {
   it('lists who made each and who may change it', () => {
     const list = DashboardsList.parse(DASHBOARD_CALL_EXAMPLES.dashboards.output);
@@ -371,5 +468,36 @@ describe('managing dashboards', () => {
 
     await owner.session.call('dashboards.delete', { id: FAKE_DASHBOARD_IDS.family });
     expect(DashboardsList.parse(await owner.session.call('dashboards', {})).start).toBeNull();
+  });
+
+  it('keeps to 2.16: 16 shared and 8 of one’s own, each full apart, and 16 in all for an app at 2.15', async () => {
+    const owner = createFakeHomeApp({ as: 'owner', dashboards: 'many' });
+    const list = DashboardsList.parse(await owner.session.call('dashboards', {}));
+    expect(list.dashboards).toHaveLength(HOME_DASHBOARDS_LIST_MAX);
+    expect(list.dashboards.filter((d) => d.shared)).toHaveLength(HOME_DASHBOARDS_MAX);
+    expect(list.dashboards.filter((d) => !d.shared)).toHaveLength(HOME_PERSONAL_DASHBOARDS_MAX);
+    const page: DashboardPage = {
+      key: 'home',
+      title: 'Home',
+      icon: 'home',
+      accent: 'blue',
+      room: null,
+      bar: true,
+      sections: [{ kind: 'greeting', mode: true }],
+    };
+    for (const shared of [true, false])
+      await expect(
+        owner.session.call('dashboards.save', { dashboard: { name: 'One more', shared, pages: [page] } }),
+      ).rejects.toMatchObject({ error: { code: 'full' } });
+    // Its page of every light: all 96, each a row with what switches it.
+    const every = DashboardView.parse(
+      await owner.session.call('dashboard', { id: FAKE_DASHBOARD_IDS.everyLight }),
+    );
+    expect(every.lights).toHaveLength(96);
+    expect(every.lights.every((l) => l.control !== undefined)).toBe(true);
+
+    const before = createFakeHomeApp({ as: 'owner', dashboards: 'many', minor: 15 });
+    const older = DashboardsList.parse(await before.session.call('dashboards', {}));
+    expect(older.dashboards.length).toBeLessThanOrEqual(HOME_DASHBOARDS_MAX);
   });
 });

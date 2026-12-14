@@ -27,6 +27,19 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
     },
     chips: {
       lights: { one: '1 light', other: '{count} lights' },
+      allOff: 'All off',
+      home: 'Whole home',
+    },
+    lightsOff: {
+      title: { one: 'Switch off 1 light?', other: 'Switch off {count} lights?' },
+      home: 'Every light in the home that’s on now goes off.',
+      place: '{place}: every light that’s on now goes off.',
+      yes: 'Switch off',
+      no: 'Cancel',
+      failed: {
+        one: '1 light didn’t switch off: {names}.',
+        other: '{count} lights didn’t switch off: {names}.',
+      },
     },
     people: {
       label: 'People',
@@ -143,7 +156,9 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       save: 'Save',
       cancel: 'Cancel',
       failed: 'That didn’t work. Try again.',
-      full: 'Home keeps 16 dashboards, the most there can be.',
+      full: 'Home keeps {n} dashboards, the most there can be.',
+      fullShared: 'Home keeps {n} shared dashboards, the most there can be.',
+      fullPersonal: 'You keep {n} dashboards of your own, the most there can be.',
     },
     bringIn: {
       kicker: 'Migrate from Home Assistant',
@@ -234,6 +249,9 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       allRow: 'With All lights',
       style: { tiles: 'Tiles', rows: 'Rows' },
       lightsOn: 'Lights on',
+      allOff: 'All off',
+      offItem: 'All off · {place}',
+      offFloor: 'The whole floor',
       nothing: 'Nothing to pick here yet.',
       loading: 'Reading your home…',
       noRoom: 'No room',
@@ -292,6 +310,19 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
     },
     chips: {
       lights: { one: '1 lamp', other: '{count} lampen' },
+      allOff: 'Alles uit',
+      home: 'Het hele huis',
+    },
+    lightsOff: {
+      title: { one: '1 lamp uitzetten?', other: '{count} lampen uitzetten?' },
+      home: 'Elke lamp in huis die nu aan is, gaat uit.',
+      place: '{place}: elke lamp die nu aan is, gaat uit.',
+      yes: 'Uitzetten',
+      no: 'Annuleren',
+      failed: {
+        one: '1 lamp ging niet uit: {names}.',
+        other: '{count} lampen gingen niet uit: {names}.',
+      },
     },
     people: {
       label: 'Mensen',
@@ -409,7 +440,9 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       save: 'Bewaren',
       cancel: 'Annuleren',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
-      full: 'Thuis bewaart 16 dashboards, meer kan niet.',
+      full: 'Thuis bewaart {n} dashboards, meer kan niet.',
+      fullShared: 'Thuis bewaart {n} gedeelde dashboards, meer kan niet.',
+      fullPersonal: 'Je bewaart {n} eigen dashboards, meer kan niet.',
     },
     bringIn: {
       kicker: 'Overzetten van Home Assistant',
@@ -501,6 +534,9 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       allRow: 'Met Alle lampen',
       style: { tiles: 'Tegels', rows: 'Rijen' },
       lightsOn: 'Lampen aan',
+      allOff: 'Alles uit',
+      offItem: 'Alles uit · {place}',
+      offFloor: 'De hele verdieping',
       nothing: 'Hier is nog niets te kiezen.',
       loading: 'Je huis wordt gelezen…',
       noRoom: 'Geen ruimte',

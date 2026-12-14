@@ -1,11 +1,12 @@
 /**
  * Dashboards in a Home box's query cache (Home API 2.14): new readings go into every dashboard read at once, from a
  * control's answer or the Home box's live values, so a tile shows what the device reports. A light that goes on or off
- * moves its room's count of lights on with it.
+ * moves its room's count of lights on with it, and a floor's that an “All off” chip names; a light's row of Home API
+ * 2.16 keeps its level too.
  */
 import type { QueryClient } from '@tanstack/query-core';
 import type { Reading } from '@whombat/home-api';
-import { type DashboardView, deviceOfValue } from '@whombat/home-api/v2';
+import { type DashboardLight, type DashboardView, deviceOfValue } from '@whombat/home-api/v2';
 import { QUERY_ROOT } from '../query/keys';
 import { dashLightPart, dashSameChannel } from './dashboards';
 
@@ -63,10 +64,14 @@ export function dashboardWithReadings(
     const sw = own.find((v) => v.part === 'switch' && v.reading?.kind === 'on');
     const byLevel = (named ? named.part : dashLightPart(l.value)) === 'level';
     const on = byLevel ? lightOn((sw ?? named)?.reading, !sw) : lightOn((named ?? sw)?.reading, false);
-    if (on === null || on === l.on) return l;
+    // From 2.16 a light's row carries its level, which its own value's readings move.
+    const level =
+      l.level && byValue.has(l.level.value) ? levelNow(l.level, byValue.get(l.level.value)) : l.level;
+    const onNow = on === null ? l.on : on;
+    if (onNow === l.on && level === l.level) return l;
     changedLights = true;
-    if (l.room) delta.set(l.room, (delta.get(l.room) ?? 0) + (on ? 1 : -1));
-    return { ...l, on };
+    if (onNow !== l.on && l.room) delta.set(l.room, (delta.get(l.room) ?? 0) + (onNow ? 1 : -1));
+    return level === undefined ? { ...l, on: onNow } : { ...l, on: onNow, level };
   });
   if (!changedValues && !changedLights) return view;
   const rooms = view.rooms.map((r) => {
@@ -74,7 +79,23 @@ export function dashboardWithReadings(
     if (!by) return r;
     return { ...r, lightsOn: Math.max(0, Math.min(r.lightsTotal, r.lightsOn + by)) };
   });
-  return { ...view, values, lights, rooms };
+  // A floor an “All off” chip names counts the lights on in its rooms (2.16).
+  const floors = view.floors?.map((f) => {
+    const by = f.rooms.reduce((n, room) => n + (delta.get(room) ?? 0), 0);
+    if (!by) return f;
+    return { ...f, lightsOn: Math.max(0, Math.min(f.lightsTotal, f.lightsOn + by)) };
+  });
+  return floors ? { ...view, values, lights, rooms, floors } : { ...view, values, lights, rooms };
+}
+
+/** A light's level with a new reading of its own value: its brightness, or null when it says none. */
+function levelNow(
+  level: NonNullable<DashboardLight['level']>,
+  reading: Reading | null | undefined,
+): DashboardLight['level'] {
+  const percent =
+    reading?.kind === 'number' && reading.unit === '%' ? Math.max(0, Math.min(100, reading.value)) : null;
+  return percent === level.percent ? level : { ...level, percent };
 }
 
 /** New readings of values, into every dashboard read in the cache. */

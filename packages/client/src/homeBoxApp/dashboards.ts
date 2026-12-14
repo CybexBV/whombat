@@ -8,21 +8,31 @@
 import { formatLocaleOf } from '@whombat/core/i18n';
 import type { Reading } from '@whombat/home-api';
 import {
+  DASHBOARD_PAGE_LIGHTS_MAX,
+  DASHBOARD_PAGE_LIGHTS_MAX_2_15,
   DASHBOARD_PAGES_MAX,
   DASHBOARD_WHOLE_PAGES_MAX,
   type DashboardAccent,
+  type DashboardChip,
   type DashboardIcon,
+  type DashboardLight,
   type DashboardPage,
   type DashboardSection,
   type DashboardSummary,
   type DashboardsList,
   type DashboardValue,
   type DashboardView,
+  dashboardLightsOffWhere,
   deviceOfValue,
+  HOME_DASHBOARD_LIGHTS_MINOR,
   HOME_DASHBOARD_PAGES_MINOR,
+  HOME_DASHBOARDS_MAX,
   HOME_DASHBOARDS_MINOR,
+  HOME_PERSONAL_DASHBOARDS_MAX,
   type HomeApiVersion,
   type HomeRole,
+  type LightsOffOutput,
+  type LightsWhere,
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
 import type { HomeViewOptions } from '../homeBox/when';
@@ -42,6 +52,21 @@ export function homeDashboardPagesSpoken(
   api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
 ): boolean {
   return !!api && api.major === 2 && api.minor >= HOME_DASHBOARD_PAGES_MINOR;
+}
+
+/**
+ * Whether a Home box speaks Home API 2.16's dashboards: every dashboard in the list, a page of up to 96 lights each
+ * answered with its level on its row, and the “All off” chip (HOM-269).
+ */
+export function homeDashboardLightsSpoken(
+  api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
+): boolean {
+  return !!api && api.major === 2 && api.minor >= HOME_DASHBOARD_LIGHTS_MINOR;
+}
+
+/** The most lights one `lights` section may name on this Home box: 96 from 2.16, 48 before. */
+export function dashLightsMax(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): number {
+  return homeDashboardLightsSpoken(api) ? DASHBOARD_PAGE_LIGHTS_MAX : DASHBOARD_PAGE_LIGHTS_MAX_2_15;
 }
 
 /** The most pages a dashboard may have on this Home box: 2.14 keeps a whole dashboard to fewer. */
@@ -236,11 +261,13 @@ export function dashLight(
 ): DashLightView | null {
   const device = deviceOfValue(valueId);
   const channel = dashChannel(valueId);
-  const values = view.values.filter((v) => dashSameChannel(v.value, valueId));
-  const named = values.find((v) => v.value === valueId);
   const listed =
     view.lights.find((l) => l.value === valueId) ??
     view.lights.find((l) => dashSameChannel(l.value, valueId));
+  // From Home API 2.16 a light a `lights` section names is its own row, with its level and whether it is set here.
+  if (listed && dashLightRowCarries(listed)) return rowLight(view, listed, o, withRoom);
+  const values = view.values.filter((v) => dashSameChannel(v.value, valueId));
+  const named = values.find((v) => v.value === valueId);
   if (!named && !listed) return null;
   const half = (part: 'switch' | 'level', is: (v: DashboardValue) => boolean) =>
     (named && is(named) ? named : values.find((v) => is(v) && dashLightPart(v.value, v) === part)) ?? null;
@@ -298,6 +325,51 @@ export function dashLight(
   };
 }
 
+/** Whether a light's row carries what draws and controls it (Home API 2.16: a light a `lights` section names). */
+export function dashLightRowCarries(l: DashboardLight): boolean {
+  return l.control !== undefined || l.level !== undefined;
+}
+
+const targetOfValue = (value: string): DashTarget => {
+  const device = deviceOfValue(value);
+  return { device, control: value.slice(device.length + 1), value };
+};
+
+/**
+ * A light from its 2.16 row: named by its switch, or by its level when it has none (then switched by that level, to
+ * 100 and 0); its level drawn as a dimmer only where it is set here, and nothing set where the row says it is only read.
+ */
+function rowLight(
+  view: DashboardView,
+  row: DashboardLight,
+  o: HomeViewOptions,
+  withRoom: boolean,
+): DashLightView {
+  const device = deviceOfValue(row.value);
+  const channel = dashChannel(row.value);
+  const level = row.level ?? null;
+  const byLevel = level !== null && level.value === row.value;
+  const dimmable = level?.control === true;
+  const percent = level?.percent != null ? Math.round(level.percent) : null;
+  const w = homeDashboardWords(o.locale).values;
+  const state = row.on
+    ? dimmable && percent !== null && percent > 0
+      ? fill(w.onPct, { p: formatHomePercent(percent, o.locale) })
+      : w.on
+    : w.off;
+  return {
+    key: channel ? `${device}:${channel}` : device,
+    name: row.name,
+    room: withRoom && row.room ? (view.rooms.find((r) => r.room === row.room)?.name ?? null) : null,
+    on: row.on,
+    level: dimmable ? (row.on ? (percent ?? 100) : 0) : null,
+    dimmable,
+    switch: row.control !== false && !byLevel ? targetOfValue(row.value) : null,
+    dim: dimmable && level ? targetOfValue(level.value) : null,
+    state,
+  };
+}
+
 /**
  * What switching a light on or off sends: true or false to its switch, or 100 and 0 to the level of a light that has
  * only a level, which the Home box refuses a true or false for. Null when it has neither.
@@ -336,7 +408,28 @@ export function dashAllLights(lights: readonly DashLightView[], o: HomeViewOptio
 
 /* Sections ------------------------------------------------------------------------------------------------------- */
 
-export type DashChipIcon = 'bolt' | 'light' | 'wind' | 'thermometer' | 'drop' | 'battery' | 'sun' | 'plug';
+export type DashChipIcon =
+  | 'bolt'
+  | 'light'
+  | 'wind'
+  | 'thermometer'
+  | 'drop'
+  | 'battery'
+  | 'sun'
+  | 'plug'
+  | 'power';
+
+/**
+ * An “All off” chip (Home API 2.16): where it switches the lights off, how many are on there now, and what it asks
+ * before it does. The chip shows only while one is on.
+ */
+export interface DashLightsOffView {
+  where: LightsWhere;
+  on: number;
+  /** The press's key, one per place: every chip of the place is busy while its lights go off. */
+  press: string;
+  ask: { title: string; text: string; yes: string; no: string };
+}
 
 export interface DashChipView {
   key: string;
@@ -349,6 +442,8 @@ export interface DashChipView {
   spoken: string;
   lit: boolean;
   page: string | null;
+  /** An “All off” chip: a button that asks first; null for a chip that shows a figure. */
+  off: DashLightsOffView | null;
 }
 
 export interface DashRoomTileView {
@@ -659,8 +754,11 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
       case 'chips': {
         const chips: DashChipView[] = [];
         s.chips.forEach((c, j) => {
-          // The page draws no “All off” chip; its other chips stay.
-          if (c.kind === 'lights_off') return;
+          if (c.kind === 'lights_off') {
+            const off = offChip(input, c, j);
+            if (off) chips.push(off);
+            return;
+          }
           const link = c.page && pages.has(c.page) ? c.page : null;
           if (c.kind === 'lights_on') {
             const n = input.homeLights?.on ?? view.lights.filter((l) => l.on).length;
@@ -674,6 +772,7 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
               spoken: text,
               lit: n > 0,
               page: link,
+              off: null,
             });
             return;
           }
@@ -690,6 +789,7 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
             spoken: `${f.text} ${label}`,
             lit: false,
             page: link,
+            off: null,
           });
         });
         if (chips.length > 0) out.push({ ...base, kind: 'chips', chips });
@@ -867,6 +967,90 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
     }
   });
   return out;
+}
+
+/** Where an “All off” chip switches lights off, as a key: `home`, `floor:<id>`, `room:<id>`. */
+export function dashLightsOffKey(where: LightsWhere): string {
+  return 'home' in where ? 'home' : 'floor' in where ? `floor:${where.floor}` : `room:${where.room}`;
+}
+
+/**
+ * An “All off” chip as the page draws it, or null while nothing is on in its place or the place is gone: the whole
+ * home's lights on from the overview (`homeLights`), a floor's from the answer's `floors`, a room's from its `rooms`.
+ */
+function offChip(
+  input: DashPageInput,
+  c: Extract<DashboardChip, { kind: 'lights_off' }>,
+  j: number,
+): DashChipView | null {
+  const { view, o } = input;
+  const w = homeDashboardWords(o.locale);
+  const where = dashboardLightsOffWhere(c);
+  let on: number;
+  let place: string | null = null;
+  if ('home' in where) on = input.homeLights?.on ?? view.lights.filter((l) => l.on).length;
+  else if ('floor' in where) {
+    const floor = view.floors?.find((f) => f.floor === where.floor);
+    if (!floor) return null;
+    on = floor.lightsOn;
+    place = floor.name;
+  } else {
+    const room = view.rooms.find((r) => r.room === where.room);
+    if (!room) return null;
+    on = room.lightsOn;
+    place = room.name;
+  }
+  if (on <= 0) return null;
+  const label = w.chips.allOff;
+  return {
+    key: `${j}-off`,
+    icon: 'power',
+    figure: label,
+    unit: null,
+    label: place,
+    spoken: [place ? `${label}, ${place}` : label, w.rooms.lightsOn(on)].join('. '),
+    lit: false,
+    page: null,
+    off: {
+      where,
+      on,
+      press: `off:${dashLightsOffKey(where)}`,
+      ask: {
+        title: w.lightsOff.title(on, { count: on }),
+        text: place ? fill(w.lightsOff.place, { place }) : w.lightsOff.home,
+        yes: w.lightsOff.yes,
+        no: w.lightsOff.no,
+      },
+    },
+  };
+}
+
+/**
+ * What an “All off” press says when lights stayed on: how many didn't switch off, with the first names. Null when all
+ * went off, or were off already.
+ */
+export function dashLightsOffNote(out: Pick<LightsOffOutput, 'failed'>, o: HomeViewOptions): string | null {
+  const n = out.failed.length;
+  if (n === 0) return null;
+  const shown = out.failed.slice(0, 3).map((f) => f.name);
+  const names = n > shown.length ? `${shown.join(', ')}, …` : shown.join(', ');
+  return homeDashboardWords(o.locale).lightsOff.failed(n, { count: n, names });
+}
+
+/**
+ * Why a dashboard couldn't be made (`full`), by the limit it reached: from 2.16 the shared dashboards and each person's
+ * own count apart; below it the Home box kept 16 in all.
+ */
+export function dashFullText(
+  shared: boolean,
+  api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
+  o: HomeViewOptions,
+): string {
+  const m = homeDashboardWords(o.locale).manage;
+  if (!homeDashboardLightsSpoken(api)) return fill(m.full, { n: HOME_DASHBOARDS_MAX });
+  return shared
+    ? fill(m.fullShared, { n: HOME_DASHBOARDS_MAX })
+    : fill(m.fullPersonal, { n: HOME_PERSONAL_DASHBOARDS_MAX });
 }
 
 /* A page --------------------------------------------------------------------------------------------------------- */
