@@ -95,6 +95,7 @@ import {
   shownSteps,
 } from './handoff';
 import { publishHandoffs } from './handoffs';
+import { OnePass, takeKicks } from './kick';
 import { sweepLaunches } from './launches';
 import { enrichHelpers, pollViewedWatches, resolveProjectTitle, T3_ACTIVE_WATCH_EVERY_MS } from './live';
 import { mergePromptJobs } from './merge';
@@ -190,7 +191,15 @@ const saidKey = (watch: T3WatchRow) => {
 };
 
 export class T3Watcher {
-  #pass: Promise<void> | null = null;
+  /** One pass at a time; a kick asks for one at once (`kick.ts`). */
+  readonly #passes = new OnePass(() =>
+    this.#run().catch((err: unknown) =>
+      this.services.log.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        't3 watch pass failed',
+      ),
+    ),
+  );
   /** A pass's reads of threads' last answers (a run's end and its receipt read the same one), by thread and length. */
   #answers = new Map<string, Promise<string | null>>();
   /** What each council builder's watch last said (its step, worktree and branch), so a pass commits only changes. */
@@ -227,9 +236,13 @@ export class T3Watcher {
     while (this.#held.size) await new Promise((r) => setTimeout(r, 10));
   }
 
-  /** Starts reading every `T3_WATCH_EVERY_MS`, plus faster refreshes for conversations someone has open. Returns its stop. */
+  /**
+   * Starts reading every `T3_WATCH_EVERY_MS`, plus faster refreshes for conversations someone has open, and a pass at
+   * once when a project's next hop is due (`kickPass`). Returns its stop.
+   */
   start(): () => void {
     this.holdWaits();
+    const letKicksGo = takeKicks(this.services, () => this.kick());
     const stop = this.services.housekeeping.add(
       't3 code threads',
       T3_WATCH_EVERY_MS,
@@ -244,6 +257,8 @@ export class T3Watcher {
     fast.unref?.();
     return () => {
       this.#holds = false;
+      letKicksGo();
+      this.#passes.forget();
       clearInterval(fast);
       stop();
     };
@@ -251,17 +266,12 @@ export class T3Watcher {
 
   /** One pass (one already running is the one). */
   pass(): Promise<void> {
-    this.#pass ??= this.#run()
-      .catch((err: unknown) =>
-        this.services.log.warn(
-          { err: err instanceof Error ? err.message : String(err) },
-          't3 watch pass failed',
-        ),
-      )
-      .finally(() => {
-        this.#pass = null;
-      });
-    return this.#pass;
+    return this.#passes.run();
+  }
+
+  /** A pass now, or one more right after the one running: a project's next hop needn't wait for the tick. */
+  kick(): void {
+    this.#passes.kick();
   }
 
   async #run(): Promise<void> {
