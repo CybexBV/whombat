@@ -475,6 +475,14 @@ function groupTitles(kind: ProposalKind, o: HomeViewOptions): { title: string; s
   }
 }
 
+/**
+ * The box a rule goes in: its Home Assistant automation's, while nobody has decided it. Only the newest run has
+ * suggestions nobody decided (a new run replaces what earlier ones left open), so a box never takes in an earlier run's
+ * accepted or declined rule for the same automation, which would hide the newest run's Accept both.
+ */
+const boxOf = (p: Proposal): string | null =>
+  p.group && (p.state === 'proposed' || p.state === 'stale') ? p.group : null;
+
 /** A kind's entries: rules from one Home Assistant automation in one box, where it first comes; the rest one by one. */
 function entriesOf(
   items: readonly Proposal[],
@@ -483,17 +491,21 @@ function entriesOf(
 ): HomeMoveAiEntry[] {
   const w = words(o);
   const byGroup = new Map<string, Proposal[]>();
-  for (const p of items) if (p.group) byGroup.set(p.group, [...(byGroup.get(p.group) ?? []), p]);
+  for (const p of items) {
+    const box = boxOf(p);
+    if (box) byGroup.set(box, [...(byGroup.get(box) ?? []), p]);
+  }
   const out: HomeMoveAiEntry[] = [];
   const seen = new Set<string>();
   for (const p of items) {
-    const members = p.group ? (byGroup.get(p.group) ?? []) : [];
-    if (!p.group || members.length < 2) {
+    const box = boxOf(p);
+    const members = box ? (byGroup.get(box) ?? []) : [];
+    if (!box || members.length < 2) {
       out.push({ type: 'one', item: homeProposalView(p, role, o) });
       continue;
     }
-    if (seen.has(p.group)) continue;
-    seen.add(p.group);
+    if (seen.has(box)) continue;
+    seen.add(box);
     const all = members.every((m) => m.state === 'proposed');
     // A safety rule is accepted on its own call, by the owner: never together with its group.
     const safety = members.some((m) => m.safety);
@@ -501,7 +513,7 @@ function entriesOf(
     const [, after = ''] = together.split('\u0000');
     out.push({
       type: 'group',
-      key: p.group,
+      key: box,
       name: p.subject,
       after,
       accept:

@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- On a dashboard, a light that only dims switches on and off again, the phone shows everyone at home rather than the
+  first four, and when editing, a section’s title stays with it after you move or remove one beside it.
+- Sort it out offers Accept both for the latest suggestions again when an earlier run had suggested the same
+  automation.
 - The Software page puts the council under the coding threads, so the AI models’ lines run straight into it, moves
   the build machines under the models and shows what went out today along the track to your phone.
 - A software project now shows each thing once: the strip on top of its thread says what is happening now and where

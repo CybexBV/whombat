@@ -220,6 +220,39 @@ describe('what Home decided', () => {
     expect(withSafety?.type === 'group' && withSafety.accept).toBeNull();
   });
 
+  it('boxes only the newest run’s open rules, so an earlier run’s decided rule never hides Accept both', () => {
+    const second: Proposal = { ...P.rule, id: 'hm_hallmotionbbbbbb' };
+    // The newest run's rules come first; an earlier run's decided ones for the same automation after them.
+    const earlier: Proposal[] = [
+      { ...P.rule, id: 'hm_hallmotioncccccc', state: 'declined' },
+      { ...P.rule, id: 'hm_hallmotiondddddd', state: 'accepted' },
+    ];
+    const v = homeMoveAiReadyView(
+      ready,
+      { items: [P.rule, second, ...earlier], counts: list.counts },
+      'admin',
+      { ...o, open: new Set(['rule'] as const) },
+    );
+    const entries = v.groups[0]?.entries ?? [];
+    const box = entries[0];
+    expect(box?.type).toBe('group');
+    if (box?.type !== 'group') return;
+    expect(box.items.map((i) => i.id)).toEqual([P.rule.id, second.id]);
+    expect(box.accept?.ids).toEqual([P.rule.id, second.id]);
+    expect(entries.slice(1).map((e) => (e.type === 'one' ? e.item.id : e.key))).toEqual(
+      earlier.map((p) => p.id),
+    );
+    // A rule of the newest run that went stale stays in its box, and then nothing in it is accepted together.
+    const stale = homeMoveAiReadyView(
+      ready,
+      { items: [P.rule, { ...second, state: 'stale' }, ...earlier], counts: list.counts },
+      'admin',
+      o,
+    ).groups[0]?.entries[0];
+    expect(stale?.type === 'group' && stale.items.length).toBe(2);
+    expect(stale?.type === 'group' && stale.accept).toBeNull();
+  });
+
   it('offers an accepted dashboard as the person’s own start', () => {
     const accepted = { ...P.dashboard, state: 'accepted' } as Proposal;
     const list = {

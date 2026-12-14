@@ -25,7 +25,7 @@ import {
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
-import { act } from 'react-test-renderer';
+import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../../data/config';
@@ -259,6 +259,76 @@ describe('the phone editor', () => {
       (before.dashboard.pages[0]?.sections.length ?? 0) - 1,
     );
   });
+  it('keeps each section’s title with it when a section of the same kind moves or goes', async () => {
+    const here = hereFor('owner', 'family');
+    const read = async () =>
+      (await here.app.call('dashboard', { id: FAKE_DASHBOARD_IDS.family })) as DashboardView;
+    // Two notes side by side: sections of one kind, which the editor tells apart only by their place.
+    const { dashboard } = await read();
+    const notes = [
+      { kind: 'note' as const, title: 'First', text: 'One' },
+      { kind: 'note' as const, title: 'Second', text: 'Two' },
+    ];
+    await here.app.call('dashboards.save', {
+      revision: dashboard.revision,
+      dashboard: {
+        id: dashboard.id,
+        name: dashboard.name,
+        shared: dashboard.shared,
+        pages: dashboard.pages.map((p, i) => (i === 0 ? { ...p, sections: [...notes, ...p.sections] } : p)),
+      },
+    });
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <DashboardEditPage
+        here={here}
+        id={FAKE_DASHBOARD_IDS.family}
+        pageKey="home"
+        navigation={navigation as unknown as Nav}
+      />,
+    );
+    await until(screen, () => hasButton(screen, W.edit.done));
+    const fields = () =>
+      screen.all('TextInput').filter((n) => n.props.accessibilityLabel === W.edit.titleLabel);
+    // A field shows its value or, left to itself, what was typed into it since it was drawn.
+    const typedInto = new Map<ReactTestInstance, string>();
+    const shown = () =>
+      fields()
+        .slice(0, 2)
+        .map((n) =>
+          typeof n.props.value === 'string' ? n.props.value : (typedInto.get(n) ?? n.props.defaultValue),
+        );
+    const type = async (at: number, text: string) => {
+      const field = fields()[at];
+      if (!field) throw new Error(`no title field ${at}`);
+      typedInto.set(field, text);
+      await act(async () => {
+        field.props.onChangeText?.(text);
+        field.props.onEndEditing?.({ nativeEvent: { text } });
+      });
+    };
+    expect(shown()).toEqual(['First', 'Second']);
+    await type(0, 'Kitchen');
+    await type(1, 'Garden');
+    await screen
+      .buttons()
+      .find((b) => b.label === W.edit.down)
+      ?.press();
+    expect(shown()).toEqual(['Garden', 'Kitchen']);
+    await screen
+      .buttons()
+      .find((b) => b.label === W.edit.remove)
+      ?.press();
+    expect(shown()[0]).toBe('Kitchen');
+    await screen
+      .buttons()
+      .find((b) => b.label === W.edit.done)
+      ?.press();
+    await until(screen, () => navigation.goBack.mock.calls.length > 0);
+    const saved = (await read()).dashboard.pages[0]?.sections ?? [];
+    expect(saved.filter((s) => s.kind === 'note').map((s) => s.title)).toEqual(['Kitchen']);
+  });
 });
 
 describe('a device with two channels on the phone', () => {
@@ -307,5 +377,40 @@ describe('a device with two channels on the phone', () => {
     expect(pressables(W.room.up)[2]?.props.disabled).toBe(false);
     await press(W.room.up, 2);
     expect(acted).toHaveBeenLastCalledWith(expect.any(String), target('porch-screen.move', 'up'));
+  });
+});
+
+describe('people on the phone', () => {
+  it('shows everyone who shares presence, a fifth person too', async () => {
+    const names = ['Anna Visser', 'Bas de Wit', 'Cor Smit', 'Dina Bakker', 'Eli Mol'];
+    const people = names.map((name, n) => ({
+      person: `p${n}`,
+      name,
+      state: n % 2 === 0 ? 'home' : 'away',
+      since: null,
+    }));
+    const app = { call: async () => ({ sharing: true, people }) } as unknown as DashCtx['app'];
+    const base = FAKE_TWO_CHANNEL_DASHBOARD;
+    const hall = dashPage(base, 'hall');
+    if (!hall) throw new Error('no hall page');
+    const page = { ...hall, sections: [{ kind: 'people' as const, title: 'Who’s home' }] };
+    const view = { ...base, dashboard: { ...base.dashboard, pages: [page] } };
+    const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+    const ctx: DashCtx = {
+      view,
+      o,
+      w: W,
+      app,
+      api: null as never,
+      act: () => {},
+      press: null,
+      open: () => {},
+      still: false,
+    };
+    const screen = await renderOnPhone(
+      <DashSections sections={dashSections({ view, page, homeLights: null, o })} ctx={ctx} />,
+    );
+    await until(screen, () => screen.texts().includes('Anna'));
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Anna', 'Bas', 'Cor', 'Dina', 'Eli']));
   });
 });

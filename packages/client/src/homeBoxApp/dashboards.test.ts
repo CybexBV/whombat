@@ -8,6 +8,7 @@ import {
   dashHead,
   dashHello,
   dashLight,
+  dashLightToggle,
   dashManageRows,
   dashPage,
   dashPagesMax,
@@ -229,6 +230,51 @@ describe('a dashboard’s pages', () => {
       { value: 'hall-lamp.level', reading: { kind: 'number', value: 0, unit: '%' } },
     ]);
     expect([lampOn(down), hallOn(down)]).toEqual([false, 1]);
+  });
+
+  it('switches a light that has only a level with 100 and 0, never with on or off', () => {
+    const hallPage = dashPage(twoChannels, 'hall');
+    if (!hallPage) throw new Error('no hall page');
+    const lampLevel = {
+      value: 'hall-lamp.level',
+      deviceName: 'Hall lamp',
+      name: 'Brightness',
+      deviceKind: 'light',
+      room: 'hall',
+      reading: { kind: 'number', value: 0, unit: '%' },
+      control: { word: 'level', range: { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } },
+    } as const;
+    const page = {
+      ...hallPage,
+      sections: hallPage.sections.map((s) =>
+        s.kind === 'lights' ? { ...s, lights: [...s.lights, lampLevel.value] } : s,
+      ),
+    };
+    // The Home box lists a light without a switch by its level.
+    const lamp = DashboardView.parse({
+      ...twoChannels,
+      dashboard: { ...twoChannels.dashboard, pages: [page] },
+      values: [...twoChannels.values, lampLevel],
+      lights: [...twoChannels.lights, { value: lampLevel.value, name: 'Hall lamp', room: 'hall', on: false }],
+    });
+    const lights = dashSections({ view: lamp, page, homeLights: null, o }).find((s) => s.kind === 'lights');
+    if (lights?.kind !== 'lights') throw new Error('no lights');
+    const drawn = lights.lights.find((l) => l.name === 'Hall lamp');
+    expect(drawn).toMatchObject({ switch: null, dim: { value: lampLevel.value }, dimmable: true });
+    if (!drawn) throw new Error('no lamp');
+    expect(dashLightToggle(drawn, true)).toEqual({ target: drawn.dim, value: 100 });
+    expect(dashLightToggle(drawn, false)).toEqual({ target: drawn.dim, value: 0 });
+    // All lights switches it by its level too, and the others by their switches.
+    expect(lights.all?.lights.map((l) => dashLightToggle(l, true)?.value)).toEqual([true, true, 100]);
+    // Listed as a light only (every light on), without its value in the answer: still by its level.
+    const listedOnly = DashboardView.parse({
+      ...lamp,
+      values: twoChannels.values,
+      lights: lamp.lights.map((l) => (l.value === lampLevel.value ? { ...l, on: true } : l)),
+    });
+    const alone = dashLight(listedOnly, lampLevel.value, o);
+    expect(alone).toMatchObject({ switch: null, dim: { value: lampLevel.value } });
+    expect(alone && dashLightToggle(alone, false)?.value).toBe(0);
   });
 
   it('draws a light off while its level remembers a brightness', () => {

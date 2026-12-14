@@ -22,6 +22,7 @@ import {
   dashChargerView,
   dashEnergyHours,
   dashEnergyView,
+  dashLightToggle,
   type HomeAppApi,
   type HomeDashboardWords,
   homeModesSpoken,
@@ -576,60 +577,75 @@ function ModeChip({ ctx }: { ctx: DashCtx }) {
 
 /* People --------------------------------------------------------------------------------------------------------- */
 
+/** How many people share a row; a household with more goes on in a second row of the same widths. */
+const PEOPLE_PER_ROW = 4;
+
 function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
   const theme = useTheme();
   const presence = useHomePresence(ctx.app);
   const people = presence.data?.people ?? [];
   if (people.length === 0) return null;
   const w = ctx.w.people;
+  const rows: (typeof people)[] = [];
+  for (let at = 0; at < people.length; at += PEOPLE_PER_ROW) rows.push(people.slice(at, at + PEOPLE_PER_ROW));
+  const columns = Math.min(people.length, PEOPLE_PER_ROW);
   return (
     <>
       {title ? <DashLabel>{title}</DashLabel> : null}
-      <View style={{ flexDirection: 'row', gap: 8 }} accessibilityLabel={title ?? w.label}>
-        {people.slice(0, 4).map((p) => {
-          const home = p.state === 'home';
-          const first = p.name.split(' ')[0] ?? p.name;
-          return (
-            <View
-              key={p.person}
-              accessible
-              accessibilityLabel={`${p.name}, ${home ? w.home : w.away}`}
-              style={{
-                flex: 1,
-                alignItems: 'center',
-                paddingVertical: 12,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: theme.colors.line,
-                backgroundColor: theme.colors.sf,
-                opacity: home ? 1 : 0.75,
-              }}
-            >
-              <View>
-                <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={38} />
+      <View style={{ gap: 8 }} accessibilityLabel={title ?? w.label}>
+        {rows.map((row) => (
+          <View key={row[0]?.person} style={{ flexDirection: 'row', gap: 8 }}>
+            {row.map((p) => {
+              const home = p.state === 'home';
+              const first = p.name.split(' ')[0] ?? p.name;
+              return (
                 <View
+                  key={p.person}
+                  accessible
+                  accessibilityLabel={`${p.name}, ${home ? w.home : w.away}`}
                   style={{
-                    position: 'absolute',
-                    right: -1,
-                    bottom: -1,
-                    width: 12,
-                    height: 12,
-                    borderRadius: 6,
-                    borderWidth: 2,
-                    borderColor: theme.colors.sf,
-                    backgroundColor: home ? theme.colors.ok : theme.colors.mut,
+                    flex: 1,
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: theme.colors.line,
+                    backgroundColor: theme.colors.sf,
+                    opacity: home ? 1 : 0.75,
                   }}
-                />
-              </View>
-              <Text size={14} weight={600} numberOfLines={1} style={{ marginTop: 6 }}>
-                {first}
-              </Text>
-              <Text size={12.5} color={theme.colors.mut}>
-                {home ? w.home : w.away}
-              </Text>
-            </View>
-          );
-        })}
+                >
+                  <View>
+                    <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={38} />
+                    <View
+                      style={{
+                        position: 'absolute',
+                        right: -1,
+                        bottom: -1,
+                        width: 12,
+                        height: 12,
+                        borderRadius: 6,
+                        borderWidth: 2,
+                        borderColor: theme.colors.sf,
+                        backgroundColor: home ? theme.colors.ok : theme.colors.mut,
+                      }}
+                    />
+                  </View>
+                  <Text size={14} weight={600} numberOfLines={1} style={{ marginTop: 6 }}>
+                    {first}
+                  </Text>
+                  <Text size={12.5} color={theme.colors.mut}>
+                    {home ? w.home : w.away}
+                  </Text>
+                </View>
+              );
+            })}
+            {/* The last row keeps the first row's widths. */}
+            {Array.from({ length: columns - row.length }, (_, k) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: empty places, all alike; only their number counts
+              <View key={k} style={{ flex: 1 }} />
+            ))}
+          </View>
+        ))}
       </View>
     </>
   );
@@ -683,8 +699,8 @@ function Readings({
 /* Lights ------------------------------------------------------------------------------------------------------- */
 
 function switchLight(ctx: DashCtx, l: DashLightView, next: boolean) {
-  if (l.switch) ctx.act(l.key, { kind: 'control', target: l.switch, value: next });
-  else if (l.dim) ctx.act(l.key, { kind: 'control', target: l.dim, value: next ? 100 : 0 });
+  const set = dashLightToggle(l, next);
+  if (set) ctx.act(l.key, { kind: 'control', ...set });
 }
 
 function LightHead({
@@ -755,9 +771,7 @@ function AllLightsCard({
 }) {
   const w = ctx.w.room;
   const key = `all:${sectionKey}`;
-  const switches = all.lights.flatMap((l) =>
-    l.switch ? [{ target: l.switch, level: false }] : l.dim ? [{ target: l.dim, level: true }] : [],
-  );
+  const switches = all.lights.filter((l) => dashLightToggle(l, true) !== null);
   const dims = all.lights.flatMap((l) => (l.dim ? [l.dim] : []));
   const on = all.on > 0;
   return (
@@ -771,7 +785,7 @@ function AllLightsCard({
         onSwitch={(next) =>
           ctx.act(key, {
             kind: 'controls',
-            targets: switches.map((t) => ({ target: t.target, value: t.level ? (next ? 100 : 0) : next })),
+            targets: switches.flatMap((l) => dashLightToggle(l, next) ?? []),
           })
         }
       />
