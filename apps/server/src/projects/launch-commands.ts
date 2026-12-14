@@ -287,9 +287,12 @@ export const launchAnswered = defineCommand({
       const { project, milestone: m } = started;
       // Only a step that starts with the project says it started (the first, or one beside it): after that, the
       // agent's word that a step landed says what comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
-      const says =
+      const first =
         project.milestones[0]?.stepId === m.stepId ||
         (m.needs?.length === 0 && !project.milestones.some((x) => LANDED.includes(x.state)));
+      // A /code prompt that was its own go-ahead: the agent's line in that turn already says it started, so a second
+      // message saying the same thing seconds later would only repeat it.
+      const says = first && !(project.approval?.message && row.attempt <= 1);
       await tx
         .update(projects)
         .set({
@@ -300,7 +303,7 @@ export const launchAnswered = defineCommand({
                   handoffs: {
                     ...x.handoffs,
                     startedTold: row.attempt,
-                    ...(says ? { progressAt: ctx.at } : {}),
+                    ...(first ? { progressAt: ctx.at } : {}),
                   },
                 }
               : x,

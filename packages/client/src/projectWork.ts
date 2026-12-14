@@ -160,8 +160,6 @@ export interface ProjectCardView {
   helpers: ProjectHelperRow[];
   /** GitHub's checks while the step waits for them; null otherwise. */
   checks: ProjectCheckRow[] | null;
-  /** What comes after the phase it is in (“Then GitHub’s checks.”); null when nothing needs saying. */
-  after: string | null;
   /** “Next: Time limits for guests”; null when no step is left to start. */
   next: string | null;
   /** The project's plan, whose card in the thread lists every step. */
@@ -178,7 +176,68 @@ export interface ProjectCardView {
   longPaused: boolean;
   /** The project's other steps at work beside this one. */
   beside: ProjectBesideRow[];
+  /** The roadmap has more than one step: only then does the strip name the step at work. */
+  multiStep: boolean;
+  /** “Task 3 of 8”: the task at work on its worker's list; null without one. */
+  taskLine: string | null;
+  /** Who does what now (“Gemini 4 Neon is building”), else where the step stands (“Being reviewed”). */
+  doing: string | null;
+  /** The step's way to done (building, review, checks, landing, Beta), where it is now; null while it is paused. */
+  way: ProjectWayItem[] | null;
 }
+
+/** One stop on a step's way to done. */
+export interface ProjectWayItem {
+  key: ProjectWayKey;
+  word: string;
+  state: 'done' | 'now' | 'next';
+  /** “Review, now”. */
+  spoken: string;
+}
+
+export type ProjectWayKey = 'build' | 'review' | 'checks' | 'land' | 'beta';
+
+/** Where each phase is on the way; a step waiting for its repository or for tomorrow hasn't left building. */
+const WAY_OF: Record<ProjectPhase, ProjectWayKey> = {
+  repo: 'build',
+  capped: 'build',
+  building: 'build',
+  fixing: 'build',
+  reviewStart: 'review',
+  review: 'review',
+  checks: 'checks',
+  gate: 'checks',
+  landing: 'land',
+  beta: 'beta',
+};
+
+const WAY: readonly ProjectWayKey[] = ['build', 'review', 'checks', 'land'];
+
+/** The way of a step in a phase: Beta shows only once the step waits for it (not every step goes there). Pure. */
+export function projectWay(
+  phase: ProjectPhase | null | undefined,
+  locale?: string | null,
+): ProjectWayItem[] | null {
+  if (!phase) return null;
+  const w = words(locale).way;
+  const at = WAY_OF[phase];
+  const keys = at === 'beta' ? [...WAY, 'beta' as const] : WAY;
+  const now = keys.indexOf(at);
+  return keys.map((key, i) => {
+    const word =
+      key === 'build' && phase === 'fixing' ? w.fix : key === 'checks' && phase === 'gate' ? w.gate : w[key];
+    const state = i < now ? 'done' : i === now ? 'now' : 'next';
+    return { key, word, state, spoken: interpolate(w.spoken, { word, state: w.state[state] }) };
+  });
+}
+
+/** Who works on the step in each phase, for “Gemini 4 Neon is building”. */
+const DOING: Partial<Record<ProjectPhase, 'building' | 'fixing' | 'review' | 'landing'>> = {
+  building: 'building',
+  fixing: 'fixing',
+  review: 'review',
+  landing: 'landing',
+};
 
 export interface ProjectTaskRow {
   text: string;
@@ -200,16 +259,6 @@ export interface ProjectCheckRow {
   /** “running”, “passed”, “running again”. */
   word: string;
 }
-
-/** What comes after each phase, in the words' keys; the other phases need no line. */
-const THEN: Partial<Record<ProjectPhase, 'build' | 'review' | 'checks' | 'landing'>> = {
-  building: 'build',
-  fixing: 'build',
-  reviewStart: 'review',
-  review: 'review',
-  checks: 'checks',
-  landing: 'landing',
-};
 
 /**
  * A project's card, in a locale (English when none). `nowMs`: the clock the “ago” counts from; `agent`: the assistant's
@@ -260,7 +309,17 @@ export function projectCard(
     ? checkList.map((c) => ({ name: c.name, state: c.state, word: w.check[c.state] }))
     : null;
   const doing = tasks?.find((x) => x.state === 'now') ?? tasks?.find((x) => x.state === 'next') ?? null;
-  const parts = (...xs: (string | null | undefined)[]) => xs.filter(Boolean).join(' · ');
+  const taskLine =
+    doing && tasks ? interpolate(w.taskOf, { n: tasks.indexOf(doing) + 1, of: tasks.length }) : null;
+  const multiStep = p.steps > 1;
+  // The step's number only when there is more than one: a project of one step is its step.
+  const stepPart = multiStep ? stepLine : null;
+  const status = p.status ?? (p.state === 'paused' ? w.paused : null) ?? (label || null);
+  const who = tone === 'live' ? shortModelLabel(p.thread?.program) : null;
+  const doingKey = tone === 'live' && p.phase ? DOING[p.phase] : undefined;
+  const doingLine = doingKey && who ? interpolate(w.doing[doingKey], { who }) : status;
+  const parts = (...xs: (string | null | undefined)[]) =>
+    xs.filter((x, i) => !!x && xs.indexOf(x) === i).join(' · ');
   const waitFrom = waitStart(p);
   const waitKey = p.phase ? WAITS[p.phase] : undefined;
   const waitTime = waitFrom !== null ? handoffMinutes(waitFrom, nowMs) : null;
@@ -269,26 +328,37 @@ export function projectCard(
   let headline: string;
   let sub: string;
   if (tone === 'warn') {
-    headline = p.waiting || label || w.needsYou;
-    sub = parts(stepLine, p.state === 'running' ? label : agent ? interpolate(w.tellAgent, { agent }) : null);
+    headline = p.waiting || status || w.needsYou;
+    sub = parts(
+      stepPart,
+      p.state === 'running' ? status : agent ? interpolate(w.tellAgent, { agent }) : null,
+    );
   } else if (checks) {
     const done = checkList.filter((c) => c.state === 'passed').length;
     headline = waited ?? w.checksRunning;
-    sub = parts(stepLine, label, interpolate(w.checksDone, { done, total: checkList.length }));
+    sub = parts(stepPart, interpolate(w.checksDone, { done, total: checkList.length }));
   } else if (doing) {
     headline = doing.text;
     sub = parts(
-      stepLine,
-      label,
+      stepPart,
+      taskLine,
+      doingLine,
       helpers.length ? interpolate(w.moreAtWork, { count: helpers.length }) : null,
     );
   } else {
-    headline = (tone === 'live' ? p.activity : null) ?? waited ?? p.step?.title ?? p.title;
-    sub = parts(stepLine, label);
+    // A project of one step is called by its own name, never its step's (the two say the same thing twice).
+    headline =
+      (tone === 'live' ? p.activity : null) ??
+      waited ??
+      (multiStep ? p.step?.title : null) ??
+      status ??
+      p.step?.title ??
+      p.title;
+    sub = parts(stepPart, doingLine === headline ? null : doingLine);
   }
+  if (sub === headline) sub = '';
   sub = parts(sub, ...besideSub);
   const pausedMs = p.state === 'paused' ? ms(p.pausedAt) : null;
-  const afterKey = p.state === 'running' && !p.needsYou && !p.waiting && p.phase ? THEN[p.phase] : undefined;
   if (
     !p.needsYou &&
     p.state === 'running' &&
@@ -318,7 +388,6 @@ export function projectCard(
     tasks,
     helpers,
     checks,
-    after: afterKey ? w.after[afterKey] : null,
     next: p.next ? interpolate(w.next, { title: p.next.title }) : null,
     planId: p.planId ?? null,
     control: p.control
@@ -339,6 +408,10 @@ export function projectCard(
         time: from !== null ? handoffMinutes(from, nowMs) : null,
       };
     }),
+    multiStep,
+    taskLine,
+    doing: doingLine,
+    way: p.state === 'running' && !p.needsYou ? projectWay(p.phase, locale) : null,
   };
 }
 

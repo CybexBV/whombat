@@ -28,14 +28,17 @@ import {
   findMyWatchLine,
   foldIntoRuns,
   followsJobReport,
+  isProjectPlan,
   type LookPlanCardView,
   lastReplyLabel,
   lookPlanCardView,
   lookPlanLine,
   lookThreadHref,
+  type ProjectPlanCardView,
   planFocus,
   planFrame,
   planLine,
+  projectPlanCard,
   type ReportLine,
   type RunChips,
   type RunLineText,
@@ -173,6 +176,11 @@ export interface CardSummary {
   /** A one-time Find My watch that still watches (findmy-watch.md): its Cancel. */
   findMyWatch?: { watchId: string } | null;
   thingWatch?: { watchId: string } | null;
+  /**
+   * A software project's plan (projects.md): its own card, the project's start and end, with Open project; never the
+   * plan card's live head.
+   */
+  project?: ProjectPlanCardView | null;
 }
 
 /** A card's head in the one layout, with its time in the person's zone and what folds under it. */
@@ -619,6 +627,17 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
   const base = { kind: card.kind, tone: null, approvalNumber: null } as const;
   switch (card.kind) {
     case 'plan': {
+      if (isProjectPlan(card.plan)) {
+        const project = projectPlanCard(card.plan, ctx.locale);
+        return {
+          ...base,
+          label: project.kind,
+          title: project.title,
+          detail: project.goal,
+          planId: card.plan.id,
+          project,
+        };
+      }
       // Cancelled steps don't count (WS-02).
       const { done, total } = planProgress(card.plan);
       return {
@@ -1154,9 +1173,14 @@ function ownAttachments(m: Message): Attachment[] {
   return attachmentsBesideCard(m.attachments, m.card) as Attachment[];
 }
 
-/** How a message's card shows here: a report is whole in its thread (RR-07), a plan by its own rule. */
+/**
+ * How a message's card shows here: a report is whole in its thread (RR-07), a project's plan always as its card, a plan
+ * by its own rule.
+ */
 function cardDisplayHere(card: MessageCard, inThread: boolean): CardDisplay {
   if (card.kind === 'report' && inThread) return 'full';
+  // A project's card marks its start and its end: it stays a card once its steps are done.
+  if (card.kind === 'plan' && isProjectPlan(card.plan)) return 'full';
   if (card.kind === 'automation_plan') return planDisplay(card);
   return cardDisplay(card);
 }

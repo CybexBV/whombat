@@ -121,3 +121,75 @@ describe('two steps side by side', () => {
     expect(view.sub).toContain('step 4 at work too');
   });
 });
+
+describe('the strip on top of the thread', () => {
+  const building = (over: Partial<ProjectWork> = {}) =>
+    work({
+      live: true,
+      phase: 'building',
+      label: 'Optimisation · Building',
+      status: 'Building',
+      thread: {
+        kind: 'lead',
+        title: 'Dusty - Speed it up',
+        url: null,
+        program: 'Antigravity · gemini-4-neon',
+        since: ago(4),
+      },
+      tasks: [
+        { text: 'Read the code', state: 'done' },
+        { text: 'Measure the slow pages', state: 'now' },
+        { text: 'Try faster ways', state: 'next' },
+      ],
+      ...over,
+    });
+
+  it('says the task at work, its place on the list and who works on it', () => {
+    const view = projectCard(building(), NOW);
+    expect(view.headline).toBe('Measure the slow pages');
+    expect(view.taskLine).toBe('Task 2 of 3');
+    expect(view.doing).toBe('Gemini 4 Neon is building');
+    expect(view.sub).toBe('Step 3 of 6 · Task 2 of 3 · Gemini 4 Neon is building');
+  });
+
+  it('never names the step of a project with one step: the project is its step', () => {
+    const one = projectCard(building({ steps: 1, step: { n: 1, title: 'Benchmark everything' } }), NOW);
+    expect(one.multiStep).toBe(false);
+    expect(one.sub).not.toContain('Step 1');
+    expect(`${one.headline} ${one.sub}`).not.toContain('Benchmark everything');
+    const quiet = projectCard(
+      work({
+        steps: 1,
+        step: { n: 1, title: 'Benchmark everything' },
+        phase: 'reviewStart',
+        status: 'Starting the review',
+      }),
+      NOW,
+    );
+    expect(quiet.headline).toBe('Starting the review');
+    expect(quiet.sub).toBe('');
+  });
+
+  it('shows the step’s way with where it is now, and none while it is paused', () => {
+    const way = projectCard(building({ phase: 'review', thread: null, live: false }), NOW).way;
+    expect(way?.map((x) => [x.key, x.state])).toEqual([
+      ['build', 'done'],
+      ['review', 'now'],
+      ['checks', 'next'],
+      ['land', 'next'],
+    ]);
+    expect(projectCard(building({ phase: 'fixing' }), NOW).way?.[0]).toMatchObject({
+      word: 'Fixing',
+      state: 'now',
+    });
+    expect(projectCard(building({ phase: 'beta', live: false }), NOW, 'nl').way?.map((x) => x.key)).toEqual([
+      'build',
+      'review',
+      'checks',
+      'land',
+      'beta',
+    ]);
+    expect(projectCard(work({ state: 'paused', phase: null }), NOW).way).toBeNull();
+    expect(projectCard(building({ needsYou: true }), NOW).way).toBeNull();
+  });
+});

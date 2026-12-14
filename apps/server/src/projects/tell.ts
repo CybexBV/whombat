@@ -36,7 +36,9 @@ export type ProjectNotice =
   | 'project.model.gone'
   | 'project.finished'
   | 'project.milestone.started'
-  | 'project.milestone.startedWith';
+  | 'project.milestone.startedWith'
+  | 'project.milestone.startedOne'
+  | 'project.milestone.startedOneWith';
 
 const STAGE_KEY: Record<ProjectStage, ServerMessageKey> = {
   design: 'project.stage.design',
@@ -99,10 +101,18 @@ export async function tellLeadStarted(
   const stepTitle = planRow?.steps.find((s) => s.id === m.stepId)?.title ?? project.title;
   const locale = await burrowLocale(ctx.services, project.burrowId);
   const builder = m.software?.[stage]?.builder?.modelLabel ?? null;
+  // A project of one step is its step: its title says it once.
+  const one = project.milestones.length <= 1;
   await tellProject(
     ctx,
     project,
-    builder ? 'project.milestone.startedWith' : 'project.milestone.started',
+    one
+      ? builder
+        ? 'project.milestone.startedOneWith'
+        : 'project.milestone.startedOne'
+      : builder
+        ? 'project.milestone.startedWith'
+        : 'project.milestone.started',
     m.stepId,
     { stepTitle, stage: stageWord(locale, stage), ...(builder ? { builder } : {}) },
     { notify: false },

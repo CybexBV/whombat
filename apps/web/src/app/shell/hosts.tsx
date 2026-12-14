@@ -1,4 +1,6 @@
-import { type ComponentType, lazy } from 'react';
+import { isProjectPlan } from '@whombat/client';
+import { usePlan } from '@whombat/client/react';
+import { type ComponentType, lazy, type ReactNode } from 'react';
 import { SidePane } from '../../components/SidePane';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
@@ -40,6 +42,19 @@ const PlansPane = lazyNamed(() => import('../../features/plans/PlansPane'), 'Pla
 const ApprovalModal = lazyNamed(() => import('../../features/approvals/ApprovalModal'), 'ApprovalModal');
 const WhatsNewDialog = lazyNamed(() => import('../../features/whatsNew/WhatsNewDialog'), 'WhatsNewDialog');
 
+/** The plan pane's side pane, named after what it shows: a software project's roadmap is its Project pane. */
+function PlanSidePane({ burrow, planId, children }: { burrow: string; planId: string; children: ReactNode }) {
+  const { t } = useWebI18n();
+  // The pane's own read of the plan: one query, shared.
+  const { data } = usePlan({ params: { burrow, planId } });
+  const project = !!data?.plan && isProjectPlan(data.plan);
+  return (
+    <SidePane width="thread" aria-label={project ? t('panes.project') : t('panes.plan')}>
+      {children}
+    </SidePane>
+  );
+}
+
 /** Right pane host: the thread, settled, plan, plans or pins pane (400px). */
 export function PaneHost({
   burrow,
@@ -62,7 +77,7 @@ export function PaneHost({
   const navigateHref = useNavigateHref();
   if (!pane) return null;
   const planPane = (plan: PlanPaneState) => (
-    <SidePane width="thread" aria-label={t('panes.plan')}>
+    <PlanSidePane burrow={burrow} planId={plan.planId}>
       <PlanPane
         key={plan.planId}
         burrow={burrow}
@@ -70,7 +85,7 @@ export function PaneHost({
         stepId={plan.stepId}
         onClose={() => updateSearch((s) => ({ ...s, plan: undefined, step: undefined }))}
       />
-    </SidePane>
+    </PlanSidePane>
   );
   if (pane.kind === 'thread') {
     const room = pane.room;

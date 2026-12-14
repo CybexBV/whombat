@@ -72,6 +72,7 @@ import {
   type JobAnswersBody,
   type LocalModelView,
   type Message,
+  type Plan,
   type Preferences,
   type ProjectWork,
   type RealtimeEvent,
@@ -89,6 +90,7 @@ import { groupEntryKey } from '@whombat/core/finance';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
 import {
   at,
+  BURROW_ID,
   deployApproval,
   JOB_RESULT_REPORT,
   jobQueueFixture,
@@ -96,7 +98,7 @@ import {
   mara,
 } from '@whombat/fixtures';
 import { createChatRuntimeFixtures, DEMO_RAN_ON } from './chatRuntime';
-import { CODE_RESULT_MESSAGE, codeThreads } from './code';
+import { CODE_RESULT_MESSAGE, codeProjectPlan, codeThreads } from './code';
 import { councilPress, councilThreads } from './council';
 import {
   DELEGATION_AI_OPTIONS,
@@ -360,6 +362,8 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
   const queue = jobQueueFixture();
   /** The software projects Neo runs from Chat's threads, each one's live card. */
   const projects: ProjectWork[] = [];
+  /** Their plans, as the Whombat sends them with their project: the card in the thread and the project's screen. */
+  const projectPlans = new Map<string, Plan>();
   /** The repository a thread's work is in (software work), for its row's icon. */
   const repos = new Map<string, ChatThreadRepo>();
 
@@ -682,7 +686,14 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
               ],
             ]
           : [];
+      // A project's plan is its card in the thread, under Neo's first answer.
+      const plan = t.project?.planId ? codeProjectPlan(made, BURROW_ID, chatId) : null;
+      if (plan) projectPlans.set(plan.id, plan);
+      const planCard: [string, string, string, Partial<Message>][] = plan
+        ? [[assistantId, ago(t.at - 1), '', { card: { kind: 'plan', plan } }]]
+        : [];
       thread(chat, msg(t.id, chatId, mara.id, ago(t.at), t.text), [
+        ...planCard,
         ...t.replies.map(([who, minutes, text]): [string, string, string] => [
           who === 'mara' ? mara.id : assistantId,
           ago(minutes),
@@ -1303,6 +1314,10 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
         case 'conversations.handoffs': {
           if (params.conversationId !== chatId) return null;
           return json({ conversationId: chatId, handoffs, projects });
+        }
+        case 'plans.get': {
+          const plan = projectPlans.get(params.planId ?? '');
+          return plan ? json({ plan }) : null;
         }
         case 'conversations.handoffQueueItem': {
           if (params.conversationId !== chatId) return null;

@@ -8,6 +8,7 @@ import { projects } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { conflict, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
+import { titleFromProject } from '../thread-titles/commands';
 import { CODE_SUCCESS } from './code';
 import { asWhombat } from './save';
 
@@ -74,6 +75,8 @@ export const createProject = defineCommand({
       createdAt: ctx.now,
       updatedAt: ctx.now,
     });
+    // One name for the thread, the project and its plan.
+    if (input.threadRootId) await titleFromProject(ctx, conversation, input.threadRootId, input.title);
     return { projectId: id };
   },
 });

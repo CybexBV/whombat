@@ -77,20 +77,13 @@ export interface CodeProjectBriefParts {
  * prompt. The words are there for the agent to read: Whombat passes them on to the builder itself.
  */
 export function codeProjectBrief(p: CodeProjectBriefParts): string {
-  // A project's builders are Settings' for its kind of work, so an AI the person named isn't the one that builds.
-  const named =
-    p.ai.kind === 'chosen' ? p.ai.modelSelection.model : p.ai.kind === 'unavailable' ? p.ai.ai.model : null;
+  // Who builds shows on the project's work on top of the thread, so the agent's line doesn't name an AI.
   return [
     `${p.person} sent their prompt “${p.title}” for the T3 Code project “${p.project.title}”, to be merged when it’s done. While software development is on, that runs as a project with one step in this thread: no T3 Code thread of its own, no interview and no look first.`,
     'First project_start with a short title (pass success when the prompt says how to know it worked): Whombat takes the brief from the prompt, with its T3 Code project. Then, in this same turn, project_roadmap with one milestone: the stages the work needs (bugfix for something broken, else what it changes), its doneCheck what the prompt says done is, and its paths when you can tell.',
     p.goOn
-      ? `${p.person} let it go on with its recommendations, so the prompt is their go-ahead: the step starts as soon as it is drafted. Then tell them in one short line that T3 Code is on it and that you’ll say here when it has landed.`
+      ? `${p.person} let it go on with its recommendations, so the prompt is their go-ahead: the step starts as soon as it is drafted. Then tell them in one short line, in plain words, what the work does first and that you’ll say here when there’s news; your line is the only one that says it started, and it names no AI or setting (the project’s work on top of the thread shows who builds).`
       : `The roadmap then waits for ${p.person}’s Go ahead on its plan card, as every roadmap does: tell them so in one short line.`,
-    ...(named
-      ? [
-          `The prompt names ${named}, but a project is built by the AI Settings → Software development picks for its kind of work: say so in your line.`,
-        ]
-      : []),
     '',
     'The prompt’s words, for you to read (Whombat gives them to the builder unchanged):',
     PROMPT_WORDS_BEGIN,

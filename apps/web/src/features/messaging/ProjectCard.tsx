@@ -1,15 +1,18 @@
 /**
  * A software project Whombat runs from this thread (Whombat docs/decisions/projects.md), pinned on top of the thread
  * under its head, so the chat with the assistant runs below it with nothing between the last message and the reply
- * box. Folded it is one line (what is being done now); open it shows the step, who works on it, their task list, the
- * helpers and checks still at work, the project's other steps at work, what comes next and a way to the plan. Its one
- * button is the person's: Pause while it runs, Carry on (or Try again) while it is paused; the project's threads stay
- * Whombat's to drive. A project paused for more than a day is one slim line until the person opens it.
+ * box. It says what is happening now, and only that: its head is the same two lines open or folded (what is being done,
+ * then where, who and how long); open, it shows where the step is on its way to done, the task list, the helpers and
+ * checks still at work, the project's other steps at work, and the ways to T3 Code and to the whole project. The card in
+ * the chat is the project's start and end, the pane beside the thread the whole project. Its one button is the
+ * person's: Pause while it runs, Carry on (or Try again) while it is paused; the project's threads stay Whombat's to
+ * drive. A project paused for more than a day is one slim line until the person opens it.
  */
 import {
   handoffMinutes,
   handoffWords,
   type ProjectCardView,
+  type ProjectWayItem,
   projectCard,
   projectTicks,
   projectWorkWords,
@@ -95,9 +98,9 @@ export function useProjectPress(
 }
 
 /**
- * The projects of a thread on top of it, one block each. `openPlan` opens a project's plan in the pane beside the
- * thread, as the phone opens it, so its steps show at once wherever its card is in the thread. `onPress`: the cards'
- * buttons; none without it.
+ * The projects of a thread on top of it, one block each. `openPlan` opens a project's pane beside the thread (the
+ * whole project: its goal, steps, results and history), as the phone opens its sheet. `onPress`: the cards' buttons;
+ * none without it.
  */
 export function ProjectWorks({
   works,
@@ -122,7 +125,7 @@ export function ProjectWorks({
             key={w.id}
             work={w}
             agent={agent}
-            onAllSteps={planId ? () => openPlan(planId) : null}
+            onWholeProject={planId ? () => openPlan(planId) : null}
             onPress={onPress}
             pressing={pressing === w.id}
           />
@@ -135,15 +138,15 @@ export function ProjectWorks({
 export function ProjectCard({
   work,
   agent = null,
-  onAllSteps = null,
+  onWholeProject = null,
   onPress = null,
   pressing = false,
 }: {
   work: ProjectWork;
   /** The assistant's name, for what to tell it when the project waits for the person. */
   agent?: string | null;
-  /** Opens the project's plan; null when it has none. */
-  onAllSteps?: (() => void) | null;
+  /** Opens the whole project beside the thread; null when it has no plan to open. */
+  onWholeProject?: (() => void) | null;
   /** The card's button pressed; no button without it. */
   onPress?: ProjectPress | null;
   /** Its press is on its way: the button waits. */
@@ -164,8 +167,9 @@ export function ProjectCard({
     setOpen(!open);
     writeOpen(place, !open);
   };
+  // The builder's or reviewer's running clock; else how long the step has waited, unless its lines say so already.
   const clock = view.since !== null ? handoffMinutes(view.since, now) : view.waitTime;
-  const stepHead = [view.stepLine, view.stepTitle].filter(Boolean).join(' · ') || view.title;
+  const showClock = !!clock && (view.since !== null || !`${view.headline} ${view.sub}`.includes(clock));
   const control =
     view.control && onPress ? (
       <Button
@@ -222,6 +226,7 @@ export function ProjectCard({
       aria-label={view.title}
     >
       <div className={styles.top}>
+        {/* The same two lines open or folded: what is happening now, then where, who and how long. */}
         <button
           type="button"
           className={styles.head}
@@ -233,22 +238,21 @@ export function ProjectCard({
         >
           <Mark tone={view.tone} />
           <span className={styles.lines}>
-            {open ? (
-              <>
-                <span className={styles.line1}>{stepHead}</span>
-                {(view.label || clock) && (
-                  <span className={styles.line2}>
-                    {view.label}
-                    {view.label && clock && ' · '}
-                    {clock && <span data-project-clock="">{clock}</span>}
+            <span className={cx(styles.line1, view.tone === 'warn' && styles.wrap)}>{view.headline}</span>
+            {(view.sub || showClock) && (
+              <span className={styles.line2}>
+                {view.sub && (
+                  <span className={styles.subText}>
+                    <SubLine sub={view.sub} taskLine={view.taskLine} />
                   </span>
                 )}
-              </>
-            ) : (
-              <>
-                <span className={cx(styles.line1, view.tone === 'warn' && styles.wrap)}>{view.headline}</span>
-                {view.sub && <span className={styles.line2}>{view.sub}</span>}
-              </>
+                {showClock && (
+                  <span className={styles.clock}>
+                    {view.sub && '\u00a0· '}
+                    <span data-project-clock="">{clock}</span>
+                  </span>
+                )}
+              </span>
             )}
           </span>
         </button>
@@ -262,7 +266,9 @@ export function ProjectCard({
         {view.headline}
       </p>
       <div id={bodyId} className={styles.body} hidden={!open} data-project-body="">
-        {open && <Body view={view} words={words} locale={locale} onAllSteps={onAllSteps} next={work.next} />}
+        {open && (
+          <Body view={view} words={words} locale={locale} onWholeProject={onWholeProject} next={work.next} />
+        )}
       </div>
     </section>
   );
@@ -273,68 +279,67 @@ function Mark({ tone }: { tone: ProjectCardView['tone'] }) {
   return <span className={job.liveDot} data-tone={DOT_TONE[tone]} aria-hidden="true" />;
 }
 
+/** Line 2, with the task at work (“Task 1 of 8”) a shade stronger than the rest. */
+function SubLine({ sub, taskLine }: { sub: string; taskLine: string | null }) {
+  const at = taskLine ? sub.indexOf(taskLine) : -1;
+  if (!taskLine || at < 0) return <>{sub}</>;
+  return (
+    <>
+      {sub.slice(0, at)}
+      <b className={styles.subStrong}>{taskLine}</b>
+      {sub.slice(at + taskLine.length)}
+    </>
+  );
+}
+
 function Body({
   view,
   words,
   locale,
-  onAllSteps,
+  onWholeProject,
   next,
 }: {
   view: ProjectCardView;
   words: ReturnType<typeof projectWorkWords>;
   locale: string | undefined;
-  onAllSteps: (() => void) | null;
+  onWholeProject: (() => void) | null;
   next: ProjectWork['next'];
 }) {
   // While GitHub's checks run nobody works on the step: the checks say what it waits for.
   const thread = view.checks ? null : view.thread;
-  const showActivity = !view.tasks && !view.checks && !!view.activity && view.tone !== 'warn';
+  // Each line only once: what the head says already isn't said again under it.
+  const showActivity =
+    !view.tasks && !view.checks && !!view.activity && view.tone !== 'warn' && view.activity !== view.headline;
   // How long the step has waited for its checks, the final check or Beta, when no line says what goes on.
-  const showWaited = !!view.waited && !showActivity && !view.tasks;
+  const showWaited = !!view.waited && !showActivity && !view.tasks && view.waited !== view.headline;
+  const showWaiting = !!view.waiting && view.waiting !== view.headline;
+  // A project of one step is its step: only a longer roadmap names the step at work.
+  const stepTitle =
+    view.multiStep && view.stepTitle && view.stepTitle !== view.headline ? view.stepTitle : null;
+  const nextLine = view.multiStep ? view.next : null;
   return (
     <>
-      {thread && (
-        <p className={styles.who} data-project-thread={thread.title}>
-          {thread.maker && <span className={job.makerDot} data-maker={thread.maker} aria-hidden="true" />}
-          <span className={styles.role}>{thread.role}</span>
-          {thread.model && (
-            <span className={styles.model} title={thread.program ?? thread.model}>
-              {thread.model}
-            </span>
-          )}
-          {thread.url && (
-            <a
-              className={styles.link}
-              href={thread.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={thread.title}
-              data-project-open=""
-            >
-              {handoffWords(locale).openInT3Code}
-              <Icon icon={ArrowUpRight} size={13} />
-            </a>
-          )}
+      {stepTitle && (
+        <p className={styles.stepTitle} data-project-step="">
+          {stepTitle}
         </p>
       )}
+      {view.way && <Way way={view.way} label={words.way.label} />}
       {view.tasks && (
-        <ul className={styles.rows} data-project-tasks="">
+        <ul className={cx(styles.rows, styles.tasks)} data-project-tasks="">
           {view.tasks.map((t, i) => (
             <li
               // biome-ignore lint/suspicious/noArrayIndexKey: a task list can repeat a line, and is never reordered
               key={`${i}:${t.text}`}
-              className={styles.row}
+              className={styles.task}
               data-state={t.state}
               data-project-task={t.state}
             >
-              <span className={styles.mark} aria-hidden="true">
-                {t.state === 'done' && <Icon icon={Check} size={9} strokeWidth={3} absoluteStrokeWidth />}
+              <span className={styles.taskMark} aria-hidden="true">
+                {t.state === 'done' && <Icon icon={Check} size={8} strokeWidth={3} absoluteStrokeWidth />}
               </span>
               <span className={styles.text} aria-hidden="true">
                 {t.text}
-              </span>
-              <span className={styles.right} aria-hidden="true">
-                {t.state === 'now' ? words.task.now : null}
               </span>
               <span className={styles.srOnly}>{t.spoken}</span>
             </li>
@@ -415,24 +420,63 @@ function Body({
           </ul>
         </div>
       )}
-      {view.waiting && (
+      {showWaiting && (
         <p className={styles.waiting} data-tone={view.tone}>
           {view.waiting}
         </p>
       )}
-      {view.after && <p className={styles.then}>{view.after}</p>}
-      {(view.next || onAllSteps) && (
+      {(thread?.url || nextLine || onWholeProject) && (
         <div className={styles.foot}>
-          {view.next ? <NextLine line={view.next} title={next?.title ?? null} /> : <span />}
-          {onAllSteps && (
-            <button type="button" className={styles.allSteps} onClick={onAllSteps} data-project-all-steps="">
-              {words.allSteps}
+          {thread?.url && (
+            <a
+              className={styles.link}
+              href={thread.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={thread.title}
+              data-project-open=""
+              data-project-thread={thread.title}
+            >
+              {handoffWords(locale).openInT3Code}
+              <Icon icon={ArrowUpRight} size={13} />
+            </a>
+          )}
+          {nextLine && <NextLine line={nextLine} title={next?.title ?? null} />}
+          {onWholeProject && (
+            <button type="button" className={styles.whole} onClick={onWholeProject} data-project-whole="">
+              {words.wholeProject}
               <Icon icon={ChevronRight} size={13} />
             </button>
           )}
         </div>
       )}
     </>
+  );
+}
+
+/** Where the step is on its way to done: “Building › Review › GitHub’s checks › Landing”, the stop it is at marked. */
+function Way({ way, label }: { way: ProjectWayItem[]; label: string }) {
+  return (
+    <ol className={styles.way} aria-label={label} data-project-way="">
+      {way.map((x, i) => (
+        <li
+          key={x.key}
+          className={styles.wayItem}
+          data-state={x.state}
+          data-project-way-item={x.key}
+          aria-current={x.state === 'now' ? 'step' : undefined}
+        >
+          {i > 0 && (
+            <span className={styles.waySep} aria-hidden="true">
+              ›
+            </span>
+          )}
+          {x.state === 'now' && <span className={styles.wayDot} aria-hidden="true" />}
+          <span aria-hidden="true">{x.word}</span>
+          <span className={styles.srOnly}>{x.spoken}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

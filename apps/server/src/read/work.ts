@@ -14,6 +14,7 @@ import {
   prChecks,
   prCommits,
   prFiles,
+  projects,
   prReviewers,
   pullRequests,
   repos,
@@ -23,6 +24,7 @@ import {
   runs,
 } from '../db/schema/index';
 import { iso, isoOrNull } from '../lib/time';
+import { planProjectOf } from '../projects/view';
 import { groupRows } from './group';
 export type RunRow = typeof runs.$inferSelect;
 export type ApprovalRow = typeof approvals.$inferSelect;
@@ -34,9 +36,11 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
   const out = new Map<string, Plan>();
   if (ids.length === 0) return out;
   const rows = await db
-    .select({ plan: plans, canvasSlug: canvases.slug })
+    .select({ plan: plans, canvasSlug: canvases.slug, project: projects })
     .from(plans)
     .leftJoin(canvases, eq(canvases.id, plans.canvasId))
+    // A project's roadmap carries its project, for the plan's card and pane.
+    .leftJoin(projects, eq(projects.planId, plans.id))
     .where(inArray(plans.id, [...new Set(ids)]));
   // The linked work's numbers for links (“Run #1907”, “approval #12”), resolved per read.
   const steps = rows.flatMap((r) => r.plan.steps);
@@ -65,7 +69,7 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
   const automationNumberById = new Map(automationNumbers.map((r) => [r.id, r.number]));
   const numberOf = (numbers: ReadonlyMap<string, number>, id: string | null | undefined) =>
     (id ? numbers.get(id) : undefined) ?? null;
-  for (const { plan, canvasSlug } of rows) {
+  for (const { plan, canvasSlug, project } of rows) {
     out.set(plan.id, {
       id: plan.id,
       burrowId: plan.burrowId,
@@ -92,6 +96,12 @@ export async function loadPlans(db: Db, ids: readonly string[]): Promise<Map<str
         ? { messageId: plan.sourceMessageId, threadRootId: plan.sourceThreadRootId }
         : null,
       messageId: plan.messageId,
+      project: project
+        ? planProjectOf(
+            project,
+            plan.steps.map((s) => s.id),
+          )
+        : null,
     });
   }
   return out;

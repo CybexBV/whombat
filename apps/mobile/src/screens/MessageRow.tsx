@@ -94,6 +94,7 @@ import {
   TurnFailedCardView,
   VaultSavedLines,
 } from '../ui/messageParts';
+import { ProjectPlanCard } from '../ui/projectPlanCard';
 import { QuickReplies } from '../ui/quickReplies';
 import { textSelectionShowing } from '../ui/rich';
 import { registerRowFocus } from '../ui/rowFocus';
@@ -430,7 +431,7 @@ export const MessageRow = memo(function MessageRow({
   };
 
   /** A message's card as the card: tapping opens what it is about (an approval, a run), its links and buttons. */
-  const fullCard = (card: CardSummary, collapse?: () => void) => (
+  const summaryCard = (card: CardSummary, collapse?: () => void) => (
     <CardSummaryView
       card={card}
       {...(!owner && card.approvalNumber !== null && card.approvalDoor?.waiting
@@ -469,6 +470,17 @@ export const MessageRow = memo(function MessageRow({
       }
     />
   );
+
+  /** A message's card; a software project's plan is its own card, the project's start and end, with Open project. */
+  const fullCard = (card: CardSummary, collapse?: () => void) =>
+    card.project ? (
+      <ProjectPlanCard
+        view={card.project}
+        onOpen={card.planId && owner ? () => on.openPlan(card.planId ?? '') : undefined}
+      />
+    ) : (
+      summaryCard(card, collapse)
+    );
 
   /**
    * A message's card by its state (AP-730): the card, the compact live card of a run at work (AP-733), or its line,

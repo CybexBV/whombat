@@ -440,6 +440,18 @@ a.receipt:hover .receiptSource {
   max-width: calc(var(--max-messages) - 44px);
 }
 
+/*
+ * Under a project's strip the list starts a little below it and its top edge fades: what scrolled up goes out of
+ * sight there, instead of being cut flush against the strip as if the strip covered it.
+ */
+.pane:has(> [data-project-works]) .listArea {
+  margin-top: 6px;
+}
+
+.pane:has(> [data-project-works]) .list {
+  mask-image: linear-gradient(to bottom, transparent, var(--ink) 18px);
+}
+
 .focus .replyDock {
   max-width: var(--max-messages);
   padding: 0 32px 22px;

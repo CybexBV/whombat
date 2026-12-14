@@ -1,7 +1,8 @@
 /**
- * A software project's work pinned on top of its thread, on the phone (Whombat projects.md): folded to one line until
- * tapped, then the task list of whoever works on the step, GitHub's checks while the step waits for them, what it waits
- * for from the person, and All steps.
+ * A software project's work pinned on top of its thread, on the phone (Whombat projects.md): one line of what is
+ * happening now, which opens the project's screen; from a Whombat that sends no plan with it, opened in place with the
+ * step's way, the task list of whoever works on it, GitHub's checks while the step waits for them and what it waits for
+ * from the person.
  */
 import type { ProjectWork } from '@whombat/core';
 import { act } from 'react-test-renderer';
@@ -73,50 +74,90 @@ async function draw(w: ProjectWork, onOpenPlan = vi.fn(), onPress: ProjectPress 
 }
 
 describe('a project’s work on top of its thread, on the phone', () => {
-  it('is one line until tapped, then lists the tasks, helpers, what comes next and All steps', async () => {
-    const { phone, has, count, head, text, onOpenPlan } = await draw(work());
+  it('is one line of what is happening now, and opens the whole project on a tap', async () => {
+    const { phone, has, head, text, onOpenPlan } = await draw(work());
     try {
       expect(has('project-work-live')).toBe(true);
       expect(has('project-mark-live')).toBe(true);
-      // Folded: the task at work and where the step stands, nothing of the list.
-      expect(head()).toBeTruthy();
+      // The task at work, then where, who and how long: the step's number (of six), the task's, the builder's clock.
       expect(text()).toContain('Show the password under the code');
       expect(text()).toContain('Step 3 of 6');
-      expect(text()).toContain('2 more at work');
-      expect(has('project-work-body')).toBe(false);
+      expect(text()).toContain('Task 2 of 3');
+      expect(text()).toContain('12m');
+      // Nothing of the list, no builder row, no “Then …” and no All steps: the project's screen has the whole project.
       expect(text()).not.toContain('Tests for the share screen');
+      expect(text()).not.toContain('Builder');
+      expect(text()).not.toContain('Then a review');
+      expect(phone.buttons().some((b) => b.label === 'All steps')).toBe(false);
+      expect(head()?.label).toContain('Guest Wi-Fi page');
 
       await head()?.press();
+      expect(onOpenPlan).toHaveBeenCalledWith('pln_guest');
+      expect(has('project-work-body')).toBe(false);
+    } finally {
+      await phone.unmount();
+    }
+  });
+
+  it('turns amber and says why it waits for the person, and what to tell the assistant', async () => {
+    const paused = work({
+      state: 'paused',
+      needsYou: true,
+      live: false,
+      phase: null,
+      label: 'Paused',
+      waiting: 'The share screen failed its review nine times.',
+      activity: null,
+      activityAt: null,
+    });
+    const { phone, has, head, text, onOpenPlan } = await draw(paused);
+    try {
+      expect(has('project-work-warn')).toBe(true);
+      expect(has('project-mark-warn')).toBe(true);
+      expect(text()).toContain('failed its review nine times');
+      expect(text()).toContain('tell Dusty');
+      await head()?.press();
+      expect(onOpenPlan).toHaveBeenCalledWith('pln_guest');
+    } finally {
+      await phone.unmount();
+    }
+  });
+});
+
+describe('a project from a Whombat that sends no plan with it, on the phone', () => {
+  it('opens in place with the step’s way, the tasks, the helpers, what comes next and Open in T3 Code', async () => {
+    const { phone, has, count, head, text } = await draw(work({ planId: null }));
+    try {
+      expect(has('project-work-body')).toBe(false);
+      await head()?.press();
       expect(has('project-work-body')).toBe(true);
-      // Open: the step and its title on top, the builder's tasks, its helpers, and what comes next.
       expect(text()).toContain('QR code and share screen');
+      const way = phone.all('View').find((n) => n.props.testID === 'project-way');
+      expect(way?.props.accessibilityLabel).toContain('Where this step is');
+      expect(way?.props.accessibilityLabel).toContain('Building, now');
       expect(count('project-task-done')).toBe(1);
       expect(count('project-task-now')).toBe(1);
       expect(count('project-task-next')).toBe(1);
       expect(count('project-helper-shell')).toBe(1);
       expect(count('project-helper-subagent')).toBe(1);
       expect(text()).toContain('in the background');
-      expect(text()).toContain('Builder');
-      expect(text()).toContain('Opus 5.5');
       expect(text()).toContain('Time limits for guests');
+      // The builder's row and the line of what comes after are gone.
+      expect(text()).not.toContain('Builder');
+      expect(text()).not.toContain('Then a review');
+      expect(phone.buttons().some((b) => b.label === 'All steps')).toBe(false);
 
       const link = phone.all('Pressable').find((n) => n.props.accessibilityRole === 'link');
       expect(link?.props.accessibilityLabel).toBe('Open in T3 Code');
       await act(async () => link?.props.onPress?.({}));
       expect(opened).toHaveBeenCalledWith(LEAD.url);
-
-      await phone
-        .buttons()
-        .find((b) => b.label === 'All steps')
-        ?.press();
-      expect(onOpenPlan).toHaveBeenCalledWith('pln_guest');
     } finally {
       await phone.unmount();
     }
   });
 
   it('folds itself when the keyboard comes up, and stays as it was left', async () => {
-    const w = work();
+    const w = work({ planId: null });
     const first = await draw(w);
     try {
       await first.head()?.press();
@@ -138,6 +179,7 @@ describe('a project’s work on top of its thread, on the phone', () => {
 
   it('lists GitHub’s checks while the step waits for them', async () => {
     const checks = work({
+      planId: null,
       live: false,
       phase: 'checks',
       label: 'Review passed',
@@ -161,45 +203,8 @@ describe('a project’s work on top of its thread, on the phone', () => {
       expect(count('project-check-passed')).toBe(1);
       expect(count('project-check-failed')).toBe(1);
       for (const word of ['public-ci', 'guard', 'passed', 'failed']) expect(text()).toContain(word);
-      // Nobody builds now: no builder row, no tasks.
-      expect(text()).not.toContain('Builder');
+      // Nobody builds now: no tasks.
       expect(count('project-task-')).toBe(0);
-    } finally {
-      await phone.unmount();
-    }
-  });
-
-  it('turns amber and says why it waits for the person, and what to tell the assistant', async () => {
-    const paused = work({
-      state: 'paused',
-      needsYou: true,
-      live: false,
-      phase: null,
-      label: 'Paused',
-      waiting: 'The share screen failed its review nine times.',
-      activity: null,
-      activityAt: null,
-    });
-    const { phone, has, count, head, text } = await draw(paused);
-    try {
-      expect(has('project-work-warn')).toBe(true);
-      expect(has('project-mark-warn')).toBe(true);
-      expect(text()).toContain('failed its review nine times');
-      expect(text()).toContain('tell Dusty');
-      await head()?.press();
-      expect(has('project-waiting')).toBe(true);
-      // The task list is only for work going on now.
-      expect(count('project-task-')).toBe(0);
-    } finally {
-      await phone.unmount();
-    }
-  });
-
-  it('has no All steps without the project’s plan', async () => {
-    const { phone, head } = await draw(work({ planId: null }));
-    try {
-      await head()?.press();
-      expect(phone.buttons().some((b) => b.label === 'All steps')).toBe(false);
     } finally {
       await phone.unmount();
     }
@@ -229,7 +234,7 @@ describe('the phone card’s button', () => {
     }
   });
 
-  it('folds a project paused for more than a day to one line with Carry on, and opens on a tap', async () => {
+  it('folds a project paused for more than a day to one line with Carry on, which opens the project', async () => {
     const onPress = vi.fn();
     const paused = work({
       state: 'paused',
@@ -240,7 +245,7 @@ describe('the phone card’s button', () => {
       pausedAt: ago(3 * 24 * 60),
       control: 'carryOn',
     });
-    const { phone, has, text } = await draw(paused, vi.fn(), onPress);
+    const { phone, has, text, onOpenPlan } = await draw(paused, vi.fn(), onPress);
     try {
       expect(has('project-work-slim')).toBe(true);
       expect(text()).toContain('Guest Wi-Fi page');
@@ -254,10 +259,21 @@ describe('the phone card’s button', () => {
         .buttons()
         .find((b) => b.label.includes('Paused since'))
         ?.press();
-      expect(has('project-work-slim')).toBe(false);
-      expect(has('project-work-calm')).toBe(true);
+      expect(onOpenPlan).toHaveBeenCalledWith('pln_guest');
     } finally {
       await phone.unmount();
+    }
+    // Without the project's plan, a tap opens it in place.
+    const older = await draw({ ...paused, id: 'prj_older', planId: null }, vi.fn(), onPress);
+    try {
+      await older.phone
+        .buttons()
+        .find((b) => b.label.includes('Paused since'))
+        ?.press();
+      expect(older.has('project-work-slim')).toBe(false);
+      expect(older.has('project-work-calm')).toBe(true);
+    } finally {
+      await older.phone.unmount();
     }
   });
 });
@@ -265,6 +281,7 @@ describe('the phone card’s button', () => {
 describe('a step that waits, and two steps side by side, on the phone', () => {
   it('says how long the step has waited for its checks and shows the other step at work', async () => {
     const waiting = work({
+      planId: null,
       live: false,
       phase: 'checks',
       phaseAt: ago(12),

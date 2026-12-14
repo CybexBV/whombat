@@ -14,6 +14,7 @@ import {
 import { AutomationRunId, type AutomationRunStatus } from './automation.js';
 import { IsoDate, Timestamp } from './common.js';
 import type { DispatchState } from './dispatch.js';
+import { PlanProject } from './plan-project.js';
 import type { RunStatus } from './run.js';
 
 /**
@@ -91,6 +92,11 @@ export const Plan = z.object({
   source: PlanSource.nullable().default(null),
   /** The plan card message. */
   messageId: MessageId.nullable().default(null),
+  /**
+   * The software project this plan is the roadmap of; absent or null for any other plan, and from a Whombat from before
+   * it (its card and pane then show the plain plan).
+   */
+  project: PlanProject.nullable().optional(),
 });
 export type Plan = z.infer<typeof Plan>;
 
