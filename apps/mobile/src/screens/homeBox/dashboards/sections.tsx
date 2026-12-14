@@ -849,7 +849,7 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
   const w = ctx.w.room;
   const move = (dir: 'up' | 'down') => {
     if (!b.target || !b.kind) return;
-    const value = b.kind === 'closed' ? (dir === 'up' ? 0 : 100) : dir === 'up';
+    const value = b.kind === 'closed' ? (dir === 'up' ? 0 : 100) : b.kind === 'move' ? dir : dir === 'up';
     ctx.act(b.key, { kind: 'control', target: b.target, value });
   };
   return (
@@ -864,7 +864,7 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
             {b.state}
           </Text>
         </View>
-        <RoundButton label={w.up} disabled={ctx.still || !b.target} onPress={() => move('up')}>
+        <RoundButton label={w.up} disabled={ctx.still || !b.target || !b.kind} onPress={() => move('up')}>
           <ChevronUp size={18} color={theme.colors.ink} />
         </RoundButton>
         <RoundButton
@@ -874,7 +874,7 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
         >
           <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: theme.colors.ink }} />
         </RoundButton>
-        <RoundButton label={w.down} disabled={ctx.still || !b.target} onPress={() => move('down')}>
+        <RoundButton label={w.down} disabled={ctx.still || !b.target || !b.kind} onPress={() => move('down')}>
           <ChevronDown size={18} color={theme.colors.ink} />
         </RoundButton>
       </View>

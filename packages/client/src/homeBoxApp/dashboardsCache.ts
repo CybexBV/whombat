@@ -7,6 +7,7 @@ import type { QueryClient } from '@tanstack/query-core';
 import type { Reading } from '@whombat/home-api';
 import { type DashboardView, deviceOfValue } from '@whombat/home-api/v2';
 import { QUERY_ROOT } from '../query/keys';
+import { dashLightPart, dashSameChannel } from './dashboards';
 
 const DASHBOARD = [QUERY_ROOT, 'homeBox', { call: 'dashboard' }] as const;
 
@@ -20,7 +21,8 @@ function lightOn(reading: Reading | null): boolean | null {
 /**
  * A dashboard's answer with new readings in: its values, its lights' `on` and its rooms' lights on. From Home API 2.15
  * a page's answer lists a room tile's lights and All lights only in `lights`, not in `values`, so a light follows the
- * new readings of its own device directly: its switch, else its level.
+ * new readings of its own channel directly: its own value, else that channel's switch, else its level. Another channel
+ * of the device, or a reading that is neither half (a battery's percentage), never moves it.
  */
 export function dashboardWithReadings(
   view: DashboardView,
@@ -37,26 +39,28 @@ export function dashboardWithReadings(
     return { ...v, reading };
   });
   // Every reading known now, by device: the answer's values with the new readings, then new readings of values the
-  // answer doesn't list (a light's other half, a light only a room tile or All lights names).
-  const byDevice = new Map<string, { value: string; reading: Reading | null }[]>();
-  const add = (value: string, reading: Reading | null) => {
-    const device = deviceOfValue(value);
-    byDevice.set(device, [...(byDevice.get(device) ?? []), { value, reading }]);
+  // answer doesn't list (a light's other half, a light only a room tile or All lights names); each with which half of a
+  // light it is.
+  type Known = { value: string; reading: Reading | null; part: 'switch' | 'level' | null };
+  const byDevice = new Map<string, Known[]>();
+  const add = (known: Known) => {
+    const device = deviceOfValue(known.value);
+    byDevice.set(device, [...(byDevice.get(device) ?? []), known]);
   };
   const listed = new Set(values.map((v) => v.value));
-  for (const v of values) add(v.value, v.reading);
-  for (const [value, reading] of byValue) if (!listed.has(value)) add(value, reading);
+  for (const v of values) add({ value: v.value, reading: v.reading, part: dashLightPart(v.value, v) });
+  for (const [value, reading] of byValue)
+    if (!listed.has(value)) add({ value, reading, part: dashLightPart(value) });
   // A light's `on` follows its switch; a light without one follows its level.
   const delta = new Map<string, number>();
   let changedLights = false;
   const lights = view.lights.map((l) => {
-    const device = deviceOfValue(l.value);
-    // Only a light whose device has a new reading can change.
-    if (!changes.some((c) => deviceOfValue(c.value) === device)) return l;
-    const own = byDevice.get(device) ?? [];
+    // Only a light whose own channel has a new reading can change.
+    if (!changes.some((c) => dashSameChannel(c.value, l.value))) return l;
+    const own = (byDevice.get(deviceOfValue(l.value)) ?? []).filter((v) => dashSameChannel(v.value, l.value));
     const named = own.find((v) => v.value === l.value);
-    const sw = own.find((v) => v.reading?.kind === 'on');
-    const lvl = own.find((v) => v.reading?.kind === 'number' && v.reading.unit === '%');
+    const sw = own.find((v) => v.part === 'switch' && v.reading?.kind === 'on');
+    const lvl = own.find((v) => v.part === 'level' && v.reading?.kind === 'number' && v.reading.unit === '%');
     const on = lightOn(named?.reading ?? sw?.reading ?? lvl?.reading ?? null);
     if (on === null || on === l.on) return l;
     changedLights = true;

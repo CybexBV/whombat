@@ -18,7 +18,7 @@ import {
   homeDashboardsSpoken,
 } from './dashboards';
 import { dashboardWithReadings } from './dashboardsCache';
-import { createFakeHomeApp } from './fake';
+import { createFakeHomeApp, FAKE_TWO_CHANNEL_DASHBOARD as twoChannels } from './fake';
 
 const view = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
 const o = { locale: 'en', now: new Date('2026-12-14T09:20:00+01:00'), timeZone: 'Europe/Amsterdam' };
@@ -139,6 +139,75 @@ describe('a dashboard’s pages', () => {
     expect(both.rooms.find((r) => r.room === 'kitchen')?.lightsOn).toBe(0);
     // Nothing about its lights or values: the same answer.
     expect(dashboardWithReadings(home, [{ value: 'garage-door.open', reading: null }])).toBe(home);
+  });
+
+  it('draws and controls each light of a device with two channels as its own', () => {
+    const hall = dashPage(twoChannels, 'hall');
+    if (!hall) throw new Error('no hall page');
+    const sections = dashSections({ view: twoChannels, page: hall, homeLights: null, o });
+    const lights = sections.find((s) => s.kind === 'lights');
+    if (lights?.kind !== 'lights') throw new Error('no lights');
+    // The section names the left light by its switch and the right one by its level: two lights, not one.
+    expect(lights.lights.map((l) => [l.name, l.on, l.level])).toEqual([
+      ['Hall left', true, 60],
+      ['Hall right', false, 0],
+    ]);
+    expect(new Set(lights.lights.map((l) => l.key)).size).toBe(2);
+    expect(lights.lights.map((l) => [l.switch?.control, l.dim?.control])).toEqual([
+      ['on', 'level'],
+      ['on-2', 'level-2'],
+    ]);
+    expect(lights.all).toMatchObject({ on: 1, all: 2 });
+    // The right light named by its switch is the same light as by its level.
+    expect(dashLight(twoChannels, 'hall-dimmer.on-2', o)?.key).toBe(lights.lights[1]?.key);
+  });
+
+  it('stops each blind of a device with its own channel’s Stop, and moves a blind that only moves', () => {
+    const hall = dashPage(twoChannels, 'hall');
+    if (!hall) throw new Error('no hall page');
+    const blinds = dashSections({ view: twoChannels, page: hall, homeLights: null, o }).find(
+      (s) => s.kind === 'blinds',
+    );
+    if (blinds?.kind !== 'blinds') throw new Error('no blinds');
+    expect(blinds.blinds.map((b) => [b.target?.control, b.kind, b.stop?.control])).toEqual([
+      ['position', 'closed', 'move'],
+      ['position-2', 'closed', 'move-2'],
+      ['move', 'move', 'move'],
+    ]);
+    // Two blinds of one device go by their own names.
+    expect(new Set(blinds.blinds.map((b) => b.name)).size).toBe(3);
+  });
+
+  it('keeps each channel’s light current from its own readings, never from a battery', () => {
+    // From 2.15 a page that shows the hall only as a room tile lists its lights, not their values.
+    const tile = DashboardView.parse({
+      ...twoChannels,
+      values: twoChannels.values.filter((v) => v.deviceKind !== 'light'),
+    });
+    const right = (v: DashboardView) => v.lights.find((l) => l.value === 'hall-dimmer.on-2')?.on;
+    const left = (v: DashboardView) => v.lights.find((l) => l.value === 'hall-dimmer.on')?.on;
+    const hallOn = (v: DashboardView) => v.rooms.find((r) => r.room === 'hall')?.lightsOn;
+    for (const view of [twoChannels, tile]) {
+      const on = dashboardWithReadings(view, [
+        { value: 'hall-dimmer.on-2', reading: { kind: 'on', on: true } },
+      ]);
+      expect([left(on), right(on), hallOn(on)]).toEqual([true, true, 2]);
+      const off = dashboardWithReadings(view, [
+        { value: 'hall-dimmer.on', reading: { kind: 'on', on: false } },
+      ]);
+      expect([left(off), right(off), hallOn(off)]).toEqual([false, false, 0]);
+      // A battery's percentage on the lights' device turns neither on.
+      const battery = dashboardWithReadings(view, [
+        { value: 'hall-dimmer.battery', reading: { kind: 'number', value: 90, unit: '%' } },
+      ]);
+      expect([left(battery), right(battery), hallOn(battery)]).toEqual([true, false, 1]);
+    }
+    // Without their switches in the answer, each light follows its own level, not the other one's.
+    const dimmed = dashboardWithReadings(tile, [
+      { value: 'hall-dimmer.level', reading: { kind: 'number', value: 0, unit: '%' } },
+      { value: 'hall-dimmer.level-2', reading: { kind: 'number', value: 40, unit: '%' } },
+    ]);
+    expect([left(dimmed), right(dimmed), hallOn(dimmed)]).toEqual([false, true, 1]);
   });
 
   it('draws today’s line up to now', () => {
