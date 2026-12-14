@@ -659,10 +659,7 @@ export const LINKING_SCREENS = {
   HomeBoxPeople: 'homebox/:box/people',
   HomeBoxHandover: 'homebox/:box/handover',
   HomeBoxAssistance: 'homebox/:box/help',
-  HomeBoxMigrate: {
-    path: 'homebox/:box/migrate',
-    parse: { take: linkFlag, pick: linkFlag, sort: linkFlag },
-  },
+  HomeBoxMigrate: { path: 'homebox/:box/migrate', parse: { take: linkFlag, pick: linkFlag, sort: linkFlag } },
   ...DASH_LINKS,
   HomeBoxAdd: 'home/join',
   Internet: 'internet',
