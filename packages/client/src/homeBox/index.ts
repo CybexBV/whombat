@@ -78,6 +78,7 @@ export {
   homeHeaderLine,
 } from './format';
 export * from './health';
+export * from './ruleChecks';
 export * from './ruleEditor';
 export * from './rules';
 export * from './setup';

@@ -31,6 +31,7 @@ import { type HomeBoxes, useHomeBoxes } from './entries';
 import { forgetHomeOnPhone } from './forget';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
+import { HomeMoveAiDoneHere } from './moveAiDone';
 import { homePushRoute, subscribeHomePhoneTap, takeHomePhoneTap, useHomePhoneNotify } from './notify';
 
 /**
@@ -189,7 +190,10 @@ function Here({
       {device.demo ? null : (
         <HomeWidgetBridge box={held.box} connection={held.connection} name={name} locale={rawLocale} />
       )}
-      <QueryClientProvider client={held.queryClient}>{children}</QueryClientProvider>
+      <QueryClientProvider client={held.queryClient}>
+        {children}
+        <HomeMoveAiDoneHere here={value} />
+      </QueryClientProvider>
     </HomeBoxHereContext.Provider>
   );
 }

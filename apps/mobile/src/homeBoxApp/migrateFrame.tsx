@@ -3,7 +3,11 @@
  * given, the app's bar with Back and Later, what scrolls, the foot with the step's one button, and the kicker and title.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
-import type { HomeMigrateWords } from '@whombat/client/home-box-app';
+import {
+  type HomeMigrateFlowStep,
+  type HomeMigrateWords,
+  homeMigrateStepsView,
+} from '@whombat/client/home-box-app';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { HOME_SIDE } from '../screens/homeBox/parts';
@@ -25,6 +29,8 @@ export interface MoveCtx {
   back: string;
   /** Leaves the page: Later, or Back on the first step. */
   leave: () => void;
+  /** Sort it out, Home's AI answering the move's questions, is a step here (owners and admins, Home API 2.14). */
+  sort?: boolean;
 }
 
 /**
@@ -133,6 +139,54 @@ export function MoveTitle({ title, lead }: { title: string; lead?: string | null
           {lead}
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+/** A step's head: the kicker, its title and lead, and “Step 2 of 4 · Bring in” over its bars (five with Sort it out). */
+export function StepHead({
+  ctx,
+  step,
+  title,
+  lead,
+}: {
+  ctx: MoveCtx;
+  step: HomeMigrateFlowStep;
+  title: string;
+  lead?: string | null;
+}) {
+  const theme = useTheme();
+  const v = homeMigrateStepsView(step, ctx.o, !!ctx.sort);
+  return (
+    <View style={{ gap: 12 }}>
+      <Kicker w={ctx.w} />
+      <MoveTitle title={title} lead={lead} />
+      <View style={{ gap: 7, marginTop: 2 }} accessible accessibilityLabel={`${v.stepOf}: ${v.now}`}>
+        <Text size={13} color={theme.colors.mut}>
+          {`${v.stepOf} · `}
+          <Text size={13} weight={600} color={theme.colors.ink}>
+            {v.now}
+          </Text>
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 5 }}>
+          {v.steps.map((s) => (
+            <View
+              key={s.step}
+              style={{
+                flex: 1,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor:
+                  s.state === 'done'
+                    ? theme.colors.ok
+                    : s.state === 'now'
+                      ? theme.colors.ink
+                      : theme.colors.line2,
+              }}
+            />
+          ))}
+        </View>
+      </View>
     </View>
   );
 }

@@ -183,6 +183,12 @@
   background: var(--ok);
 }
 
+/* Five steps with the AI move: shorter lines between them, so they fit one row. */
+.stepper5 li + li::before {
+  width: 20px;
+  margin: 0 8px;
+}
+
 .stepper i {
   display: grid;
   place-items: center;
@@ -270,6 +276,11 @@
 
 .frow {
   display: none;
+}
+
+/* The AI move's pages are the design's wider wizard (docs/design-handoff/home-dashboards/). */
+.wide {
+  max-width: 1040px;
 }
 
 /* Cards and rows. */

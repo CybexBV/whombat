@@ -24,6 +24,7 @@ import {
   homeEditorRooms,
   homeFormProblemsAt,
   homeNewRuleForm,
+  homeRuleEditable,
   homeRuleEditorWords,
   homeRuleFormOf,
   homeRuleInput,
@@ -98,6 +99,8 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   );
   if (rules && !rules.may) return page(<Notice text={w.refused.notAllowed} />);
   if (rule && detail.isError) return page(<Notice text={w.refused.rule} />);
+  // From 2.14 a rule with steps the app can't show in full can't be changed here, only switched or removed.
+  if (d && !homeRuleEditable(d)) return page(<Notice text={w.refused.notEditable} />);
   if (!rules || !choices || (rule && !d))
     return page(<HomeReading failed={false} onRetry={() => void detail.refetch()} />);
   const form = d ? homeRuleFormOf(d) : homeNewRuleForm();

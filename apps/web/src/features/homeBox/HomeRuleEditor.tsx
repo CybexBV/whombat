@@ -26,6 +26,7 @@ import {
   homeEditorRooms,
   homeFormProblemsAt,
   homeNewRuleForm,
+  homeRuleEditable,
   homeRuleEditorWords,
   homeRuleFormOf,
   homeRuleInput,
@@ -125,6 +126,20 @@ export function RuleEditorPage({
     );
   const d = rule ? detail.data : null;
   if ((rule && !d) || !choices) return head(rule ? ' ' : w.rule.newTitle);
+  // From 2.14 a rule with steps the app can't show in full can't be changed here, only switched or removed.
+  if (d && !homeRuleEditable(d))
+    return (
+      <>
+        {head(d.name)}
+        <div className={styles.body}>
+          <section className={styles.card}>
+            <div className={styles.notice} data-home-rule-not-editable="">
+              <span>{w.refused.notEditable}</span>
+            </div>
+          </section>
+        </div>
+      </>
+    );
   const form = d ? homeRuleFormOf(d) : homeNewRuleForm();
   return (
     <>

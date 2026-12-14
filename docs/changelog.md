@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- Moving from Home Assistant has a new step, Sort it out: Home's AI answers the move's questions and suggests
+  dashboards and automations, each showing why, and nothing changes until you accept it.
+- An automation from Home Assistant now takes over only once Home has seen it do what Home Assistant did; the owner
+  can still take one over anyway.
 - A project's card has a Pause button that stops its work at once, and Carry on (or Try again) to let it go on
   from where it stopped.
 - A project's card says how long a step has waited for its checks or for Beta, shows both steps when two work side by

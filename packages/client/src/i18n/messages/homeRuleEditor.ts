@@ -198,6 +198,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       fullRules: 'The Home box keeps as many automations as it can.',
       fullScenes: 'The Home box keeps as many scenes as it can.',
       notAllowed: 'Only owners and admins change automations and scenes.',
+      notEditable: 'This automation can’t be changed here. You can switch it on or off, or remove it.',
       unreachable: 'The Home box doesn’t answer now. Try again in a moment.',
       other: 'The Home box couldn’t check this. Try again.',
       person: 'A person it names isn’t on the Home box any more.',
@@ -427,6 +428,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       fullRules: 'De Home-box heeft al zoveel automatiseringen als hij kan bewaren.',
       fullScenes: 'De Home-box heeft al zoveel scènes als hij kan bewaren.',
       notAllowed: 'Alleen eigenaren en beheerders wijzigen automatiseringen en scènes.',
+      notEditable:
+        'Deze automatisering kan hier niet worden gewijzigd. Je kunt hem aan- of uitzetten, of weghalen.',
       unreachable: 'De Home-box antwoordt nu niet. Probeer het zo opnieuw.',
       other: 'De Home-box kon dit niet controleren. Probeer het opnieuw.',
       person: 'Iemand die erin staat is niet meer op de Home-box.',

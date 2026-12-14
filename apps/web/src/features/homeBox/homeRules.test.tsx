@@ -122,6 +122,51 @@ describe('Automations on a shared Home box', () => {
     expect(sw.getAttribute('aria-busy')).toBeNull();
   });
 
+  it('takes over only once checked: a ready one at once, one still checked on the owner’s word', async () => {
+    const user = userEvent.setup();
+    const { hub, rule } = open('owner', `${BASE}/automations/switch-over`);
+    const since = '2026-12-07T00:00:00+01:00';
+    const night = rule('Good night');
+    const blinds = rule('Blinds closed at night');
+    hub.app.rules.setCheck(night, { check: { state: 'waiting', matched: 1, differed: 0, since } });
+    hub.app.rules.setCheck(blinds, { check: { state: 'matched', matched: 4, differed: 0, since } });
+
+    const checking = await waitForEl('[data-home-takeover-section="checking"]');
+    expect(checking.querySelector(`[data-home-takeover-rule="${night}"]`)).toBeTruthy();
+    const ready = await waitForEl('[data-home-takeover-section="ready"]');
+    await user.click(ready.querySelector('[data-home-takeover-act="take"]') as HTMLElement);
+    await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === blinds)?.on).toBe(true));
+
+    await user.click(checking.querySelector('[data-home-takeover-act="anyway"]') as HTMLElement);
+    const ask = await screen.findByRole('dialog');
+    await user.click(within(ask).getByRole('button', { name: R.check.anyway }));
+    await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(true));
+  });
+
+  it('asks the owner first when a switch is refused until the check is done', async () => {
+    const user = userEvent.setup();
+    const { hub, rule } = open('owner', `${BASE}/automations`);
+    const night = rule('Good night');
+    hub.app.rules.setCheck(night, {
+      check: { state: 'waiting', matched: 0, differed: 0, since: '2026-12-07T00:00:00+01:00' },
+    });
+    await user.click(await waitForEl(`[data-home-rule-switch="${night}"]`));
+    const ask = await screen.findByRole('dialog');
+    await user.click(within(ask).getByRole('button', { name: R.check.dlgKeep }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(false);
+  });
+
+  it('says a rule the app can’t show in full can’t be changed here, and offers no Edit', async () => {
+    const { hub, rule, history } = open('owner', BASE);
+    const id = rule('Afternoon sun');
+    hub.app.rules.setCheck(id, { editable: false });
+    history.push(`${BASE}/automations/${id}`);
+    await waitForEl('[data-home-rule-lock]');
+    expect(document.querySelector('[data-home-rule-locked]')?.textContent).toContain(R.lock.locked);
+    expect(document.querySelector('[data-home-rule-edit]')).toBeNull();
+  });
+
   it('asks before deleting an automation, and goes back to the tab after', async () => {
     const user = userEvent.setup();
     const { hub, rule, history } = open('owner', BASE);

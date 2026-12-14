@@ -134,6 +134,15 @@ export function useHomeScenes(api: HomeAppApi | null, room: string | null | unde
   });
 }
 
+/** From 2.14, a rule that couldn't take over before its check: which one the person switched, and how the check stands. */
+export interface HomeRuleCheckNeeded {
+  /** The rule switched. */
+  asked: string;
+  /** The first of its group whose check isn't matched. */
+  rule: string;
+  state: Extract<HomeError, { code: 'check_needed' }>['state'];
+}
+
 export interface HomeRuleSwitching {
   /** The rules whose switch waits for the Home box, and which way. */
   pending: ReadonlyMap<string, 'on' | 'off'>;
@@ -141,7 +150,15 @@ export interface HomeRuleSwitching {
   failed: ReadonlySet<string>;
   /** Another refusal (a role, the session), in the Home box's words. */
   error: HomeError | null;
-  set(rule: string, on: boolean): Promise<void>;
+  /** From 2.14: the last switch on was refused until its check matches; null otherwise. */
+  checkNeeded: HomeRuleCheckNeeded | null;
+  /**
+   * Switches a rule (from 2.14 with its whole group). `anyway`: the owner takes it over before its check is done; only
+   * said to a Home box at 2.14 or later.
+   */
+  set(rule: string, on: boolean, anyway?: boolean): Promise<void>;
+  /** Forgets the refusal until the check matches (the person kept checking, or took it over anyway). */
+  clearCheckNeeded(): void;
 }
 
 /**
@@ -153,16 +170,18 @@ export function useHomeRuleSwitch(api: HomeAppApi | null): HomeRuleSwitching {
   const [pending, setPending] = useState<ReadonlyMap<string, 'on' | 'off'>>(new Map());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<HomeError | null>(null);
+  const [checkNeeded, setCheckNeeded] = useState<HomeRuleCheckNeeded | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const set = useCallback(
-    async (rule: string, on: boolean) => {
+    async (rule: string, on: boolean, anyway = false) => {
       const current = apiRef.current;
       if (!current) {
         setError({ code: 'unreachable', since: new Date().toISOString() });
         return;
       }
       setError(null);
+      setCheckNeeded(null);
       setFailed((f) => {
         if (!f.has(rule)) return f;
         const next = new Set(f);
@@ -171,11 +190,17 @@ export function useHomeRuleSwitch(api: HomeAppApi | null): HomeRuleSwitching {
       });
       setPending((p) => new Map(p).set(rule, on ? 'on' : 'off'));
       try {
-        const row = (await current.call('rules.switch', { rule, on })) as RuleRow;
+        const row = (await current.call('rules.switch', {
+          rule,
+          on,
+          ...(anyway ? { anyway: true } : {}),
+        })) as RuleRow;
         patchHomeRule(qc, row);
       } catch (e) {
         const err = homeAppError(e);
         if (err?.code === 'home_assistant') setFailed((f) => new Set(f).add(rule));
+        else if (err?.code === 'check_needed')
+          setCheckNeeded({ asked: rule, rule: err.rule, state: err.state });
         else setError(err ?? { code: 'unreachable', since: new Date().toISOString() });
       } finally {
         setPending((p) => {
@@ -183,12 +208,15 @@ export function useHomeRuleSwitch(api: HomeAppApi | null): HomeRuleSwitching {
           next.delete(rule);
           return next;
         });
+        // A group switches together, and a check may have moved on: every rule's row and page read again.
         void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'rules' }] });
+        void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'rule' }] });
       }
     },
     [qc],
   );
-  return { pending, failed, error, set };
+  const clearCheckNeeded = useCallback(() => setCheckNeeded(null), []);
+  return { pending, failed, error, checkNeeded, set, clearCheckNeeded };
 }
 
 /** Deleting a rule: the one thing about automations that asks first (the screen asks; this deletes). */

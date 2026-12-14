@@ -45,6 +45,7 @@ import type { HomeConnection, HomeConnectionState } from './connection';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
+import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
@@ -106,6 +107,8 @@ export interface FakeHomeAppOptions {
    * the examples' Home Assistant connection; `not_started` has none.
    */
   migration?: FakeMigrationScenario;
+  /** How long the AI move's run reads before it is ready (tests); 1.5 s by default. */
+  moveAiMs?: number;
   /** `none`: a home with no energy meter, for the Energy tab's calm page (Home API 2.8). */
   energy?: 'some' | 'none';
   /** Health scenario override; omitted keeps the default Linden Lane fixture unchanged. */
@@ -412,6 +415,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   };
   // Zigbee, Hue, Matter and voice assistants (2.8) on the made-up home, its joined devices arriving over time.
   const deviceSetup = home.homeState ? createFakeDeviceSetup({ home: home.homeState, now, emit }) : null;
+  // Sort it out (Home API 2.14): the AI move's suggestions, from the contract's examples.
+  const moveAi = createFakeMoveAi({
+    now,
+    emit,
+    ...(options.moveAiMs !== undefined && { runMs: options.moveAiMs }),
+  });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
@@ -788,6 +797,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const out = await quickly;
         return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
       }
+      const sorted = moveAi.answer(call, (parsed.data ?? {}) as Record<string, unknown>, { role: role() });
+      if (sorted) return sorted.ok ? (sorted.output as HomeCallOutput<N>) : refuse(sorted.error);
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
         name: you().name,

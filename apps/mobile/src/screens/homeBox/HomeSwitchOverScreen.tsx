@@ -1,7 +1,7 @@
 /**
  * The switch-over from Home Assistant on the phone (Home API 2.1; docs/design-handoff/home-automations/ NOTES 9,
  * `switchover-app`): from the automations list alone, how many of the automations Home brought in it runs now, a bar
- * and its key, then Needs a look, Home Assistant still runs these (Switch over), Home runs these (Hand back) and Off in
+ * and its key, then Needs a look, Home Assistant still runs these (Take over), Home runs these (Hand back) and Off in
  * both (Switch on), one row per Home Assistant automation with Home's version by name and its sentence. A button
  * switches the whole automation, at once. Owners and admins see whether Home Assistant answers; members read it
  * without buttons.
@@ -10,21 +10,32 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import {
   type HomeSwitchOverSection,
+  homeRuleChecksSpoken,
   homeRuleProblemNote,
   homeRulesWords,
   homeSince,
   homeSwitchOverView,
+  homeTakeOverView,
 } from '@whombat/client/home-box';
 import { homeAppQueryKey, useHomeRules } from '@whombat/client/home-box-app/react';
 import { ScrollView, View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
+import { HaMark } from '../../homeBoxApp/migrateParts';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
-import { Check, CircleMinus, Cloud, Info, type LucideIcon, TriangleAlert } from '../../ui/icons';
+import {
+  ArrowLeftRight,
+  Check,
+  CircleMinus,
+  Cloud,
+  Info,
+  type LucideIcon,
+  TriangleAlert,
+} from '../../ui/icons';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
@@ -40,6 +51,7 @@ import {
 } from './parts';
 import { HomeRuleNote, HomeSwitchOverBar, HomeSwitchOverKey } from './rules';
 import { useHomeRulesHere, useHomeRulesKit } from './rulesHere';
+import { HomeTakeOverChecks, useHomeCheckNeeded } from './takeOver';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HomeSwitchOver'>;
 
@@ -72,7 +84,25 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
   });
   const homeBox = route.params?.homeBox;
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
-  const view = all.data ? homeSwitchOverView(all.data.rules, { ...o, role: rules?.role ?? null }) : null;
+  useHomeCheckNeeded(kit.switching, all.data?.rules, rules?.role, o);
+  // From 2.14 a rule takes over only once its check matched: those still checked come first, with their checks.
+  const take =
+    all.data && rules && homeRuleChecksSpoken({ major: 2, minor: rules.minor })
+      ? homeTakeOverView(all.data.rules, { ...o, role: rules.role })
+      : null;
+  const checking = take && take.rules.size > 0 ? take : null;
+  const rest = all.data
+    ? checking
+      ? all.data.rules.filter((row) => !checking.rules.has(row.rule))
+      : all.data.rules
+    : null;
+  const view = rest ? homeSwitchOverView(rest, { ...o, role: rules?.role ?? null }) : null;
+  const openRule = (rule: string) =>
+    navigation.push('HomeRule', {
+      rule,
+      back: checking ? checking.title : w.switchOver.title,
+      ...(homeBox ? { homeBox } : {}),
+    });
   const connection = ha.data?.connection ?? null;
   const pending = kit.switching.pending;
 
@@ -100,11 +130,26 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
         }
       >
         <View style={{ gap: 6 }}>
-          <Text size={24} weight={700} lh={1.15} tracking={-0.02} accessibilityRole="header">
-            {w.switchOver.title}
+          {checking ? (
+            // With checks this is one of the move's pages: the move's kicker over a move's title.
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 2 }}>
+              <HaMark size={14} />
+              <Text size={11.5} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut}>
+                {checking.kick}
+              </Text>
+            </View>
+          ) : null}
+          <Text
+            size={checking ? 25 : 24}
+            weight={700}
+            lh={checking ? 1.2 : 1.15}
+            tracking={-0.02}
+            accessibilityRole="header"
+          >
+            {checking ? checking.title : w.switchOver.title}
           </Text>
-          <Text size={15} color={theme.colors.mut}>
-            {w.switchOver.sub}
+          <Text size={15} lh={1.5} color={checking ? theme.colors.ink2 : theme.colors.mut}>
+            {checking ? checking.lead : w.switchOver.sub}
           </Text>
           {rules?.may && connection ? (
             <View
@@ -129,37 +174,48 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
         />
         {!rules || !view ? (
           <HomeReading failed={all.isError} onRetry={() => void all.refetch()} />
-        ) : view.total === 0 ? (
+        ) : view.total === 0 && !checking ? (
           <HomeQuietLine icon={Info} text={w.switchOver.none} />
         ) : (
           <>
-            <HomeCard>
-              <View style={{ paddingVertical: 18, paddingHorizontal: 20, gap: 14 }}>
-                <View>
-                  <Text size={34} weight={500} mono tracking={-0.02} lh={1}>
-                    {String(view.counts.taken)}
-                    <Text size={16} mono color={theme.colors.mut}>
-                      {` ${homeFill(w.switchOver.of, { count: view.total })}`}
+            {checking ? (
+              <HomeTakeOverChecks
+                view={checking}
+                switching={kit.switching}
+                o={o}
+                app={rules.app}
+                onOpen={(rule) => openRule(rule.rule)}
+              />
+            ) : null}
+            {checking ? null : (
+              <HomeCard>
+                <View style={{ paddingVertical: 18, paddingHorizontal: 20, gap: 14 }}>
+                  <View>
+                    <Text size={34} weight={500} mono tracking={-0.02} lh={1}>
+                      {String(view.counts.taken)}
+                      <Text size={16} mono color={theme.colors.mut}>
+                        {` ${homeFill(w.switchOver.of, { count: view.total })}`}
+                      </Text>
                     </Text>
-                  </Text>
-                  <Text size={14} color={theme.colors.ink2} style={{ marginTop: 6 }}>
-                    {w.switchOver.runBy}
-                  </Text>
+                    <Text size={14} color={theme.colors.ink2} style={{ marginTop: 6 }}>
+                      {w.switchOver.runBy}
+                    </Text>
+                  </View>
+                  <View style={{ gap: 10 }}>
+                    <HomeSwitchOverBar counts={view.counts} label={view.barLabel} height={10} />
+                    <HomeSwitchOverKey
+                      items={[
+                        { key: 'taken', text: homeFill(w.switchOver.keyTaken, { count: view.counts.taken }) },
+                        { key: 'look', text: homeFill(w.switchOver.keyLook, { count: view.counts.look }) },
+                        { key: 'still', text: homeFill(w.switchOver.keyStill, { count: view.counts.still }) },
+                        { key: 'both', text: homeFill(w.switchOver.keyBoth, { count: view.counts.both }) },
+                      ]}
+                    />
+                  </View>
                 </View>
-                <View style={{ gap: 10 }}>
-                  <HomeSwitchOverBar counts={view.counts} label={view.barLabel} height={10} />
-                  <HomeSwitchOverKey
-                    items={[
-                      { key: 'taken', text: homeFill(w.switchOver.keyTaken, { count: view.counts.taken }) },
-                      { key: 'look', text: homeFill(w.switchOver.keyLook, { count: view.counts.look }) },
-                      { key: 'still', text: homeFill(w.switchOver.keyStill, { count: view.counts.still }) },
-                      { key: 'both', text: homeFill(w.switchOver.keyBoth, { count: view.counts.both }) },
-                    ]}
-                  />
-                </View>
-              </View>
-            </HomeCard>
-            <HomeQuietLine icon={Info} text={w.switchOver.explain} />
+              </HomeCard>
+            )}
+            {checking ? null : <HomeQuietLine icon={Info} text={w.switchOver.explain} />}
             {kit.switching.error ? <HomeRuleNote text={w.note.failed} /> : null}
             {view.sections.map((section) => {
               const Icon = SECTION_ICONS[section.section];
@@ -207,13 +263,7 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
                               lh={1.5}
                               weight={600}
                               accessibilityRole="link"
-                              onPress={() =>
-                                navigation.push('HomeRule', {
-                                  rule: row.rule.rule,
-                                  back: w.switchOver.title,
-                                  ...(homeBox ? { homeBox } : {}),
-                                })
-                              }
+                              onPress={() => openRule(row.rule.rule)}
                             >
                               {row.rule.name}
                             </Text>
@@ -258,6 +308,7 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
                 </HomeCard>
               );
             })}
+            {checking ? <HomeQuietLine icon={ArrowLeftRight} text={checking.foot} /> : null}
             <HomeQuietLine icon={Info} text={w.switchOver.notBrought} />
           </>
         )}
