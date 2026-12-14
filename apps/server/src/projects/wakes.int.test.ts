@@ -412,13 +412,19 @@ describe('wakes', () => {
     expect(stopped.milestones[0]?.state).toBe('failed');
   });
 
-  it('wakes once per periodic check-in window and advances progressAt', async () => {
+  it('wakes once for news since the last word, half an hour after it, and advances progressAt', async () => {
     const recent = new Date(t.services.clock().getTime() - 5 * 60_000).toISOString();
     const due = new Date(t.services.clock().getTime() - PROGRESS_WAKE_MS - 60_000).toISOString();
     const { projectId } = await aProject({
       state: 'landing',
       approvedCommit: 'e'.repeat(40),
-      handoffs: { landTold: 'e'.repeat(40), eventAt: recent, progressAt: due, activity: 'Running the tests' },
+      handoffs: {
+        landTold: 'e'.repeat(40),
+        eventAt: recent,
+        progressAt: due,
+        activity: 'Running the tests',
+        news: JSON.stringify([{ at: recent, what: 'landing' }]),
+      },
     });
     // Nothing was said in the thread since then either.
     await db()
@@ -437,7 +443,7 @@ describe('wakes', () => {
     if (!woken) throw new Error('no progress wake');
     const ctx = await buildDispatchContext(t.services, woken);
     expect(ctx.project?.event).toContain('Check-in');
-    expect(ctx.project?.event).toContain('Running the tests');
+    expect(ctx.project?.event).toContain('landing');
   });
 
   it('holds a check-in back while something was said in the thread within half an hour', async () => {
@@ -446,7 +452,12 @@ describe('wakes', () => {
     const { projectId } = await aProject({
       state: 'landing',
       approvedCommit: 'f'.repeat(40),
-      handoffs: { landTold: 'f'.repeat(40), eventAt: recent, progressAt: due },
+      handoffs: {
+        landTold: 'f'.repeat(40),
+        eventAt: recent,
+        progressAt: due,
+        news: JSON.stringify([{ at: recent, what: 'landing' }]),
+      },
     });
     const said = await t.commit(IDS.dusty, sendMessage, {
       conversationId: IDS.dmDusty,

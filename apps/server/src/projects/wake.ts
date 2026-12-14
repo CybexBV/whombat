@@ -1,13 +1,12 @@
 /**
  * What wakes a project's agent (docs/decisions/projects.md): a step landed, a stage passed that has something to show
  * before the step lands (a design's mockups) or a council to start, a hard try failed or a fresh builder took over, a
- * check-in half an hour after the last word in its thread while it works, or a stall Whombat can't start over by itself
- * (no recent progress). Review
- * and check rounds are quiet: the plan card shows them, and the word when the step lands says how many it took. Each
- * event has a key kept on its milestone, so the same event wakes the agent once whatever runs twice; nothing wakes a
- * paused project, and only a Go ahead the person owes holds failures, stalls and check-ins back (questions sent to them
- * don't stop the work, so they don't silence it either). Whombat starts the leads itself: a wake is for what only the
- * agent does (decisions, questions for the person, updates in plain words).
+ * check-in while it works once something happened since the last word in its thread and half an hour passed since that
+ * word (`projects/news.ts`), or a stall Whombat can't start over by itself (no recent progress). Time alone is no news:
+ * the card shows the work live. Each event has a key kept on its milestone, so the same event wakes the agent once
+ * whatever runs twice; nothing wakes a paused project, and only a Go ahead the person owes holds failures, stalls and
+ * check-ins back (questions sent to them don't stop the work, so they don't silence it either). Whombat starts the
+ * leads itself: a wake is for what only the agent does (decisions, questions for the person, updates in plain words).
  */
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { councilOfThread } from '../council/context';
@@ -23,6 +22,7 @@ import type { Services } from '../services';
 import { buildFacts } from '../t3code/finish';
 import { wakeProject } from './commands';
 import { projectCommit } from './launch';
+import { newsSince, newsWords } from './news';
 import {
   AT_WORK,
   attemptOf,
@@ -57,7 +57,10 @@ export function stallLimit(m: ProjectMilestone): number {
   return phaseOf(m) === 'checks' ? 90 * 60_000 : STALL_MS;
 }
 
-/** How long after the last word in its thread the agent posts a calm check-in while a step works; the card shows the rest. */
+/**
+ * How long after the last word in its thread a check-in may come, while a step works and something happened since that
+ * word; the card shows the rest.
+ */
 export const PROGRESS_WAKE_MS = 30 * 60_000;
 
 /** The longest line a wake turn reads for its event (its pictures come on top). */
@@ -204,7 +207,8 @@ export function wakeEvents(
     const stalled =
       !capped && !landingBeside(project, m) && !!since && now.getTime() - Date.parse(since) >= stallLimit(m);
     if (AT_WORK.includes(m.state) && stalled && !held) add(m, `woke:stall:${since}`);
-    // A check-in half an hour after the last word, while it works and nothing else woke the agent for it now.
+    // A check-in half an hour after the last word, while it works, something happened since that word and nothing else
+    // woke the agent for it now.
     if (
       events.length === before &&
       AT_WORK.includes(m.state) &&
@@ -212,7 +216,8 @@ export function wakeEvents(
       !stalled &&
       !held &&
       word &&
-      now.getTime() - Date.parse(word) >= PROGRESS_WAKE_MS
+      now.getTime() - Date.parse(word) >= PROGRESS_WAKE_MS &&
+      newsSince(m, word).length > 0
     )
       add(m, `woke:progress:${word}`);
   }
@@ -373,6 +378,27 @@ function finishedLine(project: Pick<ProjectRow, 'milestones'>): string {
   ].join(' ');
 }
 
+/**
+ * A check-in's word: what happened to each step since the last word in the thread (`since`), and where each step at
+ * work is now. It is told only when the person would want to know; else the agent stays silent. Pure.
+ */
+function checkInLine(
+  project: Pick<ProjectRow, 'milestones'> & { day?: ProjectRow['day'] },
+  since: string,
+): string {
+  const steps = project.milestones.map((x, i) => ({ x, n: i + 1 }));
+  const news = steps.flatMap(({ x, n }) => newsWords(x, since).map((w) => `- Step ${n}: ${w}.`));
+  const now = steps
+    .filter(({ x }) => AT_WORK.includes(x.state))
+    .map(({ x, n }) => `- Step ${n}: ${phaseWords(x, project.day?.day ?? null)}.`);
+  return [
+    'Check-in. Since your last word in this thread:',
+    ...(news.length ? news : ['- nothing the person would notice.']),
+    ...(now.length ? ['Where the work is now:', ...now] : []),
+    'Tell the person in one or two plain sentences what this means for them, only when it is worth a message (a stage done, a problem found and being fixed, what the builder built and what they can try). When it isn’t, post nothing.',
+  ].join('\n');
+}
+
 /** The line a wake turn reads for its event. Pure. */
 export function wakeLine(
   project: Pick<ProjectRow, 'milestones'> & {
@@ -441,17 +467,8 @@ export function wakeLine(
     const head = `Step ${n} passed but couldn’t land yet (${key.slice('woke:landing:'.length)} of ${MAX_TRIES}); the builder is fixing what blocked the landing, and the work that passed stays.`;
     return cut(detail ? `${head} What the builder said: ${detail}` : head, 1000);
   }
-  if (key.startsWith('woke:progress:')) {
-    const phase = m ? phaseWords(m, project.day?.day ?? null) : 'working';
-    const activity =
-      typeof m?.handoffs.activity === 'string' && m.handoffs.activity.trim()
-        ? m.handoffs.activity.trim()
-        : null;
-    return cut(
-      `Check-in for step ${n} (${phase}${activity ? `; recent activity: ${activity}` : ''}). Post a brief 1–2 sentence plain-English progress update for the person.`,
-      1000,
-    );
-  }
+  if (key.startsWith('woke:progress:'))
+    return cut(checkInLine(project, key.slice('woke:progress:'.length)), 1500);
   if (key.startsWith('woke:stall:')) return `Step ${n} has had no recent progress.`;
   return `Step ${n} moved on.`;
 }
