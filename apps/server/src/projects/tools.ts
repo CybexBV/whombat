@@ -2,7 +2,9 @@
  * The agent's project tools (docs/decisions/projects.md): `project_start`, `project_brief`, `project_roadmap` and
  * `project_read`, served while projects are on and T3 Code manages. Briefing and drafting are the person's own turns'
  * (the interview); starting is too, or the wrap-up of a council the person asked for, and drafting also the wake that
- * brings back the read-only look the person's interview turn handed over (`start-gate.ts`); approving is never a tool. Each refusal says in a line what to do instead.
+ * brings back the read-only look the person's interview turn handed over (`start-gate.ts`); approving is never a tool.
+ * A `/code` prompt sent to be merged starts a project whose brief is the prompt and whose one step the person's own
+ * message may approve (`code.ts`). Each refusal says in a line what to do instead.
  */
 import {
   isValidSensitivePath,
@@ -26,8 +28,10 @@ import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { PERSONS_TURN } from '../t3code/brief';
 import { ownTurn } from '../vault/self-serve';
-import { createProject, draftRoadmap, pauseProject, resumeProject, writeBrief } from './commands';
+import { codePromptOf } from './code';
+import { createProject, draftRoadmap, resumeProject, writeBrief } from './commands';
 import { projectContext, projectOfChatThread } from './context';
+import { pauseWork, stopForPause } from './controls';
 import { confirmStepLanded } from './landed';
 import { answerQuestion, askPerson, logDecision } from './questions';
 import { loadProject } from './record';
@@ -126,6 +130,10 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
   if (!thread) return refuse('not_now', 'Start a project in a thread of the person’s Chat.');
   const open = await projectOfChatThread(ctx.services.db, ctx.burrowId, ctx.dispatch.conversationId, thread);
   if (open) return refuse('busy', `This thread already has a project (${open.id}): carry on with it.`);
+  // The person's /code prompt: its words, its T3 Code project and repository are the brief.
+  const code = await codePromptOf(ctx.services.db, ctx);
+  const prompt = code?.options.words ? await codePlace(ctx, connection, code) : null;
+  if (prompt && 'status' in prompt) return prompt;
   const res = await ctx.services.pipeline.commit(
     createProject,
     {
@@ -133,11 +141,24 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
       conversationId: ctx.dispatch.conversationId,
       threadRootId: thread,
       connectionId: connection.id,
+      ...(input.success ? { success: input.success } : {}),
+      ...(prompt ? { prompt } : {}),
     },
     opts(ctx),
   );
   if (res.status !== 'ok') return refuse('not_now', 'The project couldn’t start.');
-  const missing = missingOf({ brief: {}, t3ProjectId: null, repo: null });
+  if (prompt && code)
+    return {
+      status: 'started',
+      projectId: res.result.projectId,
+      missing: [],
+      message: `Whombat took the brief from the person’s /code prompt: its words are the goal (the builder reads them unchanged), with its T3 Code project${input.success ? '' : ' and “the change works as asked” as success'}. Don’t interview and don’t look first: draft the roadmap now with project_roadmap, one milestone whose stages fit the work (bugfix for something broken, else what it changes), its doneCheck what the prompt says done is, and paths when you can tell. ${code.options.goOn ? 'They let it go on with its recommendations, so it starts as soon as it is drafted.' : 'It then waits for their Go ahead on the plan card.'}`,
+    };
+  const missing = missingOf({
+    brief: input.success ? { success: input.success } : {},
+    t3ProjectId: null,
+    repo: null,
+  });
   return {
     status: 'started',
     projectId: res.result.projectId,
@@ -145,6 +166,37 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
     message: `For a small, clear change keep your recommendation with project_brief now and start the read-only look; otherwise interview the person: every open choice at once in one short numbered list, each with your suggestion, and one quick reply that takes all your suggestions, in their language. ${missingText(missing)}`,
   };
 };
+
+/**
+ * Where the person's /code prompt runs: the T3 Code project they chose and its GitHub repository, with the prompt's
+ * words; a refusal when the connection or project changed since, or the project has no repository to land on.
+ */
+async function codePlace(
+  ctx: ToolContext,
+  connection: NonNullable<Awaited<ReturnType<typeof councilConnection>>>,
+  code: NonNullable<Awaited<ReturnType<typeof codePromptOf>>>,
+): Promise<
+  { messageId: string; words: string; t3ProjectId: string; repo: string } | ReturnType<typeof refuse>
+> {
+  const { options } = code;
+  if (options.connectionId !== connection.id || !options.words)
+    return refuse(
+      'no_t3',
+      'T3 Code was connected again since the person sent this prompt: nothing started. Ask them to send it again.',
+    );
+  const found = (await t3Projects(ctx.services, connection)).find((p) => p.id === options.projectId);
+  if (!found)
+    return refuse(
+      'not_found',
+      'T3 Code no longer has the project the prompt was sent to: nothing started. Tell the person in a line.',
+    );
+  if (!found.repo)
+    return refuse(
+      'missing',
+      'That T3 Code project has no GitHub repository, and a project’s work lands on GitHub: nothing started. Tell the person in a line that sent without Merge it runs as one T3 Code thread whose work stays on its branch.',
+    );
+  return { messageId: code.messageId, words: options.words, t3ProjectId: found.id, repo: found.repo };
+}
 
 const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<ProjectBriefOutput> => {
   if (!(await startersTurn(ctx)))
@@ -221,21 +273,28 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
       places[String(i)] = { t3ProjectId: found.id, repo: found.repo };
     }
   }
+  // In the turn of the person's /code prompt the project came from, their message may approve its first draft.
+  const code = project.brief.fromPrompt ? await codePromptOf(ctx.services.db, ctx) : null;
+  const byPrompt = code?.messageId === project.brief.fromPrompt ? code : null;
   try {
     const res = await ctx.services.pipeline.commit(
       draftRoadmap,
-      places ? { ...input, places } : input,
+      { ...input, ...(places ? { places } : {}), ...(byPrompt ? { byPrompt: byPrompt.messageId } : {}) },
       opts(ctx),
     );
     if (res.status !== 'ok') return refuse('not_now', 'The roadmap couldn’t be drafted.');
     return {
       status: 'drafted',
       planId: res.result.planId,
-      message: res.result.waits
-        ? 'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.'
-        : res.result.paused
-          ? 'The change is on the plan card under the approval the person already gave, and the project stays paused: it goes on when they tell you to carry on. Tell them in one line what changed and recommend carrying on.'
-          : 'The change is on the plan card and goes on under the approval the person already gave: nothing waits for them. Tell them in one line what changed and why; don’t ask them to press anything.',
+      message: res.result.byPrompt
+        ? 'The person gave their go-ahead with the /code prompt, so the step starts now. Tell them in one short line that T3 Code is on it and that you’ll say here when it has landed; don’t ask them to press anything.'
+        : byPrompt?.options.goOn && res.result.waits
+          ? 'The roadmap is on the plan card and waits for the person’s Go ahead: their /code prompt goes ahead by itself only as one step in its own repository, with its words as the goal and Settings’ builders. Tell them in a line what it holds.'
+          : res.result.waits
+            ? 'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.'
+            : res.result.paused
+              ? 'The change is on the plan card under the approval the person already gave, and the project stays paused: it goes on when they tell you to carry on. Tell them in one line what changed and recommend carrying on.'
+              : 'The change is on the plan card and goes on under the approval the person already gave: nothing waits for them. Tell them in one line what changed and why; don’t ask them to press anything.',
     };
   } catch (err) {
     if (err instanceof ApiError && err.message === 'started')
@@ -374,18 +433,23 @@ const projectPause: ToolHandler<'project_pause'> = async (ctx, input): Promise<P
     return refuse('not_now', 'Only the person pauses a project or lets it go on, in their own turn.');
   const project = await loadProject(ctx.services.db, ctx.burrowId, input.projectId);
   if (!project || project.endedAt) return refuse('not_found', 'That project isn’t here.');
+  // The person's pause stops what works on it now, as the card's Pause does.
   const res = input.pause
-    ? await ctx.services.pipeline.commit(pauseProject, { projectId: project.id, why: 'person' }, opts(ctx))
+    ? await ctx.services.pipeline.commit(pauseWork, { projectId: project.id }, opts(ctx))
     : await ctx.services.pipeline.commit(resumeProject, { projectId: project.id }, opts(ctx));
   if (res.status !== 'ok') return refuse('not_now', 'That couldn’t be done now.');
+  if (input.pause && 'stop' in res.result) await stopForPause(ctx.services, project.id, res.result.stop);
   const after = await loadProject(ctx.services.db, ctx.burrowId, project.id);
   const state = after?.state ?? project.state;
   const resumed = !input.pause && (res.result as { resumed?: boolean }).resumed === true;
+  const paused = input.pause && (res.result as { paused?: boolean }).paused === true;
   return {
     status: 'ok',
     state,
     message: input.pause
-      ? 'Paused: nothing of it starts until the person lets it go on.'
+      ? paused
+        ? 'Paused: its builder and reviewers stopped, and nothing of it starts until the person lets it go on.'
+        : 'It wasn’t running.'
       : !resumed
         ? 'It wasn’t paused.'
         : state === 'roadmap'

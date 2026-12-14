@@ -1,14 +1,17 @@
 /**
  * A project's live card at the end of its thread (docs/decisions/projects.md): while it runs or is paused, the step at
- * work, the plan card's word for where it stands, what its builder or reviewer does now and the T3 Code thread at work.
- * It only shows: the project's threads in T3 Code are Whombat's to drive, never the person's from the card. Listed
- * beside the conversation's hand-overs (`conversations.handoffs`), and sent again by the project pass whenever what it
- * shows changed (`publishProjectCards`).
+ * work (and any other step at work beside it), the plan card's word for where it stands, what its builder or reviewer
+ * does now, since when it waits, and the T3 Code thread at work. Its one button is the person's Pause or Carry on
+ * (`controls.ts`); the project's threads in T3 Code stay Whombat's to drive. Listed beside the conversation's hand-overs
+ * (`conversations.handoffs`), and sent again by the project pass whenever what it shows changed (`publishProjectCards`).
  */
 import {
   type HandoffPlanStep,
+  PROJECT_BESIDE_MAX,
   PROJECT_WORKS_MAX,
+  type ProjectControl,
   type ProjectWork,
+  type ProjectWorkBeside,
   type ProjectWorkCheck,
   type ProjectWorkHelper,
   type ProjectWorkThread,
@@ -40,6 +43,7 @@ import { checksOf, workOf } from './live';
 import {
   AT_WORK,
   billingHeld,
+  FAILED_STEP_PAUSES,
   LANDED,
   landingCommit,
   landingWaitsOnChecks,
@@ -65,6 +69,8 @@ export type CardProject = Pick<
   | 'state'
   | 'pausedWhy'
   | 'pausedFrom'
+  | 'pausedAt'
+  | 'updatedAt'
   | 'milestones'
   | 'ask'
   | 'planId'
@@ -243,6 +249,34 @@ const isoOf = (v: unknown): string | null => {
 };
 
 /**
+ * Since when a step waits in its phase, for the card's “Waiting for checks · 12m”: its checks from when its commit was
+ * handed on (they start with the review), and the gate, the landing's checks and Beta from when it got there; null in
+ * the phases someone works in, and when the record didn't keep it. Pure.
+ */
+export function phaseSince(
+  m: Pick<ProjectMilestone, 'state' | 'stage' | 'handoffs' | 'approvedCommit' | 'landedAt'>,
+  phase: MilestonePhase | null,
+): string | null {
+  if (phase === 'checks') {
+    if (landingWaitsOnChecks(m)) return isoOf(m.handoffs[m.state === 'gate' ? 'gateAt' : 'landingAt']);
+    return m.stage ? isoOf(m.handoffs[stageKey(m.stage, 'At')]) : null;
+  }
+  if (phase === 'gate') return isoOf(m.handoffs.gateAt);
+  if (phase === 'beta') return isoOf(m.landedAt);
+  return null;
+}
+
+/**
+ * The card's button for the person the project is for: Pause while it runs, Try again while a step that kept failing
+ * or stalling stopped it (its go-on starts a fresh builder from the last pushed commit), else Carry on. Pure.
+ */
+export function cardControl(project: Pick<ProjectRow, 'state' | 'pausedWhy'>): ProjectControl | null {
+  if (project.state === 'running') return 'pause';
+  if (project.state !== 'paused') return null;
+  return project.pausedWhy && FAILED_STEP_PAUSES.has(project.pausedWhy) ? 'tryAgain' : 'carryOn';
+}
+
+/**
  * A project's card, or null when it shows none (it hasn't started, or it ended). `steps`: the plan's steps (their
  * titles); `launch`: the one `cardLaunch` picked; `locale`: the Whombat's. Pure.
  */
@@ -276,6 +310,7 @@ export function projectWorkOf(
       : null;
   const activity = shownActivity ? shownActivity.replace(/\s+/g, ' ').trim().slice(0, 200) || null : null;
   const phase = project.state === 'running' && m ? phaseOf(m) : null;
+  const phaseAt = m ? phaseSince(m, phase) : null;
   const next = nextMilestone(project, m);
   const nextTitle = next ? steps.find((s) => s.id === next.stepId)?.title.trim() : undefined;
   return {
@@ -315,7 +350,42 @@ export function projectWorkOf(
     checks: phase === 'checks' ? now.checks : [],
     next: next && nextTitle ? { n: stepNumber(project, next.stepId), title: nextTitle.slice(0, 200) } : null,
     planId: project.planId ?? null,
+    // A pause from before its time was kept counts from the project's last change.
+    pausedAt: paused ? (project.pausedAt ?? project.updatedAt).toISOString() : null,
+    phaseAt,
+    control: cardControl(project),
+    beside: besideSteps(project, m, steps, locale),
   };
+}
+
+/**
+ * The project's other steps at work beside the card's (two steps may work side by side), with the plan card's words for
+ * each; none while it is paused, as nothing of it works then. Pure.
+ */
+export function besideSteps(
+  project: CardProject,
+  m: ProjectMilestone | null,
+  steps: readonly StoredStep[],
+  locale: string | null,
+): ProjectWorkBeside[] {
+  if (project.state !== 'running' || !m) return [];
+  return project.milestones
+    .filter((x) => x.stepId !== m.stepId && AT_WORK.includes(x.state))
+    .slice(0, PROJECT_BESIDE_MAX)
+    .map((x) => {
+      const planStep =
+        steps.find((s) => s.id === x.stepId) ??
+        ({ id: x.stepId, title: '', state: 'queued', stateLabel: null, note: null } as unknown as StoredStep);
+      const shown = stepsFromRecord(project, [planStep], locale)[0];
+      const phase = phaseOf(x);
+      return {
+        n: stepNumber(project, x.stepId),
+        title: (planStep.title.trim() || x.stepId).slice(0, 200),
+        label: shown?.stateLabel ? shown.stateLabel.slice(0, 160) : null,
+        phase,
+        phaseAt: phaseSince(x, phase),
+      };
+    });
 }
 
 /** What is being done on the card's step now, from the project pass's last reads (`live.ts`). */

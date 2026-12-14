@@ -193,6 +193,14 @@ async function launchOf(threadId: string) {
   return t3.calls.find((c) => c.name === 't3_thread_launch' && c.args.clientRequestId === l?.requestId);
 }
 
+/**
+ * What a review thread was last told to review: a later round sent to the kept reviewer, else the brief it was started
+ * with.
+ */
+async function lastBrief(threadId: string) {
+  return sends(threadId).at(-1) ?? String((await launchOf(threadId))?.args.message);
+}
+
 /** A commit the lead pushed on its branch. */
 const push = async (files = ['apps/web/src/export.tsx'], on?: string) => {
   const [head] = await fake().listCommits(REPO, { limit: 1 });
@@ -504,8 +512,7 @@ describe('the second reviewer', () => {
     const { projectId } = await aProject({ stages: ['backend'] });
     await projectsPass(t.services);
     const lead = await thread(projectId, 'lead');
-    const reviewMessage = async () =>
-      String((await launchOf(await thread(projectId, 'review')))?.args.message);
+    const reviewMessage = async () => lastBrief(await thread(projectId, 'review'));
     const b1 = await push();
     await hand(projectId, 'backend', b1);
     expect(await reviewMessage()).not.toContain('git diff');
@@ -561,9 +568,9 @@ describe('the second reviewer', () => {
 
     const b2 = await push();
     await hand(projectId, 'backend', b2);
-    const review2Call = await launchOf(await thread(projectId, 'review'));
-    expect(String(review2Call?.args.message)).toContain('review round 2');
-    expect(String(review2Call?.args.message)).toContain('The export has no tests.');
+    const review2 = await lastBrief(await thread(projectId, 'review'));
+    expect(review2).toContain('review round 2');
+    expect(review2).toContain('The export has no tests.');
     await reviewed(projectId, b2, 'Looks fine to me.');
     ({ m } = await milestone(projectId));
     expect(m).toMatchObject({ state: 'running', fails: { backend: 1 }, handoffs: { backendHard: 1 } });
@@ -620,6 +627,106 @@ describe('the second reviewer', () => {
     const lead3Call = await launchOf(await thread(projectId, 'lead'));
     expect(lead3Call?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: lastCommit });
     expect(String(lead3Call?.args.message)).toContain(`Still broken in round ${MAX_STAGE_FIXES}`);
+  });
+});
+
+describe('the reviewer kept between rounds', () => {
+  const reviewLaunches = () =>
+    t3.calls.filter((c) => c.name === 't3_thread_launch' && String(c.args.title).startsWith('Review'));
+
+  it('sends the next round to the same reviewer thread, once, and reads only that round’s verdict', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const launched = reviewLaunches().length;
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    const reviewer = await thread(projectId, 'review');
+    await reviewed(projectId, b1, 'Duplicate export\n[whombat: review failed]');
+    await projectsPass(t.services);
+    const b2 = await push(undefined, b1);
+    t3.finish(lead, `Fixed.\n[whombat: stage backend done ${b2}]`);
+    await projectsPass(t.services);
+
+    // Round 2 goes to the thread that found the problem, with the new commit, what it found and the checklist.
+    expect(await thread(projectId, 'review')).toBe(reviewer);
+    expect(reviewLaunches()).toHaveLength(launched + 1);
+    const told = sends(reviewer);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(b2);
+    expect(told[0]).toContain(`${b1}..HEAD`);
+    expect(told[0]).toContain('Duplicate export');
+    expect(told[0]).toContain('review round 2');
+    const runs = t3.threads.get(reviewer)?.runs.length;
+    const rows = await db()
+      .select()
+      .from(projectLaunches)
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.kind, 'review')));
+    // The thread is the round's own launch's now; the first round's keeps none, so it is never settled twice.
+    expect(rows.filter((r) => r.threadId === reviewer)).toHaveLength(1);
+    expect(rows).toHaveLength(2);
+
+    // T3 Code's answer got lost: the same round goes out again with the same id, which T3 Code doesn't deliver twice.
+    const round2 = rows.find((r) => r.threadId === reviewer);
+    await db()
+      .update(projectLaunches)
+      .set({ state: 'sent', answeredAt: null })
+      .where(eq(projectLaunches.requestId, round2?.requestId ?? ''));
+    await projectsPass(t.services);
+    const again = t3.calls.filter((c) => c.name === 't3_thread_send' && c.args.threadId === reviewer);
+    expect(again).toHaveLength(2);
+    expect(again[0]?.args.clientRequestId).toBe(again[1]?.args.clientRequestId);
+    expect(t3.threads.get(reviewer)?.runs.length).toBe(runs);
+    expect(t3.threads.get(reviewer)?.sent).toHaveLength(1);
+    expect(await thread(projectId, 'review')).toBe(reviewer);
+
+    // While the round's own run works, nothing is read: the round before's verdict isn't this one's.
+    expect((await milestone(projectId)).m).toMatchObject({
+      fails: { backend: 1 },
+      handoffs: { backendCommit: b2 },
+    });
+    await reviewed(projectId, b2, 'Fixed now.\n[whombat: review passed]');
+    const { m } = await milestone(projectId);
+    expect(m.handoffs.backendReviewed).toBe(b2);
+    expect(m.handoffs.backendReviewer ?? null).toBeNull();
+  });
+
+  it('starts a fresh reviewer when the kept thread didn’t end cleanly, or Settings name another reviewer', async () => {
+    const { projectId } = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    const lead = await thread(projectId, 'lead');
+    const b1 = await push();
+    await hand(projectId, 'backend', b1);
+    const first = await thread(projectId, 'review');
+    await reviewed(projectId, b1, 'Missing header\n[whombat: review failed]');
+    await projectsPass(t.services);
+
+    // Someone stopped the thread in T3 Code: round 2 launches a new reviewer, with the whole brief.
+    t3.finish(first, 'Stopped.', 'interrupted');
+    const b2 = await push(undefined, b1);
+    t3.finish(lead, `Fixed.\n[whombat: stage backend done ${b2}]`);
+    await projectsPass(t.services);
+    const second = await thread(projectId, 'review');
+    expect(second).not.toBe(first);
+    const launch = await launchOf(second);
+    expect(launch?.args.workspaceStrategy).toMatchObject({ type: 'worktree', baseRef: b2 });
+    expect(String(launch?.args.message)).toContain('Missing header');
+    expect((await milestone(projectId)).m.handoffs.backendHard ?? 0).toBe(0);
+    await reviewed(projectId, b2, 'Wrong quote\n[whombat: review failed]');
+    await projectsPass(t.services);
+
+    // The owner chose a reviewer since: the thread of T3 Code's own choice doesn't take round 3.
+    const opus = { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' };
+    expect(
+      (await rootAnswer(t.services, 'POST', `/projects/${projectId}/default-reviewer`, opus)).status,
+    ).toBe(200);
+    const b3 = await push(undefined, b2);
+    t3.finish(lead, `Fixed.\n[whombat: stage backend done ${b3}]`);
+    await projectsPass(t.services);
+    const third = await thread(projectId, 'review');
+    expect(third).not.toBe(second);
+    expect(sends(second)).toEqual([]);
+    expect((await launchOf(third))?.args.modelSelection).toMatchObject({ model: opus.model });
   });
 });
 

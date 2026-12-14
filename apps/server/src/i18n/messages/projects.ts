@@ -220,6 +220,28 @@ export const PROJECTS = splitPairs({
     'Waiting for the repository’s checks',
     'Wacht op de controles van de repository',
   ],
+  // The answer to a press on a project's card that the project moved past meanwhile: nothing happened.
+  'project.control.gone': ['That project isn’t here any more.', 'Dat project is er niet meer.'],
+  'project.control.notYours': [
+    'Only the person this project is for can pause it or let it go on.',
+    'Alleen degene voor wie dit project is, kan het pauzeren of laten doorgaan.',
+  ],
+  'project.control.off': [
+    'Software development is switched off, so projects don’t run now.',
+    'Softwareontwikkeling staat uit, dus projecten lopen nu niet.',
+  ],
+  'project.control.notRunning': [
+    'It wasn’t running any more, so nothing changed.',
+    'Het liep al niet meer, dus er is niets veranderd.',
+  ],
+  'project.control.notPaused': [
+    'It already goes on, so nothing changed.',
+    'Het gaat al verder, dus er is niets veranderd.',
+  ],
+  'project.control.pausedAgain': [
+    'It paused again in the meantime. Have a look at the card first.',
+    'Het is intussen opnieuw gepauzeerd. Kijk eerst even naar de kaart.',
+  ],
   // Only a project paused on a check that never reported, from before such a check stopped holding a step, shows this:
   // the next project pass sets it going again.
   'project.card.waiting.missingCheck': [

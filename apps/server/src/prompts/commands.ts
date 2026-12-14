@@ -16,6 +16,7 @@ import {
   PromptAi,
   PromptId,
   PromptPart,
+  projectsOn,
   promptLastRun,
   promptLine,
   promptMayMerge,
@@ -38,7 +39,7 @@ import { briefAgent } from '../domain/agent-brief';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
-import { type PromptLaunchAi, promptBrief } from './brief';
+import { codeProjectBrief, type PromptLaunchAi, promptBrief } from './brief';
 import { ownView, promptList, starterView, withRun } from './view';
 
 /** Settings, Chat and the assistant change prompts as the person; nobody else does. */
@@ -268,7 +269,11 @@ const LaunchAi = z.discriminatedUnion('kind', [
 /** The parts of the repository a run is pointed at (`/code`'s step after the project); none: the whole project. */
 const Focus = z.array(PromptPart).max(PROMPT_PARTS_MAX).default([]);
 
-/** Posts the person's Chat line and briefs the agent to start a new T3 Code thread with `task` unchanged. */
+/**
+ * Posts the person's Chat line and briefs the agent to start a new T3 Code thread with `task` unchanged. While software
+ * development is on, a prompt sent to be merged runs as a project of one step instead (`projects/code.ts`): the agent
+ * is briefed for that, and `words` (the prompt without a single job's lines) become its goal.
+ */
 async function dispatchCodePrompt(
   tx: Tx,
   ctx: ApplyContext,
@@ -278,6 +283,8 @@ async function dispatchCodePrompt(
     project: { id: string; title: string };
     title: string;
     task: string;
+    /** The prompt's words as a project's goal: `task` without the lines for merging and going on. */
+    words: string;
     ai: PromptLaunchAi;
     merge: boolean;
     /** The parts of the repository the run is pointed at, named after the project in Chat's line. */
@@ -315,17 +322,28 @@ async function dispatchCodePrompt(
       connectionId: connection.id,
       merge: input.merge,
       goOn: input.goOn,
+      words: input.words,
     },
-    brief: promptBrief({
-      person: ctx.actor.shortName,
-      title: input.title,
-      project: input.project,
-      handle: connection.handle,
-      task: input.task,
-      ai: input.ai,
-      merge: input.merge,
-      goOn: input.goOn,
-    }),
+    brief:
+      input.merge && projectsOn(ctx.burrow)
+        ? codeProjectBrief({
+            person: ctx.actor.shortName,
+            title: input.title,
+            project: input.project,
+            words: input.words,
+            ai: input.ai,
+            goOn: input.goOn,
+          })
+        : promptBrief({
+            person: ctx.actor.shortName,
+            title: input.title,
+            project: input.project,
+            handle: connection.handle,
+            task: input.task,
+            ai: input.ai,
+            merge: input.merge,
+            goOn: input.goOn,
+          }),
   });
   const message = await loadMessageRow(tx, posted.id);
   return { messageId: posted.id, rootId: message?.threadRootId ?? posted.id };
@@ -361,16 +379,15 @@ export const usePrompt = defineCommand({
     const answer =
       prompt.ask && input.answer ? { question: prompt.ask.question, answer: input.answer } : null;
     // When it last ran here, read before this run is recorded: the thread can start from what changed since.
-    const task = promptTask(
-      { text: prompt.text, ownIt, merge, answer, focus: input.focus, goOn: input.goOn },
-      promptLastRun(prompt, input.project.id),
-    );
+    const lastRun = promptLastRun(prompt, input.project.id);
+    const parts = { text: prompt.text, ownIt, answer, focus: input.focus };
     const used = await dispatchCodePrompt(tx, ctx, {
       conversationId: input.conversationId,
       rootId: input.rootId,
       project: input.project,
       title: prompt.title,
-      task,
+      task: promptTask({ ...parts, merge, goOn: input.goOn }, lastRun),
+      words: promptTask(parts, lastRun),
       ai: input.ai,
       merge,
       focus: input.focus,
@@ -406,16 +423,14 @@ export const runCodePrompt = defineCommand({
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
     const title = input.title?.trim() || promptTitleFrom(input.text);
-    const task = promptTask(
-      { text: input.text, ownIt: input.ownIt, merge: input.merge, focus: input.focus, goOn: input.goOn },
-      null,
-    );
+    const parts = { text: input.text, ownIt: input.ownIt, focus: input.focus };
     return dispatchCodePrompt(tx, ctx, {
       conversationId: input.conversationId,
       rootId: input.rootId,
       project: input.project,
       title,
-      task,
+      task: promptTask({ ...parts, merge: input.merge, goOn: input.goOn }, null),
+      words: promptTask(parts, null),
       ai: input.ai,
       merge: input.merge,
       focus: input.focus,

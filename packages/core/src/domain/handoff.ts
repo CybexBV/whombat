@@ -378,6 +378,29 @@ export const ProjectWorkCheck = z.object({
 });
 export type ProjectWorkCheck = z.infer<typeof ProjectWorkCheck>;
 
+/**
+ * The one button a project's card shows the person it is for: `pause` while it runs, `carryOn` while it is paused,
+ * `tryAgain` while a step that kept failing or stalling stopped it (a fresh builder from its last pushed commit).
+ */
+export const PROJECT_CONTROLS = ['pause', 'carryOn', 'tryAgain'] as const;
+export const ProjectControl = z.enum(PROJECT_CONTROLS);
+export type ProjectControl = z.infer<typeof ProjectControl>;
+
+/** At most this many other steps of a project show beside its card's own step. */
+export const PROJECT_BESIDE_MAX = 3;
+
+/** Another step of the project at work beside the card's own: its number and title, and where it stands. */
+export const ProjectWorkBeside = z.object({
+  n: z.number().int().positive(),
+  title: z.string().min(1).max(200),
+  /** What the plan card says of it now (“Backend · Being reviewed”). */
+  label: z.string().max(160).nullable(),
+  phase: ProjectPhase.nullable(),
+  /** When it entered the phase it waits in (its checks, the final check, Beta); null otherwise. */
+  phaseAt: Timestamp.nullable(),
+});
+export type ProjectWorkBeside = z.infer<typeof ProjectWorkBeside>;
+
 /** The T3 Code thread at work on a project's step: its builder (`lead`) or its second reviewer (`review`). */
 export const ProjectWorkThread = z.object({
   kind: z.enum(['lead', 'review']),
@@ -449,5 +472,16 @@ export const ProjectWork = z.object({
     .optional(),
   /** The project's plan, whose card in the thread lists every step. */
   planId: PlanId.nullable().optional(),
+  /*
+   * From session minor 135 (`PROJECT_CONTROLS_MINOR`); absent from a Whombat from before them.
+   */
+  /** Since when it is paused; null while it runs. */
+  pausedAt: Timestamp.nullable().optional(),
+  /** When the step entered the phase it waits in (its checks, the final check, Beta), for how long; null otherwise. */
+  phaseAt: Timestamp.nullable().optional(),
+  /** The button the card shows the person it is for (`conversations.projectControl`); null for anyone else. */
+  control: ProjectControl.nullable().optional(),
+  /** The project's other steps at work beside this one. */
+  beside: z.array(ProjectWorkBeside).max(PROJECT_BESIDE_MAX).optional(),
 });
 export type ProjectWork = z.infer<typeof ProjectWork>;

@@ -143,6 +143,8 @@ export const WORK_SETTINGS = {
   'conversations.handoffSend': NONE,
   'conversations.handoffStop': NONE,
   'conversations.handoffs': NONE,
+  // The assistant pauses a project with its own project tool, in the person's turn.
+  'conversations.projectControl': NONE,
   'conversations.list': NONE,
   'conversations.markRead': NONE,
   'conversations.pins': NONE,

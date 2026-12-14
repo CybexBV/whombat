@@ -255,6 +255,7 @@ export function codeThreads(jobs = false): CodeThreadSeed[] {
           program: 'Claude · claude-opus-5-5',
           since: 22,
         },
+        control: 'pause',
       },
     },
     {

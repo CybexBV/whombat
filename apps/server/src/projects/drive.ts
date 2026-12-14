@@ -40,6 +40,7 @@ import {
   stageStalled,
   startMilestone,
 } from './commands';
+import { goOnAfterPause, stoppedByPause } from './controls';
 import { councilBarrier, councilFindings, resolveCouncil } from './councils';
 import { followLanding, landingOnMain, runGate, sensitiveFor } from './gate';
 import { answerQuestions, launchProjectThread, projectCommit, send, stillWorking } from './launch';
@@ -110,6 +111,19 @@ const BRIEF_LINES: [keyof ProjectRow['brief'], string][] = [
 ];
 
 export { decidedLines };
+
+/**
+ * The project's brief as its builder reads it. A `/code` prompt's goal is the person's own prompt, given as they wrote
+ * it, on lines of its own. Pure.
+ */
+export function briefLines(brief: ProjectRow['brief']): string[] {
+  return BRIEF_LINES.flatMap(([k, name]) => {
+    const value = brief[k];
+    if (typeof value !== 'string' || !value) return [];
+    if (k === 'goal' && brief.fromPrompt) return ['Goal: the person’s own prompt, as they wrote it:', value];
+    return [`${name}: ${value}`];
+  });
+}
 
 /** Where a lead sends its pictures: the box's addresses it may reach, and its own link's path. */
 export interface PictureLink {
@@ -229,7 +243,7 @@ export function leadBrief(
     'You work here, in the repository on this computer. Live changes through the Whombat’s connections (its servers, routers and devices) are its agent’s once the step lands: build and test what they need (scripts, a dry run), and say in your last message exactly what the agent must run, where and in what order.',
     '',
     'The project:',
-    ...BRIEF_LINES.flatMap(([k, name]) => (project.brief[k] ? [`${name}: ${project.brief[k]}`] : [])),
+    ...briefLines(project.brief),
     ...(decidedLines(project, m.stepId).length ? ['', ...decidedLines(project, m.stepId)] : []),
     '',
     'Rules:',
@@ -482,6 +496,11 @@ async function readLead(
     const seen = typeof m.handoffs.mainSeen === 'string' ? m.handoffs.mainSeen : null;
     const head = await landedHead(services, project, m, m.approvedCommit, seen);
     if (head) report = { kind: 'landed', commit: head };
+  }
+  // The person's pause stopped this run: the builder goes on from where it stopped, which is no failed try.
+  if (report.kind === 'none' && stoppedByPause(m, launch)) {
+    await goOnAfterPause(services, connection, project, m, launch, runId);
+    return;
   }
   // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.
   if (report.kind !== 'none') {
