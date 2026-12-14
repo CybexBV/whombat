@@ -39,6 +39,7 @@ import { githubRefused } from '../github/service';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
+import { approvedProjectInThread } from '../projects/reads';
 import type { Services } from '../services';
 import { softwareFor, t3Caps } from '../software/choose';
 import { withRules } from '../software/handover';
@@ -81,6 +82,7 @@ import {
   mergeNext,
   mergeSent,
   mergesWaiting,
+  projectTookOver,
   readyTasks,
   releaseFinalMerge,
   type TaskSend,
@@ -974,6 +976,22 @@ export async function sweepDelegations(services: Services): Promise<void> {
     await services.pipeline
       .commit(expireDelegation, { delegationId: q.id }, opts(q))
       .catch(warnFailed(services, q.id, 'delegation sweep: expiring a quiet delegation'));
+  // A checklist never handed over in a thread whose project got the Go ahead: the project does that work.
+  const takenOver = await services.db
+    .select({ id: delegations.id, burrowId: delegations.burrowId, agentId: delegations.agentId })
+    .from(delegations)
+    .where(
+      and(
+        eq(delegations.stage, 'offer'),
+        isNull(delegations.handedAt),
+        approvedProjectInThread(delegations.conversationId, delegations.threadRootId),
+      ),
+    )
+    .limit(10);
+  for (const q of takenOver)
+    await services.pipeline
+      .commit(projectTookOver, { delegationId: q.id }, opts(q))
+      .catch(warnFailed(services, q.id, 'delegation sweep: ending a checklist a project took over'));
   // A candidate Whombat merged whose thread a restart never gave its deploy (no watch reads it): GitHub's record of the
   // merge finishes it.
   const unsent = await services.db

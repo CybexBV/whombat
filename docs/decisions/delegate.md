@@ -185,6 +185,7 @@ many, and the cap kept for helpers that write code.
 | # | Decision | Why |
 |---|---|---|
 | DLG-73 | **Only code-writing subagents have a cap.** A lead thread's rules (`subagentRules`) give subagents that only read and report no fixed number: one per real part of the work, a small, fast model for narrow reading, a strong one for what people use most and for judgment across files, and a few strong subagents that sort and check the reports first when there are more than the lead can check well. Code-writing subagents stay at most the card's “at once” (three for a hand-over of the agent's own). | Readers can't collide, and three of them read only three areas of a big repository. Writers share the test machines and nearby files, and the lead still checks every claim itself, so many small readers need someone to sort their reports before it does. |
+| DLG-74 | **A project takes over its thread's waiting checklist.** A Tasks card still waiting to be handed over in a thread whose project has the person's Go ahead ends as not handed over on the watcher's next pass; nothing is started from it. | John's Whombat Home thread (2026-12-14) kept spinning and couldn't be settled for a day after its project finished: the project had taken in the checklist's twelve tasks, but the card still counted as work going on until it went quiet for a week. |
 
 ## Server details
 

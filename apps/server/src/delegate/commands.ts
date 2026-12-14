@@ -58,6 +58,7 @@ import { postUnderCard } from '../domain/under-card';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
+import { approvedProjectInThread } from '../projects/reads';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { reviewEvidence, reviewsPassed } from '../software/review-evidence';
@@ -2473,6 +2474,31 @@ export const expireDelegation = defineCommand({
     if (!d || !isLive(d)) return;
     if ((await loadTasks(tx, d.id)).some((t) => t.state === 'working')) return;
     await endDelegation(ctx, d, { stopped: true, note: DELEGATION_TEXT.quiet });
+  },
+});
+
+/**
+ * A checklist still waiting to be handed over in a thread whose project has the person's Go ahead ends: the project
+ * does that work now. Left open, it would keep the thread busy and unsettleable until it went quiet for a week.
+ */
+export const projectTookOver = defineCommand({
+  name: 'delegation.project_took_over',
+  schema: z.object({ delegationId: Id }),
+  async apply(tx, ctx, input): Promise<void> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent ends a checklist a project took over.');
+    const d = await loadDelegation(tx, ctx.burrow.id, input.delegationId);
+    if (d?.stage !== 'offer' || d.handedAt || !d.threadRootId) return;
+    const [taken] = await tx
+      .select({ id: delegations.id })
+      .from(delegations)
+      .where(
+        and(
+          eq(delegations.id, d.id),
+          approvedProjectInThread(delegations.conversationId, delegations.threadRootId),
+        ),
+      );
+    if (!taken) return;
+    await endDelegation(ctx, d, { stopped: true, note: DELEGATION_TEXT.project });
   },
 });
 

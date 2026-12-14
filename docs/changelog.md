@@ -3,6 +3,10 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 14 December 2026
+
+- A Tasks card a project took over closes by itself, so its chat no longer keeps spinning and can be put away.
+
 ## 13 December 2026
 
 - In the demo world, Routines has Optional help: see what Home would use for one light before you agree, read why it
