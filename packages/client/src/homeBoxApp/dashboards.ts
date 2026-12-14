@@ -272,8 +272,8 @@ function valuesOutsideLights(view: DashboardView): ReadonlySet<string> {
 
 /**
  * The one light of `device` in an answer that doesn't say which switch and which level are one light's (below Home
- * API 2.16, where each light a section names comes as two values): its switch, its level and its row, but only where
- * nothing else can be meant. The device shows the answer one light, at most one switch and one level, all of one
+ * API 2.16 each light a section names comes as two values): its switch, its level and its row, but only where nothing
+ * else can be meant. The device shows the answer one light, at most one switch and one level, all of one
  * channel. A device with several channels gets null, and each of its values goes by itself: the names of a bridge's
  * endpoints don't say which level is which switch's (`on`, `on-ep2` and the second one's `brightness`). A light named
  * by its level has no switch, so a switch beside it is another's.
@@ -329,7 +329,11 @@ export function dashLight(
   );
 }
 
-/** A light from what an answer below 2.16 carries of it: its own value, its row, and its other half where it is sure. */
+/**
+ * A light the answer gives no row with its level: below 2.16 any, from 2.16 a light of a room or of All lights. It is
+ * drawn by its own value and its row, with its other half only where that is sure: from 2.16 the answer carries no
+ * light's halves, only what the page names for itself, so it never pairs one.
+ */
 function answerLight(
   view: DashboardView,
   valueId: string,
