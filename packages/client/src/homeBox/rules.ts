@@ -1012,11 +1012,16 @@ export interface HomeSceneLineView {
 /** How long “Dinner is set.” stays under the buttons. */
 export const HOME_SCENE_SET_MS = 5_000;
 
-/** The line under a room's scene buttons after a press. */
+/**
+ * The line under a room's scene buttons after a press, and the note a dashboard's scene button leaves. A press that
+ * went partly says what the Home box didn't set (it refused or left out those values) apart from what didn't report
+ * back, by name, and one where nothing was set says so. `nameOf` names a value (else its device's name); `most` names
+ * at most that many of each, the rest counted.
+ */
 export function homeSceneLine(
   scene: string,
   result: HomeSceneOutcome | { paused: true } | { failed: true },
-  o: HomeRulesOptions = {},
+  o: HomeRulesOptions & { nameOf?: (value: string) => string | null; most?: number } = {},
 ): HomeSceneLineView {
   const w = homeRulesWords(o.locale).scenes;
   if ('paused' in result) return { text: w.paused, warn: false, clearAfterMs: HOME_SCENE_SET_MS };
@@ -1033,28 +1038,70 @@ export function homeSceneLine(
       clearAfterMs: HOME_SCENE_SET_MS,
     };
   }
-  const missing = [
-    ...new Set(
-      result.values
-        .filter((v) => v.outcome === 'not_confirmed' || v.outcome === 'refused')
-        .map((v) => names.device(deviceOfValue(v.value)))
-        .filter((n): n is string => !!n),
-    ),
-  ];
   const run = homeRulesWords(o.locale).run;
-  return {
-    text: missing.length
-      ? fill(w.partly, {
-          scene,
-          devices: formatLocaleList(
-            missing.map((device) => fill(run.theDevice, { device: inline(device) })),
-            o.locale,
-          ),
-        })
-      : fill(w.partlyNoNames, { scene }),
-    warn: true,
-    clearAfterMs: null,
+  const nameOf = o.nameOf ?? ((value: string) => names.device(deviceOfValue(value)));
+  const notSet = sceneMissed(result.values, 'refused', nameOf);
+  // A device of which one value wasn't set and another didn't report back is told once, as not set.
+  const late = sceneMissed(result.values, 'not_confirmed', nameOf, notSet);
+  const list = (missed: SceneMissed): string | null => {
+    if (!missed.names.length) return null;
+    const most = Math.max(1, o.most ?? missed.names.length);
+    const shown = missed.names
+      .slice(0, most)
+      .map((device) => fill(run.theDevice, { device: inline(device) }));
+    const more = missed.names.length - shown.length + missed.unnamed.size;
+    return formatLocaleList(more > 0 ? [...shown, fill(w.more, { count: String(more) })] : shown, o.locale);
   };
+  const notSetList = list(notSet);
+  const lateList = list(late);
+  let text: string;
+  if (!notSet.any)
+    text = lateList ? fill(w.partly, { scene, devices: lateList }) : fill(w.partlyNoNames, { scene });
+  else if (result.values.every((v) => v.outcome === 'refused'))
+    text = notSetList ? fill(w.notSet, { scene, devices: notSetList }) : fill(w.notSetNoNames, { scene });
+  else if (!late.any)
+    text = notSetList
+      ? fill(w.partlyNotSet, { scene, devices: notSetList })
+      : fill(w.partlyNotSetNoNames, { scene });
+  else if (!notSetList && !lateList) text = fill(w.partlyBothNoNames, { scene });
+  else
+    text = fill(w.partlyBoth, {
+      scene,
+      notSet: notSetList ?? w.someOfIt,
+      late: lateList ?? w.someOfIt,
+    });
+  return { text, warn: true, clearAfterMs: null };
+}
+
+interface SceneMissed {
+  /** Whether any value went this way (and isn't told already). */
+  any: boolean;
+  /** Their names, each once, in the scene's order. */
+  names: string[];
+  /** The devices among them without a name. */
+  unnamed: Set<string>;
+}
+
+/** The values of a press that went `how`, named; what `told` already names or counts is left to it. */
+function sceneMissed(
+  values: HomeSceneOutcome['values'],
+  how: 'refused' | 'not_confirmed',
+  nameOf: (value: string) => string | null,
+  told?: SceneMissed,
+): SceneMissed {
+  let any = false;
+  const names: string[] = [];
+  const unnamed = new Set<string>();
+  for (const v of values) {
+    if (v.outcome !== how) continue;
+    const name = nameOf(v.value);
+    const device = deviceOfValue(v.value);
+    if (name ? told?.names.includes(name) : told?.unnamed.has(device)) continue;
+    any = true;
+    if (!name) unnamed.add(device);
+    else if (!names.includes(name)) names.push(name);
+  }
+  return { any, names, unnamed };
 }
 
 /* A room's automations ------------------------------------------------------------------------------------------- */
