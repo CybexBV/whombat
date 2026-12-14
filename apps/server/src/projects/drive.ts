@@ -847,46 +847,44 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
     if (!roadmapApproved(live) && !live.milestones.some((m) => workGoesOn(live, m))) return;
     const titles = await stepTitles(services, project);
     for (const step of project.milestones.filter((x) => AT_WORK.includes(x.state))) {
-      // A stage that passed its last review and checks goes on to the gate in the same pass, not one pass later.
-      for (let hop = 0; hop < 2; hop++) {
-        const m = milestoneOf(project, step.stepId);
-        if (!m || typeof m.handoffs.waitingForProject === 'string') break;
-        if (!workGoesOn(project, m)) break;
-        const was = m.state;
-        const commit = landingCommit(m);
-        if (commit && m.councils.length) {
-          const barrier = await councilBarrier(services.db, m, commit);
-          if (barrier) {
-            if (barrier.kind !== 'wait')
-              await services.pipeline.commit(
-                resolveCouncil,
-                { projectId: project.id, stepId: m.stepId },
-                projectCommit(project),
-              );
-            project = await reload();
-            if (project?.state !== 'running') return;
-            break;
-          }
+      const m = milestoneOf(project, step.stepId);
+      if (!m || typeof m.handoffs.waitingForProject === 'string') continue;
+      if (!workGoesOn(project, m)) continue;
+      const commit = landingCommit(m);
+      if (commit && m.councils.length) {
+        const barrier = await councilBarrier(services.db, m, commit);
+        if (barrier) {
+          if (barrier.kind !== 'wait')
+            await services.pipeline.commit(
+              resolveCouncil,
+              { projectId: project.id, stepId: m.stepId },
+              projectCommit(project),
+            );
+          project = await reload();
+          if (project?.state !== 'running') return;
+          continue;
         }
-        if (m.state === 'running')
-          await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
-        // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask. A pass the
-        // half hour gave is read again before every order to land: at the gate, right before the first goes out, and
-        // when T3 Code missed the order and it goes out again.
-        else if (
-          m.state === 'gate' &&
-          typeof m.handoffs.ready === 'string' &&
-          !landingInProject(project, m) &&
-          !(await landingElsewhere(services, project, m)) &&
-          (await checksHoldForLanding(services, project, m))
-        )
-          await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));
-        else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
-          await followLanding(services, connection, project, m);
-        project = await reload();
-        if (project?.state !== 'running') return;
-        if (was !== 'running' || milestoneOf(project, step.stepId)?.state !== 'gate') break;
       }
+      if (m.state === 'running')
+        await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
+      // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask. A pass the
+      // half hour gave is read again before every order to land: at the gate, right before the first goes out, and
+      // when T3 Code missed the order and it goes out again.
+      else if (
+        m.state === 'gate' &&
+        typeof m.handoffs.ready === 'string' &&
+        !landingInProject(project, m) &&
+        !(await landingElsewhere(services, project, m)) &&
+        (await checksHoldForLanding(services, project, m))
+      )
+        await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));
+      else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
+        await followLanding(services, connection, project, m);
+      project = await reload();
+      if (project?.state !== 'running') return;
+      // A stage that passed its last review and checks reached the gate: the gate runs in the pass right after this
+      // one, which reads the checks again of its own before the order to land, rather than at the next tick.
+      if (m.state === 'running' && milestoneOf(project, m.stepId)?.state === 'gate') kickPass(services);
     }
     await recoverStalls(services, project);
     project = await reload();

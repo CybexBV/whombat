@@ -69,7 +69,7 @@ import {
   stageWaits,
   withMilestone,
 } from './record';
-import { clearRepoWait, findRepoBlocker, findRepoHolder, noteRepoWait, resumeWork } from './repo-lock';
+import { clearRepoWait, findRepoBlocker, noteRepoWait, resumeWork } from './repo-lock';
 import {
   checkKey,
   keepsApproval,
@@ -231,13 +231,6 @@ export const launchSent = defineCommand({
         const peer = milestoneOf(project, other.stepId);
         if (!peer || peer.stepId === m.stepId || !mayWorkBeside(project, peer, m))
           throw conflict('second_lead');
-      }
-      // Read again under the repository's lock: another project's step may work in these folders now (a redraft
-      // widened them since this step started). Its new builder waits its turn rather than build over that one's.
-      const holder = await findRepoHolder(tx, ctx, project, m);
-      if (holder) {
-        await noteRepoWait(tx, ctx, project, m, holder);
-        return { status: 'paused', requestId };
       }
     }
     const day = spendDay(project, ctx.at, 'launches');
