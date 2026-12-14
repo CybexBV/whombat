@@ -3,7 +3,9 @@
  * “Home” dashboard opens on a greeting, the rooms and the energy, with a page for the kitchen, the living room, every
  * light and the energy; the hall tablet's dashboard came in from Home Assistant. The living room's floor lamp was
  * removed after the dashboard named it, so the whole answer lists it as missing. From 2.15 `dashboard` answers one page
- * (`dashboard-pages.ts`): the example opens the kitchen's. `examples.ts` merges these with the rest.
+ * (`dashboard-pages.ts`): the example opens the kitchen's, and from 2.16 answers each of its lights once, with its level
+ * (`dashboard-lights.ts`). Teo's evening dashboard has the “All off” chips of 2.16: the whole home, the ground floor and
+ * the kitchen. `examples.ts` merges these with the rest.
  */
 
 const AT = '2026-12-14T09:20:00+01:00';
@@ -341,7 +343,10 @@ const homeView = {
 
 export const DASHBOARD_WHOLE_VIEW = homeView;
 
-/** The kitchen's page of Mara's dashboard, as `dashboard` answers it from 2.15: the cupboards' dimmer brings its switch. */
+/**
+ * The kitchen's page of Mara's dashboard, as `dashboard` answered it at 2.15, and still does to an asker below 2.16: the
+ * cupboards' dimmer brings its switch.
+ */
 const KITCHEN_VALUES: readonly string[] = [
   'kitchen-ceiling.on',
   'kitchen-dining-table.on',
@@ -351,7 +356,7 @@ const KITCHEN_VALUES: readonly string[] = [
   'kitchen-thermostat.set-to',
   'kitchen-thermostat.mode',
 ];
-const kitchenView = {
+export const DASHBOARD_KITCHEN_VIEW_2_15 = {
   dashboard: DASHBOARD_HOME,
   mine: true,
   page: 'kitchen',
@@ -359,6 +364,112 @@ const kitchenView = {
   rooms: homeView.rooms.filter((r) => r.room === 'kitchen'),
   lights: homeView.lights.filter((l) => l.room === 'kitchen'),
   scenes: homeView.scenes,
+  missing: [],
+} as const;
+
+/**
+ * The kitchen's page as `dashboard` answers it from 2.16: the three lights its `lights` section names are rows of
+ * `lights`, each with whether it is switched here and its level (the cupboards', named by their level, dim); `values`
+ * keep only the thermostat's.
+ */
+const kitchenView = {
+  ...DASHBOARD_KITCHEN_VIEW_2_15,
+  values: DASHBOARD_KITCHEN_VIEW_2_15.values.filter((v) => v.value.startsWith('kitchen-thermostat.')),
+  lights: [
+    {
+      value: 'kitchen-ceiling.on',
+      name: 'Kitchen ceiling',
+      room: 'kitchen',
+      on: true,
+      control: true,
+      level: null,
+    },
+    {
+      value: 'kitchen-dining-table.on',
+      name: 'Dining table',
+      room: 'kitchen',
+      on: false,
+      control: true,
+      level: null,
+    },
+    {
+      value: 'kitchen-cupboards.on',
+      name: 'Cupboards',
+      room: 'kitchen',
+      on: false,
+      control: true,
+      level: { value: 'kitchen-cupboards.level', percent: 0, control: true },
+    },
+  ],
+} as const;
+
+/**
+ * Teo's evening dashboard (2.16): “All off” for the whole home, for the ground floor and for the kitchen, above the
+ * kitchen's lights.
+ */
+export const DASHBOARD_ALL_OFF = {
+  id: DASHBOARD_IDS.teoEvening,
+  name: 'Evening',
+  shared: false,
+  maker: 'hp_teolindqvistaaaa',
+  madeBy: 'person',
+  revision: 2,
+  changed: AT,
+  pages: [
+    {
+      key: 'evening',
+      title: 'Evening',
+      icon: 'moon',
+      accent: 'violet',
+      room: null,
+      bar: false,
+      sections: [
+        {
+          kind: 'chips',
+          chips: [
+            { kind: 'lights_off' },
+            { kind: 'lights_off', where: { floor: 'ground-floor' } },
+            { kind: 'lights_off', where: { room: 'kitchen' } },
+          ],
+        },
+        {
+          kind: 'lights',
+          title: 'Kitchen',
+          lights: ['kitchen-ceiling.on', 'kitchen-cupboards.level'],
+          all: true,
+        },
+      ],
+    },
+  ],
+} as const;
+
+/**
+ * Its page as `dashboard` answers it: the kitchen's lights now for its chip, the ground floor's rooms and lights now for
+ * its chip, and the ground floor's lights among `lights` so a live change moves both counts. The whole home's chip
+ * counts by the overview's lights tile.
+ */
+export const DASHBOARD_ALL_OFF_VIEW = {
+  dashboard: DASHBOARD_ALL_OFF,
+  mine: true,
+  page: 'evening',
+  values: [],
+  rooms: homeView.rooms.filter((r) => r.room === 'kitchen'),
+  lights: [
+    kitchenView.lights[0],
+    kitchenView.lights[2],
+    { value: 'hall-ceiling.on', name: 'Hall ceiling', room: 'hall', on: true },
+    { value: 'kitchen-dining-table.on', name: 'Dining table', room: 'kitchen', on: false },
+  ],
+  scenes: [],
+  floors: [
+    {
+      floor: 'ground-floor',
+      name: 'Ground floor',
+      rooms: ['kitchen', 'living-room', 'hall'],
+      lightsOn: 2,
+      lightsTotal: 4,
+    },
+  ],
   missing: [],
 } as const;
 
@@ -512,6 +623,40 @@ export const DASHBOARD_REFUSED = [
       },
     },
     why: 'only Home’s own sections',
+  },
+  {
+    call: 'dashboards.save',
+    input: {
+      dashboard: {
+        name: 'Off',
+        shared: false,
+        pages: [
+          { ...page, sections: [{ kind: 'chips', chips: [{ kind: 'lights_off', where: { home: true } }] }] },
+        ],
+      },
+    },
+    why: 'the whole home is an “All off” chip without a place',
+  },
+  {
+    call: 'dashboards.save',
+    input: {
+      dashboard: {
+        name: 'Off',
+        shared: false,
+        pages: [
+          {
+            ...page,
+            sections: [
+              {
+                kind: 'chips',
+                chips: [{ kind: 'lights_off', where: { floor: 'ground-floor', room: 'kitchen' } }],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    why: 'an “All off” chip for one place',
   },
   {
     call: 'dashboard',

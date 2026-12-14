@@ -219,8 +219,21 @@ export const MOVE_AI_CALL_EXAMPLES = {
       applied: [PROPOSAL_IDS.pantry, PROPOSAL_IDS.hallTablet, PROPOSAL_IDS.hallMotion],
       declined: [],
       stale: [],
+      dashboards: [{ proposal: PROPOSAL_IDS.hallTablet, dashboard: 'hb_hallsuggestedaaa' }],
+      safety: [],
     },
   },
+} as const;
+
+/**
+ * From 2.16: Mara accepts the pantry's answer and the hall's rule together, but since the run the hall's sensor became a
+ * door sensor in Home, so Home marks the rule a safety item now. Nothing in the call is decided, and the rule waits for
+ * her to accept it on its own. An asker below 2.16 hears this as `invalid_input` at `accept`
+ * (`moveAiDecideRefusalForMinor`).
+ */
+export const MOVE_AI_DECIDED_SAFETY = {
+  input: { accept: [PROPOSAL_IDS.pantry, PROPOSAL_IDS.hallMotion], decline: [] },
+  output: { applied: [], declined: [], stale: [], dashboards: [], safety: [PROPOSAL_IDS.hallMotion] },
 } as const;
 
 export const MOVE_AI_LIVE_EXAMPLES = {

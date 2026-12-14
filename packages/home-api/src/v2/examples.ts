@@ -71,10 +71,13 @@ export {
   DISCOVERED_2_9,
 } from './connectors-examples.js';
 export {
+  DASHBOARD_ALL_OFF,
+  DASHBOARD_ALL_OFF_VIEW,
   DASHBOARD_CALL_EXAMPLES,
   DASHBOARD_ERRORS,
   DASHBOARD_HOME,
   DASHBOARD_IDS,
+  DASHBOARD_KITCHEN_VIEW_2_15,
   DASHBOARD_REFUSED,
   DASHBOARD_WHOLE_VIEW,
 } from './dashboards-examples.js';
@@ -122,6 +125,7 @@ export {
 } from './migration-examples.js';
 export {
   MOVE_AI_CALL_EXAMPLES,
+  MOVE_AI_DECIDED_SAFETY,
   MOVE_AI_ERRORS,
   MOVE_AI_LIVE_EXAMPLES,
   MOVE_AI_READY,

@@ -307,7 +307,7 @@ function unlinked(sections: readonly DashboardSection[], key: string): Dashboard
       out.push({
         ...s,
         chips: s.chips.map((c) => {
-          if (c.page !== key) return c;
+          if (c.kind === 'lights_off' || c.page !== key) return c;
           const { page: _gone, ...rest } = c;
           return rest as typeof c;
         }),
