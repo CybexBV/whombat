@@ -212,10 +212,14 @@ function main(): void {
     console.log('[perf-coverage] 3/4 Running Go hosts equivalence suites with -race...');
     const goRulesExit = runCmd(
       'go',
-      ['test', '-race', '-count=1', './internal/rules'],
+      ['test', '-race', '-count=1', '-v', '-run', '^TestPerfRulesEquivalence$', './internal/rules'],
       join(REPO_ROOT, 'hosts'),
     );
-    const goHubExit = runCmd('go', ['test', '-race', '-count=1', './internal/hub'], join(REPO_ROOT, 'hosts'));
+    const goHubExit = runCmd(
+      'go',
+      ['test', '-race', '-count=1', '-v', '-run', '^TestPerfHubEquivalence$', './internal/hub'],
+      join(REPO_ROOT, 'hosts'),
+    );
 
     console.log(
       `[perf-coverage] 4/4 Running reproducible before/after benchmarks across all ${CRITICAL_PATHS.length} paths (rounds=${cli.rounds}, --quick)...`,
