@@ -344,6 +344,93 @@ describe('an automation’s page', () => {
   });
 });
 
+describe('a step Home left out of a scene from Home Assistant (2.17)', () => {
+  const pageOf = async (minor?: number, locale = 'en') => {
+    const app = createFakeHomeApp({ as: 'owner', now, ...(minor !== undefined && { minor }) });
+    const api = homeAppApi(() => app.session, now);
+    const devices = (await api.call('devices', { limit: 200 })).rows;
+    const rooms = (await api.call('overview', {})).floors.flatMap((f) => f.rooms);
+    const names = homeRuleNames(devices, rooms);
+    const rules = (await api.call('rules', { limit: 100 })).rules as RuleRow[];
+    const detail = (await api.call('rule', {
+      rule: byName(rules, 'Away when everyone leaves').rule,
+    })) as RuleDetail;
+    const runs = (await api.call('rules.runs', { rule: detail.rule, limit: 5 })).runs as RuleRun[];
+    return { runs, names, page: homeRulePageView(detail, { ...o, locale, names, runs }) };
+  };
+  const gateOf = (page: Awaited<ReturnType<typeof pageOf>>['page']) =>
+    page.runs[0]?.sent.find((s) => s.text.toLowerCase().includes('gate'));
+
+  it('says why beside the step, and what Home left out in the run’s line', async () => {
+    const { runs, page } = await pageOf();
+    const w = homeRulesWords('en');
+    expect(runs[0]?.sent.find((s) => s.device === 'garden-gate')).toMatchObject({
+      state: 'refused',
+      refused: 'not_for_scenes',
+    });
+    expect(gateOf(page)).toMatchObject({ state: w.page.leftOut, warn: true });
+    // The lights it switched off went as they always do.
+    expect(page.runs[0]?.sent.filter((s) => s.state === w.page.sentState.confirmed).length).toBeGreaterThan(
+      0,
+    );
+    expect(page.runs[0]).toMatchObject({ mark: 'partly', warn: true });
+    expect(page.runs[0]?.said).toBe(fillDevices(w.run.partly, w.run.leftOut, 'the gate'));
+    expect(page.runs[0]?.said).not.toContain(w.run.notReported.split('{devices}')[1] as string);
+  });
+
+  it('says it in Dutch', async () => {
+    const { page } = await pageOf(undefined, 'nl');
+    const w = homeRulesWords('nl');
+    expect(gateOf(page)?.state).toBe(w.page.leftOut);
+    expect(page.runs[0]?.said).toBe(fillDevices(w.run.partly, w.run.leftOut, 'gate'));
+  });
+
+  it('hears it as refused, read only, from a Home box below 2.17', async () => {
+    const { runs, page } = await pageOf(16);
+    expect(runs[0]?.sent.find((s) => s.device === 'garden-gate')).toMatchObject({ refused: 'read_only' });
+    expect(gateOf(page)?.state).toBe(homeRulesWords('en').page.sentState.refused);
+  });
+
+  it('tells what was left out apart from what didn’t report back, each device once', async () => {
+    const { runs, names } = await pageOf();
+    const run = runs[0] as RuleRun;
+    const w = homeRulesWords('en').run;
+    const gate = run.sent.find((s) => s.device === 'garden-gate');
+    const lamp = run.sent.find((s) => s.device === 'living-reading-lamp');
+    if (!gate || !lamp) throw new Error('no gate or lamp');
+    const late = { ...lamp, state: 'not_confirmed' as const };
+    const both = homeRunLine(
+      { ...run, sent: [gate, late, { ...gate, value: 'garden-gate.other' }] },
+      { ...o, names },
+    );
+    expect(both.text).toContain(w.leftOutAndLate.split('{notSet}')[0] as string);
+    expect(both.text.indexOf('gate')).toBeLessThan(both.text.indexOf('reading lamp'));
+    expect(both.text.match(/gate/g)).toHaveLength(1);
+    // A device with a step left out and another not confirmed is told once, as left out.
+    const once = homeRunLine(
+      { ...run, sent: [gate, { ...gate, state: 'not_confirmed', refused: null }] },
+      {
+        ...o,
+        names,
+      },
+    );
+    expect(once.text).toContain(w.leftOut.replace('{devices}', 'the gate'));
+    // Without a name it still says Home left something out.
+    const unnamed = homeRunLine({ ...run, sent: [{ ...gate, device: 'shed-door' }] }, { ...o, names });
+    expect(unnamed.text).toContain(w.leftOut.replace('{devices}', homeRulesWords('en').scenes.someOfIt));
+    // A run that set nothing says so, not that the gate didn’t answer.
+    const failed = homeRunLine({ ...run, outcome: 'failed', sent: [gate] }, { ...o, names });
+    expect(failed).toMatchObject({ mark: 'failed', warn: true });
+    expect(failed.text).toContain(w.leftOut.replace('{devices}', 'the gate'));
+    expect(failed.text).not.toContain(w.notAnswered.split('{device}')[1] as string);
+  });
+});
+
+/** A run's line as `homeRunLine` says it on an automation's page, without its time. */
+function fillDevices(partly: string, why: string, devices: string): string {
+  return partly.replace(/\s*\{when\}/, '').replace('{why}', why.replace('{devices}', devices));
+}
+
 describe('scenes', () => {
   it('says set, on its way, partly with names, and paused', () => {
     const names = homeRuleNames([

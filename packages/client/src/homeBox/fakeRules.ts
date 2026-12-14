@@ -14,21 +14,25 @@ import {
   type HomeError as HomeError1,
   type Reading,
 } from '@whombat/home-api';
-import type {
-  HaCounterpart,
-  HomeCallInput,
-  HomeError,
-  HomeLiveMessage,
-  RuleBody,
-  RuleDetail,
-  RuleDo,
-  RuleIf,
-  RuleRow,
-  RuleRun,
-  RuleWhen,
-  RunSummary,
-  SceneRow,
-  ValueTest,
+import {
+  answerForMinor,
+  type HaCounterpart,
+  HOME_API,
+  type HomeCallInput,
+  type HomeCallName,
+  type HomeCallOutput,
+  type HomeError,
+  type HomeLiveMessage,
+  type RuleBody,
+  type RuleDetail,
+  type RuleDo,
+  type RuleIf,
+  type RuleRow,
+  type RuleRun,
+  type RuleWhen,
+  type RunSummary,
+  type SceneRow,
+  type ValueTest,
 } from '@whombat/home-api/v2';
 
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
@@ -70,6 +74,8 @@ export interface FakeHomeRulesOptions {
   device?: (device: string) => Promise<DevicePage | null>;
   /** A person on the made-up home by id, so a draft names them and refuses one who isn't there. */
   person?: (person: string) => string | null;
+  /** The Home API minor of major 2 it answers as (`answerForMinor`); the newest by default. */
+  minor?: number;
 }
 
 /** People's names, as a draft's sentence says them. */
@@ -129,6 +135,11 @@ type Seed = {
     notMet?: RunSummary['notMet'];
     /** A value that didn't report back, for partly. */
     missed?: string;
+    /**
+     * Values of its scene the Home box leaves out of every run, because a scene from Home Assistant never sets a door,
+     * gate, lock or valve (from 2.17, `not_for_scenes`); each such run went partly.
+     */
+    leftOut?: string[];
   };
   problem?: RuleRow['problem'];
   settings?: RuleDetail['settings'];
@@ -521,6 +532,33 @@ function seeds(): Seed[] {
       },
       problem: { problem: 'counterpart', entity: 'automation.garage_charger_night', why: 'unreachable' },
     },
+    {
+      key: 'everyoneleaves',
+      name: 'Away when everyone leaves',
+      says: 'When everyone leaves, the home goes to Away.',
+      on: true,
+      rooms: [],
+      body: {
+        kind: 'steps',
+        when: [{ on: 'presence', who: 'everyone', change: 'leaves' }],
+        onlyIf: [],
+        do: [{ do: 'scene', scene: id16('hs', 'homeaway') }],
+        until: null,
+      },
+      ha: [{ entity: 'automation.everyone_leaves', name: 'Everyone leaves: Away', state: 'off', daysAgo: 3 }],
+      run: {
+        minutesAgo: 330,
+        because: {
+          by: 'when',
+          part: 'do',
+          when: { on: 'presence', who: 'everyone', change: 'leaves' },
+          reading: null,
+        },
+        outcome: 'partly',
+        // Away came from Home Assistant, where it also shuts the gate.
+        leftOut: ['garden-gate.open'],
+      },
+    },
   ];
 }
 
@@ -594,7 +632,7 @@ function sceneSeeds(): SceneSeed[] {
     {
       key: 'homeaway',
       name: 'Away',
-      says: 'Every light off and the blinds closed.',
+      says: 'Every light off, the blinds closed and the gate shut.',
       room: null,
       sets: [
         s('kitchen-ceiling', 'on', false),
@@ -602,6 +640,7 @@ function sceneSeeds(): SceneSeed[] {
         s('living-reading-lamp', 'on', false),
         s('kitchen-blind', 'position', 100),
         s('living-blind', 'position', 100),
+        s('garden-gate', 'open', false),
       ],
     },
     {
@@ -616,7 +655,8 @@ function sceneSeeds(): SceneSeed[] {
 
 /** What a set step wants, as a reading. */
 function wantedOf(control: string, value: boolean | number | string): Reading {
-  if (typeof value === 'boolean') return { kind: 'on', on: value };
+  if (typeof value === 'boolean')
+    return control === 'open' ? { kind: 'open', open: value } : { kind: 'on', on: value };
   if (typeof value === 'number')
     return {
       kind: 'number',
@@ -855,6 +895,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     return id16('hn', `run${letters}z`);
   };
 
+  const sceneSets = new Map(sceneSeeds().map((s) => [id16('hs', s.key), s.sets] as const));
   for (const seed of seeds()) {
     const rule = id16('hr', seed.key);
     const made = { by: owner, at: iso(-12 * DAY) };
@@ -880,26 +921,31 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         : [...new Set(steps.flatMap((s) => (s.do === 'set' ? [`${s.device}.${s.control}`] : [])))];
     const history: RuleRun[] = [];
     if (seed.run) {
+      const leftOut = new Set(seed.run.leftOut ?? []);
       for (let i = 0; i < 3; i++) {
         const at = iso(-seed.run.minutesAgo * MIN - i * DAY);
         const first = seed.body.kind === 'steps' ? seed.body.do : [];
-        const sent = (
+        // A scene's step sends each value of the scene, as the Home box does.
+        const steps =
           seed.body.kind === 'program'
             ? [{ device: 'car-charger', control: 'current', value: 10 }]
-            : first.filter((s) => s.do === 'set')
-        ).map((s, n) => {
+            : first.flatMap((s) =>
+                s.do === 'set' ? [s] : s.do === 'scene' ? (sceneSets.get(s.scene) ?? []) : [],
+              );
+        const sent = steps.map((s, n) => {
           const value = `${s.device}.${s.control}`;
           const missed = i === 0 && seed.run?.missed === value;
+          const left = leftOut.has(value);
           return {
             device: s.device,
             value,
             wanted: wantedOf(s.control, s.value as boolean | number | string),
             request: `rule-${seed.key.slice(0, 12)}-${i}${n}`,
-            state: missed ? ('not_confirmed' as const) : ('confirmed' as const),
-            refused: null,
+            state: left ? ('refused' as const) : missed ? ('not_confirmed' as const) : ('confirmed' as const),
+            refused: left ? ('not_for_scenes' as const) : null,
           };
         });
-        const outcome = i === 0 ? seed.run.outcome : 'done';
+        const outcome = i === 0 || leftOut.size ? seed.run.outcome : 'done';
         history.push({
           run: runId(),
           at,
@@ -1362,10 +1408,19 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     }
   };
 
+  const minor = options.minor ?? HOME_API.minor;
   return {
     answer(call, input, who) {
       if (!RULE_CALLS.includes(call)) return undefined;
-      return answer(call, input, who);
+      // As a Home box at its minor answers: below 2.17 a step left out of a scene is refused as read only.
+      return answer(call, input, who).then((out) =>
+        out.ok
+          ? {
+              ok: true,
+              output: answerForMinor(call as HomeCallName, out.output as HomeCallOutput<HomeCallName>, minor),
+            }
+          : out,
+      );
     },
     roomScenes: (room) =>
       [...scenes.values()].filter((s) => s.room === room).map((s) => ({ scene: s.scene, name: s.name })),
