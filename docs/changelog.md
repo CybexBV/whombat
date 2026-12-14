@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- An automation's history in Home now says when Home left a gate, door, lock or valve out of a scene from Home
+  Assistant, and why, instead of calling it read only.
 - When a scene button on a Home dashboard couldn't set everything, it now says what Home didn't set and what didn't
   report back, instead of looking done.
 - On a dashboard, each light's switch and brightness slider control that light only, also on a bridge with several
