@@ -109,7 +109,7 @@ beforeAll(async () => {
     .from(catalogConnections)
     .where(eq(catalogConnections.catalogId, 't3code'));
   connectionId = row?.id ?? '';
-  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+  await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
   await fake().addRepo({ fullName: REPO, defaultBranch: 'main' });
   await fake().simulateCommitOn({ repo: REPO, branch: 'main', message: 'Start', files: ['README.md'] });
 });
@@ -2337,7 +2337,7 @@ describe('who builds a stage', () => {
     } finally {
       await db()
         .update(burrows)
-        .set({ software: false, softwareSetup: null })
+        .set({ software: true, softwareSetup: null })
         .where(eq(burrows.id, t.burrowId));
     }
   });

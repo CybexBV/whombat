@@ -27,8 +27,9 @@ export type SoftwareModelPlace = z.infer<typeof SoftwareModelPlace>;
  */
 export const SoftwareResponse = z.object({
   on: z.boolean(),
+  /** Whether projects run: the same as `on`. Kept for older apps. */
   projects: z.boolean(),
-  /** Projects can be switched on here: the Whombat gets Beta updates, or they are on already. */
+  /** Always true. Kept for older apps, which showed a switch of their own for projects. */
   projectsAllowed: z.boolean(),
   setup: SoftwareSetupSaved,
   options: z.array(CouncilProviderOption).nullable(),

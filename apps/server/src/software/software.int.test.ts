@@ -105,16 +105,14 @@ describe('software development', () => {
     });
     expect(res.statusCode).toBe(201);
 
-    expect(String(await t.commit(IDS.mara, setProjects, { projects: true }).catch((e) => e))).toMatch(
-      /software development/i,
-    );
     const on = await call(api.software.setOn, { on: true });
     expect(on.status).toBe(200);
     expect(on.body.burrow).toMatchObject({ software: true, projects: true });
-    // Projects may still be switched off on their own.
-    expect((await t.commit(IDS.mara, setProjects, { projects: false })).status).toBe('ok');
-    expect(await row()).toEqual({ software: true, projects: false });
-    expect((await t.commit(IDS.mara, setProjects, { projects: true })).status).toBe('ok');
+    // Projects follow software development: an older app's own switch changes nothing.
+    expect(String(await t.commit(IDS.mara, setProjects, { projects: false }).catch((e) => e))).toMatch(
+      /software development/i,
+    );
+    expect(await row()).toEqual({ software: true, projects: true });
     const off = await call(api.software.setOn, { on: false });
     expect(off.body.burrow).toMatchObject({ software: false, projects: false });
     expect((await call(api.software.setOn, { on: true })).body.burrow).toMatchObject({ projects: true });

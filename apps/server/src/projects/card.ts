@@ -447,7 +447,7 @@ export async function conversationProjects(
   conversationId: string,
 ): Promise<ProjectWork[]> {
   const [burrow] = await services.db
-    .select({ projects: burrows.projects })
+    .select({ software: burrows.software })
     .from(burrows)
     .where(eq(burrows.id, burrowId));
   if (!projectsOn(burrow)) return [];

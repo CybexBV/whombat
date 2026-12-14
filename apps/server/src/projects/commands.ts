@@ -52,7 +52,6 @@ import {
   MAX_TRIES,
   mayWorkBeside,
   milestoneOf,
-  milestoneRepo,
   newMilestone,
   nextMilestone,
   projectRequestId,
@@ -1392,29 +1391,20 @@ export const gateDecided = defineCommand({
         landTold: null,
         landedReport: null,
         ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
+        // The agent's word on the landing says so: one message, not a notice of its own beside it.
+        ...(input.sensitive ? { sensitiveLanded: true } : {}),
       },
     };
-    // A sensitive change doesn't wait for the person: its reviewer checked those files closely, and the person is told
-    // in a quiet line as it lands. An ask for it left on a record from before is withdrawn.
+    // A sensitive change doesn't wait for the person: its reviewer checked those files closely, and the agent's word
+    // on the landing tells them. An ask for it left on a record from before is withdrawn.
     const leftover = project.ask?.kind === 'sensitive' && project.ask.stepId === m.stepId;
-    const saved = await saveMilestones(
+    await saveMilestones(
       tx,
       ctx,
       project,
       project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
       leftover ? { ask: null } : {},
     );
-    if (input.sensitive) {
-      const repo = milestoneRepo(saved, m);
-      await tellProject(
-        ctx,
-        saved,
-        'project.passed.sensitive',
-        m.stepId,
-        { link: repo ? `https://github.com/${repo}/commit/${commit}` : commit },
-        { notify: false },
-      );
-    }
     return { next: 'land' };
   },
 });

@@ -89,10 +89,6 @@ export const PROJECTS = splitPairs({
     '{n}. {question} I suggest: {recommendation}',
     '{n}. {question} Mijn voorstel: {recommendation}',
   ],
-  'project.passed.sensitive': [
-    'Step {step} of “{title}” changes sensitive files. It passed its review, so it’s landing now: {link}',
-    'Stap {step} van “{title}” verandert gevoelige bestanden. Het is door de controle gekomen, dus het komt nu binnen: {link}',
-  ],
   'project.pictures': [
     'How step {step} of “{title}” looks now.',
     'Zo ziet stap {step} van “{title}” er nu uit.',
@@ -150,6 +146,7 @@ export const PROJECTS = splitPairs({
   'project.phase.beta': ['Landed · waiting for Beta', 'Binnen · wacht op Beta'],
   'project.stage.design': ['Design', 'Ontwerp'],
   'project.stage.contract': ['Contract', 'Contract'],
+  'project.stage.bugfix': ['Bug fix', 'Fout oplossen'],
   'project.stage.backend': ['Backend', 'Backend'],
   'project.stage.frontend': ['Frontend', 'Frontend'],
   'project.stage.optimisation': ['Optimisation', 'Optimalisatie'],

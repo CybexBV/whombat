@@ -34,6 +34,7 @@ import { withImage } from '../mcp/image';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { turnReadsAsMember } from '../members/approval-view';
 import { projectThreadRefusal } from '../projects/guards';
+import { projectRouteRefusal } from '../projects/route';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, shortName } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
@@ -316,6 +317,27 @@ export const CONNECTION_TOOL_HANDLERS: {
           : null;
       finishLine = prompt ? (prompt.merge ? 'pr' : undefined) : taken.finishLine;
       args = taken.args;
+      // A person's turn that follows up on a report's fix that didn't land hands that fix over again.
+      const followsUpFix =
+        !c.reportTurn &&
+        ctx.dispatch.trigger !== 'automation' &&
+        !!ctx.dispatch.threadRootId &&
+        (tool.name === 't3_thread_launch' || tool.name === 't3_thread_send') &&
+        (await unlandedFixOf(services.db, {
+          burrowId: ctx.burrowId,
+          conversationId: ctx.dispatch.conversationId,
+          threadRootId: ctx.dispatch.threadRootId,
+        })) !== null;
+      // Software development: a change that could be a project is one, never a job of its own.
+      const route = await projectRouteRefusal(ctx, {
+        tool: tool.name,
+        connectionId: c.row.id,
+        args,
+        reportTurn: !!c.reportTurn,
+        prompt: !!prompt,
+        followsUpFix,
+      });
+      if (route) return { status: 'blocked', eventId: null, message: route };
       // Software development: the job's kind of work picks who builds it, and the standing rules apply.
       const sw = await softwareHandover(
         services,
@@ -330,17 +352,6 @@ export const CONNECTION_TOOL_HANDLERS: {
       softwareNote = sw.note;
       configure = sw.configure;
       requiredReviews = sw.requiredReviews;
-      // A person's turn that follows up on a report's fix that didn't land hands that fix over again.
-      const followsUpFix =
-        !c.reportTurn &&
-        ctx.dispatch.trigger !== 'automation' &&
-        !!ctx.dispatch.threadRootId &&
-        (tool.name === 't3_thread_launch' || tool.name === 't3_thread_send') &&
-        (await unlandedFixOf(services.db, {
-          burrowId: ctx.burrowId,
-          conversationId: ctx.dispatch.conversationId,
-          threadRootId: ctx.dispatch.threadRootId,
-        })) !== null;
       args = await t3CallArgs(
         services.db,
         {

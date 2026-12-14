@@ -2,13 +2,7 @@
  * Settings → Software development's writes (docs/decisions/software.md): the switch, which carries projects with it,
  * and the setup. Only the person changes them; a change the assistant suggests reaches here after their yes.
  */
-import {
-  projectsOn,
-  SaveSoftwareBody,
-  SetSoftwareOnBody,
-  softwareOn,
-  softwareSetupProblem,
-} from '@whombat/core';
+import { SaveSoftwareBody, SetSoftwareOnBody, softwareOn, softwareSetupProblem } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { burrowWhere, publishBurrow } from '../commands/burrows';
@@ -16,7 +10,6 @@ import { defineCommand } from '../commit/types';
 import { councilConnection } from '../council/run';
 import { burrows } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
-import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
 import { namedSetup, setupHash, softwareSetupOf } from './setup';
 
 const manage = (attempt: string) => ({ keyId: 'burrow.manage' as const, attempt, where: null });
@@ -30,8 +23,9 @@ export const SOFTWARE_NEEDS_T3_TEXT =
   'Software development needs T3 Code: connect it in Settings → Connections first.';
 
 /**
- * Software development on or off. On needs a working T3 Code connection and turns projects on where they may run (a
- * Whombat that gets Beta updates); off turns projects off too, so every project pauses as it is and nothing is lost.
+ * Software development on or off. On needs a working T3 Code connection; projects run wherever it is on (every change
+ * to code is one), and off pauses every project as it is, losing nothing. `burrows.projects` follows it for older
+ * releases.
  */
 export const setSoftwareOn = defineCommand({
   name: 'software.set_on',
@@ -43,10 +37,7 @@ export const setSoftwareOn = defineCommand({
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
     if (input.on && !(await councilConnection(tx, ctx.burrow.id)))
       throw new ApiError('conflict', SOFTWARE_NEEDS_T3_TEXT, { details: { code: 'not_connected' } });
-    const projects = input.on
-      ? projectsOn(ctx.burrow) ||
-        betaOnlyAllowed(await updateChannelOf(ctx.services), ctx.services.config.NODE_ENV)
-      : false;
+    const projects = input.on;
     const [row] = await tx
       .update(burrows)
       .set({ software: input.on, projects })

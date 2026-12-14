@@ -26,7 +26,6 @@ import {
   vaultNetworks,
 } from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
-import { useUpdateChannel } from '../managed/update-channel';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { T3Watcher } from '../t3code/watch';
@@ -96,7 +95,7 @@ beforeAll(async () => {
     },
   });
   expect(res.statusCode).toBe(201);
-  await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+  await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
 });
 
 afterAll(async () => {
@@ -341,9 +340,24 @@ describe('starting from a council’s wrap-up', () => {
       expect(
         await asked.call('council_finish', { councilId: asked.councilId, summary: 'The approach holds.' }),
       ).toMatchObject({ status: 'finished' });
-      expect(await asked.call('project_start', { title: 'Shared Home' })).toMatchObject({
-        status: 'started',
-      });
+      const started = await asked.call('project_start', { title: 'Shared Home' });
+      expect(started).toMatchObject({ status: 'started' });
+      // The wrap-up keeps its recommendation as the brief (the goal, success and repository are enough) and drafts.
+      expect(
+        await asked.call('project_brief', {
+          projectId: started.projectId,
+          goal: BRIEF.goal,
+          success: BRIEF.success,
+          project: 'Whombat',
+        }),
+      ).toMatchObject({ status: 'ok', missing: [] });
+      expect(
+        await asked.call('project_roadmap', { projectId: started.projectId, milestones: MILESTONES }),
+      ).toMatchObject({ status: 'drafted' });
+      await db()
+        .update(projects)
+        .set({ endedAt: t.services.clock(), state: 'withdrawn' })
+        .where(eq(projects.id, started.projectId));
     } finally {
       await asked.close();
     }
@@ -406,7 +420,12 @@ describe('the roadmap from the look at the code', () => {
       const res = await x.call('connection_call', {
         connection: 't3',
         tool: 't3_thread_launch',
-        arguments: { projectId: 'mcp:project-1', title: 'Look at the export code', message: 'Read only.' },
+        arguments: {
+          projectId: 'mcp:project-1',
+          title: 'Look at the export code',
+          message: 'Read only.',
+          workKind: 'research',
+        },
       });
       look = JSON.parse(res.content).threadId;
     } finally {
@@ -897,6 +916,16 @@ describe('confirming a step already landed on the default branch', () => {
       expect(
         (await t.commit(IDS.mara, startPlanStep, { planId: drafted.planId, stepId: step1 })).status,
       ).toBe('ok');
+      // The project's own wake may redraft its roadmap; this one keeps it, so the approval stands.
+      expect(
+        await wake.call('project_roadmap', {
+          projectId: id,
+          milestones: [
+            { title: 'M0 measure', stages: ['backend'], doneCheck: 'Measured' },
+            { title: 'M1 contract', stages: ['contract'], doneCheck: 'Contract added' },
+          ],
+        }),
+      ).toMatchObject({ status: 'drafted' });
       const approved = await projectRow(id);
       await db()
         .update(projects)
@@ -987,13 +1016,13 @@ describe('the record in turns', () => {
     }
   });
 
-  it('gives an outsiders’ turn, a turn elsewhere and any turn while projects are off nothing', async () => {
+  it('gives an outsiders’ turn, a turn elsewhere and any turn while software development is off nothing', async () => {
     const outsider = await turn({ outsider: true });
     const elsewhere = await turn({ threadRootId: null });
     try {
       expect((await outsider.context()).project ?? null).toBeNull();
       expect((await elsewhere.context()).project ?? null).toBeNull();
-      await db().update(burrows).set({ projects: false }).where(eq(burrows.id, t.burrowId));
+      await db().update(burrows).set({ projects: false, software: false }).where(eq(burrows.id, t.burrowId));
       const off = await turn();
       try {
         // The tools first: building a turn's context gives it a new token.
@@ -1001,7 +1030,7 @@ describe('the record in turns', () => {
         expect((await off.context()).project ?? null).toBeNull();
       } finally {
         await off.close();
-        await db().update(burrows).set({ projects: true }).where(eq(burrows.id, t.burrowId));
+        await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
       }
     } finally {
       await outsider.close();
@@ -1026,26 +1055,20 @@ describe('the record in turns', () => {
 });
 
 describe('the switch', () => {
-  it('starts off, switches on only on a Whombat that follows Beta, and always switches off', async () => {
-    await db().update(burrows).set({ projects: false, software: true }).where(eq(burrows.id, t.burrowId));
-    const follow = (channel: 'development' | 'production') =>
-      useUpdateChannel(t.services, { updateChannel: async () => ({ v: 1, channel }) });
-    follow('production');
+  it('is software development’s: an older app’s projects switch changes nothing', async () => {
     try {
-      expect(String(await t.commit(IDS.mara, setProjects, { projects: true }).catch((e) => e))).toMatch(
-        /Beta/,
-      );
-      follow('development');
+      await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
       expect((await t.commit(IDS.mara, setProjects, { projects: true })).status).toBe('ok');
-      follow('production');
-      expect((await t.commit(IDS.mara, setProjects, { projects: false })).status).toBe('ok');
+      expect(String(await t.commit(IDS.mara, setProjects, { projects: false }).catch((e) => e))).toMatch(
+        /software development/i,
+      );
       const [row] = await db()
-        .select({ projects: burrows.projects })
+        .select({ projects: burrows.projects, software: burrows.software })
         .from(burrows)
         .where(eq(burrows.id, t.burrowId));
-      expect(row?.projects).toBe(false);
+      expect(row).toEqual({ projects: true, software: true });
     } finally {
-      follow('development');
+      await db().update(burrows).set({ projects: true, software: true }).where(eq(burrows.id, t.burrowId));
     }
   });
 });

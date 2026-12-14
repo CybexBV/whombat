@@ -753,6 +753,12 @@ describe('the delegation’s tools (delegate.md)', () => {
     expect(none({ ...person, council: true, automationStep: true })).toEqual([]);
     expect(none({ ...person, council: true, turn: { ...person.turn, personal: false } })).toEqual([]);
   });
+
+  it('offer no new card while software development is on, and keep an open card’s tools', () => {
+    const served = servedToolNames({ ...person, council: true, projects: true });
+    expect(served).not.toContain('delegate_offer');
+    expect(served).toEqual(expect.arrayContaining(DELEGATE.slice(1)));
+  });
 });
 
 describe('the owner’s settings (assistant-settings.md)', () => {

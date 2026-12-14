@@ -310,7 +310,7 @@ export async function projectOfTurn(
   },
 ): Promise<ProjectTurnContext | null> {
   const [burrow] = await db
-    .select({ projects: burrows.projects })
+    .select({ software: burrows.software })
     .from(burrows)
     .where(eq(burrows.id, dispatch.burrowId));
   if (!projectsOn(burrow)) return null;

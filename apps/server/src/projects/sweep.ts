@@ -99,7 +99,7 @@ const sendCards = (services: Services, on: ReadonlySet<string>) =>
 
 export async function projectsPass(services: Services): Promise<void> {
   const on = new Set(
-    (await services.db.select({ id: burrows.id, projects: burrows.projects }).from(burrows))
+    (await services.db.select({ id: burrows.id, software: burrows.software }).from(burrows))
       .filter((b) => projectsOn(b))
       .map((b) => b.id),
   );
