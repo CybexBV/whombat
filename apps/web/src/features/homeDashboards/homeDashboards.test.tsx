@@ -5,10 +5,10 @@
  */
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { render, waitFor } from '@testing-library/react';
+import { render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { homeDashboardWords } from '@whombat/client/home-box-app';
-import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
+import { dashPage, dashSections, homeDashboardWords } from '@whombat/client/home-box-app';
+import { FAKE_DASHBOARD_IDS, FAKE_TWO_CHANNEL_DASHBOARD } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient, useHomeDashboard } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from '../homeBoxApp/context';
 import { DashBarShownContext } from '../homeBoxApp/dashBar';
+import { type DashCtx, DashSections } from './dashboardSections';
 import { HomeDashboardPage, HomeDashboardStart } from './HomeDashboard';
 import { HomeDashboardEdit } from './HomeDashboardEdit';
 import { HomeDashboardsBringIn, HomeDashboardsManage } from './HomeDashboardsManage';
@@ -148,6 +149,47 @@ describe('a dashboard’s pages', () => {
     expect(shown.at(-1)).toBe(true);
     view.unmount();
     expect(shown.at(-1)).toBe(false);
+  });
+});
+
+describe('a device with two channels', () => {
+  it('draws each light and blind on its own, and each control sets its own channel', async () => {
+    const user = userEvent.setup();
+    const view = FAKE_TWO_CHANNEL_DASHBOARD;
+    const page = dashPage(view, 'hall');
+    if (!page) throw new Error('no hall page');
+    const act = vi.fn();
+    const ctx: DashCtx = {
+      view,
+      o: O,
+      w: W,
+      app: null as never,
+      api: null as never,
+      act,
+      press: null,
+      link: () => ({ to: '/', search: {} }),
+      homeLights: null,
+    };
+    const drawn = render(
+      <DashSections sections={dashSections({ view, page, homeLights: null, o: O })} ctx={ctx} />,
+    );
+    const target = (value: string, set: unknown) =>
+      expect.objectContaining({ kind: 'control', target: expect.objectContaining({ value }), value: set });
+    expect(drawn.container.querySelectorAll('[data-dash-light]')).toHaveLength(2);
+    await user.click(drawn.getByRole('switch', { name: 'Hall right' }));
+    expect(act).toHaveBeenLastCalledWith(expect.any(String), target('hall-dimmer.on-2', true));
+    await user.click(drawn.getByRole('switch', { name: 'Hall left' }));
+    expect(act).toHaveBeenLastCalledWith(expect.any(String), target('hall-dimmer.on', false));
+    // The right blind stops on its own channel; the screen that only moves goes up and down.
+    const blind = (key: string) => {
+      const el = drawn.container.querySelector<HTMLElement>(`[data-dash-blind="${key}"]`);
+      if (!el) throw new Error(`no blind ${key}`);
+      return within(el);
+    };
+    await user.click(blind('hall-blinds.position-2').getByRole('button', { name: W.room.stop }));
+    expect(act).toHaveBeenLastCalledWith(expect.any(String), target('hall-blinds.move-2', 'stop'));
+    await user.click(blind('porch-screen.move').getByRole('button', { name: W.room.up }));
+    expect(act).toHaveBeenLastCalledWith(expect.any(String), target('porch-screen.move', 'up'));
   });
 });
 

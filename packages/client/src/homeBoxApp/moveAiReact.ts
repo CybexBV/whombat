@@ -11,7 +11,6 @@ import {
   type HomeCallInput,
   type ImportReview,
   type Migration,
-  MOVE_AI_PROPOSALS_MAX,
   MOVE_AI_PROPOSALS_PAGE_MAX,
   type MoveAi,
   type MoveAiDecided,
@@ -39,11 +38,12 @@ function retryReadOnce(failureCount: number, error: unknown): boolean {
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 
 /**
- * A run makes at most 400 suggestions. A page holds up to 100, but the Home box answers fewer when more wouldn't fit one
- * message (a dashboard suggestion is large), so the list follows `next` to its end; each page brings at least one, so
- * 400 pages is the most a run can need.
+ * The list follows `next` to its end: a page holds up to 100, but the Home box answers fewer when more wouldn't fit one
+ * message (a dashboard suggestion is large), and a page can even be empty while more follow. It answers the current
+ * run's suggestions first and earlier runs' decisions after, so a long history only adds pages at the end. Fifty pages
+ * keep a Home box that never ends its list from reading forever.
  */
-const MOST_PAGES = MOVE_AI_PROPOSALS_MAX;
+const MOST_PAGES = 50;
 
 /** Every suggestion of the run, read page after page, with the run's counts. */
 export interface HomeMoveAiAll {
@@ -78,15 +78,14 @@ export function useHomeMoveAiProposals(api: HomeAppApi | null, enabled = true) {
       const items: Proposal[] = [];
       let counts: MoveAiProposals['counts'] = { proposed: 0, accepted: 0, declined: 0, stale: 0, safe: 0 };
       let after: string | undefined;
-      for (let page = 0; page < MOST_PAGES && items.length < MOVE_AI_PROPOSALS_MAX; page++) {
+      for (let page = 0; page < MOST_PAGES; page++) {
         const out = (await api.call('move.ai.proposals', {
           limit: MOVE_AI_PROPOSALS_PAGE_MAX,
           ...(after ? { after } : {}),
         })) as MoveAiProposals;
         items.push(...out.items);
         counts = out.counts;
-        // An empty page that still points on would never end.
-        if (!out.next || out.items.length === 0) break;
+        if (!out.next) break;
         after = out.next;
       }
       return { items, counts };

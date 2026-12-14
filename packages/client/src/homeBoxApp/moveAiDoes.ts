@@ -342,7 +342,7 @@ function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions) {
         return fill(w.modeTo, { mode: modes[x.to] ?? x.to });
       default: {
         const to = 'everyone' in x.to ? w.everyone : formatLocaleList(x.to.people.map(who), o.locale);
-        return fill(x.urgent ? w.notifyUrgent : w.notify, { who: to, title: x.title });
+        return fill(x.urgent ? w.notifyUrgent : w.notify, { who: to, title: x.title, says: x.says });
       }
     }
   };

@@ -632,7 +632,7 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
   const w = ctx.w.room;
   const move = (dir: 'up' | 'down') => {
     if (!b.target || !b.kind) return;
-    const value = b.kind === 'closed' ? (dir === 'up' ? 0 : 100) : dir === 'up';
+    const value = b.kind === 'closed' ? (dir === 'up' ? 0 : 100) : b.kind === 'move' ? dir : dir === 'up';
     ctx.act(b.key, { kind: 'control', target: b.target, value });
   };
   return (
@@ -644,7 +644,7 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
       </span>
       {/* biome-ignore lint/a11y/useSemanticElements: three buttons for one blind, not a fieldset of inputs */}
       <div className={s.udb} role="group" aria-label={b.name}>
-        <button type="button" aria-label={w.up} disabled={!b.target} onClick={() => move('up')}>
+        <button type="button" aria-label={w.up} disabled={!b.target || !b.kind} onClick={() => move('up')}>
           <Icon icon={ChevronUp} size={16} />
         </button>
         <button
@@ -655,7 +655,12 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
         >
           <StopMark />
         </button>
-        <button type="button" aria-label={w.down} disabled={!b.target} onClick={() => move('down')}>
+        <button
+          type="button"
+          aria-label={w.down}
+          disabled={!b.target || !b.kind}
+          onClick={() => move('down')}
+        >
           <Icon icon={ChevronDown} size={16} />
         </button>
       </div>

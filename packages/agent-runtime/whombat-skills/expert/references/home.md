@@ -42,7 +42,9 @@ the combined installer with `--keep-guests`.
   start.
   From Home API 2.15 the app reads a dashboard one page at a time, so one dashboard holds up to 40 pages (a whole home's);
   a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. On a phone's width only the
-  dashboard's own bar sits at the bottom.
+  dashboard's own bar sits at the bottom. A device with two lights or two blinds (a two-channel dimmer, a double blind)
+  shows each on its own, and each switch, dimmer and Stop works its own one; a blind that only moves up and down has ▲
+  and ▼.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
   offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
   Add a box in the app), entering that 8-letter code adds the box to the account, waits for its web address, and opens
@@ -207,7 +209,8 @@ the combined installer with `--keep-guests`.
   scenes, read at once), from 2.14 Sort it out (optional: after the person agrees to what it sends, Home's AI answers
   the move's questions, suggests dashboards and rules, and names what stays in Home Assistant; each suggestion shows its
   evidence, how sure it is and, in Home's own words, what it would change (an item's room and kind before and after,
-  a rule's sentence and the Home Assistant automations it takes over, a dashboard's pages), and nothing changes until
+  a rule's sentence with a message's own words and whether it is urgent, the Home Assistant automations it takes
+  over, a dashboard's pages), and nothing changes until
   a person accepts it; Accept all takes only the safe ones, and a safety rule is the owner's to accept one at a time,
   never with a group; an accepted dashboard offers Make it my start), Rooms and devices (check each guess, move a device to its
   room), then Shadow or Take over.

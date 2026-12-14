@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- On a dashboard, a device with two lights or two blinds shows each on its own, and each switch, dimmer and Stop works
+  its own one; a battery never turns a light on, and a blind that only moves up and down moves with ▲ and ▼.
+- Sort it out lists every suggestion of the latest run, however long the list, and a suggested message shows the words
+  it would send.
 - Sort it out shows every suggestion Home's AI made, and each card says in Home's own words what it would change: the
   device's room and kind, the automation's sentence and what it takes over, or the dashboard's pages.
 - A safety suggestion is always accepted on its own, never with a group.

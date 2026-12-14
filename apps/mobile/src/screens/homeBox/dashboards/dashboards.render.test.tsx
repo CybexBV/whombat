@@ -7,6 +7,8 @@
 import {
   type DashboardsList,
   type DashboardView,
+  dashPage,
+  dashSections,
   homeAppApi,
   homeBoxName,
   homeBoxStatus,
@@ -18,6 +20,7 @@ import {
 import {
   createFakeHomeApp,
   FAKE_DASHBOARD_IDS,
+  FAKE_TWO_CHANNEL_DASHBOARD,
   type FakeHomePerson,
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -32,6 +35,7 @@ import { Text } from '../../../theme/Text';
 import { DashboardScreen, HomeBoxStart } from './DashboardScreen';
 import { DashboardEditPage } from './EditScreen';
 import { DashboardsManagePage } from './ManageScreen';
+import { type DashCtx, DashSections } from './sections';
 
 vi.mock('../../../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../../../navigation/hooks', () => ({
@@ -254,5 +258,54 @@ describe('the phone editor', () => {
     expect(after.dashboard.pages[0]?.sections.length).toBe(
       (before.dashboard.pages[0]?.sections.length ?? 0) - 1,
     );
+  });
+});
+
+describe('a device with two channels on the phone', () => {
+  it('draws each light and blind on its own, and each control sets its own channel', async () => {
+    const view = FAKE_TWO_CHANNEL_DASHBOARD;
+    const page = dashPage(view, 'hall');
+    if (!page) throw new Error('no hall page');
+    const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+    const acted = vi.fn();
+    const ctx: DashCtx = {
+      view,
+      o,
+      w: W,
+      app: null as never,
+      api: null as never,
+      act: acted,
+      press: null,
+      open: () => {},
+      still: false,
+    };
+    const screen = await renderOnPhone(
+      <DashSections sections={dashSections({ view, page, homeLights: null, o })} ctx={ctx} />,
+    );
+    // Every pressable by its label, switches too, in order on the screen.
+    const pressables = (label: string) =>
+      screen.all('Pressable').filter((n) => n.props.accessibilityLabel === label);
+    const press = async (label: string, at = 0) => {
+      const node = pressables(label)[at];
+      if (!node) throw new Error(`no “${label}”`);
+      await act(async () => node.props.onPress?.({}));
+    };
+    const target = (what: string, value: unknown) =>
+      expect.objectContaining({
+        kind: 'control',
+        target: expect.objectContaining({ value: what }),
+        value,
+      });
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Hall left', 'Hall right']));
+    await press('Hall right');
+    expect(acted).toHaveBeenLastCalledWith(expect.any(String), target('hall-dimmer.on-2', true));
+    await press('Hall left');
+    expect(acted).toHaveBeenLastCalledWith(expect.any(String), target('hall-dimmer.on', false));
+    // The right blind stops on its own channel; the screen that only moves goes up and down.
+    await press(W.room.stop, 1);
+    expect(acted).toHaveBeenLastCalledWith(expect.any(String), target('hall-blinds.move-2', 'stop'));
+    expect(pressables(W.room.up)[2]?.props.disabled).toBe(false);
+    await press(W.room.up, 2);
+    expect(acted).toHaveBeenLastCalledWith(expect.any(String), target('porch-screen.move', 'up'));
   });
 });

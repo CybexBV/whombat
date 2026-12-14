@@ -166,8 +166,37 @@ function targetOf(v: DashboardValue): DashTarget | null {
   return { device: deviceOfValue(v.value), control: v.control.word, value: v.value };
 }
 
-/** One light: by its device, with its switch and, where it dims, its level. */
+/**
+ * A value's channel on its device, as the Home box names a device with several (a two-channel dimmer, a double blind):
+ * its word past the first part, `-2` of `on-2` and `level-2`, nothing of `on`. A light's switch and level share it, and
+ * so do a blind's position and its Stop (`position-2`, `move-2`).
+ */
+export function dashChannel(value: string): string {
+  return value.slice(value.indexOf('.') + 1).replace(/^[a-z]+/, '');
+}
+
+/** Whether two values are one channel of one device. */
+export function dashSameChannel(a: string, b: string): boolean {
+  return deviceOfValue(a) === deviceOfValue(b) && dashChannel(a) === dashChannel(b);
+}
+
+/**
+ * Which half of a light a value is: its switch (`on`, `on-2`) or its level (`level`, `brightness-2`), by the Home box's
+ * word for it, or else by its control where the answer lists it. Anything else on the device (a battery's percentage)
+ * is neither.
+ */
+export function dashLightPart(value: string, listed?: DashboardValue | null): 'switch' | 'level' | null {
+  const word = /^[a-z]+/.exec(value.slice(value.indexOf('.') + 1))?.[0];
+  if (word === 'on') return 'switch';
+  if (word === 'level' || word === 'brightness') return 'level';
+  if (listed?.deviceKind !== 'light' || !listed.control) return null;
+  const range = listed.control.range;
+  return range.kind === 'on' ? 'switch' : range.kind === 'number' && range.unit === '%' ? 'level' : null;
+}
+
+/** One light: one channel of its device, with its switch and, where it dims, its level. */
 export interface DashLightView {
+  /** Its device, and its channel on a device with several. */
   key: string;
   name: string;
   /** Its room's name, where the light lists the room (All lights). */
@@ -187,14 +216,9 @@ const isSwitch = (v: DashboardValue) =>
 const isLevel = (v: DashboardValue) =>
   v.control?.range.kind === 'number' && v.control.range.unit === '%' && v.deviceKind === 'light';
 
-/** The values of one device in the answer. */
-function deviceValues(view: DashboardView, device: string): DashboardValue[] {
-  return view.values.filter((v) => deviceOfValue(v.value) === device);
-}
-
 /**
- * A light named by its switch or its level, with the other half the answer carries beside it. Null when the answer has
- * neither (it went away).
+ * A light named by its switch or its level, with the other half the answer carries beside it: of the same channel, so
+ * each light of a device with several is its own. Null when the answer has neither (it went away).
  */
 export function dashLight(
   view: DashboardView,
@@ -203,12 +227,17 @@ export function dashLight(
   withRoom = false,
 ): DashLightView | null {
   const device = deviceOfValue(valueId);
-  const values = deviceValues(view, device);
+  const channel = dashChannel(valueId);
+  const values = view.values.filter((v) => dashSameChannel(v.value, valueId));
   const named = values.find((v) => v.value === valueId);
-  const listed = view.lights.find((l) => deviceOfValue(l.value) === device);
+  const listed =
+    view.lights.find((l) => l.value === valueId) ??
+    view.lights.find((l) => dashSameChannel(l.value, valueId));
   if (!named && !listed) return null;
-  const sw = values.find(isSwitch) ?? null;
-  const lvl = values.find(isLevel) ?? null;
+  const half = (part: 'switch' | 'level', is: (v: DashboardValue) => boolean) =>
+    (named && is(named) ? named : values.find((v) => is(v) && dashLightPart(v.value, v) === part)) ?? null;
+  const sw = half('switch', isSwitch);
+  const lvl = half('level', isLevel);
   const level = lvl?.reading?.kind === 'number' ? Math.round(lvl.reading.value) : null;
   const on = sw?.reading?.kind === 'on' ? sw.reading.on : level !== null ? level > 0 : (listed?.on ?? false);
   const w = homeDashboardWords(o.locale).values;
@@ -219,9 +248,16 @@ export function dashLight(
       : w.on
     : w.off;
   const roomId = named?.room ?? listed?.room ?? null;
+  const own = named ?? sw ?? lvl;
+  // The Home box names each light of a device with several; without its row, the device's name and the value's.
+  const several =
+    view.lights.some((l) => deviceOfValue(l.value) === device && dashChannel(l.value) !== channel) ||
+    view.values.some(
+      (v) => deviceOfValue(v.value) === device && dashChannel(v.value) !== channel && dashLightPart(v.value),
+    );
   return {
-    key: device,
-    name: listed?.name ?? (named ?? sw ?? lvl)?.deviceName ?? device,
+    key: channel ? `${device}:${channel}` : device,
+    name: listed?.name ?? (own ? (several ? `${own.deviceName} · ${own.name}` : own.deviceName) : device),
     room: withRoom && roomId ? (view.rooms.find((r) => r.room === roomId)?.name ?? null) : null,
     on,
     level: dimmable ? (on ? (level ?? 100) : 0) : null,
@@ -313,9 +349,9 @@ export interface DashBlindView {
   name: string;
   state: string;
   target: DashTarget | null;
-  /** How the blind's value moves it: a closed percentage (0 open, 100 closed), or open as true. */
-  kind: 'closed' | 'open' | null;
-  /** The blind's own Stop, when its device has one in the answer. */
+  /** How the blind's value moves it: a closed percentage (0 open, 100 closed), open as true, or `up` and `down`. */
+  kind: 'closed' | 'open' | 'move' | null;
+  /** The blind's own Stop, of its own channel, when the answer has one. */
   stop: DashTarget | null;
 }
 
@@ -738,16 +774,31 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
         for (const id of s.blinds) {
           const v = valueIn(view, id);
           if (!v) continue;
-          const stopValue = deviceValues(view, deviceOfValue(v.value)).find(
-            (x) => x.control?.range.kind === 'state' && x.control.range.states.includes('stop'),
+          // A blind's Stop is its own channel's: `move-2` stops `position-2`, as the Home box answers it.
+          const stopValue = view.values.find(
+            (x) =>
+              dashSameChannel(x.value, v.value) &&
+              x.control?.range.kind === 'state' &&
+              x.control.range.states.includes('stop'),
           );
-          const range = v.control?.range.kind;
+          const range = v.control?.range;
+          // Two blinds of one device in one section go by their own names.
+          const several = s.blinds.some(
+            (other) => other !== id && deviceOfValue(other) === deviceOfValue(id) && valueIn(view, other),
+          );
           blinds.push({
             key: v.value,
-            name: v.deviceName,
+            name: several ? `${v.deviceName} · ${v.name}` : v.deviceName,
             state: blindState(v, o),
             target: targetOf(v),
-            kind: range === 'number' ? 'closed' : range === 'open' ? 'open' : null,
+            kind:
+              range?.kind === 'number'
+                ? 'closed'
+                : range?.kind === 'open'
+                  ? 'open'
+                  : range?.kind === 'state' && range.states.includes('up') && range.states.includes('down')
+                    ? 'move'
+                    : null,
             stop: stopValue ? targetOf(stopValue) : null,
           });
         }
