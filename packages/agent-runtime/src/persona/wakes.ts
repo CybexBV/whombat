@@ -333,11 +333,16 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
           'For a thread the person let go on with its recommendations: when it stopped to ask whether to go ahead or which option to take, send it on yourself now (t3_thread_send: go ahead, with its recommended option for each choice), and tell the person in one to three plain sentences what it will do and what you chose for them. No question and no quick replies. Ask them only for what nobody but them can give: a login or a secret, a payment, or a step outside the repository that can’t be undone.',
         ]
       : []),
-    ...(threads.some((t) => t.event === 'finished' && !t.reported && !t.plan)
+    ...(threads.some((t) => t.event === 'finished' && !t.reported && !t.plan) &&
+    ctx.project?.state === 'interview'
       ? [
-          'For a thread that ended: tell the person what came of it in one to three plain sentences, in your own words: what was done or found, and what is theirs to do next (a pull request to look at, a question). Read more with t3_thread_read only when its answer doesn’t say enough. For one that failed or was stopped, say so and offer the next step.',
+          'This thread’s project is in its interview, so a thread that ended is its read-only look: the project’s lines below say what to do with its answer, not this one.',
         ]
-      : []),
+      : threads.some((t) => t.event === 'finished' && !t.reported && !t.plan)
+        ? [
+            'For a thread that ended: tell the person what came of it in one to three plain sentences, in your own words: what was done or found, and what is theirs to do next (a pull request to look at, a question). Read more with t3_thread_read only when its answer doesn’t say enough. For one that failed or was stopped, say so and offer the next step.',
+          ]
+        : []),
     ...(threads.some((t) => t.event === 'finished' && t.reported && !endedBadly(t.status) && !t.plan)
       ? [
           `For a thread whose report Whombat put in the chat: the report is folded, so what the person needs comes from you. Read its answer above (the rest with t3_thread_read when it stops short) and tell them in one to three plain sentences, in the language they write to you in: what came of it (done, found, live or not yet), and what is theirs to decide or do, with your advice (when they need to choose, end with a short question and 2 or 3 concrete \`REPLIES: … | …\` options). Don’t paste the report, its headings or its technical detail.`,
@@ -460,7 +465,7 @@ function councilChecklistLine(c: NonNullable<DispatchContext['council']>, projec
   if (!c.project || c.kind === 'improve') return [];
   if (projects)
     return [
-      `When they found things to change in ${defuseDelimiters(c.project)}, recommend in the same turn, right after council_finish, what to do about it, never as a checklist: the changes you would make, most valuable first, and any you would leave out with why, in a few short lines a non-developer follows; when the default branch's checks fail now, fixing them comes first. End council_finish with quick replies (next) whose first is to do what you recommend, then a real alternative (such as only the must-fixes). Their yes starts a project in this thread with your recommendation as its brief, whose roadmap they approve with Go ahead.`,
+      `When they found things to change in ${defuseDelimiters(c.project)}, recommend what to do about it in council_finish’s own conclusion (nothing after it: its card is the turn’s answer), never as a checklist: the changes you would make, most valuable first, and any you would leave out with why, in a few short lines a non-developer follows; when the default branch's checks fail now, fixing them comes first. End council_finish with quick replies (next) whose first is to do what you recommend, then a real alternative (such as only the must-fixes). Their yes starts a project in this thread with your recommendation as its brief, whose roadmap they approve with Go ahead.`,
     ];
   return [
     `When they found things to change in ${defuseDelimiters(c.project)}, offer them in the same turn right after council_finish as a checklist the person can hand to T3 Code: delegate_offer (project ${defuseDelimiters(c.project)}, without council: it has ended), one small task per change in order of value, each with a brief that stands on its own and the parts it changes (areas); when the default branch's checks fail now, a first task that fixes them. Your intro says they are the council’s suggestions and the person ticks the ones they want. Then no quick replies for those changes in council_finish.`,

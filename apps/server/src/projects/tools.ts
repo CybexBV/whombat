@@ -142,7 +142,7 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
     status: 'started',
     projectId: res.result.projectId,
     missing,
-    message: `Interview the person: every open choice at once in one short numbered list, each with your suggestion, and one quick reply that takes all your suggestions, in their language. ${missingText(missing)}`,
+    message: `For a small, clear change keep your recommendation with project_brief now and start the read-only look; otherwise interview the person: every open choice at once in one short numbered list, each with your suggestion, and one quick reply that takes all your suggestions, in their language. ${missingText(missing)}`,
   };
 };
 
@@ -153,7 +153,12 @@ const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<P
       'The brief is written in the person’s own turns, or once a council they asked for has finished.',
     );
   const project = await projectFor(ctx, input.projectId);
-  if (!project) return refuse('not_found', 'That project isn’t here.');
+  // A council's wrap-up writes the brief of its own thread's project only.
+  const elsewhere =
+    ctx.dispatch.trigger === 'council' &&
+    (project?.conversationId !== ctx.dispatch.conversationId ||
+      project?.threadRootId !== ctx.dispatch.threadRootId);
+  if (!project || elsewhere) return refuse('not_found', 'That project isn’t here.');
   let place: { connectionId: string; t3ProjectId: string; repo: string } | undefined;
   if (input.project) {
     const connection = await councilConnection(ctx.services.db, ctx.burrowId);
@@ -228,7 +233,9 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
       planId: res.result.planId,
       message: res.result.waits
         ? 'The roadmap is on the plan card. Tell the person in a line or two what it holds; they approve it with Go ahead there.'
-        : 'The change is on the plan card and goes on under the approval the person already gave: nothing waits for them. Tell them in one line what changed and why; don’t ask them to press anything.',
+        : res.result.paused
+          ? 'The change is on the plan card under the approval the person already gave, and the project stays paused: it goes on when they tell you to carry on. Tell them in one line what changed and recommend carrying on.'
+          : 'The change is on the plan card and goes on under the approval the person already gave: nothing waits for them. Tell them in one line what changed and why; don’t ask them to press anything.',
     };
   } catch (err) {
     if (err instanceof ApiError && err.message === 'started')

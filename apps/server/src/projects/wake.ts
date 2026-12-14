@@ -374,7 +374,7 @@ export function wakeLine(
   project: Pick<ProjectRow, 'milestones'> & {
     day?: ProjectRow['day'];
     repo?: ProjectRow['repo'];
-    pausedWhy?: ProjectRow['pausedWhy'];
+    state?: ProjectRow['state'];
   },
   stepId: string,
   key: string,
@@ -425,8 +425,11 @@ export function wakeLine(
     return cut(detail ? `${head} What the last round found: ${detail}` : head, EVENT_SHOWN);
   }
   if (key.startsWith(PAUSED_WAKE)) {
-    const cause =
-      RESTART_WORDS[String(project.pausedWhy)] ?? PAUSED_WORDS[String(project.pausedWhy)] ?? 'it stopped';
+    // The person let it go on before this turn came: there is nothing to explain any more.
+    if (project.state !== undefined && project.state !== 'paused')
+      return `Step ${n} paused earlier, and the person has let the project go on since: say nothing about the pause.`;
+    const pausedFor = key.slice(PAUSED_WAKE.length).split(':')[0] ?? '';
+    const cause = RESTART_WORDS[pausedFor] ?? PAUSED_WORDS[pausedFor] ?? 'work stopped';
     const head = `The project paused at step ${n}: its ${cause}, and Whombat restarts it no more by itself. Find out what stopped it (the step’s last try below, t3_thread_read on its threads). Tell the person in one to three plain sentences what went wrong and what you recommend, ending with a REPLIES: line whose first reply takes your recommendation. When a change to the step would fix it, redraft it with project_roadmap now: a redraft that keeps the brief starts the step again by itself. When it only needs another go, their yes lets it go on.`;
     return cut(detail ? `${head} Its last try: ${why ? `${why}: ` : ''}${detail}` : head, EVENT_SHOWN);
   }
@@ -454,7 +457,7 @@ export function eventOfWake(
   project: Pick<ProjectRow, 'milestones'> & {
     day?: ProjectRow['day'];
     repo?: ProjectRow['repo'];
-    pausedWhy?: ProjectRow['pausedWhy'];
+    state?: ProjectRow['state'];
   },
   dispatchId: string,
 ): string | null {

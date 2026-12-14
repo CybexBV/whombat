@@ -117,11 +117,14 @@ While it is on, every coding job reads it (`software/choose.ts`, `software/hando
 each checklist task its `kind`. A `t3_thread_send` giving a finished thread a new job also names its `workKind`.
 In a turn that may start a project (the owner's own, or the wrap-up of a council they started: `mayStartProject`),
 a change to code is a project, never a job of its own (`projects/route.ts`, before the hand-over): a new
-`t3_thread_launch` whose `workKind` isn't `research`, or such a send to a finished look's thread (an idle watch with
-no finish line), is refused with what to do instead (`project_start`, or in a project's thread `project_roadmap`).
+`t3_thread_launch` whose `workKind` isn't `research` is refused with what to do instead (`project_start`, or in a
+project's thread `project_roadmap`), and so is a send to a look that ended (an idle watch with no finish line, no plan
+waiting and not a `/code` job's) unless it is a look again (`research`).
 A send that steers a job, answers its plan or follows up on a job that changed code goes on, and so do a member's
 ask, an automation's step, an outsider's turn, `/code`, a report's fix that didn't land, the fix a website report
-was handed over for, and a release or hands-on job the agent names with `oneOff` (`release`, `hands-on`).
+was handed over for, and a release or hands-on job the agent names with `oneOff` (`release`, `hands-on`). A council
+that would change code itself (`improve`) is refused while software development is on: it reviews, and its findings
+become a project.
 The configured builder is applied first with `t3_thread_configure` through the same connection checks. Steering
 a run and answering a plan keep its choices. Whombat takes `workKind` (and `defaultModel`, `oneOff`) out before T3 Code sees the call.
 `chooseModel` picks who builds from the kind's builder and what T3 Code runs now: the builder at its effort (its own

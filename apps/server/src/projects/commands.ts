@@ -832,9 +832,10 @@ export async function settleRoadmap(
   const fingerprint = roadmapFingerprint(base.milestones, titles, base.sensitive, base);
   const approved = !!project.approval && project.approval.fingerprint === fingerprint;
   if (!approved && project.approval && keepsApproval(project, base)) {
+    // A failed step changed, split or replaced by others is revised: it starts over.
     const revised = project.milestones.some((m) => {
       const now = base.milestones.find((x) => x.stepId === m.stepId);
-      return m.state === 'failed' && !!now && definition(now) !== definition(m);
+      return m.state === 'failed' && (!now || definition(now) !== definition(m));
     });
     const carried = await approveRoadmap(
       ctx,
@@ -899,7 +900,7 @@ const DraftRoadmapSchema = ProjectRoadmapInput.extend({
 export const draftRoadmap = defineCommand({
   name: 'project.roadmap',
   schema: DraftRoadmapSchema,
-  async apply(tx, ctx, input): Promise<{ planId: string; waits: boolean }> {
+  async apply(tx, ctx, input): Promise<{ planId: string; waits: boolean; paused: boolean }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
@@ -1021,7 +1022,7 @@ export const draftRoadmap = defineCommand({
     const next = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
     await syncPlan(ctx, plan, next, steps);
     if (hadPlan) await movePlanToEnd(ctx, plan);
-    return { planId: plan.id, waits: !roadmapApproved(next) };
+    return { planId: plan.id, waits: !roadmapApproved(next), paused: next.state === 'paused' };
   },
 });
 

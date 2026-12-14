@@ -2,6 +2,7 @@
  * Saving a project's record from inside a command (docs/decisions/projects.md): its milestones shown on its plan, a
  * pause told in its thread, and the launches of a milestone or a stage ended. Shared by the project's commands.
  */
+import { projectsOn } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
@@ -86,7 +87,7 @@ export async function pause(
   if (!notice || ctx.actor.kind !== 'agent') return true;
   // A step that kept failing: the agent hears the cause and tells the person what it recommends, in place of a bare
   // notice. The notice still goes out when the agent can't be woken.
-  if (AGENT_EXPLAINS.has(why) && stepId && (await wakeOnPause(tx, ctx, next, stepId))) return true;
+  if (AGENT_EXPLAINS.has(why) && stepId && (await wakeOnPause(tx, ctx, next, why, stepId))) return true;
   await tellProject(ctx, project, notice, stepId, vars);
   return true;
 }
@@ -94,11 +95,18 @@ export async function pause(
 /** Pauses whose cause the agent explains, with what it recommends: a step that kept failing or stalling. */
 const AGENT_EXPLAINS: ReadonlySet<string> = new Set(['tries', 'refused', 'stage_tries', 'stalled']);
 
-/** The key a pause's wake is kept under on its step, by when it paused. */
+/** The key a pause's wake is kept under on its step: `woke:paused:<why>:<when it paused>`. */
 export const PAUSED_WAKE = 'woke:paused:';
 
 /** Wakes the project's agent once for a pause, within the day's wakes; whether it was woken. */
-async function wakeOnPause(tx: Tx, ctx: ApplyContext, project: ProjectRow, stepId: string): Promise<boolean> {
+async function wakeOnPause(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  why: string,
+  stepId: string,
+): Promise<boolean> {
+  if (!projectsOn(ctx.burrow)) return false;
   const day = spendDay(project, ctx.at, 'wakes');
   if (!day) return false;
   const person = await loadPrincipalRow(tx, project.personId);
@@ -113,7 +121,7 @@ async function wakeOnPause(tx: Tx, ctx: ApplyContext, project: ProjectRow, stepI
     own: true,
   });
   if (!woken) return false;
-  const key = `${PAUSED_WAKE}${ctx.at}`;
+  const key = `${PAUSED_WAKE}${why}:${ctx.at}`;
   const milestones = project.milestones.map((m) =>
     m.stepId === stepId ? { ...m, handoffs: { ...m.handoffs, [key]: woken.dispatchId } } : m,
   );

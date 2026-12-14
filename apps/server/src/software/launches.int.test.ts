@@ -320,6 +320,20 @@ describe('a council nobody named members for', () => {
     const [row] = await db().select().from(councils).where(eq(councils.id, res.councilId));
     expect(row).toMatchObject({ roundsMax: 2, target: 8, setupName: null });
   });
+
+  it('reviews instead of changing code itself, as changes are projects', async () => {
+    const a = await turn();
+    const res = await a.call('council_start', {
+      kind: 'improve',
+      title: 'Faster site',
+      question: 'Make the site faster.',
+      intro: 'I asked the council.',
+      project: 'Demo site',
+    });
+    await a.end();
+    expect(res).toMatchObject({ status: 'refused' });
+    expect(JSON.stringify(res)).toContain('"review"');
+  });
 });
 
 it('shares the project list with the picker, job and finish settings in either order', async () => {
@@ -353,6 +367,10 @@ it('switches builders and applies the new review and finish rules when research 
   // A change after a look is a project in the owner's own turn; a one-off goes on to the same thread.
   const asProject = await b.t3('t3_thread_send', { threadId, message: 'Fix it', workKind: 'backend' });
   expect(asProject).toMatchObject({ status: 'blocked' });
+  // Without a kind, the ended look is asked again only as a look.
+  expect(await b.t3('t3_thread_send', { threadId, message: 'And the export?' })).toMatchObject({
+    status: 'blocked',
+  });
   const follow = await b.t3('t3_thread_send', {
     threadId,
     message: 'Implement the backend fix',

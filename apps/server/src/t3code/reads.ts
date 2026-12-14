@@ -33,6 +33,7 @@ export async function handoverWatch(db: Db, burrowId: string, connectionId: stri
       repo: t3Watches.repo,
       merge: t3Watches.merge,
       finishLine: t3Watches.finishLine,
+      originDispatchId: t3Watches.originDispatchId,
     })
     .from(t3Watches)
     .where(

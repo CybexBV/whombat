@@ -8,7 +8,8 @@
  */
 import { projectsOn } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { burrows, messages } from '../db/schema/index';
+import { burrows, dispatches, messages } from '../db/schema/index';
+import { promptOptionsOf } from '../domain/agent-brief';
 import { isThePerson } from '../domain/the-person';
 import type { ToolContext } from '../mcp/tools';
 import type { Services } from '../services';
@@ -22,6 +23,9 @@ export const ONE_OFFS = ['release', 'hands-on'] as const;
 
 const START_TEXT =
   'While software development is on, every change to code is a project. Start one in this thread with project_start: for a small, clear change keep your own recommendation with project_brief in the same turn and look at the code read-only at once, so the roadmap goes up for their Go ahead. Only shipping a release or work on a device in their hands is a job of its own (oneOff "release" or "hands-on"). Nothing ran.';
+
+const LOOK_TEXT =
+  'That thread only looked at the code and has ended. To ask it more, send with workKind "research"; a change to the code is a project (project_start). Nothing ran.';
 
 const REDRAFT_TEXT =
   'This thread is a project, and its builders make every change in it: add or change a step with project_roadmap (a change inside the brief needs no new Go ahead), or log a direction for the builder at work with project_decide. Nothing ran.';
@@ -45,14 +49,18 @@ export async function projectRouteRefusal(
   const { workKind, oneOff, threadId } = call.args;
   if (call.reportTurn || call.prompt || call.followsUpFix) return null;
   if (call.tool !== 't3_thread_launch' && call.tool !== 't3_thread_send') return null;
-  // A look changes nothing; a send without a kind of work steers or answers the job it goes to.
-  if (workKind === 'research' || workKind === undefined) return null;
-  if ((ONE_OFFS as readonly unknown[]).includes(oneOff)) return null;
-  // New work on a thread that ran: only a look's thread turns into a build (a follow-up on a job stays with it).
-  if (call.tool === 't3_thread_send') {
+  // A look changes nothing, and a one-off is a job of its own.
+  if (workKind === 'research' || (ONE_OFFS as readonly unknown[]).includes(oneOff)) return null;
+  if (call.tool === 't3_thread_launch') {
+    // A launch without its kind is refused as it is (`softwareHandover`).
+    if (workKind === undefined) return null;
+  } else {
+    // A send steers a job at work, answers its plan or follows up on a job that changed code, and goes on. Only a
+    // look that ended can't be turned into a build: more to ask it is a look again, a change is a project.
     if (typeof threadId !== 'string') return null;
     const watch = await handoverWatch(ctx.services.db, ctx.burrowId, call.connectionId, threadId);
-    if (watch?.state !== 'idle' || watch.finishLine !== null) return null;
+    if (!watch || watch.state !== 'idle' || watch.goAheadSince || watch.finishLine !== null) return null;
+    if (await fromCode(ctx, watch.originDispatchId)) return null;
   }
   const council =
     ctx.dispatch.trigger === 'council' ? await councilOriginOf(ctx.services.db, ctx.dispatch) : null;
@@ -76,7 +84,22 @@ export async function projectRouteRefusal(
     ctx.dispatch.conversationId,
     ctx.dispatch.threadRootId ?? (trigger ? (trigger.threadRootId ?? trigger.id) : null),
   );
+  if (workKind === undefined) return LOOK_TEXT;
   return open ? REDRAFT_TEXT : START_TEXT;
+}
+
+/** Whether the turn that handed a thread its work was a `/code` prompt's, whose job has its own finish. */
+async function fromCode(
+  ctx: Pick<ToolContext, 'services' | 'burrowId' | 'agentId'>,
+  dispatchId: string | null,
+): Promise<boolean> {
+  if (!dispatchId) return false;
+  const [d] = await ctx.services.db
+    .select({ messageId: dispatches.messageId })
+    .from(dispatches)
+    .where(eq(dispatches.id, dispatchId));
+  if (!d?.messageId) return false;
+  return (await promptOptionsOf(ctx.services.db, ctx.burrowId, d.messageId, ctx.agentId)) !== null;
 }
 
 /** The message the turn answers, when it has one. */

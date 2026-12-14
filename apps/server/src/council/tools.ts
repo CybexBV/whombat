@@ -147,6 +147,12 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   // its skill's members and the card follows). How it runs is the skill's too, unless Settings or the person set
   // rounds or a score.
   const software = await softwareFor(services, ctx.burrowId);
+  // While software development is on, a change to code is a project: a council reviews, and its findings become one.
+  if (input.kind === 'improve' && software)
+    return refuse(
+      'limit',
+      'While software development is on, changes to code are projects: run this council as a review (kind "review"), and its findings become a project once the person says yes. Nothing started.',
+    );
   const settingsSeats = !input.members?.length && (software?.council.seats.length ?? 0) >= 2;
   const fromSettings = settingsSeats
     ? pickSeats(

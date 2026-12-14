@@ -29,7 +29,7 @@ export const PROJECT_STAGES = [
 ] as const;
 export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
-/** What the interview fills in; every field is needed before the roadmap can be offered for approval. */
+/** What the interview fills in; the goal, success and the repository are needed before the roadmap is offered. */
 export interface ProjectBrief {
   goal?: string;
   audience?: string;
