@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- A project's card has a Pause button that stops its work at once, and Carry on (or Try again) to let it go on
+  from where it stopped.
+- A project's card says how long a step has waited for its checks or for Beta, shows both steps when two work side by
+  side, and shrinks to one line after a day of pause.
 - A project's change to Whombat itself reaches your Whombat sooner after it lands: the box looks for the update
   itself instead of waiting up to an hour.
 - Dusty sends a project check-in only when something happened, not just because time passed.
