@@ -636,7 +636,7 @@
 </div>
 <div class="screens-row">
   <div class="seg">Dashboard <div id="seg-screen-a">
-    <button data-s="start">1 Start page</button><button data-s="all-off">All off asks</button><button data-s="all-off-any">Asks, count unknown</button><button data-s="all-off-failed">One stayed on</button><button data-s="room">2 A room</button><button data-s="lights">3 All lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
+    <button data-s="start">1 Start page</button><button data-s="all-off">All off asks</button><button data-s="all-off-any">Asks, count unknown</button><button data-s="all-off-failed">One stayed on</button><button data-s="room">2 A room</button><button data-s="scene-partly">Scene partly set</button><button data-s="lights">3 All lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
   </div></div>
   <div class="seg">Manage <div id="seg-screen-b">
     <button data-s="dashboards">4 Dashboards</button><button data-s="bringin">Bring in</button><button data-s="bringin-done">Brought in</button><button data-s="edit">Edit</button><button data-s="edit-pick">Edit · pick values</button><button data-s="edit-chips">Edit · pick figures</button>
@@ -788,6 +788,7 @@ const W = {
   'rm.setLower': ['Lower the set point', 'Lager zetten'], 'rm.setHigher': ['Raise the set point', 'Hoger zetten'],
   'rm.heating': ['Heating', 'Verwarmen'], 'rm.cooling': ['Cooling', 'Koelen'], 'rm.climOff': ['Off', 'Uit'],
   'rm.valve': ['Floor heating valve {p} open', 'Klep vloerverwarming {p} open'],
+  'rm.sceneNotSet': ['{scene} is partly set: Home didn’t set {devices}.', '{scene} staat deels klaar: Thuis heeft {devices} niet ingesteld.'],
   'rm.up': ['Up', 'Omhoog'], 'rm.stop': ['Stop', 'Stop'], 'rm.down': ['Down', 'Omlaag'],
   // All lights
   'al.title': ['Lights', 'Lampen'], 'al.sub': ['{on} of {all} lights on', '{on} van {all} lampen aan'],
@@ -1009,7 +1010,7 @@ const BAR = [
   { key: 'energy', title: ['Energy', 'Energie'], ic: 'zap', acc: 'green' },
   { key: 'charger', title: ['Charger', 'Laadpaal'], ic: 'charger', acc: 'cyan' },
 ];
-const pageOf = (s) => ({ start: 'home', 'all-off': 'home', 'all-off-any': 'home', 'all-off-failed': 'home', lights: 'lights', energy: 'energy', charger: 'charger', room: 'kitchen' })[s];
+const pageOf = (s) => ({ start: 'home', 'all-off': 'home', 'all-off-any': 'home', 'all-off-failed': 'home', lights: 'lights', energy: 'energy', charger: 'charger', room: 'kitchen', 'scene-partly': 'kitchen' })[s];
 const ACC = { home: 'blue', lights: 'amber', energy: 'green', charger: 'cyan', kitchen: 'amber' };
 
 /* ----- Small drawings ----- */
@@ -1038,7 +1039,7 @@ function homeSide() {
     <nav class="nav" aria-label="Home box">${a('home', 'home', 'nav.home')}${a('people', 'users', 'nav.people')}${a('settings', 'gear', 'nav.settings')}</nav>
     <div class="me"><i class="${w.cls}" aria-hidden="true">${w.ini}</i><span class="tx"><b>${w.name}</b><small>${t(w.role)}</small></span></div></aside>`;
 }
-const DASH_SCREENS = ['start', 'all-off', 'all-off-any', 'all-off-failed', 'room', 'lights', 'energy', 'charger'];
+const DASH_SCREENS = ['start', 'all-off', 'all-off-any', 'all-off-failed', 'room', 'scene-partly', 'lights', 'energy', 'charger'];
 function navrow() {
   const s = state.screen;
   const dname = D('Family', 'Gezin');
@@ -1125,7 +1126,10 @@ function lightCard(name, sub, on, p, dimmable = true, room = '') {
   const state2 = on ? (dimmable ? t('v.onPct', { p: pc(p) }) : t('v.on')) : t('v.off');
   return `<div class="lcard${on ? ' lit' : ''}"><div class="lhead">${aic(sub === 'strip' ? 'list' : 'bulb', 'neutral', `sm${on ? '' : ' off'}`)}<span class="tx"><b>${name}</b><small>${room ? `${room} · ` : ''}${state2}</small></span>${toggle(on, label, true)}</div>${dimmable ? dim(on ? p : 0, label, on) : ''}</div>`;
 }
-function room() {
+// After Evening, which Bring in made from Home Assistant: Home left out the driveway gate (a scene never opens a door,
+// gate, lock or valve), so the button doesn't light and a note says what wasn't set.
+function room(after = '') {
+  const partly = after === 'scene-partly';
   const tile = (key, v, unit, color, vals) => `<div class="read"><span class="label">${t(key)}</span><div class="v">${v}<small>${unit}</small></div><div class="sp">${spark(vals, color)}</div></div>`;
   const blind = (name, s) => `<div class="bl">${aic('blinds', 'neutral', 'sm off')}<span class="tx"><b>${name}</b><small>${s}</small></span><div class="udb" role="group" aria-label="${name}"><button aria-label="${t('rm.up')}">${icon('up', 16)}</button><button aria-label="${t('rm.stop')}">${stopIcon(11)}</button><button aria-label="${t('rm.down')}">${icon('down', 16)}</button></div></div>`;
   return `<div class="dash acc-amber">${dtop()}${dhead(RN('kitchen'), `${D('Ground floor', 'Begane grond')} · ${t('r.ofLights', { on: 2, all: 6 })}`, 'kitchen', 'amber')}
@@ -1141,7 +1145,7 @@ function room() {
       <div class="setp" role="group" aria-label="${D('Kitchen thermostat', 'Thermostaat keuken')}"><button aria-label="${t('rm.setLower')}">${icon('minus', 18)}</button><span>${deg(21.5)}</span><button aria-label="${t('rm.setHigher')}">${icon('plus', 18)}</button></div></div>
       <div class="cmodes" role="group" aria-label="${t('rm.climate')}"><button aria-pressed="true">${icon('flame', 16)}${t('rm.heating')}</button><button aria-pressed="false">${icon('snow', 16)}${t('rm.cooling')}</button><button aria-pressed="false">${icon('power', 16)}${t('rm.climOff')}</button></div>
       <div class="foot">${icon('drop', 15)}${t('rm.valve', { p: pc(35) })}</div></div>
-  </div>`;
+  </div>${partly ? `<div class="toast" role="status">${icon('alert', 18)}<span>${t('rm.sceneNotSet', { scene: D('Evening', 'Avond'), devices: D('the driveway gate', 'hek oprit') })}</span></div>` : ''}`;
 }
 
 /* ----- 3 All lights, Energy, the Charger ----- */
@@ -1394,7 +1398,7 @@ function takeover(dialog = false) {
 }
 
 const SCREENS = {
-  start: () => start(), 'all-off': () => start('ask'), 'all-off-any': () => start('any'), 'all-off-failed': () => start('failed'), room, lights, energy, charger, dashboards, bringin, 'bringin-done': bringinDone,
+  start: () => start(), 'all-off': () => start('ask'), 'all-off-any': () => start('any'), 'all-off-failed': () => start('failed'), room: () => room(), 'scene-partly': () => room('scene-partly'), lights, energy, charger, dashboards, bringin, 'bringin-done': bringinDone,
   edit: () => edit(false), 'edit-pick': () => edit(true), 'edit-chips': () => edit(true, 'chips'),
   move: () => move(false), 'move-off': () => move(true), 'move-running': moveRunning, 'move-ready': () => moveReady(false), 'move-decided': () => moveReady(true),
   rule, takeover: () => takeover(false), anyway: () => takeover(true),
