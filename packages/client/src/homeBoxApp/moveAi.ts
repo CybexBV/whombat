@@ -380,24 +380,18 @@ export function homeMoveAiOutcomesWith(
   return { dashboards, safety };
 }
 
-/** The copies `withSafetyNow` marked as safety items, so their cards still say they became one only now. */
-const MARKED_NOW = new WeakSet<object>();
-
-/** Whether Home said a suggestion is a safety item now, while it still waits and wasn't marked one when made. */
-function safetyNowOf(p: Pick<Proposal, 'id' | 'safety' | 'state'>, o: HomeMoveAiViewOptions): boolean {
-  if (MARKED_NOW.has(p)) return true;
-  return !p.safety && p.state === 'proposed' && (o.outcomes?.safety.includes(p.id) ?? false);
+/**
+ * Whether a decision told that Home counts a suggestion as a safety item now, while the suggestion still waits. Kept by
+ * its id: once the list is read again the Home box marks it `safety` itself, and its card still says why it waits.
+ */
+function safetyNowOf(p: Pick<Proposal, 'id' | 'state'>, o: HomeMoveAiViewOptions): boolean {
+  return p.state === 'proposed' && (o.outcomes?.safety.includes(p.id) ?? false);
 }
 
 /** The suggestions as Home has them now: one it said is a safety item now is one, for the cards and Accept all. */
 function withSafetyNow(items: readonly Proposal[], o: HomeMoveAiViewOptions): readonly Proposal[] {
   if (!o.outcomes?.safety.length) return items;
-  return items.map((p) => {
-    if (!safetyNowOf(p, o)) return p;
-    const marked = { ...p, safety: true } as Proposal;
-    MARKED_NOW.add(marked);
-    return marked;
-  });
+  return items.map((p) => (!p.safety && safetyNowOf(p, o) ? ({ ...p, safety: true } as Proposal) : p));
 }
 
 /**
@@ -630,7 +624,8 @@ export function homeMoveAiReadyView(
   const look = proposed.filter((p) => p.safety).length;
   const unsure = proposed.filter((p) => !p.safety && p.confidence === 'low').length;
   const stays = items.filter((p) => p.kind === 'stays').length;
-  // Accept all no longer takes what Home said is a safety item now, though the Home box counted it when it was made.
+  // Accept all no longer takes what Home said is a safety item now, while the list read before still counts it (a list
+  // read since marks it a safety item and leaves it out of `safe` itself).
   const nowSafety = proposals.items.filter((p) => safetyNowOf(p, o) && proposalSafeForBulk(p)).length;
   const safe = Math.max(0, proposals.counts.safe - nowSafety);
   const owner = role === 'owner';

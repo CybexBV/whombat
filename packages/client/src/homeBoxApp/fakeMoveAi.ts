@@ -46,7 +46,10 @@ export interface FakeMoveAiOptions {
   ) => Promise<string | null>;
   /** The Home API minor of major 2 it answers as; the newest by default. Below 2.16 it fails on a safety item. */
   minor?: number;
-  /** Suggestions it counts as safety items now, though they weren't when made (from 2.16, `safety`). */
+  /**
+   * Suggestions it counts as safety items now, though they weren't when made (from 2.16, `safety`): listed as made until
+   * a decision says so, as if Home changed meanwhile, and as safety items from then on.
+   */
   safetyNow?: readonly string[];
 }
 
@@ -135,6 +138,15 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
   const outcomes = (options.minor ?? HOME_API.minor) >= HOME_MOVE_AI_OUTCOMES_MINOR;
   const safetyNow = new Set(options.safetyNow ?? []);
   const isSafety = (p: Proposal) => p.safety || (outcomes && safetyNow.has(p.id));
+  /**
+   * Once it said a suggestion is a safety item now, it lists it as one, as the Home box does: marked `safety`, left out
+   * of `safe` and of Accept all.
+   */
+  const told = (ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    const now = new Set(ids);
+    items = items.map((p) => (now.has(p.id) && !p.safety ? ({ ...p, safety: true } as Proposal) : p));
+  };
 
   /**
    * `move.ai.decide`. A safety suggestion is accepted by the owner on a call of its own. Below 2.16 the call fails with
@@ -150,8 +162,10 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
     if (!outcomes && named.length > 0 && (accept.size > 1 || all))
       return refuse({ code: 'invalid_input', paths: ['accept'] });
     const waiting = outcomes && !alone ? named.map((p) => p.id) : [];
-    if (waiting.length > 0)
+    if (waiting.length > 0) {
+      told(waiting);
       return { ok: true, output: { applied: [], declined: [], stale: [], dashboards: [], safety: waiting } };
+    }
     if (all)
       for (const p of items)
         if (proposalSafeForBulk(p)) {
@@ -185,6 +199,7 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
     }
     for (const p of items) if (p.state === 'stale' && accept.has(p.id)) stale.push(p.id);
     items = next;
+    told(waiting);
     const decided: MoveAiDecided = outcomes
       ? { applied, declined, stale, dashboards: made, safety: waiting }
       : { applied, declined, stale };
