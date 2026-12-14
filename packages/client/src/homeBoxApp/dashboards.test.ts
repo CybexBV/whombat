@@ -353,23 +353,20 @@ describe('a dashboard’s pages', () => {
     });
     expect(dashLight(remembered, 'hall-dimmer.level-2', o)).toMatchObject({ on: false, level: 0 });
     // Below 2.16 on a device of one light: its switch's row says it is off, even without the switch among the values.
-    const one = (v: DashboardView) => v.value.startsWith('hall-dimmer.') && !v.value.endsWith('-2');
+    // Of the dimmer the answer keeps only its left level (remembering 40 %) and its left switch's row, which is off.
     const single = DashboardView.parse({
       ...twoChannels215,
-      values: twoChannels215.values.flatMap((v) =>
-        !v.value.startsWith('hall-dimmer.') || v.value === 'hall-dimmer.level'
-          ? [
-              v.value === 'hall-dimmer.level'
-                ? { ...v, reading: { kind: 'number', value: 40, unit: '%' } }
-                : v,
-            ]
-          : [],
-      ),
+      values: twoChannels215.values
+        .filter((v) => !v.value.startsWith('hall-dimmer.') || v.value === 'hall-dimmer.level')
+        .map((v) =>
+          v.value === 'hall-dimmer.level'
+            ? { ...v, reading: { kind: 'number' as const, value: 40, unit: '%' as const } }
+            : v,
+        ),
       lights: twoChannels215.lights
         .filter((l) => l.value === 'hall-dimmer.on')
         .map((l) => ({ ...l, on: false })),
     });
-    expect(single.values.filter(one).map((v) => v.value)).toEqual(['hall-dimmer.level']);
     expect(dashLight(single, 'hall-dimmer.level', o)).toMatchObject({ on: false, level: 0, dimmable: true });
   });
 
