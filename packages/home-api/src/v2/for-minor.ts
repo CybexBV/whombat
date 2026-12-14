@@ -22,7 +22,10 @@
  * Home box answers such an asker's `device` call for a connector's device with `not_found` itself. From 2.14 an asker
  * at 2.13 or below hears no rule row's `editable`, `check` or `group`, no `move_ai` message, no `dashboards` or
  * `move_ai` in `changed`, and 2.14's errors as `unsupported_version` (`errorForMinor`): a rule it couldn't edit
- * without losing part of it, or take over before its check, stays as it is.
+ * without losing part of it, or take over before its check, stays as it is. From 2.15 an asker at 2.14 hears no
+ * `dashboard` answer's `page`, a dashboard summary of at most 32 pages, and no dashboard the AI move suggests past
+ * 2.14's limits on a whole dashboard; the Home box answers its `dashboard` whole, or `too_big` for a dashboard past
+ * those limits, and brings in within them.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -31,7 +34,8 @@ import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CONNECTORS_MINOR } from './connectors.js';
-import { HOME_DASHBOARDS_MINOR } from './dashboards.js';
+import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
+import { DASHBOARD_WHOLE_PAGES_MAX, dashboardFitsWhole, HOME_DASHBOARDS_MINOR } from './dashboards.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import type { HomeError } from './errors.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
@@ -747,14 +751,48 @@ function without214(call: HomeCallName, value: Json): Json {
   }
 }
 
+/**
+ * A copy without what 2.15 added: a `dashboard` answer's `page`, summaries past 2.14's 32 pages, and dashboards the AI
+ * move suggests past 2.14's limits on a whole dashboard, which a 2.14 reader can't read. Such a suggestion is still
+ * the run's (in its counts, and in Accept all); a newer app shows it.
+ */
+function without215<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  switch (call) {
+    case 'dashboard': {
+      const { page, ...whole } = given as HomeCallOutput<'dashboard'>;
+      return whole as HomeCallOutput<N>;
+    }
+    case 'dashboards': {
+      const list = given as HomeCallOutput<'dashboards'>;
+      return {
+        ...list,
+        dashboards: list.dashboards.map((d) => ({
+          ...d,
+          pages: Math.min(d.pages, DASHBOARD_WHOLE_PAGES_MAX),
+        })),
+      } as HomeCallOutput<N>;
+    }
+    case 'move.ai.proposals': {
+      const out = given as HomeCallOutput<'move.ai.proposals'>;
+      const items = out.items.filter(
+        (p) => p.kind !== 'dashboard' || dashboardFitsWhole(p.payload.dashboard.pages),
+      );
+      return (items.length === out.items.length ? out : { ...out, items }) as HomeCallOutput<N>;
+    }
+    default:
+      return given;
+  }
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  const before215 = minor < HOME_DASHBOARD_PAGES_MINOR ? without215(call, given) : given;
   const output = (
-    minor < HOME_RULE_CHECKS_MINOR ? without214(call, given as Json) : given
+    minor < HOME_RULE_CHECKS_MINOR ? without214(call, before215 as Json) : before215
   ) as HomeCallOutput<N>;
   if (minor < HOME_TARGETS_MINOR && call === 'lights.off') {
     const { report, ...legacy } = output as HomeCallOutput<'lights.off'>;

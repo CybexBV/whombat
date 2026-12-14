@@ -65,5 +65,7 @@ export {
  * together and rules that can't be changed here (`rule-checks.ts`: `rules.check`, `rules.switch`'s `anyway`, `RuleRow`'s
  * `editable`, `check` and `group`); with the `conflict`, `rule_not_editable`, `check_needed` and `move_ai` errors and
  * `dashboards` and `move_ai` in `changed`.
+ * 2.15 answers a dashboard one page at a time (`dashboard-pages.ts`: `dashboard`'s `page`), so a whole house's fits:
+ * up to 40 pages, with limits on each page and on the pages' size together.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 14 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 15 };

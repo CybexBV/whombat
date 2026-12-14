@@ -7,21 +7,30 @@
  * dashboard (`dashboards.start.set`); without one the apps open Home as before.
  *
  * A dashboard names things by reference only (values, rooms, scenes, its own pages), never by a copy of their names or
- * readings: `dashboard` answers it with everything it names resolved in one answer (`DashboardView`), and the live
- * `values` messages keep the readings current as they do everywhere else. A reference to something that went away is
- * listed in `missing` and the apps skip it; nothing breaks.
+ * readings: `dashboard` answers it with what it names resolved (`DashboardView`), and the live `values` messages keep
+ * the readings current as they do everywhere else. From 2.15 that answer resolves one page, the one asked for
+ * (`dashboard-pages.ts`); below 2.15, every page at once. A reference to something that went away is listed in
+ * `missing` and the apps skip it; nothing breaks.
  *
  * Everyone may make personal dashboards and change or delete their own; shared ones are the owner's and admins'.
  * `dashboards.bringIn` copies a Home Assistant dashboard, read only, through a fixed translation (`madeBy:
  * 'bring_in'`), and the AI move proposes others (`madeBy: 'ai'`, `move-ai.ts`). Every save is checked the same way: each
- * reference exists (`not_found`), the dashboard keeps within the limits below, and its `dashboard` answer fits in one
- * message (`too_big`). The limits keep a dashboard as large as a whole house's within the message ceiling
+ * reference exists (`not_found`), the dashboard keeps within the limits below, and each `dashboard` answer it can get
+ * fits in one message (`too_big`). The limits keep a dashboard as large as a whole house's within the message ceiling
  * (`HOME_MESSAGE_MAX_BYTES`), so `dashboard` never pages. Changes send `changed` with `dashboards` to the sessions that
  * may see the dashboard (a start choice, to that person's). An asker below 2.14 hears nothing of it.
  */
 import { z } from 'zod';
 import { Count, DeviceKind, Label, Name, Reading, RoomId, SceneId, Timestamp, ValueId } from '../common.js';
 import { ValueRange, ValueWord } from '../control.js';
+import { homeJsonBytes } from '../sizes.js';
+import {
+  DASHBOARD_PAGE_ITEMS_MAX,
+  DASHBOARD_PAGE_ROOMS_MAX,
+  DASHBOARD_PAGE_SCENES_MAX,
+  DASHBOARD_PAGE_VALUES_MAX,
+  DASHBOARD_PAGES_MAX_BYTES,
+} from './dashboard-pages.js';
 import { PersonId } from './people.js';
 
 /** The minor of major 2 that brings dashboards. */
@@ -31,17 +40,20 @@ export const HOME_DASHBOARDS_MINOR = 14;
 
 /** The most dashboards a Home box keeps, shared and personal together; one more is `full` (`dashboards`). */
 export const HOME_DASHBOARDS_MAX = 16;
-/** The most pages in one dashboard. */
-export const DASHBOARD_PAGES_MAX = 32;
+/** The most pages in one dashboard (from 2.15; 2.14 kept `DASHBOARD_WHOLE_PAGES_MAX`). */
+export const DASHBOARD_PAGES_MAX = 40;
 /** The most pages in a dashboard's bar (the phone's floating bottom bar). */
 export const DASHBOARD_BAR_MAX = 5;
 /** The most sections on one page. */
 export const DASHBOARD_PAGE_SECTIONS_MAX = 24;
 /*
- * A whole dashboard's limits, all its pages together. With them, `dashboard` answers a dashboard at every limit at
- * once, with ids and names longer than most, within the message ceiling; a save whose answer still wouldn't fit is
- * `too_big`.
+ * 2.14's limits on a whole dashboard, all its pages together. With them, `dashboard` answers a dashboard at every limit
+ * at once, with ids and names longer than most, within the message ceiling. A dashboard within them
+ * (`dashboardFitsWhole`) is valid whatever its pages hold, and is the only kind an asker below 2.15 opens or saves; a
+ * larger one keeps to 2.15's limits on each page and on its size (`dashboard-pages.ts`).
  */
+/** The most pages. */
+export const DASHBOARD_WHOLE_PAGES_MAX = 32;
 /** The most sections. */
 export const DASHBOARD_SECTIONS_MAX = 64;
 /**
@@ -59,8 +71,8 @@ export const DASHBOARD_ROOMS_MAX = 24;
 /** The most scenes named. */
 export const DASHBOARD_SCENES_MAX = 24;
 /**
- * The most lights `dashboard` lists (`DashboardView.lights`): those its sections name, those of the rooms it shows and,
- * with an `all_lights` section, the whole home's. A home with more lists the ones on first.
+ * The most lights a whole dashboard's answer lists (`DashboardView.lights`): those its sections name, those of the
+ * rooms it shows and, with an `all_lights` section, the whole home's. A home with more lists the ones on first.
  */
 export const DASHBOARD_LIGHTS_MAX = 48;
 
@@ -386,7 +398,43 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
   return { values: [...values], rooms: [...rooms], scenes: [...scenes], pages: [...links], items };
 }
 
-/** The checks across pages: keys once, the bar, the whole dashboard's limits, and links only to its own pages. */
+/**
+ * What one page's answer resolves (from 2.15): the values, scenes and items its sections name, and the rooms it shows,
+ * which are its own, its tiles' and those of the pages it opens (a row for a room's page says that room's lights on).
+ * A key the dashboard doesn't have is its first page, as `dashboard` answers it.
+ */
+export function dashboardPageRefs(pages: readonly DashboardPage[], key: string | undefined): DashboardRefs {
+  const page = pages.find((p) => p.key === key) ?? pages[0];
+  if (!page) return { values: [], rooms: [], scenes: [], pages: [], items: 0 };
+  const refs = dashboardRefs([page]);
+  const rooms = new Set(refs.rooms);
+  for (const link of refs.pages) {
+    const room = pages.find((p) => p.key === link)?.room;
+    if (room) rooms.add(room);
+  }
+  return { ...refs, rooms: [...rooms] };
+}
+
+/**
+ * Whether a dashboard keeps within 2.14's limits on a whole dashboard: answered whole, all its pages at once, to an
+ * asker below 2.15, and valid whatever one of its pages holds.
+ */
+export function dashboardFitsWhole(pages: readonly DashboardPage[]): boolean {
+  if (pages.length > DASHBOARD_WHOLE_PAGES_MAX) return false;
+  if (pages.reduce((n, p) => n + p.sections.length, 0) > DASHBOARD_SECTIONS_MAX) return false;
+  const refs = dashboardRefs(pages);
+  return (
+    refs.items <= DASHBOARD_ITEMS_MAX &&
+    refs.values.length <= DASHBOARD_VALUES_MAX &&
+    refs.rooms.length <= DASHBOARD_ROOMS_MAX &&
+    refs.scenes.length <= DASHBOARD_SCENES_MAX
+  );
+}
+
+/**
+ * The checks across pages: keys once, the bar, links only to its own pages, and the limits: 2.14's on the whole
+ * dashboard, or else 2.15's on each page and on the pages' size together.
+ */
 function checkPages(pages: readonly DashboardPage[], ctx: z.RefinementCtx): void {
   const keys = new Set<string>();
   pages.forEach((page, i) => {
@@ -395,19 +443,25 @@ function checkPages(pages: readonly DashboardPage[], ctx: z.RefinementCtx): void
   });
   if (pages.filter((p) => p.bar).length > DASHBOARD_BAR_MAX)
     ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_BAR_MAX} pages in the bar` });
-  if (pages.reduce((n, p) => n + p.sections.length, 0) > DASHBOARD_SECTIONS_MAX)
-    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_SECTIONS_MAX} sections` });
-  const refs = dashboardRefs(pages);
-  if (refs.items > DASHBOARD_ITEMS_MAX)
-    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_ITEMS_MAX} items` });
-  if (refs.values.length > DASHBOARD_VALUES_MAX)
-    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_VALUES_MAX} values` });
-  if (refs.rooms.length > DASHBOARD_ROOMS_MAX)
-    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_ROOMS_MAX} rooms` });
-  if (refs.scenes.length > DASHBOARD_SCENES_MAX)
-    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_SCENES_MAX} scenes` });
-  for (const key of refs.pages)
+  for (const key of dashboardRefs(pages).pages)
     if (!keys.has(key)) ctx.addIssue({ code: 'custom', path: [], message: `no page ${key}` });
+  if (dashboardFitsWhole(pages)) return;
+  pages.forEach((page, i) => {
+    const refs = dashboardPageRefs(pages, page.key);
+    const over = (n: number, max: number, what: string) => {
+      if (n > max) ctx.addIssue({ code: 'custom', path: [i], message: `at most ${max} ${what} on a page` });
+    };
+    over(refs.items, DASHBOARD_PAGE_ITEMS_MAX, 'items');
+    over(refs.values.length, DASHBOARD_PAGE_VALUES_MAX, 'values');
+    over(refs.rooms.length, DASHBOARD_PAGE_ROOMS_MAX, 'rooms');
+    over(refs.scenes.length, DASHBOARD_PAGE_SCENES_MAX, 'scenes');
+  });
+  if (homeJsonBytes(pages) > DASHBOARD_PAGES_MAX_BYTES)
+    ctx.addIssue({
+      code: 'custom',
+      path: [],
+      message: `at most ${DASHBOARD_PAGES_MAX_BYTES} bytes of pages`,
+    });
 }
 
 /** A dashboard's pages, the first where it opens. */
@@ -472,6 +526,13 @@ export type DashboardsList = z.infer<typeof DashboardsList>;
 export const DashboardRef = z.strictObject({ id: DashboardId });
 
 /**
+ * Open a dashboard. From 2.15 on `page`, the page to resolve: the first page without one, and without a page of that
+ * key (a link to a page that went away still opens the dashboard). Below 2.15 there is no `page`: every page resolves.
+ */
+export const DashboardViewInput = z.strictObject({ id: DashboardId, page: DashboardPageKey.optional() });
+export type DashboardViewInput = z.infer<typeof DashboardViewInput>;
+
+/**
  * A value a dashboard names, as `FavouriteRow`'s `value` gives it, less what the answer has elsewhere: its device is
  * `deviceOfValue(value)` and its room's name is in `rooms` for a room the dashboard shows. Its reading follows the live
  * `values` messages from here.
@@ -519,10 +580,16 @@ export const DashboardMissing = z.discriminatedUnion('kind', [
 ]);
 export type DashboardMissing = z.infer<typeof DashboardMissing>;
 
-/** A dashboard with everything to draw it, in one answer. */
+/**
+ * A dashboard with everything to draw a page of it: the whole dashboard, every page and section as it is kept, and what
+ * the page `page` names resolved (`dashboardPageRefs`). Below 2.15 there is no `page`, and what every page names is
+ * resolved.
+ */
 export const DashboardView = z.object({
   dashboard: Dashboard,
   mine: z.boolean(),
+  /** From 2.15: the page resolved, the one asked for or else the first. */
+  page: DashboardPageKey.optional(),
   values: z.array(DashboardValue).max(DASHBOARD_VALUES_MAX),
   rooms: z.array(DashboardRoom).max(DASHBOARD_ROOMS_MAX),
   /** The lights it names, those of the rooms it shows and, with `all_lights`, every light of the home; on first. */

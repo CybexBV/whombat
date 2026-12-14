@@ -16,6 +16,8 @@ import {
   type HomeCallSpec,
   isHomeCallName,
 } from './calls.js';
+import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
+import { type DashboardsSaveInput, dashboardFitsWhole } from './dashboards.js';
 import { HomeError } from './errors.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
 import { HOME_RULE_CHECKS_MINOR } from './rule-checks.js';
@@ -84,6 +86,17 @@ export function readCall(
   if (call === 'rules.switch' && agreedMinor < HOME_RULE_CHECKS_MINOR) {
     if ((parsed.data as { anyway?: boolean }).anyway !== undefined) {
       return { ok: false, error: { code: 'invalid_input', paths: ['anyway'] } };
+    }
+  }
+  // Below 2.15 a dashboard opens whole, and a save keeps to 2.14's limits on a whole dashboard, as 2.14 read it.
+  if (call === 'dashboard' && agreedMinor < HOME_DASHBOARD_PAGES_MINOR) {
+    if ((parsed.data as { page?: string }).page !== undefined) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['page'] } };
+    }
+  }
+  if (call === 'dashboards.save' && agreedMinor < HOME_DASHBOARD_PAGES_MINOR) {
+    if (!dashboardFitsWhole((parsed.data as DashboardsSaveInput).dashboard.pages)) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['dashboard.pages'] } };
     }
   }
   if (call === 'control' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {

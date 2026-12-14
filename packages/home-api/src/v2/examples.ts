@@ -76,6 +76,7 @@ export {
   DASHBOARD_HOME,
   DASHBOARD_IDS,
   DASHBOARD_REFUSED,
+  DASHBOARD_WHOLE_VIEW,
 } from './dashboards-examples.js';
 export {
   DEVICE_SETUP_ERRORS,

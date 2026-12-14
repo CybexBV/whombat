@@ -111,6 +111,7 @@ import {
   DashboardsStartSetInput,
   DashboardsStartSetOutput,
   DashboardView,
+  DashboardViewInput,
   dashboardsSaveNeed,
   HaDashboards,
   HOME_DASHBOARDS_MINOR,
@@ -1184,7 +1185,8 @@ export const HOME_CALLS = {
    * checks the stored dashboard too: someone else's personal one is `not_found`, a shared one needs an admin.
    */
   dashboards: { ...read(HomeDashboardsNothing, DashboardsList), since: DASHBOARDS },
-  dashboard: { ...read(DashboardRef, DashboardView), since: DASHBOARDS },
+  /* From 2.15 `dashboard` answers one page at a time (`dashboard-pages.ts`); below it there is no `page`. */
+  dashboard: { ...read(DashboardViewInput, DashboardView), since: DASHBOARDS },
   'dashboards.save': {
     ...read(DashboardsSaveInput, Dashboard),
     needFor: dashboardsSaveNeed,
