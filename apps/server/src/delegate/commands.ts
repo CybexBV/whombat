@@ -2487,7 +2487,7 @@ export const projectTookOver = defineCommand({
   async apply(tx, ctx, input): Promise<void> {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent ends a checklist a project took over.');
     const d = await loadDelegation(tx, ctx.burrow.id, input.delegationId);
-    if (!d || d.stage !== 'offer' || d.handedAt || !d.threadRootId) return;
+    if (d?.stage !== 'offer' || d.handedAt || !d.threadRootId) return;
     const [project] = await tx
       .select({ id: projects.id })
       .from(projects)
