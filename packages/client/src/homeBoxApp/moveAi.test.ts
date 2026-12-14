@@ -262,8 +262,20 @@ describe('what Home decided', () => {
 
   it('points back from Rooms only while something waits', () => {
     expect(homeMoveAiWaiting(ready, list)).toBe(true);
-    expect(homeMoveAiWaiting(ready, { counts: { ...list.counts, proposed: 0 } })).toBe(false);
     expect(homeMoveAiWaiting(running, list)).toBe(false);
+    const decided = items.map((p) => (p.kind === 'stays' ? p : { ...p, state: 'accepted' as const }));
+    // What stays in Home Assistant has no buttons: it never waits for a person, though the run counts it proposed.
+    const staying = decided.filter((p) => p.state === 'proposed').length;
+    expect(staying).toBeGreaterThan(0);
+    const answer = { items: decided, counts: { ...list.counts, proposed: staying } };
+    expect(homeMoveAiWaiting(ready, answer)).toBe(false);
+  });
+
+  it('says when more suggestions came than the app reads', () => {
+    expect(homeMoveAiReadyView(ready, { items, counts: list.counts }, 'owner', o).cut).toBeNull();
+    expect(homeMoveAiReadyView(ready, { items, counts: list.counts, cut: true }, 'owner', o).cut).toMatch(
+      /more/,
+    );
   });
 });
 

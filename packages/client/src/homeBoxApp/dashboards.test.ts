@@ -125,9 +125,15 @@ describe('a dashboard’s pages', () => {
     ]);
     expect(off.lights.find((l) => l.value === 'hall-ceiling.on')?.on).toBe(false);
     expect(off.rooms.find((r) => r.room === 'hall')?.lightsOn).toBe(0);
-    // A dimmer's level turns on the light named by its switch.
+    // A light named by its switch goes on by its switch: the level alone may be what it remembers while off.
+    const remembered = dashboardWithReadings(home, [
+      { value: 'kitchen-cupboards.level', reading: { kind: 'number', value: 40, unit: '%' } },
+    ]);
+    expect(remembered.lights.find((l) => l.value === 'kitchen-cupboards.on')?.on).toBe(false);
+    expect(remembered.rooms.find((r) => r.room === 'kitchen')?.lightsOn).toBe(1);
     const dim = dashboardWithReadings(home, [
       { value: 'kitchen-cupboards.level', reading: { kind: 'number', value: 40, unit: '%' } },
+      { value: 'kitchen-cupboards.on', reading: { kind: 'on', on: true } },
     ]);
     expect(dim.lights.find((l) => l.value === 'kitchen-cupboards.on')?.on).toBe(true);
     expect(dim.rooms.find((r) => r.room === 'kitchen')?.lightsOn).toBe(2);
@@ -202,12 +208,42 @@ describe('a dashboard’s pages', () => {
       ]);
       expect([left(battery), right(battery), hallOn(battery)]).toEqual([true, false, 1]);
     }
-    // Without their switches in the answer, each light follows its own level, not the other one's.
+    // Without their switches in the answer, levels alone move neither light: each is named by its switch.
     const dimmed = dashboardWithReadings(tile, [
       { value: 'hall-dimmer.level', reading: { kind: 'number', value: 0, unit: '%' } },
       { value: 'hall-dimmer.level-2', reading: { kind: 'number', value: 40, unit: '%' } },
     ]);
-    expect([left(dimmed), right(dimmed), hallOn(dimmed)]).toEqual([false, true, 1]);
+    expect([left(dimmed), right(dimmed), hallOn(dimmed)]).toEqual([true, false, 1]);
+    // A light named by its level has no switch: its level says whether it is on.
+    const lamp = DashboardView.parse({
+      ...tile,
+      lights: [...tile.lights, { value: 'hall-lamp.level', name: 'Hall lamp', room: 'hall', on: false }],
+      rooms: tile.rooms.map((r) => ({ ...r, lightsTotal: 3 })),
+    });
+    const lampOn = (v: DashboardView) => v.lights.find((l) => l.value === 'hall-lamp.level')?.on;
+    const up = dashboardWithReadings(lamp, [
+      { value: 'hall-lamp.level', reading: { kind: 'number', value: 30, unit: '%' } },
+    ]);
+    expect([lampOn(up), hallOn(up)]).toEqual([true, 2]);
+    const down = dashboardWithReadings(up, [
+      { value: 'hall-lamp.level', reading: { kind: 'number', value: 0, unit: '%' } },
+    ]);
+    expect([lampOn(down), hallOn(down)]).toEqual([false, 1]);
+  });
+
+  it('draws a light off while its level remembers a brightness', () => {
+    // The right light's switch is off and missing from the answer; its level still holds 40 %.
+    const remembered = DashboardView.parse({
+      ...twoChannels,
+      values: twoChannels.values.flatMap((v) =>
+        v.value === 'hall-dimmer.on-2'
+          ? []
+          : v.value === 'hall-dimmer.level-2'
+            ? [{ ...v, reading: { kind: 'number', value: 40, unit: '%' } as const }]
+            : [v],
+      ),
+    });
+    expect(dashLight(remembered, 'hall-dimmer.level-2', o)).toMatchObject({ on: false, level: 0 });
   });
 
   it('draws today’s line up to now', () => {

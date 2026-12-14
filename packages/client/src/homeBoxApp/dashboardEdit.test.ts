@@ -1,3 +1,4 @@
+import type { DeviceRow } from '@whombat/home-api';
 import {
   DASHBOARD_PAGES_MAX,
   DASHBOARD_WHOLE_PAGES_MAX,
@@ -15,9 +16,13 @@ import {
   dashDraftValid,
   dashEdit,
   dashItems,
+  dashNames,
   dashPageKey,
+  dashPickGroups,
+  dashPickValues,
   dashSectionOf,
 } from './dashboardEdit';
+import { FAKE_TWO_CHANNEL_DASHBOARD as twoChannels } from './fake';
 
 const view = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
 const keys = (d: DashDraft) => d.pages.map((p) => p.key);
@@ -136,6 +141,78 @@ describe('editing a dashboard', () => {
     expect(dashSectionOf('lights', { values: [on, level] })?.section).toMatchObject({ lights: ['a.on'] });
     expect(dashSectionOf('scenes', { scenes: [] })).toBeNull();
     expect(dashSectionOf('energy', {})?.section).toEqual({ kind: 'energy' });
+  });
+
+  it('offers and saves each channel of a device as its own light or blind, by its own name', () => {
+    const percent = { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } as const;
+    const moves = { kind: 'state', states: ['up', 'down', 'stop'] } as const;
+    const val = (id: string, name: string, reading: unknown, range: unknown, writable = true) => ({
+      id,
+      name,
+      reading,
+      since: null,
+      compare: 'same',
+      writable,
+      range,
+    });
+    const row = (id: string, name: string, kind: string, values: unknown[]) =>
+      ({
+        id,
+        name,
+        room: 'hall',
+        roomName: 'Hall',
+        kind,
+        maker: 'knx',
+        where: '1/1/1',
+        main: values[0],
+        more: values.slice(1),
+        compare: 'same',
+      }) as unknown as DeviceRow;
+    const values = dashPickValues([
+      row('hall-dimmer', 'Hall dimmer', 'light', [
+        val('hall-dimmer.on', 'Left', { kind: 'on', on: true }, { kind: 'on' }),
+        val('hall-dimmer.level', 'Left brightness', { kind: 'number', value: 60, unit: '%' }, percent),
+        val('hall-dimmer.on-2', 'Right', { kind: 'on', on: false }, { kind: 'on' }),
+        val('hall-dimmer.level-2', 'Right brightness', { kind: 'number', value: 0, unit: '%' }, percent),
+      ]),
+      row('desk-lamp', 'Desk lamp', 'light', [
+        val('desk-lamp.on', 'On', { kind: 'on', on: false }, { kind: 'on' }),
+        val(
+          'desk-lamp.color-temp-pct',
+          'Colour temperature',
+          { kind: 'number', value: 50, unit: '%' },
+          percent,
+        ),
+        val('desk-lamp.battery', 'Battery', { kind: 'number', value: 80, unit: '%' }, percent, false),
+      ]),
+      row('hall-blinds', 'Hall blinds', 'blind', [
+        val('hall-blinds.position', 'Left', { kind: 'number', value: 20, unit: '%' }, percent),
+        val('hall-blinds.move', 'Left moves', null, moves),
+        val('hall-blinds.position-2', 'Right', { kind: 'number', value: 100, unit: '%' }, percent),
+        val('hall-blinds.move-2', 'Right moves', null, moves),
+      ]),
+      row('porch-screen', 'Porch screen', 'blind', [val('porch-screen.move', 'Moves', null, moves)]),
+    ]);
+    const offered = (kind: 'lights' | 'blinds') =>
+      dashPickGroups(kind, values, '', 'No room').flatMap((g) => g.values.map((v) => [v.value, v.name]));
+    // Each channel once, by its own name; a colour temperature or a battery in percent is no light.
+    expect(offered('lights')).toEqual([
+      ['hall-dimmer.on', 'Hall dimmer · Left'],
+      ['hall-dimmer.on-2', 'Hall dimmer · Right'],
+      ['desk-lamp.on', 'Desk lamp'],
+    ]);
+    // A blind that only moves is offered too.
+    expect(offered('blinds').map(([v]) => v)).toEqual([
+      'hall-blinds.position',
+      'hall-blinds.position-2',
+      'porch-screen.move',
+    ]);
+    // Picked by both halves of both channels, the device is two lights.
+    const lights = dashSectionOf('lights', { values: values.filter((v) => v.device === 'hall-dimmer') });
+    expect(lights?.section).toMatchObject({ lights: ['hall-dimmer.on', 'hall-dimmer.on-2'] });
+    // The chips of an answer's lights name each channel as the dashboard does.
+    const names = dashNames(twoChannels);
+    expect([names['hall-dimmer.level'], names['hall-dimmer.level-2']]).toEqual(['Hall left', 'Hall right']);
   });
 
   it('keys a new page from its title, once', () => {

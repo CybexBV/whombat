@@ -401,6 +401,8 @@ export interface HomeMoveAiReadyView {
   groups: HomeMoveAiGroupView[];
   /** Nothing to show. */
   none: string | null;
+  /** The list went on past the most pages the app reads: says that more aren't shown; null otherwise. */
+  cut: string | null;
   next: string;
   footNote: string;
 }
@@ -520,7 +522,7 @@ const entrySize = (e: HomeMoveAiEntry) => (e.type === 'one' ? 1 : e.items.length
 
 export function homeMoveAiReadyView(
   ai: Pick<MoveAi, 'run'>,
-  proposals: Pick<MoveAiProposals, 'counts'> & { items: readonly Proposal[] },
+  proposals: Pick<MoveAiProposals, 'counts'> & { items: readonly Proposal[]; cut?: boolean },
   role: HomeRole | null | undefined,
   o: HomeMoveAiViewOptions & { open?: ReadonlySet<ProposalKind> } = {},
 ): HomeMoveAiReadyView {
@@ -571,6 +573,7 @@ export function homeMoveAiReadyView(
     decline: w.decline,
     groups,
     none: items.length === 0 ? w.none : null,
+    cut: proposals.cut ? w.cut : null,
     next: w.next,
     footNote: w.footNote,
   };
@@ -601,10 +604,17 @@ export function homeMoveAiDoneNotice(o: HomeViewOptions = {}): { text: string; o
   return { text: w.done, open: w.doneOpen };
 }
 
-/** Whether Rooms and devices points back to what Home decided: a run is ready and something waits for a person. */
+/**
+ * Whether Rooms and devices points back to what Home decided: a run is ready and a suggestion waits for a person's
+ * Accept or Decline. What stays in Home Assistant has no buttons, so it never waits.
+ */
 export function homeMoveAiWaiting(
   ai: Pick<MoveAi, 'state'> | null | undefined,
-  proposals: Pick<MoveAiProposals, 'counts'> | null | undefined,
+  proposals: { items: readonly Pick<Proposal, 'kind' | 'state'>[] } | null | undefined,
 ): boolean {
-  return !!ai && ai.state === 'ready' && !!proposals && proposals.counts.proposed > 0;
+  return (
+    !!ai &&
+    ai.state === 'ready' &&
+    !!proposals?.items.some((p) => p.state === 'proposed' && p.kind !== 'stays')
+  );
 }

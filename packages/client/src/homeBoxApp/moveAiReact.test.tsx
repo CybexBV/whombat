@@ -43,6 +43,7 @@ describe('every page of the suggestions', () => {
     const hook = renderHook(() => useHomeMoveAiProposals(h.app), { wrapper: h.wrapper });
     await waitFor(() => expect(hook.result.current.data).toBeDefined());
     expect(hook.result.current.data?.items).toHaveLength(63);
+    expect(hook.result.current.data?.cut).toBe(false);
     expect(h.asked).toHaveLength(9);
   });
 
@@ -59,5 +60,7 @@ describe('every page of the suggestions', () => {
     const hook = renderHook(() => useHomeMoveAiProposals(h.app), { wrapper: h.wrapper });
     await waitFor(() => expect(hook.result.current.data).toBeDefined());
     expect(h.asked).toHaveLength(50);
+    // The review says that more aren't shown.
+    expect(hook.result.current.data?.cut).toBe(true);
   });
 });
