@@ -270,15 +270,18 @@ From Home API 2.16 a light a `lights` section names is drawn from its own row (`
 96 of them, and a page of many lights draws only what is near the screen: on the phone the page is a `FlatList` with
 one row a light card (`dashRows` in `sections.tsx`), on the web a light card off screen is skipped
 (`content-visibility`). An “All off” chip for the whole home, a floor or a room shows among the figures (up to 6,
-three to a row) while a light there is on, counted from the overview's lights, the answer's `floors` or its room; a tap
+three to a row) while a light there is on, a floor's or a room's with its place's name on every width (under “All off”
+where the chip is narrow), counted from the overview's lights, the answer's `floors` or its room; a tap
 asks first with how many (a dialog on the web, `Alert` on the phone), then sends `lights.off` for that place, the
 chip busy meanwhile, and a toast says when Home is paused or which lights didn't switch off (`dashLightsOffNote`).
 A device with several channels (`on`, `on-2`; `position-2` with its `move-2`) is one light or blind per channel: its
 halves, its Stop, its controls and its live readings are matched by the channel (`dashChannel`), and a value that is
-neither half of a light (a battery's percentage, a colour) never switches it. A light named by its switch is on only by
+neither half of a light (a battery's percentage, a colour) never switches it; a value the Home box doesn't list as a
+light, of a device that isn't one (any more), is left out of a lights section (`dashLight`). A light named by its switch is on only by
 that switch, so a level it remembers while off never turns it on; a light named by its level (it has no switch) follows
 its level and is switched on and off by it, with 100 and 0 (`dashLightToggle`). A blind that only moves (`up`, `down`, `stop`) is moved with ▲ and ▼. The editor's picker offers each
-channel once, by its own name, and a blind that only moves too (`dashPickValues`, `dashPickGroups`). Manage dashboards
+channel once, by its own name, and a blind that only moves too (`dashPickValues`, `dashPickGroups`); its Find goes by
+every row it lists, Lights on and All off too (`dashPickFound`). Manage dashboards
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
 and deletes, and when the Home box is full says which limit it reached, 16 shared or 8 of the person's own from 2.16
 (`dashFullText`); Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
@@ -517,10 +520,11 @@ with its title, words and whether it is urgent), and sends
 From 2.16 the answer names the dashboard each accepted suggestion saved and the suggestions that are safety items now
 and waited; the app keeps both in the Home box's cache while it runs (`useHomeMoveAiOutcomes`), opens the saved
 dashboard by its id, shows a waiting one as a safety item with a line saying it became one (the owner's alone, out of
-Accept all) and says so in a toast (`homeMoveAiDecidedNote`). Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
+Accept all; kept by its id, since the list read again marks it a safety item without saying it became one) and says so
+in a toast (`homeMoveAiDecidedNote`). Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
 ends elsewhere in the app shows a notice that opens it (web `HomeMoveAiDone.tsx`, phone `moveAiDone.tsx`). The made-up
 Home box's run is `homeBoxApp/fakeMoveAi.ts`; web fixture mode's `whombat:fixture-home-safety-now` = `on` makes its
-hall motion rule a safety item now.
+hall motion rule a safety item now, which it lists as one once a decision said so, as a Home box does.
 Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
 and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
 live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is
