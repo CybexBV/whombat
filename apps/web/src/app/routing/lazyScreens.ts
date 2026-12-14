@@ -204,6 +204,11 @@ export const HomeMigrateScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeMigratePage'),
   'HomeMigratePage',
 );
+/** A Home box's dashboards: Manage, Bring in, one dashboard and its editor (Home API 2.14). */
+export const HomeDashboardsScreen = lazyRouteComponent(
+  () => import('../../features/homeDashboards/HomeDashboardsScreen'),
+  'HomeDashboardsScreen',
+);
 /** An invite link to a Home box opened on the web (`/home/join`). */
 export const HomeJoinScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeJoinPage'),

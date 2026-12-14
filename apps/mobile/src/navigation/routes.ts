@@ -26,7 +26,7 @@ import { INBOX_TAB } from '../data/shell';
 import { mobileTranslator } from '../i18n/translate';
 import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
-import { homeBoxPageOf, homeJoinScreenUrl } from './homeLinks';
+import { DASH_LINKS, type DashParams, homeBoxPageOf, homeJoinScreenUrl } from './homeLinks';
 
 /**
  * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Inbox, Automations, Settings. `ChatRoom` is the Chat
@@ -69,7 +69,7 @@ export interface DemoStates {
   voice?: string;
 }
 
-export type RootStackParamList = {
+export type RootStackParamList = DashParams & {
   Tabs: { screen?: keyof TabParamList; params?: TabParamList[keyof TabParamList] } | undefined;
   /**
    * `back` is the label of the "‹ …" button (the mock's "‹ Inbox"). A link — including the live
@@ -293,7 +293,7 @@ export type RootStackParamList = {
    * A Whombat Home box as a box of its own (docs/decisions/home.md), by its key: today's Home pages in the person's own
    * sealed session (`tab` and `back` as Home's), its settings, and People.
    */
-  HomeBox: { box: string; tab?: string; back?: string };
+  HomeBox: { box: string; tab?: string; back?: string; page?: string };
   HomeBoxSettings: { box: string; back?: string };
   HomeBoxPeople: { box: string; back?: string };
   /** The owner's Control handover (docs/design-handoff/home-handover/): a rehearsal only the demo world has. */
@@ -662,6 +662,7 @@ export const LINKING_SCREENS = {
     path: 'homebox/:box/migrate',
     parse: { take: (v: string) => v === 'true' || v === '1', pick: (v: string) => v === 'true' || v === '1' },
   },
+  ...DASH_LINKS,
   HomeBoxAdd: 'home/join',
   Internet: 'internet',
   AuditLog: 'log',

@@ -85,6 +85,12 @@ export const HOME_HANDOVER_FIXTURE_KEY = 'whombat:fixture-home-handover';
  */
 export const HOME_ASSISTANCE_FIXTURE_KEY = 'whombat:fixture-home-assistance';
 
+/**
+ * Where the visual checks and a reviewer start Home on a dashboard (`family`: everyone has a start dashboard, as the
+ * design has it). Without it the made-up Home box has its dashboards but nobody starts on one, so Home opens as before.
+ */
+export const HOME_DASHBOARDS_FIXTURE_KEY = 'whombat:fixture-home-dashboards';
+
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
 
@@ -103,6 +109,18 @@ export function homeBoxesFixturePerson(option?: FakeHomePerson | false): FakeHom
     stored = null;
   }
   return stored && (PEOPLE as readonly string[]).includes(stored) ? (stored as FakeHomePerson) : null;
+}
+
+/** Whether the fixture home's people start on a dashboard. */
+function homeDashboardsFixture(): 'none' | 'family' {
+  try {
+    return typeof localStorage !== 'undefined' &&
+      localStorage.getItem(HOME_DASHBOARDS_FIXTURE_KEY) === 'family'
+      ? 'family'
+      : 'none';
+  } catch {
+    return 'none';
+  }
 }
 
 /** Whether the fixture home has energy meters (`some`) or none at all. */
@@ -210,6 +228,8 @@ export interface FixtureHomeBoxHubOptions {
   room?: FakeRoomScenario;
   /** The household views' story; `HOME_HOUSEHOLD_FIXTURE_KEY` by default. */
   household?: FakeHouseholdScenario;
+  /** Whether people start on a dashboard; `HOME_DASHBOARDS_FIXTURE_KEY` by default. */
+  dashboards?: 'none' | 'family';
   /** The handover rehearsal's story; `HOME_HANDOVER_FIXTURE_KEY` by default, none when neither names one. */
   handover?: FakeHandoverScenario | false;
   /** How long the made-up rehearsal takes to answer (tests make it 0). */
@@ -233,6 +253,7 @@ export function fixtureHomeBoxHub(
     now,
     migration: options.migration ?? homeMigrationFixtureScenario(),
     energy: homeEnergyFixture(),
+    dashboards: options.dashboards ?? homeDashboardsFixture(),
     ...(health !== undefined && { health }),
     ...(room !== undefined && { room }),
     ...(household !== undefined && { household }),

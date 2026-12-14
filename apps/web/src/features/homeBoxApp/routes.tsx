@@ -5,7 +5,8 @@
  * (`automations/switch-over`), Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
  * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
  * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant
- * (`migrate`) and the wall screen (`wall`). They sit beside the Whombat's pages, not in
+ * (`migrate`), the wall screen (`wall`) and the dashboards (`dashboards`, `dashboards/bring-in`, `dashboards/<id>` and
+ * its editor at `dashboards/<id>/edit`, from Home API 2.14). They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
@@ -15,6 +16,7 @@ import {
   HomeAssistanceScreen,
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
+  HomeDashboardsScreen,
   HomeHandoverScreen,
   HomeJoinScreen,
   HomeMigrateScreen,
@@ -206,6 +208,41 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
+  // Static paths again: `dashboards` wins over `$tab`, `bring-in` over a dashboard's id (`hb_…`).
+  const dashboards = createRoute({
+    getParentRoute: () => shell,
+    path: 'dashboards',
+    component: withScreens([HomeDashboardsScreen], function HomeBoxDashboardsRoute() {
+      return <HomeDashboardsScreen view={{ kind: 'manage' }} />;
+    }),
+  });
+
+  const dashboardsBringIn = createRoute({
+    getParentRoute: () => shell,
+    path: 'dashboards/bring-in',
+    component: withScreens([HomeDashboardsScreen], function HomeBoxDashboardsBringInRoute() {
+      return <HomeDashboardsScreen view={{ kind: 'bringIn' }} />;
+    }),
+  });
+
+  const dashboard = createRoute({
+    getParentRoute: () => shell,
+    path: 'dashboards/$dashboard',
+    component: withScreens([HomeDashboardsScreen], function HomeBoxDashboardRoute() {
+      const { dashboard: id } = dashboard.useParams() as { dashboard: string };
+      return <HomeDashboardsScreen view={{ kind: 'dashboard', id }} />;
+    }),
+  });
+
+  const dashboardEdit = createRoute({
+    getParentRoute: () => shell,
+    path: 'dashboards/$dashboard/edit',
+    component: withScreens([HomeDashboardsScreen], function HomeBoxDashboardEditRoute() {
+      const { dashboard: id } = dashboardEdit.useParams() as { dashboard: string };
+      return <HomeDashboardsScreen view={{ kind: 'edit', id }} />;
+    }),
+  });
+
   const tab = createRoute({
     getParentRoute: () => shell,
     path: '$tab',
@@ -290,6 +327,10 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     bringIn,
     discover,
     compareSetup,
+    dashboards,
+    dashboardsBringIn,
+    dashboardEdit,
+    dashboard,
     tab,
     room,
     device,

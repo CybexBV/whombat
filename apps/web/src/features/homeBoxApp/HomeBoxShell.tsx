@@ -184,7 +184,8 @@ function under(pathname: string, href: string): boolean {
  */
 function householdPlaceOf(pathname: string, base: string): Place['id'] {
   const path = pathname.replace(/\/+$/, '');
-  if (path === base) return 'home';
+  // A dashboard is Home's own place, whichever one is open.
+  if (path === base || under(path, `${base}/dashboards`)) return 'home';
   for (const id of ['routines', 'energy', 'activity', 'people', 'settings'] as const)
     if (under(path, `${base}/${id}`)) return id;
   return 'rooms';

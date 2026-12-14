@@ -195,6 +195,7 @@ export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
 }
 export * from './assistanceReact';
 export * from './backupRecoveryReact';
+export * from './dashboardsReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';
 export * from './energyReact';

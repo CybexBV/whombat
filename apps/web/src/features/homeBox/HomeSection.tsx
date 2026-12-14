@@ -46,6 +46,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeMigrateCard, HomeMigrateShadowLine } from '../homeBoxApp/HomeMigrateParts';
+import { HomeDashboardStart } from '../homeDashboards/HomeDashboard';
 import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
@@ -248,9 +249,9 @@ function Paired({
       <HouseholdActivity o={o} />
     );
   else if (view.kind === 'home' && household)
-    // A Home box that doesn't answer the house's read keeps Rooms here.
-    page = <HouseholdHome o={o} fallback={tabPage('rooms', true)} />;
-  else if (view.kind === 'home') page = tabPage('rooms');
+    // The person's start dashboard, when they chose one; else Home as it is (Rooms when the house's read fails).
+    page = <HomeDashboardStart o={o} fallback={<HouseholdHome o={o} fallback={tabPage('rooms', true)} />} />;
+  else if (view.kind === 'home') page = <HomeDashboardStart o={o} fallback={tabPage('rooms')} />;
   // Rooms has an address of its own only where Home is the start.
   else if (view.tab === 'rooms' && !household) page = <ToStart />;
   else if (view.tab === 'energy' && household)

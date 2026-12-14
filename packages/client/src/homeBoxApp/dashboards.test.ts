@@ -1,0 +1,168 @@
+import { DashboardsBringInOutput, DashboardsList, DashboardView } from '@whombat/home-api/v2';
+import { DASHBOARD_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { describe, expect, it } from 'vitest';
+import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
+import {
+  dashBar,
+  dashFigure,
+  dashHead,
+  dashHello,
+  dashLight,
+  dashManageRows,
+  dashPage,
+  dashSections,
+  dashSpark,
+  homeDashboardsSpoken,
+} from './dashboards';
+import { dashboardWithReadings } from './dashboardsCache';
+import { createFakeHomeApp } from './fake';
+
+const view = DashboardView.parse(DASHBOARD_CALL_EXAMPLES.dashboard.output);
+const o = { locale: 'en', now: new Date('2026-12-14T09:20:00+01:00'), timeZone: 'Europe/Amsterdam' };
+
+describe('a dashboard’s figures and greeting', () => {
+  it('draws numbers big with a small unit, and words whole', () => {
+    expect(dashFigure({ kind: 'number', value: 21.84, unit: '°C' })).toMatchObject({
+      figure: '21.8',
+      unit: '°C',
+    });
+    expect(dashFigure({ kind: 'number', value: 3120, unit: 'W' })).toMatchObject({
+      figure: '3.1',
+      unit: 'kW',
+    });
+    expect(dashFigure({ kind: 'number', value: 640, unit: 'W' })).toMatchObject({ figure: '640', unit: 'W' });
+    expect(dashFigure({ kind: 'number', value: 83.6, unit: '%' }, 'nl')).toMatchObject({ figure: '84' });
+    expect(dashFigure({ kind: 'number', value: 21.5, unit: '°C' }, 'nl').figure).toBe('21,5');
+    expect(dashFigure(null).unit).toBeNull();
+  });
+
+  it('greets by the home’s own clock', () => {
+    const at = (iso: string) => dashHello({ ...o, now: new Date(iso) });
+    expect(at('2026-12-14T09:20:00+01:00')).toMatch(/morning/i);
+    expect(at('2026-12-14T14:00:00+01:00')).toMatch(/afternoon/i);
+    // 04:30 in Amsterdam is still the evening before.
+    expect(at('2026-12-14T03:30:00Z')).toMatch(/evening/i);
+  });
+
+  it('is offered from Home API 2.14', () => {
+    expect(homeDashboardsSpoken({ major: 2, minor: 14 })).toBe(true);
+    expect(homeDashboardsSpoken({ major: 2, minor: 13 })).toBe(false);
+    expect(homeDashboardsSpoken(null)).toBe(false);
+  });
+});
+
+describe('a dashboard’s pages', () => {
+  it('pairs a light’s switch and dimmer, whichever the section names', () => {
+    const cupboards = dashLight(view, 'kitchen-cupboards.level', o);
+    expect(cupboards).toMatchObject({ key: 'kitchen-cupboards', on: false, dimmable: true });
+    expect(cupboards?.switch?.control).toBe('on');
+    expect(cupboards?.dim?.control).toBe('level');
+    expect(dashLight(view, 'kitchen-ceiling.on', o)).toMatchObject({ on: true, dimmable: false });
+  });
+
+  it('skips what is missing and keeps the rest of the section', () => {
+    const living = dashPage(view, 'living-room');
+    if (!living) throw new Error('no living room page');
+    const sections = dashSections({ view, page: living, homeLights: null, o });
+    // The floor lamp went: its lights section is gone, the blinds stay.
+    expect(sections.map((s) => s.kind)).toEqual(['blinds']);
+    const kitchen = dashPage(view, 'kitchen');
+    if (!kitchen) throw new Error('no kitchen page');
+    const lights = dashSections({ view, page: kitchen, homeLights: null, o }).find(
+      (s) => s.kind === 'lights',
+    );
+    expect(lights?.kind === 'lights' && lights.all?.on).toBe(1);
+    expect(lights?.kind === 'lights' && lights.lights.map((l) => l.key)).toEqual([
+      'kitchen-ceiling',
+      'kitchen-dining-table',
+      'kitchen-cupboards',
+    ]);
+  });
+
+  it('heads a room’s page with its floor and lights, and goes back to the first page', () => {
+    const kitchen = dashPage(view, 'kitchen');
+    if (!kitchen) throw new Error('no kitchen page');
+    const head = dashHead(view, kitchen, null, o);
+    expect(head).toMatchObject({ title: 'Kitchen', first: false, back: 'Home', lit: true, accent: 'chart2' });
+    expect(head.line).toContain('Ground floor');
+    expect(head.line).toContain('1');
+    expect(dashPage(view, null)?.key).toBe('home');
+    expect(dashPage(view, 'nowhere')).toBeNull();
+  });
+
+  it('puts the bar’s pages in order, the current one marked and lights counted', () => {
+    const bar = dashBar(view, 'energy', { on: 7, of: 52 });
+    expect(bar.map((b) => b.key)).toEqual(['home', 'kitchen', 'living-room', 'energy']);
+    expect(bar.find((b) => b.current)?.key).toBe('energy');
+  });
+
+  it('keeps a light and its room’s count current from live readings', () => {
+    const next = dashboardWithReadings(view, [
+      { value: 'kitchen-dining-table.on', reading: { kind: 'on', on: true } },
+    ]);
+    expect(next.lights.find((l) => l.value === 'kitchen-dining-table.on')?.on).toBe(true);
+    expect(next.rooms.find((r) => r.room === 'kitchen')?.lightsOn).toBe(2);
+    expect(dashboardWithReadings(view, [])).toBe(view);
+  });
+
+  it('draws today’s line up to now', () => {
+    const spark = dashSpark([1, null, 3, 2, null, null], 6);
+    expect(spark?.points.length).toBe(3);
+    expect(spark?.now).toBeCloseTo(0.6);
+    expect(dashSpark([null, 4], 2)).toBeNull();
+  });
+});
+
+describe('managing dashboards', () => {
+  it('lists who made each and who may change it', () => {
+    const list = DashboardsList.parse(DASHBOARD_CALL_EXAMPLES.dashboards.output);
+    const people = new Map([['hp_maraokaforaaaaaa', 'Mara Okafor']]);
+    const rows = dashManageRows(list, people, 'member', o);
+    expect(rows[0]).toMatchObject({ start: true, mayChange: false });
+    expect(rows[0]?.meta).toContain('Mara Okafor');
+    expect(dashManageRows(list, people, 'admin', o)[0]?.mayChange).toBe(true);
+  });
+
+  it('keeps to the contract: start, save with revisions, delete and Bring in', async () => {
+    const owner = createFakeHomeApp({ as: 'owner' });
+    const list = DashboardsList.parse(await owner.session.call('dashboards', {}));
+    expect(list.start).toBeNull();
+    const family = DashboardView.parse(
+      await owner.session.call('dashboard', { id: FAKE_DASHBOARD_IDS.family }),
+    );
+    expect(family.missing).toEqual([]);
+    expect(family.rooms.length).toBeGreaterThan(0);
+
+    await owner.session.call('dashboards.start.set', { id: FAKE_DASHBOARD_IDS.family });
+    expect(DashboardsList.parse(await owner.session.call('dashboards', {})).start).toBe(
+      FAKE_DASHBOARD_IDS.family,
+    );
+
+    const { revision, id, name, shared, pages } = family.dashboard;
+    const saved = await owner.session.call('dashboards.save', {
+      dashboard: { id, name: 'Our home', shared, pages },
+      revision,
+    });
+    expect(saved).toMatchObject({ name: 'Our home', revision: revision + 1 });
+    await expect(
+      owner.session.call('dashboards.save', { dashboard: { id, name, shared, pages }, revision }),
+    ).rejects.toMatchObject({ error: { code: 'conflict', revision: revision + 1 } });
+
+    // A member sees the shared ones and changes none of them.
+    const member = createFakeHomeApp({ as: 'member' });
+    await expect(
+      member.session.call('dashboards.delete', { id: FAKE_DASHBOARD_IDS.family }),
+    ).rejects.toMatchObject({ error: { code: 'not_allowed' } });
+    const theirs = DashboardsList.parse(await member.session.call('dashboards', {}));
+    expect(theirs.dashboards.every((d) => d.shared)).toBe(true);
+
+    const brought = DashboardsBringInOutput.parse(
+      await owner.session.call('dashboards.bringIn', { dashboard: 'dashboard-wall', shared: true }),
+    );
+    expect(brought.dashboard.madeBy).toBe('bring_in');
+    expect(brought.notCopied.some((n) => n.why === 'custom_card')).toBe(true);
+
+    await owner.session.call('dashboards.delete', { id: FAKE_DASHBOARD_IDS.family });
+    expect(DashboardsList.parse(await owner.session.call('dashboards', {})).start).toBeNull();
+  });
+});

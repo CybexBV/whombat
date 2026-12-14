@@ -25,6 +25,7 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
 import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
@@ -54,6 +55,9 @@ import {
   type FakeRoomScenario,
 } from './fakeRoomPilot';
 import { seedRoomPilotMemory } from './roomPilotMemory';
+
+/** The made-up dashboards' ids, for tests that open one. */
+export { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
 export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
@@ -121,6 +125,11 @@ export interface FakeHomeAppOptions {
    * `wall`).
    */
   household?: FakeHouseholdScenario;
+  /**
+   * `family`: everyone starts on a dashboard as the design has it (Home API 2.14). Without it the dashboards are there
+   * but nobody has a start one, so Home opens as before.
+   */
+  dashboards?: 'none' | 'family';
 }
 
 export interface FakeHomeApp {
@@ -447,6 +456,24 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
     changed: (person) => {
       if (person === youPerson) emit({ kind: 'changed', what: ['favourites'] });
+    },
+  });
+  const dashboards = createFakeHomeDashboards({
+    now,
+    home: async (call, input) => {
+      const { body } = await home.call({ api: HOME_API_1, lang: 'en', call, input });
+      return body as { ok: true; output: unknown } | { ok: false; error: HomeError };
+    },
+    scenes: async () => {
+      const out = await rules.answer('scenes', {}, { role: 'owner', name: PEOPLE.mara.name });
+      const answered = out ? await out : null;
+      return answered?.ok ? (answered.output as HomeCallOutput<'scenes'>).scenes : [];
+    },
+    owner: PEOPLE.mara.person,
+    admin: PEOPLE.ines.person,
+    starts: options.dashboards ?? 'none',
+    changed: (what, person) => {
+      if (person === null || person === youPerson) emit({ kind: 'changed', what: [what] });
     },
   });
   const migration = createFakeMigration({
@@ -778,6 +805,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       });
       if (roomed) {
         const out = await roomed;
+        return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
+      }
+      const dashed = dashboards.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        role: role(),
+      });
+      if (dashed) {
+        const out = await dashed;
         return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
       }
       const quickly = quick.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
