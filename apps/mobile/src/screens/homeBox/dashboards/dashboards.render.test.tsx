@@ -309,3 +309,38 @@ describe('a device with two channels on the phone', () => {
     expect(acted).toHaveBeenLastCalledWith(expect.any(String), target('porch-screen.move', 'up'));
   });
 });
+
+describe('people on the phone', () => {
+  it('shows everyone who shares presence, a fifth person too', async () => {
+    const names = ['Anna Visser', 'Bas de Wit', 'Cor Smit', 'Dina Bakker', 'Eli Mol'];
+    const people = names.map((name, n) => ({
+      person: `p${n}`,
+      name,
+      state: n % 2 === 0 ? 'home' : 'away',
+      since: null,
+    }));
+    const app = { call: async () => ({ sharing: true, people }) } as unknown as DashCtx['app'];
+    const base = FAKE_TWO_CHANNEL_DASHBOARD;
+    const hall = dashPage(base, 'hall');
+    if (!hall) throw new Error('no hall page');
+    const page = { ...hall, sections: [{ kind: 'people' as const, title: 'Who’s home' }] };
+    const view = { ...base, dashboard: { ...base.dashboard, pages: [page] } };
+    const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+    const ctx: DashCtx = {
+      view,
+      o,
+      w: W,
+      app,
+      api: null as never,
+      act: () => {},
+      press: null,
+      open: () => {},
+      still: false,
+    };
+    const screen = await renderOnPhone(
+      <DashSections sections={dashSections({ view, page, homeLights: null, o })} ctx={ctx} />,
+    );
+    await until(screen, () => screen.texts().includes('Anna'));
+    expect(screen.texts()).toEqual(expect.arrayContaining(['Anna', 'Bas', 'Cor', 'Dina', 'Eli']));
+  });
+});
