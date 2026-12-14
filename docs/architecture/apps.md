@@ -268,8 +268,10 @@ page's names in as it is opened (`useHomeDashboardPageNames`). Below 2.15 one an
 (`dashboardsCache.ts`, from the page's own `lights` on a 2.15 answer) and the small charts read `history` (`useHomeDashboardSparks`).
 A device with several channels (`on`, `on-2`; `position-2` with its `move-2`) is one light or blind per channel: its
 halves, its Stop, its controls and its live readings are matched by the channel (`dashChannel`), and a value that is
-neither half of a light (a battery's percentage) never switches it. A blind that only moves (`up`, `down`, `stop`) is
-moved with ▲ and ▼. Manage dashboards
+neither half of a light (a battery's percentage, a colour) never switches it. A light named by its switch is on only by
+that switch, so a level it remembers while off never turns it on; a light named by its level (it has no switch) follows
+its level. A blind that only moves (`up`, `down`, `stop`) is moved with ▲ and ▼. The editor's picker offers each
+channel once, by its own name, and a blind that only moves too (`dashPickValues`, `dashPickGroups`). Manage dashboards
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
 and deletes; Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
 and lists what it left out and why, with a link to the move for Home's AI and Make it my start; Edit (`/dashboards/<id>/edit`, phone
@@ -496,7 +498,7 @@ From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it o
 `HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;
 the box's own step stays at rooms. It starts `move.ai.start` after the disclosure, follows the run through the
 `move_ai` live message, then reads every page of `move.ai.proposals` (following `next` to its end, past an empty page,
-at most 50 pages) and shows them grouped by kind, each with its evidence, how
+at most 50 pages, saying so when the list went on) and shows them grouped by kind, each with its evidence, how
 sure Home is and what it does in Home's own words (`homeBoxApp/moveAiDoes.ts`, names from Home's own reads; a message
 with its title, words and whether it is urgent), and sends
 `move.ai.decide`, a safety suggestion on a call of its own; an accepted dashboard offers Make it my start. Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that

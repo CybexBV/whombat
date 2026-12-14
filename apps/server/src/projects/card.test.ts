@@ -114,6 +114,8 @@ describe('a project’s live card', () => {
       done: 1,
       step: { n: 2, title: 'Rooms page' },
       label: 'Frontend · Being reviewed',
+      // The kind of work is named elsewhere: the status is what follows it.
+      status: 'Being reviewed',
       waiting: null,
       activity: 'Reviewer: Running the tests',
       activityAt: '2026-12-07T16:20:00.000Z',

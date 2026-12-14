@@ -5,6 +5,14 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- A software project now shows each thing once: the strip on top of its thread says what is happening now and where
+  the step is on its way (building, review, GitHub’s checks, landing, Beta), its card in the chat marks where it
+  started and ended, and Open project shows the whole project with its goal, steps, results and what happened. The
+  thread takes the project’s name, and Dusty says once that it started.
+- Editing a dashboard offers each light and blind of a two-channel device on its own, by its own name, and a blind
+  that only moves up and down; a light that is off no longer shows as on because it remembers its brightness.
+- Sort it out says when it has more suggestions than it can show, and Rooms and devices stops pointing you back to it
+  when only what stays in Home Assistant is left.
 - On a dashboard, a device with two lights or two blinds shows each on its own, and each switch, dimmer and Stop works
   its own one; a battery never turns a light on, and a blind that only moves up and down moves with ▲ and ▼.
 - Sort it out lists every suggestion of the latest run, however long the list, and a suggested message shows the words

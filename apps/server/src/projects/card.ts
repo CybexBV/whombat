@@ -54,7 +54,7 @@ import {
   stageKey,
 } from './record';
 import { stepsFromRecord } from './roadmap';
-import { stepNumber } from './tell';
+import { stageWord, stepNumber } from './tell';
 
 /** The parts of a project its card is made of. */
 export type CardProject = Pick<
@@ -313,6 +313,11 @@ export function projectWorkOf(
   const phaseAt = m ? phaseSince(m, phase) : null;
   const next = nextMilestone(project, m);
   const nextTitle = next ? steps.find((s) => s.id === next.stepId)?.title.trim() : undefined;
+  const label = shown?.stateLabel ? shown.stateLabel.slice(0, 160) : null;
+  // The label starts with the step's kind of work while it runs (“Optimisation · Building”): the apps name the kind
+  // elsewhere, so the status is what follows it.
+  const kind = m?.stage ? `${stageWord(locale, m.stage)} · ` : null;
+  const status = label && kind && label.startsWith(kind) ? label.slice(kind.length) || label : label;
   return {
     id: project.id,
     conversationId: project.conversationId,
@@ -338,7 +343,7 @@ export function projectWorkOf(
           title: (planStep?.title.trim() || project.title.trim() || m.stepId).slice(0, 200),
         }
       : null,
-    label: shown?.stateLabel ? shown.stateLabel.slice(0, 160) : null,
+    label,
     waiting: waiting ? waiting.slice(0, 300) : null,
     activity,
     activityAt: activity && m ? isoOf(m.handoffs.eventAt) : null,
@@ -355,6 +360,7 @@ export function projectWorkOf(
     phaseAt,
     control: cardControl(project),
     beside: besideSteps(project, m, steps, locale),
+    status,
   };
 }
 

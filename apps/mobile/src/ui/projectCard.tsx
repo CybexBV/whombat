@@ -1,20 +1,24 @@
 /**
  * A software project Whombat runs from this thread (Whombat docs/decisions/projects.md), on the phone: pinned under the
- * thread's header, so the chat with the assistant runs from its last message straight into the reply box. Folded it is
- * one line, what is being done now; tapped it opens in place with the task list of whoever works on the step, their
- * helpers, GitHub's checks while the step waits for them, what comes next and All steps (the plan). It folds itself
- * when the keyboard comes up, and stays as the person left it for the rest of the app's session.
+ * thread's header, so the chat with the assistant runs from its last message straight into the reply box. It says one
+ * thing, what is happening now: the task at work (or the checks, or why it waits for the person) and, under it, where,
+ * who and how long. Tapped it opens the project's own screen (its plan as a project: the whole project); a Whombat that
+ * sends no plan with the project opens it in place instead, with the step's way to done, the task list of whoever works
+ * on it, their helpers, GitHub's checks while the step waits for them and what comes next. Opened in place it folds
+ * itself when the keyboard comes up, and stays as the person left it for the rest of the app's session.
  *
  * Its one button is the person's: Pause while it runs, Carry on (or Try again) while it is paused; the project's threads
- * stay Whombat's to drive. A project paused for more than a day is one slim line until the person taps it. The head, the
- * button, Open in T3 Code and All steps are at least 44pt (iOS) / 48dp (Android).
+ * stay Whombat's to drive. A project paused for more than a day is one slim line. The strip, the button and Open in T3
+ * Code are at least 44pt (iOS) / 48dp (Android).
  */
 import {
   handoffMinutes,
   handoffWords,
   type ProjectCardView,
+  type ProjectWayItem,
   problemText,
   projectCard,
+  projectPlanWords,
   projectTicks,
   projectWorkWords,
 } from '@whombat/client';
@@ -22,20 +26,20 @@ import { useProjectControl } from '@whombat/client/react';
 import type { ProjectWork } from '@whombat/core';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Keyboard, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
-import { useI18n } from '../i18n';
+import { useI18n, useMobileT } from '../i18n';
 import { useOpenUrl } from '../navigation/hooks';
 import { showFailure, showNotThrough } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from './glanceColors';
 import { Check, ChevronDown, ChevronUp, ExternalLink, X } from './icons';
-import { makerDotColor } from './jobControls';
 import { Button } from './primitives';
 import { Touchable } from './Touchable';
 
 type Theme = ReturnType<typeof useTheme>;
 
-function useClock(on: boolean): number {
+/** The clock a project's words count from: it moves every 30 seconds while `on` (someone works, or a step waits). */
+export function useClock(on: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!on) return;
@@ -93,10 +97,11 @@ function useFoldsForKeyboard(fold: () => void) {
 /** The live green as a halo around a mark, as the reference's `--halo`. */
 const halo = (theme: Theme) => `0 0 0 4px ${tint(theme.colors.ok, theme.dark ? 0.22 : 0.18)}`;
 
-/** Whether its open part has anything to show beyond the head: what `WorkBody` draws. */
-const hasBody = (view: ProjectCardView, planId: string | null) =>
+/** Whether its part opened in place has anything to show beyond the head: what `WorkBody` draws. */
+const hasBody = (view: ProjectCardView) =>
   !!(
-    (view.thread && !view.checks) ||
+    view.way ||
+    view.thread?.url ||
     view.tasks ||
     view.helpers.length ||
     view.checks ||
@@ -104,12 +109,22 @@ const hasBody = (view: ProjectCardView, planId: string | null) =>
     view.waited ||
     view.beside.length ||
     view.waiting ||
-    view.after ||
-    view.next ||
-    planId
+    view.next
   );
 
-/** A link in the open part: drawn as small as the reference's, touched over 48dp by its `hitSlop`. */
+/**
+ * The strip's second line with the clock of whoever works on the step: “Task 1 of 8 · Gemini 4 Neon is building · 4m”,
+ * the clock before “Nothing needed from you” when the line ends with it.
+ */
+export function withClock(sub: string, clock: string | null, quiet: string): string {
+  if (!clock) return sub;
+  if (!sub) return clock;
+  if (sub === quiet) return `${clock} · ${quiet}`;
+  if (sub.endsWith(` · ${quiet}`)) return `${sub.slice(0, -quiet.length)}${clock} · ${quiet}`;
+  return `${sub} · ${clock}`;
+}
+
+/** A link in the part opened in place: drawn as small as the reference's, touched over 48dp by its `hitSlop`. */
 const LINK_HEIGHT = 32;
 
 export function ProjectWorkBar({
@@ -122,7 +137,7 @@ export function ProjectWorkBar({
   work: ProjectWork;
   /** The assistant's name, for what to tell it while the project waits for the person. */
   agent?: string | null;
-  /** Opens the project's plan (every step). */
+  /** Opens the project's plan: the whole project. */
   onOpenPlan?: (planId: string) => void;
   /** The card's button pressed; no button without it. */
   onPress?: ProjectPress | null;
@@ -147,24 +162,27 @@ export function ProjectWorkBar({
   // A builder or reviewer at work makes it tick, and so does a step that says how long it has waited.
   const now = useClock(projectTicks(work));
   const view = projectCard(work, now, rawLocale, agent);
-  // A long pause shows as one slim line until the person taps it; then the card is as it always was.
+  // A long pause shows as one slim line until the person taps it.
   const [unfolded, setUnfolded] = useState(false);
   const warn = view.tone === 'warn';
   const live = view.tone === 'live';
+  const words = projectWorkWords(rawLocale);
+  // With its plan the strip is a door to the whole project; a Whombat that sends none opens it in place.
   const planId = onOpenPlan ? view.planId : null;
-  const body = hasBody(view, planId);
-  // Open, the head says which step it is and how long it has been worked on; with GitHub's checks running, or folded,
-  // what is being done now.
-  const stepHead = open && !view.checks;
+  const openProject = planId && onOpenPlan ? () => onOpenPlan(planId) : null;
+  const body = !openProject && hasBody(view);
+  const inPlace = open && body;
+  // Opened in place, the head says which step it is and how long it has been worked on; with GitHub's checks running,
+  // or folded, what is being done now.
+  const stepHead = inPlace && !view.checks;
+  const clock = view.since !== null ? handoffMinutes(view.since, now) : null;
   const top = stepHead
     ? [view.stepLine, view.stepTitle ?? (view.stepLine ? null : view.title)].filter(Boolean).join(' · ')
     : view.headline;
   const under = stepHead
-    ? [view.label, view.since !== null ? handoffMinutes(view.since, now) : view.waitTime]
-        .filter(Boolean)
-        .join(' · ')
-    : view.sub;
-  const words = projectWorkWords(rawLocale);
+    ? [view.label, clock ?? view.waitTime].filter(Boolean).join(' · ')
+    : withClock(view.sub, clock, words.noAction);
+  const opensHint = projectPlanWords(rawLocale).open;
   const control =
     view.control && onPress ? (
       <View style={{ paddingRight: 8 }} testID={`project-control-${view.control.kind}`}>
@@ -191,15 +209,18 @@ export function ProjectWorkBar({
         }}
       >
         <Touchable
-          onPress={() => {
-            setUnfolded(true);
-            setOpen(true);
-          }}
+          onPress={
+            openProject ??
+            (() => {
+              setUnfolded(true);
+              setOpen(true);
+            })
+          }
           feedback="wash"
           accessibilityRole="button"
-          accessibilityState={{ expanded: false }}
+          accessibilityState={openProject ? undefined : { expanded: false }}
           accessibilityLabel={[view.title, view.pausedLine].filter(Boolean).join('. ')}
-          accessibilityHint={words.show}
+          accessibilityHint={openProject ? opensHint : words.show}
           ringRadius={13}
           style={{
             flex: 1,
@@ -221,7 +242,7 @@ export function ProjectWorkBar({
               {` · ${view.pausedLine ?? ''}`}
             </Text>
           </Text>
-          <ChevronDown size={16} color={theme.colors.mut} />
+          {openProject ? null : <ChevronDown size={16} color={theme.colors.mut} />}
         </Touchable>
         {control}
       </View>
@@ -246,14 +267,15 @@ export function ProjectWorkBar({
       >
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Touchable
-            onPress={() => setOpen(!open)}
-            disabled={!body}
+            onPress={openProject ?? (() => setOpen(!open))}
+            disabled={!openProject && !body}
             feedback="wash"
             accessibilityRole="button"
             accessibilityState={body ? { expanded: open } : undefined}
             accessibilityLabel={[view.spoken, view.headline].join('. ')}
-            accessibilityHint={body ? (open ? words.hide : words.show) : undefined}
+            accessibilityHint={openProject ? opensHint : body ? (open ? words.hide : words.show) : undefined}
             ringRadius={13}
+            testID="project-work-strip"
             style={{
               flex: 1,
               minWidth: 0,
@@ -273,6 +295,7 @@ export function ProjectWorkBar({
                 weight={600}
                 lh={1.3}
                 color={warn ? theme.colors.warnText : theme.colors.ink}
+                // Only what the person must do may take a second line.
                 numberOfLines={warn && !stepHead ? 2 : 1}
                 testID="project-work-headline"
               >
@@ -302,7 +325,7 @@ export function ProjectWorkBar({
           </Touchable>
           {control}
         </View>
-        {open && body ? (
+        {inPlace ? (
           <ScrollView
             style={{
               maxHeight: Math.round(height * 0.4),
@@ -313,7 +336,7 @@ export function ProjectWorkBar({
             contentContainerStyle={{ paddingTop: 10, paddingBottom: 12, paddingHorizontal: 12, gap: 8 }}
             testID="project-work-body"
           >
-            <WorkBody view={view} work={work} live={live} planId={planId} onOpenPlan={onOpenPlan} />
+            <WorkBody view={view} work={work} live={live} />
           </ScrollView>
         ) : null}
       </View>
@@ -321,59 +344,68 @@ export function ProjectWorkBar({
   );
 }
 
-function WorkBody({
-  view,
-  work,
-  live,
-  planId,
-  onOpenPlan,
-}: {
-  view: ProjectCardView;
-  work: ProjectWork;
-  live: boolean;
-  planId: string | null;
-  onOpenPlan?: (planId: string) => void;
-}) {
+/** The project opened in place, on a Whombat that sends no plan with it: what the project's screen shows of the step. */
+function WorkBody({ view, work, live }: { view: ProjectCardView; work: ProjectWork; live: boolean }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
   const openUrl = useOpenUrl();
-  const w = projectWorkWords(rawLocale);
-  const thread = view.thread;
+  const url = view.thread?.url ?? null;
   return (
     <>
-      {thread && !view.checks ? (
+      {view.way ? <ProjectWay way={view.way} /> : null}
+      {view.tasks || view.helpers.length || view.checks ? (
+        <ProjectWorkRows view={view} />
+      ) : live && view.activity ? (
+        <ActivityLine text={view.ago ? `${view.activity} · ${view.ago}` : view.activity} />
+      ) : null}
+
+      {view.waited && !view.tasks ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+          <View style={{ width: 18, alignItems: 'center', paddingTop: 7 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.mut }} />
+          </View>
+          <Text size={13.5} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }} testID="project-waited">
+            {view.waited}
+          </Text>
+        </View>
+      ) : null}
+
+      <BesideRows view={view} />
+
+      {view.waiting ? (
+        <Text
+          size={13.5}
+          lh={1.4}
+          color={view.tone === 'warn' ? theme.colors.warnText : theme.colors.ink2}
+          testID="project-waiting"
+        >
+          {view.waiting}
+        </Text>
+      ) : null}
+
+      {view.next || url ? (
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 7,
-            minHeight: thread.url ? LINK_HEIGHT : 22,
+            justifyContent: 'space-between',
+            gap: 10,
+            paddingTop: 2,
           }}
         >
-          <View
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 4,
-              backgroundColor: makerDotColor(thread.maker, theme.name, theme.colors.mut),
-            }}
-          />
-          <Text size={13} weight={600} color={theme.colors.ink}>
-            {thread.role}
+          <Text size={12.5} color={theme.colors.mut} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+            {view.next ? <NextLine line={view.next} title={work.next?.title ?? null} /> : ''}
           </Text>
-          <Text size={13} color={theme.colors.mut} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-            {thread.model ?? ''}
-          </Text>
-          {thread.url ? (
+          {url ? (
             <Touchable
-              onPress={() => openUrl(thread.url as string)}
+              onPress={() => openUrl(url)}
               feedback="wash"
               accessibilityRole="link"
               accessibilityLabel={handoffWords(rawLocale).openInT3Code}
               ringRadius={8}
               hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
               style={{
-                minHeight: 32,
+                minHeight: LINK_HEIGHT,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 4,
@@ -394,163 +426,193 @@ function WorkBody({
           ) : null}
         </View>
       ) : null}
+    </>
+  );
+}
 
-      {view.tasks || view.helpers.length || view.checks ? (
-        <View>
-          {view.tasks?.map((t) => (
-            <Row
-              key={`task-${t.text}`}
-              testID={`project-task-${t.state}`}
-              spoken={t.spoken}
-              mark={<TaskMark state={t.state} />}
-              text={t.text}
-              strong={t.state === 'now'}
-              quiet={t.state === 'done'}
-              right={t.state === 'now' ? w.task.now : null}
-              rightColor={theme.colors.okText}
-            />
-          ))}
-          {view.helpers.map((h) => (
-            <Row
-              key={`helper-${h.kind}-${h.title}`}
-              testID={`project-helper-${h.kind}`}
-              spoken={[h.title, h.kind === 'shell' ? w.background : null, h.time].filter(Boolean).join(', ')}
-              mark={<RingMark border={h.kind === 'shell' ? 'dashed' : 'dotted'} live={h.kind === 'shell'} />}
-              text={h.title}
-              after={h.kind === 'shell' ? w.background : null}
-              right={h.time}
-            />
-          ))}
-          {view.checks?.map((c) => (
-            <Row
-              key={`check-${c.name}`}
-              testID={`project-check-${c.state}`}
-              spoken={`${c.name}, ${c.word}`}
-              mark={
-                c.state === 'passed' ? (
-                  <TaskMark state="done" />
-                ) : c.state === 'failed' ? (
-                  <FailedMark />
-                ) : (
-                  <RingMark border="dashed" live />
-                )
-              }
-              text={c.name}
-              mono
-              quiet={c.state === 'passed'}
-              right={c.word}
-              rightColor={c.state === 'failed' ? theme.colors.bad : theme.colors.mut}
-            />
-          ))}
-        </View>
-      ) : live && view.activity ? (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-          <View style={{ width: 18, alignItems: 'center', paddingTop: 7 }}>
-            <View
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: theme.colors.ok,
-                boxShadow: halo(theme),
-              }}
-            />
-          </View>
-          <Text size={13.5} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }} testID="project-activity">
-            {view.ago ? `${view.activity} · ${view.ago}` : view.activity}
-          </Text>
-        </View>
-      ) : null}
-
-      {view.waited && !view.tasks ? (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-          <View style={{ width: 18, alignItems: 'center', paddingTop: 7 }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.mut }} />
-          </View>
-          <Text size={13.5} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }} testID="project-waited">
-            {view.waited}
-          </Text>
-        </View>
-      ) : null}
-
-      {view.beside.length ? (
-        <View testID="project-beside">
-          <Text size={11.5} weight={600} lh={1.4} color={theme.colors.mut}>
-            {w.besideHead}
-          </Text>
-          {view.beside.map((b) => (
-            <Row
-              key={`beside-${b.line}`}
-              testID="project-beside-step"
-              spoken={[b.line, b.label, b.time].filter(Boolean).join(', ')}
-              mark={<RingMark border="solid" live />}
-              text={b.line}
-              after={b.label}
-              right={b.time}
-            />
-          ))}
-        </View>
-      ) : null}
-
-      {view.waiting ? (
-        <Text
-          size={13.5}
-          lh={1.4}
-          color={view.tone === 'warn' ? theme.colors.warnText : theme.colors.ink2}
-          testID="project-waiting"
-        >
-          {view.waiting}
-        </Text>
-      ) : null}
-
-      {view.after ? (
-        <Text size={12.5} lh={1.45} color={theme.colors.mut}>
-          {view.after}
-        </Text>
-      ) : null}
-
-      {view.next || planId ? (
+/**
+ * What the builder or reviewer does now, when it keeps no task list: a green dot and its words; a quiet dot for what the
+ * step waits for (`live` false).
+ */
+export function ActivityLine({ text, live = true }: { text: string; live?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+      <View style={{ width: 18, alignItems: 'center', paddingTop: 7 }}>
         <View
           style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            paddingTop: 2,
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: live ? theme.colors.ok : theme.colors.mut,
+            ...(live ? { boxShadow: halo(theme) } : null),
           }}
-        >
-          <Text size={12.5} color={theme.colors.mut} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
-            {view.next ? <NextLine line={view.next} title={work.next?.title ?? null} /> : ''}
-          </Text>
-          {planId && onOpenPlan ? (
-            <Touchable
-              onPress={() => onOpenPlan(planId)}
-              feedback="wash"
-              accessibilityRole="button"
-              accessibilityLabel={w.allSteps}
-              ringRadius={8}
-              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-              style={{
-                minHeight: 32,
-                flexDirection: 'row',
-                alignItems: 'center',
-                marginRight: -4,
-                paddingHorizontal: 4,
-              }}
-            >
-              <Text
-                size={13}
-                weight={500}
-                color={theme.colors.ink2}
-                style={{ textDecorationLine: 'underline', textDecorationColor: theme.colors.line2 }}
-              >
-                {`${w.allSteps} ›`}
-              </Text>
-            </Touchable>
+        />
+      </View>
+      <Text size={13.5} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }} testID="project-activity">
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/** The project's other steps at work beside this one. */
+function BesideRows({ view }: { view: ProjectCardView }) {
+  const { rawLocale } = useI18n();
+  const theme = useTheme();
+  const w = projectWorkWords(rawLocale);
+  if (!view.beside.length) return null;
+  return (
+    <View testID="project-beside">
+      <Text size={11.5} weight={600} lh={1.4} color={theme.colors.mut}>
+        {w.besideHead}
+      </Text>
+      {view.beside.map((b) => (
+        <Row
+          key={`beside-${b.line}`}
+          testID="project-beside-step"
+          spoken={[b.line, b.label, b.time].filter(Boolean).join(', ')}
+          mark={<RingMark border="solid" live />}
+          text={b.line}
+          after={b.label}
+          right={b.time}
+        />
+      ))}
+    </View>
+  );
+}
+
+/**
+ * A step's way to done, “● Building › Review › GitHub’s checks › Landing”: where it is now in the live green with a dot,
+ * where it has been in the calmer ink, what is still to come muted. Read as one line: “Where this step is: …”.
+ */
+export function ProjectWay({ way }: { way: readonly ProjectWayItem[] }) {
+  const { rawLocale } = useI18n();
+  const theme = useTheme();
+  const w = projectWorkWords(rawLocale).way;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${w.label}: ${way.map((x) => x.spoken).join(', ')}`}
+      testID="project-way"
+      style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, rowGap: 2 }}
+    >
+      {way.map((x, i) => (
+        <View key={x.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {i > 0 ? (
+            <Text size={12.5} color={theme.colors.mut} style={{ opacity: 0.6 }}>
+              ›
+            </Text>
           ) : null}
+          {x.state === 'now' ? (
+            <View
+              style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.ok }}
+              testID="project-way-now"
+            />
+          ) : null}
+          <Text
+            size={12.5}
+            weight={x.state === 'now' ? 600 : 400}
+            color={
+              x.state === 'now'
+                ? theme.colors.okText
+                : x.state === 'done'
+                  ? theme.colors.ink2
+                  : theme.colors.mut
+            }
+          >
+            {x.word}
+          </Text>
         </View>
+      ))}
+    </View>
+  );
+}
+
+/** At most this many of a long task list show until the person asks for the rest. */
+const TASKS_SHOWN = 3;
+
+/**
+ * The task list of whoever works on the step, their helpers and GitHub's checks. With `fold`, a list longer than four
+ * shows three (from just before the task at work) and “5 more tasks”, which shows them all.
+ */
+export function ProjectWorkRows({ view, fold = false }: { view: ProjectCardView; fold?: boolean }) {
+  const { rawLocale } = useI18n();
+  const { tp } = useMobileT();
+  const theme = useTheme();
+  const w = projectWorkWords(rawLocale);
+  const [all, setAll] = useState(false);
+  const tasks = view.tasks ?? [];
+  const folds = fold && !all && tasks.length > TASKS_SHOWN + 1;
+  const from = folds
+    ? Math.min(Math.max(0, tasks.findIndex((t) => t.state !== 'done') - 1), tasks.length - TASKS_SHOWN)
+    : 0;
+  const shown = folds ? tasks.slice(from, from + TASKS_SHOWN) : tasks;
+  const more = tasks.length - shown.length;
+  return (
+    <View>
+      {shown.map((t) => (
+        <Row
+          key={`task-${t.text}`}
+          testID={`project-task-${t.state}`}
+          spoken={t.spoken}
+          mark={<TaskMark state={t.state} />}
+          text={t.text}
+          strong={t.state === 'now'}
+          quiet={t.state === 'done'}
+          right={t.state === 'now' ? w.task.now : null}
+          rightColor={theme.colors.okText}
+        />
+      ))}
+      {folds && more > 0 ? (
+        <Touchable
+          onPress={() => setAll(true)}
+          feedback="wash"
+          accessibilityRole="button"
+          accessibilityLabel={tp('screens2.project.moreTasks', more, { count: more })}
+          accessibilityState={{ expanded: false }}
+          ringRadius={8}
+          testID="project-tasks-more"
+          style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 26, marginVertical: -6 }}
+        >
+          <Text size={13} color={theme.colors.mut}>
+            {tp('screens2.project.moreTasks', more, { count: more })}
+          </Text>
+        </Touchable>
       ) : null}
-    </>
+      {view.helpers.map((h) => (
+        <Row
+          key={`helper-${h.kind}-${h.title}`}
+          testID={`project-helper-${h.kind}`}
+          spoken={[h.title, h.kind === 'shell' ? w.background : null, h.time].filter(Boolean).join(', ')}
+          mark={<RingMark border={h.kind === 'shell' ? 'dashed' : 'dotted'} live={h.kind === 'shell'} />}
+          text={h.title}
+          after={h.kind === 'shell' ? w.background : null}
+          right={h.time}
+        />
+      ))}
+      {view.checks?.map((c) => (
+        <Row
+          key={`check-${c.name}`}
+          testID={`project-check-${c.state}`}
+          spoken={`${c.name}, ${c.word}`}
+          mark={
+            c.state === 'passed' ? (
+              <TaskMark state="done" />
+            ) : c.state === 'failed' ? (
+              <FailedMark />
+            ) : (
+              <RingMark border="dashed" live />
+            )
+          }
+          text={c.name}
+          mono
+          quiet={c.state === 'passed'}
+          right={c.word}
+          rightColor={c.state === 'failed' ? theme.colors.bad : theme.colors.mut}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -701,7 +763,7 @@ function FailedMark() {
 }
 
 /** Live: a green dot with a halo; waiting for the person: an amber diamond; otherwise a quiet dot. */
-function StateMark({ tone }: { tone: ProjectCardView['tone'] }) {
+export function StateMark({ tone }: { tone: ProjectCardView['tone'] }) {
   const theme = useTheme();
   return (
     <View

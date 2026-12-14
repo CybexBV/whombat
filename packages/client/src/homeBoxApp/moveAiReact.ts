@@ -41,7 +41,7 @@ const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new D
  * The list follows `next` to its end: a page holds up to 100, but the Home box answers fewer when more wouldn't fit one
  * message (a dashboard suggestion is large), and a page can even be empty while more follow. It answers the current
  * run's suggestions first and earlier runs' decisions after, so a long history only adds pages at the end. Fifty pages
- * keep a Home box that never ends its list from reading forever.
+ * keep a Home box that never ends its list from reading forever; the review then says that more aren't shown.
  */
 const MOST_PAGES = 50;
 
@@ -49,6 +49,8 @@ const MOST_PAGES = 50;
 export interface HomeMoveAiAll {
   items: Proposal[];
   counts: MoveAiProposals['counts'];
+  /** The list still went on after the most pages the app reads: more suggestions than `items` holds. */
+  cut: boolean;
 }
 
 function readMoveAgain(qc: ReturnType<typeof useQueryClient>): void {
@@ -85,10 +87,10 @@ export function useHomeMoveAiProposals(api: HomeAppApi | null, enabled = true) {
         })) as MoveAiProposals;
         items.push(...out.items);
         counts = out.counts;
-        if (!out.next) break;
-        after = out.next;
+        after = out.next ?? undefined;
+        if (!after) break;
       }
-      return { items, counts };
+      return { items, counts, cut: after !== undefined };
     },
     enabled: api !== null && enabled,
     retry: retryReadOnce,

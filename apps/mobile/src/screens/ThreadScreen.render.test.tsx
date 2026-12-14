@@ -21,7 +21,16 @@ vi.mock('../managed/context', () => ({ useManaged: () => null }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../ui/job', () => ({ JobPanel: () => null }));
 vi.mock('../ui/projectCard', () => ({
-  ProjectWorkBar: ({ work }: { work: ProjectWork }) => <View testID={`project-${work.id}`} />,
+  // The strip itself is projectCard's: here, that a tap on it opens the project's plan.
+  ProjectWorkBar: ({ work, onOpenPlan }: { work: ProjectWork; onOpenPlan?: (planId: string) => void }) => (
+    <View testID={`project-${work.id}`}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={work.title}
+        onPress={() => work.planId && onOpenPlan?.(work.planId)}
+      />
+    </View>
+  ),
   useProjectPress: () => ({ press: () => {}, pressing: null }),
 }));
 vi.mock('../ui/primitives', () => ({ ErrorState: () => null, SkeletonRows: () => null }));
@@ -119,7 +128,7 @@ it.each(['Settle', 'Open again'] as const)(
   },
 );
 
-it('pins the project of a thread opened from one of its replies on top, not at the thread’s end', async () => {
+it('pins the project of a thread opened from one of its replies on top, and its strip opens the project', async () => {
   const root = msg_dm_dusty_mara_0912;
   const reply = { ...msg_dm_dusty_dusty_0913, threadRootId: root.id };
   const { conversationId } = root;
@@ -141,11 +150,14 @@ it('pins the project of a thread opened from one of its replies on top, not at t
     activity: null,
     activityAt: null,
     thread: null,
+    planId: 'pln_here',
   } as ProjectWork;
+  const navigate = vi.fn();
   const navigation = {
     canGoBack: () => true,
     goBack: vi.fn(),
     setParams: vi.fn(),
+    navigate,
   } as unknown as ComponentProps<typeof ThreadScreen>['navigation'];
   const phone = await renderOnPhone(
     <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => SEED_NOW} renderState={() => null}>
@@ -187,6 +199,11 @@ it('pins the project of a thread opened from one of its replies on top, not at t
     );
     const chat = phone.all('View').find((n) => n.props.testID === 'chat-view');
     expect(chat?.findAll((n) => n.props.testID === 'project-prj_here')).toHaveLength(0);
+    await phone
+      .buttons()
+      .find((b) => b.label === 'Whombat Home stage two')
+      ?.press();
+    expect(navigate).toHaveBeenCalledWith('Plan', expect.objectContaining({ planId: 'pln_here' }));
   } finally {
     await phone.unmount();
   }

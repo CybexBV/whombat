@@ -1,8 +1,9 @@
 /*
- * A project's work pinned on top of its thread, under the head (the project pane mock v3): a head row that folds and
- * opens, with the person's button (Pause, Carry on) at its end, and under it who works on the step, their task list,
- * the helpers and checks at work, the other steps at work, what comes next and the way to the plan. The block sits in
- * the thread's message column; the list scrolls under it. Tokens only.
+ * A project's work pinned on top of its thread, under the head (the software project redesign): a head row of two
+ * lines that folds and opens, with the person's button (Pause, Carry on) at its end, and under it where the step is on
+ * its way to done, the task list (two columns where the pane is wide), the helpers and checks at work, the other steps
+ * at work, and a foot with the ways to T3 Code and to the whole project. The block sits in the thread's message column,
+ * above the list. Tokens only.
  */
 
 .stack {
@@ -21,6 +22,7 @@
 .block {
   position: relative;
   min-width: 0;
+  container: project-strip / inline-size;
   border: 1px solid var(--line2);
   border-radius: var(--radius-panel);
   background: var(--sf);
@@ -138,7 +140,7 @@
 .line1 {
   overflow: hidden;
   color: var(--ink);
-  font: 600 14px / 1.3 var(--font-sans);
+  font: 600 15px / 1.3 var(--font-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -152,12 +154,29 @@
   white-space: normal;
 }
 
+/* Line 2 gives way at its end, but never its clock. */
 .line2 {
-  overflow: hidden;
+  display: flex;
+  min-width: 0;
   color: var(--mut);
-  font: 400 12.5px / 1.3 var(--font-sans);
-  text-overflow: ellipsis;
+  font: 400 13px / 1.35 var(--font-sans);
   white-space: nowrap;
+}
+
+.subText {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.clock {
+  flex: none;
+}
+
+/* “Task 1 of 8” in line 2: a shade stronger than where and who. */
+.subStrong {
+  color: var(--ink2);
+  font-weight: 500;
 }
 
 .chevron {
@@ -176,43 +195,70 @@
 
 /* Body ---------------------------------------------------------------------------------------------------------- */
 
+/* Under the head's words (the mark's width and gap in from the left), so the lines read as one column. */
 .body {
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-height: 40vh;
-  padding: 10px 12px 12px;
+  padding: 0 12px 10px 30px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-top: 1px solid var(--line);
 }
 
 .body[hidden] {
   display: none;
 }
 
-.who {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  margin: 0;
-  color: var(--ink);
-  font: 600 13px / 1.35 var(--font-sans);
-}
-
-.role {
-  flex: none;
-}
-
-.model {
+/* The step at work, for a project of more than one step. */
+.stepTitle {
   overflow: hidden;
-  flex: 1;
-  min-width: 0;
-  color: var(--mut);
-  font-weight: 400;
+  margin: -2px 0 0;
+  color: var(--ink2);
+  font: 400 13px / 1.35 var(--font-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Where the step is: “Building › Review › GitHub’s checks › Landing”, the stop it is at in the live colour. */
+.way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 0 0 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--mut);
+  font: 400 12.5px / 1.4 var(--font-sans);
+  list-style: none;
+}
+
+.wayItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wayItem[data-state="done"] {
+  color: var(--ink2);
+}
+
+.wayItem[data-state="now"] {
+  color: var(--ok-text);
+  font-weight: 600;
+}
+
+.waySep {
+  color: var(--mut);
+}
+
+.wayDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
 }
 
 .link {
@@ -221,7 +267,7 @@
   align-items: center;
   gap: 2px;
   min-height: 28px;
-  margin-left: auto;
+  margin-left: -4px;
   padding: 0 4px;
   border-radius: var(--radius-tag-large);
   color: var(--ink2);
@@ -238,7 +284,7 @@
 }
 
 .link:focus-visible,
-.allSteps:focus-visible {
+.whole:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -305,6 +351,68 @@
 .row[data-state="check-passed"] .mark {
   border-color: var(--ok);
   background: var(--ok);
+}
+
+/* The task list: compact rows, in two columns where the pane is wide enough (down the first, then the second). */
+.tasks {
+  padding-top: 1px;
+}
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--ink2);
+  font: 400 13px / 1.4 var(--font-sans);
+  break-inside: avoid;
+}
+
+.taskMark {
+  display: grid;
+  flex: none;
+  box-sizing: border-box;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border: 1.5px solid var(--line2);
+  border-radius: 50%;
+  color: var(--sf);
+}
+
+.task[data-state="done"] {
+  color: var(--mut);
+}
+
+.task[data-state="done"] .taskMark {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.task[data-state="now"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.task[data-state="now"] .taskMark {
+  border-color: var(--ok);
+}
+
+.task[data-state="now"] .taskMark::after {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ok);
+  content: "";
+}
+
+@container project-strip (min-width: 600px) {
+  .tasks {
+    display: block;
+    column-gap: 24px;
+    columns: 2;
+  }
 }
 
 .row[data-state="now"] {
@@ -403,27 +511,32 @@
   color: var(--warn-text);
 }
 
-.then {
-  margin: 0;
-  color: var(--mut);
-  font: 400 12.5px / 1.45 var(--font-sans);
-}
-
+/* The foot: Open in T3 Code at the start, what comes next, Whole project at the end. */
 .foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 2px 14px;
   padding-top: 2px;
 }
 
 .next {
   overflow: hidden;
+  flex: 1 1 0;
   min-width: 0;
+  order: 0;
   color: var(--mut);
   font: 400 12.5px / 1.4 var(--font-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Where the strip is narrow, what comes next is a line of its own above the links. */
+@container project-strip (max-width: 560px) {
+  .next {
+    flex-basis: 100%;
+    order: -1;
+  }
 }
 
 .next b {
@@ -431,12 +544,13 @@
   font-weight: 500;
 }
 
-.allSteps {
+.whole {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 1px;
   min-height: 28px;
+  margin-left: auto;
   padding: 0 2px 0 4px;
   border: 0;
   border-radius: var(--radius-tag-large);
@@ -449,7 +563,7 @@
   cursor: pointer;
 }
 
-.allSteps:hover {
+.whole:hover {
   color: var(--ink);
   text-decoration-color: currentColor;
 }
@@ -472,7 +586,7 @@
 
 @media (pointer: coarse) {
   .link,
-  .allSteps,
+  .whole,
   .control {
     min-height: 44px;
   }

@@ -64,7 +64,10 @@ export const ProjectTurnContext = z.object({
 export type ProjectTurnContext = z.infer<typeof ProjectTurnContext>;
 
 export const ProjectStartInput = z.object({
-  /** What it is, in the person's words (“Invoice export redesign”). */
+  /**
+   * What it is, in a few of the person's words (“Invoice export redesign”): the thread takes it as its name, so the
+   * thread, the project and its plan go by one name.
+   */
   title: z.string().trim().min(1).max(160),
   /**
    * What success looks like, when it is clear already (a `/code` prompt that says it); kept in the brief. A `/code`
@@ -299,7 +302,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_start',
     title: 'Start a project',
     description:
-      'Starts a project in this thread: any change to code while software development is on, or work the person asks to run as one, which Whombat runs through T3 Code from a brief to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. For a small, clear change keep your recommendation with project_brief and start the read-only look in the same turn; otherwise interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap. For the person’s /code prompt sent to be merged, Whombat takes the brief from the prompt: no interview and no look, draft its one step with project_roadmap right after.',
+      'Starts a project in this thread, under a short name of a few words that the thread takes too: any change to code while software development is on, or work the person asks to run as one, which Whombat runs through T3 Code from a brief to Beta. Works in the person’s own turn, or when a council they asked for wraps up; elsewhere it is refused, and then never say it started. For a small, clear change keep your recommendation with project_brief and start the read-only look in the same turn; otherwise interview first: every open choice at once, each with your suggestion and one quick reply to take them all; then the roadmap. For the person’s /code prompt sent to be merged, Whombat takes the brief from the prompt: no interview and no look, draft its one step with project_roadmap right after.',
     input: ProjectStartInput,
     output: ProjectStartOutput,
     requiredKey: null,

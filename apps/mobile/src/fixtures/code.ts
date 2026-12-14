@@ -10,6 +10,8 @@ import {
   type ChatThreadRepo,
   HANDOFF_COUNCIL_STEP,
   type Handoff,
+  type Plan,
+  type PlanProjectStep,
   type ProjectWork,
   type ProjectWorkThread,
   type ThreadWork,
@@ -28,6 +30,9 @@ export const CODE_ROOTS = {
   result: 'msg_chat-code-result',
   project: 'msg_chat-code-project',
 } as const;
+
+/** The plan of the project Neo runs from `CODE_ROOTS.project`'s thread: its card there, and the project's screen. */
+export const CODE_PROJECT_PLAN = 'pln_fixture-home2';
 
 /** The result message in `CODE_ROOTS.result`'s thread (job-result.md). */
 export const CODE_RESULT_MESSAGE = 'msg_chat-code-result-report';
@@ -256,6 +261,9 @@ export function codeThreads(jobs = false): CodeThreadSeed[] {
           since: 22,
         },
         control: 'pause',
+        phase: 'review',
+        next: { n: 6, title: 'Scenes' },
+        planId: CODE_PROJECT_PLAN,
       },
     },
     {
@@ -266,4 +274,105 @@ export function codeThreads(jobs = false): CodeThreadSeed[] {
       settled: 60 * 25,
     },
   ];
+}
+
+/** The project's steps: title, where it stands, its kinds, and for a landed one what came out of it. */
+const PROJECT_STEPS: [
+  title: string,
+  state: PlanProjectStep['state'],
+  PlanProjectStep['kinds'],
+  summary: string | null,
+][] = [
+  [
+    'Rooms from the hub',
+    'done',
+    ['backend'],
+    'Reads the rooms and what is in them from the hub, once a minute.',
+  ],
+  ['Room tiles', 'inBeta', ['design', 'frontend'], 'A tile per room with its lights and temperature.'],
+  ['Lights on the tiles', 'inBeta', ['frontend'], 'Tap a light on its tile to turn it on or off.'],
+  ['Climate on the tiles', 'landed', ['backend', 'frontend'], 'Each room’s temperature and its thermostat.'],
+  ['Rooms page', 'working', ['frontend'], null],
+  ['Scenes', 'queued', ['backend', 'frontend'], null],
+  ['Energy page', 'queued', ['frontend'], null],
+  ['Polish and the Dutch words', 'queued', ['frontend'], null],
+];
+
+/**
+ * The plan of the project in `CODE_ROOTS.project`'s thread, as a Whombat sends it with its project (projects.md): eight
+ * steps, four landed, the fifth at work. `made`: when the world was made; times are minutes before it.
+ */
+export function codeProjectPlan(made: number, burrowId: string, conversationId: string): Plan {
+  const ago = (minutes: number) => new Date(made - minutes * 60_000).toISOString();
+  const stepId = (i: number) => `stp_fixture-home2-${i + 1}`;
+  const started = 60 * 5 - 3;
+  const steps = PROJECT_STEPS.map(([title, state], i) => ({
+    id: stepId(i),
+    title,
+    state:
+      state === 'working'
+        ? ('active' as const)
+        : state === 'queued'
+          ? ('queued' as const)
+          : ('done' as const),
+    stateLabel: state === 'working' ? 'In progress' : state === 'queued' ? 'Queued' : 'Done',
+    runId: null,
+    approvalId: null,
+    automationRunId: null,
+    dispatchId: null,
+    note: null,
+    updatedAt: null,
+    refs: { runNumber: null, approvalNumber: null, automationRunNumber: null },
+  }));
+  const landedAt = (i: number) => ago(started - 40 * (i + 1));
+  return {
+    id: CODE_PROJECT_PLAN,
+    burrowId,
+    title: 'Whombat Home stage two',
+    due: null,
+    conversationId,
+    canvasId: null,
+    canvasSlug: null,
+    steps,
+    updatedAt: ago(22),
+    createdById: null,
+    createdAt: ago(60 * 5 - 2),
+    source: { messageId: CODE_ROOTS.project, threadRootId: CODE_ROOTS.project },
+    messageId: null,
+    project: {
+      id: 'prj_fixturehome2',
+      state: 'running',
+      repo: DEMO_REPOS.shop.fullName,
+      goal: 'Every room of the house on one page: its lights, its temperature and its scenes, on the phone and the web.',
+      request: CODE_ROOTS.project,
+      startedAt: ago(started),
+      endedAt: null,
+      steps: PROJECT_STEPS.map(([, state, kinds, summary], i) => {
+        const landed = state === 'done' || state === 'inBeta' || state === 'landed';
+        return {
+          stepId: stepId(i),
+          state,
+          kinds,
+          builder: 'Gemini 4 Neon',
+          reviewers: ['Opus 5.5'],
+          council: false,
+          repo: null,
+          landedAt: landed ? landedAt(i) : null,
+          inBetaAt: state === 'inBeta' || state === 'done' ? ago(started - 40 * (i + 1) - 30) : null,
+          summary,
+          measure: null,
+          change: landed ? `https://github.com/${DEMO_REPOS.shop.fullName}/pull/${60 + i}` : null,
+          byHand: null,
+        };
+      }),
+      history: [
+        { at: ago(started - 40 * 5), kind: 'started', n: 5, text: null },
+        { at: landedAt(3), kind: 'landed', n: 4, text: null },
+        { at: ago(started - 40 * 2), kind: 'decided', n: null, text: 'Tiles show one temperature per room' },
+        { at: landedAt(0), kind: 'landed', n: 1, text: null },
+        { at: ago(started), kind: 'approved', n: null, text: null },
+        { at: ago(60 * 5 - 2), kind: 'made', n: null, text: null },
+      ],
+    },
+  };
 }

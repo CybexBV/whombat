@@ -1,12 +1,12 @@
 /** Software work in the demo world: threads of Chat, with their work line and T3 Code's jobs for the job view. */
-import { jobResultView } from '@whombat/client';
+import { isProjectPlan, jobResultView } from '@whombat/client';
 import { api, type ChatThread } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_ORIGIN } from '../data/config';
 import { createClock } from '../lib/time';
-import { CODE_RESULT_MESSAGE } from './code';
+import { CODE_PROJECT_PLAN, CODE_RESULT_MESSAGE, CODE_ROOTS } from './code';
 import { createFixtureServer } from './fixture-server';
 
 const burrow = 'burrow-hq';
@@ -54,5 +54,25 @@ describe('software work in the demo world', () => {
     expect(view?.pending?.answers).toBe(1);
     expect(view?.points[0]?.answer?.choice).toBe('Remove');
     expect((await send()).status).toBe(409);
+  });
+});
+
+describe('the project in the demo world', () => {
+  it('sends its plan with the project, as the plan card in its thread and the project’s screen read it', async () => {
+    const s = setup();
+    const { plan } = api.plans.get.response.parse(await (await s.call(`/plans/${CODE_PROJECT_PLAN}`)).json());
+    expect(isProjectPlan(plan)).toBe(true);
+    expect(plan.project?.steps).toHaveLength(plan.steps.length);
+    expect(plan.project?.steps.map((x) => x.stepId)).toEqual(plan.steps.map((x) => x.id));
+    const thread = api.messages.thread.response.parse(
+      await (await s.call(`/messages/${CODE_ROOTS.project}/thread`)).json(),
+    );
+    const card = thread.replies.find((m) => m.card?.kind === 'plan')?.card;
+    expect(card?.kind === 'plan' && card.plan.id).toBe(CODE_PROJECT_PLAN);
+    const chats = api.chats.list.response.parse(await (await s.call('/chats')).json()).chats;
+    const chatId = chats.find((c) => c.room === 'chat')?.id ?? '';
+    const res = await s.call(`/conversations/${chatId}/handoffs`);
+    const { projects } = api.conversations.handoffs.response.parse(await res.json());
+    expect(projects?.find((p) => p.planId === CODE_PROJECT_PLAN)).toBeTruthy();
   });
 });

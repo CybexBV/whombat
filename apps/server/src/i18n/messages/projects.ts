@@ -101,6 +101,14 @@ export const PROJECTS = splitPairs({
     'Started step {step} of “{title}”: {stepTitle} ({stage}). I’ll post updates here as it moves along.',
     'Gestart met stap {step} van “{title}”: {stepTitle} ({stage}). Ik houd je hier op de hoogte terwijl het loopt.',
   ],
+  'project.milestone.startedOne': [
+    'Started “{title}”. I’ll tell you here when there’s news.',
+    'Gestart met “{title}”. Ik laat het je hier weten als er nieuws is.',
+  ],
+  'project.milestone.startedOneWith': [
+    'Started “{title}”: {builder} is building it. I’ll tell you here when there’s news.',
+    'Gestart met “{title}”: {builder} bouwt het. Ik laat het je hier weten als er nieuws is.',
+  ],
   'project.milestone.startedWith': [
     'Started step {step} of “{title}”: {stepTitle} ({stage}, with {builder}). I’ll post updates here as it moves along.',
     'Gestart met stap {step} van “{title}”: {stepTitle} ({stage}, met {builder}). Ik houd je hier op de hoogte terwijl het loopt.',

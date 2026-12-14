@@ -248,7 +248,7 @@ describe('a project at work', () => {
     expect(card.tasks?.map((t) => t.state)).toEqual(['done', 'now', 'next']);
     expect(card.helpers).toEqual([{ title: 'Check the Dutch words', kind: 'subagent', time: '4m' }]);
     expect(card.checks).toBeNull();
-    expect(card.after).toBeTruthy();
+    expect(card.way?.find((x) => x.state === 'now')?.key).toBeTruthy();
     expect(card.next).toContain('Scenes');
     expect(card.planId).toBe('pln_1');
     // A list with every task done says nothing of now: the step's activity instead.
@@ -287,7 +287,7 @@ describe('a project at work', () => {
       null,
       'Dusty',
     );
-    expect(blocked).toMatchObject({ tone: 'warn', headline: 'Check GitHub billing.', after: null });
+    expect(blocked).toMatchObject({ tone: 'warn', headline: 'Check GitHub billing.', way: null });
     expect(blocked.sub).toContain('Billing');
     expect(blocked.sub).not.toContain('Dusty');
     const waiting = projectCard(
@@ -300,7 +300,7 @@ describe('a project at work', () => {
       tone: 'warn',
       headline: 'It didn’t pass review.',
       tasks: null,
-      after: null,
+      way: null,
     });
     expect(waiting.sub).toContain('Dusty');
   });

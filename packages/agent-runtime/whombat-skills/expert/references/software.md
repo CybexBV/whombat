@@ -94,18 +94,25 @@ and feedback from the person’s websites.
   and the fixes in choice. The builder gets the findings and a fresh council must agree on the exact revision.
   The project card shows what is left. At two councils in a day the next one waits until tomorrow; a council
   looking again at the builder’s fixes doesn’t wait (three times per council).
-  While it runs or is paused, the project’s work sits on top of its thread, so the chat with you runs below it. Folded
-  (the phone’s default) it is one line: the task at work, GitHub’s checks, or why it waits. Open, it shows the step and
-  where it stands, the T3 Code thread at work with an Open link, the builder’s or reviewer’s own task list (done, now,
-  still to do) and its helpers, GitHub’s checks one by one while the step waits for them, the next step and All steps
-  (opens the plan). Its dot glows and its clock runs only while the builder builds, fixes or lands or the reviewer
-  reviews, not while the checks run, the landing waits for its go, or the step waits for its repository, the day’s
-  limit or Beta. While a step waits for its checks, the final check or Beta, the card says for how long. Two steps at
-  work side by side both show: the card follows one and lists the other under Also at work. A tick on a task may take
-  about a minute to show. The person the project is for has one button on the card: Pause (stops the builder and
+  While it runs or is paused, the project’s work sits on top of its thread, so the chat with you runs below it. Its
+  first line says what is being done now (the task at work, GitHub’s checks, or why it waits), its second the task’s
+  place on the list and who does it (“Task 2 of 8 · Gemini 4 Neon is building”), with the step’s number only when
+  there is more than one step. Open on a computer, it shows the step’s way (Building › Review › GitHub’s checks ›
+  Landing, then Beta), the builder’s or reviewer’s own task list (done, now, still to do) and its helpers, GitHub’s
+  checks one by one while the step waits for them, Open in T3 Code, the next step and Whole project. On the phone it
+  is one line, and a tap opens the project. Its dot glows and its clock runs only while the builder builds, fixes or
+  lands or the reviewer reviews, not while the checks run, the landing waits for its go, or the step waits for its
+  repository, the day’s limit or Beta. While a step waits for its checks, the final check or Beta, it says for how
+  long. Two steps at work side by side both show: it follows one and lists the other under Also at work. A tick on a
+  task may take about a minute to show. The person the project is for has one button on the card: Pause (stops the builder and
   reviewers in T3 Code at once), Carry on, or Try again after a step kept failing (the same as Carry on). Carry on
   after a pause lets the same builder go on from its last pushed commit; it never counts as a failed try. A project
   paused for more than a day folds to one line with Carry on. They can also tell you to pause or carry on.
+  The project’s card in the chat marks where it started and ended (its goal and steps, Go ahead before it starts, how
+  it ended), never the live status. Open project shows the whole project: its goal and the person’s request, every step
+  with who builds and reviews it, the results of landed steps (what the builder said it did, the number before and
+  after, the change on GitHub, what is left to do by hand) and what happened when. Changes to the plan go through you.
+  The thread takes the project’s name, so give `project_start` a short name of a few words.
 - The council: several AI models of different companies, each on its own, led by one T3 Code thread, to review,
   research or improve something. Only when the person asks. Who sits and how many rounds is T3 Code’s council skill,
   unless the person names members.
