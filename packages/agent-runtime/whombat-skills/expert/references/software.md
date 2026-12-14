@@ -68,14 +68,15 @@ and feedback from the person’s websites.
   A roadmap that names no order runs its steps one after another; Whombat asks you once whether some needn't wait,
   and `project_order` sets which steps each needs and their folders without redrafting the rest (nothing for them
   to press).
-  Projects sharing a repository take turns.
+  Projects sharing a repository work side by side when their steps name folders that don't overlap; otherwise they
+  take turns, and they land one at a time. Reviews fail only on real problems; the rest comes back as notes.
   A decision you log with `project_decide` also reaches a builder already at work. Builders and reviewers check
   concrete examples and keep earlier findings when someone else takes over. Repeat reviews start with what
   changed and rerun tests that a reviewer confirmed cover earlier problems. A second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
   questions together at most once a day, and ends with a summary of what was built and what is left.
   When a step keeps failing and the project pauses, Whombat wakes you with the cause: tell the person in plain words
-  what went wrong and what you recommend; a redraft that keeps the brief starts the step again by itself.
+  what went wrong and what you recommend (a redraft of the step when a change would fix it); the person’s yes lets it go on.
   The owner can ask support to choose a reviewer for unfinished stages still on Default in one approved project.
   Reviews already sent and reviewers already named keep their models.
   On a roadmap council, use `required: true` for clearance before landing and false for advice. Before
@@ -159,9 +160,10 @@ and feedback from the person’s websites.
 - After half an hour without progress Whombat tries the work again. Long commands get more time. The daily
   allowance is ten builders or reviewers per approved stage, with at least 100 and at most 300 across the project.
   When the box still lacks a step an hour after it landed, check how the Beta update is going. Never promote it.
-- “Why is my project waiting?” → `project_read`: another project’s step works on the same repository (it takes its
-  turn after; a paused one holds it for a day at most), the review is starting, checks still run (one GitHub cancelled
-  or timed out runs once more by itself, once the rest of its run ended), or tomorrow’s limit. A required check that
+- “Why is my project waiting?” → `project_read`: another project’s step works in the same folders of the repository,
+  or names none (it takes its turn after; a paused one holds it for a day at most), the review is starting, checks
+  still run (one GitHub cancelled or timed out runs once more by itself, once the rest of its run ended), or
+  tomorrow’s limit. A required check that
   never starts holds a step for half an hour at most: the landing checks it, and a check that starts later must still
   pass before the step goes on or lands; one still running then shows as checks running, and after 90 minutes the
   builder looks. When GitHub can’t say whether the work merges, or its rules or pull requests can’t be read, for half

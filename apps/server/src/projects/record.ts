@@ -234,6 +234,24 @@ export function pathsOverlap(a: string, b: string): boolean {
   return x.slice(0, n).every((part, i) => part === y[i]);
 }
 
+/** Whether `inner` is `outer` or lies inside it. Pure. */
+const pathWithin = (inner: string, outer: string) => {
+  const x = segments(inner);
+  const y = segments(outer);
+  return y.length <= x.length && y.every((part, i) => part === x[i]);
+};
+
+/**
+ * Whether a step's folders, changed from `was` to `next`, now cover files they didn't: a new folder outside the old
+ * ones, or none named any more (the whole repository). A step that named none already works everywhere. Pure.
+ */
+export function pathsWiden(was: readonly string[] | undefined, next: readonly string[] | undefined): boolean {
+  const a = was ?? [];
+  const b = next ?? [];
+  if (!a.length) return false;
+  return !b.length || b.some((y) => !a.some((x) => pathWithin(y, x)));
+}
+
 /**
  * Whether two steps may work at the same time, besides what they need of each other: in different repositories, or in
  * one when both name the paths they work in and none of them overlap. A roadmap from before says so only for an
@@ -249,16 +267,51 @@ export function mayWorkBeside(project: Schedule, a: ProjectMilestone, b: Project
     .toLowerCase();
   if (!ra || !rb) return false;
   if (ra !== rb) return true;
-  const pa = a.paths ?? [];
-  const pb = b.paths ?? [];
+  return pathsApart(a.paths, b.paths);
+}
+
+/**
+ * Whether two steps in one repository keep out of each other's files: both name the folders they work in and none of
+ * them overlap. A step that names none works in the whole repository. The same rule holds for two steps of one project
+ * and for steps of two projects. Pure.
+ */
+export function pathsApart(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const pa = a ?? [];
+  const pb = b ?? [];
   return !!pa.length && !!pb.length && pa.every((x) => pb.every((y) => !pathsOverlap(x, y)));
 }
 
 /**
- * Whether another step of the project is landing in this step's repository: two land one after the other, and the
- * second waits at the gate meanwhile without that counting as a stall. Pure.
+ * Whether a step waits for its turn to land: at the gate, or through it with its order to land still to go out (its
+ * project paused before the order, or T3 Code missed it). Pure.
+ */
+export const waitsToLand = (m: Pick<ProjectMilestone, 'state' | 'approvedCommit' | 'handoffs'>) =>
+  m.state === 'gate' || (m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit);
+
+/** Whether a pass saw another project's step landing where this one waits to land (`landingHeldBy`). Pure. */
+export const landingHeld = (m: Pick<ProjectMilestone, 'state' | 'approvedCommit' | 'handoffs'>) =>
+  waitsToLand(m) && typeof m.handoffs.landingHeldBy === 'string';
+
+/**
+ * A step that no longer waits to land (it was told to, left the gate, went back to its builder or started over)
+ * forgets whose landing it waited for: a name left behind would hide a real stall. Pure.
+ */
+export const forgetLandingWait = (m: ProjectMilestone): ProjectMilestone =>
+  m.handoffs.landingHeldBy != null && !waitsToLand(m)
+    ? { ...m, handoffs: { ...m.handoffs, landingHeldBy: null } }
+    : m;
+
+/**
+ * Whether another step is landing in this step's repository: two land one after the other, and the second waits
+ * meanwhile without that counting as a stall. Another project's step counts too, once a pass saw it landing there
+ * (`landingHeld`): then it waits at the gate, or with its order to land held back. Pure.
  */
 export function landingBeside(project: Schedule, m: ProjectMilestone): boolean {
+  return landingHeld(m) || landingInProject(project, m);
+}
+
+/** Whether another step of the same project is landing in this step's repository while it waits at the gate. Pure. */
+export function landingInProject(project: Schedule, m: ProjectMilestone): boolean {
   if (m.state !== 'gate') return false;
   const repo = milestoneRepo({ repo: project.repo ?? null }, m)
     ?.trim()
@@ -576,6 +629,20 @@ export function reviewOf(
   };
 }
 
+/** How much of a passing review's notes the next stage's builder is given. */
+const NOTES_MAX = 1200;
+
+/**
+ * What a passing review noted without blocking, for the next stage's builder: the part under its “Notes” heading when
+ * it has one, else the whole report, cut short. Null when it said nothing. Pure.
+ */
+export function reviewNotesOf(findings: string): string | null {
+  const heading = /^[\s#*_-]*notes\b[*_]*:?[*_]*[ \t]*$/im.exec(findings);
+  const notes = (heading ? findings.slice(heading.index + heading[0].length) : findings).trim();
+  if (!notes) return null;
+  return notes.length > NOTES_MAX ? `${notes.slice(0, NOTES_MAX).trimEnd()}…` : notes;
+}
+
 /* Stages --------------------------------------------------------------------------------------------- */
 
 /** Stages whose commit must pass the repository's checks (the optimisation stage: its named check). */
@@ -586,7 +653,7 @@ export const needsChecks = (s: ProjectStage) => CHECKED_STAGES.includes(s);
 /**
  * A handoff key of one stage: its commit, the review's, the checks', its end. `Approved` is only read from records
  * made while a design or contract still waited for the person. `Provisional` is the commit whose checks passed only
- * because the half hour was over.
+ * because the half hour was over. `Notes` is what a passing review noted without blocking, for the next stage.
  */
 export const stageKey = (
   s: ProjectStage,
@@ -606,7 +673,8 @@ export const stageKey = (
     | 'RegressionTests'
     | 'LastFix'
     | 'ReviewSent'
-    | 'Provisional',
+    | 'Provisional'
+    | 'Notes',
 ) => `${s}${what}`;
 
 const handoff = (m: Pick<ProjectMilestone, 'handoffs'>, key: string) => {
@@ -820,6 +888,7 @@ export function resetFailedMilestone(m: ProjectMilestone): ProjectMilestone {
       activity: null,
       launchCappedDay: null,
       restarts: null,
+      landingHeldBy: null,
     },
   };
 }
@@ -840,6 +909,7 @@ const STAGE_HANDOFF_PARTS = [
   'LastFix',
   'ReviewSent',
   'Provisional',
+  'Notes',
 ] as const;
 
 const TRANSIENT_STAGE_HANDOFFS = [
@@ -861,6 +931,7 @@ const TRANSIENT_STAGE_HANDOFFS = [
   'landingChecks',
   'stalls',
   'launchCappedDay',
+  'landingHeldBy',
 ] as const;
 
 /**
@@ -974,6 +1045,7 @@ export function restarted(m: ProjectMilestone): ProjectMilestone {
       startedTold: null,
       activity: null,
       launchCappedDay: null,
+      landingHeldBy: null,
     },
   };
 }

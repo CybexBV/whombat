@@ -561,6 +561,14 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-118 | The server log times each phase of a project's step (build, review, checks, gate, landing, Beta) with its round: ids and durations only. (`projects.md`) |
+| PRJ-117 | While a step lands, its builder waiting on its own long command counts as work for 90 minutes, not 30. (`projects.md`) |
+| PRJ-116 | A project's builder checks its commit against the reviewer's checklist before handing it on, and may use helpers for independent parts. (`projects.md`) |
+| PRJ-115 | A project's reviewer runs the tests the change touches and those a finding needs, never the whole suite. (`projects.md`) |
+| PRJ-114 | Every review round, the first included, fails only on real defects; anything else is a note the builder may take. (`projects.md`) |
+| PRJ-113 | A project's next hop runs at once: the watcher is kicked after Go ahead, Cancel, resume and each step that moved. (`projects.md`) |
+| PRJ-112 | Landings go one at a time per repository across projects, an order to land held back too; waiting for that is no stall. (`projects.md`) |
+| PRJ-111 | Steps of different projects share a repository when both name folders that don't overlap; one naming none holds it all. (`projects.md`) |
 | PRJ-101 | While software development is on, every change to code the owner asks for is a project; only looks, releases, hands-on work and others' work stay single jobs. (`projects.md`) |
 | PRJ-102 | Projects run whenever software development is on, with no switch or Beta rule of their own; on Production a Whombat step is done once landed. (`projects.md`) |
 | PRJ-103 | A brief needs only goal, success and repository; a small, clear change takes the agent's recommendation and its look starts in the same turn. (`projects.md`) |

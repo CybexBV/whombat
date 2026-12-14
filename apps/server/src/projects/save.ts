@@ -20,6 +20,7 @@ import { forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import {
   afterLanding,
+  forgetLandingWait,
   MAX_RESTARTS,
   milestoneOf,
   PROJECT_ENDED,
@@ -30,6 +31,7 @@ import {
 } from './record';
 import { syncPlan } from './roadmap';
 import { PAUSE_NOTICE, tellProject } from './tell';
+import { logPhaseEnds, timeSteps } from './timing';
 
 export const isEnded = (p: Pick<ProjectRow, 'state'>) =>
   (PROJECT_ENDED as readonly string[]).includes(p.state);
@@ -170,6 +172,24 @@ export const syncProjectPlan = defineCommand({
   },
 });
 
+/**
+ * The milestones about to be saved, timed: the start of each phase entered kept on its milestone, and each phase that
+ * ended logged with how long it took once the save is committed. Each save passes here, and so do the writes that move
+ * steps without `saveMilestones` (a resume, a Cancel, a Go ahead).
+ */
+export function timedMilestones(
+  ctx: ApplyContext,
+  project: Pick<ProjectRow, 'id' | 'milestones'>,
+  given: ProjectMilestone[],
+): ProjectMilestone[] {
+  const timed = timeSteps(project.milestones, given, ctx.at);
+  if (timed.ended.length) {
+    const log = ctx.services.log;
+    ctx.after(async () => logPhaseEnds(log, project.id, timed.ended));
+  }
+  return timed.milestones;
+}
+
 /** Saves a project's milestones (and more) and shows them on its plan. */
 export async function saveMilestones(
   tx: Tx,
@@ -180,12 +200,20 @@ export async function saveMilestones(
 ): Promise<ProjectRow> {
   // A milestone that changed had a job event now: what a stall is measured from.
   const before = new Map(project.milestones.map((m) => [m.stepId, JSON.stringify(m)]));
-  const milestones = afterLanding(
+  const milestones = timedMilestones(
+    ctx,
     project,
-    given.map((m) =>
-      before.get(m.stepId) === JSON.stringify(m) ? m : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+    afterLanding(
+      project,
+      given
+        .map(forgetLandingWait)
+        .map((m) =>
+          before.get(m.stepId) === JSON.stringify(m)
+            ? m
+            : { ...m, handoffs: { ...m.handoffs, eventAt: ctx.at } },
+        ),
+      ctx.at,
     ),
-    ctx.at,
   );
   const next = { ...project, ...more, milestones } as ProjectRow;
   await tx

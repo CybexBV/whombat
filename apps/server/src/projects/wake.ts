@@ -31,6 +31,7 @@ import {
   hardTriesOf,
   LANDED,
   landingBeside,
+  landingHeld,
   lastFinished,
   MAX_AT_WORK,
   MAX_FIX_TRIES,
@@ -287,6 +288,9 @@ export function phaseWords(
     return m.handoffs.waitingForPaused
       ? `waiting for its turn: “${m.handoffs.waitingForProject}”, which is paused, holds its repository until it goes on or a day has passed`
       : `waiting for its turn: “${m.handoffs.waitingForProject}” works on its repository`;
+  // Landings go one at a time per repository.
+  if (landingHeld(m))
+    return `passed, waiting to land: “${m.handoffs.landingHeldBy}” lands in its repository first`;
   const stage = m.stage && m.state === 'running' ? `${m.stage} stage: ` : '';
   const fixes = m.stage ? stageTriesOf(m, m.stage) : 0;
   const round =
@@ -430,7 +434,7 @@ export function wakeLine(
       return `Step ${n} paused earlier, and the person has let the project go on since: say nothing about the pause.`;
     const pausedFor = key.slice(PAUSED_WAKE.length).split(':')[0] ?? '';
     const cause = RESTART_WORDS[pausedFor] ?? PAUSED_WORDS[pausedFor] ?? 'work stopped';
-    const head = `The project paused at step ${n}: its ${cause}, and Whombat restarts it no more by itself. Find out what stopped it (the step’s last try below, t3_thread_read on its threads). Tell the person in one to three plain sentences what went wrong and what you recommend, ending with a REPLIES: line whose first reply takes your recommendation. When a change to the step would fix it, redraft it with project_roadmap now: a redraft that keeps the brief starts the step again by itself. When it only needs another go, their yes lets it go on.`;
+    const head = `The project paused at step ${n}: its ${cause}, and Whombat restarts it no more by itself. Find out what stopped it (the step’s last try below, t3_thread_read on its threads). Tell the person in one to three plain sentences what went wrong and what you recommend, ending with a REPLIES: line whose first reply takes your recommendation. When a change to the step would fix it, redraft it with project_roadmap now and recommend carrying on with it; when it only needs another go, recommend that. Their yes lets it go on.`;
     return cut(detail ? `${head} Its last try: ${why ? `${why}: ` : ''}${detail}` : head, EVENT_SHOWN);
   }
   if (key.startsWith('woke:landing:')) {
