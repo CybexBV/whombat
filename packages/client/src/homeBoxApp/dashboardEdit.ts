@@ -24,7 +24,7 @@ import {
   dashboardFitsWhole,
   deviceOfValue,
 } from '@whombat/home-api/v2';
-import { dashLight } from './dashboards';
+import { dashChannel, dashLight, dashLightPart } from './dashboards';
 
 export interface DashDraft {
   id: string | undefined;
@@ -97,12 +97,16 @@ export function dashPickKind(kind: DashboardSectionKind): DashPickKind {
   }
 }
 
-/** The names a dashboard's answer gives what it names: values (lights by their device's name), rooms, scenes. */
+/**
+ * The names a dashboard's answer gives what it names: values (a light as the dashboard draws it, each channel of a
+ * device with several by its own name), rooms, scenes.
+ */
 export function dashNames(view: DashboardView): Record<string, string> {
   const names: Record<string, string> = {};
   for (const v of view.values)
     names[v.value] =
-      v.deviceKind === 'light' || v.name === v.deviceName ? v.deviceName : `${v.deviceName} · ${v.name}`;
+      (v.deviceKind === 'light' && dashLightPart(v.value, v) ? dashLightName(view, v.value) : null) ??
+      (v.name === v.deviceName ? v.deviceName : `${v.deviceName} · ${v.name}`);
   for (const l of view.lights) names[l.value] = l.name;
   for (const r of view.rooms) names[`room:${r.room}`] = r.name;
   for (const s of view.scenes) names[`scene:${s.scene}`] = s.name;
@@ -558,13 +562,17 @@ export function dashPickFits(kind: DashboardSectionKind, v: DashPickValue): bool
     case 'greeting':
       return number && (r.unit === '°C' || r.unit === 'm/s');
     case 'lights':
-      return (
-        v.deviceKind === 'light' &&
-        (v.range?.kind === 'on' || (v.range?.kind === 'number' && v.range.unit === '%'))
-      );
+      return v.deviceKind === 'light' && dashLightPart(v.value, pickLightPartOf(v)) !== null;
     case 'blinds':
       return (
-        v.deviceKind === 'blind' && v.writable && (v.range?.kind === 'number' || v.range?.kind === 'open')
+        v.deviceKind === 'blind' &&
+        v.writable &&
+        (v.range?.kind === 'number' ||
+          v.range?.kind === 'open' ||
+          // A blind that only moves: ▲ and ▼ on the dashboard.
+          (v.range?.kind === 'state' &&
+            !!v.range.states?.includes('up') &&
+            !!v.range.states.includes('down')))
       );
     case 'climate':
       return number && r.unit === '°C';
@@ -575,12 +583,22 @@ export function dashPickFits(kind: DashboardSectionKind, v: DashPickValue): bool
   }
 }
 
-/** A light picked twice (by its switch and its level) counts once: one value per device. */
-function oncePerDevice(values: readonly DashPickValue[]): DashPickValue[] {
+/** What `dashLightPart` reads of a picked value: its control only where the person may set it. */
+const pickLightPartOf = (v: DashPickValue) => ({
+  deviceKind: v.deviceKind,
+  control: v.writable && v.range ? { range: v.range } : null,
+});
+
+/**
+ * A light picked twice (by its switch and its level), or a blind by its position and its Stop, counts once: one value
+ * per channel of a device, so each light or blind of a device with several stays its own.
+ */
+function oncePerChannel(values: readonly DashPickValue[]): DashPickValue[] {
   const seen = new Set<string>();
   return values.filter((v) => {
-    if (seen.has(v.device)) return false;
-    seen.add(v.device);
+    const key = `${v.device}:${dashChannel(v.value)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
@@ -637,14 +655,14 @@ export function dashSectionOf(
         ? { section: { kind, items: ids.map((value) => ({ value, chart: picks.chart ?? true })) }, names }
         : null;
     case 'lights': {
-      const lights = oncePerDevice(values).map((v) => v.value);
+      const lights = oncePerChannel(values).map((v) => v.value);
       for (const v of values) names[v.device] = v.deviceName;
       return lights.length > 0
         ? { section: { kind, lights, all: picks.all ?? lights.length > 1 }, names }
         : null;
     }
     case 'blinds': {
-      const blinds = oncePerDevice(values).map((v) => v.value);
+      const blinds = oncePerChannel(values).map((v) => v.value);
       return blinds.length > 0 ? { section: { kind, blinds }, names } : null;
     }
     case 'switches':
@@ -719,25 +737,35 @@ export function dashPickGroups(
   }
   return [...groups].map(([room, list]) => ({
     room,
-    values: kind === 'lights' || kind === 'blinds' ? oncePerDevice(list) : list,
+    values: kind === 'lights' || kind === 'blinds' ? oncePerChannel(list) : list,
   }));
 }
 
-/** A light's name as the picker and the chips show it: its device's. */
+/** A light's name as the dashboard draws it: its device's, or its own channel's on a device with several. */
 export function dashLightName(view: DashboardView, value: string): string | null {
   return dashLight(view, value, {})?.name ?? null;
 }
 
-/** The values the picker offers, from the home's devices (`devices`): each device's main value and the ones after it. */
+/**
+ * The values the picker offers, from the home's devices (`devices`): each device's main value and the ones after it. A
+ * light goes by its device's name, each light of a device with several by its own name too.
+ */
 export function dashPickValues(rows: readonly DeviceRow[]): DashPickValue[] {
   const out: DashPickValue[] = [];
-  for (const row of rows)
-    for (const v of [row.main, ...row.more]) {
-      if (!v) continue;
+  for (const row of rows) {
+    const values = [row.main, ...row.more].filter((v): v is NonNullable<typeof v> => !!v);
+    const lightPart = (v: (typeof values)[number]) =>
+      dashLightPart(v.id, {
+        deviceKind: row.kind,
+        control: v.writable && v.range ? { range: v.range } : null,
+      });
+    const channels = new Set(values.filter((v) => lightPart(v)).map((v) => dashChannel(v.id)));
+    for (const v of values) {
       const range = v.range ?? null;
+      const lightName = row.kind === 'light' && !!lightPart(v) && channels.size < 2;
       out.push({
         value: v.id,
-        name: row.kind === 'light' || v.name === row.name ? row.name : `${row.name} · ${v.name}`,
+        name: lightName || v.name === row.name ? row.name : `${row.name} · ${v.name}`,
         device: row.id,
         deviceName: row.name,
         deviceKind: row.kind,
@@ -754,5 +782,6 @@ export function dashPickValues(rows: readonly DeviceRow[]): DashPickValue[] {
           : null,
       });
     }
+  }
   return out;
 }
