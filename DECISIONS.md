@@ -565,6 +565,13 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-126 | A project's card lists its other steps at work side by side, each with its words and how long it has waited. (`projects.md`) |
+| PRJ-125 | A project paused for more than a day folds to one slim line on top of its thread: title, since when and Carry on. (`projects.md`) |
+| PRJ-124 | A project's card says how long a step has waited for its checks, the final check or Beta, counting up. (`projects.md`) |
+| PRJ-123 | A card's press shows at once and does nothing twice: Carry on names the pause it ends, a stale press gets a plain 409. (`projects.md`) |
+| PRJ-122 | Carry on after a pause tells the interrupted builder's thread to go on, else a fresh builder; never a failed try. (`projects.md`) |
+| PRJ-121 | Pause stops the work at once: the builder's and reviewers' T3 Code threads are interrupted, the reviews end. (`projects.md`) |
+| PRJ-120 | The project card has one button, the person's own: Pause, Carry on, or Try again after a step kept failing. (`projects.md`) |
 | PRJ-118 | The server log times each phase of a project's step (build, review, checks, gate, landing, Beta) with its round: ids and durations only. (`projects.md`) |
 | PRJ-117 | While a step lands, its builder waiting on its own long command counts as work for 90 minutes, not 30. (`projects.md`) |
 | PRJ-116 | A project's builder checks its commit against the reviewer's checklist before handing it on, and may use helpers for independent parts. (`projects.md`) |

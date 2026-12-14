@@ -323,8 +323,27 @@ one's, still sent or started (a builder's launch stays open after it handed its 
 starts, the checks run, the gate decides, nor while the step waits for its repository, today's limit or Beta). Only
 then does its dot glow, its clock run and the builder's or reviewer's last
 `activity` show with how long ago; while the checks run, Whombat's own note of the check it waits for (`CHECK_NOTE`) shows
-instead, without the dot. It has no controls: the person steers a project through the assistant. At the end of
-each pass `publishProjectCards` sends a conversation's list again only when one of its cards changed from what it sent
+instead, without the dot. While the step waits for its checks, the final check or Beta, the card says since when
+(`phaseAt`: the stage's hand-on, the gate's or the landing's start, the landing; `phaseSince`) and the apps count it up.
+
+The card has one button, for the person the project is for (`control`, left out of a member's frame): Pause while it
+runs, Carry on while it is paused, and Try again in its place after a step kept failing (`tries`, `stage_tries`,
+`stalled`, `refused`), the same press, as going on starts a failed step again (`cardControl`). A press is
+`conversations.projectControl` (`projects/controls.ts`; members can't send it, and the server checks the project's
+person). Pause commits `project.pause_work`, the person's pause, ending the launches of a review under way and marking a
+builder at work as stopped by it (`pauseStopped`, its launch left open), then interrupts those T3 Code threads with
+stop (`stopForPause`); the assistant's `project_pause` does the same. Carry on commits `project.resume` with the pause
+the card showed (`pausedAt`): when the project paused again since, nothing changes and the answer is a 409 in plain
+words, as is a Pause on a project no longer running. After it, the first pass reads the stopped builder's run: a run
+that ended without a stage line and was sent before the pause (`stoppedByPause`) is told in the same thread to carry on
+from its last pushed commit (`goOnAfterPause`, `goOnMessage`) instead of failing a try, and when T3 Code refuses that, a
+fresh builder starts from the step's last good commit, a landing from the approved commit (`project.lead_goes_on`,
+`freshAfterPause`), not counted as a try either; a stopped review starts again for the same commit, as after Cancel. The
+apps change the card at once (`projectPressed`, the client's `useProjectControl`) and put it back when the press didn't go
+through; nobody is woken for a press. A project paused for more than a day (`pausedAt`) is one slim line on top of its
+thread, its title, since when and its button, until the person opens it.
+
+At the end of each pass `publishProjectCards` sends a conversation's list again only when one of its cards changed from what it sent
 last, and once more when a project ended or projects were switched off, so the card drops off. When the cards can't be
 read, `publishHandoffs` sends the hand-overs and `conversations.handoffs` answers without `projects` (the apps keep the
 cards they show, from the frame as from a read again: the client's `withKeptProjects`) and the pass counts
@@ -344,7 +363,8 @@ the whole plan item through `t3code/plan-item.ts`; a first read starts about fif
 when no task list is there, looks back up to three hundred more and tries the opening fifty), and the checks from its check verdict.
 Both readers understand bracketed task states. While work continues they read a list outside the latest items or
 cut short again by id once a minute. Changes to tasks count as activity even if the thread length stays the same.
-The live card follows one active step and the plan shows every step at work.
+The card follows one active step; the project's other steps at work side by side are listed under it with their
+label and how long they have waited (`beside`, `besideSteps`, at most three), and the folded line says so.
 `projects/live.ts` keeps both in memory only, so after a restart the next pass reads them again. The builder's and reviewer's briefs ask for a task list in plain words in the Whombat's language
 (`taskListLine`), and the assistant's project summary carries the tasks (`projectContext`).
 
