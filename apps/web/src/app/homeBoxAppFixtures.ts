@@ -11,6 +11,7 @@ import {
   createFakeAssistance,
   createFakeHandover,
   createFakeHomeApp,
+  FAKE_MOVE_AI_SAFETY_NOW,
   type FakeAssistance,
   type FakeAssistanceScenario,
   type FakeHandover,
@@ -87,9 +88,16 @@ export const HOME_ASSISTANCE_FIXTURE_KEY = 'whombat:fixture-home-assistance';
 
 /**
  * Where the visual checks and a reviewer start Home on a dashboard (`family`: everyone has a start dashboard, as the
- * design has it). Without it the made-up Home box has its dashboards but nobody starts on one, so Home opens as before.
+ * design has it; `many`: the same, with the list full, 16 shared and 8 of the owner's own, and an Every light page
+ * of 96 lights). Without it the made-up Home box has its dashboards but nobody starts on one, so Home opens as before.
  */
 export const HOME_DASHBOARDS_FIXTURE_KEY = 'whombat:fixture-home-dashboards';
+
+/**
+ * `on`: the made-up box counts the hall motion rule as a safety item now, so accepting it shows what Home tells an admin
+ * (it needs the owner) and the owner (accept it on its own).
+ */
+export const HOME_SAFETY_NOW_FIXTURE_KEY = 'whombat:fixture-home-safety-now';
 
 /** The fixture Whombat's device, as the name's menu knows it. */
 export const FIXTURE_WHOMBAT_DEVICE = 'fixture-whombat';
@@ -111,15 +119,23 @@ export function homeBoxesFixturePerson(option?: FakeHomePerson | false): FakeHom
   return stored && (PEOPLE as readonly string[]).includes(stored) ? (stored as FakeHomePerson) : null;
 }
 
-/** Whether the fixture home's people start on a dashboard. */
-function homeDashboardsFixture(): 'none' | 'family' {
+/** Whether the fixture home's people start on a dashboard, and whether its list is full. */
+function homeDashboardsFixture(): 'none' | 'family' | 'many' {
   try {
-    return typeof localStorage !== 'undefined' &&
-      localStorage.getItem(HOME_DASHBOARDS_FIXTURE_KEY) === 'family'
-      ? 'family'
-      : 'none';
+    const stored =
+      typeof localStorage === 'undefined' ? null : localStorage.getItem(HOME_DASHBOARDS_FIXTURE_KEY);
+    return stored === 'family' || stored === 'many' ? stored : 'none';
   } catch {
     return 'none';
+  }
+}
+
+/** Whether the fixture box counts a suggestion as a safety item now. */
+function homeSafetyNowFixture(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HOME_SAFETY_NOW_FIXTURE_KEY) === 'on';
+  } catch {
+    return false;
   }
 }
 
@@ -229,7 +245,7 @@ export interface FixtureHomeBoxHubOptions {
   /** The household views' story; `HOME_HOUSEHOLD_FIXTURE_KEY` by default. */
   household?: FakeHouseholdScenario;
   /** Whether people start on a dashboard; `HOME_DASHBOARDS_FIXTURE_KEY` by default. */
-  dashboards?: 'none' | 'family';
+  dashboards?: 'none' | 'family' | 'many';
   /** The handover rehearsal's story; `HOME_HANDOVER_FIXTURE_KEY` by default, none when neither names one. */
   handover?: FakeHandoverScenario | false;
   /** How long the made-up rehearsal takes to answer (tests make it 0). */
@@ -254,6 +270,7 @@ export function fixtureHomeBoxHub(
     migration: options.migration ?? homeMigrationFixtureScenario(),
     energy: homeEnergyFixture(),
     dashboards: options.dashboards ?? homeDashboardsFixture(),
+    ...(homeSafetyNowFixture() && { safetyNow: FAKE_MOVE_AI_SAFETY_NOW }),
     ...(health !== undefined && { health }),
     ...(room !== undefined && { room }),
     ...(household !== undefined && { household }),

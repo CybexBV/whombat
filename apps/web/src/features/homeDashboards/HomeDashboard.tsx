@@ -14,6 +14,7 @@ import type { DashboardView } from '@whombat/client/home-box-app';
 import {
   dashBar,
   dashHead,
+  dashLightsOffNote,
   dashMayChange,
   dashPage,
   dashResolves,
@@ -199,7 +200,12 @@ function Dashboard({
     told.current = press;
     if (press.state === 'paused') toast.show(w.page.paused);
     else if (press.state === 'failed') toast.show(w.page.failedAct);
-  }, [press, toast, w]);
+    else if (press.state === 'done' && press.lightsOff) {
+      // All off went, but a light or two didn't switch off: name them.
+      const note = dashLightsOffNote(press.lightsOff, o);
+      if (note) toast.show(note);
+    }
+  }, [press, toast, w, o]);
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);

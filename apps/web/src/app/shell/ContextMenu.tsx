@@ -47,8 +47,8 @@ const ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
 
 /**
  * Right-click menu for sidebar rows, in the account menu's look. Opens at the pointer (upwards near the
- * bottom of the window), kept inside it; arrow keys move between items, Esc or Tab closes it, and it closes on any click outside,
- * scroll or resize.
+ * bottom of the window), kept inside it, scrolling when it is taller than the window; arrow keys move between items, Esc
+ * or Tab closes it, and it closes on any click outside, scroll elsewhere or resize.
  */
 export function ContextMenu({ label, x, y, items, onClose, anchor = null, width }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -72,6 +72,10 @@ export function ContextMenu({ label, x, y, items, onClose, anchor = null, width 
 
   useEffect(() => {
     const close = () => onClose(false);
+    // A long menu scrolls inside itself; only a scroll elsewhere closes it.
+    const onScroll = (event: Event) => {
+      if (!ref.current?.contains(event.target as Node)) close();
+    };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!ref.current?.contains(target) && !anchor?.contains(target)) close();
@@ -79,12 +83,12 @@ export function ContextMenu({ label, x, y, items, onClose, anchor = null, width 
     document.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('resize', close);
     window.addEventListener('blur', close);
-    document.addEventListener('scroll', close, true);
+    document.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('resize', close);
       window.removeEventListener('blur', close);
-      document.removeEventListener('scroll', close, true);
+      document.removeEventListener('scroll', onScroll, true);
     };
   }, [onClose, anchor]);
 

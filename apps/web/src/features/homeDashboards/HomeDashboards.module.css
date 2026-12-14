@@ -138,6 +138,12 @@
   font-size: 13.5px;
   border-radius: 9px;
 }
+.btnLg {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 15px;
+  border-radius: 12px;
+}
 .btnPri {
   background: var(--btn);
   border-color: var(--btn);
@@ -406,6 +412,46 @@ a.chip {
 .lit.chip svg {
   color: var(--lit);
 }
+button.chip {
+  color: var(--ink);
+  cursor: pointer;
+}
+.chipOff svg {
+  color: var(--lit);
+}
+.chip[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* All off's question. */
+.ask {
+  display: grid;
+  gap: 8px;
+}
+.ask h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.ask p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--ink2);
+  line-height: 1.55;
+}
+.askActs {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+@media (max-width: 600px) {
+  .askActs {
+    flex-direction: column-reverse;
+  }
+}
 
 .people {
   display: grid;
@@ -658,6 +704,9 @@ a.prow {
   border: 1px solid var(--line);
   background: var(--sf);
   padding: 13px 16px 14px;
+  /* A page lists up to 96 lights: the browser skips the cards off screen until they scroll near. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 100px;
 }
 .lhead {
   display: flex;
