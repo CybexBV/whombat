@@ -556,7 +556,9 @@ Setup and operation: `docs/github.md`.
   watches and work resumed after the delegation ended, and retries a refused settlement.
   Every turn of the person's in the card's thread carries the card (`event: reply`) for `delegate_update`.
   `delegations.stopTask` and `delegations.stop` stop threads; runs have no time limit, and the watcher fails a task
-  whose thread T3 Code no longer has or that never began. While a council,
+  whose thread T3 Code no longer has or that never began. A checklist never handed over in a thread whose project has
+  the person's Go ahead ends as not handed over on the watcher's pass (`delegation.project_took_over`): the project
+  does that work. While a council,
   delegation or other hand-over works, `ChatThread.handedOver` hides Settle; `ChatThread.work`, conversation `Handoff`s
   and `@whombat/client`'s `threadWorkLine` show who works and how far along it is.
 - **One Chat** ([one-chat.md](../decisions/one-chat.md)): every thread of the person's Chat is listed in Chat,

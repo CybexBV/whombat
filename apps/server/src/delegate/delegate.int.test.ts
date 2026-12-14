@@ -16,6 +16,7 @@ import {
   dispatches,
   messages,
   notifications,
+  projects,
   pullRequests,
   t3Watches,
   vaultNetworks,
@@ -482,6 +483,52 @@ describe('a checklist the person doesn’t want', () => {
       stage: 'stopped',
       handedAt: null,
     });
+  });
+});
+
+describe('a checklist a project took over', () => {
+  it('ends without being handed over once the thread’s project has the Go ahead, and not before', async () => {
+    const a = await turn();
+    const res = await a.call('delegate_offer', {
+      title: 'First fixes',
+      intro: 'Want me to hand these over?',
+      project: 'Demo site',
+      tasks: [{ title: 'One line per item', brief: 'Make each item one line.' }],
+    });
+    expect(res).toMatchObject({ status: 'offered' });
+    await a.end();
+    const now = new Date();
+    await db().insert(projects).values({
+      id: 'prj_took_over',
+      burrowId: t.burrowId,
+      conversationId: IDS.dmDusty,
+      threadRootId: ROOT,
+      agentId: IDS.dusty,
+      personId: IDS.mara,
+      title: 'Demo site redesign',
+      state: 'roadmap',
+      createdAt: now,
+      updatedAt: now,
+    });
+    try {
+      // Only drafted: the person may still want the checklist.
+      await pass();
+      expect((await card(res.delegationId)).card).toMatchObject({ live: true, stage: 'offer' });
+      await db()
+        .update(projects)
+        .set({ state: 'running', approval: { fingerprint: 'f', at: now.toISOString(), by: IDS.mara } })
+        .where(eq(projects.id, 'prj_took_over'));
+      const before = launches().length;
+      await pass();
+      expect(launches()).toHaveLength(before);
+      expect((await card(res.delegationId)).card).toMatchObject({
+        live: false,
+        stage: 'stopped',
+        handedAt: null,
+      });
+    } finally {
+      await db().delete(projects).where(eq(projects.id, 'prj_took_over'));
+    }
   });
 });
 

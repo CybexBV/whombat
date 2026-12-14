@@ -31,6 +31,7 @@ import {
   delegationColumns,
   delegations,
   delegationTasks,
+  projects,
   pullRequests,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
@@ -81,6 +82,7 @@ import {
   mergeNext,
   mergeSent,
   mergesWaiting,
+  projectTookOver,
   readyTasks,
   releaseFinalMerge,
   type TaskSend,
@@ -974,6 +976,23 @@ export async function sweepDelegations(services: Services): Promise<void> {
     await services.pipeline
       .commit(expireDelegation, { delegationId: q.id }, opts(q))
       .catch(warnFailed(services, q.id, 'delegation sweep: expiring a quiet delegation'));
+  // A checklist never handed over in a thread whose project got the Go ahead: the project does that work.
+  const takenOver = await services.db
+    .select({ id: delegations.id, burrowId: delegations.burrowId, agentId: delegations.agentId })
+    .from(delegations)
+    .innerJoin(
+      projects,
+      and(
+        eq(projects.conversationId, delegations.conversationId),
+        eq(projects.threadRootId, delegations.threadRootId),
+      ),
+    )
+    .where(and(eq(delegations.stage, 'offer'), isNull(delegations.handedAt), isNotNull(projects.approval)))
+    .limit(10);
+  for (const q of takenOver)
+    await services.pipeline
+      .commit(projectTookOver, { delegationId: q.id }, opts(q))
+      .catch(warnFailed(services, q.id, 'delegation sweep: ending a checklist a project took over'));
   // A candidate Whombat merged whose thread a restart never gave its deploy (no watch reads it): GitHub's record of the
   // merge finishes it.
   const unsent = await services.db

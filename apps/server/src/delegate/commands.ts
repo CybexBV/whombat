@@ -30,7 +30,7 @@ import {
   SUGGESTIONS_MAX,
   Suggestion,
 } from '@whombat/core';
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { councilHandedOver, councilOffered, councilPutAside } from '../council/commands';
@@ -49,6 +49,7 @@ import {
   delegations,
   delegationTasks,
   messages,
+  projects,
   pullRequests,
 } from '../db/schema/index';
 import { cardNews, joinCard, placeCard } from '../domain/card-move';
@@ -2473,6 +2474,33 @@ export const expireDelegation = defineCommand({
     if (!d || !isLive(d)) return;
     if ((await loadTasks(tx, d.id)).some((t) => t.state === 'working')) return;
     await endDelegation(ctx, d, { stopped: true, note: DELEGATION_TEXT.quiet });
+  },
+});
+
+/**
+ * A checklist still waiting to be handed over in a thread whose project has the person's Go ahead ends: the project
+ * does that work now. Left open, it would keep the thread busy and unsettleable until it went quiet for a week.
+ */
+export const projectTookOver = defineCommand({
+  name: 'delegation.project_took_over',
+  schema: z.object({ delegationId: Id }),
+  async apply(tx, ctx, input): Promise<void> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Only the agent ends a checklist a project took over.');
+    const d = await loadDelegation(tx, ctx.burrow.id, input.delegationId);
+    if (!d || d.stage !== 'offer' || d.handedAt || !d.threadRootId) return;
+    const [project] = await tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.conversationId, d.conversationId),
+          eq(projects.threadRootId, d.threadRootId),
+          isNotNull(projects.approval),
+        ),
+      )
+      .limit(1);
+    if (!project) return;
+    await endDelegation(ctx, d, { stopped: true, note: DELEGATION_TEXT.project });
   },
 });
 

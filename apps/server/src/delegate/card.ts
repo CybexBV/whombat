@@ -338,6 +338,8 @@ export const DELEGATION_TEXT = {
   stopped: 'Stopped.',
   notNow: 'Not handed over.',
   quiet: 'Stopped: nothing moved on for a week.',
+  /** A checklist offered in a thread whose project got the Go ahead: the project does that work. */
+  project: 'Not handed over: the project took this work over.',
   /** A council's checklist, when the council finishes (CNL-61): its card says how it went. */
   withCouncil: 'Done: the council’s card says how it went.',
   withCouncilStopped: 'Stopped with the council.',
