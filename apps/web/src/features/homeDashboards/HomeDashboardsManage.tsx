@@ -435,8 +435,14 @@ function BringInDone({
   done: { out: DashboardsBringInOutput; from: HaDashboard };
 }) {
   const b = w.bringIn;
+  const m = w.manage;
   const { out, from } = done;
   const copied = Math.max(0, from.cards - out.notCopied.length);
+  // Offered, never done for them: a start is each person's own choice, and nobody else's Home changes.
+  const list = useHomeDashboards(here.app);
+  const start = useHomeDashboardStart(here.app);
+  const toast = useToast();
+  const isStart = list.data?.start === out.dashboard.id;
   return (
     <div className={s.root}>
       <div className={cx(ms.page, ms.wz)}>
@@ -492,6 +498,22 @@ function BringInDone({
             {w.manage.title}
           </Link>
           <span className={s.spacer} />
+          {isStart ? (
+            <span className={ms.chipOk} data-dash-brought-start="">
+              <Icon icon={Star} size={13} />
+              {m.yourStart}
+            </span>
+          ) : list.data ? (
+            <button
+              type="button"
+              className={s.btn}
+              disabled={start.isPending}
+              onClick={() => start.mutate(out.dashboard.id, { onError: () => toast.show(m.failed) })}
+              data-dash-make-start={out.dashboard.id}
+            >
+              {m.makeStart}
+            </button>
+          ) : null}
           <Link to={`${here.base}/dashboards/${out.dashboard.id}` as never} className={cx(s.btn, s.btnPri)}>
             {b.open}
           </Link>
