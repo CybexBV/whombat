@@ -17,16 +17,21 @@ import {
   lastAnswerItemOf,
 } from './threads';
 
-/** The thread's last answer cut to `max` with its start and its end, or null. A failed read throws. */
+/**
+ * The thread's last answer cut to `max` with its start and its end, or null; with `after`, only an answer at or after
+ * that position of its timeline (one given after a message sent there). A failed read throws.
+ */
 export async function readLastAnswer(
   services: Services,
   connection: CatalogConnectionRow,
   threadId: string,
   items: number,
   max: number = T3_ANSWER_MAX,
+  after?: number,
 ): Promise<string | null> {
   const first = lastAnswerItemOf(
     await callT3(services, connection, 't3_thread_read', answerArgs(threadId, items, max)),
+    after,
   );
   if (!first) return null;
   let { text, more } = first;

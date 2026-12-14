@@ -538,7 +538,7 @@ describe('milestones', () => {
     expect(events({ ...landed, state: 'in_beta' })).toEqual([]);
   });
 
-  it('emit periodic check-in and rich failed-try wakes without colliding with stalls', () => {
+  it('emit check-ins only on news, and rich failed-try wakes without colliding with stalls', () => {
     const now = new Date('2026-12-05T19:00:00.000Z');
     const recentEvent = new Date(now.getTime() - 5 * 60_000).toISOString();
     const oldProgress = new Date(now.getTime() - PROGRESS_WAKE_MS - 1000).toISOString();
@@ -552,13 +552,26 @@ describe('milestones', () => {
         eventAt: recentEvent,
         progressAt: oldProgress,
         activity: 'Changing index.html · Running the tests',
+        news: JSON.stringify([{ at: recentEvent, what: 'reviewFailed', stage: 'design', round: 2 }]),
       },
     });
     const project = { state: 'running' as const, milestones: [running], ask: null, questions: [] };
     expect(wakeEvents(project, now)).toEqual([{ stepId: 's1', key: `woke:progress:${oldProgress}` }]);
     const line = wakeLine(project, 's1', `woke:progress:${oldProgress}`);
     expect(line).toContain('Check-in');
-    expect(line).toContain('Changing index.html');
+    expect(line).toContain('Step 1');
+    expect(line).toContain('design');
+    // Time alone is no news: the card shows the work live.
+    const quiet = { ...running, handoffs: { ...running.handoffs, news: null } };
+    expect(wakeEvents({ ...project, milestones: [quiet] }, now)).toEqual([]);
+    const told = {
+      ...running,
+      handoffs: {
+        ...running.handoffs,
+        news: JSON.stringify([{ at: oldProgress, what: 'stagePassed', stage: 'design' }]),
+      },
+    };
+    expect(wakeEvents({ ...project, milestones: [told] }, now)).toEqual([]);
 
     // It comes half an hour after the last word in the thread: something said since, or a word for another step, puts it off.
     expect(wakeEvents(project, now, recentEvent)).toEqual([]);
@@ -581,7 +594,7 @@ describe('milestones', () => {
       { stepId: 's1', key: `woke:stall:${stalledAt}` },
     ]);
 
-    // Review and check rounds are quiet: the plan card shows them, and the landed word counts them.
+    // A review or check round wakes nobody by itself: it is news for a check-in half an hour after the last word.
     const failed = {
       ...running,
       fails: { design: 2 },

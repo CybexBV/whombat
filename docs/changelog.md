@@ -5,6 +5,14 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- A project's change to Whombat itself reaches your Whombat sooner after it lands: the box looks for the update
+  itself instead of waiting up to an hour.
+- Dusty sends a project check-in only when something happened, not just because time passed.
+- A project's reviewer checks the fixes in the same conversation as its last review, so it keeps what it learned and
+  the next round goes faster.
+- With software development on, a `/code` prompt set to merge runs as a one-step project: Settings’ builder and
+  reviewers check it before it lands. With “Go on with its recommendations” it starts right away; otherwise tap Go
+  ahead on its plan.
 - Projects move on faster: the next step starts as soon as the one before is done, reviews stop only for real
   problems, and two projects can work in the same repository at once when they change different parts of it.
 - With Software development on, every change you ask Dusty for runs as a project. For a small, clear change Dusty

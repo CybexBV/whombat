@@ -10,13 +10,12 @@ import {
   SoftwareKindSetup,
   softwareOn,
 } from '@whombat/core';
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { makePlan } from '../commands/plans';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
-  catalogConnections,
   PROJECT_STAGES,
   type ProjectAsk,
   type ProjectMilestone,
@@ -26,7 +25,6 @@ import {
   projects,
 } from '../db/schema/index';
 import { lockPlanRow, type StoredStep } from '../domain/plans';
-import { thePerson } from '../domain/the-person';
 import { wakeQuietly } from '../domain/wake';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -35,6 +33,7 @@ import { softwareSetupOf } from '../software/setup';
 import { kickPass } from '../t3code/kick';
 import { approveRoadmap } from './approvals';
 import { current } from './checked';
+import { approveByPrompt } from './code';
 import { councilBarrier } from './councils';
 import { sameBuilder, stageModelsOf } from './models';
 import { checkOrder, milestoneOrder } from './order';
@@ -46,22 +45,18 @@ import {
   clearStage,
   councilWaitsForTomorrow,
   hardTriesOf,
-  LANDED,
   landingBeside,
   landingInProject,
   landingWaitsOnChecks,
   lastFinished,
   MAX_TRIES,
-  mayWorkBeside,
   milestoneOf,
   newMilestone,
   nextMilestone,
-  projectRequestId,
   readyMilestones,
   redraftStoppedMilestone,
   resetFailedMilestone,
   reviewNotesOf,
-  spendDay,
   stageDone,
   stageKey,
   stageMayStart,
@@ -70,6 +65,7 @@ import {
   withMilestone,
 } from './record';
 import { checkWidened, clearRepoWait, findRepoBlocker, noteRepoWait, resumeWork } from './repo-lock';
+import { keepReviewer } from './review-reuse';
 import {
   checkKey,
   keepsApproval,
@@ -94,286 +90,18 @@ import {
   timedMilestones,
 } from './save';
 import { offerPictures } from './shots';
-import { tellLeadStarted, tellProject } from './tell';
+import { tellProject } from './tell';
 import { failStage, failTry, landingFailed } from './tries';
 import { heldForLanding } from './turns';
 
+export { createProject } from './create';
+export { type LaunchVerdict, launchAnswered, launchSent } from './launch-commands';
 export { leadActive, wakeProject } from './wake-commands';
 export { asWhombat, isEnded, lockProject, withMilestone };
 
 const Id = z.string().min(1).max(64);
 const ThreadId = z.string().min(1).max(300);
 const Stage = z.enum(PROJECT_STAGES);
-
-/** Starts a project in a thread of the person's Chat: its interview comes first. */
-export const createProject = defineCommand({
-  name: 'project.create',
-  schema: z.object({
-    title: z.string().trim().min(1).max(160),
-    conversationId: Id,
-    threadRootId: Id.nullable(),
-    connectionId: Id.optional(),
-  }),
-  async apply(tx, ctx, input): Promise<{ projectId: string }> {
-    asWhombat(ctx);
-    const conversation = await loadConversationRow(tx, input.conversationId);
-    if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
-    const person = await thePerson(tx, ctx.burrow.id);
-    if (!person) throw conflict('This Whombat has nobody to run a project for.');
-    const id = newId('project');
-    await tx.insert(projects).values({
-      id,
-      burrowId: ctx.burrow.id,
-      title: input.title,
-      conversationId: conversation.id,
-      threadRootId: input.threadRootId,
-      agentId: ctx.actor.id,
-      personId: person.id,
-      connectionId: input.connectionId ?? null,
-      createdAt: ctx.now,
-      updatedAt: ctx.now,
-    });
-    return { projectId: id };
-  },
-});
-
-/** What the launch's commit said to do. */
-export type LaunchVerdict =
-  | { status: 'send'; requestId: string; call: Record<string, unknown> }
-  | { status: 'started'; requestId: string; threadId: string }
-  | { status: 'lost' | 'refused' | 'ended' | 'paused'; requestId: string }
-  /** Today's launches are used up: it goes out tomorrow. */
-  | { status: 'capped'; requestId: string };
-
-/**
- * Writes a launch before it goes out, or says what became of it: `send` (call T3 Code with this id: a first try, or
- * the same id again on the same sign-in, which T3 Code answers with the thread it already started), `started`
- * (it has its thread), `lost` (sent on a sign-in T3 Code no longer has: the project pauses, nothing is sent again).
- * A second lead needs a different step of the same approved pair, in a different repository.
- */
-export const launchSent = defineCommand({
-  name: 'project.launch_sent',
-  schema: z.object({
-    projectId: Id,
-    milestoneId: Id,
-    stage: Stage,
-    attempt: z.number().int().min(1).max(1000),
-    kind: z.enum(['lead', 'review']),
-    /** The brief can predate the lock if the agent decided something during launch. */
-    decisionCount: z.number().int().nonnegative().optional(),
-    /** What the lead's brief said of a step working beside it. */
-    beside: z.string().max(80).optional(),
-    defaultReviewer: z.boolean().optional(),
-    /** The call to T3 Code (without its `clientRequestId`, which comes from the record). */
-    call: z.record(z.string(), z.unknown()),
-  }),
-  async apply(tx, ctx, input): Promise<LaunchVerdict> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    const requestId = projectRequestId(input);
-    const [existing] = await tx
-      .select()
-      .from(projectLaunches)
-      .where(eq(projectLaunches.requestId, requestId))
-      .for('update');
-    if (existing) {
-      if (existing.state === 'started' && existing.threadId)
-        return { status: 'started', requestId, threadId: existing.threadId };
-      if (existing.state !== 'sent')
-        return { status: existing.state as 'lost' | 'refused' | 'ended', requestId };
-    }
-    // Software development switched off is the pause of every project.
-    if (project.state === 'paused' || isEnded(project) || !projectsOn(ctx.burrow))
-      return { status: 'paused', requestId };
-    // A step waiting its turn on its repository starts nothing, a launch sent before it went on again included: that
-    // goes out again once its turn came.
-    const m = milestoneOf(project, input.milestoneId);
-    if (m && AT_WORK.includes(m.state) && typeof m.handoffs.waitingForProject === 'string')
-      return { status: 'paused', requestId };
-    if (!project.connectionId) throw conflict('This project has no T3 Code connection.');
-    const [connection] = await tx
-      .select({ status: catalogConnections.status, credentialVersion: catalogConnections.credentialVersion })
-      .from(catalogConnections)
-      .where(eq(catalogConnections.id, project.connectionId));
-    if (!connection) throw notFound('Connection');
-    if (existing) {
-      // The same call again, as it first went out: the brief written then, not one made now.
-      if (existing.credentialVersion === connection.credentialVersion)
-        return { status: 'send', requestId, call: existing.call };
-      // T3 Code knows the id only within the sign-in it was sent on: it can't be found again, and sending it blind
-      // could start the work twice. The project waits for the person.
-      await tx
-        .update(projectLaunches)
-        .set({ state: 'lost', endedAt: ctx.now })
-        .where(eq(projectLaunches.requestId, requestId));
-      await pause(tx, ctx, project, 'launch_lost');
-      return { status: 'lost', requestId };
-    }
-    // A new launch only for a milestone at work of a running, approved project: a pass that read the project before
-    // the person withdrew it starts nothing after. A redraft waiting for Go ahead doesn't stop the milestone at work.
-    if (project.state !== 'running' || !workGoesOn(project, m) || m?.state !== 'running')
-      return { status: 'paused', requestId };
-    // Let the next pass prepare a fresh launch if the owner just chose a reviewer.
-    if (input.kind === 'review' && input.defaultReviewer && m.software?.[input.stage]?.reviewers.length)
-      return { status: 'paused', requestId };
-    if (input.kind === 'lead') {
-      const others = await tx
-        .select({ stepId: projectLaunches.milestoneId })
-        .from(projectLaunches)
-        .where(
-          and(
-            eq(projectLaunches.projectId, project.id),
-            eq(projectLaunches.kind, 'lead'),
-            inArray(projectLaunches.state, ['sent', 'started']),
-            ne(projectLaunches.requestId, requestId),
-          ),
-        );
-      for (const other of others) {
-        const peer = milestoneOf(project, other.stepId);
-        if (!peer || peer.stepId === m.stepId || !mayWorkBeside(project, peer, m))
-          throw conflict('second_lead');
-      }
-    }
-    const day = spendDay(project, ctx.at, 'launches');
-    if (!day) {
-      const today = ctx.at.slice(0, 10);
-      if (m.handoffs.launchCappedDay !== today) {
-        // Saved with the plan card, so it says the step carries on tomorrow rather than what it last did.
-        await saveOne(tx, ctx, project, {
-          ...m,
-          handoffs: { ...m.handoffs, launchCappedDay: today, activity: null },
-        });
-        await tellProject(ctx, project, 'project.capped.launches', m.stepId, {}, { notify: false });
-      }
-      return { status: 'capped', requestId };
-    }
-    // A review going out is what lets the plan card say the step is being reviewed.
-    const sent: ProjectMilestone['handoffs'] =
-      input.kind === 'review'
-        ? { [stageKey(input.stage, 'ReviewSent')]: input.attempt }
-        : {
-            decisionsSent: input.decisionCount ?? project.decisions.length,
-            ...(input.beside !== undefined ? { besideSent: input.beside } : {}),
-          };
-    await saveOne(
-      tx,
-      ctx,
-      project,
-      { ...m, handoffs: { ...m.handoffs, launchCappedDay: null, ...sent } },
-      { day },
-    );
-    const call = { ...input.call, clientRequestId: requestId };
-    await tx.insert(projectLaunches).values({
-      requestId,
-      call,
-      burrowId: ctx.burrow.id,
-      projectId: project.id,
-      milestoneId: input.milestoneId,
-      stage: input.stage,
-      attempt: input.attempt,
-      kind: input.kind,
-      connectionId: project.connectionId,
-      credentialVersion: connection.credentialVersion,
-      sentAt: ctx.now,
-    });
-    return { status: 'send', requestId, call };
-  },
-});
-
-/** T3 Code's answer to a launch: the thread it started (kept as soon as it is known), or that it refused. */
-export const launchAnswered = defineCommand({
-  name: 'project.launch_answered',
-  schema: z.object({ requestId: z.string().min(1).max(120), threadId: ThreadId.nullable() }),
-  async apply(tx, ctx, input): Promise<{ state: string }> {
-    asWhombat(ctx);
-    const [row] = await tx
-      .select()
-      .from(projectLaunches)
-      .where(and(eq(projectLaunches.requestId, input.requestId), eq(projectLaunches.burrowId, ctx.burrow.id)))
-      .for('update');
-    if (!row) throw notFound('Launch');
-    // Ended while its call was out (the person withdrew the work): keep the thread T3 Code started, to stop it.
-    if (row.state === 'ended' && input.threadId && !row.threadId) {
-      await tx
-        .update(projectLaunches)
-        .set({ threadId: input.threadId, answeredAt: ctx.now })
-        .where(eq(projectLaunches.requestId, row.requestId));
-      return { state: 'stop' };
-    }
-    // Ended, and T3 Code says it started nothing for it: there is nothing to stop.
-    if (row.state === 'ended' && !input.threadId && !row.answeredAt) {
-      await tx
-        .update(projectLaunches)
-        .set({ answeredAt: ctx.now })
-        .where(eq(projectLaunches.requestId, row.requestId));
-      return { state: 'ended' };
-    }
-    if (row.state !== 'sent') return { state: row.state };
-    // Sent before Cancel, its answer lost and found again: a launch that isn't the milestone's current one any more is
-    // kept, to stop its thread, and never counts as at work.
-    let started: { project: ProjectRow; milestone: ProjectMilestone } | null = null;
-    if (input.threadId) {
-      const [project] = await tx.select().from(projects).where(eq(projects.id, row.projectId)).for('update');
-      const m = project ? milestoneOf(project, row.milestoneId) : null;
-      const current =
-        !!project &&
-        !isEnded(project) &&
-        workGoesOn(project, m) &&
-        m?.state === 'running' &&
-        (m.stage ?? m.stages[0]) === row.stage &&
-        row.attempt ===
-          (row.kind === 'lead'
-            ? Math.max(1, attemptOf(m))
-            : Number(m.handoffs[stageKey(row.stage, 'Round')] ?? 1));
-      if (!current) {
-        await tx
-          .update(projectLaunches)
-          .set({ state: 'ended', threadId: input.threadId, answeredAt: ctx.now, endedAt: ctx.now })
-          .where(eq(projectLaunches.requestId, row.requestId));
-        return { state: 'stop' };
-      }
-      if (row.kind === 'lead' && !m.handoffs.startedTold) started = { project, milestone: m };
-    }
-    const state = input.threadId ? 'started' : 'refused';
-    await tx
-      .update(projectLaunches)
-      .set({
-        state,
-        threadId: input.threadId,
-        answeredAt: ctx.now,
-        ...(input.threadId ? {} : { endedAt: ctx.now }),
-      })
-      .where(eq(projectLaunches.requestId, row.requestId));
-    if (started) {
-      const { project, milestone: m } = started;
-      // Only a step that starts with the project says it started (the first, or one beside it): after that, the
-      // agent's word that a step landed says what comes next, and the plan card shows the step at work. What is said is the last word a check-in counts from.
-      const says =
-        project.milestones[0]?.stepId === m.stepId ||
-        (m.needs?.length === 0 && !project.milestones.some((x) => LANDED.includes(x.state)));
-      await tx
-        .update(projects)
-        .set({
-          milestones: project.milestones.map((x) =>
-            x.stepId === m.stepId
-              ? {
-                  ...x,
-                  handoffs: {
-                    ...x.handoffs,
-                    startedTold: row.attempt,
-                    ...(says ? { progressAt: ctx.at } : {}),
-                  },
-                }
-              : x,
-          ),
-          updatedAt: ctx.now,
-        })
-        .where(eq(projects.id, project.id));
-      if (says) await tellLeadStarted(ctx, project, m, row.stage);
-    }
-    return { state };
-  },
-});
 
 export const pauseProject = defineCommand({
   name: 'project.pause',
@@ -533,10 +261,10 @@ export const launchRefused = defineCommand({
 });
 
 /**
- * The same commit gets a new review (a review round of its own): after Cancel ended the last one, or as a hard try
- * when T3 Code refused it, it gave no verdict, or it stopped moving. Hard tries count apart from the stage's review
- * rounds; the third stops the milestone, its lead ends, and the stage starts over from what passed once the person
- * lets it go on.
+ * The same commit gets a new review (a review round of its own) from a fresh reviewer: after Cancel ended the last
+ * one or T3 Code didn't take a round for the kept reviewer, or as a hard try when T3 Code refused it, it gave no
+ * verdict, or it stopped moving. Hard tries count apart from the stage's review rounds; the third stops the milestone,
+ * its lead ends, and the stage starts over from what passed once the person lets it go on.
  */
 async function reviewAgain(
   tx: Tx,
@@ -548,7 +276,12 @@ async function reviewAgain(
   const stage = m.stage ?? m.stages[0] ?? 'backend';
   const round = stageKey(stage, 'Round');
   await endReviews(tx, ctx, project.id, m.stepId, stage);
-  const handoffs = { ...m.handoffs, [round]: Number(m.handoffs[round] ?? 1) + 1 };
+  // A review that ended without a verdict, or that T3 Code wouldn't take, is no thread to send the next round to.
+  const handoffs = {
+    ...m.handoffs,
+    [round]: Number(m.handoffs[round] ?? 1) + 1,
+    [stageKey(stage, 'Reviewer')]: null,
+  };
   if (!hard) {
     await saveOne(tx, ctx, project, { ...m, handoffs });
     return 'again';
@@ -916,12 +649,21 @@ const DraftRoadmapSchema = ProjectRoadmapInput.extend({
       z.object({ t3ProjectId: z.string().min(1).max(300), repo: z.string().min(1).max(300) }),
     )
     .optional(),
+  /**
+   * The person's `/code` message this turn answers, when the project came from it: its first draft may be approved by
+   * that message (`projects/code.ts`), which the command reads again itself.
+   */
+  byPrompt: Id.optional(),
 });
 
 export const draftRoadmap = defineCommand({
   name: 'project.roadmap',
   schema: DraftRoadmapSchema,
-  async apply(tx, ctx, input): Promise<{ planId: string; waits: boolean; paused: boolean }> {
+  async apply(
+    tx,
+    ctx,
+    input,
+  ): Promise<{ planId: string; waits: boolean; paused: boolean; byPrompt: boolean }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     if (isEnded(project)) throw conflict('This project has ended.');
@@ -1040,10 +782,18 @@ export const draftRoadmap = defineCommand({
     // Steps the redraft leaves out: cancelled, kept for history.
     for (const old of plan.steps) if (!taken.has(old.id)) steps.push({ ...old, state: 'cancelled' });
     const sensitive = [...new Set([...project.sensitive, ...(input.sensitive ?? [])])];
-    const next = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
+    const drafted = await settleRoadmap(tx, ctx, project, { milestones, sensitive }, steps);
+    // The person's `/code` message may have given this first draft its go-ahead in advance.
+    const byPrompt = input.byPrompt ? await approveByPrompt(ctx, drafted, input.byPrompt, !hadPlan) : null;
+    const next = byPrompt ?? drafted;
     await syncPlan(ctx, plan, next, steps);
     if (hadPlan) await movePlanToEnd(ctx, plan);
-    return { planId: plan.id, waits: !roadmapApproved(next), paused: next.state === 'paused' };
+    return {
+      planId: plan.id,
+      waits: !roadmapApproved(next),
+      paused: next.state === 'paused',
+      byPrompt: !!byPrompt,
+    };
   },
 });
 
@@ -1237,6 +987,10 @@ export const reviewReported = defineCommand({
     passed: z.boolean(),
     findings: z.string().max(4000),
     regressionTests: z.string().max(1000).optional(),
+    /** The thread that reviewed it, how many rounds it reviewed and who reviews in it: kept for the next round. */
+    reviewer: z
+      .object({ threadId: ThreadId, rounds: z.number().int().min(1).max(1000), who: z.string().max(2000) })
+      .optional(),
   }),
   async apply(tx, ctx, input): Promise<{ next: 'stale' | 'passed' | 'fix' | 'retry' | 'stopped' }> {
     asWhombat(ctx);
@@ -1250,6 +1004,8 @@ export const reviewReported = defineCommand({
       const handoffs = {
         ...m.handoffs,
         [stageKey(input.stage, 'RegressionTests')]: input.regressionTests ?? null,
+        // The next commit goes to this reviewer, which knows what it found, while it may take another round.
+        [stageKey(input.stage, 'Reviewer')]: keepReviewer(input.reviewer),
       };
       return { next: await failStage(tx, ctx, project, { ...m, handoffs }, 'review', input.findings) };
     }
@@ -1261,6 +1017,7 @@ export const reviewReported = defineCommand({
         [`${input.stage}Review`]: 'passed',
         // What it noted without blocking reaches the next stage's builder as suggestions.
         [stageKey(input.stage, 'Notes')]: reviewNotesOf(input.findings),
+        [stageKey(input.stage, 'Reviewer')]: null,
         activity: null,
       },
     });

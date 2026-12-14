@@ -141,7 +141,7 @@ decision gets a row in the section it belongs to.
 | UNO-01…UNO-10 | After an update the assistant tells the person in the Inbox what it brought. (`update-notes.md`) |
 | WN-01…WN-18 | Weather and local news: the Whombat's place, MET Norway's forecast and news sites the person chooses. (`weather-news.md`) | `docs/decisions/weather-news.md` |
 | UWN-01…UWN-14 | When to update: the owner's hours for the box's own updates, kept and enforced by its manager. (`update-window.md`) | `docs/decisions/update-window.md` |
-| CFU-01…CFU-05 | Check for updates looks for a newer release now; by itself the box looks hourly, and sooner when Link nudges it. (`check-for-updates.md`) | `docs/decisions/check-for-updates.md` |
+| CFU-01…CFU-05 | Check for updates looks for a newer release now; by itself the box looks hourly, sooner when Link nudges it or its own project's step waits for Beta. (`check-for-updates.md`) | `docs/decisions/check-for-updates.md` |
 | LUN-01…LUN-07 | A Link box sends its channel with its check-in, and control nudges it to read a newer release at once. (`link-update-nudge.md`) | `docs/decisions/link-update-nudge.md` |
 | HE-50, HE-51 | **The direct connection**: the same Noise session over the local network or Tailscale; the box serves its own page there, only over HTTPS (DC-20). (`direct-connection.md`) |
 | TN-01…TN-07 | The agent reaches everything on the person's tailnet. (`tailnet-reach.md`) |
@@ -565,6 +565,14 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-143 | A `/code` project is built by Settings' builders, not an AI named in the `/code` dialog; the agent says so when one was named. (`projects.md`) |
+| PRJ-142 | A `/code` project's goal is the prompt's own words, recorded with the message, and its builder reads them unchanged. (`projects.md`) |
+| PRJ-141 | Go on with its recommendations on `/code` approves the one-step roadmap from the person's own message, server-side, on its first draft only. (`projects.md`) |
+| PRJ-140 | While software development is on, `/code` with Merge is a one-step project from the prompt: no interview, no look; Merge off stays one job. (`projects.md`) |
+| PRJ-133 | Each review round is a launch of its own; a kept reviewer's send goes once, and its verdict is read only from that round's run. (`projects.md`) |
+| PRJ-132 | A stage keeps its reviewer thread between rounds, up to three, unless it is gone, ended badly or Settings now name another reviewer. (`projects.md`) |
+| PRJ-131 | A project check-in comes only when something happened since the last word; the agent stays silent when it isn't worth a message. (`projects.md`) |
+| PRJ-130 | While its own landed step waits for Beta, a box asks its manager for the update every three minutes, for up to 90 minutes. (`projects.md`) |
 | PRJ-126 | A project's card lists its other steps at work side by side, each with its words and how long it has waited. (`projects.md`) |
 | PRJ-125 | A project paused for more than a day folds to one slim line on top of its thread: title, since when and Carry on. (`projects.md`) |
 | PRJ-124 | A project's card says how long a step has waited for its checks, the final check or Beta, counting up. (`projects.md`) |
