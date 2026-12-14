@@ -1,11 +1,10 @@
-import { problemText, projectsSwitch, projectsSwitchText } from '@whombat/client';
+import { problemText } from '@whombat/client';
 import { useFinanceChange } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
-import { useMyRole, useSetProjects, useSetSoftwareOn, useSoftware } from '@whombat/client/react';
+import { useMyRole, useSetSoftwareOn, useSoftware } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import { Alert } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { useAgentWords } from '../data/useAgent';
 import { useWebUrl } from '../data/useWebUrl';
 import { useI18n, useMobileT } from '../i18n';
 import { openSignInPage } from '../managed/openSignInPage';
@@ -100,25 +99,17 @@ export function SettingsSoftwareScreen() {
   const owner = mode === 'managed' && role.known && role.role === 'owner';
   const query = useSoftware(owner ? { params: { burrow } } : null, { retry: false });
   const software = useSetSoftwareOn(burrow);
-  const projects = useSetProjects(burrow);
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
-  const words = projectsSwitchText(useAgentWords().name, rawLocale);
   const title = usePageWords().software.title;
   const navigation = useAppNavigation();
   const fail = useFailure();
   const data = query.data;
-  const busy = software.isPending || projects.isPending || query.isFetching;
-  const state =
-    data &&
-    projectsSwitch({ software: data.on, projects: data.projects, projectsAllowed: data.projectsAllowed });
+  const busy = software.isPending || query.isFetching;
   const connect = t('settings2.sw.connectT3');
-  const save = async (kind: 'software' | 'projects', on: boolean) => {
+  const save = async (on: boolean) => {
     try {
-      const result =
-        kind === 'software'
-          ? await software.mutateAsync({ params: { burrow }, body: { on } })
-          : await projects.mutateAsync({ params: { burrow }, body: { projects: on } });
+      const result = await software.mutateAsync({ params: { burrow }, body: { on } });
       if (result.status !== 'ok') fail(result.status === 'blocked' ? result.message : result);
     } catch (error) {
       fail(error);
@@ -132,7 +123,7 @@ export function SettingsSoftwareScreen() {
         if (owner) void query.refetch();
       }}
     >
-      {owner && data && state ? (
+      {owner && data ? (
         <>
           <Card>
             <SettingSwitch
@@ -141,17 +132,8 @@ export function SettingsSoftwareScreen() {
               body={t('settings2.sw.switchLine')}
               value={software.isPending ? software.variables.body.on : data.on}
               disabled={busy || (!data.on && data.t3 === 'not_connected')}
-              onChange={(on) => void save('software', on)}
+              onChange={(on) => void save(on)}
             />
-            {state.shown ? (
-              <SettingSwitch
-                title={words.label}
-                body={state.allowed ? words.hint : t('settings2.sw.projectsNeedBeta')}
-                value={projects.isPending ? projects.variables.body.projects : state.on}
-                disabled={busy || !state.allowed}
-                onChange={(on) => void save('projects', on)}
-              />
-            ) : null}
           </Card>
           {data.t3 === 'not_connected' ? (
             <Card>

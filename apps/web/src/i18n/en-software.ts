@@ -7,12 +7,11 @@ export const EN_SOFTWARE = {
   'sw.intro':
     'Choose once which AI builds each kind of coding work in T3 Code, who checks it, and the rules every job keeps. Default is T3 Code’s own choice.',
   'sw.switch': 'Software development',
-  'sw.switchLine': 'Coding jobs follow the choices on this page.',
+  'sw.switchLine': 'Every change to code runs as a project you approve, built with the choices on this page.',
   'sw.needsT3': 'Software development works through T3 Code. Connect it first.',
   'sw.connectT3': 'Connect T3 Code',
   'sw.unreachable':
     'T3 Code can’t be reached right now, so its models can’t load. Your choices stay as they are.',
-  'sw.projectsNeedBeta': 'Projects need Beta updates. Choose Beta in Updates first.',
   'sw.loadFailed': 'Software development couldn’t load. Try again.',
   'sw.saved': 'Software development saved.',
   'sw.default': 'Default',

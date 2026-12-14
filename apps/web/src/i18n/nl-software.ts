@@ -9,12 +9,12 @@ export const NL_SOFTWARE = {
   'sw.intro':
     'Kies één keer welke AI elk soort programmeerwerk in T3 Code bouwt, wie het nakijkt en welke regels elke klus volgt. Standaard is de eigen keuze van T3 Code.',
   'sw.switch': 'Softwareontwikkeling',
-  'sw.switchLine': 'Programmeerklussen volgen de keuzes op deze pagina.',
+  'sw.switchLine':
+    'Elke wijziging aan code loopt als een project dat jij goedkeurt, gebouwd met de keuzes op deze pagina.',
   'sw.needsT3': 'Softwareontwikkeling werkt via T3 Code. Koppel dat eerst.',
   'sw.connectT3': 'T3 Code koppelen',
   'sw.unreachable':
     'T3 Code is nu niet bereikbaar, dus de modellen laden niet. Je keuzes blijven zoals ze zijn.',
-  'sw.projectsNeedBeta': 'Projecten hebben Beta-updates nodig. Kies eerst Beta bij Updates.',
   'sw.loadFailed': 'Softwareontwikkeling kon niet laden. Probeer het opnieuw.',
   'sw.saved': 'Softwareontwikkeling bewaard.',
   'sw.default': 'Standaard',

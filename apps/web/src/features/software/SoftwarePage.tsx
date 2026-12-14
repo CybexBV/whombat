@@ -1,6 +1,6 @@
 /**
- * Settings → **Software development** (Whombat docs/decisions/software.md), the owner's: the switch and, under it, the
- * projects switch, which save at once; then which AI builds each kind of coding work at which effort, who reviews it,
+ * Settings → **Software development** (Whombat docs/decisions/software.md), the owner's: the switch, which saves at
+ * once (on, every change to code runs as a project); then which AI builds each kind of coding work at which effort, who reviews it,
  * who steps in, the council when none is named and the rules every coding job keeps, edited together and kept with the
  * Save bar (“Unsaved changes · Discard · Save”) as the assistant's other multi-field pages are. While T3 Code isn't
  * connected the page says so and offers to connect it; while it can't be reached the saved choices read in words.
@@ -24,7 +24,6 @@ import { outcomeText, refusalText } from '../conversations/refusal';
 import settings from '../settings/SettingsScreen.module.css';
 import { CouncilSection } from './CouncilSection';
 import { KindsSection } from './KindsSection';
-import { ProjectsSwitch } from './ProjectsSwitch';
 import { RulesSection } from './RulesSection';
 import s from './Software.module.css';
 import { missingModels, setupBody, setupProblem, withFinishLineAdded, withKind } from './softwareModel';
@@ -152,14 +151,6 @@ function SoftwareEditor({ burrow, data }: { burrow: string; data: SoftwareRespon
               onCheckedChange={(next) => void toggle(next)}
             />
           </div>
-          {data.on ? (
-            <ProjectsSwitch
-              burrow={burrow}
-              software={data.on}
-              projects={data.projects}
-              projectsAllowed={data.projectsAllowed}
-            />
-          ) : null}
         </div>
         {data.t3 === 'not_connected' ? (
           <div className={s.notice} data-software-needs-t3="">
