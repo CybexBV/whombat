@@ -11,17 +11,18 @@ import { whenText } from './FlowsShip';
 import f from './flows.module.css';
 import {
   FLOWS_STAGE,
+  FULL_H,
   JOURNEY_STOPS,
   type Journey,
   type JourneyStop,
   LABEL_Y,
-  MAIN_H,
   MAKER_COLOUR,
   NOW_H,
   NOW_Y,
   PILL_W,
   PILL_X,
   RAIL_X,
+  RECENT_ROW,
   SHIP_W,
   SHIP_X,
   type StageRect,
@@ -29,7 +30,7 @@ import {
   type WayStream,
   type WayStreamTone,
 } from './flowsLayout';
-import { type FlowWords, jobEtaS, releaseName, type Words } from './flowsText';
+import { type FlowWords, jobEtaS, parse, releaseName, type Words } from './flowsText';
 import { cx, Mark } from './parts';
 import type { DeskFlowChange, DeskFlowShip, DeskFlowsView, DeskFlowThread } from './types';
 import m from './way.module.css';
@@ -204,6 +205,7 @@ export function stopsLit(ship: DeskFlowShip): Record<JourneyStop, boolean> {
 export function Way({
   ship,
   journey,
+  wentOut = [],
   threads,
   wayStreams,
   countPop,
@@ -218,6 +220,8 @@ export function Way({
 }: {
   ship: DeskFlowShip;
   journey: Journey;
+  /** The changes that went out today, newest first; the track shows as many as `journey.recent` has room for. */
+  wentOut?: readonly DeskFlowChange[] | undefined;
   threads: readonly DeskFlowThread[];
   wayStreams?: readonly WayStream[] | undefined;
   countPop?: readonly [number, number, number, number] | undefined;
@@ -257,7 +261,7 @@ export function Way({
     <>
       <div
         className={cx(f.card, m.journey)}
-        style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: MAIN_H }}
+        style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: FULL_H }}
         data-station="way"
       />
       {/* The track's stretches for the still page; the live canvas draws them with their comets. */}
@@ -308,12 +312,37 @@ export function Way({
           style={{ left: PILL_X, top: journey.quiet.y, width: PILL_W, height: journey.quiet.h }}
         >
           <b>{fw.way.quiet}</b>
-          {recent.length > 0 && (
+          {recent.length > 0 && !journey.recent && (
             <span>
               {fw.way.recent} {recent.join(' · ')}
             </span>
           )}
         </div>
+      )}
+
+      {/* What went out today, in the room the changes on their way leave. */}
+      {journey.recent && (
+        <section
+          className={m.outToday}
+          aria-label={fw.way.outToday}
+          data-dim={!!activeNodes || undefined}
+          style={{ left: PILL_X, top: journey.recent.y, width: PILL_W }}
+        >
+          <div className={m.outHead}>
+            <span>{fw.way.outToday}</span>
+            <b>{wentOut.length}</b>
+          </div>
+          <ul>
+            {wentOut.slice(0, journey.recent.rows).map((c) => (
+              <li key={c.id} style={{ height: RECENT_ROW }}>
+                <i className={m.outDot} aria-hidden="true" />
+                <span className={m.outTitle}>{c.title}</span>
+                {c.project && <span className={m.outProject}>{c.project}</span>}
+                <time dateTime={c.at}>{clockText(parse(c.at), timeZone, locale)}</time>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* The next release and the joined changes it takes. */}

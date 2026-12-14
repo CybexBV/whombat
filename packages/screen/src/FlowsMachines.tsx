@@ -1,15 +1,16 @@
 /**
- * The Software page's machines, beside the council in the band under the page: up to two cards with the processor and
- * memory as rings, their last hour as a chart, and what from this page runs there now. Tapping one opens the server.
+ * The Software page's machines, one above the other under the models: up to two small cards with the temperature, the
+ * processor and memory now and over the last hour, and what from this page runs there now (the first, and how many
+ * more). Tapping one opens the server.
  */
 
 import { ScopeCanvas } from './FlowsCanvas';
 import { LiveEta, Note } from './FlowsParts';
 import f from './flows.module.css';
-import { BAND_H, BAND_Y, MACHINES_W, MACHINES_X, r1 } from './flowsLayout';
+import { BAND_H, BAND_Y, MACHINES_W, MACHINES_X } from './flowsLayout';
 import { branch, type FlowWords, releaseName, type Words } from './flowsText';
 import fm from './machines.module.css';
-import { cx, keyed, Mark, useEnv } from './parts';
+import { cx, Mark, useEnv } from './parts';
 import type { DeskFlowMachine, DeskFlowMachineWork, DeskFlowsView } from './types';
 import { fillWords, screenNumberText } from './words';
 
@@ -91,6 +92,31 @@ const SERVER = (
   </svg>
 );
 
+/** What a work item is called on the card, and its detail: the branch, the release, how many threads. */
+function workText(
+  x: DeskFlowMachineWork,
+  fw: FlowWords,
+  locale: string | undefined,
+): { name: string; detail: string } {
+  const name =
+    x.label ??
+    (x.kind === 'app'
+      ? x.platform
+        ? fw.apps[x.platform]
+        : fw.appsLabel
+      : fw.machine.work[x.kind as Exclude<DeskFlowMachineWork['kind'], 'app'>]);
+  const detail =
+    x.kind === 'code'
+      ? [
+          x.n !== undefined ? (x.n === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: x.n })) : undefined,
+          x.helpers ? fillWords(fw.helpers, { n: x.helpers }) : undefined,
+        ]
+      : x.kind === 'candidate'
+        ? [x.what ? releaseName(x.what, fw, locale) : undefined, x.step]
+        : [x.what ? branch(x.what) : undefined, x.step];
+  return { name, detail: detail.filter(Boolean).join(' · ') };
+}
+
 export function MachineCard({
   m,
   at,
@@ -109,7 +135,8 @@ export function MachineCard({
   const fw = words.flows;
   const w = fw.machine;
   const off = m.state === 'off';
-  const work = (m.work ?? []).slice(0, 4);
+  const work = [...(m.work ?? [])].sort((a, b) => WORK_RANK[a.state] - WORK_RANK[b.state]);
+  const first = work[0];
   const up = off ? undefined : upText(m.upS, fw);
   const memSub =
     m.memoryUsedGb !== undefined && m.memoryGb !== undefined
@@ -122,13 +149,19 @@ export function MachineCard({
     m.diskPct !== undefined
       ? fillWords(fw.diskPct, { pct: screenNumberText(Math.round(m.diskPct), locale) })
       : undefined;
-  // What doesn't fit on the card is read out with it: the processor, its threads and the memory in use.
+  // What doesn't fit on the card is read out with it: the processor, its threads, the memory in use, the disk, and
+  // the rest of what runs there (or that nothing from this page does).
+  const rest = work.slice(1).map((x) => {
+    const t = workText(x, fw, locale);
+    return [t.name, t.detail].filter(Boolean).join(' ');
+  });
   const description = [
     m.model,
     m.threads ? fillWords(w.threads, { n: m.threads }) : undefined,
     memSub,
     up,
     disk,
+    ...(first ? rest : [w.nothing]),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -153,56 +186,55 @@ export function MachineCard({
       )}
       <div className={fm.head}>
         <i className={fm.status} role="img" aria-label={w.status[m.state]} />
-        {m.mark ? <Mark mark={m.mark} name={m.name} size={16} /> : <span className={fm.mark}>{SERVER}</span>}
+        {m.mark ? <Mark mark={m.mark} name={m.name} size={14} /> : <span className={fm.mark}>{SERVER}</span>}
         <b className={fm.name}>{m.name}</b>
         {off ? (
-          <span className={fm.spec}>{w.off}</span>
+          <span className={fm.temp}>{w.off}</span>
         ) : (
-          <span className={fm.spec}>
-            {m.tempC !== undefined && (
-              <span data-temp={tempTone}>{`${screenNumberText(Math.round(m.tempC), locale)}\u00a0°C`}</span>
-            )}
-            {m.tempC !== undefined && disk && ' · '}
-            {disk}
-          </span>
+          m.tempC !== undefined && (
+            <span className={fm.temp} data-temp={tempTone}>
+              {`${screenNumberText(Math.round(m.tempC), locale)}\u00a0°C`}
+            </span>
+          )
         )}
-        {up && <span className={fm.up}>{up}</span>}
       </div>
 
       <div className={fm.telemetry}>
-        <Gauge kind="cpu" pct={off ? undefined : m.cpu} name={w.cpu} locale={locale} />
-        <Gauge kind="memory" pct={off ? undefined : m.memory} name={w.memory} locale={locale} />
-        <div className={fm.scopeWrap} role="img" aria-label={w.chart}>
-          <div className={fm.scopeBox}>
-            <ScopeCanvas
-              cpu={off ? [] : (m.cpuLine ?? [])}
-              memory={off ? [] : (m.memoryLine ?? [])}
-              still={still}
-              className={fm.scopeCanvas}
-            />
-          </div>
-          <div className={fm.scopeAxis}>
-            <span>{w.hourAgo}</span>
-            <span>{fw.now}</span>
-          </div>
+        <Stat kind="cpu" pct={off ? undefined : m.cpu} name={w.cpu} locale={locale} />
+        <Stat kind="memory" pct={off ? undefined : m.memory} name={w.memory} locale={locale} />
+        <div className={fm.scopeBox} role="img" aria-label={w.chart}>
+          <ScopeCanvas
+            cpu={off ? [] : (m.cpuLine ?? [])}
+            memory={off ? [] : (m.memoryLine ?? [])}
+            still={still}
+            className={fm.scopeCanvas}
+          />
         </div>
       </div>
 
-      <section className={fm.workStrip} aria-label={w.atWork} data-empty={work.length === 0 || undefined}>
-        <span className={fm.workHead}>{w.atWork}</span>
-        {work.length === 0 ? (
-          <span className={fm.workNone}>{w.nothing}</span>
+      <section className={fm.work} aria-label={w.atWork}>
+        {first ? (
+          <WorkLine x={first} at={at} still={still} words={words} />
         ) : (
-          keyed(work, (x) => `${x.kind}:${x.label ?? ''}:${x.what ?? ''}`).map(([key, x]) => (
-            <WorkChip key={key} x={x} at={at} still={still} words={words} />
-          ))
+          <span className={fm.workNone}>{fw.quiet}</span>
         )}
+        {work.length > 1 && <em className={fm.workMore}>{`+${work.length - 1}`}</em>}
       </section>
     </div>
   );
 }
 
-export function WorkChip({
+/** What a machine shows first: something that failed, then what runs, then what waits. */
+const WORK_RANK: Record<DeskFlowMachineWork['state'], number> = {
+  failed: 0,
+  running: 1,
+  waiting: 2,
+  queued: 3,
+  passed: 4,
+  idle: 5,
+};
+
+export function WorkLine({
   x,
   at,
   still,
@@ -215,29 +247,15 @@ export function WorkChip({
 }) {
   const env = useEnv();
   const fw = words.flows;
-  const name =
-    x.kind === 'app'
-      ? x.platform
-        ? fw.apps[x.platform]
-        : fw.appsLabel
-      : fw.machine.work[x.kind as Exclude<DeskFlowMachineWork['kind'], 'app'>];
-  const detail =
-    x.kind === 'code'
-      ? [
-          x.n !== undefined ? (x.n === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: x.n })) : undefined,
-          x.helpers ? fillWords(fw.helpers, { n: x.helpers }) : undefined,
-        ]
-      : x.kind === 'candidate'
-        ? [x.what ? releaseName(x.what, fw, env.locale) : undefined, x.step]
-        : [x.what ? branch(x.what) : undefined, x.step];
+  const { name, detail } = workText(x, fw, env.locale);
   const runningEta = x.state === 'running' && x.etaS !== undefined ? x.etaS : undefined;
   const fallback = x.state !== 'running' ? fw.job[x.state] : undefined;
 
   return (
-    <div className={fm.workChip} data-state={x.state} data-kind={x.kind}>
+    <div className={fm.workLine} data-state={x.state} data-kind={x.kind}>
       <i className={fm.workDot} />
-      <b>{x.label ?? name}</b>
-      <span className={fm.workDetail}>{detail.filter(Boolean).join(' · ')}</span>
+      <b>{name}</b>
+      <span className={fm.workDetail}>{detail}</span>
       {runningEta !== undefined ? (
         <em>
           <LiveEta baseS={runningEta} at={at} still={still} words={fw} />
@@ -249,12 +267,8 @@ export function WorkChip({
   );
 }
 
-/** Three quarters of a ring, filled as far as the share; the number in the middle. */
-const RING_R = 30;
-const RING = 2 * Math.PI * RING_R;
-const ARC = RING * 0.75;
-
-export function Gauge({
+/** The share now, large, over its name in the colour of its line in the chart beside it. */
+export function Stat({
   kind,
   pct,
   name,
@@ -268,36 +282,16 @@ export function Gauge({
   const p = pct === undefined ? 0 : Math.max(0, Math.min(100, pct));
   return (
     <div
-      className={fm.gauge}
-      data-gauge={kind}
+      className={fm.stat}
+      data-stat={kind}
       role="img"
       aria-label={pct === undefined ? name : `${name} ${Math.round(p)}\u00a0%`}
     >
-      <svg viewBox="0 0 74 74" aria-hidden="true">
-        <circle
-          className={fm.ringTrack}
-          cx="37"
-          cy="37"
-          r={RING_R}
-          strokeDasharray={`${r1(ARC)} ${r1(RING)}`}
-        />
-        {pct !== undefined && (
-          <circle
-            className={fm.ringValue}
-            cx="37"
-            cy="37"
-            r={RING_R}
-            style={{ strokeDasharray: `${r1((ARC * p) / 100)} ${r1(RING)}` }}
-          />
-        )}
-      </svg>
-      <span className={fm.gaugeIn}>
-        <b>
-          {pct === undefined ? '–' : screenNumberText(Math.round(p), locale)}
-          {pct !== undefined && <small>%</small>}
-        </b>
-        <span>{name}</span>
-      </span>
+      <b>
+        {pct === undefined ? '–' : screenNumberText(Math.round(p), locale)}
+        {pct !== undefined && <small>%</small>}
+      </b>
+      <span>{name}</span>
     </div>
   );
 }

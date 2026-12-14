@@ -836,6 +836,8 @@ describe('the Software page', () => {
       expect(html, words).toContain(words);
     // Branches as people say them, without their `t3/`.
     expect(html).toContain('finance-receipts');
+    // What went out today, in the room the changes on their way leave on the track.
+    expect(html).toContain(SCREEN_WORDS.flows.way.outToday);
     // A page of its own: no card around it, 1:1 native on the box's 1240 × 724 widget.
     expect(html).toContain('data-view="flows"');
     expect(html).toContain('scale(1)');

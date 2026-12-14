@@ -352,6 +352,7 @@ function screenCatalog(word: Word) {
         how: word('flows.way.how'),
         quiet: word('flows.way.quiet'),
         recent: word('flows.way.recent'),
+        outToday: word('flows.way.outToday'),
         more: word('flows.way.more'),
         moreOne: word('flows.way.moreOne'),
       },
@@ -535,6 +536,11 @@ function format(
 /** “14:34”, in the Whombat's time zone. */
 export function clockText(ms: number, timeZone?: string, locale?: string | null): string {
   return format(locale, timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+}
+
+/** The day a moment falls on in the Whombat's time zone, to tell whether two moments share it. */
+export function dayKey(ms: number, timeZone?: string): string {
+  return format('en-GB', timeZone, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
 }
 
 /** A forecast's day (`YYYY-MM-DD`, the place's own) by its short name: “Wed”. */

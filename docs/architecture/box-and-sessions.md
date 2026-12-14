@@ -375,15 +375,17 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   with their processor, memory, disk and 1-hour history, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCanvas`, `flowsWayDraw.ts`,
   `flowsMoments.ts`, `FlowsCouncil`, `FlowsWay`, `FlowsShip` and `FlowsMachines`) renders a 1240 × 724 stage.
-  The summary, newest event, daily totals and overnight check sit above the work. Three columns follow: the model
-  cards with the last hour and weekly allowances, the threads as two-line cards (title and time, then activity,
-  step and model, with the half-hour trail) and Whombat, and *On its way*. `pageLayout` in `flowsLayout.ts` puts the
-  threads in the order of their changes, and `journeyLayout` lays *On its way* out as one track from Check through
-  Join and Release to Out: a pill for each change at Check or Join, the release block with its joined changes as
-  beads, and Beta, Production and the phone apps at the bottom. Without `changes` the build feed gets the tests,
-  land and CI cards. Below, three equal cards: the council, its elders behind a desk with a name plate each and the
-  round at the top right (its lead has a matching glow and seat dots; tapping another lead selects its council),
-  and two server cards with processor and memory rings, the last hour of readings and their current work.
+  The summary, newest event, daily totals and overnight check sit above the work. Three columns follow. The left
+  has the model cards with the last hour and weekly allowances, and under them two small server cards (temperature,
+  processor and memory now beside their last hour, and the first of their current work with how many more). The
+  middle has the threads as two-line cards (title and time, then activity, step and model, with the half-hour trail)
+  and Whombat, and under them the council, its elders behind a desk with a name plate each and the round at the top
+  right (its lead has a matching glow and seat dots; tapping another lead selects its council). The right is *On its
+  way*, the whole height. `pageLayout` in `flowsLayout.ts` puts the threads in the order of their changes, and
+  `journeyLayout` lays *On its way* out as one track from Check through Join and Release to Out: a pill for each
+  change at Check or Join, what went out today (`outToday` in `wayText.ts`) in the room the pills leave, the release
+  block with its joined changes as beads, and Beta, Production and the phone apps at the bottom. Without `changes`
+  the build feed gets the tests, land and CI cards.
   Two cropped canvases share a display-paced loop at up to 60 frames a second. Model streams flow into threads,
   Whombat and the council. Green connections carry checks and joins forward to a change's pill, amber flows carry
   fixes back and dashed lines show waits. Comets run down the track while a release is built and goes out. Streams

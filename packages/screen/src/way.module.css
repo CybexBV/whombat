@@ -236,6 +236,67 @@
   font: 600 14px var(--font-sans);
 }
 
+/* What went out today: a heading, then a line each with its name, its project and when. */
+.outToday {
+  position: absolute;
+  z-index: 2;
+  transition: opacity 0.3s ease;
+}
+.outHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  color: var(--ink2);
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.outHead b {
+  color: var(--mut);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.outToday ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.outToday li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.outDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ok) 70%, transparent);
+}
+.outTitle {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink2);
+  text-overflow: ellipsis;
+}
+.outProject {
+  flex: none;
+  color: var(--mut);
+  font-size: 12px;
+}
+.outToday time {
+  flex: none;
+  margin-left: auto;
+  color: var(--mut);
+  font: 400 12px var(--font-mono);
+}
+
 /* The next release, with the joined changes it takes as beads. */
 .release {
   position: absolute;
@@ -318,7 +379,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: calc(50% - 9px);
+  width: 100%;
   height: 20px;
   display: flex;
   align-items: center;
@@ -328,7 +389,7 @@
   white-space: nowrap;
 }
 .channel[data-station="production"] {
-  left: calc(50% + 9px);
+  top: 22px;
 }
 .channel b,
 .app b {
@@ -394,6 +455,7 @@
   overflow: hidden;
 }
 .pill[data-dim],
+.outToday[data-dim],
 .release[data-dim],
 .channel[data-dim],
 .app[data-dim],
