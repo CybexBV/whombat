@@ -183,6 +183,23 @@ describe('what a thread needs', () => {
     );
   });
 
+  it('reads only an answer given at or after a point, when asked to', () => {
+    const body = {
+      items: [
+        { type: 'assistant_message', itemId: 'old', position: 3, text: 'Earlier verdict.' },
+        { type: 'user_message', position: 5, text: 'Look again.' },
+      ],
+    };
+    expect(lastAnswerItemOf(body)?.itemId).toBe('old');
+    expect(lastAnswerItemOf(body, 5)).toBeNull();
+    const answered = {
+      items: [...body.items, { type: 'assistant_message', itemId: 'new', position: 7, text: 'This one.' }],
+    };
+    expect(lastAnswerItemOf(answered, 5)?.itemId).toBe('new');
+    // Without a position it can't be told apart from an earlier one.
+    expect(lastAnswerItemOf({ items: [{ type: 'assistant_message', text: 'Which?' }] }, 5)).toBeNull();
+  });
+
   it('keeps the start and the end of a long answer, where its fixed lines are', () => {
     const long = `${'Looked at the cards.\n'.repeat(800)}Item 2: not done, no room left.\nChecks: passing\nScore: 8/10`;
     const cut = fitAnswer(long, 4000);
