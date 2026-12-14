@@ -1,7 +1,8 @@
 /**
  * The made-up Home box's AI move (Home API 2.14, `move-ai.ts`): a run that reads for a moment and then suggests what
  * the contract's examples suggest in the design's made-up home, so the apps' Sort it out can be tried and tested
- * without an AI. Nothing it suggests changes the made-up home: accepting only marks the suggestion accepted.
+ * without an AI. An accepted dashboard is saved as the Home box would (when the made-up home keeps dashboards); anything
+ * else accepted is only marked so.
  */
 import {
   type HomeError,
@@ -29,6 +30,8 @@ export interface FakeMoveAiOptions {
   emit?: (message: HomeLiveMessage) => void;
   /** How long a run reads before it is ready; 1.5 s by default. */
   runMs?: number;
+  /** Saves an accepted dashboard suggestion, as the Home box does; without it accepting only marks it. */
+  saveDashboard?: (dashboard: Extract<Proposal, { kind: 'dashboard' }>['payload']['dashboard']) => void;
 }
 
 const CALLS = ['move.ai', 'move.ai.start', 'move.ai.cancel', 'move.ai.proposals', 'move.ai.decide'];
@@ -133,6 +136,10 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
       default: {
         const accept = new Set((input.accept as string[] | undefined) ?? []);
         const decline = new Set((input.decline as string[] | undefined) ?? []);
+        // A safety suggestion is accepted on its own call, as the Home box refuses it with anything else.
+        const safety = items.some((p) => p.safety && accept.has(p.id));
+        if (safety && (accept.size > 1 || input.acceptAllSafe === true))
+          return refuse({ code: 'invalid_input', paths: ['accept'] });
         if (input.acceptAllSafe === true) for (const p of items) if (proposalSafeForBulk(p)) accept.add(p.id);
         const applied: string[] = [];
         const declined: string[] = [];
@@ -142,6 +149,7 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
             if (p.state !== 'proposed' || p.kind === 'stays') return p;
             if (p.safety && who.role !== 'owner') return p;
             applied.push(p.id);
+            if (p.kind === 'dashboard') options.saveDashboard?.(p.payload.dashboard);
             return { ...p, state: 'accepted' };
           }
           if (decline.has(p.id) && p.state === 'proposed') {

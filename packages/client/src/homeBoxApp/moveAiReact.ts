@@ -5,26 +5,31 @@
  * And a rule's check against what Home Assistant did (`rules.check`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  HaDashboards,
-  HomeCallInput,
-  ImportReview,
-  Migration,
-  MoveAi,
-  MoveAiDecided,
-  MoveAiLive,
-  MoveAiProposals,
-  Proposal,
-  RuleCheckDetail,
+import type { DeviceRow } from '@whombat/home-api';
+import {
+  type HaDashboards,
+  type HomeCallInput,
+  type ImportReview,
+  type Migration,
+  MOVE_AI_PROPOSALS_MAX,
+  MOVE_AI_PROPOSALS_PAGE_MAX,
+  type MoveAi,
+  type MoveAiDecided,
+  type MoveAiLive,
+  type MoveAiProposals,
+  type Proposal,
+  type RuleCheckDetail,
 } from '@whombat/home-api/v2';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import { HOME_MOVE_AI_LIVE_KEY } from './live';
 import { homeMigrateHaAutomations } from './migrate';
 import type { HomeMoveAiFacts } from './moveAi';
-import { homeAppQueryKey } from './react';
+import { type HomeMoveAiNames, homeMoveAiNames } from './moveAiDoes';
+import { homeAppQueryKey, useHomePeople } from './react';
+import { useHomeScenes } from './rulesReact';
 
 /** Refusals of the Home box are answers: reads try once more only when the session itself failed. */
 function retryReadOnce(failureCount: number, error: unknown): boolean {
@@ -33,8 +38,12 @@ function retryReadOnce(failureCount: number, error: unknown): boolean {
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 
-/** A run makes at most 400 suggestions, 100 a page. */
-const MOST_PAGES = 4;
+/**
+ * A run makes at most 400 suggestions. A page holds up to 100, but the Home box answers fewer when more wouldn't fit one
+ * message (a dashboard suggestion is large), so the list follows `next` to its end; each page brings at least one, so
+ * 400 pages is the most a run can need.
+ */
+const MOST_PAGES = MOVE_AI_PROPOSALS_MAX;
 
 /** Every suggestion of the run, read page after page, with the run's counts. */
 export interface HomeMoveAiAll {
@@ -69,14 +78,15 @@ export function useHomeMoveAiProposals(api: HomeAppApi | null, enabled = true) {
       const items: Proposal[] = [];
       let counts: MoveAiProposals['counts'] = { proposed: 0, accepted: 0, declined: 0, stale: 0, safe: 0 };
       let after: string | undefined;
-      for (let page = 0; page < MOST_PAGES; page++) {
+      for (let page = 0; page < MOST_PAGES && items.length < MOVE_AI_PROPOSALS_MAX; page++) {
         const out = (await api.call('move.ai.proposals', {
-          limit: 100,
+          limit: MOVE_AI_PROPOSALS_PAGE_MAX,
           ...(after ? { after } : {}),
         })) as MoveAiProposals;
         items.push(...out.items);
         counts = out.counts;
-        if (!out.next) break;
+        // An empty page that still points on would never end.
+        if (!out.next || out.items.length === 0) break;
         after = out.next;
       }
       return { items, counts };
@@ -141,6 +151,8 @@ export function useHomeMoveAiDecide(api: HomeAppApi | null) {
       if (!api) throw unreachable();
       return api.call('move.ai.decide', input) as Promise<MoveAiDecided>;
     },
+    // A refusal (a safety suggestion with anything else, or one gone meanwhile) reads the list again as it is.
+    onError: () => readMoveAgain(qc),
     onSuccess: (out) => {
       const state = new Map<string, Proposal['state']>();
       for (const id of out.applied) state.set(id, 'accepted');
@@ -203,6 +215,74 @@ export function useHomeMoveAiFacts(
     automations: migration ? homeMigrateHaAutomations(migration) : null,
     owner: people.data?.people.find((p) => p.role === 'owner')?.name ?? null,
   };
+}
+
+/** How many pages of Bring in's questions and of devices the review reads for its names. */
+const NAME_PAGES = 10;
+
+/**
+ * Home's own names for what the suggestions point at, so each card says what it does in Home's words: Bring in's
+ * questions (every page), every device and its values, the rooms, scenes and people. Until a list is read its lines
+ * name ids.
+ */
+export function useHomeMoveAiNames(api: HomeAppApi | null, enabled = true): HomeMoveAiNames {
+  const on = api !== null && enabled;
+  const review = useQuery({
+    queryKey: homeAppQueryKey('import.review', { all: true }),
+    queryFn: async () => {
+      const items: ImportReview['items'] = [];
+      let after: string | undefined;
+      for (let page = 0; page < NAME_PAGES; page++) {
+        const out = (await (api as HomeAppApi).call('import.review', {
+          limit: 100,
+          ...(after ? { after } : {}),
+        })) as ImportReview;
+        items.push(...out.items);
+        if (!out.next || out.items.length === 0) break;
+        after = out.next;
+      }
+      return items;
+    },
+    enabled: on,
+    retry: retryReadOnce,
+  });
+  const devices = useQuery({
+    queryKey: homeAppQueryKey('devices', { moveNames: true }),
+    queryFn: async () => {
+      const rows: DeviceRow[] = [];
+      let after: string | undefined;
+      for (let page = 0; page < NAME_PAGES; page++) {
+        const out = await (api as HomeAppApi).call('devices', { limit: 200, ...(after ? { after } : {}) });
+        rows.push(...(out.rows as DeviceRow[]));
+        if (!out.next || out.rows.length === 0) break;
+        after = out.next;
+      }
+      return rows;
+    },
+    enabled: on,
+    retry: retryReadOnce,
+    staleTime: 5 * 60_000,
+  });
+  const overview = useQuery({
+    queryKey: homeAppQueryKey('overview'),
+    queryFn: () => (api as HomeAppApi).call('overview', {}),
+    enabled: on,
+    retry: retryReadOnce,
+    staleTime: 60_000,
+  });
+  const scenes = useHomeScenes(api, undefined, on);
+  const people = useHomePeople(api, on);
+  return useMemo(
+    () =>
+      homeMoveAiNames({
+        review: review.data ?? [],
+        devices: devices.data ?? [],
+        rooms: overview.data?.floors.flatMap((f) => f.rooms) ?? [],
+        scenes: scenes.data ?? [],
+        people: people.data?.people ?? [],
+      }),
+    [review.data, devices.data, overview.data, scenes.data, people.data],
+  );
 }
 
 /** A rule's check and its latest comparisons with Home Assistant (admins, from 2.14). */

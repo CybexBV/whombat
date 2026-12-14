@@ -435,6 +435,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     now,
     emit,
     ...(options.moveAiMs !== undefined && { runMs: options.moveAiMs }),
+    saveDashboard: (dashboard) => void dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }),
   });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,

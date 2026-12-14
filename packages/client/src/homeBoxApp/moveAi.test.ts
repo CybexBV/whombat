@@ -7,6 +7,8 @@ import { applyHomeLiveMessage, HOME_MOVE_AI_LIVE_KEY } from './live';
 import { homeMigrateStepsView } from './migrate';
 import {
   homeMigrateFlowSteps,
+  homeMoveAiDashboardOf,
+  homeMoveAiDecideProblem,
   homeMoveAiEndNote,
   homeMoveAiParts,
   homeMoveAiProblemText,
@@ -18,6 +20,7 @@ import {
   homeMoveAiWaiting,
   homeProposalView,
 } from './moveAi';
+import { homeMoveAiNames, homeProposalDoes } from './moveAiDoes';
 import { homeAppQueryKey } from './react';
 
 const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
@@ -166,6 +169,39 @@ describe('what Home decided', () => {
     });
   });
 
+  it('never accepts a group with a safety rule together, not even for the owner', () => {
+    const second: Proposal = { ...P.rule, id: 'hm_hallmotionbbbbbb', safety: true };
+    for (const role of ['owner', 'admin'] as const) {
+      const entry = homeMoveAiReadyView(ready, { items: [P.rule, second], counts: list.counts }, role, o)
+        .groups[0]?.entries[0];
+      expect(entry?.type).toBe('group');
+      if (entry?.type !== 'group') return;
+      expect(entry.accept).toBeNull();
+      expect(entry.note).toBeTruthy();
+    }
+  });
+
+  it('says the Home box’s refusal of a safety suggestion with anything else', () => {
+    const refused = new HomeBoxV2Error({ code: 'invalid_input', paths: ['accept'] });
+    const together = homeMoveAiDecideProblem(refused, { accept: [P.safety.id, P.rule.id] }, items, o);
+    expect(together).not.toBe(homeMoveAiProblemText(refused, o));
+    const withAll = homeMoveAiDecideProblem(
+      refused,
+      { accept: [P.safety.id], acceptAllSafe: true },
+      items,
+      o,
+    );
+    expect(withAll).toBe(together);
+    // An admin's own safety accept is the owner's.
+    const admin = new HomeBoxV2Error({ code: 'not_allowed', need: 'owner' });
+    expect(homeMoveAiDecideProblem(admin, { accept: [P.safety.id] }, items, o)).toBe(
+      homeProposalView(P.safety, 'admin', o).note,
+    );
+    expect(homeMoveAiDecideProblem(new Error('x'), { accept: [P.rule.id] }, items, o)).toBe(
+      homeMoveAiProblemText(new Error('x'), o),
+    );
+  });
+
   it('puts rules from one automation in one box with Accept both', () => {
     const second: Proposal = { ...P.rule, id: 'hm_hallmotionbbbbbb' };
     const v = homeMoveAiReadyView(ready, { items: [P.rule, second], counts: list.counts }, 'admin', o);
@@ -182,6 +218,31 @@ describe('what Home decided', () => {
       o,
     ).groups[0]?.entries[0];
     expect(withSafety?.type === 'group' && withSafety.accept).toBeNull();
+  });
+
+  it('offers an accepted dashboard as the person’s own start', () => {
+    const accepted = { ...P.dashboard, state: 'accepted' } as Proposal;
+    const list = {
+      start: null,
+      dashboards: [
+        {
+          id: 'hb_halltabletaaaaaa',
+          name: 'Hall tablet',
+          madeBy: 'bring_in',
+          changed: '2026-12-14T10:00:00Z',
+        },
+        { id: 'hb_hallaiaaaaaaaaaa', name: 'Hall tablet', madeBy: 'ai', changed: '2026-12-14T10:10:00Z' },
+      ],
+    } as never;
+    expect(homeMoveAiDashboardOf(accepted, list)).toBe('hb_hallaiaaaaaaaaaa');
+    expect(homeMoveAiDashboardOf(P.dashboard, list)).toBeNull();
+    expect(homeProposalView(accepted, 'admin', { ...o, dashboards: list }).start).toMatchObject({
+      id: 'hb_hallaiaaaaaaaaaa',
+      now: false,
+    });
+    const mine = { ...(list as object), start: 'hb_hallaiaaaaaaaaaa' } as never;
+    expect(homeProposalView(accepted, 'admin', { ...o, dashboards: mine }).start?.now).toBe(true);
+    expect(homeProposalView(accepted, 'admin', o).start).toBeNull();
   });
 
   it('shows four entries and “n more”', () => {
@@ -223,5 +284,117 @@ describe('the move’s live message', () => {
     const done: MoveAiLive = { ...message, step: 'ready', state: 'ready' };
     applyHomeLiveMessage(qc, done);
     expect(qc.getQueryData<MoveAi>(homeAppQueryKey('move.ai'))?.state).toBe('ready');
+  });
+});
+
+describe('what a suggestion does, in Home’s words', () => {
+  const names = homeMoveAiNames({
+    review: [
+      {
+        item: 'guess:room:knx_light_kitchen_pantry',
+        says: 'Home put the pantry light in the hall.',
+        target: {
+          kind: 'device',
+          device: 'kitchen-pantry',
+          name: 'Pantry light',
+          room: { room: 'hall', name: 'Hall' },
+        },
+      },
+    ],
+    devices: [
+      {
+        id: 'kitchen-pantry',
+        name: 'Pantry light',
+        kind: 'light',
+        room: 'hall',
+        roomName: 'Hall',
+        main: null,
+        more: [],
+      },
+      {
+        id: 'hall-motion',
+        name: 'Hall motion',
+        kind: 'sensor',
+        room: 'hall',
+        roomName: 'Hall',
+        main: { id: 'hall-motion.present', name: 'Movement', reading: { kind: 'present', present: false } },
+        more: [],
+      },
+      {
+        id: 'hall-ceiling',
+        name: 'Hall ceiling',
+        kind: 'light',
+        room: 'hall',
+        roomName: 'Hall',
+        main: { id: 'hall-ceiling.on', name: 'On', reading: { kind: 'on', on: false } },
+        more: [],
+      },
+      {
+        id: 'living-room-blind-left',
+        name: 'Left blind',
+        kind: 'blind',
+        room: 'living-room',
+        roomName: 'Living room',
+        main: {
+          id: 'living-room-blind-left.closed',
+          name: 'Closed',
+          reading: { kind: 'number', value: 80, unit: '%' },
+        },
+        more: [],
+      },
+    ] as never,
+    rooms: [
+      { id: 'kitchen', name: 'Kitchen' },
+      { id: 'hall', name: 'Hall' },
+    ],
+  });
+
+  it('names an answer’s item with its room before and after', () => {
+    const moved: Proposal = {
+      ...P.answer,
+      payload: { ...(P.answer as { payload: object }).payload, answer: 'changed' },
+    } as Proposal;
+    const does = homeProposalDoes(moved, names, o);
+    expect(does?.title).toBe('Pantry light');
+    const room = does?.rows.find((r) => r.key === 'room')?.text;
+    expect(room).toContain('Hall');
+    expect(room).toContain('Kitchen');
+    expect(does?.rows.find((r) => r.key === 'asked')?.text).toContain('pantry light');
+    expect(does?.rows.find((r) => r.key === 'kind')?.text).toContain('Light');
+    // Bring in was right: the room stays as it is.
+    expect(homeProposalDoes(P.answer, names, o)?.rows.find((r) => r.key === 'room')?.text).not.toContain(
+      'Kitchen',
+    );
+  });
+
+  it('says a rule from its body, beside the AI’s sentence, with what it takes over', () => {
+    const v = homeProposalView(P.rule, 'owner', { ...o, names });
+    expect(v.says).toBe(P.rule.says);
+    expect(v.does?.title).toBe('Hall light on movement');
+    expect(v.does?.rows.map((r) => r.key)).toEqual(['when', 'onlyIf', 'then', 'until', 'takesOver']);
+    expect(v.does?.rows.find((r) => r.key === 'when')?.text).toContain('Hall motion · Movement');
+    expect(v.does?.rows.find((r) => r.key === 'then')?.text).toContain('Hall ceiling');
+    expect(v.does?.rows.find((r) => r.key === 'until')?.text).toContain('5 min');
+    expect(v.does?.rows.find((r) => r.key === 'takesOver')?.text).toBe('automation.hall_motion_light');
+    // The safety one says what its step really sets, whatever the AI wrote.
+    const blinds = homeProposalDoes(P.safety, names, o);
+    expect(blinds?.rows.find((r) => r.key === 'then')?.text).toContain('Left blind · Closed');
+    expect(blinds?.rows.find((r) => r.key === 'then')?.text).toContain('0');
+    const nl = homeProposalDoes(P.rule, names, { ...o, locale: 'nl' });
+    expect(nl?.rows[0]?.label).not.toBe(v.does?.rows[0]?.label);
+    expect(nl?.rows.find((r) => r.key === 'then')?.text).toContain('Hall ceiling');
+  });
+
+  it('outlines a dashboard’s pages and who sees it', () => {
+    const does = homeProposalDoes(P.dashboard, names, o);
+    expect(does?.title).toBe('Hall tablet');
+    expect(does?.rows.map((r) => r.key)).toEqual(['who', 'page:hall']);
+    expect(does?.rows[1]?.text).toContain('1');
+    expect(homeProposalDoes(P.stays, names, o)).toBeNull();
+  });
+
+  it('names ids where Home doesn’t know them yet', () => {
+    const does = homeProposalDoes(P.rule, undefined, o);
+    expect(does?.rows.find((r) => r.key === 'then')?.text).toContain('hall-ceiling');
   });
 });
