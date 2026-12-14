@@ -561,6 +561,14 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-118 | The server log times each phase of a project's step (build, review, checks, gate, landing, Beta) with its round: ids and durations only. (`projects.md`) |
+| PRJ-117 | While a step lands, its builder waiting on its own long command counts as work for 90 minutes, not 30. (`projects.md`) |
+| PRJ-116 | A project's builder checks its commit against the reviewer's checklist before handing it on, and may use helpers for independent parts. (`projects.md`) |
+| PRJ-115 | A project's reviewer runs the tests the change touches and those a finding needs, never the whole suite. (`projects.md`) |
+| PRJ-114 | Every review round, the first included, fails only on real defects; anything else is a note the builder may take. (`projects.md`) |
+| PRJ-113 | A project's next hop runs at once: the watcher is kicked after Go ahead, Cancel, resume and each step that moved. (`projects.md`) |
+| PRJ-112 | Landings go one at a time per repository across projects; a step waiting at the gate for that is no stall. (`projects.md`) |
+| PRJ-111 | Steps of different projects share a repository when both name folders that don't overlap; one naming none holds it all. (`projects.md`) |
 | PRJ-100 | Whombat's own roadmap changes keep the person's approval; only a new brief, repository or dropped required council asks Go ahead again. (`projects.md`) |
 | PRJ-99 | A roadmap without an order is looked at once: the agent sets one with `project_order` when steps needn't wait. (`projects.md`) |
 | PRJ-96 | The owner can name a reviewer for remaining stages that still use Default on one approved roadmap. Reviews already sent keep their model. (`projects.md`) |
