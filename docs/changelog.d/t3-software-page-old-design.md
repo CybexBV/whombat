@@ -1,0 +1,1 @@
+- The Software page is back to its earlier layout: the AI models on the left, the threads and the council in the middle, “On its way” on the right and the two machines along the bottom.
