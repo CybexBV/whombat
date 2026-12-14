@@ -43,10 +43,12 @@ import { useVaultNetForTests } from '../vault/net';
 import { createProject, gateDecided, launchSent, pauseProject, resumeProject } from './commands';
 import { logDecision } from './questions';
 import { MAX_FIX_TRIES, MAX_RESTARTS, MAX_STAGE_FIXES, newMilestone } from './record';
+import { reorderRoadmap } from './reorder';
 import { setDefaultReviewer } from './reviewer';
 import { PROJECT_SHOTS_MAX, screenName } from './shots';
 import { RERUN_SHOWS_MS } from './stages';
 import { projectsPass } from './sweep';
+import { landingTurn } from './turns';
 import { picturePath, projectShotUploads } from './upload';
 
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_GITHUB: 'fake' } });
@@ -2584,6 +2586,54 @@ describe('per-repository serialization across running projects', () => {
       state: 'landing',
       handoffs: { landingHeldBy: null },
     });
+  });
+
+  it('holds back an order to land while another project’s step lands, and never two such orders for each other', async () => {
+    // A went on again after a pause with its order to land still to go out; B was told to land meanwhile.
+    const a = await aProject({ state: 'landing', approvedCommit: 'aaaaaaa' });
+    const b = await aProject({
+      state: 'landing',
+      approvedCommit: 'bbbbbbb',
+      handoffs: { landTold: 'bbbbbbb' },
+    });
+    const turn = (p: { projectId: string; stepId: string }) =>
+      t.commit(IDS.dusty, landingTurn, { projectId: p.projectId, stepId: p.stepId });
+    expect(await turn(a)).toMatchObject({ status: 'ok', result: { waiting: true } });
+    expect((await milestone(a.projectId)).m.handoffs.landingHeldBy).toBe('Invoice export');
+    // B waits for its order too: A, seen waiting first, lets it go.
+    const { m: bNow } = await milestone(b.projectId);
+    await db()
+      .update(projects)
+      .set({ milestones: [{ ...bNow, handoffs: { ...bNow.handoffs, landTold: null } }] })
+      .where(eq(projects.id, b.projectId));
+    expect(await turn(b)).toMatchObject({ status: 'ok', result: { waiting: false } });
+    expect(await turn(a)).toMatchObject({ status: 'ok', result: { waiting: true } });
+    // Once B landed, A's order goes out and the name it waited for goes with it.
+    await db()
+      .update(projects)
+      .set({ milestones: [{ ...bNow, state: 'landed' }] })
+      .where(eq(projects.id, b.projectId));
+    expect(await turn(a)).toMatchObject({ status: 'ok', result: { waiting: false } });
+    expect((await milestone(a.projectId)).m.handoffs.landingHeldBy).toBeNull();
+  });
+
+  it('refuses wider folders for a step at work where another project’s step works', async () => {
+    const web = await aProject({ state: 'running', stage: 'backend', paths: ['apps/web'], needs: [] });
+    const server = await aProject({ state: 'running', stage: 'backend', paths: ['apps/server'], needs: [] });
+    const order = (paths: string[]) =>
+      t.commit(IDS.dusty, reorderRoadmap, {
+        projectId: server.projectId,
+        steps: [{ step: 1, after: [], paths }],
+      });
+    await expect(order(['apps'])).rejects.toMatchObject({
+      message: 'held',
+      extra: { details: { step: 1 } },
+    });
+    expect((await milestone(server.projectId)).m.paths).toEqual(['apps/server']);
+    // Narrower, or apart from the other's, is fine.
+    expect(await order(['apps/server/src'])).toMatchObject({ status: 'ok' });
+    expect((await milestone(server.projectId)).m.paths).toEqual(['apps/server/src']);
+    expect((await milestone(web.projectId)).m.paths).toEqual(['apps/web']);
   });
 });
 

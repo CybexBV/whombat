@@ -567,7 +567,7 @@ decision gets a row in the section it belongs to.
 | PRJ-115 | A project's reviewer runs the tests the change touches and those a finding needs, never the whole suite. (`projects.md`) |
 | PRJ-114 | Every review round, the first included, fails only on real defects; anything else is a note the builder may take. (`projects.md`) |
 | PRJ-113 | A project's next hop runs at once: the watcher is kicked after Go ahead, Cancel, resume and each step that moved. (`projects.md`) |
-| PRJ-112 | Landings go one at a time per repository across projects; a step waiting at the gate for that is no stall. (`projects.md`) |
+| PRJ-112 | Landings go one at a time per repository across projects, an order to land held back too; waiting for that is no stall. (`projects.md`) |
 | PRJ-111 | Steps of different projects share a repository when both name folders that don't overlap; one naming none holds it all. (`projects.md`) |
 | PRJ-100 | Whombat's own roadmap changes keep the person's approval; only a new brief, repository or dropped required council asks Go ahead again. (`projects.md`) |
 | PRJ-99 | A roadmap without an order is looked at once: the agent sets one with `project_order` when steps needn't wait. (`projects.md`) |

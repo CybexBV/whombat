@@ -188,6 +188,20 @@ const FAIL_WORDS: Record<StageFail, string> = {
   stalled: 'the earlier builder stopped making progress: start from its last pushed commit',
 };
 
+/**
+ * What the second reviewer noted without blocking when the stage before `s` passed, for the builder of `s`: suggestions
+ * it may take, so a borderline point reaches someone. Empty when it noted nothing. Pure.
+ */
+export function notesLines(m: Pick<ProjectMilestone, 'stages' | 'handoffs'>, s: ProjectStage): string[] {
+  const before = m.stages[m.stages.indexOf(s) - 1];
+  const notes = before ? m.handoffs[stageKey(before, 'Notes')] : null;
+  if (typeof notes !== 'string' || !notes.trim()) return [];
+  return [
+    `The second reviewer passed the ${before} stage and noted this besides. These are suggestions: take them in this stage where they are cheap and in its scope, and leave the rest.`,
+    notes.trim(),
+  ];
+}
+
 /** What the lead is sent for the record's `tell`: the next stage, or what to fix. Pure. */
 export function tellMessage(m: ProjectMilestone, tell: string): string | null {
   const [what, stage] = tell.split(':') as [string, ProjectStage | undefined];
@@ -196,6 +210,7 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
     return [
       `The stage before passed. Go on with the next stage now, on the same branch.`,
       stageWork(m, stage),
+      ...notesLines(m, stage),
       ...verification(stage),
       `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
     ].join('\n');
@@ -627,11 +642,13 @@ async function fail(
   more: { detail?: string; before?: number | null; after?: number | null; base?: string } = {},
 ): Promise<void> {
   const detail = more.detail === undefined ? {} : { detail: more.detail.slice(0, 1000) };
-  await services.pipeline.commit(
+  const read = await services.pipeline.commit(
     stageChecked,
     { projectId: project.id, stepId: m.stepId, stage: s, commit, ok: false, why, ...more, ...detail },
     projectCommit(project),
   );
+  // The stage went back to its builder (or stopped): what to fix goes out right after this pass, not at the next tick.
+  if (read.status === 'ok' && read.result.next !== 'stale') kickPass(services);
 }
 
 /** A commit status that failed. */

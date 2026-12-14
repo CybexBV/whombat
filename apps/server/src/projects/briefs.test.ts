@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectMilestone } from '../db/schema/index';
 import { SUBAGENT_MARK } from '../delegate/briefs';
 import { leadBrief, pathsLines } from './drive';
-import { newMilestone } from './record';
-import { LANDING_OWN_WAIT_MS, OWN_WAIT_MS, ownWaitLimit, reviewBrief, reviewChecklist } from './stages';
+import { newMilestone, reviewNotesOf } from './record';
+import {
+  LANDING_OWN_WAIT_MS,
+  OWN_WAIT_MS,
+  ownWaitLimit,
+  reviewBrief,
+  reviewChecklist,
+  tellMessage,
+} from './stages';
 
 const SHA = 'abcdef1234567890abcdef1234567890abcdef12';
 const step = (more: Partial<ProjectMilestone> = {}) =>
@@ -50,6 +57,28 @@ describe('fewer, real review rounds', () => {
       'Other work may go on in this repository',
     );
     expect(pathsLines(step())).toEqual([]);
+  });
+});
+
+describe('a passing review’s notes', () => {
+  it('keeps what it noted under its Notes heading, else its report, cut short', () => {
+    expect(reviewNotesOf('No blocking problems.\n\n**Notes:**\n- rename `x` in src/a.ts:12')).toBe(
+      '- rename `x` in src/a.ts:12',
+    );
+    expect(reviewNotesOf('One borderline point: src/a.ts:12 retries forever.')).toContain('src/a.ts:12');
+    expect(reviewNotesOf('  ')).toBeNull();
+    expect(reviewNotesOf('x'.repeat(5000))?.length).toBeLessThan(1300);
+  });
+
+  it('reaches the next stage’s builder, by its line or a new builder’s brief', () => {
+    const m = step({
+      stages: ['backend', 'frontend'],
+      stage: 'frontend',
+      handoffs: { backendNotes: '- src/a.ts:12 retries forever' },
+    });
+    expect(tellMessage(m, 'go:frontend')).toContain('src/a.ts:12');
+    expect(leadBrief(project(m), m, 'Build the export', 1)).toContain('src/a.ts:12');
+    expect(tellMessage({ ...m, handoffs: {} }, 'go:frontend')).not.toContain('noted');
   });
 });
 

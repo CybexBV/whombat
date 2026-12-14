@@ -246,6 +246,7 @@ export const resolveCouncil = defineCommand({
     m.state = 'gate';
     m.handoffs.ready = commit;
     m.handoffs.landTold = null;
+    m.handoffs.landingHeldBy = null;
     if (barrier.kind === 'fix') {
       c.reviewCommit = commit;
       c.hold = {

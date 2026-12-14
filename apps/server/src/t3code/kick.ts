@@ -4,7 +4,7 @@
  * next tick. A pass runs one at a time: a kick while one runs asks for one more right after it ends, once however many
  * kicks came. Kicks come only from real changes, so this never loops by itself.
  */
-import { outsideCommandScope } from '../commit/scope';
+import { AsyncResource } from 'node:async_hooks';
 import type { Services } from '../services';
 
 /** One pass at a time, with a pass asked for at once (`kick`) on top of the ticks (`run`). */
@@ -15,14 +15,19 @@ export class OnePass {
   /** `body` must not throw: its caller logs what went wrong. */
   constructor(private readonly body: () => Promise<void>) {}
 
-  /** Starts a pass, or answers with the one running (a tick while one runs adds nothing). */
+  /**
+   * Starts a pass, or answers with the one running (a tick while one runs adds nothing). The pass begins after this
+   * returns, so one that asks for another as it begins finds itself running.
+   */
   run(): Promise<void> {
-    this.#running ??= this.body().finally(() => {
-      this.#running = null;
-      if (!this.#again) return;
-      this.#again = false;
-      void this.run();
-    });
+    this.#running ??= Promise.resolve()
+      .then(() => this.body())
+      .finally(() => {
+        this.#running = null;
+        if (!this.#again) return;
+        this.#again = false;
+        void this.run();
+      });
     return this.#running;
   }
 
@@ -46,19 +51,20 @@ export class OnePass {
 /** The running watcher's kick, per services: none in a test that drives its passes itself. */
 const kicks = new WeakMap<Services, () => void>();
 
-/** The watcher takes the kicks while it runs; the returned function lets them go again. */
+/**
+ * The watcher takes the kicks while it runs; the returned function lets them go again. A kick runs where the watcher
+ * started, outside whatever asked for it: a request's command, an assistant's turn. What the pass then commits or
+ * posts is the watcher's own, never part of that request or turn.
+ */
 export function takeKicks(services: Services, kick: () => void): () => void {
-  kicks.set(services, kick);
+  const bound = AsyncResource.bind(kick);
+  kicks.set(services, bound);
   return () => {
-    if (kicks.get(services) === kick) kicks.delete(services);
+    if (kicks.get(services) === bound) kicks.delete(services);
   };
 }
 
-/**
- * Asks the running watcher for a pass at once. Outside any command's scope, so the pass is never part of the request
- * that asked for it; nothing when no watcher runs.
- */
+/** Asks the running watcher for a pass at once; nothing when no watcher runs. */
 export function kickPass(services: Services): void {
-  const kick = kicks.get(services);
-  if (kick) outsideCommandScope(kick);
+  kicks.get(services)?.();
 }

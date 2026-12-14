@@ -2,8 +2,9 @@
  * How long each part of a project's step took, in the server log (docs/decisions/projects.md), like a job's timing
  * (`t3code/timing.ts`): a step's build, its review, its checks, its gate, its landing and its way to Beta, each with
  * its stage, its review round and how it ended, so the effect of a change to the flow can be read from the log. Ids,
- * states and durations only: never a project's words. Every save of a project's milestones passes here
- * (`saveMilestones`), which keeps on each milestone when the phases with no time of their own on the record began.
+ * states and durations only: never a project's words. Each save of a project's milestones passes here, and so do a
+ * resume, a Cancel and a Go ahead (`timedMilestones`), which keeps on each milestone when the phases with no time of
+ * their own on the record began.
  */
 import type { ProjectMilestone, ProjectStage } from '../db/schema/index';
 import { LANDED, needsChecks, stageKey, stageWaits } from './record';

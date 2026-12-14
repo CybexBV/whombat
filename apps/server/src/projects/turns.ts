@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
-import { AT_WORK, milestoneOf } from './record';
+import { AT_WORK, milestoneOf, waitsToLand } from './record';
 import { clearRepoWait, findLandingHolder, findRepoHolder, noteRepoWait } from './repo-lock';
 import { asWhombat, lockProject, saveOne } from './save';
 
@@ -39,7 +39,8 @@ export const repoTurn = defineCommand({
 
 /**
  * Whether another project's step lands in this step's repository now. Who it is stays on the step (`landingHeldBy`,
- * so waiting for it is no stall: `landingBeside`), saved only when that changed, which starts the stall clock again.
+ * so waiting for it is no stall and the step says so: `landingBeside`), saved only when that changed, which starts
+ * the stall clock again.
  */
 export async function heldForLanding(
   tx: Tx,
@@ -54,8 +55,10 @@ export async function heldForLanding(
 }
 
 /**
- * A step at the gate while another project's step lands in its repository: landings go one at a time per repository,
- * so it waits there and goes through the gate once that one is done. Returns whether it still waits.
+ * A step waiting to land while another project's step lands in its repository: landings go one at a time per
+ * repository, so one at the gate waits there and goes through it once that one is done, and one let through the gate
+ * whose order to land hasn't gone out yet (its project went on again after a pause) gets it only then. Returns whether
+ * it still waits.
  */
 export const landingTurn = defineCommand({
   name: 'project.landing_turn',
@@ -64,7 +67,7 @@ export const landingTurn = defineCommand({
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
-    if (project.state !== 'running' || m?.state !== 'gate') return { waiting: false };
+    if (project.state !== 'running' || !m || !waitsToLand(m)) return { waiting: false };
     return { waiting: await heldForLanding(tx, ctx, project, m) };
   },
 });

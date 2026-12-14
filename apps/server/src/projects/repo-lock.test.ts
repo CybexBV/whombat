@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
-import { newMilestone } from './record';
+import { forgetLandingWait, landingBeside, newMilestone, pathsWiden } from './record';
 import {
   clearRepoWait,
   landingHolder,
@@ -294,5 +294,59 @@ describe('per-repository coordination across projects', () => {
     expect(
       landingHolder(proj('prj_b', 'B', [bGate]), bGate, [proj('prj_a', 'A', [waiting])], NOW),
     ).toBeNull();
+  });
+  it('holds back an order to land while another project’s step lands, and never two such orders for each other', () => {
+    // A was let through its gate and paused before its order to land; B landed meanwhile. A goes on again.
+    const aWaits = ms('a1', { state: 'landing', approvedCommit: 'aaaaaaa', handoffs: { landTold: null } });
+    const a = proj('prj_a', 'A', [aWaits]);
+    const bLands = ms('b1', {
+      state: 'landing',
+      approvedCommit: 'bbbbbbb',
+      handoffs: { landTold: 'bbbbbbb' },
+    });
+    expect(landingHolder(a, aWaits, [proj('prj_b', 'B', [bLands])], NOW)).toMatchObject({
+      projectId: 'prj_b',
+    });
+    // Both wait for their order: the one a pass saw waiting first lets the other go.
+    const bWaits = ms('b1', { state: 'landing', approvedCommit: 'bbbbbbb' });
+    const aHeld = ms('a1', {
+      state: 'landing',
+      approvedCommit: 'aaaaaaa',
+      handoffs: { landingHeldBy: 'B' },
+    });
+    expect(landingHolder(a, aWaits, [proj('prj_b', 'B', [bWaits])], NOW)).toMatchObject({
+      projectId: 'prj_b',
+    });
+    expect(
+      landingHolder(proj('prj_b', 'B', [bWaits]), bWaits, [proj('prj_a', 'A', [aHeld])], NOW),
+    ).toBeNull();
+    // A step at its gate waits for that held landing too: it passed its gate first.
+    const cGate = ms('c1', { state: 'gate' });
+    expect(
+      landingHolder(proj('prj_c', 'C', [cGate]), cGate, [proj('prj_a', 'A', [aHeld])], NOW),
+    ).toMatchObject({
+      projectId: 'prj_a',
+    });
+    // Waiting for it is no stall, and the name goes once the order to land went out.
+    expect(landingBeside(a, aHeld)).toBe(true);
+    const told = { ...aHeld, handoffs: { ...aHeld.handoffs, landTold: 'aaaaaaa' } };
+    expect(landingBeside(a, told)).toBe(false);
+    expect(forgetLandingWait(told).handoffs.landingHeldBy).toBeNull();
+  });
+
+  it('forgets whose landing a step waited for once it leaves the gate or starts over', () => {
+    const held = { landingHeldBy: 'B' };
+    expect(forgetLandingWait(ms('a1', { state: 'gate', handoffs: held })).handoffs.landingHeldBy).toBe('B');
+    for (const state of ['running', 'queued', 'failed', 'stopped', 'landed'] as const)
+      expect(forgetLandingWait(ms('a1', { state, handoffs: held })).handoffs.landingHeldBy).toBeNull();
+  });
+
+  it('knows when a step’s new folders cover files its old ones didn’t', () => {
+    expect(pathsWiden(['apps/web'], ['apps/web/src'])).toBe(false);
+    expect(pathsWiden(['apps/web'], ['apps/web', 'apps/server'])).toBe(true);
+    expect(pathsWiden(['apps/web'], ['apps'])).toBe(true);
+    expect(pathsWiden(['apps/web'], [])).toBe(true);
+    expect(pathsWiden([], ['apps/web'])).toBe(false);
+    expect(pathsWiden(undefined, undefined)).toBe(false);
   });
 });

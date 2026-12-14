@@ -246,6 +246,13 @@ function orderRefusal(err: unknown) {
       `Steps ${a ?? '?'} and ${b ?? '?'} could run at the same time but can’t work beside each other. Give both paths that don’t overlap in their repository, or put one in the other’s after.`,
     );
   }
+  if (err.message === 'held') {
+    const details = (err.extra.details ?? {}) as { step?: number; project?: string };
+    return refuse(
+      'busy',
+      `Another project, “${details.project ?? '?'}”, works in the new folders of step ${details.step ?? '?'} now. Leave them out of that step, or set them once that project’s step there is done.`,
+    );
+  }
   if (err.message === 'pair')
     return refuse(
       'missing',

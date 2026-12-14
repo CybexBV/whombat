@@ -34,6 +34,7 @@ import {
 } from './record';
 import { resumeWork } from './repo-lock';
 import { roadmapApproved, syncPlan } from './roadmap';
+import { timedMilestones } from './save';
 
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';
 export const NOTHING_WAITS = 'Nothing in this project waits for your go-ahead here.';
@@ -113,7 +114,7 @@ export async function approveRoadmap(
     ctx.at,
   );
   if (resumeFailed) milestones = await resumeWork(ctx.tx, ctx, project, milestones);
-  return { ...set, milestones };
+  return { ...set, milestones: timedMilestones(ctx, project, milestones) };
 }
 
 /**
@@ -195,10 +196,14 @@ export async function projectWithdraw(ctx: ApplyContext, plan: PlanRow, project:
       );
   const stopped = new Set(live.filter((l) => l.state === 'started').map((l) => l.milestoneId));
   // A milestone at work stops; one the gate let land is stopped too: its lead is told not to land.
-  const milestones = project.milestones.map((m) =>
-    ['running', 'gate', 'landing'].includes(m.state) || stopped.has(m.stepId)
-      ? { ...m, state: 'stopped' as const }
-      : m,
+  const milestones = timedMilestones(
+    ctx,
+    project,
+    project.milestones.map((m) =>
+      ['running', 'gate', 'landing'].includes(m.state) || stopped.has(m.stepId)
+        ? { ...m, state: 'stopped' as const }
+        : m,
+    ),
   );
   const first = milestones.find((m) => !['done', 'in_beta', 'landed'].includes(m.state));
   const ask =

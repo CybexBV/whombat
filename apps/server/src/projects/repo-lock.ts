@@ -13,7 +13,8 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { type ProjectMilestone, type ProjectRow, projects } from '../db/schema/index';
-import { AT_WORK, milestoneRepo, pathsApart, readyMilestones } from './record';
+import { ApiError } from '../lib/errors';
+import { AT_WORK, landingHeld, milestoneRepo, pathsApart, pathsWiden, readyMilestones } from './record';
 import { roadmapApproved } from './roadmap';
 import { saveOne } from './save';
 
@@ -151,14 +152,15 @@ export function repoHolder(
 }
 
 /**
- * The other project whose step is landing in the repository `m` waits at the gate for: landings go one at a time per
- * repository, whatever their folders, as the landing merges the newest default branch. A paused one's landing holds it
- * for `PAUSED_LANDING_HOLDS_MS`; one that waits its turn (from before a step at the gate stopped waiting) lands nothing.
- * Pure.
+ * The other project whose step is landing in the repository where `m` waits to land (`waitsToLand`): landings go one
+ * at a time per repository, whatever their folders, as the landing merges the newest default branch. A paused one's
+ * landing holds it for `PAUSED_LANDING_HOLDS_MS`; one that waits its turn (from before a step at the gate stopped
+ * waiting) lands nothing. A step let through its gate whose order to land waits for another landing goes first of the
+ * steps at a gate, but holds back no other such step: two of them never wait for each other. Pure.
  */
 export function landingHolder(
   project: Pick<ProjectRow, 'id' | 'repo'>,
-  m: Pick<ProjectMilestone, 'repo'>,
+  m: Pick<ProjectMilestone, 'repo' | 'state'>,
   others: readonly Other[],
   now: Date,
 ): RepoBlocker | null {
@@ -172,7 +174,11 @@ export function landingHolder(
         (o.state === 'paused' &&
           now.getTime() - (o.pausedAt ?? o.updatedAt).getTime() < PAUSED_LANDING_HOLDS_MS)) &&
       o.milestones.some(
-        (om) => om.state === 'landing' && !waitsTurn(om) && repoKey(milestoneRepo(o, om)) === key,
+        (om) =>
+          om.state === 'landing' &&
+          !waitsTurn(om) &&
+          !(m.state === 'landing' && landingHeld(om)) &&
+          repoKey(milestoneRepo(o, om)) === key,
       ),
   );
   return holder ? blockedBy(holder, fullRepo) : null;
@@ -218,7 +224,7 @@ export async function findRepoHolder(
   return repoHolder(project, m, await othersOf(tx, project), ctx.now);
 }
 
-/** Looks up, under the repository's lock, the other project whose step is landing where `m` waits at the gate. */
+/** Looks up, under the repository's lock, the other project whose step is landing where `m` waits to land. */
 export async function findLandingHolder(
   tx: Tx,
   ctx: ApplyContext,
@@ -229,6 +235,35 @@ export async function findLandingHolder(
   if (!key) return null;
   await lockRepo(tx, ctx.burrow.id, key);
   return landingHolder(project, m, await othersOf(tx, project), ctx.now);
+}
+
+/**
+ * Refuses a roadmap change of a running project that widens the folders of a step at work (a folder outside its old
+ * ones, or none named any more: the whole repository) while another project's step works in the new ones: the two
+ * would build over each other. A step that waits for its turn is read again with its new folders anyway, and a paused
+ * project's steps are when it goes on. Throws `held` with the step's number and the other project's title.
+ */
+export async function checkWidened(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  milestones: readonly ProjectMilestone[],
+): Promise<void> {
+  if (project.state !== 'running') return;
+  const widened = milestones.filter((m) => {
+    const was = project.milestones.find((x) => x.stepId === m.stepId);
+    return !!was && m.state === 'running' && !waitsTurn(m) && pathsWiden(was.paths, m.paths);
+  });
+  // Every repository in one order, so two transactions never take them the other way round.
+  const keys = [...new Set(widened.flatMap((m) => repoKey(milestoneRepo(project, m)) ?? []))].sort();
+  for (const key of keys) await lockRepo(tx, ctx.burrow.id, key);
+  for (const m of widened) {
+    const holder = await findRepoHolder(tx, ctx, project, m);
+    if (holder)
+      throw new ApiError('conflict', 'held', {
+        details: { step: milestones.indexOf(m) + 1, project: holder.title },
+      });
+  }
 }
 
 /** On every route out of pause, recheck both repositories and restart the idle clock for each active step. */
@@ -258,8 +293,8 @@ export async function resumeWork(
 }
 
 /**
- * A first look, without the repository's lock, at whether another project's step lands where `m` waits at the gate:
- * the pass asks under the lock (`findLandingHolder`) only when the answer may change something.
+ * A first look, without the repository's lock, at whether another project's step lands where `m` waits to land: the
+ * pass asks under the lock (`findLandingHolder`) only when the answer may change something.
  */
 export async function peekLandingHolder(
   db: Db,

@@ -70,6 +70,7 @@ import {
   stageWaits,
   testFilesOf,
   waitsFor,
+  waitsToLand,
 } from './record';
 import { peekLandingHolder } from './repo-lock';
 import { roadmapApproved, workGoesOn } from './roadmap';
@@ -77,6 +78,7 @@ import { PROJECT_SHOTS_MAX } from './shots';
 import {
   checksHoldForLanding,
   driveStage,
+  notesLines,
   noteWaiting,
   onDefaultBranch,
   previousDone,
@@ -263,6 +265,7 @@ export function leadBrief(
     '',
     ...verification(stage, resumeCommit && m.handoffs.fixWhy === 'review' ? 'fix' : 'build'),
     `Start with this stage. ${stageWork(m, stage)}`,
+    ...notesLines(m, stage),
     `When it is pushed, stop and end with a line of its own: ${stageLine(stage)}`,
   ].join('\n');
 }
@@ -771,8 +774,9 @@ async function recoverStalls(services: Services, project: ProjectRow): Promise<v
 }
 
 /**
- * Whether another project's step lands in the repository this step waits at the gate for: landings go one at a time
- * per repository. Asked under the repository's lock (`landingTurn`) only when the answer may change something: such a
+ * Whether another project's step lands in the repository where this step waits to land: at the gate, or through it
+ * with its order to land still to go out (its project went on again after a pause). Landings go one at a time per
+ * repository. Asked under the repository's lock (`landingTurn`) only when the answer may change something: such a
  * landing is seen now, or was before.
  */
 async function landingElsewhere(
@@ -780,6 +784,7 @@ async function landingElsewhere(
   project: ProjectRow,
   m: ProjectMilestone,
 ): Promise<boolean> {
+  if (!waitsToLand(m)) return false;
   if (
     typeof m.handoffs.landingHeldBy !== 'string' &&
     !(await peekLandingHolder(services.db, project, m, services.clock()))
@@ -881,7 +886,11 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
         (await checksHoldForLanding(services, project, m))
       )
         await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));
-      else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
+      else if (
+        m.state === 'landing' &&
+        !(await landingElsewhere(services, project, m)) &&
+        (await checksHoldForLanding(services, project, m))
+      )
         await followLanding(services, connection, project, m);
       project = await reload();
       if (project?.state !== 'running') return;

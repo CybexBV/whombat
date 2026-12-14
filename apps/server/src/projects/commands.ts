@@ -61,6 +61,7 @@ import {
   readyMilestones,
   redraftStoppedMilestone,
   resetFailedMilestone,
+  reviewNotesOf,
   spendDay,
   stageDone,
   stageKey,
@@ -69,7 +70,7 @@ import {
   stageWaits,
   withMilestone,
 } from './record';
-import { clearRepoWait, findRepoBlocker, noteRepoWait, resumeWork } from './repo-lock';
+import { checkWidened, clearRepoWait, findRepoBlocker, noteRepoWait, resumeWork } from './repo-lock';
 import {
   checkKey,
   keepsApproval,
@@ -91,6 +92,7 @@ import {
   pause,
   saveMilestones,
   saveOne,
+  timedMilestones,
 } from './save';
 import { offerPictures } from './shots';
 import { tellLeadStarted, tellProject } from './tell';
@@ -455,7 +457,11 @@ export const resumeProject = defineCommand({
       for (const m of project.milestones)
         if (m.state === 'landing' && (!pausedStep || m.stepId === pausedStep.stepId))
           await endLeads(tx, ctx, project.id, m.stepId);
-    const fresh = back === 'running' ? await resumeWork(tx, ctx, project, milestones) : milestones;
+    const fresh = timedMilestones(
+      ctx,
+      project,
+      back === 'running' ? await resumeWork(tx, ctx, project, milestones) : milestones,
+    );
     await tx
       .update(projects)
       .set({
@@ -834,6 +840,8 @@ export async function settleRoadmap(
   >,
   steps: readonly StoredStep[],
 ): Promise<ProjectRow> {
+  // A step at work given wider folders can't take ones another project's step works in now.
+  if (change.milestones) await checkWidened(tx, ctx, project, change.milestones);
   const base = { ...project, ...change };
   const titles = new Map(steps.map((s) => [s.id, s.title]));
   const fingerprint = roadmapFingerprint(base.milestones, titles, base.sensitive, base);
@@ -1240,6 +1248,8 @@ export const reviewReported = defineCommand({
         ...m.handoffs,
         [stageKey(input.stage, 'Reviewed')]: input.commit.toLowerCase(),
         [`${input.stage}Review`]: 'passed',
+        // What it noted without blocking reaches the next stage's builder as suggestions.
+        [stageKey(input.stage, 'Notes')]: reviewNotesOf(input.findings),
         activity: null,
       },
     });
@@ -1421,7 +1431,7 @@ export const landingNoted = defineCommand({
     if (m?.state !== 'landing' || m.approvedCommit !== input.commit.toLowerCase()) return { noted: false };
     const handoffs = {
       ...m.handoffs,
-      ...(input.told ? { landTold: m.approvedCommit } : {}),
+      ...(input.told ? { landTold: m.approvedCommit, landingHeldBy: null } : {}),
       ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
     };
     const next = { ...m, handoffs };
