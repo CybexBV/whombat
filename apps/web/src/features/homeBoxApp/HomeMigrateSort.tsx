@@ -495,6 +495,11 @@ function Ready({
             onMore={() => setOpen((o) => new Set([...o, g.kind]))}
           />
         ))}
+        {v.cut ? (
+          <section className={cx(m.card, m.notice)} data-home-move-ai-cut="">
+            {v.cut}
+          </section>
+        ) : null}
       </div>
       <div className={cx(m.foot, s.foot)}>
         <span className={m.footNote}>{v.footNote}</span>

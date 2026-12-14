@@ -180,15 +180,23 @@ export function dashSameChannel(a: string, b: string): boolean {
   return deviceOfValue(a) === deviceOfValue(b) && dashChannel(a) === dashChannel(b);
 }
 
+/** What `dashLightPart` reads of a value beside its id: its device's kind and the control that sets it, if any. */
+export interface DashLightPartOf {
+  deviceKind: string;
+  control: { range: { kind: string; unit?: string } } | null;
+}
+
 /**
  * Which half of a light a value is: its switch (`on`, `on-2`) or its level (`level`, `brightness-2`), by the Home box's
- * word for it, or else by its control where the answer lists it. Anything else on the device (a battery's percentage)
- * is neither.
+ * word for it, or else by its control where the answer lists it. Anything else on the device (a battery's percentage,
+ * a colour temperature set in percent) is neither.
  */
-export function dashLightPart(value: string, listed?: DashboardValue | null): 'switch' | 'level' | null {
+export function dashLightPart(value: string, listed?: DashLightPartOf | null): 'switch' | 'level' | null {
   const word = /^[a-z]+/.exec(value.slice(value.indexOf('.') + 1))?.[0];
   if (word === 'on') return 'switch';
   if (word === 'level' || word === 'brightness') return 'level';
+  // The Home box's word for a light's colour and colour temperature: never a half, whatever its range.
+  if (word === 'color' || word === 'colour') return null;
   if (listed?.deviceKind !== 'light' || !listed.control) return null;
   const range = listed.control.range;
   return range.kind === 'on' ? 'switch' : range.kind === 'number' && range.unit === '%' ? 'level' : null;
@@ -239,7 +247,16 @@ export function dashLight(
   const sw = half('switch', isSwitch);
   const lvl = half('level', isLevel);
   const level = lvl?.reading?.kind === 'number' ? Math.round(lvl.reading.value) : null;
-  const on = sw?.reading?.kind === 'on' ? sw.reading.on : level !== null ? level > 0 : (listed?.on ?? false);
+  // The Home box names a light by its switch where it has one, and then only the switch says it is on: a level it
+  // remembers while off never does. Only a light named by its level follows it.
+  const on =
+    sw?.reading?.kind === 'on'
+      ? sw.reading.on
+      : listed && dashLightPart(listed.value) !== 'level'
+        ? listed.on
+        : level !== null
+          ? level > 0
+          : (listed?.on ?? false);
   const w = homeDashboardWords(o.locale).values;
   const dimmable = lvl !== null && lvl.control !== null;
   const state = on
