@@ -46,6 +46,12 @@ the combined installer with `--keep-guests`.
   shows each on its own, and each switch, dimmer and Stop works its own one; a blind that only moves up and down has ▲
   and ▼. Edit offers each of them on its own, by its own name. A light that is off stays off on the dashboard even
   when it remembers a brightness.
+  From Home API 2.16 a Home box keeps 16 shared dashboards and 8 personal ones for each person, and the list and the
+  start picker show them all (up to 24); when one kind is full, Home says which. A lights section holds up to 96 lights,
+  each with its brightness, and a page that long still scrolls smoothly. An “All off” chip, for the whole home, a floor
+  or a room, shows among the figures while a light there is on; a tap asks first with how many are on, then switches
+  them off, and Home says when it is paused or names the lights that didn't switch off. Edit adds it under the chips'
+  “All off” list and removes it like any item. An app or Home box at 2.15 has no All off and at most 48 lights a section.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
   offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
   Add a box in the app), entering that 8-letter code adds the box to the account, waits for its web address, and opens
@@ -213,7 +219,9 @@ the combined installer with `--keep-guests`.
   a rule's sentence with a message's own words and whether it is urgent, the Home Assistant automations it takes
   over, a dashboard's pages), and nothing changes until
   a person accepts it; Accept all takes only the safe ones, and a safety rule is the owner's to accept one at a time,
-  never with a group; an accepted dashboard offers Make it my start), Rooms and devices (check each guess, move a device to its
+  never with a group; an accepted dashboard offers Open it and Make it my start; from 2.16 a suggestion that became a
+  safety item since it was made waits instead of failing: Home shows it as a safety item and says so, the owner accepts
+  it on its own, and an admin sees that it needs the owner), Rooms and devices (check each guess, move a device to its
   room), then Shadow or Take over.
   Shadow only listens: Home reads every device and sends nothing, control rests, and each day gets a score against what
   Home Assistant did. After seven good days in a row Home offers Take over; it never takes over by itself. Take over
