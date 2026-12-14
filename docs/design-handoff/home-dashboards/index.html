@@ -222,6 +222,9 @@
   .dchip.lit { border-color: color-mix(in srgb, var(--lit) 40%, var(--line)); background: linear-gradient(160deg, var(--lit-bg), transparent 80%), var(--sf); }
   .dchip.lit svg { color: var(--lit); }
   .dchip small { font: 400 13px var(--sans); color: var(--mut); }
+  button.dchip { color: var(--ink); font-family: var(--mono); }
+  .dchip.off svg { color: var(--lit); }
+  .dchip[aria-busy="true"] { opacity: .6; cursor: progress; }
   .app[data-phone] .dchip { font-size: 13px; gap: 6px; }
   .app[data-phone] .dchip small { display: none; }
   .people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
@@ -507,6 +510,10 @@
   .prop .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; }
   .prop .pa { display: flex; gap: 6px; align-items: flex-start; }
   .prop.safety { background: var(--warn-bg); }
+  .prop .now { display: flex; gap: 8px; align-items: flex-start; margin-top: 9px; font-size: 13px; line-height: 1.45; color: var(--warn-text); }
+  .prop .now svg { flex: none; margin-top: 1px; }
+  .prop .stack { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .app[data-phone] .prop .stack { flex-direction: row; flex-wrap: wrap; align-items: center; }
   .prop.done .says, .prop.done .why { color: var(--mut); }
   .app[data-phone] .prop { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; }
   .app[data-phone] .prop .pa .btn { flex: 1; }
@@ -605,6 +612,9 @@
   .pfoot .btn { flex: 1; }
 
   /* A dialog over the page; a sheet from the bottom on a phone. */
+  .toast { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 9; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 32px); width: max-content; padding: 12px 16px; border-radius: 14px; background: var(--btn); color: var(--btnfg); font-size: 14px; line-height: 1.4; box-shadow: 0 18px 40px -16px rgba(0,0,0,.5); }
+  .toast svg { flex: none; color: var(--lit); }
+  .app[data-phone] .toast { bottom: 110px; }
   .scrim { position: absolute; inset: 0; background: var(--ov); display: grid; place-items: center; z-index: 10; }
   .dlg { width: 540px; max-width: calc(100% - 32px); background: var(--sf); border-radius: 18px; padding: 24px 24px 20px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
   .dlg h2 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
@@ -626,13 +636,13 @@
 </div>
 <div class="screens-row">
   <div class="seg">Dashboard <div id="seg-screen-a">
-    <button data-s="start">1 Start page</button><button data-s="room">2 A room</button><button data-s="lights">3 All lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
+    <button data-s="start">1 Start page</button><button data-s="all-off">All off asks</button><button data-s="all-off-failed">One stayed on</button><button data-s="room">2 A room</button><button data-s="lights">3 All lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
   </div></div>
   <div class="seg">Manage <div id="seg-screen-b">
-    <button data-s="dashboards">4 Dashboards</button><button data-s="bringin">Bring in</button><button data-s="bringin-done">Brought in</button><button data-s="edit">Edit</button><button data-s="edit-pick">Edit · pick values</button>
+    <button data-s="dashboards">4 Dashboards</button><button data-s="bringin">Bring in</button><button data-s="bringin-done">Brought in</button><button data-s="edit">Edit</button><button data-s="edit-pick">Edit · pick values</button><button data-s="edit-chips">Edit · pick figures</button>
   </div></div>
   <div class="seg">AI move <div id="seg-screen-c">
-    <button data-s="move">5 Let Home sort it out</button><button data-s="move-off">Can’t start</button><button data-s="move-running">Working</button><button data-s="move-ready">What Home decided</button>
+    <button data-s="move">5 Let Home sort it out</button><button data-s="move-off">Can’t start</button><button data-s="move-running">Working</button><button data-s="move-ready">What Home decided</button><button data-s="move-decided">After accepting</button>
   </div></div>
   <div class="seg">Rules <div id="seg-screen-d">
     <button data-s="rule">6 Can’t be changed here</button><button data-s="takeover">Take over</button><button data-s="anyway">Take over anyway</button>
@@ -750,7 +760,13 @@ const W = {
   'g.afternoon': ['Good afternoon', 'Goedemiddag'],
   'g.when': ['Sat 12 December · {temp} outside · wind {wind}', 'za 12 december · {temp} buiten · wind {wind}'],
   'g.mode': ['Home', 'Thuis'], 'g.modeLabel': ['Mode: {mode}. Change the mode', 'Modus: {mode}. Modus wijzigen'],
-  'c.grid': ['from the grid', 'van het net'], 'c.lights': ['{n} lights', '{n} lampen'], 'c.wind': ['wind', 'wind'],
+  'c.grid': ['from the grid', 'van het net'], 'c.lights': ['{n} lights', '{n} lampen'], 'c.light1': ['1 light', '1 lamp'],
+  'c.allOff': ['All off', 'Alles uit'], 'c.allOffLabel': ['All off. {n} lights on', 'Alles uit. {n} lampen aan'],
+  // All off: what it asks first, and what a light that stays on says
+  'lo.title': ['Switch off {n} lights?', '{n} lampen uitzetten?'],
+  'lo.home': ['Every light in the home that’s on now goes off.', 'Elke lamp in huis die nu aan is, gaat uit.'],
+  'lo.yes': ['Switch off', 'Uitzetten'], 'lo.no': ['Cancel', 'Annuleren'],
+  'lo.failed1': ['1 light didn’t switch off: {names}.', '1 lamp ging niet uit: {names}.'],
   'p.home': ['Home', 'Thuis'], 'p.away': ['Away', 'Weg'],
   // Sections on the start page (their titles are the person's own; these are the mock's)
   's.people': ['People', 'Mensen'],
@@ -836,6 +852,9 @@ const W = {
   'ed.pickValues': ['Pick readings', 'Metingen kiezen'],
   'ed.picked': ['{n} picked', '{n} gekozen'], 'ed.addN': ['Add {n}', '{n} toevoegen'], 'ed.backKinds': ['Other kind', 'Ander onderdeel'],
   'ed.chart': ['With today’s line', 'Met de lijn van vandaag'], 'ed.max': ['Up to 12', 'Hooguit 12'],
+  'ed.pickChips': ['Pick figures', 'Getallen kiezen'], 'ed.max6': ['Up to 6', 'Hooguit 6'], 'ed.lightsOn': ['Lights on', 'Lampen aan'],
+  'ed.allOff': ['All off', 'Alles uit'], 'ed.offItem': ['All off · {place}', 'Alles uit · {place}'],
+  'ed.offHome': ['Whole home', 'Het hele huis'], 'ed.offFloor': ['The whole floor', 'De hele verdieping'],
   // Section kinds (Edit's Add a section)
   'k.greeting': ['Greeting', 'Begroeting'], 'k.greeting.s': ['Hello, the date, outside and the mode', 'Hallo, de datum, buiten en de modus'],
   'k.chips': ['Chips', 'Knopjes'], 'k.chips.s': ['A few figures in a row', 'Een paar getallen op een rij'],
@@ -901,6 +920,11 @@ const W = {
   'ai.safety': ['Safety', 'Veiligheid'], 'ai.accept': ['Accept', 'Accepteren'], 'ai.decline': ['Decline', 'Afwijzen'],
   'ai.accepted': ['Accepted', 'Geaccepteerd'], 'ai.declined': ['Declined', 'Afgewezen'],
   'ai.ownerOnly': ['Only the owner accepts this', 'Alleen de eigenaar accepteert dit'],
+  'ai.openIt': ['Open it', 'Openen'],
+  'ai.safetyNow': ['Home counts this as a safety item now. Accept it on its own.', 'Thuis ziet dit nu als een veiligheidszaak. Accepteer het apart.'],
+  'ai.safetyNowOwner': ['Home counts this as a safety item now, so the owner accepts it.', 'Thuis ziet dit nu als een veiligheidszaak, dus de eigenaar accepteert het.'],
+  'ai.safetyNowDone': ['1 suggestion is a safety item now. Accept it on its own.', '1 voorstel is nu een veiligheidszaak. Accepteer het apart.'],
+  'ai.safetyNowDoneOwner': ['1 suggestion is a safety item now. Only the owner can accept it.', '1 voorstel is nu een veiligheidszaak. Alleen de eigenaar kan het accepteren.'],
   'ai.lowNote': ['Not in Accept all. It stays a question until you answer.', 'Niet bij Alle accepteren. Het blijft een vraag tot je antwoordt.'],
   'ai.together': ['{name} · {n} of Home’s automations take over together', '{name} · {n} automatiseringen van Thuis nemen samen over'],
   'ai.acceptBoth': ['Accept both', 'Beide accepteren'],
@@ -983,7 +1007,7 @@ const BAR = [
   { key: 'energy', title: ['Energy', 'Energie'], ic: 'zap', acc: 'green' },
   { key: 'charger', title: ['Charger', 'Laadpaal'], ic: 'charger', acc: 'cyan' },
 ];
-const pageOf = (s) => ({ start: 'home', lights: 'lights', energy: 'energy', charger: 'charger', room: 'kitchen' })[s];
+const pageOf = (s) => ({ start: 'home', 'all-off': 'home', 'all-off-failed': 'home', lights: 'lights', energy: 'energy', charger: 'charger', room: 'kitchen' })[s];
 const ACC = { home: 'blue', lights: 'amber', energy: 'green', charger: 'cyan', kitchen: 'amber' };
 
 /* ----- Small drawings ----- */
@@ -1012,7 +1036,7 @@ function homeSide() {
     <nav class="nav" aria-label="Home box">${a('home', 'home', 'nav.home')}${a('people', 'users', 'nav.people')}${a('settings', 'gear', 'nav.settings')}</nav>
     <div class="me"><i class="${w.cls}" aria-hidden="true">${w.ini}</i><span class="tx"><b>${w.name}</b><small>${t(w.role)}</small></span></div></aside>`;
 }
-const DASH_SCREENS = ['start', 'room', 'lights', 'energy', 'charger'];
+const DASH_SCREENS = ['start', 'all-off', 'all-off-failed', 'room', 'lights', 'energy', 'charger'];
 function navrow() {
   const s = state.screen;
   const dname = D('Family', 'Gezin');
@@ -1037,13 +1061,13 @@ function shell(content, extra = '') {
 function fbar() {
   if (!P() || !DASH_SCREENS.includes(state.screen)) return '';
   const cur = pageOf(state.screen);
-  return `<nav class="fbar" aria-label="${t('d.pagesLabel')}">${BAR.map((b) => `<a href="#" class="acc-${b.acc}" ${b.key === cur ? 'aria-current="page"' : ''}>${icon(b.ic, 20)}<span>${D(...b.title)}</span>${b.n ? `<span class="n" aria-label="${t('r.lightsOnLabel', { n: b.n })}">${b.n}</span>` : ''}</a>`).join('')}</nav>`;
+  return `<nav class="fbar" aria-label="${t('d.pagesLabel')}">${BAR.map((b) => `<a href="#" class="acc-${b.acc}" ${b.key === cur ? 'aria-current="page"' : ''}>${icon(b.ic, 20)}<span>${D(...b.title)}</span>${b.n ? `<span class="n" aria-label="${t('r.lightsOnLabel', { n: litN(b) })}">${litN(b)}</span>` : ''}</a>`).join('')}</nav>`;
 }
 // The web's top line over a dashboard: which dashboard, its bar pages, Rooms and devices, Edit.
 function dtop() {
   if (N()) return '';
   const cur = pageOf(state.screen);
-  const tabs = P() ? '' : `<nav class="dtabs" aria-label="${t('d.pagesLabel')}">${BAR.map((b) => `<a href="#" class="acc-${b.acc}" ${b.key === cur ? 'aria-current="page"' : ''}>${icon(b.ic, 16)}${D(...b.title)}${b.n ? `<span class="n">${b.n}</span>` : ''}</a>`).join('')}</nav>`;
+  const tabs = P() ? '' : `<nav class="dtabs" aria-label="${t('d.pagesLabel')}">${BAR.map((b) => `<a href="#" class="acc-${b.acc}" ${b.key === cur ? 'aria-current="page"' : ''}>${icon(b.ic, 16)}${D(...b.title)}${b.n ? `<span class="n">${litN(b)}</span>` : ''}</a>`).join('')}</nav>`;
   const canEdit = ADMIN();
   return `<div class="dtop"><button class="dswitch" aria-haspopup="menu">${icon('dash', 16)}${D('Family', 'Gezin')}${icon('down', 15)}</button>${tabs}
     ${P() ? `<span style="margin-left:auto"></span>` : ''}<button class="btn sm${P() ? ' icon' : ''}" aria-label="${t('d.roomsDevices')}">${icon('layers', 16)}${P() ? '' : t('d.roomsDevices')}</button>${canEdit ? `<button class="btn sm icon" aria-label="${t('d.edit')}">${icon('pencil', 16)}</button>` : ''}</div>`;
@@ -1054,21 +1078,27 @@ function dhead(title, line, ic, acc) {
 }
 
 /* ----- 1 The start page ----- */
+// After All off only the barn light stayed on: the rooms' badges go and Lights counts 1.
+const OFF_NOW = () => state.screen === 'all-off-failed';
+const litN = (b) => (OFF_NOW() && b.n ? 1 : b.n);
 function roomTile(id) {
   const r = ROOMS[id];
-  const on = r.l[0];
+  const on = OFF_NOW() ? 0 : r.l[0];
   return `<a href="#" class="rtile${on ? ' lit' : ''}" data-go="${id === 'kitchen' ? 'room' : ''}" aria-label="${RN(id)}, ${deg(r.t)}, ${pc(r.h)}${on ? `, ${t('r.lightsOnLabel', { n: on })}` : ''}">
     ${aic(r.ic, on ? 'amber' : 'neutral', on ? 'sm' : 'sm off')}${on ? `<span class="badge">${icon('bulb', 13)}${on}</span>` : ''}
     <b>${RN(id)}</b><span class="t">${num(r.t)}<small>°C</small><em>· ${pc(r.h)}</em></span></a>`;
 }
-function start() {
+function start(after = '') {
+  const failed = after === 'failed';
+  const lit = failed ? t('c.light1') : t('c.lights', { n: 7 });
+  const off = `<button class="dchip off" aria-label="${t('c.allOffLabel', { n: failed ? 1 : 7 })}" aria-haspopup="dialog">${icon('power', 16)}${t('c.allOff')}</button>`;
   const p = (who, where) => { const w = WHO[who]; return `<div class="person${where === 'away' ? ' away' : ''}"><span class="av" style="background:${w.tone}" aria-hidden="true">${w.ini}<i class="${where}"></i></span><span><b>${w.first}</b><small>${t(`p.${where}`)}</small></span></div>`; };
   const prow = (ic, name, s, go = '', cls = '') => `<a href="#" class="prow" data-go="${go}">${aic(ic, 'neutral', 'sm off')}<b>${name}</b><span class="s ${cls}">${s}</span>${icon('right', 16)}</a>`;
   const sw = (ic, name, s, cls, ctl) => `<div class="swi">${aic(ic, cls || 'neutral', `sm${cls ? '' : ' off'}`)}<span class="tx"><b>${name}</b><small class="${cls}">${s}</small></span>${ctl}</div>`;
   return `<div class="dash acc-blue">${dtop()}
     <div class="greet"><div><h1>${t('g.afternoon')}</h1><p class="when">${t('g.when', { temp: deg(4.2), wind: '4 m/s' })}</p></div>
       <button class="mode" aria-label="${t('g.modeLabel', { mode: t('g.mode') })}">${icon('home', 16)}${t('g.mode')}</button></div>
-    <div class="chips"><a href="#" class="dchip grid" data-go="energy">${icon('zap', 16)}${num(1.7)} kW <small>${t('c.grid')}</small></a><a href="#" class="dchip lit" data-go="lights">${icon('bulb', 16)}${t('c.lights', { n: 7 })}</a><span class="dchip">${icon('wind', 16)}4 m/s <small>${t('c.wind')}</small></span></div>
+    <div class="chips"><a href="#" class="dchip grid" data-go="energy">${icon('zap', 16)}${num(1.7)} kW <small>${t('c.grid')}</small></a><a href="#" class="dchip lit" data-go="lights">${icon('bulb', 16)}${lit}</a>${off}</div>
     <div class="people" aria-label="${t('s.people')}">${p('owner', 'home')}${p('admin', 'away')}${p('member', 'home')}</div>
     ${sl(D('Downstairs', 'Beneden'))}<div class="rtiles">${['living', 'kitchen', 'hall', 'office', 'utility'].map(roomTile).join('')}</div>
     ${sl(D('Upstairs', 'Boven'))}<div class="rtiles">${['bedroom', 'bath', 'bed2', 'bed3'].map(roomTile).join('')}</div>
@@ -1079,7 +1109,11 @@ function start() {
       ${sw('gate', D('Driveway gate', 'Hek oprit'), t('v.open'), 'warn', toggle(true, D('Driveway gate', 'Hek oprit')))}
       ${sw('garage', D('Garage door', 'Garagedeur'), t('v.closed'), '', toggle(false, D('Garage door', 'Garagedeur')))}
       ${sw('door', D('Barn door', 'Schuurdeur'), t('v.closed'), '', '')}</div>
-  </div>`;
+  </div>${failed ? `<div class="toast" role="status">${icon('alert', 18)}<span>${t('lo.failed1', { names: D('Barn light', 'Schuurlamp') })}</span></div>` : ''}${after === 'ask' ? allOffAsk() : ''}`;
+}
+// All off asks first, with the count: it may reach every light in the home.
+function allOffAsk() {
+  return `<div class="scrim" role="presentation"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-h"><h2 id="dlg-h">${t('lo.title', { n: 7 })}</h2><p>${t('lo.home')}</p><div class="dacts"><button class="btn lg">${t('lo.no')}</button><button class="btn lg pri">${icon('power', 16)}${t('lo.yes')}</button></div></div></div>`;
 }
 
 /* ----- 2 A room's page (the Kitchen) ----- */
@@ -1212,7 +1246,7 @@ function bringinDone() {
 }
 
 /* ----- Edit mode ----- */
-function edit(pickOpen = false) {
+function edit(pickOpen = false, kind = 'values') {
   const item = (name) => `<span class="eitem"><span class="grip" aria-label="${t('ed.drag')}">${icon('grip', 14)}</span>${name}<button class="x" aria-label="${t('ed.removeItem', { name })}">${icon('x', 13)}</button></span>`;
   const sec = (kind, title, items = [], first = false, last = false) => `<div class="esec"><div class="eh"><span class="grip" aria-label="${t('ed.drag')}">${icon('grip', 16)}</span><span class="kind">${t(`k.${kind}`)}</span><span class="ttl${title ? '' : ' none'}">${title || t('ed.noTitle')}</span>
       <span class="r"><button aria-label="${t('ed.up')}" ${first ? 'disabled' : ''}>${icon('up', 15)}</button><button aria-label="${t('ed.down')}" ${last ? 'disabled' : ''}>${icon('down', 15)}</button><button aria-label="${t('ed.remove')}">${icon('trash', 15)}</button></span></div>
@@ -1223,7 +1257,7 @@ function edit(pickOpen = false) {
     <button class="eadd">${icon('plus', 15)}${t('ed.addPage')}</button></div>`;
   const editor = `${sl(t('ed.pages'))}${pages}
     ${sl(t('ed.sections', { page: D('Home', 'Thuis') }))}
-    ${sec('greeting', '', [], true)}${sec('chips', '', [`${t('e.grid')}`, t('k.all_lights'), D('Wind', 'Wind')])}${sec('people', '')}
+    ${sec('greeting', '', [], true)}${sec('chips', '', [`${t('e.grid')}`, t('ed.lightsOn'), t('ed.offItem', { place: t('ed.offHome') })])}${sec('people', '')}
     ${sec('rooms', D('Downstairs', 'Beneden'), ['living', 'kitchen', 'hall', 'office', 'utility'].map(RN))}
     ${sec('rooms', D('Upstairs', 'Boven'), ['bedroom', 'bath', 'bed2', 'bed3'].map(RN))}
     ${sec('pages', D('Outside and more', 'Buiten en meer'), [D('Garden', 'Tuin'), D('Barn', 'Schuur'), D('Charger', 'Laadpaal'), D('Energy', 'Energie'), D('Ventilation', 'Ventilatie')])}
@@ -1242,9 +1276,18 @@ function edit(pickOpen = false) {
       <div class="vh">${D('Garden', 'Tuin')}</div>${vr(D('Outside temperature', 'Buitentemperatuur'), D('Weather station', 'Weerstation'), deg(4.2), false)}
       <div class="vh">${RN('utility')}</div>${vr(D('Water temperature', 'Watertemperatuur'), D('Heat pump', 'Warmtepomp'), deg(48.5), false)}</div>
     <div class="pfoot"><button class="btn">${t('ed.picked', { n: 3 })}</button><button class="btn pri">${t('ed.addN', { n: 3 })}</button></div></div>`;
+  const cr = (name, line, on) => vr(name, line, '', on);
+  const chipsPanel = `<div class="panel"><div class="phd"><button class="btn sm ghost" style="padding:0 4px">${icon('back', 15)}${t('ed.backKinds')}</button><button class="btn sm icon r" aria-label="${t('ed.close')}">${icon('x', 16)}</button></div>
+    <div style="padding:0 16px"><b style="font-size:16.5px">${t('ed.pickChips')}</b><div style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13.5px;color:var(--ink2)"><span style="margin-left:auto;color:var(--mut)">${t('ed.max6')}</span></div></div>
+    <div class="vlist">${cr(t('ed.lightsOn'), '', true)}
+      <div class="vh">${t('ed.allOff')}</div>${cr(t('ed.offHome'), '', true)}${cr(D('Ground floor', 'Begane grond'), t('ed.offFloor'), true)}${cr(D('First floor', 'Eerste verdieping'), t('ed.offFloor'), false)}
+      ${cr(RN('kitchen'), D('Ground floor', 'Begane grond'), false)}${cr(RN('living'), D('Ground floor', 'Begane grond'), false)}${cr(RN('bedroom'), D('First floor', 'Eerste verdieping'), false)}
+      <div class="vh">${D('Garden', 'Tuin')}</div>${vr(D('Outside temperature', 'Buitentemperatuur'), D('Weather station', 'Weerstation'), deg(4.2), false)}${vr(D('Wind', 'Wind'), D('Weather station', 'Weerstation'), '4 m/s', false)}</div>
+    <div class="pfoot"><button class="btn">${t('ed.picked', { n: 3 })}</button><button class="btn pri">${t('ed.addN', { n: 3 })}</button></div></div>`;
+  const picker = kind === 'chips' ? chipsPanel : pickPanel;
   const bar = `<div class="editbar">${icon('pencil', 17)}<span><b>${t('ed.editing', { name: D('Family', 'Gezin') })}</b><br><small>${t('ed.shared')}</small></span><span class="r"><button class="btn sm">${t('ed.cancel')}</button><button class="btn sm pri">${t('ed.done')}</button></span></div>`;
-  if (P()) return `<div class="dash" style="padding-bottom:40px">${bar}${pickOpen ? pickPanel : `${editor}`}</div>`;
-  return `<div class="dash" style="max-width:1180px">${bar}<div class="elayout"><div>${editor}</div>${pickOpen ? pickPanel : kindsPanel}</div></div>`;
+  if (P()) return `<div class="dash" style="padding-bottom:40px">${bar}${pickOpen ? picker : `${editor}`}</div>`;
+  return `<div class="dash" style="max-width:1180px">${bar}<div class="elayout"><div>${editor}</div>${pickOpen ? picker : kindsPanel}</div></div>`;
 }
 
 /* ----- 5 The AI move ----- */
@@ -1269,15 +1312,18 @@ function moveRunning() {
 }
 const conf = (c) => chip(c === 'high' ? 'ok' : c === 'low' ? 'warn' : 'plain', t(`ai.${c}`));
 const ev = (kind, ref) => `<span><em>${t(`ev.${kind}`)}</em><code>${ref}</code></span>`;
-function prop({ says, why, evs, c, safety = false, st: s = 'proposed', first = false, low = false }) {
-  const acts = s === 'accepted' ? chip('ok', t('ai.accepted'), 'check') : s === 'declined' ? chip('plain', t('ai.declined'))
-    : safety && !OWNER() ? `<small style="font-size:12.5px;color:var(--mut);max-width:170px;text-align:right">${t('ai.ownerOnly')}</small>`
-    : `<button class="btn sm">${t('ai.decline')}</button><button class="btn sm${safety ? ' pri' : ''}">${t('ai.accept')}</button>`;
-  return `<div class="prop${first ? ' first' : ''}${safety ? ' safety' : ''}${s !== 'proposed' ? ' done' : ''}"><div><div class="says">${says}</div><div class="why">${why}</div>
+function prop({ says, why, evs, c, safety = false, now = false, made = false, st: s = 'proposed', first = false, low = false }) {
+  const safe = safety || now;
+  const accepted = made ? `<span class="stack">${chip('ok', t('ai.accepted'), 'check')}<button class="btn sm">${t('m.makeStart')}</button><button class="btn sm">${t('ai.openIt')}</button></span>` : chip('ok', t('ai.accepted'), 'check');
+  const acts = s === 'accepted' ? accepted : s === 'declined' ? chip('plain', t('ai.declined'))
+    : safe && !OWNER() ? `<small style="font-size:12.5px;color:var(--mut);max-width:170px;text-align:right">${t('ai.ownerOnly')}</small>`
+    : `<button class="btn sm">${t('ai.decline')}</button><button class="btn sm${safe ? ' pri' : ''}">${t('ai.accept')}</button>`;
+  const nowLine = now && s === 'proposed' ? `<div class="now">${icon('shield', 15)}<span>${t(OWNER() ? 'ai.safetyNow' : 'ai.safetyNowOwner')}</span></div>` : '';
+  return `<div class="prop${first ? ' first' : ''}${safe && s === 'proposed' ? ' safety' : ''}${s !== 'proposed' ? ' done' : ''}"><div><div class="says">${says}</div><div class="why">${why}</div>
     <div class="ev" aria-label="${t('ai.ev')}">${evs.map((e) => ev(...e)).join('')}</div>
-    <div class="meta">${conf(c)}${safety ? chip('warn', t('ai.safety'), 'shield') : ''}${low ? `<span style="font-size:12.5px;color:var(--mut)">${t('ai.lowNote')}</span>` : ''}</div></div><div class="pa">${acts}</div></div>`;
+    <div class="meta">${conf(c)}${safe ? chip('warn', t('ai.safety'), 'shield') : ''}${low ? `<span style="font-size:12.5px;color:var(--mut)">${t('ai.lowNote')}</span>` : ''}</div>${nowLine}</div><div class="pa">${acts}</div></div>`;
 }
-function moveReady() {
+function moveReady(after = false) {
   const L = (en, nl) => D(en, nl);
   const g = (ic, key, sub, n, body) => `<div class="card"><div class="ch"><span class="ic">${icon(ic, 18)}</span><div><h3>${t(key)} · ${n}</h3><small>${t(sub)}</small></div></div>${body}</div>`;
   const answers = prop({ first: true, says: L('The landing motion sensor is in the Landing.', 'De bewegingssensor op de overloop hoort bij de Overloop.'), why: L('Its name and its area say Landing, and it turns the landing light on.', 'Zijn naam en zijn gebied zeggen Overloop, en hij zet de lamp op de overloop aan.'), evs: [['entity', 'binary_sensor.landing_motion'], ['area', 'Landing'], ['automation', 'Landing light on motion']], c: 'high', st: 'accepted' })
@@ -1285,23 +1331,25 @@ function moveReady() {
     + prop({ says: L('Keep “Spare socket” and “Socket 3” apart.', 'Houd “Spare socket” en “Socket 3” apart.'), why: L('They share a name pattern but sit on different Shellys in different rooms.', 'Ze lijken op elkaar, maar zitten op verschillende Shellys in verschillende ruimtes.'), evs: [['device', 'shelly-plug-s-3'], ['device', 'shelly-plus-1-7']], c: 'medium' })
     + prop({ says: L('The pantry light is in the Kitchen.', 'De voorraadkastlamp hoort bij de Keuken.'), why: L('Its name says pantry; Home has no Pantry room, and the Kitchen is the nearest match.', 'Zijn naam zegt voorraadkast; Thuis heeft geen ruimte Voorraadkast, en de Keuken komt het dichtst in de buurt.'), evs: [['entity', 'light.pantry']], c: 'low', low: true })
     + `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: 8 })}</a>`;
-  const dashes = prop({ first: true, says: L('Copy “Weather radar” as readings: outside temperature, wind and rain.', 'Kopieer “Weather radar” als metingen: buitentemperatuur, wind en regen.'), why: L('The card shows the weather station’s three values; Home has all three.', 'De kaart laat de drie waarden van het weerstation zien; Thuis heeft ze alle drie.'), evs: [['card', 'custom:weather-radar-card'], ['entity', 'sensor.weather_wind_speed'], ['value', L('Outside temperature', 'Buitentemperatuur')]], c: 'medium' })
+  const dashes = (after ? prop({ first: true, st: 'accepted', made: true, says: L('Make “Hallway tablet”: the hall’s lights, the front door and who’s home.', 'Maak “Tablet in de hal”: de lampen in de hal, de voordeur en wie er thuis is.'), why: L('Copied from the wall tablet’s dashboard; Home has every value it shows.', 'Gekopieerd van het dashboard van de wandtablet; Thuis heeft elke waarde die het laat zien.'), evs: [['card', 'dashboard-wall'], ['area', 'Hall']], c: 'high' }) : '')
+    + prop({ first: !after, says: L('Copy “Weather radar” as readings: outside temperature, wind and rain.', 'Kopieer “Weather radar” als metingen: buitentemperatuur, wind en regen.'), why: L('The card shows the weather station’s three values; Home has all three.', 'De kaart laat de drie waarden van het weerstation zien; Thuis heeft ze alle drie.'), evs: [['card', 'custom:weather-radar-card'], ['entity', 'sensor.weather_wind_speed'], ['value', L('Outside temperature', 'Buitentemperatuur')]], c: 'medium' })
     + prop({ says: L('Copy “Pool pump” as a switch on the Garden page.', 'Kopieer “Pool pump” als schakelaar op de pagina Tuin.'), why: L('The button card switches one Shelly that Home already reads.', 'De knopkaart schakelt één Shelly die Thuis al leest.'), evs: [['card', 'custom:button-card'], ['entity', 'switch.pool_pump'], ['value', 'Shelly Plus 1']], c: 'high' })
-    + `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: 1 })}</a>`;
+    + (after ? '' : `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: 1 })}</a>`);
   const groupHead = `<div class="gh">${icon('layers', 16)}<span>${t('ai.together', { name: '<b>Good night</b>', n: 2 })}</span>${OWNER() || true ? `<span class="r"><button class="btn sm">${t('ai.acceptBoth')}</button></span>` : ''}</div>`;
-  const rules = prop({ first: true, says: L('“Dinner at half past six”: at 18:30 on weekdays, the kitchen goes to Dinner.', '“Diner om half zeven”: om 18:30 op werkdagen gaat de keuken naar Diner.'), why: L('Rewritten from “Kitchen: dinner time”; the same time, days and scene.', 'Omgeschreven uit “Kitchen: dinner time”; dezelfde tijd, dagen en scène.'), evs: [['automation', 'Kitchen: dinner time'], ['scene', 'scene.kitchen_dinner']], c: 'high' })
+  const rules = (after ? prop({ first: true, now: true, says: L('“Garage door closes at night”: at 23:00 the garage door closes when it’s still open.', '“Garagedeur dicht ’s nachts”: om 23:00 gaat de garagedeur dicht als hij nog open is.'), why: L('Rewritten from “Garage: close at night”; the same time and door.', 'Omgeschreven uit “Garage: close at night”; dezelfde tijd en deur.'), evs: [['automation', 'Garage: close at night'], ['entity', 'cover.garage_door']], c: 'high' }) : '')
+    + prop({ first: !after, says: L('“Dinner at half past six”: at 18:30 on weekdays, the kitchen goes to Dinner.', '“Diner om half zeven”: om 18:30 op werkdagen gaat de keuken naar Diner.'), why: L('Rewritten from “Kitchen: dinner time”; the same time, days and scene.', 'Omgeschreven uit “Kitchen: dinner time”; dezelfde tijd, dagen en scène.'), evs: [['automation', 'Kitchen: dinner time'], ['scene', 'scene.kitchen_dinner']], c: 'high' })
     + `<div class="grp">${groupHead}${prop({ says: L('“Good night lights”: at 23:30 every light downstairs goes off.', '“Welterusten lampen”: om 23:30 gaan alle lampen beneden uit.'), why: L('The first half of “Good night”.', 'De eerste helft van “Good night”.'), evs: [['automation', 'Good night'], ['area', 'Downstairs']], c: 'high' })}${prop({ says: L('“Good night blinds”: at 23:30 the living room blinds close.', '“Welterusten zonwering”: om 23:30 gaat de zonwering in de woonkamer dicht.'), why: L('The second half of “Good night”.', 'De tweede helft van “Good night”.'), evs: [['automation', 'Good night'], ['entity', 'cover.living_room_left']], c: 'high' })}</div>`
     + prop({ safety: true, says: L('“Blinds up in wind”: when the wind is above 12 m/s for a minute, the living room blinds go all the way up.', '“Zonwering omhoog bij wind”: als het langer dan een minuut harder waait dan 12 m/s, gaat de zonwering in de woonkamer helemaal omhoog.'), why: L('Rewritten from “Living room blinds: wind”. Protects the blinds, so you look at it yourself.', 'Omgeschreven uit “Living room blinds: wind”. Beschermt de zonwering, dus je bekijkt hem zelf.'), evs: [['automation', 'Living room blinds: wind'], ['entity', 'sensor.weather_wind_speed'], ['entity', 'cover.living_room_left']], c: 'high' })
     + prop({ safety: true, says: L('“Floor heating on demand”: the heat pump heats the floors only while a room’s valve asks for heat.', '“Vloerverwarming op vraag”: de warmtepomp verwarmt de vloeren alleen als de klep van een ruimte om warmte vraagt.'), why: L('Rewritten from “Floor heating: demand control”. Heating is a safety item.', 'Omgeschreven uit “Floor heating: demand control”. Verwarming is een veiligheidszaak.'), evs: [['automation', 'Floor heating: demand control'], ['entity', 'climate.heat_pump']], c: 'medium' })
-    + `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: 12 })}</a>`;
+    + `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: after ? 11 : 12 })}</a>`;
   const stay = (name, why) => `<div class="lr"><span class="tx"><b>${name}</b><small>${why}</small></span></div>`;
   const stays = `<div class="lr first"><span class="tx"><b>Vacuum after school</b><small>${L('The robot vacuum isn’t in Home.', 'De robotstofzuiger staat niet in Thuis.')}</small></span></div>${stay('Holiday lights from calendar', L('Home doesn’t read calendars yet.', 'Thuis leest nog geen agenda’s.'))}${stay('Printer ink low', L('The printer isn’t in Home.', 'De printer staat niet in Thuis.'))}${stay('Zigbee button: hall', L('Zigbee devices aren’t in Home yet.', 'Zigbee-apparaten staan nog niet in Thuis.'))}`;
   const sum = (key, sub, v, cls = '') => `<div><span class="label">${t(key)}</span><div class="v ${cls}">${v}</div><div class="s">${t(sub)}</div></div>`;
   return `<div class="page wz">${kicker()}<div class="ptop"><h1>${t('ai.readyTitle')}</h1></div><p class="sub">${t('ai.readySub', { n: 41 })}</p>${stepper(3)}
     <div class="body"><div class="card sumt">${sum('ai.safe', 'ai.safeSub', 29)}${sum('ai.look', 'ai.lookSub', 3)}${sum('ai.unsure', 'ai.unsureSub', 4)}${sum('ai.stays', 'ai.staysSub', 4)}</div>
-      <div class="bulk"><button class="btn lg pri">${icon('check', 16)}${t('ai.acceptAll', { n: 29 })}</button><button class="btn lg">${t('ai.declineAll')}</button><span style="margin-left:auto"></span><button class="btn lg ghost">${icon('undo', 16)}${t('ai.again')}</button></div>
+      <div class="bulk"><button class="btn lg pri">${icon('check', 16)}${t('ai.acceptAll', { n: after ? 28 : 29 })}</button><button class="btn lg">${t('ai.declineAll')}</button><span style="margin-left:auto"></span><button class="btn lg ghost">${icon('undo', 16)}${t('ai.again')}</button></div>
       ${g('home', 'ai.g.answers', 'ai.g.answersSub', 12, answers)}${g('dash', 'ai.g.dashboards', 'ai.g.dashboardsSub', 3, dashes)}${g('zap', 'ai.g.rules', 'ai.g.rulesSub', 18, rules)}${g('cloud', 'ai.g.stays', 'ai.g.staysSub', 4, stays)}</div>
-    <div class="wz-foot"><span class="note">${t('ai.footNote')}</span><span class="sp"></span><button class="btn lg pri">${t('ai.next')}</button></div></div>`;
+    <div class="wz-foot"><span class="note">${t('ai.footNote')}</span><span class="sp"></span><button class="btn lg pri">${t('ai.next')}</button></div></div>${after ? `<div class="toast" role="status">${icon('shield', 18)}<span>${t(OWNER() ? 'ai.safetyNowDone' : 'ai.safetyNowDoneOwner')}</span></div>` : ''}`;
 }
 
 /* ----- 6 Rules: one that can't be changed here; the take-over list with checks ----- */
@@ -1343,9 +1391,13 @@ function takeover(dialog = false) {
 }
 
 const SCREENS = {
-  start, room, lights, energy, charger, dashboards, bringin, 'bringin-done': bringinDone, edit: () => edit(false), 'edit-pick': () => edit(true),
-  move: () => move(false), 'move-off': () => move(true), 'move-running': moveRunning, 'move-ready': moveReady, rule, takeover: () => takeover(false), anyway: () => takeover(true),
+  start: () => start(), 'all-off': () => start('ask'), 'all-off-failed': () => start('failed'), room, lights, energy, charger, dashboards, bringin, 'bringin-done': bringinDone,
+  edit: () => edit(false), 'edit-pick': () => edit(true), 'edit-chips': () => edit(true, 'chips'),
+  move: () => move(false), 'move-off': () => move(true), 'move-running': moveRunning, 'move-ready': () => moveReady(false), 'move-decided': () => moveReady(true),
+  rule, takeover: () => takeover(false), anyway: () => takeover(true),
 };
+// Screens with a dialog over them: the frame keeps its own size.
+const DIALOGS = ['anyway', 'all-off'];
 function render() {
   const app = document.getElementById('app');
   document.documentElement.dataset.theme = state.theme;
@@ -1353,9 +1405,12 @@ function render() {
   app.dataset.theme = state.theme;
   app.dataset.width = state.width;
   if (state.width !== 'desktop') app.setAttribute('data-phone', ''); else app.removeAttribute('data-phone');
-  if (state.screen === 'anyway') app.setAttribute('data-dialog', ''); else app.removeAttribute('data-dialog');
+  const dialog = DIALOGS.includes(state.screen);
+  if (dialog) app.setAttribute('data-dialog', ''); else app.removeAttribute('data-dialog');
   app.innerHTML = shell((SCREENS[state.screen] ?? start)(), fbar());
-  if (state.screen === 'anyway') app.appendChild(app.querySelector('.scrim'));
+  if (dialog) app.appendChild(app.querySelector('.scrim'));
+  const toast = app.querySelector('.toast');
+  if (toast) app.appendChild(toast);
   for (const [id, key] of [['seg-theme', 'theme'], ['seg-width', 'width'], ['seg-lang', 'lang'], ['seg-who', 'who']])
     for (const b of document.querySelectorAll(`#${id} button`)) b.setAttribute('aria-pressed', String(b.dataset.v === state[key]));
   for (const b of document.querySelectorAll('[data-s]')) b.setAttribute('aria-pressed', String(b.dataset.s === state.screen));
