@@ -57,5 +57,13 @@ export {
  * before locking it with their passkey in the app. 2.11 tells each person whether they may stop a running build.
  * 2.12 explains when Home cannot verify the Claude client for sign-in or a build.
  * 2.13 adds logical targets, plans, decision evidence, diagnostics and per-light feedback.
+ * 2.14 adds dashboards the household arranges as the home's start screen, shared or personal, and brought in from Home
+ * Assistant (`dashboards.ts`: `dashboards`, `dashboard`, `dashboards.save`, `dashboards.delete`, `dashboards.start.set`,
+ * `ha.dashboards`, `dashboards.bringIn`); the AI move from Home Assistant, whose suggestions a person accepts
+ * (`move-ai.ts`: `move.ai`, `move.ai.start`, `move.ai.cancel`, `move.ai.proposals`, `move.ai.decide`, the `move_ai`
+ * live message); and rule checks against what Home Assistant did before a rule takes over, rule groups that take over
+ * together and rules that can't be changed here (`rule-checks.ts`: `rules.check`, `rules.switch`'s `anyway`, `RuleRow`'s
+ * `editable`, `check` and `group`); with the `conflict`, `rule_not_editable`, `check_needed` and `move_ai` errors and
+ * `dashboards` and `move_ai` in `changed`.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 13 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 14 };

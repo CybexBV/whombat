@@ -18,6 +18,7 @@ import {
 } from './calls.js';
 import { HomeError } from './errors.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
+import { HOME_RULE_CHECKS_MINOR } from './rule-checks.js';
 import {
   HOME_RULES_PEOPLE_MINOR,
   is28ControlValue,
@@ -78,6 +79,11 @@ export function readCall(
     const sets = (parsed.data as { sets?: readonly SceneSet[] }).sets;
     if (sets && sceneSetsUse28(sets)) {
       return { ok: false, error: { code: 'invalid_input', paths: ['sets'] } };
+    }
+  }
+  if (call === 'rules.switch' && agreedMinor < HOME_RULE_CHECKS_MINOR) {
+    if ((parsed.data as { anyway?: boolean }).anyway !== undefined) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['anyway'] } };
     }
   }
   if (call === 'control' && agreedMinor < HOME_RULES_PEOPLE_MINOR) {

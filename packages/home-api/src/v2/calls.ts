@@ -101,6 +101,22 @@ import {
   HOME_CONNECTORS_MINOR,
 } from './connectors.js';
 import {
+  Dashboard,
+  DashboardRef,
+  DashboardsBringInInput,
+  DashboardsBringInOutput,
+  DashboardsDeleteOutput,
+  DashboardsList,
+  DashboardsSaveInput,
+  DashboardsStartSetInput,
+  DashboardsStartSetOutput,
+  DashboardView,
+  dashboardsSaveNeed,
+  HaDashboards,
+  HOME_DASHBOARDS_MINOR,
+  HomeDashboardsNothing,
+} from './dashboards.js';
+import {
   HOME_DEVICE_SETUP_MINOR,
   HuePairInput,
   HuePairOutput,
@@ -177,6 +193,16 @@ import {
 } from './migration.js';
 import { HOME_MODE_MINOR, HomeModeNothing, PlaceModeSetInput, PlaceModeState } from './mode.js';
 import {
+  HOME_MOVE_AI_MINOR,
+  MoveAi,
+  MoveAiCancelInput,
+  MoveAiDecided,
+  MoveAiDecideInput,
+  MoveAiProposals,
+  MoveAiProposalsInput,
+  MoveAiStartInput,
+} from './move-ai.js';
+import {
   HOME_NOTIFY_MINOR,
   HomeNotifyNothing,
   NotifyDevicesOutput,
@@ -246,6 +272,7 @@ import {
   RuleDecisions,
   RuleDecisionsInput,
 } from './reports.js';
+import { HOME_RULE_CHECKS_MINOR, RuleCheckDetail, RulesCheckInput } from './rule-checks.js';
 import {
   HOME_RULES_MINOR,
   RuleDeleteOutput,
@@ -259,6 +286,7 @@ import {
   RuleSwitchInput,
   RulesInput,
   RulesList,
+  rulesSwitchNeed,
   SceneApplyInput,
   SceneApplyOutput,
   SceneDeleteOutput,
@@ -515,6 +543,9 @@ const PRESENCE = HOME_PRESENCE_MINOR;
 const FAVOURITES = HOME_FAVOURITES_MINOR;
 const LIGHTS_OFF = HOME_LIGHTS_OFF_MINOR;
 const CONNECTORS = HOME_CONNECTORS_MINOR;
+const DASHBOARDS = HOME_DASHBOARDS_MINOR;
+const MOVE_AI = HOME_MOVE_AI_MINOR;
+const RULE_CHECKS = HOME_RULE_CHECKS_MINOR;
 const owner = { need: 'owner' as const };
 
 /** The owner's direct backup and update choices, negotiated independently of the Whombat session. */
@@ -779,7 +810,14 @@ export const HOME_CALLS = {
   'rules.runs': { ...home(RuleRunsInput, RuleRuns), since: RULES },
   'rules.draft': { ...home(RuleDraftInput, RuleDraft), ...admin, changes: 'home_records', since: RULES },
   'rules.save': { ...read(RuleSaveInput, RuleDetail), ...admin, changes: 'rules', since: RULES },
-  'rules.switch': { ...read(RuleSwitchInput, RuleRow), ...admin, changes: 'rules', since: RULES },
+  /** From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). */
+  'rules.switch': {
+    ...read(RuleSwitchInput, RuleRow),
+    ...admin,
+    needFor: rulesSwitchNeed,
+    changes: 'rules',
+    since: RULES,
+  },
   'rules.delete': {
     ...read(z.strictObject({ rule: RuleId }), RuleDeleteOutput),
     ...admin,
@@ -1139,6 +1177,64 @@ export const HOME_CALLS = {
     changes: 'home_records',
     since: CONNECTORS,
   },
+
+  /*
+   * From 2.14, dashboards (`dashboards.ts`): everyone reads the ones they may see, chooses their own start and keeps
+   * personal ones; shared ones, and bringing one in from Home Assistant, are the owner's and admins'. The Home box
+   * checks the stored dashboard too: someone else's personal one is `not_found`, a shared one needs an admin.
+   */
+  dashboards: { ...read(HomeDashboardsNothing, DashboardsList), since: DASHBOARDS },
+  dashboard: { ...read(DashboardRef, DashboardView), since: DASHBOARDS },
+  'dashboards.save': {
+    ...read(DashboardsSaveInput, Dashboard),
+    needFor: dashboardsSaveNeed,
+    changes: 'home_records',
+    since: DASHBOARDS,
+  },
+  'dashboards.delete': {
+    ...read(DashboardRef, DashboardsDeleteOutput),
+    changes: 'home_records',
+    since: DASHBOARDS,
+  },
+  'dashboards.start.set': {
+    ...read(DashboardsStartSetInput, DashboardsStartSetOutput),
+    changes: 'people',
+    since: DASHBOARDS,
+  },
+  'ha.dashboards': { ...read(HomeDashboardsNothing, HaDashboards), ...admin, since: DASHBOARDS },
+  'dashboards.bringIn': {
+    ...read(DashboardsBringInInput, DashboardsBringInOutput),
+    ...admin,
+    changes: 'home_records',
+    since: DASHBOARDS,
+  },
+
+  /*
+   * From 2.14, the AI move from Home Assistant (`move-ai.ts`): owners and admins start it, read it and decide; stopping
+   * it is the owner's and the admin's who started it, and accepting a safety suggestion the owner's (the Home box checks
+   * both). From 2.14 too, a rule's check (`rule-checks.ts`).
+   */
+  'move.ai': { ...read(z.strictObject({}), MoveAi), ...admin, since: MOVE_AI },
+  'move.ai.start': {
+    ...read(MoveAiStartInput, MoveAi),
+    ...admin,
+    changes: 'home_records',
+    since: MOVE_AI,
+  },
+  'move.ai.cancel': {
+    ...read(MoveAiCancelInput, MoveAi),
+    ...admin,
+    changes: 'home_records',
+    since: MOVE_AI,
+  },
+  'move.ai.proposals': { ...read(MoveAiProposalsInput, MoveAiProposals), ...admin, since: MOVE_AI },
+  'move.ai.decide': {
+    ...read(MoveAiDecideInput, MoveAiDecided),
+    ...admin,
+    changes: 'rules',
+    since: MOVE_AI,
+  },
+  'rules.check': { ...read(RulesCheckInput, RuleCheckDetail), ...admin, since: RULE_CHECKS },
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

@@ -24,6 +24,7 @@ import {
   CONNECTOR_LIVE_EXAMPLES,
   CONNECTOR_REFUSED,
 } from './connectors-examples.js';
+import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_ERRORS, DASHBOARD_REFUSED } from './dashboards-examples.js';
 import {
   DEVICE_SETUP_CALL_EXAMPLES,
   DEVICE_SETUP_ERRORS,
@@ -36,12 +37,19 @@ import type { HomeErrorCode } from './errors.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
+import {
+  MOVE_AI_CALL_EXAMPLES,
+  MOVE_AI_ERRORS,
+  MOVE_AI_LIVE_EXAMPLES,
+  MOVE_AI_REFUSED,
+} from './move-ai-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
   REMOTE_HELP_CALL_EXAMPLES,
   REMOTE_HELP_ERRORS,
   REMOTE_HELP_REFUSED,
 } from './remote-help-examples.js';
+import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from './rule-checks-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
 import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
@@ -62,6 +70,13 @@ export {
   CONNECTOR_SOURCE,
   DISCOVERED_2_9,
 } from './connectors-examples.js';
+export {
+  DASHBOARD_CALL_EXAMPLES,
+  DASHBOARD_ERRORS,
+  DASHBOARD_HOME,
+  DASHBOARD_IDS,
+  DASHBOARD_REFUSED,
+} from './dashboards-examples.js';
 export {
   DEVICE_SETUP_ERRORS,
   DEVICE_SETUP_LIVE_EXAMPLES,
@@ -105,6 +120,15 @@ export {
   MIGRATION_SHADOW,
 } from './migration-examples.js';
 export {
+  MOVE_AI_CALL_EXAMPLES,
+  MOVE_AI_ERRORS,
+  MOVE_AI_LIVE_EXAMPLES,
+  MOVE_AI_READY,
+  MOVE_AI_REFUSED,
+  PROPOSAL_IDS,
+  PROPOSALS,
+} from './move-ai-examples.js';
+export {
   LIGHTS_OFF_EXAMPLES,
   MODE_STATES,
   NOTIFY_STATES,
@@ -120,6 +144,12 @@ export {
   REMOTE_HELP_TOUCH,
   REMOTE_HELP_VISIT,
 } from './remote-help-examples.js';
+export {
+  RULE_CHECK_CALL_EXAMPLES,
+  RULE_CHECK_ERRORS,
+  RULE_CHECK_REFUSED,
+  RULE_CHECK_ROWS,
+} from './rule-checks-examples.js';
 export { OVERRIDDEN_RULE, RULE_2_8_EXAMPLES, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
@@ -536,6 +566,9 @@ export const CALL_EXAMPLES = {
   ...PEOPLE_2_8_CALL_EXAMPLES,
   ...CONNECTOR_CALL_EXAMPLES,
   ...TARGET_CALL_EXAMPLES,
+  ...DASHBOARD_CALL_EXAMPLES,
+  ...MOVE_AI_CALL_EXAMPLES,
+  ...RULE_CHECK_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -573,6 +606,10 @@ export const ERROR_EXAMPLES = {
   remote_help: REMOTE_HELP_ERRORS.linkOff,
   matter: DEVICE_SETUP_ERRORS.matter,
   connector: CONNECTOR_ERRORS.connector,
+  conflict: DASHBOARD_ERRORS.conflict,
+  rule_not_editable: RULE_CHECK_ERRORS.ruleNotEditable,
+  check_needed: RULE_CHECK_ERRORS.checkNeeded,
+  move_ai: MOVE_AI_ERRORS.moveAi,
 } as const satisfies { [C in HomeErrorCode]: { code: C; [field: string]: unknown } };
 
 /** One live message of every kind. */
@@ -606,6 +643,7 @@ export const LIVE_EXAMPLES = {
   ...RULE_LIVE_EXAMPLES,
   ...DEVICE_SETUP_LIVE_EXAMPLES,
   ...CONNECTOR_LIVE_EXAMPLES,
+  ...MOVE_AI_LIVE_EXAMPLES,
 } as const satisfies { [K in HomeLiveKind]: { kind: K; [field: string]: unknown } };
 
 /** One frame of each kind on the link, from Teo's Whombat at home. */
@@ -1092,6 +1130,9 @@ export const REFUSED = [
   ...ENERGY_REFUSED,
   ...PEOPLE_2_8_REFUSED,
   ...CONNECTOR_REFUSED,
+  ...DASHBOARD_REFUSED,
+  ...MOVE_AI_REFUSED,
+  ...RULE_CHECK_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

@@ -18,6 +18,7 @@ import {
   ZigbeeLeftLive,
   ZigbeePermitJoinLive,
 } from './device-setup.js';
+import { MoveAiLive } from './move-ai.js';
 import { JoinId } from './people.js';
 import { RunSummary } from './rules.js';
 import { SealedData, SealedSeq, TunnelClosedWhy, TunnelId } from './tunnel.js';
@@ -65,7 +66,7 @@ export const CHANGED_WHAT_2_12 = [
   'connectors',
   'builder',
 ] as const;
-export const CHANGED_WHAT = [
+export const CHANGED_WHAT_2_13 = [
   ...CHANGED_WHAT_2_12,
   // 2.13. Invalidate the affected views. Never broadcast a person's result or evidence.
   'targets',
@@ -73,6 +74,12 @@ export const CHANGED_WHAT = [
   'light_results',
   'decisions',
   'diagnostics',
+] as const;
+export const CHANGED_WHAT = [
+  ...CHANGED_WHAT_2_13,
+  // 2.14. Dashboards, to the sessions that may see the one that changed; the AI move, to owners and admins.
+  'dashboards',
+  'move_ai',
 ] as const;
 const ChangedWhat = z.enum(CHANGED_WHAT);
 
@@ -104,7 +111,9 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
    * `presence` (someone's shared presence or opt-in changed), `favourites` (this person's favourites changed) and
    * `notify` (this person's push devices/settings or the box's own Link changed). From 2.9, to owners and admins,
    * `connectors` (one was added, enabled, removed, changed state, or an action's permission changed) and `builder` (the
-   * switch, the AI sign-in or a build changed; read `builder.status`).
+   * switch, the AI sign-in or a build changed; read `builder.status`). From 2.14 `dashboards` (one this person may see
+   * was saved or deleted, or their start dashboard changed; read `dashboards` and the one shown) and, to owners and
+   * admins, `move_ai` (the AI move's run or its suggestions changed; read `move.ai` and `move.ai.proposals`).
    */
   z.object({
     kind: z.literal('changed'),
@@ -126,6 +135,8 @@ export const HomeLiveMessage = z.discriminatedUnion('kind', [
   ConnectorBuildLive,
   /** From the Home box, from 2.9: a connector's setup needs an answer. */
   ConnectorSetupLive,
+  /** From the Home box, from 2.14: the AI move's run moved on or ended. */
+  MoveAiLive,
 ]);
 export type HomeLiveMessage = z.infer<typeof HomeLiveMessage>;
 export type HomeLiveKind = HomeLiveMessage['kind'];
@@ -152,6 +163,7 @@ export const HOME_LIVE_ROUTE: Record<HomeLiveKind, 'me' | 'tunnel' | 'sealed'> =
   matter_commissioning: 'sealed',
   connector_build: 'sealed',
   connector_setup: 'sealed',
+  move_ai: 'sealed',
 };
 
 /** A carried message as an app reads it: null for a kind it doesn't know; throws for a known kind that doesn't fit. */
