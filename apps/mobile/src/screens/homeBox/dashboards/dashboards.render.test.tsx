@@ -21,13 +21,13 @@ import {
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
-import { Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
 import { renderOnPhone } from '../../../test/render';
+import { Text } from '../../../theme/Text';
 import { HomeBoxStart } from './DashboardScreen';
 import { DashboardEditPage } from './EditScreen';
 import { DashboardsManagePage } from './ManageScreen';
