@@ -1,0 +1,616 @@
+/**
+ * Home API 2.14: dashboards, the home's start screen as the household arranges it (Whombat home.md HOM-252).
+ *
+ * A dashboard is a stored, ordered set of pages the apps draw as the home's start screen; the first page is where it
+ * opens. The Home box keeps up to `HOME_DASHBOARDS_MAX`. Each is shared with everyone on the Home box or personal to
+ * the person who made it (`maker`), whom nobody else sees it for, not even the owner. Each person picks their own start
+ * dashboard (`dashboards.start.set`); without one the apps open Home as before.
+ *
+ * A dashboard names things by reference only (values, rooms, scenes, its own pages), never by a copy of their names or
+ * readings: `dashboard` answers it with everything it names resolved in one answer (`DashboardView`), and the live
+ * `values` messages keep the readings current as they do everywhere else. A reference to something that went away is
+ * listed in `missing` and the apps skip it; nothing breaks.
+ *
+ * Everyone may make personal dashboards and change or delete their own; shared ones are the owner's and admins'.
+ * `dashboards.bringIn` copies a Home Assistant dashboard, read only, through a fixed translation (`madeBy:
+ * 'bring_in'`), and the AI move proposes others (`madeBy: 'ai'`, `move-ai.ts`). Every save is checked the same way: each
+ * reference exists (`not_found`), the dashboard keeps within the limits below, and its `dashboard` answer fits in one
+ * message (`too_big`). The limits keep a dashboard as large as a whole house's within the message ceiling
+ * (`HOME_MESSAGE_MAX_BYTES`), so `dashboard` never pages. Changes send `changed` with `dashboards` to the sessions that
+ * may see the dashboard (a start choice, to that person's). An asker below 2.14 hears nothing of it.
+ */
+import { z } from 'zod';
+import { Count, DeviceKind, Label, Name, Reading, RoomId, SceneId, Timestamp, ValueId } from '../common.js';
+import { ValueRange, ValueWord } from '../control.js';
+import { PersonId } from './people.js';
+
+/** The minor of major 2 that brings dashboards. */
+export const HOME_DASHBOARDS_MINOR = 14;
+
+/* Limits --------------------------------------------------------------------------------------------------------- */
+
+/** The most dashboards a Home box keeps, shared and personal together; one more is `full` (`dashboards`). */
+export const HOME_DASHBOARDS_MAX = 16;
+/** The most pages in one dashboard. */
+export const DASHBOARD_PAGES_MAX = 32;
+/** The most pages in a dashboard's bar (the phone's floating bottom bar). */
+export const DASHBOARD_BAR_MAX = 5;
+/** The most sections on one page. */
+export const DASHBOARD_PAGE_SECTIONS_MAX = 24;
+/*
+ * A whole dashboard's limits, all its pages together. With them, `dashboard` answers a dashboard at every limit at
+ * once, with ids and names longer than most, within the message ceiling; a save whose answer still wouldn't fit is
+ * `too_big`.
+ */
+/** The most sections. */
+export const DASHBOARD_SECTIONS_MAX = 64;
+/**
+ * The most items all sections hold together: chips, tiles, rows, readings, lights, scenes, blinds and switches, and a
+ * greeting's or a climate's values.
+ */
+export const DASHBOARD_ITEMS_MAX = 128;
+/**
+ * The most values `dashboard` resolves: each value named once, and beside a light's switch or level the other. The
+ * values named are checked against it on every save; a save whose lights' other halves take it past is `too_big`.
+ */
+export const DASHBOARD_VALUES_MAX = 80;
+/** The most rooms named (pages for a room and room tiles). */
+export const DASHBOARD_ROOMS_MAX = 24;
+/** The most scenes named. */
+export const DASHBOARD_SCENES_MAX = 24;
+/**
+ * The most lights `dashboard` lists (`DashboardView.lights`): those its sections name, those of the rooms it shows and,
+ * with an `all_lights` section, the whole home's. A home with more lists the ones on first.
+ */
+export const DASHBOARD_LIGHTS_MAX = 48;
+
+/** The longest short label on a chip or a reading tile. */
+export const DASHBOARD_SHORT_LABEL_MAX = 24;
+/** The longest page subtitle. */
+export const DASHBOARD_SUBTITLE_MAX = 80;
+/** The longest note. */
+export const DASHBOARD_NOTE_MAX = 280;
+
+/* Words ---------------------------------------------------------------------------------------------------------- */
+
+/** The Home box's own id for a dashboard. */
+export const DashboardId = z.string().regex(/^hb_[a-z2-7]{16}$/);
+export type DashboardId = z.infer<typeof DashboardId>;
+
+/** A page's key, unique in its dashboard: a slug (`living-room`). Sections name pages by it. */
+export const DashboardPageKey = z.string().regex(/^[a-z0-9-]{1,32}$/);
+export type DashboardPageKey = z.infer<typeof DashboardPageKey>;
+
+/** A page's icon, by meaning; the apps draw each from their own icon set. */
+export const DASHBOARD_ICONS = [
+  'home',
+  'sofa',
+  'kitchen',
+  'dining',
+  'bed',
+  'kids',
+  'bath',
+  'shower',
+  'toilet',
+  'office',
+  'desk',
+  'stairs',
+  'hall',
+  'door',
+  'gate',
+  'garage',
+  'carport',
+  'car',
+  'charger',
+  'pool',
+  'gym',
+  'cinema',
+  'game',
+  'laundry',
+  'storage',
+  'tools',
+  'technical',
+  'garden',
+  'tree',
+  'greenhouse',
+  'shed',
+  'horse',
+  'outdoor',
+  'terrace',
+  'sun',
+  'moon',
+  'bolt',
+  'battery',
+  'plug',
+  'solar',
+  'thermometer',
+  'flame',
+  'snowflake',
+  'fan',
+  'water',
+  'drop',
+  'light',
+  'lamp',
+  'spot',
+  'strip',
+  'blinds',
+  'curtain',
+  'lock',
+  'shield',
+  'camera',
+  'people',
+] as const;
+export const DashboardIcon = z.enum(DASHBOARD_ICONS);
+export type DashboardIcon = z.infer<typeof DashboardIcon>;
+
+/** A page's accent, from the chart colours of the apps' tokens; `neutral` has none. */
+export const DASHBOARD_ACCENTS = ['blue', 'cyan', 'amber', 'green', 'violet', 'rose', 'neutral'] as const;
+export const DashboardAccent = z.enum(DASHBOARD_ACCENTS);
+export type DashboardAccent = z.infer<typeof DashboardAccent>;
+
+/** Who made a dashboard: a person, Bring in from Home Assistant, or the AI move (accepted by a person). */
+export const DASHBOARD_MADE_BY = ['person', 'bring_in', 'ai'] as const;
+export const DashboardMadeBy = z.enum(DASHBOARD_MADE_BY);
+export type DashboardMadeBy = z.infer<typeof DashboardMadeBy>;
+
+const ShortLabel = z.string().trim().min(1).max(DASHBOARD_SHORT_LABEL_MAX);
+
+/** Each item once: a list that names one thing twice draws it twice and leaves the edit mode guessing. */
+const once = <T extends z.ZodType>(item: T, max: number, key: (v: z.output<T>) => string) =>
+  z
+    .array(item)
+    .min(1)
+    .max(max)
+    .refine((all) => new Set(all.map(key)).size === all.length, 'each once');
+
+/* Sections ------------------------------------------------------------------------------------------------------- */
+
+/** Every section may have a small upper-case label above it; the apps draw none without one. */
+const title = { title: Label.optional() };
+
+/** A chip: a value's reading (with a short label of its own), or how many lights are on in the home. */
+export const DashboardChip = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('value'),
+    value: ValueId,
+    label: ShortLabel.optional(),
+    /** The page it opens when tapped. */
+    page: DashboardPageKey.optional(),
+  }),
+  z.strictObject({ kind: z.literal('lights_on'), page: DashboardPageKey.optional() }),
+]);
+export type DashboardChip = z.infer<typeof DashboardChip>;
+
+/** A room's tile: the room's lights on (lit while any is), and up to three readings of its own. */
+export const DashboardRoomTile = z.strictObject({
+  room: RoomId,
+  page: DashboardPageKey.optional(),
+  temperature: ValueId.optional(),
+  humidity: ValueId.optional(),
+  /** One more reading, a word or a number (a window open, the air's quality). */
+  status: ValueId.optional(),
+});
+export type DashboardRoomTile = z.infer<typeof DashboardRoomTile>;
+
+export const DashboardSection = z.discriminatedUnion('kind', [
+  /** “Good morning”, the date, outside temperature and wind, and the home's mode as a chip when `mode`. */
+  z.strictObject({
+    kind: z.literal('greeting'),
+    ...title,
+    temperature: ValueId.optional(),
+    wind: ValueId.optional(),
+    mode: z.boolean(),
+  }),
+  z.strictObject({
+    kind: z.literal('chips'),
+    ...title,
+    chips: z.array(DashboardChip).min(1).max(6),
+  }),
+  /** The household's shared presence (`presence`): home or away for each person who shares it. */
+  z.strictObject({ kind: z.literal('people'), ...title }),
+  z.strictObject({
+    kind: z.literal('rooms'),
+    ...title,
+    style: z.enum(['tiles', 'rows']),
+    rooms: once(DashboardRoomTile, 32, (t) => t.room),
+  }),
+  /** Rows that open other pages of this dashboard, each with one reading. */
+  z.strictObject({
+    kind: z.literal('pages'),
+    ...title,
+    pages: once(z.strictObject({ page: DashboardPageKey, status: ValueId.optional() }), 16, (p) => p.page),
+  }),
+  /** Stat tiles: a big number with its unit; with `chart`, today's line from `history` under it. */
+  z.strictObject({
+    kind: z.literal('readings'),
+    ...title,
+    items: z
+      .array(z.strictObject({ value: ValueId, label: ShortLabel.optional(), chart: z.boolean() }))
+      .min(1)
+      .max(12),
+  }),
+  /**
+   * A switch per light and, for a dimmable one, a dimmer. A light is named by its switch or its level; `dashboard`
+   * resolves both. `all` adds an “All lights” row for these.
+   */
+  z.strictObject({
+    kind: z.literal('lights'),
+    ...title,
+    lights: once(ValueId, 48, (v) => v),
+    all: z.boolean(),
+  }),
+  /** Every light that is on now in the whole home, with “All lights off” (`lights.off`). */
+  z.strictObject({ kind: z.literal('all_lights'), ...title }),
+  /** Scene buttons (`scenes.apply`). */
+  z.strictObject({ kind: z.literal('scenes'), ...title, scenes: once(SceneId, 12, (s) => s) }),
+  /** ▲ ■ ▼ rows. */
+  z.strictObject({ kind: z.literal('blinds'), ...title, blinds: once(ValueId, 24, (v) => v) }),
+  /** One climate: its temperature, and where it has them its set point (− +), humidity, floor and mode. */
+  z.strictObject({
+    kind: z.literal('climate'),
+    ...title,
+    temperature: ValueId,
+    setpoint: ValueId.optional(),
+    humidity: ValueId.optional(),
+    floor: ValueId.optional(),
+    mode: ValueId.optional(),
+  }),
+  /** Rows with a switch where the value can be controlled, else its reading (doors, gates, locks, energy switches). */
+  z.strictObject({
+    kind: z.literal('switches'),
+    ...title,
+    items: once(z.strictObject({ value: ValueId, label: Label.optional() }), 32, (i) => i.value),
+  }),
+  /** The home's energy now (sun, grid, battery, house), as the Energy tab has it (`energy`). */
+  z.strictObject({ kind: z.literal('energy'), ...title }),
+  /** The home's car charger, as the Energy tab has it. */
+  z.strictObject({ kind: z.literal('charger'), ...title }),
+  z.strictObject({
+    kind: z.literal('note'),
+    ...title,
+    text: z.string().trim().min(1).max(DASHBOARD_NOTE_MAX),
+  }),
+]);
+export type DashboardSection = z.infer<typeof DashboardSection>;
+export type DashboardSectionKind = DashboardSection['kind'];
+export const DASHBOARD_SECTION_KINDS = DashboardSection.options.map(
+  (o) => o.shape.kind.value,
+) as readonly DashboardSectionKind[];
+
+/* Pages and dashboards ------------------------------------------------------------------------------------------- */
+
+export const DashboardPage = z.strictObject({
+  key: DashboardPageKey,
+  title: Name,
+  subtitle: z.string().trim().min(1).max(DASHBOARD_SUBTITLE_MAX).optional(),
+  icon: DashboardIcon,
+  accent: DashboardAccent,
+  /** A room's page: its header adds the room's floor and “n of m lights”. */
+  room: RoomId.nullable(),
+  /** In the dashboard's bar, at most `DASHBOARD_BAR_MAX` pages. */
+  bar: z.boolean(),
+  sections: z.array(DashboardSection).max(DASHBOARD_PAGE_SECTIONS_MAX),
+});
+export type DashboardPage = z.infer<typeof DashboardPage>;
+
+/** Everything a dashboard names, each once, in the order its pages name them. */
+export interface DashboardRefs {
+  values: string[];
+  rooms: string[];
+  scenes: string[];
+  /** The pages its sections open, by key. */
+  pages: string[];
+  /** How many items its sections hold (`DASHBOARD_ITEMS_MAX`), each mention counted. */
+  items: number;
+}
+
+/** What a dashboard names: what the Home box checks on a save and resolves in `dashboard`. */
+export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
+  const values = new Set<string>();
+  const rooms = new Set<string>();
+  const scenes = new Set<string>();
+  const links = new Set<string>();
+  let items = 0;
+  const value = (v: string | undefined) => {
+    if (v === undefined) return;
+    values.add(v);
+    items++;
+  };
+  const link = (p: string | undefined) => {
+    if (p !== undefined) links.add(p);
+  };
+  for (const page of pages) {
+    if (page.room !== null) rooms.add(page.room);
+    for (const section of page.sections) {
+      switch (section.kind) {
+        case 'greeting':
+          value(section.temperature);
+          value(section.wind);
+          break;
+        case 'chips':
+          for (const chip of section.chips) {
+            if (chip.kind === 'value') value(chip.value);
+            else items++;
+            link(chip.page);
+          }
+          break;
+        case 'rooms':
+          for (const tile of section.rooms) {
+            rooms.add(tile.room);
+            items++;
+            link(tile.page);
+            value(tile.temperature);
+            value(tile.humidity);
+            value(tile.status);
+          }
+          break;
+        case 'pages':
+          for (const row of section.pages) {
+            link(row.page);
+            items++;
+            value(row.status);
+          }
+          break;
+        case 'readings':
+          for (const item of section.items) value(item.value);
+          break;
+        case 'lights':
+          for (const v of section.lights) value(v);
+          break;
+        case 'scenes':
+          for (const s of section.scenes) scenes.add(s);
+          items += section.scenes.length;
+          break;
+        case 'blinds':
+          for (const v of section.blinds) value(v);
+          break;
+        case 'climate':
+          value(section.temperature);
+          value(section.setpoint);
+          value(section.humidity);
+          value(section.floor);
+          value(section.mode);
+          break;
+        case 'switches':
+          for (const item of section.items) value(item.value);
+          break;
+        case 'people':
+        case 'all_lights':
+        case 'energy':
+        case 'charger':
+        case 'note':
+          break;
+      }
+    }
+  }
+  return { values: [...values], rooms: [...rooms], scenes: [...scenes], pages: [...links], items };
+}
+
+/** The checks across pages: keys once, the bar, the whole dashboard's limits, and links only to its own pages. */
+function checkPages(pages: readonly DashboardPage[], ctx: z.RefinementCtx): void {
+  const keys = new Set<string>();
+  pages.forEach((page, i) => {
+    if (keys.has(page.key)) ctx.addIssue({ code: 'custom', path: [i, 'key'], message: 'each page key once' });
+    keys.add(page.key);
+  });
+  if (pages.filter((p) => p.bar).length > DASHBOARD_BAR_MAX)
+    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_BAR_MAX} pages in the bar` });
+  if (pages.reduce((n, p) => n + p.sections.length, 0) > DASHBOARD_SECTIONS_MAX)
+    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_SECTIONS_MAX} sections` });
+  const refs = dashboardRefs(pages);
+  if (refs.items > DASHBOARD_ITEMS_MAX)
+    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_ITEMS_MAX} items` });
+  if (refs.values.length > DASHBOARD_VALUES_MAX)
+    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_VALUES_MAX} values` });
+  if (refs.rooms.length > DASHBOARD_ROOMS_MAX)
+    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_ROOMS_MAX} rooms` });
+  if (refs.scenes.length > DASHBOARD_SCENES_MAX)
+    ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_SCENES_MAX} scenes` });
+  for (const key of refs.pages)
+    if (!keys.has(key)) ctx.addIssue({ code: 'custom', path: [], message: `no page ${key}` });
+}
+
+/** A dashboard's pages, the first where it opens. */
+export const DashboardPages = z
+  .array(DashboardPage)
+  .min(1)
+  .max(DASHBOARD_PAGES_MAX)
+  .superRefine((pages, ctx) => checkPages(pages, ctx));
+
+/**
+ * A dashboard as a person, Bring in or the AI move saves it: a new one without `id`, or one that replaces the
+ * dashboard `id`.
+ */
+export const DashboardInput = z.strictObject({
+  id: DashboardId.optional(),
+  name: Name,
+  /** True: everyone on the Home box sees it (owners and admins save it). False: only its maker. */
+  shared: z.boolean(),
+  pages: DashboardPages,
+});
+export type DashboardInput = z.infer<typeof DashboardInput>;
+
+/** A dashboard as the Home box keeps it. */
+export const Dashboard = z.object({
+  id: DashboardId,
+  name: Name,
+  shared: z.boolean(),
+  /** The person who made it (who brought it in, or accepted the AI's). Their later edits keep `madeBy`. */
+  maker: PersonId,
+  madeBy: DashboardMadeBy,
+  /** One more with every save; `dashboards.save` with an older `revision` is a `conflict`. */
+  revision: z.number().int().min(1),
+  changed: Timestamp,
+  pages: DashboardPages,
+});
+export type Dashboard = z.infer<typeof Dashboard>;
+
+/* Calls ---------------------------------------------------------------------------------------------------------- */
+
+export const HomeDashboardsNothing = z.strictObject({});
+
+/** A dashboard as the list shows it. `mine`: the asker made it. */
+export const DashboardSummary = z.object({
+  id: DashboardId,
+  name: Name,
+  shared: z.boolean(),
+  maker: PersonId,
+  mine: z.boolean(),
+  madeBy: DashboardMadeBy,
+  pages: z.number().int().min(1).max(DASHBOARD_PAGES_MAX),
+  changed: Timestamp,
+});
+export type DashboardSummary = z.infer<typeof DashboardSummary>;
+
+/** The dashboards this person may see, shared ones first, then by name; and their own start dashboard. */
+export const DashboardsList = z.object({
+  dashboards: z.array(DashboardSummary).max(HOME_DASHBOARDS_MAX),
+  start: DashboardId.nullable(),
+});
+export type DashboardsList = z.infer<typeof DashboardsList>;
+
+export const DashboardRef = z.strictObject({ id: DashboardId });
+
+/**
+ * A value a dashboard names, as `FavouriteRow`'s `value` gives it, less what the answer has elsewhere: its device is
+ * `deviceOfValue(value)` and its room's name is in `rooms` for a room the dashboard shows. Its reading follows the live
+ * `values` messages from here.
+ */
+export const DashboardValue = z.object({
+  value: ValueId,
+  deviceName: Name,
+  name: Name,
+  deviceKind: DeviceKind,
+  room: RoomId.nullable(),
+  reading: Reading.nullable(),
+  /** How to control it (`control`'s `control` word and range); null when it is only read. */
+  control: z.object({ word: ValueWord, range: ValueRange }).nullable(),
+});
+export type DashboardValue = z.infer<typeof DashboardValue>;
+
+/** A room the dashboard shows: its name, its floor's and its lights now. */
+export const DashboardRoom = z.object({
+  room: RoomId,
+  name: Name,
+  /** Its floor's name; null for a room on no floor. */
+  floor: Name.nullable(),
+  lightsOn: Count,
+  lightsTotal: Count,
+});
+export type DashboardRoom = z.infer<typeof DashboardRoom>;
+
+/** A light, by its switch, with whether it is on now; the apps keep `on` and the rooms' counts current from `values`. */
+export const DashboardLight = z.object({
+  value: ValueId,
+  name: Name,
+  room: RoomId.nullable(),
+  on: z.boolean(),
+});
+export type DashboardLight = z.infer<typeof DashboardLight>;
+
+export const DashboardScene = z.object({ scene: SceneId, name: Name, room: RoomId.nullable() });
+export type DashboardScene = z.infer<typeof DashboardScene>;
+
+/** Something the dashboard names that is gone; the apps skip it. */
+export const DashboardMissing = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('value'), value: ValueId }),
+  z.object({ kind: z.literal('room'), room: RoomId }),
+  z.object({ kind: z.literal('scene'), scene: SceneId }),
+]);
+export type DashboardMissing = z.infer<typeof DashboardMissing>;
+
+/** A dashboard with everything to draw it, in one answer. */
+export const DashboardView = z.object({
+  dashboard: Dashboard,
+  mine: z.boolean(),
+  values: z.array(DashboardValue).max(DASHBOARD_VALUES_MAX),
+  rooms: z.array(DashboardRoom).max(DASHBOARD_ROOMS_MAX),
+  /** The lights it names, those of the rooms it shows and, with `all_lights`, every light of the home; on first. */
+  lights: z.array(DashboardLight).max(DASHBOARD_LIGHTS_MAX),
+  scenes: z.array(DashboardScene).max(DASHBOARD_SCENES_MAX),
+  missing: z.array(DashboardMissing).max(DASHBOARD_VALUES_MAX + DASHBOARD_ROOMS_MAX + DASHBOARD_SCENES_MAX),
+});
+export type DashboardView = z.infer<typeof DashboardView>;
+
+/**
+ * Save a dashboard: a new one (no `id`), or replace one. With `revision`, only while the dashboard is still at that
+ * revision (else `conflict`). A personal dashboard is its maker's to change; a shared one, or making one shared, needs
+ * an admin (the Home box checks the stored one too: a shared one stays an admin's even when saved as personal).
+ */
+export const DashboardsSaveInput = z.strictObject({
+  dashboard: DashboardInput,
+  revision: z.number().int().min(1).optional(),
+});
+export type DashboardsSaveInput = z.infer<typeof DashboardsSaveInput>;
+
+/** The least role `dashboards.save` needs for this input: a shared dashboard is an admin's. */
+export function dashboardsSaveNeed(input: unknown): 'admin' | 'member' {
+  const read = DashboardsSaveInput.safeParse(input);
+  return !read.success || read.data.dashboard.shared ? 'admin' : 'member';
+}
+
+/** Delete a dashboard: one's own personal one, or (owners and admins) a shared one. Start choices of it go back to none. */
+export const DashboardsDeleteOutput = z.object({ deleted: z.literal(true) });
+
+/** Choose this person's own start dashboard, one they may see; null: none, Home opens as before. */
+export const DashboardsStartSetInput = z.strictObject({ id: DashboardId.nullable() });
+export const DashboardsStartSetOutput = z.object({ start: DashboardId.nullable() });
+
+/* Home Assistant's dashboards ------------------------------------------------------------------------------------ */
+
+/** A Home Assistant dashboard by its url path; `lovelace` is its default one. */
+export const HaDashboardPath = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
+export type HaDashboardPath = z.infer<typeof HaDashboardPath>;
+
+/** The most Home Assistant dashboards `ha.dashboards` lists. */
+export const HA_DASHBOARDS_MAX = 64;
+
+/**
+ * One of Home Assistant's dashboards, as the Home box read it through its connection: its views and cards, and how many
+ * of them are custom cards (which Bring in can't copy and the AI move may). Its title is Home Assistant's text, data
+ * to show, never an instruction.
+ */
+export const HaDashboard = z.object({
+  path: HaDashboardPath,
+  title: Name,
+  views: Count,
+  cards: Count,
+  customCards: Count,
+  /** When Home last brought this one in; null when it never did. */
+  broughtIn: Timestamp.nullable(),
+});
+export type HaDashboard = z.infer<typeof HaDashboard>;
+
+export const HaDashboards = z.object({ dashboards: z.array(HaDashboard).max(HA_DASHBOARDS_MAX) });
+export type HaDashboards = z.infer<typeof HaDashboards>;
+
+/**
+ * Bring in one Home Assistant dashboard: the Home box reads it (read only), translates it by fixed rules, and saves it
+ * as its asker's (`madeBy: 'bring_in'`), named `name` or as Home Assistant titles it.
+ */
+export const DashboardsBringInInput = z.strictObject({
+  dashboard: HaDashboardPath,
+  name: Name.optional(),
+  shared: z.boolean(),
+});
+export type DashboardsBringInInput = z.infer<typeof DashboardsBringInInput>;
+
+/**
+ * Why a part of a Home Assistant dashboard wasn't copied: a custom card, an entity without a Home value, a card Home
+ * has no section for, or a limit of the dashboard's was reached.
+ */
+export const DASHBOARD_NOT_COPIED = ['custom_card', 'no_home_value', 'unsupported_card', 'too_many'] as const;
+export const DashboardNotCopiedWhy = z.enum(DASHBOARD_NOT_COPIED);
+export type DashboardNotCopiedWhy = z.infer<typeof DashboardNotCopiedWhy>;
+
+/** The most parts `dashboards.bringIn` lists as not copied. */
+export const DASHBOARD_NOT_COPIED_MAX = 64;
+
+export const DashboardsBringInOutput = z.object({
+  dashboard: Dashboard,
+  /** What wasn't copied: the card's type or the entity as Home Assistant names it, and why. */
+  notCopied: z
+    .array(z.object({ what: z.string().trim().min(1).max(120), why: DashboardNotCopiedWhy }))
+    .max(DASHBOARD_NOT_COPIED_MAX),
+});
+export type DashboardsBringInOutput = z.infer<typeof DashboardsBringInOutput>;

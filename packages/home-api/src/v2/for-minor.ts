@@ -19,18 +19,26 @@
  * connector reads is `unsupported`, with no maker), no `connector` on a device row, no found device's `support`, no
  * item found by `ssdp`, `dhcp` or `usb`, no discovery page's `next`, none
  * of 2.9's live messages (`connector_build`, `connector_setup`) and no `connectors` or `builder` in `changed`. The
- * Home box answers such an asker's `device` call for a connector's device with `not_found` itself.
+ * Home box answers such an asker's `device` call for a connector's device with `not_found` itself. From 2.14 an asker
+ * at 2.13 or below hears no rule row's `editable`, `check` or `group`, no `move_ai` message, no `dashboards` or
+ * `move_ai` in `changed`, and 2.14's errors as `unsupported_version` (`errorForMinor`): a rule it couldn't edit
+ * without losing part of it, or take over before its check, stays as it is.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
 import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
+import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CONNECTORS_MINOR } from './connectors.js';
+import { HOME_DASHBOARDS_MINOR } from './dashboards.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
-import { CHANGED_WHAT_2_12, type HomeLiveMessage } from './live.js';
+import type { HomeError } from './errors.js';
+import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
+import { HOME_MOVE_AI_MINOR } from './move-ai.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
+import { HOME_RULE_CHECKS_MINOR, RULE_ROW_2_14 } from './rule-checks.js';
 import {
   HOME_RULES_MINOR,
   type RuleDo,
@@ -43,6 +51,12 @@ import {
 import { HOME_TARGETS_MINOR } from './targets.js';
 
 const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
+const CHANGED_213 = new Set<string>(CHANGED_WHAT_2_13);
+/** Dashboards, the AI move and rule checks all came with 2.14. */
+const HOME_2_14_MINOR = Math.min(HOME_DASHBOARDS_MINOR, HOME_MOVE_AI_MINOR, HOME_RULE_CHECKS_MINOR);
+/** The error codes only 2.14 has; `not_found` and `full` gained words of 2.14 too. */
+const ERRORS_2_14 = new Set<string>(['conflict', 'rule_not_editable', 'check_needed', 'move_ai']);
+const NOT_FOUND_2_14 = new Set<string>(['dashboard', 'proposal']);
 const HOME_2_8_MINOR = 8;
 const MAKERS_2_7 = new Set<string>(MAKERS_BEFORE_2_8);
 const UNITS_2_7 = new Set<string>(UNITS_BEFORE_2_8);
@@ -716,12 +730,32 @@ function without28(call: HomeCallName, value: Json): Json {
   }
 }
 
+/** A copy without what 2.14 added to a rule row: `editable`, `check` and `group`. */
+function without214(call: HomeCallName, value: Json): Json {
+  if (!isObject(value)) return value;
+  switch (call) {
+    case 'rules':
+      return Array.isArray(value.rules)
+        ? { ...value, rules: value.rules.map((r) => omit(r, RULE_ROW_2_14) as Json) }
+        : value;
+    case 'rule':
+    case 'rules.save':
+    case 'rules.switch':
+      return omit(value, RULE_ROW_2_14) as Json;
+    default:
+      return value;
+  }
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
-  output: HomeCallOutput<N>,
+  given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
+  const output = (
+    minor < HOME_RULE_CHECKS_MINOR ? without214(call, given as Json) : given
+  ) as HomeCallOutput<N>;
   if (minor < HOME_TARGETS_MINOR && call === 'lights.off') {
     const { report, ...legacy } = output as HomeCallOutput<'lights.off'>;
     return legacy as HomeCallOutput<N>;
@@ -760,8 +794,30 @@ export function answerForMinor<N extends HomeCallName>(
   return without21(before24, scenesHere) as HomeCallOutput<N>;
 }
 
+/**
+ * An error as an asker at `minor` of major 2 may hear it. 2.14's words come from 2.14's calls, except two that answer
+ * older ones (`rule_not_editable` from `rules.draft`, `check_needed` from `rules.switch`): an older asker hears those as
+ * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing.
+ */
+export function errorForMinor(error: HomeError, minor: number, homeBox: HomeApiVersion): HomeError {
+  if (minor >= HOME_2_14_MINOR) return error;
+  const new214 =
+    ERRORS_2_14.has(error.code) ||
+    (error.code === 'not_found' && NOT_FOUND_2_14.has(error.what)) ||
+    (error.code === 'full' && error.what === 'dashboards');
+  return new214 ? { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' } : error;
+}
+
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (minor < HOME_MOVE_AI_MINOR && message.kind === 'move_ai') return null;
+  if (minor < HOME_2_14_MINOR && message.kind === 'changed') {
+    let what = message.what.filter((w) => CHANGED_213.has(w));
+    // A 2.13 reader allows as many entries as 2.13 had topics: past that, keep each once, in first-seen order.
+    if (what.length > CHANGED_WHAT_2_13.length) what = [...new Set(what)];
+    if (!what.length) return null;
+    if (what.length !== message.what.length) message = { ...message, what };
+  }
   if (minor < HOME_TARGETS_MINOR && message.kind === 'changed') {
     // The old reader allows at most 20 entries. Keep each known topic once, in first-seen order.
     const what = [...new Set(message.what.filter((w) => CHANGED_212.has(w)))];

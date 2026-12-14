@@ -7,16 +7,19 @@
  * 1.x too. The words 2.1 adds come only from 2.1's calls, so an asker at 2.0 never hears them; Whombat's session
  * request carries them for a screen's `scenes.apply`, and its error shape (`@whombat/protocol`) has them too. So it is
  * with 2.4's words, which come only from the move's calls (`migration.ts`), and 2.7's, which come only from remote
- * help's (`remote-help.ts`).
+ * help's (`remote-help.ts`). 2.14's `rule_not_editable` and `check_needed` answer older calls (`rules.draft`,
+ * `rules.switch`), so an asker below 2.14 hears them as `unsupported_version` (`errorForMinor`).
  */
 import { z } from 'zod';
-import { DeviceId, Name, Timestamp, ValueId } from '../common.js';
+import { DeviceId, Name, RuleId, Timestamp, ValueId } from '../common.js';
 import { RequestId, ValueRange } from '../control.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
 import { ConnectorCallProblem } from './connectors.js';
 import { MatterCommissionProblem } from './device-setup.js';
 import { MigrationProblem } from './migration.js';
+import { MoveAiCallProblem } from './move-ai.js';
 import { HomeRole, LinkJob } from './people.js';
+import { RuleCheckState } from './rule-checks.js';
 
 /**
  * Why remote help couldn't be turned on (2.7, `remote-help.ts`), in Whombat's words: the owner has a passkey here and
@@ -73,6 +76,11 @@ export const HOME_ERROR_CODES = [
   'matter',
   /* From 2.9. */
   'connector',
+  /* From 2.14. */
+  'conflict',
+  'rule_not_editable',
+  'check_needed',
+  'move_ai',
 ] as const;
 
 export const HomeError = z.discriminatedUnion('code', [
@@ -121,6 +129,9 @@ export const HomeError = z.discriminatedUnion('code', [
       'build',
       'setup',
       'signin',
+      /* From 2.14: a dashboard, a suggestion of the AI move. */
+      'dashboard',
+      'proposal',
     ]),
   }),
   /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
@@ -152,7 +163,16 @@ export const HomeError = z.discriminatedUnion('code', [
    */
   z.object({
     code: z.literal('full'),
-    what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes', /* From 2.1. */ 'rules', 'scenes']),
+    what: z.enum([
+      'people',
+      'ways',
+      'invites',
+      'joins',
+      'boxes',
+      /* From 2.1. */ 'rules',
+      'scenes',
+      /* From 2.14. */ 'dashboards',
+    ]),
   }),
   /** The owner can't leave, be removed or lose their role: there is always one owner. */
   z.object({ code: z.literal('only_owner') }),
@@ -213,6 +233,24 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('matter'), problem: MatterCommissionProblem }),
   /** From 2.9, a connectors or builder call changed nothing (`CONNECTOR_CALL_PROBLEMS`). */
   z.object({ code: z.literal('connector'), problem: ConnectorCallProblem }),
+  /**
+   * From 2.14, someone saved it first: the dashboard is at `revision` now, not at the one the save named; nothing
+   * changed. Read it again.
+   */
+  z.object({ code: z.literal('conflict'), what: z.enum(['dashboard']), revision: z.number().int().min(1) }),
+  /** From 2.14, `rules.draft` for a rule the API can't say in full (`editable: false`); nothing changed. */
+  z.object({ code: z.literal('rule_not_editable'), rule: RuleId }),
+  /**
+   * From 2.14, switching on a rule (or its group) whose check isn't `matched`: `rule` is the first whose check isn't,
+   * and how it stands. It stays off; the owner may take it over `anyway`.
+   */
+  z.object({
+    code: z.literal('check_needed'),
+    rule: RuleId,
+    state: RuleCheckState.exclude(['matched']),
+  }),
+  /** From 2.14, a call of the AI move changed nothing (`MOVE_AI_CALL_PROBLEMS`). */
+  z.object({ code: z.literal('move_ai'), problem: MoveAiCallProblem }),
 ]);
 export type HomeError = z.infer<typeof HomeError>;
 export type HomeErrorCode = HomeError['code'];

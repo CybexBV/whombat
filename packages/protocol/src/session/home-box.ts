@@ -102,6 +102,9 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       'build',
       'setup',
       'signin',
+      /* Home API 2.14: a dashboard, a suggestion of the AI move. */
+      'dashboard',
+      'proposal',
     ]),
   }),
   z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
@@ -147,7 +150,7 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
   z.object({ code: z.literal('removed') }),
   z.object({
     code: z.literal('full'),
-    what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes', 'rules', 'scenes']),
+    what: z.enum(['people', 'ways', 'invites', 'joins', 'boxes', 'rules', 'scenes', 'dashboards']),
   }),
   z.object({ code: z.literal('only_owner') }),
   z.object({ code: z.literal('tunnel'), problem: z.enum(['closed', 'too_many']) }),
@@ -198,6 +201,19 @@ export const HomeErrorShape = z.discriminatedUnion('code', [
       'link_off',
       'ended',
     ]),
+  }),
+  // Home API 2.14: a dashboard saved meanwhile, a rule that can't be changed here or taken over before its check, the
+  // AI move.
+  z.object({ code: z.literal('conflict'), what: z.enum(['dashboard']), revision: z.number().int().min(1) }),
+  z.object({ code: z.literal('rule_not_editable'), rule: z.string().regex(/^hr_[a-z2-7]{16}$/) }),
+  z.object({
+    code: z.literal('check_needed'),
+    rule: z.string().regex(/^hr_[a-z2-7]{16}$/),
+    state: z.enum(['waiting', 'different', 'unsupported']),
+  }),
+  z.object({
+    code: z.literal('move_ai'),
+    problem: z.enum(['learning_off', 'signed_out', 'low_memory', 'busy', 'no_home_assistant', 'not_running']),
   }),
 ]);
 

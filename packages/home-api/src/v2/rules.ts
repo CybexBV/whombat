@@ -50,6 +50,7 @@ import type { HomeApiVersion } from '../version.js';
 import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
 import { PresenceReport } from './presence.js';
+import { RuleCheck, RuleGroup } from './rule-checks.js';
 
 /** The minor of Home API 2 that brought rules and scenes. An asker below it never sees a word of them. */
 export const HOME_RULES_MINOR = 1;
@@ -466,6 +467,15 @@ export const RuleRow = z.object({
   problem: RuleProblem.nullable(),
   made: Stamp,
   changed: Stamp,
+  /**
+   * From 2.14 (`rule-checks.ts`), always there: false when `RuleBody` can't say this rule in full; the apps show “Can't
+   * be changed here” and offer no edit. Absent below 2.14.
+   */
+  editable: z.boolean().optional(),
+  /** From 2.14, for a rule that still has Home Assistant counterparts: how it compares with what they do. */
+  check: RuleCheck.optional(),
+  /** From 2.14, for rules made from one Home Assistant automation: they take over together. */
+  group: RuleGroup.optional(),
 });
 export type RuleRow = z.infer<typeof RuleRow>;
 
@@ -542,9 +552,21 @@ export const RuleSaveInput = z.strictObject({ draft: RuleDraftId });
 /**
  * Switch a rule on or off. On: its Home Assistant counterparts are switched off first; when one can't be, the rule
  * stays off and the answer is `home_assistant`. Off: always, and its counterparts are switched on again (retried until
- * Home Assistant takes it).
+ * Home Assistant takes it). From 2.14 a rule in a `group` switches with its whole group, and switching on a rule (or a
+ * group) whose check isn't `matched` answers `check_needed` unless the owner says `anyway` (`rule-checks.ts`).
  */
-export const RuleSwitchInput = z.strictObject({ rule: RuleId, on: z.boolean() });
+export const RuleSwitchInput = z.strictObject({
+  rule: RuleId,
+  on: z.boolean(),
+  anyway: z.boolean().optional(),
+});
+
+/** The least role `rules.switch` needs for this input: taking over without a matched check (`anyway`) is the owner's. */
+export function rulesSwitchNeed(input: unknown): 'owner' | 'admin' {
+  return typeof input === 'object' && input !== null && (input as { anyway?: unknown }).anyway === true
+    ? 'owner'
+    : 'admin';
+}
 
 /** Delete a rule: switched off first, so its counterparts in Home Assistant are on again. */
 export const RuleDeleteOutput = z.object({
