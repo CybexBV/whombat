@@ -40,7 +40,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { createProject, launchSent, pauseProject, resumeProject } from './commands';
+import { createProject, gateDecided, launchSent, pauseProject, resumeProject } from './commands';
 import { logDecision } from './questions';
 import { MAX_FIX_TRIES, MAX_RESTARTS, MAX_STAGE_FIXES, newMilestone } from './record';
 import { setDefaultReviewer } from './reviewer';
@@ -2535,6 +2535,55 @@ describe('per-repository serialization across running projects', () => {
     const resumed = await milestone(a.projectId);
     expect(resumed.project).toMatchObject({ state: 'running', pausedAt: null });
     expect(resumed.m.handoffs).toMatchObject({ waitingForRepo: REPO, waitingForPaused: null });
+  });
+
+  it('lets two projects work in one repository in folders apart, and lands them one at a time', async () => {
+    const web = await aProject({ stages: ['backend'], paths: ['apps/web'] });
+    const server = await aProject({ stages: ['backend'], paths: ['apps/server'] });
+    await projectsPass(t.services);
+    expect((await milestone(web.projectId)).m.state).toBe('running');
+    expect((await milestone(server.projectId)).m.state).toBe('running');
+    // One inside the web step's folder, or one that names none, waits its turn.
+    const inside = await aProject({ stages: ['backend'], paths: ['apps/web/src'] });
+    const whole = await aProject({ stages: ['backend'] });
+    await projectsPass(t.services);
+    expect((await milestone(inside.projectId)).m).toMatchObject({
+      state: 'queued',
+      handoffs: { waitingForRepo: REPO },
+    });
+    expect((await milestone(whole.projectId)).m.state).toBe('queued');
+    for (const id of [inside.projectId, whole.projectId])
+      await db()
+        .update(projects)
+        .set({ state: 'withdrawn', endedAt: t.services.clock() })
+        .where(eq(projects.id, id));
+    // The web step lands; the server step reaches the gate meanwhile and waits there for it.
+    const ready = 'abcdef1234567890abcdef1234567890abcdef12';
+    const set = async (id: string, m: Partial<ProjectMilestone>) => {
+      const { m: now } = await milestone(id);
+      await db()
+        .update(projects)
+        .set({ milestones: [{ ...now, ...m, handoffs: { ...now.handoffs, ...m.handoffs } }] })
+        .where(eq(projects.id, id));
+    };
+    await set(web.projectId, { state: 'landing', approvedCommit: 'aaaaaaa' });
+    await set(server.projectId, { state: 'gate', handoffs: { ready } });
+    const gate = () =>
+      t.commit(IDS.dusty, gateDecided, {
+        projectId: server.projectId,
+        stepId: server.stepId,
+        commit: ready,
+        unknown: false,
+        sensitive: false,
+      });
+    expect(await gate()).toMatchObject({ status: 'ok', result: { next: 'stale' } });
+    expect((await milestone(server.projectId)).m.handoffs.landingHeldBy).toBe('Invoice export');
+    await set(web.projectId, { state: 'landed' });
+    expect(await gate()).toMatchObject({ status: 'ok', result: { next: 'land' } });
+    expect((await milestone(server.projectId)).m).toMatchObject({
+      state: 'landing',
+      handoffs: { landingHeldBy: null },
+    });
   });
 });
 

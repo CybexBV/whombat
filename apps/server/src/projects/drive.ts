@@ -18,7 +18,7 @@ import {
   plans,
   projectLaunches,
 } from '../db/schema/index';
-import { SHOT_SIZE, SHOTS_DIR } from '../delegate/briefs';
+import { SHOT_SIZE, SHOTS_DIR, subagentRules } from '../delegate/briefs';
 import { languageOf } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
@@ -26,6 +26,7 @@ import type { Services } from '../services';
 import { chooseModel, modelWords, t3Caps } from '../software/choose';
 import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
+import { kickPass } from '../t3code/kick';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
@@ -36,7 +37,6 @@ import {
   leadActive,
   leadReported,
   pauseProject,
-  repoTurn,
   stageStalled,
   startMilestone,
 } from './commands';
@@ -53,6 +53,7 @@ import {
   LANDED,
   landingBeside,
   landingCommit,
+  landingInProject,
   leadReportOf,
   loadProject,
   mayWorkBeside,
@@ -70,6 +71,7 @@ import {
   testFilesOf,
   waitsFor,
 } from './record';
+import { peekLandingHolder } from './repo-lock';
 import { roadmapApproved, workGoesOn } from './roadmap';
 import { PROJECT_SHOTS_MAX } from './shots';
 import {
@@ -78,9 +80,11 @@ import {
   noteWaiting,
   onDefaultBranch,
   previousDone,
+  reviewChecklist,
   stageWork,
 } from './stages';
 import { stepNumber } from './tell';
+import { landingTurn, repoTurn } from './turns';
 import { picturePath } from './upload';
 import { decidedLines, forStep, priorFindings, verification } from './verification';
 import { isLaunchCapped, stallLimit, wakeFor } from './wake';
@@ -155,6 +159,20 @@ export function besideLines(project: Pick<ProjectRow, 'milestones' | 'repo'>, m:
   ];
 }
 
+/**
+ * What a builder whose step names its folders is told when no step of its own project works beside it: another
+ * project's step may work in the same repository at the same time, in folders that don't overlap. Pure.
+ */
+export function pathsLines(m: Pick<ProjectMilestone, 'paths'>): string[] {
+  if (!m.paths?.length) return [];
+  return [
+    `- This step works in ${m.paths.join(', ')}. Other work may go on in this repository at the same time, in other folders: keep your changes to yours, change shared files outside them (lockfiles, changelogs, numbered migrations or decisions) only where this step needs it, and merge the default branch into your branch before each stage line.`,
+  ];
+}
+
+/** How many code-writing helpers a project's builder may run at once, as a checklist's lead does. */
+const BUILDER_HELPERS = 3;
+
 /** What a builder was told of the steps beside it, kept short (the list itself can be long): empty when nothing. Pure. */
 export function besideKey(project: Pick<ProjectRow, 'milestones' | 'repo'>, m: ProjectMilestone): string {
   const text = besideLines(project, m).join('\n');
@@ -226,10 +244,18 @@ export function leadBrief(
     ...(sensitive.rules.length
       ? ['- These rules always hold:', ...sensitive.rules.map((r) => `  - ${r}`)]
       : []),
-    ...besideLines(project, m),
+    ...(besideLines(project, m).length ? besideLines(project, m) : pathsLines(m)),
     taskListLine(language),
     "- If you can't finish, say why in a few lines and end without a stage line.",
+    '- Before each stage line, check your commit against the second reviewer’s checklist below yourself and fix what it finds first. A review’s notes besides its blocking problems are suggestions: take them where they are cheap and in this stage’s scope.',
     '- Before each stage line, say in two or three plain sentences what you built and what the person can try, and what is left for them by hand, if anything.',
+    '',
+    'The second reviewer’s checklist (yours too):',
+    ...reviewChecklist(project, m),
+    '',
+    // A step may hold several grouped fixes (a council's findings become one or two steps): helpers take its
+    // independent parts the way a checklist's lead uses them.
+    ...subagentRules(BUILDER_HELPERS),
     ...(pictureLines(pictures).length ? ['', ...pictureLines(pictures)] : []),
     '',
     ...verification(stage, resumeCommit && m.handoffs.fixWhy === 'review' ? 'fix' : 'build'),
@@ -463,7 +489,7 @@ async function readLead(
   const said = unfinished ? answer?.trim().slice(0, 2000) : undefined;
   const summary = unfinished ? undefined : leadSummaryOf(answer);
   const testFiles = report.kind === 'stage' ? testFilesOf(answer) : undefined;
-  await services.pipeline.commit(
+  const read = await services.pipeline.commit(
     leadReported,
     {
       projectId: project.id,
@@ -476,6 +502,9 @@ async function readLead(
     },
     projectCommit(project),
   );
+  // The report moved the step (to its review, the landing check, a fix or a new builder): its next hop runs right after
+  // this pass rather than at the next tick.
+  if (read.status === 'ok' && read.result.next !== 'seen') kickPass(services);
 }
 
 /** What a lead said before its stage or landing line, short, for the agent: the last few lines of prose. Pure. */
@@ -739,6 +768,29 @@ async function recoverStalls(services: Services, project: ProjectRow): Promise<v
 }
 
 /**
+ * Whether another project's step lands in the repository this step waits at the gate for: landings go one at a time
+ * per repository. Asked under the repository's lock (`landingTurn`) only when the answer may change something: such a
+ * landing is seen now, or was before.
+ */
+async function landingElsewhere(
+  services: Services,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<boolean> {
+  if (
+    typeof m.handoffs.landingHeldBy !== 'string' &&
+    !(await peekLandingHolder(services.db, project, m, services.clock()))
+  )
+    return false;
+  const res = await services.pipeline.commit(
+    landingTurn,
+    { projectId: project.id, stepId: m.stepId },
+    projectCommit(project),
+  );
+  return res.status !== 'ok' || res.result.waiting;
+}
+
+/**
  * A resumed step may wait on another project. Its independent partner can keep working.
  */
 async function waitsItsTurn(services: Services, project: ProjectRow): Promise<ProjectRow | null> {
@@ -795,40 +847,46 @@ async function driveOne(services: Services, start: ProjectRow): Promise<void> {
     if (!roadmapApproved(live) && !live.milestones.some((m) => workGoesOn(live, m))) return;
     const titles = await stepTitles(services, project);
     for (const step of project.milestones.filter((x) => AT_WORK.includes(x.state))) {
-      const m = milestoneOf(project, step.stepId);
-      if (!m || typeof m.handoffs.waitingForProject === 'string') continue;
-      if (!workGoesOn(project, m)) continue;
-      const commit = landingCommit(m);
-      if (commit && m.councils.length) {
-        const barrier = await councilBarrier(services.db, m, commit);
-        if (barrier) {
-          if (barrier.kind !== 'wait')
-            await services.pipeline.commit(
-              resolveCouncil,
-              { projectId: project.id, stepId: m.stepId },
-              projectCommit(project),
-            );
-          project = await reload();
-          if (project?.state !== 'running') return;
-          continue;
+      // A stage that passed its last review and checks goes on to the gate in the same pass, not one pass later.
+      for (let hop = 0; hop < 2; hop++) {
+        const m = milestoneOf(project, step.stepId);
+        if (!m || typeof m.handoffs.waitingForProject === 'string') break;
+        if (!workGoesOn(project, m)) break;
+        const was = m.state;
+        const commit = landingCommit(m);
+        if (commit && m.councils.length) {
+          const barrier = await councilBarrier(services.db, m, commit);
+          if (barrier) {
+            if (barrier.kind !== 'wait')
+              await services.pipeline.commit(
+                resolveCouncil,
+                { projectId: project.id, stepId: m.stepId },
+                projectCommit(project),
+              );
+            project = await reload();
+            if (project?.state !== 'running') return;
+            break;
+          }
         }
+        if (m.state === 'running')
+          await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
+        // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask. A pass the
+        // half hour gave is read again before every order to land: at the gate, right before the first goes out, and
+        // when T3 Code missed the order and it goes out again.
+        else if (
+          m.state === 'gate' &&
+          typeof m.handoffs.ready === 'string' &&
+          !landingInProject(project, m) &&
+          !(await landingElsewhere(services, project, m)) &&
+          (await checksHoldForLanding(services, project, m))
+        )
+          await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));
+        else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
+          await followLanding(services, connection, project, m);
+        project = await reload();
+        if (project?.state !== 'running') return;
+        if (was !== 'running' || milestoneOf(project, step.stepId)?.state !== 'gate') break;
       }
-      if (m.state === 'running')
-        await driveStage(services, connection, project, m, titles.get(m.stepId) ?? project.title);
-      // A Go ahead asked at the gate on a record from before doesn't hold it: the gate withdraws that ask. A pass the
-      // half hour gave is read again before every order to land: at the gate, right before the first goes out, and
-      // when T3 Code missed the order and it goes out again.
-      else if (
-        m.state === 'gate' &&
-        typeof m.handoffs.ready === 'string' &&
-        !landingBeside(project, m) &&
-        (await checksHoldForLanding(services, project, m))
-      )
-        await runGate(services, connection, project, m, (p, x) => checksHoldForLanding(services, p, x));
-      else if (m.state === 'landing' && (await checksHoldForLanding(services, project, m)))
-        await followLanding(services, connection, project, m);
-      project = await reload();
-      if (project?.state !== 'running') return;
     }
     await recoverStalls(services, project);
     project = await reload();

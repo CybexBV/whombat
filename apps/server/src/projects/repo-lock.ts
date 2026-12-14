@@ -1,17 +1,19 @@
 /**
- * Per-repository coordination across projects (docs/decisions/projects.md): at most one active milestone (`AT_WORK`)
- * works on a given GitHub repository at a time across all open projects in a burrow, so parallel projects don't race on
- * `DECISIONS.md`, shared feature files or merge conflicts. Milestones on different repositories still run in parallel.
- * A paused project whose step got its repository keeps it for a day of pause (a step that only waited for its turn never
- * had it); a step at work that goes on again while another project's step holds it waits its turn. Waiting projects
- * take turns in FIFO order (`waitingForSince`) so one project with consecutive milestones on a repo cannot starve
- * another.
+ * Per-repository coordination across projects (docs/decisions/projects.md): steps of different projects in one GitHub
+ * repository work at the same time only when both name the folders they work in and none of them overlap
+ * (`pathsApart`, the rule two steps of one project follow); a step that names none works in the whole repository.
+ * Steps in different repositories always run in parallel. A paused project whose step got its turn keeps what that
+ * step covers for a day of pause (a step that only waited for its turn never had it); a step at work that goes on again
+ * while another project's step holds its folders waits its turn. Waiting steps whose folders overlap take turns in FIFO
+ * order (`waitingForSince`) so one project with consecutive milestones on a repo cannot starve another. Landing goes one
+ * step at a time per repository, whatever project it is of (`landingHolder`). Each decision is read again under a lock
+ * on the repository (`lockRepo`), so two projects never both take overlapping folders at once.
  */
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { type ProjectMilestone, type ProjectRow, projects } from '../db/schema/index';
-import { AT_WORK, milestoneRepo, readyMilestones } from './record';
+import { AT_WORK, milestoneRepo, pathsApart, readyMilestones } from './record';
 import { roadmapApproved } from './roadmap';
 import { saveOne } from './save';
 
@@ -28,8 +30,9 @@ export interface RepoBlocker {
 export const repoKey = (repo: string | null | undefined): string | null => repo?.trim().toLowerCase() || null;
 
 /**
- * How long a paused project keeps the repository its step at work holds: nobody else starts there meanwhile, so a short
- * pause loses nothing; after it others may, and the paused one waits its turn when it goes on.
+ * How long a paused project keeps what its step at work holds (its folders, or the whole repository when it names
+ * none): nobody else starts there meanwhile, so a short pause loses nothing; after it others may, and the paused one
+ * waits its turn when it goes on.
  */
 export const PAUSE_HOLDS_MS = 24 * 3600_000;
 
@@ -41,26 +44,35 @@ type Other = Pick<
 /** Whether a milestone at work only waits for its turn on its repository (it hasn't had it). Pure. */
 const waitsTurn = (m: Pick<ProjectMilestone, 'handoffs'>) => typeof m.handoffs.waitingForProject === 'string';
 
-/**
- * Whether `other` has a step at work on the repository `key`: running, or paused for less than `PAUSE_HOLDS_MS` (one
- * paused before the time was kept counts from its last change). `waiting` counts a running one's step that waits for
- * its turn too; a paused one's never held it. Pure.
- */
-const worksOn = (other: Other, key: string, waiting: boolean, now: Date) => {
+/** Whether a project's steps still hold what they work on: running, or paused for less than `PAUSE_HOLDS_MS`. Pure. */
+const holds = (other: Other, now: Date) => {
   const pausedSince = other.pausedAt ?? other.updatedAt;
-  const holds =
-    other.state === 'running' ||
-    (other.state === 'paused' && now.getTime() - pausedSince.getTime() < PAUSE_HOLDS_MS);
   return (
-    holds &&
-    other.milestones.some(
-      (om) =>
-        AT_WORK.includes(om.state) &&
-        (!waitsTurn(om) || (waiting && other.state === 'running')) &&
-        repoKey(milestoneRepo(other, om)) === key,
-    )
+    other.state === 'running' ||
+    (other.state === 'paused' && now.getTime() - pausedSince.getTime() < PAUSE_HOLDS_MS)
   );
 };
+
+/**
+ * Whether `other` has a step at work on the repository `key` whose folders `m`'s overlap: running, or paused for less
+ * than `PAUSE_HOLDS_MS` (one paused before the time was kept counts from its last change). `waiting` counts a running
+ * one's step that waits for its turn too; a paused one's never held it. Pure.
+ */
+const worksOn = (
+  other: Other,
+  key: string,
+  m: Pick<ProjectMilestone, 'paths'>,
+  waiting: boolean,
+  now: Date,
+) =>
+  holds(other, now) &&
+  other.milestones.some(
+    (om) =>
+      AT_WORK.includes(om.state) &&
+      (!waitsTurn(om) || (waiting && other.state === 'running')) &&
+      repoKey(milestoneRepo(other, om)) === key &&
+      !pathsApart(om.paths, m.paths),
+  );
 
 const blockedBy = (o: Other, repo: string): RepoBlocker => ({
   kind: 'active',
@@ -72,9 +84,9 @@ const blockedBy = (o: Other, repo: string): RepoBlocker => ({
 
 /**
  * Why `project`'s next queued milestone `m` cannot start on its repository right now, or null when it may start:
- * either another project holds it (`worksOn`: a running one also with a step waiting for its turn), or another
- * approved running project has been waiting longer (`waitingForSince`, tie-broken by project id) for the same repo.
- * Pure.
+ * either another project holds folders it works in (`worksOn`: a running one also with a step waiting for its turn),
+ * or another approved running project has been waiting longer (`waitingForSince`, tie-broken by project id) for
+ * folders it works in. Pure.
  */
 export function repoBlocker(
   project: Pick<ProjectRow, 'id' | 'repo' | 'milestones'>,
@@ -85,17 +97,18 @@ export function repoBlocker(
   const fullRepo = milestoneRepo(project, m);
   const key = repoKey(fullRepo);
   if (!key || !fullRepo) return null;
-  const holder = others.find((o) => o.id !== project.id && worksOn(o, key, true, now));
+  const holder = others.find((o) => o.id !== project.id && worksOn(o, key, m, true, now));
   if (holder) return blockedBy(holder, fullRepo);
   const running = others.filter((o) => o.id !== project.id && o.state === 'running');
   const mySince = typeof m.handoffs.waitingForSince === 'string' ? m.handoffs.waitingForSince : null;
   let winner: { projectId: string; title: string; since: string } | null = null;
   for (const other of running) {
     if (!roadmapApproved(other)) continue;
-    // Its longest wait on this repository counts: two of its steps can be ready at once.
+    // Its longest wait on folders this step's overlap counts: two of its steps can be ready at once, and one that
+    // works elsewhere in the repository doesn't hold this one back.
     const otherSince =
       readyMilestones(other)
-        .filter((x) => repoKey(milestoneRepo(other, x)) === key)
+        .filter((x) => repoKey(milestoneRepo(other, x)) === key && !pathsApart(x.paths, m.paths))
         .flatMap((x) => (typeof x.handoffs.waitingForSince === 'string' ? [x.handoffs.waitingForSince] : []))
         .sort()[0] ?? null;
     if (!otherSince) continue;
@@ -111,7 +124,7 @@ export function repoBlocker(
 }
 
 /**
- * The other project whose step at work holds the repository a step at work of `project` that went on again works on
+ * The other project whose step at work holds folders a step at work of `project` that went on again works in
  * (`worksOn`), and not itself waiting for its turn (two that went on again never wait for each other). Pure.
  */
 export function repoHolder(
@@ -123,8 +136,45 @@ export function repoHolder(
   const fullRepo = milestoneRepo(project, m);
   const key = repoKey(fullRepo);
   if (!key || !fullRepo) return null;
-  const holder = others.find((o) => o.id !== project.id && worksOn(o, key, false, now));
+  const holder = others.find((o) => o.id !== project.id && worksOn(o, key, m, false, now));
   return holder ? blockedBy(holder, fullRepo) : null;
+}
+
+/**
+ * The other project whose step is landing in the repository `m` waits at the gate for: landings go one at a time per
+ * repository, whatever their folders, as the landing merges the newest default branch. A paused one's landing holds it
+ * for a day of pause, as its other work does. Pure.
+ */
+export function landingHolder(
+  project: Pick<ProjectRow, 'id' | 'repo'>,
+  m: Pick<ProjectMilestone, 'repo'>,
+  others: readonly Other[],
+  now: Date,
+): RepoBlocker | null {
+  const fullRepo = milestoneRepo(project, m);
+  const key = repoKey(fullRepo);
+  if (!key || !fullRepo) return null;
+  const holder = others.find(
+    (o) =>
+      o.id !== project.id &&
+      holds(o, now) &&
+      o.milestones.some((om) => om.state === 'landing' && repoKey(milestoneRepo(o, om)) === key),
+  );
+  return holder ? blockedBy(holder, fullRepo) : null;
+}
+
+/** One lock class for a repository's turns, so a repository's key can't collide with another table's lock. */
+export const REPO_LOCK_CLASS = 0x5748525f;
+
+/**
+ * Takes the lock on one repository of a Whombat until the transaction ends: whatever reads the other projects' steps
+ * there to decide a turn waits for a decision another transaction is making on it. Taken after the project's own row
+ * lock, never before, so two projects never wait for each other in turn.
+ */
+export async function lockRepo(tx: Tx, burrowId: string, key: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(${REPO_LOCK_CLASS}::int, hashtext(${`${burrowId}/${key}`}))`,
+  );
 }
 
 /** Looks up any other open project in the burrow that holds or precedes `project` on `m`'s repository. */
@@ -134,7 +184,9 @@ export async function findRepoBlocker(
   project: ProjectRow,
   m: ProjectMilestone,
 ): Promise<RepoBlocker | null> {
-  if (!repoKey(milestoneRepo(project, m))) return null;
+  const key = repoKey(milestoneRepo(project, m));
+  if (!key) return null;
+  await lockRepo(tx, ctx.burrow.id, key);
   return repoBlocker(project, m, await othersOf(tx, project), ctx.now);
 }
 
@@ -145,8 +197,23 @@ export async function findRepoHolder(
   project: ProjectRow,
   m: ProjectMilestone,
 ): Promise<RepoBlocker | null> {
-  if (!repoKey(milestoneRepo(project, m))) return null;
+  const key = repoKey(milestoneRepo(project, m));
+  if (!key) return null;
+  await lockRepo(tx, ctx.burrow.id, key);
   return repoHolder(project, m, await othersOf(tx, project), ctx.now);
+}
+
+/** Looks up, under the repository's lock, the other project whose step is landing where `m` waits at the gate. */
+export async function findLandingHolder(
+  tx: Tx,
+  ctx: ApplyContext,
+  project: ProjectRow,
+  m: ProjectMilestone,
+): Promise<RepoBlocker | null> {
+  const key = repoKey(milestoneRepo(project, m));
+  if (!key) return null;
+  await lockRepo(tx, ctx.burrow.id, key);
+  return landingHolder(project, m, await othersOf(tx, project), ctx.now);
 }
 
 /** On every route out of pause, recheck both repositories and restart the idle clock for each active step. */
@@ -156,7 +223,11 @@ export async function resumeWork(
   project: ProjectRow,
   milestones: ProjectMilestone[],
 ): Promise<ProjectMilestone[]> {
-  const others = milestones.some((m) => AT_WORK.includes(m.state)) ? await othersOf(tx, project) : [];
+  const atWork = milestones.filter((m) => AT_WORK.includes(m.state));
+  // Every repository the steps work in, in one order, so two transactions never take them the other way round.
+  const keys = [...new Set(atWork.flatMap((m) => repoKey(milestoneRepo(project, m)) ?? []))].sort();
+  for (const key of keys) await lockRepo(tx, ctx.burrow.id, key);
+  const others = atWork.length ? await othersOf(tx, project) : [];
   return milestones.map((m) => {
     if (!AT_WORK.includes(m.state)) return m;
     const holder = repoHolder(project, m, others, ctx.now);
@@ -171,8 +242,22 @@ export async function resumeWork(
   });
 }
 
+/**
+ * A first look, without the repository's lock, at whether another project's step lands where `m` waits at the gate:
+ * the pass asks under the lock (`findLandingHolder`) only when the answer may change something.
+ */
+export async function peekLandingHolder(
+  db: Db,
+  project: ProjectRow,
+  m: ProjectMilestone,
+  now: Date,
+): Promise<RepoBlocker | null> {
+  if (!repoKey(milestoneRepo(project, m))) return null;
+  return landingHolder(project, m, await othersOf(db, project), now);
+}
+
 /** The burrow's other open projects that may hold a repository: running or paused. */
-async function othersOf(tx: Tx, project: ProjectRow): Promise<Other[]> {
+async function othersOf(tx: Db | Tx, project: ProjectRow): Promise<Other[]> {
   return tx
     .select({
       id: projects.id,

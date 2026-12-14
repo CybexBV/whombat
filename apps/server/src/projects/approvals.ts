@@ -20,6 +20,7 @@ import type { PlanRow } from '../domain/plans';
 import { conflict, forbidden } from '../lib/errors';
 import type { Services } from '../services';
 import { softwareSetupOf } from '../software/setup';
+import { kickPass } from '../t3code/kick';
 import { callT3 } from '../things/kinds/business/t3code';
 import { stageModelsOf, withModels } from './models';
 import {
@@ -157,7 +158,15 @@ export async function projectGoAhead(
     milestones,
     ask: null,
   });
+  // The first builder starts in the pass right after this, not at the next tick.
+  nextPassNow(ctx);
   return { kind: ask.kind };
+}
+
+/** Once the person's word is committed, the watcher runs a pass at once so the project acts on it. */
+function nextPassNow(ctx: ApplyContext): void {
+  const services = ctx.services;
+  ctx.after(async () => kickPass(services));
 }
 
 /**
@@ -215,6 +224,7 @@ export async function projectWithdraw(ctx: ApplyContext, plan: PlanRow, project:
     })
     .where(eq(projects.id, project.id));
   await syncPlan(ctx, plan, { state: nextState, pausedWhy: project.pausedWhy, milestones, ask });
+  nextPassNow(ctx);
   const started = live.filter((l) => l.state === 'started' && l.threadId);
   if (started.length) {
     const services = ctx.services;

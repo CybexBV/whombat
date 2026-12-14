@@ -16,6 +16,7 @@ import type { GitHubAdapter } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { affectsRuntime, isOwnRepository } from '../t3code/finish';
+import { kickPass } from '../t3code/kick';
 import { callT3 } from '../things/kinds/business/t3code';
 import { gateDecided, landedChecked, landingNoted } from './commands';
 import { councilBarrier } from './councils';
@@ -249,7 +250,7 @@ export async function followLanding(
     const early = before !== null && contains(await gh.adapter.compareStatus(gh.repo, approved, before));
     const own = before && !early ? await gh.adapter.compareFiles(gh.repo, before, approved) : null;
     const runtime = isOwnRepository(gh.repo) && affectsRuntime(own?.files ?? null, own?.truncated ?? true);
-    await services.pipeline.commit(
+    const read = await services.pipeline.commit(
       landedChecked,
       {
         projectId: project.id,
@@ -261,6 +262,9 @@ export async function followLanding(
       },
       projectCommit(project),
     );
+    // The step landed (or the project paused on it): the next step, its turn on the repository and the word to the
+    // person go on right after this pass rather than at the next tick.
+    if (read.status === 'ok' && read.result.next !== 'stale') kickPass(services);
   });
 }
 

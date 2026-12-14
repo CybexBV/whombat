@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
 import { newMilestone } from './record';
-import { clearRepoWait, PAUSE_HOLDS_MS, repoBlocker, repoHolder, repoKey, repoWait } from './repo-lock';
+import {
+  clearRepoWait,
+  landingHolder,
+  PAUSE_HOLDS_MS,
+  repoBlocker,
+  repoHolder,
+  repoKey,
+  repoWait,
+} from './repo-lock';
 
 type SlimProject = Pick<
   ProjectRow,
@@ -197,5 +205,68 @@ describe('per-repository coordination across projects', () => {
       waitingForSince: '2026-12-08T09:00:00Z',
       waitingForPaused: null,
     });
+  });
+
+  it('lets steps of two projects work in one repository when both name folders that don’t overlap', () => {
+    const atWork = (paths?: string[]) => ms('a1', { state: 'running', stage: 'backend', paths });
+    const web = proj('prj_a', 'Web', [atWork(['apps/web/'])]);
+    const server = ms('b1', { paths: ['apps/server'] });
+    expect(blocker(proj('prj_b', 'Server', [server]), server, [web])).toBeNull();
+    // Inside the other's folder, or naming none, it waits; and a step that names none holds the whole repository.
+    const inside = ms('b1', { paths: ['./Apps/Web/src'] });
+    expect(blocker(proj('prj_b', 'Inside', [inside]), inside, [web])).toMatchObject({ projectId: 'prj_a' });
+    const whole = ms('b1');
+    expect(blocker(proj('prj_b', 'Whole', [whole]), whole, [web])).toMatchObject({ projectId: 'prj_a' });
+    expect(
+      blocker(proj('prj_b', 'Server', [server]), server, [proj('prj_a', 'All', [atWork()])]),
+    ).toMatchObject({ projectId: 'prj_a' });
+    // A step that went on again waits only for one whose folders overlap its own.
+    const mine = ms('b1', { state: 'running', stage: 'backend', paths: ['apps/server'] });
+    expect(holder(proj('prj_b', 'Server', [mine]), mine, [web])).toBeNull();
+    const mineWide = ms('b1', { state: 'running', stage: 'backend', paths: ['apps'] });
+    expect(holder(proj('prj_b', 'Apps', [mineWide]), mineWide, [web])).toMatchObject({ projectId: 'prj_a' });
+  });
+
+  it('lets a paused project hold only its paused step’s folders, and keeps FIFO only where folders overlap', () => {
+    const paused = proj(
+      'prj_p',
+      'Paused',
+      [ms('p1', { state: 'running', stage: 'backend', paths: ['web'] })],
+      {
+        state: 'paused',
+        pausedAt: ago(60_000),
+      },
+    );
+    const apart = ms('b1', { paths: ['server'] });
+    expect(blocker(proj('prj_b', 'B', [apart]), apart, [paused])).toBeNull();
+    const over = ms('b1', { paths: ['web/a'] });
+    expect(blocker(proj('prj_b', 'B', [over]), over, [paused])).toMatchObject({
+      projectId: 'prj_p',
+      paused: true,
+    });
+    // An earlier waiter in other folders doesn't hold this one back; one in the same folders does.
+    const waiting = (paths: string[]) =>
+      proj('prj_w', 'Waiting', [ms('w1', { paths, handoffs: { waitingForSince: '2026-12-08T01:00:00Z' } })]);
+    expect(blocker(proj('prj_b', 'B', [apart]), apart, [waiting(['web'])])).toBeNull();
+    expect(blocker(proj('prj_b', 'B', [apart]), apart, [waiting(['server/x'])])).toMatchObject({
+      kind: 'queued',
+      projectId: 'prj_w',
+    });
+  });
+
+  it('lets one step land at a time in a repository, whatever project it is of', () => {
+    const gate = ms('b1', { state: 'gate', paths: ['server'] });
+    const b = proj('prj_b', 'B', [gate]);
+    const landing = proj('prj_a', 'A', [ms('a1', { state: 'landing', paths: ['web'] })]);
+    expect(landingHolder(b, gate, [landing], NOW)).toMatchObject({ projectId: 'prj_a', title: 'A' });
+    const elsewhere = proj('prj_a', 'A', [ms('a1', { state: 'landing', repo: 'CybexBV/other' })]);
+    expect(landingHolder(b, gate, [elsewhere], NOW)).toBeNull();
+    const working = proj('prj_a', 'A', [ms('a1', { state: 'running', stage: 'backend', paths: ['web'] })]);
+    expect(landingHolder(b, gate, [working], NOW)).toBeNull();
+    const longPaused = proj('prj_a', 'A', [ms('a1', { state: 'landing' })], {
+      state: 'paused',
+      pausedAt: ago(PAUSE_HOLDS_MS + 60_000),
+    });
+    expect(landingHolder(b, gate, [longPaused], NOW)).toBeNull();
   });
 });

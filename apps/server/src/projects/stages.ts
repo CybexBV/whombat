@@ -24,6 +24,7 @@ import { chooseReviewer, t3Caps } from '../software/choose';
 import { reviewLines, withReviewers } from '../software/review';
 import { readLastAnswer } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
+import { kickPass } from '../t3code/kick';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
@@ -77,6 +78,16 @@ export const NO_CHECKS_MS = 30 * 60_000;
 
 /** How long a lead or reviewer waiting on its own long command counts as working while its thread shows nothing new. */
 export const OWN_WAIT_MS = 30 * 60_000;
+
+/**
+ * The same for a builder landing its step: the repository's landing command queues behind other landings and tests
+ * against the newest default branch, which takes an hour or more.
+ */
+export const LANDING_OWN_WAIT_MS = 90 * 60_000;
+
+/** How long a step's own long command counts as work: longer while it lands. Pure. */
+export const ownWaitLimit = (m: Pick<ProjectMilestone, 'state'>) =>
+  m.state === 'landing' ? LANDING_OWN_WAIT_MS : OWN_WAIT_MS;
 
 /** How long to wait before asking GitHub again whether an open pull request for a commit has merge conflicts. */
 const CONFLICT_RECHECK_MS = 2 * 60_000;
@@ -230,42 +241,16 @@ export function tellMessage(m: ProjectMilestone, tell: string): string | null {
   return null;
 }
 
-/** The second reviewer's brief for a stage's commit: read only, with the discipline checklist. Pure. */
-export function reviewBrief(
-  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones' | 'sensitive'> &
-    Partial<Pick<ProjectRow, 'decisions' | 'questions'>>,
-  m: ProjectMilestone,
-  s: ProjectStage,
-  commit: string,
-  stepTitle: string,
-  round = 1,
-  language: 'en' | 'nl' = 'en',
-): string {
+/**
+ * What a stage's commit is checked against. The reviewer reviews by it, and the builder checks its own commit by the
+ * same list before it hands it on, so a review round isn't spent on what the builder could have seen. Pure.
+ */
+export function reviewChecklist(
+  project: Pick<ProjectRow, 'sensitive' | 'repo'>,
+  m: Pick<ProjectMilestone, 'sensitive' | 'repo'>,
+): string[] {
   const sensitive = sensitiveFor(project, m);
   return [
-    `You are the second reviewer of the ${s} stage of step ${stepNumber(project, m.stepId)} of “${project.title}”: ${stepTitle}.`,
-    `Your worktree starts at commit ${commit}; if it doesn’t, fetch and check out that commit.`,
-    'Read only: never commit, push, land or change any branch. Whombat reads only your verdict.',
-    '',
-    `What the stage is for: ${stageWork(m, s)}`,
-    `Done when (the whole step): ${m.doneCheck}`,
-    ...decidedLines(project, m.stepId),
-    ...reviewChecks(m, s, commit),
-    ...priorFindings(m, s, 'review'),
-    ...(round > 1
-      ? [
-          '',
-          `This is review round ${round} for this stage.`,
-          'Block on real defects, broken tests or builds, contract or requirement violations, security or sensitive-file issues. Leave unrelated improvements and style preferences out.',
-          ...(round >= 4
-            ? [
-                'This stage has already been through several review rounds. Focus strictly on blocking correctness, safety, sensitive files and contract compliance; pass once no real defect remains.',
-              ]
-            : []),
-        ]
-      : []),
-    '',
-    'Checklist:',
     '- The commit does what the stage is for, and only that.',
     '- It follows the fixed versions named above (the approved design and contract), where there are any.',
     '- Tests cover what changed, and they pass when you run them.',
@@ -278,11 +263,58 @@ export function reviewBrief(
         ]
       : []),
     ...(sensitive.rules.length ? ['- These rules hold:', ...sensitive.rules.map((r) => `  - ${r}`)] : []),
+  ];
+}
+
+/**
+ * What fails a review, from the first round on: anything else is a note the builder may take. A stage that failed its
+ * first review three times in four spent a third of a step's time on rounds about things that weren't defects.
+ */
+export const REAL_DEFECTS =
+  'Fail the review only for real defects: wrong behaviour, missing or failing tests for what the stage changes, a broken contract or requirement, a security problem, a sensitive file changed without reason, or a break of the repository’s own rules. Everything else (style, naming, a nicer way, unrelated improvements) goes in your report as notes the builder may take, never as a reason to fail.';
+
+/** Which tests a reviewer runs: the builder's own run and GitHub's checks cover the rest. */
+export const REVIEW_TESTS =
+  'Run the tests this change touches and the ones you need to check a finding, never the whole suite: the builder’s own run and GitHub’s checks cover the rest.';
+
+/** The second reviewer's brief for a stage's commit: read only, with the discipline checklist. Pure. */
+export function reviewBrief(
+  project: Pick<ProjectRow, 'title' | 'repo' | 'milestones' | 'sensitive'> &
+    Partial<Pick<ProjectRow, 'decisions' | 'questions'>>,
+  m: ProjectMilestone,
+  s: ProjectStage,
+  commit: string,
+  stepTitle: string,
+  round = 1,
+  language: 'en' | 'nl' = 'en',
+): string {
+  return [
+    `You are the second reviewer of the ${s} stage of step ${stepNumber(project, m.stepId)} of “${project.title}”: ${stepTitle}.`,
+    `Your worktree starts at commit ${commit}; if it doesn’t, fetch and check out that commit.`,
+    'Read only: never commit, push, land or change any branch. Whombat reads only your verdict.',
+    '',
+    `What the stage is for: ${stageWork(m, s)}`,
+    `Done when (the whole step): ${m.doneCheck}`,
+    ...decidedLines(project, m.stepId),
+    ...reviewChecks(m, s, commit),
+    ...priorFindings(m, s, 'review'),
+    '',
+    ...(round > 1 ? [`This is review round ${round} for this stage.`] : []),
+    REAL_DEFECTS,
+    ...(round >= 4
+      ? [
+          'This stage has already been through several review rounds. Focus strictly on blocking correctness, safety, sensitive files and contract compliance; pass once no real defect remains.',
+        ]
+      : []),
+    REVIEW_TESTS,
+    '',
+    'Checklist:',
+    ...reviewChecklist(project, m),
     '',
     taskListLine(language),
     // One blocker a round made a step take a dozen rounds: each fix met the next finding the review hadn't named yet.
     'Review the whole stage in one pass. Check related paths for the same failure across callers, orderings and restarts. Batch related probes using the repository’s fixtures.',
-    'List every blocking problem, most important first. Group by cause with repository-relative file and line, minimal inputs, expected and actual results. Keep the report under 4000 characters.',
+    'List every blocking problem, most important first. Group by cause with repository-relative file and line, minimal inputs, expected and actual results. Put notes that don’t block under “Notes” after them. Keep the report under 4000 characters.',
     `End with a line of its own: ${REVIEW_PASSED} when it may go on, else ${REVIEW_FAILED}.`,
   ].join('\n');
 }
@@ -375,8 +407,8 @@ export async function onDefaultBranch(
 
 /**
  * Notes that a lead or reviewer waits on its own long command: work going on, at most every few minutes, while its
- * thread showed something new within `OWN_WAIT_MS`. A command that hangs longer stops counting as work, so the stall
- * rule can start the work over.
+ * thread showed something new within `OWN_WAIT_MS` (`LANDING_OWN_WAIT_MS` while the step lands). A command that hangs
+ * longer stops counting as work, so the stall rule can start the work over.
  */
 export async function noteWaiting(
   services: Services,
@@ -390,7 +422,7 @@ export async function noteWaiting(
   if (now - at < 5 * 60_000) return;
   const ownWait = `${thread.id}#${thread.items}`;
   const since = m.handoffs.ownWait === ownWait ? Date.parse(String(m.handoffs.ownWaitSince)) : Number.NaN;
-  if (now - since >= OWN_WAIT_MS) return;
+  if (now - since >= ownWaitLimit(m)) return;
   await services.pipeline.commit(
     leadActive,
     {
@@ -575,11 +607,14 @@ async function review(
     return;
   }
   const verdict = reviewOf(answer, str(rec(rec(raw).thread).worktreePath));
-  await services.pipeline.commit(
+  const read = await services.pipeline.commit(
     reviewReported,
     { projectId: project.id, stepId: m.stepId, stage: s, commit, ...verdict },
     projectCommit(project),
   );
+  // The verdict moved the stage (on, or back to its builder): the next hop runs right after this pass, not at the
+  // next tick.
+  if (read.status === 'ok' && read.result.next !== 'stale') kickPass(services);
 }
 
 async function fail(

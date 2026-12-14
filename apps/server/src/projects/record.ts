@@ -249,16 +249,31 @@ export function mayWorkBeside(project: Schedule, a: ProjectMilestone, b: Project
     .toLowerCase();
   if (!ra || !rb) return false;
   if (ra !== rb) return true;
-  const pa = a.paths ?? [];
-  const pb = b.paths ?? [];
+  return pathsApart(a.paths, b.paths);
+}
+
+/**
+ * Whether two steps in one repository keep out of each other's files: both name the folders they work in and none of
+ * them overlap. A step that names none works in the whole repository. The same rule holds for two steps of one project
+ * and for steps of two projects. Pure.
+ */
+export function pathsApart(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const pa = a ?? [];
+  const pb = b ?? [];
   return !!pa.length && !!pb.length && pa.every((x) => pb.every((y) => !pathsOverlap(x, y)));
 }
 
 /**
- * Whether another step of the project is landing in this step's repository: two land one after the other, and the
- * second waits at the gate meanwhile without that counting as a stall. Pure.
+ * Whether another step is landing in this step's repository: two land one after the other, and the second waits at
+ * the gate meanwhile without that counting as a stall. Another project's step counts too, once a pass saw it landing
+ * there (`landingHeldBy`). Pure.
  */
 export function landingBeside(project: Schedule, m: ProjectMilestone): boolean {
+  return (m.state === 'gate' && typeof m.handoffs.landingHeldBy === 'string') || landingInProject(project, m);
+}
+
+/** Whether another step of the same project is landing in this step's repository while it waits at the gate. Pure. */
+export function landingInProject(project: Schedule, m: ProjectMilestone): boolean {
   if (m.state !== 'gate') return false;
   const repo = milestoneRepo({ repo: project.repo ?? null }, m)
     ?.trim()

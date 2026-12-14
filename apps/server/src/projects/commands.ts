@@ -32,6 +32,7 @@ import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { softwareSetupOf } from '../software/setup';
+import { kickPass } from '../t3code/kick';
 import { approveRoadmap } from './approvals';
 import { current } from './checked';
 import { councilBarrier } from './councils';
@@ -47,6 +48,7 @@ import {
   hardTriesOf,
   LANDED,
   landingBeside,
+  landingInProject,
   landingWaitsOnChecks,
   lastFinished,
   MAX_TRIES,
@@ -93,6 +95,7 @@ import {
 import { offerPictures } from './shots';
 import { tellLeadStarted, tellProject } from './tell';
 import { failStage, failTry, landingFailed } from './tries';
+import { heldForLanding } from './turns';
 
 export { leadActive, wakeProject } from './wake-commands';
 export { asWhombat, isEnded, lockProject, withMilestone };
@@ -228,6 +231,13 @@ export const launchSent = defineCommand({
         const peer = milestoneOf(project, other.stepId);
         if (!peer || peer.stepId === m.stepId || !mayWorkBeside(project, peer, m))
           throw conflict('second_lead');
+      }
+      // Read again under the repository's lock: another project's step may work in these folders now (a redraft
+      // widened them since this step started). Its new builder waits its turn rather than build over that one's.
+      const holder = await findRepoHolder(tx, ctx, project, m);
+      if (holder) {
+        await noteRepoWait(tx, ctx, project, m, holder);
+        return { status: 'paused', requestId };
       }
     }
     const day = spendDay(project, ctx.at, 'launches');
@@ -477,6 +487,9 @@ export const resumeProject = defineCommand({
       const m = fresh.find((x) => x.state === 'running');
       await tellProject(ctx, project, 'project.resumed.missingCheck', m?.stepId, {}, { notify: false });
     }
+    // It goes on in the pass right after this, not at the next tick.
+    const services = ctx.services;
+    ctx.after(async () => kickPass(services));
     return { resumed: true };
   },
 });
@@ -1110,31 +1123,6 @@ export const startMilestone = defineCommand({
   },
 });
 
-/**
- * A step at work that went on again while another project's step held its repository: it goes on once no other
- * project's step works there, and waits its turn meanwhile, as a queued step does. Returns whether it still waits.
- */
-export const repoTurn = defineCommand({
-  name: 'project.repo_turn',
-  schema: z.object({ projectId: Id, stepId: Id }),
-  async apply(tx, ctx, input): Promise<{ waiting: boolean }> {
-    asWhombat(ctx);
-    const project = await lockProject(tx, ctx, input.projectId);
-    const m = milestoneOf(project, input.stepId);
-    if (project.state !== 'running') return { waiting: true };
-    if (!m || !AT_WORK.includes(m.state) || typeof m.handoffs.waitingForProject !== 'string')
-      return { waiting: false };
-    const holder = await findRepoHolder(tx, ctx, project, m);
-    if (holder) {
-      await noteRepoWait(tx, ctx, project, m, holder);
-      return { waiting: true };
-    }
-    // Its turn: saved as a change, so the stall clock counts from now.
-    await saveOne(tx, ctx, project, { ...m, handoffs: clearRepoWait(m.handoffs) });
-    return { waiting: false };
-  },
-});
-
 const Commit = z.string().regex(/^[0-9a-f]{7,64}$/i);
 
 /**
@@ -1376,8 +1364,8 @@ export const gateDecided = defineCommand({
     )
       return { next: 'stale' };
     if (billingHeld(m) || (await councilBarrier(tx, m, commit))) return { next: 'stale' };
-    // One landing at a time in a repository: the step beside it is read again once that one landed.
-    if (landingBeside(project, m)) return { next: 'stale' };
+    // One landing at a time in a repository, of this project or another: the step is read again once that one landed.
+    if (landingInProject(project, m) || (await heldForLanding(tx, ctx, project, m))) return { next: 'stale' };
     if (input.unknown) return { next: await failTry(tx, ctx, project, m, 'gone') };
     if (input.early && m.handoffs.earlyOk !== commit) {
       await pause(tx, ctx, project, 'landed_early', m.stepId);
@@ -1391,6 +1379,7 @@ export const gateDecided = defineCommand({
         ...m.handoffs,
         landTold: null,
         landedReport: null,
+        landingHeldBy: null,
         ...(input.mainSeen ? { mainSeen: input.mainSeen.toLowerCase() } : {}),
       },
     };
