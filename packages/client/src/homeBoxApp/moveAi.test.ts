@@ -385,6 +385,42 @@ describe('what a suggestion does, in Home’s words', () => {
     expect(nl?.rows.find((r) => r.key === 'then')?.text).toContain('Hall ceiling');
   });
 
+  it('says a message’s own words and whether it is urgent', () => {
+    const body = (P.rule as Extract<Proposal, { kind: 'rule' }>).payload.body;
+    if (body.kind !== 'steps') throw new Error('not a rule of steps');
+    const notify = (urgent: boolean): Proposal =>
+      ({
+        ...P.rule,
+        payload: {
+          ...(P.rule as Extract<Proposal, { kind: 'rule' }>).payload,
+          body: {
+            ...body,
+            do: [
+              {
+                do: 'notify',
+                to: { everyone: true },
+                title: 'Doorbell',
+                says: 'Someone is at the door',
+                urgent,
+              },
+            ],
+          },
+        },
+      }) as Proposal;
+    for (const locale of ['en', 'nl']) {
+      const calm = homeProposalDoes(notify(false), names, { ...o, locale })?.rows.find(
+        (r) => r.key === 'then',
+      );
+      const urgent = homeProposalDoes(notify(true), names, { ...o, locale })?.rows.find(
+        (r) => r.key === 'then',
+      );
+      expect(calm?.text).toContain('Doorbell');
+      expect(calm?.text).toContain('Someone is at the door');
+      expect(urgent?.text).toContain('Someone is at the door');
+      expect(urgent?.text).not.toBe(calm?.text);
+    }
+  });
+
   it('outlines a dashboard’s pages and who sees it', () => {
     const does = homeProposalDoes(P.dashboard, names, o);
     expect(does?.title).toBe('Hall tablet');
