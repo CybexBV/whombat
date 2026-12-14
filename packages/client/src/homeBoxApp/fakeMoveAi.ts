@@ -5,11 +5,14 @@
  * else accepted is only marked so.
  */
 import {
+  HOME_API,
+  HOME_MOVE_AI_OUTCOMES_MINOR,
   type HomeError,
   type HomeLiveMessage,
   MOVE_AI_NEVER_SENDS,
   MOVE_AI_SENDS,
   type MoveAi,
+  type MoveAiDecided,
   type MoveAiPart,
   type Proposal,
   proposalSafeForBulk,
@@ -21,7 +24,11 @@ type Role = 'owner' | 'admin' | 'member';
 
 export interface FakeMoveAi {
   /** Answers an AI move call; undefined for any other call. */
-  answer(call: string, input: Record<string, unknown>, who: { role: Role }): Answer | undefined;
+  answer(
+    call: string,
+    input: Record<string, unknown>,
+    who: { role: Role },
+  ): Answer | Promise<Answer> | undefined;
 }
 
 export interface FakeMoveAiOptions {
@@ -30,9 +37,21 @@ export interface FakeMoveAiOptions {
   emit?: (message: HomeLiveMessage) => void;
   /** How long a run reads before it is ready; 1.5 s by default. */
   runMs?: number;
-  /** Saves an accepted dashboard suggestion, as the Home box does; without it accepting only marks it. */
-  saveDashboard?: (dashboard: Extract<Proposal, { kind: 'dashboard' }>['payload']['dashboard']) => void;
+  /**
+   * Saves an accepted dashboard suggestion, as the Home box does, and gives its id (null when it wasn't kept); without
+   * it accepting only marks it.
+   */
+  saveDashboard?: (
+    dashboard: Extract<Proposal, { kind: 'dashboard' }>['payload']['dashboard'],
+  ) => Promise<string | null>;
+  /** The Home API minor of major 2 it answers as; the newest by default. Below 2.16 it fails on a safety item. */
+  minor?: number;
+  /** Suggestions it counts as safety items now, though they weren't when made (from 2.16, `safety`). */
+  safetyNow?: readonly string[];
 }
+
+/** The hall motion rule, which a made-up box can count as a safety item now (it watches the hall door since). */
+export const FAKE_MOVE_AI_SAFETY_NOW: readonly string[] = [PROPOSALS.rule.id];
 
 /**
  * The contract's example answer is about a pantry light the made-up home doesn't have. Here it answers the made-up
@@ -113,7 +132,70 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
   const seen = (role: Role): MoveAi => ({ ...ai, canCancel: ai.state === 'running' && role !== 'member' });
   const refuse = (error: HomeError): Answer => ({ ok: false, error });
 
-  const answer = (call: string, input: Record<string, unknown>, who: { role: Role }): Answer => {
+  const outcomes = (options.minor ?? HOME_API.minor) >= HOME_MOVE_AI_OUTCOMES_MINOR;
+  const safetyNow = new Set(options.safetyNow ?? []);
+  const isSafety = (p: Proposal) => p.safety || (outcomes && safetyNow.has(p.id));
+
+  /**
+   * `move.ai.decide`. A safety suggestion is accepted by the owner on a call of its own. Below 2.16 the call fails with
+   * one beside anything else; from 2.16 it answers each this call may not accept in `safety` and leaves it proposed,
+   * deciding nothing when one it named was among them, and gives each saved dashboard's id.
+   */
+  const decide = async (input: Record<string, unknown>, role: Role): Promise<Answer> => {
+    const accept = new Set((input.accept as string[] | undefined) ?? []);
+    const decline = new Set((input.decline as string[] | undefined) ?? []);
+    const all = input.acceptAllSafe === true;
+    const alone = role === 'owner' && accept.size === 1 && !all;
+    const named = items.filter((p) => accept.has(p.id) && p.state === 'proposed' && isSafety(p));
+    if (!outcomes && named.length > 0 && (accept.size > 1 || all))
+      return refuse({ code: 'invalid_input', paths: ['accept'] });
+    const waiting = outcomes && !alone ? named.map((p) => p.id) : [];
+    if (waiting.length > 0)
+      return { ok: true, output: { applied: [], declined: [], stale: [], dashboards: [], safety: waiting } };
+    if (all)
+      for (const p of items)
+        if (proposalSafeForBulk(p)) {
+          if (isSafety(p)) waiting.push(p.id);
+          else accept.add(p.id);
+        }
+    const applied: string[] = [];
+    const declined: string[] = [];
+    const stale: string[] = [];
+    const made: { proposal: string; dashboard: string }[] = [];
+    const next: Proposal[] = [];
+    for (const p of items) {
+      if (accept.has(p.id)) {
+        if (p.state !== 'proposed' || p.kind === 'stays' || (isSafety(p) && role !== 'owner')) {
+          next.push(p);
+          continue;
+        }
+        applied.push(p.id);
+        if (p.kind === 'dashboard') {
+          const id = (await options.saveDashboard?.(p.payload.dashboard)) ?? null;
+          if (id) made.push({ proposal: p.id, dashboard: id });
+        }
+        next.push({ ...p, state: 'accepted' });
+      } else if (decline.has(p.id) && p.state === 'proposed') {
+        declined.push(p.id);
+        next.push({ ...p, state: 'declined' });
+      } else {
+        if (p.state === 'stale' && decline.has(p.id)) stale.push(p.id);
+        next.push(p);
+      }
+    }
+    for (const p of items) if (p.state === 'stale' && accept.has(p.id)) stale.push(p.id);
+    items = next;
+    const decided: MoveAiDecided = outcomes
+      ? { applied, declined, stale, dashboards: made, safety: waiting }
+      : { applied, declined, stale };
+    return { ok: true, output: decided };
+  };
+
+  const answer = (
+    call: string,
+    input: Record<string, unknown>,
+    who: { role: Role },
+  ): Answer | Promise<Answer> => {
     if (who.role === 'member') return refuse({ code: 'not_allowed', need: 'admin' });
     switch (call) {
       case 'move.ai':
@@ -153,34 +235,8 @@ export function createFakeMoveAi(options: FakeMoveAiOptions): FakeMoveAi {
         const list = kind ? items.filter((p) => p.kind === kind) : items;
         return { ok: true, output: { items: list, next: null, counts: counts() } };
       }
-      default: {
-        const accept = new Set((input.accept as string[] | undefined) ?? []);
-        const decline = new Set((input.decline as string[] | undefined) ?? []);
-        // A safety suggestion is accepted on its own call, as the Home box refuses it with anything else.
-        const safety = items.some((p) => p.safety && accept.has(p.id));
-        if (safety && (accept.size > 1 || input.acceptAllSafe === true))
-          return refuse({ code: 'invalid_input', paths: ['accept'] });
-        if (input.acceptAllSafe === true) for (const p of items) if (proposalSafeForBulk(p)) accept.add(p.id);
-        const applied: string[] = [];
-        const declined: string[] = [];
-        const stale: string[] = [];
-        items = items.map((p) => {
-          if (accept.has(p.id)) {
-            if (p.state !== 'proposed' || p.kind === 'stays') return p;
-            if (p.safety && who.role !== 'owner') return p;
-            applied.push(p.id);
-            if (p.kind === 'dashboard') options.saveDashboard?.(p.payload.dashboard);
-            return { ...p, state: 'accepted' };
-          }
-          if (decline.has(p.id) && p.state === 'proposed') {
-            declined.push(p.id);
-            return { ...p, state: 'declined' };
-          }
-          if (p.state === 'stale' && (accept.has(p.id) || decline.has(p.id))) stale.push(p.id);
-          return p;
-        });
-        return { ok: true, output: { applied, declined, stale } };
-      }
+      default:
+        return decide(input, who.role);
     }
   };
 

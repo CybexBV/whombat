@@ -1,7 +1,8 @@
 /**
- * Home's dashboards on a shared Home box: the start dashboard in place of Home (or Home as it was without one),
- * Manage dashboards, Bring in from Home Assistant and the editor's save, against the fixture world's made-up Home box
- * (`@whombat/client/home-box-app/fake`) speaking Home API 2.15, which answers a dashboard one page at a time.
+ * Home's dashboards on a shared Home box: the start dashboard in place of Home (or Home as it was without one), All off,
+ * a page of many lights, Manage dashboards, Bring in from Home Assistant and the editor's save, against the fixture
+ * world's made-up Home box (`@whombat/client/home-box-app/fake`) speaking Home API 2.16, which answers a dashboard one
+ * page at a time.
  */
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -25,7 +26,7 @@ import { HomeDashboardsBringIn, HomeDashboardsManage } from './HomeDashboardsMan
 const W = homeDashboardWords('en');
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
 
-function services(as: 'owner' | 'admin' | 'member', starts: 'none' | 'family'): AppServices {
+function services(as: 'owner' | 'admin' | 'member', starts: 'none' | 'family' | 'many'): AppServices {
   localStorage.setItem(HOME_DASHBOARDS_FIXTURE_KEY, starts);
   return createAppServices({
     fixtures: { homeBoxes: as, homeJoinMs: 1 },
@@ -149,6 +150,61 @@ describe('a dashboard’s pages', () => {
     expect(shown.at(-1)).toBe(true);
     view.unmount();
     expect(shown.at(-1)).toBe(false);
+  });
+});
+
+describe('All off and a page of many lights', () => {
+  it('asks with how many are on, then switches its place’s lights off', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Here>
+          {(here) => <HomeDashboardPage here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="home" o={O} />}
+        </Here>
+      </InHomeBox>,
+    );
+    const chip = await found('[data-dash-lights-off]');
+    expect(chip.getAttribute('aria-haspopup')).toBe('dialog');
+    await user.click(chip);
+    const ask = await found('[data-dash-lights-off-ask]');
+    expect(ask.textContent).toMatch(/\d/);
+    // Cancel leaves the lights as they are.
+    await user.click(buttonNamed(W.lightsOff.no));
+    await waitFor(() => expect(document.querySelector('[data-dash-lights-off-ask]')).toBeNull());
+    await user.click(await found('[data-dash-lights-off]'));
+    await user.click(await found('[data-dash-lights-off-yes]'));
+    // With nothing on any more, the chip goes.
+    await waitFor(() => expect(document.querySelector('[data-dash-lights-off]')).toBeNull(), {
+      timeout: 5_000,
+    });
+  });
+
+  it('draws all 96 lights of a page, and lists 16 shared dashboards and 8 of one’s own', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    renderIn(
+      services('owner', 'many'),
+      <InHomeBox>
+        <Here>
+          {(here) => (
+            <>
+              <HomeDashboardPage here={here} id={FAKE_DASHBOARD_IDS.everyLight} pageKey={null} o={O} />
+              <HomeDashboardsManage here={here} o={O} />
+            </>
+          )}
+        </Here>
+      </InHomeBox>,
+    );
+    await waitFor(() => expect(document.querySelectorAll('[data-dash-light]').length).toBe(96), {
+      timeout: 5_000,
+    });
+    await waitFor(() => expect(document.querySelectorAll('[data-dash-row]').length).toBe(24));
   });
 });
 
@@ -283,6 +339,33 @@ describe('the editor', () => {
 
     await user.click(await found('[data-dash-done]'));
     await waitFor(() => expect(revisionNow).toBe(before + 1));
+  });
+
+  it('adds All off for the whole home, a floor or a room as a figure', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Here>
+          {(here) => <HomeDashboardEdit here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="home" o={O} />}
+        </Here>
+      </InHomeBox>,
+    );
+    await found('[data-dash-edit-section="people"]');
+    const before = document.querySelectorAll('[data-dash-edit-section="chips"]').length;
+    await user.click(await found('[data-dash-kind="chips"]'));
+    const offs = await found('[data-dash-pick-offs]');
+    const rows = [...offs.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+    // The whole home first, then each floor and room.
+    expect(rows[0]?.textContent).toContain(W.chips.home);
+    expect(rows.length).toBeGreaterThan(2);
+    await user.click(rows[0] as HTMLElement);
+    await user.click(await found('[data-dash-pick-add]'));
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-dash-edit-section="chips"]').length).toBe(before + 1),
+    );
+    const added = [...document.querySelectorAll('[data-dash-edit-section="chips"]')].at(-1);
+    expect(added?.textContent).toContain(W.edit.offItem.replace('{place}', W.chips.home));
   });
 
   it('keeps each section’s title with it when a section of the same kind moves or goes', async () => {

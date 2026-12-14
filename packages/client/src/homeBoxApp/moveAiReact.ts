@@ -25,7 +25,12 @@ import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import { HOME_MOVE_AI_LIVE_KEY } from './live';
 import { homeMigrateHaAutomations } from './migrate';
-import type { HomeMoveAiFacts } from './moveAi';
+import {
+  HOME_MOVE_AI_NO_OUTCOMES,
+  type HomeMoveAiFacts,
+  type HomeMoveAiOutcomes,
+  homeMoveAiOutcomesWith,
+} from './moveAi';
 import { type HomeMoveAiNames, homeMoveAiNames } from './moveAiDoes';
 import { homeAppQueryKey, useHomePeople } from './react';
 import { useHomeScenes } from './rulesReact';
@@ -141,9 +146,29 @@ const DECIDED_READS = [
   'dashboard',
 ] as const;
 
+/** Where what `move.ai.decide` told the app is kept, in the Home box's own cache: it lasts while the app runs. */
+const OUTCOMES = homeAppQueryKey('move.ai.decide', { outcomes: true });
+
+/**
+ * What deciding told the app (Home API 2.16): the dashboard each accepted dashboard suggestion saved, for Open it and
+ * Make it my start, and the suggestions that are safety items now and wait for the owner. Empty from a Home box below
+ * 2.16, and after the app starts again.
+ */
+export function useHomeMoveAiOutcomes(): HomeMoveAiOutcomes {
+  const qc = useQueryClient();
+  const { data } = useQuery<HomeMoveAiOutcomes>({
+    queryKey: OUTCOMES,
+    queryFn: () => qc.getQueryData<HomeMoveAiOutcomes>(OUTCOMES) ?? HOME_MOVE_AI_NO_OUTCOMES,
+    initialData: HOME_MOVE_AI_NO_OUTCOMES,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
+  });
+  return data;
+}
+
 /**
  * Accept or decline suggestions. Each answered one changes state in the list at once; the Home box's answer says which
- * were applied, declined or had gone stale.
+ * were applied, declined or had gone stale, and from 2.16 the dashboards it saved and what is a safety item now.
  */
 export function useHomeMoveAiDecide(api: HomeAppApi | null) {
   const qc = useQueryClient();
@@ -155,6 +180,9 @@ export function useHomeMoveAiDecide(api: HomeAppApi | null) {
     // A refusal (a safety suggestion with anything else, or one gone meanwhile) reads the list again as it is.
     onError: () => readMoveAgain(qc),
     onSuccess: (out) => {
+      qc.setQueryData<HomeMoveAiOutcomes>(OUTCOMES, (before) =>
+        homeMoveAiOutcomesWith(before ?? HOME_MOVE_AI_NO_OUTCOMES, out),
+      );
       const state = new Map<string, Proposal['state']>();
       for (const id of out.applied) state.set(id, 'accepted');
       for (const id of out.declined) state.set(id, 'declined');

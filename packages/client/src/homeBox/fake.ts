@@ -29,6 +29,7 @@ import { CALL_EXAMPLES } from '@whombat/home-api/examples';
 import { HomeBoxCallOutput } from '@whombat/protocol/session';
 import { createFakeControlState, fakeControl, fakeOverride, upgradeFakeHomeToControl } from './fakeControl';
 import {
+  addFakeExtraLights,
   buildCompare,
   buildDevicePage,
   buildDevicesList,
@@ -85,6 +86,8 @@ export interface FakeHomeBoxOptions {
   asker?: () => string;
   /** How long a device takes to report back after a control, and each step a blind or valve moves. */
   controlTiming?: { reportMs: number; stepMs: number };
+  /** Made-up lights added to the home's own seven, for a whole house's lights page; none by default. */
+  extraLights?: number;
 }
 
 export interface FakeHomeBox {
@@ -137,6 +140,7 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
   });
 
   const homeState = createFakeHomeState(now);
+  if (options.extraLights) addFakeExtraLights(homeState, options.extraLights);
   if (switching) upgradeFakeHomeToControl(homeState, ownerName);
   const control = createFakeControlState();
   if (world === 'paused') {

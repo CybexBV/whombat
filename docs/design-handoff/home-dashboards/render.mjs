@@ -12,9 +12,10 @@ mkdirSync(out, { recursive: true });
 
 const SHOTS = [];
 const add = (name, screen, theme, width, extra = '') => SHOTS.push({ name, screen, theme, width, extra });
-const DESKTOP = ['start', 'room', 'lights', 'energy', 'charger', 'dashboards', 'bringin', 'bringin-done', 'edit', 'edit-pick',
-  'move', 'move-off', 'move-running', 'move-ready', 'rule', 'takeover', 'anyway'];
-const APP = ['start', 'room', 'lights', 'energy', 'charger', 'dashboards', 'edit', 'edit-pick', 'move', 'move-ready', 'rule', 'takeover', 'anyway'];
+const DESKTOP = ['start', 'all-off', 'all-off-failed', 'room', 'lights', 'energy', 'charger', 'dashboards', 'bringin', 'bringin-done',
+  'edit', 'edit-pick', 'edit-chips', 'move', 'move-off', 'move-running', 'move-ready', 'move-decided', 'rule', 'takeover', 'anyway'];
+const APP = ['start', 'all-off', 'all-off-failed', 'room', 'lights', 'energy', 'charger', 'dashboards', 'edit', 'edit-pick', 'edit-chips',
+  'move', 'move-ready', 'move-decided', 'rule', 'takeover', 'anyway'];
 for (const theme of ['light', 'dark']) {
   for (const screen of DESKTOP) add(`${screen}-desktop-${theme}`, screen, theme, 'desktop');
   for (const screen of APP) add(`${screen}-app-${theme}`, screen, theme, 'native');
@@ -22,11 +23,12 @@ for (const theme of ['light', 'dark']) {
 // The web app at phone width (the Places bar, the floating bar of pages).
 for (const screen of ['start', 'room', 'lights']) add(`${screen}-phone-dark`, screen, 'dark', 'phone');
 // Dutch, light: the screens a person meets most.
-for (const screen of ['start', 'room', 'dashboards', 'bringin-done', 'move', 'move-ready', 'rule', 'takeover'])
+for (const screen of ['start', 'all-off', 'room', 'dashboards', 'bringin-done', 'edit-chips', 'move', 'move-ready', 'move-decided', 'rule', 'takeover'])
   add(`${screen}-desktop-nl`, screen, 'light', 'desktop', '&lang=nl');
-for (const screen of ['start', 'room', 'move-ready']) add(`${screen}-app-nl`, screen, 'light', 'native', '&lang=nl');
+for (const screen of ['start', 'all-off', 'room', 'move-ready']) add(`${screen}-app-nl`, screen, 'light', 'native', '&lang=nl');
 // Who looks: an admin can't accept safety items or take over before the check; a member edits only their own dashboards.
 add('move-ready-admin-desktop-light', 'move-ready', 'light', 'desktop', '&who=admin');
+add('move-decided-admin-desktop-light', 'move-decided', 'light', 'desktop', '&who=admin');
 add('takeover-admin-desktop-light', 'takeover', 'light', 'desktop', '&who=admin');
 add('dashboards-member-desktop-light', 'dashboards', 'light', 'desktop', '&who=member');
 

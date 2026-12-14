@@ -1,16 +1,20 @@
 /**
- * Dashboards on a made-up Home box (Home API 2.14), for fixture mode, the phone's demo and tests: the household's
- * shared “Family” dashboard and a few more over the made-up home's own values, each person's start dashboard, saving
- * with revisions, and Bring in from a Home Assistant whose dashboards are made up here. It reads the home through its
- * own calls (`overview`, `devices`, `device`) and the scenes through the automations' fake, so a dashboard shows what
- * the home reads now. Like a Home box at 2.15 it answers `dashboard` one page at a time; `wholeDashboards` makes it
- * answer as 2.14 did, every page at once.
+ * Dashboards on a made-up Home box (Home API 2.14 to 2.16), for fixture mode, the phone's demo and tests: the
+ * household's shared “Family” dashboard and a few more over the made-up home's own values, each person's start
+ * dashboard, saving with revisions, and Bring in from a Home Assistant whose dashboards are made up here. It reads the
+ * home through its own calls (`overview`, `devices`, `device`) and the scenes through the automations' fake, so a
+ * dashboard shows what the home reads now. Like a Home box at 2.16 it answers `dashboard` one page at a time, a page's
+ * named lights as rows with their level, and keeps 16 shared dashboards and 8 of each person's own; `minor` makes it
+ * answer as an older Home box did (15: lights by their values, 16 dashboards in all; 14: every page at once).
  */
 import type { DevicePage, DeviceRow, Overview, Value } from '@whombat/home-api';
 import {
+  answerForMinor,
   DASHBOARD_LIGHTS_MAX,
   DASHBOARD_PAGE_LIGHTS_MAX,
+  DASHBOARD_PAGE_LIGHTS_MAX_2_15,
   type Dashboard,
+  type DashboardFloor,
   type DashboardInput,
   type DashboardLight,
   type DashboardMissing,
@@ -27,11 +31,20 @@ import {
   type DashboardValue,
   type DashboardView,
   DashboardViewInput,
+  dashboardFitsBefore216,
   dashboardPageRefs,
+  dashboardPagesBefore216,
   dashboardRefs,
   deviceOfValue,
   type HaDashboard,
+  HOME_API,
+  HOME_DASHBOARD_LIGHTS_MINOR,
+  HOME_DASHBOARD_PAGES_MINOR,
   HOME_DASHBOARDS_MAX,
+  HOME_PERSONAL_DASHBOARDS_MAX,
+  HOME_PERSONAL_DASHBOARDS_MINOR,
+  type HomeCallName,
+  type HomeCallOutput,
   type HomeError,
   type SceneRow,
 } from '@whombat/home-api/v2';
@@ -50,8 +63,11 @@ export interface FakeHomeDashboards {
     input: Record<string, unknown>,
     who: FakeDashboardsCaller,
   ): Promise<FakeDashboardsAnswer> | undefined;
-  /** Saves a dashboard the AI move suggested and a person accepted: shared, made by Home's AI, theirs as maker. */
-  saveFromAi(input: DashboardInput, who: FakeDashboardsCaller): Promise<Dashboard>;
+  /**
+   * Saves a dashboard the AI move suggested and a person accepted: shared, made by Home's AI, theirs as maker. Null
+   * when the Home box keeps as many shared dashboards as it may.
+   */
+  saveFromAi(input: DashboardInput, who: FakeDashboardsCaller): Promise<Dashboard | null>;
 }
 
 export interface FakeHomeDashboardsOptions {
@@ -70,9 +86,32 @@ export interface FakeHomeDashboardsOptions {
    * nobody has a start dashboard and Home opens as before.
    */
   starts?: 'none' | 'family';
-  /** Answer `dashboard` whole, every page at once, as a Home box below 2.15 does. */
-  wholeDashboards?: boolean;
+  /**
+   * The Home API minor of major 2 it speaks: the newest by default. Below 2.16 it keeps 16 dashboards in all, no “All
+   * off” chip and 48 lights a page, and lists a page's lights by their values; below 2.15 it answers every page at once.
+   */
+  minor?: number;
+  /**
+   * As many dashboards as a Home box keeps: 16 shared and 8 of the owner's own, one of them a page of every light
+   * (`FAKE_MANY_LIGHTS` lights, which the home must have) with “All off” for the home and each floor inside.
+   */
+  many?: boolean;
 }
+
+/** How many lights the made-up home has for the `many` world's page of every light: a page's most. */
+export const FAKE_MANY_LIGHTS = DASHBOARD_PAGE_LIGHTS_MAX;
+/** The made-up home's own lights; the `many` world adds the rest (`addFakeExtraLights`). */
+const OWN_LIGHTS = [
+  'kitchen-ceiling.on',
+  'kitchen-island.on',
+  'kitchen-cupboards.on',
+  'kitchen-dining-table.on',
+  'living-reading-lamp.on',
+  'bedroom-lamp.on',
+  'study-desk-lamp.on',
+] as const;
+/** How many lights the `many` world adds to the made-up home's own. */
+export const FAKE_EXTRA_LIGHTS = FAKE_MANY_LIGHTS - OWN_LIGHTS.length;
 
 const CALLS = new Set([
   'dashboards',
@@ -90,6 +129,8 @@ export const FAKE_DASHBOARD_IDS = {
   garden: 'hb_gardenaaaaaaaaaa',
   kitchenWall: 'hb_kitchenwallaaaaa',
   evening: 'hb_myeveningaaaaaaa',
+  /** In the `many` world: the page of every light. */
+  everyLight: 'hb_everylightaaaaaa',
 } as const;
 
 /** A scene by its name in the made-up home; turned into its id when a dashboard is first read. */
@@ -97,7 +138,7 @@ const scene = (name: string) => `scene:${name}`;
 
 type Seed = Omit<Dashboard, 'maker' | 'changed'> & { maker: 'owner' | 'admin'; hoursAgo: number };
 
-function seeds(): Seed[] {
+function seeds(many: boolean): Seed[] {
   const home: DashboardPage = {
     key: 'home',
     title: 'Home',
@@ -110,9 +151,9 @@ function seeds(): Seed[] {
       {
         kind: 'chips',
         chips: [
-          { kind: 'lights_on', page: 'lights' },
           { kind: 'value', value: 'victron-gx.sun', label: 'Sun', page: 'energy' },
-          { kind: 'value', value: 'victron-gx.battery', label: 'Battery', page: 'energy' },
+          { kind: 'lights_on', page: 'lights' },
+          { kind: 'lights_off' },
         ],
       },
       { kind: 'people', title: 'Who’s home' },
@@ -374,7 +415,99 @@ function seeds(): Seed[] {
         },
       ],
     },
+    ...(many ? manySeeds() : []),
   ];
+}
+
+/** One plain page, for the `many` world's dashboards that only fill the list. */
+const plainPage = (key: string, title: string, sections: DashboardSection[]): DashboardPage => ({
+  key,
+  title,
+  icon: 'home',
+  accent: 'neutral',
+  room: null,
+  bar: false,
+  sections,
+});
+
+/**
+ * The `many` world's: a page of every light, eleven more shared dashboards to make 16, and seven more of the owner's
+ * own to make 8, so the list holds 24.
+ */
+function manySeeds(): Seed[] {
+  const lights = [
+    ...OWN_LIGHTS,
+    ...Array.from({ length: FAKE_EXTRA_LIGHTS }, (_, i) => `extra-light-${i + 1}.on`),
+  ];
+  const every: Seed = {
+    id: FAKE_DASHBOARD_IDS.everyLight,
+    name: 'Every light',
+    shared: true,
+    maker: 'owner',
+    madeBy: 'person',
+    revision: 1,
+    hoursAgo: 4,
+    pages: [
+      {
+        key: 'every-light',
+        title: 'Every light',
+        icon: 'light',
+        accent: 'amber',
+        room: null,
+        bar: false,
+        sections: [
+          {
+            kind: 'chips',
+            chips: [
+              { kind: 'lights_off' },
+              { kind: 'lights_off', where: { floor: 'ground-floor' } },
+              { kind: 'lights_off', where: { floor: 'first-floor' } },
+              { kind: 'lights_off', where: { floor: 'attic' } },
+              { kind: 'lights_off', where: { room: 'kitchen' } },
+            ],
+          },
+          { kind: 'lights', title: 'Lights', lights, all: true },
+        ],
+      },
+    ],
+  };
+  const shared = [
+    'Ground floor',
+    'First floor',
+    'Attic',
+    'Heating',
+    'Blinds',
+    'Morning',
+    'Night',
+    'Guests',
+    'Holiday',
+    'Hallway tablet',
+    'Weekend',
+  ].map(
+    (name, i): Seed => ({
+      id: `hb_sharedfill${'abcdefghijk'[i]}aaaaa`,
+      name,
+      shared: true,
+      maker: i % 3 === 0 ? 'admin' : 'owner',
+      madeBy: 'person',
+      revision: 1,
+      hoursAgo: 24 + i * 6,
+      pages: [plainPage('home', name, [{ kind: 'greeting', mode: true }])],
+    }),
+  );
+  const own = ['My morning', 'Reading', 'Bedtime', 'Study', 'Workout', 'Dinner', 'Weekend away'].map(
+    (name, i): Seed => ({
+      id: `hb_ownfill${'abcdefg'[i]}aaaaaaaa`,
+      name,
+      shared: false,
+      maker: 'owner',
+      madeBy: 'person',
+      revision: 1,
+      hoursAgo: 12 + i * 5,
+      pages: [plainPage('home', name, [{ kind: 'people' }])],
+    }),
+  );
+  return [every, ...shared, ...own];
 }
 
 /** Home Assistant's dashboards, made up: what Bring in offers. */
@@ -399,6 +532,11 @@ const NOT_COPIED: DashboardsBringInOutput['notCopied'] = [
 export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): FakeHomeDashboards {
   const at = (hoursAgo: number) => new Date(options.now().getTime() - hoursAgo * 3_600_000).toISOString();
   const makerOf = (m: 'owner' | 'admin') => (m === 'owner' ? options.owner : options.admin);
+  const minor = options.minor ?? HOME_API.minor;
+  /** Below 2.15 a dashboard is answered whole; below 2.16 its lights by their values and 16 dashboards in all. */
+  const whole = minor < HOME_DASHBOARD_PAGES_MINOR;
+  const lightsAsRows = minor >= HOME_DASHBOARD_LIGHTS_MINOR;
+  const apart = minor >= HOME_PERSONAL_DASHBOARDS_MINOR;
   let kept: Dashboard[] | null = null;
   const starts = new Map<string, string | null>();
   const broughtIn = new Map<string, string>();
@@ -423,11 +561,12 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
         const id = byName.get(s.slice('scene:'.length));
         return id ? [id] : [];
       });
-    kept = seeds().map(({ hoursAgo, maker, ...d }) => ({
+    kept = seeds(options.many ?? false).map(({ hoursAgo, maker, ...d }) => ({
       ...d,
       maker: makerOf(maker),
       changed: at(hoursAgo),
-      pages: d.pages.map((p) => ({
+      // A Home box below 2.16 never kept an “All off” chip.
+      pages: (lightsAsRows ? d.pages : dashboardPagesBefore216(d.pages)).map((p) => ({
         ...p,
         sections: p.sections.flatMap((s): DashboardSection[] => {
           if (s.kind !== 'scenes') return [s];
@@ -517,10 +656,155 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
     const level = levelOf(values, device);
     return level?.reading?.kind === 'number' ? level.reading.value > 0 : false;
   };
+  const percentOf = (level: Value) =>
+    level.reading?.kind === 'number' ? Math.min(100, Math.max(0, level.reading.value)) : null;
+  const rowValues = (row: DeviceRow) => [row.main, ...row.more].filter((v): v is Value => v !== null);
+  const onCount = (rows: readonly DeviceRow[]) =>
+    rows.filter((row) => lightOn(rowValues(row), row.id)).length;
 
-  /** The dashboard with what it names resolved: every page, or from 2.15 the page `key` (the first without one). */
+  /** The rooms a page shows, with their floor's name and their lights now; those gone are `missing`. */
+  const roomsOf = (
+    ids: readonly string[],
+    overview: Overview | HomeError,
+    lights: readonly DeviceRow[],
+    missing: DashboardMissing[],
+  ): DashboardRoom[] =>
+    ids.flatMap((id) => {
+      const floor = failed(overview)
+        ? undefined
+        : overview.floors.find((f) => f.rooms.some((r) => r.id === id));
+      const room = floor?.rooms.find((r) => r.id === id);
+      if (!floor || !room) {
+        missing.push({ kind: 'room', room: id });
+        return [];
+      }
+      const own = lights.filter((row) => row.room === id);
+      return [
+        { room: id, name: room.name, floor: floor.name, lightsOn: onCount(own), lightsTotal: own.length },
+      ];
+    });
+
+  const scenesOf = async (ids: readonly string[], missing: DashboardMissing[]): Promise<DashboardScene[]> => {
+    const all = await options.scenes();
+    return ids.flatMap((id) => {
+      const s = all.find((x) => x.scene === id);
+      if (s) return [{ scene: s.scene, name: s.name, room: s.room }];
+      missing.push({ kind: 'scene', scene: id });
+      return [];
+    });
+  };
+
+  /**
+   * A page as a Home box at 2.16 answers it: each light its `lights` sections name as a row with what draws and
+   * controls it, the values it names besides them, the floors its “All off” chips name, and then the lights of its
+   * rooms and floors (with All lights every light of the home), on first, up to a page's most.
+   */
+  const pageView = async (d: Dashboard, who: FakeDashboardsCaller, key?: string): Promise<DashboardView> => {
+    const page = d.pages.find((p) => p.key === key) ?? (d.pages[0] as DashboardPage);
+    const refs = dashboardPageRefs(d.pages, page.key);
+    const devicePage = pagesOf();
+    const values: DashboardValue[] = [];
+    const missing: DashboardMissing[] = [];
+    const listed = new Set<string>();
+    const blinds = new Set(page.sections.flatMap((s) => (s.kind === 'blinds' ? s.blinds : [])));
+    for (const id of refs.others) {
+      const dp = await devicePage(deviceOfValue(id));
+      const v = dp?.values.find((x) => x.id === id);
+      if (!dp || !v) {
+        missing.push({ kind: 'value', value: id });
+        continue;
+      }
+      const add = (x: Value) => {
+        if (listed.has(x.id)) return;
+        listed.add(x.id);
+        values.push(valueRow(dp, x));
+      };
+      add(v);
+      // A blind brings its Stop where its device has one.
+      const stop = blinds.has(id)
+        ? dp.values.find((x) => x.writable && x.range?.kind === 'state' && x.range.states.includes('stop'))
+        : undefined;
+      if (stop) add(stop);
+    }
+
+    const named: DashboardLight[] = [];
+    const namedDevices = new Set<string>();
+    for (const id of refs.lights) {
+      const dp = await devicePage(deviceOfValue(id));
+      const v = dp?.values.find((x) => x.id === id);
+      if (!dp || !v) {
+        missing.push({ kind: 'value', value: id });
+        continue;
+      }
+      if (namedDevices.has(dp.device.id)) continue;
+      namedDevices.add(dp.device.id);
+      const level = levelOf(dp.values, dp.device.id);
+      named.push({
+        value: id,
+        name: dp.device.name,
+        room: dp.device.room,
+        on: lightOn(dp.values, dp.device.id),
+        control: Boolean(v.writable && v.range),
+        level: level
+          ? { value: level.id, percent: percentOf(level), control: Boolean(level.writable && level.range) }
+          : null,
+      });
+    }
+
+    const overview = await read<Overview>('overview');
+    const lights = (await allDevices()).filter((row) => row.kind === 'light');
+    const rooms = roomsOf(refs.rooms, overview, lights, missing);
+    const floors: DashboardFloor[] = [];
+    const shownRooms = new Set(rooms.map((r) => r.room));
+    for (const id of refs.floors) {
+      const floor = failed(overview) ? undefined : overview.floors.find((f) => f.id === id);
+      if (!floor) {
+        missing.push({ kind: 'floor', floor: id });
+        continue;
+      }
+      const ids = floor.rooms.map((r) => r.id);
+      for (const r of ids) shownRooms.add(r);
+      const own = lights.filter((row) => row.room !== null && ids.includes(row.room));
+      floors.push({
+        floor: id,
+        name: floor.name,
+        rooms: ids,
+        lightsOn: onCount(own),
+        lightsTotal: own.length,
+      });
+    }
+    const everyLight = page.sections.some((s) => s.kind === 'all_lights');
+    const rest: DashboardLight[] = lights
+      .filter(
+        (row) => !namedDevices.has(row.id) && (everyLight || (row.room !== null && shownRooms.has(row.room))),
+      )
+      .map((row) => ({
+        value: switchOf(rowValues(row), row.id)?.id ?? `${row.id}.on`,
+        name: row.name,
+        room: row.room,
+        on: lightOn(rowValues(row), row.id),
+      }))
+      .sort((a, b) => Number(b.on) - Number(a.on));
+    return {
+      dashboard: d,
+      mine: d.maker === who.person,
+      page: page.key,
+      values,
+      rooms,
+      lights: [...named, ...rest].slice(0, DASHBOARD_PAGE_LIGHTS_MAX),
+      scenes: await scenesOf(refs.scenes, missing),
+      floors,
+      missing,
+    };
+  };
+
+  /**
+   * The dashboard with what it names resolved as a Home box below 2.16 does: every page, or from 2.15 the page `key`
+   * (the first without one), its lights by their values.
+   */
   const view = async (d: Dashboard, who: FakeDashboardsCaller, key?: string): Promise<DashboardView> => {
-    const page = options.wholeDashboards ? null : (d.pages.find((p) => p.key === key) ?? d.pages[0]);
+    if (lightsAsRows) return pageView(d, who, key);
+    const page = whole ? null : (d.pages.find((p) => p.key === key) ?? d.pages[0]);
     const shown = page ? [page] : d.pages;
     const refs = page ? dashboardPageRefs(d.pages, page.key) : dashboardRefs(d.pages);
     const devicePage = pagesOf();
@@ -564,36 +848,14 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
 
     // Rooms, with their lights now.
     const overview = await read<Overview>('overview');
-    const devices = await allDevices();
-    const lightRows = devices.filter((row) => row.kind === 'light');
-    const lightsIn = (room: string) => lightRows.filter((row) => row.room === room);
-    const rowValues = (row: DeviceRow) => [row.main, ...row.more].filter((v): v is Value => v !== null);
-    const rooms: DashboardRoom[] = [];
-    const roomIds = new Set<string>();
-    for (const id of refs.rooms) {
-      const floor = failed(overview)
-        ? undefined
-        : overview.floors.find((f) => f.rooms.some((r) => r.id === id));
-      const room = floor?.rooms.find((r) => r.id === id);
-      if (!floor || !room) {
-        missing.push({ kind: 'room', room: id });
-        continue;
-      }
-      roomIds.add(id);
-      const own = lightsIn(id);
-      rooms.push({
-        room: id,
-        name: room.name,
-        floor: floor.name,
-        lightsOn: own.filter((row) => lightOn(rowValues(row), row.id)).length,
-        lightsTotal: own.length,
-      });
-    }
+    const homeLights = (await allDevices()).filter((row) => row.kind === 'light');
+    const rooms = roomsOf(refs.rooms, overview, homeLights, missing);
+    const roomIds = new Set(rooms.map((r) => r.room));
 
     // Lights: those it names, those of its rooms and, with All lights, every light of the home; on first.
     const everyLight = shown.some((p) => p.sections.some((s) => s.kind === 'all_lights'));
     const namedDevices = new Set([...lightValues].map(deviceOfValue));
-    const lights: DashboardLight[] = lightRows
+    const lights: DashboardLight[] = homeLights
       .filter((row) => everyLight || namedDevices.has(row.id) || (row.room !== null && roomIds.has(row.room)))
       .map((row) => ({
         value: switchOf(rowValues(row), row.id)?.id ?? `${row.id}.on`,
@@ -602,15 +864,8 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
         on: lightOn(rowValues(row), row.id),
       }))
       .sort((a, b) => Number(b.on) - Number(a.on))
-      .slice(0, page ? DASHBOARD_PAGE_LIGHTS_MAX : DASHBOARD_LIGHTS_MAX);
-
-    const allScenes = await options.scenes();
-    const scenes: DashboardScene[] = [];
-    for (const id of refs.scenes) {
-      const s = allScenes.find((x) => x.scene === id);
-      if (s) scenes.push({ scene: s.scene, name: s.name, room: s.room });
-      else missing.push({ kind: 'scene', scene: id });
-    }
+      .slice(0, page ? DASHBOARD_PAGE_LIGHTS_MAX_2_15 : DASHBOARD_LIGHTS_MAX);
+    const scenes = await scenesOf(refs.scenes, missing);
     return {
       dashboard: d,
       mine: d.maker === who.person,
@@ -634,6 +889,8 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
     const overview = await read<Overview>('overview');
     const known = new Set(failed(overview) ? [] : overview.floors.flatMap((f) => f.rooms.map((r) => r.id)));
     if (refs.rooms.some((r) => !known.has(r))) return { code: 'not_found', what: 'room' };
+    const floors = new Set(failed(overview) ? [] : overview.floors.map((f) => f.id));
+    if (refs.floors.some((f) => !floors.has(f))) return { code: 'not_found', what: 'floor' };
     const scenes = await options.scenes();
     if (refs.scenes.some((s) => !scenes.some((x) => x.scene === s)))
       return { code: 'not_found', what: 'scene' };
@@ -674,6 +931,29 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
     return saved;
   };
 
+  /**
+   * Whether a new dashboard, or one turned shared or personal, goes past what the Home box keeps: 16 shared and 8 of
+   * each person's own; below 2.16, 16 in all.
+   */
+  const full = (
+    list: readonly Dashboard[],
+    shared: boolean,
+    before: Dashboard | undefined,
+    who: FakeDashboardsCaller,
+  ) => {
+    if (!apart) return !before && list.length >= HOME_DASHBOARDS_MAX;
+    if (before && before.shared === shared) return false;
+    const maker = before?.maker ?? who.person;
+    return shared
+      ? list.filter((d) => d.shared).length >= HOME_DASHBOARDS_MAX
+      : list.filter((d) => !d.shared && d.maker === maker).length >= HOME_PERSONAL_DASHBOARDS_MAX;
+  };
+  /** An answer as a Home box at `minor` gives it. */
+  const asBox = <N extends HomeCallName>(call: N, output: HomeCallOutput<N>): FakeDashboardsAnswer => ({
+    ok: true,
+    output: answerForMinor(call, output, minor),
+  });
+
   const answer = async (
     call: string,
     input: Record<string, unknown>,
@@ -687,13 +967,10 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
         const mine = list.filter((d) => sees(d, who));
         mine.sort((a, b) => Number(b.shared) - Number(a.shared) || a.name.localeCompare(b.name));
         const start = startOf(who);
-        return {
-          ok: true,
-          output: {
-            dashboards: mine.map((d) => summary(d, who)),
-            start: start && mine.some((d) => d.id === start) ? start : null,
-          },
-        };
+        return asBox('dashboards', {
+          dashboards: mine.map((d) => summary(d, who)),
+          start: start && mine.some((d) => d.id === start) ? start : null,
+        });
       }
       case 'dashboard': {
         const ref = DashboardViewInput.safeParse(input);
@@ -702,8 +979,7 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
             code: 'invalid_input',
             paths: ref.error.issues.map((i) => i.path.join('.') || 'id'),
           });
-        if (options.wholeDashboards && ref.data.page !== undefined)
-          return refuse({ code: 'invalid_input', paths: ['page'] });
+        if (whole && ref.data.page !== undefined) return refuse({ code: 'invalid_input', paths: ['page'] });
         const d = list.find((x) => x.id === ref.data.id);
         if (!d || !sees(d, who)) return refuse({ code: 'not_found', what: 'dashboard' });
         return { ok: true, output: await view(d, who, ref.data.page) };
@@ -716,6 +992,9 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
             paths: parsed.error.issues.map((i) => i.path.join('.') || 'dashboard'),
           });
         const { dashboard, revision } = parsed.data;
+        // A Home box below 2.16 has no “All off” chip and keeps 48 lights a page.
+        if (!lightsAsRows && !dashboardFitsBefore216(dashboard.pages))
+          return refuse({ code: 'invalid_input', paths: ['dashboard.pages'] });
         const before = dashboard.id ? list.find((d) => d.id === dashboard.id) : undefined;
         if (dashboard.id && (!before || !sees(before, who)))
           return refuse({ code: 'not_found', what: 'dashboard' });
@@ -724,8 +1003,7 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
         if (before && !mayChange(before, who)) return refuse({ code: 'not_allowed', need: 'admin' });
         if (before && revision !== undefined && revision !== before.revision)
           return refuse({ code: 'conflict', what: 'dashboard', revision: before.revision });
-        if (!before && list.length >= HOME_DASHBOARDS_MAX)
-          return refuse({ code: 'full', what: 'dashboards' });
+        if (full(list, dashboard.shared, before, who)) return refuse({ code: 'full', what: 'dashboards' });
         const gone = await unknown(dashboard);
         if (gone) return refuse(gone);
         return { ok: true, output: store(dashboard, who, 'person') };
@@ -769,7 +1047,8 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
         if (!parsed.success) return refuse({ code: 'invalid_input', paths: ['dashboard'] });
         const ha = HA_DASHBOARDS.find((d) => d.path === parsed.data.dashboard);
         if (!ha) return refuse({ code: 'not_found', what: 'dashboard' });
-        if (list.length >= HOME_DASHBOARDS_MAX) return refuse({ code: 'full', what: 'dashboards' });
+        if (full(list, parsed.data.shared, undefined, who))
+          return refuse({ code: 'full', what: 'dashboards' });
         const pages = bringInPages(ha.path);
         const saved = store(
           { name: parsed.data.name ?? ha.title, shared: parsed.data.shared, pages },
@@ -789,7 +1068,7 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
       return answer(call, input, who);
     },
     async saveFromAi(input, who) {
-      await dashboards();
+      if (full(await dashboards(), input.shared, undefined, who)) return null;
       return store({ name: input.name, shared: input.shared, pages: input.pages }, who, 'ai');
     },
   };

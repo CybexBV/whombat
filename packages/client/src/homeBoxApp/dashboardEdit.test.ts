@@ -16,6 +16,7 @@ import {
   dashDraftValid,
   dashEdit,
   dashItems,
+  dashKindMax,
   dashNames,
   dashPageKey,
   dashPickGroups,
@@ -241,5 +242,83 @@ describe('editing a dashboard', () => {
     expect(fill(true).pages).toHaveLength(DASHBOARD_WHOLE_PAGES_MAX);
     expect(fill(false).pages).toHaveLength(DASHBOARD_PAGES_MAX);
     expect(dashDraftOf(view).whole).toBe(true);
+  });
+
+  it('adds All off for the whole home, a floor or a room from 2.16, and names each by its place', () => {
+    const draft = dashDraftNew('Evening', 'Home', false, { major: 2, minor: 16 });
+    const made = dashSectionOf('chips', {
+      lightsOn: true,
+      offs: [
+        { where: null, name: 'Whole home' },
+        { where: { floor: 'ground-floor' }, name: 'Ground floor' },
+        { where: { room: 'kitchen' }, name: 'Kitchen' },
+      ],
+    });
+    if (!made) throw new Error('no chips');
+    expect(made.section.kind === 'chips' && made.section.chips).toEqual([
+      { kind: 'lights_on' },
+      { kind: 'lights_off' },
+      { kind: 'lights_off', where: { floor: 'ground-floor' } },
+      { kind: 'lights_off', where: { room: 'kitchen' } },
+    ]);
+    const added = dashEdit(draft, { type: 'sectionAdd', section: made.section, names: made.names });
+    const chips = added.pages[0]?.sections.at(-1);
+    if (!chips) throw new Error('not added');
+    const items = dashItems(added, chips, 'Lights on', { item: 'All off · {place}', home: 'Whole home' });
+    expect(items.map((i) => i.name)).toEqual([
+      'Lights on',
+      'All off · Whole home',
+      'All off · Ground floor',
+      'All off · Kitchen',
+    ]);
+    expect(new Set(items.map((i) => i.key)).size).toBe(4);
+    expect(dashDraftValid(added)).toBe(true);
+    // Removing one takes only that chip.
+    const last = (added.pages[0]?.sections.length ?? 0) - 1;
+    const fewer = dashEdit(added, { type: 'itemRemove', section: last, item: 2 });
+    const left = fewer.pages[0]?.sections.at(-1);
+    expect(left?.kind === 'chips' && left.chips.map((c) => c.kind)).toEqual([
+      'lights_on',
+      'lights_off',
+      'lights_off',
+    ]);
+
+    // A Home box below 2.16 keeps no All off chip: the editor leaves it out, and a chips section of only that is none.
+    const before = dashDraftNew('Evening', 'Home', false, { major: 2, minor: 15 });
+    expect(before.allOff).toBe(false);
+    const kept = dashEdit(before, { type: 'sectionAdd', section: made.section });
+    const keptChips = kept.pages[0]?.sections.at(-1);
+    expect(keptChips?.kind === 'chips' && keptChips.chips).toEqual([{ kind: 'lights_on' }]);
+    const onlyOff = dashSectionOf('chips', { offs: [{ where: null, name: 'Whole home' }] });
+    if (!onlyOff) throw new Error('no chips');
+    expect(dashEdit(before, { type: 'sectionAdd', section: onlyOff.section })).toBe(before);
+    expect(dashDraftValid({ ...before, pages: added.pages })).toBe(false);
+  });
+
+  it('takes 96 lights in a section from 2.16, and 48 below it', () => {
+    const lights = Array.from({ length: 120 }, (_, i) =>
+      pick({
+        value: `spot-${i}.on`,
+        name: 'On',
+        device: `spot-${i}`,
+        deviceName: `Spot ${i}`,
+        deviceKind: 'light',
+        writable: true,
+        reading: { kind: 'on', on: false },
+        range: { kind: 'on' },
+      }),
+    );
+    const made = dashSectionOf('lights', { values: lights });
+    if (!made) throw new Error('no lights');
+    const count = (minor: number) => {
+      const draft = dashDraftNew('Every light', 'Home', false, { major: 2, minor });
+      const next = dashEdit(draft, { type: 'sectionAdd', section: made.section, names: made.names });
+      const s = next.pages[0]?.sections.at(-1);
+      return { n: s?.kind === 'lights' ? s.lights.length : 0, valid: dashDraftValid(next) };
+    };
+    expect(count(16)).toEqual({ n: 96, valid: true });
+    expect(count(15)).toEqual({ n: 48, valid: true });
+    expect(dashKindMax('lights', dashDraftNew('x', 'Home', false, { major: 2, minor: 16 }))).toBe(96);
+    expect(dashKindMax('chips', dashDraftNew('x', 'Home', false, { major: 2, minor: 16 }))).toBe(6);
   });
 });

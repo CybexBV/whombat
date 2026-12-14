@@ -12,6 +12,7 @@ import {
   type HomeProposalDoes,
   type HomeProposalTone,
   type HomeProposalView,
+  homeMoveAiDecidedNote,
   homeMoveAiDecideProblem,
   homeMoveAiEndNote,
   homeMoveAiParts,
@@ -34,6 +35,7 @@ import {
   useHomeMoveAiDecide,
   useHomeMoveAiFacts,
   useHomeMoveAiNames,
+  useHomeMoveAiOutcomes,
   useHomeMoveAiProposals,
   useHomeMoveAiStart,
 } from '@whombat/client/home-box-app/react';
@@ -520,8 +522,14 @@ const GROUP_ICONS: Record<ProposalKind, LucideIcon> = {
 };
 
 type Decide = (input: { accept?: string[]; decline?: string[]; acceptAllSafe?: boolean }) => void;
-/** A suggestion's two buttons' words, and Make it my start for an accepted dashboard. */
-type Acts = { accept: string; decline: string; makeStart: (id: string) => void; starting: boolean };
+/** A suggestion's two buttons' words, and Make it my start and Open it for an accepted dashboard. */
+type Acts = {
+  accept: string;
+  decline: string;
+  makeStart: (id: string) => void;
+  starting: boolean;
+  openIt: (id: string) => void;
+};
 
 function Ready({
   ctx,
@@ -543,6 +551,8 @@ function Ready({
   const names = useHomeMoveAiNames(ctx.here.app);
   const dashboards = useHomeDashboards(ctx.here.app);
   const start = useHomeDashboardStart(ctx.here.app);
+  const outcomes = useHomeMoveAiOutcomes();
+  const navigation = useAppNavigation();
   const [open, setOpen] = useState<ReadonlySet<ProposalKind>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const v = homeMoveAiReadyView(ai, all, ctx.here.role, {
@@ -550,12 +560,14 @@ function Ready({
     open,
     names,
     dashboards: dashboards.data ?? null,
+    outcomes,
   });
   const acts: Acts = {
     accept: v.accept,
     decline: v.decline,
     makeStart: (id) => start.mutate(id, { onError: () => toasts.show(ctx.w.ai.decideFailed) }),
     starting: start.isPending,
+    openIt: (id) => navigation.navigate('HomeBoxDashboard', { box: ctx.here.box, dashboard: id }),
   };
   const send: Decide = ({ accept = [], decline = [], acceptAllSafe }) => {
     const ids = [...accept, ...decline];
@@ -563,6 +575,11 @@ function Ready({
     decide.mutate(
       { accept, decline, ...(acceptAllSafe ? { acceptAllSafe: true } : {}) },
       {
+        // Suggestions that became safety items waited: say so once, in plain words.
+        onSuccess: (out) => {
+          const note = homeMoveAiDecidedNote(out, ctx.here.role, ctx.o);
+          if (note) toasts.show(note);
+        },
         onError: (e) => toasts.show(homeMoveAiDecideProblem(e, { accept, acceptAllSafe }, all.items, ctx.o)),
         onSettled: () =>
           setBusy((b) => {
@@ -867,6 +884,14 @@ function Suggestion({
           {p.lowNote}
         </Text>
       ) : null}
+      {p.safetyNow ? (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+          <Shield size={15} color={theme.colors.warnText} strokeWidth={1.75} />
+          <Text size={13} lh={1.45} color={theme.colors.warnText} style={{ flex: 1 }}>
+            {p.safetyNow}
+          </Text>
+        </View>
+      ) : null}
       {p.note ? (
         <Text size={12.5} lh={1.4} color={theme.colors.mut}>
           {p.note}
@@ -885,6 +910,9 @@ function Suggestion({
             onPress={() => p.start && acts.makeStart(p.start.id)}
           />
         )
+      ) : null}
+      {p.open ? (
+        <Button label={p.open.label} variant="secondary" onPress={() => p.open && acts.openIt(p.open.id)} />
       ) : null}
       {p.act === 'decide' ? (
         <View style={{ flexDirection: 'row', gap: 8 }}>

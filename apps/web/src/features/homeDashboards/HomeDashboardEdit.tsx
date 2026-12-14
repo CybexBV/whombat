@@ -9,9 +9,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { DeviceRow, HomeViewOptions } from '@whombat/client/home-box';
 import { homeBoxQueryKey, useHomeOverview } from '@whombat/client/home-box/react';
-import type { DashboardSectionKind, DashboardView } from '@whombat/client/home-box-app';
+import type { DashboardLightsPlace, DashboardSectionKind, DashboardView } from '@whombat/client/home-box-app';
 import {
-  DASH_KIND_MAX,
   DASH_KINDS,
   type DashDraft,
   type DashEdit,
@@ -23,6 +22,7 @@ import {
   dashEdit,
   dashFigure,
   dashItems,
+  dashKindMax,
   dashPickGroups,
   dashPickKind,
   dashPickValues,
@@ -238,7 +238,7 @@ function Editor({
     view.dashboard.pages.findIndex((p) => p.key === pageKey),
   );
   const [{ draft }, edit] = useReducer(reduce, undefined, () => ({
-    draft: dashDraftOf(view, start),
+    draft: dashDraftOf(view, start, here.state.phase === 'open' ? here.state.api : here.version),
     changed: false,
   }));
   const [adding, setAdding] = useState<DashboardSectionKind | 'kinds' | null>(null);
@@ -475,7 +475,7 @@ function EditSection({
   const sec = draft.pages[draft.page]?.sections[index];
   const [title, setTitle] = useDashTitleField(sec?.title ?? '');
   if (!sec) return null;
-  const items = dashItems(draft, sec, e.lightsOn);
+  const items = dashItems(draft, sec, e.lightsOn, { item: e.offItem, home: w.chips.home });
   const kind = w.kinds[sec.kind].name;
   const moveItem = (from: number, to: number) =>
     steps(from, to, (item, by) => edit({ type: 'itemMove', section: index, item, by }));
@@ -674,10 +674,12 @@ function Picker({
 }) {
   const e = w.edit;
   const pick = dashPickKind(kind);
-  const max = DASH_KIND_MAX[kind] ?? 32;
+  const max = dashKindMax(kind, draft);
   const devices = useAllDevices(pick === 'values');
   const api = useHomeApi();
-  const overview = useHomeOverview(api, pick === 'rooms');
+  // Chips offer All off for the whole home, a floor or a room, on a Home box that has it.
+  const offering = kind === 'chips' && draft.allOff;
+  const overview = useHomeOverview(api, pick === 'rooms' || offering);
   const scenes = useHomeScenes(here.app, undefined, pick === 'scenes');
   const [find, setFind] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
@@ -692,6 +694,25 @@ function Picker({
   const rooms = (overview.data?.floors ?? []).flatMap((f) =>
     f.rooms.map((r) => ({ room: r.id, name: r.name })),
   );
+  const offs: OffRow[] = offering
+    ? [
+        { key: 'off:home', where: null, name: w.chips.home, line: null },
+        ...(overview.data?.floors ?? []).map((f) => ({
+          key: `off:floor:${f.id}`,
+          where: { floor: f.id },
+          name: f.name,
+          line: e.offFloor,
+        })),
+        ...(overview.data?.floors ?? []).flatMap((f) =>
+          f.rooms.map((r) => ({
+            key: `off:room:${r.id}`,
+            where: { room: r.id },
+            name: r.name,
+            line: f.name,
+          })),
+        ),
+      ]
+    : [];
   const sceneList = (scenes.data ?? []).map((x) => ({ scene: x.scene, name: x.name }));
   const pageList = draft.pages
     .filter((_, i) => i !== draft.page)
@@ -709,6 +730,7 @@ function Picker({
           chart,
           all,
           lightsOn: picked.includes(LIGHTS_ON),
+          offs: offs.filter((r) => picked.includes(r.key)).map(({ where, name }) => ({ where, name })),
         });
       }
       case 'rooms':
@@ -738,7 +760,7 @@ function Picker({
   })();
   const loading =
     (pick === 'values' && devices.isPending) ||
-    (pick === 'rooms' && overview.isPending) ||
+    ((pick === 'rooms' || offering) && overview.isPending) ||
     (pick === 'scenes' && scenes.isPending);
   const empty =
     !loading &&
@@ -834,6 +856,12 @@ function Picker({
       <div className={ms.vlist}>
         {loading ? <p className={ms.vh}>{e.loading}</p> : null}
         {kind === 'chips' ? row(LIGHTS_ON, e.lightsOn, null, null) : null}
+        {offs.length > 0 ? (
+          <div data-dash-pick-offs="">
+            <p className={ms.vh}>{e.allOff}</p>
+            {offs.map((r) => row(r.key, r.name, r.line, null))}
+          </div>
+        ) : null}
         {groups.map((g) => (
           <div key={g.room}>
             <p className={ms.vh}>{g.room}</p>
@@ -876,3 +904,6 @@ function Picker({
 
 /** The chips picker's row for the lights-on count, which isn't a value. */
 const LIGHTS_ON = 'lights_on';
+
+/** One of the chips picker's All off rows: the whole home (`where` null), a floor or a room. */
+type OffRow = { key: string; where: DashboardLightsPlace | null; name: string; line: string | null };
