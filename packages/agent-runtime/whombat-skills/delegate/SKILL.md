@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: Hand a list of coding tasks to T3 Code from one checklist card, follow their progress, and check one combined candidate before a guarded merge. One T3 Code thread leads every ticked task with the same AI, splitting the work over subagents itself, in one pull request. Use for review findings, a council's suggestions or a person's list of project work.
+description: Hand a list of coding tasks to T3 Code from one checklist card, follow their progress, and check one combined candidate before a guarded merge. One T3 Code thread leads every ticked task with the same AI, splitting the work over subagents itself, in one pull request. Use for review findings, a council's suggestions or a person's list of project work while software development is off; while it is on, every change is a project and only cards still open carry on.
 ---
 
 # Handing tasks to T3 Code
@@ -16,6 +16,9 @@ candidate itself, and the thread puts it on DEV. You are woken for judgment and 
 
 ## When
 
+- While software development is on, there are no new cards: a list of changes is one project, where you recommend
+  what to do (the project lines say how), and `delegate_offer` isn't there. The card's other tools are only for a
+  card still open, which finishes as it is.
 - Offer a card for a list of project work: what a council's review found, the person's list or your plan for a
   bigger job. One task alone is an ordinary T3 Code hand-over. A council that improves a project builds its own plan
   in T3 Code: no card for that.

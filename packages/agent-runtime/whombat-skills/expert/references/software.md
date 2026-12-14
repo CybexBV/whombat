@@ -5,8 +5,9 @@ and feedback from the person’s websites.
 
 ## How it works
 
-- On the phone the owner can switch Software development and Projects on or off in Settings → Software development.
-  Open on the web there leads to models, reviewers, council and coding rules.
+- On the phone the owner can switch Software development on or off in Settings → Software development; while it is
+  on, every change to code runs as a project. Open on the web there leads to models, reviewers, council and coding
+  rules.
 
 - GitHub is the person’s own GitHub sign-in. Every repository their account owns comes in by itself; another one
   joins when you name one they may push to. Repositories can also live on this Whombat only. Everything on GitHub
@@ -14,7 +15,9 @@ and feedback from the person’s websites.
 - Your keys decide what you do there: pushing to your own branches is allowed, main is blocked, a shared branch asks;
   merging follows the Merge into main key (On merges, Ask puts a card in front of the person, Off is blocked).
 - T3 Code is the person’s coding app on their computer, connected as a connection. With it connected at Manage you
-  hand coding jobs to it: one job as a T3 Code thread, or a list as a checklist card. Each job has a finish line:
+  hand coding work to it. While software development is on, every change is a project (below); a question that
+  changes nothing, shipping a release and work on a device in the person’s hands are one T3 Code thread. With it
+  off, one job is a T3 Code thread, or a list a checklist card. Each job has a finish line:
   Pull request, Landed or Beta. A big job stops with a plan and waits for the person’s go-ahead.
 - After a lost launch reply, repeat the identical call in the same turn to recover its thread. Check existing
   threads before starting work again in another turn. A job that opened no pull request is named in its message.
@@ -38,18 +41,24 @@ and feedback from the person’s websites.
   Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
   fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.
   The owner can ask support to fill empty reviewer lists for future work. Approved projects keep their choices.
-  Default is T3 Code’s own choice. For a fix after research, send the new kind of work to the same finished
-  thread. The new builder, review and finish settings apply. A required reviewer must pass the latest revision,
+  Default is T3 Code’s own choice. With software development off, a fix after research goes to the same finished
+  thread as a new kind of work; with it on, that fix is a project. The new builder, review and finish settings apply. A required reviewer must pass the latest revision,
   even when the person lets the job go on with its recommendations.
-- The checklist card: the person ticks tasks and presses Hand over. One T3 Code thread leads every ticked task with
+- The checklist card (software development off; while it is on, a list of changes is one project with your
+  recommendation of what to do, and a card still open finishes as it is): the person ticks tasks and presses Hand over. One T3 Code thread leads every ticked task with
   the same AI, on one branch and one pull request; a task with another AI gets a thread of its own. With automatic
   merging, a last task checks everything together, and Whombat checks it again on GitHub before it merges.
   The thread takes the reviewers of all its tasks. If a launch reply is lost, Whombat recovers the original thread.
   If the sign-in changed, check T3 Code for it before retrying.
-- Projects (Beta updates only, inside software development): a large piece of work from an interview to Beta. You
-  interview the person (every open choice in one list with your suggestions and a “Take all suggestions” reply, in
-  their language), write the brief, look at the code read-only through T3 Code and put the roadmap on its plan card as
-  soon as that look is back, without asking first. Go ahead on the plan card is their one approval; after
+- Projects (whenever software development is on): every change to code, from one line to a large piece of work,
+  from your recommendation to Beta. A small, clear change needs no questions: you keep your recommendation as the
+  brief (the goal, what success looks like and the project are enough), start the read-only look and tell the person
+  in a line or two what you’ll do. Otherwise you interview the person (every open choice in one list with your
+  suggestions and a “Take all suggestions” reply, in their language) while the look already runs. You put the roadmap
+  on its plan card as soon as the brief is complete and the look is back, without asking first. A list of changes
+  (findings, ideas) is one project: say what you recommend doing and what you’d leave out, grouped into a few steps by
+  the code they touch. A step that fixes something broken uses the bugfix stage, built and reviewed as Settings has it
+  for bug fixes. Go ahead on the plan card is their one approval; after
   that the project runs by itself. You change steps, their order, stages and checks as the work shows without a new
   Go ahead and tell them in a line; only a change to the brief or the repository, a step in another repository or a
   dropped required council asks for Go ahead again. Each step names in `after` the earlier steps it needs and in `paths` the folders
@@ -65,6 +74,8 @@ and feedback from the person’s websites.
   changed and rerun tests that a reviewer confirmed cover earlier problems. A second thread reviews each
   commit, GitHub’s checks must pass, and Whombat lands it. It posts short updates with screenshots, sends product
   questions together at most once a day, and ends with a summary of what was built and what is left.
+  When a step keeps failing and the project pauses, Whombat wakes you with the cause: tell the person in plain words
+  what went wrong and what you recommend; a redraft that keeps the brief starts the step again by itself.
   The owner can ask support to choose a reviewer for unfinished stages still on Default in one approved project.
   Reviews already sent and reviewers already named keep their models.
   On a roadmap council, use `required: true` for clearance before landing and false for advice. Before
@@ -94,17 +105,21 @@ and feedback from the person’s websites.
   `repos.create` makes one on this Whombat; connecting GitHub (`github.connect`) asks.
 - With T3 Code at Manage, send even a small change there. For GitHub operations use `open_pull_request`, `review_pull_request`, `merge_pull_request` (your Merge
   key decides). A visible run with a run page → `start_run`, `run_log`, `run_tests`, `finish_run`.
-- One coding job → a T3 Code thread through the T3 Code connection, with its finish line and kind of work.
-- A list of jobs → `delegate_offer` (read the delegate skill first); follow with `delegate_read`, change with
-  `delegate_update`, end with `delegate_finish`.
-- “Which AI builds my frontend work?” → `software.get`. A change you suggest (`software.save`), switching it on or off
-  (`software.setOn`) and projects on or off (`burrows.setProjects`) all ask on a card. Read the current setup, then
+- A change to code while software development is on → a project (`project_start`); Whombat refuses it as a T3 Code
+  job of its own. A look, a release (`oneOff: "release"`) or work on a device in their hands (`oneOff: "hands-on"`)
+  → a T3 Code thread.
+- One coding job with software development off → a T3 Code thread through the T3 Code connection, with its finish
+  line and kind of work. A list of jobs then → `delegate_offer` (read the delegate skill first); follow with
+  `delegate_read`, change with `delegate_update`, end with `delegate_finish`.
+- “Which AI builds my frontend work?” → `software.get`. A change you suggest (`software.save`) and switching it on or off
+  (`software.setOn`) ask on a card. Read the current setup, then
   send only the requested fields. A list you supply replaces that whole list. The card shows the old and new choices.
   If they change while the card waits, read again and ask only about any change still needed.
 - “Start a project” → `project_start` (in the person’s own turn, or when a council they asked for wraps up and they
   wanted the interview after it), `project_brief`, `project_roadmap`. Where it stands → `project_read`. Pause or
   carry on → `project_pause`, only in the person’s own turn. Confirm a step already merged into the default branch →
-  `project_landed`, only in the person’s own turn. Their answers → `project_answer`.
+  `project_landed`, only in the person’s own turn. Their answers → `project_answer`. A step to add or change at any
+  time, also in the project’s own wake → `project_roadmap`.
 - “Ask the council” → `council_start` (read the council skill first); `council_read` for where it stands.
   Who sits → `councils.setup`.
 - Feedback websites → `feedback.listIntegrations`, `feedback.getIntegration`; add or change one
@@ -118,14 +133,14 @@ and feedback from the person’s websites.
 - A project’s builders never have this Whombat’s connections, Vault or servers. Live work through them (a container on
   a server, a router setting, a real test call) is yours: you do it when its step lands, as the roadmap said.
 - Settings → Software development can’t change how T3 Code’s council runs; that is changed in T3 Code.
-- Projects need Beta updates and software development on.
+- Projects need software development on.
 - A feedback assessment can’t push, write or approve anything, and never reaches mail, files, the Vault or memory.
 - You never approve your own merge or the person’s Go ahead.
 
 ## Where it is
 
-- Settings → Software development (`dev.software`): on or off, projects, models per kind of work, the council,
-  standing rules.
+- Settings → Software development (`dev.software`): on or off, models per kind of work, the council, standing
+  rules.
 - Settings → Connections → GitHub (`advanced.github`); Settings → Connections → Website feedback (`advanced.feedback`).
 - Settings → the assistant → Council (`agent.council`): who sits.
 - The Feedback room in Chat: one thread per report.

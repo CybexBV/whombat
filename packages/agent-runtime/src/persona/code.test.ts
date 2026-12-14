@@ -107,6 +107,30 @@ describe('where code work goes (t3code.md)', () => {
     }
   });
 
+  it('makes every change the owner asks for a project while software development is on', () => {
+    const own = { connections: [t3], softwareDevelopment: true, dispatch: { trigger: 'dm' as const } };
+    const lines = codeLines(own).join('\n');
+    for (const fact of [
+      'project_start',
+      'project_brief',
+      'workKind "research"',
+      'oneOff',
+      '"release"',
+      '"hands-on"',
+    ])
+      expect(lines).toContain(fact);
+    // A fix after a look is no job on that thread any more.
+    expect(lines).not.toContain('including a fix after research');
+    // An automation's step, a member's ask and a project's own thread keep the single job.
+    const job = (extra: Partial<Parameters<typeof codeLines>[0]>) =>
+      codeLines({ ...own, ...extra }).join('\n');
+    expect(job({ dispatch: { trigger: 'automation' } })).not.toContain('project_start');
+    expect(job({ project: { projectId: 'prj_1', state: 'running', summary: '' } })).not.toContain(
+      'project_start',
+    );
+    expect(job({ softwareDevelopment: false })).not.toContain('project_start');
+  });
+
   it('leaves it alone without T3 Code or with one that looks only', () => {
     expect(codeLines({})).toEqual([]);
     expect(codeLines({ connections: [{ ...t3, access: 'read' }] })).toEqual([]);

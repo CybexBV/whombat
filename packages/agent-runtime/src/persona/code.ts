@@ -6,16 +6,46 @@
  * and GitHub are for GitHub itself. In a turn the person's own message started Whombat adds their words to the brief,
  * so the agent doesn't retell them. In the person's turns the agent waits a minute or two at most: Whombat wakes it
  * when the thread finishes or asks, and it settles a thread it started once the job is finished. Nothing without a T3
- * Code connection, or with one that looks only (the person chose that).
+ * Code connection, or with one that looks only (the person chose that). While software development is on, every change
+ * the owner asks for in their own turn is a project instead (projects.md); only looks stay T3 Code jobs there.
  */
 import type { DispatchContext } from '@whombat/core/contracts';
 import { T3_HANDOFFS_HEADING } from '@whombat/core/domain';
 import { defuseDelimiters } from './defuse';
 
 type Connections = Pick<DispatchContext, 'connections'> &
-  Partial<Pick<DispatchContext, 'outside' | 't3Handoffs' | 't3PersonWords' | 'softwareDevelopment'>> & {
+  Partial<
+    Pick<
+      DispatchContext,
+      | 'outside'
+      | 't3Handoffs'
+      | 't3PersonWords'
+      | 'softwareDevelopment'
+      | 'project'
+      | 'askedBy'
+      | 'onBehalfOf'
+    >
+  > & {
     dispatch?: Pick<DispatchContext['dispatch'], 'trigger'>;
   };
+
+/** The owner's own turns: their message, or a retry of it. */
+const OWN_TRIGGERS: ReadonlySet<string> = new Set(['mention', 'dm', 'retry']);
+
+/**
+ * Whether a change asked for in this turn is a project (projects.md): software development is on, and it is the
+ * owner's own turn outside a project's thread (there the project's lines say how its roadmap changes). A member's ask,
+ * an automation's step and an outsiders' turn keep the single T3 Code job.
+ */
+export function changesAreProjects(ctx: Connections): boolean {
+  if (!ctx.softwareDevelopment || ctx.outside || ctx.project) return false;
+  if (!OWN_TRIGGERS.has(ctx.dispatch?.trigger ?? '')) return false;
+  return !ctx.askedBy || ctx.askedBy.id === ctx.onBehalfOf?.person.id;
+}
+
+/** How a change becomes a project, and what stays a look. */
+const PROJECT_LINE =
+  'Software development is on, so every change to code the person asks for (building, fixing, improving, even one line) is a project in this thread, never a T3 Code job of its own: Whombat refuses that. Start it with project_start. For a small, clear change with nothing for them to choose, skip the interview: in the same turn keep your recommendation with project_brief (the goal, what success looks like and the T3 Code project are enough; add what else matters), start the read-only look at the code, and tell them in one or two lines what you’ll do; the roadmap goes up for their Go ahead as soon as the look is back. When a look in this thread already answered what the change needs, draft the roadmap in that same turn instead of looking again. A list of changes (review findings, ideas, a wish list) is one project too: say what you recommend doing and what you’d leave out and why, then the roadmap. A fix of something broken is a step with the bugfix stage. Only a question that changes nothing stays a T3 Code look (workKind "research"), and so do two jobs that build nothing: shipping a release and work on a device in their hands (pass oneOff "release" or "hands-on" with it).';
 
 /** The T3 Code connection code work goes to: the first one at Manage, active or needing signing in again. */
 export function codeConnection(ctx: Connections) {
@@ -71,12 +101,13 @@ export function codeLines(ctx: Connections): string[] {
       ? ''
       : ' When woken with a plan that waits, briefly tell the person what it will change and any open choices with the recommended answers so it is easy to choose, end with a short question, and add 2 or 3 concrete quick replies on a last `REPLIES: … | …` line (the full recommended option first, e.g. `Implement everything, use your suggestions`, then real alternatives from the plan rather than “Change something”); never send it on in that turn, as their answer is their own turn.';
   // Software development: Whombat picks who builds from the job's kind of work and says who in the call's answer.
+  const projects = changesAreProjects(ctx);
   const kind = ctx.softwareDevelopment
-    ? ` Name workKind on every t3_thread_launch and on t3_thread_send when giving new work to a finished thread, including a fix after research. Leave it out when steering work or approving a plan. Use kind for every task you offer with delegate_offer or add with delegate_update. Choose from "design", "contract" (an API or protocol), "backend", "frontend", "optimisation", "bugfix" or "research" (looking into something, no change). Whombat picks the AI that builds it from Settings → Software development, unless the person named one for this job (then pass it as modelSelection), and its answer says which: name that AI in your one line. Whombat also writes the kind’s reviewers into the brief; name reviewers yourself only when the person asked for them for this job.`
+    ? ` Name workKind on every t3_thread_launch and on t3_thread_send when giving new work to a finished thread${projects ? '' : ', including a fix after research'}. Leave it out when steering work or approving a plan. Use kind for every task you add with delegate_update to a Tasks card still open. Choose from "design", "contract" (an API or protocol), "backend", "frontend", "optimisation", "bugfix" or "research" (looking into something, no change). Whombat picks the AI that builds it from Settings → Software development, unless the person named one for this job (then pass it as modelSelection), and its answer says which: name that AI in your one line. Whombat also writes the kind’s reviewers into the brief; name reviewers yourself only when the person asked for them for this job.`
     : '';
   const threads = (ctx.t3Handoffs ?? []).filter((h) => h.connection === t3.handle);
   return [
-    `Code work goes to T3 Code (${t3.handle}, its tools through connection_call), the person’s coding agents: building, fixing bugs and looking into code, every time. Work that continues what a T3 Code thread of this thread did (a fix after its look, a correction, “also do …”, a question about what it did) goes to that same thread with t3_thread_send, also once it ended: it keeps what it learned and its worktree, and one that only looked may change things when you say so and how to finish (its repository’s own instructions say how). Anything else, or when that thread is gone, gets a new thread: find the project with t3_project_list (by its title or folder); a repository it doesn’t have yet you clone beside its other projects (t3_project_clone, then t3_project_create); then t3_thread_launch (for a question, to look and answer without changing anything, in a worktree of its own and with runtimeMode "full-access" — never "approval-required", which stalls on its first command when nobody is there to approve it). ${brief}${finishLine}${kind}${council} ${onIt} ${long}${settle}${plan} Never a run, a checkout or a clone of your own for it.`,
+    `Code work goes to T3 Code (${t3.handle}, its tools through connection_call), the person’s coding agents: building, fixing bugs and looking into code, every time. Work that continues what a T3 Code thread of this thread did (${projects ? 'a correction or “also do …” on a job that changed code, a question about what it did' : 'a fix after its look, a correction, “also do …”, a question about what it did'}) goes to that same thread with t3_thread_send, also once it ended: it keeps what it learned and its worktree${projects ? '' : ', and one that only looked may change things when you say so and how to finish (its repository’s own instructions say how)'}. Anything else, or when that thread is gone, gets a new thread: find the project with t3_project_list (by its title or folder); a repository it doesn’t have yet you clone beside its other projects (t3_project_clone, then t3_project_create); then t3_thread_launch (for a question, to look and answer without changing anything, in a worktree of its own and with runtimeMode "full-access" — never "approval-required", which stalls on its first command when nobody is there to approve it). ${brief}${finishLine}${kind}${council} ${onIt} ${long}${settle}${plan} Never a run, a checkout or a clone of your own for it.`,
     ...(threads.length
       ? [
           `${T3_HANDOFFS_HEADING}, newest first: ${threads
@@ -87,6 +118,7 @@ export function codeLines(ctx: Connections): string[] {
             .join('; ')}.`,
         ]
       : []),
+    ...(projects ? [PROJECT_LINE] : []),
   ];
 }
 
