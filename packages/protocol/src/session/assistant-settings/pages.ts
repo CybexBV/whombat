@@ -167,7 +167,7 @@ export const SETTINGS_PAGES = {
     where: 'Settings → Software development',
     path: 'settings?tab=software',
     about:
-      'software development through T3 Code: on or off, projects, which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps',
+      'software development through T3 Code: on or off (on, every change to code runs as a project), which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps',
   },
   'advanced.spend': {
     where: 'Usage',

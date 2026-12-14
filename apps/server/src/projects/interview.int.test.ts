@@ -169,12 +169,12 @@ let projectId = '';
 let planId = '';
 
 describe('interview and roadmap', () => {
-  it('takes an empty project to a full draft, and never offers a roadmap with a field empty', async () => {
+  it('takes an empty project to a full draft, and never offers a roadmap with its goal, success or repository missing', async () => {
     const x = await turn();
     try {
       const started = await x.call('project_start', { title: 'Invoice export' });
       expect(started).toMatchObject({ status: 'started' });
-      expect(started.missing).toEqual([...Object.keys(BRIEF), 'project']);
+      expect(started.missing).toEqual(['goal', 'success', 'project']);
       projectId = started.projectId;
       expect(await x.call('project_start', { title: 'Again' })).toMatchObject({
         status: 'refused',
@@ -187,7 +187,7 @@ describe('interview and roadmap', () => {
 
       // Half the brief, and a T3 Code project with no repository: still refused, still saying what's missing.
       const half = await x.call('project_brief', { projectId, goal: BRIEF.goal, audience: BRIEF.audience });
-      expect(half.missing).toEqual(['outOfScope', 'constraints', 'design', 'success', 'project']);
+      expect(half.missing).toEqual(['success', 'project']);
       expect(await x.call('project_brief', { projectId, project: 'Sketches' })).toMatchObject({
         status: 'refused',
         reason: 'missing',
