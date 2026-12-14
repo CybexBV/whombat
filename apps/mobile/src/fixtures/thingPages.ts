@@ -502,7 +502,7 @@ export function createThingPageFixtures(options: ThingPageFixtureOptions) {
               tone: 'warn',
               icon: 'key',
               title: '3 HomeWizard meters need a new sign-in',
-              detail: 'Zwembad Techniek, Schuilstal, WTW Zolder',
+              detail: 'Pool pump, Garden shed, Attic ventilation',
               link: { kind: 'url', label: 'Repair', url: 'http://10.100.0.131:8123/config/repairs' },
             },
             {
