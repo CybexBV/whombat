@@ -18,6 +18,7 @@ import { lockPlanRow } from '../domain/plans';
 import { wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
+import { withNews } from './news';
 import {
   afterLanding,
   forgetLandingWait,
@@ -174,8 +175,9 @@ export const syncProjectPlan = defineCommand({
 
 /**
  * The milestones about to be saved, timed: the start of each phase entered kept on its milestone, and each phase that
- * ended logged with how long it took once the save is committed. Each save passes here, and so do the writes that move
- * steps without `saveMilestones` (a resume, a Cancel, a Go ahead).
+ * ended logged with how long it took once the save is committed. What happened worth a word to the person is noted on
+ * its step for the next check-in (`projects/news.ts`). Each save passes here, and so do the writes that move steps
+ * without `saveMilestones` (a resume, a Cancel, a Go ahead).
  */
 export function timedMilestones(
   ctx: ApplyContext,
@@ -187,7 +189,7 @@ export function timedMilestones(
     const log = ctx.services.log;
     ctx.after(async () => logPhaseEnds(log, project.id, timed.ended));
   }
-  return timed.milestones;
+  return withNews(project.milestones, timed.milestones, timed.ended, ctx.at);
 }
 
 /** Saves a project's milestones (and more) and shows them on its plan. */

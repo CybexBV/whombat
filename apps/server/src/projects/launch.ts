@@ -41,7 +41,10 @@ export interface ProjectLaunch {
   kind: ProjectLaunchKind;
   /** A reviewer can be named while T3 Code is being asked which models are available. */
   defaultReviewer?: boolean;
-  /** The call's arguments as T3 Code takes them (title, message, place, model, runtime mode). */
+  /**
+   * The call's arguments as T3 Code takes them (title, message, place, model, runtime mode); for a review round sent to
+   * the stage's kept reviewer, the thread (`threadId`), the message and where the thread stood (`from`).
+   */
   call: Record<string, unknown>;
   /** What a lead's brief said of a step working beside it: the builder is told again only when that changes. */
   beside?: string;
@@ -63,7 +66,20 @@ export function refusalWords(err: T3Failure): string {
   return (said ? `${err.code}: ${said}` : err.code).slice(0, 500);
 }
 
-/** Sends a written launch's call and keeps T3 Code's answer. */
+/**
+ * What goes to T3 Code for a review round sent to the stage's kept reviewer thread: the send's own arguments. The rest
+ * of the launch's call (the thread's title and AI, for the card; where the thread stood) is Whombat's. Pure.
+ */
+export function keptReviewerSend(call: Record<string, unknown>): Record<string, unknown> {
+  const { threadId, message, mode, clientRequestId } = call;
+  return { threadId, message, mode, clientRequestId };
+}
+
+/**
+ * Sends a written launch's call and keeps T3 Code's answer: a thread of its own, or, for a review round whose call
+ * names the stage's kept reviewer thread, that thread sent the round. Either goes out again with the same id, which T3
+ * Code answers without starting or delivering it twice.
+ */
 export async function send(
   services: Services,
   project: ProjectRow,
@@ -80,10 +96,16 @@ export async function send(
     );
     return { status: 'paused', requestId };
   }
+  const kept = typeof call.threadId === 'string' ? call.threadId : null;
   let threadId: string | null;
   try {
-    const body = await callT3(services, connection, 't3_thread_launch', call, 'things.action');
-    threadId = str(rec(body).threadId) ?? null;
+    if (kept) {
+      await callT3(services, connection, 't3_thread_send', keptReviewerSend(call), 'things.action');
+      threadId = kept;
+    } else {
+      const body = await callT3(services, connection, 't3_thread_launch', call, 'things.action');
+      threadId = str(rec(body).threadId) ?? null;
+    }
   } catch (err) {
     if (err instanceof T3Failure) {
       // T3 Code answered and said no: nothing started.

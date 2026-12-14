@@ -63,6 +63,7 @@ import { secureResponder } from './session/secure';
 import { tellThePerson } from './tell-person';
 import { bestWayPage } from './trust';
 import { useUpdateChannel } from './update-channel';
+import { useOwnUpdateCheck } from './update-check';
 import { registerUpdateOwnerSource } from './update-inbox';
 
 /**
@@ -179,6 +180,8 @@ export async function startManaged(
     );
   // What only a box on Beta may switch on (Digger) asks the manager which channel the box follows.
   useUpdateChannel(services, manager);
+  // A project's landed step asks a real box's manager to look for its update (a development box has nothing to find).
+  useOwnUpdateCheck(services, config.NODE_ENV === 'production' ? manager : null);
   // Shared links (share-links.md): the manager's share routes, and the round that keeps the links right.
   useShares(services, manager);
   startShareRound(services);
