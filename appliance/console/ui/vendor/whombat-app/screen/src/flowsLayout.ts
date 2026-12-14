@@ -1,7 +1,8 @@
 /**
  * The Software screen shares one set of coordinates between the cards, the static paths and both live canvases.
  * Only a link in the build feed can put a thread and its change on the same path. Each column answers one question:
- * who thinks (the models), who works (the threads) and where the work is (one track from Check to the phones).
+ * who thinks and where (the models, and the machines under them), who works (the threads, and the council under them)
+ * and where the work is (one track from Check to the phones, the whole height). Every stream runs left to right.
  */
 
 import type {
@@ -55,28 +56,29 @@ export const NOW_Y = 2;
 export const NOW_H = 72;
 export const LABEL_Y = 84;
 export const UPPER_Y = 106;
-/** The three columns' height: the models, the threads and what is on its way. */
+/** The height of the models and the threads; the machines and the council sit under them. */
 export const MAIN_H = 386;
+/** The track to the phones has the whole height, from under its label to the bottom. */
+export const FULL_H = FLOWS_STAGE.height - 4 - UPPER_Y;
 /** The older builds feed's Testing & Building column fills the same height. */
-export const UPPER_H = MAIN_H;
-export const MAKER_W = 210;
+export const UPPER_H = FULL_H;
+export const MAKER_W = 244;
 const MAKER_GAP = 11;
 export const MAKER_H = (MAIN_H - MAKER_GAP * 2) / 3;
 
-const RIVER_W = 62;
+const RIVER_W = 60;
 export const CODE_X = LEFT + MAKER_W + RIVER_W;
-export const CODE_W = 432;
-const WAY_GAP = 62;
+export const CODE_W = 462;
+const WAY_GAP = 50;
 export const SHIP_X = CODE_X + CODE_W + WAY_GAP;
 export const SHIP_W = RIGHT - SHIP_X;
 
 const GAP = 12;
-/** The council and the two machines share the band under the columns as equals. */
+/** The band under the models and the threads: the machines in the models' column, the council in the threads'. */
 export const BAND_Y = UPPER_Y + MAIN_H + GAP;
 export const BAND_H = FLOWS_STAGE.height - 4 - BAND_Y;
-export const COUNCIL_W = 416;
-export const MACHINES_X = LEFT + COUNCIL_W + GAP;
-export const MACHINES_W = RIGHT - MACHINES_X;
+export const MACHINES_X = LEFT;
+export const MACHINES_W = MAKER_W;
 
 export interface RowSlot {
   y: number;
@@ -99,10 +101,16 @@ const PILL_GAP = 6;
 const CARD_PAD = 12;
 const SECTION_GAP = 8;
 const RELEASE_H = 60;
-const OUT_H = 46;
+/** Beta and Production on a line each, then the two apps. */
+const OUT_H = 68;
 /** Taller pills read better; more changes make them shorter before any is left out. */
 const PILL_HEIGHTS = [44, 38, 32] as const;
-const MAX_PILLS = 5;
+const MAX_PILLS = 8;
+/** What went out today, in the room the pills leave above the release: a heading and a short line each. */
+const RECENT_HEAD = 20;
+export const RECENT_ROW = 22;
+const RECENT_GAP = 12;
+const MAX_RECENT = 5;
 
 export type JourneyStop = 'check' | 'join' | 'release' | 'out';
 export const JOURNEY_STOPS: readonly JourneyStop[] = ['check', 'join', 'release', 'out'];
@@ -119,6 +127,8 @@ export interface Journey {
   pills: PillSlot[];
   /** Nothing on its way: a quiet line under Check. */
   quiet?: RowSlot | undefined;
+  /** What went out today: its heading's top, and how many of its lines fit. */
+  recent?: { y: number; rows: number } | undefined;
   release: StageRect;
   releaseBar: StageRect;
   out: StageRect;
@@ -141,13 +151,16 @@ function pillHeight(check: number, join: number, room: number): number | undefin
 /**
  * Where the changes sit on the track: those at Check and Join get a pill (being fixed first, then those linked to a
  * thread on the page, then those still under way before those that passed), the release and where it went out keep
- * their place at the bottom, so the bar the canvas draws never moves.
+ * their place at the bottom, so the bar the canvas draws never moves. Room the pills leave goes first to the
+ * `outToday` changes that went out today, above the release, as many as fit; the rest is shared out above and below
+ * Join, so a quiet track has its stops evenly along it.
  */
 export function journeyLayout(
   changes: readonly DeskFlowChange[],
   linked: (c: DeskFlowChange) => boolean = () => false,
+  outToday = 0,
 ): Journey {
-  const bottom = UPPER_Y + MAIN_H - CARD_PAD;
+  const bottom = UPPER_Y + FULL_H - CARD_PAD;
   const out = { x: PILL_X, y: bottom - OUT_H, w: PILL_W, h: OUT_H };
   const outHead = out.y - STOP_H - 2;
   const release = { x: PILL_X, y: outHead - SECTION_GAP - RELEASE_H, w: PILL_W, h: RELEASE_H };
@@ -187,13 +200,24 @@ export function journeyLayout(
   place('check');
   const quiet = going.length ? undefined : { y: y + 4, h: 40 };
   if (quiet) y = quiet.y + quiet.h;
-  const joinHead = y + SECTION_GAP;
+  const atJoin = shown.filter((c) => c.stop === 'join').length;
+  const joinSection = STOP_H + (atJoin ? 4 + atJoin * (h ?? 0) + (atJoin - 1) * PILL_GAP : 0);
+  const free = Math.max(0, releaseHead - SECTION_GAP - (y + SECTION_GAP + joinSection));
+  const rows = Math.min(
+    outToday,
+    MAX_RECENT,
+    Math.max(0, Math.floor((free - 2 * RECENT_GAP - RECENT_HEAD) / RECENT_ROW)),
+  );
+  const recentH = rows ? RECENT_HEAD + rows * RECENT_ROW : 0;
+  const spare = Math.max(0, free - (rows ? recentH + 2 * RECENT_GAP : 0));
+  const joinHead = y + SECTION_GAP + Math.floor(spare / 2);
   y = joinHead + STOP_H;
   place('join');
+  const recent = rows ? { y: releaseHead - RECENT_GAP - recentH, rows } : undefined;
 
   const heads = { check: checkHead, join: joinHead, release: releaseHead, out: outHead };
   const half = (PILL_W - 18) / 2;
-  const appBox = (x: number): StageRect => ({ x, y: out.y + 24, w: half, h: 22 });
+  const appBox = (x: number): StageRect => ({ x, y: out.y + 46, w: half, h: 22 });
   const app = (x: number) => {
     const box = appBox(x);
     return { box, bar: { x: box.x, y: box.y + box.h - 2, w: box.w, h: 3 } };
@@ -208,6 +232,7 @@ export function journeyLayout(
     },
     pills,
     quiet,
+    recent,
     release,
     releaseBar: { x: release.x, y: release.y + release.h - 9, w: release.w, h: 6 },
     out,
@@ -226,14 +251,14 @@ export const RIVER_BOX = {
   x: X0 - 16,
   y: UPPER_Y - 16,
   width: RIVER_W + 32,
-  height: MAIN_H + 32,
+  height: FULL_H + 32,
 };
 /** The right canvas covers the gap to the track and the whole card, where the bars and the track's comets run. */
 export const WAY_RIVER_BOX = {
   x: WAY_X0 - 16,
   y: UPPER_Y - 16,
   width: FLOWS_STAGE.width - (WAY_X0 - 16),
-  height: MAIN_H + 32,
+  height: FULL_H + 32,
 };
 /** Horizontal separation between stacked ports leaving a maker card or arriving at a target card. */
 export const PORT_STEP = 9;
@@ -271,9 +296,12 @@ export function pageLayout(
   showDonePanel: boolean,
   changes?: readonly DeskFlowChange[],
   showWhombat = true,
+  outToday = 0,
 ): PageLayout {
   const ids = new Set(threads.map((t) => t.id));
-  const journey = changes ? journeyLayout(changes, (c) => !!c.thread && ids.has(c.thread)) : undefined;
+  const journey = changes
+    ? journeyLayout(changes, (c) => !!c.thread && ids.has(c.thread), outToday)
+    : undefined;
   const order: string[] = [];
   for (const p of journey?.pills ?? []) {
     const id = p.change.thread;
@@ -299,7 +327,7 @@ export function pageLayout(
   const note = shown.length ? undefined : { y: UPPER_Y, h: showDonePanel ? 72 : available };
   const doneY = note ? note.y + note.h + gap : slot(count).y;
   const done = showDonePanel && limit - doneY >= 72 ? { y: doneY, h: limit - doneY } : undefined;
-  const council = { x: LEFT, y: BAND_Y, w: COUNCIL_W, h: BAND_H };
+  const council = { x: CODE_X, y: BAND_Y, w: CODE_W, h: BAND_H };
   return { threads: placed, journey, whombat, council, note, done, compact: rowH < 54 };
 }
 
@@ -488,14 +516,12 @@ export function flowsOf(
   return [...out.values()];
 }
 
-/** A stream meets a thread at its left edge or the council at the top. */
+/** A stream meets a thread, the Whombat row or the council at its left edge. */
 export interface StreamInlet {
   /** Stable target key: `row:<id>`, `whombat`, or `council`. */
   at: string;
   /** Target category for interactive spotlighting. */
   kind: 'thread' | 'whombat' | 'council';
-  /** Council flows enter the top of the bench, spaced horizontally. */
-  top?: boolean;
   /** Target center Y in stage pixels. */
   y: number;
 }
@@ -591,13 +617,6 @@ export function streamsOf(
 
   return items.map((item) => {
     const [p0, p1, p2, p3] = cubicPoints(X0, item.sy, XT, item.ey);
-    if (item.end.top) {
-      p3.x = X0 + RIVER_W / 2 - (item.ey - item.end.y);
-      p3.y = item.end.y;
-      p1.x = p0.x + (p3.x - p0.x) * 0.6;
-      p2.x = p3.x;
-      p2.y = p0.y + (p3.y - p0.y) * 0.32;
-    }
     return {
       key: item.key,
       who: item.who,

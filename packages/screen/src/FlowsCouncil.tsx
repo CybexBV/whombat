@@ -1,7 +1,8 @@
 /**
- * The Software page's council (FlowsView.tsx), first in the band under the page: the painted burrow behind the elders,
- * who sit at a wooden desk with a name plate each (the maker's dot, the name, and how far it got: thinking, or its
- * verdict with its score). Above them the topic, and at the top right which round it is in, as words and marks.
+ * The Software page's council (FlowsView.tsx), under the threads, where the models' streams reach it from the left: the
+ * painted burrow behind the elders, who sit at a wooden desk with a name plate each (the maker's dot, the name, and how
+ * far it got: thinking, or its verdict with its score). Above them the topic, and at the top right which round it is in,
+ * as words and marks.
  * Resting, the elders doze behind the same desk and the last council's outcome stays in the corner.
  */
 

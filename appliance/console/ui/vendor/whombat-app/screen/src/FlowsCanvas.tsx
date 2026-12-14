@@ -885,8 +885,9 @@ export const SparkCanvas = memo(function SparkCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const w = 396;
-    const h = 68;
+    // Twice the box it is shown in, so the line keeps its shape.
+    const w = Math.max(2, Math.round(2 * (canvas.clientWidth || 84)));
+    const h = Math.max(2, Math.round(2 * (canvas.clientHeight || 32)));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -938,7 +939,7 @@ export const SparkCanvas = memo(function SparkCanvas({
     ctx.beginPath();
     strokeSmooth();
     ctx.strokeStyle = live ? rgbStr(col) : rgba(mut, 0.55);
-    ctx.lineWidth = live ? 2.6 : 1.8;
+    ctx.lineWidth = live ? 3 : 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -946,16 +947,16 @@ export const SparkCanvas = memo(function SparkCanvas({
     // Glowing live tip dot (fast radial gradient halo instead of expensive shadowBlur)
     if (live) {
       if (useGlow) {
-        const halo = ctx.createRadialGradient(last[0], last[1], 1.5, last[0], last[1], 13);
+        const halo = ctx.createRadialGradient(last[0], last[1], 1.5, last[0], last[1], 12);
         halo.addColorStop(0, rgba(col, 0.72));
         halo.addColorStop(1, rgba(col, 0));
         ctx.fillStyle = halo;
         ctx.beginPath();
-        ctx.arc(last[0], last[1], 13, 0, Math.PI * 2);
+        ctx.arc(last[0], last[1], 12, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.beginPath();
-      ctx.arc(last[0], last[1], 4.2, 0, Math.PI * 2);
+      ctx.arc(last[0], last[1], 4.6, 0, Math.PI * 2);
       ctx.fillStyle = rgbStr(bright);
       ctx.fill();
     }

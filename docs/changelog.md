@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- The Software page puts the council under the coding threads, so the AI models’ lines run straight into it, moves
+  the build machines under the models and shows what went out today along the track to your phone.
 - A software project now shows each thing once: the strip on top of its thread says what is happening now and where
   the step is on its way (building, review, GitHub’s checks, landing, Beta), its card in the chat marks where it
   started and ended, and Open project shows the whole project with its goal, steps, results and what happened. The

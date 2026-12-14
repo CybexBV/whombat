@@ -16,8 +16,11 @@ import {
   flowsOf,
   journeyLayout,
   MAIN_H,
+  MAKERS,
+  makerY,
   pageLayout,
   RAIL_X,
+  RECENT_ROW,
   ribbonPath,
   ribbonWidth,
   seatOrder,
@@ -121,25 +124,24 @@ describe('the Software page’s flow streams', () => {
     ).toEqual([]);
   });
 
-  it('keeps the council inlets apart across its top and inside the gap between makers and threads', () => {
+  it('brings the models into the council from the left, in the threads’ column', () => {
     const { council } = pageLayout([], false, []);
+    expect(council.x).toBe(XT);
+    const mid = council.y + 64;
     const streams = streamsOf(
       [
         { who: 'claude', to: 'council', rate: 100 },
         { who: 'openai', to: 'council', rate: 100 },
         { who: 'gemini', to: 'council', rate: 100 },
       ],
-      (who) => (who === 'claude' ? 150 : who === 'openai' ? 270 : 390),
-      () => ({ at: 'council', kind: 'council', y: council.y, top: true }),
+      (who) => makerY(MAKERS.indexOf(who)).cy,
+      () => ({ at: 'council', kind: 'council', y: mid }),
     );
-    expect(new Set(streams.map((s) => s.p3.x)).size).toBe(3);
-    for (const { p0, p1, p2, p3 } of streams) {
-      expect(p0.y).toBe(p1.y);
-      expect(p3.y).toBe(council.y);
-      expect(p2.x).toBe(p3.x);
-      expect(p3.x).toBeGreaterThan(X0);
-      expect(p3.x).toBeLessThan(XT);
-    }
+    const ends = MAKERS.map((who) => streams.find((s) => s.who === who)?.p3);
+    for (const end of ends) expect(end?.x).toBe(XT);
+    // In the makers' order down the edge, around where they arrive.
+    expect(ends.map((p) => p?.y)).toEqual([...ends.map((p) => p?.y ?? 0)].sort((a, b) => a - b));
+    expect(Math.abs((ends[1]?.y ?? 0) - mid)).toBeLessThan(1);
   });
 
   it('seat the elders in maker order, keeping council order within a maker', () => {
@@ -294,6 +296,32 @@ describe('the Software page’s middle column layout', () => {
     // The release and where it went out never move, so the canvas's bar stays put.
     expect(many.release).toEqual(few.release);
     expect(journeyLayout([]).quiet).toBeDefined();
+  });
+
+  it('lists what went out today in the room the pills leave, and spreads a quiet track’s stops evenly', () => {
+    const change = (id: string) => ({ id, stop: 'check', state: 'running' }) as const;
+    const one = journeyLayout([change('a')]);
+    const pillEnd = (one.pills[0]?.y ?? 0) + (one.pills[0]?.h ?? 0);
+    const above = one.heads.join - pillEnd;
+    const below = one.heads.release - (one.heads.join + 20);
+    expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+    expect(one.recent).toBeUndefined();
+
+    const quiet = journeyLayout([change('a')], () => false, 7);
+    expect(quiet.recent?.rows).toBe(5);
+    const top = quiet.recent?.y ?? 0;
+    expect(top).toBeGreaterThan(quiet.heads.join + 20);
+    expect(top + 20 + 5 * RECENT_ROW).toBeLessThan(quiet.heads.release);
+    expect(quiet.release).toEqual(one.release);
+
+    // A busy track keeps its room for the changes on their way.
+    const busy = journeyLayout(
+      Array.from({ length: 8 }, (_, i) => change(`c${i}`)),
+      () => false,
+      7,
+    );
+    expect(busy.pills).toHaveLength(8);
+    expect(busy.recent).toBeUndefined();
   });
 });
 

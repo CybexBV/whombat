@@ -29,6 +29,7 @@ import {
   type Flow,
   type FlowStream,
   type FlowTo,
+  FULL_H,
   flowsOf,
   LABEL_Y,
   LEFT,
@@ -85,6 +86,7 @@ import {
   type ChangeLook,
   changeLook,
   changesInOrder,
+  outToday,
   releaseLook,
   wayAlert,
   wayHeading,
@@ -193,9 +195,13 @@ export const FlowsView = memo(function FlowsView({
 
   const showDonePanel = !v.locked && (v.doneList?.length ?? 0) > 0 && v.threads.length <= 2;
   const showWhombat = !!v.whombat?.active || flows.some((x) => x.to === 'whombat' || x.to === 'elsewhere');
+  const wentOut = useMemo(
+    () => (way ? outToday(way.changes ?? [], now, env.timeZone) : []),
+    [way, now, env.timeZone],
+  );
   const mid = useMemo(
-    () => pageLayout(v.threads, showDonePanel, way?.changes, showWhombat),
-    [v.threads, showDonePanel, way?.changes, showWhombat],
+    () => pageLayout(v.threads, showDonePanel, way?.changes, showWhombat, wentOut.length),
+    [v.threads, showDonePanel, way?.changes, showWhombat, wentOut.length],
   );
   const threadRowMap = useMemo(() => new Map(mid.threads.map((r) => [r.id, r])), [mid.threads]);
 
@@ -211,7 +217,8 @@ export const FlowsView = memo(function FlowsView({
         (flow) => {
           if (flow.to === 'council') {
             if (!shownCouncil) return undefined;
-            return { at: 'council', kind: 'council', y: mid.council.y, top: true };
+            // At the height of the elders' heads, so the streams from the models above drop no further than needed.
+            return { at: 'council', kind: 'council', y: mid.council.y + 64 };
           }
           if (flow.to === 'whombat') {
             return { at: 'whombat', kind: 'whombat', y: mid.whombat.y + mid.whombat.h / 2 };
@@ -607,6 +614,7 @@ export const FlowsView = memo(function FlowsView({
           <Way
             ship={way}
             journey={journey}
+            wentOut={wentOut}
             threads={v.threads}
             wayStreams={wayStreams}
             countPop={countPop}
@@ -622,7 +630,7 @@ export const FlowsView = memo(function FlowsView({
         ) : missing.has('builds') && !v.ship ? (
           <Note
             text={fw.missing.builds}
-            style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: MAIN_H }}
+            style={{ left: SHIP_X, top: UPPER_Y, width: SHIP_W, height: FULL_H }}
           />
         ) : (
           <Ship

@@ -6,7 +6,7 @@
 
 import { type FlowWords, jobEtaS, parse, releaseName } from './flowsText';
 import type { DeskFlowChange, DeskFlowJob, DeskFlowShip } from './types';
-import { clockText, fillWords } from './words';
+import { clockText, dayKey, fillWords } from './words';
 
 export type WayTone = 'live' | 'fix' | 'wait' | 'done' | 'bad' | 'idle';
 
@@ -28,6 +28,22 @@ export function changesInOrder(changes: readonly DeskFlowChange[]): DeskFlowChan
     if (wa) return STOP_AT[b.stop] - STOP_AT[a.stop] || STATE_RANK[a.state] - STATE_RANK[b.state];
     return (parse(b.at) || 0) - (parse(a.at) || 0);
   });
+}
+
+/**
+ * The changes that went out on the Whombat's day, newest first; for a project whose releases aren't in the feed, out
+ * means joined.
+ */
+export function outToday(
+  changes: readonly DeskFlowChange[],
+  now: number,
+  timeZone: string | undefined,
+): DeskFlowChange[] {
+  const today = dayKey(now, timeZone);
+  return changes
+    .filter((c) => c.stop === 'out' && c.title && Number.isFinite(parse(c.at)))
+    .filter((c) => dayKey(parse(c.at), timeZone) === today)
+    .sort((a, b) => parse(b.at) - parse(a.at));
 }
 
 /** How a change looks: its tone, its stop, how far that stop is, and what it does now in a few words. */

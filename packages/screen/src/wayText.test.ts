@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FIXTURE_FLOWS_VIEW } from './fixtures';
 import { newsText, releaseName } from './flowsText';
 import type { DeskFlowChange, DeskFlowShip } from './types';
-import { changeLook, changesInOrder, releaseLook, wayAlert, wayHeading } from './wayText';
+import { changeLook, changesInOrder, outToday, releaseLook, wayAlert, wayHeading } from './wayText';
 import { screenWords } from './words';
 
 const fw = screenWords('en').flows;
@@ -28,6 +28,21 @@ describe('the changes on their way', () => {
       change({ id: 'release', stop: 'release', state: 'waiting' }),
     ]).map((c) => c.id);
     expect(order).toEqual(['release', 'join_wait', 'check_fix', 'check_run', 'out_new', 'out_old']);
+  });
+
+  it('lists what went out on the Whombat’s own day, newest first', () => {
+    const out = (id: string, at: string) => change({ id, stop: 'out', state: 'passed', at });
+    const list = outToday(
+      [
+        out('yesterday', '2026-10-26T22:30:00Z'),
+        out('early', '2026-10-26T23:30:00Z'),
+        out('late', '2026-10-27T12:00:00Z'),
+        change({ id: 'going' }),
+      ],
+      NOW,
+      'Europe/Amsterdam',
+    ).map((c) => c.id);
+    expect(list).toEqual(['late', 'early']);
   });
 
   it('says where each change is in plain words, with how far its stop is', () => {
