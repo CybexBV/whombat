@@ -111,6 +111,36 @@ describe('a dashboard’s pages', () => {
     expect(dashboardWithReadings(view, [])).toBe(view);
   });
 
+  it('keeps room tiles and All lights current on a 2.15 page that lists its lights only as lights', () => {
+    // The home page from 2.15: room tiles and lights, but no light among its values.
+    const home = DashboardView.parse({
+      ...DASHBOARD_WHOLE_VIEW,
+      page: 'home',
+      values: DASHBOARD_WHOLE_VIEW.values.filter((v) => v.deviceKind !== 'light'),
+      missing: [],
+    });
+    expect(home.values.some((v) => v.value === 'hall-ceiling.on')).toBe(false);
+    const off = dashboardWithReadings(home, [
+      { value: 'hall-ceiling.on', reading: { kind: 'on', on: false } },
+    ]);
+    expect(off.lights.find((l) => l.value === 'hall-ceiling.on')?.on).toBe(false);
+    expect(off.rooms.find((r) => r.room === 'hall')?.lightsOn).toBe(0);
+    // A dimmer's level turns on the light named by its switch.
+    const dim = dashboardWithReadings(home, [
+      { value: 'kitchen-cupboards.level', reading: { kind: 'number', value: 40, unit: '%' } },
+    ]);
+    expect(dim.lights.find((l) => l.value === 'kitchen-cupboards.on')?.on).toBe(true);
+    expect(dim.rooms.find((r) => r.room === 'kitchen')?.lightsOn).toBe(2);
+    // Another device's reading in the same batch doesn't hide the light's.
+    const both = dashboardWithReadings(home, [
+      { value: 'weather-station.wind', reading: { kind: 'number', value: 9, unit: 'm/s' } },
+      { value: 'kitchen-ceiling.on', reading: { kind: 'on', on: false } },
+    ]);
+    expect(both.rooms.find((r) => r.room === 'kitchen')?.lightsOn).toBe(0);
+    // Nothing about its lights or values: the same answer.
+    expect(dashboardWithReadings(home, [{ value: 'garage-door.open', reading: null }])).toBe(home);
+  });
+
   it('draws today’s line up to now', () => {
     const spark = dashSpark([1, null, 3, 2, null, null], 6);
     expect(spark?.points.length).toBe(3);
