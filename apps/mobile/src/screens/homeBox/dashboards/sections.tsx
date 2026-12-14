@@ -204,9 +204,26 @@ function AllOffChip({
       testID={`dash-lights-off-${off.press}`}
     >
       <Power size={15} color={theme.chart.chart2} strokeWidth={1.75} />
-      <Text size={13.5} weight={500} mono numberOfLines={1}>
-        {chip.figure}
-      </Text>
+      {chip.label ? (
+        // A floor's or a room's chip names its place under “All off”: a third of a phone is too narrow for both on one line.
+        <View style={{ flexShrink: 1, minWidth: 0 }}>
+          <Text size={13.5} weight={500} mono numberOfLines={1}>
+            {chip.figure}
+          </Text>
+          <Text
+            size={11.5}
+            color={theme.colors.mut}
+            numberOfLines={1}
+            testID={`dash-lights-off-place-${off.press}`}
+          >
+            {chip.label}
+          </Text>
+        </View>
+      ) : (
+        <Text size={13.5} weight={500} mono numberOfLines={1}>
+          {chip.figure}
+        </Text>
+      )}
     </Touchable>
   );
 }
@@ -303,9 +320,15 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
                   </PageTap>
                 ),
               )}
-              {/* A short last row keeps its chips a third wide, as the rows above. */}
+              {/* A short last row keeps its chips a third wide, as the rows above: its spacers take a chip's padding
+                  and border too, which a chip keeps whatever its share of the row. */}
               {rows.length > 1
-                ? ROW_GAPS.slice(0, 3 - row.length).map((gap) => <View key={gap} style={{ flex: 1 }} />)
+                ? ROW_GAPS.slice(0, 3 - row.length).map((gap) => (
+                    <View
+                      key={gap}
+                      style={{ flex: 1, paddingHorizontal: 8, borderWidth: 1, borderColor: 'transparent' }}
+                    />
+                  ))
                 : null}
             </View>
           ))}

@@ -49,7 +49,7 @@ the combined installer with `--keep-guests`.
   From Home API 2.16 a Home box keeps 16 shared dashboards and 8 personal ones for each person, and the list and the
   start picker show them all (up to 24); when one kind is full, Home says which. A lights section holds up to 96 lights,
   each with its brightness, and a page that long still scrolls smoothly. An “All off” chip, for the whole home, a floor
-  or a room, shows among the figures while a light there is on; a tap asks first with how many are on, then switches
+  or a room (named under “All off” on a phone), shows among the figures while a light there is on; a tap asks first with how many are on, then switches
   them off, and Home says when it is paused or names the lights that didn't switch off. Edit adds it under the chips'
   “All off” list and removes it like any item. An app or Home box at 2.15 has no All off and at most 48 lights a section.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an

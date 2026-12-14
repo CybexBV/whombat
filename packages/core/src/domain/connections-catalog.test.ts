@@ -425,10 +425,10 @@ describe('sensitive calls (CX-31)', () => {
     );
     expect(isSensitiveCall(ha, 'assist__intent__HassTurnOn', { name: 'Klok' })).toBe(false);
     expect(isSensitiveCall(ha, 'assist__intent__HassSetPosition', { name: 'Rolluik woonkamer' })).toBe(false);
-    expect(isSensitiveCall(ha, 'assist__script__doorbell_script', {})).toBe(false);
-    for (const name of ['poort_openen', 'hek_openen', 'alarm_uitschakelen', 'alarm_toggle_away'])
+    expect(isSensitiveCall(ha, 'assist__script__doorbell_chime', {})).toBe(false);
+    for (const name of ['oprit_poort_dicht', 'hek_tuin_dicht', 'alarm_nacht_aan', 'alarm_weg_modus'])
       expect(toolAlwaysAsks(ha, `assist__script__${name}`), name).toBe(true);
-    for (const name of ['basis_scene_1', 'bioscoop_netflix', 'zwembad_led_inschakelen', 'doorbell_script'])
+    for (const name of ['sfeer_avond_2', 'filmavond_dimmen', 'vijver_pomp_aan', 'doorbell_chime'])
       expect(toolAlwaysAsks(ha, `assist__script__${name}`), name).toBe(false);
     expect(toolAlwaysAsks(ha, 'knx__send_group_value_write')).toBe(true);
     expect(toolAlwaysAsks(ha, 'assist__intent__HassTurnOn')).toBe(false);

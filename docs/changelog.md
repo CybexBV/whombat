@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- A Home dashboard's “All off” button for a floor or a room now shows its place on a phone too, and the dashboard
+  editor's Find also finds “Lights on” and “All off”.
+- In Sort it out, a suggestion that became a safety item keeps saying why it waits for the owner.
 - The Software page is back to its earlier layout: the AI models on the left, the threads and the council in the middle, “On its way” on the right and the two machines along the bottom.
 - Home dashboards have an “All off” button for the whole home, a floor or a room: it asks first, then switches those
   lights off and tells you if any stayed on.

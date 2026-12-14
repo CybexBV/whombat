@@ -5,6 +5,7 @@ import {
   type MoveAiLive,
   type MoveAiRun,
   type Proposal,
+  proposalSafeForBulk,
 } from '@whombat/home-api/v2';
 import { MOVE_AI_CALL_EXAMPLES, MOVE_AI_READY, PROPOSALS } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
@@ -348,6 +349,37 @@ describe('what Home decided', () => {
     expect(homeProposalView(P.rule, 'owner', { ...o, outcomes: decided }).safetyNow).toBeNull();
   });
 
+  it('keeps saying a suggestion became a safety item once the Home box lists it as one', () => {
+    const outcomes = homeMoveAiOutcomesWith(HOME_MOVE_AI_NO_OUTCOMES, {
+      applied: [],
+      declined: [],
+      stale: [],
+      dashboards: [],
+      safety: [P.rule.id],
+    });
+    // Read again, the Home box marks the rule a safety item and leaves it out of `safe` itself.
+    const marked = { ...P.rule, safety: true } as Proposal;
+    const again = items.map((p) => (p.id === P.rule.id ? marked : p));
+    const counts = { ...list.counts, safe: list.counts.safe - 1 };
+    const admin = homeProposalView(marked, 'admin', { ...o, outcomes });
+    expect(admin).toMatchObject({ act: 'owner_only' });
+    expect(admin.safetyNow).toBeTruthy();
+    expect(homeProposalView(marked, 'owner', { ...o, outcomes }).safetyNow).toBeTruthy();
+    const v = homeMoveAiReadyView(ready, { items: again, counts }, 'admin', { ...o, outcomes });
+    const card = v.groups
+      .flatMap((g) => g.entries)
+      .flatMap((e) => (e.type === 'one' ? [e.item] : e.items))
+      .find((p) => p.id === P.rule.id);
+    expect(card?.safetyNow).toBe(admin.safetyNow);
+    // Not taken off Accept all twice.
+    expect(v.acceptAll.count).toBe(counts.safe);
+    // A safety item from the start that no decision named says nothing of the kind.
+    expect(homeProposalView(marked, 'admin', o).safetyNow).toBeNull();
+    // Decided, or gone stale, it waits no more.
+    const stale = { ...marked, state: 'stale' } as Proposal;
+    expect(homeProposalView(stale, 'owner', { ...o, outcomes }).safetyNow).toBeNull();
+  });
+
   it('says what waited for the owner after a decision, and nothing when nothing did', () => {
     expect(homeMoveAiDecidedNote({ safety: [] }, 'owner', o)).toBeNull();
     const owner = homeMoveAiDecidedNote({ safety: [P.rule.id] }, 'owner', o);
@@ -589,10 +621,18 @@ describe('the made-up Home box’s decisions', () => {
       await admin.session.call('move.ai.decide', { accept: [rule], decline: [] }),
     );
     expect(waited).toMatchObject({ applied: [], safety: [rule] });
+    // From then on it lists the rule as a safety item, as the Home box does, and Accept all leaves it.
+    const listed = (await admin.session.call('move.ai.proposals', {})) as {
+      items: Proposal[];
+      counts: { safe: number };
+    };
+    expect(listed.items.find((p) => p.id === rule)?.safety).toBe(true);
+    expect(listed.counts.safe).toBe(listed.items.filter(proposalSafeForBulk).length);
     const all = MoveAiDecided.parse(
       await admin.session.call('move.ai.decide', { accept: [], decline: [], acceptAllSafe: true }),
     );
-    expect(all.safety).toEqual([rule]);
+    expect(all.safety).toEqual([]);
+    expect(all.applied).not.toContain(rule);
     expect(all.applied).toContain(P.dashboard.id);
     expect(all.dashboards?.[0]).toMatchObject({
       proposal: P.dashboard.id,
@@ -604,6 +644,22 @@ describe('the made-up Home box’s decisions', () => {
       await owner.session.call('move.ai.decide', { accept: [rule], decline: [] }),
     );
     expect(alone).toMatchObject({ applied: [rule], safety: [] });
+  });
+
+  it('says so of a safety item now on Accept all, then lists it as one', async () => {
+    const admin = await readyFake('admin');
+    const before = (await admin.session.call('move.ai.proposals', {})) as { items: Proposal[] };
+    expect(before.items.find((p) => p.id === rule)?.safety).toBe(false);
+    const all = MoveAiDecided.parse(
+      await admin.session.call('move.ai.decide', { accept: [], decline: [], acceptAllSafe: true }),
+    );
+    expect(all.safety).toEqual([rule]);
+    const after = (await admin.session.call('move.ai.proposals', {})) as {
+      items: Proposal[];
+      counts: { safe: number };
+    };
+    expect(after.items.find((p) => p.id === rule)).toMatchObject({ safety: true, state: 'proposed' });
+    expect(after.counts.safe).toBe(0);
   });
 
   it('answers a Home box at 2.15 as it did, with nothing about dashboards or safety items', async () => {

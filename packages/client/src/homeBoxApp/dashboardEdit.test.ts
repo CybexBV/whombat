@@ -19,6 +19,7 @@ import {
   dashKindMax,
   dashNames,
   dashPageKey,
+  dashPickFound,
   dashPickGroups,
   dashPickValues,
   dashSectionOf,
@@ -214,6 +215,17 @@ describe('editing a dashboard', () => {
     // The chips of an answer's lights name each channel as the dashboard does.
     const names = dashNames(twoChannels);
     expect([names['hall-dimmer.level'], names['hall-dimmer.level-2']]).toEqual(['Hall left', 'Hall right']);
+  });
+
+  it('finds a row by any of its words, in any case', () => {
+    expect(dashPickFound('', 'Lights on')).toBe(true);
+    expect(dashPickFound('  ', 'Lights on')).toBe(true);
+    expect(dashPickFound('LIGHTS', 'Lights on')).toBe(true);
+    expect(dashPickFound('kitchen', 'All off', 'Kitchen', 'Ground floor')).toBe(true);
+    expect(dashPickFound('ground', 'All off', 'Kitchen', 'Ground floor')).toBe(true);
+    expect(dashPickFound('all off', 'All off', 'Whole home', null)).toBe(true);
+    expect(dashPickFound('kitchen', 'Lights on')).toBe(false);
+    expect(dashPickFound('attic', 'All off', 'Kitchen', undefined)).toBe(false);
   });
 
   it('keys a new page from its title, once', () => {

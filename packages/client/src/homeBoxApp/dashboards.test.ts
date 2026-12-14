@@ -128,6 +128,41 @@ describe('a dashboard’s pages', () => {
     expect(dashboardWithReadings(view, [])).toBe(view);
   });
 
+  it('leaves out of a lights section a value that is no light any more, from 2.14 and 2.15 answers', () => {
+    // The kitchen ceiling's switch became a socket's power: still a writable switch, no longer a light.
+    const asPower = (answer: unknown) => {
+      const v = DashboardView.parse(answer);
+      return DashboardView.parse({
+        ...v,
+        values: v.values.map((x) =>
+          x.value.startsWith('kitchen-ceiling.') ? { ...x, deviceKind: 'power' } : x,
+        ),
+        lights: v.lights.filter((l) => !l.value.startsWith('kitchen-ceiling.')),
+      });
+    };
+    for (const answer of [DASHBOARD_WHOLE_VIEW, DASHBOARD_KITCHEN_VIEW_2_15]) {
+      const v = asPower(answer);
+      expect(v.values.find((x) => x.value === 'kitchen-ceiling.on')?.control).not.toBeNull();
+      expect(dashLight(v, 'kitchen-ceiling.on', o)).toBeNull();
+      const kitchen = dashPage(v, 'kitchen');
+      if (!kitchen) throw new Error('no kitchen page');
+      const lights = dashSections({ view: v, page: kitchen, homeLights: null, o }).find(
+        (x) => x.kind === 'lights',
+      );
+      if (lights?.kind !== 'lights') throw new Error('no lights section');
+      expect(lights.lights.map((l) => l.key)).not.toContain('kitchen-ceiling');
+      expect(lights.lights.length).toBeGreaterThan(0);
+      // All lights switches only the lights.
+      expect(lights.all?.all).toBe(lights.lights.length);
+    }
+    // A light it still is draws as before.
+    expect(
+      dashLight(DashboardView.parse(DASHBOARD_KITCHEN_VIEW_2_15), 'kitchen-ceiling.on', o),
+    ).toMatchObject({
+      key: 'kitchen-ceiling',
+    });
+  });
+
   it('keeps room tiles and All lights current on a 2.15 page that lists its lights only as lights', () => {
     // The home page from 2.15: room tiles and lights, but no light among its values.
     const home = DashboardView.parse({

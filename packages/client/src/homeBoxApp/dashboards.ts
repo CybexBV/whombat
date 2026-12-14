@@ -269,6 +269,9 @@ export function dashLight(
   const values = view.values.filter((v) => dashSameChannel(v.value, valueId));
   const named = values.find((v) => v.value === valueId);
   if (!named && !listed) return null;
+  // Only a light is one: a value the Home box doesn't list as a light, of a device it no longer counts one (it became a
+  // socket's power, say), is left out as a value that is gone is, never drawn or switched as a light.
+  if (!listed && named?.deviceKind !== 'light') return null;
   const half = (part: 'switch' | 'level', is: (v: DashboardValue) => boolean) =>
     (named && is(named) ? named : values.find((v) => is(v) && dashLightPart(v.value, v) === part)) ?? null;
   const sw = half('switch', isSwitch);

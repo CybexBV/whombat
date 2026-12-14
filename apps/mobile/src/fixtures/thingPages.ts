@@ -407,8 +407,8 @@ export function createThingPageFixtures(options: ThingPageFixtureOptions) {
         [{ text: 'MariaDB ' }, { text: '10.11', strong: true }],
         [{ text: restartedAt ? 'Restarted ' : 'Up ' }, { text: restarted, strong: true }],
       ],
-      address: '10.100.0.131:8123',
-      open: { label: 'Open Home Assistant', url: 'http://10.100.0.131:8123/' },
+      address: '192.0.2.131:8123',
+      open: { label: 'Open Home Assistant', url: 'http://192.0.2.131:8123/' },
       runsOn: {
         serverId: 'pve-02',
         guestId: 'pve:132',
@@ -503,7 +503,7 @@ export function createThingPageFixtures(options: ThingPageFixtureOptions) {
               icon: 'key',
               title: '3 HomeWizard meters need a new sign-in',
               detail: 'Pool pump, Garden shed, Attic ventilation',
-              link: { kind: 'url', label: 'Repair', url: 'http://10.100.0.131:8123/config/repairs' },
+              link: { kind: 'url', label: 'Repair', url: 'http://192.0.2.131:8123/config/repairs' },
             },
             {
               id: 'update',

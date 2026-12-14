@@ -9,7 +9,7 @@ export const HA_SENSITIVE_DOMAINS = 'lock|alarm_control_panel|valve|siren|garage
 /**
  * Words that name a lock, an alarm, a gate or a door in a Home Assistant name, an entity id or a script (CX-31, CT-311),
  * English and Dutch (`poort`, `hek`, `deur`, `slot`): `lock`, `gate`, `door`, `hek` and `slot` as whole words (not
- * “clock”, “doorbell”), the rest anywhere (“voordeur”, “garagepoort”, “alarm_uitschakelen”).
+ * “clock”, “doorbell”), the rest anywhere (“voordeur”, “garagepoort”, “alarm_nacht_aan”).
  */
 export const HA_SENSITIVE_WORDS =
   '(^|[^a-z])(un)?lock(s|ed)?([^a-z]|$)|(^|[^a-z])(gate|door|hek|slot)([^a-z]|$)|alarm|garage|poort|deur|siren';
