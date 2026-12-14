@@ -320,9 +320,15 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
                   </PageTap>
                 ),
               )}
-              {/* A short last row keeps its chips a third wide, as the rows above. */}
+              {/* A short last row keeps its chips a third wide, as the rows above: its spacers take a chip's padding
+                  and border too, which a chip keeps whatever its share of the row. */}
               {rows.length > 1
-                ? ROW_GAPS.slice(0, 3 - row.length).map((gap) => <View key={gap} style={{ flex: 1 }} />)
+                ? ROW_GAPS.slice(0, 3 - row.length).map((gap) => (
+                    <View
+                      key={gap}
+                      style={{ flex: 1, paddingHorizontal: 8, borderWidth: 1, borderColor: 'transparent' }}
+                    />
+                  ))
                 : null}
             </View>
           ))}
