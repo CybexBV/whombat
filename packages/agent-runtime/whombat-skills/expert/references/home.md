@@ -44,7 +44,8 @@ the combined installer with `--keep-guests`.
   a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. On a phone's width only the
   dashboard's own bar sits at the bottom. A device with two lights or two blinds (a two-channel dimmer, a double blind)
   shows each on its own, and each switch, dimmer and Stop works its own one; a blind that only moves up and down has ▲
-  and ▼.
+  and ▼. Edit offers each of them on its own, by its own name. A light that is off stays off on the dashboard even
+  when it remembers a brightness.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
   offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
   Add a box in the app), entering that 8-letter code adds the box to the account, waits for its web address, and opens
