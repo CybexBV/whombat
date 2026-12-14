@@ -236,7 +236,7 @@ describe('All off and a page of many lights on the phone', () => {
         .filter((n) => String(n.props.accessibilityLabel ?? '').startsWith(W.chips.allOff))
         .map((n) => ({
           spoken: String(n.props.accessibilityLabel),
-          shown: n.findAll((c) => c.type === 'Text').map((t) => textOf(t)),
+          shown: n.findAll((c) => (c.type as unknown) === 'Text').map((t) => textOf(t)),
         }));
     await until(screen, () => chips().length >= 5);
     const placed = chips().filter((c) => c.spoken.startsWith(`${W.chips.allOff}, `));
