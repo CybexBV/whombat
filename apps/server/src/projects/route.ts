@@ -81,7 +81,7 @@ export async function projectRouteRefusal(
     // look that ended can't be turned into a build: more to ask it is a look again, a change is a project.
     if (typeof threadId !== 'string') return null;
     const watch = await handoverWatch(ctx.services.db, ctx.burrowId, call.connectionId, threadId);
-    if (!watch || watch.state !== 'idle' || watch.goAheadSince || watch.finishLine !== null) return null;
+    if (watch?.state !== 'idle' || watch.goAheadSince || watch.finishLine !== null) return null;
     // A council's or a checklist task's thread finishes as it is.
     if (watch.councilId || watch.delegationTaskId) return null;
     if (await fromCode(ctx, watch.originDispatchId)) return null;
