@@ -12,9 +12,9 @@ mkdirSync(out, { recursive: true });
 
 const SHOTS = [];
 const add = (name, screen, theme, width, extra = '') => SHOTS.push({ name, screen, theme, width, extra });
-const DESKTOP = ['start', 'all-off', 'all-off-failed', 'room', 'lights', 'energy', 'charger', 'dashboards', 'bringin', 'bringin-done',
+const DESKTOP = ['start', 'all-off', 'all-off-any', 'all-off-failed', 'room', 'lights', 'energy', 'charger', 'dashboards', 'bringin', 'bringin-done',
   'edit', 'edit-pick', 'edit-chips', 'move', 'move-off', 'move-running', 'move-ready', 'move-decided', 'rule', 'takeover', 'anyway'];
-const APP = ['start', 'all-off', 'all-off-failed', 'room', 'lights', 'energy', 'charger', 'dashboards', 'edit', 'edit-pick', 'edit-chips',
+const APP = ['start', 'all-off', 'all-off-any', 'all-off-failed', 'room', 'lights', 'energy', 'charger', 'dashboards', 'edit', 'edit-pick', 'edit-chips',
   'move', 'move-ready', 'move-decided', 'rule', 'takeover', 'anyway'];
 for (const theme of ['light', 'dark']) {
   for (const screen of DESKTOP) add(`${screen}-desktop-${theme}`, screen, theme, 'desktop');
@@ -23,7 +23,7 @@ for (const theme of ['light', 'dark']) {
 // The web app at phone width (the Places bar, the floating bar of pages).
 for (const screen of ['start', 'room', 'lights']) add(`${screen}-phone-dark`, screen, 'dark', 'phone');
 // Dutch, light: the screens a person meets most.
-for (const screen of ['start', 'all-off', 'room', 'dashboards', 'bringin-done', 'edit-chips', 'move', 'move-ready', 'move-decided', 'rule', 'takeover'])
+for (const screen of ['start', 'all-off', 'all-off-any', 'room', 'dashboards', 'bringin-done', 'edit-chips', 'move', 'move-ready', 'move-decided', 'rule', 'takeover'])
   add(`${screen}-desktop-nl`, screen, 'light', 'desktop', '&lang=nl');
 for (const screen of ['start', 'all-off', 'room', 'move-ready']) add(`${screen}-app-nl`, screen, 'light', 'native', '&lang=nl');
 // Who looks: an admin can't accept safety items or take over before the check; a member edits only their own dashboards.
