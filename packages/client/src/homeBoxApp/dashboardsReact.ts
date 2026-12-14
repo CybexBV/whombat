@@ -170,6 +170,21 @@ export function useHomeDashboardEditing(api: HomeAppApi | null, id: string, ask:
   return { read, view, key: `${id}:${opened.times}`, reopen };
 }
 
+/**
+ * A section's title field in the editor: what the person types, kept until they leave the field and it is saved into
+ * the draft. Sections have no id, so the editor keys them by their place; when a move or a removal puts another section
+ * at that place, the field shows that section's title, never the one typed for the section that was there.
+ */
+export function useDashTitleField(title: string): [string, (text: string) => void] {
+  const [text, setText] = useState(title);
+  const [shown, setShown] = useState(title);
+  if (shown !== title) {
+    setShown(title);
+    setText(title);
+  }
+  return [text, setText];
+}
+
 /** The newer revision a save's `conflict` names; null for any other answer. */
 export function homeDashboardConflict(error: unknown): number | null {
   const e = homeAppError(error);

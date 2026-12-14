@@ -275,7 +275,8 @@ channel once, by its own name, and a blind that only moves too (`dashPickValues`
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
 and deletes; Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
 and lists what it left out and why, with a link to the move for Home's AI and Make it my start; Edit (`/dashboards/<id>/edit`, phone
-`HomeBoxDashboardEdit`) reorders and removes pages, sections and items, adds a section and picks what it shows, and
+`HomeBoxDashboardEdit`) reorders and removes pages, sections and items (a section's title field follows the section at
+its place, `useDashTitleField`), adds a section and picks what it shows, and
 saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
 (`conflict`: their version opens) or it grew too big (`too_big`); a live change meanwhile leaves the edit as it is
 (`useHomeDashboardEditing`). The words, views and edits are `@whombat/client`

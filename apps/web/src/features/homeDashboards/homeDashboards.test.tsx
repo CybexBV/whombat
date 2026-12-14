@@ -284,4 +284,53 @@ describe('the editor', () => {
     await user.click(await found('[data-dash-done]'));
     await waitFor(() => expect(revisionNow).toBe(before + 1));
   });
+
+  it('keeps each section’s title with it when a section of the same kind moves or goes', async () => {
+    const user = userEvent.setup();
+    let saved: string[] = [];
+    function Saved() {
+      const here = useHomeBoxHere();
+      const view = useHomeDashboard(here?.app ?? null, FAKE_DASHBOARD_IDS.family).data;
+      saved = (view?.dashboard.pages[0]?.sections ?? []).flatMap((s) =>
+        s.kind === 'note' ? [s.title ?? ''] : [],
+      );
+      return null;
+    }
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Saved />
+        <Here>
+          {(here) => <HomeDashboardEdit here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="home" o={O} />}
+        </Here>
+      </InHomeBox>,
+    );
+    await found('[data-dash-edit-section="people"]');
+    // Two notes side by side: sections of one kind, which the editor tells apart only by their place.
+    for (const text of ['One', 'Two']) {
+      await user.click(await found('[data-dash-kind="note"]'));
+      await user.type(await found(`textarea[aria-label="${W.edit.pick.note}"]`), text);
+      await user.click(await found('[data-dash-pick-add]'));
+    }
+    const notes = () => [...document.querySelectorAll<HTMLElement>('[data-dash-edit-section="note"]')];
+    await waitFor(() => expect(notes()).toHaveLength(2));
+    const title = (note: HTMLElement | undefined) => {
+      const input = note?.querySelector<HTMLInputElement>(`input[aria-label="${W.edit.titleLabel}"]`);
+      if (!input) throw new Error('no title field');
+      return input;
+    };
+    await user.type(title(notes()[0]), 'Kitchen');
+    await user.type(title(notes()[1]), 'Garden');
+    await user.tab();
+    const first = notes()[0]?.querySelector<HTMLButtonElement>(`button[aria-label="${W.edit.down}"]`);
+    if (!first) throw new Error('no Move later');
+    await user.click(first);
+    expect(notes().map((n) => title(n).value)).toEqual(['Garden', 'Kitchen']);
+    const remove = notes()[0]?.querySelector<HTMLButtonElement>(`button[aria-label="${W.edit.remove}"]`);
+    if (!remove) throw new Error('no Remove');
+    await user.click(remove);
+    expect(notes().map((n) => title(n).value)).toEqual(['Kitchen']);
+    await user.click(await found('[data-dash-done]'));
+    await waitFor(() => expect(saved).toEqual(['Kitchen']));
+  });
 });

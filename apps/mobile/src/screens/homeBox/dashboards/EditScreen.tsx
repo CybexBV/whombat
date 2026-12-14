@@ -34,6 +34,7 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   homeDashboardConflict,
+  useDashTitleField,
   useHomeDashboardEditing,
   useHomeDashboardPageNames,
   useHomeDashboardSave,
@@ -549,6 +550,7 @@ function EditSection({
   const theme = useTheme();
   const e = w.edit;
   const sec = draft.pages[draft.page]?.sections[index];
+  const [title, setTitle] = useDashTitleField(sec?.title ?? '');
   if (!sec) return null;
   const items = dashItems(draft, sec, e.lightsOn);
   const kind = w.kinds[sec.kind].name;
@@ -615,8 +617,9 @@ function EditSection({
         accessibilityLabel={e.titleLabel}
         placeholder={e.noTitle}
         placeholderTextColor={theme.colors.mut}
-        defaultValue={sec.title ?? ''}
+        value={title}
         maxLength={40}
+        onChangeText={setTitle}
         onEndEditing={(ev) => edit({ type: 'sectionTitle', index, title: ev.nativeEvent.text })}
         style={{
           height: 44,
