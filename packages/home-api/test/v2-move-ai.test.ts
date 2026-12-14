@@ -1,20 +1,32 @@
 /** Home API 2.14: the AI move from Home Assistant (`move-ai.ts`). */
 import { describe, expect, it } from 'vitest';
-import { CALL_EXAMPLES, MOVE_AI_ERRORS, MOVE_AI_LIVE_EXAMPLES, PROPOSALS } from '../src/v2/examples.js';
 import {
+  CALL_EXAMPLES,
+  MOVE_AI_DECIDED_SAFETY,
+  MOVE_AI_ERRORS,
+  MOVE_AI_LIVE_EXAMPLES,
+  PROPOSAL_IDS,
+  PROPOSALS,
+} from '../src/v2/examples.js';
+import {
+  answerForMinor,
   askerRefusal,
   errorForMinor,
   HOME_API,
   HOME_CALLS,
+  HOME_DASHBOARDS_LIST_MAX,
   HOME_MESSAGE_MAX_BYTES,
   HOME_MOVE_AI_MINOR,
+  HOME_MOVE_AI_OUTCOMES_MINOR,
   HomeLiveMessage,
   homeJsonBytes,
   liveForMinor,
   MOVE_AI_EVIDENCE_MAX,
   MOVE_AI_PROPOSALS_PAGE_MAX,
   MoveAiDecided,
+  MoveAiDecideInput,
   MoveAiProposals,
+  moveAiDecideRefusalForMinor,
   Proposal,
   proposalSafeForBulk,
   readCall,
@@ -90,5 +102,70 @@ describe('Home API 2.14: the AI move', () => {
     });
     for (const error of Object.values(MOVE_AI_ERRORS))
       expect(errorForMinor(error, 13, HOME_API).code).toBe('unsupported_version');
+  });
+});
+
+describe('Home API 2.16: what move.ai.decide made, and what waits as a safety item', () => {
+  it('is 2.16, and gives the dashboard each accepted dashboard suggestion saved', () => {
+    expect(HOME_MOVE_AI_OUTCOMES_MINOR).toBe(16);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_MOVE_AI_OUTCOMES_MINOR);
+    const decided = MoveAiDecided.parse(CALL_EXAMPLES['move.ai.decide'].output);
+    expect(decided.dashboards?.map((d) => d.proposal)).toEqual([PROPOSALS.dashboard.id]);
+    for (const d of decided.dashboards ?? []) expect(decided.applied).toContain(d.proposal);
+    expect(decided.safety).toEqual([]);
+
+    const saved = (i: number) => ({
+      proposal: `hm_${'abcdefghijklmnopqrstuvwxyz'[i]}${'a'.repeat(15)}`,
+      dashboard: `hb_${'abcdefghijklmnopqrstuvwxyz'[i]}${'a'.repeat(15)}`,
+    });
+    const many = Array.from({ length: HOME_DASHBOARDS_LIST_MAX }, (_, i) => saved(i));
+    expect(MoveAiDecided.safeParse({ ...decided, dashboards: many }).success).toBe(true);
+    expect(MoveAiDecided.safeParse({ ...decided, dashboards: [...many, saved(25)] }).success).toBe(false);
+    const twice = [saved(0), { ...saved(0), dashboard: saved(1).dashboard }];
+    expect(MoveAiDecided.safeParse({ ...decided, dashboards: twice }).success).toBe(false);
+    // A Home box below 2.16 sends neither list.
+    const { dashboards: _d, safety: _s, ...older } = decided;
+    expect(MoveAiDecided.parse(older)).toEqual(older);
+  });
+
+  it('lists the suggestions that are safety items now, and leaves them proposed', () => {
+    const input = MoveAiDecideInput.parse(MOVE_AI_DECIDED_SAFETY.input);
+    const decided = MoveAiDecided.parse(MOVE_AI_DECIDED_SAFETY.output);
+    expect(decided.safety).toEqual([PROPOSAL_IDS.hallMotion]);
+    for (const id of decided.safety ?? []) expect(input.accept).toContain(id);
+    // Named in accept from the start, so nothing in the call was decided.
+    expect([...decided.applied, ...decided.declined, ...decided.stale]).toEqual([]);
+    expect(
+      MoveAiDecided.safeParse({ ...decided, safety: [PROPOSAL_IDS.hallMotion, PROPOSAL_IDS.hallMotion] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('answers an asker below 2.16 as before: without the lists, and the refusal it had for a safety item', () => {
+    const decided = MoveAiDecided.parse(CALL_EXAMPLES['move.ai.decide'].output);
+    expect(answerForMinor('move.ai.decide', decided, 16)).toEqual(decided);
+    expect(answerForMinor('move.ai.decide', decided, 15)).toEqual({
+      applied: decided.applied,
+      declined: [],
+      stale: [],
+    });
+    expect(answerForMinor('move.ai.decide', decided, 14)).toEqual({
+      applied: decided.applied,
+      declined: [],
+      stale: [],
+    });
+    for (const role of ['owner', 'admin'] as const) {
+      expect(moveAiDecideRefusalForMinor(decided, 15, role), role).toBeNull();
+      expect(moveAiDecideRefusalForMinor({ ...decided, safety: undefined }, 15, role), role).toBeNull();
+    }
+
+    const waiting = MoveAiDecided.parse(MOVE_AI_DECIDED_SAFETY.output);
+    expect(moveAiDecideRefusalForMinor(waiting, 15, 'owner')).toEqual({
+      code: 'invalid_input',
+      paths: ['accept'],
+    });
+    expect(moveAiDecideRefusalForMinor(waiting, 14, 'admin')).toEqual({ code: 'not_allowed', need: 'owner' });
+    for (const role of ['owner', 'admin'] as const)
+      expect(moveAiDecideRefusalForMinor(waiting, HOME_MOVE_AI_OUTCOMES_MINOR, role), role).toBeNull();
   });
 });

@@ -659,6 +659,8 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
       case 'chips': {
         const chips: DashChipView[] = [];
         s.chips.forEach((c, j) => {
+          // The page draws no “All off” chip; its other chips stay.
+          if (c.kind === 'lights_off') return;
           const link = c.page && pages.has(c.page) ? c.page : null;
           if (c.kind === 'lights_on') {
             const n = input.homeLights?.on ?? view.lights.filter((l) => l.on).length;
