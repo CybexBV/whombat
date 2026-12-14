@@ -5,6 +5,12 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- Home dashboards have an “All off” button for the whole home, a floor or a room: it asks first, then switches those
+  lights off and tells you if any stayed on.
+- A Home dashboard page can hold up to 96 lights and still scrolls smoothly, and Manage dashboards shows every dashboard
+  you have, up to 24.
+- After you accept a dashboard Home’s AI suggested, Open it takes you straight there; a suggestion that became a safety
+  item since is shown as one and waits for the owner.
 - The arrow at the end of a software project’s strip folds it again, not only opens it.
 - On a dashboard, a light that only dims switches on and off again, the phone shows everyone at home rather than the
   first four, and when editing, a section’s title stays with it after you move or remove one beside it.
