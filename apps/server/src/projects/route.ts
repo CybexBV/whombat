@@ -4,8 +4,9 @@
  * project; a wake for them (a look back, a yes, a reminder) can't, so the agent recommends it and the person's answer
  * starts it. Looks (a question that changes nothing), steering a job at work, answering its plan and a follow-up on a
  * job that ran go on as before, and so does every turn that isn't the person's (an automation's step, a member's ask,
- * a report), a report's fix that didn't land, the fix a website report was handed over for, and a release or hands-on
- * job the agent names as a one-off: those keep the single T3 Code job.
+ * a report), a report's fix that didn't land, the fix a website report was handed over for, a `/code` prompt that
+ * leaves its work on a branch for the person (Merge off), and a release or hands-on job the agent names as a one-off:
+ * those keep the single T3 Code job. A `/code` prompt sent to be merged is a project of one step (`code.ts`).
  */
 import { projectsOn } from '@whombat/core';
 import { eq } from 'drizzle-orm';
@@ -16,6 +17,7 @@ import type { ToolContext } from '../mcp/tools';
 import type { Services } from '../services';
 import { handoverWatch } from '../t3code/reads';
 import { ownTurn } from '../vault/self-serve';
+import { codePromptOf } from './code';
 import { projectOfChatThread } from './context';
 import { councilOriginOf, mayStartProject } from './start-gate';
 
@@ -46,6 +48,9 @@ const LOOK_TEXT =
 const WAKE_TEXT =
   'While software development is on, every change to code is a project, and only the person’s own message starts one. Say in a line what you recommend and end with a REPLIES line whose first reply asks for it (in a council, inside council_finish): their answer starts the project. Nothing ran.';
 
+const CODE_TEXT =
+  'While software development is on, a /code prompt sent to be merged runs as a project of one step in this thread, not as a T3 Code thread of its own: project_start (Whombat takes the brief from the prompt), then project_roadmap with its one step in the same turn. No interview and no look first. Nothing ran.';
+
 const REDRAFT_TEXT =
   'This thread is a project, and its builders make every change in it: add or change a step with project_roadmap (a change inside the brief needs no new Go ahead), or log a direction for the builder at work with project_decide. Nothing ran.';
 
@@ -68,14 +73,20 @@ export async function projectRouteRefusal(
   },
 ): Promise<string | null> {
   const { workKind, oneOff, threadId } = call.args;
-  if (call.reportTurn || call.prompt || call.followsUpFix) return null;
+  if (call.reportTurn || call.followsUpFix) return null;
   if (call.tool !== 't3_thread_launch' && call.tool !== 't3_thread_send') return null;
+  // A /code prompt sent to be merged changes code and lands, so it is a project; one that leaves its work on a branch
+  // for the person stays one T3 Code job.
+  const code =
+    call.prompt && call.tool === 't3_thread_launch' && (await codePromptOf(ctx.services.db, ctx)) !== null;
+  if (call.prompt && !code) return null;
   // A look changes nothing (one with a finish line would), and a one-off is a job of its own.
-  if (workKind === 'research' && !call.finishLine) return null;
+  if (workKind === 'research' && !call.finishLine && !code) return null;
   if ((ONE_OFFS as readonly unknown[]).includes(oneOff)) return null;
   if (call.tool === 't3_thread_launch') {
-    // A launch without its kind is refused as it is (`softwareHandover`).
-    if (workKind === undefined) return null;
+    // A launch without its kind is refused as it is (`softwareHandover`); a /code prompt's is a project's whatever
+    // kind it named.
+    if (workKind === undefined && !code) return null;
   } else {
     // A send steers a job at work, answers its plan or follows up on a job that changed code, and goes on. Only a
     // look that ended can't be turned into a build: more to ask it is a look again, a change is a project.
@@ -111,6 +122,7 @@ export async function projectRouteRefusal(
     ctx.dispatch.conversationId,
     ctx.dispatch.threadRootId ?? (trigger ? (trigger.threadRootId ?? trigger.id) : null),
   );
+  if (code) return open ? REDRAFT_TEXT : CODE_TEXT;
   if (workKind === undefined) return LOOK_TEXT;
   if (open) return REDRAFT_TEXT;
   return starts ? START_TEXT : WAKE_TEXT;

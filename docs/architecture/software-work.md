@@ -38,7 +38,9 @@ wakes take it from there. The shipped prompts that leave open points end with `P
 thread decides them, and the person gets only what is theirs to choose. The ones that read a whole repository carry
 `PROMPT_SWARM_LINES`: parallel helpers (the swarm skill when T3 Code has it) each read one part and report, and the
 thread checks each report and makes every change itself. The signed brief event records the prompt options, connection and
-project separately from its words. With Merge off, changes wait on a branch. With Merge on, T3 Code stops at a
+project separately from its words, and the words as a project takes them (`words`: without the merge and go-on lines).
+While software development is on, a prompt with Merge on is a project of one step instead (Projects below): its brief
+tells the agent to start the project and draft its step, and no T3 Code thread of its own starts. With Merge off, changes wait on a branch. With Merge on, T3 Code stops at a
 pull request. Only the matching launch with the merge instructions arms `t3_watches.merge`. After a successful
 end, including one the assistant saw directly, `t3code/merge.ts` checks the watched repository, current default
 branch, pull request head, draft, reviews and checks on GitHub. It merges at that head and reports the outcome
@@ -118,13 +120,14 @@ each checklist task its `kind`. A `t3_thread_send` giving a finished thread a ne
 In a turn for the owner, a change to code is a project, never a job of its own (`projects/route.ts`, before the
 hand-over): a new `t3_thread_launch` whose `workKind` isn't `research` (or is, with a finish line) is refused with what
 to do instead, and so is a send to a look that ended (an idle watch with no finish line, no plan waiting, not a
-council's or checklist task's thread and not a `/code` job's) unless it is a look again (`research`). A turn that may
+council's or checklist task's thread and not a `/code` job's) unless it is a look again (`research`). In the turn of a
+`/code` prompt with Merge on, any new launch is refused with how to run it as a project of one step. A turn that may
 start a project (the owner's own, or the wrap-up of a council they started: `mayStartProject`) hears `project_start`;
 a wake for them (a look or job back, their yes, a reminder, a job's note, more detail, a council still at work) can't
 start one and hears to recommend it with a quick reply whose answer starts it; a project's thread hears
 `project_roadmap`. The prompt says the same (`changesAreProjects`, `changesWaitForThem`).
 A send that steers a job, answers its plan or follows up on a job that changed code goes on, and so do a member's
-ask, an automation's step, an outsider's turn, `/code`, a report's fix that didn't land, the fix a website report
+ask, an automation's step, an outsider's turn, `/code` with Merge off, a report's fix that didn't land, the fix a website report
 was handed over for, and a release or hands-on job the agent names with `oneOff` (`release`, `hands-on`). A council
 that would change code itself (`improve`) is refused while software development is on: it reviews, and its findings
 become a project.
@@ -180,7 +183,17 @@ failed, work the person withdrew) is settled in T3 Code by the pass a minute lat
 waits for nothing (`t3code/settle.ts` `settleRefusal`); a paused project's threads stay open, and after a day Whombat
 leaves one it couldn't settle to T3 Code's own auto-settle (`project_launches.settled_at`, `settle_looked_at`).
 
-Projects run while software development is on (`projectsOn`); off, nothing below runs. The brief waits only for its
+Projects run while software development is on (`projectsOn`); off, nothing below runs. The person's `/code` prompt
+with Merge on is a project of one step (`projects/code.ts`): in the prompt's own turn `project_start` takes the brief from
+what Whombat recorded with the person's message (the goal is the prompt's words, which the builder's brief gives as the
+person's own prompt, `briefLines`; success is what the agent passes, else “The change works as asked.”; the place is
+the T3 Code project they chose and its GitHub repository; `brief.fromPrompt` names the message), and the agent drafts
+one step at once, with no interview and no look. With “Go on with its recommendations” on, `project.roadmap` approves
+that first draft inside its own commit when `promptApproves` holds: the message is the person's, in the project's
+thread, the one it came from, read in its own turn; the goal is still the recorded words, the place and connection
+are the chosen ones, Settings picks who builds, and the roadmap has one step in that repository. The approval names
+the message (`approval.message`) and the pass runs at once (`kickPass`), so the builder starts in that turn; otherwise
+the roadmap waits for Go ahead like any other. The brief waits only for its
 goal, what success looks like and the repository (`PROJECT_BRIEF_REQUIRED`), so for a small, clear change the agent
 keeps its own recommendation in the first turn and starts the read-only look in that same turn; a look back before the
 person's answers posts nothing. The interview happens in
