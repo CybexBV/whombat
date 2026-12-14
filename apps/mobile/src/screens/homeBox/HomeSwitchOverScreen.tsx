@@ -20,6 +20,7 @@ import {
 import { homeAppQueryKey, useHomeRules } from '@whombat/client/home-box-app/react';
 import { ScrollView, View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
+import { HaMark } from '../../homeBoxApp/migrateParts';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';
@@ -129,7 +130,22 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
         }
       >
         <View style={{ gap: 6 }}>
-          <Text size={24} weight={700} lh={1.15} tracking={-0.02} accessibilityRole="header">
+          {checking ? (
+            // With checks this is one of the move's pages: the move's kicker over a move's title.
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 2 }}>
+              <HaMark size={14} />
+              <Text size={11.5} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut}>
+                {checking.kick}
+              </Text>
+            </View>
+          ) : null}
+          <Text
+            size={checking ? 25 : 24}
+            weight={700}
+            lh={checking ? 1.2 : 1.15}
+            tracking={-0.02}
+            accessibilityRole="header"
+          >
             {checking ? checking.title : w.switchOver.title}
           </Text>
           <Text size={15} lh={1.5} color={checking ? theme.colors.ink2 : theme.colors.mut}>

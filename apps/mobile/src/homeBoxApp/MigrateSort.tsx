@@ -608,7 +608,7 @@ function Ready({
           disabled={v.declineRest.ids.length === 0 || decide.isPending}
           onPress={() => send({ decline: v.declineRest.ids })}
         />
-        <Button label={v.again} variant="quiet" icon={RotateCcw} onPress={onAgain} />
+        <AgainButton label={v.again} onPress={onAgain} />
       </View>
       {v.none ? (
         <HomeCard>
@@ -859,5 +859,34 @@ function Suggestion({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** Try again: a quiet button in the brand colour, as the mock draws it, under the two that decide. */
+function AgainButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      feedback="wash"
+      ringRadius={12}
+      onPress={onPress}
+      testID="home-move-ai-again"
+      style={{
+        minHeight: 44,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 12,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <RotateCcw size={17} color={theme.colors.brand} strokeWidth={1.9} />
+        <Text size={15} weight={600} color={theme.colors.brand}>
+          {label}
+        </Text>
+      </View>
+    </Touchable>
   );
 }
