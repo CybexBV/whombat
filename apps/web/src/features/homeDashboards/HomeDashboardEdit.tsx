@@ -33,13 +33,13 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeDashboard, useHomeDashboardSave, useHomeScenes } from '@whombat/client/home-box-app/react';
 import {
-  ArrowDown,
-  ArrowUp,
   Blinds,
   ChartLine,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   EvCharger,
   GripVertical,
   House,
@@ -227,6 +227,8 @@ function Editor({
   const [adding, setAdding] = useState<DashboardSectionKind | 'kinds' | null>(null);
   // The section “+ Add” picks more items for; null for a new section.
   const [into, setInto] = useState<number | null>(null);
+  // “What kind?” waits beside the editor until its × puts it away; Add a section brings it back.
+  const [shut, setShut] = useState(false);
   const save = useHomeDashboardSave(here.app);
   const toast = useToast();
   const navigate = useNavigate();
@@ -379,6 +381,7 @@ function Editor({
                   className={cx(ms.eadd, ms.eaddWide)}
                   onClick={() => {
                     setInto(null);
+                    setShut(false);
                     setAdding('kinds');
                   }}
                   aria-expanded={adding !== null}
@@ -390,32 +393,37 @@ function Editor({
               </>
             ) : null}
           </div>
-          <AddPanel
-            here={here}
-            draft={draft}
-            adding={adding ?? 'kinds'}
-            idle={adding === null}
-            w={w}
-            o={o}
-            onKind={(k) => {
-              if (dashPickKind(k) === null) {
-                const made = dashSectionOf(k, {});
-                if (made) edit({ type: 'sectionAdd', section: made.section, names: made.names });
+          {adding === null && shut ? null : (
+            <AddPanel
+              here={here}
+              draft={draft}
+              adding={adding ?? 'kinds'}
+              idle={adding === null}
+              w={w}
+              o={o}
+              onKind={(k) => {
+                if (dashPickKind(k) === null) {
+                  const made = dashSectionOf(k, {});
+                  if (made) edit({ type: 'sectionAdd', section: made.section, names: made.names });
+                  setAdding(null);
+                } else setAdding(k);
+              }}
+              onBack={() => {
+                setInto(null);
+                setAdding('kinds');
+              }}
+              onClose={() => {
                 setAdding(null);
-              } else setAdding(k);
-            }}
-            onBack={() => {
-              setInto(null);
-              setAdding('kinds');
-            }}
-            onClose={() => setAdding(null)}
-            onAdd={(made) => {
-              if (into !== null)
-                edit({ type: 'itemsAdd', section: into, from: made.section, names: made.names });
-              else edit({ type: 'sectionAdd', section: made.section, names: made.names });
-              setAdding(null);
-            }}
-          />
+                setShut(true);
+              }}
+              onAdd={(made) => {
+                if (into !== null)
+                  edit({ type: 'itemsAdd', section: into, from: made.section, names: made.names });
+                else edit({ type: 'sectionAdd', section: made.section, names: made.names });
+                setAdding(null);
+              }}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -466,7 +474,7 @@ function EditSection({
             disabled={index === 0}
             onClick={() => edit({ type: 'sectionMove', index, by: -1 })}
           >
-            <Icon icon={ArrowUp} size={15} />
+            <Icon icon={ChevronUp} size={15} />
           </button>
           <button
             type="button"
@@ -474,7 +482,7 @@ function EditSection({
             disabled={index === count - 1}
             onClick={() => edit({ type: 'sectionMove', index, by: 1 })}
           >
-            <Icon icon={ArrowDown} size={15} />
+            <Icon icon={ChevronDown} size={15} />
           </button>
           <button type="button" aria-label={e.remove} onClick={() => edit({ type: 'sectionRemove', index })}>
             <Icon icon={Trash2} size={15} />
@@ -560,16 +568,14 @@ function AddPanel({
         <div className={ms.phd}>
           <b>{e.whatKind}</b>
           <span className={cx(s.spacer, ms.pspacer)} />
-          {idle ? null : (
-            <button
-              type="button"
-              className={cx(s.btn, s.btnSm, s.btnIcon)}
-              aria-label={e.close}
-              onClick={onClose}
-            >
-              <Icon icon={X} size={16} />
-            </button>
-          )}
+          <button
+            type="button"
+            className={cx(s.btn, s.btnSm, s.btnIcon)}
+            aria-label={e.close}
+            onClick={onClose}
+          >
+            <Icon icon={X} size={16} />
+          </button>
         </div>
         <div className={ms.kinds}>
           {DASH_KINDS.map((k) => (

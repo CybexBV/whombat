@@ -154,9 +154,6 @@
   width: 38px;
   padding: 0;
 }
-.btnSm.btnIcon {
-  width: 32px;
-}
 .btn:disabled {
   opacity: 0.4;
   cursor: default;
@@ -212,6 +209,8 @@
 }
 .dashEdit {
   max-width: 1180px;
+  font-size: 15px;
+  line-height: 1.45;
 }
 
 .top {

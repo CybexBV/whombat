@@ -315,11 +315,7 @@ export function HomeDashboardsBringIn({ here, o }: { here: HomeBoxHere; o: HomeV
   if (done) return <BringInDone here={here} w={w} done={done} />;
   return (
     <div className={s.root}>
-      <div className={ms.page}>
-        <Link to={`${here.base}/dashboards` as never} className={s.back}>
-          <Icon icon={ChevronLeft} size={16} />
-          {w.manage.title}
-        </Link>
+      <div className={cx(ms.page, ms.wz)}>
         <p className={ms.kick}>
           <HaMark size={14} />
           {b.kicker}
@@ -404,13 +400,13 @@ export function HomeDashboardsBringIn({ here, o }: { here: HomeBoxHere; o: HomeV
           </div>
         </div>
         <div className={ms.foot}>
-          <Link to={`${here.base}/dashboards` as never} className={s.btn}>
+          <span className={ms.note2}>{b.note}</span>
+          <Link to={`${here.base}/dashboards` as never} className={cx(s.btn, ms.btnLg)}>
             {b.cancel}
           </Link>
-          <span className={ms.note2}>{b.note}</span>
           <button
             type="button"
-            className={cx(s.btn, s.btnPri)}
+            className={cx(s.btn, s.btnPri, ms.btnLg)}
             disabled={!chosen || bring.isPending || !shownName.trim()}
             onClick={() =>
               chosen &&
@@ -443,7 +439,7 @@ function BringInDone({
   const copied = Math.max(0, from.cards - out.notCopied.length);
   return (
     <div className={s.root}>
-      <div className={ms.page}>
+      <div className={cx(ms.page, ms.wz)}>
         <p className={ms.kick}>
           <HaMark size={14} />
           {b.kicker}

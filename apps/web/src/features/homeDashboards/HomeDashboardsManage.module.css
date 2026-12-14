@@ -7,6 +7,17 @@
 .page {
   max-width: 1120px;
   padding: 28px 40px 48px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.wz {
+  max-width: 1040px;
+}
+.page .btnLg {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 15px;
+  border-radius: 12px;
 }
 .ptop {
   display: flex;
@@ -109,9 +120,6 @@
   width: 100%;
   text-align: left;
   font-size: inherit;
-}
-.pick:first-of-type {
-  border-top: 0;
 }
 .pick[aria-checked="true"] {
   background: var(--sel);
@@ -225,7 +233,7 @@
 .foot .note2 {
   font-size: 13px;
   color: var(--mut);
-  margin-left: auto;
+  margin-right: auto;
 }
 .okbanner {
   display: flex;
@@ -356,9 +364,9 @@
 .epage {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   height: 40px;
-  padding: 0 4px 0 2px;
+  padding: 0 6px 0 4px;
   border-radius: 12px;
   border: 1px solid var(--line2);
   background: var(--sf);
@@ -382,7 +390,7 @@
   cursor: pointer;
 }
 .grip {
-  width: 22px;
+  width: 16px;
   height: 28px;
   border: 0;
   background: none;
@@ -446,6 +454,12 @@
   color: var(--ink2);
   cursor: pointer;
 }
+.eitems .eadd {
+  height: 34px;
+  font-size: 13px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
 .eaddWide {
   width: 100%;
   height: 56px;
@@ -465,6 +479,9 @@
   padding: 10px 12px 10px 10px;
 }
 .kind {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   font: 500 10.5px var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -690,14 +707,10 @@
   resize: vertical;
 }
 
-/* The phone's layout: everything a finger touches is at least 44px. */
+/* The phone's layout. */
 @container dash (max-width: 600px) {
   .eitems {
     padding-left: 12px;
-  }
-  .grip {
-    width: 32px;
-    height: 44px;
   }
   .page {
     padding: 18px 16px 32px;
@@ -756,12 +769,7 @@
     width: 44px;
     height: 44px;
   }
-  .x {
-    width: 44px;
+  .eitems .eadd {
     height: 44px;
-  }
-  .eitem .x {
-    width: 36px;
-    height: 36px;
   }
 }
