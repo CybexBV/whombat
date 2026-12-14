@@ -499,7 +499,8 @@ From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it o
 `HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;
 the box's own step stays at rooms. It starts `move.ai.start` after the disclosure, follows the run through the
 `move_ai` live message, then reads every page of `move.ai.proposals` (following `next` to its end, past an empty page,
-at most 50 pages, saying so when the list went on) and shows them grouped by kind, each with its evidence, how
+at most 50 pages, saying so when the list went on) and shows them grouped by kind (an automation's rules nobody
+decided yet in one box with Accept both, an earlier run's decided ones on their own), each with its evidence, how
 sure Home is and what it does in Home's own words (`homeBoxApp/moveAiDoes.ts`, names from Home's own reads; a message
 with its title, words and whether it is urgent), and sends
 `move.ai.decide`, a safety suggestion on a call of its own; an accepted dashboard offers Make it my start. Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
