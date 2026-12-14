@@ -50,6 +50,8 @@ export interface FakeHomeDashboards {
     input: Record<string, unknown>,
     who: FakeDashboardsCaller,
   ): Promise<FakeDashboardsAnswer> | undefined;
+  /** Saves a dashboard the AI move suggested and a person accepted: shared, made by Home's AI, theirs as maker. */
+  saveFromAi(input: DashboardInput, who: FakeDashboardsCaller): Promise<Dashboard>;
 }
 
 export interface FakeHomeDashboardsOptions {
@@ -785,6 +787,10 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
     answer(call, input, who) {
       if (!CALLS.has(call)) return undefined;
       return answer(call, input, who);
+    },
+    async saveFromAi(input, who) {
+      await dashboards();
+      return store({ name: input.name, shared: input.shared, pages: input.pages }, who, 'ai');
     },
   };
 }

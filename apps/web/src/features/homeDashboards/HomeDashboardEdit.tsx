@@ -33,7 +33,8 @@ import {
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
-  useHomeDashboard,
+  homeDashboardConflict,
+  useHomeDashboardEditing,
   useHomeDashboardPageNames,
   useHomeDashboardSave,
   useHomeScenes,
@@ -120,10 +121,12 @@ export function HomeDashboardEdit({
 }) {
   const w = homeDashboardWords(o.locale);
   const paged = homeDashboardPagesSpoken(here.state.phase === 'open' ? here.state.api : here.version);
-  const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
+  // A live change reads the dashboard again but keeps the editor and its unsaved edits; a conflict on Done opens the
+  // newer version.
+  const { read, view, key, reopen } = useHomeDashboardEditing(here.app, id, paged ? { page: pageKey } : null);
   // Kept above the editor, which opens again on the newer revision after a conflict.
   const [problem, setProblem] = useState<string | null>(null);
-  if (!read.data)
+  if (!view)
     return (
       <div className={s.root}>
         <div className={s.dash}>
@@ -133,14 +136,15 @@ export function HomeDashboardEdit({
     );
   return (
     <Editor
-      key={read.data.dashboard.revision}
+      key={key}
       here={here}
-      view={read.data}
+      view={view}
       pageKey={pageKey}
       o={o}
       w={w}
       problem={problem}
       setProblem={setProblem}
+      reopen={reopen}
     />
   );
 }
@@ -215,6 +219,7 @@ function Editor({
   w,
   problem,
   setProblem,
+  reopen,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
@@ -223,6 +228,8 @@ function Editor({
   w: HomeDashboardWords;
   problem: string | null;
   setProblem: (text: string | null) => void;
+  /** After a conflict: open the newer revision the refusal names. */
+  reopen: (revision: number) => void;
 }) {
   const e = w.edit;
   const start = Math.max(
@@ -261,6 +268,8 @@ function Editor({
       },
       onError: (err) => {
         const code = homeAppError(err)?.code;
+        const newer = homeDashboardConflict(err);
+        if (newer !== null) reopen(newer);
         const text =
           code === 'conflict'
             ? e.conflict

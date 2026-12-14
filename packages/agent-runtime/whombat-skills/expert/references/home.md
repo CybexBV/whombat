@@ -37,7 +37,9 @@ the combined installer with `--keep-guests`.
   picks their own start in Manage dashboards. A shared dashboard is everyone's and only owners and admins change it; a
   personal one only its maker sees and changes. Owners and admins bring a dashboard in from Home Assistant: Home copies
   what it can and lists what it left out and why (a custom card, a value Home doesn't have, a card it can't draw, too
-  many). Edit (the pencil) moves and removes pages, sections and items and adds sections; Done saves it all at once.
+  many). Edit (the pencil) moves and removes pages, sections and items and adds sections; Done saves it all at once, and
+  someone else's change meanwhile doesn't undo the edit. After Bring in, Make it my start sets it as the person's own
+  start.
   From Home API 2.15 the app reads a dashboard one page at a time, so one dashboard holds up to 40 pages (a whole home's);
   a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. On a phone's width only the
   dashboard's own bar sits at the bottom.
@@ -204,8 +206,10 @@ the combined installer with `--keep-guests`.
   token; the Home box tests the connection live. Next is Bring in (rooms, devices, automations and
   scenes, read at once), from 2.14 Sort it out (optional: after the person agrees to what it sends, Home's AI answers
   the move's questions, suggests dashboards and rules, and names what stays in Home Assistant; each suggestion shows its
-  evidence and how sure it is, and nothing changes until a person accepts it; Accept all takes only the safe ones, and
-  a safety rule is the owner's to accept one at a time), Rooms and devices (check each guess, move a device to its
+  evidence, how sure it is and, in Home's own words, what it would change (an item's room and kind before and after,
+  a rule's sentence and the Home Assistant automations it takes over, a dashboard's pages), and nothing changes until
+  a person accepts it; Accept all takes only the safe ones, and a safety rule is the owner's to accept one at a time,
+  never with a group; an accepted dashboard offers Make it my start), Rooms and devices (check each guess, move a device to its
   room), then Shadow or Take over.
   Shadow only listens: Home reads every device and sends nothing, control rests, and each day gets a score against what
   Home Assistant did. After seven good days in a row Home offers Take over; it never takes over by itself. Take over

@@ -300,6 +300,9 @@ export function DashboardsBringInPage({
   const b = w.bringIn;
   const ha = useHomeHaDashboards(here.app);
   const bring = useHomeDashboardBringIn(here.app);
+  // After it came in: offered as the person's own start, never made anyone's by itself.
+  const mine = useHomeDashboards(here.app);
+  const start = useHomeDashboardStart(here.app);
   const [picked, setPicked] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
   const [shared, setShared] = useState(true);
@@ -405,6 +408,22 @@ export function DashboardsBringInPage({
                 onPress={() => navigation.push('HomeBoxMigrate', { box: here.box, back: b.title })}
               />
             </DashCard>
+          ) : null}
+          {mine.data?.start === out.dashboard.id ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center' }}>
+              <Star size={15} color={theme.colors.okText} />
+              <Text size={14} weight={600} color={theme.colors.okText}>
+                {w.manage.yourStart}
+              </Text>
+            </View>
+          ) : mine.data ? (
+            <Button
+              label={w.manage.makeStart}
+              variant="secondary"
+              size="lg"
+              disabled={start.isPending}
+              onPress={() => start.mutate(out.dashboard.id, { onError: () => showToast(w.manage.failed) })}
+            />
           ) : null}
           <Button
             label={b.open}

@@ -443,10 +443,10 @@ decision gets a row in the section it belongs to.
 | HOM-250 | Home’s optional help design keeps a resident’s choices private, sends edits to a fresh manual review and leaves each saved routine off until separately enabled. (`home.md`) |
 | HOM-251 | The apps show optional help only where handed a made-up source; writes go one at a time, lost ones are read again and a saved routine turns on only after its own ask. (`home.md`) |
 | HOM-252 | Home keeps dashboards as pages of fixed sections naming Home’s own values; one answer draws a page, and a save checks its revision. (`home.md`) |
-| HOM-253 | The AI move only suggests, each with evidence; a person accepts one by one or all safe ones, safety ones are the owner’s, and a new rule starts off. (`home.md`) |
+| HOM-253 | The AI move only suggests, each with evidence and what it does in Home’s words; a person accepts one or all safe ones, a safety one alone by the owner; a new rule starts off. (`home.md`) |
 | HOM-254 | A rule from Home Assistant takes over after its check matched or on the owner’s word; a rule the apps can’t show can only be switched or removed. (`home.md`) |
 | HOM-255 | An app below Home API 2.14 sees 2.13: new fields and messages are left out, and 2.14’s errors reach it as a request to update. (`home.md`) |
-| HOM-256 | Home opens on a dashboard only for someone who picked a start; an edit saves at its revision, and a conflict opens the newer version, never overwriting it. (`home.md`) |
+| HOM-256 | Home opens on a dashboard only for someone who picked a start; an edit saves at its revision, keeps through live changes, and a conflict opens the newer version. (`home.md`) |
 | HOM-267 | From Home API 2.15 a dashboard opens one page at a time, up to 40 pages; an app at 2.14 opens it whole, or hears too big past 2.14’s caps. (`home.md`) |
 
 ## Conversations and behaviour

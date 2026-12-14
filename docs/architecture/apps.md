@@ -258,20 +258,21 @@ with Rooms and devices one tap away; without a start, or below 2.14, Home opens 
 `features/homeDashboards/HomeDashboard.tsx`, `HomeDashboardStart` in `HomeSection.tsx`; phone `HomeBoxStart` in
 `screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). A page draws its sections in one column on
 a phone and in columns on a desk; the pages with `bar` are the phone's floating pill bar and the desk's pill row, and
-every other page has Back to the first. While the floating bar shows on the web, the household's tabs give it the bottom
+every other page has Back to the first; a dashboard pushed over another screen (a room tile's page) goes back to that screen. While the floating bar shows on the web, the household's tabs give it the bottom
 of the screen (`homeBoxApp/dashBar.ts`); the phone app's Home box screen sits over its tabs already. From Home API 2.15
 each page is read on its own (`dashboard {id, page}`): every page is its own cache entry, the page before stands in
 while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
 and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each
 page's names in as it is opened (`useHomeDashboardPageNames`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
-`scenes.apply`) and respect read-only values and the person's role; readings follow the live `values` messages
-(`dashboardsCache.ts`) and the small charts read `history` (`useHomeDashboardSparks`). Manage dashboards
+`scenes.apply`) and respect read-only values and the person's role; readings, room tiles and All lights follow the live `values` messages
+(`dashboardsCache.ts`, from the page's own `lights` on a 2.15 answer) and the small charts read `history` (`useHomeDashboardSparks`). Manage dashboards
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
 and deletes; Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
-and lists what it left out and why, with a link to the move for Home's AI; Edit (`/dashboards/<id>/edit`, phone
+and lists what it left out and why, with a link to the move for Home's AI and Make it my start; Edit (`/dashboards/<id>/edit`, phone
 `HomeBoxDashboardEdit`) reorders and removes pages, sections and items, adds a section and picks what it shows, and
 saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
-(`conflict`: their version opens) or it grew too big (`too_big`). The words, views and edits are `@whombat/client`
+(`conflict`: their version opens) or it grew too big (`too_big`); a live change meanwhile leaves the edit as it is
+(`useHomeDashboardEditing`). The words, views and edits are `@whombat/client`
 `homeBoxApp/dashboards.ts`, `dashboardEdit.ts` and `dashboardEnergy.ts` (pure), the reads and writes
 `dashboardsReact.ts` (a live `changed: dashboards` reads them again) and the words `i18n/messages/homeDashboards.ts`;
 the made-up Home box answers them in `homeBox/fakeDashboards.ts`, and in web fixture mode
@@ -490,8 +491,9 @@ address and an administrator's token instead, the same `homeAssistant.set`. Brin
 From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it out (HOM-253; web
 `HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;
 the box's own step stays at rooms. It starts `move.ai.start` after the disclosure, follows the run through the
-`move_ai` live message, then shows every page of `move.ai.proposals` grouped by kind, each with its evidence and how
-sure Home is, and sends `move.ai.decide`. Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
+`move_ai` live message, then reads every page of `move.ai.proposals` and shows them grouped by kind, each with its evidence, how
+sure Home is and what it does in Home's own words (`homeBoxApp/moveAiDoes.ts`, names from Home's own reads), and sends
+`move.ai.decide`, a safety suggestion on a call of its own; an accepted dashboard offers Make it my start. Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
 ends elsewhere in the app shows a notice that opens it (web `HomeMoveAiDone.tsx`, phone `moveAiDone.tsx`). The made-up
 Home box's run is `homeBoxApp/fakeMoveAi.ts`.
 Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant

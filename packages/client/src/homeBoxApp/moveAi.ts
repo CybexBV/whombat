@@ -6,6 +6,7 @@
  * evidence and confidence. Pure and shared by the web and the phone; the pages bring their own reads and buttons.
  */
 import {
+  type DashboardsList,
   HOME_MOVE_AI_MINOR,
   type HomeApiVersion,
   type HomeRole,
@@ -24,6 +25,8 @@ import {
 } from '@whombat/home-api/v2';
 import { formatHomeCount } from '../homeBox/views';
 import { type HomeViewOptions, homeClock } from '../homeBox/when';
+import { homeDashboardWords } from './dashboards';
+import { type HomeMoveAiNames, type HomeProposalDoes, homeProposalDoes } from './moveAiDoes';
 import { fillWords, homeMigrateWords } from './words';
 
 type Vars = Record<string, string | number>;
@@ -280,6 +283,26 @@ export function homeMoveAiProblemText(error: unknown, o: HomeViewOptions = {}): 
   return w.decideFailed;
 }
 
+/**
+ * A refusal of `move.ai.decide` in words. The Home box takes a safety suggestion only on its own call: one that
+ * accepted it with anything else is refused, and so is an admin's, which is the owner's to accept.
+ */
+export function homeMoveAiDecideProblem(
+  error: unknown,
+  input: { accept?: readonly string[]; acceptAllSafe?: boolean },
+  items: readonly Pick<Proposal, 'id' | 'safety'>[],
+  o: HomeViewOptions = {},
+): string {
+  const w = words(o);
+  const code = (error as { error?: { code?: string } } | null)?.error?.code;
+  const accept = new Set(input.accept ?? []);
+  const safety = items.some((p) => p.safety && accept.has(p.id));
+  const together = accept.size + (input.acceptAllSafe ? 1 : 0) > 1;
+  if (safety && code === 'not_allowed' && !together) return w.ownerOnly;
+  if (safety && (code === 'not_allowed' || code === 'invalid_input')) return w.safetyAlone;
+  return homeMoveAiProblemText(error, o);
+}
+
 /* What Home decided --------------------------------------------------------------------------------------------- */
 
 export type HomeProposalTone = 'ok' | 'plain' | 'warn';
@@ -308,6 +331,35 @@ export interface HomeProposalView {
   primary: boolean;
   /** What stays in Home Assistant: its automation and why, the row's two lines. */
   stays: { automation: string; reason: string } | null;
+  /** What it does as Home would apply it, beside the AI's sentence; null for what stays. */
+  does: HomeProposalDoes | null;
+  /**
+   * An accepted dashboard: “Make it my start”, or that it is the person's start already; null otherwise or while the
+   * dashboards aren't read. Only ever the person's own start: nobody else's Home changes.
+   */
+  start: { id: string; now: boolean; label: string } | null;
+}
+
+/** What the review's cards name things by, and the person's dashboards for Make it my start. */
+export interface HomeMoveAiViewOptions extends HomeViewOptions {
+  names?: HomeMoveAiNames;
+  dashboards?: Pick<DashboardsList, 'dashboards' | 'start'> | null;
+}
+
+/**
+ * The dashboard an accepted suggestion saved: the newest one Home's AI made with the suggestion's name. The decision's
+ * answer names only suggestions, so the list is where the saved dashboard is found.
+ */
+export function homeMoveAiDashboardOf(
+  p: Proposal,
+  list: Pick<DashboardsList, 'dashboards'> | null | undefined,
+): string | null {
+  if (p.kind !== 'dashboard' || p.state !== 'accepted' || !list) return null;
+  const name = p.payload.dashboard.name;
+  const made = list.dashboards
+    .filter((d) => d.madeBy === 'ai' && d.name === name)
+    .sort((a, b) => b.changed.localeCompare(a.changed));
+  return made[0]?.id ?? null;
 }
 
 export type HomeMoveAiEntry =
@@ -318,8 +370,10 @@ export type HomeMoveAiEntry =
       /** `Good night · 2 of Home’s automations take over together`, the name apart. */
       name: string;
       after: string;
-      /** Accept both: every one still proposed, and the owner's when one is about safety; null otherwise. */
+      /** Accept both: every one still proposed and none about safety (each of those on its own call); null otherwise. */
       accept: { label: string; ids: string[] } | null;
+      /** Why there is no Accept both: a safety rule is in the group, accepted one at a time; null otherwise. */
+      note: string | null;
       items: HomeProposalView[];
     };
 
@@ -359,7 +413,7 @@ export const HOME_MOVE_AI_SHOWN = 4;
 export function homeProposalView(
   p: Proposal,
   role: HomeRole | null | undefined,
-  o: HomeViewOptions = {},
+  o: HomeMoveAiViewOptions = {},
 ): HomeProposalView {
   const w = words(o);
   const owner = role === 'owner';
@@ -392,7 +446,17 @@ export function homeProposalView(
     note: act === 'owner_only' ? w.ownerOnly : act === 'stale' ? w.stale : null,
     primary: p.safety && act === 'decide',
     stays: p.kind === 'stays' ? { automation: p.payload.automation, reason: p.payload.reason } : null,
+    does: homeProposalDoes(p, o.names, o),
+    start: startOf(p, o),
   };
+}
+
+function startOf(p: Proposal, o: HomeMoveAiViewOptions): HomeProposalView['start'] {
+  const id = homeMoveAiDashboardOf(p, o.dashboards);
+  if (!id || !o.dashboards) return null;
+  const now = o.dashboards.start === id;
+  const m = homeDashboardWords(o.locale).manage;
+  return { id, now, label: now ? m.yourStart : m.makeStart };
 }
 
 function groupTitles(kind: ProposalKind, o: HomeViewOptions): { title: string; sub: string } {
@@ -413,7 +477,7 @@ function groupTitles(kind: ProposalKind, o: HomeViewOptions): { title: string; s
 function entriesOf(
   items: readonly Proposal[],
   role: HomeRole | null | undefined,
-  o: HomeViewOptions,
+  o: HomeMoveAiViewOptions,
 ): HomeMoveAiEntry[] {
   const w = words(o);
   const byGroup = new Map<string, Proposal[]>();
@@ -429,7 +493,8 @@ function entriesOf(
     if (seen.has(p.group)) continue;
     seen.add(p.group);
     const all = members.every((m) => m.state === 'proposed');
-    const allowed = role === 'owner' || members.every((m) => !m.safety);
+    // A safety rule is accepted on its own call, by the owner: never together with its group.
+    const safety = members.some((m) => m.safety);
     const together = fill(w.together, { name: '\u0000', count: members.length });
     const [, after = ''] = together.split('\u0000');
     out.push({
@@ -438,12 +503,13 @@ function entriesOf(
       name: p.subject,
       after,
       accept:
-        all && allowed
+        all && !safety
           ? {
               label: members.length === 2 ? w.acceptBoth : fill(w.acceptGroup, { count: members.length }),
               ids: members.map((m) => m.id),
             }
           : null,
+      note: all && safety ? w.oneByOne : null,
       items: members.map((m) => homeProposalView(m, role, o)),
     });
   }
@@ -456,7 +522,7 @@ export function homeMoveAiReadyView(
   ai: Pick<MoveAi, 'run'>,
   proposals: Pick<MoveAiProposals, 'counts'> & { items: readonly Proposal[] },
   role: HomeRole | null | undefined,
-  o: HomeViewOptions & { open?: ReadonlySet<ProposalKind> } = {},
+  o: HomeMoveAiViewOptions & { open?: ReadonlySet<ProposalKind> } = {},
 ): HomeMoveAiReadyView {
   const w = words(o);
   const items = proposals.items;

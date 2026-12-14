@@ -11,8 +11,10 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   type HomeMoveAiEntry,
   type HomeMoveAiGroupView,
+  type HomeProposalDoes,
   type HomeProposalTone,
   type HomeProposalView,
+  homeMoveAiDecideProblem,
   homeMoveAiEndNote,
   homeMoveAiParts,
   homeMoveAiProblemText,
@@ -27,10 +29,13 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeMoveAiAll,
+  useHomeDashboardStart,
+  useHomeDashboards,
   useHomeMoveAi,
   useHomeMoveAiCancel,
   useHomeMoveAiDecide,
   useHomeMoveAiFacts,
+  useHomeMoveAiNames,
   useHomeMoveAiProposals,
   useHomeMoveAiStart,
 } from '@whombat/client/home-box-app/react';
@@ -45,6 +50,7 @@ import {
   type LucideIcon,
   Shield,
   Sparkle,
+  Star,
   TriangleAlert,
   Undo2,
   X,
@@ -374,8 +380,8 @@ const GROUP_ICONS: Record<ProposalKind, LucideIcon> = {
   stays: Cloud,
 };
 
-/** A suggestion's two buttons' words. */
-type Acts = { accept: string; decline: string };
+/** A suggestion's two buttons' words, and Make it my start for an accepted dashboard. */
+type Acts = { accept: string; decline: string; makeStart: (id: string) => void; starting: boolean };
 
 type Decide = (input: { accept?: string[]; decline?: string[]; acceptAllSafe?: boolean }) => void;
 
@@ -394,16 +400,30 @@ function Ready({
 }) {
   const toast = useToast();
   const decide = useHomeMoveAiDecide(ctx.here.app);
+  const names = useHomeMoveAiNames(ctx.here.app);
+  const dashboards = useHomeDashboards(ctx.here.app);
+  const start = useHomeDashboardStart(ctx.here.app);
   const [open, setOpen] = useState<ReadonlySet<ProposalKind>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const v = homeMoveAiReadyView(ai, all, ctx.here.role, { ...ctx.o, open });
+  const v = homeMoveAiReadyView(ai, all, ctx.here.role, {
+    ...ctx.o,
+    open,
+    names,
+    dashboards: dashboards.data ?? null,
+  });
+  const acts: Acts = {
+    accept: v.accept,
+    decline: v.decline,
+    makeStart: (id) => start.mutate(id, { onError: () => toast.show(ctx.w.ai.decideFailed) }),
+    starting: start.isPending,
+  };
   const send: Decide = ({ accept = [], decline = [], acceptAllSafe }) => {
     const ids = [...accept, ...decline];
     setBusy((b) => new Set([...b, ...ids]));
     decide.mutate(
       { accept, decline, ...(acceptAllSafe ? { acceptAllSafe: true } : {}) },
       {
-        onError: (e) => toast.show(homeMoveAiProblemText(e, ctx.o)),
+        onError: (e) => toast.show(homeMoveAiDecideProblem(e, { accept, acceptAllSafe }, all.items, ctx.o)),
         onSettled: () =>
           setBusy((b) => {
             const next = new Set(b);
@@ -469,7 +489,7 @@ function Ready({
           <Group
             key={g.kind}
             g={g}
-            acts={v}
+            acts={acts}
             busy={busy}
             send={send}
             onMore={() => setOpen((o) => new Set([...o, g.kind]))}
@@ -566,6 +586,10 @@ function Entry({
               {accept.label}
             </button>
           </span>
+        ) : e.note ? (
+          <span className={s.gnote} data-home-move-ai-one-by-one={e.key}>
+            {e.note}
+          </span>
         ) : null}
       </div>
       {e.items.map((p, i) => (
@@ -610,6 +634,7 @@ function Suggestion({
       <div>
         <div className={s.says}>{p.says}</div>
         <div className={s.why}>{p.why}</div>
+        {p.does ? <Does does={p.does} id={p.id} /> : null}
         <div className={s.ev}>
           {p.evidence.map((ev) => (
             <span key={`${ev.kind}${ev.ref}`} title={ev.says}>
@@ -630,9 +655,28 @@ function Suggestion({
       </div>
       <div className={s.pa}>
         {p.chip ? (
-          <Chip tone={p.chip.tone} icon={p.chip.tone === 'ok' ? Check : undefined}>
-            {p.chip.label}
-          </Chip>
+          <span className={s.paStack}>
+            <Chip tone={p.chip.tone} icon={p.chip.tone === 'ok' ? Check : undefined}>
+              {p.chip.label}
+            </Chip>
+            {p.start ? (
+              p.start.now ? (
+                <Chip tone="ok" icon={Star}>
+                  {p.start.label}
+                </Chip>
+              ) : (
+                <button
+                  type="button"
+                  className={cx(m.btn, m.sm)}
+                  disabled={acts.starting}
+                  onClick={() => p.start && acts.makeStart(p.start.id)}
+                  data-home-move-ai-make-start={p.start.id}
+                >
+                  {p.start.label}
+                </button>
+              )
+            ) : null}
+          </span>
         ) : p.note ? (
           <small className={s.paNote}>{p.note}</small>
         ) : p.act === 'decide' ? (
@@ -659,6 +703,24 @@ function Suggestion({
           </>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** What a suggestion does as Home would apply it: its name and labelled lines, in Home's words. */
+function Does({ does, id }: { does: HomeProposalDoes; id: string }) {
+  return (
+    <div className={s.does} data-home-move-ai-does={id}>
+      <span className={s.label}>{does.label}</span>
+      <b>{does.title}</b>
+      <dl>
+        {does.rows.map((r) => (
+          <div key={r.key} className={s.drow} data-home-move-ai-row={r.key}>
+            <dt>{r.label}</dt>
+            <dd>{r.text}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }

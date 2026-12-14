@@ -233,7 +233,8 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
                   page={t.page}
                   label={t.spoken}
                   style={{
-                    width: '48.5%',
+                    // Two to a row down to a 320 px phone: a basis that leaves room for the gap, grown to fill the row.
+                    width: '40%',
                     flexGrow: 1,
                     maxWidth: '50%',
                     padding: 14,
@@ -362,7 +363,7 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
                   feedback="wash"
                   ringRadius={14}
                   style={{
-                    width: '31.5%',
+                    width: '28%',
                     flexGrow: 1,
                     minHeight: 62,
                     alignItems: 'center',
@@ -651,7 +652,7 @@ function Readings({
       {items.map((it) => {
         const spark = it.chart ? sparks.get(it.value) : undefined;
         return (
-          <DashCard key={it.value} style={{ width: '31.5%', flexGrow: 1, padding: 12, gap: 4 }}>
+          <DashCard key={it.value} style={{ width: '28%', flexGrow: 1, padding: 12, gap: 4 }}>
             <Text
               size={10}
               weight={500}
@@ -1059,10 +1060,7 @@ function EnergySection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
           const color = accent(t.accent);
           const line = t.spark ? sparks.get(t.spark) : undefined;
           return (
-            <DashCard
-              key={t.key}
-              style={{ width: '48.5%', flexGrow: 1, maxWidth: '50%', padding: 14, gap: 4 }}
-            >
+            <DashCard key={t.key} style={{ width: '40%', flexGrow: 1, maxWidth: '50%', padding: 14, gap: 4 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Icon size={15} color={color} strokeWidth={1.75} />
                 <Text size={10.5} weight={500} mono uppercase tracking={0.12} color={theme.colors.mut}>

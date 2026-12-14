@@ -9,8 +9,10 @@
 import {
   type HomeMoveAiEntry,
   type HomeMoveAiGroupView,
+  type HomeProposalDoes,
   type HomeProposalTone,
   type HomeProposalView,
+  homeMoveAiDecideProblem,
   homeMoveAiEndNote,
   homeMoveAiParts,
   homeMoveAiProblemText,
@@ -25,10 +27,13 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeMoveAiAll,
+  useHomeDashboardStart,
+  useHomeDashboards,
   useHomeMoveAi,
   useHomeMoveAiCancel,
   useHomeMoveAiDecide,
   useHomeMoveAiFacts,
+  useHomeMoveAiNames,
   useHomeMoveAiProposals,
   useHomeMoveAiStart,
 } from '@whombat/client/home-box-app/react';
@@ -53,6 +58,7 @@ import {
   RotateCcw,
   Shield,
   Sparkle,
+  Star,
   TriangleAlert,
   X,
   Zap,
@@ -514,7 +520,8 @@ const GROUP_ICONS: Record<ProposalKind, LucideIcon> = {
 };
 
 type Decide = (input: { accept?: string[]; decline?: string[]; acceptAllSafe?: boolean }) => void;
-type Acts = { accept: string; decline: string };
+/** A suggestion's two buttons' words, and Make it my start for an accepted dashboard. */
+type Acts = { accept: string; decline: string; makeStart: (id: string) => void; starting: boolean };
 
 function Ready({
   ctx,
@@ -533,16 +540,30 @@ function Ready({
 }) {
   const theme = useTheme();
   const decide = useHomeMoveAiDecide(ctx.here.app);
+  const names = useHomeMoveAiNames(ctx.here.app);
+  const dashboards = useHomeDashboards(ctx.here.app);
+  const start = useHomeDashboardStart(ctx.here.app);
   const [open, setOpen] = useState<ReadonlySet<ProposalKind>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const v = homeMoveAiReadyView(ai, all, ctx.here.role, { ...ctx.o, open });
+  const v = homeMoveAiReadyView(ai, all, ctx.here.role, {
+    ...ctx.o,
+    open,
+    names,
+    dashboards: dashboards.data ?? null,
+  });
+  const acts: Acts = {
+    accept: v.accept,
+    decline: v.decline,
+    makeStart: (id) => start.mutate(id, { onError: () => toasts.show(ctx.w.ai.decideFailed) }),
+    starting: start.isPending,
+  };
   const send: Decide = ({ accept = [], decline = [], acceptAllSafe }) => {
     const ids = [...accept, ...decline];
     setBusy((b) => new Set([...b, ...ids]));
     decide.mutate(
       { accept, decline, ...(acceptAllSafe ? { acceptAllSafe: true } : {}) },
       {
-        onError: (e) => toasts.show(homeMoveAiProblemText(e, ctx.o)),
+        onError: (e) => toasts.show(homeMoveAiDecideProblem(e, { accept, acceptAllSafe }, all.items, ctx.o)),
         onSettled: () =>
           setBusy((b) => {
             const next = new Set(b);
@@ -623,7 +644,7 @@ function Ready({
         <Group
           key={g.kind}
           g={g}
-          acts={v}
+          acts={acts}
           busy={busy}
           send={send}
           onMore={() => setOpen((o) => new Set([...o, g.kind]))}
@@ -731,6 +752,10 @@ function Entry({
             disabled={accept.ids.some((id) => busy.has(id))}
             onPress={() => send({ accept: accept.ids })}
           />
+        ) : e.note ? (
+          <Text size={12.5} weight={500} color={theme.colors.warnText}>
+            {e.note}
+          </Text>
         ) : null}
       </View>
       {e.items.map((p, i) => (
@@ -794,6 +819,7 @@ function Suggestion({
           {p.why}
         </Text>
       </View>
+      {p.does ? <Does does={p.does} decided={decided} /> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {p.evidence.map((ev) => (
           <View
@@ -837,6 +863,20 @@ function Suggestion({
           {p.note}
         </Text>
       ) : null}
+      {p.start ? (
+        p.start.now ? (
+          <View style={{ flexDirection: 'row' }}>
+            <Chip tone="ok" icon={Star} text={p.start.label} />
+          </View>
+        ) : (
+          <Button
+            label={p.start.label}
+            variant="secondary"
+            disabled={acts.starting}
+            onPress={() => p.start && acts.makeStart(p.start.id)}
+          />
+        )
+      ) : null}
       {p.act === 'decide' ? (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button
@@ -858,6 +898,44 @@ function Suggestion({
           />
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** What a suggestion does as Home would apply it: its name and labelled lines, in Home's words. */
+function Does({ does, decided }: { does: HomeProposalDoes; decided: boolean }) {
+  const theme = useTheme();
+  return (
+    <View
+      accessible
+      accessibilityLabel={[does.label, does.title, ...does.rows.map((r) => `${r.label}: ${r.text}`)]
+        // A line that ends a sentence of its own gets no second full stop.
+        .map((line) => line.replace(/[.!?…]$/, ''))
+        .join('. ')}
+      style={{
+        gap: 4,
+        padding: 11,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: theme.colors.line,
+        backgroundColor: theme.colors.sf,
+        opacity: decided ? 0.75 : 1,
+      }}
+    >
+      <Label text={does.label} />
+      <Text size={14} weight={600} lh={1.4}>
+        {does.title}
+      </Text>
+      {does.rows.map((r) => (
+        <View key={r.key} style={{ flexDirection: 'row', gap: 10 }}>
+          <Text size={13} lh={1.45} color={theme.colors.mut} style={{ width: 92 }}>
+            {r.label}
+          </Text>
+          <Text size={13} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
+            {r.text}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }

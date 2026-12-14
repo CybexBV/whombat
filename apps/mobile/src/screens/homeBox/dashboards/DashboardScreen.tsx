@@ -244,14 +244,19 @@ function Dashboard({
         o={o}
         navigation={navigation}
         backTo={
-          onFirst
-            ? back
-              ? { label: back, go: () => navigation.goBack() }
+          // A dashboard pushed over another screen (a room tile, a page row, the menu) goes back to it, whatever page
+          // its bar moved to; the start dashboard goes back to its first page.
+          !asStart
+            ? back !== undefined || !onFirst
+              ? {
+                  label: back || head?.back || w.top.back,
+                  // Opened from a link with nothing under it: its first page.
+                  go: () => (navigation.canGoBack() ? navigation.goBack() : setPage(first?.key ?? '')),
+                }
               : null
-            : {
-                label: head?.back ?? w.top.back,
-                go: () => (asStart || pageKey ? setPage(first?.key ?? '') : navigation.goBack()),
-              }
+            : onFirst
+              ? null
+              : { label: head?.back ?? w.top.back, go: () => setPage(first?.key ?? '') }
         }
       />
       <ScrollView

@@ -17,33 +17,53 @@ function lightOn(reading: Reading | null): boolean | null {
   return null;
 }
 
-/** A dashboard's answer with new readings in: its values, its lights' `on` and its rooms' lights on. */
+/**
+ * A dashboard's answer with new readings in: its values, its lights' `on` and its rooms' lights on. From Home API 2.15
+ * a page's answer lists a room tile's lights and All lights only in `lights`, not in `values`, so a light follows the
+ * new readings of its own device directly: its switch, else its level.
+ */
 export function dashboardWithReadings(
   view: DashboardView,
   changes: readonly { value: string; reading: Reading | null }[],
 ): DashboardView {
+  if (changes.length === 0) return view;
   const byValue = new Map(changes.map((c) => [c.value, c.reading]));
-  let changed = false;
+  let changedValues = false;
   const values = view.values.map((v) => {
     if (!byValue.has(v.value)) return v;
     const reading = byValue.get(v.value) ?? null;
     if (JSON.stringify(reading) === JSON.stringify(v.reading)) return v;
-    changed = true;
+    changedValues = true;
     return { ...v, reading };
   });
-  if (!changed) return view;
+  // Every reading known now, by device: the answer's values with the new readings, then new readings of values the
+  // answer doesn't list (a light's other half, a light only a room tile or All lights names).
+  const byDevice = new Map<string, { value: string; reading: Reading | null }[]>();
+  const add = (value: string, reading: Reading | null) => {
+    const device = deviceOfValue(value);
+    byDevice.set(device, [...(byDevice.get(device) ?? []), { value, reading }]);
+  };
+  const listed = new Set(values.map((v) => v.value));
+  for (const v of values) add(v.value, v.reading);
+  for (const [value, reading] of byValue) if (!listed.has(value)) add(value, reading);
   // A light's `on` follows its switch; a light without one follows its level.
   const delta = new Map<string, number>();
+  let changedLights = false;
   const lights = view.lights.map((l) => {
     const device = deviceOfValue(l.value);
-    const own = values.filter((v) => deviceOfValue(v.value) === device);
+    // Only a light whose device has a new reading can change.
+    if (!changes.some((c) => deviceOfValue(c.value) === device)) return l;
+    const own = byDevice.get(device) ?? [];
+    const named = own.find((v) => v.value === l.value);
     const sw = own.find((v) => v.reading?.kind === 'on');
     const lvl = own.find((v) => v.reading?.kind === 'number' && v.reading.unit === '%');
-    const on = lightOn(sw?.reading ?? lvl?.reading ?? null);
+    const on = lightOn(named?.reading ?? sw?.reading ?? lvl?.reading ?? null);
     if (on === null || on === l.on) return l;
+    changedLights = true;
     if (l.room) delta.set(l.room, (delta.get(l.room) ?? 0) + (on ? 1 : -1));
     return { ...l, on };
   });
+  if (!changedValues && !changedLights) return view;
   const rooms = view.rooms.map((r) => {
     const by = delta.get(r.room);
     if (!by) return r;

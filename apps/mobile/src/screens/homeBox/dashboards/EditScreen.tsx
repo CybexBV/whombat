@@ -33,7 +33,8 @@ import {
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
-  useHomeDashboard,
+  homeDashboardConflict,
+  useHomeDashboardEditing,
   useHomeDashboardPageNames,
   useHomeDashboardSave,
   useHomeScenes,
@@ -122,10 +123,12 @@ export function DashboardEditPage({
   const o = useHomeOptions();
   const w = homeDashboardWords(o.locale);
   const paged = here.state.phase === 'open' && homeDashboardPagesSpoken(here.state.api);
-  const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
+  // A live change reads the dashboard again but keeps the editor and its unsaved edits; a conflict on Done opens the
+  // newer version.
+  const { read, view, key, reopen } = useHomeDashboardEditing(here.app, id, paged ? { page: pageKey } : null);
   // Kept above the editor, which opens again on the newer revision after a conflict.
   const [problem, setProblem] = useState<string | null>(null);
-  if (!read.data)
+  if (!view)
     return (
       <Screen>
         <View style={{ padding: DASH_SIDE }}>
@@ -135,15 +138,16 @@ export function DashboardEditPage({
     );
   return (
     <Editor
-      key={read.data.dashboard.revision}
+      key={key}
       here={here}
-      view={read.data}
+      view={view}
       pageKey={pageKey}
       o={o}
       w={w}
       navigation={navigation}
       problem={problem}
       setProblem={setProblem}
+      reopen={reopen}
     />
   );
 }
@@ -157,6 +161,7 @@ function Editor({
   navigation,
   problem,
   setProblem,
+  reopen,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
@@ -166,6 +171,8 @@ function Editor({
   navigation: Nav;
   problem: string | null;
   setProblem: (text: string | null) => void;
+  /** After a conflict: open the newer revision the refusal names. */
+  reopen: (revision: number) => void;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -191,6 +198,8 @@ function Editor({
       onSuccess: () => navigation.goBack(),
       onError: (err) => {
         const code = homeAppError(err)?.code;
+        const newer = homeDashboardConflict(err);
+        if (newer !== null) reopen(newer);
         const text =
           code === 'conflict'
             ? e.conflict

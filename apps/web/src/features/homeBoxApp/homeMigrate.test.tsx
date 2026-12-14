@@ -177,6 +177,7 @@ describe('Sort it out', () => {
   // The made-up Home box suggests what the contract's examples do: three safe ones, one about safety, one that stays.
   const SAFETY = 'hm_blindswindaaaaaa';
   const PANTRY = 'hm_pantrylightaaaaa';
+  const DASHBOARD = 'hm_halltabletaaaaaa';
 
   it('shows what goes to the AI, runs once started, and accepts the safe suggestions; safety stays the owner’s', async () => {
     const user = userEvent.setup();
@@ -200,11 +201,24 @@ describe('Sort it out', () => {
     await found('[data-home-move-ai="ready"]');
     expect(document.querySelector('[data-home-move-ai-tile="safe"]')?.textContent).toContain('3');
     expect(document.querySelector(`[data-home-move-ai-accept="${SAFETY}"]`)).not.toBeNull();
+    // Each card says what it does in Home's words, beside the AI's sentence: the safety rule's own step and what it
+    // takes over.
+    const does = await found(`[data-home-move-ai-does="${SAFETY}"]`);
+    expect(does.querySelector('[data-home-move-ai-row="then"]')).not.toBeNull();
+    expect(does.querySelector('[data-home-move-ai-row="takesOver"]')?.textContent).toContain(
+      'automation.living_room_blinds_wind',
+    );
+    expect(document.querySelector(`[data-home-move-ai-does="${DASHBOARD}"]`)?.textContent).toContain(
+      'Hall tablet',
+    );
     await user.click(await enabled('[data-home-move-ai-accept-all]'));
     await found(`[data-home-move-ai-proposal="${PANTRY}"][data-state="accepted"]`);
     expect(
       document.querySelector(`[data-home-move-ai-proposal="${SAFETY}"]`)?.getAttribute('data-state'),
     ).toBe('proposed');
+    // The accepted dashboard is offered as the person's own start.
+    await user.click(await enabled('[data-home-move-ai-make-start]'));
+    await waitFor(() => expect(document.querySelector('[data-home-move-ai-make-start]')).toBeNull());
 
     // Try again shows what goes to the AI once more before a new run.
     await user.click(await enabled('[data-home-move-ai-again]'));

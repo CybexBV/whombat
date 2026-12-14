@@ -29,7 +29,7 @@ import { FIXTURE_BURROW } from '../../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
 import { renderOnPhone } from '../../../test/render';
 import { Text } from '../../../theme/Text';
-import { HomeBoxStart } from './DashboardScreen';
+import { DashboardScreen, HomeBoxStart } from './DashboardScreen';
 import { DashboardEditPage } from './EditScreen';
 import { DashboardsManagePage } from './ManageScreen';
 
@@ -158,6 +158,48 @@ describe('the start dashboard on the phone', () => {
       expect(screen.texts()).toContain('Kitchen');
       expect(screen.texts()).not.toContain(W.page.loading);
     }
+  });
+});
+
+describe('a dashboard opened over another screen', () => {
+  it('goes back to what opened it, not to its own first page', async () => {
+    const here = hereFor('owner', 'family');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <DashboardScreen
+        here={here}
+        id={FAKE_DASHBOARD_IDS.family}
+        pageKey="kitchen"
+        asStart={false}
+        back="Lights"
+        navigation={navigation as unknown as Nav}
+      />,
+    );
+    await until(screen, () => screen.texts().includes('Blinds'));
+    const back = screen.buttons().find((b) => b.label === '‹ Lights');
+    if (!back) throw new Error('no Back');
+    await back.press();
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(navigation.setParams).not.toHaveBeenCalled();
+  });
+
+  it('on the start dashboard, goes back to its first page', async () => {
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      hereFor('owner', 'family'),
+      <HomeBoxStart
+        navigation={navigation as unknown as Nav}
+        page="kitchen"
+        tab={undefined}
+        fallback={<Text>{WAS_HOME}</Text>}
+      />,
+    );
+    await until(screen, () => screen.texts().includes('Blinds'));
+    const back = screen.buttons().find((b) => b.label.startsWith('‹ '));
+    await back?.press();
+    expect(navigation.setParams).toHaveBeenCalledTimes(1);
+    expect(navigation.goBack).not.toHaveBeenCalled();
   });
 });
 
