@@ -51,6 +51,7 @@ import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
 import { PresenceReport } from './presence.js';
 import { RuleCheck, RuleGroup } from './rule-checks.js';
+import { RUN_REFUSED_BEFORE_2_17 } from './run-not-for-scenes.js';
 
 /** The minor of Home API 2 that brought rules and scenes. An asker below it never sees a word of them. */
 export const HOME_RULES_MINOR = 1;
@@ -392,6 +393,15 @@ export const RunSummary = z.object({
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
+/**
+ * Why the Home box refused a step of a run: the value is outside its range (`out_of_range`), can't be set
+ * (`read_only`), the device didn't answer (`unreachable`), or, from 2.17, a scene Bring in made from Home Assistant may
+ * never set it (`not_for_scenes`: a door, gate, lock or valve; `run-not-for-scenes.ts`). Below 2.17 that last one is
+ * heard as `read_only`.
+ */
+export const RunRefused = z.enum([...RUN_REFUSED_BEFORE_2_17, 'not_for_scenes']);
+export type RunRefused = z.infer<typeof RunRefused>;
+
 /** What a run sent, one value at a time, and how each went: as a control's `lastSet`, or refused and why. */
 export const RunSent = z.object({
   device: DeviceId,
@@ -399,7 +409,7 @@ export const RunSent = z.object({
   wanted: Reading,
   request: RequestId,
   state: z.union([LastSet.shape.state, z.literal('refused')]),
-  refused: z.enum(['out_of_range', 'read_only', 'unreachable']).nullable(),
+  refused: RunRefused.nullable(),
 });
 
 /** Why a rule's phone message didn't reach any (or all) phones (2.8). */

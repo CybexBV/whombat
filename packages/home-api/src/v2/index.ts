@@ -102,6 +102,7 @@ export * from './remote-help.js';
 export * from './reports.js';
 export * from './rule-checks.js';
 export * from './rules.js';
+export * from './run-not-for-scenes.js';
 export * from './targets.js';
 export * from './tunnel.js';
 export * from './version.js';

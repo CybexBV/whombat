@@ -155,7 +155,14 @@ export {
   RULE_CHECK_REFUSED,
   RULE_CHECK_ROWS,
 } from './rule-checks-examples.js';
-export { OVERRIDDEN_RULE, RULE_2_8_EXAMPLES, RULE_IDS, SCENE_IDS, SET_BY_RULE } from './rules-examples.js';
+export {
+  OVERRIDDEN_RULE,
+  RULE_2_8_EXAMPLES,
+  RULE_IDS,
+  RULE_RUNS_NOT_FOR_SCENES,
+  SCENE_IDS,
+  SET_BY_RULE,
+} from './rules-examples.js';
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 

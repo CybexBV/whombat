@@ -449,6 +449,7 @@ decision gets a row in the section it belongs to.
 | HOM-256 | Home opens on a dashboard only for someone who picked a start; an edit saves at its revision, keeps through live changes, and a conflict opens the newer version. (`home.md`) |
 | HOM-267 | From Home API 2.15 a dashboard opens one page at a time, up to 40 pages; an app at 2.14 opens it whole, or hears too big past 2.14’s caps. (`home.md`) |
 | HOM-269 | From Home API 2.16 the list holds every dashboard, a page up to 96 lights and “All off” chips, and decide names saved dashboards and safety items; 2.15 apps hear 2.15. (`home.md`) |
+| HOM-272 | From Home API 2.17 a rule run names a step a scene from Home Assistant may not set (`not_for_scenes`), and the apps say why; an app at 2.16 hears it as read only. (`home.md`) |
 
 ## Conversations and behaviour
 
