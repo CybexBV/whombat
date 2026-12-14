@@ -152,6 +152,30 @@ export function useHomeDashboardPageNames(
   return useMemo(() => (answer ? dashNames(answer) : null), [answer]);
 }
 
+/**
+ * The dashboard an editor opens, and the key the editor stays mounted on. A live change of the dashboard reads it again,
+ * but the editor keeps the person's unsaved edits and the revision they opened it at, so their save answers `conflict`
+ * rather than losing their work without a word. Only that conflict opens the newer version (HOM-256): `reopen` with the
+ * revision the refusal names gives a new key once the read has it, and the editor starts again from it.
+ */
+export function useHomeDashboardEditing(api: HomeAppApi | null, id: string, ask: DashPageAsk | null = null) {
+  const read = useHomeDashboard(api, id, true, ask);
+  const [opened, setOpened] = useState({ times: 0, atLeast: 0 });
+  const data = read.data;
+  const view = data && data.dashboard.revision >= opened.atLeast ? data : undefined;
+  const reopen = useCallback(
+    (revision: number) => setOpened((o) => ({ times: o.times + 1, atLeast: revision })),
+    [],
+  );
+  return { read, view, key: `${id}:${opened.times}`, reopen };
+}
+
+/** The newer revision a save's `conflict` names; null for any other answer. */
+export function homeDashboardConflict(error: unknown): number | null {
+  const e = homeAppError(error);
+  return e?.code === 'conflict' ? e.revision : null;
+}
+
 /** Save a whole dashboard; `conflict` and `too_big` come back as the Home box's refusal for the editor to word. */
 export function useHomeDashboardSave(api: HomeAppApi | null) {
   const qc = useQueryClient();

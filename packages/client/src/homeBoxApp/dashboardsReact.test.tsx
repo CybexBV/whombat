@@ -13,7 +13,13 @@ import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 import { homeAppApi } from './api';
 import { dashResolves } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
-import { type DashPageAsk, useHomeDashboard, useHomeDashboardPrefetch } from './dashboardsReact';
+import {
+  type DashPageAsk,
+  homeDashboardConflict,
+  useHomeDashboard,
+  useHomeDashboardEditing,
+  useHomeDashboardPrefetch,
+} from './dashboardsReact';
 import { createFakeHomeApp } from './fake';
 import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
 
@@ -111,5 +117,36 @@ describe('a dashboard one page at a time', () => {
       expect.arrayContaining(['victron-gx.sun', 'kitchen-thermostat.temperature']),
     );
     expect(h.asked).toEqual([{ id: ID }]);
+  });
+});
+
+describe('the editor’s dashboard', () => {
+  it('stays open through a live change, and opens the newer version only after a conflict', async () => {
+    const h = setup();
+    const hook = renderHook(() => useHomeDashboardEditing(h.app, ID, { page: null }), { wrapper: h.wrapper });
+    await waitFor(() => expect(hook.result.current.view).toBeDefined());
+    const opened = hook.result.current.view as DashboardView;
+    const key = hook.result.current.key;
+    const { revision, id, name, shared, pages } = opened.dashboard;
+
+    // Someone else saves; the live `changed: dashboards` reads it again.
+    await h.app.call('dashboards.save', { dashboard: { id, name: 'Theirs', shared, pages }, revision });
+    await act(() => h.qc.invalidateQueries({ queryKey: homeAppQueryKey('dashboard') }));
+    await waitFor(() => expect(hook.result.current.view?.dashboard.revision).toBe(revision + 1));
+    // The editor isn't opened again: the person's unsaved edits stay.
+    expect(hook.result.current.key).toBe(key);
+
+    // Their own save at the revision they opened is a conflict, which opens the newer version.
+    const refused = await h.app
+      .call('dashboards.save', { dashboard: { id, name, shared, pages }, revision })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+    const newer = homeDashboardConflict(refused);
+    expect(newer).toBe(revision + 1);
+    act(() => hook.result.current.reopen(newer as number));
+    expect(hook.result.current.key).not.toBe(key);
+    expect(hook.result.current.view?.dashboard.name).toBe('Theirs');
   });
 });
