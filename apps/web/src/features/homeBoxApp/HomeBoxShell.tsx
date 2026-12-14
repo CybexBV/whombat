@@ -2,7 +2,8 @@
  * A shared Home box's frame in the web app (docs/decisions/home.md): the sidebar with the name's menu (the Home box
  * ticked), its places, Home, People and Settings, and at its foot the person as this Home box knows them, and the
  * page. From Home API 2.13 the places are Home, Rooms, Routines, Energy and Activity before People and Settings, and on
- * a narrow screen the five are tabs at the bottom with Settings in the top bar (docs/design-handoff/home-everywhere/). The page reads the Home box over this browser's own sealed session, which goes straight to the Home box's own
+ * a narrow screen the five are tabs at the bottom with Settings in the top bar (docs/design-handoff/home-everywhere/),
+ * except while a dashboard's own bar of pages is there (docs/design-handoff/home-dashboards/ decision 3). The page reads the Home box over this browser's own sealed session, which goes straight to the Home box's own
  * address, and through one of the person's Whombats only as the last way in; while it isn't open the page says why in
  * one line, and the last values stay where the session was open before. On app.whombat.com it is never inside a
  * Whombat's pages: a Whombat's router that lands here hands the address to the app, which opens the Home box's own.
@@ -40,7 +41,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import side from '../../app/shell/AssistantSidebar.module.css';
 import { ShellLayout } from '../../app/shell/ShellLayout';
@@ -59,6 +60,7 @@ import {
   useHomeBoxHere,
   useHomeHub,
 } from './context';
+import { DashBarShownContext } from './dashBar';
 import { HomeBoxMeMenu } from './HomeBoxMeMenu';
 import styles from './HomeBoxShell.module.css';
 import { HomeMoveAiDoneHere } from './HomeMoveAiDone';
@@ -93,6 +95,8 @@ export function HomeBoxShell() {
   const client = useHomeBoxQueryClient(box);
   const household = useHouseholdFrame(connection);
   const base = homeBoxPath(box);
+  // A dashboard's floating bar of pages takes the bottom of a phone's screen from the household's tabs.
+  const [dashBar, setDashBar] = useState(false);
 
   if (handOver) return null;
   // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
@@ -120,7 +124,9 @@ export function HomeBoxShell() {
     >
       {hub && entry && connection ? (
         <HomeBoxProvider key={entry.box} hub={hub} entry={entry} connection={connection} client={client}>
-          <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
+          <DashBarShownContext.Provider value={setDashBar}>
+            <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
+          </DashBarShownContext.Provider>
           <HomeNotifyHere />
           <HomeNameKept />
           <HomeMoveAiDoneHere />
@@ -128,7 +134,7 @@ export function HomeBoxShell() {
       ) : (
         <Notice tone="bad" line={w.session.notFound} />
       )}
-      {household ? <HouseholdTabs base={base} pathname={pathname} /> : null}
+      {household && !dashBar ? <HouseholdTabs base={base} pathname={pathname} /> : null}
     </ShellLayout>
   );
 }

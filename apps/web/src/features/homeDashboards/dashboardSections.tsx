@@ -65,6 +65,7 @@ import {
   DASH_ICONS,
   DashDimmer,
   DashSwitch,
+  readsAhead,
   SCENE_ICON,
   SectionLabel,
   Spark,
@@ -83,6 +84,8 @@ export interface DashCtx {
   press: DashPress | null;
   /** Where a page of this dashboard is. */
   link: (page: string) => { to: string; search: { page?: string } };
+  /** Reads a page ahead, before it opens (from Home API 2.15). */
+  prefetch?: (page: string) => void;
   homeLights: { on: number; of: number } | null;
 }
 
@@ -122,7 +125,13 @@ function PageLink({
   if (!page) return <div className={className}>{children}</div>;
   const to = ctx.link(page);
   return (
-    <Link to={to.to as never} search={to.search as never} className={className} aria-label={label}>
+    <Link
+      to={to.to as never}
+      search={to.search as never}
+      className={className}
+      aria-label={label}
+      {...readsAhead(ctx.prefetch, page)}
+    >
       {children}
     </Link>
   );

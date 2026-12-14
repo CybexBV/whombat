@@ -342,3 +342,10 @@ export function Spark({ spark, color }: { spark: DashSpark; color: string }) {
 export function StopMark() {
   return <i className={s.stop} aria-hidden="true" />;
 }
+
+/** A link to a page reads that page ahead as the pointer, the keyboard or a finger gets to it. */
+export function readsAhead(prefetch: ((key: string) => void) | undefined, key: string) {
+  if (!prefetch) return {};
+  const go = () => prefetch(key);
+  return { onMouseEnter: go, onFocus: go, onPointerDown: go };
+}

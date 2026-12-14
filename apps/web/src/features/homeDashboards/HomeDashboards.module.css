@@ -677,6 +677,7 @@ a.prow {
 }
 .dim {
   position: relative;
+  display: block;
   height: 6px;
   border-radius: 999px;
   background: var(--sf2);
@@ -1149,10 +1150,10 @@ a.prow {
   color: var(--mut);
 }
 
-/* The phone's floating bar of pages. */
+/* The phone's floating bar of pages: in place of the household's tabs, clear of the phone's home indicator. */
 .fbar {
   position: sticky;
-  bottom: 18px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   z-index: 5;
   display: none;
   grid-auto-columns: 1fr;

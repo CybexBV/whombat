@@ -1,7 +1,8 @@
 /**
  * Home's dashboards in React (Home API 2.14; docs/decisions/home.md HOM-252): the list and the person's start, one
- * dashboard with everything it names, saving with the revision it was edited from, deleting, choosing a start, Home
- * Assistant's dashboards and bringing one in, and what a tap on a dashboard does. A tap is sent once with its own
+ * dashboard with everything it names (from 2.15 one page of it at a time, each page kept in the cache, HOM-267), saving
+ * with the revision it was edited from, deleting, choosing a start, Home Assistant's dashboards and bringing one in, and
+ * what a tap on a dashboard does. A tap is sent once with its own
  * request id (once more with the same id when the answer was lost), and the answer's reading goes straight into every
  * dashboard read; the Home box's live values keep them current after. Works in React DOM and React Native.
  */
@@ -28,6 +29,7 @@ import { homeDay } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
+import { dashNames } from './dashboardEdit';
 import { type DashSpark, type DashTarget, dashSpark } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
 import { homeAppQueryKey } from './react';
@@ -56,17 +58,98 @@ export function useHomeDashboards(api: HomeAppApi | null, enabled = true) {
   });
 }
 
-/** One dashboard with everything it names resolved. */
-export function useHomeDashboard(api: HomeAppApi | null, id: string | null | undefined, enabled = true) {
+/**
+ * Which page to read, from Home API 2.15 (`homeDashboardPagesSpoken`): `page` is its key, null for the first page.
+ * Without it (below 2.15) the Home box answers every page at once.
+ */
+export interface DashPageAsk {
+  page: string | null;
+}
+
+const DASHBOARD_READS = [QUERY_ROOT, 'homeBox', { call: 'dashboard' }] as const;
+
+function dashboardKey(id: string | null | undefined, ask: DashPageAsk | null) {
+  return homeAppQueryKey('dashboard', ask ? { id: id ?? '', page: ask.page ?? '' } : { id: id ?? '' });
+}
+
+async function readDashboard(api: HomeAppApi, id: string, ask: DashPageAsk | null): Promise<DashboardView> {
+  return (await api.call('dashboard', { id, ...(ask?.page ? { page: ask.page } : {}) })) as DashboardView;
+}
+
+/**
+ * One dashboard with what it names resolved: every page below 2.15, the page `ask` names from it. Each page is its own
+ * entry in the cache, so a page read before opens at once and is read again behind it. While a page is read for the
+ * first time, the answer of the page before, or of another page of the dashboard, stands in (its `page` names it,
+ * `dashResolves` tells): the dashboard's frame stays and only the page's sections wait.
+ */
+export function useHomeDashboard(
+  api: HomeAppApi | null,
+  id: string | null | undefined,
+  enabled = true,
+  ask: DashPageAsk | null = null,
+) {
+  const qc = useQueryClient();
   return useQuery<DashboardView>({
-    queryKey: homeAppQueryKey('dashboard', { id: id ?? '' }),
+    queryKey: dashboardKey(id, ask),
     queryFn: async () => {
       if (!api || !id) throw unreachable();
-      return (await api.call('dashboard', { id })) as DashboardView;
+      return readDashboard(api, id, ask);
     },
     enabled: api !== null && !!id && enabled,
     retry: retryReadOnce,
+    placeholderData: (before) => {
+      if (!ask) return undefined;
+      if (before?.dashboard.id === id) return before;
+      return qc
+        .getQueriesData<DashboardView>({ queryKey: DASHBOARD_READS })
+        .map(([, read]) => read)
+        .find((read) => read?.dashboard.id === id);
+    },
   });
+}
+
+/**
+ * Reads a page of a dashboard ahead (from 2.15), so it opens at once: the bar's pages when the dashboard shows, and a
+ * page a finger or the pointer is on its way to. A page read in the last half minute isn't read again; below 2.15 every
+ * page came with the first answer and this does nothing.
+ */
+export function useHomeDashboardPrefetch(api: HomeAppApi | null, id: string, paged: boolean) {
+  const qc = useQueryClient();
+  return useCallback(
+    (page: string | null) => {
+      if (!api || !paged) return;
+      void qc.prefetchQuery({
+        queryKey: dashboardKey(id, { page }),
+        queryFn: () => readDashboard(api, id, { page }),
+        staleTime: 30_000,
+        retry: retryReadOnce,
+      });
+    },
+    [api, id, paged, qc],
+  );
+}
+
+/**
+ * The names of what a page of the dashboard shows, from that page's own answer, for an editor's item chips: from Home
+ * API 2.15 the answer an editor opened with names only its own page's. Null until the page is read, below 2.15 (the
+ * opening answer named every page's) and for a page the dashboard doesn't have yet.
+ */
+export function useHomeDashboardPageNames(
+  api: HomeAppApi | null,
+  view: DashboardView,
+  key: string | undefined,
+): Record<string, string> | null {
+  const paged = view.page !== undefined;
+  const pages = view.dashboard.pages;
+  const stored = pages.some((p) => p.key === key);
+  const read = useHomeDashboard(
+    api,
+    view.dashboard.id,
+    paged && stored,
+    paged ? { page: key === pages[0]?.key ? null : (key ?? null) } : null,
+  );
+  const answer = paged && stored ? read.data : undefined;
+  return useMemo(() => (answer ? dashNames(answer) : null), [answer]);
 }
 
 /** Save a whole dashboard; `conflict` and `too_big` come back as the Home box's refusal for the editor to word. */

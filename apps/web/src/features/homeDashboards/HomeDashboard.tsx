@@ -2,8 +2,10 @@
  * A dashboard on the web (Home API 2.14; docs/design-handoff/home-dashboards/, decisions 1–3): Home opens on the
  * person's start dashboard when they have one, with “Rooms and devices” one tap away; any dashboard they may see opens
  * at `dashboards/<id>`. The top line has the dashboard's name with its menu, at desktop width the bar's pages as a pill
- * row, Rooms and devices and the pencil; on a phone the same pages float as a bar at the bottom. Every page but the
- * first has Back to the first, named after it.
+ * row, Rooms and devices and the pencil; on a phone the same pages float as a bar at the bottom, in place of the
+ * household's tabs. Every page but the first has Back to the first, named after it. From Home API 2.15 each page is
+ * read on its own (HOM-267): the bar's pages are read ahead, and a page about to open as the pointer or a finger
+ * reaches its link; until a page's answer comes, the frame stays and only its sections wait.
  */
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -14,28 +16,60 @@ import {
   dashHead,
   dashMayChange,
   dashPage,
+  dashResolves,
   dashSections,
+  homeDashboardPagesSpoken,
   homeDashboardsSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
-import { useHomeDashboard, useHomeDashboardAct, useHomeDashboards } from '@whombat/client/home-box-app/react';
+import {
+  useHomeDashboard,
+  useHomeDashboardAct,
+  useHomeDashboardPrefetch,
+  useHomeDashboards,
+} from '@whombat/client/home-box-app/react';
 import { ChevronDown, ChevronLeft, Layers, LayoutDashboard, Lightbulb, Pencil } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
+import { useDashBarShown } from '../homeBoxApp/dashBar';
 import { type DashCtx, DashSections } from './dashboardSections';
-import { Aic, accentClass, DASH_ICONS } from './dashParts';
+import { Aic, accentClass, DASH_ICONS, readsAhead } from './dashParts';
 import s from './HomeDashboards.module.css';
 
 /** The open Home box when it speaks 2.14, else null: below it nothing here shows. */
 export function useDashboardsHere(): HomeBoxHere | null {
   const here = useHomeBoxHere();
   if (!here) return null;
-  const api = here.state.phase === 'open' ? here.state.api : here.version;
-  return homeDashboardsSpoken(api) ? here : null;
+  return homeDashboardsSpoken(homeApiOf(here)) ? here : null;
+}
+
+function homeApiOf(here: HomeBoxHere) {
+  return here.state.phase === 'open' ? here.state.api : here.version;
+}
+
+/**
+ * A page link is the current page only on its own page: the first page's link has no `page` in its search, which the
+ * router would otherwise count as matching every other page too.
+ */
+const PAGE_ONLY = { exact: true, includeSearch: true } as const;
+
+/** Whether the element is at most `max` wide, as the dashboard's container query sees it (a phone's layout). */
+function useNarrow(ref: RefObject<HTMLElement | null>, max: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => setNarrow(el.clientWidth <= max);
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [ref, max]);
+  return narrow;
 }
 
 /**
@@ -84,7 +118,8 @@ export function HomeDashboardPage({
   fallback?: ReactNode;
 }) {
   const w = homeDashboardWords(o.locale);
-  const read = useHomeDashboard(here.app, id);
+  const paged = homeDashboardPagesSpoken(homeApiOf(here));
+  const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
   const view = read.data;
   if (!view)
     return (
@@ -109,7 +144,7 @@ export function HomeDashboardPage({
         </div>
       </div>
     );
-  return <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} />;
+  return <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} paged={paged} />;
 }
 
 function Dashboard({
@@ -118,12 +153,15 @@ function Dashboard({
   pageKey,
   o,
   asStart,
+  paged,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
   pageKey: string | null;
   o: HomeViewOptions;
   asStart: boolean;
+  /** Each page is read on its own (Home API 2.15). */
+  paged: boolean;
 }) {
   const w = homeDashboardWords(o.locale);
   const api = useHomeApi();
@@ -140,10 +178,18 @@ function Dashboard({
   const first = view.dashboard.pages[0];
   const at = asStart ? here.base : `${here.base}/dashboards/${view.dashboard.id}`;
   const link = (key: string) => ({ to: at, search: key === first?.key ? {} : { page: key } });
-  const ctx: DashCtx = { view, o, w, app: here.app, api, act, press, link, homeLights };
+  // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
+  const ready = dashResolves(view, pageKey);
+  const readAhead = useHomeDashboardPrefetch(here.app, view.dashboard.id, paged);
+  const firstKey = first?.key;
+  const prefetch = useCallback(
+    (key: string) => readAhead(key === firstKey ? null : key),
+    [readAhead, firstKey],
+  );
+  const ctx: DashCtx = { view, o, w, app: here.app, api, act, press, link, homeLights, prefetch };
   const sections = useMemo(
-    () => (page ? dashSections({ view, page, homeLights, o }) : []),
-    [view, page, homeLights, o],
+    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
+    [view, page, ready, homeLights, o],
   );
 
   // A tap that didn't go says so once.
@@ -157,16 +203,25 @@ function Dashboard({
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);
+  // The bar's other pages, read ahead once this one is here, so a tap on the bar opens at once.
+  const barKeys = bar.map((b) => b.key).join(' ');
+  useEffect(() => {
+    if (!ready) return;
+    for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
+  }, [ready, barKeys, current, prefetch]);
+  const root = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(root, 600);
+  useDashBarShown(bar.length > 1 && narrow);
   const head =
     page && !dashHead(view, page, homeLights, o).first ? dashHead(view, page, homeLights, o) : null;
   const hasGreeting = page?.sections.some((x) => x.kind === 'greeting') ?? false;
   return (
-    <div className={s.root} data-dash={view.dashboard.id} data-dash-page={current}>
+    <div ref={root} className={s.root} data-dash={view.dashboard.id} data-dash-page={current}>
       <div className={cx(s.dash, page && accentClass(dashHead(view, page, homeLights, o).accent))}>
-        <TopLine here={here} view={view} current={current} bar={bar} link={link} o={o} />
+        <TopLine here={here} view={view} current={current} bar={bar} link={link} prefetch={prefetch} o={o} />
         {head ? (
           <>
-            <Link to={at as never} className={s.back}>
+            <Link to={at as never} className={s.back} activeOptions={PAGE_ONLY}>
               <Icon icon={ChevronLeft} size={16} />
               {head.back}
             </Link>
@@ -188,6 +243,10 @@ function Dashboard({
               {first?.title ?? w.top.back}
             </Link>
           </div>
+        ) : !ready ? (
+          <p className={s.quiet} aria-busy="true">
+            {w.page.loading}
+          </p>
         ) : sections.length === 0 ? (
           <p className={s.quiet}>{w.page.empty}</p>
         ) : (
@@ -201,7 +260,9 @@ function Dashboard({
                 to={link(b.key).to as never}
                 search={link(b.key).search as never}
                 className={accentClass(b.accent)}
+                activeOptions={PAGE_ONLY}
                 aria-current={b.current ? 'page' : undefined}
+                {...readsAhead(prefetch, b.key)}
               >
                 <Icon icon={DASH_ICONS[b.icon]} size={20} />
                 <span>{b.title}</span>
@@ -222,6 +283,7 @@ function TopLine({
   current,
   bar,
   link,
+  prefetch,
   o,
 }: {
   here: HomeBoxHere;
@@ -229,6 +291,7 @@ function TopLine({
   current: string;
   bar: ReturnType<typeof dashBar>;
   link: (key: string) => { to: string; search: { page?: string } };
+  prefetch: (key: string) => void;
   o: HomeViewOptions;
 }) {
   const w = homeDashboardWords(o.locale).top;
@@ -270,7 +333,9 @@ function TopLine({
               to={link(b.key).to as never}
               search={link(b.key).search as never}
               className={accentClass(b.accent)}
+              activeOptions={PAGE_ONLY}
               aria-current={b.key === current ? 'page' : undefined}
+              {...readsAhead(prefetch, b.key)}
             >
               <Icon icon={b.count !== null ? Lightbulb : DASH_ICONS[b.icon]} size={16} />
               {b.title}

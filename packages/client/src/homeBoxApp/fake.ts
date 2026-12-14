@@ -133,6 +133,8 @@ export interface FakeHomeAppOptions {
    * but nobody has a start one, so Home opens as before.
    */
   dashboards?: 'none' | 'family';
+  /** A Home box at 2.14: it says it speaks 2.14 and answers a dashboard whole, every page at once. */
+  wholeDashboards?: boolean;
 }
 
 export interface FakeHomeApp {
@@ -244,7 +246,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     owner: PEOPLE.mara.name,
   });
   const energy = createFakeHomeEnergy({ now, meters: options.energy ?? 'some' });
-  const reportedApi = healthOverride?.legacyApi ? { major: 2, minor: 7 } : HOME_API;
+  const reportedApi = healthOverride?.legacyApi
+    ? { major: 2, minor: 7 }
+    : options.wholeDashboards
+      ? { major: 2, minor: 14 }
+      : HOME_API;
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
   const examplePeople = CALL_EXAMPLES.people.output.people as unknown as PersonRow[];
@@ -481,6 +487,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     owner: PEOPLE.mara.person,
     admin: PEOPLE.ines.person,
     starts: options.dashboards ?? 'none',
+    wholeDashboards: options.wholeDashboards ?? false,
     changed: (what, person) => {
       if (person === null || person === youPerson) emit({ kind: 'changed', what: [what] });
     },

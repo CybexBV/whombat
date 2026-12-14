@@ -258,7 +258,12 @@ with Rooms and devices one tap away; without a start, or below 2.14, Home opens 
 `features/homeDashboards/HomeDashboard.tsx`, `HomeDashboardStart` in `HomeSection.tsx`; phone `HomeBoxStart` in
 `screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). A page draws its sections in one column on
 a phone and in columns on a desk; the pages with `bar` are the phone's floating pill bar and the desk's pill row, and
-every other page has Back to the first. Its controls send the calls Home's other pages send (`control`, `lights.off`,
+every other page has Back to the first. While the floating bar shows on the web, the household's tabs give it the bottom
+of the screen (`homeBoxApp/dashBar.ts`); the phone app's Home box screen sits over its tabs already. From Home API 2.15
+each page is read on its own (`dashboard {id, page}`): every page is its own cache entry, the page before stands in
+while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
+and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each
+page's names in as it is opened (`useHomeDashboardPageNames`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
 `scenes.apply`) and respect read-only values and the person's role; readings follow the live `values` messages
 (`dashboardsCache.ts`) and the small charts read `history` (`useHomeDashboardSparks`). Manage dashboards
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames

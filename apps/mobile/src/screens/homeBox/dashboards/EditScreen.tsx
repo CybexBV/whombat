@@ -29,16 +29,22 @@ import {
   dashSectionOf,
   type HomeDashboardWords,
   homeAppError,
+  homeDashboardPagesSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
-import { useHomeDashboard, useHomeDashboardSave, useHomeScenes } from '@whombat/client/home-box-app/react';
+import {
+  useHomeDashboard,
+  useHomeDashboardPageNames,
+  useHomeDashboardSave,
+  useHomeScenes,
+} from '@whombat/client/home-box-app/react';
 import ChartLine from 'lucide-react-native/icons/chart-line';
 import EvCharger from 'lucide-react-native/icons/ev-charger';
 import GripVertical from 'lucide-react-native/icons/grip-vertical';
 import List from 'lucide-react-native/icons/list';
 import StickyNote from 'lucide-react-native/icons/sticky-note';
 import Trash from 'lucide-react-native/icons/trash';
-import { useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
@@ -115,7 +121,8 @@ export function DashboardEditPage({
 }) {
   const o = useHomeOptions();
   const w = homeDashboardWords(o.locale);
-  const read = useHomeDashboard(here.app, id);
+  const paged = here.state.phase === 'open' && homeDashboardPagesSpoken(here.state.api);
+  const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
   // Kept above the editor, which opens again on the newer revision after a conflict.
   const [problem, setProblem] = useState<string | null>(null);
   if (!read.data)
@@ -172,6 +179,11 @@ function Editor({
   const [into, setInto] = useState<number | null>(null);
   const save = useHomeDashboardSave(here.app);
   const page = draft.pages[draft.page];
+  // The names on the page being edited, from its own answer (Home API 2.15), for its item chips.
+  const names = useHomeDashboardPageNames(here.app, view, page?.key);
+  useEffect(() => {
+    if (names) edit({ type: 'names', names });
+  }, [names]);
 
   const done = () => {
     setProblem(null);

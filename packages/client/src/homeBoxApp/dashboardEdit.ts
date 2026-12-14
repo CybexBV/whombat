@@ -3,6 +3,8 @@
  * the person changes page by page (move, remove, the bar), section by section (move, remove, its title, a new one of a
  * kind) and item by item, saved once with the revision they started from. Pure, so the web and the phone edit alike;
  * a change that would break the contract (an empty section, a link to a removed page, a sixth bar page) never happens.
+ * From Home API 2.15 the answer the draft starts from resolves one page, so the names of what other pages show come
+ * in as the person opens them (`names`); a Home box below 2.15 keeps a dashboard within 2.14's whole limits.
  */
 
 import type { DeviceRow, Reading } from '@whombat/home-api';
@@ -10,6 +12,7 @@ import {
   DASHBOARD_BAR_MAX,
   DASHBOARD_PAGE_SECTIONS_MAX,
   DASHBOARD_PAGES_MAX,
+  DASHBOARD_WHOLE_PAGES_MAX,
   type Dashboard,
   type DashboardIcon,
   DashboardInput,
@@ -18,6 +21,7 @@ import {
   type DashboardSectionKind,
   type DashboardsSaveInput,
   type DashboardView,
+  dashboardFitsWhole,
   deviceOfValue,
 } from '@whombat/home-api/v2';
 import { dashLight } from './dashboards';
@@ -31,8 +35,10 @@ export interface DashDraft {
   pages: DashboardPage[];
   /** The page whose sections are shown. */
   page: number;
-  /** Names of what the draft names, for the item chips: from the answer, and from what the person picked. */
+  /** Names of what the draft names, for the item chips: from the answers read, and from what the person picked. */
   names: Record<string, string>;
+  /** The Home box answers a dashboard whole (below Home API 2.15), so it keeps one within 2.14's whole limits. */
+  whole: boolean;
 }
 
 /** The kinds a section can be, in the order “What kind?” lists them. */
@@ -114,6 +120,7 @@ export function dashDraftOf(view: DashboardView, page = 0): DashDraft {
     pages: structuredClone(d.pages) as DashboardPage[],
     page: Math.min(Math.max(0, page), d.pages.length - 1),
     names: dashNames(view),
+    whole: view.page === undefined,
   };
 }
 
@@ -137,6 +144,7 @@ export function dashDraftNew(name: string, firstPage: string, shared: boolean): 
     ],
     page: 0,
     names: {},
+    whole: false,
   };
 }
 
@@ -151,9 +159,12 @@ export function dashDraftSave(draft: DashDraft): DashboardsSaveInput {
   return { dashboard, ...(draft.revision !== null ? { revision: draft.revision } : {}) };
 }
 
-/** Whether the draft is a dashboard the Home box takes: the contract's own checks. */
+/** Whether the draft is a dashboard the Home box takes: the contract's own checks, and 2.14's where it answers whole. */
 export function dashDraftValid(draft: DashDraft): boolean {
-  return DashboardInput.safeParse(dashDraftSave(draft).dashboard).success;
+  return (
+    DashboardInput.safeParse(dashDraftSave(draft).dashboard).success &&
+    (!draft.whole || dashboardFitsWhole(draft.pages))
+  );
 }
 
 /* Items ---------------------------------------------------------------------------------------------------------- */
@@ -346,7 +357,9 @@ export type DashEdit =
   | { type: 'itemRemove'; section: number; item: number }
   | { type: 'itemMove'; section: number; item: number; by: -1 | 1 }
   /** More items for a section, from the picker's new section of its kind: what it doesn't have yet, up to its most. */
-  | { type: 'itemsAdd'; section: number; from: DashboardSection; names?: Record<string, string> };
+  | { type: 'itemsAdd'; section: number; from: DashboardSection; names?: Record<string, string> }
+  /** Names from a page's answer, read as the person opens the page (from 2.15). */
+  | { type: 'names'; names: Record<string, string> };
 
 function onPage(draft: DashDraft, change: (sections: DashboardSection[]) => DashboardSection[]): DashDraft {
   const pages = draft.pages.map((p, i) =>
@@ -383,7 +396,7 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
       return { ...draft, pages, page: at >= 0 ? at : 0 };
     }
     case 'pageAdd': {
-      if (draft.pages.length >= DASHBOARD_PAGES_MAX) return draft;
+      if (draft.pages.length >= (draft.whole ? DASHBOARD_WHOLE_PAGES_MAX : DASHBOARD_PAGES_MAX)) return draft;
       const title = e.title.trim() || 'Page';
       const key = dashPageKey(
         title,
@@ -455,6 +468,11 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
         list.map((s, i) => (i === e.section ? (itemsAdded(s, e.from) ?? s) : s)),
       );
       return e.names ? { ...next, names: { ...draft.names, ...e.names } } : next;
+    }
+    case 'names': {
+      // Only what the draft doesn't name yet: a picked name stays, and a page read again changes nothing.
+      const fresh = Object.entries(e.names).filter(([key]) => !(key in draft.names));
+      return fresh.length > 0 ? { ...draft, names: { ...draft.names, ...Object.fromEntries(fresh) } } : draft;
     }
   }
 }

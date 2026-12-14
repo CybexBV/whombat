@@ -93,6 +93,8 @@ export interface DashCtx {
   press: DashPress | null;
   /** Opens one of the dashboard's pages. */
   open: (page: string) => void;
+  /** Reads a page ahead, before it opens (from Home API 2.15). */
+  prefetch?: (page: string) => void;
   /** Control is paused or the Home box can't be reached: controls are greyed. */
   still: boolean;
 }
@@ -151,6 +153,7 @@ function PageTap({
     <Touchable
       accessibilityRole="link"
       accessibilityLabel={label}
+      onPressIn={() => ctx.prefetch?.(page)}
       onPress={() => ctx.open(page)}
       feedback="wash"
       ringRadius={16}

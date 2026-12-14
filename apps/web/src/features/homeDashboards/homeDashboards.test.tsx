@@ -1,7 +1,7 @@
 /**
  * Home's dashboards on a shared Home box: the start dashboard in place of Home (or Home as it was without one),
  * Manage dashboards, Bring in from Home Assistant and the editor's save, against the fixture world's made-up Home box
- * (`@whombat/client/home-box-app/fake`) speaking Home API 2.14.
+ * (`@whombat/client/home-box-app/fake`) speaking Home API 2.15, which answers a dashboard one page at a time.
  */
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -11,12 +11,13 @@ import { homeDashboardWords } from '@whombat/client/home-box-app';
 import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient, useHomeDashboard } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from '../homeBoxApp/context';
-import { HomeDashboardStart } from './HomeDashboard';
+import { DashBarShownContext } from '../homeBoxApp/dashBar';
+import { HomeDashboardPage, HomeDashboardStart } from './HomeDashboard';
 import { HomeDashboardEdit } from './HomeDashboardEdit';
 import { HomeDashboardsBringIn, HomeDashboardsManage } from './HomeDashboardsManage';
 
@@ -31,7 +32,10 @@ function services(as: 'owner' | 'admin' | 'member', starts: 'none' | 'family'): 
   });
 }
 
-afterEach(() => localStorage.removeItem(HOME_DASHBOARDS_FIXTURE_KEY));
+afterEach(() => {
+  localStorage.removeItem(HOME_DASHBOARDS_FIXTURE_KEY);
+  vi.unstubAllGlobals();
+});
 
 function renderIn(app: AppServices, ui: ReactNode) {
   const router = createRouter({
@@ -111,6 +115,39 @@ describe('the start', () => {
     );
     await found('[data-was-home]');
     expect(document.querySelector('[data-dash]')).toBeNull();
+  });
+});
+
+describe('a dashboard’s pages', () => {
+  it('opens a page with its own answer, and its bar takes the bottom of a phone from the frame’s tabs', async () => {
+    // jsdom lays nothing out: every element is 0 wide, as narrow as a phone.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const shown: boolean[] = [];
+    const view = renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <DashBarShownContext.Provider value={(b) => shown.push(b)}>
+          <Here>
+            {(here) => (
+              <HomeDashboardPage here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="kitchen" o={O} />
+            )}
+          </Here>
+        </DashBarShownContext.Provider>
+      </InHomeBox>,
+    );
+    const dash = await found(`[data-dash="${FAKE_DASHBOARD_IDS.family}"]`);
+    expect(dash.dataset.dashPage).toBe('kitchen');
+    await found('[data-dash-light]');
+    expect(dash.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(shown.at(-1)).toBe(true);
+    view.unmount();
+    expect(shown.at(-1)).toBe(false);
   });
 });
 

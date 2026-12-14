@@ -38,6 +38,9 @@ the combined installer with `--keep-guests`.
   personal one only its maker sees and changes. Owners and admins bring a dashboard in from Home Assistant: Home copies
   what it can and lists what it left out and why (a custom card, a value Home doesn't have, a card it can't draw, too
   many). Edit (the pencil) moves and removes pages, sections and items and adds sections; Done saves it all at once.
+  From Home API 2.15 the app reads a dashboard one page at a time, so one dashboard holds up to 40 pages (a whole home's);
+  a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. On a phone's width only the
+  dashboard's own bar sits at the bottom.
 - Adding a new Whombat Home: during installation the default choice is Whombat Link (with Home network only as an
   offline option). On first boot with Whombat Link on, its screen shows an 8-letter code. On `app.whombat.com/add` (or
   Add a box in the app), entering that 8-letter code adds the box to the account, waits for its web address, and opens
