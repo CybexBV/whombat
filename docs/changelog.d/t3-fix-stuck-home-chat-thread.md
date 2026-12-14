@@ -1,1 +1,0 @@
-- A Tasks card a project took over closes by itself, so its chat no longer keeps spinning and can be put away.
