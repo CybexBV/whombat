@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
-import { newMilestone } from './record';
-import { clearRepoWait, PAUSE_HOLDS_MS, repoBlocker, repoHolder, repoKey, repoWait } from './repo-lock';
+import { forgetLandingWait, landingBeside, newMilestone, pathsWiden } from './record';
+import {
+  clearRepoWait,
+  landingHolder,
+  PAUSE_HOLDS_MS,
+  PAUSED_LANDING_HOLDS_MS,
+  repoBlocker,
+  repoHolder,
+  repoKey,
+  repoWait,
+} from './repo-lock';
 
 type SlimProject = Pick<
   ProjectRow,
@@ -197,5 +206,147 @@ describe('per-repository coordination across projects', () => {
       waitingForSince: '2026-12-08T09:00:00Z',
       waitingForPaused: null,
     });
+  });
+
+  it('lets steps of two projects work in one repository when both name folders that don’t overlap', () => {
+    const atWork = (paths?: string[]) => ms('a1', { state: 'running', stage: 'backend', paths });
+    const web = proj('prj_a', 'Web', [atWork(['apps/web/'])]);
+    const server = ms('b1', { paths: ['apps/server'] });
+    expect(blocker(proj('prj_b', 'Server', [server]), server, [web])).toBeNull();
+    // Inside the other's folder, or naming none, it waits; and a step that names none holds the whole repository.
+    const inside = ms('b1', { paths: ['./Apps/Web/src'] });
+    expect(blocker(proj('prj_b', 'Inside', [inside]), inside, [web])).toMatchObject({ projectId: 'prj_a' });
+    const whole = ms('b1');
+    expect(blocker(proj('prj_b', 'Whole', [whole]), whole, [web])).toMatchObject({ projectId: 'prj_a' });
+    expect(
+      blocker(proj('prj_b', 'Server', [server]), server, [proj('prj_a', 'All', [atWork()])]),
+    ).toMatchObject({ projectId: 'prj_a' });
+    // A step that went on again waits only for one whose folders overlap its own.
+    const mine = ms('b1', { state: 'running', stage: 'backend', paths: ['apps/server'] });
+    expect(holder(proj('prj_b', 'Server', [mine]), mine, [web])).toBeNull();
+    const mineWide = ms('b1', { state: 'running', stage: 'backend', paths: ['apps'] });
+    expect(holder(proj('prj_b', 'Apps', [mineWide]), mineWide, [web])).toMatchObject({ projectId: 'prj_a' });
+  });
+
+  it('lets a paused project hold only its paused step’s folders, and keeps FIFO only where folders overlap', () => {
+    const paused = proj(
+      'prj_p',
+      'Paused',
+      [ms('p1', { state: 'running', stage: 'backend', paths: ['web'] })],
+      {
+        state: 'paused',
+        pausedAt: ago(60_000),
+      },
+    );
+    const apart = ms('b1', { paths: ['server'] });
+    expect(blocker(proj('prj_b', 'B', [apart]), apart, [paused])).toBeNull();
+    const over = ms('b1', { paths: ['web/a'] });
+    expect(blocker(proj('prj_b', 'B', [over]), over, [paused])).toMatchObject({
+      projectId: 'prj_p',
+      paused: true,
+    });
+    // An earlier waiter in other folders doesn't hold this one back; one in the same folders does.
+    const waiting = (paths: string[]) =>
+      proj('prj_w', 'Waiting', [ms('w1', { paths, handoffs: { waitingForSince: '2026-12-08T01:00:00Z' } })]);
+    expect(blocker(proj('prj_b', 'B', [apart]), apart, [waiting(['web'])])).toBeNull();
+    expect(blocker(proj('prj_b', 'B', [apart]), apart, [waiting(['server/x'])])).toMatchObject({
+      kind: 'queued',
+      projectId: 'prj_w',
+    });
+  });
+
+  it('lets one step land at a time in a repository, whatever project it is of', () => {
+    const gate = ms('b1', { state: 'gate', paths: ['server'] });
+    const b = proj('prj_b', 'B', [gate]);
+    const landing = proj('prj_a', 'A', [ms('a1', { state: 'landing', paths: ['web'] })]);
+    expect(landingHolder(b, gate, [landing], NOW)).toMatchObject({ projectId: 'prj_a', title: 'A' });
+    const elsewhere = proj('prj_a', 'A', [ms('a1', { state: 'landing', repo: 'CybexBV/other' })]);
+    expect(landingHolder(b, gate, [elsewhere], NOW)).toBeNull();
+    const working = proj('prj_a', 'A', [ms('a1', { state: 'running', stage: 'backend', paths: ['web'] })]);
+    expect(landingHolder(b, gate, [working], NOW)).toBeNull();
+    const longPaused = proj('prj_a', 'A', [ms('a1', { state: 'landing' })], {
+      state: 'paused',
+      pausedAt: ago(PAUSE_HOLDS_MS + 60_000),
+    });
+    expect(landingHolder(b, gate, [longPaused], NOW)).toBeNull();
+    // A landing that stopped holds the others only as long as a landing may run.
+    const stopped = (pausedFor: number) =>
+      proj('prj_a', 'A', [ms('a1', { state: 'landing' })], { state: 'paused', pausedAt: ago(pausedFor) });
+    expect(landingHolder(b, gate, [stopped(60_000)], NOW)).toMatchObject({ projectId: 'prj_a' });
+    expect(landingHolder(b, gate, [stopped(PAUSED_LANDING_HOLDS_MS + 60_000)], NOW)).toBeNull();
+  });
+
+  it('never makes a landing wait for another project’s step that waits at its gate for it', () => {
+    // A paused for a day while landing; B took the folders meanwhile and reached its gate. A goes on again.
+    const landing = ms('a1', { state: 'landing', paths: ['server'] });
+    const a = proj('prj_a', 'A', [landing]);
+    const bGate = ms('b1', { state: 'gate', paths: ['server'] });
+    const bWorking = ms('b1', { state: 'running', stage: 'backend', paths: ['server'] });
+    expect(holder(a, landing, [proj('prj_b', 'B', [bGate])])).toBeNull();
+    expect(holder(a, landing, [proj('prj_b', 'B', [bWorking])])).toBeNull();
+    expect(
+      holder(a, ms('a1', { state: 'gate', paths: ['server'] }), [proj('prj_b', 'B', [bWorking])]),
+    ).toBeNull();
+    // B's gate waits for A's landing, never the other way round.
+    expect(landingHolder(proj('prj_b', 'B', [bGate]), bGate, [a], NOW)).toMatchObject({ projectId: 'prj_a' });
+    // A landing step still marked as waiting its turn (saved before this rule) holds nobody's landing.
+    const waiting = ms('a1', { state: 'landing', handoffs: { waitingForProject: 'B' } });
+    expect(
+      landingHolder(proj('prj_b', 'B', [bGate]), bGate, [proj('prj_a', 'A', [waiting])], NOW),
+    ).toBeNull();
+  });
+  it('holds back an order to land while another project’s step lands, and never two such orders for each other', () => {
+    // A was let through its gate and paused before its order to land; B landed meanwhile. A goes on again.
+    const aWaits = ms('a1', { state: 'landing', approvedCommit: 'aaaaaaa', handoffs: { landTold: null } });
+    const a = proj('prj_a', 'A', [aWaits]);
+    const bLands = ms('b1', {
+      state: 'landing',
+      approvedCommit: 'bbbbbbb',
+      handoffs: { landTold: 'bbbbbbb' },
+    });
+    expect(landingHolder(a, aWaits, [proj('prj_b', 'B', [bLands])], NOW)).toMatchObject({
+      projectId: 'prj_b',
+    });
+    // Both wait for their order: the one a pass saw waiting first lets the other go.
+    const bWaits = ms('b1', { state: 'landing', approvedCommit: 'bbbbbbb' });
+    const aHeld = ms('a1', {
+      state: 'landing',
+      approvedCommit: 'aaaaaaa',
+      handoffs: { landingHeldBy: 'B' },
+    });
+    expect(landingHolder(a, aWaits, [proj('prj_b', 'B', [bWaits])], NOW)).toMatchObject({
+      projectId: 'prj_b',
+    });
+    expect(
+      landingHolder(proj('prj_b', 'B', [bWaits]), bWaits, [proj('prj_a', 'A', [aHeld])], NOW),
+    ).toBeNull();
+    // A step at its gate waits for that held landing too: it passed its gate first.
+    const cGate = ms('c1', { state: 'gate' });
+    expect(
+      landingHolder(proj('prj_c', 'C', [cGate]), cGate, [proj('prj_a', 'A', [aHeld])], NOW),
+    ).toMatchObject({
+      projectId: 'prj_a',
+    });
+    // Waiting for it is no stall, and the name goes once the order to land went out.
+    expect(landingBeside(a, aHeld)).toBe(true);
+    const told = { ...aHeld, handoffs: { ...aHeld.handoffs, landTold: 'aaaaaaa' } };
+    expect(landingBeside(a, told)).toBe(false);
+    expect(forgetLandingWait(told).handoffs.landingHeldBy).toBeNull();
+  });
+
+  it('forgets whose landing a step waited for once it leaves the gate or starts over', () => {
+    const held = { landingHeldBy: 'B' };
+    expect(forgetLandingWait(ms('a1', { state: 'gate', handoffs: held })).handoffs.landingHeldBy).toBe('B');
+    for (const state of ['running', 'queued', 'failed', 'stopped', 'landed'] as const)
+      expect(forgetLandingWait(ms('a1', { state, handoffs: held })).handoffs.landingHeldBy).toBeNull();
+  });
+
+  it('knows when a step’s new folders cover files its old ones didn’t', () => {
+    expect(pathsWiden(['apps/web'], ['apps/web/src'])).toBe(false);
+    expect(pathsWiden(['apps/web'], ['apps/web', 'apps/server'])).toBe(true);
+    expect(pathsWiden(['apps/web'], ['apps'])).toBe(true);
+    expect(pathsWiden(['apps/web'], [])).toBe(true);
+    expect(pathsWiden([], ['apps/web'])).toBe(false);
+    expect(pathsWiden(undefined, undefined)).toBe(false);
   });
 });

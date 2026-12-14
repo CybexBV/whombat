@@ -209,18 +209,29 @@ short summary of the record (`projects/context.ts`, `DispatchContext.project`), 
 rounds and last news and finished steps folded, which the persona turns into its project lines.
 
 Once approved, the watcher pass runs the project (`projects/drive.ts`, only while software development is on and the
-project runs): it first resumes any project paused with `missing_check` (`resumeCheckPauses`: a required check that never
+project runs). Besides its tick, the watcher runs a pass at once when a project's next hop is due (`kickPass`,
+`t3code/kick.ts`: a pass now when none runs, else one more right after the running one, once however many kicks came):
+after the person's Go ahead or Cancel and after `project.resume`, once committed, and in the pass after a builder's
+report, a review's verdict, a red check or a landing check moved a step, or a step reached the gate (the gate reads the
+checks again in a pass of its own before the order to land). A kicked pass runs where the watcher started, outside the
+request or assistant turn that asked for it (`takeKicks` binds the kick), so what it commits or posts is never that
+turn's. The pass first resumes any project paused with `missing_check` (`resumeCheckPauses`: a required check that never
 reported holds nothing); then it reads the end of each lead's run once and passes its report line to `project.lead_report`, starts the
 next milestone once its dependencies have landed (`project.milestone_start`, holding it in FIFO order on the plan card and
-summary while another project has a milestone at work on the same repository, `projects/repo-lock.ts`: a running one,
-or a paused one for its first day of pause (`projects.paused_at`) whose step had the repository, named as paused;
-different repositories still run in parallel) and launches its lead with a brief made
+summary while another project has a step at work in folders it works in, `projects/repo-lock.ts`: steps of two
+projects share a repository when both name `paths` and none overlap (`pathsApart`, the rule two steps of one project
+follow), and a step that names none works in the whole repository; the holder is a running project, or a paused one for
+its first day of pause (`projects.paused_at`) whose step had its turn, named as paused; waiters whose folders overlap
+take turns in FIFO order; different repositories still run in parallel; each start reads the other projects again
+under a lock on the repository, `lockRepo`, taken after the project's own; a redraft or `project_order` that widens the
+folders of a step at work, or clears them, is refused while another project's step works in the new ones,
+`checkWidened`) and launches its lead with a brief made
 from the record (with the person's answers and the logged decisions), from the last stage's passed commit when there is
 one, else from the repository's default branch as GitHub names it, fetched fresh from the remote (`freshBase`;
 `origin/HEAD` only while GitHub can't say, as a folder linked to GitHub after `git init` has none). The brief says that
 live changes through the Whombat's connections are the agent's once the step lands: the builder builds and tests what
 they need and says exactly what to run, and the agent's wake for the landed step does that part. A milestone at work that goes on again (`project.resume`, by the person or by itself) while another project's
-milestone holds its repository waits its turn the same way, and the pass drives it once the repository is free
+step holds its folders waits its turn the same way, and the pass drives it once the repository is free
 (`project.repo_turn`); a launch it sent before that T3 Code never answered goes out again only then (`project.launch_sent`).
 Each step names the earlier steps it needs (`needs`, from the roadmap's `after`) and the folders it works in (`paths`).
 `readyMilestones` starts a queued step once what it needs has landed, while fewer than `MAX_AT_WORK` (two) steps are
@@ -229,8 +240,13 @@ don't overlap); `project.milestone_start` and the launch command check it again 
 two steps in one repository that could work at once without such paths (`checkOrder`). A roadmap from before has no
 `needs`: its steps wait for every earlier one, except an approved `parallelWithPrevious` pair in two repositories.
 Each step keeps its own repository turn, review, checks, councils and landing; the gate lets one step of a repository
-land at a time (`landingBeside`; waiting for it is no stall, and `saveMilestones` starts the waiting step's clock
-again when the other stops landing, `afterLanding`), and the builder's brief names the other step's folders
+land at a time, of this project or another (`landingBeside`: another project's landing is read under the repository's
+lock, `landingHolder`, `project.landing_turn`, and kept as `landingHeldBy`, which the agent's summary of the step names (`phaseWords`);
+waiting for it is no stall, and `saveMilestones` starts the waiting step's clock again when the other stops landing,
+`afterLanding`, and drops the name once the step no longer waits to land, `forgetLandingWait`). The same check holds
+back an order to land that hasn't gone out yet (a project paused after its gate and went on again while another
+landed): the step, through its gate already, waits with its order kept back until that landing is done, ahead of the
+steps at a gate, and two such orders never wait for each other. The builder's brief names the other step's folders
 (`besideLines`); a builder already at work hears them when they change (`steerBuilder`, `besideSent`). One council
 sits at a time in the thread, whichever step it is for: a council wake, or a stage's wake while an advisory council is
 still to start, waits while another council's wake turn or council is still going (`councilWaits`; `linkCouncil`
@@ -244,7 +260,7 @@ agent sets an order with `project_order` (`projects/reorder.ts`: only `after` an
 goes on under the approval the roadmap has. A pause applies to the whole project.
 On resume each step checks its repository again, and an unexpected landing is acknowledged only on the step that paused it.
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the
-brief (`answerQuestions`), and one waiting on its own long command counts as work going on while its thread showed something new within half an hour (`noteWaiting`, `OWN_WAIT_MS`). The lead works through the milestone's stages in order
+brief (`answerQuestions`), and one waiting on its own long command counts as work going on while its thread showed something new within half an hour (`noteWaiting`, `OWN_WAIT_MS`; 90 minutes while its step lands, `LANDING_OWN_WAIT_MS`, as a landing command queues and tests for an hour or more). The lead works through the milestone's stages in order
 and stops after each, naming the commit it pushed (a run that ended while its own helpers still work isn't read yet),
 with a draft pull request so the repository's checks run (`projects/stages.ts`); the commit must hold the stage before's commit and
 mustn't be on the default branch yet (then the project pauses): a second T3 Code thread reviews that commit in a worktree of its own (`project.review_report`),
@@ -254,7 +270,15 @@ the target (`project.stage_check`), into one verdict each pass (`checkVerdict`, 
 and either tells the same lead to go on (`project.lead_told`) or, when the next stage has a different configured
 builder (`sameBuilder`), ends the current lead so the next stage's builder launches from that passed commit. A stage
 starts only once the one before it passed. The builder and reviewer both receive the relevant scenarios and check
-each done criterion against observed results (`projects/verification.ts`). The stage retains up to 12,000 characters
+each done criterion against observed results (`projects/verification.ts`), and both read the same checklist
+(`reviewChecklist`): the builder checks its commit against it before each stage line. Every review round fails only on
+real defects (`REAL_DEFECTS`: wrong behaviour, missing or failing tests for what the stage changes, a broken contract or
+requirement, a security problem, a sensitive file changed without reason, a break of the repository's own rules), and
+anything else goes in the report as notes the builder may take; the reviewer runs the tests the change touches and those
+a finding needs, never the whole suite (`REVIEW_TESTS`). A passing review's notes stay on the step (`<stage>Notes`,
+`reviewNotesOf`, at most 1,200 characters) and reach the next stage's builder as suggestions (`notesLines`). The builder's brief carries the rules a lead follows for
+helpers (`subagentRules`, at most three code-writing ones at a time), and a step that names its folders tells its builder to keep
+to them, as another project's step may work beside it (`pathsLines`). The stage retains up to 12,000 characters
 of findings by commit, newest first, through fixes and changes of builder. A builder can name the test files for its
 commit on a `[whombat: tests …]` line immediately before the stage line. The reviewer checks them independently.
 After a failure the next review starts with changes since that reviewed commit when it is an ancestor and checks
@@ -262,8 +286,7 @@ the whole stage. A reviewer that confirms passing committed tests for all previo
 on a `[whombat: regressions …]` line immediately before a failed verdict. The next fix and review get the new
 findings and those tests to run and inspect. Missing or invalid references and fresh builders get the retained
 history in full. Neither list counts as a verdict. A failed review or check sends the lead back with what was wrong for up to
-six fix rounds (`MAX_FIX_TRIES`; review round 2+ carries the round number and prior findings to focus on real fixes and
-blockers), then hands over automatically once to a fresh lead starting from the last valid pushed commit for three more
+six fix rounds (`MAX_FIX_TRIES`; review round 2+ carries the round number and prior findings), then hands over automatically once to a fresh lead starting from the last valid pushed commit for three more
 rounds (`MAX_STAGE_FIXES`) before pausing (`stage_tries`). Hard tries count apart (`<stage>Hard`, three): a run that
 ended unfinished, a launch or review T3 Code refused, a review without a verdict (it gets a fresh review on the same
 commit), a commit GitHub doesn't have to land, and a stall. A lead's refused launch keeps what T3 Code said
@@ -280,7 +303,11 @@ lead posts a quiet kickoff line; the plan card's step label shows the stage and 
 `phaseOf`; Being reviewed only while this round's review launch is sent or started, `<stage>ReviewSent`, else Starting
 the review). Active lead/reviewer reads note recent T3 Code steps on the milestone (`project.lead_active`), cleared
 whenever a stage commit, review or landing transition finishes, and what a lead says it built is kept for the word when
-its step lands (`leadSaid`).
+its step lands (`leadSaid`). Each save of the milestones, and a resume, a Cancel or a Go ahead (`timedMilestones`),
+logs each phase of a step that ended, its
+build, review, checks, gate, landing and way to Beta, with the stage, its review round, how it ended and how long it took
+(`project phase ended`, `projects/timing.ts`; ids, states and durations only), keeping when a build, a gate and a
+landing began on the milestone (`buildAt`, `gateAt`, `landingAt`).
 
 While a project runs or is paused, its work sits on top of its thread, under the thread's head (`projects/card.ts`,
 web `ProjectCard.tsx` in `ThreadView`'s state line, phone `ui/projectCard.tsx` under `ThreadScreen`'s header), so the
