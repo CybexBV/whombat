@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- The assistant’s network checks and sensitive-data filtering run faster during commands and browsing, keeping every safety rule and redaction unchanged.
 - Your chat inbox, live run logs and Home overview load faster in both English and Dutch while keeping formatting, privacy and live updates unchanged.
 - Long and streaming chat replies appear faster on the web and phone apps, keeping formatting, tables and emoji unchanged.
 
