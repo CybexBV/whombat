@@ -1,1 +1,0 @@
-- File searches are faster, while keeping the same folder and access checks.
