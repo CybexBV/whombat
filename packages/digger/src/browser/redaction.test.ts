@@ -108,7 +108,64 @@ describe('BrowserRedactor', () => {
   it('detects secrets embedded in URLs', () => {
     const redactor = new BrowserRedactor(['secret-token-canary']);
     expect(hasSecretInUrl('https://example.com/?k=ghp_1234567890abcdef')).toBe(true);
+    expect(hasSecretInUrl('https://example.com/?k=AIzaSyD9a8b7c6d5e4f3g2h1j0k9l8m7n6o5p4')).toBe(true);
+    expect(hasSecretInUrl('https://example.com/?k=AKIAIOSFODNN7EXAMPLE')).toBe(true);
     expect(hasSecretInUrl('https://example.com/?k=secret-token-canary', redactor)).toBe(true);
+    expect(hasSecretInUrl('https://example.com/?k=secret%2Dtoken%2Dcanary', redactor)).toBe(true);
+    expect(hasSecretInUrl('https://example.com/%E0%A4%A?k=secret-token-canary', redactor)).toBe(true);
     expect(hasSecretInUrl('https://example.com/?q=hello+world', redactor)).toBe(false);
+  });
+
+  it('catches zero-punctuation keys, overlapping secrets, long shared prefixes and marker overlaps', () => {
+    const redactor = new BrowserRedactor();
+    const longSharedA = 'SharedPrefix12345678_SecretAlpha';
+    const longSharedB = 'SharedPrefix12345678_SecretBeta';
+    for (const sec of [longSharedA, longSharedB, 'AABBCCDD', 'CCDDXXYY']) {
+      redactor.registerSecret(sec);
+    }
+
+    // Zero-punctuation keys (no hyphens/underscores/dots/colons) must always be caught.
+    const plainKeys = [
+      'AIzaSyD9a8b7c6d5e4f3g2h1j0k9l8m7n6o5p4',
+      'AKIAIOSFODNN7EXAMPLE',
+      'ASIAIOSFODNN7EXAMPLE',
+      'gAAAAABm1234567890abcdefghij1234567890',
+      'GR1348941abcdefghij1234567890',
+    ];
+    for (const key of plainKeys) {
+      const out = redactor.redactText(`token ${key} done`);
+      expect(out, key).not.toContain(key);
+      expect(out, key).toContain(REDACTED_MARKER);
+    }
+
+    // Long secrets sharing a >16-char prefix must not false-positive on the prefix alone,
+    // yet must still match when the full secret appears after a decoy prefix.
+    expect(redactor.containsSecretInUrl('https://example.com/?a=SharedPrefix12345678_NotSecret')).toBe(false);
+    expect(
+      redactor.containsSecretInUrl(`https://example.com/?a=SharedPrefix12345678_NotSecret&b=${longSharedB}`),
+    ).toBe(true);
+    expect(redactor.redactText('SharedPrefix12345678_NotSecret stays')).toBe(
+      'SharedPrefix12345678_NotSecret stays',
+    );
+    expect(redactor.redactText(`decoy SharedPrefix12345678_NotSecret real ${longSharedA}`)).toBe(
+      `decoy SharedPrefix12345678_NotSecret real ${VAULT_SCRUBBED}`,
+    );
+
+    // Overlapping registered secrets follow longest-first then registration-order tie-breaking.
+    expect(redactor.redactText('AABBCCDDXXYY')).toBe(`${VAULT_SCRUBBED}XXYY`);
+    expect(redactor.redactText('clean prose without secrets')).toBe('clean prose without secrets');
+
+    // Marker-overlap cascade: replacing a long secret introduces VAULT_SCRUBBED, so a shorter
+    // secret overlapping VAULT_SCRUBBED must still match and redact.
+    const markerRedactor = new BrowserRedactor();
+    const markerHead = VAULT_SCRUBBED.slice(0, 4);
+    const markerTail = VAULT_SCRUBBED.slice(-3);
+    markerRedactor.registerSecret(longSharedA);
+    markerRedactor.registerSecret(markerHead);
+    markerRedactor.registerSecret(`${markerTail}TAIL`);
+    expect(markerRedactor.redactText(`${longSharedA}TAIL`)).not.toContain('TAIL');
+    expect(markerRedactor.redactText(longSharedA)).toBe(
+      VAULT_SCRUBBED.split(markerHead).join(VAULT_SCRUBBED),
+    );
   });
 });

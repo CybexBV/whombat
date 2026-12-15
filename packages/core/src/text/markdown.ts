@@ -104,15 +104,44 @@ interface ItemLine {
   text: string;
 }
 
+function isJsSpaceCode(src: string, idx: number): boolean {
+  const c = src.charCodeAt(idx);
+  return c === 32 || (c >= 9 && c <= 13) || (c >= 0x80 && /\s/.test(src[idx] as string));
+}
+
+function skipWs(src: string, pos: number): number {
+  while (pos < src.length && isJsSpaceCode(src, pos)) pos++;
+  return pos;
+}
+
+function isItemChar(c: number): boolean {
+  return c === 45 || c === 42 || c === 43 || c === 0x2022 || (c >= 48 && c <= 57);
+}
+
+function leadingSpaces(line: string): number {
+  let i = 0;
+  while (i < line.length && line.charCodeAt(i) === 32) i++;
+  return i;
+}
+
+function blank(line: string): boolean {
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charCodeAt(i);
+    if (c !== 32 && (c < 9 || c > 13)) return c >= 0x80 && line.trim() === '';
+  }
+  return true;
+}
+
 function itemLine(line: string): ItemLine | null {
+  const sp = leadingSpaces(line);
+  if (sp >= line.length || !isItemChar(line.charCodeAt(sp))) return null;
   const m = ITEM.exec(line);
   if (!m) return null;
-  const marker = m[2] as string;
-  const ordered = /\d/.test(marker);
+  const digit = line.charCodeAt(sp) >= 48 && line.charCodeAt(sp) <= 57;
   return {
-    indent: (m[1] as string).length,
-    ordered,
-    n: ordered ? Number.parseInt(marker, 10) : 1,
+    indent: sp,
+    ordered: digit,
+    n: digit ? Number.parseInt(m[2] as string, 10) : 1,
     text: m[3] ?? '',
   };
 }
@@ -124,35 +153,40 @@ export function listItemIndent(line: string): number | null {
 
 /** Whether the line opens or closes a fenced code block. */
 export function isFenceLine(line: string): boolean {
-  return FENCE.test(line);
+  const sp = leadingSpaces(line);
+  if (sp > 3 || sp >= line.length) return false;
+  const ch = line.charCodeAt(sp);
+  return (ch === 96 || ch === 126) && FENCE.test(line);
 }
 
-function blank(line: string): boolean {
-  return line.trim() === '';
+function isClosingFence(line: string, chCode: number, minLen: number): boolean {
+  const sp = leadingSpaces(line);
+  if (sp > 3 || sp >= line.length) return false;
+  let k = sp;
+  while (k < line.length && line.charCodeAt(k) === chCode) k++;
+  if (k - sp < minLen) return false;
+  while (k < line.length) if (!isJsSpaceCode(line, k++)) return false;
+  return true;
 }
 
 /** A line that starts a block of its own (so it ends a paragraph above it). */
 function startsBlock(line: string): boolean {
-  return (
-    FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || itemLine(line) !== null
-  );
-}
-
-/** Whether line `i` starts a block that ends a paragraph above it. */
-function interrupts(lines: string[], i: number): boolean {
-  const line = lines[i] as string;
-  return (
-    blank(line) ||
-    startsBlock(line) ||
-    svgBlockAt(lines, i) !== null ||
-    htmlBlockAt(lines, i) !== null ||
-    tableAt(lines, i) !== null
-  );
+  const sp = leadingSpaces(line);
+  if (sp >= line.length) return false;
+  const ch = line.charCodeAt(sp);
+  if (sp <= 3) {
+    if ((ch === 96 || ch === 126) && FENCE.test(line)) return true;
+    if (ch === 35 && HEADING.test(line)) return true;
+    if ((ch === 45 || ch === 42 || ch === 95) && RULE.test(line)) return true;
+    if (ch === 62 && QUOTE.test(line)) return true;
+  }
+  return isItemChar(ch) && itemLine(line) !== null;
 }
 
 /** Parses message text into blocks. Empty text gives no blocks. */
 export function parseMessage(text: string): Block[] {
-  return parseBlocks(String(text).replace(/\r\n?/g, '\n').split('\n'));
+  const s = text.includes('\r') ? String(text).replace(/\r\n?/g, '\n') : String(text);
+  return parseBlocks(s.split('\n'), undefined, false);
 }
 
 /**
@@ -171,16 +205,26 @@ export interface BlockSpan {
  * client can show part of a message cut exactly at a block's edge (`foldLead`, fold.ts).
  */
 export function messageBlockSpans(text: string): { lines: string[]; spans: BlockSpan[] } {
-  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  const s = text.includes('\r') ? String(text).replace(/\r\n?/g, '\n') : String(text);
+  const lines = s.split('\n');
   const spans: BlockSpan[] = [];
-  parseBlocks(lines, spans);
+  parseBlocks(lines, spans, true);
   return { lines, spans };
 }
 
-function parseBlocks(lines: string[], spans?: BlockSpan[]): Block[] {
+interface PendingLookahead {
+  index: number;
+  svgEnd: number | null;
+  htmlEnd: number | null;
+  tableHeader: TableHeaderLookahead | null;
+}
+
+function parseBlocks(lines: string[], spans?: BlockSpan[], skipInline = false): Block[] {
   const blocks: Block[] = [];
   let i = 0;
   let from = 0;
+  // Reuses lookahead found while checking what interrupts a paragraph so tables, SVGs and HTML aren't scanned twice.
+  let pending: PendingLookahead | null = null;
   // Each pass reads at most one block; the next pass (or the end) notes where the last one ended.
   const note = () => {
     if (spans && blocks.length > spans.length) {
@@ -197,80 +241,98 @@ function parseBlocks(lines: string[], spans?: BlockSpan[]): Block[] {
       i++;
       continue;
     }
-    const fence = FENCE.exec(line);
-    if (fence) {
-      const close = fence[1] as string;
-      const closingFence = new RegExp(`^ {0,3}${close[0]}{${close.length},}\\s*$`);
-      const body: string[] = [];
-      i++;
-      while (i < lines.length && !closingFence.test(lines[i] as string)) {
-        body.push(lines[i] as string);
-        i++;
+    const sp = leadingSpaces(line);
+    const ch = line.charCodeAt(sp);
+
+    if (sp <= 3 && (ch === 96 || ch === 126)) {
+      const fence = FENCE.exec(line);
+      if (fence) {
+        const close = fence[1] as string;
+        const body: string[] = [];
+        for (
+          i++;
+          i < lines.length && !isClosingFence(lines[i] as string, close.charCodeAt(0), close.length);
+          i++
+        ) {
+          body.push(lines[i] as string);
+        }
+        i++; // the closing fence (or the end of the message)
+        blocks.push(codeBlock(fence[2] || null, body.join('\n')));
+        continue;
       }
-      i++; // the closing fence (or the end of the message)
-      blocks.push(codeBlock(fence[2] || null, body.join('\n')));
-      continue;
     }
-    const heading = HEADING.exec(line);
-    if (heading) {
-      blocks.push({
-        type: 'heading',
-        level: (heading[1] as string).length as HeadingLevel,
-        children: parseInline(heading[2] ?? ''),
-      });
-      i++;
-      continue;
+    if (sp <= 3 && ch === 35) {
+      const heading = HEADING.exec(line);
+      if (heading) {
+        blocks.push({
+          type: 'heading',
+          level: (heading[1] as string).length as HeadingLevel,
+          children: skipInline ? [] : parseInline(heading[2] ?? ''),
+        });
+        i++;
+        continue;
+      }
     }
-    if (RULE.test(line) && !itemLine(line)) {
+    if (sp <= 3 && (ch === 45 || ch === 42 || ch === 95) && RULE.test(line) && !itemLine(line)) {
       blocks.push({ type: 'rule' });
       i++;
       continue;
     }
-    if (QUOTE.test(line)) {
+    if (sp <= 3 && ch === 62 && QUOTE.test(line)) {
       const body: string[] = [];
-      while (i < lines.length && QUOTE.test(lines[i] as string)) {
-        body.push((QUOTE.exec(lines[i] as string) as RegExpExecArray)[1] ?? '');
-        i++;
+      for (; i < lines.length; i++) {
+        const m = QUOTE.exec(lines[i] as string);
+        if (!m) break;
+        if (!skipInline) body.push(m[1] ?? '');
       }
-      blocks.push({ type: 'quote', children: parseBlocks(body) });
+      blocks.push({ type: 'quote', children: skipInline ? [] : parseBlocks(body, undefined, false) });
       continue;
     }
-    if (itemLine(line)) {
-      const [list, next] = parseList(lines, i);
+    if (isItemChar(ch) && itemLine(line)) {
+      const [list, next] = parseList(lines, i, skipInline);
       blocks.push(list);
       i = next;
       continue;
     }
-    const svg = svgBlockAt(lines, i);
+
+    const reused = pending?.index === i ? pending : null;
+    pending = null;
+    const svg = reused ? reused.svgEnd : svgBlockAt(lines, i);
     if (svg !== null) {
-      blocks.push({ type: 'code', lang: 'svg', text: lines.slice(i, svg).join('\n').trim(), preview: 'svg' });
+      const text = skipInline ? '' : lines.slice(i, svg).join('\n').trim();
+      blocks.push({ type: 'code', lang: 'svg', text, preview: 'svg' });
       i = svg;
       continue;
     }
-    const html = htmlBlockAt(lines, i);
+    const html = reused ? reused.htmlEnd : htmlBlockAt(lines, i);
     if (html !== null) {
-      blocks.push({
-        type: 'code',
-        lang: 'html',
-        text: lines.slice(i, html).join('\n').trim(),
-        preview: 'html',
-      });
+      const text = skipInline ? '' : lines.slice(i, html).join('\n').trim();
+      blocks.push({ type: 'code', lang: 'html', text, preview: 'html' });
       i = html;
       continue;
     }
-    const table = tableAt(lines, i);
-    if (table !== null) {
-      blocks.push(table[0]);
-      i = table[1];
+    const tHead = reused ? reused.tableHeader : tableHeaderAt(lines, i);
+    if (tHead !== null) {
+      const [table, next] = tableFromHeader(lines, i, tHead, skipInline);
+      blocks.push(table);
+      i = next;
       continue;
     }
-    const body: string[] = [line];
-    i++;
-    while (i < lines.length && !interrupts(lines, i)) {
-      body.push(lines[i] as string);
-      i++;
+
+    const body: string[] = skipInline ? [] : [line.trim()];
+    for (i++; i < lines.length; i++) {
+      const nl = lines[i] as string;
+      if (blank(nl) || startsBlock(nl)) break;
+      const pSvg = svgBlockAt(lines, i);
+      const pHtml = pSvg === null ? htmlBlockAt(lines, i) : null;
+      const pTable = pSvg === null && pHtml === null ? tableHeaderAt(lines, i) : null;
+      if (pSvg !== null || pHtml !== null || pTable !== null) {
+        pending = { index: i, svgEnd: pSvg, htmlEnd: pHtml, tableHeader: pTable };
+        break;
+      }
+      if (!skipInline) body.push(nl.trim());
     }
-    blocks.push({ type: 'paragraph', children: parseInline(body.map((l) => l.trim()).join('\n')) });
+    blocks.push({ type: 'paragraph', children: skipInline ? [] : parseInline(body.join('\n')) });
   }
   note();
   return blocks;
@@ -280,7 +342,7 @@ function parseBlocks(lines: string[], spans?: BlockSpan[]): Block[] {
 export const MERMAID_PREVIEW_MAX = 50_000;
 
 /**
- * How a client may show a code block with this language and text besides its code (CT-149), or null:
+ * How a client may show a code block with this language and text besides its code, or null:
  * - `svg`: the language is `svg` and the text is a standalone SVG document ({@link svgImageSrc} accepts it);
  * - `html`: the language is `html`, `htm` or `xhtml` and the text is a page or a fragment with a tag, not just an SVG
  *   document ({@link isHtmlPreviewable}); or no language and a page ({@link isHtmlDocument});
@@ -297,7 +359,7 @@ export function codePreview(lang: string | null, text: string): CodePreview | nu
 }
 
 /**
- * A fenced block. Its language: `svg` for `xml`, `html` or no language around just an SVG document (CT-90), `html`
+ * A fenced block. Its language: `svg` for `xml`, `html` or no language around just an SVG document, `html`
  * for no language around an HTML page, else as written.
  */
 function codeBlock(written: string | null, text: string): CodeBlock {
@@ -311,27 +373,32 @@ function codeBlock(written: string | null, text: string): CodeBlock {
 }
 
 const SVG_START = /^\s*(?:<\?xml\b|<svg[\s>/]|<svg$)/;
+const SVG_TAG_SCAN = /<svg\b[^>]*\/>|<svg[\s>/]|<svg$|<\/svg\s*>/g;
 
 /**
- * An SVG document written as a paragraph of its own from line `start` (CT-90): lines from one starting with `<svg`
+ * An SVG document written as a paragraph of its own from line `start`: lines from one starting with `<svg`
  * (or an `<?xml` prolog) to the line whose `</svg>` closes the root element, which must end that line. Returns the
  * index after the document's last line, or null when there is none (then the lines are ordinary text).
  */
 function svgBlockAt(lines: string[], start: number): number | null {
-  if (!SVG_START.test(lines[start] as string)) return null;
+  const first = lines[start] as string;
+  const ws = skipWs(first, 0);
+  if (ws >= first.length || first.charCodeAt(ws) !== 60 || !SVG_START.test(first)) return null;
   let open = 0;
   let seen = false;
-  let size = 0;
-  for (let i = start; i < lines.length; i++) {
+  for (let i = start, size = 0; i < lines.length; i++) {
     const line = lines[i] as string;
     size += line.length + 1;
     if (size > SVG_IMAGE_MAX) return null;
-    // A self-closing <svg …/> opens nothing, so it is matched first.
-    for (const m of line.matchAll(/<svg\b[^>]*\/>|<svg[\s>/]|<svg$|<\/svg\s*>/g)) {
-      if (m[0].startsWith('</')) open--;
-      else if (!m[0].endsWith('/>')) {
-        open++;
-        seen = true;
+    if (line.includes('<svg') || line.includes('</svg')) {
+      // A self-closing <svg …/> opens nothing, so it is matched first.
+      SVG_TAG_SCAN.lastIndex = 0;
+      for (let m = SVG_TAG_SCAN.exec(line); m !== null; m = SVG_TAG_SCAN.exec(line)) {
+        if (m[0].startsWith('</')) open--;
+        else if (!m[0].endsWith('/>')) {
+          open++;
+          seen = true;
+        }
       }
     }
     if (seen && open <= 0) {
@@ -343,28 +410,53 @@ function svgBlockAt(lines: string[], start: number): number | null {
   return null;
 }
 
-const HTML_DOCTYPE_START = /^\s*(?:<!--.*?-->\s*)*<!doctype\s+html\b/i;
-const HTML_TAG_START = /^\s*(?:<!--.*?-->\s*)*<html(?:[\s>]|$)/i;
+const HTML_DOCTYPE_REST_Y = /<!doctype\s+html\b/iy;
+const HTML_TAG_REST_Y = /<html(?:[\s>]|$)/iy;
 const HTML_END = /<\/html\s*>\s*$/i;
 
 /**
- * An HTML page written as a paragraph of its own from line `start` (CT-149): from a line starting with `<!DOCTYPE
+ * Linear line-mode scanner matching leading whitespace and single-line `<!-- ... -->` comments (without
+ * crossing Unicode line terminators `\u2028`/`\u2029`) before `<!doctype html` or `<html`.
+ */
+function matchHtmlLineStart(line: string): 'doctype' | 'tag' | null {
+  let pos = skipWs(line, 0);
+  while (pos < line.length && line.startsWith('<!--', pos)) {
+    const end = line.indexOf('-->', pos + 4);
+    if (end < 0) break;
+    let hasLineSep = false;
+    for (let k = pos + 4; k < end; k++) {
+      const c = line.charCodeAt(k);
+      if (c === 0x2028 || c === 0x2029) {
+        hasLineSep = true;
+        break;
+      }
+    }
+    if (hasLineSep) break;
+    pos = skipWs(line, end + 3);
+  }
+  if (pos >= line.length || line.charCodeAt(pos) !== 60) return null;
+  HTML_DOCTYPE_REST_Y.lastIndex = pos;
+  if (HTML_DOCTYPE_REST_Y.test(line)) return 'doctype';
+  HTML_TAG_REST_Y.lastIndex = pos;
+  return HTML_TAG_REST_Y.test(line) ? 'tag' : null;
+}
+
+/**
+ * An HTML page written as a paragraph of its own from line `start`: from a line starting with `<!DOCTYPE
  * html` or `<html` (after comments) to the first line ending in `</html>`, blank lines included. A page from
  * `<!DOCTYPE html` without `</html>` runs to the end of the message (browsers render it); one from `<html` without it
  * is text. Returns the index after its last line, or null. At most {@link HTML_PREVIEW_MAX} characters.
  */
 function htmlBlockAt(lines: string[], start: number): number | null {
-  const first = lines[start] as string;
-  const doctype = HTML_DOCTYPE_START.test(first);
-  if (!doctype && !HTML_TAG_START.test(first)) return null;
-  let size = 0;
-  for (let i = start; i < lines.length; i++) {
+  const kind = matchHtmlLineStart(lines[start] as string);
+  if (kind === null) return null;
+  for (let i = start, size = 0; i < lines.length; i++) {
     const line = lines[i] as string;
     size += line.length + 1;
     if (size > HTML_PREVIEW_MAX + 1) return null;
     if (HTML_END.test(line)) return i + 1;
   }
-  return doctype ? lines.length : null;
+  return kind === 'doctype' ? lines.length : null;
 }
 
 /* Tables ---------------------------------------------------------------------------------------- */
@@ -376,39 +468,37 @@ const DELIM_CELL = /^:?-+:?$/;
  * in the cell (in code spans too, as on GitHub). Null when the line has no unescaped pipe.
  */
 function splitRow(line: string): string[] | null {
+  if (!line.includes('|')) return null;
   const src = line.trim();
   const cells: string[] = [];
   let cell = '';
   let pipes = 0;
-  let i = 0;
-  while (i < src.length) {
-    const c = src[i] as string;
-    if (c === '\\' && src[i + 1] === '|') {
+  for (let i = 0; i < src.length; ) {
+    const c = src.charCodeAt(i);
+    if (c === 92 && src.charCodeAt(i + 1) === 124) {
       cell += '|';
       i += 2;
-      continue;
-    }
-    if (c === '`') {
-      const run = (/^`+/.exec(src.slice(i)) as RegExpExecArray)[0];
-      const end = src.indexOf(run, i + run.length);
-      if (end > 0) {
-        cell += src.slice(i, end + run.length).replace(/\\\|/g, '|');
-        i = end + run.length;
-        continue;
-      }
-      cell += run;
-      i += run.length;
-      continue;
-    }
-    if (c === '|') {
+    } else if (c === 96) {
+      let r = i + 1;
+      while (r < src.length && src.charCodeAt(r) === 96) r++;
+      const run = src.slice(i, r);
+      const end = src.indexOf(run, r);
+      cell += end > 0 ? src.slice(i, end + run.length).replace(/\\\|/g, '|') : run;
+      i = end > 0 ? end + run.length : r;
+    } else if (c === 124) {
       pipes++;
       cells.push(cell);
       cell = '';
       i++;
-      continue;
+    } else {
+      let next = i + 1;
+      for (; next < src.length; next++) {
+        const nc = src.charCodeAt(next);
+        if (nc === 92 || nc === 96 || nc === 124) break;
+      }
+      cell += src.slice(i, next);
+      i = next;
     }
-    cell += c;
-    i++;
   }
   cells.push(cell);
   if (pipes === 0) return null;
@@ -423,42 +513,47 @@ function alignOf(cell: string): TableAlign {
   return left && right ? 'center' : left ? 'left' : right ? 'right' : null;
 }
 
-/**
- * A GitHub table from line `start` (CT-149): a header row with a pipe, a delimiter row with as many cells (`---`,
- * `:--`, `:-:`, `--:`), then rows until a blank line, a line without a pipe or another block. Returns the table and
- * the index after it, or null.
- */
-function tableAt(lines: string[], start: number): [TableBlock, number] | null {
+interface TableHeaderLookahead {
+  header: string[];
+  delimCompact: string[];
+}
+
+function tableHeaderAt(lines: string[], start: number): TableHeaderLookahead | null {
   if (start + 1 >= lines.length) return null;
-  const headLine = lines[start] as string;
-  const delimLine = lines[start + 1] as string;
-  if (!delimLine.includes('|') && !headLine.includes('|')) return null;
-  const header = splitRow(headLine);
-  const delim = splitRow(delimLine);
+  const header = splitRow(lines[start] as string);
+  const delim = splitRow(lines[start + 1] as string);
   if (!header || !delim || header.length === 0 || delim.length !== header.length) return null;
-  if (!delim.every((c) => DELIM_CELL.test(c.replace(/\s+/g, '')))) return null;
-  const width = header.length;
+  const delimCompact = delim.map((c) => c.replace(/\s+/g, ''));
+  return delimCompact.every((c) => DELIM_CELL.test(c)) ? { header, delimCompact } : null;
+}
+
+/**
+ * A GitHub table starting from a verified header and delimiter: rows until a blank line, a line without a pipe
+ * or another block. Returns the table and the index after it.
+ */
+function tableFromHeader(
+  lines: string[],
+  start: number,
+  lh: TableHeaderLookahead,
+  skipInline: boolean,
+): [TableBlock, number] {
+  const width = lh.header.length;
   const rows: Inline[][][] = [];
   let i = start + 2;
-  while (i < lines.length) {
+  for (; i < lines.length; i++) {
     const line = lines[i] as string;
-    if (blank(line) || FENCE.test(line) || HEADING.test(line) || QUOTE.test(line)) break;
+    if (blank(line)) break;
+    const sp = leadingSpaces(line);
+    const ch = sp <= 3 && sp < line.length ? line.charCodeAt(sp) : 0;
+    if (((ch === 96 || ch === 126) && FENCE.test(line)) || (ch === 35 && HEADING.test(line))) break;
+    if (ch === 62 && QUOTE.test(line)) break;
     const cells = splitRow(line);
     if (!cells) break;
-    const row: Inline[][] = [];
-    for (let c = 0; c < width; c++) row.push(parseInline(cells[c] ?? ''));
-    rows.push(row);
-    i++;
+    if (!skipInline) rows.push(Array.from({ length: width }, (_, c) => parseInline(cells[c] ?? '')));
   }
-  return [
-    {
-      type: 'table',
-      align: delim.map((c) => alignOf(c.replace(/\s+/g, ''))),
-      header: header.map((c) => parseInline(c)),
-      rows,
-    },
-    i,
-  ];
+  if (skipInline) return [{ type: 'table', align: [], header: [], rows: [] }, i];
+  const align = lh.delimCompact.map(alignOf);
+  return [{ type: 'table', align, header: lh.header.map(parseInline), rows }, i];
 }
 
 /* Lists ----------------------------------------------------------------------------------------- */
@@ -467,19 +562,19 @@ function tableAt(lines: string[], start: number): [TableBlock, number] | null {
  * A list from line `start`: items at the first item's indentation, deeper items (and lines indented under
  * an item) belong to that item. A blank line inside the list is allowed when the list goes on after it.
  */
-function parseList(lines: string[], start: number): [ListBlock, number] {
+function parseList(lines: string[], start: number, skipInline: boolean): [ListBlock, number] {
   const first = itemLine(lines[start] as string) as ItemLine;
   const list: ListBlock = { type: 'list', ordered: first.ordered, start: first.n, items: [] };
   const checked: (boolean | null)[] = [];
   let i = start;
   while (i < lines.length) {
     const item = itemLine(lines[i] as string);
-    if (!item || item.indent < first.indent || item.ordered !== first.ordered) break;
-    if (item.indent > first.indent) break; // only reached through a malformed start; the caller goes on
-    const task = TASK.exec(item.text);
-    checked.push(task ? task[1] !== ' ' : null);
-    const text: string[] = [task ? (task[2] ?? '') : item.text];
+    if (!item || item.indent !== first.indent || item.ordered !== first.ordered) break;
+    const task = skipInline ? null : TASK.exec(item.text);
+    if (!skipInline) checked.push(task ? task[1] !== ' ' : null);
+    const text: string[] = skipInline ? [] : [task ? (task[2] ?? '') : item.text];
     const nested: string[] = [];
+    let hasNested = false;
     i++;
     while (i < lines.length) {
       const line = lines[i] as string;
@@ -489,8 +584,10 @@ function parseList(lines: string[], start: number): [ListBlock, number] {
         while (afterIndex < lines.length && blank(lines[afterIndex] as string)) afterIndex++;
         const after = lines[afterIndex];
         const next = after === undefined ? null : itemLine(after);
-        const indented = after !== undefined && leadingSpaces(after) > first.indent;
-        if ((next && next.indent >= first.indent) || indented) {
+        if (
+          (next && next.indent >= first.indent) ||
+          (after !== undefined && leadingSpaces(after) > first.indent)
+        ) {
           i = afterIndex;
           continue;
         }
@@ -498,34 +595,172 @@ function parseList(lines: string[], start: number): [ListBlock, number] {
       }
       const sub = itemLine(line);
       if (sub && sub.indent <= first.indent) break;
-      if (sub || nested.length > 0) nested.push(line);
-      // Indented lines continue the item; an unindented one is the text after the list.
-      else if (leadingSpaces(line) > first.indent) text.push(line.trim());
-      else break;
+      if (sub || hasNested) {
+        hasNested = true;
+        if (!skipInline) nested.push(line);
+      } else if (leadingSpaces(line) > first.indent) {
+        // Indented lines continue the item; an unindented one is the text after the list.
+        if (!skipInline) text.push(line.trim());
+      } else break;
       i++;
     }
-    const blocks: Block[] = [{ type: 'paragraph', children: parseInline(text.join('\n')) }];
-    if (nested.length) {
-      const indent = Math.min(...nested.filter((l) => !blank(l)).map(leadingSpaces));
-      blocks.push(...parseBlocks(nested.map((l) => l.slice(Math.min(indent, leadingSpaces(l))))));
+    if (!skipInline) {
+      const blocks: Block[] = [{ type: 'paragraph', children: parseInline(text.join('\n')) }];
+      if (nested.length > 0) {
+        let indent = Number.POSITIVE_INFINITY;
+        for (const nl of nested) if (!blank(nl)) indent = Math.min(indent, leadingSpaces(nl));
+        blocks.push(
+          ...parseBlocks(
+            nested.map((l) => l.slice(Math.min(indent, leadingSpaces(l)))),
+            undefined,
+            false,
+          ),
+        );
+      }
+      list.items.push(blocks);
     }
-    list.items.push(blocks);
   }
-  if (checked.some((c) => c !== null)) list.checked = checked;
+  if (!skipInline && checked.some((c) => c !== null)) list.checked = checked;
   return [list, i];
 }
 
-function leadingSpaces(line: string): number {
-  return (/^ */.exec(line) as RegExpExecArray)[0].length;
+/* Incremental streaming parser ------------------------------------------------------------------ */
+
+/**
+ * Watermark-guarded incremental Markdown parser for streaming chat replies.
+ *
+ * Commits earlier top-level blocks once subsequent lines guarantee they can no longer change, preserving
+ * object identity for committed blocks so React renderers can skip re-rendering them while new chunks arrive.
+ * Holds back commits whenever an unclosed `<svg>` or `<html>` candidate within the size cap could still
+ * retroactively collapse earlier blocks.
+ */
+export class IncrementalMarkdownParser {
+  #raw = '';
+  #lines: string[] = [''];
+  #lineOffsets: number[] = [0];
+  #committedBlocks: Block[] = [];
+  #committedLines = 0;
+  #lastResult: Block[] | null = null;
+
+  reset(): void {
+    this.#raw = '';
+    this.#lines = [''];
+    this.#lineOffsets = [0];
+    this.#committedBlocks = [];
+    this.#committedLines = 0;
+    this.#lastResult = null;
+  }
+
+  append(chunk: string): Block[] {
+    if (chunk.length === 0) {
+      if (this.#lastResult !== null) return this.#lastResult;
+      const res = this.#parseFromWatermark();
+      this.#lastResult = res;
+      return res;
+    }
+    const prevCr = this.#raw.endsWith('\r');
+    const prevLen = this.#raw.length;
+    this.#raw += chunk;
+    const piece = prevCr && chunk.startsWith('\n') ? chunk.slice(1) : chunk;
+    const norm = piece.includes('\r') ? piece.replace(/\r\n?/g, '\n') : piece;
+    if (prevLen === 0) {
+      this.#lines = norm.split('\n');
+      this.#rebuildOffsets(0);
+    } else if (norm.length > 0) {
+      const parts = norm.split('\n');
+      const last = this.#lines.length - 1;
+      this.#lines[last] = (this.#lines[last] as string) + (parts[0] as string);
+      for (let p = 1; p < parts.length; p++) this.#lines.push(parts[p] as string);
+      this.#rebuildOffsets(last);
+    }
+    const res = this.#parseFromWatermark();
+    this.#lastResult = res;
+    return res;
+  }
+
+  update(fullText: string): Block[] {
+    if (this.#lastResult !== null && fullText === this.#raw) return this.#lastResult;
+    if (fullText.startsWith(this.#raw)) return this.append(fullText.slice(this.#raw.length));
+    this.reset();
+    return this.append(fullText);
+  }
+
+  #rebuildOffsets(fromIdx: number): void {
+    let at = fromIdx === 0 ? 0 : (this.#lineOffsets[fromIdx] as number);
+    for (let i = fromIdx; i < this.#lines.length; i++) {
+      this.#lineOffsets[i] = at;
+      at += (this.#lines[i] as string).length + 1;
+    }
+    this.#lineOffsets.length = this.#lines.length;
+  }
+
+  #parseFromWatermark(): Block[] {
+    const totalLines = this.#lines.length;
+    const lastLine = this.#lines[totalLines - 1] as string;
+    const totalChars = (this.#lineOffsets[totalLines - 1] as number) + lastLine.length + 1;
+    const base = this.#committedLines;
+    const suffixLines = base === 0 ? this.#lines : this.#lines.slice(base);
+    const spans: BlockSpan[] = [];
+    const suffixBlocks = parseBlocks(suffixLines, spans, false);
+
+    // Find the earliest line in the uncommitted suffix that could still start a multi-block SVG or HTML block.
+    let guardLine = Number.POSITIVE_INFINITY;
+    for (let bIdx = 0; bIdx < suffixBlocks.length && guardLine === Number.POSITIVE_INFINITY; bIdx++) {
+      const span = spans[bIdx] as BlockSpan;
+      if ((suffixBlocks[bIdx] as Block).type === 'code' && base + span.to < totalLines) continue;
+      for (let rel = span.from; rel < Math.min(span.to, suffixLines.length); rel++) {
+        const abs = base + rel;
+        const line = this.#lines[abs] as string;
+        const rem = totalChars - (this.#lineOffsets[abs] as number);
+        const ws = skipWs(line, 0);
+        const isSvg =
+          rem <= SVG_IMAGE_MAX && ws < line.length && line.charCodeAt(ws) === 60 && SVG_START.test(line);
+        if (isSvg || (rem <= HTML_PREVIEW_MAX + 1 && matchHtmlLineStart(line) !== null)) {
+          guardLine = abs;
+          break;
+        }
+      }
+    }
+
+    let committed = 0;
+    let newLines = base;
+    for (let bIdx = 0; bIdx < suffixBlocks.length - 1; bIdx++) {
+      const span = spans[bIdx] as BlockSpan;
+      const nextBlock = suffixBlocks[bIdx + 1] as Block;
+      const nextSpan = spans[bIdx + 1] as BlockSpan;
+      const absTo = base + span.to;
+      const nextFrom = base + nextSpan.from;
+      if (absTo >= totalLines || nextFrom >= totalLines - 1 || absTo > guardLine) break;
+      if (nextBlock.type === 'table' && nextFrom + 1 >= totalLines - 1) break;
+      if (nextBlock.type === 'code' && base + nextSpan.to >= totalLines) break;
+      this.#committedBlocks.push(suffixBlocks[bIdx] as Block);
+      committed++;
+      newLines = absTo;
+    }
+    if (committed > 0) this.#committedLines = newLines;
+    return this.#committedBlocks.length === 0
+      ? suffixBlocks
+      : [...this.#committedBlocks, ...suffixBlocks.slice(committed)];
+  }
 }
 
 /* Inline ---------------------------------------------------------------------------------------- */
 
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
-const BARE_URL = /^https?:\/\/[^\s<>"'`]+/i;
+const BARE_URL_Y = /https?:\/\/[^\s<>"'`]+/iy;
 /** `@Name`, as `MENTION_PATTERN` finds it. */
-const MENTION = /^@\p{Lu}[\p{Ll}\p{M}]+/u;
+const MENTION_Y = /@\p{Lu}[\p{Ll}\p{M}]+/uy;
 const WORD = /[\p{L}\p{N}]/u;
+const ESCAPABLE = /[\\`*_~[\]()#>+\-.!@]/;
+const SMART_OPEN = /[\s([{“‘—–-]/;
+
+function isWordChar(src: string, idx: number): boolean {
+  if (idx < 0 || idx >= src.length) return false;
+  const c = src.charCodeAt(idx);
+  return c < 0x80
+    ? (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+    : WORD.test(src[idx] as string);
+}
 
 /** Parses one paragraph's text (newlines become breaks). */
 export function parseInline(text: string): Inline[] {
@@ -534,96 +769,120 @@ export function parseInline(text: string): Inline[] {
 
 function inline(src: string, depth: number): Inline[] {
   const out: Inline[] = [];
+  const len = src.length;
+  if (len === 0) return out;
+  const hasBacktick = src.includes('`');
   let labels: Map<number, number> | undefined;
+  let deadBefore: Record<string, number> | undefined;
   let buf = '';
-  const flush = () => {
-    if (buf) out.push(...textNodes(buf));
-    buf = '';
+  let runStart = 0;
+  const flush = (end: number) => {
+    if (end > runStart) buf += src.slice(runStart, end);
+    if (buf.length > 0) {
+      out.push({ type: 'text', text: smartQuotes(buf) });
+      buf = '';
+    }
+    runStart = end;
   };
-  let i = 0;
-  while (i < src.length) {
-    const c = src[i] as string;
-    const prev = i > 0 ? (src[i - 1] as string) : '';
-    if (c === '\\' && i + 1 < src.length && /[\\`*_~[\]()#>+\-.!@]/.test(src[i + 1] as string)) {
-      buf += src[i + 1];
+  const emit = (at: number, node: Inline, next: number) => {
+    flush(at);
+    out.push(node);
+    runStart = next;
+    return next;
+  };
+
+  for (let i = 0; i < len; ) {
+    const code = src.charCodeAt(i);
+    if (code === 92 && i + 1 < len && ESCAPABLE.test(src[i + 1] as string)) {
+      if (i > runStart) buf += src.slice(runStart, i);
+      buf += src[i + 1] as string;
       i += 2;
+      runStart = i;
       continue;
     }
-    if (c === '\n') {
-      flush();
-      out.push({ type: 'break' });
-      i++;
+    if (code === 10) {
+      i = emit(i, { type: 'break' }, i + 1);
       continue;
     }
-    if (c === '`') {
-      const run = (/^`+/.exec(src.slice(i)) as RegExpExecArray)[0];
-      const end = src.indexOf(run, i + run.length);
-      if (end > i + run.length - 1 && !src.slice(i + run.length, end).includes('\n')) {
-        const body = src.slice(i + run.length, end);
-        flush();
-        out.push({
-          type: 'code',
-          text: body.length > 2 && body.startsWith(' ') && body.endsWith(' ') ? body.slice(1, -1) : body,
-        });
-        i = end + run.length;
+    if (code === 96) {
+      let runEnd = i + 1;
+      while (runEnd < len && src.charCodeAt(runEnd) === 96) runEnd++;
+      const run = src.slice(i, runEnd);
+      const end = src.indexOf(run, runEnd);
+      const nl = end >= runEnd ? src.indexOf('\n', runEnd) : 0;
+      if (end >= runEnd && (nl === -1 || nl >= end)) {
+        const body = src.slice(runEnd, end);
+        const text = body.length > 2 && body.startsWith(' ') && body.endsWith(' ') ? body.slice(1, -1) : body;
+        i = emit(i, { type: 'code', text }, end + run.length);
         continue;
       }
-      buf += run;
-      i += run.length;
+      i = runEnd;
       continue;
     }
-    if (c === '!' && src[i + 1] === '[') {
+    if (code === 33 && src.charCodeAt(i + 1) === 91) {
       labels ??= linkLabelEnds(src);
-      const image = imageAt(src, i, labels.get(i + 1));
-      if (image) {
-        flush();
-        out.push({ type: 'image', alt: image.alt, src: image.src });
-        i = image.end;
-        continue;
+      const j = labels.get(i + 1);
+      const close = j !== undefined ? destinationEnd(src, j + 2) : null;
+      if (j !== undefined && close !== null) {
+        const dest = src.slice(j + 2, close).trim();
+        const angle = dest.startsWith('<') ? dest.indexOf('>') : -1;
+        const url = angle > 0 ? dest.slice(1, angle) : (dest.split(/\s+/)[0] ?? '');
+        if (isSafeImageSrc(url)) {
+          const alt = src
+            .slice(i + 2, j)
+            .replace(/\\([\\`*_~[\]()#>+\-.!@])/g, '$1')
+            .trim();
+          i = emit(i, { type: 'image', alt, src: url }, close + 1);
+          continue;
+        }
       }
     }
-    if (c === '[' && depth < 3) {
+    if (code === 91 && depth < 3) {
       labels ??= linkLabelEnds(src);
-      const link = linkAt(src, i, labels.get(i));
-      if (link) {
-        flush();
-        out.push({ type: 'link', href: link.href, children: inline(link.label, depth + 1) });
-        i = link.end;
-        continue;
+      const j = labels.get(i);
+      const close = j !== undefined ? destinationEnd(src, j + 2) : null;
+      if (j !== undefined && close !== null) {
+        const dest = src.slice(j + 2, close).trim();
+        const href = dest.split(/\s+/)[0] ?? '';
+        const label = src.slice(i + 1, j);
+        if (label && SAFE_HREF.test(href)) {
+          i = emit(i, { type: 'link', href, children: inline(label, depth + 1) }, close + 1);
+          continue;
+        }
       }
     }
-    if ((c === 'h' || c === 'H') && !WORD.test(prev)) {
-      const m = BARE_URL.exec(src.slice(i));
+    if ((code === 104 || code === 72) && !isWordChar(src, i - 1)) {
+      const c1 = src.charCodeAt(i + 1);
+      if (c1 === 116 || c1 === 84) {
+        BARE_URL_Y.lastIndex = i;
+        const m = BARE_URL_Y.exec(src);
+        if (m) {
+          const url = trimUrl(m[0]);
+          const node: Inline = { type: 'link', href: url, children: [{ type: 'text', text: url }] };
+          i = emit(i, node, i + url.length);
+          continue;
+        }
+      }
+    }
+    if (code === 64 && !isWordChar(src, i - 1)) {
+      MENTION_Y.lastIndex = i;
+      const m = MENTION_Y.exec(src);
       if (m) {
-        const url = trimUrl(m[0]);
-        flush();
-        out.push({ type: 'link', href: url, children: [{ type: 'text', text: url }] });
-        i += url.length;
+        i = emit(i, { type: 'mention', text: m[0] }, i + m[0].length);
         continue;
       }
     }
-    if (c === '@' && !WORD.test(prev)) {
-      const m = MENTION.exec(src.slice(i));
-      if (m) {
-        flush();
-        out.push({ type: 'mention', text: m[0] });
-        i += m[0].length;
-        continue;
-      }
-    }
-    if ((c === '*' || c === '_' || c === '~') && depth < 6) {
-      const span = emphasisAt(src, i);
+    if ((code === 42 || code === 95 || code === 126) && depth < 6) {
+      deadBefore ??= {};
+      const span = emphasisAt(src, i, hasBacktick, deadBefore);
       if (span) {
-        flush();
-        out.push({ type: span.type, children: inline(span.body, depth + 1) } as Inline);
-        i = span.end;
+        i = emit(i, { type: span.type, children: inline(span.body, depth + 1) } as Inline, span.end);
         continue;
       }
     }
-    buf += c;
     i++;
   }
-  flush();
+  flush(len);
   return out;
 }
 
@@ -632,61 +891,15 @@ function linkLabelEnds(src: string): Map<number, number> {
   const ends = new Map<number, number>();
   const opens: number[] = [];
   for (let j = 0; j < src.length; j++) {
-    const ch = src[j];
-    if (ch === '\n') opens.length = 0;
-    else if (ch === '[') opens.push(j);
-    else if (ch === ']') {
+    const ch = src.charCodeAt(j);
+    if (ch === 10) opens.length = 0;
+    else if (ch === 91) opens.push(j);
+    else if (ch === 93) {
       const open = opens.pop();
-      if (open !== undefined && src[j + 1] === '(') ends.set(open, j);
+      if (open !== undefined && src.charCodeAt(j + 1) === 40) ends.set(open, j);
     }
   }
   return ends;
-}
-
-/**
- * `[label](href)` at `i`, with a safe href; anything else is not a link. Parentheses in the href are balanced
- * (`…/wiki/Rust_(language)`), and the destination stays on one line.
- */
-function linkAt(
-  src: string,
-  i: number,
-  j: number | undefined,
-): { label: string; href: string; end: number } | null {
-  if (j === undefined) return null;
-  const close = destinationEnd(src, j + 2);
-  if (close === null) return null;
-  const href =
-    src
-      .slice(j + 2, close)
-      .trim()
-      .split(/\s+/)[0] ?? '';
-  const label = src.slice(i + 1, j);
-  if (!label || !SAFE_HREF.test(href)) return null;
-  return { label, href, end: close + 1 };
-}
-
-/**
- * `![alt](src)` at `i` (the `!`), with a safe image source: `(src)`, `(<src>)` or `(src "title")`, parentheses in the
- * source balanced. Anything else is not an image (and stays text, or a link after the `!`).
- */
-function imageAt(
-  src: string,
-  i: number,
-  j: number | undefined,
-): { alt: string; src: string; end: number } | null {
-  if (j === undefined) return null;
-  const close = destinationEnd(src, j + 2);
-  if (close === null) return null;
-  const k = close + 1;
-  const dest = src.slice(j + 2, close).trim();
-  const angle = dest.startsWith('<') ? dest.indexOf('>') : -1;
-  const url = angle > 0 ? dest.slice(1, angle) : (dest.split(/\s+/)[0] ?? '');
-  if (!isSafeImageSrc(url)) return null;
-  const alt = src
-    .slice(i + 2, j)
-    .replace(/\\([\\`*_~[\]()#>+\-.!@])/g, '$1')
-    .trim();
-  return { alt, src: url, end: k };
 }
 
 /**
@@ -696,10 +909,10 @@ function imageAt(
 function destinationEnd(src: string, from: number): number | null {
   let parens = 1;
   for (let k = from; k < src.length; k++) {
-    const ch = src[k];
-    if (ch === '\n') return null;
-    if (ch === '(') parens++;
-    else if (ch === ')' && --parens === 0) return k;
+    const ch = src.charCodeAt(k);
+    if (ch === 10) return null;
+    if (ch === 40) parens++;
+    else if (ch === 41 && --parens === 0) return k;
   }
   return null;
 }
@@ -716,8 +929,9 @@ function trimUrl(url: string): string {
       if (extraClosing === undefined) {
         extraClosing = 0;
         for (let i = 0; i < end; i++) {
-          if (url[i] === ')') extraClosing++;
-          else if (url[i] === '(') extraClosing--;
+          const ch = url.charCodeAt(i);
+          if (ch === 41) extraClosing++;
+          else if (ch === 40) extraClosing--;
         }
       }
       if (extraClosing <= 0) break;
@@ -725,56 +939,59 @@ function trimUrl(url: string): string {
       end--;
     } else break;
   }
-  return url.slice(0, end);
+  return end === url.length ? url : url.slice(0, end);
 }
 
 /**
  * `**bold**` / `__bold__`, `*em*` / `_em_`, `~~strike~~` at `i`. The opening delimiter must be followed by a
  * non-space and the closing one preceded by one; `_` only counts at word edges, so snake_case and
- * file_names_like_this stay text.
+ * file_names_like_this stay text. Records failed ranges in `deadBefore` so repeated unmatched delimiters stay linear.
  */
 function emphasisAt(
   src: string,
   i: number,
+  hasBacktick: boolean,
+  deadBefore: Record<string, number>,
 ): { type: 'strong' | 'em' | 'strike'; body: string; end: number } | null {
   const c = src[i] as string;
   const double = src[i + 1] === c;
   if (c === '~' && !double) return null;
   const delim = double ? c + c : c;
+  if ((deadBefore[delim] ?? -1) > i) return null;
   const type = c === '~' ? 'strike' : double ? 'strong' : 'em';
-  const prev = i > 0 ? (src[i - 1] as string) : '';
-  if (c === '_' && WORD.test(prev)) return null;
+  if (c === '_' && isWordChar(src, i - 1)) return null;
   const open = i + delim.length;
-  if (open >= src.length || /\s/.test(src[open] as string)) return null;
-  let j = open;
-  while (j < src.length) {
+  if (open >= src.length || isJsSpaceCode(src, open)) return null;
+
+  const nl2 = src.indexOf('\n\n', open);
+  const limit = nl2 >= 0 ? nl2 + 2 : src.length;
+  for (let j = open, btScan = open, btCount = 0, any = false; j < src.length; ) {
     let k = src.indexOf(delim, j);
-    if (k < 0) return null;
+    if (k < 0) {
+      if (!any) deadBefore[delim] = src.length;
+      else if (!hasBacktick) deadBefore[delim] = limit;
+      return null;
+    }
+    any = true;
     // `***` closing `**`: the last two stars close it, the first one closes an inner `*em*`.
     if (double) while (src[k + 2] === c) k++;
-    const body = src.slice(open, k);
-    const after = src[k + delim.length] ?? '';
+    if (k >= limit) {
+      if (!hasBacktick) deadBefore[delim] = limit;
+      return null;
+    }
+    if (hasBacktick) while (btScan < k) if (src.charCodeAt(btScan++) === 96) btCount++;
     const closes =
       k > open &&
-      !/\s/.test(src[k - 1] as string) &&
+      !isJsSpaceCode(src, k - 1) &&
       // A single `*` that is half of `**` does not close `*em*`.
       (double || (src[k - 1] !== c && src[k + 1] !== c)) &&
-      !(c === '_' && WORD.test(after)) &&
-      !body.includes('\n\n');
-    if (closes && balancedCode(body)) return { type, body, end: k + delim.length };
+      !(c === '_' && isWordChar(src, k + delim.length));
+    if (closes && (!hasBacktick || (btCount & 1) === 0)) {
+      return { type, body: src.slice(open, k), end: k + delim.length };
+    }
     j = k + 1;
   }
   return null;
-}
-
-/** A delimiter inside a code span does not close emphasis. */
-function balancedCode(body: string): boolean {
-  return (body.match(/`/g)?.length ?? 0) % 2 === 0;
-}
-
-/** Plain text with curly quotes. */
-function textNodes(text: string): Inline[] {
-  return [{ type: 'text', text: smartQuotes(text) }];
 }
 
 /**
@@ -782,19 +999,23 @@ function textNodes(text: string): Inline[] {
  * opening ‘ after a space or bracket, “ opening and ” closing double quotes.
  */
 export function smartQuotes(text: string): string {
+  if (!text.includes("'") && !text.includes('"')) return text;
   let out = '';
+  let last = 0;
   for (let i = 0; i < text.length; i++) {
-    const c = text[i] as string;
-    if (c !== "'" && c !== '"') {
-      out += c;
-      continue;
-    }
+    const code = text.charCodeAt(i);
+    if (code !== 39 && code !== 34) continue;
+    if (i > last) out += text.slice(last, i);
     const prev = i > 0 ? (text[i - 1] as string) : '';
-    const opening = prev === '' || /[\s([{“‘—–-]/.test(prev);
-    if (c === '"') out += opening ? '“' : '”';
-    else out += opening && !/\d/.test(text[i + 1] ?? '') ? '‘' : '’';
+    const opening = prev === '' || SMART_OPEN.test(prev);
+    if (code === 34) out += opening ? '“' : '”';
+    else {
+      const nc = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      out += opening && !(nc >= 48 && nc <= 57) ? '‘' : '’';
+    }
+    last = i + 1;
   }
-  return out;
+  return last < text.length ? out + text.slice(last) : out;
 }
 
 /* Plain text ------------------------------------------------------------------------------------ */

@@ -1,20 +1,26 @@
 /**
- * 2a (indexed phrasebook) and 2b (phrase memo on 2a) say exactly what the server's `localizePhrase` and `localizeTree`
- * say, for every phrasebook template filled many ways, the button-only words, repeated slots, guarded names, counts,
+ * Integrated 2a (indexed phrasebook) and 2b (byte-bounded GDPR-cleared phrase memo in `apps/server/src/i18n/phrases.ts`)
+ * say exactly what the frozen pre-optimization `localizePhraseBaseline` and `localizeTreeBaseline` say,
+ * for every phrasebook template filled many ways, button-only words, repeated slots, guarded names, counts,
  * ` · ` and sentence splits, English, and whole trees with Home's limits and a screen view's kept fields.
  */
 import { describe, expect, it } from 'vitest';
-import { keepFields, localizePhrase, localizeTree } from '../../../apps/server/src/i18n/phrases.ts';
+import {
+  clearPhraseMemo,
+  keepFields,
+  localizePhrase,
+  localizePhraseUncached,
+  localizeTree,
+  localizeTreeUncached,
+  PhraseMemo,
+} from '../../../apps/server/src/i18n/phrases.ts';
+import { localizePhraseBaseline, localizeTreeBaseline } from '../baselines/02-home-overview-baseline.ts';
 import { SeededRng } from '../lib/prng.ts';
 import {
   fillTemplate,
   HOME_LIMITS_COPY,
   indexedPhrasebook,
-  localizePhraseIndexed,
-  localizeTreeIndexed,
-  localizeTreeMemo,
   NAME_FILLS,
-  PhraseMemo,
   phraseSample,
   phraseTemplates,
   rotatedPool,
@@ -25,8 +31,11 @@ const LOCALES = ['nl-NL', 'nl', 'pseudo', 'en-GB', null] as const;
 function expectSame(text: string, memo: PhraseMemo): void {
   for (const locale of LOCALES) {
     for (const button of [false, true]) {
-      const want = localizePhrase(text, locale, { button });
-      expect(localizePhraseIndexed(text, locale, { button }), `${text} (${locale}, ${button})`).toBe(want);
+      const want = localizePhraseBaseline(text, locale, { button });
+      expect(localizePhraseUncached(text, locale, { button }), `${text} (${locale}, ${button})`).toBe(want);
+      expect(localizePhrase(text, locale, { button }), `default memo ${text} (${locale}, ${button})`).toBe(
+        want,
+      );
       // Asked twice: once filling the memo, once from it.
       expect(memo.phrase(text, locale, { button })).toBe(want);
       expect(memo.phrase(text, locale, { button })).toBe(want);
@@ -46,7 +55,7 @@ describe('2a and 2b phrases', () => {
       for (let i = 0; i < 12; i++) {
         const text = fillTemplate(t.template, rng);
         expectSame(text, memo);
-        if (localizePhrase(text, 'nl-NL') !== text) translated += 1;
+        if (localizePhraseBaseline(text, 'nl-NL') !== text) translated += 1;
       }
     }
     // The samples really exercise the book: most of them come out in Dutch.
@@ -112,7 +121,8 @@ describe('2a and 2b phrases', () => {
   it('give English back untouched', () => {
     const memo = new PhraseMemo();
     for (const text of ['Running', 'Restart Plex', '3 updates']) {
-      expect(localizePhraseIndexed(text, 'en-GB')).toBe(text);
+      expect(localizePhraseUncached(text, 'en-GB')).toBe(text);
+      expect(localizePhrase(text, 'en-GB')).toBe(text);
       expect(memo.phrase(text, 'en')).toBe(text);
     }
     expect(memo.stats().entries).toBe(0);
@@ -184,19 +194,19 @@ function randomTree(rng: SeededRng, depth: number): unknown {
 }
 
 describe('2a and 2b trees', () => {
-  it('match the server with Home’s limits, a screen view’s kept fields and no options', () => {
+  it('match the frozen baseline with Home’s limits, a screen view’s kept fields and no options', () => {
     const rng = new SeededRng(0x2d2d);
-    const memo = new PhraseMemo();
+    clearPhraseMemo();
     const keep = keepFields('shape', 'state', 'server', 'what', 'version');
     const shapes = [{ max: HOME_LIMITS_COPY }, { keep }, {}, { keep, max: { label: 12, title: 20 } }];
     for (let i = 0; i < 300; i++) {
       const tree = randomTree(rng, 2);
       for (const options of shapes) {
         for (const locale of ['nl-NL', 'pseudo'] as const) {
-          const want = JSON.stringify(localizeTree(tree, locale, options));
-          expect(JSON.stringify(localizeTreeIndexed(tree, locale, options))).toBe(want);
-          expect(JSON.stringify(localizeTreeMemo(memo, tree, locale, options))).toBe(want);
-          expect(JSON.stringify(localizeTreeMemo(memo, tree, locale, options))).toBe(want);
+          const want = JSON.stringify(localizeTreeBaseline(tree, locale, options));
+          expect(JSON.stringify(localizeTreeUncached(tree, locale, options))).toBe(want);
+          expect(JSON.stringify(localizeTree(tree, locale, options))).toBe(want);
+          expect(JSON.stringify(localizeTree(tree, locale, options))).toBe(want);
         }
       }
     }
@@ -204,8 +214,8 @@ describe('2a and 2b trees', () => {
 
   it('give an English tree back as the same object', () => {
     const tree = { title: 'Running', items: [{ label: 'Open' }] };
-    expect(localizeTreeIndexed(tree, 'en-GB')).toBe(tree);
-    expect(localizeTreeMemo(new PhraseMemo(), tree, null)).toBe(tree);
+    expect(localizeTreeUncached(tree, 'en-GB')).toBe(tree);
+    expect(localizeTree(tree, null)).toBe(tree);
   });
 });
 
@@ -218,12 +228,12 @@ describe('2b memo bounds', () => {
 
     const long = `Restart ${'x'.repeat(300)}`;
     const skipped = memo.stats().skipped;
-    expect(memo.phrase(long, 'nl-NL')).toBe(localizePhrase(long, 'nl-NL'));
+    expect(memo.phrase(long, 'nl-NL')).toBe(localizePhraseBaseline(long, 'nl-NL'));
     expect(memo.stats().skipped).toBe(skipped + 1);
     expect(memo.holds('x'.repeat(300))).toBe(false);
 
     const secret = 'Restart Private-Diary-2026';
-    expect(memo.phrase(secret, 'nl-NL')).toBe(localizePhrase(secret, 'nl-NL'));
+    expect(memo.phrase(secret, 'nl-NL')).toBe(localizePhraseBaseline(secret, 'nl-NL'));
     expect(memo.holds('Private-Diary-2026')).toBe(true);
     memo.clearOnErase();
     expect(memo.holds('Private-Diary-2026')).toBe(false);

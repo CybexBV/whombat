@@ -53,6 +53,7 @@ import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
 import { HA_HANDOVER_CALLS, HA_HANDOVER_SESSION_HANDLERS } from '../ha-handover/ops';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
+import { onLocaleChange } from '../i18n/locale';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
 import { MEMBERS_SESSION_HANDLERS } from '../members/ops';
@@ -551,6 +552,11 @@ export type RequestAnswer =
       type: 'result';
       kind: 'ok' | 'approval_required';
       output: unknown;
+      /**
+       * Pre-validated JSON of `output` for wire splicing (`SessionConnection.send`).
+       * Present only for `kind: 'ok'` reads whose output strictly passed `JsonValue` validation.
+       */
+      outputJson?: string;
       replayed: boolean;
       etag?: string;
       notModified?: true;
@@ -569,6 +575,11 @@ export class RequestControl {
   precheckedAccess?: BurrowAccess;
   /** True when this session negotiated `rpc.etag` and understands `etag`/`notModified` fields. */
   supportsEtag = false;
+  /**
+   * True when the caller encodes directly from `answer.outputJson` (`SessionConnection`), avoiding
+   * unnecessary `JSON.parse` on cached read hits and single-flight joins.
+   */
+  rawJsonResult = false;
   constructor(
     readonly deadlineAt: Date | null,
     /** The session's own state (the connection's), for ops that keep some (`enroll.claim.begin`). */
@@ -765,6 +776,7 @@ export class SessionDispatcher {
   ) {
     this.allowlist = buildAllowlist();
     this.readMemo = new ReadMemoCache(services.bus);
+    this.readMemo.addCleanup(onLocaleChange(services, () => this.readMemo.clear()));
     const build = buildInfo();
     this.facts = {
       backup: null,
@@ -1109,7 +1121,7 @@ export class SessionDispatcher {
     const locale = principal.account?.preferences?.locale ?? '';
     const memoKey = canMemo ? this.readMemo.key(principal, spec.op, request.input, locale) : null;
     if (memoKey) {
-      const hit = this.readMemo.get(memoKey, nowMs);
+      const hit = this.readMemo.getEntry(memoKey, nowMs);
       if (hit) {
         const emitEtag = canEtag && hit.bytes >= ETAG_MIN_BYTES;
         if (emitEtag && request.etag && request.etag === hit.etag) {
@@ -1125,13 +1137,54 @@ export class SessionDispatcher {
         return {
           type: 'result',
           kind: 'ok',
-          output: hit.output,
+          output: control.rawJsonResult ? null : JSON.parse(hit.outputJson),
+          outputJson: hit.outputJson,
           replayed: false,
           ...(emitEtag ? { etag: hit.etag } : {}),
         };
       }
+      const outcome = await this.readMemo.read<RequestAnswer>(
+        memoKey,
+        () => this.run(spec, principal, request.input, control.session, precheckedAccess, memberGuarded),
+        {
+          nowMs,
+          extract: (a) =>
+            a.type === 'result' && a.kind === 'ok'
+              ? { cacheable: true, output: a.output }
+              : { cacheable: false, output: null },
+        },
+      );
+      const entry = outcome.kind === 'cached' ? outcome.entry : outcome.entry;
+      if (!entry) {
+        return outcome.kind === 'computed'
+          ? outcome.value
+          : errorOf('internal', 'Read memo returned no entry.');
+      }
+      const emitEtag = canEtag && entry.bytes >= ETAG_MIN_BYTES;
+      if (emitEtag && request.etag && request.etag === entry.etag) {
+        return {
+          type: 'result',
+          kind: 'ok',
+          output: null,
+          replayed: false,
+          etag: entry.etag,
+          notModified: true,
+        };
+      }
+      const output = control.rawJsonResult
+        ? null
+        : outcome.kind === 'computed' && outcome.leader && outcome.value.type === 'result'
+          ? outcome.value.output
+          : JSON.parse(entry.outputJson);
+      return {
+        type: 'result',
+        kind: 'ok',
+        output,
+        outputJson: entry.outputJson,
+        replayed: false,
+        ...(emitEtag ? { etag: entry.etag } : {}),
+      };
     }
-    const busRev = this.services.bus.globalRevision();
     const answer = await this.run(
       spec,
       principal,
@@ -1141,14 +1194,16 @@ export class SessionDispatcher {
       memberGuarded,
     );
     if (answer.type !== 'result' || answer.kind !== 'ok') return answer;
-    const { etag, bytes } = memoKey
-      ? this.readMemo.set(memoKey, answer.output, busRev, nowMs)
-      : computeContentEtagWithSize(answer.output);
+    const { etag, bytes, outputJson } = computeContentEtagWithSize(answer.output);
     const emitEtag = canEtag && bytes >= ETAG_MIN_BYTES;
     if (emitEtag && request.etag && request.etag === etag) {
       return { type: 'result', kind: 'ok', output: null, replayed: false, etag, notModified: true };
     }
-    return emitEtag ? { ...answer, etag } : answer;
+    return {
+      ...answer,
+      ...(outputJson !== undefined ? { outputJson } : {}),
+      ...(emitEtag ? { etag } : {}),
+    };
   }
 
   /** Executes one op as the principal (no receipt): an allowlisted REST handler in-process, or an appliance op. */

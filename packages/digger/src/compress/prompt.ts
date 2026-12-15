@@ -70,9 +70,13 @@ const SECRET_WORDS =
  * A secret stated with its value: `password: x`, `"token": "x"`, `API_KEY=x`, "the password for the NAS is x",
  * "het wachtwoord is x". The value is quoted (`"…"`, `'…'`, `` `…` ``, `\"…\"`, up to 4,000 characters, so a long
  * one in a JSON tool output goes too) or one word.
+ *
+ * Scanned by finding keyword occurrences without a leading lookbehind (preserving V8's fast literal
+ * skip) and validating the exact boundary + statement body with a sticky regex at each hit.
  */
-const SECRET_STATEMENT_RE = new RegExp(
-  String.raw`(?<![A-Za-z0-9])(?:${SECRET_WORDS})(?:_[A-Za-z0-9]+)?(?![A-Za-z0-9])(?:\\?["'])?` +
+const SECRET_STATEMENT_KEY_RE = new RegExp(`(?:${SECRET_WORDS})`, 'gi');
+const SECRET_STATEMENT_BODY_Y = new RegExp(
+  String.raw`(?:${SECRET_WORDS})(?:_[A-Za-z0-9]+)?(?![A-Za-z0-9])(?:\\?["'])?` +
     String.raw`(?:\s+(?:for|of|on|van|voor|op)(?:\s+[^\s:=]{1,40}){1,3}?)?` +
     String.raw`(?:\s*[:=]\s*|\s+(?:is|was)(?:\s+(?:now|still|nu|nog))?:?\s+)` +
     String.raw`(?:"([^"\n]{1,4000})"|'([^'\n]{1,4000})'|` +
@@ -80,8 +84,84 @@ const SECRET_STATEMENT_RE = new RegExp(
     String.raw`|\\"([^"\\\n]{1,4000})\\"|([^\s"'` +
     '`' +
     String.raw`,;&<>\\]{3,}))`,
-  'gi',
+  'iy',
 );
+
+const SUMMARY_FAST_PROBE_RE =
+  /-----BEGIN |\b(?:sk-(?:ant|proj|live|test)-|sk-|gh[pousr]_|github_pat_|AKIA|ASIA|AIza|xox[abeprs]-|BSA)|\b(?:authorization|cookie|bearer|basic)\b/gi;
+
+const MASK_AUTH_HDR = 1 << 9;
+const MASK_COOKIE_HDR = 1 << 10;
+const MASK_AUTH_SCHEME = 1 << 11;
+
+function probeSummaryStages(text: string): number {
+  let mask = 0;
+  SUMMARY_FAST_PROBE_RE.lastIndex = 0;
+  for (let m = SUMMARY_FAST_PROBE_RE.exec(text); m !== null; m = SUMMARY_FAST_PROBE_RE.exec(text)) {
+    const hit = m[0];
+    const c0 = hit.charCodeAt(0);
+    if (c0 === 45) {
+      if (hit === '-----BEGIN ') mask |= 1 << 0;
+    } else if (c0 === 115 && hit.startsWith('sk-')) {
+      if (hit.length > 3) mask |= (1 << 1) | (1 << 2);
+      else mask |= 1 << 2;
+    } else if (c0 === 103) {
+      if (hit === 'github_pat_') mask |= 1 << 4;
+      else if (hit.length === 4 && hit.charCodeAt(3) === 95) mask |= 1 << 3;
+    } else if (c0 === 65) {
+      if (hit === 'AKIA' || hit === 'ASIA') mask |= 1 << 5;
+      else if (hit === 'AIza') mask |= 1 << 6;
+      else mask |= MASK_AUTH_HDR;
+    } else if (c0 === 120 && hit.startsWith('xox')) {
+      mask |= 1 << 7;
+    } else if (c0 === 66 && hit === 'BSA') {
+      mask |= 1 << 8;
+    } else {
+      const low = hit.toLowerCase();
+      if (low === 'authorization') mask |= MASK_AUTH_HDR;
+      else if (low === 'cookie') mask |= MASK_COOKIE_HDR;
+      else if (low === 'bearer' || low === 'basic') mask |= MASK_AUTH_SCHEME;
+    }
+  }
+  return mask;
+}
+
+function isAsciiAlnum(code: number): boolean {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function redactSecretStatements(out: string): string {
+  SECRET_STATEMENT_KEY_RE.lastIndex = 0;
+  let keyMatch = SECRET_STATEMENT_KEY_RE.exec(out);
+  if (keyMatch === null) return out;
+
+  let result = '';
+  let lastCopied = 0;
+  while (keyMatch !== null) {
+    const pos = keyMatch.index;
+    if (pos === 0 || !isAsciiAlnum(out.charCodeAt(pos - 1))) {
+      SECRET_STATEMENT_BODY_Y.lastIndex = pos;
+      const full = SECRET_STATEMENT_BODY_Y.exec(out);
+      if (full !== null) {
+        const matchText = full[0];
+        const quoted = full[1] ?? full[2] ?? full[3] ?? full[4];
+        // A one-word value keeps the full stop or comma that ends the sentence.
+        const value = quoted ?? (typeof full[5] === 'string' ? full[5].replace(/[.,]$/, '') : '');
+        if (value && !isPlaceholderValue(value)) {
+          const at = matchText.lastIndexOf(value);
+          result += out.slice(lastCopied, pos);
+          result += matchText.slice(0, at);
+          result += REDACTED;
+          result += matchText.slice(at + value.length);
+          lastCopied = pos + matchText.length;
+        }
+        SECRET_STATEMENT_KEY_RE.lastIndex = pos + matchText.length;
+      }
+    }
+    keyMatch = SECRET_STATEMENT_KEY_RE.exec(out);
+  }
+  return lastCopied === 0 ? out : result + out.slice(lastCopied);
+}
 
 /** Words that follow "password is" or "token:" without being the secret ("the password is wrong"). */
 const NOT_A_SECRET_VALUE = new Set(
@@ -163,27 +243,61 @@ function looksLikeCredential(value: string): boolean {
  * again changes nothing. Structured tool arguments go through `redactSecretFields` first.
  */
 export function redactSummarySecrets(text: string): string {
-  let out = redactUrlCredentials(text);
-  out = out.replace(AUTH_HEADER_RE, (match, prefix: string, value: string) =>
-    value.startsWith('[REDACTED') ? match : `${prefix}${REDACTED}`,
-  );
-  out = out.replace(COOKIE_HEADER_RE, (_match, prefix: string) => `${prefix}${REDACTED}`);
-  out = out.replace(AUTH_SCHEME_RE, (match, scheme: string, space: string, value: string) =>
-    looksLikeCredential(value) ? `${scheme}${space}${REDACTED}` : match,
-  );
-  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
-  return out.replace(SECRET_STATEMENT_RE, (match, ...groups: unknown[]) => {
-    const quoted = groups.slice(0, 4).find((g): g is string => typeof g === 'string');
-    // A one-word value keeps the full stop or comma that ends the sentence.
-    const value = quoted ?? (typeof groups[4] === 'string' ? groups[4].replace(/[.,]$/, '') : '');
-    if (!value || isPlaceholderValue(value)) return match;
-    const at = match.lastIndexOf(value);
-    return `${match.slice(0, at)}${REDACTED}${match.slice(at + value.length)}`;
-  });
+  if (!text) return text;
+  let out = text.includes('://') ? redactUrlCredentials(text) : text;
+  const mask = probeSummaryStages(out);
+  if ((mask & MASK_AUTH_HDR) !== 0) {
+    AUTH_HEADER_RE.lastIndex = 0;
+    out = out.replace(AUTH_HEADER_RE, (match, prefix: string, value: string) =>
+      value.startsWith('[REDACTED') ? match : `${prefix}${REDACTED}`,
+    );
+  }
+  if ((mask & MASK_COOKIE_HDR) !== 0) {
+    COOKIE_HEADER_RE.lastIndex = 0;
+    out = out.replace(COOKIE_HEADER_RE, (_match, prefix: string) => `${prefix}${REDACTED}`);
+  }
+  if ((mask & MASK_AUTH_SCHEME) !== 0) {
+    AUTH_SCHEME_RE.lastIndex = 0;
+    out = out.replace(AUTH_SCHEME_RE, (match, scheme: string, space: string, value: string) =>
+      looksLikeCredential(value) ? `${scheme}${space}${REDACTED}` : match,
+    );
+  }
+  const secretMask = mask & 0x1ff;
+  if (secretMask !== 0) {
+    for (let i = 0; i < SECRET_PATTERNS.length; i++) {
+      if ((secretMask & (1 << i)) !== 0) {
+        const pattern = SECRET_PATTERNS[i] as RegExp;
+        pattern.lastIndex = 0;
+        out = out.replace(pattern, REDACTED);
+      }
+    }
+  }
+  return redactSecretStatements(out);
 }
 
-/** A link with a scheme (`https://`, `postgres://`, …) in running text, up to the next space or quote. */
-const URL_IN_TEXT_RE = /\b[a-z][a-z0-9+.-]{1,30}:\/\/[^\s<>"'`]+/gi;
+/** Unicode whitespace matcher used only for non-ASCII characters while scanning URL tails. */
+const UNICODE_WS_RE = /\s/;
+
+function isAsciiAlpha(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isWordChar(code: number): boolean {
+  return isAsciiAlnum(code) || code === 95;
+}
+
+function isSchemeChar(code: number): boolean {
+  return isAsciiAlnum(code) || code === 43 || code === 45 || code === 46;
+}
+
+function isUrlStopChar(text: string, idx: number): boolean {
+  const c = text.charCodeAt(idx);
+  if (c < 128) {
+    // ASCII whitespace (tab, LF, VT, FF, CR, space) plus `<`, `>`, `"`, `'`, `` ` ``.
+    return c === 32 || (c >= 9 && c <= 13) || c === 34 || c === 39 || c === 60 || c === 62 || c === 96;
+  }
+  return UNICODE_WS_RE.test(text.charAt(idx));
+}
 
 /**
  * Query and fragment parameters that carry a credential: tokens, signatures, keys, passwords, one-time sign-in
@@ -370,8 +484,46 @@ function redactUrl(link: string): string {
  * travel on with them. Links of any scheme and any length are read whole (`postgres://user:pass@…` too).
  */
 export function redactUrlCredentials(text: string): string {
-  if (!text.includes('://')) return text;
-  return text.replace(URL_IN_TEXT_RE, redactUrl);
+  let sep = text.indexOf('://');
+  if (sep === -1) return text;
+
+  let cursor = 0;
+  let lastCopied = 0;
+  let out = '';
+
+  while (sep !== -1) {
+    // Walk back from `://` across scheme characters (`[A-Za-z0-9+.-]`), then pick the leftmost
+    // valid `\b[A-Za-z]` start within the 2..31-character scheme limit.
+    let runStart = sep;
+    while (runStart > cursor && isSchemeChar(text.charCodeAt(runStart - 1))) runStart--;
+    const minStart = Math.max(runStart, sep - 31);
+    const maxStart = sep - 2;
+    let start = -1;
+    for (let pos = minStart; pos <= maxStart; pos++) {
+      if (isAsciiAlpha(text.charCodeAt(pos)) && (pos === 0 || !isWordChar(text.charCodeAt(pos - 1)))) {
+        start = pos;
+        break;
+      }
+    }
+    if (start !== -1) {
+      let end = sep + 3;
+      while (end < text.length && !isUrlStopChar(text, end)) end++;
+      if (end > sep + 3) {
+        const link = text.slice(start, end);
+        const safe = redactUrl(link);
+        if (safe !== link) {
+          out += text.slice(lastCopied, start);
+          out += safe;
+          lastCopied = end;
+        }
+        cursor = end;
+        sep = text.indexOf('://', end);
+        continue;
+      }
+    }
+    sep = text.indexOf('://', sep + 3);
+  }
+  return lastCopied === 0 ? text : out + text.slice(lastCopied);
 }
 
 /** Strips `<think>...</think>` blocks that some models emit inside text content. */

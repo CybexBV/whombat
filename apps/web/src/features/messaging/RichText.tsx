@@ -1,17 +1,18 @@
 import { svgIntrinsicSize } from '@whombat/client';
+import { useParsedMessage } from '@whombat/client/react';
 import {
   type Block,
   emojiOnlyCount,
+  hasEmoji,
   type Inline,
   type ListBlock,
-  parseMessage,
   splitEmoji,
   svgImageSrc,
   type TableAlign,
   type TableBlock,
 } from '@whombat/core';
 import { Image as ImageIcon } from 'lucide-react';
-import { Fragment, type ReactNode, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
@@ -106,8 +107,8 @@ function InlineImage({ src, alt, ctx }: Picture & { ctx: Ctx }) {
  * of them as flat black symbols on Linux and Windows.
  */
 function textWithEmoji(text: string, i: number): ReactNode {
+  if (!hasEmoji(text)) return text;
   const parts = splitEmoji(text);
-  if (!parts.some((p) => p.emoji)) return text;
   return (
     <Fragment key={i}>
       {parts.map((p, j) =>
@@ -326,18 +327,33 @@ function blockNode(block: Block, i: number, ctx: Ctx, tight: boolean): ReactNode
  * is one paragraph, as before. A message of only one to three emoji shows them large, as chat apps do.
  */
 export function RichText({ text, className }: { text: string; className?: string }) {
-  const parsed = useMemo(() => parseMessage(text), [text]);
+  const parsed = useParsedMessage(text);
   const large = useMemo(() => emojiOnlyCount(text), [text]);
   const [zoom, setZoom] = useState<Picture | null>(null);
   // Both pages' policies keep images to this origin and decrypted files (AP-23): a remote image is a link.
-  const ctx: Ctx = { open: setZoom, remoteImages: false };
+  const ctx = useMemo<Ctx>(() => ({ open: setZoom, remoteImages: false }), []);
+  // Reuse the rendered React element for each committed block whose reference did not change, so React bails
+  // out of reconciling earlier blocks while new chunks stream in without adding wrapper fibers to static messages.
+  const renderedRef = useRef<{ blocks: readonly Block[]; nodes: ReactNode[]; ctx: Ctx } | null>(null);
+  const prev = renderedRef.current;
+  let rendered: ReactNode[];
+  if (prev !== null && prev.blocks === parsed && prev.ctx === ctx) {
+    rendered = prev.nodes;
+  } else {
+    rendered = parsed.map((block, i) =>
+      prev !== null && prev.ctx === ctx && prev.blocks[i] === block
+        ? prev.nodes[i]
+        : blockNode(block, i, ctx, false),
+    );
+    renderedRef.current = { blocks: parsed, nodes: rendered, ctx };
+  }
   return (
     <>
       <div
         className={cx(styles.rich, className, large > 0 && styles.largeEmoji)}
         data-large-emoji={large || undefined}
       >
-        {blocks(parsed, ctx)}
+        {rendered}
       </div>
       {zoom && (
         <ImageLightbox open onClose={() => setZoom(null)} title={zoom.alt || liveT('messages.image')}>
