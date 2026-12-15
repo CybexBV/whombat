@@ -1,1 +1,0 @@
-- The assistant’s network checks and sensitive-data filtering run faster during commands and browsing, keeping every safety rule and redaction unchanged.
