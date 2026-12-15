@@ -16,185 +16,12 @@ import (
 	"rackoon/internal/proto"
 )
 
-// maxExactFloatInt is 2^53, the largest integer magnitude where float64 is exact and injective.
-const maxExactFloatInt = int64(1) << 53
+/* -----------------------------------------------------------------------------
+ * Pre-13a reference implementations used for differential equivalence testing
+ * and reproducible before/after benchmarks against production code.
+ * -------------------------------------------------------------------------- */
 
-// equalParamFast is a zero-allocation fast path for equalParam that preserves exact
-// baseline semantics: reflect.DeepEqual for identical Go types, and json.Marshal byte
-// equivalence across differing numeric/slice types (including -0.0 vs 0, NaN/±Inf -> false,
-// the 2^53 precision boundary, and []string vs []any).
-func equalParamFast(a, b any) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	// Fast paths for identical concrete scalar and []string types.
-	switch av := a.(type) {
-	case string:
-		if bv, ok := b.(string); ok {
-			return av == bv
-		}
-		return false
-	case bool:
-		if bv, ok := b.(bool); ok {
-			return av == bv
-		}
-		return false
-	case int:
-		switch bv := b.(type) {
-		case int:
-			return av == bv
-		case int64:
-			return int64(av) == bv
-		case int32:
-			return int64(av) == int64(bv)
-		case uint:
-			return av >= 0 && uint64(av) == uint64(bv)
-		case uint64:
-			return av >= 0 && uint64(av) == bv
-		case uint32:
-			return av >= 0 && uint64(av) == uint64(bv)
-		case float64:
-			return equalInt64Float64(int64(av), bv)
-		case float32:
-			return equalParamSlow(a, b)
-		default:
-			return equalParamSlow(a, b)
-		}
-	case int64:
-		switch bv := b.(type) {
-		case int64:
-			return av == bv
-		case int:
-			return av == int64(bv)
-		case int32:
-			return av == int64(bv)
-		case uint:
-			return av >= 0 && uint64(av) == uint64(bv)
-		case uint64:
-			return av >= 0 && uint64(av) == bv
-		case uint32:
-			return av >= 0 && uint64(av) == uint64(bv)
-		case float64:
-			return equalInt64Float64(av, bv)
-		case float32:
-			return equalParamSlow(a, b)
-		default:
-			return equalParamSlow(a, b)
-		}
-	case int32:
-		switch bv := b.(type) {
-		case int32:
-			return av == bv
-		case int:
-			return int64(av) == int64(bv)
-		case int64:
-			return int64(av) == bv
-		case uint, uint32, uint64:
-			return equalParamSlow(a, b)
-		case float64:
-			return equalInt64Float64(int64(av), bv)
-		default:
-			return equalParamSlow(a, b)
-		}
-	case uint64:
-		switch bv := b.(type) {
-		case uint64:
-			return av == bv
-		case int:
-			return bv >= 0 && av == uint64(bv)
-		case int64:
-			return bv >= 0 && av == uint64(bv)
-		case uint:
-			return av == uint64(bv)
-		case uint32:
-			return av == uint64(bv)
-		case float64:
-			if av <= uint64(maxExactFloatInt) {
-				return equalInt64Float64(int64(av), bv)
-			}
-			return equalParamSlow(a, b)
-		default:
-			return equalParamSlow(a, b)
-		}
-	case float64:
-		switch bv := b.(type) {
-		case float64:
-			// Matches reflect.DeepEqual(float64, float64): NaN != NaN, +Inf == +Inf, -0.0 == 0.0.
-			return av == bv
-		case int:
-			return equalInt64Float64(int64(bv), av)
-		case int64:
-			return equalInt64Float64(bv, av)
-		case int32:
-			return equalInt64Float64(int64(bv), av)
-		case uint64:
-			if bv <= uint64(maxExactFloatInt) {
-				return equalInt64Float64(int64(bv), av)
-			}
-			return equalParamSlow(a, b)
-		default:
-			return equalParamSlow(a, b)
-		}
-	case []string:
-		switch bv := b.(type) {
-		case []string:
-			if (av == nil) != (bv == nil) || len(av) != len(bv) {
-				return false
-			}
-			for i := range av {
-				if av[i] != bv[i] {
-					return false
-				}
-			}
-			return true
-		case []any:
-			if (av == nil) != (bv == nil) || len(av) != len(bv) {
-				return false
-			}
-			for i := range av {
-				bs, ok := bv[i].(string)
-				if !ok || av[i] != bs {
-					return false
-				}
-			}
-			return true
-		default:
-			return equalParamSlow(a, b)
-		}
-	case []any:
-		if bv, ok := b.([]string); ok {
-			if (av == nil) != (bv == nil) || len(av) != len(bv) {
-				return false
-			}
-			for i := range av {
-				as, ok := av[i].(string)
-				if !ok || as != bv[i] {
-					return false
-				}
-			}
-			return true
-		}
-	}
-	return equalParamSlow(a, b)
-}
-
-func equalInt64Float64(i int64, f float64) bool {
-	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return false
-	}
-	if i == 0 {
-		// json.Marshal(-0.0) == "-0", json.Marshal(0) == "0".
-		return f == 0 && !math.Signbit(f)
-	}
-	if i >= -maxExactFloatInt && i <= maxExactFloatInt {
-		return f == float64(i)
-	}
-	// Beyond ±2^53 float64 loses integer precision or switches to scientific notation at 1e21;
-	// fall back to exact json.Marshal byte comparison.
-	return equalParamSlow(i, f)
-}
-
-func equalParamSlow(a, b any) bool {
+func equalParamBaseline(a, b any) bool {
 	if reflect.TypeOf(a) == reflect.TypeOf(b) {
 		return reflect.DeepEqual(a, b)
 	}
@@ -203,52 +30,23 @@ func equalParamSlow(a, b any) bool {
 	return aerr == nil && berr == nil && bytes.Equal(aj, bj)
 }
 
-func textEqualFast(a, b Text) bool {
+func textEqualBaseline(a, b Text) bool {
 	return a.Title == b.Title && a.Detail == b.Detail &&
 		a.BannerTitle == b.BannerTitle && a.BannerDetail == b.BannerDetail &&
-		a.Code == b.Code && maps.EqualFunc(a.Params, b.Params, equalParamFast)
+		a.Code == b.Code && maps.EqualFunc(a.Params, b.Params, equalParamBaseline)
 }
 
-// forEachGuest iterates all guests across platforms without allocating a []PlatformGuest slice.
-func forEachGuest(r *proto.Report, fn func(platform string, g *proto.Guest)) {
-	if r == nil {
-		return
-	}
-	if r.Docker != nil {
-		for i := range r.Docker.Guests {
-			fn(proto.PlatformDocker, &r.Docker.Guests[i])
-		}
-	}
-	if r.Incus != nil {
-		for i := range r.Incus.Guests {
-			fn(proto.PlatformIncus, &r.Incus.Guests[i])
-		}
-	}
-	if r.Libvirt != nil {
-		for i := range r.Libvirt.Guests {
-			fn(proto.PlatformLibvirt, &r.Libvirt.Guests[i])
-		}
-	}
-	if r.PVE != nil {
-		for i := range r.PVE.Guests {
-			fn(proto.PlatformPVE, &r.PVE.Guests[i])
-		}
-	}
-}
-
-// allocationFast computes hypervisor allocation without allocating r.AllGuests().
-func allocationFast(r *proto.Report) Alloc {
+func allocationBaseline(r *proto.Report) Alloc {
 	var a Alloc
 	if r == nil {
 		return a
 	}
-	forEachGuest(r, func(platform string, g *proto.Guest) {
-		pg := proto.PlatformGuest{Platform: platform, Guest: g}
+	for _, g := range r.AllGuests() {
 		switch {
-		case IsVM(pg):
+		case IsVM(g):
 			a.TotalVMs++
-			if !Running(g) {
-				return
+			if !Running(g.Guest) {
+				continue
 			}
 			a.RunningVMs++
 			a.VCPUAllocated += g.VCPU
@@ -263,215 +61,19 @@ func allocationFast(r *proto.Report) Alloc {
 			if g.BalloonActive {
 				a.BalloonActive++
 			}
-		case IsSystemContainer(pg):
-			if Running(g) {
+		case IsSystemContainer(g):
+			if Running(g.Guest) {
 				a.RunningContainers++
 			}
 		}
-	})
+	}
 	return a
 }
 
-func makeBenchReport(guestCount int) *proto.Report {
-	mem4G := uint64(4) * GiB
-	mem2G := uint64(2) * GiB
-	mem512M := uint64(512) * 1024 * 1024
-	pveGuests := make([]proto.Guest, 0, guestCount/2)
-	dockerGuests := make([]proto.Guest, 0, guestCount/2)
-	for i := 0; i < guestCount/2; i++ {
-		st := proto.StateRunning
-		if i%10 == 9 {
-			st = proto.StateStopped
-		}
-		pveGuests = append(pveGuests, proto.Guest{
-			ID:             fmt.Sprintf("%d", 100+i),
-			Name:           fmt.Sprintf("vm-%03d", i),
-			Kind:           "vm",
-			State:          st,
-			VCPU:           2,
-			MemConfigBytes: mem4G,
-			MemUsedBytes:   &mem2G,
-			BalloonActive:  i%4 == 0,
-		})
-		dockerGuests = append(dockerGuests, proto.Guest{
-			ID:           fmt.Sprintf("ctr-%03d", i),
-			Name:         fmt.Sprintf("svc-%03d", i),
-			Kind:         "container",
-			State:        st,
-			MemUsedBytes: &mem512M,
-		})
-	}
-	return &proto.Report{
-		Host: proto.HostInfo{
-			Hostname:         "pve-01.example.com",
-			Cores:            16,
-			Threads:          32,
-			MemoryTotalBytes: 64 * GiB,
-		},
-		CPU: proto.CPU{UsagePct: 86.5},
-		Sensors: []proto.Sensor{
-			{ID: "cpu_pkg", Label: "CPU Package", TempC: 84.0, LimitC: 90.0},
-			{ID: "nvme0", Label: "NVMe 0", TempC: 42.0, LimitC: 70.0},
-		},
-		PVE:    &proto.PVE{Node: "pve-01", Guests: pveGuests},
-		Docker: &proto.Platform{Guests: dockerGuests},
-	}
-}
-
-func TestPerfRulesEquivalence(t *testing.T) {
-	negZero := math.Copysign(0, -1)
-	nan := math.NaN()
-	posInf := math.Inf(1)
-	negInf := math.Inf(-1)
-
-	pairs := [][2]any{
-		{nil, nil},
-		{nil, "x"},
-		{nil, []string(nil)},
-		{"abc", "abc"},
-		{"abc", "def"},
-		{true, true},
-		{true, false},
-		{0, 0},
-		{0, int64(0)},
-		{0, float64(0)},
-		{int64(0), float64(0)},
-		{0, negZero},
-		{int64(0), negZero},
-		{negZero, 0},
-		{negZero, int64(0)},
-		{negZero, float64(0)}, // same float64 type: DeepEqual(-0.0, 0.0) == true
-		{negZero, negZero},
-		{int64(1 << 53), float64(1 << 53)},
-		{int64((1 << 53) + 1), float64(int64((1 << 53) + 1))},
-		{int64((1 << 53) + 2), float64(int64((1 << 53) + 2))},
-		{int64(-(1 << 53)), float64(-(1 << 53))},
-		{int64(-(1 << 53) - 1), float64(int64(-(1 << 53) - 1))},
-		{nan, nan},
-		{nan, 0},
-		{posInf, posInf},
-		{posInf, 0},
-		{negInf, negInf},
-		{negInf, int64(0)},
-		{42.5, 42},
-		{uint64(42), float64(42)},
-		{uint64(1<<53 + 1), float64(1<<53 + 1)},
-		{[]string{"a", "b"}, []string{"a", "b"}},
-		{[]string{"a", "b"}, []string{"a", "c"}},
-		{[]string(nil), []string{}},
-		{[]string{"a", "b"}, []any{"a", "b"}},
-		{[]any{"a", "b"}, []string{"a", "b"}},
-		{[]string{"a", "b"}, []any{"a", 1}},
-		{[]string(nil), []any(nil)},
-		{[]string(nil), []any{}},
-		{[]string{}, []any{}},
-		{[]any{1}, []any{float64(1)}},
-		{map[string]any{"k": 1}, map[string]any{"k": 1}},
-		{map[string]any{"k": 1}, map[string]any{"k": float64(1)}},
-	}
-
-	for i, p := range pairs {
-		want := equalParam(p[0], p[1])
-		got := equalParamFast(p[0], p[1])
-		if got != want {
-			t.Fatalf("case %d (%T %#v vs %T %#v): got %v, want %v", i, p[0], p[0], p[1], p[1], got, want)
-		}
-		// Symmetry check against baseline.
-		wantRev := equalParam(p[1], p[0])
-		gotRev := equalParamFast(p[1], p[0])
-		if gotRev != wantRev {
-			t.Fatalf("case %d rev (%T %#v vs %T %#v): got %v, want %v", i, p[1], p[1], p[0], p[0], gotRev, wantRev)
-		}
-	}
-
-	// Verify allocationFast matches Allocation identically across guest fleets.
-	rep := makeBenchReport(80)
-	if got, want := allocationFast(rep), Allocation(rep); got != want {
-		t.Fatalf("allocationFast mismatch: got %+v, want %+v", got, want)
-	}
-
-	// Verify Text.Equal vs textEqualFast and full EvaluateScoped duration transitions.
-	eng := NewEngine()
-	eng.NewID = func() string { return "al_fixed_1" }
-	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
-	managedAll := func(_, _ string) bool { return true }
-
-	conds := HostConditions(rep)
-	if len(conds) == 0 {
-		t.Fatal("expected conditions from benchmark report")
-	}
-
-	// Step 1: initial observation — duration alerts remain pending.
-	ch0 := eng.EvaluateScoped("srv-1", conds, managedAll, t0)
-	if len(ch0.Opened) != 0 {
-		t.Fatalf("expected 0 opened at t0, got %d", len(ch0.Opened))
-	}
-
-	// Step 2: after TempHighFor (10m) — TempHigh opens.
-	ch1 := eng.EvaluateScoped("srv-1", conds, managedAll, t0.Add(TempHighFor))
-	if len(ch1.Opened) == 0 {
-		t.Fatal("expected TempHigh to open after TempHighFor")
-	}
-
-	// Step 3: re-evaluating with same rendered text compares Params (JSON float64 vs int64 parity).
-	opened := ch1.Opened[0]
-	simRestored := opened.Text
-	simRestored.Params = map[string]any{}
-	for k, v := range opened.Text.Params {
-		if iv, ok := v.(int64); ok {
-			simRestored.Params[k] = float64(iv)
-		} else {
-			simRestored.Params[k] = v
-		}
-	}
-	if textEqualFast(opened.Text, simRestored) != opened.Text.Equal(simRestored) {
-		t.Fatal("textEqualFast disagreed with Text.Equal on JSON-restored params")
-	}
-
-	// Step 4: condition clears — stays open during TempClearAfter hysteresis, resolves once past it.
-	ch2 := eng.EvaluateScoped("srv-1", nil, managedAll, t0.Add(TempHighFor+30*time.Second))
-	if len(ch2.Resolved) != 0 {
-		t.Fatalf("expected alert to remain open during hysteresis, got %d resolved", len(ch2.Resolved))
-	}
-	ch3 := eng.EvaluateScoped("srv-1", nil, managedAll, t0.Add(TempHighFor+TempClearAfter+time.Second))
-	if len(ch3.Resolved) == 0 {
-		t.Fatal("expected alert to resolve after TempClearAfter")
-	}
-
-	// Step 5: full evaluateScopedFast mirrors Engine.EvaluateScoped across open, steady-state,
-	// hysteresis, and resolution with identical Changes and Open alerts.
-	engStock := NewEngine()
-	engFast := newFastEngine()
-	seqStock := 0
-	engStock.NewID = func() string { seqStock++; return fmt.Sprintf("al_eq_%d", seqStock) }
-	seqFast := 0
-	engFast.NewID = func() string { seqFast++; return fmt.Sprintf("al_eq_%d", seqFast) }
-
-	steps := []struct {
-		at    time.Time
-		conds []Condition
-	}{
-		{t0, conds},
-		{t0.Add(TempHighFor), conds},
-		{t0.Add(TempHighFor + 10*time.Second), conds},
-		{t0.Add(TempHighFor + 30*time.Second), nil},
-		{t0.Add(TempHighFor + TempClearAfter + time.Second), nil},
-	}
-	for idx, st := range steps {
-		wantCh := engStock.EvaluateScoped("srv-1", st.conds, managedAll, st.at)
-		gotCh := engFast.evaluateScopedFast("srv-1", st.conds, managedAll, st.at)
-		if !reflect.DeepEqual(gotCh, wantCh) {
-			t.Fatalf("step %d evaluateScopedFast Changes mismatch:\ngot:  %+v\nwant: %+v", idx, gotCh, wantCh)
-		}
-		if !reflect.DeepEqual(engFast.openAlerts("srv-1"), engStock.Open("srv-1")) {
-			t.Fatalf("step %d evaluateScopedFast Open alerts mismatch", idx)
-		}
-	}
-}
-
-// fastEngine mirrors Engine.evaluate with textEqualFast replacing Text.Equal so steady-state
-// re-evaluations perform zero JSON-marshalling allocations while preserving identical transitions.
-type fastEngine struct {
+// baselineEngine is the pre-13a Engine.evaluate implementation (unconditional
+// map allocations, sort.Strings, and JSON-marshal Text.Equal) kept as a
+// differential oracle and before-benchmark for production Engine.
+type baselineEngine struct {
 	mu     sync.Mutex
 	tracks map[string]map[string]*track
 	open   map[string]map[string]*Alert
@@ -479,15 +81,44 @@ type fastEngine struct {
 	Off    func(server, rule, entity string) bool
 }
 
-func newFastEngine() *fastEngine {
-	return &fastEngine{
+func newBaselineEngine() *baselineEngine {
+	return &baselineEngine{
 		tracks: map[string]map[string]*track{},
 		open:   map[string]map[string]*Alert{},
 		NewID:  func() string { return "al_" + randHex(6) },
 	}
 }
 
-func (e *fastEngine) openAlerts(server string) []Alert {
+func (e *baselineEngine) load(alerts []Alert) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, a := range alerts {
+		if a.State != AlertOpen {
+			continue
+		}
+		a := a
+		m := e.open[a.Server]
+		if m == nil {
+			m = map[string]*Alert{}
+			e.open[a.Server] = m
+		}
+		m[a.Key] = &a
+	}
+}
+
+func (e *baselineEngine) setAck(server, id string, ack *Ack) (Alert, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, a := range e.open[server] {
+		if a.ID == id {
+			a.Ack = ack
+			return *a, true
+		}
+	}
+	return Alert{}, false
+}
+
+func (e *baselineEngine) openAlerts(server string) []Alert {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []Alert
@@ -498,10 +129,11 @@ func (e *fastEngine) openAlerts(server string) []Alert {
 	return out
 }
 
-func (e *fastEngine) evaluateScopedFast(
+func (e *baselineEngine) evaluateBaseline(
 	server string,
 	conds []Condition,
 	managed func(rule, entity string) bool,
+	changed bool,
 	now time.Time,
 ) Changes {
 	e.mu.Lock()
@@ -518,6 +150,7 @@ func (e *fastEngine) evaluateScopedFast(
 		e.open[server] = open
 	}
 	off := func(rule, entity string) bool { return server != "" && e.Off != nil && e.Off(server, rule, entity) }
+	cleared := func(rule, entity string) bool { return off(rule, entity) || (changed && managed(rule, entity)) }
 	if server != "" && e.Off != nil {
 		kept := make([]Condition, 0, len(conds))
 		for _, c := range conds {
@@ -528,7 +161,7 @@ func (e *fastEngine) evaluateScopedFast(
 		conds = kept
 	}
 
-	present := make(map[string]Condition, len(conds))
+	present := map[string]Condition{}
 	for _, c := range conds {
 		k := c.Key()
 		present[k] = c
@@ -546,43 +179,31 @@ func (e *fastEngine) evaluateScopedFast(
 		t.lastTrue = now
 	}
 
-	desired := make(map[string]Condition, len(present))
+	desired := map[string]Condition{}
 	for k, c := range present {
 		if open[k] != nil || now.Sub(tr[k].since) >= c.For {
 			desired[k] = c
 		}
 	}
-
-	var critical map[string]bool
+	critical := map[string]bool{}
 	for _, c := range desired {
 		if c.Severity == SevCritical {
-			if critical == nil {
-				critical = map[string]bool{}
-			}
 			critical[c.Rule[:dot(c.Rule)]+"|"+c.Entity] = true
 		}
 	}
 	for k, a := range open {
-		if _, ok := desired[k]; ok || a.Severity != SevCritical || off(a.Rule, a.Entity) {
+		if _, ok := desired[k]; ok || a.Severity != SevCritical || cleared(a.Rule, a.Entity) {
 			continue
 		}
-		if t := tr[k]; t != nil && now.Sub(t.lastTrue) < a.ClearAfter {
-			if critical == nil {
-				critical = map[string]bool{}
-			}
+		if t := tr[k]; (changed && !managed(a.Rule, a.Entity)) || (t != nil && now.Sub(t.lastTrue) < a.ClearAfter) {
 			critical[a.Rule[:dot(a.Rule)]+"|"+a.Entity] = true
 		}
 	}
-	var suppressed map[string]bool
-	if len(critical) > 0 {
-		for k, c := range desired {
-			if c.Severity != SevCritical && critical[c.Rule[:dot(c.Rule)]+"|"+c.Entity] {
-				delete(desired, k)
-				if suppressed == nil {
-					suppressed = map[string]bool{}
-				}
-				suppressed[k] = true
-			}
+	suppressed := map[string]bool{}
+	for k, c := range desired {
+		if c.Severity != SevCritical && critical[c.Rule[:dot(c.Rule)]+"|"+c.Entity] {
+			delete(desired, k)
+			suppressed[k] = true
 		}
 	}
 
@@ -596,7 +217,7 @@ func (e *fastEngine) evaluateScopedFast(
 		txt := c.Render(now.Sub(tr[k].since))
 		if a := open[k]; a != nil {
 			a.ClearAfter = c.ClearAfter
-			if !textEqualFast(a.Text, txt) || a.Severity != c.Severity || a.Link != c.Link || a.StatusNote != c.StatusNote {
+			if !textEqualBaseline(a.Text, txt) || a.Severity != c.Severity || a.Link != c.Link || a.StatusNote != c.StatusNote {
 				sevChanged := a.Severity != c.Severity
 				if sevChanged && SeverityRank(c.Severity) < SeverityRank(a.Severity) && a.Ack != nil {
 					a.Ack = nil
@@ -634,7 +255,7 @@ func (e *fastEngine) evaluateScopedFast(
 			continue
 		}
 		t := tr[k]
-		if !suppressed[k] && !off(a.Rule, a.Entity) && t != nil && now.Sub(t.lastTrue) < a.ClearAfter {
+		if !suppressed[k] && !cleared(a.Rule, a.Entity) && t != nil && now.Sub(t.lastTrue) < a.ClearAfter {
 			continue
 		}
 		r := now
@@ -657,6 +278,347 @@ func (e *fastEngine) evaluateScopedFast(
 	return ch
 }
 
+func makeBenchReport(guestCount int) *proto.Report {
+	mem4G := uint64(4) * GiB
+	mem2G := uint64(2) * GiB
+	mem512M := uint64(512) * 1024 * 1024
+	quarter := max(1, guestCount/4)
+	pveGuests := make([]proto.Guest, 0, quarter)
+	incusGuests := make([]proto.Guest, 0, quarter)
+	libvirtGuests := make([]proto.Guest, 0, quarter)
+	dockerGuests := make([]proto.Guest, 0, guestCount-3*quarter)
+	for i := 0; i < quarter; i++ {
+		st := proto.StateRunning
+		if i%10 == 9 {
+			st = proto.StateStopped
+		}
+		pveGuests = append(pveGuests, proto.Guest{
+			ID:             fmt.Sprintf("%d", 100+i),
+			Name:           fmt.Sprintf("vm-%03d", i),
+			Kind:           "vm",
+			State:          st,
+			VCPU:           2,
+			MemConfigBytes: mem4G,
+			MemUsedBytes:   &mem2G,
+			BalloonActive:  i%4 == 0,
+		})
+		incusKind := "container"
+		if i%3 == 0 {
+			incusKind = "vm"
+		}
+		incusGuests = append(incusGuests, proto.Guest{
+			ID:            fmt.Sprintf("inc-%03d", i),
+			Name:          fmt.Sprintf("inc-%03d", i),
+			Kind:          incusKind,
+			State:         st,
+			VCPU:          1,
+			MemLimitBytes: &mem2G,
+			MemUsedBytes:  &mem512M,
+		})
+		libvirtGuests = append(libvirtGuests, proto.Guest{
+			ID:             fmt.Sprintf("lv-%03d", i),
+			Name:           fmt.Sprintf("lv-%03d", i),
+			Kind:           "vm",
+			State:          st,
+			VCPU:           2,
+			MemConfigBytes: mem2G,
+			MemUsedBytes:   &mem512M,
+		})
+	}
+	for i := 0; i < guestCount-3*quarter; i++ {
+		st := proto.StateRunning
+		if i%10 == 9 {
+			st = proto.StateStopped
+		}
+		dockerGuests = append(dockerGuests, proto.Guest{
+			ID:           fmt.Sprintf("ctr-%03d", i),
+			Name:         fmt.Sprintf("svc-%03d", i),
+			Kind:         "container",
+			State:        st,
+			MemUsedBytes: &mem512M,
+		})
+	}
+	return &proto.Report{
+		Host: proto.HostInfo{
+			Hostname:         "pve-01.example.com",
+			Cores:            16,
+			Threads:          32,
+			MemoryTotalBytes: 64 * GiB,
+		},
+		CPU: proto.CPU{UsagePct: 86.5},
+		Sensors: []proto.Sensor{
+			{ID: "cpu_pkg", Label: "CPU Package", TempC: 84.0, LimitC: 90.0},
+			{ID: "nvme0", Label: "NVMe 0", TempC: 42.0, LimitC: 70.0},
+		},
+		PVE:     &proto.PVE{Node: "pve-01", Guests: pveGuests},
+		Incus:   &proto.Platform{Guests: incusGuests},
+		Libvirt: &proto.Platform{Guests: libvirtGuests},
+		Docker:  &proto.Platform{Guests: dockerGuests},
+	}
+}
+
+func TestPerfRulesEquivalence(t *testing.T) {
+	negZero := math.Copysign(0, -1)
+	nan := math.NaN()
+	posInf := math.Inf(1)
+	negInf := math.Inf(-1)
+
+	pairs := [][2]any{
+		{nil, nil},
+		{nil, "x"},
+		{nil, []string(nil)},
+		{nil, map[string]any(nil)},
+		{"abc", "abc"},
+		{"abc", "def"},
+		{"YQ==", []byte("a")}, // base64 JSON string equivalence
+		{true, true},
+		{true, false},
+		{true, 1},
+		{0, 0},
+		{0, int64(0)},
+		{0, int32(0)},
+		{0, uint(0)},
+		{0, uint32(0)},
+		{0, uint64(0)},
+		{0, float64(0)},
+		{int64(0), float64(0)},
+		{int32(-5), uint32(5)},
+		{int32(5), uint32(5)},
+		{uint(42), int64(42)},
+		{uint(42), float64(42)},
+		{uint32(4294967295), float64(4294967295)},
+		{0, negZero},
+		{int64(0), negZero},
+		{negZero, 0},
+		{negZero, int64(0)},
+		{negZero, uint64(0)},
+		{negZero, float64(0)}, // same float64 type: DeepEqual(-0.0, 0.0) == true
+		{negZero, negZero},
+		{int64(1 << 53), float64(1 << 53)},
+		{int64((1 << 53) + 1), float64(int64((1 << 53) + 1))},
+		{int64((1 << 53) + 2), float64(int64((1 << 53) + 2))},
+		{int64(-(1 << 53)), float64(-(1 << 53))},
+		{int64(-(1 << 53) - 1), float64(int64(-(1 << 53) - 1))},
+		{int64(math.MinInt64), float64(math.MinInt64)},
+		{int64(math.MaxInt64), float64(math.MaxInt64)},
+		{uint64(math.MaxUint64), float64(math.MaxUint64)},
+		{nan, nan},
+		{nan, 0},
+		{nan, "nan"},
+		{posInf, posInf},
+		{posInf, 0},
+		{negInf, negInf},
+		{negInf, int64(0)},
+		{42.5, 42},
+		{float32(42), 42},
+		{uint64(42), float64(42)},
+		{uint64(1<<53 + 1), float64(1<<53 + 1)},
+		{[]string{"a", "b"}, []string{"a", "b"}},
+		{[]string{"a", "b"}, []string{"a", "c"}},
+		{[]string(nil), []string{}},
+		{[]string{"a", "b"}, []any{"a", "b"}},
+		{[]any{"a", "b"}, []string{"a", "b"}},
+		{[]string{"YQ=="}, []any{[]byte("a")}},
+		{[]string{"a", "b"}, []any{"a", 1}},
+		{[]string(nil), []any(nil)},
+		{[]string(nil), []any{}},
+		{[]string{}, []any{}},
+		{[]any{1}, []any{float64(1)}},
+		{map[string]any{"k": 1}, map[string]any{"k": 1}},
+		{map[string]any{"k": 1}, map[string]any{"k": float64(1)}},
+	}
+
+	for i, p := range pairs {
+		want := equalParamBaseline(p[0], p[1])
+		got := equalParam(p[0], p[1])
+		if got != want {
+			t.Fatalf("case %d (%T %#v vs %T %#v): got %v, want %v", i, p[0], p[0], p[1], p[1], got, want)
+		}
+		wantRev := equalParamBaseline(p[1], p[0])
+		gotRev := equalParam(p[1], p[0])
+		if gotRev != wantRev {
+			t.Fatalf("case %d rev (%T %#v vs %T %#v): got %v, want %v", i, p[1], p[1], p[0], p[0], gotRev, wantRev)
+		}
+	}
+
+	// Verify production Allocation and IsHypervisor match pre-13a behavior across empty,
+	// single-stack, multi-stack, and large guest fleets.
+	for _, rep := range []*proto.Report{
+		nil,
+		{},
+		{Docker: &proto.Platform{Guests: []proto.Guest{{ID: "d1", Kind: "container", State: proto.StateRunning}}}},
+		{Incus: &proto.Platform{}},
+		{Libvirt: &proto.Platform{}},
+		{PVE: &proto.PVE{}},
+		makeBenchReport(80),
+		makeBenchReport(400),
+	} {
+		if got, want := IsHypervisor(rep), len(Stacks(rep)) > 0; got != want {
+			t.Fatalf("IsHypervisor mismatch: got %v, want %v", got, want)
+		}
+		if got, want := Allocation(rep), allocationBaseline(rep); got != want {
+			t.Fatalf("Allocation mismatch: got %+v, want %+v", got, want)
+		}
+	}
+
+	// Verify production Text.Equal matches textEqualBaseline on JSON-restored params
+	// and production Engine matches baselineEngine across open, steady-state, update,
+	// critical-superseding, ack-end on severity rise, Watch Off, EvaluateChange,
+	// hysteresis, and resolution.
+	rep := makeBenchReport(80)
+	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	managedAll := func(_, _ string) bool { return true }
+	conds := HostConditions(rep)
+	if len(conds) == 0 {
+		t.Fatal("expected conditions from benchmark report")
+	}
+
+	engBase := newBaselineEngine()
+	engProd := NewEngine()
+	seqBase := 0
+	engBase.NewID = func() string { seqBase++; return fmt.Sprintf("al_eq_%d", seqBase) }
+	seqProd := 0
+	engProd.NewID = func() string { seqProd++; return fmt.Sprintf("al_eq_%d", seqProd) }
+
+	// Ordinary healthy server (0 conditions, 0 open alerts) stays unchanged.
+	if chBase, chProd := engBase.evaluateBaseline("healthy", nil, managedAll, false, t0),
+		engProd.EvaluateScoped("healthy", nil, managedAll, t0); !reflect.DeepEqual(chProd, chBase) {
+		t.Fatalf("healthy server mismatch: prod=%+v base=%+v", chProd, chBase)
+	}
+
+	hotCrit := HostConditions(&proto.Report{
+		Sensors: []proto.Sensor{{ID: "cpu_pkg", Label: "CPU Package", TempC: 92.0, LimitC: 90.0}},
+	})
+	upsWarn := []Condition{{
+		Rule: RuleUPSOnBattery, Entity: "ups:apc", Severity: SevWarning, ClearAfter: time.Minute,
+		Render: func(time.Duration) Text {
+			return Text{Title: "UPS warning", Code: RuleUPSOnBattery, Params: map[string]any{"pct": int64(50), "tags": []string{"power"}}}
+		},
+	}}
+	upsCrit := []Condition{{
+		Rule: RuleUPSOnBattery, Entity: "ups:apc", Severity: SevCritical, ClearAfter: time.Minute,
+		Render: func(time.Duration) Text {
+			return Text{Title: "UPS critical", Code: RuleUPSOnBattery, Params: map[string]any{"pct": float64(15), "tags": []any{"power"}}}
+		},
+	}}
+
+	type evalStep struct {
+		name    string
+		at      time.Time
+		conds   []Condition
+		managed func(rule, entity string) bool
+		changed bool
+		before  func()
+	}
+	offRules := map[string]bool{}
+	isOff := func(_, rule, _ string) bool { return offRules[rule] }
+	engBase.Off = isOff
+	engProd.Off = isOff
+
+	steps := []evalStep{
+		{name: "pending", at: t0, conds: conds, managed: managedAll},
+		{name: "open-after-for", at: t0.Add(TempHighFor), conds: conds, managed: managedAll},
+		{name: "steady-same-time", at: t0.Add(TempHighFor), conds: conds, managed: managedAll},
+		{name: "steady-duration-update", at: t0.Add(TempHighFor + 10*time.Second), conds: conds, managed: managedAll},
+		{name: "critical-pending", at: t0.Add(TempHighFor + 1*time.Minute), conds: hotCrit, managed: managedAll},
+		{name: "critical-supersedes", at: t0.Add(TempHighFor + 1*time.Minute + TempCriticalFor), conds: hotCrit, managed: managedAll},
+		{name: "hysteresis-hold", at: t0.Add(TempHighFor + 1*time.Minute + TempCriticalFor + 30*time.Second), conds: nil, managed: managedAll},
+		{name: "resolve-after-clear", at: t0.Add(TempHighFor + 1*time.Minute + TempCriticalFor + TempClearAfter + time.Second), conds: nil, managed: managedAll},
+		{name: "ups-open-warn", at: t0.Add(30 * time.Minute), conds: upsWarn, managed: managedAll},
+		{
+			name: "ups-rise-ends-ack", at: t0.Add(31 * time.Minute), conds: upsCrit, managed: managedAll,
+			before: func() {
+				open := engProd.Open("srv-1")
+				if len(open) != 1 {
+					t.Fatalf("expected 1 open UPS alert, got %d", len(open))
+				}
+				ack := &Ack{At: t0.Add(30*time.Minute + 5*time.Second), By: "owner"}
+				engBase.setAck("srv-1", open[0].ID, ack)
+				engProd.SetAck("srv-1", open[0].ID, ack)
+			},
+		},
+		{
+			name: "settings-change-unmanaged-crit-stays", at: t0.Add(31*time.Minute + 10*time.Second),
+			conds:   nil,
+			managed: func(rule, _ string) bool { return rule != RuleUPSOnBattery },
+			changed: true,
+		},
+		{
+			name: "settings-change-managed-resolves-immediately", at: t0.Add(31*time.Minute + 20*time.Second),
+			conds:   nil,
+			managed: managedAll,
+			changed: true,
+		},
+		{
+			name: "watch-off-filters", at: t0.Add(32 * time.Minute), conds: upsWarn, managed: managedAll,
+			before: func() { offRules[RuleUPSOnBattery] = true },
+		},
+	}
+
+	for _, st := range steps {
+		if st.before != nil {
+			st.before()
+		}
+		wantCh := engBase.evaluateBaseline("srv-1", st.conds, st.managed, st.changed, st.at)
+		var gotCh Changes
+		if st.changed {
+			gotCh = engProd.EvaluateChange("srv-1", st.conds, st.managed, st.at)
+		} else {
+			gotCh = engProd.EvaluateScoped("srv-1", st.conds, st.managed, st.at)
+		}
+		if !reflect.DeepEqual(gotCh, wantCh) {
+			t.Fatalf("step %s Changes mismatch:\ngot:  %+v\nwant: %+v", st.name, gotCh, wantCh)
+		}
+		if !reflect.DeepEqual(engProd.Open("srv-1"), engBase.openAlerts("srv-1")) {
+			t.Fatalf("step %s Open alerts mismatch", st.name)
+		}
+	}
+
+	// Verify JSON-restored params equality on an actual rendered alert.
+	opened := conds[0].Render(TempHighFor)
+	simRestored := opened
+	simRestored.Params = map[string]any{}
+	for k, v := range opened.Params {
+		if iv, ok := v.(int64); ok {
+			simRestored.Params[k] = float64(iv)
+		} else {
+			simRestored.Params[k] = v
+		}
+	}
+	if opened.Equal(simRestored) != textEqualBaseline(opened, simRestored) || !opened.Equal(simRestored) {
+		t.Fatal("production Text.Equal disagreed with baseline on JSON-restored params")
+	}
+
+	// Race-safety check: concurrent multi-server evaluations, reads, and acks under -race.
+	raceEng := NewEngine()
+	var wg sync.WaitGroup
+	for s := 0; s < 4; s++ {
+		srv := fmt.Sprintf("race-srv-%d", s)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 30; i++ {
+				at := t0.Add(time.Duration(i) * time.Minute)
+				if i%3 == 0 {
+					raceEng.EvaluateScoped(srv, conds, managedAll, at)
+				} else if i%3 == 1 {
+					raceEng.EvaluateChange(srv, upsWarn, managedAll, at)
+				} else {
+					raceEng.EvaluateScoped(srv, nil, managedAll, at)
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 30; i++ {
+				_ = raceEng.Open(srv)
+				_ = raceEng.AllOpen()
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 func BenchmarkPerfEqualParamBaseline(b *testing.B) {
 	a := Text{
 		Title: "CPU Package at 84°C", Detail: "Above 80°C for 10m",
@@ -677,7 +639,7 @@ func BenchmarkPerfEqualParamBaseline(b *testing.B) {
 	b.ResetTimer()
 	var sink bool
 	for i := 0; i < b.N; i++ {
-		sink = a.Equal(other)
+		sink = textEqualBaseline(a, other)
 	}
 	if !sink {
 		b.Fatal("unexpected inequality")
@@ -703,7 +665,7 @@ func BenchmarkPerfEqualParamFast(b *testing.B) {
 	b.ResetTimer()
 	var sink bool
 	for i := 0; i < b.N; i++ {
-		sink = textEqualFast(a, other)
+		sink = a.Equal(other)
 	}
 	if !sink {
 		b.Fatal("unexpected inequality")
@@ -716,7 +678,7 @@ func BenchmarkPerfAllocationBaseline(b *testing.B) {
 	b.ResetTimer()
 	var totalVMs int
 	for i := 0; i < b.N; i++ {
-		totalVMs += Allocation(rep).TotalVMs
+		totalVMs += allocationBaseline(rep).TotalVMs
 	}
 	if totalVMs == 0 {
 		b.Fatal("unexpected zero VMs")
@@ -729,7 +691,7 @@ func BenchmarkPerfAllocationFast(b *testing.B) {
 	b.ResetTimer()
 	var totalVMs int
 	for i := 0; i < b.N; i++ {
-		totalVMs += allocationFast(rep).TotalVMs
+		totalVMs += Allocation(rep).TotalVMs
 	}
 	if totalVMs == 0 {
 		b.Fatal("unexpected zero VMs")
@@ -737,6 +699,28 @@ func BenchmarkPerfAllocationFast(b *testing.B) {
 }
 
 func BenchmarkPerfEvaluateBaseline(b *testing.B) {
+	rep := makeBenchReport(120)
+	eng := newBaselineEngine()
+	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	managed := func(_, _ string) bool { return true }
+	conds := HostConditions(rep)
+	eng.evaluateBaseline("srv-1", conds, managed, false, t0)
+	eng.evaluateBaseline("srv-1", conds, managed, false, t0.Add(TempHighFor))
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	var totalVMs int
+	for i := 0; i < b.N; i++ {
+		alloc := allocationBaseline(rep)
+		totalVMs += alloc.TotalVMs
+		_ = eng.evaluateBaseline("srv-1", conds, managed, false, t0.Add(TempHighFor))
+	}
+	if totalVMs == 0 {
+		b.Fatal("unexpected zero VMs")
+	}
+}
+
+func BenchmarkPerfEvaluateFast(b *testing.B) {
 	rep := makeBenchReport(120)
 	eng := NewEngine()
 	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
@@ -758,24 +742,70 @@ func BenchmarkPerfEvaluateBaseline(b *testing.B) {
 	}
 }
 
-func BenchmarkPerfEvaluateFast(b *testing.B) {
-	rep := makeBenchReport(120)
-	eng := newFastEngine()
+func BenchmarkPerfEvaluateLargeBaseline(b *testing.B) {
+	rep := makeBenchReport(400)
+	eng := newBaselineEngine()
 	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
 	managed := func(_, _ string) bool { return true }
 	conds := HostConditions(rep)
-	eng.evaluateScopedFast("srv-1", conds, managed, t0)
-	eng.evaluateScopedFast("srv-1", conds, managed, t0.Add(TempHighFor))
+	eng.evaluateBaseline("srv-1", conds, managed, false, t0)
+	eng.evaluateBaseline("srv-1", conds, managed, false, t0.Add(TempHighFor))
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	var totalVMs int
 	for i := 0; i < b.N; i++ {
-		alloc := allocationFast(rep)
+		alloc := allocationBaseline(rep)
 		totalVMs += alloc.TotalVMs
-		_ = eng.evaluateScopedFast("srv-1", conds, managed, t0.Add(TempHighFor))
+		_ = eng.evaluateBaseline("srv-1", conds, managed, false, t0.Add(TempHighFor))
 	}
 	if totalVMs == 0 {
 		b.Fatal("unexpected zero VMs")
+	}
+}
+
+func BenchmarkPerfEvaluateLargeFast(b *testing.B) {
+	rep := makeBenchReport(400)
+	eng := NewEngine()
+	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	managed := func(_, _ string) bool { return true }
+	conds := HostConditions(rep)
+	eng.EvaluateScoped("srv-1", conds, managed, t0)
+	eng.EvaluateScoped("srv-1", conds, managed, t0.Add(TempHighFor))
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	var totalVMs int
+	for i := 0; i < b.N; i++ {
+		alloc := Allocation(rep)
+		totalVMs += alloc.TotalVMs
+		_ = eng.EvaluateScoped("srv-1", conds, managed, t0.Add(TempHighFor))
+	}
+	if totalVMs == 0 {
+		b.Fatal("unexpected zero VMs")
+	}
+}
+
+func BenchmarkPerfEvaluateHealthyBaseline(b *testing.B) {
+	eng := newBaselineEngine()
+	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	managed := func(_, _ string) bool { return true }
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = eng.evaluateBaseline("srv-healthy", nil, managed, false, t0)
+	}
+}
+
+func BenchmarkPerfEvaluateHealthyFast(b *testing.B) {
+	eng := NewEngine()
+	t0 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	managed := func(_, _ string) bool { return true }
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = eng.EvaluateScoped("srv-healthy", nil, managed, t0)
 	}
 }
