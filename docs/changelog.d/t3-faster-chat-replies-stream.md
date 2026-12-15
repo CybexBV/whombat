@@ -1,1 +1,0 @@
-- Long and streaming chat replies appear faster on the web and phone apps, keeping formatting, tables and emoji unchanged.
