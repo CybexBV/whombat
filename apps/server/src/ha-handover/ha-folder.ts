@@ -100,6 +100,9 @@ interface ExecResult {
   over: boolean;
 }
 
+/** What the login shell is asked to run: `sh`, reading its command from stdin. */
+export const SH = 'exec /bin/sh -s';
+
 /** Runs one command on an exec channel without a PTY, collecting stdout; stderr is dropped. */
 function execCollect(client: Client, command: string, max: number, timeoutMs: number): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
@@ -126,8 +129,9 @@ function execCollect(client: Client, command: string, max: number, timeoutMs: nu
       resolve(result);
     };
     try {
-      // Run by `sh`, whatever the account's login shell (zsh, fish, csh) makes of the rest.
-      client.exec(`exec /bin/sh -c ${shellWord(command)}`, {}, (err, stream: ClientChannel) => {
+      // The account's login shell (zsh, fish, csh…) reads only `exec /bin/sh -s`; `sh` reads the command from stdin,
+      // so no other shell ever parses a name in it.
+      client.exec(SH, {}, (err, stream: ClientChannel) => {
         if (err) {
           fail('unreachable');
           return;
@@ -160,7 +164,7 @@ function execCollect(client: Client, command: string, max: number, timeoutMs: nu
         });
         stream.on('error', () => undefined);
         stream.on('close', () => settle({ code, out: Buffer.concat(parts), over }));
-        stream.end();
+        stream.end(`${command}\n`);
       });
     } catch {
       // The connection ended already: `exec` throws at once.

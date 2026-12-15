@@ -36,8 +36,11 @@ export interface FakeSsh {
   dirs: Set<string>;
   /** Commands run, in order. */
   commands: string[];
-  /** Answers a command the fake doesn't know itself (its stdout and exit code); null: not found. */
-  exec: ((command: string) => Promise<{ stdout: Buffer; code: number } | null>) | null;
+  /**
+   * Answers a command the fake doesn't know itself, once the client ended what it sends (`stdin`, a script for
+   * `sh -s`): its stdout and exit code; null: not found.
+   */
+  exec: ((command: string, stdin: string) => Promise<{ stdout: Buffer; code: number } | null>) | null;
   /** Users signed in as. */
   users: string[];
   /** Anything a client asked for that Whombat never should (pty, env, x11, agent, forwarding, shell). */
@@ -236,18 +239,21 @@ function runCommand(fake: FakeSsh, command: string, stream: ServerChannel): void
     }
     default:
       if (fake.exec) {
-        void fake.exec(command).then(
-          (answer) => {
-            if (closed) return;
-            if (!answer) {
-              stream.stderr.write(`${name}: command not found\n`);
-              return finish(127);
-            }
-            if (answer.stdout.length) stream.write(answer.stdout);
-            finish(answer.code);
-          },
-          () => finish(1),
-        );
+        const answer = fake.exec;
+        stream.once('end', () => {
+          void answer(command, stdin).then(
+            (got) => {
+              if (closed) return;
+              if (!got) {
+                stream.stderr.write(`${name}: command not found\n`);
+                return finish(127);
+              }
+              if (got.stdout.length) stream.write(got.stdout);
+              finish(got.code);
+            },
+            () => finish(1),
+          );
+        });
         return;
       }
       stream.stderr.write(`${name}: command not found\n`);

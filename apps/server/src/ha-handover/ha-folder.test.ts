@@ -24,6 +24,7 @@ import {
   joinInclude,
   placeOfCoreConfig,
   readHaFolderFiles,
+  SH,
   safeAbsoluteFolder,
   samePlace,
   scrubConfigEntries,
@@ -439,12 +440,13 @@ describe('its commands, run by a shell over SSH', () => {
   const shellOut: string[] = [];
 
   /** Runs a command the way an SSH server's login shell does: `sh -c`, here in a folder of the test's own. */
-  const runSh = (command: string) =>
+  const runSh = (command: string, stdin: string) =>
     new Promise<{ stdout: Buffer; code: number }>((resolve) => {
       const child = spawn('/bin/sh', ['-c', command], { cwd: dir, env: { PATH: '/usr/bin:/bin' } });
       const out: Buffer[] = [];
       child.stdout.on('data', (d: Buffer) => out.push(d));
       child.on('close', (code) => resolve({ stdout: Buffer.concat(out), code: code ?? 1 }));
+      child.stdin.end(stdin);
     });
 
   beforeAll(async () => {
@@ -475,9 +477,9 @@ describe('its commands, run by a shell over SSH', () => {
       `${homeFolder(root)[`${root}/configuration.yaml`]}\nautomation x: !include escape.yaml\nscript y: !include_dir_named linked\nscene: !include scenes.yaml\nlight: !include_dir_list pkglink\nzone: !include packages/entries.yaml\n`,
     );
     fake = await fakeSsh();
-    fake.exec = async (command) => {
-      shellOut.push(command);
-      return runSh(command);
+    fake.exec = async (command, stdin) => {
+      shellOut.push(stdin);
+      return runSh(command, stdin);
     };
     const key = sshKeyPair('ed25519');
     fake.authorized.add(key.public.trim().split(' ').slice(0, 2).join(' '));
@@ -539,5 +541,8 @@ describe('its commands, run by a shell over SSH', () => {
     const { readdir } = await import('node:fs/promises');
     expect((await readdir(dir)).filter((n) => n.startsWith('PWNED'))).toEqual([]);
     expect(shellOut.every((c) => !c.includes('secrets.yaml'))).toBe(true);
+    // The login shell only ever reads one fixed line: no name reaches a shell other than `sh` (fish reads quotes
+    // otherwise).
+    expect(new Set(fake.commands)).toEqual(new Set([SH]));
   });
 });

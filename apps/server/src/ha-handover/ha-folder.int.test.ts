@@ -150,13 +150,14 @@ describe('Home Assistant’s folder through the owner’s own SSH key', () => {
     }
     ha = await startFakeHa(() => root);
     fake = await fakeSsh();
-    // The server's login shell: our commands, run by `sh` in a folder of the test's own.
-    fake.exec = (command) =>
+    // The server's login shell: our commands, run by `sh` in a folder of the test's own, with what came on stdin.
+    fake.exec = (command, stdin) =>
       new Promise((resolve) => {
         const child = spawn('/bin/sh', ['-c', command], { cwd: dir, env: { PATH: '/usr/bin:/bin' } });
         const out: Buffer[] = [];
         child.stdout.on('data', (d: Buffer) => out.push(d));
         child.on('close', (code) => resolve({ stdout: Buffer.concat(out), code: code ?? 1 }));
+        child.stdin.end(stdin);
       });
     m.runtime.trust.ways = () => TEST_WAYS;
     // Home Assistant answers by its name, its SSH server is saved by its address: both are 192.168.79.20.
@@ -293,10 +294,10 @@ describe('Home Assistant’s folder through the owner’s own SSH key', () => {
     const [row] = await m.t.services.db.select().from(vaultEntries).where(eq(vaultEntries.id, entryId));
     const shell = fake.exec;
     // The server answers its search for the folder, but a file's read hangs past the time.
-    fake.exec = (command) =>
-      command.includes('head -c')
+    fake.exec = (command, stdin) =>
+      stdin.includes('head -c')
         ? new Promise((resolve) => setTimeout(() => resolve({ stdout: Buffer.alloc(0), code: 1 }), 4_000))
-        : (shell?.(command) ?? Promise.resolve(null));
+        : (shell?.(command, stdin) ?? Promise.resolve(null));
     try {
       const started = Date.now();
       await expect(

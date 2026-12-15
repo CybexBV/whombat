@@ -215,16 +215,16 @@ async function defaultFetchStates(
 const defaultOpenSocket: HaSocketOpener = (services, row, deadlineMs) =>
   openHomeAssistant(services, row, deadlineMs, { maxPayload: HA_REGISTRY_MAX_BYTES });
 
-/**
- * Reads metadata, administrator status and KNX presence on an open Home Assistant WebSocket. A home without KNX is
- * offered too: Bring in takes it (docs/decisions/home.md).
- */
 /** What `get_config`'s answer says for finding the folder, into `hint`. */
 function fillHint(hint: HaHint, configRes: Awaited<ReturnType<HaCommands['call']>>): void {
   hint.configDir = configDirOf(configRes.success ? configRes.result : null);
   hint.place = placeOfConfig(configRes.success ? configRes.result : null);
 }
 
+/**
+ * Reads metadata, administrator status and KNX presence on an open Home Assistant WebSocket. A home without KNX is
+ * offered too: Bring in takes it (docs/decisions/home.md).
+ */
 async function inspectSocket(
   ws: HaCommands,
   timeoutMs: number,
