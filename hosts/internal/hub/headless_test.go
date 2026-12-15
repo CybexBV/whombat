@@ -448,9 +448,7 @@ func TestHeadlessDiagnoseExecAndMigrate(t *testing.T) {
 	if mr["task"] == nil {
 		t.Fatalf("migrate answer %v", mr)
 	}
-	fa.mu.Lock()
-	mreq := fa.manages[len(fa.manages)-1]
-	fa.mu.Unlock()
+	mreq := fa.lastManage(t)
 	if mreq.Op != proto.OpMigrate || mreq.Target != "pve-02" || mreq.Storage != "local-zfs" || mreq.Digest != "d1" || mreq.GuestID != "nixbuild" {
 		t.Fatalf("agent got %+v", mreq)
 	}

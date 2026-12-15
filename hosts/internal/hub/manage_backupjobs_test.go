@@ -70,7 +70,7 @@ func TestManageBackupJobs(t *testing.T) {
 	if p := op.problem(http.MethodPost, jobs, job, 403); p.Code != "insufficient_role" {
 		t.Errorf("operator create: %+v", p)
 	}
-	n := len(fa.manages)
+	n := len(fa.nonPollManages())
 	for name, c := range map[string]struct {
 		body  map[string]any
 		code  string
@@ -94,7 +94,7 @@ func TestManageBackupJobs(t *testing.T) {
 			t.Errorf("%s: %+v", name, p)
 		}
 	}
-	if len(fa.manages) != n {
+	if len(fa.nonPollManages()) != n {
 		t.Errorf("refused bodies reached the agent")
 	}
 

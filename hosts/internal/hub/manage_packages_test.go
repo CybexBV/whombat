@@ -197,7 +197,7 @@ func TestPackagesRoutes(t *testing.T) {
 		t.Errorf("task status: %v", st)
 	}
 	admin.json(http.MethodGet, base+"/tasks/"+pkgTestTask, nil, 200, &st)
-	if req := fa.lastManage(t); req.Platform != proto.PlatformHost || req.Task != pkgTestTask {
+	if req := fa.lastManageOp(t, proto.OpTaskStatus); req.Platform != proto.PlatformHost || req.Task != pkgTestTask {
 		t.Errorf("task without platform: %+v", req)
 	}
 	if p := admin.problem(http.MethodGet, base+"/tasks/"+pkgTestTask+"?platform=pve", nil, 400); p.Code != "invalid_value" {

@@ -205,7 +205,7 @@ func TestUnraidManageRoutes(t *testing.T) {
 	if ev["server"] != "blackbox" || ev["guest"] != nil || ev["op"] != proto.OpArrayStop || ev["result"] != "ok" || ev["message"] != "No errors." {
 		t.Errorf("task.finished = %v", ev)
 	}
-	if req := fa.lastManage(t); req.Op != proto.OpTaskStatus || req.Platform != proto.PlatformUnraid || req.Task != unraidTestTask {
+	if req := fa.lastManageOp(t, proto.OpTaskStatus); req.Op != proto.OpTaskStatus || req.Platform != proto.PlatformUnraid || req.Task != unraidTestTask {
 		t.Errorf("task poll: %+v", req)
 	}
 
@@ -262,7 +262,7 @@ func TestUnraidManageRoutes(t *testing.T) {
 	}
 
 	// Refusals before the agent.
-	n := len(fa.manages)
+	n := len(fa.nonPollManages())
 	for _, c := range []struct {
 		method, path string
 		body         map[string]any
@@ -289,8 +289,8 @@ func TestUnraidManageRoutes(t *testing.T) {
 			t.Errorf("%s %s: %+v", c.method, c.path, p)
 		}
 	}
-	if len(fa.manages) != n {
-		t.Errorf("refused requests reached the agent: %+v", fa.manages[n:])
+	if after := fa.nonPollManages(); len(after) != n {
+		t.Errorf("refused requests reached the agent: %+v", after[n:])
 	}
 
 	// Tasks: the agent's unRAID tasks, the default platform on unRAID.
@@ -347,7 +347,7 @@ func TestUnraidManageRoutes(t *testing.T) {
 func TestUnraidRoutesElsewhere(t *testing.T) {
 	e, admin := adminEnv(t, nil)
 	fa := setupManageHost(t, e, admin) // shale, Proxmox VE
-	n := len(fa.manages)
+	n := len(fa.nonPollManages())
 	for _, path := range []string{"/unraid/mover", "/unraid/array/start"} {
 		if p := admin.problem(http.MethodPost, "/api/v1/servers/shale"+path, map[string]any{}, 501); p.Code != "unsupported" {
 			t.Errorf("%s on Proxmox VE: %+v", path, p)
@@ -356,7 +356,7 @@ func TestUnraidRoutesElsewhere(t *testing.T) {
 	if p := admin.problem(http.MethodPut, "/api/v1/servers/shale/guests/pve:100/autostart", map[string]any{"on": true}, 501); p.Code != "unsupported" {
 		t.Errorf("autostart of a PVE guest: %+v", p)
 	}
-	if len(fa.manages) != n {
-		t.Errorf("reached the agent: %+v", fa.manages[n:])
+	if after := fa.nonPollManages(); len(after) != n {
+		t.Errorf("reached the agent: %+v", after[n:])
 	}
 }
