@@ -1,27 +1,43 @@
 /**
- * Path 1 worker: the commit pipeline end to end on a disposable, durable Postgres 17 (`PERF_DATABASE_URL`).
+ * Path 1 worker: integrated commit pipeline end to end on a disposable, durable Postgres 17 (`PERF_DATABASE_URL`).
  *
- *   --variant baseline  production `services.pipeline.commit` (direct pipeline, without the managed-command receipt)
- *   --variant 1a        `LeanPipeline` (durable)
- *   --variant 1b        `GroupCommitter` over `LeanPipeline` for run_log (durable)
- *   --variant 1c        ceiling probe, NOT durable: the four cells of synchronous_commit on/off x one event per call
- *                       or one event per coalesced range; the shared workloads report the off + coalesced cell
+ *   --variant baseline  frozen pre-step-8 `BaselinePipeline` (no FIFO queue, no chain-head reuse, no group commit,
+ *                       and `postMessage` search indexing deferred to a post-commit `after` hook)
+ *   --variant 1a        integrated production `Pipeline` with `groupCommit: false` + in-tx savepoint message indexing
+ *   --variant 1b        unmodified default integrated production `services.pipeline` (1a + durable per-call `run_log`
+ *                       group commit up to `GROUP_COMMIT_MAX = 12`, one signed audit event per call)
+ *   --variant 1c        experimental ceiling probe, NOT durable and NOT in production: `synchronous_commit=off` +
+ *                       coalesced `run_log` range events, plus the 2x2 matrix in `ceilingCells`
  *   --quick             a smoke run: few samples
  *
- * Every variant reports the same shared workloads (sendMessage, runLogLines, concurrent8RunLog,
- * mixed8WritersAndReaders, mixed8Readers) with WAL per commit in `extra`; baseline adds a stage probe (round trip,
- * flush floor, signing) to its first workload.
+ * Includes both direct `services.pipeline.commit` workloads and the full managed device session path
+ * (`TestSessionClient` -> `SessionConnection` -> `SessionDispatcher` -> `CommandReceipts` with both durable receipt
+ * writes), plus thread replies and large inputs (`deviceSendLargeMessage` ~24 KiB, `concurrent24RunLog` > 12).
  */
-import { signEnvelope } from '@whombat/core';
+import { hexToBytes, signEnvelope } from '@whombat/core';
+import { deserializeIdentity, type Identity } from '@whombat/secure-channel';
 import { asc, eq } from 'drizzle-orm';
 import { rowToSignedEvent } from '../../../apps/server/src/audit/events.ts';
+import { signEnvelopeNative } from '../../../apps/server/src/audit/sign.ts';
 import { listThreads } from '../../../apps/server/src/chats/read.ts';
 import { runLogLines } from '../../../apps/server/src/commands/agent-runs.ts';
+import { registerCommands } from '../../../apps/server/src/commands/index.ts';
 import { sendMessage } from '../../../apps/server/src/commands/messages.ts';
+import { Pipeline } from '../../../apps/server/src/commit/pipeline.ts';
 import type { CommandDef, CommitOptions, CommitResult } from '../../../apps/server/src/commit/types.ts';
-import { burrows, events } from '../../../apps/server/src/db/schema/index.ts';
+import { applianceEndpoints, burrows, events, principals } from '../../../apps/server/src/db/schema/index.ts';
 import { homeOverview } from '../../../apps/server/src/home/overview.ts';
+import { localId } from '../../../apps/server/src/managed/audit.ts';
+import { ManagedRuntime } from '../../../apps/server/src/managed/runtime.ts';
+import {
+  FakeManager,
+  type TestIdentity,
+  TestSessionClient,
+  testIdentity,
+} from '../../../apps/server/src/managed/testing.ts';
 import { loadPrincipalRow } from '../../../apps/server/src/read/principals.ts';
+import type { Services } from '../../../apps/server/src/services.ts';
+import { BaselinePipeline } from '../baselines/01-commit-pipeline-baseline.ts';
 import {
   type BenchmarkOptions,
   measureWorkload,
@@ -37,8 +53,6 @@ import {
   type CommitWorld,
   GroupCommitter,
   LeanPipeline,
-  nativeKeyFromSeed,
-  nativeSignEnvelope,
   openCommitWorld,
 } from '../prototypes/01-commit-pipeline.ts';
 
@@ -50,7 +64,9 @@ if (!variantArg || !(VARIANTS as readonly string[]).includes(variantArg)) {
 }
 const variant = variantArg as Variant;
 const quick = process.argv.includes('--quick');
-const MODE = 'direct pipeline commit, without the managed-command receipt wrapper';
+const DIRECT_MODE = 'direct pipeline commit, without the managed-command receipt wrapper';
+const DEVICE_MODE =
+  'full managed device session path (SessionConnection + SessionDispatcher + CommandReceipts, both receipt writes)';
 
 const OPTS: BenchmarkOptions = quick
   ? { warmupRuns: 2, minSamples: 5, maxSamples: 10, minWallMs: 20, maxWallMs: 3000 }
@@ -66,10 +82,71 @@ const rng = new SeededRng(0x01c0ffee);
 const payloads: WorkerPayload[] = [];
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const LARGE_BODY_PREFIX = Array.from(
+  { length: 240 },
+  (_, i) =>
+    `- Paragraph ${i}: Invoice line reconciliation verified rounding, tax code mapping, and ledger totals across EU currencies.`,
+).join('\n');
+
+function secureIdentityFromTest(id: TestIdentity): Identity {
+  const seed = hexToBytes(id.secretKey);
+  const pub = hexToBytes(id.publicKey);
+  const pb = new Uint8Array(4 + 64);
+  pb[0] = 0x08;
+  pb[1] = 0x01;
+  pb[2] = 0x12;
+  pb[3] = 0x40;
+  pb.set(seed, 4);
+  pb.set(pub, 36);
+  return deserializeIdentity(pb);
+}
+
+interface ManagedDevice {
+  runtime: ManagedRuntime;
+  client: TestSessionClient;
+  close: () => Promise<void>;
+}
+
+async function openManagedDevice(world: CommitWorld): Promise<ManagedDevice> {
+  const cfg = world.services.config as { WHOMBAT_APP_URL?: string };
+  cfg.WHOMBAT_APP_URL ??= 'https://app.example.com';
+  const appliance = testIdentity();
+  const runtime = new ManagedRuntime(world.services, {
+    manager: new FakeManager(),
+    appliancePeerId: appliance.peerId,
+    applianceIdentity: secureIdentityFromTest(appliance),
+    ownAddress: { timers: false },
+  });
+  await runtime.start();
+  const [person] = await world.services.db.select().from(principals).where(eq(principals.id, world.personId));
+  if (!person?.accountId) throw new Error('Seeded person has no account');
+  const device = testIdentity();
+  await world.services.db.insert(applianceEndpoints).values({
+    id: localId('ep'),
+    peerId: device.peerId,
+    publicKey: device.publicKey,
+    accountId: person.accountId,
+    label: 'perf-device',
+    platform: 'web',
+    enrolledVia: 'pairing',
+  });
+  const client = new TestSessionClient(runtime, device);
+  const welcome = await client.hello();
+  if (welcome.t !== 'welcome') throw new Error(`Device hello failed: ${JSON.stringify(welcome)}`);
+  return {
+    runtime,
+    client,
+    close: async () => {
+      client.close();
+      await client.closed.catch(() => {});
+      await runtime.close();
+    },
+  };
+}
+
 /**
  * Backends report WAL statistics only when idle and then at most every few seconds, so a window's `pg_stat_wal` delta
- * would miss them: every pool connection is told to report at its next idle moment (the sleep spreads the calls over
- * all of them), then the window closes.
+ * would miss them: every pool connection is told to report at its next idle moment, then the window closes.
  */
 async function flushStats(handle: PerfDbHandle): Promise<void> {
   await Promise.all(
@@ -103,6 +180,7 @@ async function bench(
   opsPerSample: number,
   fn: () => Promise<unknown>,
   extra: Record<string, unknown> | (() => Record<string, unknown>) = {},
+  mode = DIRECT_MODE,
 ): Promise<SampleStats> {
   const { services } = world;
   await services.background.settle();
@@ -135,7 +213,7 @@ async function bench(
     workload,
     stats,
     extra: {
-      mode: MODE,
+      mode,
       durable: variant !== '1c',
       committedOps: ops,
       walPerCommit: {
@@ -215,7 +293,7 @@ async function mixedWorkload(
     workload: 'mixed8Readers',
     stats,
     extra: {
-      mode: MODE,
+      mode: DIRECT_MODE,
       wallMs: Date.now() - started,
       readerP95Ms: quantile(sorted, 0.95),
       readerP50Ms: quantile(sorted, 0.5),
@@ -262,7 +340,6 @@ async function stageProbe(world: CommitWorld, handle: PerfDbHandle): Promise<Rec
   if (!row) throw new Error('The seeded world has no events');
   const envelope = rowToSignedEvent(row);
   const seed = rng.hex(32);
-  const native = nativeKeyFromSeed(seed);
   const signN = quick ? 50 : 2000;
   const timeSync = (fn: () => unknown) => {
     const t0 = process.hrtime.bigint();
@@ -270,7 +347,7 @@ async function stageProbe(world: CommitWorld, handle: PerfDbHandle): Promise<Rec
     return Number(process.hrtime.bigint() - t0) / 1e6 / signN;
   };
   const nobleMs = timeSync(() => signEnvelope(envelope, seed));
-  const nativeMs = timeSync(() => nativeSignEnvelope(envelope, native));
+  const nativeMs = timeSync(() => signEnvelopeNative(envelope, seed));
   return {
     rttMedianMs: median(rtt),
     readOnlyTxMedianMs: median(readTx),
@@ -279,7 +356,18 @@ async function stageProbe(world: CommitWorld, handle: PerfDbHandle): Promise<Rec
     oneRowCommitWalSyncTimeMsPerOp: flushWal.walSyncTimeMs / n,
     signEventNobleMs: nobleMs,
     signEventNativeMs: nativeMs,
-    note: 'command SQL ≈ commit median − walSync per commit × flush floor − events per commit × signing',
+    note: 'baseline already uses integrated native Ed25519 signing from apps/server/src/audit/sign.ts',
+  };
+}
+
+function summarizeBatches(sizes: readonly number[]): Record<string, number> {
+  if (sizes.length === 0) return { batches: 0 };
+  const sorted = [...sizes].sort((a, b) => a - b);
+  return {
+    batches: sizes.length,
+    mean: sizes.reduce((a, b) => a + b, 0) / sizes.length,
+    median: quantile(sorted, 0.5),
+    max: sorted[sorted.length - 1] ?? 0,
   };
 }
 
@@ -287,31 +375,66 @@ async function main(): Promise<void> {
   const handle = await createPerfDb('perf_commit', 10);
   const world = await openCommitWorld(handle);
   const { services, burrowId, agentId, personId, conversationId } = world;
+  let device: ManagedDevice | undefined;
   try {
-    const durable = variant !== '1c';
-    const lean = new LeanPipeline(services, { synchronousCommit: durable ? 'on' : 'off' });
-    const group = new GroupCommitter(lean, { coalesce: !durable });
-    const commit: Committer =
-      variant === 'baseline'
-        ? (def, input, options) => services.pipeline.commit(def, input, options)
-        : variant === '1a'
-          ? (def, input, options) => lean.commit(def, input, options)
-          : (def, input, options) => group.commit(def, input, options);
-    const leanExtra = (): Record<string, unknown> =>
-      variant === 'baseline'
-        ? {}
-        : {
-            leanCumulative: {
-              ...lean.stats,
-              keyCacheHits: lean.keys?.hits,
-              keyCacheMisses: lean.keys?.misses,
-            },
-            // Batch sizes of this workload only.
-            ...(variant === '1a' ? {} : { batchSizes: summarizeBatches(group.batchSizes) }),
-            ...(variant === '1c' ? { cell: 'synchronous_commit=off, one event per coalesced range' } : {}),
-          };
+    let baseline: BaselinePipeline | null = null;
+    let lean1c: LeanPipeline | null = null;
+    let group1c: GroupCommitter | null = null;
+
+    if (variant === 'baseline') {
+      baseline = new BaselinePipeline(services);
+      registerCommands(baseline as unknown as Pipeline);
+      services.pipeline = baseline as unknown as Pipeline;
+    } else if (variant === '1a') {
+      const leanProd = new Pipeline(services, { groupCommit: false });
+      registerCommands(leanProd);
+      services.pipeline = leanProd;
+    } else if (variant === '1c') {
+      // Production `postMessage` already indexes inside `beforeCommit` under a savepoint, so disable `indexInTx`
+      // on the prototype to avoid indexing each message twice.
+      const backing = services.pipeline;
+      lean1c = new LeanPipeline(services, { synchronousCommit: 'off', indexInTx: false });
+      group1c = new GroupCommitter(lean1c, { coalesce: true });
+      services.pipeline = {
+        register: backing.register.bind(backing),
+        get: backing.get.bind(backing),
+        has: backing.has.bind(backing),
+        commit: (cmd, input, opts) => (group1c as GroupCommitter).commit(cmd, input, opts),
+        transact: (b, fn) => (lean1c as LeanPipeline).transact(b, fn as never),
+        transactAccount: (fn) =>
+          (lean1c as LeanPipeline).transact('', (s) => fn(s.tx, s)).then((r) => r.result),
+      } as Services['pipeline'];
+    }
+    // variant === '1b' uses the unmodified default `services.pipeline`.
+
+    device = await openManagedDevice(world);
+    const client = device.client;
+
+    const commit: Committer = (def, input, options) => services.pipeline.commit(def, input, options);
+    const variantExtra = (): Record<string, unknown> => {
+      if (variant === 'baseline' && baseline)
+        return { deferredIndexHooks: baseline.stats.deferredIndexHooks };
+      if (variant === '1c' && lean1c && group1c) {
+        return {
+          cell: 'synchronous_commit=off, one event per coalesced range (experimental, not durable)',
+          batchSizes: summarizeBatches(group1c.batchSizes),
+          leanCumulative: { ...lean1c.stats },
+        };
+      }
+      return { integrated: true, groupCommit: variant === '1b' };
+    };
 
     const probe = variant === 'baseline' ? { stageProbe: await stageProbe(world, handle) } : {};
+
+    // Seed one root message for the thread reply workload.
+    const rootRes = await commit(
+      sendMessage as never,
+      { conversationId, text: 'Thread root for commit pipeline reply benchmark.' },
+      { burrowId, actorId: personId },
+    );
+    if (rootRes.status !== 'ok') throw new Error(`Failed to create root message: ${rootRes.status}`);
+    const threadRootId = (rootRes.result as { id: string }).id;
+
     await bench(
       world,
       handle,
@@ -326,21 +449,77 @@ async function main(): Promise<void> {
           },
           { burrowId, actorId: personId },
         ),
-      () => ({ ...probe, ...leanExtra() }),
+      () => ({ ...probe, ...variantExtra() }),
     );
-    if (variant !== 'baseline' && lean.stats.droppedIndexHooks === 0) {
-      throw new Error('The in-transaction index never replaced the after-commit index hook');
+    if (baseline && baseline.stats.deferredIndexHooks === 0) {
+      throw new Error('BaselinePipeline never deferred postMessage indexing back to an after-commit hook');
     }
-    group.batchSizes.length = 0;
+
+    await bench(
+      world,
+      handle,
+      'sendReply',
+      1,
+      () =>
+        commit(
+          sendMessage as never,
+          {
+            conversationId,
+            threadRootId,
+            text: `Reply check ${rng.hex(4)}: confirmed rounding against the VAT summary.`,
+          },
+          { burrowId, actorId: personId },
+        ),
+      variantExtra,
+    );
+
+    const [burrowRow] = await services.db
+      .select({ slug: burrows.slug })
+      .from(burrows)
+      .where(eq(burrows.id, burrowId));
+    const burrowSlug = burrowRow?.slug ?? 'burrow-hq';
+
+    const sendViaDevice = async (text: string) => {
+      client.received.length = 0;
+      const ans = await client.request('messages.send', {
+        params: { burrow: burrowSlug, conversationId },
+        body: { text },
+      });
+      if (ans.t !== 'result') throw new Error(`Device messages.send failed: ${JSON.stringify(ans)}`);
+      return ans;
+    };
+
+    await bench(
+      world,
+      handle,
+      'deviceSendMessage',
+      1,
+      () => sendViaDevice(`Device invoice check ${rng.hex(4)}: totals verified before sending.`),
+      variantExtra,
+      DEVICE_MODE,
+    );
+
+    await bench(
+      world,
+      handle,
+      'deviceSendLargeMessage',
+      1,
+      () => sendViaDevice(`Large device report ${rng.hex(4)}\n${LARGE_BODY_PREFIX}`),
+      () => ({ ...variantExtra(), payloadBytes: Buffer.byteLength(LARGE_BODY_PREFIX) }),
+      DEVICE_MODE,
+    );
+
+    if (group1c) group1c.batchSizes.length = 0;
     await bench(
       world,
       handle,
       'runLogLines',
       1,
       () => commit(runLogLines as never, runLogInput(world, 0), { burrowId, actorId: agentId }),
-      leanExtra,
+      variantExtra,
     );
-    group.batchSizes.length = 0;
+
+    if (group1c) group1c.batchSizes.length = 0;
     await bench(
       world,
       handle,
@@ -352,27 +531,33 @@ async function main(): Promise<void> {
             commit(runLogLines as never, runLogInput(world, i), { burrowId, actorId: agentId }),
           ),
         ),
-      leanExtra,
+      variantExtra,
     );
-    group.batchSizes.length = 0;
-    await mixedWorkload(world, handle, commit, leanExtra);
+
+    if (group1c) group1c.batchSizes.length = 0;
+    await bench(
+      world,
+      handle,
+      'concurrent24RunLog',
+      24,
+      () =>
+        Promise.all(
+          Array.from({ length: 24 }, (_, i) =>
+            commit(runLogLines as never, runLogInput(world, i), { burrowId, actorId: agentId }),
+          ),
+        ),
+      variantExtra,
+    );
+
+    if (group1c) group1c.batchSizes.length = 0;
+    await mixedWorkload(world, handle, commit, variantExtra);
 
     if (variant === '1c') await ceilingCells(world, handle);
   } finally {
+    await device?.close();
     await world.close();
     await handle.drop();
   }
-}
-
-function summarizeBatches(sizes: readonly number[]): Record<string, number> {
-  if (sizes.length === 0) return { batches: 0 };
-  const sorted = [...sizes].sort((a, b) => a - b);
-  return {
-    batches: sizes.length,
-    mean: sizes.reduce((a, b) => a + b, 0) / sizes.length,
-    median: quantile(sorted, 0.5),
-    max: sorted[sorted.length - 1] ?? 0,
-  };
 }
 
 /** The four cells, each on its own lean pipeline and group committer, on 8 concurrent run_log writers. */
@@ -380,7 +565,7 @@ async function ceilingCells(world: CommitWorld, handle: PerfDbHandle): Promise<v
   const { services, burrowId, agentId } = world;
   for (const sync of ['on', 'off'] as const) {
     for (const coalesce of [false, true]) {
-      const lean = new LeanPipeline(services, { synchronousCommit: sync });
+      const lean = new LeanPipeline(services, { synchronousCommit: sync, indexInTx: false });
       const group = new GroupCommitter(lean, { coalesce });
       const cell = `synchronous_commit=${sync}, ${coalesce ? 'one event per coalesced range' : 'one event per call'}`;
       await bench(
