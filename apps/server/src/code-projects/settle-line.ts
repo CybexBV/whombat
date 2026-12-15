@@ -8,17 +8,12 @@ import type {
   CodeSettled,
   CodeSettleLine,
   CodeTileCount,
+  DayWindow,
   SettleThreadsBody,
   SettleThreadsResponse,
 } from '@whombat/core';
 import type { Db } from '../db/client';
 import type { Services } from '../services';
-
-export interface DayWindow {
-  /** The start of today and of the week (the six days before plus today), in the person's time zone. */
-  todayStart: Date;
-  weekStart: Date;
-}
 
 /** The settle line of one code project, or of all (`codeProjectId` null). */
 export async function settleLineOf(

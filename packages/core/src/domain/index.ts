@@ -97,6 +97,7 @@ export * from './picnic.js';
 export * from './place.js';
 export * from './place-zones.js';
 export * from './plan.js';
+export * from './code-days.js';
 export * from './code-projects.js';
 export * from './plan-project.js';
 export * from './principal.js';
