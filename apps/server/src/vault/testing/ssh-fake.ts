@@ -7,7 +7,7 @@
  *
  * Commands: `echo <text>`, `exit <n>`, `fail` (stderr + exit 1), `stdin` (echoes stdin), `sleep <s>`, `hold` (until
  * the channel closes), `stubborn` (never closes a channel again on this connection, even when the client closes it),
- * `big <bytes>`, `say` (prints `say`), `whoami`.
+ * `big <bytes>`, `say` (prints `say`), `whoami`. A test may answer other commands itself (`exec`).
  */
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -36,6 +36,8 @@ export interface FakeSsh {
   dirs: Set<string>;
   /** Commands run, in order. */
   commands: string[];
+  /** Answers a command the fake doesn't know itself (its stdout and exit code); null: not found. */
+  exec: ((command: string) => Promise<{ stdout: Buffer; code: number } | null>) | null;
   /** Users signed in as. */
   users: string[];
   /** Anything a client asked for that Whombat never should (pty, env, x11, agent, forwarding, shell). */
@@ -86,6 +88,7 @@ export async function fakeSsh(): Promise<FakeSsh> {
     modes: new Map<string, number>(),
     dirs: new Set<string>(['/', '/srv', '/srv/app', '/home', '/home/deploy']),
     commands: [] as string[],
+    exec: null,
     users: [] as string[],
     asked: [] as string[],
     open: 0,
@@ -232,6 +235,21 @@ function runCommand(fake: FakeSsh, command: string, stream: ServerChannel): void
       return;
     }
     default:
+      if (fake.exec) {
+        void fake.exec(command).then(
+          (answer) => {
+            if (closed) return;
+            if (!answer) {
+              stream.stderr.write(`${name}: command not found\n`);
+              return finish(127);
+            }
+            if (answer.stdout.length) stream.write(answer.stdout);
+            finish(answer.code);
+          },
+          () => finish(1),
+        );
+        return;
+      }
       stream.stderr.write(`${name}: command not found\n`);
       finish(127);
       return;

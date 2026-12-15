@@ -37,6 +37,7 @@ const candidates = {
         checked: '2026-12-05T10:12:00+01:00',
         found: { devices: 151, rooms: 15, automations: 38, scenes: 11, knx: true },
       },
+      files: { state: 'ready', server: 'Home Assistant', checked: '2026-12-05T10:12:01+01:00' },
     },
     {
       connection: HA_CONNECTIONS.old,
@@ -45,6 +46,7 @@ const candidates = {
       ha: null,
       version: null,
       test: { state: 'cant_use', checked: '2026-12-05T10:12:00+01:00', problem: 'not_admin' },
+      files: null,
     },
   ],
 } as const;

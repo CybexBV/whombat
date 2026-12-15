@@ -318,8 +318,11 @@ export const PROJECT_CONTROLS_MINOR = 135;
 export const CODE_PROJECTS_MINOR = 136;
 // Minor 137 adds starring a project: `codeProjects.favorite` and `CodeProjectRef.favorite` (`CODE_PROJECT_FAVORITES_MINOR`).
 export const CODE_PROJECT_FAVORITES_MINOR = 137;
+// Minor 138 adds Home Assistant's folder for Home's Bring in: `homeBox.haFiles`, an export of a zip the Whombat reads
+// over its own SSH key, and `files` on `ha.candidates` (`HOME_HA_FOLDER_MINOR`).
+export const HOME_HA_FOLDER_MINOR = 138;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 137 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 138 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

@@ -15,6 +15,7 @@ import {
   HA_TOKEN_NAME_PREFIX,
   type HaCandidate,
   type HaCandidates,
+  type HaFiles,
   type HaHandOver,
   HaInstanceId,
   HaVersion,
@@ -37,6 +38,7 @@ import {
   openHomeAssistant,
 } from '../things/kinds/ha-socket';
 import { ReadProblem } from '../things/kinds/read';
+import { type HaFolderOptions, type HaHint, haFilesOf } from './ha-folder';
 
 /** Long-lived token lifespan in days, matching Whombat's Home Assistant provisioner (10 years). */
 const HA_TOKEN_LIFESPAN_DAYS = 3650;
@@ -70,6 +72,15 @@ export interface HaHandoverOptions {
   readonly candidateDeadlineMs?: number;
   /** Override hand-over timeout in ms. */
   readonly handOverDeadlineMs?: number;
+  /**
+   * The owner's account: with `burrowIds`, each candidate also says whether the Whombat reads that Home Assistant's
+   * folder over one of the owner's SSH servers (`files`, Home API 2.19). Without it, `files` is left out.
+   */
+  readonly account?: string;
+  /** Override how a candidate's folder is tried (tests). */
+  readonly filesOf?: typeof haFilesOf;
+  /** Options for the folder's reader (tests). */
+  readonly folder?: HaFolderOptions;
 }
 
 type HaProblem = 'unreachable' | 'refused' | 'not_admin';
@@ -212,6 +223,7 @@ const defaultOpenSocket: HaSocketOpener = (services, row, deadlineMs) =>
 async function inspectSocket(
   ws: HaCommands,
   timeoutMs: number,
+  hint?: HaHint,
 ): Promise<
   | { ok: true; ha: string | null; version: string | null; knx: boolean }
   | { ok: false; ha: string | null; version: string | null; problem: HaProblem }
@@ -230,6 +242,10 @@ async function inspectSocket(
     configRes.success ? configRes.result : null,
     analyticsRes.success ? analyticsRes.result : null,
   );
+  if (hint) {
+    hint.ha = ha;
+    hint.configDir = configDirOf(configRes.success ? configRes.result : null);
+  }
 
   if (userRes.success && isRecord(userRes.result) && userRes.result.is_admin === false) {
     return { ok: false, ha, version, problem: 'not_admin' };
@@ -248,12 +264,77 @@ async function inspectSocket(
   return { ok: true, ha, version, knx: hasLoadedKnx(entriesRes.result) };
 }
 
-/** Tests one Home Assistant connection live and returns its `HaCandidate` entry. */
+/** Where Home Assistant says its folder is (`get_config`'s `config_dir`), or null. */
+function configDirOf(config: unknown): string | null {
+  const dir = isRecord(config) ? config.config_dir : null;
+  return typeof dir === 'string' && dir.startsWith('/') && dir.length <= 512 ? dir : null;
+}
+
+/**
+ * What a Home Assistant says of itself for finding its folder: its instance id and where its folder is, or nulls when
+ * it can't be asked now.
+ */
+export async function haHintOf(
+  services: Services,
+  row: CatalogConnectionRow,
+  options: HaHandoverOptions = {},
+): Promise<HaHint> {
+  const hint: HaHint = { ha: null, configDir: null };
+  const deadlineMs = options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS;
+  let ws: HaCommands;
+  try {
+    ws = await (options.openSocket ?? defaultOpenSocket)(services, row, deadlineMs);
+  } catch {
+    return hint;
+  }
+  try {
+    await inspectSocket(ws, deadlineMs, hint);
+  } catch {
+    // What it said before it failed is kept.
+  } finally {
+    ws.close();
+  }
+  return hint;
+}
+
+/**
+ * Tests one Home Assistant connection live and returns its `HaCandidate` entry; with the owner's account, also whether
+ * the Whombat reads its folder (`files`).
+ */
 async function probeCandidate(
   services: Services,
   row: CatalogConnectionRow,
   url: string,
   options: HaHandoverOptions,
+): Promise<HaCandidate> {
+  const hint: HaHint = { ha: null, configDir: null };
+  const tested = await testCandidate(services, row, url, options, hint);
+  if (!options.account || !options.burrowIds) return tested;
+  let files: HaFiles | null;
+  try {
+    files = await (options.filesOf ?? haFilesOf)(
+      services,
+      { account: options.account, burrowIds: options.burrowIds },
+      url,
+      { ha: tested.ha ?? hint.ha, configDir: hint.configDir },
+      {
+        ...options.folder,
+        deadlineMs: options.folder?.deadlineMs ?? options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS,
+      },
+    );
+  } catch {
+    return tested;
+  }
+  return { ...tested, files };
+}
+
+/** Tests one Home Assistant connection live over its WebSocket API; `hint` gets what it says of itself. */
+async function testCandidate(
+  services: Services,
+  row: CatalogConnectionRow,
+  url: string,
+  options: HaHandoverOptions,
+  hint: HaHint,
 ): Promise<HaCandidate> {
   const name = candidateName(row.label);
   const deadlineMs = options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS;
@@ -285,7 +366,7 @@ async function probeCandidate(
   }
 
   try {
-    const inspected = await inspectSocket(ws, deadlineMs);
+    const inspected = await inspectSocket(ws, deadlineMs, hint);
     if (!inspected.ok) {
       return cantUse(inspected.problem, inspected.ha, inspected.version);
     }

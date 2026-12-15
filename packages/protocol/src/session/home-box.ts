@@ -232,3 +232,20 @@ export const HomeBoxCallOutput = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), api: HomeApiVersionShape, error: HomeErrorShape }),
 ]);
 export type HomeBoxCallOutput = z.infer<typeof HomeBoxCallOutput>;
+
+/**
+ * Input of `homeBox.haFiles` (session minor 138, `HOME_HA_FOLDER_MINOR`; docs/decisions/home.md HOM-275): the Whombat's
+ * own Home Assistant connection whose folder it reads over SSH for Bring in, as `ha.candidates` named it. The export
+ * stream's bytes are a zip (`HOME_HA_FOLDER_CONTENT_TYPE`) of only the files Home Bring in opens; the app hands it to
+ * the Home box's `import.preview` from `{kind: 'zip'}`. The Whombat's owner only.
+ */
+export const HomeBoxHaFilesInput = z.strictObject({
+  connection: z.string().regex(/^con_[A-Za-z0-9_-]{1,64}$/),
+});
+export type HomeBoxHaFilesInput = z.infer<typeof HomeBoxHaFilesInput>;
+
+/** What `homeBox.haFiles` streams: a zip. */
+export const HOME_HA_FOLDER_CONTENT_TYPE = 'application/zip';
+
+/** The export op's output, as its stream carries it: the zip's bytes. */
+export const HomeBoxHaFilesZip = z.custom<Uint8Array>((v) => v instanceof Uint8Array, 'a zip');

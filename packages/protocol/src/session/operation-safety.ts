@@ -1122,6 +1122,8 @@ const TABLE = {
   // Whombat Home (docs/decisions/home.md): carries both reads and pairing/state calls; Home callers retry only
   // read-only calls (`changes: 'nothing'`), never blindly at the generic session layer.
   'homeBox.call': NEVER,
+  // An export op (a zip of Home Assistant's folder, read over SSH): no receipt; the person asks again.
+  'homeBox.haFiles': NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

@@ -524,6 +524,9 @@ importers:
       fastify:
         specifier: ^5.12.5
         version: 5.12.5
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       htmlparser2:
         specifier: ^10.1.0
         version: 10.1.0

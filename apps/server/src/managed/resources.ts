@@ -25,6 +25,8 @@ import {
 import { encodeCollabMessages } from '@whombat/protocol/collab';
 import {
   type Chunk,
+  HOME_HA_FOLDER_CONTENT_TYPE,
+  type HomeBoxHaFilesInput,
   type OperationSpec,
   REMOTE_HELP_TRANSCRIPT_CONTENT_TYPE,
   type RemoteHelpTranscriptInput,
@@ -49,6 +51,7 @@ import { makeThumbnail } from '../files/thumbnails';
 import { financeArchive } from '../finance/archive';
 import { financeEnabled, whenFinanceOff } from '../finance/module';
 import { financeDownloadable, financeUploadTarget } from '../finance/uploads';
+import { haFolderExport } from '../ha-handover/ops';
 import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
 import { pageSetPreview } from '../pages/cover';
@@ -366,7 +369,8 @@ export async function openExport(
   const sessionRead =
     op.source === 'session' && (SESSION_EXPORT_OPS.has(op.op) || SESSION_EXPORT_READS.has(op.op));
   const transcript = op.op === 'remoteHelp.transcript';
-  if (!exportable(op) || (op.source !== 'api' && !diagnostics && !sessionRead && !transcript))
+  const haFolder = op.op === 'homeBox.haFiles';
+  if (!exportable(op) || (op.source !== 'api' && !diagnostics && !sessionRead && !transcript && !haFolder))
     throw new ApiError('not_allowed', `${spec.op} can’t be exported.`);
   // A mutating export op is a command in all but receipt: it respects the drain gate like one
   // (review I-2, MR-35). It must stay free of side effects: it has no receipt, so a retry runs it again.
@@ -395,6 +399,20 @@ export async function openExport(
     return {
       meta: { kind: 'export', contentType: REMOTE_HELP_TRANSCRIPT_CONTENT_TYPE, name: out.name },
       run: () => pump(ctx, out.stream),
+    };
+  }
+  if (haFolder) {
+    // Home Assistant's folder for Home's Bring in (home.md HOM-275): a zip read over the owner's own SSH key, refused
+    // (with `details.code: ha_files`) before the stream opens when it can't be read.
+    const out = await haFolderExport(ctx.services, ctx.principal, parsed.data as HomeBoxHaFilesInput);
+    return {
+      meta: {
+        kind: 'export',
+        contentType: HOME_HA_FOLDER_CONTENT_TYPE,
+        name: out.name,
+        size: out.zip.byteLength,
+      },
+      run: () => pump(ctx, [out.zip]),
     };
   }
   if (sessionRead) {

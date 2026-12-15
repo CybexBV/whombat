@@ -239,7 +239,7 @@ import {
 } from './enrollment.js';
 import { FINANCE_EXPORT_READ_OPS, FINANCE_SECRET_OPS } from './finance.js';
 import { HostHardwareInput, HostHardwareOutput } from './hardware.js';
-import { HomeBoxCallInput, HomeBoxCallOutput } from './home-box.js';
+import { HomeBoxCallInput, HomeBoxCallOutput, HomeBoxHaFilesInput, HomeBoxHaFilesZip } from './home-box.js';
 import { HostBatterySetInput, HostBatterySetOutput, HostMetricsInput, HostMetricsOutput } from './host.js';
 import {
   LicenceRefreshInput,
@@ -989,6 +989,9 @@ const SESSION_SPECS = [
   // Whombat Home (docs/decisions/home.md): one shared request carrying pairing and Home box calls. Ephemeral and
   // secret because pairing carries the six letters and Whombat keeps no Home tables or receipts.
   session('homeBox.call', HomeBoxCallInput, HomeBoxCallOutput, 'app', true, true, true),
+  // Home Assistant's folder read over the Whombat's own SSH key for Home's Bring in (session minor 138; home.md
+  // HOM-275): an export (a zip), its bytes secret like the configuration they come from, so nothing of them is logged.
+  { ...sessionExport('homeBox.haFiles', HomeBoxHaFilesInput, HomeBoxHaFilesZip), secret: true },
 ];
 
 /** `enroll.claim`, `backup.runNow`, … — every session-native operation (`SESSION_OPERATIONS`). */

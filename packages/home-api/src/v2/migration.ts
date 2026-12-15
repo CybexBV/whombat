@@ -28,6 +28,7 @@ import { Count, DeviceId, FloorId, Name, Percent, RoomId, RuleId, Timestamp } fr
 import { SetBy } from '../control.js';
 import { HomeAssistantAccess } from '../link.js';
 import { PeerIdString } from '../pairing.js';
+import { HaFiles } from './ha-files.js';
 import { HaCounterpartId } from './rules.js';
 
 /** The minor of major 2 that brought the move from Home Assistant. */
@@ -92,6 +93,11 @@ export const HaCandidate = z.object({
   ha: HaInstanceId.nullable(),
   version: HaVersion.nullable(),
   test: HaTest,
+  /**
+   * From 2.19 (`ha-files.ts`): whether the Whombat also reads this Home Assistant's folder over SSH, for Bring in; null
+   * when its Vault has no SSH server at this Home Assistant's address. Absent from an older Whombat.
+   */
+  files: HaFiles.nullable().optional(),
 });
 export type HaCandidate = z.infer<typeof HaCandidate>;
 

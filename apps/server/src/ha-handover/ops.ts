@@ -6,21 +6,31 @@
  * here.
  */
 import {
+  type HaCandidates,
   type HaHandOverInput,
   HOME_API,
   HOME_CALLS,
+  HOME_HA_FILES_MINOR,
   type HomeAnswer,
   type HomeError,
   homeApiAgreement,
   readCall,
 } from '@whombat/home-api/v2';
-import type { HomeBoxCallInput } from '@whombat/protocol/session';
-import { and, eq, isNull } from 'drizzle-orm';
-import { principals } from '../db/schema/index';
+import type { HomeBoxCallInput, HomeBoxHaFilesInput } from '@whombat/protocol/session';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { catalogConnections, principals } from '../db/schema/index';
+import { ApiError } from '../lib/errors';
 import type { SessionOpContext } from '../managed/dispatcher';
 import { isMemberSession, type SessionPrincipal } from '../managed/trust';
 import type { Services } from '../services';
-import { type HaHandoverOptions, handOverHomeAssistant, listHaCandidates } from './ha-handover';
+import { HaFolderProblem, readHaFolder } from './ha-folder';
+import {
+  type HaHandoverOptions,
+  haHintOf,
+  handOverHomeAssistant,
+  listHaCandidates,
+  publicHaUrl,
+} from './ha-handover';
 
 /** The two calls a Whombat still answers in `homeBox.call`. */
 export const HA_HANDOVER_CALLS: ReadonlySet<string> = new Set(['ha.candidates', 'ha.handOver']);
@@ -70,10 +80,78 @@ export async function answerHaHandOver(
       ? options
       : { ...options, burrowIds: await ownerBurrowIds(services, principal.account.id) };
 
-  if (parsed.call === 'ha.candidates') return answerOk(await listHaCandidates(services, scoped));
+  if (parsed.call === 'ha.candidates') {
+    // From 2.19 each Home Assistant says whether this Whombat reads its folder too; an older asker hears none of it.
+    const withFiles = call.api.minor >= HOME_HA_FILES_MINOR && principal.account;
+    const listed = await listHaCandidates(
+      services,
+      withFiles ? { ...scoped, account: options.account ?? principal.account?.id } : scoped,
+    );
+    return answerOk(withFiles ? listed : withoutFiles(listed));
+  }
   const input = parsed.input as HaHandOverInput;
   const res = await handOverHomeAssistant(services, input.connection, input.box, input.home ?? '', scoped);
   return res.ok ? answerOk(res.output) : answerErr(res.error);
+}
+
+/** The candidates as an asker below 2.19 hears them: without `files`. */
+function withoutFiles(listed: HaCandidates): HaCandidates {
+  return { candidates: listed.candidates.map(({ files: _files, ...rest }) => rest) };
+}
+
+/** The refusal of a folder read, in the words the apps read (`details.code: ha_files`, `details.problem`). */
+function folderRefusal(problem: HaFolderProblem['problem']): ApiError {
+  const words: Record<HaFolderProblem['problem'], string> = {
+    no_server: 'This Whombat has no SSH server for that Home Assistant.',
+    unreachable: 'The Home Assistant server didn’t answer over SSH.',
+    refused: 'The Home Assistant server refused the SSH key.',
+    host_key: 'The Home Assistant server showed another host key than the trusted one.',
+    no_folder: 'Home Assistant’s folder isn’t on that server.',
+  };
+  const code = problem === 'no_server' ? 'not_found' : problem === 'unreachable' ? 'unavailable' : 'conflict';
+  return new ApiError(code, words[problem], { details: { code: 'ha_files', problem } });
+}
+
+/**
+ * `homeBox.haFiles` (session minor 138; docs/decisions/home.md HOM-275): Home Assistant's folder, read over one of the
+ * owner's SSH servers at that connection's address, as a zip of only what Home's Bring in opens. The Whombat's owner
+ * only; nothing of it is kept or logged but how many files and bytes.
+ */
+export async function haFolderExport(
+  services: Services,
+  principal: SessionPrincipal,
+  input: HomeBoxHaFilesInput,
+  options: HaHandoverOptions = {},
+): Promise<{ zip: Uint8Array; name: string }> {
+  if (!isOwner(principal) || !principal.account)
+    throw new ApiError('not_allowed', 'Only the Whombat’s owner reads Home Assistant’s folder.');
+  const account = principal.account.id;
+  const burrowIds = options.burrowIds ?? (await ownerBurrowIds(services, account));
+  if (burrowIds.length === 0) throw folderRefusal('no_server');
+  const [row] = await services.db
+    .select()
+    .from(catalogConnections)
+    .where(
+      and(
+        eq(catalogConnections.id, input.connection),
+        eq(catalogConnections.catalogId, 'homeassistant'),
+        inArray(catalogConnections.burrowId, [...burrowIds]),
+      ),
+    );
+  const url = row ? publicHaUrl(row.baseUrl) : null;
+  if (!row || !url) throw new ApiError('not_found', 'There is no such Home Assistant connection.');
+  const hint = await haHintOf(services, row, options);
+  try {
+    const read = await readHaFolder(services, { account, burrowIds }, url, hint, options.folder);
+    services.log.info(
+      { files: read.files, bytes: read.bytes, leftOut: read.leftOut, zip: read.zip.byteLength },
+      'home: read Home Assistant’s folder over SSH for Bring in',
+    );
+    return { zip: read.zip, name: 'home-assistant.zip' };
+  } catch (err) {
+    if (err instanceof HaFolderProblem) throw folderRefusal(err.problem);
+    throw err;
+  }
 }
 
 export const HA_HANDOVER_SESSION_HANDLERS = {
