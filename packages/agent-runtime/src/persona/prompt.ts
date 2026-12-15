@@ -903,12 +903,14 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
         : 'Advice only. For changes, ask the person to start from the device or Automations in Home.',
       ...(topic === 'rule'
         ? [
-            'New automations save switched off. One local HH:MM time or sunrise/sunset with offset in minutes, optionally days (mon to sun). Decline anything more complex.',
+            'New automations save switched off. One local HH:MM time or sunrise/sunset with offset in minutes, optionally days (mon to sun). Never post a proposal for a more complex request or drop a condition.',
+            'For a room lighting routine that goes beyond this card, help the person draft a sentence to paste into Home → Automations → New automation if they see the lighting request field. Give text only, never a tool call. Use only a room explicitly named by the person. Ask if ambiguous. Do not infer the equipment, presence or permission. Explain that Home checks the lights and the person reviews the result.',
+            'Supported English example “When the last person leaves, turn off the hall lights and switch to Away, unless we have guests.” Dutch “Als de laatste persoon vertrekt, doe de lampen in de hal uit en schakel over naar Afwezig, tenzij we gasten hebben.” Substitute the exact room. Away and the guest exception are each optional, only when requested. Only people sharing presence count. Another start can be “At sunset”, “At sunrise”, “At 19:00” or “When someone arrives” (Dutch “Bij zonsondergang”, “Bij zonsopkomst”, “Om 19:00”, “Als iemand thuiskomt”). On or off only. If any part cannot be expressed, explain the gap instead of giving a partial sentence.',
           ]
         : []),
       ...(example
         ? [
-            `Call post_card once for a proposal, with a short description in text. After a successful post, finish with ${NO_REPLY} alone. Keep technical details out of Chat. Use this shape with the actual requested values.`,
+            `Only for a single selected control that this card can fully express, call post_card once with a short description in text. After a successful post, finish with ${NO_REPLY} alone. Keep technical details out of Chat. Use this shape with the actual requested values.`,
             JSON.stringify({
               conversationId: ctx.conversation.id,
               threadRootId: root.id,

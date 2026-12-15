@@ -389,6 +389,10 @@ Owners and admins also edit them in the apps: the automation editor (web `HomeRu
 from a room's Scenes card share the form, its mapping to the rule's body and its checks (`homeBox/ruleForm.ts`, words
 `homeBox/ruleEditor.ts`); `useHomeDraft` sends `rules.draft` or `scenes.draft` as the form settles and Save sends
 `rules.save` or `scenes.save` with that draft.
+On a blank new automation from 2.13, both editors also offer a local English or Dutch room lighting request
+([HOM-276](../decisions/home.md)). The shared `homeBoxApp/routineRequest.ts` checks the room's full light count,
+switches, measured equipment bindings and, where needed, presence sharing. `useRoutineRequest` holds the review in
+memory and rechecks it before Save. The request makes no device changes and the resulting rule starts off.
 From Home API 2.14 a rule from Home Assistant carries its check and its group ([home.md](../decisions/home.md)
 HOM-254): the take-over page (web `HomeTakeOver.tsx`, phone `screens/homeBox/takeOver.tsx`) lists each rule's check
 with its last comparison from `rules.check`, takes a group over together, and turns `check_needed` into the owner's
