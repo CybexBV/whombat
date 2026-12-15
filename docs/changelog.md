@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Signing audit records and encoding, decoding, and decompressing session messages run faster with lower peak memory use, keeping every signature, key check, validation limit, and compatibility guarantee unchanged.
 - A new Projects place, on the web and in the apps, shows each of your T3 Code projects with today's numbers, what
   needs you and the work at hand, with one chat with Dusty per project.
 - Hand one of your own T3 Code threads to Dusty in Projects, and Dusty sees it through; Take back gives it back.
