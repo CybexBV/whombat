@@ -1240,7 +1240,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           // Bring in's zip after its `import.preview`: answered once the last chunk is in and its bytes add up.
           const upload = uploads.get(frame.id);
           if (!upload) continue;
-          const part = decodeBase64(frame.data);
+          // An empty last chunk: the app stopped sending, and the upload ends here.
+          const part = frame.data === '' ? new Uint8Array(0) : decodeBase64(frame.data);
           upload.size += part.byteLength;
           const fits = frame.seq === upload.parts.length && upload.size <= upload.bytes;
           upload.parts.push(part);

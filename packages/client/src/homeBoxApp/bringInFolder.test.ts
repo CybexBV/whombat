@@ -21,7 +21,7 @@ const candidate = (
   files: HaCandidate['files'],
 ): HaCandidate => ({
   connection,
-  name: 'Home Assistant',
+  name: connection === 'con_cabin' ? 'Cabin' : 'Home Assistant',
   url,
   ha,
   version: '2026.12.0',
@@ -80,6 +80,8 @@ describe('Bring in from Home Assistant’s folder', () => {
     });
     expect(choices[0]?.line).toContain('reads the folder over SSH as main-ssh');
     expect(choices[0]?.line).toContain('never secrets.yaml');
+    // Each Home Assistant by its own name, so two on one Whombat aren't mixed up.
+    expect(choices[1]?.title).toBe('Cabin’s folder, through Riverside');
   });
 
   it('says why a folder can’t be read now, in the person’s language', () => {

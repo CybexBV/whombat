@@ -560,8 +560,12 @@ export async function openHomeAppSessionOverPipe(
         try {
           for (let seq = 0, at = 0; ; seq++) {
             // Stopped, answered already (refused before the bytes were all there) or given up: the rest isn't wanted.
+            // An empty last chunk ends the upload, so the box lets go of it now rather than at its own timer.
             if (signal?.aborted) giveUp();
-            if (!pendingCalls.has(id)) return;
+            if (!pendingCalls.has(id)) {
+              await sendFrame({ t: 'chunk', id, seq, last: true, data: '' });
+              return;
+            }
             const end = Math.min(bytes.byteLength, at + HOME_LINK_CHUNK_BYTES);
             const last = end >= bytes.byteLength;
             await sendFrame({ t: 'chunk', id, seq, last, data: encodeBase64(bytes.subarray(at, end)) });

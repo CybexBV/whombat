@@ -14,9 +14,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AnyEndpoint, api, buildPath } from '@whombat/core';
 import { HaCandidates, HOME_API } from '@whombat/home-api/v2';
+import { eq } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
+import { vaultEntries } from '../db/schema/index';
 import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
@@ -24,6 +26,7 @@ import { useManagedRuntime } from '../test/managed';
 import { sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { type FakeSsh, fakeSsh } from '../vault/testing/ssh-fake';
+import { readHaFolder } from './ha-folder';
 
 const m = useManagedRuntime({ seed: true, env: { WHOMBAT_LOCAL_NETWORK: 'on' } });
 
@@ -102,6 +105,7 @@ describe('Home Assistant’s folder through the owner’s own SSH key', () => {
   let dir = '';
   let root = '';
   let cookie = '';
+  let entryId = '';
 
   const ask = (client: TestSessionClient, input: unknown, minor = HOME_API.minor) =>
     client.request('homeBox.call', {
@@ -210,6 +214,7 @@ describe('Home Assistant’s folder through the owner’s own SSH key', () => {
     );
     expect(made.status, made.raw).toBe(201);
     const entry = made.body.entry as { id: string; auth: { publicKey: string } };
+    entryId = entry.id;
     fake.authorized.add(entry.auth.publicKey);
     const added = await call(
       api.vault.addSshServer,
@@ -282,6 +287,31 @@ describe('Home Assistant’s folder through the owner’s own SSH key', () => {
       t: 'error',
       details: { code: 'ha_files', problem: 'no_server' },
     });
+  });
+
+  it('gives up once its time is up, all of it, and says it was too slow', async () => {
+    const [row] = await m.t.services.db.select().from(vaultEntries).where(eq(vaultEntries.id, entryId));
+    const shell = fake.exec;
+    // The server answers its search for the folder, but a file's read hangs past the time.
+    fake.exec = (command) =>
+      command.includes('head -c')
+        ? new Promise((resolve) => setTimeout(() => resolve({ stdout: Buffer.alloc(0), code: 1 }), 4_000))
+        : (shell?.(command) ?? Promise.resolve(null));
+    try {
+      const started = Date.now();
+      await expect(
+        readHaFolder(
+          m.t.services,
+          { account: row?.ownerAccountId ?? '', burrowIds: [TEST_BURROW_ID] },
+          `http://ha.home.test:${ha.port}`,
+          { configDir: root, place: null },
+          { readMs: 1_000 },
+        ),
+      ).rejects.toMatchObject({ problem: 'slow' });
+      expect(Date.now() - started).toBeLessThan(3_500);
+    } finally {
+      fake.exec = shell;
+    }
   });
 
   it('never signs in to a server that shows another host key', async () => {

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HA_FOLDER_FILES_MAX } from '@whombat/home-api/v2';
+import { HA_FOLDER_FILES_MAX, HA_FOLDER_TOTAL_MAX_BYTES } from '@whombat/home-api/v2';
 import { strFromU8, unzipSync } from 'fflate';
 import ssh2, { type Client } from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -249,6 +249,29 @@ describe('what the Whombat reads of the folder', () => {
     ).rejects.toBeInstanceOf(SshFailure);
   });
 
+  it('never holds or reads more than its total at once, however many reads start together', async () => {
+    const files = homeFolder('/srv/ha');
+    for (let i = 0; i < 8; i++)
+      files[`/srv/ha/.storage/lovelace.dash_${i}`] = storage('lovelace', { views: [] });
+    const inner = memoryHost(files);
+    let reading = 0;
+    let most = 0;
+    const host: HaFolderHost = {
+      ...inner,
+      async read(root, rel, max) {
+        reading += max;
+        most = Math.max(most, reading);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        reading -= max;
+        return inner.read(root, rel, max);
+      },
+    };
+    const read = await readHaFolderFiles(host, '/srv/ha', null);
+    expect(read.files.has('.storage/lovelace.dash_7')).toBe(true);
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(HA_FOLDER_TOTAL_MAX_BYTES);
+  });
+
   it('lists a folder an include names once, never a dot folder or ssh_keys, and at most 64', async () => {
     const files = homeFolder('/srv/ha');
     const dirs = Array.from({ length: 80 }, (_, i) => `d${i}`);
@@ -321,6 +344,9 @@ describe('finding Home Assistant’s folder', () => {
     const unsure = homeFolder('/config');
     delete unsure['/config/.storage/core.config'];
     expect(await findHaFolder(memoryHost(unsure), { configDir: null, place: PLACE })).toBe('/config');
+    // …but it doesn't hide a container's folder that says it is.
+    const container = memoryHost({ ...unsure, ...homeFolder('/srv/docker/ha') }, ['/srv/docker/ha']);
+    expect(await findHaFolder(container, { configDir: null, place: PLACE })).toBe('/srv/docker/ha');
     expect(placeOfCoreConfig(enc.encode('not json'))).toBeNull();
     expect(samePlace({ ...PLACE, latitude: 0, longitude: 0 }, PLACE)).toBe(true);
     expect(samePlace({ ...PLACE, name: 'Other' }, PLACE)).toBe(true);

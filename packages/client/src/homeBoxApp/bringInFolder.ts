@@ -63,7 +63,7 @@ export function homeBringInFolderChoices(
     for (const c of a.answer.candidates) {
       const files = c.files;
       if (!files) continue;
-      const vars = { whombat: a.name, server: files.server };
+      const vars = { whombat: a.name, server: files.server, name: c.name };
       rows.push({
         key: `${a.device} ${c.connection}`,
         device: a.device,

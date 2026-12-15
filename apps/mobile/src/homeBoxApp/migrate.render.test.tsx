@@ -464,7 +464,7 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     expect(shared.texts()).not.toContain(S.fromUpload);
     await until(shared, () => shared.texts().includes(S.fromHaBoxLine));
     // And its folder, through the person's own Whombat that reaches it over SSH.
-    const fromFolder = fillWords(S.fromFolder, { whombat: HOME_WHOMBAT.name });
+    const fromFolder = fillWords(S.fromFolder, { whombat: HOME_WHOMBAT.name, name: 'Linden Lane' });
     await until(shared, () => shared.texts().includes(fromFolder));
     await pick(shared, fromFolder);
     await press(shared, S.read);
@@ -477,7 +477,9 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     const empty = await draw(none.here, none.device);
     await until(empty, () => empty.texts().includes(S.fromHaBoxNone));
     // Its folder needs no connection of the Home box's own.
-    await until(empty, () => empty.texts().includes(fillWords(S.fromFolder, { whombat: HOME_WHOMBAT.name })));
+    await until(empty, () =>
+      empty.texts().includes(fillWords(S.fromFolder, { whombat: HOME_WHOMBAT.name, name: 'Linden Lane' })),
+    );
     nav.navigate.mockClear();
     await press(empty, W.kick);
     expect(nav.navigate).toHaveBeenCalledWith(

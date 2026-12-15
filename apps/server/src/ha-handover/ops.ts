@@ -23,7 +23,7 @@ import { ApiError } from '../lib/errors';
 import type { SessionOpContext } from '../managed/dispatcher';
 import { isMemberSession, type SessionPrincipal } from '../managed/trust';
 import type { Services } from '../services';
-import { HaFolderProblem, readHaFolder } from './ha-folder';
+import { HA_FOLDER_READ_MS, HaFolderProblem, readHaFolder } from './ha-folder';
 import {
   type HaHandoverOptions,
   haHintOf,
@@ -107,8 +107,14 @@ function folderRefusal(problem: HaFolderProblem['problem']): ApiError {
     refused: 'The Home Assistant server refused the SSH key.',
     host_key: 'The Home Assistant server showed another host key than the trusted one.',
     no_folder: 'Home Assistant’s folder isn’t on that server.',
+    slow: 'Reading Home Assistant’s folder over SSH took too long.',
   };
-  const code = problem === 'no_server' ? 'not_found' : problem === 'unreachable' ? 'unavailable' : 'conflict';
+  const code =
+    problem === 'no_server'
+      ? 'not_found'
+      : problem === 'unreachable' || problem === 'slow'
+        ? 'unavailable'
+        : 'conflict';
   return new ApiError(code, words[problem], { details: { code: 'ha_files', problem } });
 }
 
@@ -140,10 +146,13 @@ export async function haFolderExport(
     );
   const url = row ? publicHaUrl(row.baseUrl) : null;
   if (!row || !url) throw new ApiError('not_found', 'There is no such Home Assistant connection.');
+  // One time for all of it, asking Home Assistant included.
+  const until = Date.now() + (options.folder?.readMs ?? HA_FOLDER_READ_MS);
   const hint = await haHintOf(services, row, options);
   try {
     const read = await readHaFolder(services, { account, burrowIds }, url, hint, {
       ...options.folder,
+      until,
       ...(options.signal ? { signal: options.signal } : {}),
     });
     services.log.info(

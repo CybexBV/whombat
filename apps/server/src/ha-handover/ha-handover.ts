@@ -79,7 +79,7 @@ export interface HaHandoverOptions {
   /** Override how a candidate's folder is tried (tests). */
   readonly filesOf?: typeof haFilesOf;
   /** Options for the folder's reader (tests). */
-  readonly folder?: HaFolderOptions;
+  readonly folder?: HaFolderOptions & { readMs?: number };
 }
 
 type HaProblem = 'unreachable' | 'refused' | 'not_admin';

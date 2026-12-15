@@ -77,9 +77,16 @@ export function whombatReadsHaFolder(protocol: ProtocolVersion | null | undefine
 }
 
 /** Why a Whombat couldn't hand over Home Assistant's folder: its own words (`HaFilesProblem`), or more. */
-export type HomeHaFolderProblem = HaFilesProblem | 'no_server' | 'too_big' | 'failed';
+export type HomeHaFolderProblem = HaFilesProblem | 'no_server' | 'slow' | 'too_big' | 'failed';
 
-const FOLDER_PROBLEMS: readonly string[] = ['unreachable', 'refused', 'host_key', 'no_folder', 'no_server'];
+const FOLDER_PROBLEMS: readonly string[] = [
+  'unreachable',
+  'refused',
+  'host_key',
+  'no_folder',
+  'no_server',
+  'slow',
+];
 
 export class HomeHaFolderError extends Error {
   readonly problem: HomeHaFolderProblem;

@@ -83,7 +83,9 @@ describe('Bring in from Home Assistant’s folder', () => {
     renderBringIn(services('not_started'));
     // The Home box has no Home Assistant connection of its own yet: its folder needs none.
     const choice = await found('[data-home-bring-in-folder]');
-    expect(choice.textContent).toContain(fillWords(S.fromFolder, { whombat: 'Burrow HQ' }));
+    expect(choice.textContent).toContain(
+      fillWords(S.fromFolder, { whombat: 'Burrow HQ', name: 'Linden Lane' }),
+    );
     const radio = choice.querySelector('input') as HTMLInputElement;
     expect(radio.disabled).toBe(false);
     await user.click(radio);

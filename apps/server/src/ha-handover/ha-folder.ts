@@ -40,6 +40,7 @@ import { Zip, ZipDeflate } from 'fflate';
 import type { Client, ClientChannel } from 'ssh2';
 import { vaultEntries, vaultSshServers } from '../db/schema/index';
 import type { Services } from '../services';
+import { callDeadlineMs } from '../vault/net';
 import { openSsh, resolveSshHost, SshFailure } from '../vault/ssh';
 import { pinOf, targetOf } from '../vault/ssh-check';
 import { holdsSshKey, type SshKeyForms, sshKeyForms } from '../vault/ssh-keys';
@@ -182,12 +183,21 @@ function inside(root: string, rel: string, then: string): string {
   return `r=$(readlink -f -- ${shellWord(root)}) && p=$(readlink -f -- ${shellWord(`${root}/${rel}`)}) && case "$p" in "$r"/*) ${then} ;; *) exit 3 ;; esac`;
 }
 
-/** The machine behind an open SSH connection, through fixed shell commands. */
+/**
+ * The machine behind an open SSH connection, through fixed shell commands. Each command within `execMs`, and none past
+ * `until` (a time in ms); with `until`, a file's read may take all the time left to it.
+ */
 export function sshFolderHost(
   client: Client,
-  options: { docker?: boolean; execMs?: number } = {},
+  options: { docker?: boolean; execMs?: number; until?: number } = {},
 ): HaFolderHost {
   const execMs = options.execMs ?? EXEC_MS;
+  const { until } = options;
+  const ms = (file = false) => {
+    if (until === undefined) return execMs;
+    const left = Math.max(1, until - Date.now());
+    return file ? left : Math.min(execMs, left);
+  };
   /** An answer's whole lines: when it was cut at its most, the last, cut short, is dropped. */
   const lines = (res: ExecResult) => {
     const text = res.out.toString('utf8');
@@ -201,7 +211,7 @@ export function sshFolderHost(
       const safe = [...new Set(candidates.map((c) => c.replace(/\/+$/, '')))].filter(safeAbsoluteFolder);
       if (safe.length === 0) return [];
       const command = `for d in ${safe.map(shellWord).join(' ')}; do if [ -f "$d/configuration.yaml" ] && [ -r "$d/configuration.yaml" ] && [ -d "$d/.storage" ] && [ -r "$d/.storage" ] && [ -x "$d/.storage" ]; then printf '%s\\n' "$d"; fi; done`;
-      const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
+      const res = await execCollect(client, command, LIST_MAX_BYTES, ms());
       const found = new Set(lines(res));
       // Only folders it was asked about: anything else a login script printed is not an answer.
       return safe.filter((d) => found.has(d));
@@ -211,7 +221,7 @@ export function sshFolderHost(
       // A tab between the image and the folder: a folder's name may hold a space.
       const format = `{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}`;
       const command = `if command -v docker >/dev/null 2>&1; then c=$(docker ps -q 2>/dev/null); [ -n "$c" ] && docker inspect --format ${shellWord(format)} $c 2>/dev/null; fi; true`;
-      const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
+      const res = await execCollect(client, command, LIST_MAX_BYTES, ms());
       const out: string[] = [];
       for (const line of lines(res)) {
         const tab = line.indexOf('\t');
@@ -227,7 +237,7 @@ export function sshFolderHost(
       // `find .` in the folder as it really is: paths come back relative, and links in it aren't followed.
       const levels = Math.max(1, Math.min(depth, 16));
       const command = inside(root, rel, `cd -- "$p" && find . -maxdepth ${levels} -type f 2>/dev/null`);
-      const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
+      const res = await execCollect(client, command, LIST_MAX_BYTES, ms());
       const out: string[] = [];
       for (const line of lines(res)) {
         if (!line.startsWith('./')) continue;
@@ -239,7 +249,7 @@ export function sshFolderHost(
     async read(root, rel, max) {
       if (!relOk(root, rel)) return null;
       const command = inside(root, rel, `[ -f "$p" ] && exec head -c ${max + 1} -- "$p"`);
-      const res = await execCollect(client, command, max + 1, execMs);
+      const res = await execCollect(client, command, max + 1, ms(true));
       if (res.over || res.out.length > max) return 'too_big';
       if (res.code !== 0) return null;
       return new Uint8Array(res.out);
@@ -304,25 +314,27 @@ export function samePlace(a: HaPlaceHint, b: HaPlaceHint): boolean {
  * whose place is that one; a folder with another place is another Home Assistant's and never read. Null when none is.
  */
 export async function findHaFolder(host: HaFolderHost, hint: HaHint): Promise<string | null> {
-  const pick = async (folders: readonly string[]): Promise<string | null> => {
-    const place = hint.place;
-    if (!place) return folders[0] ?? null;
+  const place = hint.place;
+  /** Of `folders`, the one whose place is Home Assistant's, and the first whose place isn't known. */
+  const pick = async (folders: readonly string[]) => {
     let unsure: string | null = null;
     for (const folder of folders) {
+      if (!place) return { match: folder, unsure };
       const bytes = await host.read(folder, '.storage/core.config', 64 * 1024);
       const there = bytes instanceof Uint8Array ? placeOfCoreConfig(bytes) : null;
       if (!there) unsure ??= folder;
-      else if (samePlace(there, place)) return folder;
+      else if (samePlace(there, place)) return { match: folder, unsure };
     }
-    return unsure;
+    return { match: null, unsure };
   };
   const said = hint.configDir && safeAbsoluteFolder(hint.configDir) ? [hint.configDir] : [];
   const places = await host.findFolders([...said, ...HA_FOLDER_PLACES]);
   const inPlace = await pick(places);
-  if (inPlace) return inPlace;
-  // Not in a usual place (or one there is another Home Assistant's): a running container's own `/config`.
+  if (inPlace.match) return inPlace.match;
+  // None in a usual place matches: a running container's own `/config` may, before a folder whose place isn't known.
   const containers = (await host.containerFolders()).filter((c) => !places.includes(c));
-  return containers.length > 0 ? pick(await host.findFolders(containers)) : null;
+  const inContainer = containers.length > 0 ? await pick(await host.findFolders(containers)) : null;
+  return inContainer?.match ?? inPlace.unsure ?? inContainer?.unsure ?? null;
 }
 
 /* What it reads --------------------------------------------------------------------------------------------------- */
@@ -457,13 +469,17 @@ export async function readHaFolderFiles(
 
   const waiting: (() => void)[] = [];
   /**
-   * Room for a read of up to `want` bytes: all of it, or once no other read is under way whatever is left (0: none).
-   * A read that would pass the total while others are under way waits for them.
+   * Takes room for a read of up to `want` bytes, in the same step it looks: all of it, or once no other read is under
+   * way whatever is left (0: none). A read that would pass the total while others are under way waits for them.
    */
   const room = async (want: number): Promise<number> => {
     for (;;) {
       const left = HA_FOLDER_TOTAL_MAX_BYTES - bytes - reserved;
-      if (left >= want || reserved === 0) return Math.max(0, Math.min(want, left));
+      if (left >= want || reserved === 0) {
+        const max = Math.max(0, Math.min(want, left));
+        reserved += max;
+        return max;
+      }
       await new Promise<void>((resolve) => waiting.push(resolve));
     }
   };
@@ -472,14 +488,10 @@ export async function readHaFolderFiles(
   const fetch = async (path: string): Promise<string | null> => {
     inTime();
     const max = await room(haFolderMaxBytes(path));
-    if (max <= 0 || files.size >= HA_FOLDER_FILES_MAX) {
-      leftOut++;
-      return null;
-    }
-    reserved += max;
-    let got: Uint8Array | 'too_big' | null;
+    // No room or no file left: not read, and left out.
+    let got: Uint8Array | 'too_big' | null = 'too_big';
     try {
-      got = await host.read(root, path, max);
+      if (max > 0 && files.size < HA_FOLDER_FILES_MAX) got = await host.read(root, path, max);
     } finally {
       reserved -= max;
       for (const wake of waiting.splice(0)) wake();
@@ -487,7 +499,7 @@ export async function readHaFolderFiles(
     inTime();
     if (got === null) return null;
     const kept = got === 'too_big' ? null : path === CONFIG_ENTRIES ? scrubConfigEntries(got) : got;
-    if (!kept || files.size >= HA_FOLDER_FILES_MAX) {
+    if (!kept || files.size >= HA_FOLDER_FILES_MAX || bytes + kept.byteLength > HA_FOLDER_TOTAL_MAX_BYTES) {
       leftOut++;
       return null;
     }
@@ -681,6 +693,8 @@ export interface HaFolderOptions {
   readonly deadlineMs?: number;
   /** How long one command on the server may take (default 20 s). */
   readonly execMs?: number;
+  /** When all of it ends (a time in ms): sign-in, finding the folder and its commands never go past it. */
+  readonly until?: number;
 }
 
 /** How long a sign-in waits for what Home Assistant says of itself before it looks without it. */
@@ -705,23 +719,23 @@ export async function openHaFolder(
   } catch {
     return { ok: false, problem: 'refused' };
   }
+  const left = () => (options.until === undefined ? Infinity : Math.max(1, options.until - Date.now()));
+  const deadlineMs = Math.min(options.deadlineMs ?? callDeadlineMs(services), left());
   let client: Client;
   try {
-    client = (
-      await openSsh(
-        services,
-        { ...targetOf(entry, server), pinned },
-        { privateKey, ...(options.deadlineMs ? { deadlineMs: options.deadlineMs } : {}) },
-      )
-    ).client;
+    client = (await openSsh(services, { ...targetOf(entry, server), pinned }, { privateKey, deadlineMs }))
+      .client;
   } catch (err) {
     return { ok: false, problem: problemOf(err) };
   }
   try {
     const host = options.hostOf
       ? options.hostOf(client)
-      : sshFolderHost(client, options.execMs ? { execMs: options.execMs } : {});
-    const said = await within(HINT_WAIT_MS, Promise.resolve(hint), NO_HA_HINT);
+      : sshFolderHost(client, {
+          ...(options.execMs ? { execMs: options.execMs } : {}),
+          ...(options.until !== undefined ? { until: options.until } : {}),
+        });
+    const said = await within(Math.min(HINT_WAIT_MS, left()), Promise.resolve(hint), NO_HA_HINT);
     const root = await findHaFolder(host, said);
     if (!root) {
       client.end();
@@ -798,18 +812,19 @@ export async function haFilesOf(
 
 /** Why the folder couldn't be read, for the export's refusal. */
 export class HaFolderProblem extends Error {
-  constructor(readonly problem: HaFilesProblem | 'no_server') {
+  constructor(readonly problem: HaFilesProblem | 'no_server' | 'slow') {
     super(`Home Assistant folder: ${problem}`);
     this.name = 'HaFolderProblem';
   }
 }
 
-/** How long reading one folder may take, from sign-in to the last file; past it the connection ends. */
+/** How long reading one folder may take, all of it: asking Home Assistant, every server tried and the last file. */
 export const HA_FOLDER_READ_MS = 120_000;
 
 /**
  * Reads the folder through the first server that works and packs it: the zip, how many files and bytes went in and
- * how many were left out. Throws `HaFolderProblem`.
+ * how many were left out. All of it by `until` (default `readMs`, `HA_FOLDER_READ_MS`, from now); once that passes no
+ * other server is tried, and the refusal is `slow`. Throws `HaFolderProblem`.
  */
 export async function readHaFolder(
   services: Services,
@@ -818,29 +833,27 @@ export async function readHaFolder(
   hint: HaHint,
   options: HaFolderOptions & { readMs?: number; signal?: AbortSignal } = {},
 ): Promise<{ zip: Uint8Array; files: number; bytes: number; leftOut: number }> {
+  const until = options.until ?? Date.now() + (options.readMs ?? HA_FOLDER_READ_MS);
   const servers = (await haFolderServers(services, owner, url)).slice(0, SERVERS_TRIED);
   if (servers.length === 0) throw new HaFolderProblem('no_server');
   const { signal } = options;
+  const late = () => Date.now() >= until;
   let problem: HaFilesProblem | null = null;
   for (const found of servers) {
-    if (signal?.aborted) break;
-    const res = await openHaFolder(services, found, hint, options);
+    if (signal?.aborted || late()) break;
+    const res = await openHaFolder(services, found, hint, { ...options, until });
     if (!res.ok) {
       problem ??= res.problem;
       continue;
     }
     const { client, host, root, forms } = res.opened;
-    const readMs = options.readMs ?? HA_FOLDER_READ_MS;
     // Past the time, or once the app stopped asking, a read under way gets no answer: the connection ends, and the
     // reader stops at its next step.
     const stop = () => client.end();
-    const timer = setTimeout(stop, readMs + 1_000);
+    const timer = setTimeout(stop, Math.max(0, until - Date.now()) + 1_000);
     signal?.addEventListener('abort', stop, { once: true });
     try {
-      const read = await readHaFolderFiles(host, root, forms, {
-        until: Date.now() + readMs,
-        ...(signal ? { signal } : {}),
-      });
+      const read = await readHaFolderFiles(host, root, forms, { until, ...(signal ? { signal } : {}) });
       if (!read.files.has(HA_FOLDER_CONFIGURATION)) {
         problem ??= 'no_folder';
         continue;
@@ -855,5 +868,5 @@ export async function readHaFolder(
       client.end();
     }
   }
-  throw new HaFolderProblem(problem ?? 'unreachable');
+  throw new HaFolderProblem(late() ? 'slow' : (problem ?? 'unreachable'));
 }
