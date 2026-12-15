@@ -39,7 +39,9 @@ func Stacks(r *proto.Report) []string {
 }
 
 // IsHypervisor reports whether the host runs a hypervisor stack.
-func IsHypervisor(r *proto.Report) bool { return len(Stacks(r)) > 0 }
+func IsHypervisor(r *proto.Report) bool {
+	return r != nil && (r.Incus != nil || r.Libvirt != nil || r.PVE != nil)
+}
 
 // KVMEnabled reports whether /dev/kvm is available.
 func KVMEnabled(r *proto.Report) bool { return r != nil && r.KVM != nil && r.KVM.Enabled }
@@ -88,18 +90,44 @@ type Alloc struct {
 	BalloonActive     int // running VMs with an active balloon
 }
 
+// forEachGuest iterates every platform's guests in the same order as
+// proto.Report.AllGuests without allocating a combined slice.
+func forEachGuest(r *proto.Report, fn func(platform string, g *proto.Guest)) {
+	if r == nil {
+		return
+	}
+	if r.Docker != nil {
+		for i := range r.Docker.Guests {
+			fn(proto.PlatformDocker, &r.Docker.Guests[i])
+		}
+	}
+	if r.Incus != nil {
+		for i := range r.Incus.Guests {
+			fn(proto.PlatformIncus, &r.Incus.Guests[i])
+		}
+	}
+	if r.Libvirt != nil {
+		for i := range r.Libvirt.Guests {
+			fn(proto.PlatformLibvirt, &r.Libvirt.Guests[i])
+		}
+	}
+	if r.PVE != nil {
+		for i := range r.PVE.Guests {
+			fn(proto.PlatformPVE, &r.PVE.Guests[i])
+		}
+	}
+}
+
 // Allocation computes the hypervisor allocation from the guest lists.
 func Allocation(r *proto.Report) Alloc {
 	var a Alloc
-	if r == nil {
-		return a
-	}
-	for _, g := range r.AllGuests() {
+	forEachGuest(r, func(platform string, g *proto.Guest) {
+		pg := proto.PlatformGuest{Platform: platform, Guest: g}
 		switch {
-		case IsVM(g):
+		case IsVM(pg):
 			a.TotalVMs++
-			if !Running(g.Guest) {
-				continue
+			if !Running(g) {
+				return
 			}
 			a.RunningVMs++
 			a.VCPUAllocated += g.VCPU
@@ -114,12 +142,12 @@ func Allocation(r *proto.Report) Alloc {
 			if g.BalloonActive {
 				a.BalloonActive++
 			}
-		case IsSystemContainer(g):
-			if Running(g.Guest) {
+		case IsSystemContainer(pg):
+			if Running(g) {
 				a.RunningContainers++
 			}
 		}
-	}
+	})
 	return a
 }
 

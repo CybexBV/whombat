@@ -80,9 +80,10 @@ func (h *Hub) ingestReport(ctx context.Context, id string, r *proto.Report) {
 	if !s.reportAt.IsZero() && now.Sub(s.reportAt) >= h.cfg.HeartbeatTimeout {
 		s.reportGapAt = s.reportAt.Add(h.cfg.HeartbeatTimeout)
 	}
-	s.report, s.reportAt, s.dirty = r, now, true
-	// New guests and addresses can change which host a server runs on.
-	h.parentsChangedLocked()
+	s.reportAt, s.dirty = now, true
+	// New guests and addresses can change which host a server runs on; skip
+	// dropping the cached parent map when the server's topology is unchanged.
+	h.applyReportTopologyLocked(s, r)
 	s.pruneMadeGuests(r, now)
 	s.memo.Observe(r, now)
 	s.macHelperOff = model.HelperOffSince(s.macHelperOff, r, now)
@@ -93,9 +94,6 @@ func (h *Hub) ingestReport(ctx context.Context, id string, r *proto.Report) {
 				conds = append(conds, c)
 			}
 		}
-	}
-	if len(r.Host.Addresses) > 0 {
-		s.meta.Address = cleanText(r.Host.Addresses[0], 64)
 	}
 	if v := cleanText(r.Agent.Version, 32); v != "" {
 		s.meta.AgentVersion = v
