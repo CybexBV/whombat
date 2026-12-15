@@ -45,7 +45,6 @@ import { askAgainThread, askAgainTier, askedAgain, askedAgainError } from '../ap
 import { answerAfterApproval, grantedResult } from '../approvals/result';
 import { approvalThread } from '../approvals/wake';
 import { answerBody, recordLaunchOrigin } from '../code-projects/origins';
-import { settleWentThrough } from '../code-projects/settle';
 import { sendInThread } from '../commands/messages';
 import { outsideCommandScope } from '../commit/scope';
 import { defineCommand, type KeyRequirement } from '../commit/types';
@@ -61,7 +60,6 @@ import { ScopeNeededError } from '../mcp/client-pool';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
-import { settleRefusal } from '../t3code/settle';
 import { VaultCallError, VaultEchoError } from '../vault/net';
 import { VictronError, withModbus } from '../victron/session';
 import { adapterFor, callReaches, callWordsFor } from './adapters/index';
@@ -646,9 +644,14 @@ export async function executeConnectionCall(
   const moved = (call.target !== undefined && callTarget(row) !== call.target) || otherChanged;
   // A settle is checked live just before it runs, also one the person said yes to later: a thread at work, waiting for
   // something or unreadable now isn't settled, and nothing is recorded.
+  // The settle helpers load on first use: importing them up front closes an import loop back into the connection layer.
   const settleWait =
     !moved && row.catalogId === 't3code' && tool.name === 't3_thread_organize'
-      ? (await signingOnlyAs(bound, () => settleRefusal(services, row, call.args))).value
+      ? (
+          await signingOnlyAs(bound, async () =>
+            (await import('../t3code/settle')).settleRefusal(services, row, call.args),
+          )
+        ).value
       : null;
   if (moved) {
     // Asked for, or said yes to, while the connection, or another it acts through, went elsewhere or as someone else:
@@ -716,17 +719,19 @@ export async function executeConnectionCall(
         typeof call.args.threadId === 'string' &&
         !output.isError
       )
-        await settleWentThrough(services, {
-          connection: row,
-          threadId: call.args.threadId,
-          source: 'agent',
-          why: 'agent',
-        }).catch((err: unknown) =>
-          services.log.warn(
-            { err: err instanceof Error ? err.message : String(err), connectionId: row.id },
-            'connections: a settle went through but couldn’t be recorded',
-          ),
-        );
+        await (await import('../code-projects/settle'))
+          .settleWentThrough(services, {
+            connection: row,
+            threadId: call.args.threadId,
+            source: 'agent',
+            why: 'agent',
+          })
+          .catch((err: unknown) =>
+            services.log.warn(
+              { err: err instanceof Error ? err.message : String(err), connectionId: row.id },
+              'connections: a settle went through but couldn’t be recorded',
+            ),
+          );
       outcome = output.isError ? 'error' : 'done';
       bytes = output.bytes;
       if (output.httpStatus === 401) refused(services, row.id, bound[row.id]);
