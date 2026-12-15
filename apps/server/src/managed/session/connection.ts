@@ -45,7 +45,11 @@ import type { SessionTransport } from '../direct/transport';
 import { errorAnswer, type RequestAnswer, RequestControl, SESSION_EXPORT_READS } from '../dispatcher';
 import type { Frame, FrameCodec, SecureMessageChannel } from '../ports';
 import { STREAM_RESET } from '../ports';
-import { ExportHandoffCache } from '../read-cache';
+import {
+  ExportHandoffCache,
+  encodeSplicedNotModifiedPayload,
+  encodeSplicedResultPayload,
+} from '../read-cache';
 import {
   type OpenedStream,
   openCollab,
@@ -203,7 +207,12 @@ export class SessionConnection {
    * per-frame into `0x06 controlDeflate`. If an answer still exceeds the CONTROL frame limit, its UTF-8 JSON bytes
    * are stashed briefly in `exportHandoff` so the client's immediate export stream avoids re-executing the query.
    */
-  send(message: ApplianceMessage, op?: string, handoff?: { key: string; busRev: number }): Promise<void> {
+  send(
+    message: ApplianceMessage,
+    op?: string,
+    handoff?: { key: string; busRev: number },
+    outputJson?: string,
+  ): Promise<void> {
     const opSpec = op ? this.runtime.dispatcher.allowlist.get(op) : undefined;
     const canDeflate =
       this.capabilities.has(CAPABILITIES.wireDeflateRaw) &&
@@ -213,13 +222,32 @@ export class SessionConnection {
     const encodeCeiling = canDeflate ? SESSION_MAX_DECOMPRESSED_CONTROL_BYTES : SESSION_MAX_CONTROL_BYTES;
     let payload: Uint8Array;
     try {
-      payload = encodeSessionMessage(message, encodeCeiling);
+      if (
+        message.t === 'result' &&
+        message.kind === 'ok' &&
+        !message.notModified &&
+        outputJson !== undefined
+      ) {
+        payload = encodeSplicedResultPayload(message.id, outputJson, message.etag, encodeCeiling);
+      } else if (
+        message.t === 'result' &&
+        message.kind === 'ok' &&
+        message.notModified === true &&
+        message.output === null &&
+        typeof message.etag === 'string'
+      ) {
+        payload = encodeSplicedNotModifiedPayload(message.id, message.etag, encodeCeiling);
+      } else {
+        payload = encodeSessionMessage(message, encodeCeiling);
+      }
     } catch (err) {
       const named = op && this.runtime.dispatcher.allowlist.has(op) ? op : null;
       if (message.t === 'result' || message.t === 'outcome') {
         if (message.t === 'result' && handoff) {
           try {
-            const rawJson = new TextEncoder().encode(JSON.stringify(message.output ?? null));
+            const rawJson = new TextEncoder().encode(
+              outputJson !== undefined ? outputJson : JSON.stringify(message.output ?? null),
+            );
             this.exportHandoff.put(
               handoff.key,
               rawJson,
@@ -262,7 +290,9 @@ export class SessionConnection {
       if (payload.length > SESSION_MAX_CONTROL_BYTES) {
         if (message.t === 'result' && handoff) {
           try {
-            const rawJson = new TextEncoder().encode(JSON.stringify(message.output ?? null));
+            const rawJson = new TextEncoder().encode(
+              outputJson !== undefined ? outputJson : JSON.stringify(message.output ?? null),
+            );
             this.exportHandoff.put(
               handoff.key,
               rawJson,
@@ -934,6 +964,7 @@ export class SessionConnection {
       this.scope,
     );
     control.supportsEtag = this.capabilities.has(CAPABILITIES.rpcEtag);
+    control.rawJsonResult = true;
     this.inflight.set(msg.id, control);
     let answer: RequestAnswer | null = null;
     let principal: SessionPrincipal | null = null;
@@ -1016,6 +1047,7 @@ export class SessionConnection {
       },
       op,
       handoff,
+      answer.kind === 'ok' && !answer.notModified ? answer.outputJson : undefined,
     );
   }
 

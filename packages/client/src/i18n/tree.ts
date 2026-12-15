@@ -99,13 +99,44 @@ export function readTree<T extends WordTreeSource>(
   return read(shape, prefix) as ReadTree<T>;
 }
 
+const MAX_CACHED_LOCALES = 16;
+const DEFAULT_LOCALE_KEY = 'd';
+const treeCaches = new WeakMap<object, Map<string, unknown>>();
+
+function deepFreeze<T>(obj: T): T {
+  if (obj === null || typeof obj !== 'object') return obj;
+  Object.freeze(obj);
+  for (const val of Object.values(obj as Record<string, unknown>)) {
+    if (val !== null && typeof val === 'object' && !Object.isFrozen(val)) {
+      deepFreeze(val);
+    }
+  }
+  return obj;
+}
+
 /**
  * One of `./messages/`'s word trees read in a locale (English when none is given).
  * Reads directly from the area's own `en`/`nl` catalogs so bundlers only include word trees that a chunk uses.
+ * Results are deep-frozen and cached per area in a bounded locale map so hot render loops never rebuild trees.
  */
 export function clientTree<T extends WordTreeSource>(
   locale: string | null | undefined,
   area: { en: MessageCatalog; nl: MessageCatalog; prefix: string; tree: T },
 ): ReadTree<T> {
-  return readTree({ en: area.en, nl: area.nl }, area.prefix, area.tree, locale);
+  const key = typeof locale === 'string' ? `s:${locale}` : DEFAULT_LOCALE_KEY;
+  let byLocale = treeCaches.get(area);
+  if (!byLocale) {
+    byLocale = new Map<string, unknown>();
+    treeCaches.set(area, byLocale);
+  }
+  const hit = byLocale.get(key);
+  if (hit !== undefined) return hit as ReadTree<T>;
+
+  const built = deepFreeze(readTree({ en: area.en, nl: area.nl }, area.prefix, area.tree, locale));
+  if (byLocale.size >= MAX_CACHED_LOCALES) {
+    const oldest = byLocale.keys().next().value;
+    if (oldest !== undefined) byLocale.delete(oldest);
+  }
+  byLocale.set(key, built);
+  return built;
 }

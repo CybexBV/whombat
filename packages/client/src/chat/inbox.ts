@@ -16,7 +16,7 @@ import {
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { currentStep, handoffMinutes, T3_CODE_NAME } from '../handoff';
-import { doneWhen } from '../home/time';
+import { DoneWhenFormatter } from '../home/time';
 import { clientTree } from '../i18n/catalog';
 import { CHAT_AREA_WORDS } from '../i18n/messages/chatWork/chat';
 import { WORK_AREA_WORDS } from '../i18n/messages/chatWork/work';
@@ -379,73 +379,176 @@ export interface InboxRowOptions {
   live?: (rootId: string) => boolean;
 }
 
-function whoOf(id: string, o: InboxRowOptions): string {
-  if (id === o.me) return clientTree(o.locale, CHAT_AREA_WORDS).inbox.you;
-  if (id === o.agentId) return o.agentName;
-  return o.nameOf?.(id) || clientTree(o.locale, CHAT_AREA_WORDS).inbox.someone;
-}
-
 /** The inbox's rows, in the threads' order (newest activity first, as `chats.threads` sends them). */
 export function inboxRows(
   threads: readonly ChatThread[],
   unread: ReadonlyMap<string, number>,
   o: InboxRowOptions,
 ): InboxRow[] {
-  const words = o.locale ? inboxWords(o.locale) : INBOX_WORDS;
+  if (threads.length === 0) return [];
+  const chatTree = clientTree(o.locale, CHAT_AREA_WORDS);
+  const workTree = clientTree(o.locale, WORK_AREA_WORDS);
+  const w = chatTree.inbox;
+  const hw = workTree.handoff;
+  const t3 = T3_CODE_NAME;
+  const workingAgentWords = interpolate(chatTree.stage.working, { assistant: o.agentName });
+  const t3WorkingWords = interpolate(w.t3Working, { t3 });
+  const t3FinishingWords = interpolate(hw.lineFinishing, { t3 });
+  const t3AskedWords = interpolate(hw.lineAsked, { t3, agentName: o.agentName });
+  const t3ApproveWords = interpolate(hw.approve, { t3 });
+  const doneWhenFmt = new DoneWhenFormatter(o.now, o.timeZone, o.locale);
+
   const byRoot = new Map<string, Handoff[]>();
-  for (const h of o.handoffs ?? []) if (h.rootId) byRoot.set(h.rootId, [...(byRoot.get(h.rootId) ?? []), h]);
-  return threads.map((t) => {
+  const handoffs = o.handoffs;
+  if (handoffs) {
+    for (let i = 0; i < handoffs.length; i++) {
+      const h = handoffs[i] as Handoff;
+      if (!h.rootId) continue;
+      let list = byRoot.get(h.rootId);
+      if (!list) {
+        list = [];
+        byRoot.set(h.rootId, list);
+      }
+      list.push(h);
+    }
+  }
+
+  const whoOfRow = (id: string): string => {
+    if (id === o.me) return w.you;
+    if (id === o.agentId) return o.agentName;
+    return o.nameOf?.(id) || w.someone;
+  };
+
+  const computeStatus = (
+    t: ChatThread,
+    handed: readonly Handoff[],
+    live: boolean,
+  ): { status: RowStatus | null; hasActiveWorkHandoff: boolean; hasNeedsOkHandoff: boolean } => {
+    let needsOk: Handoff | undefined;
+    let lastDoing: Handoff | undefined;
+    let activeCount = 0;
+    let hasActiveWorkHandoff = false;
+    let hasNeedsOkHandoff = false;
+    for (let i = 0; i < handed.length; i++) {
+      const h = handed[i] as Handoff;
+      if (h.state === 'ended') continue;
+      activeCount++;
+      if (h.state === 'needs_ok') {
+        hasNeedsOkHandoff = true;
+        if (needsOk === undefined) needsOk = h;
+      } else {
+        hasActiveWorkHandoff = true;
+      }
+      if (h.state !== 'checks') lastDoing = h;
+    }
+    let status: RowStatus | null = null;
+    if (t.waiting || needsOk) {
+      const line =
+        !t.waiting && needsOk
+          ? needsOk.asks
+            ? interpolate(hw.approveAsks, { t3, asks: needsOk.asks })
+            : t3ApproveWords
+          : null;
+      status = { kind: 'waiting', words: w.waitingForYou, named: false, since: null, line };
+    } else if (t.working || live) {
+      status = { kind: 'working', words: workingAgentWords, named: true, since: null, line: null };
+    } else if (lastDoing) {
+      const step = currentStep(lastDoing);
+      const said =
+        lastDoing.state === 'finishing'
+          ? t3FinishingWords
+          : lastDoing.state === 'asked'
+            ? t3AskedWords
+            : t3WorkingWords;
+      status = {
+        kind: 'working',
+        words: said,
+        named: true,
+        since: lastDoing.state === 'working' ? msOf(lastDoing.since) : null,
+        line: lastDoing.state === 'asked' ? lastDoing.asks : (step?.text ?? null),
+      };
+    } else if (activeCount > 0) {
+      status = { kind: 'checks', words: w.waitingChecks, named: false, since: null, line: null };
+    } else if (t.handedOver) {
+      status = { kind: 'working', words: w.working, named: false, since: null, line: null };
+    } else {
+      const job = t.job ?? null;
+      let outcome: HandoffOutcome | null = job?.outcome ?? null;
+      let endedAt = msOf(job?.endedAt);
+      for (let i = 0; i < handed.length; i++) {
+        const h = handed[i] as Handoff;
+        if (h.state !== 'ended' || !h.outcome) continue;
+        const at = msOf(h.endedAt);
+        if (at !== null && (endedAt === null || at > endedAt)) {
+          outcome = h.outcome;
+          endedAt = at;
+        }
+      }
+      if (outcome && endedAt !== null) {
+        const wrote = t.last && t.last.authorId === o.me ? msOf(t.last.at) : null;
+        if (wrote === null || wrote <= endedAt) {
+          const kind = ENDED_KIND[outcome];
+          const said = kind === 'done' ? w.done : kind === 'failed' ? w.didntFinish : w.stopped;
+          status = { kind, words: said, named: false, since: null, line: null };
+        }
+      }
+    }
+    return { status, hasActiveWorkHandoff, hasNeedsOkHandoff };
+  };
+
+  const rows: InboxRow[] = new Array(threads.length);
+  const EMPTY_HANDED: readonly Handoff[] = [];
+
+  for (let i = 0; i < threads.length; i++) {
+    const t = threads[i] as ChatThread;
     const last = t.last;
     let who: string | null;
     let line: string;
     if (last) {
-      who = whoOf(last.authorId, o);
+      who = whoOfRow(last.authorId);
       line = plainLinks(last.text);
     } else if (t.authorId === o.me) {
       who = null;
-      line = t.working ? '' : words.noReply;
+      line = t.working ? '' : w.noReply;
     } else {
       who = null;
-      line = fromLine(whoOf(t.authorId, o), o.locale);
+      line = interpolate(w.fromLine, { name: whoOfRow(t.authorId) });
     }
     // A title names the thread, never its state: a thread that starts with a card is called by the card (the server
     // and `threadOfMessage` put its title in `text`), and only an older server sends nothing at all.
     const title =
       t.title?.text ||
       plainLinks(threadTitle(t.text)) ||
-      (t.authorId === o.me ? words.yourMessage : messageFromTitle(whoOf(t.authorId, o), o.locale));
+      (t.authorId === o.me ? w.yourMessage : interpolate(w.messageFrom, { name: whoOfRow(t.authorId) }));
     const split = splitRepoTitle(title, t.repo?.name);
-    const handed = byRoot.get(t.rootId) ?? [];
+    const handed = byRoot.get(t.rootId) ?? EMPTY_HANDED;
     const live = o.live?.(t.rootId) ?? false;
-    const status = rowStatus(t, handed, { live, me: o.me, agentName: o.agentName, locale: o.locale });
-    const working =
-      t.working ||
-      live ||
-      !!t.handedOver ||
-      handed.some((h) => h.state !== 'ended' && h.state !== 'needs_ok');
+    const { status, hasActiveWorkHandoff, hasNeedsOkHandoff } = computeStatus(t, handed, live);
+    const working = t.working || live || !!t.handedOver || hasActiveWorkHandoff;
     const waiting = !!t.waiting || status?.kind === 'waiting';
-    return {
+    rows[i] = {
       rootId: t.rootId,
       href: chatThreadHref(t.room, t.rootId),
       title,
       renamed: t.title?.by === 'person',
       who,
       line,
-      when: doneWhen(t.lastAt, o.now, o.timeZone, o.locale),
+      when: doneWhenFmt.format(t.lastAt),
       unread: t.rootId === o.openRootId ? 0 : (unread.get(t.rootId) ?? 0),
       waiting,
       working,
       status,
       // The assistant's own question waits but doesn't keep the person from putting the thread away; T3 Code asking
       // for an OK does, as the server's yes-or-no cards do.
-      settleable: canSettle(t) && !working && !handed.some((h) => h.state === 'needs_ok'),
+      settleable: canSettle(t) && !working && !hasNeedsOkHandoff,
       markable: t.authorId !== o.me || (!!last && last.authorId !== o.me) || t.replyCount > 0,
       shownWho: last && last.authorId === o.agentId ? null : who,
       titleHead: split.head,
       titleTail: split.tail,
       ...threadIconFields(t),
     };
-  });
+  }
+  return rows;
 }
 
 export type InboxFilter = 'all' | 'waiting' | 'working' | 'done' | 'unread';
