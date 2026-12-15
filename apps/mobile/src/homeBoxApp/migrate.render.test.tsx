@@ -378,7 +378,7 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     expect(drawn.buttons()).toHaveLength(0);
   });
 
-  it('gives owners and admins the Home Assistant and Migrate rows in Settings, and a member neither', async () => {
+  it('gives owners and admins the Home Assistant, Migrate and Bring in rows in Settings, and a member none', async () => {
     for (const as of ['owner', 'admin'] as const) {
       const { here, device } = hereFor(as, 'shadow');
       const screen = await renderOnPhone(
@@ -391,6 +391,14 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
       expect(screen.texts()).toContain(W.settings.ha);
       expect(screen.buttons().some((b) => b.label === `${W.change}: ${W.settings.ha}`)).toBe(true);
       expect(screen.buttons().some((b) => b.label === `${W.open}: ${W.settings.migrate}`)).toBe(true);
+      // Bring in again from Settings, not only at the end of Rooms.
+      expect(screen.texts()).toContain(S.menu);
+      nav.navigate.mockClear();
+      await press(screen, `${W.open}: ${S.menu}`);
+      expect(nav.navigate).toHaveBeenCalledWith(
+        'HomeBringIn',
+        expect.objectContaining({ homeBox: here.box }),
+      );
       if (as === 'owner') {
         // Control, paused for Shadow, says so.
         await until(screen, () => screen.texts().includes(W.settings.paused));
@@ -408,6 +416,7 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     await until(member, () => member.texts().length > 3);
     expect(member.texts()).not.toContain(W.settings.migrate);
     expect(member.texts()).not.toContain(W.settings.ha);
+    expect(member.texts()).not.toContain(S.menu);
   });
 
   it('offers only Home Assistant in Bring in on a shared Home box, and the move while it reads none', async () => {

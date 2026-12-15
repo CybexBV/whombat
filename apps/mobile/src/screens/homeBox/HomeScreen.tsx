@@ -19,6 +19,7 @@ import {
   type HomeOverview,
   type HouseholdLink,
   homeBoxAppWords,
+  homeDashboardWords,
   homeDiscoverySpoken,
   homeHouseholdWords,
   householdSpoken,
@@ -50,6 +51,7 @@ import { AutomationsTab } from './AutomationsTab';
 import { CompareTab } from './CompareTab';
 import { HomePauseCard, useHomeControls } from './controls';
 import { DevicesTab } from './DevicesTab';
+import { useDashboardsHere } from './dashboards/DashboardScreen';
 import { EnergyTab } from './EnergyTab';
 import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 import { RoomsManageCard } from './HomeManageModals';
@@ -86,6 +88,8 @@ export function HomeScreen({ navigation, route }: Props) {
   const o = useHomeOptions();
   const owner = useHomeMaySetUp();
   const inBox = useHomeBoxScope();
+  // A Home box at 2.14 or later: Rooms has the way into its dashboards, also for someone without a start.
+  const dashboardsHere = useDashboardsHere();
   const homeDevice = useHomeDevice();
   // Pages opened from a Home box's own pages stay that Home box's.
   const boxParam = inBox ? { homeBox: inBox.box } : {};
@@ -250,6 +254,18 @@ export function HomeScreen({ navigation, route }: Props) {
                     owner
                       ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
                       : undefined
+                  }
+                  dashboards={
+                    dashboardsHere
+                      ? {
+                          title: homeDashboardWords(rawLocale).top.manage,
+                          open: () =>
+                            navigation.push('HomeBoxDashboards', {
+                              box: dashboardsHere.box,
+                              back: w.section.backToRooms,
+                            }),
+                        }
+                      : null
                   }
                   manage={
                     canDiscover && inBox ? (

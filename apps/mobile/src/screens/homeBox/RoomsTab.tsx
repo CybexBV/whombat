@@ -2,7 +2,8 @@
  * Home → Rooms on the phone (Whombat Home's design reference, rooms at phone width): the five tiles (two across, the
  * fifth across the card), each floor with its rooms as cards (the name, its temperature in mono, what stands out:
  * lights in the lit orange while on, blinds, humidity, someone here, power, a door or window, a value that differs in
- * amber), the devices in no room as one row that opens Devices, for an owner Bring in from Home Assistant, and the
+ * amber), the devices in no room as one row that opens Devices, from Home API 2.14 Manage dashboards (the way into them
+ * for someone without a start dashboard), for an owner Bring in from Home Assistant, and the
  * quiet line of what Home does with the devices (it only watches, or from 1.2 it switches them). A Home box that runs
  * automations (2.1) puts the whole home's scenes under the tiles, and its line goes once Home Assistant runs none of
  * what Home brought in.
@@ -25,7 +26,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Download, Eye, Info, Layers } from '../../ui/icons';
+import { Download, Eye, Info, Layers, LayoutGrid } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthHere } from './HomeHealth';
 import {
@@ -42,6 +43,7 @@ export function RoomsTab({
   overview,
   open,
   onBringIn,
+  dashboards = null,
   manage = null,
   switching = false,
   rules = null,
@@ -55,6 +57,8 @@ export function RoomsTab({
   open: (to: HomeTarget) => void;
   /** Bring in from Home Assistant, for an owner. */
   onBringIn?: () => void;
+  /** Manage dashboards (Home API 2.14), for everyone: its words and where it goes. */
+  dashboards?: { title: string; open: () => void } | null;
   /** First-run discovery / direct room management controls (Home API 2.5). */
   manage?: ReactNode;
   /** The Home box switches (1.2): the closing line says so. */
@@ -114,9 +118,14 @@ export function RoomsTab({
           />
         </View>
       ) : null}
-      {onBringIn ? (
-        <View style={{ marginTop: 10 }}>
-          <HomeLinkRow icon={Download} title={homeSetupWords(o.locale).bringIn.menu} onPress={onBringIn} />
+      {dashboards || onBringIn ? (
+        <View style={{ gap: 10, marginTop: 10 }}>
+          {dashboards ? (
+            <HomeLinkRow icon={LayoutGrid} title={dashboards.title} onPress={dashboards.open} />
+          ) : null}
+          {onBringIn ? (
+            <HomeLinkRow icon={Download} title={homeSetupWords(o.locale).bringIn.menu} onPress={onBringIn} />
+          ) : null}
         </View>
       ) : null}
       {note ? <HomeQuietLine icon={switching ? Info : Eye} text={note} /> : null}
