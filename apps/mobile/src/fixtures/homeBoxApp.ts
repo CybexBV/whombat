@@ -16,6 +16,7 @@ import {
   createFakeHandover,
   createFakeHomeApp,
   type FakeHomeApp,
+  fakeHaFolderZip,
   fakeWhombatHomeCall,
 } from '@whombat/client/home-box-app/fake';
 import type { HomeDevice } from '../homeBoxApp/device';
@@ -71,3 +72,6 @@ export function demoWhombatHomeApi(home: FakeHomeApp | null = demoHomeApp()): Wh
     },
   };
 }
+
+/** The demo Whombat's read of Home Assistant's folder for Bring in: an empty zip the made-up Home box doesn't open. */
+export const demoHaFolder = fakeHaFolderZip;

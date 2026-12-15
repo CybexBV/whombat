@@ -242,6 +242,8 @@ export const SECRET_OPS = [
   'guides.act',
   // Whombat Home pairing letters stay out of receipts (docs/decisions/home.md).
   'homeBox.call',
+  // A Home Assistant folder's files, read over the Vault's SSH key, stay out of receipts (docs/decisions/home.md HOM-275).
+  'homeBox.haFiles',
   // The person's mail server's password (1.1, CT-1308).
   'host.mail.set',
   'host.mail.test',

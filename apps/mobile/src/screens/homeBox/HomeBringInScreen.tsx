@@ -3,9 +3,10 @@
  * only: where from (this Whombat's Home Assistant, a GitHub repository, or a zip of the configuration uploaded from the
  * phone), Read it, then what it would bring in before anything changes (the floors, rooms and devices by maker, what
  * needs a look, what is left out for now) and one Bring in N devices. Home Assistant is only read. A shared Home box
- * reads Home Assistant itself, so there it offers only its own connection (a repository or a zip would have to come
- * through a Whombat), and while it has none, the move from Home Assistant, which connects one. The words, the rules
- * and the calls are the shared `@whombat/client/home-box`'s; every refusal is said by `homeBoxErrorText`.
+ * reads Home Assistant itself, so there it offers its own connection, and Home Assistant's folder through each of the
+ * owner's Whombats that reaches it over SSH (HOM-275: the Whombat reads the folder, the phone hands the zip to the Home
+ * box), and while it has no connection, the move from Home Assistant, which connects one. The words, the rules and the
+ * calls are the shared `@whombat/client/home-box`'s; every refusal is said by `homeBoxErrorText`.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -25,13 +26,20 @@ import {
   type ImportFrom,
 } from '@whombat/client/home-box';
 import { useHomeBoxSettings, useHomeBringIn } from '@whombat/client/home-box/react';
-import { homeMigrateWords } from '@whombat/client/home-box-app';
+import {
+  type HomeFolderChoice,
+  homeFolderProblemText,
+  homeFolderStageText,
+  homeMigrateWords,
+} from '@whombat/client/home-box-app';
+import { useHomeBringInFolder } from '@whombat/client/home-box-app/react';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { toasts } from '../../data/toast';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
+import { useMigrateWhombats } from '../../homeBoxApp/migrateParts';
 import { useI18n } from '../../i18n';
 import { expoFileApi } from '../../managed/expoFiles';
 import { fileChunkSource } from '../../managed/files';
@@ -90,11 +98,31 @@ export function HomeBringInScreen({ navigation, route }: Props) {
   const [zipProblem, setZipProblem] = useState<string | null>(null);
   const [sent, setSent] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const readFrom = useRef<ImportFrom | null>(null);
+  const readFrom = useRef<ImportFrom | { kind: 'folder' } | null>(null);
+  // Home Assistant's folder through one of the owner's Whombats (a shared Home box only): its choice's key when picked.
+  const whombats = useMigrateWhombats();
+  const folder = useHomeBringInFolder(
+    scope?.app ?? null,
+    whombats,
+    settings.data?.homeAssistant?.url ?? null,
+    {
+      enabled: shared && owner && box !== null,
+      locale: rawLocale,
+    },
+  );
+  const [folderKey, setFolderKey] = useState<string | null>(null);
+  // The folder read last: Read again reads it again, whatever the list says now.
+  const [readChoice, setReadChoice] = useState<HomeFolderChoice | null>(null);
+  const folderChoice = folderKey
+    ? (folder.choices.find((c) => c.key === folderKey && c.ready) ?? null)
+    : null;
+  const shown = readFrom.current?.kind === 'folder' ? folder.read.data : preview.data;
+  const reading = preview.isPending || folder.read.isPending;
 
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
   const change = (next: Partial<HomeImportDraft>) => {
     setPicked({ ...draft, ...next });
+    setFolderKey(null);
     setProblem(null);
   };
   const check = homeImportCheck(draft, o);
@@ -136,18 +164,47 @@ export function HomeBringInScreen({ navigation, route }: Props) {
     );
   };
 
+  const readFolder = (choice: HomeFolderChoice) => {
+    readFrom.current = { kind: 'folder' };
+    setReadChoice(choice);
+    folder.read.mutate(choice, {
+      onError: (error) => setProblem(homeFolderProblemText(error, choice, rawLocale)),
+    });
+  };
+
   const read = () => {
     setTried(true);
     setProblem(null);
-    if (!check.from || preview.isPending) return;
+    if (reading) return;
+    if (folderChoice) {
+      readFolder(folderChoice);
+      return;
+    }
+    if (!check.from) return;
     readFrom.current = check.from;
     preview.mutate(check.from, {
       onError: (error) => setProblem(homeBoxErrorText(error, { locale: rawLocale })),
     });
   };
 
+  /** What a Read button says while it reads: where a folder's read is, or Reading. */
+  const readingText =
+    folder.stage && readChoice
+      ? homeFolderStageText(folder.stage, readChoice.whombat, rawLocale)
+      : reading
+        ? w.reading
+        : null;
+
+  /** Reads where the preview came from again: the same folder, or what is picked. */
+  const readAgain = () => {
+    if (readFrom.current?.kind === 'folder' && readChoice) {
+      setProblem(null);
+      if (!reading) readFolder(readChoice);
+    } else read();
+  };
+
   const bring = () => {
-    const p = preview.data;
+    const p = shown;
     if (!p || commit.isPending) return;
     setProblem(null);
     commit.mutate(p.preview, {
@@ -160,8 +217,8 @@ export function HomeBringInScreen({ navigation, route }: Props) {
   };
 
   const view =
-    preview.data && readFrom.current
-      ? homeImportPreviewView(preview.data, readFrom.current, { ...o, switching: box?.mode === 'switching' })
+    shown && readFrom.current
+      ? homeImportPreviewView(shown, readFrom.current, { ...o, switching: box?.mode === 'switching' })
       : null;
   const expired = commit.isError && homeBoxErrorCode(commit.error) === 'expired';
 
@@ -200,7 +257,7 @@ export function HomeBringInScreen({ navigation, route }: Props) {
               <Text size={14.5} lh={1.5} color={theme.colors.mut}>
                 {w.ownersOnly}
               </Text>
-            ) : view && preview.data ? (
+            ) : view && shown ? (
               <>
                 <HomeCard>
                   <HomeCardHead icon={Layers} title={view.title} sub={view.sub} />
@@ -229,11 +286,11 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                     <ErrorLine text={problem} />
                     {expired ? (
                       <Button
-                        label={preview.isPending ? w.reading : w.readAgain}
-                        busy={preview.isPending}
+                        label={readingText ?? w.readAgain}
+                        busy={reading}
                         onPress={() => {
                           commit.reset();
-                          read();
+                          readAgain();
                         }}
                       />
                     ) : (
@@ -250,6 +307,7 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                       variant="secondary"
                       onPress={() => {
                         preview.reset();
+                        folder.stop();
                         commit.reset();
                         setProblem(null);
                       }}
@@ -269,11 +327,15 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                   <Text size={13} weight={500} color={theme.colors.ink2}>
                     {w.from}
                   </Text>
-                  <RadioCards<HomeImportKind | 'none'>
+                  <RadioCards<HomeImportKind | 'none' | `folder ${string}`>
                     label={w.from}
-                    value={draft.kind ?? 'none'}
+                    disabled={reading}
+                    value={folderChoice ? `folder ${folderChoice.key}` : (draft.kind ?? 'none')}
                     onChange={(kind) => {
-                      if (kind !== 'none') change({ kind });
+                      if (kind.startsWith('folder ')) {
+                        setFolderKey(kind.slice('folder '.length));
+                        setProblem(null);
+                      } else if (kind !== 'none') change({ kind: kind as HomeImportKind });
                     }}
                     options={[
                       {
@@ -288,9 +350,15 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                             : w.fromHaNone,
                         disabled: !hasHa,
                       },
-                      // A shared Home box reads Home Assistant itself; a file or a repository would come through a Whombat.
+                      // A shared Home box reads Home Assistant itself, or its folder through one of the owner's Whombats;
+                      // a file or a repository would come through a Whombat too.
                       ...(shared
-                        ? []
+                        ? folder.choices.map((c) => ({
+                            value: `folder ${c.key}` as const,
+                            title: c.title,
+                            line: c.line,
+                            disabled: !c.ready,
+                          }))
                         : [
                             { value: 'github' as const, title: w.fromGithub, line: w.fromGithubLine },
                             { value: 'upload' as const, title: w.fromUpload, line: w.fromUploadLine },
@@ -358,10 +426,10 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                 <HomeQuietLine icon={Eye} text={w.onlyReads} />
                 <ErrorLine text={problem} />
                 <Button
-                  label={preview.isPending ? w.reading : w.read}
+                  label={readingText ?? w.read}
                   size="lg"
-                  busy={preview.isPending}
-                  disabled={!check.from || upload.isPending}
+                  busy={reading}
+                  disabled={folderChoice ? false : !check.from || upload.isPending}
                   onPress={read}
                 />
               </>

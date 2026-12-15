@@ -173,6 +173,8 @@ export interface HomeMigrateWhombat {
   device: string;
   name: string;
   api: WhombatHomeApi;
+  /** Home Assistant's folder as a zip, for a Whombat that reads it over its own SSH key (session minor 138). */
+  folder?: (connection: string, signal?: AbortSignal) => Promise<Uint8Array>;
 }
 
 const candidatesKey = (device: string) =>

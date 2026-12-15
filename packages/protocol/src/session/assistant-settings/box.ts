@@ -10,6 +10,8 @@ export const BOX_SETTINGS = {
   'appliance.status': read('appliance.overview', 'Read how this Whombat is doing'),
   // Whombat Home pairing and calls stay the person's directly (ephemeral + secret).
   'homeBox.call': NONE,
+  // Home Assistant's folder, read over the owner's own SSH key for Home's Bring in: the owner's app asks, never the assistant.
+  'homeBox.haFiles': NONE,
   // The own address (4.3): who reaches the box's page changes only on the owner's yes; linking the box to an account
   // stays on the page, which shows whose account the code is on first.
   'ownAddress.status': never('appliance.network', 'Read this Whombat’s own address and its certificate'),

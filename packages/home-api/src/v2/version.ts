@@ -76,5 +76,7 @@ export {
  * (`run-not-for-scenes.ts`: `RunSent.refused`'s `not_for_scenes`).
  * 2.18 lets an app ask for the start screen's reads in `app_hello.start` and receive what fits in `app_welcome.start`
  * (`fast-start.ts`), saving the serial startup round trips after the handshake.
+ * 2.19 has a Whombat say on `ha.candidates` whether it also reads that Home Assistant's folder over SSH for Bring in
+ * (`ha-files.ts`: `HaCandidate.files`); the app carries the folder's zip from the Whombat to `import.preview`.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 18 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 19 };

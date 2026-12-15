@@ -83,6 +83,7 @@ export * from './errors.js';
 export * from './fast-start.js';
 export * from './favourites.js';
 export * from './for-minor.js';
+export * from './ha-files.js';
 export * from './health.js';
 export * from './join.js';
 export * from './lights.js';

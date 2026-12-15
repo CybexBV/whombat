@@ -7,7 +7,7 @@
  *
  * Commands: `echo <text>`, `exit <n>`, `fail` (stderr + exit 1), `stdin` (echoes stdin), `sleep <s>`, `hold` (until
  * the channel closes), `stubborn` (never closes a channel again on this connection, even when the client closes it),
- * `big <bytes>`, `say` (prints `say`), `whoami`.
+ * `big <bytes>`, `say` (prints `say`), `whoami`. A test may answer other commands itself (`exec`).
  */
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -36,6 +36,11 @@ export interface FakeSsh {
   dirs: Set<string>;
   /** Commands run, in order. */
   commands: string[];
+  /**
+   * Answers a command the fake doesn't know itself, once the client ended what it sends (`stdin`, a script for
+   * `sh -s`): its stdout and exit code; null: not found.
+   */
+  exec: ((command: string, stdin: string) => Promise<{ stdout: Buffer; code: number } | null>) | null;
   /** Users signed in as. */
   users: string[];
   /** Anything a client asked for that Whombat never should (pty, env, x11, agent, forwarding, shell). */
@@ -86,6 +91,7 @@ export async function fakeSsh(): Promise<FakeSsh> {
     modes: new Map<string, number>(),
     dirs: new Set<string>(['/', '/srv', '/srv/app', '/home', '/home/deploy']),
     commands: [] as string[],
+    exec: null,
     users: [] as string[],
     asked: [] as string[],
     open: 0,
@@ -232,6 +238,24 @@ function runCommand(fake: FakeSsh, command: string, stream: ServerChannel): void
       return;
     }
     default:
+      if (fake.exec) {
+        const answer = fake.exec;
+        stream.once('end', () => {
+          void answer(command, stdin).then(
+            (got) => {
+              if (closed) return;
+              if (!got) {
+                stream.stderr.write(`${name}: command not found\n`);
+                return finish(127);
+              }
+              if (got.stdout.length) stream.write(got.stdout);
+              finish(got.code);
+            },
+            () => finish(1),
+          );
+        });
+        return;
+      }
       stream.stderr.write(`${name}: command not found\n`);
       finish(127);
       return;

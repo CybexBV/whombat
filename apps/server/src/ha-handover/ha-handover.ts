@@ -37,6 +37,7 @@ import {
   openHomeAssistant,
 } from '../things/kinds/ha-socket';
 import { ReadProblem } from '../things/kinds/read';
+import { type HaFolderOptions, type HaHint, type HaPlaceHint, haFilesOf } from './ha-folder';
 
 /** Long-lived token lifespan in days, matching Whombat's Home Assistant provisioner (10 years). */
 const HA_TOKEN_LIFESPAN_DAYS = 3650;
@@ -70,6 +71,15 @@ export interface HaHandoverOptions {
   readonly candidateDeadlineMs?: number;
   /** Override hand-over timeout in ms. */
   readonly handOverDeadlineMs?: number;
+  /**
+   * The owner's account: with `burrowIds`, each candidate also says whether the Whombat reads that Home Assistant's
+   * folder over one of the owner's SSH servers (`files`, Home API 2.19). Without it, `files` is left out.
+   */
+  readonly account?: string;
+  /** Override how a candidate's folder is tried (tests). */
+  readonly filesOf?: typeof haFilesOf;
+  /** Options for the folder's reader (tests). */
+  readonly folder?: HaFolderOptions & { readMs?: number };
 }
 
 type HaProblem = 'unreachable' | 'refused' | 'not_admin';
@@ -205,6 +215,12 @@ async function defaultFetchStates(
 const defaultOpenSocket: HaSocketOpener = (services, row, deadlineMs) =>
   openHomeAssistant(services, row, deadlineMs, { maxPayload: HA_REGISTRY_MAX_BYTES });
 
+/** What `get_config`'s answer says for finding the folder, into `hint`. */
+function fillHint(hint: HaHint, configRes: Awaited<ReturnType<HaCommands['call']>>): void {
+  hint.configDir = configDirOf(configRes.success ? configRes.result : null);
+  hint.place = placeOfConfig(configRes.success ? configRes.result : null);
+}
+
 /**
  * Reads metadata, administrator status and KNX presence on an open Home Assistant WebSocket. A home without KNX is
  * offered too: Bring in takes it (docs/decisions/home.md).
@@ -212,12 +228,22 @@ const defaultOpenSocket: HaSocketOpener = (services, row, deadlineMs) =>
 async function inspectSocket(
   ws: HaCommands,
   timeoutMs: number,
+  hint?: HaHint,
+  hinted: () => void = () => {},
 ): Promise<
   | { ok: true; ha: string | null; version: string | null; knx: boolean }
   | { ok: false; ha: string | null; version: string | null; problem: HaProblem }
 > {
+  // `hint` as soon as `get_config` answers, not once the other questions have.
+  const config = ws.call('get_config', {}, timeoutMs).then((res) => {
+    if (hint) {
+      fillHint(hint, res);
+      hinted();
+    }
+    return res;
+  });
   const [configRes, userRes, entriesRes, analyticsRes] = await Promise.all([
-    ws.call('get_config', {}, timeoutMs),
+    config,
     ws.call('auth/current_user', {}, timeoutMs),
     ws.call('config_entries/get', {}, timeoutMs),
     ws.call('analytics', {}, timeoutMs),
@@ -230,7 +256,6 @@ async function inspectSocket(
     configRes.success ? configRes.result : null,
     analyticsRes.success ? analyticsRes.result : null,
   );
-
   if (userRes.success && isRecord(userRes.result) && userRes.result.is_admin === false) {
     return { ok: false, ha, version, problem: 'not_admin' };
   }
@@ -248,12 +273,102 @@ async function inspectSocket(
   return { ok: true, ha, version, knx: hasLoadedKnx(entriesRes.result) };
 }
 
-/** Tests one Home Assistant connection live and returns its `HaCandidate` entry. */
+/**
+ * Where Home Assistant says its home is (`get_config`), when it keeps that in `.storage/core.config`
+ * (`config_source: storage`); null when its place is set in YAML, which that file then needn't hold.
+ */
+function placeOfConfig(config: unknown): HaPlaceHint | null {
+  if (!isRecord(config) || config.config_source !== 'storage') return null;
+  return {
+    name: typeof config.location_name === 'string' ? config.location_name : null,
+    latitude: typeof config.latitude === 'number' ? config.latitude : null,
+    longitude: typeof config.longitude === 'number' ? config.longitude : null,
+    timeZone: typeof config.time_zone === 'string' ? config.time_zone : null,
+  };
+}
+
+/** Where Home Assistant says its folder is (`get_config`'s `config_dir`), or null. */
+function configDirOf(config: unknown): string | null {
+  const dir = isRecord(config) ? config.config_dir : null;
+  return typeof dir === 'string' && dir.startsWith('/') && dir.length <= 512 ? dir : null;
+}
+
+/**
+ * What a Home Assistant says of itself for finding its folder (only `get_config`): where its folder is and its home's
+ * place, or nulls when it can't be asked now. Never past `until` (a time in ms).
+ */
+export async function haHintOf(
+  services: Services,
+  row: CatalogConnectionRow,
+  options: HaHandoverOptions = {},
+  until = Number.POSITIVE_INFINITY,
+): Promise<HaHint> {
+  const hint: HaHint = { configDir: null, place: null };
+  const left = () =>
+    Math.max(1, Math.min(options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS, until - Date.now()));
+  let ws: HaCommands;
+  try {
+    ws = await (options.openSocket ?? defaultOpenSocket)(services, row, left());
+  } catch {
+    return hint;
+  }
+  try {
+    fillHint(hint, await ws.call('get_config', {}, left()));
+  } catch {
+    // What it said before it failed is kept.
+  } finally {
+    ws.close();
+  }
+  return hint;
+}
+
+/**
+ * Tests one Home Assistant connection live and returns its `HaCandidate` entry; with the owner's account, also whether
+ * the Whombat reads its folder (`files`), asked at the same time and within `HA_FILES_PROBE_MS`.
+ */
 async function probeCandidate(
   services: Services,
   row: CatalogConnectionRow,
   url: string,
   options: HaHandoverOptions,
+): Promise<HaCandidate> {
+  const hint: HaHint = { configDir: null, place: null };
+  let told: () => void = () => {};
+  // What Home Assistant says of itself, as soon as it said it (not once the whole test is done), or once the test ends.
+  const said = new Promise<HaHint>((resolve) => {
+    told = () => resolve(hint);
+  });
+  const testing = testCandidate(services, row, url, options, hint, () => told());
+  void testing.then(told, told);
+  if (!options.account || !options.burrowIds) return testing;
+  // The folder's sign-in starts at once; what Home Assistant says of itself is waited for only to look for the folder.
+  const [tested, files] = await Promise.all([
+    testing,
+    (options.filesOf ?? haFilesOf)(
+      services,
+      { account: options.account, burrowIds: options.burrowIds },
+      url,
+      said,
+      {
+        ...options.folder,
+        deadlineMs: options.folder?.deadlineMs ?? options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS,
+      },
+    ).catch(() => undefined),
+  ]);
+  return files === undefined ? tested : { ...tested, files };
+}
+
+/**
+ * Tests one Home Assistant connection live over its WebSocket API; `hint` gets what it says of itself, and `hinted` is
+ * called once it has.
+ */
+async function testCandidate(
+  services: Services,
+  row: CatalogConnectionRow,
+  url: string,
+  options: HaHandoverOptions,
+  hint: HaHint,
+  hinted: () => void = () => {},
 ): Promise<HaCandidate> {
   const name = candidateName(row.label);
   const deadlineMs = options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS;
@@ -285,7 +400,7 @@ async function probeCandidate(
   }
 
   try {
-    const inspected = await inspectSocket(ws, deadlineMs);
+    const inspected = await inspectSocket(ws, deadlineMs, hint, hinted);
     if (!inspected.ok) {
       return cantUse(inspected.problem, inspected.ha, inspected.version);
     }

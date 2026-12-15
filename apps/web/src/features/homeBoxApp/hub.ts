@@ -162,8 +162,9 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
   let cache: readonly HomeBoxEntry[] | null = null;
   let haCache: {
     sources: readonly HaWhombatSource[];
+    minors: readonly (number | null)[];
     list: readonly HomeMigrateWhombat[];
-  } = { sources: [], list: [] };
+  } = { sources: [], minors: [], list: [] };
 
   const changed = () => {
     cache = null;
@@ -182,13 +183,23 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
 
   const haWhombats = () => {
     const usable = (options.whombats?.() ?? []).filter(answersHaHandOver);
+    // A session that opens again on an updated Whombat speaks a newer minor (Home Assistant's folder from 138).
+    const minors = usable.map((w) => {
+      const state = w.session.state();
+      return state.status === 'open' ? state.info.protocol.minor : null;
+    });
     const same =
       usable.length === haCache.sources.length &&
       usable.every((w, i) => {
         const had = haCache.sources[i];
-        return had?.device === w.device && had.name === w.name && had.session === w.session;
+        return (
+          had?.device === w.device &&
+          had.name === w.name &&
+          had.session === w.session &&
+          haCache.minors[i] === minors[i]
+        );
       });
-    if (!same) haCache = { sources: usable, list: haHandOverWhombats(usable, options.lang) };
+    if (!same) haCache = { sources: usable, minors, list: haHandOverWhombats(usable, options.lang) };
     return haCache.list;
   };
 
