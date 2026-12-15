@@ -3,7 +3,8 @@
  * whole wizard (pick the Home Assistant the demo's Whombat reaches, Bring in, check a guess, Shadow, Take over of
  * control and a room, Hand back everything); a member reads why it isn't theirs; the card on Home and Settings' two rows
  * show for owners and admins; Add a box names the Whombat that reaches a Home Assistant and opens the move; and Bring in
- * on a shared Home box offers only Home Assistant.
+ * on a shared Home box offers only Home Assistant: through the Home box's own connection, or its folder through the
+ * person's Whombat (HOM-275), which works while the Home box has no connection too.
  */
 import { homeSetupWords } from '@whombat/client/home-box';
 import {
@@ -135,6 +136,23 @@ async function until(screen: Drawn, check: () => boolean, ms = 6000) {
     await screen.settle();
   }
   if (!check()) throw new Error(`still waiting: ${screen.texts().join(' | ')}`);
+}
+
+/** Picks the radio row whose title is this one. */
+async function pick(screen: Drawn, title: string) {
+  const row = screen
+    .all('Pressable')
+    .find(
+      (n) =>
+        n.props.accessibilityRole === 'radio' &&
+        String(n.props.accessibilityLabel ?? '').startsWith(title) &&
+        n.props.disabled !== true,
+    );
+  if (!row) throw new Error(`no choice ${title}`);
+  await act(async () => {
+    row.props.onPress?.({});
+  });
+  await screen.settle();
 }
 
 async function press(screen: Drawn, label: string | ((l: string) => boolean)) {
@@ -419,7 +437,7 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     expect(member.texts()).not.toContain(S.menu);
   });
 
-  it('offers only Home Assistant in Bring in on a shared Home box, and the move while it reads none', async () => {
+  it('offers only Home Assistant in Bring in on a shared Home box, its folder too, and the move while it reads none', async () => {
     const draw = async (here: HomeBoxHere, device: HomeDevice) => {
       const screen = await renderOnPhone(
         <HomeDeviceContext.Provider value={device}>
@@ -445,12 +463,21 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     expect(shared.texts()).not.toContain(S.fromGithub);
     expect(shared.texts()).not.toContain(S.fromUpload);
     await until(shared, () => shared.texts().includes(S.fromHaBoxLine));
+    // And its folder, through the person's own Whombat that reaches it over SSH.
+    const fromFolder = fillWords(S.fromFolder, { whombat: HOME_WHOMBAT.name });
+    await until(shared, () => shared.texts().includes(fromFolder));
+    await pick(shared, fromFolder);
+    await press(shared, S.read);
+    await until(shared, () => shared.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label)));
+    expect(shared.texts().some((t) => t.startsWith('Read from Home Assistant’s folder at'))).toBe(true);
     await shared.unmount();
 
     // One that reads none yet: the move connects one.
     const none = hereFor('owner', 'not_started');
     const empty = await draw(none.here, none.device);
     await until(empty, () => empty.texts().includes(S.fromHaBoxNone));
+    // Its folder needs no connection of the Home box's own.
+    await until(empty, () => empty.texts().includes(fillWords(S.fromFolder, { whombat: HOME_WHOMBAT.name })));
     nav.navigate.mockClear();
     await press(empty, W.kick);
     expect(nav.navigate).toHaveBeenCalledWith(

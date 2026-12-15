@@ -35,6 +35,8 @@ import { z } from 'zod';
 import type { FakeHomeBox } from './fake';
 import type { FakeHomeState } from './fakeHome';
 import type { FakeHomeRules } from './fakeRules';
+import { decodeBase64 } from './v2/tunnel-pipe';
+import { HomeHaFolderError } from './v2/whombat';
 
 /** Where a made-up move starts from; `not_started` by default. */
 export const FAKE_MIGRATION_SCENARIOS = [
@@ -1145,6 +1147,7 @@ export function fakeHaCandidates(
         ha: FAKE_HOME_ASSISTANT.ha,
         version: FAKE_HOME_ASSISTANT.version,
         test: { state: 'works', checked, found: { ...found, knx: true } },
+        files: { state: 'ready', server: 'home-assistant', checked },
       },
       ...(options.notAdmin
         ? [
@@ -1155,11 +1158,24 @@ export function fakeHaCandidates(
               ha: null,
               version: null,
               test: { state: 'cant_use' as const, checked, problem: 'not_admin' as const },
+              files: null,
             },
           ]
         : []),
     ],
   };
+}
+
+/** The empty zip a made-up Whombat hands over as Home Assistant's folder; the made-up Home box doesn't open it. */
+const FAKE_HA_FOLDER_ZIP = 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==';
+
+/**
+ * What a made-up Whombat hands over as the folder of one of its Home Assistants (`homeBox.haFiles`): a zip for the one
+ * it reads over SSH, and no SSH server for the others.
+ */
+export async function fakeHaFolderZip(connection: string): Promise<Uint8Array> {
+  if (connection !== FAKE_HOME_ASSISTANT.connection) throw new HomeHaFolderError('no_server');
+  return decodeBase64(FAKE_HA_FOLDER_ZIP);
 }
 
 let tokens = 0;

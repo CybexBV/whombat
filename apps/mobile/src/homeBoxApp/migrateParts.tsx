@@ -18,7 +18,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
-import { demoWhombatHomeApi } from '../fixtures/homeBoxApp';
+import { demoHaFolder, demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
@@ -62,7 +62,14 @@ export function useMigrateWhombats(): HomeMigrateWhombat[] {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the keys cover `pool` and `all`
   return useMemo(() => {
     if (demo)
-      return [{ device: demo.whombat.device, name: demo.whombat.name, api: demoWhombatHomeApi(demo.app) }];
+      return [
+        {
+          device: demo.whombat.device,
+          name: demo.whombat.name,
+          api: demoWhombatHomeApi(demo.app),
+          folder: demoHaFolder,
+        },
+      ];
     const sources: HaWhombatSource[] = [];
     if (managed && current && name) sources.push({ device: current, name, owner, session: managed.session });
     for (const p of pool) {

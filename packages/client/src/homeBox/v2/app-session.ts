@@ -12,6 +12,7 @@ import {
   type AppHelloStart,
   HOME_API,
   HOME_APP_PROLOGUE,
+  HOME_LINK_CHUNK_BYTES,
   HOME_LINK_FRAME_MAX_BYTES,
   type HomeApiVersion,
   type HomeCallInput,
@@ -198,7 +199,8 @@ export async function openHomeAppSessionOverPipe(
     {
       readonly resolve: (res: Extract<AppFrame, { t: 'result' }>['result']) => void;
       readonly reject: (err: Error) => void;
-      readonly timer: ReturnType<typeof setTimeout>;
+      /** Unset while a call's bytes are still being sent: its wait for the answer starts after the last chunk. */
+      timer: ReturnType<typeof setTimeout> | undefined;
     }
   >();
   const pendingPings = new Map<number, () => void>();
@@ -490,6 +492,69 @@ export async function openHomeAppSessionOverPipe(
     await closeAll('unreachable');
   }
 
+  /**
+   * One call; with `attached`, its bytes follow it as `chunk`s with its id (Bring in's zip), and the wait for its answer
+   * starts once the last one is sent. An answer that comes before then (a refusal) stops the sending.
+   */
+  async function callWith<N extends HomeCallName>(
+    call: N,
+    input: HomeCallInput<N>,
+    attached: { bytes: Uint8Array; onSent?: ((sent: number, total: number) => void) | undefined } | null,
+  ): Promise<HomeCallOutput<N>> {
+    if (closed || currentState.state !== 'open' || !channel) {
+      throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+    }
+    const id = randomCallId();
+    const startTimer = () =>
+      setTimeout(() => {
+        pendingCalls.delete(id);
+        rejectResult(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
+        // Verify whether the underlying socket died silently so subsequent calls reconnect instead of hanging again.
+        if (!closed && currentState.state === 'open') {
+          void probeSession(2_000);
+        }
+      }, callTimeouts[call] ?? callTimeoutMs);
+    let rejectResult: (err: Error) => void = () => {};
+    const resultPromise = new Promise<Extract<AppFrame, { t: 'result' }>['result']>((resolve, reject) => {
+      rejectResult = reject;
+      pendingCalls.set(id, { resolve, reject, timer: attached ? undefined : startTimer() });
+    });
+    // Prevent unhandled rejection if closeAll rejects resultPromise while sendFrame is awaiting and throws.
+    resultPromise.catch(() => {});
+
+    const forget = () => {
+      const p = pendingCalls.get(id);
+      if (p) {
+        clearTimeout(p.timer);
+        pendingCalls.delete(id);
+      }
+    };
+    try {
+      await sendFrame({ t: 'call', id, call, input: input ?? {} });
+      if (attached) {
+        const { bytes, onSent } = attached;
+        for (let seq = 0, at = 0; ; seq++) {
+          // Answered already (refused before the bytes were all there): the rest isn't wanted.
+          if (!pendingCalls.has(id)) break;
+          const end = Math.min(bytes.byteLength, at + HOME_LINK_CHUNK_BYTES);
+          const last = end >= bytes.byteLength;
+          await sendFrame({ t: 'chunk', id, seq, last, data: encodeBase64(bytes.subarray(at, end)) });
+          at = end;
+          onSent?.(at, bytes.byteLength);
+          if (last) break;
+        }
+        const p = pendingCalls.get(id);
+        if (p) p.timer = startTimer();
+      }
+    } catch (err) {
+      forget();
+      throw err;
+    }
+
+    const result = await resultPromise;
+    return parseHomeV2Output(call, result);
+  }
+
   return {
     box: options.box,
     state: () => currentState,
@@ -499,39 +564,8 @@ export async function openHomeAppSessionOverPipe(
         stateListeners.delete(listener);
       };
     },
-    async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
-      if (closed || currentState.state !== 'open' || !channel) {
-        throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
-      }
-      const id = randomCallId();
-      const resultPromise = new Promise<Extract<AppFrame, { t: 'result' }>['result']>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pendingCalls.delete(id);
-          reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
-          // Verify whether the underlying socket died silently so subsequent calls reconnect instead of hanging again.
-          if (!closed && currentState.state === 'open') {
-            void probeSession(2_000);
-          }
-        }, callTimeouts[call] ?? callTimeoutMs);
-        pendingCalls.set(id, { resolve, reject, timer });
-      });
-      // Prevent unhandled rejection if closeAll rejects resultPromise while sendFrame is awaiting and throws.
-      resultPromise.catch(() => {});
-
-      try {
-        await sendFrame({ t: 'call', id, call, input: input ?? {} });
-      } catch (err) {
-        const p = pendingCalls.get(id);
-        if (p) {
-          clearTimeout(p.timer);
-          pendingCalls.delete(id);
-        }
-        throw err;
-      }
-
-      const result = await resultPromise;
-      return parseHomeV2Output(call, result);
-    },
+    call: (call, input) => callWith(call, input, null),
+    callWithBytes: (call, input, bytes, onSent) => callWith(call, input, { bytes, onSent }),
     onLive(listener) {
       liveListeners.add(listener);
       return () => {

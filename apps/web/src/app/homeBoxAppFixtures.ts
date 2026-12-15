@@ -23,6 +23,7 @@ import {
   type FakeHouseholdScenario,
   type FakeMigrationScenario,
   type FakeRoomScenario,
+  fakeHaFolderZip,
   fakeWhombatHomeCall,
   isFakeAssistanceScenario,
   isFakeHandoverScenario,
@@ -324,7 +325,14 @@ export function fixtureHomeBoxHub(
   };
   const haWhombats: readonly HomeMigrateWhombat[] =
     options.as === 'owner'
-      ? [{ device: FIXTURE_WHOMBAT_DEVICE, name: options.whombatName, api: whombatApi }]
+      ? [
+          {
+            device: FIXTURE_WHOMBAT_DEVICE,
+            name: options.whombatName,
+            api: whombatApi,
+            folder: fakeHaFolderZip,
+          },
+        ]
       : [];
   const wait = (ms: number) =>
     new Promise<void>((resolve) => {

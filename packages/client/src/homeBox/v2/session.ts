@@ -72,6 +72,16 @@ export interface HomeAppSession {
   /** A call the Home box answers in this session; its refusals reject with the Home box's `HomeError`. */
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
   /**
+   * A call whose bytes follow it as `chunk`s with its id (Bring in's zip, `import.preview` from `{kind: 'zip'}`);
+   * `onSent` says how many are sent. Absent on a stand-in session.
+   */
+  callWithBytes?<N extends HomeCallName>(
+    call: N,
+    input: HomeCallInput<N>,
+    bytes: Uint8Array,
+    onSent?: (sent: number, total: number) => void,
+  ): Promise<HomeCallOutput<N>>;
+  /**
    * What the Home box sends on its own, in order: each message it numbered (`live`'s `seq`, from 0 in each session),
    * or that the screens must read again because messages went missing (a `seq` skipped) or the session opened anew
    * (a new route or a reconnect, whose `seq` starts at 0). A kind the app doesn't know still counts and is skipped.

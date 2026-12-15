@@ -1,0 +1,127 @@
+/**
+ * Bring in from Home Assistant's folder through the person's own Whombat (docs/decisions/home.md HOM-275): which folder
+ * choices the app offers, in which order, and what it says while it reads and when it can't.
+ */
+import type { HaCandidate } from '@whombat/home-api/v2';
+import { describe, expect, it } from 'vitest';
+import { HomeBoxV2Error, HomeHaFolderError } from '../homeBox/v2/whombat';
+import {
+  type HomeFolderAnswer,
+  homeBringInFolderChoices,
+  homeFolderProblemText,
+  homeFolderStageText,
+} from './bringInFolder';
+
+const CHECKED = '2026-12-15T09:00:00.000Z';
+
+const candidate = (
+  connection: string,
+  url: string,
+  ha: string | null,
+  files: HaCandidate['files'],
+): HaCandidate => ({
+  connection,
+  name: 'Home Assistant',
+  url,
+  ha,
+  version: '2026.12.0',
+  test: { state: 'works', checked: CHECKED, found: { devices: 10, entities: 40, areas: 4, knx: true } },
+  ...(files !== undefined && { files }),
+});
+
+const ready = (server: string) => ({ state: 'ready' as const, server, checked: CHECKED });
+
+const answer = (device: string, name: string, candidates: HaCandidate[], reads = true): HomeFolderAnswer => ({
+  device,
+  name,
+  answer: { candidates },
+  reads,
+});
+
+describe('Bring in from Home Assistant’s folder', () => {
+  it('offers each Home Assistant a Whombat reads over SSH once: ready ones first, the Home box’s own first', () => {
+    const choices = homeBringInFolderChoices(
+      [
+        answer('river', 'Riverside', [
+          candidate('con_cabin', 'http://cabin.example:8123', 'ha-cabin', ready('cabin-ssh')),
+          // The same Home Assistant the other Whombat reads, but it can't now: offered through the one that can.
+          candidate('con_main2', 'http://ha.example:8123', 'ha-main', {
+            state: 'cant_read',
+            server: 'main-ssh',
+            checked: CHECKED,
+            problem: 'host_key',
+          }),
+        ]),
+        answer('hq', 'Burrow HQ', [
+          candidate('con_main', 'http://ha.example:8123', 'ha-main', ready('main-ssh')),
+          // No SSH server at this address: not offered.
+          candidate('con_none', 'http://other.example:8123', 'ha-other', null),
+          // An older Whombat says nothing of files: not offered.
+          candidate('con_old', 'http://old.example:8123', 'ha-old', undefined),
+        ]),
+        // A Whombat the app can't have read a folder: not asked.
+        answer('old', 'Old', [candidate('con_x', 'http://x.example:8123', 'ha-x', ready('x'))], false),
+      ],
+      'http://HA.example:8123/',
+      'en',
+    );
+    expect(choices.map((c) => c.key)).toEqual(['hq con_main', 'river con_cabin']);
+    expect(choices[0]).toMatchObject({
+      device: 'hq',
+      connection: 'con_main',
+      whombat: 'Burrow HQ',
+      server: 'main-ssh',
+      ready: true,
+      title: 'Home Assistant’s folder, through Burrow HQ',
+    });
+    expect(choices[0]?.line).toContain('reads the folder over SSH as main-ssh');
+    expect(choices[0]?.line).toContain('never secrets.yaml');
+  });
+
+  it('says why a folder can’t be read now, in the person’s language', () => {
+    const [cant] = homeBringInFolderChoices(
+      [
+        answer('hq', 'Burrow HQ', [
+          candidate('con_main', 'http://ha.example:8123', 'ha-main', {
+            state: 'cant_read',
+            server: 'main-ssh',
+            checked: CHECKED,
+            problem: 'host_key',
+          }),
+        ]),
+      ],
+      null,
+      'nl',
+    );
+    expect(cant).toMatchObject({ ready: false, title: 'De map van Home Assistant, via Burrow HQ' });
+    expect(cant?.line).toContain('main-ssh');
+    expect(cant?.line).not.toContain('{');
+  });
+
+  it('says where reading is, and why it didn’t work', () => {
+    expect(homeFolderStageText({ step: 'reading' }, 'Burrow HQ', 'en')).toBe(
+      'Burrow HQ is reading Home Assistant’s folder…',
+    );
+    expect(homeFolderStageText({ step: 'sending', sent: 0.426 }, 'Burrow HQ', 'en')).toBe(
+      'Giving it to the Home box… 43 %',
+    );
+    expect(homeFolderStageText({ step: 'sending', sent: 7 }, 'Burrow HQ', 'en')).toContain('100 %');
+    expect(homeFolderStageText({ step: 'previewing' }, 'Burrow HQ', 'en')).not.toContain('{');
+
+    const choice = { whombat: 'Burrow HQ', server: 'main-ssh' };
+    expect(homeFolderProblemText(new HomeHaFolderError('refused'), choice, 'en')).toBe(
+      'main-ssh doesn’t take Burrow HQ’s SSH key.',
+    );
+    expect(homeFolderProblemText(new HomeHaFolderError('too_big'), choice, 'en')).toBe(
+      'Home Assistant’s folder is too big to bring in this way.',
+    );
+    // The Home box's own refusal of the zip is said as any Home box refusal.
+    const boxSays = homeFolderProblemText(
+      new HomeBoxV2Error({ code: 'import_source', source: 'zip', problem: 'unreadable' }),
+      choice,
+      'en',
+    );
+    expect(boxSays).toBeTruthy();
+    expect(boxSays).not.toContain('main-ssh');
+  });
+});

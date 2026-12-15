@@ -29,6 +29,13 @@ import { fillWords, homeBoxAppWords } from './words';
 /** Home API 2's calls in the person's sealed session. */
 export interface HomeAppApi {
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
+  /** A call whose bytes follow it (Bring in's zip); absent where the session can't send them. */
+  callWithBytes?<N extends HomeCallName>(
+    call: N,
+    input: HomeCallInput<N>,
+    bytes: Uint8Array,
+    onSent?: (sent: number, total: number) => void,
+  ): Promise<HomeCallOutput<N>>;
 }
 
 const unreachable = (now: () => Date): HomeError => ({ code: 'unreachable', since: now().toISOString() });
@@ -43,6 +50,12 @@ export function homeAppApi(
       const open = session();
       if (open?.state().state !== 'open') throw new HomeBoxV2Error(unreachable(now));
       return open.call(call, input);
+    },
+    async callWithBytes(call, input, bytes, onSent) {
+      const open = session();
+      if (open?.state().state !== 'open') throw new HomeBoxV2Error(unreachable(now));
+      if (!open.callWithBytes) throw new HomeBoxV2Error({ code: 'unknown_call', call });
+      return open.callWithBytes(call, input, bytes, onSent);
     },
   };
 }

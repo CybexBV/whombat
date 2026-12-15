@@ -463,7 +463,8 @@ export interface HomeImportPreviewView {
 
 export function homeImportPreviewView(
   p: ImportPreview,
-  from: ImportFrom,
+  /** Where it was read: 1.x's sources, or Home Assistant's folder through a Whombat (Home API 2.19). */
+  from: ImportFrom | { kind: 'folder' },
   /** `switching`: the Home box switches (1.2), so Home Assistant's automations keep running beside it. */
   o: HomeViewOptions & { switching?: boolean } = {},
 ): HomeImportPreviewView {
@@ -475,7 +476,9 @@ export function homeImportPreviewView(
       ? fill(w.readFromGithub, { repo: from.repo, time })
       : from.kind === 'upload'
         ? fill(w.readFromUpload, { time })
-        : fill(w.readFromHa, { time });
+        : from.kind === 'folder'
+          ? fill(w.readFromFolder, { time })
+          : fill(w.readFromHa, { time });
   const kindLines = (maker: Maker, perLine: number): string[] => {
     const m = p.makers.find((x) => x.maker === maker);
     if (!m) return [];

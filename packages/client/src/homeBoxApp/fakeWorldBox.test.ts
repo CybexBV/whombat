@@ -1,5 +1,5 @@
-import { deriveSeedKeypair } from '@whombat/core/audit';
-import { CLAIM_JOBS, type PeerIdString } from '@whombat/home-api/v2';
+import { deriveSeedKeypair, sha256Hex } from '@whombat/core/audit';
+import { CLAIM_JOBS, HOME_LINK_CHUNK_BYTES, type PeerIdString } from '@whombat/home-api/v2';
 import {
   fingerprint,
   generateIdentity,
@@ -279,6 +279,45 @@ describe('the fake world’s Whombats', () => {
 });
 
 describe('the fake world’s move from Home Assistant', () => {
+  it('takes Bring in’s zip as chunks after its call, and refuses one whose bytes don’t add up', async () => {
+    const { box } = await start('fresh');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+      link: { key: await whombatKey(), device: 'Burrow HQ' },
+    });
+    const s = await session(box, app);
+    if (!s.callWithBytes) throw new Error('no callWithBytes');
+    // Three chunks: two of 32 KiB and the rest.
+    const zip = new Uint8Array(HOME_LINK_CHUNK_BYTES * 2 + 1000).map((_, i) => (i * 31) & 0xff);
+    const sent: number[] = [];
+    const preview = await s.callWithBytes(
+      'import.preview',
+      { from: { kind: 'zip', bytes: zip.byteLength, sha256: sha256Hex(zip) } },
+      zip,
+      (n, total) => {
+        expect(total).toBe(zip.byteLength);
+        sent.push(n);
+      },
+    );
+    expect(preview.preview).toMatch(/^bring-in-/);
+    expect(sent).toEqual([HOME_LINK_CHUNK_BYTES, HOME_LINK_CHUNK_BYTES * 2, zip.byteLength]);
+    // The session goes on: an ordinary call after it is answered as ever.
+    expect((await s.call('me', {})).ways).toHaveLength(2);
+    await expect(
+      s.callWithBytes(
+        'import.preview',
+        { from: { kind: 'zip', bytes: zip.byteLength, sha256: 'a'.repeat(64) } },
+        zip,
+      ),
+    ).rejects.toMatchObject({ error: { code: 'import_source', source: 'zip', problem: 'unreadable' } });
+    await s.close();
+  });
+
   it('answers the move over the session and the Whombats, and keeps it in its record', async () => {
     const { box, saved } = await start('fresh', 'ready');
     const app = await generateIdentity();

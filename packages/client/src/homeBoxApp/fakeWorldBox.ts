@@ -9,6 +9,8 @@
  * API 2's own schemas, so it can't show anyone more than a real Home box would. The home's own pages (rooms, devices,
  * energy, settings) come from the made-up home of the fixture fake (`../homeBox/fake`).
  */
+
+import { sha256Hex as sha256HexOf } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppFrame,
@@ -1222,6 +1224,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         way: found.way.way,
         route,
       });
+      const uploads = new Map<
+        string,
+        { input: unknown; bytes: number; sha256: string; parts: Uint8Array[]; size: number }
+      >();
       for (;;) {
         const raw = await ch.receive();
         if (raw === null || !sessions.has(conn)) break;
@@ -1230,7 +1236,42 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
           await sendApp(conn, { t: 'pong', n: frame.n });
           continue;
         }
+        if (frame.t === 'chunk') {
+          // Bring in's zip after its `import.preview`: answered once the last chunk is in and its bytes add up.
+          const upload = uploads.get(frame.id);
+          if (!upload) continue;
+          const part = decodeBase64(frame.data);
+          upload.size += part.byteLength;
+          const fits = frame.seq === upload.parts.length && upload.size <= upload.bytes;
+          upload.parts.push(part);
+          if (!fits || frame.last) uploads.delete(frame.id);
+          if (fits && !frame.last) continue;
+          const whole = new Uint8Array(upload.size);
+          let at = 0;
+          for (const p of upload.parts) {
+            whole.set(p, at);
+            at += p.byteLength;
+          }
+          const result: CallResult =
+            fits && upload.size === upload.bytes && sha256HexOf(whole) === upload.sha256
+              ? await answerCall('import.preview', upload.input, conn, agreement.minor)
+              : { ok: false, error: { code: 'import_source', source: 'zip', problem: 'unreadable' } };
+          if (sessions.has(conn)) await sendApp(conn, { t: 'result', id: frame.id, result });
+          continue;
+        }
         if (frame.t !== 'call') continue;
+        const from = (frame.input as { from?: { kind?: unknown; bytes?: unknown; sha256?: unknown } } | null)
+          ?.from;
+        if (frame.call === 'import.preview' && from?.kind === 'zip') {
+          uploads.set(frame.id, {
+            input: frame.input,
+            bytes: Number(from.bytes),
+            sha256: String(from.sha256),
+            parts: [],
+            size: 0,
+          });
+          continue;
+        }
         const result = await answerCall(frame.call, frame.input, conn, agreement.minor);
         if (sessions.has(conn)) await sendApp(conn, { t: 'result', id: frame.id, result });
       }

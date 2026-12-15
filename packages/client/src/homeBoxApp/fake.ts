@@ -5,6 +5,7 @@
  * (`../homeBox/fake`) and People's calls from a list kept here, and says what changed as the Home box would. The
  * made-up Whombat answers its own calls: the Home box it links, the one showing letters, and joining by them.
  */
+import { sha256Hex } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   HOME_API,
@@ -59,6 +60,7 @@ import { seedRoomPilotMemory } from './roomPilotMemory';
 
 /** The made-up dashboards' ids, for tests that open one. */
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
+export { fakeHaFolderZip } from '../homeBox/fakeMigration';
 export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
 export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 
@@ -779,6 +781,22 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       return () => {
         stateListeners.delete(listener);
       };
+    },
+    /** Bring in's zip: the stand-in checks its length and hash, then answers as from the Home box's own connection. */
+    async callWithBytes<N extends HomeCallName>(
+      call: N,
+      input: HomeCallInput<N>,
+      bytes: Uint8Array,
+      onSent?: (sent: number, total: number) => void,
+    ): Promise<HomeCallOutput<N>> {
+      if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
+      const from = (input as { from?: { kind?: unknown; bytes?: unknown; sha256?: unknown } }).from;
+      if (call !== 'import.preview' || from?.kind !== 'zip')
+        refuse({ code: 'invalid_input', paths: ['from'] });
+      onSent?.(bytes.byteLength, bytes.byteLength);
+      if (from?.bytes !== bytes.byteLength || from.sha256 !== sha256Hex(bytes))
+        refuse({ code: 'import_source', source: 'zip', problem: 'unreadable' });
+      return session.call(call, input);
     },
     async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
