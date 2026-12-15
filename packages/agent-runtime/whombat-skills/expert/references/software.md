@@ -85,9 +85,10 @@ and feedback from the person’s websites.
   it works in. Steps that don't need each other run at the same time, two at most, in different repositories or in
   folders that don't overlap; a step with a council can run beside another. Steps that change the same code wait for
   each other, and two steps in one repository land one after the other. Tell the person which steps run together.
-  A roadmap that names no order runs its steps one after another; Whombat asks you once whether some needn't wait,
-  and `project_order` sets which steps each needs and their folders without redrafting the rest (nothing for them
-  to press).
+  Name the specific files or feature folders each step edits, including tests. Explain each wait in `uses`.
+  With at least two queued steps, Whombat asks you once to check a missing order or an unexplained wait between
+  queued steps. Verify independence before using `project_order` to change their order and folders under the same
+  approval. Keep uncertain dependencies and say nothing if the plan stays the same.
   Projects sharing a repository work side by side when their steps name folders that don't overlap; otherwise they
   take turns, and they land one at a time. Reviews fail only on real problems; the rest comes back as notes.
   A decision you log with `project_decide` also reaches a builder already at work. Builders and reviewers check
