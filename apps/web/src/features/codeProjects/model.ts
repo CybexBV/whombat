@@ -1,8 +1,9 @@
 /**
  * The Projects place's small web-only helpers (Whombat docs/decisions/projects-place.md): counts said as words at the
- * start of a sentence and clock times in the person's time zone. Pure, so the sidebar's model can use them without
- * loading the place's screens.
+ * start of a sentence, clock times in the person's time zone, and the rows of What Dusty did. Pure, so the sidebar's
+ * model can use them without loading the place's screens.
  */
+import type { CodeDustyDid, CodeSettled, CodeSettleLine } from '@whombat/core';
 
 /**
  * “Three”, “Drie”: a count as a word from the catalog's `cp.numbers` list (`No|One|Two|…`, up to ten), else its digits.
@@ -91,4 +92,14 @@ export function whenOf(
   return dayIn(ms, timeZone) === dayIn(nowMs, timeZone)
     ? clockOf(iso, timeZone)
     : dayClockOf(iso, timeZone, locale);
+}
+
+/** A row of What Dusty did: something it did with a thread, or (from a Whombat that doesn't say) a thread settled. */
+export type DidRow = { kind: 'did'; entry: CodeDustyDid } | { kind: 'settled'; entry: CodeSettled };
+
+/** What Dusty did today, the newest first: its own list where the Whombat sends one, else every thread settled today. */
+export function didRows(settle: Pick<CodeSettleLine, 'log' | 'did'>): DidRow[] {
+  return settle.did
+    ? settle.did.map((entry) => ({ kind: 'did', entry }))
+    : settle.log.map((entry) => ({ kind: 'settled', entry }));
 }

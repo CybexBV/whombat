@@ -1,5 +1,6 @@
+import type { CodeDustyDid, CodeSettled } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { clockOf, countWord, whenOf } from './model';
+import { clockOf, countWord, didRows, whenOf } from './model';
 import { validateProjectSearch, validProjectId } from './search';
 
 describe('countWord', () => {
@@ -35,5 +36,39 @@ describe('the project page’s address', () => {
     expect(validateProjectSearch({ thread: 'javascript:alert(1)' })).toEqual({});
     expect(validProjectId('cdp_whombat')).toBe(true);
     expect(validProjectId('prj_whombat')).toBe(false);
+  });
+});
+
+describe('What Dusty did', () => {
+  const thread = { title: 'A thread', codeProjectId: null };
+  const settled = (threadId: string, why: CodeSettled['why'], at: string): CodeSettled => ({
+    ...thread,
+    threadId,
+    origin: 'person',
+    why,
+    at,
+  });
+  const log = [
+    settled('t1', 'merged', '2026-12-15T10:00:00Z'),
+    settled('t2', 'person', '2026-12-15T11:00:00Z'),
+  ];
+
+  it('lists every thread settled today while the Whombat sends no list of its own', () => {
+    expect(didRows({ log }).map((r) => r.entry.threadId)).toEqual(['t1', 't2']);
+  });
+
+  it('lists what it did in place of the log once the Whombat says', () => {
+    const did: CodeDustyDid[] = [
+      { ...thread, kind: 'sent', threadId: 't3', at: '2026-12-15T12:00:00Z', intent: 'go_on' },
+      {
+        ...thread,
+        kind: 'settled',
+        threadId: 't1',
+        at: '2026-12-15T10:00:00Z',
+        origin: 'person',
+        why: 'merged',
+      },
+    ];
+    expect(didRows({ log, did }).map((r) => `${r.kind}:${r.entry.threadId}`)).toEqual(['did:t3', 'did:t1']);
   });
 });

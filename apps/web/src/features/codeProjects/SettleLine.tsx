@@ -1,18 +1,24 @@
 /**
- * The settle line (Whombat docs/decisions/projects-place.md): what the assistant settled today by itself — only threads
- * merged, quiet two hours and waiting for nothing — with What it did, then the quiet threads it couldn't prove finished,
- * each with why, for the person to settle with one press. While it only lists the person's own threads, it says so.
+ * The settle line (Whombat docs/decisions/projects-place.md): how many threads the assistant settled today by itself,
+ * with What it did (its settles, messages and hand-overs), then the quiet threads it couldn't prove finished, each with
+ * why, for the person to settle with one press. While it only lists the person's own threads, it says so.
  */
 import { useSettleThreads } from '@whombat/client/react';
-import type { CodeQuietThread, CodeSettleLine } from '@whombat/core';
+import {
+  type CodeDustyDid,
+  type CodeQuietThread,
+  type CodeSettleLine,
+  PROJECT_THREAD_INTENTS,
+  type ProjectThreadIntent,
+} from '@whombat/core';
 import { useId, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useNow } from '../messaging/useRoom';
-import { countWord, whenOf } from './model';
+import { countWord, type DidRow, didRows, whenOf } from './model';
 import place from './Place.module.css';
-import { pressFailed, usePlaceWords } from './parts';
+import { type PlaceWords, pressFailed, usePlaceWords } from './parts';
 import styles from './SettleLine.module.css';
 
 export function SettleLine({
@@ -36,6 +42,7 @@ export function SettleLine({
   const [pressed, setPressed] = useState<string | null>(null);
   const quiet = settle.quiet;
   const word = (n: number) => countWord(t('cp.numbers'), n);
+  const rows = didRows(settle);
 
   const settleOne = (thread: CodeQuietThread) => {
     setPressed(thread.threadId);
@@ -69,12 +76,14 @@ export function SettleLine({
         </button>
       </p>
       {logOpen ? (
-        settle.log.length ? (
+        rows.length ? (
           <ul className={styles.log} id={logId}>
-            {settle.log.map((entry) => (
-              <li key={`${entry.threadId}:${entry.at}`}>
-                <span className={styles.t}>{whenOf(entry.at, timeZone, locale, now)}</span>
-                <span>{t(`cp.log.${entry.why}`, { title: entry.title })}</span>
+            {rows.map((row) => (
+              <li
+                key={`${row.kind}:${row.kind === 'did' ? row.entry.kind : ''}:${row.entry.threadId}:${row.entry.at}`}
+              >
+                <span className={styles.t}>{whenOf(row.entry.at, timeZone, locale, now)}</span>
+                <span>{rowWords(row, w)}</span>
               </li>
             ))}
           </ul>
@@ -139,4 +148,26 @@ export function SettleLine({
       ) : null}
     </div>
   );
+}
+
+const INTENTS: readonly string[] = PROJECT_THREAD_INTENTS;
+const knownIntent = (intent: string): intent is ProjectThreadIntent => INTENTS.includes(intent);
+
+/** A row of What Dusty did, in words. */
+function rowWords(row: DidRow, { t }: PlaceWords): string {
+  if (row.kind === 'settled') return t(`cp.log.${row.entry.why}`, { title: row.entry.title });
+  const e: CodeDustyDid = row.entry;
+  const title = e.title;
+  switch (e.kind) {
+    case 'settled':
+      return t('cp.did.settled', { title });
+    case 'sent':
+      return knownIntent(e.intent)
+        ? t(`cp.did.sent.${e.intent}`, { title })
+        : t('cp.did.sent.other', { title });
+    case 'handed':
+      return t(`cp.did.handed.${e.how}`, { title });
+    case 'taken_back':
+      return t('cp.did.takenBack', { title });
+  }
 }

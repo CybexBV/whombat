@@ -30,7 +30,7 @@ import styles from './WorkCards.module.css';
 
 /** How many pieces of work the At work head counts. */
 export function atWorkCount(work: CodeProjectWork): number {
-  const own = ownCardsShown(work.own, work.ownMore, CODE_OWN_CARDS_MAX);
+  const own = ownCardsShown(work.own, work.ownMore, CODE_OWN_CARDS_MAX, work.handed);
   return work.dusty.length + work.handed.length + own.cards.length + own.folded + work.chat.length;
 }
 
@@ -59,7 +59,7 @@ export function WorkCards({
   onPressed,
 }: WorkCardsProps) {
   const { t, tp } = words;
-  const own = ownCardsShown(work.own, work.ownMore, CODE_OWN_CARDS_MAX);
+  const own = ownCardsShown(work.own, work.ownMore, CODE_OWN_CARDS_MAX, work.handed);
   const n = atWorkCount(work);
   if (n === 0) return null;
   const childrenOf = (threadId: string) => work.own.filter((c) => c.parentThreadId === threadId);

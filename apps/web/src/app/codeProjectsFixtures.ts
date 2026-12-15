@@ -21,6 +21,7 @@ import type {
   CodeBetaChange,
   CodeChange,
   CodeChatWork,
+  CodeDustyDid,
   CodeIssue,
   CodeProjectAsk,
   CodeProjectDone,
@@ -442,6 +443,27 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       codeProjectId: codeProjectId as CodeSettled['codeProjectId'],
     };
   }
+  // What Dusty did on Whombat: its settles, the hand-over of “make chat open faster” and its go on since.
+  const whombatDid: CodeDustyDid[] = [
+    {
+      kind: 'sent',
+      threadId: chatSpeed.threadId,
+      title: chatSpeed.title,
+      codeProjectId: CP_WHOMBAT as CodeDustyDid['codeProjectId'],
+      at: ago(52),
+      intent: 'go_on',
+    },
+    ...whombatLog.map((e): CodeDustyDid => ({ kind: 'settled', ...e })),
+    {
+      kind: 'handed',
+      threadId: chatSpeed.threadId,
+      title: chatSpeed.title,
+      codeProjectId: CP_WHOMBAT as CodeDustyDid['codeProjectId'],
+      at: ago(190),
+      how: 'person',
+    },
+  ];
+  whombatDid.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const whombatQuiet: CodeQuietThread[] = [
     quiet('t3t_widget-font', 'try a smaller font in the widget', 'on_main', 260),
     quiet('t3t_widget-spacing', 'widget spacing', 'after_merge', 300),
@@ -555,7 +577,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
         url: `${GH}/whombat/commit/e4f0d27`,
       },
     ],
-    settle: { today: 18, log: whombatLog, quiet: whombatQuiet, listOnly: false },
+    settle: { today: 18, log: whombatLog, did: whombatDid, quiet: whombatQuiet, listOnly: false },
     chat: CP_WHOMBAT_CHAT,
     ownThreads: false,
     overrides: {
@@ -1031,6 +1053,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       settle: {
         today: projects.reduce((n, p) => n + p.settle.today, 0),
         log: projects.flatMap((p) => p.settle.log).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+        did: projects.flatMap((p) => p.settle.did ?? []).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
         quiet: [
           ...projects.flatMap((p) => p.settle.quiet),
           {
@@ -1151,9 +1174,9 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     for (const p of projects) {
       const picked = p.settle.quiet.filter((q) => ids.has(q.threadId));
       if (!picked.length) continue;
+      // The person's own picks go in the log, not in what Dusty settled today.
       p.settle = {
         ...p.settle,
-        today: p.settle.today + picked.length,
         quiet: p.settle.quiet.filter((q) => !ids.has(q.threadId)),
         log: [
           ...picked.map(

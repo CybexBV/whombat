@@ -141,6 +141,16 @@ export interface ComposerProps {
   burrow?: string;
   /** Which draft this is (a conversation, a thread): a recording for another draft is dropped. Default `placeholder`. */
   voiceKey?: string;
+  /**
+   * What `/` opens in place of the `/` list (a project's chat: its Start something drawer): the one composer's `/`
+   * button before the field, and `/` typed into the empty box, which stays empty.
+   */
+  slash?: { label: string; onOpen: () => void } | null;
+  /**
+   * A narrow panel (a project's chat): “File” is its paperclip alone and there is no emoji button (the system's picker
+   * still works), so the field keeps its words.
+   */
+  compact?: boolean;
 }
 export const waitForUploads = () => liveT('chat.composer.waitForUploads');
 
@@ -208,6 +218,8 @@ function ComposerView({
   variant = 'composer',
   place = 'room',
   runtimeTool = null,
+  slash = null,
+  compact = false,
   inputRef,
   voice,
 }: ComposerProps & { inputRef: RefObject<HTMLTextAreaElement | null>; voice: VoiceTypingView | null }) {
@@ -533,6 +545,10 @@ function ComposerView({
   };
 
   const onChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    if (slash && value === '' && event.target.value === '/') {
+      slash.onOpen();
+      return;
+    }
     onValueChange(event.target.value);
     if (hasMentionList) setCaret(event.target.selectionStart ?? event.target.value.length);
     autocorrect(event, value);
@@ -801,7 +817,7 @@ function ComposerView({
         }}
       >
         <Icon icon={Paperclip} size={16} />
-        <span>{t('chat.composer.file')}</span>
+        {compact ? null : <span>{t('chat.composer.file')}</span>}
       </button>
       {fileNote}
       {fileInput}
@@ -858,7 +874,10 @@ function ComposerView({
     const held = uploading || tooLong;
     return (
       <div
-        className={reply ? styles.replyRoot : place === 'page' ? styles.pageDock : styles.chatDock}
+        className={cx(
+          reply ? styles.replyRoot : place === 'page' ? styles.pageDock : styles.chatDock,
+          compact && styles.compact,
+        )}
         data-composer={reply ? 'reply' : place === 'page' ? 'page' : 'chat'}
       >
         {codeModalEl}
@@ -875,8 +894,20 @@ function ComposerView({
               <VoiceBar voice={voice} size="chat" />
             ) : (
               <>
+                {slash ? (
+                  <button
+                    type="button"
+                    className={styles.slashButton}
+                    aria-label={slash.label}
+                    title={slash.label}
+                    data-composer-slash=""
+                    onClick={slash.onOpen}
+                  >
+                    /
+                  </button>
+                ) : null}
                 {fileTool}
-                {emojiTool}
+                {compact ? null : emojiTool}
                 {runtimeTool}
                 {voice ? <MicButton voice={voice} size="chat" /> : null}
                 <button

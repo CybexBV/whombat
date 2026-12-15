@@ -137,7 +137,15 @@ export const ProjectChat = forwardRef<ProjectChatHandle, ProjectChatProps>(funct
       </div>
     );
   } else if (conversationId) {
-    body = <Room burrow={burrow} project={project} conversationId={conversationId} chips={chips} />;
+    body = (
+      <Room
+        burrow={burrow}
+        project={project}
+        conversationId={conversationId}
+        chips={chips}
+        onPrompts={onPrompts}
+      />
+    );
   } else {
     body = (
       <>
@@ -179,17 +187,22 @@ export const ProjectChat = forwardRef<ProjectChatHandle, ProjectChatProps>(funct
   );
 });
 
-/** The chat as Chat draws a conversation: its messages, a thread per reply, and its box with prompts on `/`. */
+/**
+ * The chat as Chat draws a conversation: its messages, a thread per reply, and its box, where `/` opens the Start
+ * something drawer for this project in place of Chat's `/` list.
+ */
 function Room({
   burrow,
   project,
   conversationId,
   chips,
+  onPrompts,
 }: {
   burrow: string;
   project: CodeProjectRef;
   conversationId: string;
   chips: ReactNode;
+  onPrompts: () => void;
 }) {
   const { t } = usePlaceWords(burrow);
   const conv = useConversation({ params: { burrow, conversationId } });
@@ -213,6 +226,8 @@ function Room({
         label={t('cp.chat.label', { name: project.name })}
         renderEmpty={() => <p className={styles.emptyLine}>{t('cp.chat.empty', { name: project.name })}</p>}
         footer={chips}
+        slash={{ label: t('cp.chat.prompts'), onOpen: onPrompts }}
+        compactComposer
       />
     </div>
   );
