@@ -1,0 +1,619 @@
+/**
+ * The Projects place on the phone (docs/decisions/projects.md): whether its tab shows, today's numbers as
+ * tiles, the cards of the work at hand by who started it (the assistant's own, handed over, the person's own, from
+ * Chat), the lighter way row of a thread, what a waiting thread asks, the settle line and the project's settings as
+ * words. Pure: no React Native imports, unit-tested; the screens are `screens/projects/`.
+ */
+import {
+  codeProjectDot,
+  codeTileCount,
+  codeTilesShown,
+  lightWay,
+  type ProjectWayItem,
+  type ProjectWayKey,
+  projectWorkWords,
+} from '@whombat/client';
+import {
+  type CodeChangeKind,
+  type CodeChatWork,
+  type CodeKindSource,
+  type CodeProjectAsk,
+  type CodeProjectDone,
+  type CodeProjectSettingsResponse,
+  type CodeProjectSummary,
+  type CodeQuietReason,
+  type CodeSettleWhy,
+  type CodeThreadCard,
+  type CodeThreadStatus,
+  type CodeTile,
+  type CodeToday,
+  type CodeWorkPeek,
+  hasOverrides,
+  kindSetupOf,
+  type LightStage,
+  resolveCouncil,
+  resolveFinishLine,
+  type SoftwareCouncil,
+  type SoftwareFinishLine,
+  type SoftwareKindSetup,
+  type SoftwareModel,
+  WORK_KINDS,
+  type WorkKind,
+} from '@whombat/core';
+import type { CodeTileResponse } from '@whombat/core/contracts';
+import { formatClock, formatShortWeekday } from '@whombat/core/text';
+import { CODE_PROJECTS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { mobileTranslator } from '../i18n/translate';
+
+/* The tab ---------------------------------------------------------------------------------------------------------- */
+
+/**
+ * Whether to ask the box for the place at all: the owner's, on one Whombat (All Whombats keeps the lists every Whombat
+ * has), on a box new enough. Without a session (the demo, a development box reached directly) the answer decides: a box
+ * without the place refuses, and the tab stays away.
+ */
+export function projectsAsked(input: {
+  owner: boolean;
+  all: boolean;
+  protocol: ProtocolVersion | null | undefined;
+}): boolean {
+  const recent = input.protocol === null || protocolAtLeast(input.protocol, CODE_PROJECTS_MINOR);
+  return input.owner && !input.all && recent;
+}
+
+/**
+ * Whether the bar has Projects: asked (above), and the box says software development is on there. An older box keeps
+ * the four tabs.
+ */
+export function projectsTabOn(input: {
+  owner: boolean;
+  all: boolean;
+  protocol: ProtocolVersion | null | undefined;
+  /** `codeProjects.list`'s `on`; undefined while it hasn't answered, or when it refused. */
+  on: boolean | undefined;
+}): boolean {
+  return projectsAsked(input) && input.on === true;
+}
+
+/* Today's tiles ---------------------------------------------------------------------------------------------------- */
+
+export interface CodeTileView {
+  tile: CodeTile;
+  label: string;
+  today: number;
+  /** “67 this week”. */
+  week: string;
+  /** Landed's “3 by pull request”; null for the others. */
+  sub: string | null;
+  /** What a screen reader hears: the label, today and this week. */
+  spoken: string;
+}
+
+/**
+ * The tiles in their order, as the web shows them: Landed, Fixes, New features, Issues solved (with GitHub), Reached
+ * Beta (only where it counts) and Threads settled.
+ */
+export function codeTiles(today: CodeToday, locale?: string | null): CodeTileView[] {
+  const { t } = mobileTranslator(locale);
+  return codeTilesShown(today).map((key: CodeTile) => {
+    const count = codeTileCount(today, key);
+    const label = t(`codeProjects.tile.${key}`);
+    return {
+      tile: key,
+      label,
+      today: count.today,
+      week: t('codeProjects.tile.week', { count: count.week }),
+      sub: key === 'landed' ? t('codeProjects.tile.byPr', { count: today.landed.byPr }) : null,
+      spoken: t('codeProjects.tile.spoken', { label, today: count.today, week: count.week }),
+    };
+  });
+}
+
+/** The quiet line under the tiles: changes the assistant hasn't read yet, or why only one tile shows; null: none. */
+export function tilesNote(today: CodeToday, assistant: string, locale?: string | null): string | null {
+  const { t } = mobileTranslator(locale);
+  if (!today.github) return t('codeProjects.tile.noGithub');
+  if (today.pending > 0) return t('codeProjects.tile.pending', { count: today.pending, assistant });
+  return null;
+}
+
+/* The lighter way row ---------------------------------------------------------------------------------------------- */
+
+const LIGHT_KEYS: Record<LightStage, ProjectWayKey> = {
+  building: 'build',
+  checks: 'checks',
+  landing: 'land',
+  beta: 'beta',
+};
+
+/**
+ * A thread's way row, lighter than a project step's (the shared `lightWay`): Building › Checks › Landing, and Beta only
+ * for Whombat's own repository (`beta`); no Review. Drawn by the same `ProjectWay` as a project's row.
+ */
+export function lightWayRow(
+  stage: LightStage | null,
+  beta: boolean,
+  locale?: string | null,
+): ProjectWayItem[] {
+  const w = projectWorkWords(locale).way;
+  const { t } = mobileTranslator(locale);
+  return lightWay(stage, beta).map(({ stage: s, state }) => {
+    const key = LIGHT_KEYS[s];
+    const word = s === 'checks' ? t('codeProjects.way.checks') : w[key];
+    return { key, word, state, spoken: `${word}, ${w.state[state]}` };
+  });
+}
+
+/* Work cards ------------------------------------------------------------------------------------------------------- */
+
+/** How a card's mark reads: at work, waiting for the person, quiet, or stopped with an error. */
+export type CodeWorkTone = 'live' | 'warn' | 'calm' | 'bad';
+
+/** The one button of a card that isn't one of the assistant's projects. */
+export type CodeWorkAction =
+  | { kind: 'takeBack'; label: string }
+  | { kind: 'hand'; label: string }
+  | { kind: 'openChat'; label: string };
+
+export interface CodeWorkCardView {
+  key: string;
+  origin: 'handed' | 'own' | 'chat';
+  /** “Handed over”, “Yours”, “From Chat”. */
+  originWord: string;
+  title: string;
+  /** What it does now, in a few words. */
+  line: string;
+  /** A handed thread's quiet note under it; null otherwise. */
+  note: string | null;
+  tone: CodeWorkTone;
+  way: ProjectWayItem[];
+  action: CodeWorkAction;
+  /** The thread in T3 Code; null for a job from Chat, or when the box can't say. */
+  url: string | null;
+  /** Every word a screen reader needs, once. */
+  spoken: string;
+}
+
+const STATUS_TONE: Record<CodeThreadStatus, CodeWorkTone> = {
+  working: 'live',
+  waiting: 'warn',
+  idle: 'calm',
+  failed: 'bad',
+};
+
+/** A handed or own thread's card: its own title, what it does now, the lighter way row and its one button. */
+export function threadCard(
+  card: CodeThreadCard,
+  beta: boolean,
+  assistant: string,
+  locale?: string | null,
+): CodeWorkCardView {
+  const { t } = mobileTranslator(locale);
+  const handed = card.state === 'handed';
+  const origin = handed ? 'handed' : 'own';
+  const originWord = t(`codeProjects.origin.${origin}`);
+  const line = card.activity?.trim() || t(`codeProjects.work.status.${card.status}`);
+  const action: CodeWorkAction = handed
+    ? { kind: 'takeBack', label: t('codeProjects.work.takeBack') }
+    : { kind: 'hand', label: t('codeProjects.work.hand', { assistant }) };
+  return {
+    key: `thread:${card.threadId}`,
+    origin,
+    originWord,
+    title: card.title,
+    line,
+    note: handed ? t('codeProjects.work.handedNote', { assistant }) : null,
+    tone: STATUS_TONE[card.status],
+    way: lightWayRow(card.stage, beta, locale),
+    action,
+    url: card.url,
+    spoken: [card.title, originWord, line].join('. '),
+  };
+}
+
+/** A job started in Chat: where it stands, its way row, and the way back to its thread in Chat. */
+export function chatWorkCard(work: CodeChatWork, beta: boolean, locale?: string | null): CodeWorkCardView {
+  const { t } = mobileTranslator(locale);
+  const originWord = t('codeProjects.origin.chat');
+  const line =
+    work.label?.trim() ||
+    t(
+      work.needsYou
+        ? 'codeProjects.work.status.waiting'
+        : work.live
+          ? 'codeProjects.work.status.working'
+          : 'codeProjects.work.status.idle',
+    );
+  return {
+    key: `chat:${work.conversationId}:${work.rootId ?? ''}:${work.title}`,
+    origin: 'chat',
+    originWord,
+    title: work.title,
+    line,
+    note: null,
+    tone: work.needsYou ? 'warn' : work.live ? 'live' : 'calm',
+    way: lightWayRow(work.stage, beta, locale),
+    action: { kind: 'openChat', label: t('codeProjects.work.openChat') },
+    url: null,
+    spoken: [work.title, originWord, line].join('. '),
+  };
+}
+
+/** The assistant's own work's origin word (“Neo’s”). */
+export function dustyOrigin(assistant: string, locale?: string | null): string {
+  return mobileTranslator(locale).t('codeProjects.origin.dusty', { assistant });
+}
+
+/* All projects ----------------------------------------------------------------------------------------------------- */
+
+export interface CodeProjectCardView {
+  id: string;
+  name: string;
+  repo: string | null;
+  /** The letter on its tile. */
+  letter: string;
+  tone: CodeWorkTone;
+  /** “4 at work · 2 need you”, or the assistant's line on a calm project, or “Calm”. */
+  status: string;
+  /** Whether the status names what needs the person (drawn in amber). */
+  needsYou: boolean;
+  rows: CodeProjectPeekRow[];
+  /** “2 more”, when more is at work than the rows show; null otherwise. */
+  more: string | null;
+  spoken: string;
+}
+
+export interface CodeProjectPeekRow {
+  key: string;
+  title: string;
+  /** Where it stands: its stage, “Needs you”, its label. */
+  where: string;
+  tone: CodeWorkTone;
+}
+
+/** At most this many pieces of work show on a project's card. */
+export const PEEK_ROWS = 4;
+
+/** Where a piece of work stands on its project's card, in one or two words. */
+function peekWhere(peek: CodeWorkPeek, beta: boolean, assistant: string, locale?: string | null): string {
+  const { t } = mobileTranslator(locale);
+  if (peek.needsYou) return t('codeProjects.work.needsYou');
+  if (peek.label?.trim()) return peek.label.trim();
+  const now = lightWayRow(peek.stage, beta, locale).find((x) => x.state === 'now');
+  if (now) return now.word;
+  return peek.origin === 'dusty'
+    ? t('codeProjects.work.planning', { assistant })
+    : t('codeProjects.work.status.working');
+}
+
+/** A project's card on All projects: its tile, how busy it is, and the first few pieces of work. */
+export function projectCardView(
+  s: CodeProjectSummary,
+  assistant: string,
+  locale?: string | null,
+): CodeProjectCardView {
+  const { t } = mobileTranslator(locale);
+  const parts: string[] = [];
+  if (s.atWork > 0) parts.push(t('codeProjects.card.atWork', { count: s.atWork }));
+  if (s.needsYou > 0) parts.push(t('codeProjects.card.needsYou', { count: s.needsYou }));
+  const status = parts.length ? parts.join(' · ') : s.line?.trim() || t('codeProjects.card.calm');
+  const dot = codeProjectDot(s);
+  const tone: CodeWorkTone = dot === 'wait' ? 'warn' : dot === 'work' ? 'live' : 'calm';
+  const shown = s.work.slice(0, PEEK_ROWS);
+  const rows = shown.map((w, i) => ({
+    key: `${i}:${w.title}`,
+    title: w.title,
+    where: peekWhere(w, s.project.beta, assistant, locale),
+    tone: (w.needsYou ? 'warn' : 'live') as CodeWorkTone,
+  }));
+  const left = Math.max(0, s.atWork - shown.length);
+  return {
+    id: s.project.id,
+    name: s.project.name,
+    repo: s.project.repo,
+    letter: letterOf(s.project.name),
+    tone,
+    status,
+    needsYou: s.needsYou > 0,
+    rows,
+    more: left > 0 && shown.length >= PEEK_ROWS ? t('codeProjects.card.more', { count: left }) : null,
+    spoken: [s.project.name, status, ...rows.map((r) => `${r.title}, ${r.where}`)].join('. '),
+  };
+}
+
+/** The first letter of a name, as its tile shows it. */
+export function letterOf(name: string): string {
+  const first = Array.from(name.trim())[0] ?? '?';
+  return first.toLocaleUpperCase();
+}
+
+/* Needs you -------------------------------------------------------------------------------------------------------- */
+
+/** What the person can do about a question, a plan or a permission a thread waits on. */
+export interface CodeAskView {
+  id: string;
+  threadId: string;
+  /** “From “make chat open faster” · handed to Neo · also in Inbox”. */
+  from: string;
+  text: string;
+  /** Under it, quietly: why the assistant leaves it alone; null otherwise. */
+  note: string | null;
+  /** A handed thread's own options, answered here; empty for anything the person answers in T3 Code. */
+  options: string[];
+  /** A handed thread's free question: the person's own words go on unchanged. */
+  words: boolean;
+  /** Opens the thread in T3 Code: “Answer in T3 Code”, “Open in T3 Code to approve”; null without one. */
+  openLabel: string | null;
+  /** “Hand to Neo” on the person's own thread. */
+  hand: string | null;
+  /** “Talk about it” on a handed thread. */
+  talk: string | null;
+  url: string | null;
+}
+
+/**
+ * A waiting thread's ask: a handed thread's question is answered here (one of its options, or the person's words); a
+ * plan or a permission is approved in T3 Code, whoever's thread it is; the person's own thread is answered in T3 Code or
+ * handed over.
+ */
+export function askView(ask: CodeProjectAsk, assistant: string, locale?: string | null): CodeAskView {
+  const { t } = mobileTranslator(locale);
+  const handed = ask.state === 'handed';
+  const question = ask.kind === 'question';
+  const from = handed
+    ? t('codeProjects.ask.fromHanded', { thread: ask.threadTitle, assistant })
+    : t('codeProjects.ask.fromOwn', { thread: ask.threadTitle });
+  const openLabel = !ask.url
+    ? null
+    : !question
+      ? t('codeProjects.ask.openToApprove')
+      : handed
+        ? null
+        : t('codeProjects.ask.answerInT3');
+  return {
+    id: ask.id,
+    threadId: ask.threadId,
+    from,
+    text: ask.text,
+    note: handed ? null : t('codeProjects.ask.ownNote', { assistant }),
+    options: handed && question ? ask.options.map((o) => o.label) : [],
+    words: handed && question && ask.options.length === 0,
+    openLabel,
+    hand: handed ? null : t('codeProjects.work.hand', { assistant }),
+    talk: handed ? t('codeProjects.ask.talk') : null,
+    url: ask.url,
+  };
+}
+
+/* Done today and the settle line ----------------------------------------------------------------------------------- */
+
+/** “Landed 14:02”, “In Beta 13:30”. */
+export function doneWhen(done: CodeProjectDone, timeZone: string, locale?: string | null): string {
+  return mobileTranslator(locale).t(`codeProjects.done.${done.kind}`, {
+    time: formatClock(done.at, timeZone),
+  });
+}
+
+/** The first line of the settle line: what the assistant settled today. */
+export function settleHead(today: number, assistant: string, locale?: string | null): string {
+  const { t } = mobileTranslator(locale);
+  return today > 0
+    ? t('codeProjects.settle.today', { count: today, assistant })
+    : t('codeProjects.settle.none', { assistant });
+}
+
+/** Why a quiet thread isn't settled by itself, in a sentence. */
+export function quietReason(reason: CodeQuietReason, assistant: string, locale?: string | null): string {
+  return mobileTranslator(locale).t(`codeProjects.quiet.${reason}`, { assistant });
+}
+
+/** Why a thread was settled, in a few words. */
+export function settledWhy(why: CodeSettleWhy, assistant: string, locale?: string | null): string {
+  return mobileTranslator(locale).t(`codeProjects.why.${why}`, { assistant });
+}
+
+/* The lists behind the tiles --------------------------------------------------------------------------------------- */
+
+/** A change's kind as its chip says it, and where the kind came from; “Being read” while the assistant hasn't. */
+export function changeKind(
+  kind: CodeChangeKind | null,
+  from: CodeKindSource | null,
+  assistant: string,
+  locale?: string | null,
+): { word: string; from: string | null } {
+  const { t } = mobileTranslator(locale);
+  return {
+    word: t(kind ? `codeProjects.kind.${kind}` : 'codeProjects.kind.pending'),
+    from: from ? t(`codeProjects.kindFrom.${from}`, { assistant }) : null,
+  };
+}
+
+/** When something on a list happened: the time today, the day and time this week. */
+export function tileWhen(
+  at: string,
+  range: 'today' | 'week',
+  timeZone: string,
+  locale?: string | null,
+): string {
+  const clock = formatClock(at, timeZone);
+  return range === 'today' ? clock : `${formatShortWeekday(at, timeZone, locale)} ${clock}`;
+}
+
+/** A row of the list behind a number. */
+export interface CodeTileRow {
+  key: string;
+  title: string;
+  /** When, and its pull request or version: “14:02 · Pull request #412”. */
+  line: string;
+  /** A change's kind as its chip says it, and where that came from; null for the other lists. */
+  kind: { word: string; from: string | null } | null;
+  /** Where it opens (GitHub, T3 Code); null: nowhere. */
+  url: string | null;
+}
+
+/** The list behind a number as rows: changes with their kind, issues solved, what reached Beta, threads settled. */
+export function tileRows(
+  r: CodeTileResponse,
+  assistant: string,
+  timeZone: string,
+  locale?: string | null,
+): CodeTileRow[] {
+  const { t } = mobileTranslator(locale);
+  const when = (at: string) => tileWhen(at, r.range, timeZone, locale);
+  const changes = (r.changes ?? []).map((c) => ({
+    key: `change:${c.sha}`,
+    title: c.title,
+    line: [when(c.at), c.pullRequest ? t('codeProjects.change.pr', { number: c.pullRequest.number }) : null]
+      .filter(Boolean)
+      .join(' · '),
+    kind: changeKind(c.kind, c.kindFrom, assistant, locale),
+    url: c.pullRequest?.url ?? c.url,
+  }));
+  const issues = (r.issues ?? []).map((i) => ({
+    key: `issue:${i.repo}#${i.number}`,
+    title: `#${i.number} ${i.title}`,
+    line: t('codeProjects.issue.closed', { time: when(i.closedAt) }),
+    kind: null,
+    url: i.url,
+  }));
+  const beta = (r.beta ?? []).map((b) => ({
+    key: `beta:${b.sha}`,
+    title: b.title,
+    line: [t('codeProjects.beta.line', { landed: when(b.landedAt), beta: when(b.betaAt) }), b.version]
+      .filter(Boolean)
+      .join(' · '),
+    kind: null,
+    url: b.url,
+  }));
+  const settled = (r.settled ?? []).map((s) => ({
+    key: `settled:${s.threadId}:${s.at}`,
+    title: s.title,
+    line: `${when(s.at)} · ${settledWhy(s.why, assistant, locale)}`,
+    kind: null,
+    url: null,
+  }));
+  return [...changes, ...issues, ...beta, ...settled];
+}
+
+/* Settings, read-only ---------------------------------------------------------------------------------------------- */
+
+export interface CodeSettingRow {
+  key: string;
+  label: string;
+  /** “Opus 5.5 · high · 1 reviewer · must agree · fallback Sonnet 5.5”. */
+  summary: string;
+  /** The project's own choice, not Settings'. */
+  own: boolean;
+}
+
+export interface CodeSettingsView {
+  /** “Own for Whombat: Frontend, Bug fix and the council. Change these on the web.” */
+  head: string;
+  ownThreads: string;
+  kinds: CodeSettingRow[];
+  council: CodeSettingRow;
+  finish: CodeSettingRow;
+}
+
+/** “a, b and c”. */
+export function listWords(items: readonly string[], locale?: string | null): string {
+  if (items.length < 2) return items.join('');
+  const { t } = mobileTranslator(locale);
+  return t('codeProjects.and', { first: items.slice(0, -1).join(', '), last: items.at(-1) ?? '' });
+}
+
+/** A model as T3 Code called it when it was saved: its label, else its id. */
+function modelName(m: SoftwareModel): string {
+  return m.modelLabel?.trim() || m.model;
+}
+
+/** One kind's setup in a line. */
+export function kindSummary(k: SoftwareKindSetup, locale?: string | null): string {
+  const { t } = mobileTranslator(locale);
+  const builder = k.builder
+    ? [modelName(k.builder), k.builder.effort].filter(Boolean).join(' · ')
+    : t('codeProjects.settings.default');
+  const parts = [builder];
+  if (k.reviewers.length) parts.push(t('codeProjects.settings.reviewers', { count: k.reviewers.length }));
+  if (k.reviewers.length && k.mustAgree) parts.push(t('codeProjects.settings.mustAgree'));
+  if (k.fallback) parts.push(t('codeProjects.settings.fallback', { model: modelName(k.fallback) }));
+  return parts.join(' · ');
+}
+
+/** The council in a line: its members, rounds and stop score, or T3 Code's own council. */
+export function councilSummary(c: SoftwareCouncil, locale?: string | null): string {
+  const { t } = mobileTranslator(locale);
+  const parts = [
+    c.seats.length ? listWords(c.seats.map(modelName), locale) : t('codeProjects.settings.councilT3'),
+  ];
+  if (c.rounds) parts.push(t('codeProjects.settings.councilRounds', { count: c.rounds }));
+  if (c.target) parts.push(t('codeProjects.settings.councilTarget', { score: c.target }));
+  return parts.join(' · ');
+}
+
+const FINISH_KEYS = {
+  pr: 'codeProjects.settings.finishPr',
+  landed: 'codeProjects.settings.finishLanded',
+  beta: 'codeProjects.settings.finishBeta',
+} as const satisfies Record<SoftwareFinishLine, string>;
+
+/**
+ * A project's settings as the phone shows them: what is its own (and so what follows Settings), whether the assistant
+ * looks after the person's own threads, each kind of work, the council and the usual finish line. Changed on the web.
+ */
+export function settingsView(
+  s: CodeProjectSettingsResponse,
+  assistant: string,
+  locale?: string | null,
+): CodeSettingsView {
+  const { t } = mobileTranslator(locale);
+  const o = s.overrides;
+  const kinds = WORK_KINDS.map((kind: WorkKind) => {
+    const own = o.kinds[kind];
+    return {
+      key: kind,
+      label: t(`codeProjects.kindOfWork.${kind}`),
+      summary: kindSummary(own ?? kindSetupOf(s.setup, kind), locale),
+      own: !!own,
+    };
+  });
+  const line = resolveFinishLine(s.setup, o, s.project.repo);
+  const ownParts = [
+    ...kinds.filter((k) => k.own).map((k) => k.label),
+    ...(o.council ? [t('codeProjects.settings.theCouncil')] : []),
+    ...(o.finishLine ? [t('codeProjects.settings.theFinishLine')] : []),
+  ];
+  return {
+    head: hasOverrides(o)
+      ? t('codeProjects.settings.own', { project: s.project.name, parts: listWords(ownParts, locale) })
+      : t('codeProjects.settings.none'),
+    ownThreads: t(
+      s.ownThreads ? 'codeProjects.settings.ownThreadsOn' : 'codeProjects.settings.ownThreadsOff',
+      {
+        assistant,
+      },
+    ),
+    kinds,
+    council: {
+      key: 'council',
+      label: t('codeProjects.settings.council'),
+      summary: councilSummary(resolveCouncil(s.setup, o), locale),
+      own: !!o.council,
+    },
+    finish: {
+      key: 'finish',
+      label: t('codeProjects.settings.finish'),
+      summary: line ? t(FINISH_KEYS[line]) : t('codeProjects.settings.finishNone'),
+      own: !!o.finishLine,
+    },
+  };
+}
+
+/* The project chat ------------------------------------------------------------------------------------------------- */
+
+/** What a start of Start something, or a chip over the project chat's box, puts in the box. */
+export type CodeStart = 'how' | 'idea' | 'job' | 'big';
+
+export function startFill(start: CodeStart, locale?: string | null): string {
+  return mobileTranslator(locale).t(`codeProjects.fill.${start}`);
+}

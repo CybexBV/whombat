@@ -59,6 +59,7 @@ import { assistantAgent, createAssistantFixtures } from './assistant';
 import { createAutomationFixtures } from './automations';
 import { createCapabilityFixtures } from './capabilities';
 import { createChannelFixtures } from './channels';
+import { createCodeProjectFixtures } from './codeProjects';
 import { type CouncilSetupFixtureOptions, createCouncilSetupFixtures } from './councilSetups';
 import type { DelegationFixtureStage } from './delegation';
 import { createFinancePhoneFixtures, financeFromEnv } from './finance';
@@ -433,6 +434,14 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
 
   const capabilities = createCapabilityFixtures({ now });
 
+  // The Projects place (docs/decisions/projects.md): four made-up T3 Code projects and the Whombat project's chat.
+  const codeProjects = createCodeProjectFixtures({
+    now,
+    emit: (topic, event) => realtime.emit(topic, event),
+    replyDelayMs,
+    setTimer,
+  });
+
   const finance = (options.finance ?? financeFromEnv()) ? createFinancePhoneFixtures({ now }) : null;
 
   // What's protected and restore tests (backup-trust.md): the same world as the web's fixture mode.
@@ -664,6 +673,9 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
       const library = await skillLibrary.handle(new Request(url.toString(), init));
       if (library) return library;
     }
+
+    const codeAnswer = await codeProjects.handle(id, params, init, url);
+    if (codeAnswer) return codeAnswer;
 
     const oneAnswer = assistant ? await assistant.handle(id, params, init, url) : null;
     if (oneAnswer) return oneAnswer;

@@ -1,0 +1,101 @@
+/**
+ * The Projects place in the demo world (docs/decisions/projects.md): its answers match the contracts, and handing over,
+ * answering, settling and opening a project's chat change the world as the server does.
+ */
+import { api, type CodeProjectId } from '@whombat/core';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
+import { describe, expect, it } from 'vitest';
+import { demoClient } from '../demo/session';
+import { createClock } from '../lib/time';
+import { minutesAfterSeed } from '../test/world';
+import { CODE_CHAT_WHOMBAT, CODE_PROJECT_IDS } from './codeProjects';
+import { createFixtureServer } from './fixture-server';
+
+const burrow = 'burrow-hq';
+const whombat = { burrow, codeProjectId: CODE_PROJECT_IDS.whombat as CodeProjectId };
+const fusebox = { burrow, codeProjectId: CODE_PROJECT_IDS.fusebox as CodeProjectId };
+
+function setup() {
+  const server = createFixtureServer({
+    inner: createFixtureFetch(),
+    now: createClock(minutesAfterSeed(0), Date.now()),
+    setTimer: () => {},
+  });
+  return demoClient(server.fetch);
+}
+
+async function ok<T>(p: Promise<{ status: string; data?: T }>): Promise<T> {
+  const r = await p;
+  if (r.status !== 'ok' || !r.data) throw new Error(r.status);
+  return r.data;
+}
+
+describe('the Projects place in the demo world', () => {
+  it('answers All projects, one project, its tiles and its settings as the contracts say', async () => {
+    const client = setup();
+    const list = api.codeProjects.list.response.parse(await client.codeProjects.list({ params: { burrow } }));
+    expect(list.on).toBe(true);
+    expect(list.projects.map((p) => p.project.id)).toContain(CODE_PROJECT_IDS.whombat);
+    const page = api.codeProjects.get.response.parse(await client.codeProjects.get({ params: whombat }));
+    expect(page.project.beta).toBe(true);
+    expect(page.work.dusty).toHaveLength(1);
+    expect(page.chat.conversationId).toBe(CODE_CHAT_WHOMBAT);
+    for (const tile of ['landed', 'fixes', 'features', 'issues', 'beta', 'settled'] as const) {
+      for (const range of ['today', 'week'] as const)
+        api.codeProjects.tile.response.parse(
+          await client.codeProjects.tile({ params: { burrow, tile }, query: { range } }),
+        );
+    }
+    const settings = api.codeProjects.settings.response.parse(
+      await client.codeProjects.settings({ params: whombat }),
+    );
+    expect(Object.keys(settings.overrides.kinds)).toContain('frontend');
+  });
+
+  it('hands a thread over and back, answers what it asks once, and settles a quiet thread', async () => {
+    const client = setup();
+    const before = await client.codeProjects.get({ params: whombat });
+    const own = before.work.own[0];
+    if (!own) throw new Error('no own thread');
+    await ok(client.codeProjects.hand({ params: whombat, body: { threadId: own.threadId, handed: true } }));
+    const handed = await client.codeProjects.get({ params: whombat });
+    expect(handed.work.handed.map((c) => c.threadId)).toContain(own.threadId);
+    expect(handed.needsYou.asks.find((a) => a.threadId === own.threadId)?.state).toBe('handed');
+
+    const ask = handed.needsYou.asks.find((a) => a.threadId === own.threadId);
+    await ok(
+      client.codeProjects.answer({
+        params: whombat,
+        body: { threadId: own.threadId, option: ask?.options[0]?.label },
+      }),
+    );
+    await expect(
+      client.codeProjects.answer({ params: whombat, body: { threadId: own.threadId, option: 'Yes' } }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const quiet = before.settle.quiet[0];
+    if (!quiet) throw new Error('no quiet thread');
+    const settled = await ok(
+      client.codeProjects.settle({
+        params: { burrow },
+        body: { threads: [{ threadId: quiet.threadId, codeProjectId: quiet.codeProjectId }] },
+      }),
+    );
+    expect(settled.settled).toEqual([quiet.threadId]);
+    const after = await client.codeProjects.get({ params: whombat });
+    expect(after.settle.quiet.some((q) => q.threadId === quiet.threadId)).toBe(false);
+    expect(after.settle.today).toBe(before.settle.today + 1);
+  });
+
+  it('makes a project’s chat on first use, where Mara’s message lands', async () => {
+    const client = setup();
+    expect((await client.codeProjects.get({ params: fusebox })).chat.conversationId).toBeNull();
+    const { conversationId } = await ok(client.codeProjects.chat({ params: fusebox, body: {} }));
+    expect((await client.codeProjects.get({ params: fusebox })).chat.conversationId).toBe(conversationId);
+    const chatParams = { burrow, conversationId };
+    api.conversations.get.response.parse(await client.conversations.get({ params: chatParams }));
+    await ok(client.messages.send({ params: chatParams, body: { text: 'How’s it going?' } }));
+    const page = api.messages.list.response.parse(await client.messages.list({ params: chatParams }));
+    expect(page.messages.map((m) => m.text)).toContain('How’s it going?');
+  });
+});

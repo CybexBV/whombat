@@ -42,7 +42,7 @@ export interface PromptsInChat {
 /**
  * Slash commands and prompts in a composer of the person's Chat (`room` 'chat'), its top level or a thread
  * (`threadRootId`); null elsewhere. `fill` puts text in the draft ('' empties it), `onUsed` gets the message posted
- * by `/code`.
+ * by `/code`. `t3ProjectId`: the project `/code` runs on, chosen from the start (a project's chat).
  */
 export function usePromptsInChat({
   room,
@@ -50,12 +50,14 @@ export function usePromptsInChat({
   threadRootId,
   fill,
   onUsed,
+  t3ProjectId = null,
 }: {
   room: ChatRoom | null;
   conversationId: string | null;
   threadRootId: string | null;
   fill: (text: string) => void;
   onUsed: (used: UsePromptResponse) => void;
+  t3ProjectId?: string | null;
 }): PromptsInChat | null {
   const { rawLocale } = useI18n();
   const promptWordsHere = promptWords(rawLocale);
@@ -203,6 +205,7 @@ export function usePromptsInChat({
           prompts={prompts ?? []}
           conversationId={conversationId}
           threadRootId={threadRootId}
+          t3ProjectId={t3ProjectId}
           onClose={() => setCodeOpen(false)}
           onUsed={(used) => {
             setCodeOpen(false);

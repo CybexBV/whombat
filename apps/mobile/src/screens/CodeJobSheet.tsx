@@ -77,6 +77,15 @@ export interface CodeJobSheetProps {
   threadRootId: string | null;
   onClose: () => void;
   onUsed: (used: UsePromptResponse) => void;
+  /**
+   * Start something on a project's page: T3 Code's id of the project the run goes to, chosen from the start, so the
+   * project step is passed by (Back still reaches it).
+   */
+  t3ProjectId?: string | null;
+  /** The sheet's own title and line instead of `/code`'s (“Start something”, “in Whombat · Neo runs it from here”). */
+  heading?: { title: string; subtitle: string | null } | null;
+  /** Over the prompts: the assistant's own starts (a project's Start something). */
+  starts?: ReactNode;
 }
 
 export function CodeJobSheet(props: CodeJobSheetProps) {
@@ -86,7 +95,7 @@ export function CodeJobSheet(props: CodeJobSheetProps) {
     <Sheet
       visible={props.visible}
       onClose={props.onClose}
-      label={w.code.title}
+      label={props.heading?.title ?? w.code.title}
       closeLabel={w.cancel}
       surface="sf"
       maxHeight="92%"
@@ -102,7 +111,17 @@ type Step = 'list' | 'detail' | 'project' | 'parts' | 'ai';
 /** The sheet's height, as a share of the window (`maxHeight` above). */
 const SHEET_SHARE = 0.92;
 
-function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, onUsed }: CodeJobSheetProps) {
+function CodeJobBody({
+  visible,
+  prompts,
+  conversationId,
+  threadRootId,
+  onClose,
+  onUsed,
+  t3ProjectId = null,
+  heading = null,
+  starts = null,
+}: CodeJobSheetProps) {
   const { rawLocale } = useI18n();
   const w = promptWords(rawLocale);
   const aiW = delegationAiWords(rawLocale);
@@ -122,7 +141,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   const [wordsOpen, setWordsOpen] = useState(false);
   const [customText, setCustomText] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(t3ProjectId);
   const [aiDraft, setAiDraft] = useState<DelegationAiDraft>(() => delegationAiDraft(null));
   const [ownIt, setOwnIt] = useState(false);
   const [merge, setMerge] = useState(false);
@@ -206,6 +225,10 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
     setView('detail');
   };
 
+  // A project chosen from the start (Start something on its page) passes the project step by.
+  const afterPrompt: Step =
+    t3ProjectId && selectedProjectId === t3ProjectId ? (partsOn ? 'parts' : 'ai') : 'project';
+
   /** Use on a project: a prompt that asks needs its answer first, then the run starts from the prompt's own settings. */
   const goOn = () => {
     if (!opened) return;
@@ -227,7 +250,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
           }
         : delegationAiDraft(null),
     );
-    setView('project');
+    setView(afterPrompt);
   };
 
   const goOnCustom = () => {
@@ -235,7 +258,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
     setOwnIt(false);
     setMerge(false);
     setAiDraft(delegationAiDraft(null));
-    setView('project');
+    setView(afterPrompt);
   };
 
   const saved = mode === 'saved' && opened !== null;
@@ -307,11 +330,19 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
             paddingRight: 6,
           }}
         >
-          <Text size={19} weight={700} accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1 }}>
-            {w.code.title}
-          </Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text size={19} weight={700} accessibilityRole="header" numberOfLines={1}>
+              {heading?.title ?? w.code.title}
+            </Text>
+            {heading?.subtitle ? (
+              <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+                {heading.subtitle}
+              </Text>
+            ) : null}
+          </View>
           <CloseButton label={w.code.close} onPress={onClose} />
         </View>
+        {starts}
         <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 }}>
           <ModeTabs
             mode={mode}

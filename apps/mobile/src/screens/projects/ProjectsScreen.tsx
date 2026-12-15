@@ -1,0 +1,171 @@
+/**
+ * All projects, the Projects tab (docs/decisions/projects.md): Places at the left and Search at the right of its top row
+ * as on the other tabs, the assistant's line, today's numbers for all projects together (each opens its list), one card
+ * per T3 Code project with what is at work and what needs the person, and the settle line. Read again every 20 seconds
+ * while it shows.
+ */
+import { useCodeProjects } from '@whombat/client/react';
+import { useMemo } from 'react';
+import { ScrollView, View } from 'react-native';
+import { useBurrowBase } from '../../data/BurrowProvider';
+import { type CodeProjectCardView, codeTiles, projectCardView } from '../../data/codeProjects';
+import { useAgentWords } from '../../data/useAgent';
+import { useI18n, useMobileT } from '../../i18n';
+import { useAppNavigation } from '../../navigation/hooks';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { Screen } from '../../ui/headers';
+import { ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../../ui/primitives';
+import { useBottomRoom } from '../../ui/screenBottom';
+import { Touchable } from '../../ui/Touchable';
+import { TabTop } from '../../ui/topRow';
+import {
+  AssistantLine,
+  PAGE_SIDE,
+  ProjectMark,
+  SectionHead,
+  SettleLine,
+  T3Notice,
+  TodayTiles,
+  WorkMark,
+} from './parts';
+
+export function ProjectsScreen() {
+  const { rawLocale } = useI18n();
+  const { t } = useMobileT();
+  const { slug } = useBurrowBase();
+  const words = useAgentWords();
+  const navigation = useAppNavigation();
+  const bottomRoom = useBottomRoom();
+  const list = useCodeProjects(slug, { live: true });
+  const data = list.data;
+  const title = t('codeProjects.title');
+  const cards = useMemo(
+    () => (data?.projects ?? []).map((p) => projectCardView(p, words.Name, rawLocale)),
+    [data?.projects, words.Name, rawLocale],
+  );
+  const tiles = useMemo(() => (data ? codeTiles(data.today, rawLocale) : []), [data, rawLocale]);
+  return (
+    <Screen>
+      <TabTop title={title} />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingHorizontal: PAGE_SIDE,
+          paddingTop: 12,
+          paddingBottom: 24 + bottomRoom,
+        }}
+        refreshControl={
+          <ThemedRefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />
+        }
+      >
+        {!data ? (
+          list.isPending ? (
+            <SkeletonRows count={4} lines={2} label={t('codeProjects.loading')} />
+          ) : (
+            <ErrorState text={t('codeProjects.failed')} onRetry={() => void list.refetch()} />
+          )
+        ) : (
+          <>
+            {data.line ? <AssistantLine text={data.line} /> : null}
+            <T3Notice t3={data.t3} />
+            <SectionHead title={t('codeProjects.todayAll')} />
+            <TodayTiles
+              tiles={tiles}
+              onOpen={(tile) =>
+                navigation.navigate('CodeProjectTile', { tile: tile.tile, title: tile.label, back: title })
+              }
+            />
+            <SectionHead title={t('codeProjects.yourProjects')} />
+            {cards.length === 0 ? <QuietText>{t('codeProjects.empty')}</QuietText> : null}
+            {cards.map((card) => (
+              <ProjectCard
+                key={card.id}
+                card={card}
+                onPress={() =>
+                  navigation.navigate('CodeProject', {
+                    codeProjectId: card.id,
+                    title: card.name,
+                    back: title,
+                  })
+                }
+              />
+            ))}
+            <SettleLine settle={data.settle} assistant={words.Name} />
+          </>
+        )}
+      </ScrollView>
+    </Screen>
+  );
+}
+
+/** A project's card: its tile, name and repository, how busy it is, and the first few pieces of work. */
+function ProjectCard({ card, onPress }: { card: CodeProjectCardView; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      testID={`code-project-${card.id}`}
+      onPress={onPress}
+      feedback="wash"
+      ringRadius={18}
+      accessibilityRole="button"
+      accessibilityLabel={card.spoken}
+      style={{
+        marginBottom: 10,
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        borderRadius: 18,
+        borderWidth: 1,
+        borderColor: theme.colors.line,
+        backgroundColor: theme.colors.sf,
+        gap: 9,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <ProjectMark seed={card.name} letter={card.letter} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text size={17} weight={600} numberOfLines={1}>
+            {card.name}
+          </Text>
+          {card.repo ? (
+            <Text size={12} mono color={theme.colors.mut} numberOfLines={1}>
+              {card.repo}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <WorkMark tone={card.tone} />
+        <Text
+          size={14.5}
+          weight={card.needsYou ? 600 : 400}
+          color={card.needsYou ? theme.colors.warnText : theme.colors.ink2}
+          style={{ flex: 1 }}
+        >
+          {card.status}
+        </Text>
+      </View>
+      {card.rows.map((row) => (
+        <View key={row.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 2 }}>
+          <WorkMark tone={row.tone} />
+          <Text size={14} numberOfLines={1} style={{ flex: 1 }}>
+            {row.title}
+          </Text>
+          <Text
+            size={12.5}
+            color={row.tone === 'warn' ? theme.colors.warnText : theme.colors.mut}
+            numberOfLines={1}
+            style={{ maxWidth: '40%' }}
+          >
+            {row.where}
+          </Text>
+        </View>
+      ))}
+      {card.more ? (
+        <Text size={12.5} color={theme.colors.mut} style={{ paddingLeft: 24 }}>
+          {card.more}
+        </Text>
+      ) : null}
+    </Touchable>
+  );
+}
