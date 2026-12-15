@@ -275,8 +275,9 @@ describe('the router tip', () => {
   it('names the old and new address and the Wi-Fi card’s hardware address in capitals', () => {
     const tip = addressTip(wifiOnly(), move(), NAME);
     expect(tip).toContain('10.100.1.81');
-    expect(tip).toContain('10.100.1.97');
+    expect(tip).toContain('To keep 10.100.1.97');
     expect(tip).toContain('the Wi-Fi card (AE:00:00:16:47:58)');
+    expect(tip).not.toContain('restart');
   });
 
   it('names the cable when the box moved to it, and leaves out an unknown hardware address', () => {
@@ -284,7 +285,7 @@ describe('the router tip', () => {
     expect(addressTip(network(), back, NAME)).toContain('the cable (02:00:00:68:0A:1F)');
     const n = wifiOnly();
     const noMac = { ...n, wifi: { ...wifiOf(n), mac: undefined } };
-    expect(addressTip(noMac, move(), NAME)).toContain('the Wi-Fi card, then');
+    expect(addressTip(noMac, move(), NAME)).toContain('the Wi-Fi card.');
   });
 
   it('says nothing when the address didn’t change or isn’t known', () => {

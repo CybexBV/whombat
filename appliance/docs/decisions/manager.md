@@ -1663,7 +1663,7 @@ updated. `HostNow` gained the optional `cpuTempC` and `uptimeS` (MG-72), which a
   helper kept nothing. One change at a time, wired or Wi-Fi (`busy`, answered before any check a new change makes, and asked again when it
   is recorded). State in `<network stateDir>/wifi.json` (0600).
 - **Guarded only when the box was online before** (HD-06, HD-10), decided on a fresh check (≤ 5 s) when the change is
-  asked for: a box that can't reach Whombat anyway has nothing to lose, so its change is kept once made. A guarded
+  asked for (superseded in part by MG-204: a check that reached control in the last 5 minutes counts too): a box that can't reach Whombat anyway has nothing to lose, so its change is kept once made. A guarded
   change sends the helper `deadlineSec = confirmTimeoutSec` (the dead-man, NX-245); the manager's deadline starts when
   the join is done (`confirmTimeoutSec` later), so a slow join doesn't eat the time to confirm. A forget, which carries no
   timeout in the contract, has 120 s (HD-06's 2 minutes).
@@ -3194,3 +3194,37 @@ with the management key; control's answer checked against the contract and answe
   each firmware kind, the start threshold first, Dell's Custom, the own care, a rounded level left alone, a link
   refused), `manager/internal/hostmetrics` `TestChargeLimitTakes`, `TestSamplerChargeControl`,
   `manager/internal/broker` `TestHostBatteryRoute`.
+
+## MG-203 Wi-Fi only is checked once the cable lost its address, waiting 15 seconds at most (2026-12-15; Whombat NM-18)
+
+A `use: wifi` change records the wired interfaces that had an address when it was asked (`wiredWas` in `cable.json`).
+While it is `confirming`, the manager checks control only once none of them has an address any more, or 15 seconds
+after confirming began (`wifiOnlyCableWait`), whichever comes first. *Why:* the helper's `cable-set` answers once
+networkd was asked to reconfigure, not once the address is gone; a check made before that could go out over the
+cable and keep a Wi-Fi that doesn't reach the internet, and with the cable then unplugged nothing would undo it. The
+wait is capped because a wired interface the change doesn't switch off (a USB-tethered phone) keeps its address
+(MG-148's reason for not holding Wi-Fi only on `WiredConnected`). Checked: `TestWifiOnlyWaitsForTheCableToLoseItsAddress`.
+
+## MG-204 A network change is guarded when the box reached control in the last 5 minutes (2026-12-15; Whombat NM-19)
+
+Whether a Wi-Fi join, a forget or a cable change is guarded (HD-06) is decided by `wasOnline`: a check reached control
+at most `GuardedFor` (5 minutes) earlier, or else a fresh 5-second check does. *Why:* deciding on one check made a
+change unguarded after a single hiccup right when the person asked, and an unguarded change that cuts the box off is
+never undone.
+
+- **The last good check** (`lastOk`) is kept apart from the last answer, so a check that failed since doesn't erase it.
+  A change that fails keeps it (nothing changed); one undone keeps it (the box is back on the network that reached
+  control); one kept keeps it when guarded (its own check just reached control), and so does a wired candidate, undone
+  or kept; it is forgotten only when a change is kept unguarded (the network is another one then).
+- **5 minutes finds one on a box that was online:** the runtime asks for the network every minute, the app once when
+  the page opens, and the cable-as-backup checks every minute on Wi-Fi only. Right after the manager starts the fresh
+  check decides, as before.
+- **A check that began before a change ended** (a background one or the backup's) is dropped when it answers (`gen`):
+  it was made on the network before. A question asked after the change doesn't wait for it, and one whose answer was
+  dropped asks again.
+- **Accepted:** in the first 5 minutes of an outage a change that can't reach control is undone after 2 minutes rather
+  than kept, also a join from the box's screen; asked again after that, it is kept.
+
+Checked: `TestAChangeRightAfterReachingControlIsGuarded`, `TestAChangeLongAfterReachingControlIsNotGuarded`,
+`TestCableWifiWithoutInternetGoesBack` (a retry right after the revert), `TestACheckFromBeforeANetworkChangeIsDropped`,
+`TestAQuestionAfterANetworkChangeDoesntWaitForTheOldCheck`.

@@ -257,7 +257,7 @@ func (g *Guard) Join(ctx context.Context, j WifiJoin) (protocol.NetworkChange, e
 			}
 		}
 	}
-	online := g.CheckOnline(ctx, 5*time.Second)
+	online := g.wasOnline(ctx)
 	s := &WifiState{Kind: protocol.NetworkChangeKindJoin, SSID: j.SSID, Hidden: j.Hidden, Guarded: online,
 		ConfirmSec: j.ConfirmSec, HasPassphrase: j.Passphrase != ""}
 	if c := ws.Connected; c != nil && ws.State != "disconnected" {
@@ -287,7 +287,7 @@ func (g *Guard) Forget(ctx context.Context, ssid string, confirmSec int, wiredCo
 	if onIt && !wiredConnected {
 		return protocol.NetworkChange{}, ErrInUse
 	}
-	online := g.CheckOnline(ctx, 5*time.Second)
+	online := g.wasOnline(ctx)
 	s := &WifiState{Kind: protocol.NetworkChangeKindForget, SSID: ssid, Guarded: online, ConfirmSec: confirmSec}
 	if ws.Connected != nil && ws.State != "disconnected" {
 		s.Previous = ws.Connected.SSID
@@ -313,7 +313,7 @@ func (g *Guard) endWifi(s *WifiState, phase, failure string) error {
 	_ = g.Lock.ReleaseLock("network")
 	if phase != PhaseFailed {
 		// On another network now (or back on the old one): the last check was made on the one before.
-		g.staleOnline()
+		g.staleOnline(phase == PhaseReverted || s.Guarded)
 	}
 	g.wmu.Lock()
 	defer g.wmu.Unlock()

@@ -224,6 +224,8 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 		}
 		st.Phase, st.Result = PhaseCommitted, "connectivity confirmed"
 		_ = g.Lock.ReleaseLock("network")
+		// Its own check just reached control on the network now: a check from before is dropped, the last good one stays.
+		g.staleOnline(true)
 		return 0, g.save(st)
 	case PhaseReverting:
 		if _, err := g.Helper.Do(ctx, proto.Request{V: proto.Version, Op: proto.OpRevertNetwork}); err != nil {
@@ -231,6 +233,8 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 		}
 		st.Phase = PhaseReverted
 		_ = g.Lock.ReleaseLock("network")
+		// Back on the network before: the next question checks again, and the last time control was reached stays.
+		g.staleOnline(true)
 		return 0, g.save(st)
 	}
 	return time.Minute, nil

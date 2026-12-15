@@ -34,10 +34,13 @@ type CableState struct {
 	Deadline time.Time `json:"deadline"`
 	Failure  string    `json:"failure,omitempty"`
 	// Guarded: the box was online before, so the change is kept only once the manager reaches control with it.
-	Guarded    bool      `json:"guarded"`
-	ConfirmSec int       `json:"confirmSec"`
-	EndedAt    time.Time `json:"endedAt,omitzero"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	Guarded    bool `json:"guarded"`
+	ConfirmSec int  `json:"confirmSec"`
+	// WiredWas: for Wi-Fi only, the wired interfaces that had an address when it was asked; the check waits a while
+	// for them to lose it, so it doesn't go out over the cable being switched off.
+	WiredWas  []string  `json:"wiredWas,omitempty"`
+	EndedAt   time.Time `json:"endedAt,omitzero"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Who asked for a cable change.
@@ -45,6 +48,10 @@ const (
 	CableByPerson = "person"
 	CableByBackup = "backup"
 )
+
+// wifiOnlyCableWait is how long Wi-Fi only's check waits at most for the cable to lose its address (networkd drops it
+// within a second or so of the helper's reconfigure).
+const wifiOnlyCableWait = 15 * time.Second
 
 // cableBudget is the helper's time to switch (networkd's reload and reconfiguration) and a margin.
 const cableBudget = 30 * time.Second
@@ -201,8 +208,11 @@ func (g *Guard) CableSet(ctx context.Context, use string, confirmSec int) (proto
 	default:
 		return protocol.CableChange{}, errors.New("use is wifi or cable")
 	}
-	online := g.CheckOnline(ctx, 5*time.Second)
-	return g.beginCable(&CableState{Use: use, By: CableByPerson, Guarded: online, ConfirmSec: confirmSec})
+	s := &CableState{Use: use, By: CableByPerson, Guarded: g.wasOnline(ctx), ConfirmSec: confirmSec}
+	if use == proto.CableUseWifi {
+		s.WiredWas = g.wiredConnectedNames()
+	}
+	return g.beginCable(s)
 }
 
 // beginCable records a new cable change after CableSet's checks (or the backup's).
@@ -235,7 +245,7 @@ func (g *Guard) endCable(s *CableState, phase, failure string) error {
 	_ = g.Lock.ReleaseLock("network")
 	if phase != PhaseFailed {
 		// The box reaches the internet another way now: the last check was made the way before.
-		g.staleOnline()
+		g.staleOnline(phase == PhaseReverted || s.Guarded)
 	}
 	g.log().Info("network.cable_set ended", "use", s.Use, "by", s.By, "changeId", s.ID, "phase", phase, "failure", failure)
 	return g.putCable(s)
@@ -277,6 +287,13 @@ func (g *Guard) stepCable(ctx context.Context) (time.Duration, error) {
 		// The cable again proves itself only once the cable has its address (and with it the default route): until
 		// then a check still goes out over Wi-Fi and would keep a cable that may not reach the internet at all.
 		if s.Use == proto.CableUseCable && !g.WiredConnected() {
+			return time.Second, nil
+		}
+		// Wi-Fi only proves itself only once the cable lost its address: until then a check can still go out over the
+		// cable and keep a Wi-Fi that doesn't reach the internet. The wait is capped, as a wired interface the change
+		// doesn't switch off (a USB-tethered phone) keeps its address.
+		if s.Use == proto.CableUseWifi && g.now().Before(s.Deadline.Add(-time.Duration(s.ConfirmSec)*time.Second+wifiOnlyCableWait)) &&
+			g.anyWiredConnected(s.WiredWas) {
 			return time.Second, nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -351,10 +368,11 @@ func (g *Guard) BackupStep(ctx context.Context) (*protocol.CableChange, error) {
 		}
 		return nil, err
 	}
+	gen := g.onlineGen()
 	cctx, cancel := context.WithTimeout(ctx, onlineCheckTimeout)
 	cerr := g.Check.Check(cctx)
 	cancel()
-	g.noteOnline(cerr == nil)
+	g.noteOnlineSince(gen, cerr == nil)
 	now := g.now()
 	if cerr == nil {
 		g.backup.offlineSince = time.Time{}

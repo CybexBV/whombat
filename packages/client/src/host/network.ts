@@ -174,7 +174,10 @@ export function networkText(locale?: string | null) {
       missing: (n: number, name: string) => w.move.missing(n, { name }),
       pointHere: hostRepointWords(locale).pointThemHere,
     },
-    /** How to keep the old address: the router's fixed address for the card the box uses now. */
+    /**
+     * How to keep the new address: the router's fixed address for the card the box uses now. Not the old one: giving
+     * it back means a second move the servers don't hear about, and some then find the box over the tailnet instead.
+     */
     addressTip: (name: string, from: string, to: string, card: 'wifi' | 'cable', mac: string | null) =>
       interpolate(w.addressTip.line, {
         name,
@@ -253,7 +256,7 @@ export interface NetworkSectionView {
   cableChange: NetworkChangeView | null;
   /** The servers' move while servers are still to come, and for an hour after all came (`serverMoveView`). */
   move: ServerMoveView | null;
-  /** How to keep the old address, while a move that changed it is known. */
+  /** How to keep the new address, while a move that changed the box's address is known. */
   tip: string | null;
   /** There is a Wi-Fi card to join with, and nothing else is changing. */
   canJoin: boolean;

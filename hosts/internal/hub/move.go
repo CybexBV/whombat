@@ -2,6 +2,7 @@ package hub
 
 import (
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -12,8 +13,9 @@ import (
 )
 
 // apiMoveAgents is POST /hub/agents/move {url} (admin): every connected
-// agent not already connected through url is asked to move there
-// (hub_move), and the hub holds their alerts while they do. url must be
+// agent not already connected through url, and not connected over the
+// tailnet, is asked to move there (hub_move), and the hub holds their
+// alerts while they do. url must be
 // one of the hub's own addresses now, so nobody can send the fleet
 // elsewhere.
 func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal) error {
@@ -36,6 +38,7 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 	}
 	ap, isIP := urlAddr(target)
 	_, conns := h.connectedServers()
+	tail := h.tailnetOwnAddrs()
 	var ask []*AgentConn
 	var ids []string
 	already := 0
@@ -44,11 +47,17 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 			already++
 			continue
 		}
+		if overTailnet(c, ap, isIP, tail) {
+			continue
+		}
 		ask = append(ask, c)
 		ids = append(ids, c.ServerID)
 	}
-	// The hold first, so an agent that drops while it moves is covered.
-	h.startHold(r.Context(), holdMove, ids)
+	// The hold first, so an agent that drops while it moves is covered;
+	// none when nobody has to move.
+	if len(ids) > 0 {
+		h.startHold(r.Context(), holdMove, ids)
+	}
 	for _, c := range ask {
 		// One slow agent doesn't hold up the others or the answer (a send
 		// may wait for its write deadline).
@@ -63,4 +72,42 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 		Details: map[string]string{"url": target, "asked": strconv.Itoa(len(ask))}})
 	writeJSON(w, r, http.StatusOK, map[string]int{"asked": len(ask), "already": already})
 	return nil
+}
+
+// overTailnet reports whether c reached the hub over the tailnet while the
+// move goes elsewhere: the box's own network changing (a cable switched off)
+// leaves the tailnet as it is, so such an agent stays where it is, and the
+// hold doesn't wait for it to reconnect. Moving it would only trade a path
+// that keeps working for one on the box's network, or keep the hold open for
+// nothing when it can't reach that network.
+// ours are the hub's own addresses on its Tailscale interface: another
+// network in Tailscale's ranges (a provider's shared addresses on a cable)
+// moves like any other.
+func overTailnet(c *AgentConn, target netip.AddrPort, targetIsIP bool, ours map[netip.Addr]bool) bool {
+	if !c.via.IsValid() || !ours[c.via.Addr().Unmap()] {
+		return false
+	}
+	return !targetIsIP || !ours[target.Addr().Unmap()]
+}
+
+// tailnetOwnAddrs are the addresses of the machine's Tailscale interface in
+// Tailscale's ranges (none when the interfaces can't be read).
+func (h *Hub) tailnetOwnAddrs() map[netip.Addr]bool {
+	out := map[netip.Addr]bool{}
+	ifs, err := h.interfaces()
+	if err != nil {
+		h.log.Warn("reading the interfaces for a move; agents on the tailnet are asked too", "err", err)
+		return out
+	}
+	for _, ifc := range ifs {
+		if !tailnetInterface(ifc) {
+			continue
+		}
+		for _, p := range ifc.Prefixes {
+			if a := p.Addr().Unmap(); tailnetAddr(a) {
+				out[a] = true
+			}
+		}
+	}
+	return out
 }
