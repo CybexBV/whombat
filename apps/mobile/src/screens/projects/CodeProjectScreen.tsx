@@ -1,6 +1,6 @@
 /**
  * One project on the phone (docs/decisions/projects.md): the web's sections stacked. Its name with Settings (read-only
- * here), Open in T3 Code and Start something; the assistant's line; today's numbers to swipe, each opening its list;
+ * here); the assistant's line; today's numbers to swipe, each opening its list;
  * Needs you (the Inbox's items for the project, and what its threads ask); At work, each card with its one button —
  * Pause or Carry on for the assistant's own work, Take back for a thread handed over, Hand to the assistant for the
  * person's own, Open in Chat for a job started there; Ideas with Talk about it and Go; Done today; the settle line; and
@@ -42,7 +42,6 @@ import {
   codeTiles,
   doneWhen,
   dustyOrigin,
-  letterOf,
   startFill,
   threadCard,
   tilesNote,
@@ -57,20 +56,21 @@ import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { BackBar, Screen } from '../../ui/headers';
-import { Check, ExternalLink, Lightbulb, SquareSlash } from '../../ui/icons';
+import { Check, ExternalLink } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
-import { Button, ErrorState, SkeletonRows, ThemedRefreshControl } from '../../ui/primitives';
-import { ActivityLine, ProjectWay, useClock, useProjectPress } from '../../ui/projectCard';
+import { ErrorState, SkeletonRows, ThemedRefreshControl } from '../../ui/primitives';
+import { ProjectWay, useClock, useProjectPress } from '../../ui/projectCard';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { showFailure } from '../feedback';
 import { NeedsYouSheet } from '../NeedsYouSheet';
 import {
+  Badge,
   Card,
   PAGE_SIDE,
-  ProjectMark,
   SectionHead,
   SettleLine,
+  SmallButton,
   T3Notice,
   TodayTiles,
   WorkMark,
@@ -208,48 +208,29 @@ function ProjectPage({
         contentContainerStyle={{ paddingHorizontal: PAGE_SIDE, paddingBottom: 28 }}
         refreshControl={<ThemedRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 4 }}>
-          <ProjectMark seed={name} letter={letterOf(name)} size={36} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text size={28} weight={700} tracking={-0.02} numberOfLines={1} accessibilityRole="header">
-              {name}
-            </Text>
-            {project.repo ? (
-              <Text size={12} mono color={theme.colors.mut} numberOfLines={1}>
-                {project.repo}
-              </Text>
-            ) : null}
-          </View>
-          <Button
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 2 }}>
+          <Text
+            size={30}
+            weight={700}
+            tracking={-0.02}
+            numberOfLines={1}
+            accessibilityRole="header"
+            style={{ flex: 1 }}
+          >
+            {name}
+          </Text>
+          <SmallButton
             label={t('codeProjects.page.settings')}
-            variant="secondary"
             onPress={() =>
               navigation.navigate('CodeProjectSettings', { codeProjectId: id, title: name, back: name })
             }
           />
         </View>
-        <View style={{ flexDirection: 'row', gap: 8, paddingTop: 12 }}>
-          <Button
-            label={t('codeProjects.page.start')}
-            busy={chat.isPending}
-            onPress={openStart}
-            style={{ flex: 1 }}
-          />
-          {project.url ? (
-            <Button
-              label={t('codeProjects.page.openT3')}
-              variant="secondary"
-              icon={ExternalLink}
-              onPress={() => project.url && openUrl(project.url)}
-              style={{ flex: 1 }}
-            />
-          ) : null}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingTop: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingTop: 10 }}>
           <View style={{ paddingTop: 3 }}>
             <WorkMark tone={dot} />
           </View>
-          <Text size={15} lh={1.45} style={{ flex: 1 }}>
+          <Text size={15} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
             {page.line ?? t('codeProjects.page.calm')}
           </Text>
         </View>
@@ -451,7 +432,7 @@ function AskCard({
   const busyOption = answer.isPending ? (answer.variables?.option ?? null) : null;
   const field = textMetrics({ size: 15 });
   return (
-    <Card testID={`code-ask-${ask.threadId}`}>
+    <Card testID={`code-ask-${ask.threadId}`} waiting={!ask.hand}>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ paddingTop: 3 }}>
           <WorkMark tone="warn" />
@@ -464,7 +445,7 @@ function AskCard({
             {ask.text}
           </Text>
           {ask.note ? (
-            <Text size={13} lh={1.4} color={theme.colors.mut}>
+            <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
               {ask.note}
             </Text>
           ) : null}
@@ -498,40 +479,41 @@ function AskCard({
               fontSize: field.fontSize,
             }}
           />
-          <Button
-            label={t('codeProjects.ask.send')}
-            disabled={!words.trim() || gone}
-            busy={answer.isPending}
-            onPress={() =>
-              answer.mutate({ threadId: ask.threadId, words: words.trim() }, { onError: failed })
-            }
-          />
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <SmallButton
+              label={t('codeProjects.ask.send')}
+              primary
+              disabled={!words.trim() || gone}
+              busy={answer.isPending && !busyOption}
+              onPress={() =>
+                answer.mutate({ threadId: ask.threadId, words: words.trim() }, { onError: failed })
+              }
+            />
+          </View>
         </View>
       ) : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 24, paddingTop: 2 }}>
         {ask.options.map((option, i) => (
-          <Button
+          <SmallButton
             key={option}
             label={option}
-            variant={i === 0 ? 'primary' : 'secondary'}
+            primary={i === 0}
             disabled={gone || (answer.isPending && busyOption !== option)}
             busy={busyOption === option}
-            wrap
             onPress={() => answer.mutate({ threadId: ask.threadId, option }, { onError: failed })}
           />
         ))}
         {ask.openLabel && ask.url ? (
-          <Button
+          <SmallButton
             label={ask.openLabel}
-            variant={ask.options.length ? 'secondary' : 'primary'}
+            primary={!ask.options.length}
             icon={ExternalLink}
             onPress={() => ask.url && openUrl(ask.url)}
           />
         ) : null}
         {ask.hand ? (
-          <Button
+          <SmallButton
             label={ask.hand}
-            variant="secondary"
             busy={hand.isPending}
             onPress={() =>
               hand.mutate(
@@ -551,9 +533,7 @@ function AskCard({
             }
           />
         ) : null}
-        {ask.talk ? (
-          <Button label={ask.talk} variant="secondary" onPress={() => onTalk(threadTitle)} />
-        ) : null}
+        {ask.talk ? <SmallButton label={ask.talk} onPress={() => onTalk(threadTitle)} /> : null}
       </View>
     </Card>
   );
@@ -584,26 +564,19 @@ function DustyWorkCard({ work, assistant }: { work: ProjectWork; assistant: stri
           <WorkMark tone={view.tone} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text size={16} weight={600} numberOfLines={2}>
+          <Text size={16} weight={700} numberOfLines={2}>
             {view.title}
           </Text>
           <Text size={14} lh={1.4} color={theme.colors.ink2} numberOfLines={2}>
             {view.headline}
           </Text>
-          {view.sub ? (
-            <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
-              {view.sub}
-            </Text>
-          ) : null}
         </View>
       </Touchable>
-      {view.way ? <ProjectWay way={view.way} /> : null}
-      {view.activity && work.live ? <ActivityLine text={view.activity} /> : null}
+      {view.way ? <WayRow way={view.way} /> : null}
       <OriginRow origin={dustyOrigin(assistant, rawLocale)} dusty>
         {control ? (
-          <Button
+          <SmallButton
             label={control.label}
-            variant="secondary"
             busy={pressing === work.id}
             onPress={() => press(work, control.action)}
           />
@@ -691,7 +664,7 @@ function WorkCard({ view, busy, onAction }: { view: CodeWorkCardView; busy: bool
           <WorkMark tone={view.tone} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text size={16} weight={600} numberOfLines={2}>
+          <Text size={16} weight={700} numberOfLines={2}>
             {view.title}
           </Text>
           <Text size={14} lh={1.4} color={theme.colors.ink2} numberOfLines={2}>
@@ -699,22 +672,26 @@ function WorkCard({ view, busy, onAction }: { view: CodeWorkCardView; busy: bool
           </Text>
         </View>
       </Touchable>
-      <ProjectWay way={view.way} />
-      {view.note ? (
-        <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-          {view.note}
-        </Text>
-      ) : null}
+      <WayRow way={view.way} />
       <OriginRow origin={view.originWord}>
-        <Button
+        <SmallButton
           label={view.action.label}
-          variant={primary ? 'primary' : 'secondary'}
+          primary={primary}
           busy={busy}
           icon={view.action.kind === 'openChat' ? ExternalLink : undefined}
           onPress={onAction}
         />
       </OriginRow>
     </Card>
+  );
+}
+
+/** A card's way row, in line with its title after the mark. */
+function WayRow({ way }: { way: CodeWorkCardView['way'] }) {
+  return (
+    <View style={{ paddingLeft: 24 }}>
+      <ProjectWay way={way} />
+    </View>
   );
 }
 
@@ -728,28 +705,18 @@ function OriginRow({
   dusty?: boolean;
   children?: ReactNode;
 }) {
-  const theme = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
-      <View
-        style={{
-          paddingVertical: 3,
-          paddingHorizontal: 8,
-          borderRadius: 999,
-          borderWidth: 1,
-          borderColor: dusty ? theme.colors.brand : theme.colors.line2,
-          flexShrink: 1,
-        }}
-      >
-        <Text
-          size={11.5}
-          weight={500}
-          color={dusty ? theme.colors.brand : theme.colors.ink2}
-          numberOfLines={1}
-        >
-          {origin}
-        </Text>
-      </View>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        justifyContent: 'space-between',
+        paddingLeft: 24,
+        paddingTop: 2,
+      }}
+    >
+      <Badge text={origin} filled={dusty} />
       {children}
     </View>
   );
@@ -794,23 +761,44 @@ function IdeaRow({
   };
   const canGo = idea.drafted && (!!idea.approvalNumber || (!!idea.planId && !!idea.stepId));
   return (
-    <Card testID={`code-idea-${idea.projectId}`}>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Lightbulb size={18} color={theme.colors.warnText} strokeWidth={1.75} />
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text size={15} weight={600}>
+    <View
+      testID={`code-idea-${idea.projectId}`}
+      style={{
+        marginBottom: 8,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderStyle: 'dashed',
+        borderColor: theme.colors.line2,
+        gap: 8,
+      }}
+    >
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <View
+          style={{
+            marginTop: 5,
+            width: 9,
+            height: 9,
+            borderRadius: 5,
+            borderWidth: 1.5,
+            borderColor: theme.colors.mut,
+          }}
+        />
+        <View style={{ flex: 1, gap: 1 }}>
+          <Text size={14.5} weight={600}>
             {idea.title}
           </Text>
-          <Text size={13} lh={1.4} color={theme.colors.mut}>
+          <Text size={12.5} lh={1.4} color={theme.colors.mut}>
             {idea.drafted ? t('codeProjects.idea.drafted') : t('codeProjects.idea.talking', { assistant })}
           </Text>
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
-        <Button label={t('codeProjects.idea.talk')} variant="secondary" onPress={onTalk} />
-        {canGo ? <Button label={t('codeProjects.idea.go')} busy={busy} onPress={go} /> : null}
+        <SmallButton label={t('codeProjects.idea.talk')} onPress={onTalk} />
+        {canGo ? <SmallButton label={t('codeProjects.idea.go')} primary busy={busy} onPress={go} /> : null}
       </View>
-    </Card>
+    </View>
   );
 }
 
@@ -825,10 +813,18 @@ function DoneRow({ title, when, onPress }: { title: string; when: string; onPres
       ringRadius={10}
       accessibilityRole={onPress ? 'link' : undefined}
       accessibilityLabel={`${title}, ${when}`}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingVertical: 6 }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        minHeight: 44,
+        paddingVertical: 6,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.colors.line,
+      }}
     >
-      <Check size={16} color={theme.colors.okText} strokeWidth={2.2} />
-      <Text size={14.5} numberOfLines={2} style={{ flex: 1 }}>
+      <Check size={15} color={theme.colors.okText} strokeWidth={2.2} />
+      <Text size={14} color={theme.colors.ink2} numberOfLines={2} style={{ flex: 1 }}>
         {title}
       </Text>
       <Text size={12.5} color={theme.colors.mut}>
@@ -892,9 +888,23 @@ function TalkBar({
         ringRadius={22}
         accessibilityRole="button"
         accessibilityLabel={t('codeProjects.page.start')}
-        style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
       >
-        <SquareSlash size={20} color={theme.colors.ink2} strokeWidth={1.75} />
+        <View
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: theme.colors.line2,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Text size={16} weight={500} mono>
+            /
+          </Text>
+        </View>
       </Touchable>
     </View>
   );

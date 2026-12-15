@@ -11,7 +11,6 @@ import { usePrompts } from '../../data/usePrompts';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { ChevronRight } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { CodeJobSheet } from '../CodeJobSheet';
 
@@ -59,7 +58,7 @@ export function StartSomethingSheet({
   );
 }
 
-/** WITH NEO: the assistant's three starts, each a row of 44pt or more. */
+/** The assistant's three starts, each a card that says WITH NEO over its title and what happens. */
 function Starts({
   assistant,
   onStart,
@@ -69,20 +68,9 @@ function Starts({
 }) {
   const theme = useTheme();
   const { t } = useMobileT();
+  const kicker = t('codeProjects.start.with', { assistant });
   return (
-    <View style={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 4 }}>
-      <Text
-        size={10.5}
-        weight={500}
-        mono
-        uppercase
-        tracking={0.06}
-        color={theme.colors.mut}
-        accessibilityRole="header"
-        style={{ paddingHorizontal: 8, paddingBottom: 4 }}
-      >
-        {t('codeProjects.start.with', { assistant })}
-      </Text>
+    <View style={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 8 }}>
       {STARTS.map((start) => {
         const title = t(`codeProjects.start.${start}.title`, { assistant });
         const line = t(`codeProjects.start.${start}.line`, { assistant });
@@ -94,26 +82,27 @@ function Starts({
             feedback="wash"
             ringRadius={12}
             accessibilityRole="button"
-            accessibilityLabel={`${title}. ${line}`}
+            accessibilityLabel={`${kicker}: ${title}. ${line}`}
             style={{
-              minHeight: 52,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              paddingVertical: 8,
-              paddingHorizontal: 8,
-              borderRadius: 12,
+              minHeight: 44,
+              gap: 4,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: theme.colors.line,
+              backgroundColor: theme.colors.sf,
             }}
           >
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text size={15} weight={600}>
-                {title}
-              </Text>
-              <Text size={13} color={theme.colors.mut}>
-                {line}
-              </Text>
-            </View>
-            <ChevronRight size={18} color={theme.colors.mut} strokeWidth={1.75} />
+            <Text size={10.5} weight={500} mono uppercase tracking={0.05} color={theme.colors.brand}>
+              {kicker}
+            </Text>
+            <Text size={14.5} weight={600}>
+              {title}
+            </Text>
+            <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+              {line}
+            </Text>
           </Touchable>
         );
       })}

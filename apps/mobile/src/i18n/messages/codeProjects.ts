@@ -64,7 +64,6 @@ export const CODE_PROJECTS_EN = {
   'codeProjects.why.agent': '{assistant} settled it in a chat',
 
   'codeProjects.page.settings': 'Settings',
-  'codeProjects.page.openT3': 'Open in T3 Code',
   'codeProjects.page.start': 'Start something',
   'codeProjects.page.talk': 'Talk to {assistant}',
   'codeProjects.page.failed': 'This project didn’t load.',
@@ -275,7 +274,6 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   'codeProjects.why.agent': '{assistant} handelde het af in een chat',
 
   'codeProjects.page.settings': 'Instellingen',
-  'codeProjects.page.openT3': 'Openen in T3 Code',
   'codeProjects.page.start': 'Iets beginnen',
   'codeProjects.page.talk': 'Praat met {assistant}',
   'codeProjects.page.failed': 'Dit project is niet geladen.',

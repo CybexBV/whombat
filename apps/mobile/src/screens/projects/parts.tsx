@@ -10,7 +10,7 @@ import { useSettleThreads } from '@whombat/client/react';
 import type { CodeProjectId, CodeSettleLine, CodeT3State } from '@whombat/core';
 import { formatClock } from '@whombat/core/text';
 import { type ReactNode, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { WhombatAvatar } from '../../avatars/Avatars';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import {
@@ -21,10 +21,11 @@ import {
   settleHead,
 } from '../../data/codeProjects';
 import { useTheAgentHere } from '../../data/useAgent';
+import { mixColor } from '../../homeBoxApp/parts';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Button } from '../../ui/primitives';
+import type { LucideIcon } from '../../ui/icons';
 import { StateMark } from '../../ui/projectCard';
 import { Touchable } from '../../ui/Touchable';
 import { showFailure } from '../feedback';
@@ -90,11 +91,12 @@ export function WorkMark({ tone }: { tone: CodeWorkTone }) {
 
 /** The assistant's line at the top of a page: its face and what it says of the work. */
 export function AssistantLine({ text }: { text: string }) {
+  const theme = useTheme();
   const agent = useTheAgentHere();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingBottom: 6 }}>
       {agent ? <WhombatAvatar size={26} label={agent.name} /> : <WhombatAvatar size={26} silhouette />}
-      <Text size={15} lh={1.45} style={{ flex: 1, paddingTop: 3 }}>
+      <Text size={15} lh={1.45} color={theme.colors.ink2} style={{ flex: 1, paddingTop: 3 }}>
         {text}
       </Text>
     </View>
@@ -125,7 +127,7 @@ export function T3Notice({ t3 }: { t3: CodeT3State }) {
   );
 }
 
-const TILE_WIDTH = 132;
+const TILE_WIDTH = 140;
 
 /**
  * Today's numbers as a row to swipe: the label, today's count big, Landed's “by pull request”, this week's total; each
@@ -160,19 +162,19 @@ export function TodayTiles({
           style={{
             width: TILE_WIDTH,
             minHeight: 44,
-            paddingVertical: 12,
+            paddingTop: 10,
+            paddingBottom: 9,
             paddingHorizontal: 12,
-            borderRadius: 16,
+            borderRadius: 14,
             borderWidth: 1,
             borderColor: theme.colors.line,
             backgroundColor: theme.colors.sf,
-            gap: 2,
           }}
         >
-          <Text size={12.5} weight={500} color={theme.colors.ink2} numberOfLines={1}>
+          <Text size={13} color={theme.colors.mut} numberOfLines={1}>
             {tile.label}
           </Text>
-          <Text size={26} weight={700} tracking={-0.02}>
+          <Text size={24} weight={600} tracking={-0.01} style={{ marginTop: 2 }}>
             {String(tile.today)}
           </Text>
           {tile.sub ? (
@@ -180,7 +182,12 @@ export function TodayTiles({
               {tile.sub}
             </Text>
           ) : null}
-          <Text size={11.5} mono color={theme.colors.mut} numberOfLines={1}>
+          <Text
+            size={11.5}
+            color={theme.colors.mut}
+            numberOfLines={1}
+            style={{ marginTop: 'auto', paddingTop: 8 }}
+          >
             {tile.week}
           </Text>
         </Touchable>
@@ -211,7 +218,15 @@ export function LineButton({
       hitSlop={{ top: 10, bottom: 10 }}
       style={{ alignSelf: 'flex-start', minHeight: 24, justifyContent: 'center', paddingVertical: 2 }}
     >
-      <Text size={14} weight={600} color={theme.colors.brand}>
+      <Text
+        size={13.5}
+        weight={500}
+        color={theme.colors.brand}
+        style={{
+          textDecorationLine: 'underline',
+          textDecorationColor: mixColor(theme.colors.brand, theme.colors.bg, 0.4),
+        }}
+      >
         {label}
       </Text>
     </Touchable>
@@ -250,17 +265,8 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
       },
     );
   return (
-    <View
-      testID="code-settle-line"
-      style={{
-        marginTop: 22,
-        padding: 14,
-        borderRadius: 16,
-        backgroundColor: theme.colors.sf2,
-        gap: 8,
-      }}
-    >
-      <Text size={14} lh={1.45} color={theme.colors.ink2}>
+    <View testID="code-settle-line" style={{ marginTop: 18, gap: 6 }}>
+      <Text size={13.5} lh={1.45} color={theme.colors.mut}>
         {settleHead(settle.today, assistant, rawLocale)}
       </Text>
       {settle.log.length ? (
@@ -272,12 +278,12 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
       ) : null}
       {logOpen
         ? settle.log.map((s) => (
-            <View key={`${s.threadId}:${s.at}`} style={{ flexDirection: 'row', gap: 10 }}>
-              <Text size={12.5} mono color={theme.colors.mut} style={{ paddingTop: 1 }}>
+            <View key={`${s.threadId}:${s.at}`} style={{ flexDirection: 'row', gap: 12, paddingVertical: 3 }}>
+              <Text size={12} mono color={theme.colors.mut} style={{ width: 40, paddingTop: 1 }}>
                 {formatClock(s.at, timeZone)}
               </Text>
               <View style={{ flex: 1 }}>
-                <Text size={13.5} lh={1.4}>
+                <Text size={13} lh={1.4} color={theme.colors.ink2}>
                   {t('codeProjects.settle.logLine', { title: s.title })}
                 </Text>
                 <Text size={12.5} lh={1.4} color={theme.colors.mut}>
@@ -289,7 +295,7 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
         : null}
       {settle.quiet.length ? (
         <>
-          <Text size={14} lh={1.45} color={theme.colors.ink2} style={{ paddingTop: 4 }}>
+          <Text size={13.5} lh={1.45} color={theme.colors.mut} style={{ paddingTop: 4 }}>
             {t('codeProjects.settle.quiet', { count: settle.quiet.length, assistant })}
           </Text>
           {settle.listOnly ? (
@@ -304,8 +310,17 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
           />
         </>
       ) : null}
-      {quietOpen
-        ? settle.quiet.map((q) => (
+      {quietOpen && settle.quiet.length ? (
+        <View
+          style={{
+            marginTop: 4,
+            borderWidth: 1,
+            borderColor: theme.colors.line,
+            borderRadius: 12,
+            backgroundColor: theme.colors.sf,
+          }}
+        >
+          {settle.quiet.map((q, i) => (
             <View
               key={q.threadId}
               testID={`code-quiet-${q.threadId}`}
@@ -313,35 +328,49 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 10,
-                paddingTop: 8,
-                borderTopWidth: 1,
+                paddingVertical: 9,
+                paddingHorizontal: 12,
+                borderTopWidth: i ? 1 : 0,
                 borderTopColor: theme.colors.line,
               }}
             >
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text size={14} weight={500} numberOfLines={2}>
+              <View style={{ flex: 1, gap: 1 }}>
+                <Text size={13.5} color={theme.colors.ink2} numberOfLines={2}>
                   {q.title}
                 </Text>
                 <Text size={12.5} lh={1.4} color={theme.colors.mut}>
                   {refused[q.threadId] ?? quietReason(q.reason, assistant, rawLocale)}
                 </Text>
               </View>
-              <Button
+              <SmallButton
                 label={t('codeProjects.settle.one')}
-                variant="secondary"
                 busy={settling === q.threadId}
                 accessibilityLabel={`${t('codeProjects.settle.one')}: ${q.title}`}
                 onPress={() => settleOne(q.threadId, q.codeProjectId)}
               />
             </View>
-          ))
-        : null}
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
 
-/** A card on a page: the surface, its radius and padding, as the mockup's work cards. */
-export function Card({ children, label, testID }: { children: ReactNode; label?: string; testID?: string }) {
+/**
+ * A card on a page: the surface, its radius and padding, as the mockup's work cards. `waiting` tints it amber, for a
+ * question the person answers here.
+ */
+export function Card({
+  children,
+  label,
+  testID,
+  waiting = false,
+}: {
+  children: ReactNode;
+  label?: string;
+  testID?: string;
+  waiting?: boolean;
+}) {
   const theme = useTheme();
   return (
     <View
@@ -353,12 +382,103 @@ export function Card({ children, label, testID }: { children: ReactNode; label?:
         paddingHorizontal: 14,
         borderRadius: 18,
         borderWidth: 1,
-        borderColor: theme.colors.line,
-        backgroundColor: theme.colors.sf,
+        borderColor: waiting ? mixColor(theme.colors.warn, theme.colors.sf, 0.45) : theme.colors.line,
+        backgroundColor: waiting ? mixColor(theme.colors.warn, theme.colors.sf, 0.08) : theme.colors.sf,
         gap: 8,
       }}
     >
       {children}
+    </View>
+  );
+}
+
+/**
+ * A card's or a row's own button, drawn as small as the mockup's (30pt, 13.5px words); the finger still gets 44pt.
+ * `primary` is the dark one.
+ */
+export function SmallButton({
+  label,
+  onPress,
+  primary = false,
+  busy = false,
+  disabled = false,
+  icon: Icon,
+  accessibilityLabel,
+}: {
+  label: string;
+  onPress: () => void;
+  primary?: boolean;
+  busy?: boolean;
+  disabled?: boolean;
+  icon?: LucideIcon;
+  accessibilityLabel?: string;
+}) {
+  const theme = useTheme();
+  const color = primary ? theme.colors.btnfg : theme.colors.ink;
+  return (
+    <Touchable
+      onPress={onPress}
+      disabled={busy || disabled}
+      feedback={primary ? 'fade' : 'wash'}
+      ringRadius={10}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: busy || disabled, busy }}
+      hitSlop={{ top: 7, bottom: 7 }}
+      style={{
+        minHeight: 30,
+        paddingHorizontal: 12,
+        borderRadius: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        backgroundColor: primary ? theme.colors.btn : 'transparent',
+        borderWidth: primary ? 0 : 1,
+        borderColor: theme.colors.line2,
+        opacity: disabled ? 0.45 : 1,
+      }}
+    >
+      {busy ? (
+        <ActivityIndicator size="small" color={color} />
+      ) : (
+        <>
+          {Icon ? <Icon size={14} color={color} strokeWidth={1.9} /> : null}
+          <Text size={13.5} weight={primary ? 600 : 500} color={color} numberOfLines={1}>
+            {label}
+          </Text>
+        </>
+      )}
+    </Touchable>
+  );
+}
+
+/** A small mono label: where a piece of work came from, a change's kind, a setting's source. `filled` for the own one. */
+export function Badge({ text, filled = false }: { text: string; filled?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        paddingVertical: 1,
+        paddingHorizontal: 6,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: filled ? theme.colors.brand : theme.colors.line2,
+        backgroundColor: filled ? theme.colors.brand : 'transparent',
+        flexShrink: 1,
+      }}
+    >
+      <Text
+        size={10}
+        weight={500}
+        mono
+        uppercase
+        tracking={0.04}
+        color={filled ? theme.colors.btnfg : theme.colors.mut}
+        numberOfLines={1}
+      >
+        {text}
+      </Text>
     </View>
   );
 }

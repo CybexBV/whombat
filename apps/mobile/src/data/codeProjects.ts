@@ -255,7 +255,11 @@ export interface CodeProjectCardView {
   tone: CodeWorkTone;
   /** “4 at work · 2 need you”, or the assistant's line on a calm project, or “Calm”. */
   status: string;
-  /** Whether the status names what needs the person (drawn in amber). */
+  /** The status without what needs the person (“4 at work”); empty when only that is left. */
+  lead: string;
+  /** “2 need you”, drawn in amber after the lead; null when nothing does. */
+  needs: string | null;
+  /** Whether the status names what needs the person. */
   needsYou: boolean;
   rows: CodeProjectPeekRow[];
   /** “2 more”, when more is at work than the rows show; null otherwise. */
@@ -293,10 +297,14 @@ export function projectCardView(
   locale?: string | null,
 ): CodeProjectCardView {
   const { t } = mobileTranslator(locale);
-  const parts: string[] = [];
-  if (s.atWork > 0) parts.push(t('codeProjects.card.atWork', { count: s.atWork }));
-  if (s.needsYou > 0) parts.push(t('codeProjects.card.needsYou', { count: s.needsYou }));
-  const status = parts.length ? parts.join(' · ') : s.line?.trim() || t('codeProjects.card.calm');
+  const needs = s.needsYou > 0 ? t('codeProjects.card.needsYou', { count: s.needsYou }) : null;
+  const lead =
+    s.atWork > 0
+      ? t('codeProjects.card.atWork', { count: s.atWork })
+      : needs
+        ? ''
+        : s.line?.trim() || t('codeProjects.card.calm');
+  const status = [lead, needs].filter(Boolean).join(' · ');
   const dot = codeProjectDot(s);
   const tone: CodeWorkTone = dot === 'wait' ? 'warn' : dot === 'work' ? 'live' : 'calm';
   const shown = s.work.slice(0, PEEK_ROWS);
@@ -314,6 +322,8 @@ export function projectCardView(
     letter: letterOf(s.project.name),
     tone,
     status,
+    lead,
+    needs,
     needsYou: s.needsYou > 0,
     rows,
     more: left > 0 && shown.length >= PEEK_ROWS ? t('codeProjects.card.more', { count: left }) : null,
@@ -420,10 +430,12 @@ export function changeKind(
   from: CodeKindSource | null,
   assistant: string,
   locale?: string | null,
-): { word: string; from: string | null } {
+): { word: string; from: string | null; strong: boolean } {
   const { t } = mobileTranslator(locale);
   return {
     word: t(kind ? `codeProjects.kind.${kind}` : 'codeProjects.kind.pending'),
+    // A fix or something new stands out; other changes and those still being read stay quiet.
+    strong: !!kind && kind !== 'other',
     from: from ? t(`codeProjects.kindFrom.${from}`, { assistant }) : null,
   };
 }
@@ -445,8 +457,8 @@ export interface CodeTileRow {
   title: string;
   /** When, and its pull request or version: “14:02 · Pull request #412”. */
   line: string;
-  /** A change's kind as its chip says it, and where that came from; null for the other lists. */
-  kind: { word: string; from: string | null } | null;
+  /** A change's kind as its chip says it, where that came from and whether it stands out; null for the other lists. */
+  kind: { word: string; from: string | null; strong: boolean } | null;
   /** Where it opens (GitHub, T3 Code); null: nowhere. */
   url: string | null;
 }
@@ -509,6 +521,8 @@ export interface CodeSettingRow {
 export interface CodeSettingsView {
   /** “Own for Whombat: Frontend, Bug fix and the council. Change these on the web.” */
   head: string;
+  /** The part of `head` drawn bold (“Frontend, Bug fix and the council”); null when nothing is the project's own. */
+  headBold: string | null;
   ownThreads: string;
   kinds: CodeSettingRow[];
   council: CodeSettingRow;
@@ -583,10 +597,12 @@ export function settingsView(
     ...(o.council ? [t('codeProjects.settings.theCouncil')] : []),
     ...(o.finishLine ? [t('codeProjects.settings.theFinishLine')] : []),
   ];
+  const own = hasOverrides(o) ? listWords(ownParts, locale) : null;
   return {
-    head: hasOverrides(o)
-      ? t('codeProjects.settings.own', { project: s.project.name, parts: listWords(ownParts, locale) })
+    head: own
+      ? t('codeProjects.settings.own', { project: s.project.name, parts: own })
       : t('codeProjects.settings.none'),
+    headBold: own,
     ownThreads: t(
       s.ownThreads ? 'codeProjects.settings.ownThreadsOn' : 'codeProjects.settings.ownThreadsOff',
       {

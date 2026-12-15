@@ -21,7 +21,7 @@ import { BackBar, Screen } from '../../ui/headers';
 import { Chip, ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
-import { PAGE_SIDE } from './parts';
+import { Badge, PAGE_SIDE } from './parts';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CodeProjectTile'>;
 
@@ -129,18 +129,8 @@ export function CodeProjectTileScreen({ navigation, route }: Props) {
                 ) : null}
               </View>
               {row.kind ? (
-                <View
-                  style={{
-                    paddingVertical: 2,
-                    paddingHorizontal: 8,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    borderColor: theme.colors.line2,
-                  }}
-                >
-                  <Text size={11.5} weight={500} color={theme.colors.ink2}>
-                    {row.kind.word}
-                  </Text>
+                <View style={{ paddingTop: 3 }}>
+                  <Badge text={row.kind.word} filled={row.kind.strong} />
                 </View>
               ) : null}
             </Touchable>

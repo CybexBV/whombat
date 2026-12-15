@@ -19,14 +19,13 @@ import { BackBar, Screen } from '../../ui/headers';
 import { PlacesButton } from '../../ui/places';
 import { ErrorState, SkeletonRows, ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
-import { PAGE_SIDE, SectionHead } from './parts';
+import { Badge, PAGE_SIDE, SectionHead } from './parts';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CodeProjectSettings'>;
 
 export function CodeProjectSettingsScreen({ navigation, route }: Props) {
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
-  const theme = useTheme();
   const { slug } = useBurrowBase();
   const words = useAgentWords();
   const bottomRoom = useBottomRoom();
@@ -56,11 +55,11 @@ export function CodeProjectSettingsScreen({ navigation, route }: Props) {
         }
       >
         <Text
-          size={28}
+          size={30}
           weight={700}
           tracking={-0.02}
           accessibilityRole="header"
-          style={{ paddingBottom: 10 }}
+          style={{ paddingTop: 2, paddingBottom: 8 }}
         >
           {t('codeProjects.settings.title')}
         </Text>
@@ -72,29 +71,17 @@ export function CodeProjectSettingsScreen({ navigation, route }: Props) {
           )
         ) : (
           <>
-            <View
-              style={{
-                padding: 14,
-                borderRadius: 16,
-                backgroundColor: theme.colors.sf2,
-              }}
-            >
-              <Text size={14.5} lh={1.45} color={theme.colors.ink2}>
-                {view.head}
-              </Text>
-            </View>
+            <HeadNote head={view.head} bold={view.headBold} />
             <SectionHead title={t('codeProjects.settings.ownThreads')} />
-            <Text size={15} lh={1.45}>
-              {view.ownThreads}
-            </Text>
+            <InForce text={view.ownThreads} />
             <SectionHead title={t('codeProjects.settings.kinds')} />
-            {view.kinds.map((row, i) => (
-              <SettingRow key={row.key} row={row} first={i === 0} />
+            {view.kinds.map((row) => (
+              <SettingRow key={row.key} row={row} />
             ))}
             <SectionHead title={t('codeProjects.settings.council')} />
-            <SettingRow row={view.council} first />
+            <InForce text={view.council.summary} own={view.council.own} />
             <SectionHead title={t('codeProjects.settings.finish')} />
-            <SettingRow row={view.finish} first />
+            <InForce text={view.finish.summary} own={view.finish.own} />
           </>
         )}
       </ScrollView>
@@ -102,8 +89,55 @@ export function CodeProjectSettingsScreen({ navigation, route }: Props) {
   );
 }
 
-/** One setting: its name, what is in force, and where that comes from (Own or Settings). */
-function SettingRow({ row, first }: { row: CodeSettingRow; first: boolean }) {
+/** What is the project's own, its names in bold, and that the web changes them. */
+function HeadNote({ head, bold }: { head: string; bold: string | null }) {
+  const theme = useTheme();
+  const at = bold ? head.indexOf(bold) : -1;
+  if (!bold || at < 0)
+    return (
+      <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+        {head}
+      </Text>
+    );
+  return (
+    <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+      {head.slice(0, at)}
+      <Text size={13.5} lh={1.45} weight={600}>
+        {bold}
+      </Text>
+      {head.slice(at + bold.length)}
+    </Text>
+  );
+}
+
+/** One setting in force, in a quiet box; `own` says, to a screen reader, that it is the project's own. */
+function InForce({ text, own }: { text: string; own?: boolean }) {
+  const theme = useTheme();
+  const { t } = useMobileT();
+  const spoken =
+    own === undefined
+      ? text
+      : `${text}. ${own ? t('codeProjects.settings.ownSpoken') : t('codeProjects.settings.settingsSpoken')}`;
+  return (
+    <View
+      accessible
+      accessibilityLabel={spoken}
+      style={{
+        paddingVertical: 9,
+        paddingHorizontal: 12,
+        borderRadius: 10,
+        backgroundColor: theme.colors.sf2,
+      }}
+    >
+      <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/** One kind of work: its name, what is in force, and where that comes from (Own or Settings). */
+function SettingRow({ row }: { row: CodeSettingRow }) {
   const theme = useTheme();
   const { t } = useMobileT();
   const source = row.own ? t('codeProjects.settings.fromOwn') : t('codeProjects.settings.fromSettings');
@@ -119,32 +153,20 @@ function SettingRow({ row, first }: { row: CodeSettingRow; first: boolean }) {
         alignItems: 'center',
         gap: 10,
         minHeight: 44,
-        paddingVertical: 10,
-        borderTopWidth: first ? 0 : 1,
+        paddingVertical: 11,
+        borderTopWidth: 1,
         borderTopColor: theme.colors.line,
       }}
     >
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text size={15} weight={500}>
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text size={14.5} weight={600}>
           {row.label}
         </Text>
-        <Text size={13} lh={1.4} color={theme.colors.mut}>
+        <Text size={12.5} lh={1.4} color={theme.colors.mut}>
           {row.summary}
         </Text>
       </View>
-      <View
-        style={{
-          paddingVertical: 2,
-          paddingHorizontal: 8,
-          borderRadius: 999,
-          borderWidth: 1,
-          borderColor: row.own ? theme.colors.brand : theme.colors.line2,
-        }}
-      >
-        <Text size={11.5} weight={500} color={row.own ? theme.colors.brand : theme.colors.mut}>
-          {source}
-        </Text>
-      </View>
+      <Badge text={source} filled={row.own} />
     </View>
   );
 }

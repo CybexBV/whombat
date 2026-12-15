@@ -124,7 +124,7 @@ function Chips({ onPick }: { onPick: (start: CodeStart) => void }) {
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="always"
       style={{ flexGrow: 0 }}
-      contentContainerStyle={{ gap: 6, paddingBottom: 8 }}
+      contentContainerStyle={{ gap: 8, paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}
     >
       {CHIPS.map((chip) => (
         <Touchable
@@ -136,17 +136,15 @@ function Chips({ onPick }: { onPick: (start: CodeStart) => void }) {
           accessibilityRole="button"
           hitSlop={{ top: 7, bottom: 7 }}
           style={{
-            paddingVertical: 7,
-            paddingHorizontal: 13,
+            paddingVertical: 6,
+            paddingHorizontal: 12,
             borderRadius: 999,
             borderWidth: 1,
             borderColor: theme.colors.line2,
             backgroundColor: theme.colors.sf,
           }}
         >
-          <Text size={14} weight={500}>
-            {t(chip.key)}
-          </Text>
+          <Text size={13.5}>{t(chip.key)}</Text>
         </Touchable>
       ))}
     </ScrollView>

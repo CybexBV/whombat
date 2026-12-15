@@ -124,7 +124,7 @@ function ProjectCard({ card, onPress }: { card: CodeProjectCardView; onPress: ()
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <ProjectMark seed={card.name} letter={card.letter} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text size={17} weight={600} numberOfLines={1}>
+          <Text size={17} weight={700} tracking={-0.01} numberOfLines={1}>
             {card.name}
           </Text>
           {card.repo ? (
@@ -136,31 +136,31 @@ function ProjectCard({ card, onPress }: { card: CodeProjectCardView; onPress: ()
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <WorkMark tone={card.tone} />
-        <Text
-          size={14.5}
-          weight={card.needsYou ? 600 : 400}
-          color={card.needsYou ? theme.colors.warnText : theme.colors.ink2}
-          style={{ flex: 1 }}
-        >
-          {card.status}
+        <Text size={14} color={theme.colors.ink2} style={{ flex: 1 }}>
+          {card.lead}
+          {card.lead && card.needs ? ' · ' : ''}
+          {card.needs ? (
+            <Text size={14} weight={600} color={theme.colors.warnText}>
+              {card.needs}
+            </Text>
+          ) : null}
         </Text>
       </View>
-      {card.rows.map((row) => (
-        <View key={row.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 2 }}>
-          <WorkMark tone={row.tone} />
-          <Text size={14} numberOfLines={1} style={{ flex: 1 }}>
-            {row.title}
-          </Text>
-          <Text
-            size={12.5}
-            color={row.tone === 'warn' ? theme.colors.warnText : theme.colors.mut}
-            numberOfLines={1}
-            style={{ maxWidth: '40%' }}
-          >
-            {row.where}
-          </Text>
+      {card.rows.length ? (
+        <View style={{ gap: 5 }}>
+          {card.rows.map((row) => (
+            <View key={row.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <WorkMark tone={row.tone} />
+              <Text size={13.5} color={theme.colors.ink2} numberOfLines={1} style={{ flex: 1 }}>
+                {row.title}
+              </Text>
+              <Text size={12.5} color={theme.colors.mut} numberOfLines={1} style={{ maxWidth: '40%' }}>
+                {row.where}
+              </Text>
+            </View>
+          ))}
         </View>
-      ))}
+      ) : null}
       {card.more ? (
         <Text size={12.5} color={theme.colors.mut} style={{ paddingLeft: 24 }}>
           {card.more}
