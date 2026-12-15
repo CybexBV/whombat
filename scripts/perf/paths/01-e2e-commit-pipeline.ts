@@ -1,27 +1,38 @@
 /**
  * Path 1 worker: the commit pipeline end to end on a disposable, durable Postgres 17 (`PERF_DATABASE_URL`).
  *
- *   --variant baseline  production `services.pipeline.commit` (direct pipeline, without the managed-command receipt)
- *   --variant 1a        `LeanPipeline` (durable)
- *   --variant 1b        `GroupCommitter` over `LeanPipeline` for run_log (durable)
- *   --variant 1c        ceiling probe, NOT durable: the four cells of synchronous_commit on/off x one event per call
- *                       or one event per coalesced range; the shared workloads report the off + coalesced cell
+ *   --variant baseline  frozen pre-step-8 `BaselinePipeline` (no FIFO queue, no in-tx chain cursor,
+ *                       sequential burrow/actor reads, no group commit, awaited post-commit `indexMessage`)
+ *   --variant 1a        integrated production `Pipeline` with `{ groupCommit: false }` (durable, in-tx
+ *                       savepoint `indexMessage`, per-burrow FIFO queue, in-tx `ChainCursor`, parallel reads)
+ *   --variant 1b        default integrated production `services.pipeline` (`groupCommit: true`, durable,
+ *                       packing consecutive queued `run_log` commits up to 12 with one audit event per call)
+ *   --variant 1c        experimental ceiling probe, NOT durable and NOT shipped: `synchronous_commit=off`
+ *                       and coalesced `run.log` range events, plus the 2x2 durability/coalescing matrix
  *   --quick             a smoke run: few samples
  *
- * Every variant reports the same shared workloads (sendMessage, runLogLines, concurrent8RunLog,
- * mixed8WritersAndReaders, mixed8Readers) with WAL per commit in `extra`; baseline adds a stage probe (round trip,
- * flush floor, signing) to its first workload.
+ * Every variant reports the shared workloads (`sendMessage`, `deviceSendMessage`, `sendMessageLarge`,
+ * `runLogLines`, `runLogLinesLarge`, `concurrent8RunLog`, `concurrent24RunLog`, `mixed8WritersAndReaders`,
+ * `mixed8Readers`) with WAL and signed events per commit in `extra`.
  */
 import { signEnvelope } from '@whombat/core';
 import { asc, eq } from 'drizzle-orm';
 import { rowToSignedEvent } from '../../../apps/server/src/audit/events.ts';
+import { signEnvelopeNative } from '../../../apps/server/src/audit/sign.ts';
 import { listThreads } from '../../../apps/server/src/chats/read.ts';
 import { runLogLines } from '../../../apps/server/src/commands/agent-runs.ts';
+import { registerCommands } from '../../../apps/server/src/commands/index.ts';
 import { sendMessage } from '../../../apps/server/src/commands/messages.ts';
+import { Pipeline } from '../../../apps/server/src/commit/pipeline.ts';
 import type { CommandDef, CommitOptions, CommitResult } from '../../../apps/server/src/commit/types.ts';
-import { burrows, events } from '../../../apps/server/src/db/schema/index.ts';
+import { burrows, events, searchDocuments } from '../../../apps/server/src/db/schema/index.ts';
 import { homeOverview } from '../../../apps/server/src/home/overview.ts';
 import { loadPrincipalRow } from '../../../apps/server/src/read/principals.ts';
+import {
+  BaselinePipeline,
+  type DeviceSessionHandle,
+  openDeviceSession,
+} from '../baselines/01-commit-pipeline-baseline.ts';
 import {
   type BenchmarkOptions,
   measureWorkload,
@@ -37,8 +48,6 @@ import {
   type CommitWorld,
   GroupCommitter,
   LeanPipeline,
-  nativeKeyFromSeed,
-  nativeSignEnvelope,
   openCommitWorld,
 } from '../prototypes/01-commit-pipeline.ts';
 
@@ -50,11 +59,24 @@ if (!variantArg || !(VARIANTS as readonly string[]).includes(variantArg)) {
 }
 const variant = variantArg as Variant;
 const quick = process.argv.includes('--quick');
-const MODE = 'direct pipeline commit, without the managed-command receipt wrapper';
+const DIRECT_MODE = 'direct pipeline commit, without the managed-command receipt wrapper';
+const DEVICE_MODE = 'full managed device session (messages.send with both receipt writes and read-back)';
 
 const OPTS: BenchmarkOptions = quick
   ? { warmupRuns: 2, minSamples: 5, maxSamples: 10, minWallMs: 20, maxWallMs: 3000 }
   : { warmupRuns: 10, minSamples: 40, maxSamples: 300, minWallMs: 2000, maxWallMs: 8000 };
+
+const LARGE_MESSAGE_BODY = Array.from(
+  { length: 400 },
+  (_, i) =>
+    `Line ${String(i + 1).padStart(3, '0')}: quarterly ledger reconciliation check passed for item group.`,
+).join('\n');
+
+const LARGE_LOG_LINES = Array.from(
+  { length: 50 },
+  (_, i) =>
+    `✓ shard ${String(i + 1).padStart(2, '0')} integration suite completed 128 checks without regression or unexpected warnings in module batch ${i % 7}`,
+);
 
 type Committer = <R>(
   def: CommandDef<never, R>,
@@ -68,8 +90,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 /**
  * Backends report WAL statistics only when idle and then at most every few seconds, so a window's `pg_stat_wal` delta
- * would miss them: every pool connection is told to report at its next idle moment (the sleep spreads the calls over
- * all of them), then the window closes.
+ * would miss them: every pool connection is told to report at its next idle moment, then the window closes.
  */
 async function flushStats(handle: PerfDbHandle): Promise<void> {
   await Promise.all(
@@ -90,12 +111,29 @@ async function lsnDiff(handle: PerfDbHandle, from: string, to: string): Promise<
   return Number(row?.d ?? 0);
 }
 
-async function eventCount(handle: PerfDbHandle): Promise<number> {
-  const [row] = await handle.sql<{ n: number }[]>`select count(*)::int as n from events`;
+async function eventCount(handle: PerfDbHandle, type?: string): Promise<number> {
+  const [row] = type
+    ? await handle.sql<{ n: number }[]>`select count(*)::int as n from events where type = ${type}`
+    : await handle.sql<{ n: number }[]>`select count(*)::int as n from events`;
   return row?.n ?? 0;
 }
 
-/** Times `fn` (one sample = its ops), counting WAL and signed events per committed op over the whole window. */
+async function completedReceiptCount(handle: PerfDbHandle): Promise<number> {
+  const [row] = await handle.sql<
+    { n: number }[]
+  >`select count(*)::int as n from command_receipts where state = 'completed'`;
+  return row?.n ?? 0;
+}
+
+interface BenchResult {
+  stats: SampleStats;
+  ops: number;
+  eventsAdded: number;
+  typedEventsAdded: number;
+  receiptsAdded: number;
+}
+
+/** Times `fn` (one sample = its ops), counting WAL, signed events and receipts per committed op. */
 async function bench(
   world: CommitWorld,
   handle: PerfDbHandle,
@@ -103,13 +141,17 @@ async function bench(
   opsPerSample: number,
   fn: () => Promise<unknown>,
   extra: Record<string, unknown> | (() => Record<string, unknown>) = {},
-): Promise<SampleStats> {
+  mode = DIRECT_MODE,
+  expectedEventType?: string,
+): Promise<BenchResult> {
   const { services } = world;
   await services.background.settle();
   await flushStats(handle);
   const wal0 = await handle.walSnapshot();
   const lsn0 = await lsn(handle);
   const events0 = await eventCount(handle);
+  const typed0 = expectedEventType ? await eventCount(handle, expectedEventType) : events0;
+  const receipts0 = await completedReceiptCount(handle);
   let ops = 0;
   const stats = await measureWorkload(
     async () => {
@@ -129,14 +171,18 @@ async function bench(
   const wal = diffWalSnapshots(wal0, await handle.walSnapshot());
   const lsnBytes = await lsnDiff(handle, lsn0, await lsn(handle));
   const eventsAdded = (await eventCount(handle)) - events0;
+  const typedEventsAdded =
+    (expectedEventType ? await eventCount(handle, expectedEventType) : await eventCount(handle)) - typed0;
+  const receiptsAdded = (await completedReceiptCount(handle)) - receipts0;
   const per = (n: number) => (ops > 0 ? n / ops : 0);
   payloads.push({
     variant,
     workload,
     stats,
     extra: {
-      mode: MODE,
+      mode,
       durable: variant !== '1c',
+      auditPerCall: variant !== '1c',
       committedOps: ops,
       walPerCommit: {
         walRecords: per(wal.walRecords),
@@ -147,15 +193,26 @@ async function bench(
         walSyncTimeMs: per(wal.walSyncTimeMs),
       },
       eventsPerCommit: per(eventsAdded),
+      ...(expectedEventType ? { [`${expectedEventType}PerCommit`]: per(typedEventsAdded) } : {}),
+      ...(receiptsAdded > 0 ? { receiptsPerCommit: per(receiptsAdded) } : {}),
       durability: handle.durability,
       ...(typeof extra === 'function' ? extra() : extra),
     },
   });
-  return stats;
+  return { stats, ops, eventsAdded, typedEventsAdded, receiptsAdded };
 }
 
 function runLogInput(world: CommitWorld, i: number) {
   return { run: world.runNumber, lines: [`$ pnpm test --shard ${i}`, `✓ ${rng.int(1, 400)} passed`] };
+}
+
+function assertOneEventPerCall(workload: string, res: BenchResult): void {
+  if (variant === '1c') return;
+  if (res.typedEventsAdded !== res.ops) {
+    throw new Error(
+      `${workload} (${variant}): expected strictly 1 audit event per call (${res.ops}), got ${res.typedEventsAdded}`,
+    );
+  }
 }
 
 async function mixedWorkload(
@@ -179,7 +236,7 @@ async function mixedWorkload(
     readerMs.push(Number(process.hrtime.bigint() - t0) / 1e6);
   };
   const started = Date.now();
-  await bench(
+  const mixedRes = await bench(
     world,
     handle,
     'mixed8WritersAndReaders',
@@ -197,7 +254,10 @@ async function mixedWorkload(
       readersPerSample: readers,
       readerOp: 'listThreads(30) + homeOverview in parallel',
     }),
+    DIRECT_MODE,
+    'run.log',
   );
+  assertOneEventPerCall('mixed8WritersAndReaders', mixedRes);
   const sorted = [...readerMs].sort((a, b) => a - b);
   const stats = summarizeSamples(
     readerMs,
@@ -215,7 +275,7 @@ async function mixedWorkload(
     workload: 'mixed8Readers',
     stats,
     extra: {
-      mode: MODE,
+      mode: DIRECT_MODE,
       wallMs: Date.now() - started,
       readerP95Ms: quantile(sorted, 0.95),
       readerP50Ms: quantile(sorted, 0.5),
@@ -262,7 +322,6 @@ async function stageProbe(world: CommitWorld, handle: PerfDbHandle): Promise<Rec
   if (!row) throw new Error('The seeded world has no events');
   const envelope = rowToSignedEvent(row);
   const seed = rng.hex(32);
-  const native = nativeKeyFromSeed(seed);
   const signN = quick ? 50 : 2000;
   const timeSync = (fn: () => unknown) => {
     const t0 = process.hrtime.bigint();
@@ -270,7 +329,9 @@ async function stageProbe(world: CommitWorld, handle: PerfDbHandle): Promise<Rec
     return Number(process.hrtime.bigint() - t0) / 1e6 / signN;
   };
   const nobleMs = timeSync(() => signEnvelope(envelope, seed));
-  const nativeMs = timeSync(() => nativeSignEnvelope(envelope, native));
+  // Warm the native signer cache once before timing (matches Path 06 already in production).
+  signEnvelopeNative(envelope, seed);
+  const nativeMs = timeSync(() => signEnvelopeNative(envelope, seed));
   return {
     rttMedianMs: median(rtt),
     readOnlyTxMedianMs: median(readTx),
@@ -279,69 +340,180 @@ async function stageProbe(world: CommitWorld, handle: PerfDbHandle): Promise<Rec
     oneRowCommitWalSyncTimeMsPerOp: flushWal.walSyncTimeMs / n,
     signEventNobleMs: nobleMs,
     signEventNativeMs: nativeMs,
-    note: 'command SQL ≈ commit median − walSync per commit × flush floor − events per commit × signing',
+    note: 'baseline already includes Path 06 native OpenSSL Ed25519 signing from main',
   };
+}
+
+async function runDeviceSendBench(
+  world: CommitWorld,
+  handle: PerfDbHandle,
+  device: DeviceSessionHandle,
+  extra: () => Record<string, unknown>,
+): Promise<void> {
+  const { client } = device;
+  const res = await bench(
+    world,
+    handle,
+    'deviceSendMessage',
+    1,
+    async () => {
+      client.received.length = 0;
+      const answer = await client.request('messages.send', {
+        params: { burrow: 'burrow-hq', conversationId: world.conversationId },
+        body: { text: `Device check ${rng.hex(4)}: totals round per line before formatting.` },
+      });
+      if (answer.t !== 'result') throw new Error(`device messages.send failed: ${JSON.stringify(answer)}`);
+      const acceptedIdx = client.received.findIndex((m) => m.t === 'accepted');
+      const resultIdx = client.received.indexOf(answer);
+      if (acceptedIdx < 0 || acceptedIdx >= resultIdx) {
+        throw new Error('device messages.send did not deliver accepted before result');
+      }
+      client.received.length = 0;
+      return answer;
+    },
+    extra,
+    DEVICE_MODE,
+    'message.posted',
+  );
+  assertOneEventPerCall('deviceSendMessage', res);
+  if (res.receiptsAdded !== res.ops) {
+    throw new Error(
+      `deviceSendMessage (${variant}): expected ${res.ops} completed command_receipts, got ${res.receiptsAdded}`,
+    );
+  }
 }
 
 async function main(): Promise<void> {
   const handle = await createPerfDb('perf_commit', 10);
   const world = await openCommitWorld(handle);
   const { services, burrowId, agentId, personId, conversationId } = world;
+  const origPipeline = services.pipeline;
+  const device = await openDeviceSession(services, personId);
   try {
-    const durable = variant !== '1c';
-    const lean = new LeanPipeline(services, { synchronousCommit: durable ? 'on' : 'off' });
-    const group = new GroupCommitter(lean, { coalesce: !durable });
-    const commit: Committer =
-      variant === 'baseline'
-        ? (def, input, options) => services.pipeline.commit(def, input, options)
-        : variant === '1a'
-          ? (def, input, options) => lean.commit(def, input, options)
-          : (def, input, options) => group.commit(def, input, options);
-    const leanExtra = (): Record<string, unknown> =>
-      variant === 'baseline'
-        ? {}
-        : {
-            leanCumulative: {
-              ...lean.stats,
-              keyCacheHits: lean.keys?.hits,
-              keyCacheMisses: lean.keys?.misses,
-            },
-            // Batch sizes of this workload only.
-            ...(variant === '1a' ? {} : { batchSizes: summarizeBatches(group.batchSizes) }),
-            ...(variant === '1c' ? { cell: 'synchronous_commit=off, one event per coalesced range' } : {}),
-          };
+    const baseline = variant === 'baseline' ? new BaselinePipeline(services) : null;
+    if (baseline) registerCommands(baseline as unknown as Pipeline);
+    const pipeline1a = variant === '1a' ? new Pipeline(services, { groupCommit: false }) : null;
+    if (pipeline1a) registerCommands(pipeline1a);
+    // `indexInTx: false` because production `postMessage` already indexes inside the transaction.
+    const lean1c =
+      variant === '1c' ? new LeanPipeline(services, { synchronousCommit: 'off', indexInTx: false }) : null;
+    const group1c = lean1c ? new GroupCommitter(lean1c, { coalesce: true }) : null;
+
+    // Prime the seeded run's linked plan step followKey once before timing run_log so the first sample
+    // does not include a one-time `plan.updated` side effect.
+    await origPipeline.commit(
+      runLogLines,
+      { run: world.runNumber, lines: ['prime-plan-follow'] },
+      { burrowId, actorId: agentId },
+    );
+
+    if (baseline) services.pipeline = baseline as unknown as Pipeline;
+    else if (pipeline1a) services.pipeline = pipeline1a;
+    else if (group1c && lean1c) {
+      services.pipeline = Object.assign(Object.create(origPipeline) as Pipeline, {
+        commit: (def: CommandDef, input: unknown, options: CommitOptions) =>
+          group1c.commit(def, input, options),
+        transact: <R>(bid: string, fn: (session: never) => Promise<R>) => lean1c.transact(bid, fn as never),
+      });
+    }
+
+    const commit: Committer = (def, input, options) => services.pipeline.commit(def, input, options);
+    const variantExtra = (): Record<string, unknown> => {
+      if (baseline) return { baselineStats: { ...baseline.stats }, implementation: 'frozen-pre-step-8' };
+      if (pipeline1a) return { implementation: 'production-pipeline-1a-no-group-commit' };
+      if (variant === '1b') return { implementation: 'production-pipeline-1b-default' };
+      return {
+        implementation: 'experimental-1c-prototype-not-shipped',
+        batchSizes: summarizeBatches(group1c?.batchSizes ?? []),
+        cell: 'synchronous_commit=off, one event per coalesced range',
+      };
+    };
 
     const probe = variant === 'baseline' ? { stageProbe: await stageProbe(world, handle) } : {};
-    await bench(
+    let lastSentId = '';
+    const sendRes = await bench(
       world,
       handle,
       'sendMessage',
       1,
-      () =>
-        commit(
+      async () => {
+        const r = await commit(
           sendMessage as never,
           {
             conversationId,
             text: `Invoice check ${rng.hex(4)}: the totals round per line before formatting.`,
           },
           { burrowId, actorId: personId },
-        ),
-      () => ({ ...probe, ...leanExtra() }),
+        );
+        if (r.status === 'ok') lastSentId = (r.result as { id: string }).id;
+        return r;
+      },
+      () => ({ ...probe, ...variantExtra() }),
+      DIRECT_MODE,
+      'message.posted',
     );
-    if (variant !== 'baseline' && lean.stats.droppedIndexHooks === 0) {
-      throw new Error('The in-transaction index never replaced the after-commit index hook');
+    assertOneEventPerCall('sendMessage', sendRes);
+    if (baseline && baseline.stats.deferredIndexHooks === 0) {
+      throw new Error('BaselinePipeline never intercepted indexPostedMessages');
     }
-    group.batchSizes.length = 0;
-    await bench(
+    const [indexed] = await services.db
+      .select({ id: searchDocuments.id })
+      .from(searchDocuments)
+      .where(eq(searchDocuments.id, lastSentId));
+    if (!indexed) throw new Error(`Last sent message ${lastSentId} missing from search_documents`);
+
+    await runDeviceSendBench(world, handle, device, variantExtra);
+
+    const largeSendRes = await bench(
+      world,
+      handle,
+      'sendMessageLarge',
+      1,
+      () =>
+        commit(
+          sendMessage as never,
+          { conversationId, text: `Large batch ${rng.hex(4)}\n${LARGE_MESSAGE_BODY}` },
+          { burrowId, actorId: personId },
+        ),
+      () => ({ ...variantExtra(), bytes: Buffer.byteLength(LARGE_MESSAGE_BODY, 'utf8') }),
+      DIRECT_MODE,
+      'message.posted',
+    );
+    assertOneEventPerCall('sendMessageLarge', largeSendRes);
+
+    if (group1c) group1c.batchSizes.length = 0;
+    const logRes = await bench(
       world,
       handle,
       'runLogLines',
       1,
       () => commit(runLogLines as never, runLogInput(world, 0), { burrowId, actorId: agentId }),
-      leanExtra,
+      variantExtra,
+      DIRECT_MODE,
+      'run.log',
     );
-    group.batchSizes.length = 0;
-    await bench(
+    assertOneEventPerCall('runLogLines', logRes);
+
+    if (group1c) group1c.batchSizes.length = 0;
+    const largeLogRes = await bench(
+      world,
+      handle,
+      'runLogLinesLarge',
+      1,
+      () =>
+        commit(
+          runLogLines as never,
+          { run: world.runNumber, lines: LARGE_LOG_LINES },
+          { burrowId, actorId: agentId },
+        ),
+      () => ({ ...variantExtra(), linesPerCall: LARGE_LOG_LINES.length }),
+      DIRECT_MODE,
+      'run.log',
+    );
+    assertOneEventPerCall('runLogLinesLarge', largeLogRes);
+
+    if (group1c) group1c.batchSizes.length = 0;
+    const conc8Res = await bench(
       world,
       handle,
       'concurrent8RunLog',
@@ -352,13 +524,37 @@ async function main(): Promise<void> {
             commit(runLogLines as never, runLogInput(world, i), { burrowId, actorId: agentId }),
           ),
         ),
-      leanExtra,
+      variantExtra,
+      DIRECT_MODE,
+      'run.log',
     );
-    group.batchSizes.length = 0;
-    await mixedWorkload(world, handle, commit, leanExtra);
+    assertOneEventPerCall('concurrent8RunLog', conc8Res);
+
+    if (group1c) group1c.batchSizes.length = 0;
+    const conc24Res = await bench(
+      world,
+      handle,
+      'concurrent24RunLog',
+      24,
+      () =>
+        Promise.all(
+          Array.from({ length: 24 }, (_, i) =>
+            commit(runLogLines as never, runLogInput(world, i), { burrowId, actorId: agentId }),
+          ),
+        ),
+      variantExtra,
+      DIRECT_MODE,
+      'run.log',
+    );
+    assertOneEventPerCall('concurrent24RunLog', conc24Res);
+
+    if (group1c) group1c.batchSizes.length = 0;
+    await mixedWorkload(world, handle, commit, variantExtra);
 
     if (variant === '1c') await ceilingCells(world, handle);
   } finally {
+    services.pipeline = origPipeline;
+    await device.close();
     await world.close();
     await handle.drop();
   }
@@ -380,7 +576,7 @@ async function ceilingCells(world: CommitWorld, handle: PerfDbHandle): Promise<v
   const { services, burrowId, agentId } = world;
   for (const sync of ['on', 'off'] as const) {
     for (const coalesce of [false, true]) {
-      const lean = new LeanPipeline(services, { synchronousCommit: sync });
+      const lean = new LeanPipeline(services, { synchronousCommit: sync, indexInTx: false });
       const group = new GroupCommitter(lean, { coalesce });
       const cell = `synchronous_commit=${sync}, ${coalesce ? 'one event per coalesced range' : 'one event per call'}`;
       await bench(

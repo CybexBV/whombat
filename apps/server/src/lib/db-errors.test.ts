@@ -1,6 +1,13 @@
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { describe, expect, it } from 'vitest';
-import { DatabaseFailure, errorForLog, isDatabaseError, sqlState, withoutValues } from './db-errors';
+import {
+  DatabaseFailure,
+  errorForLog,
+  isDatabaseError,
+  isFatalTransactionError,
+  sqlState,
+  withoutValues,
+} from './db-errors';
 
 /** A failed insert as drizzle and the driver throw it: the statement and its values, and the driver's own words. */
 function failedInsert(): Error {
@@ -63,5 +70,36 @@ describe('a failure passed on without its values', () => {
   it('leaves other errors as they are', () => {
     const other = new Error('not the database');
     expect(withoutValues(other)).toBe(other);
+  });
+});
+
+describe('isFatalTransactionError', () => {
+  it('flags transaction-aborting SQLSTATEs, fatal severities and closed-connection codes through causes', () => {
+    for (const code of ['08006', '25P02', '40001', '40P01', '53300', '57P01', '58030', 'XX000']) {
+      const wrapped = new DrizzleQueryError('select 1', [], Object.assign(new Error('boom'), { code }));
+      expect(isFatalTransactionError(wrapped), code).toBe(true);
+    }
+    for (const severity of ['FATAL', 'PANIC']) {
+      const wrapped = new DrizzleQueryError('select 1', [], Object.assign(new Error('boom'), { severity }));
+      expect(isFatalTransactionError(wrapped), severity).toBe(true);
+    }
+    for (const code of ['CONNECTION_CLOSED', 'CONNECTION_ENDED', 'ECONNRESET', 'EPIPE', 'IDLE_TIMEOUT']) {
+      const err = new Error('outer', { cause: Object.assign(new Error('drop'), { code }) });
+      expect(isFatalTransactionError(err), code).toBe(true);
+    }
+  });
+
+  it('treats recoverable SQLSTATEs and ordinary errors as non-fatal', () => {
+    for (const code of ['22P02', '23503', '23505', '55P03', '57014', 'P0001']) {
+      const wrapped = new DrizzleQueryError(
+        'insert into t values (1)',
+        [],
+        Object.assign(new Error('bad'), { code }),
+      );
+      expect(isFatalTransactionError(wrapped), code).toBe(false);
+    }
+    expect(isFatalTransactionError(new Error('plain error'))).toBe(false);
+    expect(isFatalTransactionError(null)).toBe(false);
+    expect(isFatalTransactionError('boom')).toBe(false);
   });
 });
