@@ -30,6 +30,7 @@ import {
 import { useHomeBoxStatus, useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type HomeOverview,
+  homeDashboardWords,
   homeDiscoverySpoken,
   homeHouseholdWords,
   homePowers,
@@ -46,7 +47,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeMigrateCard, HomeMigrateShadowLine } from '../homeBoxApp/HomeMigrateParts';
-import { HomeDashboardStart } from '../homeDashboards/HomeDashboard';
+import { HomeDashboardStart, useDashboardsHere } from '../homeDashboards/HomeDashboard';
 import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
@@ -360,6 +361,9 @@ function HomeHead({
   const menu = useRowMenu();
   const base = useHomeBase();
   const setup = useLocaleWords(homeSetupWords);
+  const dashWords = useLocaleWords(homeDashboardWords);
+  // From Home API 2.14, Manage dashboards: the way into them for someone without a start dashboard.
+  const dashboards = useDashboardsHere() !== null;
   const head = homeHeaderView(box, overview, o);
   const tabs = homeTabsView(overview, { ...o, rules });
   const quick = useHomeQuickHere();
@@ -393,6 +397,14 @@ function HomeHead({
                     'home-more',
                     w.section.more,
                     [
+                      ...(dashboards
+                        ? [
+                            {
+                              label: dashWords.top.manage,
+                              onSelect: () => void navigate({ to: `${base}/dashboards` } as never),
+                            },
+                          ]
+                        : []),
                       {
                         label: setup.bringIn.menu,
                         onSelect: () => void navigate({ to: `${base}/bring-in` } as never),

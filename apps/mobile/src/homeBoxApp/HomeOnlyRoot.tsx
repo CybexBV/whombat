@@ -1,7 +1,7 @@
 /**
  * A Home box's own pages on the phone (docs/decisions/home.md): every way of opening a Home box, or adding one, comes
  * here, as a Home box works on its own and no Whombat frames it. Add a Whombat Home, the Home box's Home page with its
- * rooms, devices and automations, its Settings and People, in a navigator of their own. Each opens the Home box by its
+ * rooms, devices and automations, its dashboards, its Settings and People, in a navigator of their own. Each opens the Home box by its
  * own ways first: on the home network, or through its own Link at its own address; one of the person's Whombats is the
  * last way, when the place that opened the pages holds them (`whombats`). Back from the first page goes to where they
  * came from (a Whombat, Your Whombats, or the first screen).
@@ -27,6 +27,12 @@ import { ElsewhereBridge, useElsewhere } from '../push/useElsewhere';
 import { useTheme } from '../theme/theme';
 import { ToastHost } from '../ui/Toast';
 import { type HomeAccount, HomeAccountContext } from './account';
+import {
+  HomeBoxDashboardBringInScreen,
+  HomeBoxDashboardEditScreen,
+  HomeBoxDashboardScreen,
+  HomeBoxDashboardsScreen,
+} from './dashboardScreens';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { HomeLanguageProvider } from './homeLanguage';
 import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
@@ -150,6 +156,14 @@ export function HomeOnlyRoot({
                       <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
                       <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
                       <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />
+                      {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard, its editor and Bring in. */}
+                      <Stack.Screen name="HomeBoxDashboards" component={HomeBoxDashboardsScreen} />
+                      <Stack.Screen name="HomeBoxDashboard" component={HomeBoxDashboardScreen} />
+                      <Stack.Screen name="HomeBoxDashboardEdit" component={HomeBoxDashboardEditScreen} />
+                      <Stack.Screen
+                        name="HomeBoxDashboardBringIn"
+                        component={HomeBoxDashboardBringInScreen}
+                      />
                       {/* The pages' way out when nothing is under them (a Whombat's tabs, inside a Whombat). */}
                       <Stack.Screen name="Tabs">{() => <Leave onBack={leave} />}</Stack.Screen>
                     </Stack.Navigator>

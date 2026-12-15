@@ -3,6 +3,7 @@
  * from and where the move stands, each with the way into the move. Apart from the card on Home, so Home's screens don't
  * load Settings' cards.
  */
+import { homeSetupWords } from '@whombat/client/home-box';
 import { homeMigrateHaRow, homeMigrateSettingsRow, homeMigrateWords } from '@whombat/client/home-box-app';
 import { useHomeAssistantConnection, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo } from 'react';
@@ -56,9 +57,9 @@ function SettingsRow({
 }
 
 /**
- * Settings' two rows for owners and admins, after Control: the Home Assistant the Home box moves from (Change picks
- * another, through the move's first step, never while Home runs part of the home) and where the move stands, with the
- * way back into it.
+ * Settings' rows for owners and admins, after Control: the Home Assistant the Home box moves from (Change picks
+ * another, through the move's first step, never while Home runs part of the home), where the move stands, with the
+ * way back into it, and Bring in from Home Assistant (also at the end of Rooms), to read it again at any time.
  */
 export function HomeMigrateSettingsRows({
   here,
@@ -82,6 +83,7 @@ export function HomeMigrateSettingsRows({
   const conn = useHomeAssistantConnection(here.app, can);
   if (!can || !migration.data) return null;
   const o = { locale: rawLocale };
+  const bringIn = homeSetupWords(rawLocale).bringIn;
   const ha = homeMigrateHaRow(migration.data, conn.data ?? null, here.name, o);
   const row = homeMigrateSettingsRow(migration.data, {
     ...o,
@@ -147,6 +149,21 @@ export function HomeMigrateSettingsRows({
             {row.note}
           </Text>
         ) : null}
+      </SettingsRow>
+      <SettingsRow
+        title={bringIn.menu}
+        testID="home-migrate-bring-in-row"
+        action={
+          <HomeSmallButton
+            label={w.open}
+            accessibilityLabel={`${w.open}: ${bringIn.menu}`}
+            onPress={() => navigation.navigate('HomeBringIn', { back, homeBox: here.box })}
+          />
+        }
+      >
+        <Text size={13.5} lh={1.5} color={theme.colors.ink2}>
+          {conn.data && !conn.data.connection ? bringIn.fromHaBoxNone : bringIn.fromHaBoxLine}
+        </Text>
       </SettingsRow>
     </>
   );
