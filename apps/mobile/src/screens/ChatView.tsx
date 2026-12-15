@@ -88,7 +88,6 @@ import {
   type Message,
   replySuggestions,
   suggestionMessage,
-  type ThreadView,
   thingId,
 } from '@whombat/core';
 import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -137,7 +136,7 @@ import { pullRequestTarget } from '../data/pullRequest';
 import { quickReactions } from '../data/reactions';
 import { readHere } from '../data/readHere';
 import { createRowMenus } from '../data/rowMenus';
-import { threadMessages, threadQuery } from '../data/threadPages';
+import { earlierPagesOf, threadMessages, threadQuery } from '../data/threadPages';
 import { settleOffer, withoutSettledItems } from '../data/threadSettle';
 import { isFinalRetryRefusal, retriedNotice, retryFailureText, stopConfirm } from '../data/turns';
 import { draftAfterSend, type SendEnd } from '../data/unsentDraft';
@@ -219,27 +218,6 @@ const SHRINK_SETTLE_MS = 250;
 /** A row counts as on screen with any part of it showing (AP-909). */
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
-/** A thread's earlier pages as one value that changes only when a page does (MX-09). */
-function earlierPagesOf(
-  results: readonly {
-    data?: ThreadView;
-    isPending: boolean;
-    isFetching: boolean;
-    isError: boolean;
-    refetch: () => Promise<unknown>;
-  }[],
-) {
-  const failedQueries = results.filter((r) => r.isError && !r.data);
-  return {
-    pages: results.map((r) => r.data),
-    loading: results.some((r) => r.isPending || (r.isFetching && !r.data)),
-    failed: failedQueries.length > 0,
-    retry: () => {
-      for (const q of failedQueries) void q.refetch();
-    },
-  };
-}
-
 export interface ChatViewProps {
   conversationId: string | null;
   /** Author lines above the first of each author's messages, the viewer's too: rows are flat (AP-706). */
@@ -310,6 +288,16 @@ export interface ChatViewProps {
   inbox?: ReactNode;
   /** A channel's (`chatViewChannel.tsx`): its threads' reads are a channel's, `@` lists the people. */ channel?: boolean;
   skipHandoffId?: string | null;
+  /**
+   * Words put in the reply box, each time `seq` changes (a project chat's chips and Start something's starts); never
+   * sent by themselves.
+   */
+  fillText?: { text: string; seq: number } | null;
+  /**
+   * The person's prompts, `/` and `/code` here as in their Chat, outside it: a project's chat with the assistant, whose
+   * `/code` runs on that project (T3 Code's id).
+   */
+  prompts?: { t3ProjectId: string | null } | null;
 }
 
 export function ChatView({
@@ -335,6 +323,8 @@ export function ChatView({
   inbox = null,
   channel = false,
   skipHandoffId = null,
+  fillText = null,
+  prompts = null,
 }: ChatViewProps) {
   const { rawLocale } = useI18n();
 
@@ -626,10 +616,18 @@ export function ChatView({
     const next = draftAfterSend(end, sent, typed.current);
     if (next !== null) fillComposer(next);
   };
+  // Words from outside the box (a chip, a start), each new `seq` once.
+  const fillSeq = fillText?.seq ?? null;
+  const fillWords = useRef(fillText?.text ?? '');
+  fillWords.current = fillText?.text ?? '';
+  useEffect(() => {
+    if (fillSeq !== null) setFill((f) => ({ text: fillWords.current, seq: (f?.seq ?? 0) + 1 }));
+  }, [fillSeq]);
   // The person's prompts in their Chat (prompts-phone.md): `/` and the Prompts button; a prompt used on a repository
   // shows as a sent message does, a new one opening its thread.
   const promptsHere = usePromptsInChat({
-    room: chatRoom,
+    room: prompts ? 'chat' : chatRoom,
+    t3ProjectId: prompts?.t3ProjectId ?? null,
     conversationId,
     threadRootId,
     fill: fillComposer,

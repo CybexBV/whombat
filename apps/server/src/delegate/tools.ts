@@ -16,6 +16,7 @@ import {
   WorkKind,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
+import { softwareForPlace } from '../code-projects/settings-overrides';
 import { loadCouncil, loadMembers, roundIn } from '../council/commands';
 import { oneSeat, providersOf, type T3Provider } from '../council/members';
 import { councilConnection, findProject, t3Projects } from '../council/run';
@@ -23,7 +24,8 @@ import type { CouncilRow, CouncilSeat } from '../db/schema/index';
 import { messages } from '../db/schema/index';
 import { ApiError, conflict } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
-import { choiceLine, chooseBuilder, softwareFor, t3Caps } from '../software/choose';
+import { choiceLine, chooseBuilder, t3Caps } from '../software/choose';
+import { modelsOf } from '../software/setup';
 import { callT3 } from '../things/kinds/business/t3code';
 import { ownTurn } from '../vault/self-serve';
 import { mergeOnCard } from './card';
@@ -111,13 +113,23 @@ async function specsOf(
   connection: NonNullable<Awaited<ReturnType<typeof councilConnection>>>,
   tasks: readonly DelegateTaskInput[],
   builder: CouncilSeat | null = null,
+  /** T3 Code's project the tasks work in: its code project's own choices come before Settings'. */
+  t3ProjectId: string | null = null,
 ): Promise<TaskSpec[] | Refusal> {
   let providers: T3Provider[] | null = null;
   const specs: TaskSpec[] = [];
   // Software development: a task the person named no AI for is built by its kind's builder.
-  const setup = await softwareFor(ctx.services, ctx.burrowId);
+  const setup = (
+    await softwareForPlace(ctx.services, ctx.burrowId, { connectionId: connection.id, t3ProjectId })
+  )?.setup;
   const caps =
-    setup && tasks.some((t) => !t.provider) && !builder ? await t3Caps(ctx.services, ctx.burrowId) : null;
+    setup && tasks.some((t) => !t.provider) && !builder
+      ? await t3Caps(
+          ctx.services,
+          ctx.burrowId,
+          modelsOf(setup).map((m) => m.model),
+        )
+      : null;
   for (const t of tasks) {
     if (setup && !t.provider && !builder) {
       if (!t.kind)
@@ -291,7 +303,13 @@ const delegateOffer: ToolHandler<'delegate_offer'> = async (ctx, input): Promise
         `T3 Code has no project “${input.project}”. Its projects: ${projects.map((p) => p.title).join(', ') || 'none'}. Clone or add it first (t3_project_clone, t3_project_create).`,
       );
   }
-  const specs = await specsOf(ctx, connection, input.tasks, council ? builderOf(council) : null);
+  const specs = await specsOf(
+    ctx,
+    connection,
+    input.tasks,
+    council ? builderOf(council) : null,
+    project?.id ?? null,
+  );
   if (!Array.isArray(specs)) return specs;
   try {
     const res = await services.pipeline.commit(
@@ -369,7 +387,7 @@ const delegateUpdate: ToolHandler<'delegate_update'> = async (ctx, input): Promi
     : null;
   const add =
     input.add?.length && connection
-      ? await specsOf(ctx, connection, input.add, council ? builderOf(council) : null)
+      ? await specsOf(ctx, connection, input.add, council ? builderOf(council) : null, d.projectId)
       : [];
   if (!Array.isArray(add)) return add;
   try {

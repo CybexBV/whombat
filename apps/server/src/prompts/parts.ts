@@ -17,6 +17,7 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { settleThread } from '../code-projects/settle';
 import { defineCommand } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
 import { isEffortOption, type T3Provider } from '../council/members';
@@ -320,8 +321,14 @@ async function look(
     const state = threadStateOf(await callT3(services, connection, 't3_thread_read', stateArgs(threadId, 0)));
     return partsOf(await readLastAnswer(services, connection, threadId, state?.items ?? 0, ANSWER_MAX));
   } finally {
-    // Read or given up: the thread has nothing more for anyone.
-    await call('t3_thread_organize', { action: 'settle' });
+    // Read or given up: the thread has nothing more for anyone. One still at work after the stop is left to T3 Code.
+    await settleThread(services, { connection, threadId, source: 'parts', why: 'finished' }).catch(
+      (err: unknown) =>
+        services.log.debug(
+          { err: err instanceof Error ? err.message : String(err), projectId: project.id },
+          'prompts: the look’s thread could not be settled',
+        ),
+    );
   }
 }
 

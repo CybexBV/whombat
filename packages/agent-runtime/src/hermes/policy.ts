@@ -55,6 +55,7 @@ import {
 } from '@whombat/core/contracts';
 import {
   AHEAD_TOOL_NAMES,
+  CODE_KINDS_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
   THREAD_TITLE_TOOL_NAMES,
   UPDATE_NOTE_TOOL_NAMES,
@@ -386,6 +387,11 @@ const UPDATE_NOTE_PATTERNS = whombatToolPatterns(UPDATE_NOTE_TOOL_NAMES);
 export const THREAD_TITLE_REFUSED = 'While naming the thread you only name it: end with thread_title.';
 const THREAD_TITLE_PATTERNS = whombatToolPatterns(THREAD_TITLE_TOOL_NAMES);
 
+/** A reading of landed changes (Whombat projects-place.md) only says what they are: its one tool is code_change_kinds. */
+export const CODE_KINDS_REFUSED =
+  'While reading the changes you only say what each one is: end with code_change_kinds.';
+const CODE_KINDS_PATTERNS = whombatToolPatterns(CODE_KINDS_TOOL_NAMES);
+
 /**
  * Quiet Finance document reading sees only its single attached document: its only tool is `finance_document_report`,
  * and nothing of Hermes's (no memory, skills, sessions, commands, files, browser, web, or other books) runs.
@@ -467,6 +473,15 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       rules: [
         { tools: THREAD_TITLE_PATTERNS, action: 'allow' },
         { tools: ['*'], action: 'block', message: THREAD_TITLE_REFUSED },
+      ],
+    };
+  if (ctx.dispatch.trigger === 'code_kinds')
+    return {
+      default: 'block',
+      review: false,
+      rules: [
+        { tools: CODE_KINDS_PATTERNS, action: 'allow' },
+        { tools: ['*'], action: 'block', message: CODE_KINDS_REFUSED },
       ],
     };
   if (ctx.dispatch.trigger === 'update_note')

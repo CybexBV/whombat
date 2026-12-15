@@ -424,6 +424,107 @@ describe('GhCliGitHub over a fake transport', () => {
     expect(prs[0]?.number).toBe(42);
     expect(calls.length).toBeGreaterThanOrEqual(4);
   });
+
+  it('reads what today’s numbers need: parents, a page of commits, a change’s pull request and closed issues', async () => {
+    const sha = 'a'.repeat(40);
+    const { calls, fetch } = transport(({ path, query, headers }) => {
+      if (path === '/repos/o/r/commits') {
+        expect(query.get('page')).toBe('2');
+        return {
+          status: 200,
+          body: [
+            {
+              sha,
+              parents: [{ sha: 'b'.repeat(40) }, { sha: 'c'.repeat(40) }],
+              commit: {
+                message: "Merge branch 't3/x': add dark mode",
+                author: { name: 'Joris', date: '2026-12-10T09:00:00Z' },
+                committer: { date: '2026-12-10T10:00:00Z' },
+              },
+              author: null,
+            },
+          ],
+        };
+      }
+      if (path === `/repos/o/r/commits/${sha}/pulls`)
+        return {
+          status: 200,
+          body: [
+            {
+              number: 7,
+              html_url: 'https://github.com/o/r/pull/7',
+              title: 'Add dark mode',
+              state: 'closed',
+              merged_at: '2026-12-10T10:00:00Z',
+              labels: [{ name: 'enhancement' }],
+              head: { ref: 't3/x', sha: 'd'.repeat(40), repo: { full_name: 'o/r' } },
+              base: { ref: 'main', repo: { full_name: 'o/r' } },
+            },
+          ],
+        };
+      if (path === `/repos/o/r/commits/${sha}`)
+        return {
+          status: 200,
+          body: {
+            files: [
+              { filename: 'docs/changelog.md', patch: '@@ -1 +1,2 @@\n+- Dark mode.' },
+              { filename: 'apps/web/src/theme.ts', patch: '@@ -1 +1 @@' },
+            ],
+          },
+        };
+      if (path === '/repos/o/r/issues') {
+        expect(query.get('state')).toBe('closed');
+        expect(query.get('since')).toBe('2026-12-04T00:00:00.000Z');
+        if (headers.get('if-none-match') === '"i1"') return { status: 304 };
+        return {
+          status: 200,
+          headers: { etag: '"i1"' },
+          body: [
+            {
+              number: 3,
+              title: 'Crash on save',
+              state: 'closed',
+              state_reason: 'completed',
+              closed_at: '2026-12-10T08:00:00Z',
+              user: { login: 'mara' },
+            },
+            {
+              number: 7,
+              title: 'Add dark mode',
+              state: 'closed',
+              closed_at: '2026-12-10T10:00:00Z',
+              pull_request: { url: 'https://api.github.com/repos/o/r/pulls/7' },
+              user: { login: 'mara' },
+            },
+          ],
+        };
+      }
+      return { status: 404, body: { message: 'Not Found' } };
+    });
+    const { adapter } = gh(fetch);
+    const [commit] = await adapter.listCommits('o/r', { sha: 'main', page: 2 });
+    expect(commit?.parents).toEqual(['b'.repeat(40), 'c'.repeat(40)]);
+    expect(commit?.committedAt).toBe('2026-12-10T10:00:00Z');
+
+    const [pr] = await adapter.commitPulls('o/r', sha);
+    expect(pr).toMatchObject({ number: 7, merged: true, baseRef: 'main', labels: ['enhancement'] });
+    expect(await adapter.commitPulls('o/r', 'f'.repeat(40))).toEqual([]);
+
+    const files = await adapter.commitFiles('o/r', sha, { patches: (p) => p.startsWith('docs/') });
+    expect(files?.files).toHaveLength(2);
+    expect(files?.patches).toEqual([{ path: 'docs/changelog.md', patch: '@@ -1 +1,2 @@\n+- Dark mode.' }]);
+
+    const closed = await adapter.closedIssues('o/r', '2026-12-04T00:00:00.000Z', null);
+    if (!closed.modified) throw new Error('expected issues');
+    // The pull request the issues API lists too is left out.
+    expect(closed.data.map((i) => [i.number, i.stateReason, i.closedAt])).toEqual([
+      [3, 'completed', '2026-12-10T08:00:00Z'],
+    ]);
+    expect(await adapter.closedIssues('o/r', '2026-12-04T00:00:00.000Z', closed.etag)).toEqual({
+      modified: false,
+    });
+    expect(calls.filter((c) => c.path === '/repos/o/r/issues').at(-1)?.ifNoneMatch).toBe('"i1"');
+  });
 });
 
 describe('poll plans', () => {

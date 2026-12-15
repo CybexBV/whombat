@@ -1,3 +1,4 @@
+import { CODE_PROJECTS_EN } from './messages/codeProjects';
 import { DATA_EN } from './messages/data';
 import { FINANCE_EN } from './messages/finance';
 import { FINANCE_CHAT_EN } from './messages/financeChat';
@@ -22,6 +23,7 @@ export const EN = {
   ...HOME_BOX_APP_EN,
   ...HOME_WIDGET_EN,
   ...FINANCE_CHAT_EN,
+  ...CODE_PROJECTS_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':
     'Your Whombat needs an update before you can choose a language here. Whombats update themselves.',

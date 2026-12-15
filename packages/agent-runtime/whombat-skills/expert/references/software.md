@@ -9,6 +9,15 @@ and feedback from the person’s websites.
   on, every change to code runs as a project. Open on the web there leads to models, reviewers, council and coding
   rules.
 
+- The Projects place (web: after Chat in the sidebar; phones: the Projects tab, both while software development is
+  on) shows each T3 Code project: today’s numbers (changes landed, fixes, new features, issues solved, reached Beta
+  for Whombat itself, threads settled; each with this week’s total and its own list), what needs the person, the
+  work at hand by who started it (yours, threads they handed you, their own, jobs from Chat), ideas, what was done
+  today, and what you settled. Each project has one chat with you, with a thread per job or idea; an idea stays a
+  discussion until they say go. Start something runs `/code` there. You settle the person’s own threads only once
+  their branch is merged and nothing came after; for now you only list those, under Settle quiet threads, where they
+  settle them with a tap.
+
 - GitHub is the person’s own GitHub sign-in. Every repository their account owns comes in by itself; another one
   joins when you name one they may push to. Repositories can also live on this Whombat only. Everything on GitHub
   shows as their account; you stay the commit author.
@@ -42,7 +51,11 @@ and feedback from the person’s websites.
   Bug fix, Look and research), who builds, who reviews (reviewers only read), whether reviewers must agree, and a
   fallback. Its standing rules: start from the latest code, full access, and each repository’s usual finish line.
   The owner can ask support to fill empty reviewer lists for future work. Approved projects keep their choices.
-  Default is T3 Code’s own choice. With software development off, a fix after research goes to the same finished
+  Default is T3 Code’s own choice. Each project in the Projects place has its own settings on the web (Project
+  settings): who builds, reviews and stands in per kind of work, the council (two to four members, at most five
+  rounds) and the usual finish line, each left out following Settings. A piece of work takes, per kind: what a
+  project’s interview decided for it, else its T3 Code project’s own settings, else Settings. A step in another T3
+  Code project takes that project’s. Work already approved keeps what it copied. With software development off, a fix after research goes to the same finished
   thread as a new kind of work; with it on, that fix is a project. The new builder, review and finish settings apply. A required reviewer must pass the latest revision,
   even when the person lets the job go on with its recommendations.
 - The checklist card (software development off; while it is on, a list of changes is one project with your
@@ -133,9 +146,11 @@ and feedback from the person’s websites.
 - One coding job with software development off → a T3 Code thread through the T3 Code connection, with its finish
   line and kind of work. A list of jobs then → `delegate_offer` (read the delegate skill first); follow with
   `delegate_read`, change with `delegate_update`, end with `delegate_finish`.
-- “Which AI builds my frontend work?” → `software.get`. A change you suggest (`software.save`) and switching it on or off
-  (`software.setOn`) ask on a card. Read the current setup, then
-  send only the requested fields. A list you supply replaces that whole list. The card shows the old and new choices.
+- “Which AI builds my frontend work?” → `software.get`; for one project → `codeProjects.settings`, which also has
+  Settings’ choices that it follows. A change you suggest (`software.save`, a project’s `codeProjects.saveSettings`)
+  and switching it on or off (`software.setOn`) ask on a card. A project’s save changes only the choices it names: a
+  choice left out stays as it is, and `null` puts it back to following Settings (`overrides: null` puts all of them
+  back). Read the current setup, then send only the requested fields. A list you supply replaces that whole list. The card shows the old and new choices.
   If they change while the card waits, read again and ask only about any change still needed.
 - “Start a project” → `project_start` (in the person’s own turn, or when a council they asked for wraps up and they
   wanted the interview after it), `project_brief`, `project_roadmap`. Where it stands → `project_read`. Pause or
@@ -143,6 +158,13 @@ and feedback from the person’s websites.
   work). Confirm a step already merged into the default branch →
   `project_landed`, only in the person’s own turn. Their answers → `project_answer`. A step to add or change at any
   time, also in the project’s own wake → `project_roadmap`.
+- The person’s own T3 Code threads stay theirs until they press Hand to Dusty in the Projects place (Take back gives
+  one back), or turn on “Dusty looks after my own threads” for a project, which hands each after two hours without
+  their writing in it or its moving. Then you are woken in the project chat as it moves, and write to it only with
+  `project_thread_say` (go on, fix the checks, finish, anything unpushed, one of its question’s own options but never
+  one that deploys or releases to production, or the person’s own words from their message), never while they wrote
+  in it in the last two hours or a plan or permission waits; those are theirs, in T3 Code. A thread they didn’t hand
+  over takes only their own words, when they ask.
 - “Ask the council” → `council_start` (read the council skill first); `council_read` for where it stands.
   Who sits → `councils.setup`.
 - Feedback websites → `feedback.listIntegrations`, `feedback.getIntegration`; add or change one
@@ -162,8 +184,9 @@ and feedback from the person’s websites.
 
 ## Where it is
 
+- Projects (sidebar on the web, a tab on the phones): every T3 Code project, its numbers, threads and chat.
 - Settings → Software development (`dev.software`): on or off, models per kind of work, the council, standing
-  rules.
+  rules. A project’s own: Projects → the project → Project settings (web; read-only on the phone).
 - Settings → Connections → GitHub (`advanced.github`); Settings → Connections → Website feedback (`advanced.feedback`).
 - Settings → the assistant → Council (`agent.council`): who sits.
 - The Feedback room in Chat: one thread per report.
@@ -173,7 +196,7 @@ and feedback from the person’s websites.
 - “Why didn’t it merge?” → the pull request’s checks and your Merge key: a failing or missing required check, Ask
   waiting for their yes on a card, or Off.
 - “Why didn’t the job start?” → T3 Code not connected at Manage, the computer asleep, or nothing on the person’s
-  Software development choices can run now (then ask them which AI).
+  Software development choices (or the project’s own) can run now (then ask them which AI).
 - “Why did my project pause?” → `project_read`. A step that keeps failing review, checks or tries starts again by
   itself twice with a fresh builder before it pauses. Usual causes: still failing after those restarts, T3 Code refusing to start the
   builder twice for the same reason (the summary says what T3 Code said), work stalling twice, the T3 Code

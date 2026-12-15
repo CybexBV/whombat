@@ -9,9 +9,17 @@
 import { api, buildPath } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { decideApproval } from '../commands/approvals';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { councilConnection } from '../council/run';
-import { councils, delegationTasks, dispatches, t3Watches, vaultNetworks } from '../db/schema/index';
+import {
+  codeProjectThreads,
+  councils,
+  delegationTasks,
+  dispatches,
+  t3Watches,
+  vaultNetworks,
+} from '../db/schema/index';
 import { promptProjects } from '../prompts/routes';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
@@ -99,6 +107,8 @@ beforeAll(async () => {
       repositoryIdentity: { displayName: 'acme/site' },
     },
   ];
+  // T3 Code lists a project's branches only through one of its threads: the project has one already.
+  t3.addThread('mcp:earlier', 'An earlier thread', 'gpt-5.5');
   useVaultNetForTests(t.services, {
     resolve: async (host) => {
       const address = HOSTS[host];
@@ -287,6 +297,31 @@ describe('a hand-over to T3 Code', () => {
     expect(res).toMatchObject({ status: 'blocked' });
     expect(JSON.stringify(res)).toContain('REPLIES');
     expect(launches()).toHaveLength(before);
+  });
+
+  it('keeps its kind of work when the person says yes to it later', async () => {
+    const researched = async () =>
+      (await db().select().from(codeProjectThreads).where(eq(codeProjectThreads.workKind, 'research')))
+        .length;
+    const before = { launched: launches().length, recorded: await researched() };
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
+    try {
+      const a = await turn();
+      const asked = await a.t3('t3_thread_launch', job('research'));
+      await a.end();
+      expect(asked).toMatchObject({ status: 'pending_approval' });
+      const decided = await t.services.pipeline.commit(
+        decideApproval,
+        { number: asked.approvalNumber, decision: 'approve' },
+        { burrowId: t.burrowId, actorId: IDS.mara },
+      );
+      expect(decided.status).toBe('ok');
+      await expect.poll(researched, { timeout: 10_000 }).toBe(before.recorded + 1);
+    } finally {
+      await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+    }
+    expect(launches()).toHaveLength(before.launched + 1);
+    expect(launches().at(-1)?.args).not.toHaveProperty('workKind');
   });
 
   it('gives a look no finish line', async () => {

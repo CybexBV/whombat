@@ -6,7 +6,7 @@
  */
 import type { AutomationDefinition } from '@whombat/core';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { pullRequests, repos, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { linkPullRequest, progressOf } from './progress';
 
@@ -90,4 +90,53 @@ export async function linkRunPullRequest(
     for (const l of linked) changed.add(l.conversationId);
   }
   return [...changed];
+}
+
+/** The branch Whombat's copy of a pull request is opened from (`owner:branch` for a fork's), or null when it has none. */
+export async function mirroredPullRequestBranch(
+  db: Db | Tx,
+  burrowId: string,
+  repo: string,
+  number: number,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ branch: pullRequests.branch })
+    .from(pullRequests)
+    .innerJoin(repos, eq(repos.id, pullRequests.repoId))
+    .where(
+      and(
+        eq(pullRequests.burrowId, burrowId),
+        sql`lower(${repos.fullName}) = lower(${repo})`,
+        eq(pullRequests.number, number),
+      ),
+    )
+    .limit(1);
+  return row?.branch.trim() || null;
+}
+
+/**
+ * The T3 Code threads Whombat watches that work on a branch, for the Projects place's guard: T3 Code's own word for each
+ * thread's branch, in that repository when it is named. A link never counts (a pull request a watch lists, or its
+ * job's linked one): any thread can link or watch any pull request.
+ */
+export async function threadsOnBranch(
+  db: Db | Tx,
+  burrowId: string,
+  connectionId: string,
+  branch: string,
+  repo: string | null,
+): Promise<string[]> {
+  const rows = await db
+    .select({ threadId: t3Watches.threadId })
+    .from(t3Watches)
+    .where(
+      and(
+        eq(t3Watches.burrowId, burrowId),
+        eq(t3Watches.connectionId, connectionId),
+        sql`${t3Watches.progress}->>'branch' = ${branch}`,
+        repo ? sql`lower(${t3Watches.repo}) = lower(${repo})` : undefined,
+      ),
+    )
+    .limit(20);
+  return [...new Set(rows.map((r) => r.threadId))];
 }

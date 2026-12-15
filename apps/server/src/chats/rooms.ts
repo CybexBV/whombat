@@ -3,10 +3,11 @@
  * OP-S72): **Chat**, the default DM (`task_key IS NULL`), and **Feedback**, a `dm` row with the task key `feedback`,
  * titled “Feedback” and never retitled; and the **channels** the owner makes for everyone on the Whombat
  * (members-channels.md), conversations of kind `channel`. All three are threaded: a top-level message opens
- * a thread and the agent answers in it. A task chat (any other key, from before Chat) stays flat. The owner's turns read
- * them; an outsiders' turn never does (OP-17).
+ * a thread and the agent answers in it. A **project chat** (docs/decisions/projects-place.md) is threaded too: one `dm`
+ * row per code project, keyed `code-project:<id>`, shown only in the Projects place, never in Chat's lists. A task chat
+ * (any other key, from before Chat) stays flat. The owner's turns read them; an outsiders' turn never does (OP-17).
  */
-import { type ChatRoom, type DispatchTrigger, quietTurn } from '@whombat/core';
+import { type ChatRoom, codeProjectOfRoomKey, type DispatchTrigger, quietTurn } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { conversations } from '../db/schema/index';
@@ -34,6 +35,36 @@ export function roomByKey(row: Pick<ConversationRow, 'kind' | 'taskKey'>): ChatR
   return row.taskKey === FEEDBACK_ROOM_KEY ? 'feedback' : null;
 }
 
+/**
+ * The code project whose chat a row is by its key alone (a `dm` keyed `code-project:<id>`), or null. Apps from before
+ * the Projects place never list it: it is no room of Chat's and no task chat.
+ */
+export function projectChatKeyOf(row: Pick<ConversationRow, 'kind' | 'taskKey'>): string | null {
+  return row.kind === 'dm' ? codeProjectOfRoomKey(row.taskKey) : null;
+}
+
+/** Whether a conversation is a person's project chat with the agent. */
+export function isProjectChat(row: RoomRow): boolean {
+  return !!row.dmAgentId && !!row.dmPersonId && projectChatKeyOf(row) !== null;
+}
+
+/** `rows` without their project chats, and those by conversation with the code project each is about. */
+export function splitProjectChats<T extends Pick<ConversationRow, 'id' | 'kind' | 'taskKey'>>(
+  listed: T[],
+): { rows: T[]; projectChats: Map<string, string> } {
+  const projectChats = new Map<string, string>();
+  for (const row of listed) {
+    const codeProjectId = projectChatKeyOf(row);
+    if (codeProjectId) projectChats.set(row.id, codeProjectId);
+  }
+  return { rows: listed.filter((r) => !projectChats.has(r.id)), projectChats };
+}
+
+/** Whether a row is threaded by its key alone: Chat, Feedback or a project chat. */
+export function threadedByKey(row: Pick<ConversationRow, 'kind' | 'taskKey'>): boolean {
+  return roomByKey(row) !== null || projectChatKeyOf(row) !== null;
+}
+
 /** Whether a conversation row is the person's Feedback room. */
 export function isFeedbackRoom(row: Pick<ConversationRow, 'kind' | 'taskKey'>): boolean {
   return roomByKey(row) === 'feedback';
@@ -47,10 +78,10 @@ export function chatRoomOf(row: RoomRow): ChatRoom | null {
 
 /**
  * Whether a top-level message here opens a thread the agent answers in (CHT-02, channel-threads.md CH-01): the
- * person's Chat or Feedback room, or a channel.
+ * person's Chat or Feedback room, one of their project chats (each job and idea its own thread), or a channel.
  */
 export function threadedRoom(row: RoomRow): boolean {
-  return chatRoomOf(row) !== null || isChannel(row);
+  return chatRoomOf(row) !== null || isProjectChat(row) || isChannel(row);
 }
 
 /**

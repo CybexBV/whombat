@@ -23,13 +23,14 @@ import {
   type ThingPagePanel,
   type ThingPageRow,
 } from '@whombat/core';
+import { recordLaunchOrigin } from '../../../code-projects/origins';
 import { externalEffect } from '../../../commit/scope';
 import { ConnectionChangedError } from '../../../connections/call-target';
 import { connectionsFor, signedInUntil } from '../../../connections/pool';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { ApiError, conflict, forbidden } from '../../../lib/errors';
 import type { Services } from '../../../services';
-import { listPages } from '../../../t3code/list-pages';
+import { listPages, t3IdsFit } from '../../../t3code/list-pages';
 import { AT_WORK, FINISHED, T3_STATUSES, type T3Status } from '../../../t3code/status';
 import { VaultCallError } from '../../../vault/net';
 import type { KindCheck } from '../../quiet/types';
@@ -69,6 +70,7 @@ import {
   viewOrProblem,
   webUrl,
 } from './common';
+import { t3AnswerBody } from './t3code-answer';
 import { LINKS_OFF_TEXT, linksOff, SIGNED_OUT, signedOut } from './t3code-signin';
 import { weekCounts, withStat } from './week';
 
@@ -307,10 +309,10 @@ export function threadsOf(body: unknown): T3Thread[] {
       const status = statusOf(t.status);
       const createdAt = dateOf(t.createdAt);
       const projectId = str(t.projectId) ?? project;
-      if (!id || !status || !createdAt || !projectId) return null;
+      if (!id || !status || !createdAt || !projectId || !t3IdsFit(id, projectId)) return null;
       return {
-        id: id.slice(0, 200),
-        projectId: projectId.slice(0, 200),
+        id,
+        projectId,
         title: (str(t.title) ?? 'A thread').slice(0, 160),
         status,
         program: str(t.providerInstanceId)?.slice(0, 80) ?? null,
@@ -617,6 +619,7 @@ export async function callT3(
   if (!url) throw new ReadProblem(`${NAME} has no address Whombat can read.`);
   // A session T3 Code forgot when it restarted is opened again by the pool itself.
   const service = connectionsFor(services);
+  const sentAt = services.clock();
   const res = await externalEffect(
     label,
     () => service.pool.call(service.target(row, url), tool, args),
@@ -625,16 +628,10 @@ export async function callT3(
       : { refused: (err) => signedOut(err) || err instanceof ConnectionChangedError },
   );
   if (res.isError) throw failureOf(res.text);
-  if (res.structured) return res.structured;
-  try {
-    return JSON.parse(res.text);
-  } catch {
-    throw new ReadProblem(
-      res.truncated
-        ? `${NAME} answered with more than Whombat reads.`
-        : `${NAME} answered with something Whombat can’t read.`,
-    );
-  }
+  const body = t3AnswerBody(res);
+  // A thread Whombat started is recorded as its own for good, so the guard tells it from the person's.
+  if (tool === 't3_thread_launch') await recordLaunchOrigin(services, row, args, body, { sentAt });
+  return body;
 }
 
 /** A read's failure in words for the page. */

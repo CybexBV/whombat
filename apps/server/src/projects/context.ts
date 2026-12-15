@@ -10,8 +10,10 @@ import {
   type ProjectTurnContext,
   projectsOn,
   type SoftwareSetup,
+  withProjectOverrides,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { overridesByT3 } from '../code-projects/settings-overrides';
 import type { Db } from '../db/client';
 import {
   burrows,
@@ -211,10 +213,20 @@ async function tasksOf(db: Db, project: ProjectRow): Promise<HandoffPlanStep[]> 
   return launch?.threadId ? (workOf(launch.connectionId, launch.threadId)?.tasks ?? []) : [];
 }
 
-/** Settings → Software development while it is on, else null. */
-async function softwareOf(db: Db, burrowId: string): Promise<SoftwareSetup | null> {
-  const s = await loadSoftware(db, burrowId);
-  return s?.on ? s.setup : null;
+/**
+ * Settings → Software development while it is on, with the own choices of the project's code project over them (so the
+ * interview reads who would build each stage there), else null.
+ */
+async function softwareOf(
+  db: Db,
+  project: Pick<ProjectRow, 'burrowId' | 'connectionId' | 't3ProjectId' | 'repo'>,
+): Promise<SoftwareSetup | null> {
+  const s = await loadSoftware(db, project.burrowId);
+  if (!s?.on) return null;
+  const own = project.t3ProjectId
+    ? (await overridesByT3(db, project.connectionId, [project.t3ProjectId])).get(project.t3ProjectId)
+    : null;
+  return withProjectOverrides(s.setup, own, project.repo);
 }
 
 /** A project as a turn reads it; its own wake's turn also reads what woke it. */
@@ -239,12 +251,7 @@ export async function projectContext(
     projectId: project.id,
     state: project.state,
     ...(councilIds?.length ? { councilIds } : {}),
-    summary: projectSummary(
-      project,
-      titles,
-      await softwareOf(db, project.burrowId),
-      await tasksOf(db, project),
-    ),
+    summary: projectSummary(project, titles, await softwareOf(db, project), await tasksOf(db, project)),
     ...(event ? { event } : {}),
   };
 }

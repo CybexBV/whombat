@@ -54,6 +54,8 @@ export interface TurnFacts {
   assessment: boolean;
   /** A thread title's turn (its prompt ends with `thread_title`): the title the stand-in gives, from the first message. */
   title: string | null;
+  /** A reading of landed changes (its prompt ends with `code_change_kinds`): each change's kind, from its title. */
+  kinds: { sha: string; kind: 'fix' | 'feature' | 'other' }[] | null;
 }
 
 /** Wall-clock parts of an instant in a time zone (`@whombat/core/text`'s `zonedParts`). */
@@ -195,6 +197,21 @@ function titleOf(prompt: string): string | null {
   return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : 'New thread';
 }
 
+/** The stand-in's reading of landed changes: a change whose titles say fix is a fix, add or new a feature. */
+function kindsOf(prompt: string): TurnFacts['kinds'] {
+  if (!/\bCall code_change_kinds once\b/.test(prompt)) return null;
+  const out: NonNullable<TurnFacts['kinds']> = [];
+  for (const m of prompt.matchAll(/^Change ([0-9a-f]{7,40}) in \S+\n((?: {2}.*\n?)*)/gm)) {
+    const titles = (m[2] ?? '')
+      .split('\n')
+      .filter((l) => /^ {2}(?:Title|Pull request): /.test(l))
+      .join(' ');
+    const kind = /\bfix/i.test(titles) ? 'fix' : /\b(add|new|feat)/i.test(titles) ? 'feature' : 'other';
+    out.push({ sha: m[1] as string, kind });
+  }
+  return out;
+}
+
 /** What the turn's prompt and the agent's `SOUL.md` say. */
 export function readTurn(prompt: string, soul = ''): TurnFacts {
   const when = nowOf(prompt);
@@ -212,6 +229,7 @@ export function readTurn(prompt: string, soul = ''): TurnFacts {
     declined: /\bdeclined your request\b/.test(prompt),
     assessment: /\bsubmit_assessment\b/.test(prompt),
     title: titleOf(prompt),
+    kinds: kindsOf(prompt),
   };
 }
 
@@ -236,7 +254,8 @@ export type Script =
   | { kind: 'assistant_send'; mail: ScriptedMail }
   | { kind: 'assistant_guide'; topic: GuideTopic }
   | { kind: 'command'; command: string }
-  | { kind: 'title'; title: string };
+  | { kind: 'title'; title: string }
+  | { kind: 'kinds'; kinds: NonNullable<TurnFacts['kinds']> };
 
 /** What the scripted agent does with a turn. */
 export function chooseScript(facts: TurnFacts): Script {
@@ -244,6 +263,8 @@ export function chooseScript(facts: TurnFacts): Script {
   if (facts.assessment) return { kind: 'canned', text: CANNED_REPLY };
   // A thread's title: it names the thread and says nothing.
   if (facts.title) return { kind: 'title', title: facts.title };
+  // A reading of landed changes: it says what each is and nothing else.
+  if (facts.kinds) return { kind: 'kinds', kinds: facts.kinds };
   if (facts.search) return { kind: 'answer', search: facts.search };
   if (facts.run) return { kind: 'run', run: facts.run };
   const request = facts.request;

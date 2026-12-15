@@ -403,8 +403,8 @@ describe('idempotent clientRequestId, launch_sent and launch_answered', () => {
     });
     expect(blocked.status).toBe('blocked');
     expect(blocked.message).toContain('t3_thread_list');
-    // T3 Code was NOT called.
-    expect(t3.calls.length).toBe(callsBeforeRefusal);
+    // No launch went to T3 Code (the guard only read where the thread would start).
+    expect(t3.calls.slice(callsBeforeRefusal).some((c) => c.name === 't3_thread_launch')).toBe(false);
     // Row's credentialVersion moved to the current one so the next try goes out.
     expect((await launchRow(requestId))?.credentialVersion).toBe(oldVer + 1);
 

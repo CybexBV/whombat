@@ -5,9 +5,10 @@
  * pipeline, and the apps read them back from the route.
  */
 import { api, buildPath } from '@whombat/core';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
-import { vaultNetworks } from '../db/schema/index';
+import { codeProjectSettles, vaultNetworks } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
@@ -107,6 +108,9 @@ describe('a look at a project’s parts', () => {
       },
     );
     expect(settled(threadId)).toBe(true);
+    expect(
+      await t.services.db.select().from(codeProjectSettles).where(eq(codeProjectSettles.threadId, threadId)),
+    ).toEqual([expect.objectContaining({ source: 'parts', mode: 'settled', origin: 'whombat' })]);
     // A fresh list is shown as it is.
     expect(await call('lookAtParts')).toMatchObject({ parts: found, looking: false });
     expect(launches()).toHaveLength(1);

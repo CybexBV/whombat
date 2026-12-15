@@ -126,3 +126,24 @@ export function keepSameLinks(
   }
   return changed ? kept : previous;
 }
+
+/** A thread's earlier pages (`useQueries`' `combine`) as one value that changes only when a page does (MX-09). */
+export function earlierPagesOf(
+  results: readonly {
+    data?: ThreadView;
+    isPending: boolean;
+    isFetching: boolean;
+    isError: boolean;
+    refetch: () => Promise<unknown>;
+  }[],
+) {
+  const failedQueries = results.filter((r) => r.isError && !r.data);
+  return {
+    pages: results.map((r) => r.data),
+    loading: results.some((r) => r.isPending || (r.isFetching && !r.data)),
+    failed: failedQueries.length > 0,
+    retry: () => {
+      for (const q of failedQueries) void q.refetch();
+    },
+  };
+}

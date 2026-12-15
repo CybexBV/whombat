@@ -49,6 +49,9 @@
  *   /home/bring-in  /home/compare/setup
  *                                   Bring in from Home Assistant, Set up Compare (owners)
  *   /vault                          ?entry=<vlt_…> (an open entry; AP-671, was /settings?tab=vault)
+ *   /projects                       All projects (Whombat projects-place.md), while software development is on
+ *   /projects/:id                   one project (`cdp_…`) with its chat ?thread=<msgId> ?start=1 (Start something);
+ *                                   /projects/:id/settings its settings drawer over it
  *   /files                          the conversations with files (files-space.md AP-773)
  *   /files/dm/chat|feedback  /files/direct/:id  /files/pr/:number[?repo=]
  *                                   one conversation's Files, ?folder=A/B (AP-774)
@@ -109,6 +112,7 @@ import {
 } from '@whombat/client';
 import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
+import { codeProjectRoutes } from '../features/codeProjects/routes';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
 import { homeBoxRoutes, homeJoinRoute } from '../features/homeBoxApp/routes';
@@ -1080,6 +1084,8 @@ const screenRoute = createRoute({
   }),
 });
 
+const codeProjectPageRoutes = codeProjectRoutes(() => burrowRoute);
+
 /** Files (docs/decisions/files-space.md AP-773, AP-774): the Chat's files, then another conversation's. */
 const filesRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -1421,6 +1427,7 @@ export const routeTree = rootRoute.addChildren([
     vaultRoute,
     screensRoute,
     screenRoute,
+    ...codeProjectPageRoutes,
     filesRoute,
     filesDmRoute,
     filesDirectRoute,

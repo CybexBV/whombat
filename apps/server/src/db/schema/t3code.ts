@@ -177,6 +177,12 @@ export const t3Watches = pgTable(
      * answers the job's plan or question itself with what it recommends. False for every other thread.
      */
     goOn: boolean('go_on').notNull().default(false),
+    /**
+     * One of the person's own threads they handed to the agent in the Projects place (projects-place.md), watched from
+     * the project's chat while it is handed: no finish line, no result message, and its wakes say it is still theirs.
+     * Taking it back deletes the watch. False for every thread Whombat started.
+     */
+    handed: boolean('handed').notNull().default(false),
   },
   (t) => [
     primaryKey({ name: 't3_watches_pk', columns: [t.connectionId, t.threadId] }),

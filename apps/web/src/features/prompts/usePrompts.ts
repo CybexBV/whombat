@@ -83,8 +83,9 @@ export function usePromptModels(burrow: string, enabled: boolean): PromptModelsS
   return { options: null, t3: null, loading: enabled };
 }
 
+/** A write that didn't go through throws, carrying its outcome so a caller can show the Whombat's own words. */
 function okData<T>(result: CommitResult<T>): T {
-  if (result.status !== 'ok') throw new Error(result.status);
+  if (result.status !== 'ok') throw Object.assign(new Error(result.status), { outcome: result });
   return result.data;
 }
 

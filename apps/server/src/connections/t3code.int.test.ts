@@ -159,6 +159,8 @@ describe('adding T3 Code with a pairing code (T3-02, T3-03)', () => {
     const names = tools.map((x) => x.name).sort();
     expect(names).toEqual([
       'list_thread_pull_requests',
+      'run_scheduled_task_now',
+      'schedule_task',
       't3_environment_read',
       't3_pending_request',
       't3_project_list',

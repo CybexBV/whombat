@@ -30,6 +30,7 @@ import {
 } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { codeProjectSettingsNow } from '../code-projects/settings-overrides';
 import { ChangedWhileAskedError, callTarget, changedWhileAskedText } from '../connections/call-target';
 import type { Db } from '../db/client';
 import { accounts, burrows, catalogConnections, vaultEntries } from '../db/schema/index';
@@ -46,7 +47,7 @@ import { askThingAction } from '../things/actions';
 import { ownTurn } from '../vault/self-serve';
 import { changeSetting, PREVIEW_LINES, preview, runBound, thingCardWords, VALUE_WHOLE } from './command';
 import { permissionChange } from './permission';
-import { softwareChange } from './software';
+import { codeProjectSettingsChange, softwareChange } from './software';
 import { askTypedSetting, inputFits, typedCard, typedFor, typedPartsGiven, withValueAt } from './typed';
 
 type FindIn = z.output<typeof SettingsFindInput>;
@@ -75,6 +76,7 @@ export const SETTINGS_TOOL_TEXT = {
     'A card asks the person to type what only they may type and press the button. Stop and wait: you are woken with how it went.',
   tooLong: 'That input is too long to put on a card.',
   noConnection: 'There is no such connection here. Read connections.list for its id.',
+  noCodeProject: 'There is no such project on this Whombat. Nothing ran and nobody was asked.',
   tooManyParts: `That sets more parts than one card shows (${PREVIEW_LINES}). Set the ones that matter most now, and the rest in a second change. Nothing ran and nobody was asked.`,
   valueTooLong: `A card shows an address, a name or an id whole, and one here is longer than a card holds (${VALUE_WHOLE} characters). Nothing ran and nobody was asked: offer the page instead.`,
   nothingTyped:
@@ -188,15 +190,17 @@ export function inputSchemaOf(spec: OperationSpec): Record<string, unknown> | nu
     return null;
   }
   delete schema.$schema;
-  if (spec.op === 'software.save') {
+  if (spec.op === 'software.save' || spec.op === 'codeProjects.saveSettings') {
     // Omission keeps the saved choice. Advertising the page's defaults invites a caller to fill them all in.
     schema = JSON.parse(
       JSON.stringify(schema, (key, value) =>
-        key === 'default' || key === 'expectedSetupHash' ? undefined : value,
+        key === 'default' || key === 'expectedSetupHash' || key === 'expectedHash' ? undefined : value,
       ),
     );
     schema.description =
-      'Send only the fields requested. Other roles and rules stay unchanged. A supplied list replaces its whole list.';
+      spec.op === 'software.save'
+        ? 'Send only the fields requested. Other roles and rules stay unchanged. A supplied list replaces its whole list.'
+        : 'Send only the fields requested; the rest of the project’s settings stay. A kind of work or the council you send starts from what the project has now, else from Settings’. Send one as null, or finishLine as null, to make it follow Settings again. A supplied list replaces its whole list.';
   }
   const params = (schema.properties as Record<string, Record<string, unknown>> | undefined)?.params;
   if (params?.properties && typeof params.properties === 'object') {
@@ -388,19 +392,31 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   const dispatcher = sessionDispatcherOf(ctx.services);
   if (!dispatcher) return failed('unavailable', SETTINGS_TOOL_TEXT.unavailable);
   if (e.typed) return askTyped(ctx, who, input.op, e, full);
+  // Software choices: the assistant names only what changes; the card says each one's from → to in Whombat's words.
+  let ownLines: string[] | undefined;
+  if (input.op === 'codeProjects.saveSettings') {
+    // Read before the op's own check: null makes a kind of work, the council or the finish line follow Settings.
+    const id = (full.params as { codeProjectId?: unknown } | undefined)?.codeProjectId;
+    const now =
+      typeof id === 'string' ? await codeProjectSettingsNow(ctx.services.db, ctx.burrowId, id) : null;
+    if (!now) return failed('invalid', SETTINGS_TOOL_TEXT.noCodeProject);
+    const change = codeProjectSettingsChange(now, full, { assistant: who.agent, locale: who.locale });
+    if ('refused' in change) return failed('invalid', change.refused);
+    full = change.input;
+    ownLines = change.lines;
+  }
   // Asked with an input the op refuses: say so now, before a card asks the person about something that can't run.
   const parsed = spec.input.safeParse(full);
   if (!parsed.success) return failed('invalid', issuesText(parsed.error.issues));
   const wrongKind = await wrongEntryKind(ctx.services.db, ctx.burrowId, input.op, full);
   if (wrongKind) return failed('invalid', wrongKind);
-  let softwareLines: string[] | undefined;
   if (input.op === 'software.save') {
     const saved = await loadSoftware(ctx.services.db, ctx.burrowId);
     if (!saved) return failed('unavailable', SETTINGS_TOOL_TEXT.unavailable);
     const change = softwareChange(saved.setup, full, who.locale);
     if ('refused' in change) return failed('invalid', change.refused);
     full = change.input;
-    softwareLines = change.lines;
+    ownLines = change.lines;
   }
   // What the assistant may do: only the keys it names change, and the card says each one's from → to.
   const permission = await permissionChange(ctx.services.db, {
@@ -420,7 +436,7 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   if (ask.said?.refused) return failed('invalid', `${ask.said.refused} Nothing ran and nobody was asked.`);
   // A card shows every part it would run: one with more parts than it shows is asked for in two changes.
   const shown = preview(full);
-  if (!softwareLines && !permission && !thingCardWords(ask, input.op).lines && !shown.fits)
+  if (!ownLines && !permission && !thingCardWords(ask, input.op).lines && !shown.fits)
     return failed('invalid', shown.long ? SETTINGS_TOOL_TEXT.valueTooLong : SETTINGS_TOOL_TEXT.tooManyParts);
   let res: Awaited<ReturnType<typeof ctx.services.pipeline.commit<typeof changeSetting.schema, unknown>>>;
   try {
@@ -432,7 +448,7 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
         conversationId: ctx.dispatch.conversationId,
         ...thingCardWords(ask, input.op),
         ...(permission ? { lines: permission.lines } : {}),
-        ...(softwareLines ? { lines: softwareLines } : {}),
+        ...(ownLines ? { lines: ownLines } : {}),
         ...(Object.keys(targets).length ? { targets } : {}),
       },
       { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },

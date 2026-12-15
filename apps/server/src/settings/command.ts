@@ -298,6 +298,12 @@ export async function runApprovedChange(
       : answer.type === 'redacted'
         ? grantedResult('done', 'Done.')
         : grantedResult('failed', answer.message);
+  // The whole settings object the save answers with tells the assistant nothing a sentence doesn't.
+  if (call.op === 'codeProjects.saveSettings' && answer.type === 'result')
+    result = grantedResult(
+      'done',
+      'Saved the approved project settings. Work already running keeps what it started with.',
+    );
   if (call.op === 'software.save' && answer.type === 'result') {
     const saved = SoftwareSetupSaved.safeParse((answer.output as { setup?: unknown } | null)?.setup);
     const current = await loadSoftware(services.db, call.burrowId);
