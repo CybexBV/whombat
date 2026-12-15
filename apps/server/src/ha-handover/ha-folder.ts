@@ -126,7 +126,8 @@ function execCollect(client: Client, command: string, max: number, timeoutMs: nu
       resolve(result);
     };
     try {
-      client.exec(command, {}, (err, stream: ClientChannel) => {
+      // Run by `sh`, whatever the account's login shell (zsh, fish, csh) makes of the rest.
+      client.exec(`exec /bin/sh -c ${shellWord(command)}`, {}, (err, stream: ClientChannel) => {
         if (err) {
           fail('unreachable');
           return;
@@ -212,7 +213,7 @@ export function sshFolderHost(
     async findFolders(candidates) {
       const safe = [...new Set(candidates.map((c) => c.replace(/\/+$/, '')))].filter(safeAbsoluteFolder);
       if (safe.length === 0) return [];
-      const command = `for d in ${safe.map(shellWord).join(' ')}; do if [ -f "$d/configuration.yaml" ] && [ -r "$d/configuration.yaml" ] && [ -d "$d/.storage" ] && [ -r "$d/.storage" ] && [ -x "$d/.storage" ]; then printf '%s\\n' "$d"; fi; done`;
+      const command = `for d in ${safe.map(shellWord).join(' ')}; do if [ -f "$d/configuration.yaml" ] && [ ! -L "$d/configuration.yaml" ] && [ -r "$d/configuration.yaml" ] && [ -d "$d/.storage" ] && [ ! -L "$d/.storage" ] && [ -r "$d/.storage" ] && [ -x "$d/.storage" ]; then printf '%s\\n' "$d"; fi; done`;
       const res = await execCollect(client, command, LIST_MAX_BYTES, ms());
       const found = new Set(lines(res));
       // Only folders it was asked about: anything else a login script printed is not an answer.
@@ -421,8 +422,11 @@ function withoutComment(line: string): string {
   return line;
 }
 
-/** A mapping key at the start of a line (after its indent and list dashes): `automation ui:`. */
-const KEY_RE = /^([^\s'"#!&*[\]{}|>%@`,-][^:#]*?)[ \t]*:(?:[ \t]|$)/;
+/**
+ * A mapping key at the start of a line (after its indent and list dashes): `automation ui:`, its end trimmed after. One
+ * lazy run and nothing else before the colon, so a long run of spaces costs no more than reading it.
+ */
+const KEY_RE = /^([^\s'"#!&*[\]{}|>%@`,-][^:#]*?):(?:[ \t]|$)/;
 
 /**
  * The `!include` tags of the YAML text of a file at `place`, outside comments, that Bring in reads: the tag, what it
@@ -447,7 +451,7 @@ export function includesOf(
       rest = trimmed;
     }
     while (keys.length > 0 && (keys[keys.length - 1] as { indent: number }).indent >= indent) keys.pop();
-    const key = KEY_RE.exec(rest)?.[1];
+    const key = KEY_RE.exec(rest)?.[1]?.trimEnd();
     if (key !== undefined) keys.push({ indent, key });
     for (const m of rest.matchAll(INCLUDE_RE)) {
       const target = (m[2] ?? m[3] ?? m[4] ?? '').trim();

@@ -204,6 +204,16 @@ describe('what the Whombat reads of the folder', () => {
     expect(includesOf('script: !include s.yaml\nsensor: !include x.yaml', 'package')).toEqual([
       { tag: 'include', target: 's.yaml', place: 'section' },
     ]);
+    expect(includesOf('automation ui :  !include a.yaml', 'configuration')).toEqual([
+      { tag: 'include', target: 'a.yaml', place: 'section' },
+    ]);
+  });
+
+  it('reads a long line of spaces at once', () => {
+    const started = Date.now();
+    expect(includesOf(`a${' '.repeat(1 << 20)}`, 'configuration')).toEqual([]);
+    expect(includesOf(`a${'\t'.repeat(1 << 20)}b`, 'configuration')).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 
   it('joins an include to its file’s folder, never out of the folder', () => {
@@ -455,6 +465,9 @@ describe('its commands, run by a shell over SSH', () => {
     await symlink(join(root, 'packages'), join(root, 'pkglink'));
     await symlink(join(root, 'secrets.yaml'), join(root, 'scenes.yaml'));
     await symlink(join(root, '.storage', 'core.config_entries'), join(root, 'packages', 'entries.yaml'));
+    // A folder whose configuration.yaml is a link: never read, so not offered either.
+    await mkdir(join(dir, 'linkedha', '.storage'), { recursive: true });
+    await symlink(join(root, 'configuration.yaml'), join(dir, 'linkedha', 'configuration.yaml'));
     await writeFile(
       join(root, 'configuration.yaml'),
       `${homeFolder(root)[`${root}/configuration.yaml`]}\nautomation x: !include escape.yaml\nscript y: !include_dir_named linked\nscene: !include scenes.yaml\nlight: !include_dir_list pkglink\nzone: !include packages/entries.yaml\n`,
@@ -489,7 +502,7 @@ describe('its commands, run by a shell over SSH', () => {
 
   it('finds the folder, lists and reads it, and runs nothing a name holds', async () => {
     const host = sshFolderHost(client, { docker: false });
-    expect(await host.findFolders([join(dir, 'nowhere'), root])).toEqual([root]);
+    expect(await host.findFolders([join(dir, 'nowhere'), join(dir, 'linkedha'), root])).toEqual([root]);
     expect(await host.list(root, 'packages', 8)).toEqual([
       '.hidden.yaml',
       'deep/heating.yml',
