@@ -1,26 +1,24 @@
 /**
- * Path 7 benchmark worker: Chat Markdown, foldLead, and emoji pipeline.
+ * Path 7 benchmark worker: Integrated Chat Markdown, foldLead, and emoji pipeline.
  *
  * Variants:
- * - `baseline`: Unmodified `@whombat/core` (`parseMessage`, `foldLead`, `splitEmoji`, `emojiOnlyCount`).
- * - `7a`: Linear HTML/SVG preamble scanners, single-pass table/HTML/SVG lookahead, single-parse
- *   `foldLead`, precompiled emoji regex with sound whole-string pure-ASCII fast path, fast inline scanner.
- * - `7b`: `7a` + watermark-guarded incremental streaming parser for chunked replies.
+ * - `baseline`: Frozen pre-optimization `@whombat/core` baseline (`scripts/perf/baselines/07-chat-markdown-baseline.ts`).
+ * - `7a`: Actual integrated production `@whombat/core` (`parseMessage`, `foldLead`, `splitEmoji`, `emojiOnlyCount`).
+ * - `7b`: Actual integrated production `@whombat/core` + `IncrementalMarkdownParser` for streaming replies.
  */
 
 import { emojiOnlyCount, splitEmoji } from '@whombat/core/text/emoji';
 import { foldLead } from '@whombat/core/text/fold';
-import { parseMessage } from '@whombat/core/text/markdown';
+import { IncrementalMarkdownParser, parseMessage } from '@whombat/core/text/markdown';
+import {
+  emojiOnlyCountBaseline,
+  foldLeadBaseline,
+  parseMessageBaseline,
+  splitEmojiBaseline,
+} from '../baselines/07-chat-markdown-baseline.ts';
 import { measureSyncWorkload } from '../lib/harness.ts';
 import { SeededRng } from '../lib/prng.ts';
 import type { WorkerPayload } from '../lib/runner-process.ts';
-import {
-  emojiOnlyCountFast,
-  foldLeadFast,
-  IncrementalMarkdownParser,
-  parseMessageFast,
-  splitEmojiFast,
-} from '../prototypes/07-chat-markdown.ts';
 
 function parseArgs(argv: readonly string[]): { variant: string; quick: boolean } {
   let variant = 'baseline';
@@ -114,10 +112,10 @@ async function main(): Promise<void> {
     ? { warmupRuns: 3, minSamples: 10, maxSamples: 30, minWallMs: 80, maxWallMs: 1200 }
     : { warmupRuns: 10, minSamples: 35, maxSamples: 200, minWallMs: 500, maxWallMs: 5000 };
 
-  const parseFn = variant === 'baseline' ? parseMessage : parseMessageFast;
-  const foldFn = variant === 'baseline' ? foldLead : foldLeadFast;
-  const splitFn = variant === 'baseline' ? splitEmoji : splitEmojiFast;
-  const countFn = variant === 'baseline' ? emojiOnlyCount : emojiOnlyCountFast;
+  const parseFn = variant === 'baseline' ? parseMessageBaseline : parseMessage;
+  const foldFn = variant === 'baseline' ? foldLeadBaseline : foldLead;
+  const splitFn = variant === 'baseline' ? splitEmojiBaseline : splitEmoji;
+  const countFn = variant === 'baseline' ? emojiOnlyCountBaseline : emojiOnlyCount;
 
   const payloads: WorkerPayload[] = [];
 
