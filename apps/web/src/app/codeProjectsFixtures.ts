@@ -1038,6 +1038,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       atWork: work,
       work: peeks(p),
       lastAt: p.lastAt,
+      quiet: work === 0 && needsYou(p) === 0 && !!p.lastAt && Date.parse(p.lastAt) < made - 2 * 86_400_000,
     };
   }
 

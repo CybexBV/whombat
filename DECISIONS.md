@@ -627,6 +627,7 @@ decision gets a row in the section it belongs to.
 | PPL-09…PPL-12 | One settle function; the person's threads settle only with proof that they merged, and at first Dusty only lists them. (`projects-place.md`) |
 | PPL-13…PPL-15 | Today's numbers are kept per repository: landed, fixes, new features, issues solved, reached Beta. (`projects-place.md`) |
 | PPL-16…PPL-21 | One chat with Dusty per project; the drawer runs `/code` there; Projects is a phone tab; lines come from data. (`projects-place.md`) |
+| PPL-22 | All projects folds a project with nothing at work or waiting and no work for two days under one line that shows them. (`projects-place.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |

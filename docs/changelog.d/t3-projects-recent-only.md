@@ -1,0 +1,1 @@
+- Projects shows the projects you worked on in the last two days; the others fold under one line, and Show opens them.

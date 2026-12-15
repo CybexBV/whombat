@@ -22,6 +22,10 @@
   min-width: 0;
 }
 
+.quiet {
+  margin: 16px 0 14px;
+}
+
 .pc {
   display: flex;
   flex: 1;

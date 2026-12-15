@@ -4,6 +4,7 @@ import {
   CODE_SIDEBAR_ROWS_MAX,
   codeProjectDot,
   codeProjectsMissing,
+  codeProjectsSplit,
   codeSidebarSection,
   codeTileCount,
   codeTilesShown,
@@ -98,6 +99,27 @@ describe('codeSidebarSection', () => {
     const section = codeSidebarSection([summary('cdp_a', { busy: true, atWork: 2 }), summary('cdp_b')], null);
     expect(section.rows.map((r) => [r.id, r.count])).toEqual([['cdp_a', 2]]);
     expect(section).toMatchObject({ folded: 1, foldedCalm: true });
+  });
+
+  it('leaves quiet projects out of the folded row', () => {
+    const section = codeSidebarSection(
+      [summary('cdp_a', { busy: true, atWork: 1 }), summary('cdp_b'), summary('cdp_c', { quiet: true })],
+      null,
+    );
+    expect(section).toMatchObject({ folded: 1, foldedCalm: true });
+  });
+});
+
+describe('codeProjectsSplit', () => {
+  it('folds the quiet projects under the rest, in the server’s order', () => {
+    const split = codeProjectsSplit([
+      summary('cdp_a'),
+      summary('cdp_b', { quiet: true }),
+      summary('cdp_c', { quiet: false }),
+      summary('cdp_d', { quiet: true }),
+    ]);
+    expect(split.shown.map((p) => p.project.id)).toEqual(['cdp_a', 'cdp_c']);
+    expect(split.quiet.map((p) => p.project.id)).toEqual(['cdp_b', 'cdp_d']);
   });
 });
 

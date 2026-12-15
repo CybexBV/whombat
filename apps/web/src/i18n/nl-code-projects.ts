@@ -29,6 +29,13 @@ export const NL_CODE_PROJECTS = {
   'cp.all.today': 'Vandaag, alle projecten',
   'cp.all.yours': 'Je projecten',
   'cp.all.empty': 'Nog geen projecten in T3 Code. Elk project dat je daar maakt, komt hier.',
+  'cp.all.noneRecent': 'De afgelopen twee dagen is aan geen enkel project gewerkt.',
+  'cp.all.quiet': {
+    one: 'Eén stil project, twee dagen niet aan gewerkt.',
+    other: '{countWord} stille projecten, twee dagen niet aan gewerkt.',
+  },
+  'cp.all.quietShow': 'Tonen',
+  'cp.all.quietHide': 'Verbergen',
   'cp.card.atWork': { one: 'Eén bezig', other: '{countWord} bezig' },
   'cp.card.needsYou': { one: '{n} wacht op jou', other: '{n} wachten op jou' },
   'cp.card.calm': 'Rustig',

@@ -1,11 +1,13 @@
 /**
  * All projects, the Projects tab (docs/decisions/projects.md): Places at the left and Search at the right of its top row
  * as on the other tabs, the assistant's line, today's numbers for all projects together (each opens its list), one card
- * per T3 Code project with what is at work and what needs the person, and the settle line. Read again every 20 seconds
+ * per T3 Code project worked on lately with what is at work and what needs the person, the quiet ones folded under
+ * them, and the settle line. Read again every 20 seconds
  * while it shows.
  */
+import { codeProjectsSplit } from '@whombat/client';
 import { useCodeProjects } from '@whombat/client/react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { type CodeProjectCardView, codeTiles, projectCardView } from '../../data/codeProjects';
@@ -21,6 +23,7 @@ import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
 import {
   AssistantLine,
+  LineButton,
   PAGE_SIDE,
   ProjectMark,
   SectionHead,
@@ -40,10 +43,15 @@ export function ProjectsScreen() {
   const list = useCodeProjects(slug, { live: true });
   const data = list.data;
   const title = t('codeProjects.title');
-  const cards = useMemo(
-    () => (data?.projects ?? []).map((p) => projectCardView(p, words.Name, rawLocale)),
-    [data?.projects, words.Name, rawLocale],
-  );
+  const theme = useTheme();
+  const [quietOpen, setQuietOpen] = useState(false);
+  const { cards, quiet } = useMemo(() => {
+    const split = codeProjectsSplit(data?.projects ?? []);
+    const view = (list: typeof split.shown) => list.map((p) => projectCardView(p, words.Name, rawLocale));
+    return { cards: view(split.shown), quiet: view(split.quiet) };
+  }, [data?.projects, words.Name, rawLocale]);
+  const openProject = (card: CodeProjectCardView) =>
+    navigation.navigate('CodeProject', { codeProjectId: card.id, title: card.name, back: title });
   const tiles = useMemo(() => (data ? codeTiles(data.today, rawLocale) : []), [data, rawLocale]);
   return (
     <Screen>
@@ -77,20 +85,29 @@ export function ProjectsScreen() {
               }
             />
             <SectionHead title={t('codeProjects.yourProjects')} />
-            {cards.length === 0 ? <QuietText>{t('codeProjects.empty')}</QuietText> : null}
+            {cards.length === 0 ? (
+              <QuietText>{t(quiet.length ? 'codeProjects.noneRecent' : 'codeProjects.empty')}</QuietText>
+            ) : null}
             {cards.map((card) => (
-              <ProjectCard
-                key={card.id}
-                card={card}
-                onPress={() =>
-                  navigation.navigate('CodeProject', {
-                    codeProjectId: card.id,
-                    title: card.name,
-                    back: title,
-                  })
-                }
-              />
+              <ProjectCard key={card.id} card={card} onPress={() => openProject(card)} />
             ))}
+            {quiet.length ? (
+              <View style={{ marginTop: 6, marginBottom: 12, gap: 4 }}>
+                <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+                  {t('codeProjects.quiet', { count: quiet.length })}
+                </Text>
+                <LineButton
+                  label={quietOpen ? t('codeProjects.quietHide') : t('codeProjects.quietShow')}
+                  expanded={quietOpen}
+                  onPress={() => setQuietOpen((o) => !o)}
+                />
+              </View>
+            ) : null}
+            {quietOpen
+              ? quiet.map((card) => (
+                  <ProjectCard key={card.id} card={card} onPress={() => openProject(card)} />
+                ))
+              : null}
             <SettleLine settle={data.settle} assistant={words.Name} />
           </>
         )}

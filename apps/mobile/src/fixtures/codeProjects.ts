@@ -72,6 +72,8 @@ interface ProjectState {
   chatId: string | null;
   ownThreads: boolean;
   overrides: ProjectSoftwareOverrides;
+  /** No work for two days: All projects folds it. */
+  quiet?: boolean;
 }
 
 const count = (today: number, week: number) => ({ today, week });
@@ -381,6 +383,7 @@ function world(): ProjectState[] {
     {
       ref: ref('shop', 'Shop', 'proj-shop', 'example/shop'),
       line: 'Nothing new this week.',
+      quiet: true,
       today: todayOf(true, {}),
       dusty: [],
       handed: [],
@@ -685,6 +688,7 @@ export function createCodeProjectFixtures(options: {
         })),
       ].slice(0, 6),
       lastAt: at('11:20'),
+      quiet: p.quiet === true,
     };
   };
 
