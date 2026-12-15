@@ -35,6 +35,7 @@ export interface HomeAppApi {
     input: HomeCallInput<N>,
     bytes: Uint8Array,
     onSent?: (sent: number, total: number) => void,
+    signal?: AbortSignal,
   ): Promise<HomeCallOutput<N>>;
 }
 
@@ -51,11 +52,11 @@ export function homeAppApi(
       if (open?.state().state !== 'open') throw new HomeBoxV2Error(unreachable(now));
       return open.call(call, input);
     },
-    async callWithBytes(call, input, bytes, onSent) {
+    async callWithBytes(call, input, bytes, onSent, signal) {
       const open = session();
       if (open?.state().state !== 'open') throw new HomeBoxV2Error(unreachable(now));
       if (!open.callWithBytes) throw new HomeBoxV2Error({ code: 'unknown_call', call });
-      return open.callWithBytes(call, input, bytes, onSent);
+      return open.callWithBytes(call, input, bytes, onSent, signal);
     },
   };
 }

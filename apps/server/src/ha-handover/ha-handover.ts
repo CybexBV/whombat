@@ -38,7 +38,7 @@ import {
   openHomeAssistant,
 } from '../things/kinds/ha-socket';
 import { ReadProblem } from '../things/kinds/read';
-import { type HaFolderOptions, type HaHint, haFilesOf } from './ha-folder';
+import { type HaFolderOptions, type HaHint, type HaPlaceHint, haFilesOf } from './ha-folder';
 
 /** Long-lived token lifespan in days, matching Whombat's Home Assistant provisioner (10 years). */
 const HA_TOKEN_LIFESPAN_DAYS = 3650;
@@ -243,8 +243,8 @@ async function inspectSocket(
     analyticsRes.success ? analyticsRes.result : null,
   );
   if (hint) {
-    hint.ha = ha;
     hint.configDir = configDirOf(configRes.success ? configRes.result : null);
+    hint.place = placeOfConfig(configRes.success ? configRes.result : null);
   }
 
   if (userRes.success && isRecord(userRes.result) && userRes.result.is_admin === false) {
@@ -264,6 +264,20 @@ async function inspectSocket(
   return { ok: true, ha, version, knx: hasLoadedKnx(entriesRes.result) };
 }
 
+/**
+ * Where Home Assistant says its home is (`get_config`), when it keeps that in `.storage/core.config`
+ * (`config_source: storage`); null when its place is set in YAML, which that file then needn't hold.
+ */
+function placeOfConfig(config: unknown): HaPlaceHint | null {
+  if (!isRecord(config) || config.config_source !== 'storage') return null;
+  return {
+    name: typeof config.location_name === 'string' ? config.location_name : null,
+    latitude: typeof config.latitude === 'number' ? config.latitude : null,
+    longitude: typeof config.longitude === 'number' ? config.longitude : null,
+    timeZone: typeof config.time_zone === 'string' ? config.time_zone : null,
+  };
+}
+
 /** Where Home Assistant says its folder is (`get_config`'s `config_dir`), or null. */
 function configDirOf(config: unknown): string | null {
   const dir = isRecord(config) ? config.config_dir : null;
@@ -271,7 +285,7 @@ function configDirOf(config: unknown): string | null {
 }
 
 /**
- * What a Home Assistant says of itself for finding its folder: its instance id and where its folder is, or nulls when
+ * What a Home Assistant says of itself for finding its folder: where its folder is and its home's place, or nulls when
  * it can't be asked now.
  */
 export async function haHintOf(
@@ -279,7 +293,7 @@ export async function haHintOf(
   row: CatalogConnectionRow,
   options: HaHandoverOptions = {},
 ): Promise<HaHint> {
-  const hint: HaHint = { ha: null, configDir: null };
+  const hint: HaHint = { configDir: null, place: null };
   const deadlineMs = options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS;
   let ws: HaCommands;
   try {
@@ -299,7 +313,7 @@ export async function haHintOf(
 
 /**
  * Tests one Home Assistant connection live and returns its `HaCandidate` entry; with the owner's account, also whether
- * the Whombat reads its folder (`files`).
+ * the Whombat reads its folder (`files`), asked at the same time and within `HA_FILES_PROBE_MS`.
  */
 async function probeCandidate(
   services: Services,
@@ -307,25 +321,28 @@ async function probeCandidate(
   url: string,
   options: HaHandoverOptions,
 ): Promise<HaCandidate> {
-  const hint: HaHint = { ha: null, configDir: null };
-  const tested = await testCandidate(services, row, url, options, hint);
-  if (!options.account || !options.burrowIds) return tested;
-  let files: HaFiles | null;
-  try {
-    files = await (options.filesOf ?? haFilesOf)(
+  const hint: HaHint = { configDir: null, place: null };
+  const testing = testCandidate(services, row, url, options, hint);
+  if (!options.account || !options.burrowIds) return testing;
+  // The folder's sign-in starts at once; what Home Assistant says of itself is waited for only to look for the folder.
+  const said = testing.then(
+    () => hint,
+    () => hint,
+  );
+  const [tested, files] = await Promise.all([
+    testing,
+    (options.filesOf ?? haFilesOf)(
       services,
       { account: options.account, burrowIds: options.burrowIds },
       url,
-      { ha: tested.ha ?? hint.ha, configDir: hint.configDir },
+      said,
       {
         ...options.folder,
         deadlineMs: options.folder?.deadlineMs ?? options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS,
       },
-    );
-  } catch {
-    return tested;
-  }
-  return { ...tested, files };
+    ).catch(() => undefined),
+  ]);
+  return files === undefined ? tested : { ...tested, files };
 }
 
 /** Tests one Home Assistant connection live over its WebSocket API; `hint` gets what it says of itself. */

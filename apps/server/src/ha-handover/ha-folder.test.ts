@@ -7,26 +7,30 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { HA_FOLDER_FILES_MAX } from '@whombat/home-api/v2';
 import { strFromU8, unzipSync } from 'fflate';
 import ssh2, { type Client } from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sshKeyPair } from '../test/ssh-keys';
+import { SshFailure } from '../vault/ssh';
 import { sshKeyForms } from '../vault/ssh-keys';
 import { type FakeSsh, fakeSsh } from '../vault/testing/ssh-fake';
 import {
-  coreUuidOf,
   findHaFolder,
   type HaFolderHost,
+  type HaPlaceHint,
   haFolderZip,
   includesOf,
   joinInclude,
+  placeOfCoreConfig,
   readHaFolderFiles,
   safeAbsoluteFolder,
+  samePlace,
+  scrubConfigEntries,
   shellWord,
   sshFolderHost,
 } from './ha-folder';
 
-const HA_ID = '6d0c4e2a9b8f47c1a3e5d7f9b1c3e5a7';
 const USER = '0123456789abcdef0123456789abcdef';
 const enc = new TextEncoder();
 
@@ -48,14 +52,15 @@ function memoryHost(
     async containerFolders() {
       return containers;
     },
-    async list(dir, depth) {
-      const prefix = `${dir}/`;
+    async list(root, rel, depth) {
+      const prefix = `${root}/${rel}/`;
       return [...all.keys()]
         .filter((p) => p.startsWith(prefix) && p.slice(prefix.length).split('/').length <= depth)
         .map((p) => p.slice(prefix.length))
         .sort();
     },
-    async read(path, max) {
+    async read(root, rel, max) {
+      const path = `${root}/${rel}`;
       reads.push(path);
       const got = all.get(path);
       if (!got) return null;
@@ -65,6 +70,9 @@ function memoryHost(
 }
 
 const storage = (key: string, data: unknown) => JSON.stringify({ version: 1, key, data });
+
+const PLACE_DATA = { location_name: 'Home', latitude: 52.1, longitude: 5.1, time_zone: 'Europe/Amsterdam' };
+const PLACE: HaPlaceHint = { name: 'Home', latitude: 52.1, longitude: 5.1, timeZone: 'Europe/Amsterdam' };
 
 /** A folder like a real one: includes of every kind, packages, secrets, logins, a database, other `.storage` files. */
 function homeFolder(root: string): Record<string, string> {
@@ -96,19 +104,42 @@ function homeFolder(root: string): Record<string, string> {
     [`${root}/templates/switches.yaml`]: '- switch: []\n',
     [`${root}/zigbee2mqtt/configuration.yaml`]: 'network_key: [1, 2, 3]\n',
     [`${root}/home-assistant_v2.db`]: 'SQLite format 3',
-    [`${root}/.storage/core.config_entries`]: storage('core.config_entries', { entries: [] }),
+    [`${root}/.storage/core.config_entries`]: storage('core.config_entries', {
+      entries: [
+        {
+          entry_id: 'k1',
+          domain: 'knx',
+          title: 'KNX',
+          data: { host: '192.168.1.40', knxkeys_password: 'pw' },
+        },
+        {
+          entry_id: 'c1',
+          domain: 'cloudlogin',
+          title: 'Cloud',
+          data: { username: 'u', password: 'hunter3' },
+        },
+        {
+          entry_id: 'g1',
+          domain: 'group',
+          title: 'Hall',
+          options: { group_type: 'light', entities: ['light.a'] },
+        },
+      ],
+    }),
+    [`${root}/.storage/core.config`]: storage('core.config', PLACE_DATA),
     [`${root}/.storage/core.entity_registry`]: storage('core.entity_registry', { entities: [] }),
     [`${root}/.storage/lovelace.dashboard_home`]: storage('lovelace.dashboard_home', { config: {} }),
     [`${root}/.storage/lovelace.dashboard_home.bak`]: 'old',
     [`${root}/.storage/frontend.user_data_${USER}`]: storage('frontend.user_data', { core: {} }),
     [`${root}/.storage/auth`]: storage('auth', { users: [] }),
     [`${root}/.storage/auth_provider.homeassistant`]: storage('auth_provider', { users: [] }),
-    [`${root}/.storage/core.uuid`]: storage('core.uuid', { uuid: HA_ID }),
+    [`${root}/.storage/core.uuid`]: storage('core.uuid', { uuid: '6d0c4e2a9b8f47c1a3e5d7f9b1c3e5a7' }),
     [`${root}/.storage/onboarding`]: storage('onboarding', {}),
   };
 }
 
 const EXPECTED = [
+  '.storage/core.config',
   '.storage/core.config_entries',
   '.storage/core.entity_registry',
   `.storage/frontend.user_data_${USER}`,
@@ -177,9 +208,45 @@ describe('what the Whombat reads of the folder', () => {
     expect(read.files.has('configuration.yaml')).toBe(true);
   });
 
+  it('keeps of the integrations only what Bring in reads, never their logins', async () => {
+    const read = await readHaFolderFiles(memoryHost(homeFolder('/srv/ha')), '/srv/ha', null);
+    const kept = JSON.parse(strFromU8(read.files.get('.storage/core.config_entries') as Uint8Array));
+    expect(kept).toEqual({
+      version: 1,
+      key: 'core.config_entries',
+      data: {
+        entries: [
+          { entry_id: 'k1', domain: 'knx', title: 'KNX', data: { host: '192.168.1.40' } },
+          { entry_id: 'c1', domain: 'cloudlogin', title: 'Cloud' },
+          {
+            entry_id: 'g1',
+            domain: 'group',
+            title: 'Hall',
+            options: { group_type: 'light', entities: ['light.a'] },
+          },
+        ],
+      },
+    });
+    expect(scrubConfigEntries(enc.encode('not json'))).toBeNull();
+    expect(scrubConfigEntries(enc.encode('{"data":{}}'))).toBeNull();
+  });
+
+  it('reads no more files than it may, and stops when its time is up', async () => {
+    const files = homeFolder('/srv/ha');
+    for (let i = 0; i < HA_FOLDER_FILES_MAX + 50; i++) files[`/srv/ha/packages/many/p${i}.yaml`] = 'x: 1\n';
+    const host = memoryHost(files);
+    const read = await readHaFolderFiles(host, '/srv/ha', null);
+    expect(read.files.size).toBeLessThanOrEqual(HA_FOLDER_FILES_MAX);
+    expect(host.reads.length).toBeLessThanOrEqual(HA_FOLDER_FILES_MAX + 1);
+    expect(read.files.has('configuration.yaml')).toBe(true);
+    await expect(
+      readHaFolderFiles(memoryHost(homeFolder('/srv/ha')), '/srv/ha', null, { until: Date.now() - 1 }),
+    ).rejects.toBeInstanceOf(SshFailure);
+  });
+
   it('packs them into a zip by their paths in the folder', async () => {
     const read = await readHaFolderFiles(memoryHost(homeFolder('/srv/ha')), '/srv/ha', null);
-    const zip = unzipSync(haFolderZip(read.files));
+    const zip = unzipSync(await haFolderZip(read.files));
     expect(Object.keys(zip).sort()).toEqual(EXPECTED);
     expect(strFromU8(zip['automations.yaml'] as Uint8Array)).toBe('- alias: Gate at dusk\n');
   });
@@ -187,28 +254,45 @@ describe('what the Whombat reads of the folder', () => {
 
 describe('finding Home Assistant’s folder', () => {
   it('takes where Home Assistant says it is, else a usual place, else its container’s', async () => {
-    expect(await findHaFolder(memoryHost(homeFolder('/data/ha')), { ha: null, configDir: '/data/ha' })).toBe(
-      '/data/ha',
-    );
     expect(
-      await findHaFolder(memoryHost(homeFolder('/homeassistant')), { ha: null, configDir: '/config' }),
+      await findHaFolder(memoryHost(homeFolder('/data/ha')), { configDir: '/data/ha', place: null }),
+    ).toBe('/data/ha');
+    expect(
+      await findHaFolder(memoryHost(homeFolder('/homeassistant')), { configDir: '/config', place: null }),
     ).toBe('/homeassistant');
     const container = memoryHost(homeFolder('/var/docker/ha/config'), ['/var/docker/ha/config']);
-    expect(await findHaFolder(container, { ha: HA_ID, configDir: '/config' })).toBe('/var/docker/ha/config');
-    expect(await findHaFolder(memoryHost({}), { ha: null, configDir: null })).toBeNull();
+    expect(await findHaFolder(container, { configDir: '/config', place: PLACE })).toBe(
+      '/var/docker/ha/config',
+    );
+    expect(await findHaFolder(memoryHost({}), { configDir: null, place: null })).toBeNull();
   });
 
-  it('reads a folder only when its instance id is that Home Assistant’s', async () => {
+  it('reads a folder only when its place is that Home Assistant’s, where it keeps one', async () => {
     const files = { ...homeFolder('/homeassistant'), ...homeFolder('/opt/homeassistant/config') };
-    files['/homeassistant/.storage/core.uuid'] = storage('core.uuid', { uuid: 'f'.repeat(32) });
-    expect(await findHaFolder(memoryHost(files), { ha: HA_ID, configDir: null })).toBe(
+    files['/homeassistant/.storage/core.config'] = storage('core.config', {
+      ...PLACE_DATA,
+      location_name: 'Cabin',
+      latitude: 60.4,
+      longitude: 10.2,
+    });
+    expect(await findHaFolder(memoryHost(files), { configDir: null, place: PLACE })).toBe(
       '/opt/homeassistant/config',
     );
+    // Another Home Assistant's place only: none of them.
     expect(
-      await findHaFolder(memoryHost(homeFolder('/config')), { ha: 'e'.repeat(32), configDir: null }),
+      await findHaFolder(memoryHost(homeFolder('/config')), {
+        configDir: null,
+        place: { ...PLACE, timeZone: 'America/New_York' },
+      }),
     ).toBeNull();
-    expect(coreUuidOf(enc.encode(storage('core.uuid', { uuid: HA_ID.toUpperCase() })))).toBe(HA_ID);
-    expect(coreUuidOf(enc.encode('not json'))).toBeNull();
+    // A folder without its place can't say: taken when no folder says it is the one.
+    const unsure = homeFolder('/config');
+    delete unsure['/config/.storage/core.config'];
+    expect(await findHaFolder(memoryHost(unsure), { configDir: null, place: PLACE })).toBe('/config');
+    expect(placeOfCoreConfig(enc.encode('not json'))).toBeNull();
+    expect(samePlace({ ...PLACE, latitude: 0, longitude: 0 }, PLACE)).toBe(true);
+    expect(samePlace({ ...PLACE, name: 'Other' }, PLACE)).toBe(true);
+    expect(samePlace({ ...PLACE, name: 'Other', latitude: 0 }, PLACE)).toBe(false);
   });
 });
 
@@ -238,7 +322,15 @@ describe('its commands, run by a shell over SSH', () => {
     await writeFile(join(root, 'packages', "it's `touch PWNED2`.yaml"), 'x: 1\n');
     await mkdir(join(dir, 'elsewhere'), { recursive: true });
     await writeFile(join(dir, 'elsewhere', 'linked.yaml'), 'y: 2\n');
+    await writeFile(join(dir, 'elsewhere', 'secrets.yaml'), 'z: 3\n');
+    // Links out of the folder, to a folder and to a file, and one inside it.
     await symlink(join(dir, 'elsewhere'), join(root, 'linked'));
+    await symlink(join(dir, 'elsewhere', 'secrets.yaml'), join(root, 'escape.yaml'));
+    await symlink(join(root, 'packages'), join(root, 'pkglink'));
+    await writeFile(
+      join(root, 'configuration.yaml'),
+      `${homeFolder(root)[`${root}/configuration.yaml`]}\nx: !include escape.yaml\ny: !include_dir_named linked\n`,
+    );
     fake = await fakeSsh();
     fake.exec = async (command) => {
       shellOut.push(command);
@@ -270,7 +362,7 @@ describe('its commands, run by a shell over SSH', () => {
   it('finds the folder, lists and reads it, and runs nothing a name holds', async () => {
     const host = sshFolderHost(client, { docker: false });
     expect(await host.findFolders([join(dir, 'nowhere'), root])).toEqual([root]);
-    expect(await host.list(join(root, 'packages'), 8)).toEqual([
+    expect(await host.list(root, 'packages', 8)).toEqual([
       '.hidden.yaml',
       'deep/heating.yml',
       'garden.yaml',
@@ -278,14 +370,17 @@ describe('its commands, run by a shell over SSH', () => {
       'notes.txt',
       'secrets.yaml',
     ]);
-    // A folder that is a link is followed; one that isn't there lists nothing.
-    expect(await host.list(join(root, 'linked'), 8)).toEqual(['linked.yaml']);
-    expect(await host.list(join(root, 'missing'), 8)).toEqual([]);
-    expect(
-      new TextDecoder().decode((await host.read(join(root, 'groups.yaml'), 1024)) as Uint8Array),
-    ).toContain('downstairs');
-    expect(await host.read(join(root, 'groups.yaml'), 5)).toBe('too_big');
-    expect(await host.read(join(root, 'missing.yaml'), 1024)).toBeNull();
+    // A link that leads out of the folder is never followed, to a folder or to a file; one inside it is.
+    expect(await host.list(root, 'linked', 8)).toEqual([]);
+    expect(await host.read(root, 'escape.yaml', 1024)).toBeNull();
+    expect(await host.list(root, 'pkglink', 1)).toContain('garden.yaml');
+    expect(await host.list(root, 'missing', 8)).toEqual([]);
+    expect(new TextDecoder().decode((await host.read(root, 'groups.yaml', 1024)) as Uint8Array)).toContain(
+      'downstairs',
+    );
+    expect(await host.read(root, 'groups.yaml', 5)).toBe('too_big');
+    expect(await host.read(root, 'missing.yaml', 1024)).toBeNull();
+    expect(await host.read(root, 'packages', 1024)).toBeNull();
     expect(await host.containerFolders()).toEqual([]);
 
     const read = await readHaFolderFiles(host, root, null);

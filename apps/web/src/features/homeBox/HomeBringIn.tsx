@@ -141,12 +141,12 @@ function BringIn({ o }: { o: HomeViewOptions }) {
     setDraft({ ...draft, kind });
     setFolderKey(null);
     preview.reset();
-    folder.read.reset();
+    folder.stop();
   };
   const chooseFolder = (key: string) => {
     setFolderKey(key);
     preview.reset();
-    folder.read.reset();
+    folder.stop();
   };
 
   const read = (from: ImportFrom | { kind: 'folder' }, choice: HomeFolderChoice | null = readChoice) => {
@@ -286,7 +286,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
               className={styles.btn}
               onClick={() => {
                 preview.reset();
-                folder.read.reset();
+                folder.stop();
                 commit.reset();
               }}
             >
@@ -316,7 +316,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
         <fieldset className={s.choices} aria-labelledby={`${id}-from`}>
           <Choice
             name={`${id}-kind`}
-            disabled={settings.data !== undefined && !hasHa}
+            disabled={(settings.data !== undefined && !hasHa) || reading}
             onChoose={() => choose('home_assistant')}
             title={t.fromHa}
             line={settings.data && !hasHa ? t.fromHaBoxNone : t.fromHaBoxLine}
@@ -327,7 +327,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
               key={c.key}
               name={`${id}-kind`}
               checked={folderChoice?.key === c.key}
-              disabled={!c.ready}
+              disabled={!c.ready || reading}
               onChoose={() => chooseFolder(c.key)}
               title={c.title}
               line={c.line}

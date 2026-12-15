@@ -315,6 +315,19 @@ describe('the fake world’s move from Home Assistant', () => {
         zip,
       ),
     ).rejects.toMatchObject({ error: { code: 'import_source', source: 'zip', problem: 'unreadable' } });
+    // Stopped by the app: answered unreachable at once, and the session goes on.
+    const stopped = new AbortController();
+    stopped.abort();
+    await expect(
+      s.callWithBytes(
+        'import.preview',
+        { from: { kind: 'zip', bytes: zip.byteLength, sha256: sha256Hex(zip) } },
+        zip,
+        undefined,
+        stopped.signal,
+      ),
+    ).rejects.toMatchObject({ error: { code: 'unreachable' } });
+    expect((await s.call('me', {})).ways).toHaveLength(2);
     await s.close();
   });
 

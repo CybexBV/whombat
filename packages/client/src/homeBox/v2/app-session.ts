@@ -121,6 +121,9 @@ export const HOME_CALL_TIMEOUT_MS: Partial<Record<HomeCallName, number>> = {
   'backup.restore': 31 * 60_000,
 };
 
+/** How long a call's bytes (Bring in's zip) may take to send: the Home box keeps an upload open for two minutes. */
+export const HOME_CALL_BYTES_SEND_MS = 120_000;
+
 function randomCallId(): string {
   const bytes = new Uint8Array(12);
   crypto.getRandomValues(bytes);
@@ -494,12 +497,17 @@ export async function openHomeAppSessionOverPipe(
 
   /**
    * One call; with `attached`, its bytes follow it as `chunk`s with its id (Bring in's zip), and the wait for its answer
-   * starts once the last one is sent. An answer that comes before then (a refusal) stops the sending.
+   * starts once the last one is sent. An answer that comes before then (a refusal) stops the sending; so do `signal`
+   * and `HOME_CALL_BYTES_SEND_MS` passing with bytes still to send (the call is then `unreachable`).
    */
   async function callWith<N extends HomeCallName>(
     call: N,
     input: HomeCallInput<N>,
-    attached: { bytes: Uint8Array; onSent?: ((sent: number, total: number) => void) | undefined } | null,
+    attached: {
+      bytes: Uint8Array;
+      onSent?: ((sent: number, total: number) => void) | undefined;
+      signal?: AbortSignal | undefined;
+    } | null,
   ): Promise<HomeCallOutput<N>> {
     if (closed || currentState.state !== 'open' || !channel) {
       throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
@@ -529,26 +537,45 @@ export async function openHomeAppSessionOverPipe(
         pendingCalls.delete(id);
       }
     };
+    /** Stops a call whose bytes didn't all go: it is answered `unreachable`, the rest isn't sent. */
+    const giveUp = () => {
+      if (!pendingCalls.has(id)) return;
+      forget();
+      rejectResult(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
+    };
     try {
       await sendFrame({ t: 'call', id, call, input: input ?? {} });
-      if (attached) {
-        const { bytes, onSent } = attached;
-        for (let seq = 0, at = 0; ; seq++) {
-          // Answered already (refused before the bytes were all there): the rest isn't wanted.
-          if (!pendingCalls.has(id)) break;
-          const end = Math.min(bytes.byteLength, at + HOME_LINK_CHUNK_BYTES);
-          const last = end >= bytes.byteLength;
-          await sendFrame({ t: 'chunk', id, seq, last, data: encodeBase64(bytes.subarray(at, end)) });
-          at = end;
-          onSent?.(at, bytes.byteLength);
-          if (last) break;
-        }
-        const p = pendingCalls.get(id);
-        if (p) p.timer = startTimer();
-      }
     } catch (err) {
       forget();
       throw err;
+    }
+    if (attached) {
+      const { bytes, onSent, signal } = attached;
+      const sendTimer = setTimeout(giveUp, HOME_CALL_BYTES_SEND_MS);
+      signal?.addEventListener('abort', giveUp, { once: true });
+      // The bytes go on their own: a pipe that stalls then fails the call by its timer, not by never answering.
+      void (async () => {
+        try {
+          for (let seq = 0, at = 0; ; seq++) {
+            // Stopped, answered already (refused before the bytes were all there) or given up: the rest isn't wanted.
+            if (signal?.aborted) giveUp();
+            if (!pendingCalls.has(id)) return;
+            const end = Math.min(bytes.byteLength, at + HOME_LINK_CHUNK_BYTES);
+            const last = end >= bytes.byteLength;
+            await sendFrame({ t: 'chunk', id, seq, last, data: encodeBase64(bytes.subarray(at, end)) });
+            at = end;
+            onSent?.(at, bytes.byteLength);
+            if (last) break;
+          }
+          const p = pendingCalls.get(id);
+          if (p) p.timer = startTimer();
+        } catch {
+          giveUp();
+        } finally {
+          clearTimeout(sendTimer);
+          signal?.removeEventListener('abort', giveUp);
+        }
+      })();
     }
 
     const result = await resultPromise;
@@ -565,7 +592,7 @@ export async function openHomeAppSessionOverPipe(
       };
     },
     call: (call, input) => callWith(call, input, null),
-    callWithBytes: (call, input, bytes, onSent) => callWith(call, input, { bytes, onSent }),
+    callWithBytes: (call, input, bytes, onSent, signal) => callWith(call, input, { bytes, onSent, signal }),
     onLive(listener) {
       liveListeners.add(listener);
       return () => {

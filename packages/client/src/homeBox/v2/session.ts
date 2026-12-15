@@ -80,6 +80,7 @@ export interface HomeAppSession {
     input: HomeCallInput<N>,
     bytes: Uint8Array,
     onSent?: (sent: number, total: number) => void,
+    signal?: AbortSignal,
   ): Promise<HomeCallOutput<N>>;
   /**
    * What the Home box sends on its own, in order: each message it numbered (`live`'s `seq`, from 0 in each session),

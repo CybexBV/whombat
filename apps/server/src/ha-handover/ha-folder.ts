@@ -8,16 +8,17 @@
  *   signed in to (`host_key`).
  * - **Which folder**: the one Home Assistant names (`get_config`'s `config_dir`), the usual places of Home Assistant OS,
  *   Supervised, Container and Core installs, and the `/config` of a running Home Assistant container; each must hold a
- *   `configuration.yaml` beside a `.storage`. When Home Assistant says its instance id, the folder's `core.uuid` must be
- *   it, so a second Home Assistant on the same machine is never read for the first.
+ *   `configuration.yaml` beside a `.storage`. When Home Assistant keeps its place in `.storage/core.config`, the folder
+ *   whose place is the one it says, so a second Home Assistant on the same machine is never read for the first.
  * - **What**: only what Home's Bring in opens (`haFolderFileAllowed`): `configuration.yaml`, the YAML files it includes
- *   (`!include`, `!include_dir_*`), followed from file to file, and the `.storage` files Home API names. Never
- *   `secrets.yaml`, the login files, the database, SSH keys, anything in a dot folder but those `.storage` files, or a
- *   path that steps out of the folder; a file that holds the Vault key itself is left out. Each file up to its limit,
- *   all of them up to `HA_FOLDER_TOTAL_MAX_BYTES`.
- * - **How**: fixed POSIX shell commands without a PTY (`[ -f ]`, `find`, `head -c`), every path single-quoted, so it
- *   works where SFTP is off (Home Assistant's own SSH add-ons); nothing is written on the server. `docker ps` and
- *   `docker inspect` only list containers and read where their `/config` is.
+ *   (`!include`, `!include_dir_*`), followed from file to file, and the `.storage` files Home API names, of
+ *   `core.config_entries` only what Bring in reads (never an integration's logins or tokens). Never `secrets.yaml`, the
+ *   login files, the database, SSH keys, anything in a dot folder but those `.storage` files, a path that steps out of
+ *   the folder, or a link that leads out of it; a file that holds the Vault key itself is left out. Each file up to its
+ *   limit, all of them up to `HA_FOLDER_TOTAL_MAX_BYTES` and `HA_FOLDER_FILES_MAX`, within `HA_FOLDER_READ_MS`.
+ * - **How**: fixed POSIX shell commands without a PTY (`[ -f ]`, `readlink -f`, `find`, `head -c`), every path
+ *   single-quoted, so it works where SFTP is off (Home Assistant's own SSH add-ons); nothing is written on the server.
+ *   `docker ps` and `docker inspect` only list containers and read where their `/config` is.
  * - **What stays**: nothing. The files go into a zip in memory, the zip to the owner's app, and the log says only how
  *   many files and bytes.
  */
@@ -35,7 +36,7 @@ import {
   haFolderYamlAllowed,
 } from '@whombat/home-api/v2';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
-import { zipSync } from 'fflate';
+import { Zip, ZipDeflate } from 'fflate';
 import type { Client, ClientChannel } from 'ssh2';
 import { vaultEntries, vaultSshServers } from '../db/schema/index';
 import type { Services } from '../services';
@@ -52,10 +53,16 @@ export interface HaFolderHost {
   findFolders(candidates: readonly string[]): Promise<string[]>;
   /** The `/config` folders of running containers whose image is Home Assistant's (absolute; none without Docker). */
   containerFolders(): Promise<string[]>;
-  /** The files under `dir` (absolute), at most `depth` folders deep, by path relative to `dir`; [] when none. */
-  list(dir: string, depth: number): Promise<string[]>;
-  /** A file's bytes; `too_big` past `max`, null when it isn't there or can't be read. */
-  read(path: string, max: number): Promise<Uint8Array | 'too_big' | null>;
+  /**
+   * The plain files under the folder `rel` of `root`, at most `depth` folders deep, by path relative to `rel`; [] when
+   * there is none, or when `rel` is a link that leaves `root`. Links in it aren't followed.
+   */
+  list(root: string, rel: string, depth: number): Promise<string[]>;
+  /**
+   * The bytes of the file `rel` of `root`; `too_big` past `max`, null when it isn't there, isn't a plain file, can't be
+   * read, or is a link that leaves `root`.
+   */
+  read(root: string, rel: string, max: number): Promise<Uint8Array | 'too_big' | null>;
 }
 
 /** Where Home Assistant's folder usually is, besides where it says it is: OS and Supervised, Container, Core. */
@@ -96,51 +103,57 @@ interface ExecResult {
 function execCollect(client: Client, command: string, max: number, timeoutMs: number): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     let done = false;
-    const timer = setTimeout(() => {
+    const fail = (reason: 'timeout' | 'unreachable') => {
       if (done) return;
       done = true;
+      clearTimeout(timer);
+      reject(new SshFailure(reason));
+    };
+    const timer = setTimeout(() => {
       client.end();
-      reject(new SshFailure('timeout'));
+      fail('timeout');
     }, timeoutMs);
-    client.exec(command, {}, (err, stream: ClientChannel) => {
-      if (err) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        reject(new SshFailure('unreachable'));
-        return;
-      }
-      if (done) {
-        stream.close();
-        return;
-      }
-      const parts: Buffer[] = [];
-      let size = 0;
-      let over = false;
-      let code: number | null = null;
-      stream.on('data', (chunk: Buffer) => {
-        if (over) return;
-        size += chunk.length;
-        if (size > max) {
-          over = true;
+    try {
+      client.exec(command, {}, (err, stream: ClientChannel) => {
+        if (err) {
+          fail('unreachable');
+          return;
+        }
+        if (done) {
           stream.close();
           return;
         }
-        parts.push(chunk);
+        const parts: Buffer[] = [];
+        let size = 0;
+        let over = false;
+        let code: number | null = null;
+        stream.on('data', (chunk: Buffer) => {
+          if (over) return;
+          size += chunk.length;
+          if (size > max) {
+            over = true;
+            stream.close();
+            return;
+          }
+          parts.push(chunk);
+        });
+        stream.stderr.on('data', () => undefined);
+        stream.on('exit', (exit: number | null) => {
+          if (typeof exit === 'number') code = exit;
+        });
+        stream.on('error', () => undefined);
+        stream.on('close', () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve({ code, out: Buffer.concat(parts), over });
+        });
+        stream.end();
       });
-      stream.stderr.on('data', () => undefined);
-      stream.on('exit', (exit: number | null) => {
-        if (typeof exit === 'number') code = exit;
-      });
-      stream.on('error', () => undefined);
-      stream.on('close', () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        resolve({ code, out: Buffer.concat(parts), over });
-      });
-      stream.end();
-    });
+    } catch {
+      // The connection ended already: `exec` throws at once.
+      fail('unreachable');
+    }
   });
 }
 
@@ -150,6 +163,14 @@ const LIST_MAX_BYTES = 1024 * 1024;
 const EXEC_MS = 20_000;
 /** A container's image that is Home Assistant's (`ghcr.io/home-assistant/home-assistant:stable`, `homeassistant/…`). */
 const HA_IMAGE = /(?:^|[/:])home-?assistant(?:[/:@]|$)/i;
+
+/**
+ * Shell that sets `$r` to the folder `root` really is and `$p` to what `rel` in it really is (`readlink -f`, links
+ * resolved), and goes on only when `$p` lies inside `$r`: a link never takes a read or a listing out of the folder.
+ */
+function inside(root: string, rel: string, then: string): string {
+  return `r=$(readlink -f -- ${shellWord(root)}) && p=$(readlink -f -- ${shellWord(`${root}/${rel}`)}) && case "$p" in "$r"/*) ${then} ;; *) exit 3 ;; esac`;
+}
 
 /** The machine behind an open SSH connection, through fixed shell commands. */
 export function sshFolderHost(
@@ -162,6 +183,7 @@ export function sshFolderHost(
       .toString('utf8')
       .split('\n')
       .filter((l) => l.length > 0);
+  const relOk = (root: string, rel: string) => safeAbsoluteFolder(root) && haFolderPathSafe(rel);
   return {
     async findFolders(candidates) {
       const safe = [...new Set(candidates.map((c) => c.replace(/\/+$/, '')))].filter(safeAbsoluteFolder);
@@ -174,33 +196,38 @@ export function sshFolderHost(
     },
     async containerFolders() {
       if (options.docker === false) return [];
-      const format = `{{.Config.Image}} {{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}`;
+      // A tab between the image and the folder: a folder's name may hold a space.
+      const format = `{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}`;
       const command = `if command -v docker >/dev/null 2>&1; then for c in $(docker ps -q 2>/dev/null); do docker inspect --format ${shellWord(format)} "$c" 2>/dev/null; done; fi`;
       const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
       const out: string[] = [];
       for (const line of lines(res.out)) {
-        const [image, source] = line.split(' ');
-        if (image && source && HA_IMAGE.test(image) && safeAbsoluteFolder(source)) out.push(source);
+        const tab = line.indexOf('\t');
+        if (tab < 0) continue;
+        const image = line.slice(0, tab);
+        const source = line.slice(tab + 1);
+        if (HA_IMAGE.test(image) && safeAbsoluteFolder(source)) out.push(source);
       }
       return out;
     },
-    async list(dir, depth) {
-      if (!safeAbsoluteFolder(dir)) return [];
-      // The trailing slash follows a folder that is a link; `find` prints nothing for a folder that isn't there.
-      const command = `find ${shellWord(`${dir}/`)} -maxdepth ${Math.max(1, Math.min(depth, 16))} -type f 2>/dev/null`;
+    async list(root, rel, depth) {
+      if (!relOk(root, rel)) return [];
+      // `find .` in the folder as it really is: paths come back relative, and links in it aren't followed.
+      const levels = Math.max(1, Math.min(depth, 16));
+      const command = inside(root, rel, `cd -- "$p" && find . -maxdepth ${levels} -type f 2>/dev/null`);
       const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
-      const prefix = `${dir}/`;
       const out: string[] = [];
       for (const line of lines(res.out)) {
-        if (!line.startsWith(prefix)) continue;
-        const rel = line.slice(prefix.length).replace(/^\/+/, '');
-        if (haFolderPathSafe(rel)) out.push(rel);
+        if (!line.startsWith('./')) continue;
+        const name = line.slice(2);
+        if (haFolderPathSafe(name)) out.push(name);
       }
       return out.sort();
     },
-    async read(path, max) {
-      if (!path.startsWith('/') || !haFolderPathSafe(path.slice(1))) return null;
-      const res = await execCollect(client, `head -c ${max + 1} -- ${shellWord(path)}`, max + 1, execMs);
+    async read(root, rel, max) {
+      if (!relOk(root, rel)) return null;
+      const command = inside(root, rel, `[ -f "$p" ] && exec head -c ${max + 1} -- "$p"`);
+      const res = await execCollect(client, command, max + 1, execMs);
       if (res.over || res.out.length > max) return 'too_big';
       if (res.code !== 0) return null;
       return new Uint8Array(res.out);
@@ -210,35 +237,72 @@ export function sshFolderHost(
 
 /* Which folder ---------------------------------------------------------------------------------------------------- */
 
-/** What Home Assistant said of itself: its instance id and its folder, as far as it said. */
-export interface HaHint {
-  ha: string | null;
-  configDir: string | null;
+/** Where Home Assistant says its home is (`get_config`), when it keeps that in `.storage/core.config`. */
+export interface HaPlaceHint {
+  name: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  timeZone: string | null;
 }
 
-/** The instance id in a `.storage/core.uuid` file, or null. */
-export function coreUuidOf(bytes: Uint8Array): string | null {
+/** What Home Assistant said of itself: its folder and its home's place, as far as it said. */
+export interface HaHint {
+  configDir: string | null;
+  place: HaPlaceHint | null;
+}
+
+export const NO_HA_HINT: HaHint = { configDir: null, place: null };
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The place a `.storage/core.config` file names, or null. */
+export function placeOfCoreConfig(bytes: Uint8Array): HaPlaceHint | null {
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { data?: { uuid?: unknown } };
-    const uuid = parsed?.data?.uuid;
-    return typeof uuid === 'string' ? uuid.replace(/-/g, '').toLowerCase() : null;
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    const data = isRecord(parsed) && isRecord(parsed.data) ? parsed.data : null;
+    if (!data) return null;
+    return {
+      name: typeof data.location_name === 'string' ? data.location_name : null,
+      latitude: typeof data.latitude === 'number' ? data.latitude : null,
+      longitude: typeof data.longitude === 'number' ? data.longitude : null,
+      timeZone: typeof data.time_zone === 'string' ? data.time_zone : null,
+    };
   } catch {
     return null;
   }
 }
 
+/** Whether a folder's place is the one Home Assistant says: the same time zone, and the same spot or the same name. */
+export function samePlace(a: HaPlaceHint, b: HaPlaceHint): boolean {
+  if (a.timeZone !== b.timeZone) return false;
+  const near =
+    a.latitude !== null &&
+    b.latitude !== null &&
+    a.longitude !== null &&
+    b.longitude !== null &&
+    Math.abs(a.latitude - b.latitude) < 1e-4 &&
+    Math.abs(a.longitude - b.longitude) < 1e-4;
+  return near || (a.name !== null && a.name === b.name);
+}
+
 /**
- * Home Assistant's own folder on the machine: the first of where it says it is, the usual places and its container's
- * `/config` that holds its settings, and whose `core.uuid` is its instance id when it says one; null when none is.
+ * Home Assistant's own folder on the machine: of where it says it is, the usual places and its container's `/config`,
+ * one that holds its settings. When Home Assistant keeps its place in `.storage/core.config` (and says it), the folder
+ * whose place is that one; a folder with another place is another Home Assistant's and never read. Null when none is.
  */
 export async function findHaFolder(host: HaFolderHost, hint: HaHint): Promise<string | null> {
   const pick = async (folders: readonly string[]): Promise<string | null> => {
-    if (!hint.ha) return folders[0] ?? null;
+    const place = hint.place;
+    if (!place) return folders[0] ?? null;
+    let unsure: string | null = null;
     for (const folder of folders) {
-      const bytes = await host.read(`${folder}/.storage/core.uuid`, 4096);
-      if (bytes instanceof Uint8Array && coreUuidOf(bytes) === hint.ha) return folder;
+      const bytes = await host.read(folder, '.storage/core.config', 64 * 1024);
+      const there = bytes instanceof Uint8Array ? placeOfCoreConfig(bytes) : null;
+      if (!there) unsure ??= folder;
+      else if (samePlace(there, place)) return folder;
     }
-    return null;
+    return unsure;
   };
   const said = hint.configDir && safeAbsoluteFolder(hint.configDir) ? [hint.configDir] : [];
   const places = await host.findFolders([...said, ...HA_FOLDER_PLACES]);
@@ -282,6 +346,44 @@ export function joinInclude(fromFile: string, target: string): string | null {
   return haFolderPathSafe(joined) ? joined : null;
 }
 
+const CONFIG_ENTRIES = '.storage/core.config_entries';
+/** Integrations whose entry's `data.host` Bring in reads (where the KNX interface or a Shelly is). */
+const ENTRY_HOST_DOMAINS: ReadonlySet<string> = new Set(['knx', 'shelly']);
+/** Helpers whose entry's `options` are what Bring in brings in (a group, a switch as a light, a template cover). */
+const ENTRY_OPTIONS_DOMAINS: ReadonlySet<string> = new Set(['group', 'switch_as_x', 'template']);
+const ENTRY_FIELDS = ['entry_id', 'domain', 'title', 'source', 'disabled_by', 'state'] as const;
+
+/**
+ * `.storage/core.config_entries` with only what Bring in reads of each integration: its id, domain, title and whether
+ * it is on; the host of a KNX interface or a Shelly; a helper's own settings. Never an integration's logins, tokens or
+ * keys (`data` holds them). Null when it isn't such a file.
+ */
+export function scrubConfigEntries(bytes: Uint8Array): Uint8Array | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.data) || !Array.isArray(parsed.data.entries)) return null;
+  const entries = parsed.data.entries.filter(isRecord).map((e) => {
+    const out: Record<string, unknown> = {};
+    for (const field of ENTRY_FIELDS) if (field in e) out[field] = e[field];
+    const domain = typeof e.domain === 'string' ? e.domain : '';
+    if (ENTRY_HOST_DOMAINS.has(domain) && isRecord(e.data) && typeof e.data.host === 'string')
+      out.data = { host: e.data.host };
+    if (ENTRY_OPTIONS_DOMAINS.has(domain) && isRecord(e.options)) out.options = e.options;
+    return out;
+  });
+  const kept = {
+    version: parsed.version,
+    minor_version: parsed.minor_version,
+    key: parsed.key,
+    data: { entries },
+  };
+  return new TextEncoder().encode(JSON.stringify(kept));
+}
+
 /** What one read found: the files by path in the folder, and how many it left out (too big, past the limits, a key). */
 export interface HaFolderFiles {
   files: Map<string, Uint8Array>;
@@ -303,48 +405,87 @@ async function inTurns<T, R>(items: readonly T[], width: number, fn: (item: T) =
   return out;
 }
 
+/** The `.storage` files Home API names come before the many dashboards' and people's own. */
+const storageOrder = (a: string, b: string) =>
+  Number(/\.storage\/(?:lovelace\.|frontend\.user_data_)/.test(a)) -
+    Number(/\.storage\/(?:lovelace\.|frontend\.user_data_)/.test(b)) || a.localeCompare(b);
+
 /**
  * Reads what Bring in opens of the folder at `root`: `configuration.yaml` and the YAML files it includes, file by file,
  * then the `.storage` files Home API names. `forms`: the Vault key's own forms, so a file that holds it is left out.
+ * Never more than `HA_FOLDER_FILES_MAX` files and `HA_FOLDER_TOTAL_MAX_BYTES` held or being read at once; past `until`
+ * (a time in ms) it stops with `SshFailure('timeout')`.
  */
 export async function readHaFolderFiles(
   host: HaFolderHost,
   root: string,
   forms: SshKeyForms | null,
+  options: { until?: number } = {},
 ): Promise<HaFolderFiles> {
   const files = new Map<string, Uint8Array>();
   let bytes = 0;
+  /** Bytes the reads under way may still bring. */
+  let reserved = 0;
   let leftOut = 0;
   const seen = new Set<string>();
   const decoder = new TextDecoder();
+  const inTime = () => {
+    if (options.until !== undefined && Date.now() > options.until) throw new SshFailure('timeout');
+  };
 
-  const take = (path: string, got: Uint8Array | 'too_big' | null): string | null => {
-    if (got === null) return null;
-    if (
-      got === 'too_big' ||
-      files.size >= HA_FOLDER_FILES_MAX ||
-      bytes + got.byteLength > HA_FOLDER_TOTAL_MAX_BYTES
-    ) {
+  const waiting: (() => void)[] = [];
+  /**
+   * Room for a read of up to `want` bytes: all of it, or once no other read is under way whatever is left (0: none).
+   * A read that would pass the total while others are under way waits for them.
+   */
+  const room = async (want: number): Promise<number> => {
+    for (;;) {
+      const left = HA_FOLDER_TOTAL_MAX_BYTES - bytes - reserved;
+      if (left >= want || reserved === 0) return Math.max(0, Math.min(want, left));
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    }
+  };
+
+  /** Reads one file within what is left of the limits and keeps it when it may go in: its text, or null. */
+  const fetch = async (path: string): Promise<string | null> => {
+    inTime();
+    const max = await room(haFolderMaxBytes(path));
+    if (max <= 0 || files.size >= HA_FOLDER_FILES_MAX) {
       leftOut++;
       return null;
     }
-    const text = decoder.decode(got);
+    reserved += max;
+    let got: Uint8Array | 'too_big' | null;
+    try {
+      got = await host.read(root, path, max);
+    } finally {
+      reserved -= max;
+      for (const wake of waiting.splice(0)) wake();
+    }
+    inTime();
+    if (got === null) return null;
+    const kept = got === 'too_big' ? null : path === CONFIG_ENTRIES ? scrubConfigEntries(got) : got;
+    if (!kept || files.size >= HA_FOLDER_FILES_MAX) {
+      leftOut++;
+      return null;
+    }
+    const text = decoder.decode(kept);
     if (forms && holdsSshKey(text, forms)) {
       leftOut++;
       return null;
     }
-    files.set(path, got);
-    bytes += got.byteLength;
+    files.set(path, kept);
+    bytes += kept.byteLength;
     return text;
   };
 
   let wave = [HA_FOLDER_CONFIGURATION];
-  while (wave.length > 0) {
-    const now = wave.filter((p) => !seen.has(p) && haFolderYamlAllowed(p));
+  while (wave.length > 0 && seen.size < HA_FOLDER_FILES_MAX) {
+    const now = [...new Set(wave)]
+      .filter((p) => !seen.has(p) && haFolderYamlAllowed(p))
+      .slice(0, HA_FOLDER_FILES_MAX - seen.size);
     for (const p of now) seen.add(p);
-    const texts = await inTurns(now, 4, async (path) =>
-      take(path, await host.read(`${root}/${path}`, haFolderMaxBytes(path))),
-    );
+    const texts = await inTurns(now, 4, fetch);
     const next: string[] = [];
     for (const [i, text] of texts.entries()) {
       if (text === null) continue;
@@ -353,29 +494,53 @@ export async function readHaFolderFiles(
         const joined = joinInclude(from, target);
         if (!joined) continue;
         if (tag === 'include') next.push(joined);
-        else for (const rel of await host.list(`${root}/${joined}`, 8)) next.push(`${joined}/${rel}`);
+        else {
+          inTime();
+          for (const rel of await host.list(root, joined, 8)) next.push(`${joined}/${rel}`);
+        }
       }
     }
-    wave = next.filter((p) => !seen.has(p) && haFolderYamlAllowed(p));
-    if (seen.size >= HA_FOLDER_FILES_MAX) break;
+    wave = next;
   }
 
-  const storage = (await host.list(`${root}/.storage`, 1))
+  inTime();
+  const storage = (await host.list(root, '.storage', 1))
     .map((name) => `.storage/${name}`)
-    .filter(haFolderStorageAllowed);
-  const got = await inTurns(storage, 4, (path) => host.read(`${root}/${path}`, haFolderMaxBytes(path)));
-  for (const [i, path] of storage.entries()) take(path, got[i] ?? null);
+    .filter(haFolderStorageAllowed)
+    .sort(storageOrder)
+    .slice(0, Math.max(0, HA_FOLDER_FILES_MAX - files.size));
+  await inTurns(storage, 4, fetch);
 
   for (const path of files.keys()) if (!haFolderFileAllowed(path)) files.delete(path);
   return { files, bytes, leftOut };
 }
 
-/** The files as a zip, by their paths in the folder. */
-export function haFolderZip(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
-  const entries: Record<string, [Uint8Array, { level: 6 }]> = {};
-  for (const [path, data] of [...files].sort(([a], [b]) => a.localeCompare(b)))
-    entries[path] = [data, { level: 6 }];
-  return zipSync(entries);
+/**
+ * The files as a zip, by their paths in the folder. Packed quickly (level 1, registries' JSON shrinks well even so),
+ * a file at a time, so the Whombat's other sessions go on between files.
+ */
+export async function haFolderZip(files: ReadonlyMap<string, Uint8Array>): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  let failed: Error | null = null;
+  const zip = new Zip((err, chunk) => {
+    if (err) failed = err;
+    else parts.push(chunk);
+  });
+  for (const [path, data] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    const file = new ZipDeflate(path, { level: 1 });
+    zip.add(file);
+    file.push(data, true);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  zip.end();
+  if (failed) throw failed;
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
 }
 
 /* Which server ---------------------------------------------------------------------------------------------------- */
@@ -401,10 +566,23 @@ function hostOf(url: string): string | null {
 
 /** The most servers one Home Assistant is tried through. */
 const SERVERS_TRIED = 3;
+/** How long a name's addresses are waited for. */
+const RESOLVE_MS = 2_000;
+
+/** What `fn` gives within `ms`, else `fallback`. */
+function within<T>(ms: number, fn: Promise<T>, fallback: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    fn,
+    new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 /**
  * The owner's own SSH servers at the Home Assistant's address (`url`), in their burrows, holding a key: trusted ones
- * first, then by name. Empty when there is none.
+ * first, then by name. Empty when there is none. Names are resolved side by side, each within `RESOLVE_MS`.
  */
 export async function haFolderServers(
   services: Services,
@@ -427,22 +605,16 @@ export async function haFolderServers(
     )
     .limit(200);
   if (rows.length === 0) return [];
-  const haAddresses = new Set(await resolveSshHost(services, host));
-  const resolved = new Map<string, string[]>();
-  const matches: HaFolderServer[] = [];
-  for (const row of rows) {
+  const others = [...new Set(rows.map((r) => r.server.host.toLowerCase()).filter((h) => h !== host))];
+  const [haAddresses, ...resolved] = await Promise.all(
+    [host, ...others].map((h) => within(RESOLVE_MS, resolveSshHost(services, h), [] as string[])),
+  );
+  const ha = new Set(haAddresses);
+  const addressesOf = new Map(others.map((h, i) => [h, resolved[i] ?? []]));
+  const matches = rows.filter((row) => {
     const serverHost = row.server.host.toLowerCase();
-    let same = serverHost === host;
-    if (!same) {
-      let addresses = resolved.get(serverHost);
-      if (!addresses) {
-        addresses = await resolveSshHost(services, serverHost);
-        resolved.set(serverHost, addresses);
-      }
-      same = addresses.some((a) => haAddresses.has(a));
-    }
-    if (same) matches.push(row);
-  }
+    return serverHost === host || (addressesOf.get(serverHost) ?? []).some((a) => ha.has(a));
+  });
   return matches.sort(
     (a, b) =>
       Number(trusted(b.server)) - Number(trusted(a.server)) ||
@@ -478,13 +650,21 @@ export interface HaFolderOptions {
   readonly hostOf?: (client: Client) => HaFolderHost;
   /** Connect and sign-in within this long (default the Vault's own deadline). */
   readonly deadlineMs?: number;
+  /** How long one command on the server may take (default 20 s). */
+  readonly execMs?: number;
 }
 
-/** Signs in to one server with its own key (only to a trusted host key) and finds the folder there. */
+/** How long a sign-in waits for what Home Assistant says of itself before it looks without it. */
+const HINT_WAIT_MS = 2_000;
+
+/**
+ * Signs in to one server with its own key (only to a trusted host key) and finds the folder there. `hint` may still be
+ * coming (Home Assistant being asked at the same time): it is waited for a moment after the sign-in.
+ */
 export async function openHaFolder(
   services: Services,
   found: HaFolderServer,
-  hint: HaHint,
+  hint: HaHint | Promise<HaHint>,
   options: HaFolderOptions = {},
 ): Promise<{ ok: true; opened: HaFolderOpened } | { ok: false; problem: HaFilesProblem }> {
   const { entry, server } = found;
@@ -509,8 +689,11 @@ export async function openHaFolder(
     return { ok: false, problem: problemOf(err) };
   }
   try {
-    const host = options.hostOf ? options.hostOf(client) : sshFolderHost(client);
-    const root = await findHaFolder(host, hint);
+    const host = options.hostOf
+      ? options.hostOf(client)
+      : sshFolderHost(client, options.execMs ? { execMs: options.execMs } : {});
+    const said = await within(HINT_WAIT_MS, Promise.resolve(hint), NO_HA_HINT);
+    const root = await findHaFolder(host, said);
     if (!root) {
       client.end();
       return { ok: false, problem: 'no_folder' };
@@ -525,35 +708,63 @@ export async function openHaFolder(
   }
 }
 
+/** How long `ha.candidates` waits for a folder's answer, all servers together; past it the answer is `unreachable`. */
+export const HA_FILES_PROBE_MS = 10_000;
+/** How long one command may take while `ha.candidates` asks. */
+const PROBE_EXEC_MS = 5_000;
+
 /**
  * Whether the owner's Whombat reads this Home Assistant's folder (`HaCandidate.files`), tried now: null without a
- * server at its address; otherwise the first server that works, or why the first one tried didn't.
+ * server at its address; otherwise the first server that works, or why the first one tried didn't. All of it within
+ * `budgetMs` (`HA_FILES_PROBE_MS`), so the list of Home Assistants never waits long for it.
  */
 export async function haFilesOf(
   services: Services,
   owner: { account: string; burrowIds: readonly string[] },
   url: string,
-  hint: HaHint,
-  options: HaFolderOptions = {},
+  hint: HaHint | Promise<HaHint>,
+  options: HaFolderOptions & { budgetMs?: number } = {},
 ): Promise<HaFiles | null> {
   const servers = (await haFolderServers(services, owner, url)).slice(0, SERVERS_TRIED);
   if (servers.length === 0) return null;
+  const checked = () => services.clock().toISOString();
   let first: { server: HaFolderServer; problem: HaFilesProblem } | null = null;
-  for (const found of servers) {
-    const res = await openHaFolder(services, found, hint, options);
-    if (res.ok) {
-      res.opened.client.end();
-      return { state: 'ready', server: serverName(found.server), checked: services.clock().toISOString() };
+  let late = false;
+  const tryAll = async (): Promise<HaFiles> => {
+    for (const found of servers) {
+      const res = await openHaFolder(services, found, hint, { execMs: PROBE_EXEC_MS, ...options });
+      if (res.ok) {
+        res.opened.client.end();
+        return { state: 'ready', server: serverName(found.server), checked: checked() };
+      }
+      first ??= { server: found, problem: res.problem };
+      if (late) break;
     }
-    first ??= { server: found, problem: res.problem };
-  }
-  const failed = first ?? { server: servers[0] as HaFolderServer, problem: 'unreachable' as const };
-  return {
-    state: 'cant_read',
-    server: serverName(failed.server.server),
-    checked: services.clock().toISOString(),
-    problem: failed.problem,
+    const failed = first ?? { server: servers[0] as HaFolderServer, problem: 'unreachable' as const };
+    return {
+      state: 'cant_read',
+      server: serverName(failed.server.server),
+      checked: checked(),
+      problem: failed.problem,
+    };
   };
+  const timedOut = (): HaFiles => {
+    late = true;
+    const failed = first ?? { server: servers[0] as HaFolderServer, problem: 'unreachable' as const };
+    return {
+      state: 'cant_read',
+      server: serverName(failed.server.server),
+      checked: checked(),
+      problem: failed.problem,
+    };
+  };
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    tryAll(),
+    new Promise<HaFiles>((resolve) => {
+      timer = setTimeout(() => resolve(timedOut()), options.budgetMs ?? HA_FILES_PROBE_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** Why the folder couldn't be read, for the export's refusal. */
@@ -564,6 +775,9 @@ export class HaFolderProblem extends Error {
   }
 }
 
+/** How long reading one folder may take, from sign-in to the last file; past it the connection ends. */
+export const HA_FOLDER_READ_MS = 120_000;
+
 /**
  * Reads the folder through the first server that works and packs it: the zip, how many files and bytes went in and
  * how many were left out. Throws `HaFolderProblem`.
@@ -573,7 +787,7 @@ export async function readHaFolder(
   owner: { account: string; burrowIds: readonly string[] },
   url: string,
   hint: HaHint,
-  options: HaFolderOptions = {},
+  options: HaFolderOptions & { readMs?: number } = {},
 ): Promise<{ zip: Uint8Array; files: number; bytes: number; leftOut: number }> {
   const servers = (await haFolderServers(services, owner, url)).slice(0, SERVERS_TRIED);
   if (servers.length === 0) throw new HaFolderProblem('no_server');
@@ -585,17 +799,21 @@ export async function readHaFolder(
       continue;
     }
     const { client, host, root, forms } = res.opened;
+    const readMs = options.readMs ?? HA_FOLDER_READ_MS;
+    // Past the time a read under way gets no answer: the connection ends, and the reader stops at its next step.
+    const timer = setTimeout(() => client.end(), readMs + 1_000);
     try {
-      const read = await readHaFolderFiles(host, root, forms);
+      const read = await readHaFolderFiles(host, root, forms, { until: Date.now() + readMs });
       if (!read.files.has(HA_FOLDER_CONFIGURATION)) {
         problem ??= 'no_folder';
         continue;
       }
-      const zip = haFolderZip(read.files);
+      const zip = await haFolderZip(read.files);
       return { zip, files: read.files.size, bytes: read.bytes, leftOut: read.leftOut };
     } catch (err) {
       problem ??= problemOf(err);
     } finally {
+      clearTimeout(timer);
       client.end();
     }
   }

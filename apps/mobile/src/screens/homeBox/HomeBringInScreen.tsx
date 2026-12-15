@@ -280,7 +280,7 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                       variant="secondary"
                       onPress={() => {
                         preview.reset();
-                        folder.read.reset();
+                        folder.stop();
                         commit.reset();
                         setProblem(null);
                       }}
@@ -302,6 +302,7 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                   </Text>
                   <RadioCards<HomeImportKind | 'none' | `folder ${string}`>
                     label={w.from}
+                    disabled={reading}
                     value={folderChoice ? `folder ${folderChoice.key}` : (draft.kind ?? 'none')}
                     onChange={(kind) => {
                       if (kind.startsWith('folder ')) {

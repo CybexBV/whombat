@@ -122,11 +122,12 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       fromUploadLine: 'A zip of Home Assistant’s configuration folder.',
       fromFolder: 'Home Assistant’s folder, through {whombat}',
       fromFolderLine:
-        'Also brings in each person’s own start dashboard, and the gates and doors set up in YAML. {whombat} reads the folder over SSH as {server}; never secrets.yaml or Home Assistant’s logins.',
+        'Also brings in each person’s own start dashboard, and the gates and doors set up in YAML. {whombat} reads the folder over SSH as {server}; never secrets.yaml, Home Assistant’s logins or your integrations’ passwords.',
       folderCant: {
         unreachable: '{whombat} can’t reach {server} over SSH right now.',
         refused: '{server} doesn’t take {whombat}’s SSH key.',
-        host_key: '{server} shows another host key than the one you trusted. Check it in the Vault.',
+        host_key:
+          '{whombat} signs in to {server} only with a host key you trusted. Check {server}’s host key in the Vault.',
         no_folder: '{whombat} signs in to {server} but finds no Home Assistant folder there.',
         no_server: '{whombat} has no SSH server for this Home Assistant any more.',
         too_big: 'Home Assistant’s folder is too big to bring in this way.',
@@ -403,11 +404,12 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       fromUploadLine: 'Een zip van de configuratiemap van Home Assistant.',
       fromFolder: 'De map van Home Assistant, via {whombat}',
       fromFolderLine:
-        'Haalt ook ieders eigen startdashboard binnen, en de poorten en deuren die in YAML zijn ingesteld. {whombat} leest de map via SSH als {server}; nooit secrets.yaml of de logins van Home Assistant.',
+        'Haalt ook ieders eigen startdashboard binnen, en de poorten en deuren die in YAML zijn ingesteld. {whombat} leest de map via SSH als {server}; nooit secrets.yaml, de logins van Home Assistant of de wachtwoorden van je integraties.',
       folderCant: {
         unreachable: '{whombat} kan {server} nu niet bereiken via SSH.',
         refused: '{server} neemt de SSH-sleutel van {whombat} niet aan.',
-        host_key: '{server} toont een andere hostsleutel dan die je vertrouwde. Controleer hem in de Kluis.',
+        host_key:
+          '{whombat} logt alleen in op {server} met een hostsleutel die je vertrouwt. Controleer de hostsleutel van {server} in de Kluis.',
         no_folder: '{whombat} logt in op {server} maar vindt daar geen map van Home Assistant.',
         no_server: '{whombat} heeft geen SSH-server meer voor deze Home Assistant.',
         too_big: 'De map van Home Assistant is te groot om zo binnen te halen.',

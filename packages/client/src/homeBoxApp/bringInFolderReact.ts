@@ -8,7 +8,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { sha256Hex } from '@whombat/core/audit';
 import type { ImportPreview } from '@whombat/home-api/v2';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error, HomeHaFolderError } from '../homeBox/v2/whombat';
 import type { HomeAppApi } from './api';
 import { type HomeFolderChoice, type HomeFolderStage, homeBringInFolderChoices } from './bringInFolder';
@@ -37,24 +37,51 @@ export function useHomeBringInFolder(
     [asked.answers, boxHa, options.locale],
   );
   const [stage, setStage] = useState<HomeFolderStage | null>(null);
+  /** The read under way: stopping it (Cancel, another choice, leaving the page) stops the Whombat's read and the send. */
+  const running = useRef<AbortController | null>(null);
+  useEffect(() => () => running.current?.abort(), []);
   const read = useMutation<ImportPreview, unknown, Pick<HomeFolderChoice, 'device' | 'connection'>>({
     mutationFn: async ({ device, connection }) => {
-      const whombat = readers.find((w) => w.device === device);
-      if (!whombat?.folder) throw new HomeHaFolderError('no_server');
-      if (!app?.callWithBytes)
-        throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
-      setStage({ step: 'reading' });
-      const zip = await whombat.folder(connection);
-      setStage({ step: 'sending', sent: 0 });
-      return app.callWithBytes(
-        'import.preview',
-        { from: { kind: 'zip', bytes: zip.byteLength, sha256: sha256Hex(zip) } },
-        zip,
-        (sent, total) =>
-          setStage(sent >= total ? { step: 'previewing' } : { step: 'sending', sent: sent / total }),
-      ) as Promise<ImportPreview>;
+      running.current?.abort();
+      const run = new AbortController();
+      running.current = run;
+      const { signal } = run;
+      // Only the read under way says where it is.
+      const say = (next: HomeFolderStage) => {
+        if (!signal.aborted) setStage(next);
+      };
+      try {
+        const whombat = readers.find((w) => w.device === device);
+        if (!whombat?.folder) throw new HomeHaFolderError('no_server');
+        if (!app?.callWithBytes)
+          throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+        say({ step: 'reading' });
+        const zip = await whombat.folder(connection, signal);
+        if (signal.aborted) throw new HomeHaFolderError('failed');
+        say({ step: 'sending', sent: 0 });
+        return (await app.callWithBytes(
+          'import.preview',
+          { from: { kind: 'zip', bytes: zip.byteLength, sha256: sha256Hex(zip) } },
+          zip,
+          (sent, total) =>
+            say(sent >= total ? { step: 'previewing' } : { step: 'sending', sent: sent / total }),
+          signal,
+        )) as ImportPreview;
+      } finally {
+        if (running.current === run) {
+          running.current = null;
+          setStage(null);
+        }
+      }
     },
-    onSettled: () => setStage(null),
   });
-  return { choices, testing: asked.testing, again: asked.again, read, stage };
+  const { reset } = read;
+  /** Stops the read under way, if any, and forgets its answer. */
+  const stop = useCallback(() => {
+    running.current?.abort();
+    running.current = null;
+    setStage(null);
+    reset();
+  }, [reset]);
+  return { choices, testing: asked.testing, again: asked.again, read, stage, stop };
 }
