@@ -3,8 +3,17 @@
  * 127.0.0.1:20000–20099, never this host, private space or metadata unless the person allowed it, a production server
  * only once a person said yes.
  */
+import { isIP } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { decide, EMPTY_POLICY, inAny, parseV4Cidr, type WallPolicy } from './rules';
+import {
+  compileRanges,
+  decide,
+  EMPTY_POLICY,
+  inAny,
+  ipv4ToNumber,
+  parseV4Cidr,
+  type WallPolicy,
+} from './rules';
 
 const host = { hostAddresses: ['192.168.1.20'], deny: ['8.8.8.0/24'] };
 const policy = (over: Partial<WallPolicy> = {}): WallPolicy => ({ ...EMPTY_POLICY, ...over });
@@ -91,11 +100,87 @@ describe('the commands’ wall', () => {
     parsed[1] = 2 ** 32 - 1;
     expect(inAny('93.184.216.34', networks)).toBe(false);
     // More distinct ranges than the cache holds; old entries must still parse to the same result.
-    for (let i = 0; i < 1200; i++) {
+    for (let i = 0; i < 9000; i++) {
       const address = `10.${Math.floor(i / 256)}.${i % 256}.0`;
       expect(inAny(address, [`${address}/24`])).toBe(true);
     }
     expect(inAny('192.168.10.7', networks)).toBe(true);
     expect(inAny('192.168.10.8', networks)).toBe(false);
+  });
+
+  it('rejects malformed IPv4 addresses, CIDRs and ports identically to net.isIP', () => {
+    const samples = [
+      '',
+      '0.0.0.0',
+      '255.255.255.255',
+      '10.0.0.1',
+      '010.0.0.1',
+      '10.00.0.1',
+      '10.0.0.00',
+      '1.2.3.256',
+      '1.2.3',
+      '1.2.3.4.5',
+      '1.2.3.',
+      '.1.2.3',
+      '1..2.3',
+      ' 10.0.0.1',
+      '10.0.0.1 ',
+      '10.0.0.1\n',
+      '0x0a.0.0.1',
+      '+10.0.0.1',
+      '-1.0.0.1',
+      '::1',
+      '::ffff:10.0.0.1',
+    ];
+    for (const s of samples) {
+      expect(ipv4ToNumber(s) !== null, s).toBe(isIP(s) === 4);
+    }
+    expect(parseV4Cidr('0.0.0.0/0')).toEqual([0, 4294967295]);
+    expect(parseV4Cidr('0.0.0.0/1')).toEqual([0, 2147483647]);
+    expect(parseV4Cidr('128.0.0.1/1')).toEqual([2147483648, 4294967295]);
+    expect(parseV4Cidr('10.0.0.1/31')).toEqual([167772160, 167772161]);
+    expect(parseV4Cidr('255.255.255.255/32')).toEqual([4294967295, 4294967295]);
+    expect(parseV4Cidr('  10.0.0.5/024  ')).toEqual([167772160, 167772415]);
+    expect(parseV4Cidr('10.0.0.5/24/extra')).toEqual([167772160, 167772415]);
+    for (const bad of [
+      '',
+      '10.0.0.1/',
+      '10.0.0.1/33',
+      '10.0.0.1/-1',
+      '10.0.0.1/1.5',
+      '10.0.0.1/ 24',
+      '10.0.0.1 /24',
+      '10.0.0.1/+24',
+      '10.0.0.1/0x10',
+      '010.0.0.1/24',
+      '::1/128',
+    ]) {
+      expect(parseV4Cidr(bad), bad).toBeNull();
+    }
+    for (const badPort of [0, -1, 65536, 1.5, Number.NaN]) {
+      expect(decide('93.184.216.34', badPort, policy(), host).ok).toBe(false);
+    }
+  });
+
+  it('compiles adjacent, overlapping and large 4096-entry policies with exact range boundaries', () => {
+    const merged = compileRanges(['10.0.0.0/30', '10.0.0.4/30', '10.0.0.2/31', '10.0.0.9', 'not-a-cidr']);
+    expect(merged.has(ipv4ToNumber('10.0.0.0') as number)).toBe(true);
+    expect(merged.has(ipv4ToNumber('10.0.0.7') as number)).toBe(true);
+    expect(merged.has(ipv4ToNumber('10.0.0.8') as number)).toBe(false);
+    expect(merged.has(ipv4ToNumber('10.0.0.9') as number)).toBe(true);
+    expect(merged.has(ipv4ToNumber('10.0.0.10') as number)).toBe(false);
+
+    const large = Object.freeze(
+      Array.from(
+        { length: 4096 },
+        (_, i) => `10.100.${i >>> 5}.${(i % 32) * 8 + 1}${i % 2 === 0 ? '/30' : ''}`,
+      ),
+    );
+    const p = policy({ lan: true, production: large as unknown as string[] });
+    expect(ok('10.100.0.0', 443, p)).toBe(false);
+    expect(ok('10.100.0.3', 443, p)).toBe(false);
+    expect(ok('10.100.0.4', 443, p)).toBe(true);
+    expect(ok('10.100.127.249', 443, p)).toBe(false);
+    expect(ok('10.100.127.250', 443, p)).toBe(true);
   });
 });

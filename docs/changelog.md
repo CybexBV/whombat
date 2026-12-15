@@ -3,6 +3,24 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 15 December 2026
+
+- Projects shows the projects you worked on in the last two days; the others fold under one line, and Show opens them.
+- Whombat checks which project steps can safely run together so independent work can finish sooner.
+- Small encrypted transfers and live updates arrive with less delay and lower memory use, keeping all security,
+  replay, erasure, access separation, and compatibility checks unchanged.
+- Signing audit records and encoding, decoding, and decompressing session messages run faster with lower peak memory use, keeping every signature, key check, validation limit, and compatibility guarantee unchanged.
+- A new Projects place, on the web and in the apps, shows each of your T3 Code projects with today's numbers, what
+  needs you and the work at hand, with one chat with Dusty per project.
+- Hand one of your own T3 Code threads to Dusty in Projects, and Dusty sees it through; Take back gives it back.
+- Each project can have its own settings: which AI builds and reviews each kind of work, its council and how far a
+  change goes; anything left out follows Settings.
+- Dusty keeps T3 Code tidy: it lists your quiet threads that are merged and done, and Settle quiet threads settles
+  them with a tap.
+- The assistant’s network checks and sensitive-data filtering run faster during commands and browsing, keeping every safety rule and redaction unchanged.
+- Your chat inbox, live run logs and Home overview load faster in both English and Dutch while keeping formatting, privacy and live updates unchanged.
+- Long and streaming chat replies appear faster on the web and phone apps, keeping formatting, tables and emoji unchanged.
+
 ## 14 December 2026
 
 - An automation's history in Home now says when Home left a gate, door, lock or valve out of a scene from Home

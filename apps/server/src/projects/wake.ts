@@ -39,6 +39,7 @@ import {
   MAX_TRIES,
   type MilestonePhase,
   mayWorkBeside,
+  needsOf,
   phaseOf,
   readyMilestones,
   restartsOf,
@@ -114,29 +115,35 @@ export function lastWordOf(
   return last;
 }
 
-/** Whether a roadmap names no order and has at least two steps still to start, which perhaps needn't wait. Pure. */
-export const unordered = (project: Pick<ProjectRow, 'milestones'>): boolean =>
-  project.milestones.every((m) => !m.needs) &&
-  project.milestones.filter((m) => m.state === 'queued').length >= 2;
+/** An unexplained wait is a reason to check the plan, never permission to drop a dependency. */
+function needsOrderCheck({ milestones }: Pick<ProjectRow, 'milestones'>): boolean {
+  const queued = milestones.filter((m) => m.state === 'queued');
+  if (queued.length < 2) return false;
+  if (milestones.every((m) => !m.needs)) return true;
+  const ids = new Set(queued.map((m) => m.stepId));
+  return queued.some((m) => !m.uses?.trim() && m.needs?.some((id) => ids.has(id)));
+}
 
 /** The longest word on a roadmap's order a wake turn reads: what each step still to come uses, one line each. */
 const ORDER_SHOWN = 1900;
 
-/** The word for a roadmap that names no order: what each step not finished uses, for its agent to judge. Pure. */
+/** Keep the instructions ahead of the step list so even a long plan gets them. Pure. */
 function orderLine(project: Pick<ProjectRow, 'milestones'> & { repo?: ProjectRow['repo'] }): string {
+  const numbers = new Map(project.milestones.map((m, i) => [m.stepId, i + 1]));
   const steps = project.milestones.flatMap((m, i) => {
     if (m.state !== 'queued' && !AT_WORK.includes(m.state)) return [];
     // Its repository when it isn't the project's own, as the summary shows it.
     const repo = m.repo && m.repo !== project.repo ? m.repo : null;
     const at = AT_WORK.includes(m.state) ? ', at work' : '';
+    const after = needsOf(project, m).map((id) => numbers.get(id) ?? '?');
     return [
-      `- Step ${i + 1}${at}${repo ? ` (${repo})` : ''} uses: ${cut(m.uses ?? 'nothing from earlier steps', 140)}`,
+      `- Step ${i + 1}${at}${repo ? ` (${repo})` : ''} uses: ${cut(m.uses || 'unspecified', 100)}; after [${after.join(', ')}]; paths: ${cut(m.paths?.join(', ') || 'unspecified', 100)}`,
     ];
   });
   return [
-    'This roadmap names no order, so its steps run one after another. Look whether some of the steps still to come don’t really need the ones before them (their titles are in the summary; what each uses of earlier steps:',
+    'Check for unnecessary waits between queued steps. Verify what each needs and which files it will edit against the repository findings. Missing reasons do not prove independence. Keep real prerequisites, shared writes and uncertain dependencies. Leave started steps alone.',
+    'If independent steps can run together, use project_order for the queued steps. Set after to the necessary step numbers and paths to the smallest folders or files covering all edits including tests. Never omit shared code to get parallel work. Tell the person in one sentence what now runs together under their approval. Otherwise stay silent.',
     ...steps,
-    'If some don’t, set the order with project_order: each step’s after, and for two steps in one repository the folders each works in, which mustn’t overlap. Then tell the person in one sentence which steps now run at the same time: it goes on under the approval they gave, so don’t ask them to press anything. If each step needs the one before, tell them in one sentence that the steps keep running one after another.',
   ].join('\n');
 }
 
@@ -221,10 +228,8 @@ export function wakeEvents(
     )
       add(m, `woke:progress:${word}`);
   }
-  // A roadmap that names no order runs its steps one after another: its agent looks once whether some could run
-  // side by side.
   const first = project.milestones[0];
-  if (first && !held && unordered(project)) add(first, 'woke:order');
+  if (first && !held && needsOrderCheck(project)) add(first, 'woke:order');
   // The check-in is for the whole thread. A pair needs only one, and any real event takes priority.
   const real = events.filter((event) => !event.key.startsWith('woke:progress:'));
   return real.length ? real : events.slice(0, 1);

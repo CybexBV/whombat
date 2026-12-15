@@ -30,6 +30,7 @@ import { BROWSER_TOOL_HANDLERS } from '../browser/preview-tool';
 import { whatChangedTool } from '../changes/agent';
 import { channelsHiddenInTurn } from '../channels/access';
 import { setChatTitle } from '../chats/commands';
+import { writeCodeKinds } from '../code-projects/kinds';
 import { editCanvas } from '../collab/commands';
 import {
   finishRun,
@@ -964,6 +965,9 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       },
       (r) => ({ kept: r.kept }),
     ),
+  // A reading of landed changes' one tool: what each change is, for today's numbers.
+  code_change_kinds: (ctx, input) =>
+    run(ctx, writeCodeKinds, { dispatchId: ctx.dispatch.id, kinds: input.kinds }, (r) => ({ kept: r.kept })),
   // Quiet Finance document reading's one tool: report extracted fields for the single attached document.
   finance_document_report: async (ctx, input) => {
     // Where the read's model takes a document now, and how much of the document it was shown, before the commit. A read

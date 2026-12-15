@@ -52,4 +52,40 @@ describe('the openings the daemon holds', () => {
     advance(1);
     expect(reaches()).toBe(false);
   });
+
+  it('reuses frozen range snapshots on unchanged renewals and updates immediately when ranges change', () => {
+    const { held } = clocked();
+    const initialProduction = ['93.184.216.34', '10.100.0.0/24'];
+    const initialHome = ['10.100.0.0/16'];
+    held.set({ ...EMPTY_POLICY, homeNetworks: initialHome, production: initialProduction, open: [] });
+    const first = held.get();
+    expect(first).not.toBeNull();
+    expect(Object.isFrozen(first?.production)).toBe(true);
+    expect(Object.isFrozen(first?.homeNetworks)).toBe(true);
+
+    // Mutating the caller's original arrays after set() does not corrupt the held policy.
+    initialProduction.splice(0);
+    initialHome.splice(0);
+    expect(decide('93.184.216.34', 443, held.get() as NetPolicy, host).ok).toBe(false);
+
+    // A newly decoded policy with identical lists reuses the frozen compiled snapshots.
+    held.set({
+      ...EMPTY_POLICY,
+      homeNetworks: ['10.100.0.0/16'],
+      production: ['93.184.216.34', '10.100.0.0/24'],
+      open: [{ address: '93.184.216.34', port: 443, ttlMs: 1_000 }],
+    });
+    const renewed = held.get();
+    expect(renewed?.production).toBe(first?.production);
+    expect(renewed?.homeNetworks).toBe(first?.homeNetworks);
+    expect(decide('93.184.216.34', 443, renewed as NetPolicy, host).ok).toBe(true);
+
+    // Changing production ranges replaces the frozen snapshot and updates decisions immediately.
+    held.set({ ...EMPTY_POLICY, homeNetworks: ['10.100.0.0/16'], production: ['10.100.0.0/24'], open: [] });
+    const updated = held.get();
+    expect(updated?.production).not.toBe(first?.production);
+    expect(updated?.homeNetworks).toBe(first?.homeNetworks);
+    expect(decide('93.184.216.34', 443, updated as NetPolicy, host).ok).toBe(true);
+    expect(decide('10.100.0.42', 443, updated as NetPolicy, host).ok).toBe(false);
+  });
 });

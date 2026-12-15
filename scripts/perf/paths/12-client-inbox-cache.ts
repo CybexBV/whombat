@@ -1,14 +1,15 @@
 /**
- * Path 12 benchmark worker: Client Inbox Rows, Log Merge, and Persisted Saved Reads.
+ * Path 12 benchmark worker: Integrated Client Inbox Rows, Immutable Log Merge, and Persisted Saved Reads.
  *
  * All outputs are explicitly labeled `platform: 'node-v8-web'` (never extrapolated to mobile Hermes).
  *
  * Variants:
- * - `baseline`: Unmodified `inboxRows`, `collectSavedReads` + `serializeSavedReads`, and `mergeLogLines`.
- * - `12a`: Cached deep-frozen `clientTree` + DST-safe 7-day `zonedInstant` epoch buckets for `inboxRowsFast`
- *   (baseline `savedReads` & `mergeLogLines`).
- * - `12b`: `12a` + `SavedReadsJsonCache` (`WeakMap` on `(q.state.data, endpointId)` caching ONLY `savedReadData` JSON
- *   with fresh envelope metadata) + pure immutable O(N+K) `mergeLogLinesFast`.
+ * - `baseline`: Frozen pre-optimization `inboxRowsBaseline` & `mergeLogLinesBaseline` (`scripts/perf/baselines/12-client-inbox-baseline.ts`)
+ *   and unmodified `collectSavedReads` + `serializeSavedReads`.
+ * - `12a`: Actual integrated production `@whombat/client` `inboxRows` (cached deep-frozen `clientTree` +
+ *   DST-safe `DoneWhenFormatter`) + integrated immutable `mergeLogLines` (unmodified `savedReads`).
+ * - `12b`: Integrated `inboxRows` & `mergeLogLines` + experimental `SavedReadsJsonCache` prototype (held out
+ *   of production due to p95/GC regression).
  */
 
 import { QueryClient } from '@tanstack/query-core';
@@ -17,13 +18,12 @@ import { QUERY_ROOT } from '@whombat/client/query/keys';
 import { mergeLogLines } from '@whombat/client/query/reducers';
 import { collectSavedReads, SAVED_READ_ENDPOINTS, savedReadPolicy } from '@whombat/client/query/savedReads';
 import type { ChatThread, RunLogLine } from '@whombat/core';
+import { inboxRowsBaseline, mergeLogLinesBaseline } from '../baselines/12-client-inbox-baseline.ts';
 import { measureSyncWorkload } from '../lib/harness.ts';
 import { SeededRng } from '../lib/prng.ts';
 import type { WorkerPayload } from '../lib/runner-process.ts';
 import {
   collectSavedReadsFast,
-  inboxRowsFast,
-  mergeLogLinesFast,
   SavedReadsJsonCache,
   serializeSavedReads,
   WEB_SNAPSHOT_MAX_CHARS,
@@ -215,7 +215,7 @@ async function main(): Promise<void> {
   const payloads: WorkerPayload[] = [];
 
   // 1. inboxRows (200 threads, Dutch locale, Europe/Amsterdam)
-  const inboxFn = variant === 'baseline' ? inboxRows : inboxRowsFast;
+  const inboxFn = variant === 'baseline' ? inboxRowsBaseline : inboxRows;
   payloads.push({
     variant,
     workload: 'inbox_rows_200',
@@ -297,7 +297,7 @@ async function main(): Promise<void> {
   });
 
   // 4. mergeLogLines (495 existing + 12 incoming ascending, cap 500)
-  const mergeFn = variant === '12b' ? mergeLogLinesFast : mergeLogLines;
+  const mergeFn = variant === 'baseline' ? mergeLogLinesBaseline : mergeLogLines;
   payloads.push({
     variant,
     workload: 'merge_log_lines_500_cap',

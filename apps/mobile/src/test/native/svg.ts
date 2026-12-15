@@ -16,6 +16,7 @@ export const Stop = (props: Props) => createElement('Stop', props);
 export const Line = (props: Props) => createElement('Line', props);
 export const Polyline = (props: Props) => createElement('Polyline', props);
 export const Text = (props: Props) => createElement('SvgText', props);
+export const SvgXml = (props: Props) => createElement('SvgXml', props);
 
 export default function Svg(props: Props) {
   return createElement('Svg', props);

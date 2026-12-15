@@ -215,3 +215,24 @@ export async function setDelegationBaseBranch(
 ): Promise<void> {
   await dbWrite(db, (w) => w.update(delegations).set({ baseBranch }).where(eq(delegations.id, delegationId)));
 }
+
+/**
+ * Every T3 Code thread a checklist's tasks started, for the Projects place's record of who started each thread
+ * (`code-projects/origins.ts`).
+ */
+export async function delegationThreadsStarted(
+  db: Db | Tx,
+): Promise<{ burrowId: string; connectionId: string; threadId: string }[]> {
+  const rows = await db
+    .select({
+      burrowId: delegationTasks.burrowId,
+      connectionId: delegations.connectionId,
+      threadId: delegationTasks.threadId,
+    })
+    .from(delegationTasks)
+    .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
+    .where(isNotNull(delegationTasks.threadId));
+  return rows.flatMap((r) =>
+    r.threadId && r.connectionId ? [{ ...r, threadId: r.threadId, connectionId: r.connectionId }] : [],
+  );
+}

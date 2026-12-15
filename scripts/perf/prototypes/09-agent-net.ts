@@ -1,9 +1,7 @@
 import {
   type HostFacts,
-  ipv4ToNumber,
   METADATA_V4,
   PRIVATE_V4,
-  parseV4Cidr,
   type Range,
   SERVICE_PORTS,
   SMTP_PORT,
@@ -11,6 +9,7 @@ import {
   type Verdict,
   type WallPolicy,
 } from '../../../apps/agent-net/src/rules.ts';
+import { ipv4ToNumberBaseline, parseV4CidrBaseline } from '../baselines/09-agent-net-baseline.ts';
 
 export function strictIPv4(text: string): number | null {
   if (text.length < 7 || text.length > 15) return null;
@@ -38,7 +37,7 @@ function compile(list: readonly string[], sorted: boolean) {
   const singles = new Set<number>(),
     ranges: Range[] = [];
   for (const text of list) {
-    const r = parseV4Cidr(text);
+    const r = parseV4CidrBaseline(text);
     if (!r) continue;
     if (r[0] === r[1]) singles.add(r[0]);
     else ranges.push(r);
@@ -75,7 +74,7 @@ function compile(list: readonly string[], sorted: boolean) {
 // a wrapper and fresh openings each time, while retaining the other arrays.
 export function makeWall(variant: '9a' | '9b') {
   const sorted = variant === '9b';
-  const parse = sorted ? strictIPv4 : ipv4ToNumber;
+  const parse = sorted ? strictIPv4 : ipv4ToNumberBaseline;
   const cache = new WeakMap<readonly string[], (n: number) => boolean>();
   function lookup(list: readonly string[]) {
     let check = cache.get(list);

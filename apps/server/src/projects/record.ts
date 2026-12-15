@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { ProjectPhase } from '@whombat/core';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   type MilestoneCheck,
@@ -1088,3 +1088,22 @@ const AFTER_LANDING: readonly RegExp[] = [
 /** Whether a commit's files are only what a landing adds by itself. Pure. */
 export const onlyLandingFiles = (files: readonly string[]) =>
   files.every((f) => AFTER_LANDING.some((re) => re.test(f)));
+
+/**
+ * Every T3 Code thread a project started, with the T3 Code project it works in, for the Projects place's record of who
+ * started each thread (`code-projects/origins.ts`).
+ */
+export async function projectThreadsStarted(
+  db: Db | Tx,
+): Promise<{ burrowId: string; connectionId: string; threadId: string; t3ProjectId: string | null }[]> {
+  const rows = await db
+    .select({
+      burrowId: projectLaunches.burrowId,
+      connectionId: projectLaunches.connectionId,
+      threadId: projectLaunches.threadId,
+      t3ProjectId: sql<string | null>`${projectLaunches.call}->>'projectId'`,
+    })
+    .from(projectLaunches)
+    .where(isNotNull(projectLaunches.threadId));
+  return rows.flatMap((r) => (r.threadId ? [{ ...r, threadId: r.threadId }] : []));
+}

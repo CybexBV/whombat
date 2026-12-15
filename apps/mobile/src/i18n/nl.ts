@@ -1,5 +1,6 @@
 import type { MessageValue } from '@whombat/core/i18n';
 import type { EN } from './en';
+import { CODE_PROJECTS_NL } from './messages/codeProjects';
 import { DATA_NL } from './messages/data';
 import { FINANCE_NL } from './messages/finance';
 import { FINANCE_CHAT_NL } from './messages/financeChat';
@@ -24,6 +25,7 @@ export const NL = {
   ...HOME_BOX_APP_NL,
   ...HOME_WIDGET_NL,
   ...FINANCE_CHAT_NL,
+  ...CODE_PROJECTS_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',

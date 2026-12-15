@@ -1,0 +1,255 @@
+/**
+ * The project chat (docs/decisions/projects-place.md): made once on first use and kept on its code project, left out of
+ * Chat's lists, threaded like Chat; `/code` prompts sent from it run on its own T3 Code project; a project started in one
+ * of its threads is that thread's record and shows under Ideas, with Go once its roadmap waits; and a question asked
+ * there waits in the Inbox, opening in the Projects place. Needs Postgres: the room, the code project, the messages,
+ * their turns and the project records are all written through the commit pipeline and read back as the apps read them.
+ */
+import { codeProjectHref, codeProjectRoomKey, newId } from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { chatRowsOf, listChats } from '../chats/read';
+import { sendMessage } from '../commands/messages';
+import {
+  burrows,
+  catalogConnections,
+  codeProjects,
+  conversations,
+  dispatches,
+  messages,
+  plans,
+  principals,
+  projects,
+} from '../db/schema/index';
+import { agentBriefOf } from '../domain/agent-brief';
+import { homeOverview, needsYou } from '../home/overview';
+import { projectOfChatThread } from '../projects/context';
+import { createProject } from '../projects/create';
+import { runCodePrompt } from '../prompts/commands';
+import { buildDispatchContext } from '../runtime/context';
+import { IDS } from '../seed/test-world';
+import { useTestServer } from '../test/harness';
+import { ideasOf, openProjectChat, projectChatOf } from './chat';
+import { codeProjectRow } from './store';
+
+const t = useTestServer({ seed: true });
+const db = () => t.services.db;
+
+const connectionId = newId('connection');
+const fusebox = newId('codeProject');
+const notes = newId('codeProject');
+const person = { burrowId: '', personId: IDS.mara };
+
+async function viewer() {
+  const [principal] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
+  const [burrow] = await db().select().from(burrows).where(eq(burrows.id, t.burrowId));
+  if (!principal || !burrow) throw new Error('viewer');
+  return { principal, burrow };
+}
+
+/** The agent's turn a message started. */
+async function turnOf(messageId: string) {
+  const [turn] = await db()
+    .select()
+    .from(dispatches)
+    .where(and(eq(dispatches.messageId, messageId), eq(dispatches.agentId, IDS.dusty)));
+  if (!turn) throw new Error('no turn');
+  return turn;
+}
+
+function ok<R>(res: { status: string; result?: R }): R {
+  if (res.status !== 'ok' || res.result === undefined) throw new Error(res.status);
+  return res.result;
+}
+
+beforeAll(async () => {
+  person.burrowId = t.burrowId;
+  const now = t.services.clock();
+  await db().update(burrows).set({ software: true }).where(eq(burrows.id, t.burrowId));
+  await db()
+    .insert(catalogConnections)
+    .values({
+      id: connectionId,
+      catalogId: 't3code',
+      burrowId: t.burrowId,
+      label: 'T3 Code',
+      handle: 't3',
+      transport: 'mcp' as never,
+      signIn: 'token' as never,
+      baseUrl: 'http://127.0.0.1:1',
+    });
+  const row = { burrowId: t.burrowId, connectionId, lastSeenAt: now, createdAt: now, updatedAt: now };
+  await db()
+    .insert(codeProjects)
+    .values([
+      { ...row, id: fusebox, t3ProjectId: 'proj-fusebox', name: 'Fusebox', repo: 'example/fusebox' },
+      { ...row, id: notes, t3ProjectId: 'proj-notes', name: 'Notes', repo: null },
+    ]);
+});
+
+describe('the project chat', () => {
+  let chatId = '';
+
+  it('is made once on first use, kept on its project, and only the person makes it', async () => {
+    expect(await projectChatOf(t.services, person, fusebox, false)).toBeNull();
+    chatId = (await projectChatOf(t.services, person, fusebox, true)) ?? '';
+    expect(chatId).toMatch(/^cnv_/);
+    expect(await projectChatOf(t.services, person, fusebox, true)).toBe(chatId);
+    expect((await codeProjectRow(db(), t.burrowId, fusebox))?.chatConversationId).toBe(chatId);
+    const [room] = await db().select().from(conversations).where(eq(conversations.id, chatId));
+    expect(room).toMatchObject({
+      kind: 'dm',
+      taskKey: codeProjectRoomKey(fusebox),
+      dmAgentId: IDS.dusty,
+      dmPersonId: IDS.mara,
+    });
+    await expect(t.commit(IDS.dusty, openProjectChat, { codeProjectId: notes })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+  });
+
+  it('stays out of Chat’s lists, an older app’s included', async () => {
+    const mara = { id: IDS.mara, burrowId: t.burrowId };
+    const listed = [
+      ...(await listChats(db(), mara)),
+      ...(await listChats(db(), mara, { archived: true })),
+      ...(await listChats(db(), mara, { rooms: true })),
+    ].map((c) => c.id);
+    expect(listed).toContain(IDS.dmDusty);
+    expect(listed).not.toContain(chatId);
+    // What waits there is still read.
+    const all = await chatRowsOf(db(), mara, IDS.dusty, { projectChats: true });
+    expect(all.map((r) => r.id)).toContain(chatId);
+  });
+
+  it('opens a thread for each message, whose turn is told about the project', async () => {
+    const asked = ok(
+      await t.commit(IDS.mara, sendMessage, { conversationId: chatId, text: 'How’s it going?' }),
+    );
+    const turn = await turnOf(asked.id);
+    expect(turn.threadRootId).toBe(asked.id);
+    const context = await buildDispatchContext(t.services, turn);
+    expect(context.conversation.topic).toContain('Fusebox');
+    expect(context.conversation.topic).toContain('example/fusebox');
+    expect(context.conversation.topic).toContain('project_start');
+    await db().update(dispatches).set({ state: 'done' });
+  });
+
+  it('runs a /code prompt from the drawer on its own project, merged only with a repository', async () => {
+    const run = (conversationId: string, projectId: string) =>
+      t.commit(IDS.mara, runCodePrompt, {
+        conversationId,
+        project: { id: projectId, title: 'Fusebox' },
+        text: 'Make the invoice list load faster.',
+        merge: true,
+      });
+    const used = ok(await run(chatId, 'proj-fusebox'));
+    expect(used.rootId).toBe(used.messageId);
+    const [line] = await db().select().from(messages).where(eq(messages.id, used.messageId));
+    expect(line?.conversationId).toBe(chatId);
+    expect((await turnOf(used.messageId)).threadRootId).toBe(used.messageId);
+    // Merged: a project of one step (software development is on).
+    expect(await agentBriefOf(db(), t.burrowId, used.messageId, IDS.dusty)).toContain('project_start');
+    await expect(run(chatId, 'proj-other')).rejects.toMatchObject({ code: 'conflict' });
+
+    // Without a repository nothing merges: one T3 Code thread.
+    const notesChat = (await projectChatOf(t.services, person, notes, true)) ?? '';
+    const plain = ok(await run(notesChat, 'proj-notes'));
+    const brief = await agentBriefOf(db(), t.burrowId, plain.messageId, IDS.dusty);
+    expect(brief).toContain('t3_thread_launch');
+    expect(brief).not.toContain('project_start');
+    await db().update(dispatches).set({ state: 'done' });
+  });
+
+  it('keeps a project per thread, listed under Ideas with Go once its roadmap waits', async () => {
+    const idea = ok(
+      await t.commit(IDS.mara, sendMessage, { conversationId: chatId, text: 'Idea: a weekly note.' }),
+    );
+    const { projectId } = ok(
+      await t.commit(IDS.dusty, createProject, {
+        title: 'Weekly note',
+        conversationId: chatId,
+        threadRootId: idea.id,
+        connectionId,
+      }),
+    );
+    expect((await projectOfChatThread(db(), t.burrowId, chatId, idea.id))?.id).toBe(projectId);
+    expect(await ideasOf(t.services, t.burrowId, fusebox)).toEqual([
+      expect.objectContaining({
+        projectId,
+        state: 'interview',
+        drafted: false,
+        stepId: null,
+        conversationId: chatId,
+        rootId: idea.id,
+      }),
+    ]);
+
+    // Its roadmap drafted: Go is the plan card's Go ahead on the step that waits.
+    const planId = newId('plan');
+    const stepId = newId('step');
+    await db()
+      .insert(plans)
+      .values({ id: planId, burrowId: t.burrowId, title: 'Weekly note', conversationId: chatId });
+    await db()
+      .update(projects)
+      .set({
+        state: 'roadmap',
+        planId,
+        fingerprint: 'f1',
+        ask: {
+          kind: 'roadmap',
+          stepId,
+          fingerprint: 'f1',
+          commit: null,
+          at: t.services.clock().toISOString(),
+        },
+      })
+      .where(eq(projects.id, projectId));
+    expect(await ideasOf(t.services, t.burrowId, fusebox)).toEqual([
+      expect.objectContaining({ projectId, state: 'roadmap', drafted: true, planId, stepId }),
+    ]);
+
+    // Once going, it is work, not an idea; another project's chat has none of it.
+    await db().update(projects).set({ state: 'running', ask: null }).where(eq(projects.id, projectId));
+    expect(await ideasOf(t.services, t.burrowId, fusebox)).toEqual([]);
+    expect(await ideasOf(t.services, t.burrowId, notes)).toEqual([]);
+    await db().update(dispatches).set({ state: 'done' });
+  });
+
+  it('waits in the Inbox with a question asked in a thread, which opens in the Projects place', async () => {
+    const root = ok(
+      await t.commit(IDS.mara, sendMessage, { conversationId: chatId, text: 'New job: tidy the CSS.' }),
+    );
+    const asked = ok(
+      await t.commit(IDS.dusty, sendMessage, {
+        conversationId: chatId,
+        threadRootId: root.id,
+        text: 'Only the invoice pages, or everywhere?',
+        suggestions: ['Only invoices', 'Everywhere'],
+      }),
+    );
+    const question = async () =>
+      (await needsYou(t.services, await viewer())).find(
+        (i) => i.ref.kind === 'question' && i.ref.id === asked.id,
+      );
+    const item = await question();
+    expect(item?.body).toContain('Fusebox');
+    expect(item?.replies).toMatchObject({ conversationId: chatId, threadRootId: root.id });
+    expect(item?.actions[0]?.href).toBe(codeProjectHref(fusebox, root.id));
+    ok(
+      await t.commit(IDS.mara, sendMessage, {
+        conversationId: chatId,
+        threadRootId: root.id,
+        text: 'Only invoices',
+        question: asked.id,
+      }),
+    );
+    expect(await question()).toBeUndefined();
+    // Home's chats list the Chat, never the project chat, however busy it is.
+    const home = (await homeOverview(t.services, await viewer())).chats.map((c) => c.conversationId);
+    expect(home).toContain(IDS.dmDusty);
+    expect(home).not.toContain(chatId);
+    await db().update(dispatches).set({ state: 'done' });
+  });
+});

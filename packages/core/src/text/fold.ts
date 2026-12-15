@@ -50,11 +50,10 @@ interface Parsed {
 
 function parsed(text: string): Parsed {
   const { lines, spans } = messageBlockSpans(text);
-  const starts: number[] = [];
-  let at = 0;
-  for (const line of lines) {
-    starts.push(at);
-    at += line.length + 1;
+  const starts: number[] = new Array(lines.length);
+  for (let i = 0, at = 0; i < lines.length; i++) {
+    starts[i] = at;
+    at += (lines[i] as string).length + 1;
   }
   return { lines, spans, all: lines.join('\n'), starts };
 }
@@ -148,7 +147,8 @@ export function foldLead(text: string): string | null {
   if (!visuals.length) {
     const shaped = spans.some((s) => s.type === 'heading' || s.type === 'table');
     if (whole.length <= FOLD_TEXT_MIN && !shaped) return null;
-    const lead = leadOf(text);
+    const end = leadEnd(p);
+    const lead = (end === null ? p.all : p.all.slice(0, end)).trim();
     if (!lead || whole.length - lead.length < FOLD_HIDDEN_MIN || lead.length > whole.length * LEAD_SHARE_MAX)
       return null;
     return lead;
@@ -169,6 +169,8 @@ export function foldLead(text: string): string | null {
   return lead;
 }
 
+const SENTENCE_END = /[.!?…][)"'”’»\]*_~]*(?=\s)|\n/g;
+
 /**
  * Where to cut a long paragraph: just after the last sentence end (or line break) between `CUT_MIN` and `CUT_NEAR`
  * characters, else the first one up to `CUT_MAX`; null when there is none. Never inside a protected inline run, never
@@ -177,17 +179,18 @@ export function foldLead(text: string): string | null {
 function sentenceCut(paragraph: string): number | null {
   const guarded: [number, number][] = [];
   for (const pattern of PROTECTED) {
-    for (const m of paragraph.matchAll(pattern)) {
+    pattern.lastIndex = 0;
+    for (let m = pattern.exec(paragraph); m !== null; m = pattern.exec(paragraph)) {
       const end = m.index + m[0].length;
       guarded.push([end - (m.groups?.run ?? m[0]).length, end]);
     }
   }
-  const inside = (c: number) => guarded.some(([s, e]) => s < c && c < e);
   const last = paragraph.trimEnd().length;
   const ends: number[] = [];
-  for (const m of paragraph.matchAll(/[.!?…][)"'”’»\]*_~]*(?=\s)|\n/g)) {
+  SENTENCE_END.lastIndex = 0;
+  for (let m = SENTENCE_END.exec(paragraph); m !== null; m = SENTENCE_END.exec(paragraph)) {
     const c = m[0] === '\n' ? m.index : m.index + m[0].length;
-    if (c < CUT_MIN || c >= last || inside(c)) continue;
+    if (c < CUT_MIN || c >= last || guarded.some(([s, e]) => s < c && c < e)) continue;
     if (m[0] !== '\n') {
       if (ABBREVIATION.test(paragraph.slice(0, c))) continue;
       const next = /\S/u.exec(paragraph.slice(c));
@@ -195,7 +198,7 @@ function sentenceCut(paragraph: string): number | null {
     }
     ends.push(c);
   }
-  const near = ends.filter((c) => c <= CUT_NEAR);
-  if (near.length) return near[near.length - 1] as number;
-  return ends.find((c) => c <= CUT_MAX) ?? null;
+  let nearLast = -1;
+  for (const c of ends) if (c <= CUT_NEAR) nearLast = c;
+  return nearLast >= 0 ? nearLast : (ends.find((c) => c <= CUT_MAX) ?? null);
 }

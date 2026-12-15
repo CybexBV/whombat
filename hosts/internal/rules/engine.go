@@ -3,6 +3,7 @@ package rules
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -141,18 +142,21 @@ func (e *Engine) evaluate(server string, conds []Condition, managed func(rule, e
 	defer e.mu.Unlock()
 	var ch Changes
 	tr := e.tracks[server]
+	open := e.open[server]
+	if len(conds) == 0 && len(open) == 0 && len(tr) == 0 {
+		return ch
+	}
 	if tr == nil {
 		tr = map[string]*track{}
 		e.tracks[server] = tr
 	}
-	open := e.open[server]
 	if open == nil {
 		open = map[string]*Alert{}
 		e.open[server] = open
 	}
 	off := func(rule, entity string) bool { return server != "" && e.Off != nil && e.Off(server, rule, entity) }
 	cleared := func(rule, entity string) bool { return off(rule, entity) || (changed && managed(rule, entity)) }
-	if server != "" && e.Off != nil {
+	if server != "" && e.Off != nil && len(conds) > 0 {
 		kept := make([]Condition, 0, len(conds))
 		for _, c := range conds {
 			if !off(c.Rule, c.Entity) {
@@ -162,38 +166,47 @@ func (e *Engine) evaluate(server string, conds []Condition, managed func(rule, e
 		conds = kept
 	}
 
-	present := map[string]Condition{}
-	for _, c := range conds {
-		k := c.Key()
-		present[k] = c
-		t := tr[k]
-		if t == nil {
-			t = &track{since: now}
-			if a := open[k]; a != nil {
-				// Restored alert: assume it held since it opened minus the rule duration.
-				t.since = a.OpenedAt.Add(-c.For)
+	var present map[string]Condition
+	if len(conds) > 0 {
+		present = make(map[string]Condition, len(conds))
+		for _, c := range conds {
+			k := c.Key()
+			present[k] = c
+			t := tr[k]
+			if t == nil {
+				t = &track{since: now}
+				if a := open[k]; a != nil {
+					// Restored alert: assume it held since it opened minus the rule duration.
+					t.since = a.OpenedAt.Add(-c.For)
+				}
+				tr[k] = t
 			}
-			tr[k] = t
+			if !c.Since.IsZero() {
+				t.since = c.Since
+			}
+			t.lastTrue = now
 		}
-		if !c.Since.IsZero() {
-			t.since = c.Since
-		}
-		t.lastTrue = now
 	}
 
 	// Desired firing set.
-	desired := map[string]Condition{}
-	for k, c := range present {
-		if open[k] != nil || now.Sub(tr[k].since) >= c.For {
-			desired[k] = c
+	var desired map[string]Condition
+	if len(present) > 0 {
+		desired = make(map[string]Condition, len(present))
+		for k, c := range present {
+			if open[k] != nil || now.Sub(tr[k].since) >= c.For {
+				desired[k] = c
+			}
 		}
 	}
 	// A critical alert supersedes a warning for the same entity: consider the
 	// critical conditions that fire now and the open critical alerts still in
 	// their clear-after window.
-	critical := map[string]bool{}
+	var critical map[string]bool
 	for _, c := range desired {
 		if c.Severity == SevCritical {
+			if critical == nil {
+				critical = map[string]bool{}
+			}
 			critical[c.Rule[:dot(c.Rule)]+"|"+c.Entity] = true
 		}
 	}
@@ -203,31 +216,32 @@ func (e *Engine) evaluate(server string, conds []Condition, managed func(rule, e
 		}
 		// A settings edit leaves other open critical alerts in charge of their entity.
 		if t := tr[k]; (changed && !managed(a.Rule, a.Entity)) || (t != nil && now.Sub(t.lastTrue) < a.ClearAfter) {
+			if critical == nil {
+				critical = map[string]bool{}
+			}
 			critical[a.Rule[:dot(a.Rule)]+"|"+a.Entity] = true
 		}
 	}
-	suppressed := map[string]bool{}
-	for k, c := range desired {
-		if c.Severity != SevCritical && critical[c.Rule[:dot(c.Rule)]+"|"+c.Entity] {
-			delete(desired, k)
-			suppressed[k] = true
+	var suppressed map[string]bool
+	if len(critical) > 0 {
+		for k, c := range desired {
+			if c.Severity != SevCritical && critical[c.Rule[:dot(c.Rule)]+"|"+c.Entity] {
+				delete(desired, k)
+				if suppressed == nil {
+					suppressed = map[string]bool{}
+				}
+				suppressed[k] = true
+			}
 		}
 	}
 
-	keys := make([]string, 0, len(desired))
-	for k := range desired {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		c := desired[k]
+	applyDesired := func(k string, c Condition) {
 		txt := c.Render(now.Sub(tr[k].since))
 		if a := open[k]; a != nil {
 			a.ClearAfter = c.ClearAfter
 			if !a.Text.Equal(txt) || a.Severity != c.Severity || a.Link != c.Link || a.StatusNote != c.StatusNote {
 				sevChanged := a.Severity != c.Severity
-				// Worse than what was acknowledged: it asks for attention
-				// again (HS-193).
+				// Worse than what was acknowledged: it asks for attention again.
 				if sevChanged && SeverityRank(c.Severity) < SeverityRank(a.Severity) && a.Ack != nil {
 					a.Ack = nil
 					ch.AckEnded = append(ch.AckEnded, a.ID)
@@ -238,7 +252,7 @@ func (e *Engine) evaluate(server string, conds []Condition, managed func(rule, e
 					ch.Severity = append(ch.Severity, *a)
 				}
 			}
-			continue
+			return
 		}
 		opened := now
 		if !c.Since.IsZero() {
@@ -252,26 +266,46 @@ func (e *Engine) evaluate(server string, conds []Condition, managed func(rule, e
 		open[k] = a
 		ch.Opened = append(ch.Opened, *a)
 	}
+	if len(desired) == 1 {
+		for k, c := range desired {
+			applyDesired(k, c)
+		}
+	} else if len(desired) > 1 {
+		keys := make([]string, 0, len(desired))
+		for k := range desired {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			applyDesired(k, desired[k])
+		}
+	}
 
 	// Resolve open alerts that no longer hold.
-	okeys := make([]string, 0, len(open))
-	for k := range open {
-		okeys = append(okeys, k)
-	}
-	sort.Strings(okeys)
-	for _, k := range okeys {
-		a := open[k]
-		if _, ok := desired[k]; ok || !managed(a.Rule, a.Entity) {
-			continue
+	if len(open) > 0 {
+		var okeys []string
+		for k, a := range open {
+			if _, ok := desired[k]; ok || !managed(a.Rule, a.Entity) {
+				continue
+			}
+			t := tr[k]
+			if !suppressed[k] && !cleared(a.Rule, a.Entity) && t != nil && now.Sub(t.lastTrue) < a.ClearAfter {
+				continue
+			}
+			okeys = append(okeys, k)
 		}
-		t := tr[k]
-		if !suppressed[k] && !cleared(a.Rule, a.Entity) && t != nil && now.Sub(t.lastTrue) < a.ClearAfter {
-			continue
+		if len(okeys) > 0 {
+			if len(okeys) > 1 {
+				slices.Sort(okeys)
+			}
+			for _, k := range okeys {
+				a := open[k]
+				r := now
+				a.State, a.ResolvedAt = AlertResolved, &r
+				ch.Resolved = append(ch.Resolved, *a)
+				delete(open, k)
+			}
 		}
-		r := now
-		a.State, a.ResolvedAt = AlertResolved, &r
-		ch.Resolved = append(ch.Resolved, *a)
-		delete(open, k)
 	}
 
 	// Forget tracks of conditions that are no longer true and not open.

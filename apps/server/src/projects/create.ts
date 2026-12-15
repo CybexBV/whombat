@@ -1,5 +1,6 @@
 /**
- * Starting a project (docs/decisions/projects.md): one commit, signed as the agent, in a thread of the person's Chat.
+ * Starting a project (docs/decisions/projects.md): one commit, signed as the agent, in a thread of the person's Chat or
+ * of one of their project chats (projects-place.md: each job and idea there has its own thread and record).
  */
 import { newId, PROJECT_FIELD_MAX } from '@whombat/core';
 import { z } from 'zod';
@@ -21,8 +22,8 @@ const Id = z.string().min(1).max(64);
 const CODE_WORDS_MAX = 32_000;
 
 /**
- * Starts a project in a thread of the person's Chat: its interview comes first. A `/code` prompt's project
- * (`projects/code.ts`) starts with its brief and place already from the person's message.
+ * Starts a project in a thread of the person's Chat or of a project chat: its interview comes first. A `/code` prompt's
+ * project (`projects/code.ts`) starts with its brief and place already from the person's message.
  */
 export const createProject = defineCommand({
   name: 'project.create',

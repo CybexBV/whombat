@@ -293,3 +293,66 @@ func TestEngineSeverityRiseEndsAck(t *testing.T) {
 		t.Fatalf("rise without ack %+v", ch)
 	}
 }
+
+func TestMemoObserveAndWatchedVolumesPaths(t *testing.T) {
+	t0 := time.Date(2026, 10, 22, 10, 0, 0, 0, time.UTC)
+
+	// Host with guests that have no RestartCount (lazy present map stays nil).
+	var m Memo
+	plain := &proto.Report{
+		PVE: &proto.PVE{
+			Node: "pve1",
+			Guests: []proto.Guest{
+				{ID: "100", Name: "vm1", Kind: "vm", State: proto.StateRunning},
+			},
+		},
+	}
+	m.Observe(plain, t0)
+	if conds := m.Conditions(t0); len(conds) != 0 {
+		t.Fatalf("expected no restart conditions, got %+v", conds)
+	}
+
+	// Host with restarting Docker container reaches RestartLoopCount and clears when gone.
+	r0, r3 := 0, RestartLoopCount
+	withRestarts := &proto.Report{
+		Docker: &proto.Platform{
+			Guests: []proto.Guest{
+				{ID: "api", Name: "api", Kind: "container", State: proto.StateRunning, RestartCount: &r0},
+			},
+		},
+	}
+	m.Observe(withRestarts, t0.Add(time.Second))
+	withRestarts.Docker.Guests[0].RestartCount = &r3
+	m.Observe(withRestarts, t0.Add(2*time.Second))
+	conds := m.Conditions(t0.Add(3 * time.Second))
+	if len(conds) != 1 || conds[0].Rule != RuleRestartLoop {
+		t.Fatalf("expected restart loop condition, got %+v", conds)
+	}
+	// Removing the container forgets its restart tracking cleanly even when present is nil.
+	m.Observe(plain, t0.Add(4*time.Second))
+	if conds := m.Conditions(t0.Add(5 * time.Second)); len(conds) != 0 {
+		t.Fatalf("expected restart loop cleared when guest disappears, got %+v", conds)
+	}
+
+	// watchedVolumes: without pools or PVE returns volumes directly; with matching ZFS pool
+	// and PVE storage deduplicates storage:<pool>.
+	noPools := &proto.Report{
+		Filesystems: []proto.Filesystem{{Mount: "/", Device: "/dev/sda1", FSType: "ext4", SizeBytes: 1000, UsedBytes: 500}},
+	}
+	if vols := watchedVolumes(noPools); len(vols) != 1 || vols[0].Entity != "fs:/" {
+		t.Fatalf("watchedVolumes without pools = %+v", vols)
+	}
+	withOverlap := &proto.Report{
+		Pools: []proto.Pool{{Name: "vmdata", SizeBytes: 1000, AllocBytes: 950}},
+		PVE: &proto.PVE{
+			Storages: []proto.PVEStorage{
+				{ID: "vmdata", Active: true, TotalBytes: 1000, UsedBytes: 950},
+				{ID: "local", Active: true, TotalBytes: 1000, UsedBytes: 950},
+			},
+		},
+	}
+	vols := watchedVolumes(withOverlap)
+	if len(vols) != 2 || vols[0].Entity != "pool:vmdata" || vols[1].Entity != "storage:local" {
+		t.Fatalf("watchedVolumes with pool/storage overlap = %+v", vols)
+	}
+}

@@ -174,3 +174,74 @@ describe('RichText previews (AP-320, AP-323)', () => {
     expect(card.textContent).toContain('A --> B');
   });
 });
+
+describe('RichText streaming and emoji', () => {
+  it('matches single-shot DOM after streaming headings, formatting, emoji, tables, lists, and code across chunks', () => {
+    const full = [
+      '## Cluster update 👍',
+      '',
+      'Checked **web-1** (`10.100.0.10`) for @Alice — "all green", step 1️⃣ & 👩‍💻 done.',
+      '',
+      '| Host | CPU | Mem |',
+      '| :--- | ---: | :---: |',
+      '| web-1 | 12% | `48%` |',
+      '| web-2 | **19%** | 51% |',
+      '',
+      '- [x] Verified backups',
+      '- [ ] Archive report',
+      '',
+      '> Quoted note with _italic_ and ~~stale~~ text.',
+      '',
+      '```ts',
+      'export const ok = true;',
+      '```',
+    ].join('\n');
+
+    const streamed = render(<RichText text="" />);
+    let prefix = '';
+    for (let i = 0; i < full.length; i += 17) {
+      prefix += full.slice(i, i + 17);
+      streamed.rerender(<RichText text={prefix} />);
+    }
+    const single = render(<RichText text={full} />);
+    expect(streamed.container.innerHTML).toBe(single.container.innerHTML);
+    // Emoji runs stay wrapped in colour-emoji spans while plain curly-quoted prose does not.
+    const emojiSpans = [...streamed.container.querySelectorAll('[class*="emoji"]')].map(
+      (el) => el.textContent,
+    );
+    expect(emojiSpans).toEqual(['👍', '1️⃣', '👩‍💻']);
+    // Folding back to a shorter lead resets cleanly.
+    streamed.rerender(<RichText text="## Cluster update 👍" />);
+    expect(streamed.container.querySelectorAll('table')).toHaveLength(0);
+    expect(streamed.container.textContent).toContain('Cluster update 👍');
+  });
+
+  it('collapses a late-closing raw SVG block and updates large-emoji sizing while streaming', () => {
+    const svgStream = [
+      'Here is the chart:',
+      '',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">',
+      '',
+      '# Tentative heading',
+      '',
+      '<rect width="10" height="10"/>',
+      '</svg>',
+      '',
+      'All set.',
+    ].join('\n');
+
+    const view = render(<RichText text="👍" />);
+    expect(view.container.querySelector('[data-large-emoji]')?.getAttribute('data-large-emoji')).toBe('1');
+    view.rerender(<RichText text="👍 done" />);
+    expect(view.container.querySelector('[data-large-emoji]')).toBeNull();
+
+    let prefix = '';
+    for (let i = 0; i < svgStream.length; i += 13) {
+      prefix += svgStream.slice(i, i + 13);
+      view.rerender(<RichText text={prefix} />);
+    }
+    const direct = render(<RichText text={svgStream} />);
+    expect(view.container.innerHTML).toBe(direct.container.innerHTML);
+    expect(within(view.container).getByRole('img', { name: 'Drawing' })).toBeTruthy();
+  });
+});

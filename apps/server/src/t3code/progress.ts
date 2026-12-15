@@ -415,7 +415,7 @@ export function commandOf(text: string): string {
 }
 
 /** Where a write goes that doesn't change the code: nowhere, a temporary file, a cache. */
-const SCRATCH = /^(?:\/dev\/|\/proc\/|\/tmp\/|\/var\/tmp\/|\$\{?tmpdir\b|~\/\.cache\/)/i;
+export const SCRATCH = /^(?:\/dev\/|\/proc\/|\/tmp\/|\/var\/tmp\/|\$\{?tmpdir\b|~\/\.cache\/)/i;
 /** The programs that only write what they are given: a redirect or a `tee` of theirs is a file written by hand. */
 const WRITERS = /^(?:cat|echo|printf|tee)\b/;
 const HEREDOC = /<<-?\s*['"]?\w/;

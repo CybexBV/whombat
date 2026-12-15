@@ -17,12 +17,12 @@ import { notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import type { Services } from '../services';
-import { chatRoomOf, isChannel } from './rooms';
+import { chatRoomOf, isChannel, isProjectChat } from './rooms';
 import { moveThreadReadMark, unreadInThread } from './unread';
 
 /**
- * Whether the caller keeps read markers in a conversation's threads: their own Chat or Feedback room, or a channel they
- * see on the Whombat (`channels/access.ts`).
+ * Whether the caller keeps read markers in a conversation's threads: their own Chat or Feedback room or project chat, or
+ * a channel they see on the Whombat (`channels/access.ts`).
  */
 export async function readsThreads(
   ctx: Pick<ApplyContext, 'tx' | 'actor' | 'burrow'>,
@@ -33,7 +33,7 @@ export async function readsThreads(
     const viewer = await channelViewer(ctx.tx, ctx.burrow.id, ctx.actor.id);
     return viewer !== null && (await seesChannel(ctx.tx, viewer, conv));
   }
-  return conv.dmPersonId === ctx.actor.id && chatRoomOf(conv) !== null;
+  return conv.dmPersonId === ctx.actor.id && (chatRoomOf(conv) !== null || isProjectChat(conv));
 }
 
 /**

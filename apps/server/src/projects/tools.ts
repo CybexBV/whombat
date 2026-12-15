@@ -21,6 +21,7 @@ import {
   type ProjectStartOutput,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
+import { projectThreadSay } from '../code-projects/say';
 import { councilConnection, findProject, t3Projects } from '../council/run';
 import { messages, type ProjectRow } from '../db/schema/index';
 import { isThePerson } from '../domain/the-person';
@@ -127,7 +128,8 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
   if (!connection)
     return refuse('no_t3', 'A project needs T3 Code connected at Manage: its work runs there.');
   const thread = await threadOf(ctx);
-  if (!thread) return refuse('not_now', 'Start a project in a thread of the person’s Chat.');
+  if (!thread)
+    return refuse('not_now', 'Start a project in a thread of the person’s Chat or of a project’s chat.');
   const open = await projectOfChatThread(ctx.services.db, ctx.burrowId, ctx.dispatch.conversationId, thread);
   if (open) return refuse('busy', `This thread already has a project (${open.id}): carry on with it.`);
   // The person's /code prompt: its words, its T3 Code project and repository are the brief.
@@ -318,10 +320,15 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
 function orderRefusal(err: unknown) {
   if (!(err instanceof ApiError)) return null;
   if (err.message === 'parallel') {
-    const [a, b] = String(err.extra.details ?? '').split(':');
+    const { first, second, overlap } = err.extra.details as {
+      first: number;
+      second: number;
+      overlap: string[] | null;
+    };
+    const why = overlap ? ` Their paths overlap: ${JSON.stringify(overlap)}.` : '';
     return refuse(
       'missing',
-      `Steps ${a ?? '?'} and ${b ?? '?'} could run at the same time but can’t work beside each other. Give both paths that don’t overlap in their repository, or put one in the other’s after.`,
+      `Steps ${first} and ${second} can’t work beside each other.${why} Check the repository findings first. Give each step precise paths covering all its edits. Use after only for a real dependency or unavoidable overlap.`,
     );
   }
   if (err.message === 'held') {
@@ -480,4 +487,5 @@ export const PROJECT_TOOL_HANDLERS = {
   project_answer: projectAnswer,
   project_pause: projectPause,
   project_landed: projectLanded,
+  project_thread_say: projectThreadSay,
 } as const satisfies { [K in McpToolName & `project_${string}`]: ToolHandler<K> };

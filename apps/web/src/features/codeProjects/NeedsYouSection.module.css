@@ -1,0 +1,94 @@
+/* Needs you on a project (the mockup's `.ask`). The Inbox's rows keep their own look inside a card. */
+
+.inbox {
+  container: inbox-list / inline-size;
+  overflow: hidden;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.inbox > :first-child {
+  border-top: 0;
+}
+
+.ask {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--warn) 8%, var(--sf));
+}
+
+.ask + .ask {
+  margin-top: 8px;
+}
+
+.own {
+  border-color: var(--line2);
+  background: var(--sf);
+}
+
+.dot {
+  margin-top: 6px;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+.from {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.q {
+  margin: 2px 0 4px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.s {
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.words {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.input {
+  flex: 1;
+  min-width: 200px;
+  padding: 7px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.input::placeholder {
+  color: var(--mut);
+}
+
+@media (pointer: coarse) {
+  .acts > * {
+    min-height: 44px;
+  }
+}

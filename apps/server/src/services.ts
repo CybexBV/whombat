@@ -39,6 +39,7 @@ import { GatewayService } from './gateway/service';
 import { GitHubService } from './github/service';
 import { GuideService } from './guides/service';
 import { setUpHosts } from './hosts/index';
+import { clearPhraseMemo } from './i18n/phrases';
 import { KeyCustody } from './keys/custody';
 import { BackgroundWork } from './lib/background';
 import { Housekeeping } from './lib/housekeeping';
@@ -186,6 +187,7 @@ export function createServices(deps: ServiceDeps): Services {
     log.warn('WHOMBAT_MASTER_KEY is not set: using the public development master key (see .env.example).');
   }
   const bus = new RealtimeBus();
+  bus.onErase(() => clearPhraseMemo());
   const clock = deps.clock ?? systemClock;
   const db = drizzleFor(deps.sql);
   const releaseCompatibility = ReleaseCompatibility.forDatabase(db, deps.config);

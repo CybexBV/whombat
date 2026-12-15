@@ -15,11 +15,12 @@ import { threadReads } from '../db/schema/index';
 export const UNREAD_THREADS_MAX = 200;
 
 /**
- * The rooms whose badge counts threads: the person's Chat and Feedback, and the channels (`threadedRoom`, as SQL on
- * `conversations`).
+ * The rooms whose badge counts threads: the person's Chat and Feedback, their project chats, and the channels
+ * (`threadedRoom`, as SQL on `conversations`).
  */
 const threadedRoomSql = sql`(c.kind = 'channel' or (c.kind = 'dm' and c.dm_agent_id is not null
-  and c.dm_person_id is not null and (c.task_key is null or c.task_key = 'feedback')))`;
+  and c.dm_person_id is not null and (c.task_key is null or c.task_key = 'feedback'
+  or c.task_key like 'code-project:%')))`;
 
 function idList(ids: readonly string[]): SQL {
   return sql`array[${sql.join(

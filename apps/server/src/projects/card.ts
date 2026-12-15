@@ -591,3 +591,83 @@ export async function publishProjectCards(services: Services, on: ReadonlySet<st
       if (sent.conversationId === conversationId) now.set(id, { ...sent, key: '' });
   }
 }
+
+/* The Projects place --------------------------------------------------------------------------------------------- */
+
+/** A project at work on a T3 Code project, as the Projects place shows it under the code project it builds. */
+export interface T3ProjectCard {
+  work: ProjectWork;
+  conversationId: string;
+  rootId: string | null;
+  /** The T3 Code projects it works on: its own and its steps'. */
+  t3ProjectIds: string[];
+  /** The T3 Code thread at work on its step (or the last one), when it has one. */
+  threadId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * The projects at work on these T3 Code projects of a connection (the project's own, or one of its steps'), each one's
+ * card, running ones first. `pages`: with each card's T3 Code page (one project's page), else without it (All
+ * projects reads every project at once). Only on a Whombat with projects switched on.
+ */
+export async function t3ProjectCards(
+  services: Services,
+  burrowId: string,
+  connectionId: string,
+  t3ProjectIds: readonly string[],
+  opts: { pages: boolean },
+): Promise<T3ProjectCard[]> {
+  if (!t3ProjectIds.length) return [];
+  const [burrow] = await services.db
+    .select({ software: burrows.software })
+    .from(burrows)
+    .where(eq(burrows.id, burrowId));
+  if (!projectsOn(burrow)) return [];
+  const ids = sql.join(
+    t3ProjectIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  const rows = await services.db
+    .select()
+    .from(projects)
+    .where(
+      and(
+        eq(projects.burrowId, burrowId),
+        isNull(projects.endedAt),
+        inArray(projects.state, ['running', 'paused']),
+        sql`(${projects.connectionId} = ${connectionId} or ${projects.connectionId} is null)`,
+        sql`(${projects.t3ProjectId} in (${ids}) or exists (select 1 from jsonb_array_elements(${projects.milestones}) m
+              where m->>'t3ProjectId' in (${ids})))`,
+      ),
+    );
+  // `shownProjects` keeps a conversation's few: here every conversation's projects on these T3 Code projects count, the
+  // running ones first, each the newest first.
+  const rank = (p: ProjectRow) => (p.state === 'running' ? 0 : 1);
+  const shown = rows
+    .filter(showsCard)
+    .sort((a, b) => rank(a) - rank(b) || b.createdAt.getTime() - a.createdAt.getTime());
+  const cards = await cardsOf(services.db, shown, await burrowLocale(services, burrowId));
+  const wanted = new Set(t3ProjectIds);
+  const out: T3ProjectCard[] = [];
+  for (const card of cards) {
+    const row = shown.find((r) => r.id === card.project.id);
+    if (!row) continue;
+    const on = [row.t3ProjectId, ...row.milestones.map((m) => m.t3ProjectId)].filter(
+      (id): id is string => !!id && wanted.has(id),
+    );
+    const url = opts.pages && card.launch ? await pageOf(services, card.launch) : null;
+    out.push({
+      work:
+        card.work.thread && opts.pages ? { ...card.work, thread: { ...card.work.thread, url } } : card.work,
+      conversationId: row.conversationId,
+      rootId: row.threadRootId,
+      t3ProjectIds: [...new Set(on)],
+      threadId: card.launch?.threadId ?? null,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    });
+  }
+  return out;
+}

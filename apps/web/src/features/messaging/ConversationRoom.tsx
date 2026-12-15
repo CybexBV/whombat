@@ -95,6 +95,10 @@ export interface ConversationRoomProps {
   look?: 'room' | 'chat';
   /** Chat and Feedback: a room where every top-level message is a thread (`ThreadedRoom`, chat-channel.md AP-2404). */
   threaded?: ThreadedRoom;
+  /** What `/` opens in place of the `/` list (a project's chat: its Start something drawer); see the composer's. */
+  slash?: { label: string; onOpen: () => void };
+  /** A narrow panel (a project's chat): the composer's “File” is its paperclip alone. */
+  compactComposer?: boolean;
 }
 
 /**
@@ -181,6 +185,8 @@ export function ConversationRoom({
   draftNote,
   look = 'room',
   threaded,
+  slash,
+  compactComposer = false,
 }: ConversationRoomProps) {
   const { t } = useWebI18n();
   const conversationId = detail.conversation.id;
@@ -754,6 +760,8 @@ export function ConversationRoom({
                   runtimeTool={threaded?.runtimeTool ?? null}
                   burrow={burrow}
                   voiceKey={`room:${conversationId}`}
+                  slash={slash ?? null}
+                  compact={compactComposer}
                 />
               </>
             ))}

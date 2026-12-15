@@ -9,7 +9,6 @@
 import {
   type AuditApprovalState,
   type AuditEvent,
-  appendEvent,
   type ChainHead,
   type EventDraft,
   fingerprintOf,
@@ -23,6 +22,7 @@ import type { Db, Tx } from '../db/client';
 import { events, principals } from '../db/schema/index';
 import type { KeyCustody } from '../keys/custody';
 import { iso, normalizeIso } from '../lib/time';
+import { appendEventNative } from './sign';
 
 /** Advisory lock class for burrow write serialization ("WHMB"). */
 export const BURROW_LOCK_CLASS = 0x57484d42;
@@ -81,7 +81,7 @@ export async function appendSignedEvent(
   const secretKey = custody.decrypt(draft.actorId, enc);
   const head = await chainHead(tx, draft.burrowId);
   const clean = compact({ ...draft, createdAt: normalizeIso(draft.createdAt), payload: draft.payload ?? {} });
-  const signed = appendEvent(head, clean, secretKey);
+  const signed = appendEventNative(head, clean, secretKey);
   // What was read of the burrow's log before is out of date from this event on (whether it commits or not).
   for (const listener of appendListeners) listener(signed.burrowId);
   await tx.insert(events).values({

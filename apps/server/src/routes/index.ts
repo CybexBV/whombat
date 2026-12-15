@@ -13,6 +13,7 @@ import { keptSiteRoutes } from '../browser/kept-site-routes';
 import { careRoutes } from '../care/routes';
 import { channelRoutes } from '../channels/routes';
 import { clientRoutes } from '../clients/routes';
+import { codeProjectRoutes } from '../code-projects/routes';
 import { connectionCatalogRoutes } from '../connections/routes';
 import { councilRoutes } from '../council/routes';
 import { delegationRoutes } from '../delegate/routes';
@@ -116,6 +117,7 @@ export const ROUTES: RouteDef[] = [
   ...councilRoutes,
   // Settings → Software development (software.md).
   ...softwareRoutes,
+  ...codeProjectRoutes,
   ...delegationRoutes,
   // One Whombat: task chats, Home, Watch, changes and widgets (one-whombat-assistant.md).
   ...oneWhombatRoutes,

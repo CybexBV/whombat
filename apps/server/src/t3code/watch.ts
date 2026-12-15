@@ -83,7 +83,7 @@ import {
 } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
-import { isPlanWait, stripPlanWait } from './brief';
+import { stripPlanWait } from './brief';
 import { finishAtEnd, followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
 import {
@@ -99,6 +99,7 @@ import { OnePass, takeKicks } from './kick';
 import { sweepLaunches } from './launches';
 import { enrichHelpers, pollViewedWatches, resolveProjectTitle, T3_ACTIVE_WATCH_EVERY_MS } from './live';
 import { mergePromptJobs } from './merge';
+import { endsWithPlan } from './plan-end';
 import { withPlan } from './plan-item';
 import {
   checksOf,
@@ -312,7 +313,8 @@ export class T3Watcher {
       ? or(isNull(t3Watches.councilId), notInArray(t3Watches.councilId, kept))
       : undefined;
     // A task still at work keeps its watch however long it runs: its list can't end without hearing from it. A job
-    // whose plan waits for the person's go-ahead keeps it too: it isn't over.
+    // whose plan waits for the person's go-ahead keeps it too: it isn't over. So does a thread the person handed to the
+    // agent, for as long as it is handed (`handed.ts`).
     await dbWrite(db, (w) =>
       w
         .update(t3Watches)
@@ -322,6 +324,7 @@ export class T3Watcher {
             eq(t3Watches.state, 'watching'),
             lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
             isNull(t3Watches.goAheadSince),
+            eq(t3Watches.handed, false),
             not(delegationTaskWorkingSql(t3Watches.delegationTaskId)),
             notKept,
           ),
@@ -331,7 +334,12 @@ export class T3Watcher {
       w
         .delete(t3Watches)
         .where(
-          and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)), notKept),
+          and(
+            eq(t3Watches.state, 'idle'),
+            lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)),
+            eq(t3Watches.handed, false),
+            notKept,
+          ),
         ),
     );
     const rows = await db
@@ -706,7 +714,11 @@ export class T3Watcher {
     }
     const ordinary = !watch.councilId && !watch.delegationTaskId;
     const answer = withoutReviewEvidence(await this.#lastAnswer(connection, watch.threadId, state.items));
-    const plan = reviewStop || (ordinary && settlesWhenTold(state.status) && isPlanWait(answer));
+    const plan =
+      reviewStop ||
+      (ordinary &&
+        settlesWhenTold(state.status) &&
+        (await endsWithPlan(services, connection, watch.threadId, { items: state.items, body, answer })));
     if (plan)
       await dbWrite(db, (w) =>
         w
@@ -730,7 +742,11 @@ export class T3Watcher {
       // A plan that waits did no work yet: its finish line is checked once the work's run ended.
       finish: plan ? null : await finishAtEnd(services, { ...watch, prs: watching }, progress),
     });
-    const report = ordinary ? await this.#report(connection, watch, state, body, progress, update.url) : null;
+    // A thread the person handed over is theirs: its end posts no result message, the agent tells them in its words.
+    const report =
+      ordinary && !watch.handed
+        ? await this.#report(connection, watch, state, body, progress, update.url)
+        : null;
     const moved = await this.#tell(watch, key, !watching.length && !plan, update, report);
     // Told: a message sent to the thread from now on asks for the next run, and the person's words were passed on.
     if (moved && !moved.later && (progress.held || progress.asked || progress.personSaid.length))
@@ -803,6 +819,7 @@ export class T3Watcher {
       card: false,
       plan: false,
       goOn: watch.goOn,
+      ...(watch.handed ? { handed: true } : {}),
       finish: null,
       at: this.services.clock().toISOString(),
       ...over,

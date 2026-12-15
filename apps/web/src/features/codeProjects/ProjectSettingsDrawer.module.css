@@ -1,0 +1,272 @@
+/*
+ * Project settings, inside the shared drawer: a heading per part with a rule and where its choice comes from, a row per
+ * kind of work that opens to Same or Own, and Own's pickers (Settings → Software development's) with their names on the
+ * left. Tokens only.
+ */
+
+.body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* “Own for Whombat: Frontend, Bug fix and the council.” */
+.owned {
+  margin: 2px 0 6px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.owned b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.notice {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 24px 0 10px;
+}
+
+.heading.first {
+  margin-top: 4px;
+}
+
+.heading h3 {
+  flex: none;
+}
+
+.rule {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Where a part's choice comes from: its own (filled) or Settings' (outlined). */
+.src {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-tag-large);
+  font: 500 10px var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.srcSettings {
+  border-color: var(--line2);
+  color: var(--mut);
+}
+
+.srcOwn {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--btnfg);
+}
+
+.calm {
+  color: var(--mut);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* The lines under a heading and after a choice. */
+.lead {
+  margin: 0 0 10px;
+}
+
+.after {
+  margin: 8px 0 0;
+}
+
+.never {
+  margin: 6px 0 4px;
+}
+
+/* A switch with its name and a line under it. */
+.switchRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.switchText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.switchLabel {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.switchHint {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.switch {
+  margin-top: 2px;
+}
+
+/* A kind of work: a row that opens to Same or Own. */
+.kind {
+  border-top: 1px solid var(--line);
+}
+
+.kindHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 11px 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kindText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kindName {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.kindLine {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.kindHead .src {
+  margin-left: auto;
+}
+
+.chevron {
+  flex: none;
+  color: var(--mut);
+  transition: transform var(--duration-toggle, 150ms);
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.kindBody {
+  padding: 0 0 14px;
+}
+
+/* Settings' choice in words, while the part follows it. */
+.ro {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.roNote {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 12px;
+}
+
+/* Own: the parts of a kind or the council, a name on the left and the pickers on the right. */
+.editor {
+  margin-top: 8px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 8px 0;
+}
+
+.fieldMain {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.fieldHint {
+  color: var(--mut);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.fieldBody {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldBody > .calm {
+  padding-top: 6px;
+}
+
+.add {
+  align-self: flex-start;
+  gap: 4px;
+  padding-top: 2px;
+  font-size: 13px;
+}
+
+.add:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+/* A narrow window: a part's name goes above its pickers. */
+@media (max-width: 520px) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .fieldMain {
+    padding-top: 0;
+  }
+}

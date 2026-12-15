@@ -13,7 +13,7 @@ import { agentNetSocket, controlSocketOf, denyList } from './config';
 import { startControl } from './control';
 import { HeldPolicy } from './held';
 import { startProxy } from './proxy';
-import { EMPTY_POLICY, type HostFacts } from './rules';
+import { EMPTY_POLICY, type HostFacts, precompileFrozenRanges, sameStringList } from './rules';
 
 const log = (level: 'info' | 'warn' | 'debug', msg: string) => {
   if (level === 'debug' && !process.env.WHOMBAT_AGENT_NET_DEBUG) return;
@@ -31,8 +31,11 @@ function hostAddresses(): string[] {
 
 const proxyPath = agentNetSocket();
 mkdirSync(dirname(proxyPath), { recursive: true, mode: 0o750 });
-const deny = denyList();
-let facts: HostFacts = { hostAddresses: hostAddresses(), deny };
+const deny = Object.freeze(denyList());
+precompileFrozenRanges(deny);
+let currentHostAddresses: readonly string[] = Object.freeze(hostAddresses());
+precompileFrozenRanges(currentHostAddresses);
+let facts: HostFacts = { hostAddresses: currentHostAddresses, deny };
 // Closed until the runner set the policy (production servers are only closed once it said which they are).
 const held = new HeldPolicy();
 const proxy = await startProxy({
@@ -57,7 +60,12 @@ const control = await startControl({
 });
 log('info', `serving the commands' proxy on ${proxyPath}${deny.length ? ` · deny ${deny.join(', ')}` : ''}`);
 const refresh = setInterval(() => {
-  facts = { hostAddresses: hostAddresses(), deny };
+  const next = hostAddresses();
+  if (!sameStringList(currentHostAddresses, next)) {
+    currentHostAddresses = Object.freeze(next);
+    precompileFrozenRanges(currentHostAddresses);
+    facts = { hostAddresses: currentHostAddresses, deny };
+  }
 }, 60_000);
 refresh.unref();
 

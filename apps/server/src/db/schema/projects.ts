@@ -209,7 +209,7 @@ export const projects = pgTable(
     title: text('title').notNull(),
     /** The plan whose steps are the milestones; null until the roadmap is drafted. */
     planId: text('plan_id').references(() => plans.id, { onDelete: 'set null' }),
-    /** The project's thread in the person's Chat, the agent and the person it is for. */
+    /** The project's thread in the person's Chat or in a project chat of theirs, the agent and the person it is for. */
     conversationId: text('conversation_id')
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),

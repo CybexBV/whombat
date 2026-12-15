@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   type Block,
+  IncrementalMarkdownParser,
   type Inline,
   inlineText,
   parseInline,
@@ -318,5 +319,85 @@ describe('plainMessageText', () => {
 describe('smartQuotes', () => {
   it('curls apostrophes, openings and closings', () => {
     expect(smartQuotes(`'90s, it's "done" ('ok')`)).toBe('’90s, it’s “done” (‘ok’)');
+  });
+});
+
+describe('IncrementalMarkdownParser', () => {
+  it('matches parseMessage on every chunk boundary across tables, lists, fences, CRLF, SVG, and HTML', () => {
+    const cases = [
+      // Table immediately after paragraph, split across header, delimiter, rows, and trailing non-pipe line
+      'Summary:\n| Host | CPU | Mem |\n| :--- | ---: | :---: |\n| web-1 | 12% | `48%` |\n| web-2 | **19%** | 51% |\nAfter table.',
+      // Late-closing </svg> retroactively collapsing earlier heading and list blocks
+      'Intro paragraph\n\n<svg viewBox="0 0 10 10">\n\n# Heading inside\n\n- list item\n\n<circle r="4"/>\n</svg>\n\nAfter svg.',
+      // Late-closing </html> retroactively collapsing earlier table and heading blocks
+      'Before html\n\n<html>\n\n## Looks like heading\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n</html>\n\nDone.',
+      // Doctype HTML whose </html> line receives trailing text (no longer closing) before a real </html>
+      'Start\n\n<!DOCTYPE html>\n<p>hi</p>\n</html> still body\n<p>more</p>\n</html>\n\nTail.',
+      // Fenced code whose apparent closing fence gets trailing text on the same line
+      'Before\n\n```ts\nconst x = 1;\n```not-closed\nconst y = 2;\n```\n\nAfter.',
+      // List continuing past blank lines with nested items and task checkboxes
+      '- [x] item one\n\n- [ ] item two\n\n  - nested a\n  - nested b\n\nParagraph ends list.\n\nNext paragraph.',
+      // CRLF split right between \r and \n across table and emoji
+      'Line 1 👍\r\nLine 2 1️⃣\r\n\r\n| Name | Val |\r\n| --- | ---: |\r\n| alpha | 1 |\r\n| beta | 2 |\r\n\r\nEnd.',
+      // Line without pipe after a table later gaining a pipe on the same line
+      '| A | B |\n| - | - |\n| 1 | 2 |\n3 | 4\n\nDone.',
+    ];
+
+    for (const full of cases) {
+      for (const size of [1, 2, 3, 7, 19]) {
+        const parser = new IncrementalMarkdownParser();
+        let prefix = '';
+        for (let i = 0; i < full.length; i += size) {
+          const chunk = full.slice(i, i + size);
+          prefix += chunk;
+          expect(parser.append(chunk)).toEqual(parseMessage(prefix));
+        }
+      }
+    }
+  });
+
+  it('reuses committed block references across chunks and handles update idempotency, shrinks, and resets', () => {
+    const parser = new IncrementalMarkdownParser();
+    const part1 = '# Report\n\nFirst paragraph.\n\n| Col | Val |\n| --- | ---: |\n| a | 1 |\n\n';
+    const part2 = 'Second paragraph still streaming';
+    const part3 = ' with more words.\n\n- item 1\n- item 2';
+    const part4 = '\n- item 3';
+
+    const r1 = parser.update(part1);
+    const r1Again = parser.update(part1);
+    expect(r1Again).toBe(r1);
+
+    const r2 = parser.update(part1 + part2);
+    expect(r2).toEqual(parseMessage(part1 + part2));
+    // Heading and first paragraph already committed and keep their exact object references while later blocks stream.
+    expect(r2[0]).toBe(r1[0]);
+    expect(r2[1]).toBe(r1[1]);
+
+    const r3 = parser.update(part1 + part2 + part3);
+    expect(r3).toEqual(parseMessage(part1 + part2 + part3));
+    expect(r3[0]).toBe(r2[0]);
+    expect(r3[1]).toBe(r2[1]);
+
+    // Once the block after the table finishes its line, the table commits and keeps its object reference on later chunks.
+    const r4 = parser.update(part1 + part2 + part3 + part4);
+    expect(r4).toEqual(parseMessage(part1 + part2 + part3 + part4));
+    expect(r4[0]).toBe(r3[0]);
+    expect(r4[1]).toBe(r3[1]);
+    expect(r4[2]).toBe(r3[2]);
+
+    // Shrinking or replacing text resets cleanly and matches parseMessage.
+    const shrunk = parser.update('First paragraph.');
+    expect(shrunk).toEqual(parseMessage('First paragraph.'));
+    expect(parser.update('')).toEqual([]);
+  });
+
+  it('closes leading HTML/SVG comments at their first delimiter and keeps whitespace/line-separator parity', () => {
+    expect(parseMessage('<!-- note --> x --> <!doctype html>\n<p>hi</p>\n</html>')[0]?.type).toBe(
+      'paragraph',
+    );
+    expect(parseMessage('para1\n\f\npara2')).toEqual([para(text('para1')), para(text('para2'))]);
+    expect(parseMessage('para1\n\v\npara2')).toEqual([para(text('para1')), para(text('para2'))]);
+    expect(parseMessage('<!--\u2028--> <!doctype html>\n<p>hi</p>\n</html>')[0]?.type).toBe('paragraph');
+    expect(parseMessage('```js\ncode\n```\u00a0')).toEqual([{ type: 'code', lang: 'js', text: 'code' }]);
   });
 });

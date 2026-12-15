@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/url"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -27,84 +26,87 @@ import (
  * 13a: Per-server structural topology comparison for parent detection caching
  * -------------------------------------------------------------------------- */
 
-func guestsTopologyEqual(a, b []proto.Guest, checkNames bool) bool {
-	if len(a) != len(b) {
-		return false
+// computeParentsBaselineLocked is the verbatim pre-13a computeParentsLocked
+// implementation (using AllGuests, names/addrs slices, and strings.SplitN),
+// retained as a differential oracle and before-benchmark against production.
+func (h *Hub) computeParentsBaselineLocked() map[string]string {
+	out := map[string]string{}
+	if len(h.servers) < 2 {
+		return out
 	}
-	for i := range a {
-		if checkNames && (a[i].Name != b[i].Name || a[i].ID != b[i].ID) {
-			return false
+	short := func(n string) string {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if i := strings.IndexByte(n, '.'); i > 0 {
+			n = n[:i]
 		}
-		if !slices.Equal(a[i].Addresses, b[i].Addresses) {
-			return false
+		return n
+	}
+	byName := map[string]string{}
+	byAddr := map[string]string{}
+	for id, s := range h.servers {
+		if s.report == nil {
+			continue
+		}
+		for _, g := range s.report.AllGuests() {
+			names := []string{short(g.Name), short(g.ID)}
+			if g.Platform == proto.PlatformDocker {
+				names = nil
+			}
+			for _, n := range names {
+				if n == "" {
+					continue
+				}
+				if prev, ok := byName[n]; ok && prev != id {
+					byName[n] = ""
+				} else {
+					byName[n] = id
+				}
+			}
+			for _, a := range g.Addresses {
+				byAddr[a] = id
+			}
 		}
 	}
-	return true
+	for id, s := range h.servers {
+		var addrs []string
+		if s.meta.Address != "" {
+			addrs = append(addrs, s.meta.Address)
+		}
+		if s.report != nil {
+			addrs = append(addrs, s.report.Host.Addresses...)
+		}
+		parent := ""
+		for _, a := range addrs {
+			if p, ok := byAddr[strings.SplitN(a, "/", 2)[0]]; ok && p != id {
+				parent = p
+				break
+			}
+		}
+		if parent == "" {
+			if p := byName[short(s.meta.Hostname)]; p != "" && p != id {
+				parent = p
+			}
+		}
+		if parent != "" {
+			out[id] = parent
+		}
+	}
+	return out
 }
 
-func platformGuests(p *proto.Platform) []proto.Guest {
-	if p == nil {
-		return nil
-	}
-	return p.Guests
-}
-
-func pveGuestsSlice(p *proto.PVE) []proto.Guest {
-	if p == nil {
-		return nil
-	}
-	return p.Guests
-}
-
-// reportTopologyEqual returns true iff prev and next carry identical host addresses and
-// guest topology (including Docker guest addresses, which populate byAddr even though
-// Docker guest names are skipped in computeParentsLocked).
-func reportTopologyEqual(prev, next *proto.Report) bool {
-	if prev == next {
-		return true
-	}
-	if prev == nil || next == nil {
-		return false
-	}
-	if !slices.Equal(prev.Host.Addresses, next.Host.Addresses) {
-		return false
-	}
-	// Docker guests populate byAddr (only names are skipped).
-	if !guestsTopologyEqual(platformGuests(prev.Docker), platformGuests(next.Docker), false) {
-		return false
-	}
-	if !guestsTopologyEqual(platformGuests(prev.Incus), platformGuests(next.Incus), true) {
-		return false
-	}
-	if !guestsTopologyEqual(platformGuests(prev.Libvirt), platformGuests(next.Libvirt), true) {
-		return false
-	}
-	if !guestsTopologyEqual(pveGuestsSlice(prev.PVE), pveGuestsSlice(next.PVE), true) {
-		return false
-	}
-	return true
-}
-
-// applyReportParentsFast mirrors ingestReport's report swap paired with a snapshot read
-// (hub.go:506, 542), invalidating the cached parent map only when the server's topology changed.
+// applyReportParentsFast runs production applyReportTopologyLocked paired with
+// detectParentsLocked (snapshot read path).
 func (h *Hub) applyReportParentsFast(id string, next *proto.Report) map[string]string {
 	h.mu.Lock()
 	s := h.servers[id]
-	prev := s.report
-	s.report = next
-	if len(next.Host.Addresses) > 0 {
-		s.meta.Address = cleanText(next.Host.Addresses[0], 64)
-	}
-	if !reportTopologyEqual(prev, next) {
-		h.parentsChangedLocked()
-	}
+	h.applyReportTopologyLocked(s, next)
 	parents := h.detectParentsLocked()
 	h.mu.Unlock()
 	return parents
 }
 
-// applyReportParentsBaseline mirrors current ingestReport unconditionally dropping the parent
-// cache so the next snapshot read (hub.go:506, 542) must rebuild computeParentsLocked.
+// applyReportParentsBaseline mirrors pre-13a ingestReport unconditionally
+// dropping the parent cache and rebuilding with computeParentsBaselineLocked.
 func (h *Hub) applyReportParentsBaseline(id string, next *proto.Report) map[string]string {
 	h.mu.Lock()
 	s := h.servers[id]
@@ -113,7 +115,8 @@ func (h *Hub) applyReportParentsBaseline(id string, next *proto.Report) map[stri
 		s.meta.Address = cleanText(next.Host.Addresses[0], 64)
 	}
 	h.parentsChangedLocked()
-	parents := h.detectParentsLocked()
+	parents := h.computeParentsBaselineLocked()
+	h.parents.Store(&parents)
 	h.mu.Unlock()
 	return parents
 }
@@ -121,6 +124,7 @@ func (h *Hub) applyReportParentsBaseline(id string, next *proto.Report) map[stri
 func makeFleetHub(serverCount, guestsPerHost int) (*Hub, []string) {
 	h := &Hub{
 		servers: map[string]*srvState{},
+		alerts:  rules.NewEngine(),
 		now:     time.Now,
 	}
 	ids := make([]string, 0, serverCount)
@@ -239,6 +243,24 @@ func cloneReportWithMetrics(r *proto.Report, cpuPct float64) *proto.Report {
 		lv := *r.Libvirt
 		lv.Guests = cloneGuests(r.Libvirt.Guests)
 		cp.Libvirt = &lv
+	}
+	if r.Unraid != nil {
+		u := *r.Unraid
+		u.Version = strings.Clone(r.Unraid.Version)
+		u.Name = strings.Clone(r.Unraid.Name)
+		cp.Unraid = &u
+	}
+	if r.MacOS != nil {
+		m := *r.MacOS
+		m.Version = strings.Clone(r.MacOS.Version)
+		m.ModelName = strings.Clone(r.MacOS.ModelName)
+		cp.MacOS = &m
+	}
+	if r.Windows != nil {
+		w := *r.Windows
+		w.Product = strings.Clone(r.Windows.Product)
+		w.Build = strings.Clone(r.Windows.Build)
+		cp.Windows = &w
 	}
 	return &cp
 }
@@ -678,9 +700,31 @@ func TestPerfHubEquivalence(t *testing.T) {
 	}
 
 	pBase1 := hBase.applyReportParentsBaseline(ids[0], cloneA)
+	cachedBefore := hFast.parents.Load()
 	pFast1 := hFast.applyReportParentsFast(ids[0], cloneReportWithMetrics(hFast.servers[ids[0]].report, 91.2))
 	if !equalStringMap(pBase1, pFast1) {
 		t.Fatalf("unchanged-topology parent maps differ: fast=%v base=%v", pFast1, pBase1)
+	}
+	if hFast.parents.Load() != cachedBefore {
+		t.Fatal("unchanged-topology report unexpectedly dropped cached parents")
+	}
+	// Real snapshot and snapshotOne agree between baseline and production hubs.
+	snapBase := hBase.snapshot()
+	snapFast := hFast.snapshot()
+	if len(snapBase) != len(snapFast) {
+		t.Fatalf("snapshot length mismatch: fast=%d base=%d", len(snapFast), len(snapBase))
+	}
+	for i := range snapBase {
+		if snapBase[i].ID != snapFast[i].ID || snapBase[i].Parent != snapFast[i].Parent || snapBase[i].DetectedParent != snapFast[i].DetectedParent {
+			t.Fatalf("snapshot[%d] parent mismatch: fast=(%s,%s,%s) base=(%s,%s,%s)",
+				i, snapFast[i].ID, snapFast[i].Parent, snapFast[i].DetectedParent,
+				snapBase[i].ID, snapBase[i].Parent, snapBase[i].DetectedParent)
+		}
+	}
+	if oneBase, okB := hBase.snapshotOne(ids[len(ids)-1]); !okB {
+		t.Fatal("baseline snapshotOne missing guest server")
+	} else if oneFast, okF := hFast.snapshotOne(ids[len(ids)-1]); !okF || oneFast.Parent != oneBase.Parent || oneFast.DetectedParent != oneBase.DetectedParent {
+		t.Fatalf("snapshotOne parent mismatch: fast=%+v base=%+v", oneFast, oneBase)
 	}
 
 	// Topology-changing reports across every platform field computeParentsLocked reads:
@@ -748,6 +792,40 @@ func TestPerfHubEquivalence(t *testing.T) {
 	})
 	checkTopologyStep("libvirt-guest-remove", ids[2], func(r *proto.Report) {
 		r.Libvirt.Guests = nil
+	})
+	// Non-topology host-type updates (Unraid, macOS, Windows, Docker name/state) preserve the cache.
+	checkUnchangedStep := func(label string, serverID string, mutate func(r *proto.Report)) {
+		t.Helper()
+		nb := cloneReportWithMetrics(hBase.servers[serverID].report, 62.0)
+		nf := cloneReportWithMetrics(hFast.servers[serverID].report, 62.0)
+		mutate(nb)
+		mutate(nf)
+		beforePtr := hFast.parents.Load()
+		pb := hBase.applyReportParentsBaseline(serverID, nb)
+		pf := hFast.applyReportParentsFast(serverID, nf)
+		if !equalStringMap(pb, pf) {
+			t.Fatalf("%s parent maps differ: fast=%v base=%v", label, pf, pb)
+		}
+		if hFast.parents.Load() != beforePtr {
+			t.Fatalf("%s unexpectedly invalidated cached parents", label)
+		}
+	}
+	checkUnchangedStep("unraid-metadata-unchanged", ids[0], func(r *proto.Report) {
+		r.Unraid = &proto.Unraid{Version: "7.3.1", Name: "Tower", NotificationsUnread: 2}
+		r.Docker.Guests[0].Name = "renamed-docker-only"
+		r.Docker.Guests[0].State = proto.StateStopped
+	})
+	checkUnchangedStep("macos-metadata-unchanged", guestServerID, func(r *proto.Report) {
+		r.MacOS = &proto.MacOS{Version: "27.2.1", ModelName: "Mac Studio", Screen: proto.MacScreen{Sharing: true}}
+	})
+	checkUnchangedStep("windows-metadata-unchanged", ids[len(ids)-2], func(r *proto.Report) {
+		r.Windows = &proto.Windows{Product: "Windows 11 Pro", Build: "26100.2605"}
+	})
+	// Reordering guests conservatively invalidates and matches baseline.
+	checkTopologyStep("pve-guest-reorder", ids[0], func(r *proto.Report) {
+		if len(r.PVE.Guests) >= 2 {
+			r.PVE.Guests[0], r.PVE.Guests[1] = r.PVE.Guests[1], r.PVE.Guests[0]
+		}
 	})
 
 	// 2. Duration alert (TempHigh) transitions through rules.Engine.
@@ -948,6 +1026,99 @@ func BenchmarkPerfParentsChangingFast(b *testing.B) {
 			_ = h.applyReportParentsFast(ids[0], repB)
 		}
 	}
+}
+
+func benchSnapshotOneUnchanged(b *testing.B, serverCount, guestsPerHost int, fast bool) {
+	h, ids := makeFleetHub(serverCount, guestsPerHost)
+	repA := cloneReportWithMetrics(h.servers[ids[0]].report, 55.5)
+	repB := cloneReportWithMetrics(h.servers[ids[0]].report, 56.0)
+	h.mu.Lock()
+	h.applyReportTopologyLocked(h.servers[ids[0]], repA)
+	h.mu.Unlock()
+	_, _ = h.snapshotOne(ids[0])
+	target := ids[len(ids)-1]
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		next := repB
+		if i&1 == 1 {
+			next = repA
+		}
+		h.mu.Lock()
+		s := h.servers[ids[0]]
+		if fast {
+			h.applyReportTopologyLocked(s, next)
+		} else {
+			s.report = next
+			if len(next.Host.Addresses) > 0 {
+				s.meta.Address = cleanText(next.Host.Addresses[0], 64)
+			}
+			h.parentsChangedLocked()
+		}
+		h.mu.Unlock()
+		st, ok := h.snapshotOne(target)
+		if !ok || st == nil {
+			b.Fatal("missing snapshotOne")
+		}
+	}
+}
+
+func benchSnapshotAllUnchanged(b *testing.B, serverCount, guestsPerHost int, fast bool) {
+	h, ids := makeFleetHub(serverCount, guestsPerHost)
+	repA := cloneReportWithMetrics(h.servers[ids[0]].report, 55.5)
+	repB := cloneReportWithMetrics(h.servers[ids[0]].report, 56.0)
+	h.mu.Lock()
+	h.applyReportTopologyLocked(h.servers[ids[0]], repA)
+	h.mu.Unlock()
+	_ = h.snapshot()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		next := repB
+		if i&1 == 1 {
+			next = repA
+		}
+		h.mu.Lock()
+		s := h.servers[ids[0]]
+		if fast {
+			h.applyReportTopologyLocked(s, next)
+		} else {
+			s.report = next
+			if len(next.Host.Addresses) > 0 {
+				s.meta.Address = cleanText(next.Host.Addresses[0], 64)
+			}
+			h.parentsChangedLocked()
+		}
+		h.mu.Unlock()
+		snaps := h.snapshot()
+		if len(snaps) != serverCount {
+			b.Fatalf("snapshot len = %d, want %d", len(snaps), serverCount)
+		}
+	}
+}
+
+func BenchmarkPerfSnapshotOneUnchangedBaseline(b *testing.B) {
+	benchSnapshotOneUnchanged(b, 40, 20, false)
+}
+
+func BenchmarkPerfSnapshotOneUnchangedFast(b *testing.B) {
+	benchSnapshotOneUnchanged(b, 40, 20, true)
+}
+
+func BenchmarkPerfSnapshotUnchangedBaseline(b *testing.B) {
+	benchSnapshotAllUnchanged(b, 40, 20, false)
+}
+
+func BenchmarkPerfSnapshotUnchangedFast(b *testing.B) {
+	benchSnapshotAllUnchanged(b, 40, 20, true)
+}
+
+func BenchmarkPerfSnapshotLargeUnchangedBaseline(b *testing.B) {
+	benchSnapshotAllUnchanged(b, 120, 30, false)
+}
+
+func BenchmarkPerfSnapshotLargeUnchangedFast(b *testing.B) {
+	benchSnapshotAllUnchanged(b, 120, 30, true)
 }
 
 func benchSQLiteIngestBaseline(b *testing.B, syncMode string) {

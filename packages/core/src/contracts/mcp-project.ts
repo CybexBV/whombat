@@ -9,6 +9,9 @@ import { z } from 'zod';
 import { SoftwareKindSetup } from '../domain/software.js';
 import { PlanId, ProjectId } from '../ids.js';
 import type { McpTool } from './mcp.js';
+import { PROJECT_THREAD_MCP_TOOLS } from './mcp-project-thread.js';
+
+export * from './mcp-project-thread.js';
 
 /** The stages a milestone may run, always in this order. */
 export const ProjectStage = z.enum(['design', 'contract', 'bugfix', 'backend', 'frontend', 'optimisation']);
@@ -324,7 +327,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_roadmap',
     title: 'Draft the project’s roadmap',
     description:
-      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first (not for a /code prompt: its words say what to do). Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Give each milestone `after` (the earlier steps it needs, by number; [] for none) and `paths` (the repository folders it works in): steps that don’t need each other run at the same time, two at most, when they are in different repositories or their paths don’t overlap. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card. After that, a change that keeps the brief and the repository goes on under their approval; only a change to either, a step in another repository or a dropped required council waits for Go ahead again.',
+      'Drafts or redrafts the roadmap as the project’s plan, one milestone per step, once the brief is complete. For every council set required true if the step needs clearance to land, false for advice. Ground it in a read-only look at the repository first (not for a /code prompt: its words say what to do). Use the `design` stage only for UI/screen mockups (use `contract` or `backend` for architecture decisions and APIs), pass only repo-relative file or folder paths in `sensitive` (never sentences), and set a milestone’s `project` field when it belongs in another T3 Code repository. Give each milestone `after` (only real prerequisites by number, [] for none), explain each wait in `uses`, and list in `paths` the smallest folders or files covering its edits (e.g. apps/server/src/audit, not all apps): steps that don’t need each other run at the same time, two at most, when they are in different repositories or their paths don’t overlap. Post it as soon as it is drafted, without asking first: the person approves it with Go ahead on the plan card. After that, a change that keeps the brief and the repository goes on under their approval; only a change to either, a step in another repository or a dropped required council waits for Go ahead again.',
     input: ProjectRoadmapInput,
     output: ProjectRoadmapOutput,
     requiredKey: null,
@@ -335,7 +338,7 @@ export const PROJECT_MCP_TOOLS = {
     name: 'project_order',
     title: 'Set the order of the roadmap’s steps',
     description:
-      'Sets which earlier steps a step needs (`after`, by number; [] for none) and the folders it works in (`paths`), and leaves the rest of the roadmap as it is: for a roadmap whose steps run one after another because it names no order. A step left out keeps its order (in a roadmap without one: every earlier step); a step at work or landed needs nothing more but may be given paths. Steps that don’t need each other run at the same time, two at most, in different repositories or in folders that don’t overlap. The new order goes on under the person’s approval, with nothing for them to press.',
+      'Sets which earlier steps a step needs (`after`, by number; [] for none) and the folders it works in (`paths`), and leaves the rest of the roadmap as it is: use this to remove unnecessary waits. Verify dependencies and name precise files or feature folders covering all edits, including tests. Keep shared writes in order. A step left out keeps its order (in a roadmap without one: every earlier step); a step at work or landed needs nothing more but may be given paths. Steps that don’t need each other run at the same time, two at most, in different repositories or in folders that don’t overlap. The new order goes on under the person’s approval, with nothing for them to press.',
     input: ProjectOrderInput,
     output: ProjectOrderOutput,
     requiredKey: null,
@@ -407,6 +410,8 @@ export const PROJECT_MCP_TOOLS = {
     readOnly: true,
     personal: true,
   } satisfies McpTool<typeof ProjectReadInput, typeof ProjectReadOutput> & { personal: true },
+  // Writing to a thread the person handed over: served with the project tools.
+  ...PROJECT_THREAD_MCP_TOOLS,
 };
 
 export const PROJECT_TOOL_NAMES = Object.keys(PROJECT_MCP_TOOLS) as (keyof typeof PROJECT_MCP_TOOLS)[];

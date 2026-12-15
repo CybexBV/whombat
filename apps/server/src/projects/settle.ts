@@ -5,12 +5,11 @@
  * stay in the person's list in T3 Code until they settle them by hand.
  */
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { settleThread } from '../code-projects/settle';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections, type ProjectLaunchRow, projectLaunches, projects } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
-import { settleRefusal } from '../t3code/settle';
-import { callT3, T3Failure } from '../things/kinds/business/t3code';
 
 /** At most this many ended threads are looked at in one pass. */
 const SETTLES_PER_PASS = 10;
@@ -85,14 +84,10 @@ async function settleOne(services: Services, { launch, connection }: Ended): Pro
       w.update(projectLaunches).set(set).where(eq(projectLaunches.requestId, launch.requestId)),
     );
   const now = services.clock();
-  // Settling stops what the thread still runs: one at work, waiting for its helpers or watching a pull request waits.
-  if (await settleRefusal(services, connection, { action: 'settle', threadId }))
+  // Settling stops what the thread still runs: one at work, waiting for its helpers or watching a pull request waits,
+  // and so does one T3 Code can't show now.
+  const settled = await settleThread(services, { connection, threadId, source: 'project', why: 'finished' });
+  if (settled.kind === 'waits' || settled.kind === 'declined')
     return void (await mark({ settleLookedAt: now }));
-  try {
-    await callT3(services, connection, 't3_thread_organize', { action: 'settle', threadId }, 'things.action');
-  } catch (err) {
-    if (!(err instanceof T3Failure)) throw err;
-    if (err.code !== 'thread_not_found') return void (await mark({ settleLookedAt: now }));
-  }
   await mark({ settledAt: now });
 }

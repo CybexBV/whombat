@@ -84,6 +84,108 @@ describe('session codec', () => {
     expect(() => encodeSessionMessage(big)).toThrowError(/exceeds/);
   });
 
+  it('preserves strict JsonValue validation, __proto__ semantics, and BOM rejection on fast paths', () => {
+    const protoObj = JSON.parse('{"__proto__":123,"prototype":4,"constructor":5}') as Record<string, number>;
+    const msg = {
+      t: 'result' as const,
+      id: 'req_0123456789abcdef',
+      kind: 'ok' as const,
+      output: [protoObj, { ok: true, count: -0 }],
+      extraTop: 7,
+    };
+    const encoded = encodeSessionMessage(msg);
+    expect(encoded).toEqual(utf8Encode(JSON.stringify(msg)));
+    // Encoding never mutates the caller's object.
+    expect(Object.hasOwn(protoObj, '__proto__')).toBe(true);
+    // Decoding strips own `__proto__` and unknown top-level keys identically to Zod.
+    const decoded = decodeApplianceMessage(encoded);
+    expect(decoded).toEqual({
+      ok: true,
+      message: {
+        t: 'result',
+        id: 'req_0123456789abcdef',
+        kind: 'ok',
+        output: [{ prototype: 4, constructor: 5 } as unknown, { ok: true, count: 0 } as unknown],
+      },
+    });
+    if (decoded.ok && decoded.message.t === 'result') {
+      const first = (decoded.message.output as Record<string, unknown>[])[0] as Record<string, unknown>;
+      expect(Object.hasOwn(first, '__proto__')).toBe(false);
+    }
+
+    // Leading UTF-8 BOM is preserved by utf8Decode and therefore rejected as non-JSON.
+    const bomPayload = utf8Encode(`\ufeff${JSON.stringify(msg)}`);
+    expect(decodeApplianceMessage(bomPayload)).toEqual({
+      ok: false,
+      kind: 'invalid',
+      error: 'not UTF-8 JSON',
+    });
+
+    // Rejects non-JSON values on encode across request, result, error, outcome, and stream_done.
+    // biome-ignore lint/suspicious/noSparseArray: explicitly testing sparse array rejection
+    const sparse = [1, , 2];
+    for (const bad of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      undefined,
+      new Date(),
+      sparse,
+      { [Symbol('k')]: 1 },
+    ]) {
+      expect(() =>
+        encodeSessionMessage({
+          t: 'request',
+          id: 'req_0123456789abcdef',
+          op: 'burrows.list',
+          deadlineMs: 5000,
+          input: { bad } as never,
+        }),
+      ).toThrow(/invalid request/);
+      expect(() =>
+        encodeSessionMessage({
+          t: 'result',
+          id: 'req_0123456789abcdef',
+          kind: 'ok',
+          output: { bad } as never,
+        }),
+      ).toThrow(/invalid result/);
+    }
+
+    // Covers error.details, outcome.result.output, and stream_done.output fast paths.
+    const errMsg = {
+      t: 'error' as const,
+      id: 'req_0123456789abcdef',
+      code: 'internal' as const,
+      message: 'failed',
+      retryable: true,
+      details: { nested: [1, 'two', null] },
+    };
+    expect(decodeApplianceMessage(encodeSessionMessage(errMsg))).toEqual({ ok: true, message: errMsg });
+
+    const outcomeMsg = {
+      t: 'outcome' as const,
+      id: 'req_0123456789abcdef',
+      state: 'completed' as const,
+      result: { kind: 'ok' as const, output: { saved: true } },
+    };
+    expect(decodeApplianceMessage(encodeSessionMessage(outcomeMsg))).toEqual({
+      ok: true,
+      message: outcomeMsg,
+    });
+
+    const streamDoneMsg = {
+      t: 'stream_done' as const,
+      stream: 1,
+      size: 128,
+      sha256: 'a'.repeat(64),
+      output: { ok: true },
+    };
+    expect(decodeApplianceMessage(encodeSessionMessage(streamDoneMsg))).toEqual({
+      ok: true,
+      message: streamDoneMsg,
+    });
+  });
+
   it('types realtime events and skips unknown ones', () => {
     const base = {
       t: 'event',

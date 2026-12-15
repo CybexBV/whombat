@@ -96,6 +96,123 @@ describe('secureByteStream never turns a lost write into a clean end (review M-1
     await expect(c.close()).rejects.toMatchObject({ code: 'CLOSED' });
     expect((await settle(a.receive())).ok).toBe(false);
   });
+
+  it('dispatches the first small write immediately, coalesces queued writes up to maxMessageBytes, and ignores empty writes', async () => {
+    const { c, a } = await connectPair({
+      clientLimits: { maxMessageBytes: 4096, receiveWindowBytes: 1024 * 1024 },
+      applianceLimits: { maxMessageBytes: 4096, receiveWindowBytes: 1024 * 1024 },
+    });
+    const writer = secureByteStream(c);
+    const reader = secureByteStream(a);
+    const first = Uint8Array.of(9, 8, 7);
+    expect(writer.write(new Uint8Array(0))).toBe(true);
+    expect(writer.write(first)).toBe(true);
+    // Idle write starts sending on the same turn without waiting for a timer or more writes.
+    expect(c.stats().messagesSent).toBe(1);
+    const expected: number[] = [...first];
+    // Queue > 1024 small writes synchronously to exercise both coalescing and queue compaction.
+    for (let i = 0; i < 1500; i++) {
+      const chunk = new Uint8Array(32).fill(i & 0xff);
+      if (i % 100 === 0) writer.write(new Uint8Array(0));
+      writer.write(chunk);
+      for (const b of chunk) expected.push(b);
+    }
+    const received: number[] = [];
+    let maxPiece = 0;
+    const reading = (async () => {
+      for (let chunk = await reader.read(); chunk; chunk = await reader.read()) {
+        if (chunk.byteLength > maxPiece) maxPiece = chunk.byteLength;
+        for (const b of chunk) received.push(b);
+      }
+    })();
+    await writer.close();
+    await reading;
+    expect(received).toEqual(expected);
+    expect(maxPiece).toBeLessThanOrEqual(4096);
+    // 3 bytes + 1500 * 32 = 48003 bytes -> 1 + ceil(48000 / 4096) = 13 records instead of 1501.
+    expect(c.stats().messagesSent).toBeLessThanOrEqual(16);
+    expect(await a.closed).toBeUndefined();
+  });
+
+  it('copies caller-owned Buffer and subarray inputs so mutations or deferred wire delivery never corrupt bytes', async () => {
+    const [x, y] = memoryByteStreamPair();
+    const { c, a } = await connectPair({ streams: { client: x, appliance: y } });
+    const rawWrite = x.write.bind(x);
+    const deferred: Uint8Array[] = [];
+    x.write = (chunk) => {
+      deferred.push(chunk);
+      return true;
+    };
+    const writer = secureByteStream(c, { highWaterBytes: 1 });
+    const reusable = Buffer.alloc(1024);
+    const backing = new Uint8Array(4096);
+    for (let i = 0; i < 180; i++) {
+      reusable.fill(i & 0xff);
+      writer.write(reusable);
+      backing.subarray(512, 768).fill((i ^ 0x5a) & 0xff);
+      writer.write(backing.subarray(512, 768));
+    }
+    reusable.fill(0xff);
+    backing.fill(0xee);
+    await writer.drained();
+    expect(deferred.length).toBeGreaterThan(2);
+    x.write = rawWrite;
+    for (const frame of deferred) rawWrite(frame);
+    const received: Uint8Array[] = [];
+    const reading = (async () => {
+      for await (const part of a) received.push(part);
+    })();
+    await writer.close();
+    await reading;
+    const all = Buffer.concat(received);
+    expect(all.byteLength).toBe(180 * 1280);
+    for (let i = 0; i < 180; i++) {
+      const base = i * 1280;
+      expect(all.subarray(base, base + 1024).equals(Buffer.alloc(1024, i & 0xff))).toBe(true);
+      expect(all.subarray(base + 1024, base + 1280).equals(Buffer.alloc(256, (i ^ 0x5a) & 0xff))).toBe(true);
+    }
+    expect(await a.closed).toBeUndefined();
+  });
+
+  it('applies backpressure until the receiver returns flow-control credit', async () => {
+    const { c, a } = await connectPair({ applianceLimits: { receiveWindowBytes: 256 * 1024 } });
+    const writer = secureByteStream(c, { highWaterBytes: MAX_MESSAGE_BYTES });
+    expect(writer.write(new Uint8Array(8 * MAX_MESSAGE_BYTES))).toBe(false);
+    let drained = false;
+    const waiting = writer.drained().then(() => {
+      drained = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(drained).toBe(false);
+    for (let i = 0; i < 8; i++) {
+      expect((await a.receive())?.byteLength).toBe(MAX_MESSAGE_BYTES);
+    }
+    await waiting;
+    await writer.close();
+    expect(await a.closed).toBeUndefined();
+  });
+
+  it('enforces rekey by bytes during coalesced small writes and rejects waiters when aborted mid-send', async () => {
+    const { c, a } = await connectPair({ clientLimits: { rekey: { maxBytes: 4096 } } });
+    const writer = secureByteStream(c, { highWaterBytes: 1 });
+    for (let i = 0; i < 16; i++) writer.write(new Uint8Array(512).fill(i));
+    await expect(writer.drained()).rejects.toMatchObject({ code: 'REKEY_REQUIRED' });
+    expect(c.rekeyRequired).toBe(true);
+    expect(codeOf(await settle(writer.close()))).toBe('REKEY_REQUIRED');
+    expect((await drain(secureByteStream(a))).end).not.toBe('clean');
+
+    // Abort while an in-flight send is still pending: waiters and later writes fail cleanly.
+    const pair = await connectPair({ applianceLimits: { receiveWindowBytes: 256 * 1024 } });
+    const stream = secureByteStream(pair.c, { highWaterBytes: MAX_MESSAGE_BYTES });
+    expect(stream.write(new Uint8Array(8 * MAX_MESSAGE_BYTES))).toBe(false);
+    const pendingDrain = settle(stream.drained());
+    const pendingClose = settle(stream.close());
+    const reason = new Error('stop now');
+    stream.abort(reason);
+    expect((await pendingDrain).ok).toBe(false);
+    expect((await pendingClose).ok).toBe(false);
+    expect(() => stream.write(Uint8Array.of(1))).toThrow(reason);
+  });
 });
 
 describe('connection-level flow control', () => {
