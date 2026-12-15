@@ -21,12 +21,44 @@ export function isSafeImageSrc(src: string): boolean {
 /** The largest SVG document shown as an image, in characters. */
 export const SVG_IMAGE_MAX = 256 * 1024;
 
+function isJsSpaceCode(src: string, idx: number): boolean {
+  const c = src.charCodeAt(idx);
+  return c === 32 || (c >= 9 && c <= 13) || (c >= 0x80 && /\s/.test(src[idx] as string));
+}
+
+function skipWs(src: string, pos: number): number {
+  while (pos < src.length && isJsSpaceCode(src, pos)) pos++;
+  return pos;
+}
+
 /**
- * An optional XML prolog, then comments and a DOCTYPE without an internal subset (no entity definitions),
- * then the root `<svg` tag.
+ * Index where the root `<svg` tag starts after an optional XML prolog, comments (each closed at its first `-->`),
+ * and a DOCTYPE without an internal subset (no entity definitions); -1 when `doc` does not start with one.
+ * Scans linearly so malformed comment runs never backtrack.
  */
-const SVG_HEAD = /^\s*(?:<\?xml[^>]*\?>\s*)?(?:(?:<!--[\s\S]*?-->|<!DOCTYPE\s+svg[^>[]*>)\s*)*(?=<svg[\s>/])/;
-const SVG_TAG = /^<svg\b[^>]*>/;
+function svgHeadEnd(doc: string): number {
+  let pos = skipWs(doc, 0);
+  if (doc.startsWith('<?xml', pos)) {
+    const gt = doc.indexOf('>', pos + 5);
+    if (gt > pos + 5 && doc.charCodeAt(gt - 1) === 63) pos = skipWs(doc, gt + 1);
+  }
+  while (pos < doc.length) {
+    if (doc.startsWith('<!--', pos)) {
+      const end = doc.indexOf('-->', pos + 4);
+      if (end < 0) break;
+      pos = skipWs(doc, end + 3);
+    } else if (doc.startsWith('<!DOCTYPE', pos)) {
+      const kw = skipWs(doc, pos + 9);
+      let k = kw > pos + 9 && doc.startsWith('svg', kw) ? kw + 3 : doc.length;
+      while (k < doc.length && doc.charCodeAt(k) !== 62 && doc.charCodeAt(k) !== 91) k++;
+      if (k >= doc.length || doc.charCodeAt(k) !== 62) break;
+      pos = skipWs(doc, k + 1);
+    } else break;
+  }
+  if (!doc.startsWith('<svg', pos) || pos + 4 >= doc.length) return -1;
+  const n = doc.charCodeAt(pos + 4);
+  return n === 62 || n === 47 || isJsSpaceCode(doc, pos + 4) ? pos : -1;
+}
 
 /**
  * Whether `text` looks like one standalone SVG document: after an optional prolog, comments and DOCTYPE it starts
@@ -35,7 +67,7 @@ const SVG_TAG = /^<svg\b[^>]*>/;
  */
 export function isSvgDocument(text: string): boolean {
   const doc = text.trim();
-  return doc.length <= SVG_IMAGE_MAX && doc.endsWith('</svg>') && SVG_HEAD.test(doc);
+  return doc.length <= SVG_IMAGE_MAX && doc.endsWith('</svg>') && svgHeadEnd(doc) >= 0;
 }
 
 /**
@@ -44,19 +76,21 @@ export function isSvgDocument(text: string): boolean {
  * it, an SVG image does. For an SVG view (react-native-svg) that takes the markup itself.
  */
 export function svgImageDocument(text: string): string | null {
-  if (!isSvgDocument(text)) return null;
   const doc = text.trim(); // trim() drops a BOM too
-  const head = (SVG_HEAD.exec(doc) as RegExpExecArray)[0];
-  const tag = SVG_TAG.exec(doc.slice(head.length));
-  if (!tag) return null;
-  let root = tag[0];
+  if (doc.length > SVG_IMAGE_MAX || !doc.endsWith('</svg>')) return null;
+  const headEnd = svgHeadEnd(doc);
+  if (headEnd < 0) return null;
+  const tagEnd = doc.indexOf('>', headEnd);
+  if (tagEnd < 0) return null;
+  const head = doc.slice(0, headEnd);
+  let root = doc.slice(headEnd, tagEnd + 1);
   const attrs: string[] = [];
   if (!/\sxmlns\s*=/.test(root)) attrs.push(' xmlns="http://www.w3.org/2000/svg"');
   if (/\bxlink:/.test(doc) && !/\sxmlns:xlink\s*=/.test(root))
     attrs.push(' xmlns:xlink="http://www.w3.org/1999/xlink"');
   if (attrs.length === 0) return doc;
   root = `<svg${attrs.join('')}${root.slice(4)}`;
-  return head + root + doc.slice(head.length + tag[0].length);
+  return head + root + doc.slice(tagEnd + 1);
 }
 
 /**

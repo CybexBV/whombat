@@ -529,21 +529,65 @@ const BMP_TEXT =
 const PICTURE = `(?:[\\u{1F000}-\\u{1FAFF}]|[${BMP_PICTURE}]|[${BMP_TEXT}]\\uFE0F)\\uFE0F?[\\u{1F3FB}-\\u{1F3FF}]?(?:[\\u{E0020}-\\u{E007E}]+\\u{E007F})?`;
 const EMOJI_SEQUENCE = `(?:[\\u{1F1E6}-\\u{1F1FF}]{2}|[#*0-9]\\uFE0F?\\u20E3|${PICTURE}(?:\\u200D${PICTURE})*)`;
 
+const EMOJI_SEQUENCE_RE = new RegExp(EMOJI_SEQUENCE, 'gu');
+const EMOJI_SEQUENCE_Y = new RegExp(EMOJI_SEQUENCE, 'uy');
+
+function isJsSpaceCode(src: string, idx: number): boolean {
+  const c = src.charCodeAt(idx);
+  return c === 32 || (c >= 9 && c <= 13) || (c >= 0x80 && /\s/.test(src[idx] as string));
+}
+
+/**
+ * Fast UTF-16 check: every emoji sequence contains U+20E3 (keycaps), a BMP picture code unit in
+ * U+231A..U+2B55, U+FE0F (variation selector-16), or a UTF-16 high surrogate (flags and supplementary emoji).
+ * Strings without any of these (plain ASCII, Dutch accents, curly quotes, dashes, €, ·, bare ©/™/↔) have none.
+ */
+function mayContainEmoji(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x20e3) continue;
+    if (c <= 0x2b55 ? c >= 0x231a || c === 0x20e3 : c === 0xfe0f || (c >= 0xd800 && c <= 0xdbff)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether `text` at index `i` can begin an emoji sequence (O(1) guard for {@link emojiOnlyCount}). */
+function canStartEmojiAt(text: string, i: number): boolean {
+  const c = text.charCodeAt(i);
+  if (c >= 0x203c) return true;
+  if (c === 0x23 || c === 0x2a || (c >= 0x30 && c <= 0x39)) {
+    const n1 = text.charCodeAt(i + 1);
+    return n1 === 0x20e3 || (n1 === 0xfe0f && text.charCodeAt(i + 2) === 0x20e3);
+  }
+  return (c === 0xa9 || c === 0xae) && text.charCodeAt(i + 1) === 0xfe0f;
+}
+
 /** A run of text, or one emoji (its whole sequence). */
 export interface EmojiPart {
   text: string;
   emoji: boolean;
 }
 
+/** Whether `text` contains at least one colour emoji sequence (as {@link splitEmoji} finds them). */
+export function hasEmoji(text: string): boolean {
+  if (text.length === 0 || !mayContainEmoji(text)) return false;
+  EMOJI_SEQUENCE_RE.lastIndex = 0;
+  return EMOJI_SEQUENCE_RE.test(text);
+}
+
 /** The text cut into plain runs and single emoji, in order; joined again they are the text. */
 export function splitEmoji(text: string): EmojiPart[] {
+  if (text.length === 0) return [];
+  if (!mayContainEmoji(text)) return [{ text, emoji: false }];
   const parts: EmojiPart[] = [];
   let at = 0;
-  for (const match of text.matchAll(new RegExp(EMOJI_SEQUENCE, 'gu'))) {
-    const start = match.index ?? 0;
-    if (start > at) parts.push({ text: text.slice(at, start), emoji: false });
+  EMOJI_SEQUENCE_RE.lastIndex = 0;
+  for (let match = EMOJI_SEQUENCE_RE.exec(text); match !== null; match = EMOJI_SEQUENCE_RE.exec(text)) {
+    if (match.index > at) parts.push({ text: text.slice(at, match.index), emoji: false });
     parts.push({ text: match[0], emoji: true });
-    at = start + match[0].length;
+    at = match.index + match[0].length;
   }
   if (at < text.length) parts.push({ text: text.slice(at), emoji: false });
   return parts;
@@ -557,14 +601,20 @@ export const LARGE_EMOJI_MAX = 3;
  * 0. `👍` is 1, `🎉 🎉` is 2, `ok 👍` and four emoji are 0.
  */
 export function emojiOnlyCount(text: string, max = LARGE_EMOJI_MAX): number {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || !canStartEmojiAt(trimmed, 0)) return 0;
   let count = 0;
-  for (const part of splitEmoji(text.trim())) {
-    if (!part.emoji) {
-      if (part.text.trim()) return 0;
-      continue;
-    }
+  let at = 0;
+  while (at < trimmed.length) {
+    while (at < trimmed.length && isJsSpaceCode(trimmed, at)) at++;
+    if (at >= trimmed.length) break;
+    if (!canStartEmojiAt(trimmed, at)) return 0;
+    EMOJI_SEQUENCE_Y.lastIndex = at;
+    const match = EMOJI_SEQUENCE_Y.exec(trimmed);
+    if (!match) return 0;
     count += 1;
     if (count > max) return 0;
+    at = EMOJI_SEQUENCE_Y.lastIndex;
   }
   return count;
 }
