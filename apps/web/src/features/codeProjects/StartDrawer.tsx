@@ -510,7 +510,8 @@ function PromptDetail({
             title={t('cps.merge')}
             hint={[
               beta ? t('cps.mergeHintBeta', { assistant }) : t('cps.mergeHint'),
-              prompt.merge ? t('cps.mergeSaved') : '',
+              // The saved choice is named only while it stands: off, the switch speaks for itself.
+              draft.merge && prompt.merge ? t('cps.mergeSaved') : '',
             ]
               .filter(Boolean)
               .join(' ')}

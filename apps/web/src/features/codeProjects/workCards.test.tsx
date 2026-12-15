@@ -1,8 +1,11 @@
-/** At work's jobs started in a chat: one from the project chat is the assistant's work here, one from elsewhere links out. */
+/**
+ * At work's cards: a job from the project chat is the assistant's work here, one from elsewhere links out, and the
+ * assistant's own project shows what works under it.
+ */
 import { QueryClient } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { CodeChatWork, CodeProjectRef, CodeProjectWork } from '@whombat/core';
+import type { CodeChatWork, CodeProjectRef, CodeProjectWork, ProjectWork } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_ID } from '../../app/channelsFixtures';
@@ -45,13 +48,19 @@ const WORK: CodeProjectWork = {
   ],
 };
 
-function Cards({ onOpenThread }: { onOpenThread: (rootId: string) => void }) {
+function Cards({
+  onOpenThread = () => {},
+  work = WORK,
+}: {
+  onOpenThread?: (rootId: string) => void;
+  work?: CodeProjectWork;
+}) {
   const words = usePlaceWords(burrow.slug);
   return (
     <WorkCards
       burrow={burrow.slug}
       project={PROJECT}
-      work={WORK}
+      work={work}
       timeZone="Europe/Amsterdam"
       words={words}
       onHand={async () => {}}
@@ -90,5 +99,59 @@ describe('jobs started in a chat', () => {
         `/channels/${GENERAL_ID}?thread=msg_ch-search-1`,
       ),
     );
+  });
+
+  it('lists the subagents and background commands at work under the assistant’s project', async () => {
+    const user = userEvent.setup();
+    const now = new Date().toISOString();
+    const dusty = {
+      id: 'cpw_x',
+      conversationId: 'cnv_cp-whombat',
+      rootId: 'msg_cp-x',
+      agentId: null,
+      title: 'Projects screen',
+      state: 'running',
+      needsYou: false,
+      live: true,
+      steps: 1,
+      done: 0,
+      step: { n: 1, title: 'Projects screen' },
+      label: 'Frontend · Being built',
+      waiting: null,
+      activity: 'Building the web screen',
+      activityAt: now,
+      thread: { kind: 'lead', title: 'Lead thread', url: null, program: null, since: now },
+      phase: 'building',
+      tasks: [],
+      helpers: [
+        { title: 'Checking the Dutch words', kind: 'subagent', state: 'working', since: now },
+        { title: 'pnpm test', kind: 'shell', state: 'working', since: now },
+        { title: 'Done already', kind: 'subagent', state: 'done', since: now },
+      ],
+      checks: [],
+      next: null,
+      planId: null,
+      pausedAt: null,
+      phaseAt: null,
+      control: null,
+      beside: [],
+      status: null,
+    } as unknown as ProjectWork;
+    render(
+      <Providers
+        services={createAppServices({
+          fixtures: { codeProjects: true },
+          queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+        })}
+      >
+        <Cards work={{ ...WORK, chat: [], dusty: [dusty] }} />
+      </Providers>,
+    );
+    const card = await screen.findByRole('article', { name: 'Projects screen' });
+    await user.click(within(card).getByRole('button', { expanded: false }));
+    const helpers = [...card.querySelectorAll<HTMLElement>('[data-work-helper]')];
+    expect(helpers.map((h) => h.dataset.workHelper)).toEqual(['subagent', 'shell']);
+    expect(card.textContent).toContain('Checking the Dutch words');
+    expect(card.textContent).not.toContain('Done already');
   });
 });

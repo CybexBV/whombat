@@ -163,6 +163,13 @@ describe('Start something', () => {
 
     const merge = screen.getByRole('switch', { name: 'Merge into main when it’s done' });
     expect(merge.getAttribute('aria-checked')).toBe('true');
+    // The saved choice is named while it stands, and not once the person turns it off.
+    const mergeHint = () =>
+      document.getElementById(merge.getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(mergeHint()).toContain('as you saved it');
+    await user.click(merge);
+    expect(mergeHint()).not.toContain('as you saved it');
+    await user.click(merge);
     expect(
       screen.getByRole('switch', { name: 'Let it improve nearby code' }).getAttribute('aria-checked'),
     ).toBe('false');

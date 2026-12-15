@@ -259,7 +259,10 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       { text: 'Phone screens', state: 'next' },
       { text: 'Words in English and Dutch', state: 'next' },
     ] as ProjectWork['tasks'],
-    helpers: [],
+    helpers: [
+      { title: 'Checking the Dutch words', kind: 'subagent', state: 'working', since: ago(6) },
+      { title: 'pnpm exec vitest run', kind: 'shell', state: 'working', since: ago(1) },
+    ],
     checks: [],
     next: { n: 2, title: 'Phone screens' },
     planId: 'pln_cp-projects' as ProjectWork['planId'],

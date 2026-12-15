@@ -86,7 +86,7 @@ export const EN_CODE_PROJECTS = {
   'cp.why.agent': 'settled in a chat',
 
   'cp.needs.title': 'Needs you · {n}',
-  'cp.ask.fromHanded': 'From “{work}” · handed to {assistant} · also in Inbox',
+  'cp.ask.fromHanded': 'From “{work}” · handed to {assistant}',
   'cp.ask.fromOwn': 'From your thread “{work}” in T3 Code',
   'cp.ask.ownNote': 'Your own thread, so {assistant} leaves the answer to you.',
   'cp.ask.answerInT3': 'Answer in T3 Code ↗',
@@ -188,7 +188,6 @@ export const EN_CODE_PROJECTS = {
   'cp.log.finished': 'Settled “{title}”: its work finished.',
   'cp.log.person': 'You settled “{title}”.',
   'cp.log.agent': 'Settled “{title}” in a chat.',
-  'cp.did.settled': 'Settled “{title}”.',
   'cp.did.sent.go_on': 'Asked “{title}” to go on.',
   'cp.did.sent.fix_checks': 'Asked “{title}” to fix its failing checks.',
   'cp.did.sent.finish': 'Asked “{title}” to finish the work.',

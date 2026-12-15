@@ -88,7 +88,7 @@ export const NL_CODE_PROJECTS = {
   'cp.why.agent': 'afgehandeld in een chat',
 
   'cp.needs.title': 'Actie nodig · {n}',
-  'cp.ask.fromHanded': 'Uit “{work}” · overgedragen aan {assistant} · ook in Inbox',
+  'cp.ask.fromHanded': 'Uit “{work}” · overgedragen aan {assistant}',
   'cp.ask.fromOwn': 'Uit je gesprek “{work}” in T3 Code',
   'cp.ask.ownNote': 'Je eigen gesprek, dus {assistant} laat het antwoord aan jou.',
   'cp.ask.answerInT3': 'Antwoorden in T3 Code ↗',
@@ -190,7 +190,6 @@ export const NL_CODE_PROJECTS = {
   'cp.log.finished': '“{title}” afgehandeld: het werk was klaar.',
   'cp.log.person': 'Jij handelde “{title}” af.',
   'cp.log.agent': '“{title}” afgehandeld in een chat.',
-  'cp.did.settled': '“{title}” afgehandeld.',
   'cp.did.sent.go_on': 'Vroeg “{title}” door te gaan.',
   'cp.did.sent.fix_checks': 'Vroeg “{title}” de falende checks op te lossen.',
   'cp.did.sent.finish': 'Vroeg “{title}” het werk af te maken.',

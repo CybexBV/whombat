@@ -5,7 +5,14 @@
  * beside the page, and a link for work that stays in Chat. More of the person's own threads than eight fold into one
  * row.
  */
-import { chatLinkPath, chatLinkTarget, handoffMinutes, ownCardsShown, projectCard } from '@whombat/client';
+import {
+  chatLinkPath,
+  chatLinkTarget,
+  handoffMinutes,
+  ownCardsShown,
+  projectCard,
+  projectWorkWords,
+} from '@whombat/client';
 import { useChannels, useChatRooms, useProjectControl } from '@whombat/client/react';
 import {
   CODE_OWN_CARDS_MAX,
@@ -242,8 +249,12 @@ function DustyCard({
   ) : null;
   const tasks = view.tasks;
   const thread = view.thread;
+  // Its subagents and background commands still at work, under the thread as the project's card in Chat shows them.
+  const helpers = view.helpers;
+  // The head counts threads: the one at work and its subagents, not its background commands.
+  const threads = (thread ? 1 : 0) + helpers.filter((h) => h.kind === 'subagent').length;
   const open =
-    tasks || thread ? (
+    tasks || thread || helpers.length ? (
       <>
         {tasks ? (
           <ul className={styles.tasks}>
@@ -262,19 +273,39 @@ function DustyCard({
             ))}
           </ul>
         ) : null}
-        {thread ? (
+        {thread || helpers.length ? (
           <>
-            <div className={styles.hood}>{words.tp('cp.work.under', 1, { n: 1 })}</div>
-            <div className={styles.thr}>
-              <Dot dot={work.live ? 'work' : 'idle'} size="sm" />
-              <span className={styles.nm}>{thread.title}</span>
-              <span className={styles.mt}>{[thread.model, thread.role].filter(Boolean).join(' ')}</span>
-              {thread.url ? (
-                <OutLink href={thread.url} className={place.link}>
-                  {t('cp.work.openThread')}
-                </OutLink>
-              ) : null}
-            </div>
+            {threads > 0 ? (
+              <div className={styles.hood}>{words.tp('cp.work.under', threads, { n: threads })}</div>
+            ) : null}
+            {thread ? (
+              <div className={styles.thr}>
+                <Dot dot={work.live ? 'work' : 'idle'} size="sm" />
+                <span className={styles.nm}>{thread.title}</span>
+                <span className={styles.mt}>{[thread.model, thread.role].filter(Boolean).join(' ')}</span>
+                {thread.url ? (
+                  <OutLink href={thread.url} className={place.link}>
+                    {t('cp.work.openThread')}
+                  </OutLink>
+                ) : null}
+              </div>
+            ) : null}
+            {helpers.map((h, i) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: two helpers may do the same thing
+                key={`${i}:${h.title}`}
+                className={styles.thr}
+                data-work-helper={h.kind}
+              >
+                <Dot dot="work" size="sm" />
+                <span className={styles.nm}>{h.title}</span>
+                <span className={styles.mt}>
+                  {[h.kind === 'shell' ? projectWorkWords(tag).background : null, h.time]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </div>
+            ))}
           </>
         ) : null}
       </>

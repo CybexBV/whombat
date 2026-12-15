@@ -160,7 +160,7 @@ function rowWords(row: DidRow, { t }: PlaceWords): string {
   const title = e.title;
   switch (e.kind) {
     case 'settled':
-      return t('cp.did.settled', { title });
+      return t(`cp.log.${e.why}`, { title });
     case 'sent':
       return knownIntent(e.intent)
         ? t(`cp.did.sent.${e.intent}`, { title })
