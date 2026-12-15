@@ -77,7 +77,7 @@ import {
   TriangleAlert,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -104,7 +104,7 @@ import {
   Template,
   type Words,
 } from './homeParts';
-import { type HomeRulesHere, RulesContext, useHomeRulesHere } from './homeRulesContext';
+import { type HomeRulesHere, RulesContext, RulesDemandContext, useHomeRulesHere } from './homeRulesContext';
 
 type RulesWords = ReturnType<typeof homeRulesWords>;
 
@@ -148,20 +148,32 @@ function useHomeDeviceNames(api: HomeBoxApi, enabled: boolean) {
 export function HomeRulesProvider({
   overview,
   o,
+  eager = true,
   children,
 }: {
   burrow?: string;
   overview: Overview | undefined;
   o: HomeViewOptions;
+  /** Whether to fetch devices and rules immediately on mount; false defers until a child consumes them. */
+  eager?: boolean;
   children: ReactNode;
 }) {
   const here = useHomeBoxHere();
   const spoken = !!here && homeRulesSpoken(here.version);
   const app = spoken && here ? here.app : null;
   const homeBox = useHomeApi();
-  const devices = useHomeDeviceNames(homeBox, spoken);
-  const rules = useHomeRules(app, { enabled: spoken });
+  const [demanded, setDemanded] = useState(eager);
+  const requestLoad = useCallback(() => {
+    setDemanded(true);
+  }, []);
+  useEffect(() => {
+    if (eager) setDemanded(true);
+  }, [eager]);
   const switching = useHomeRuleSwitch(app);
+  const canFetch =
+    spoken && (eager || demanded || switching.checkNeeded !== null) && here?.state.phase !== 'connecting';
+  const devices = useHomeDeviceNames(homeBox, canFetch);
+  const rules = useHomeRules(app, { enabled: canFetch });
   const home = here ? homeBoxName(here.entry) : '';
   const role = here?.role ?? null;
   const may = homeRulesMayChange(role);
@@ -197,10 +209,12 @@ export function HomeRulesProvider({
     };
   }
   return (
-    <RulesContext.Provider value={value}>
-      {children}
-      {value && homeRuleChecksSpoken(here?.version) ? <CheckNeededHere r={value} /> : null}
-    </RulesContext.Provider>
+    <RulesDemandContext.Provider value={requestLoad}>
+      <RulesContext.Provider value={value}>
+        {children}
+        {value && homeRuleChecksSpoken(here?.version) ? <CheckNeededHere r={value} /> : null}
+      </RulesContext.Provider>
+    </RulesDemandContext.Provider>
   );
 }
 

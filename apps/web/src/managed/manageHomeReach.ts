@@ -29,6 +29,7 @@ export function webHomeConnection(home: OwnHomeBox): HomeConnection {
     appKind: 'browser',
     appVersion: basics.appVersion,
     lang: () => homeV2Lang(currentLocale()),
+    keepaliveMs: 45_000,
   });
 }
 

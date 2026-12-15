@@ -119,11 +119,34 @@ export interface HomeBoxHubOptions {
   now?: () => Date;
 }
 
+/** Interval between keepalive pings on idle browser Home sessions (stays well below relay idle timeouts). */
+const WEB_HOME_KEEPALIVE_MS = 45_000;
+
 /** The hub over this browser's own list of Home boxes. */
 export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
   const own = options.own ?? memoryOwnHomeBoxStore();
   const listeners = new Set<() => void>();
   const connections = new Map<string, HomeConnection>();
+  let detachWakeListeners: (() => void) | null = null;
+  const checkWakeConnections = () => {
+    for (const conn of connections.values()) conn.onNetworkChange?.();
+  };
+  const ensureWakeListeners = () => {
+    if (detachWakeListeners || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkWakeConnections();
+    };
+    const onOnline = () => {
+      checkWakeConnections();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    detachWakeListeners = () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      detachWakeListeners = null;
+    };
+  };
   const seenListeners = new Set<() => void>();
   // When each home's session was last open, and the rows' view of it, made again only when its session changes.
   const lastOpen = new Map<string, string>();
@@ -194,9 +217,11 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
           appKind: 'browser',
           appVersion: options.appVersion,
           lang,
+          keepaliveMs: WEB_HOME_KEEPALIVE_MS,
           ...(options.now && { now: options.now }),
         });
       connections.set(box, made);
+      ensureWakeListeners();
       watch(box, made);
       return made;
     },
@@ -261,6 +286,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       own.remove(box);
       const connection = connections.get(box);
       connections.delete(box);
+      if (connections.size === 0) detachWakeListeners?.();
       lastOpen.delete(box);
       seenCache.delete(box);
       dropWarmWebHome(box, hub);

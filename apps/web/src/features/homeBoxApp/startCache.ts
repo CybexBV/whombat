@@ -9,10 +9,10 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
   extractHomeStartSnapshot,
-  HOME_START_CACHE_MAX_CHARS,
   type HomeApiVersion,
   type HomeStartSnapshot,
   readHomeStartSnapshot,
+  serializeHomeStartSnapshot,
 } from '@whombat/client/home-box-app';
 
 const KEY_DB = 'whombat-home-cache-keys';
@@ -196,8 +196,8 @@ export async function saveWebHomeStartSnapshot(
   ensureChannel();
   const snapshot = extractHomeStartSnapshot(qc, box, options);
   if (!snapshot) return;
-  const json = JSON.stringify(snapshot);
-  if (json.length > HOME_START_CACHE_MAX_CHARS) return;
+  const json = serializeHomeStartSnapshot(snapshot);
+  if (!json) return;
   const wEpoch = wipeAllEpoch;
   const bEpoch = clearBoxEpochs.get(box) ?? 0;
   try {
