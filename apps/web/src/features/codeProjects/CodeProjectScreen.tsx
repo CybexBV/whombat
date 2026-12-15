@@ -6,6 +6,8 @@
  * `/projects/<id>/settings` opens its settings over it, `?start=1` the Start something drawer, `?thread=` a thread of
  * its chat.
  */
+import { useQueryClient } from '@tanstack/react-query';
+import { endpointKey } from '@whombat/client/query';
 import {
   useCodeProject,
   useCodeProjectChat,
@@ -14,9 +16,15 @@ import {
   usePlanWrite,
   useRefreshCodeProjects,
 } from '@whombat/client/react';
-import type { CodeProjectDone, CodeProjectIdea, CodeProjectResponse, CodeThreadCard } from '@whombat/core';
+import type {
+  CodeProjectDone,
+  CodeProjectIdea,
+  CodeProjectResponse,
+  CodeProjectsResponse,
+  CodeThreadCard,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOptionalAppServices } from '../../app/providers';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { Button, ButtonLink } from '../../components/Button';
@@ -56,6 +64,15 @@ export function CodeProjectScreen({ burrow, id, settings, thread, start }: CodeP
   const w = usePlaceWords(burrow);
   const { t } = w;
   const page = useCodeProject(burrow, id);
+  const qc = useQueryClient();
+  // Read the cached list once (no subscription) so the heading renders immediately before `codeProjects.get` returns.
+  const cachedProject = useMemo(
+    () =>
+      qc
+        .getQueryData<CodeProjectsResponse>(endpointKey(api.codeProjects.list, { params: { burrow } }))
+        ?.projects.find((p) => p.project.id === id)?.project ?? null,
+    [qc, burrow, id],
+  );
   const openTiming = useOptionalAppServices()?.openTiming;
   useEffect(() => {
     if (page.data) openTiming?.mark('content');
@@ -63,6 +80,36 @@ export function CodeProjectScreen({ burrow, id, settings, thread, start }: CodeP
 
   if (!page.data) {
     const gone = (page.error as { status?: number } | null)?.status === 404;
+    if (!page.error && cachedProject) {
+      return (
+        <div className={styles.split} data-screen="project" data-code-project={id}>
+          <div className={styles.pcol}>
+            <AppLink href="/projects" className={styles.back}>
+              {t('cp.back')}
+            </AppLink>
+            <div className={styles.ph}>
+              <ProjectTile name={cachedProject.name} size="lg" />
+              <div className={styles.names}>
+                <h1 className={styles.h1}>{cachedProject.name}</h1>
+                {cachedProject.repo || cachedProject.alsoIn.length ? (
+                  <div className={place.repo}>
+                    {[
+                      cachedProject.repo,
+                      cachedProject.alsoIn.length
+                        ? t('cp.card.alsoIn', { names: cachedProject.alsoIn.join(', ') })
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <SkeletonRows count={5} />
+          </div>
+        </div>
+      );
+    }
     return (
       <div className={place.page} data-screen="project">
         <AppLink href="/projects" className={styles.back}>

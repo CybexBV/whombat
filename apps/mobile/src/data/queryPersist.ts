@@ -54,6 +54,7 @@ export const PERSISTED_ENDPOINTS: ReadonlySet<string> = new Set([
   'chats.threads',
   'chats.unread',
   'home.overview',
+  'codeProjects.list',
 ]);
 
 const POLICY = savedReadPolicy(PERSISTED_ENDPOINTS);

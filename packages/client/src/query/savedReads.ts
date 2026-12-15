@@ -59,6 +59,7 @@ export const SAVED_READ_ENDPOINTS: ReadonlySet<string> = new Set([
   'channels.list',
   'home.overview',
   'hosts.status',
+  'codeProjects.list',
 ]);
 
 /**
@@ -71,6 +72,7 @@ export const SAVED_TAB_READS = [
   'chats.unread',
   'chats.list',
   'hosts.status',
+  'codeProjects.list',
 ] as const;
 
 /** The conversations (and threads) whose newest messages are kept: those on screen first, then the most recent. */

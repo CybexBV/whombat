@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Opening Projects and individual project pages is much faster.
 - Star a project to keep it in view: a starred project always shows under Projects, even when nobody has worked on it
   for a while.
 - Unread counts and message search run faster for both narrow and broad queries, keeping every count, access rule,

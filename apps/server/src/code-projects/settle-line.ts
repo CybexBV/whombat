@@ -67,6 +67,38 @@ export async function settledCount(
   return { today: row?.today ?? 0, week: row?.week ?? 0 };
 }
 
+/** Threads settled today and this week, grouped by code project plus the grand total across all of them. */
+export async function settledCountsByProject(
+  db: Db,
+  burrowId: string,
+  window: DayWindow,
+): Promise<{ total: CodeTileCount; byProject: Map<string, CodeTileCount> }> {
+  const rows = await db
+    .select({
+      codeProjectId: codeProjectSettles.codeProjectId,
+      today: sql<number>`count(*) filter (where ${codeProjectSettles.at} >= ${window.todayStart.toISOString()}::timestamptz)::int`,
+      week: sql<number>`count(*)::int`,
+    })
+    .from(codeProjectSettles)
+    .where(
+      and(
+        eq(codeProjectSettles.burrowId, burrowId),
+        eq(codeProjectSettles.mode, 'settled'),
+        gte(codeProjectSettles.at, window.weekStart),
+        lt(codeProjectSettles.at, window.tomorrowStart),
+      ),
+    )
+    .groupBy(codeProjectSettles.codeProjectId);
+  const total: CodeTileCount = { today: 0, week: 0 };
+  const byProject = new Map<string, CodeTileCount>();
+  for (const r of rows) {
+    total.today += r.today;
+    total.week += r.week;
+    if (r.codeProjectId) byProject.set(r.codeProjectId, { today: r.today, week: r.week });
+  }
+  return { total, byProject };
+}
+
 /**
  * What Dusty did since `since`, the newest first: its settles (not the person's own picks), what it sent the threads
  * handed to it, the threads it took over and those the person took back.
@@ -223,10 +255,11 @@ export async function settleLineOf(
   burrowId: string,
   codeProjectId: string | null,
   window: DayWindow,
+  opts: { settled?: readonly CodeSettled[] | Promise<readonly CodeSettled[]> } = {},
 ): Promise<CodeSettleLine> {
   const [count, log, did, quiet] = await Promise.all([
     settledCount(services.db, burrowId, codeProjectId, window, { dustyOnly: true }),
-    settledList(services.db, burrowId, codeProjectId, window.todayStart),
+    opts.settled ?? settledList(services.db, burrowId, codeProjectId, window.todayStart),
     dustyDid(services.db, burrowId, codeProjectId, window.todayStart),
     quietThreads(services, burrowId, codeProjectId),
   ]);
