@@ -16,8 +16,8 @@ import { useBurrowBase } from '../../data/BurrowProvider';
 import {
   type CodeTileView,
   type CodeWorkTone,
+  didLines,
   quietReason,
-  settledWhy,
   settleHead,
 } from '../../data/codeProjects';
 import { useTheAgentHere } from '../../data/useAgent';
@@ -34,7 +34,7 @@ import { showFailure } from '../feedback';
 export const PAGE_SIDE = 16;
 
 /** “AT WORK · 3” and a hairline to the edge, as the mockup's section heads. */
-export function SectionHead({ title, count }: { title: string; count?: number }) {
+export function SectionHead({ title, count, end }: { title: string; count?: number; end?: ReactNode }) {
   const theme = useTheme();
   const { t } = useMobileT();
   const words = count === undefined ? title : t('codeProjects.section.count', { title, count });
@@ -52,6 +52,7 @@ export function SectionHead({ title, count }: { title: string; count?: number })
         {words}
       </Text>
       <View style={{ flex: 1, height: 1, backgroundColor: theme.colors.line }} />
+      {end}
     </View>
   );
 }
@@ -234,7 +235,8 @@ export function LineButton({
 }
 
 /**
- * The settle line: what the assistant settled today (What it did opens the log), and the quiet threads it can't prove
+ * The settle line: what the assistant settled today (What it did opens what it did with threads today: settled, sent a
+ * message, took over, given back), and the quiet threads it can't prove
  * finished (Settle quiet threads opens them, each with Settle). A refused one says why.
  */
 export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assistant: string }) {
@@ -245,6 +247,7 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
   const [logOpen, setLogOpen] = useState(false);
   const [quietOpen, setQuietOpen] = useState(false);
   const [refused, setRefused] = useState<Record<string, string>>({});
+  const did = didLines(settle, assistant, rawLocale);
   const run = useSettleThreads(slug);
   const settling = run.isPending ? (run.variables?.threads[0]?.threadId ?? null) : null;
   const settleOne = (threadId: string, codeProjectId: CodeProjectId | null) =>
@@ -269,7 +272,7 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
       <Text size={13.5} lh={1.45} color={theme.colors.mut}>
         {settleHead(settle.today, assistant, rawLocale)}
       </Text>
-      {settle.log.length ? (
+      {did.length ? (
         <LineButton
           label={logOpen ? t('codeProjects.settle.hide') : t('codeProjects.settle.log', { assistant })}
           expanded={logOpen}
@@ -277,18 +280,20 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
         />
       ) : null}
       {logOpen
-        ? settle.log.map((s) => (
-            <View key={`${s.threadId}:${s.at}`} style={{ flexDirection: 'row', gap: 12, paddingVertical: 3 }}>
+        ? did.map((line) => (
+            <View key={line.key} style={{ flexDirection: 'row', gap: 12, paddingVertical: 3 }}>
               <Text size={12} mono color={theme.colors.mut} style={{ width: 40, paddingTop: 1 }}>
-                {formatClock(s.at, timeZone)}
+                {formatClock(line.at, timeZone)}
               </Text>
               <View style={{ flex: 1 }}>
                 <Text size={13} lh={1.4} color={theme.colors.ink2}>
-                  {t('codeProjects.settle.logLine', { title: s.title })}
+                  {line.text}
                 </Text>
-                <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-                  {settledWhy(s.why, assistant, rawLocale)}
-                </Text>
+                {line.why ? (
+                  <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+                    {line.why}
+                  </Text>
+                ) : null}
               </View>
             </View>
           ))

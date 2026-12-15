@@ -74,6 +74,11 @@ describe('one project on the phone', () => {
       expect(light.length).toBeGreaterThanOrEqual(2);
       for (const w of light) expect(w).not.toContain('Review');
       expect(light.some((w) => w.includes('Beta'))).toBe(true);
+      // Another agent's thread hangs under Mara's card, not as a card of its own.
+      const cards = phone.all('View').map((n) => n.props.testID);
+      expect(cards).toContain('code-work-thread:thr-android-double-push');
+      expect(cards).not.toContain('code-work-thread:thr-android-push-review');
+      expect(phone.texts()).toContain('Review · Android double push');
     } finally {
       await phone.unmount();
     }

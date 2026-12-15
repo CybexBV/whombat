@@ -2,9 +2,11 @@ import {
   CODE_QUIET_REASONS,
   CODE_SETTLE_WHYS,
   type CodeChatWork,
+  type CodeDustyDid,
   type CodeProjectAsk,
   type CodeProjectSettingsResponse,
   type CodeProjectSummary,
+  type CodeSettled,
   type CodeThreadCard,
   type CodeToday,
   ProjectSoftwareOverrides,
@@ -16,6 +18,7 @@ import {
   askView,
   chatWorkCard,
   codeTiles,
+  didLines,
   lightWayRow,
   projectCardView,
   projectsAsked,
@@ -24,8 +27,10 @@ import {
   settingsView,
   settledWhy,
   threadCard,
+  threadsUnder,
   tileRows,
   tilesNote,
+  underRow,
 } from './codeProjects';
 import { TABS, tabWords, withProjects } from './shell';
 
@@ -164,6 +169,22 @@ describe('work cards', () => {
     expect(own.note).toBeNull();
     expect(own.tone).toBe('bad');
     expect(own.line).toBe('Reading the push code');
+  });
+
+  it('hangs other agents’ threads under their card, unless they show as cards of their own', () => {
+    const parent = thread({ threadId: 'thr-parent' });
+    const review = thread({ threadId: 'thr-review', origin: 'other_agent', parentThreadId: 'thr-parent' });
+    const deeper = thread({ threadId: 'thr-deeper', origin: 'other_agent', parentThreadId: 'thr-review' });
+    const own = [parent, review, deeper];
+    expect(threadsUnder('thr-parent', own, new Set(['thr-parent'])).map((t) => t.threadId)).toEqual([
+      'thr-review',
+      'thr-deeper',
+    ]);
+    expect(threadsUnder('thr-parent', own, new Set(['thr-parent', 'thr-review']))).toEqual([]);
+    const row = underRow({ ...review, program: 'Claude · claude-opus-5-5', status: 'waiting' }, 'nl');
+    expect(row.meta).toContain('Claude · claude-opus-5-5');
+    expect(row.tone).toBe('warn');
+    expect(row.url).toBe(review.url);
   });
 
   it('sends a job from Chat back to Chat', () => {
@@ -319,6 +340,54 @@ describe('the lists behind the numbers', () => {
   });
 });
 
+describe('what the assistant did', () => {
+  const thread = (threadId: string, time: string) => ({
+    threadId,
+    title: `Thread ${threadId}`,
+    codeProjectId: null,
+    at: `2026-09-23T${time}:00.000Z`,
+  });
+  const log: CodeSettled[] = [
+    { ...thread('picked', '09:00'), origin: 'person', why: 'person' },
+    { ...thread('merged', '08:00'), origin: 'whombat', why: 'merged' },
+  ];
+
+  it('lists every thread settled today from a Whombat that doesn’t say more', () => {
+    const lines = didLines({ log }, 'Neo');
+    expect(lines.map((l) => l.text)).toEqual([
+      expect.stringContaining('Thread picked'),
+      expect.stringContaining('Thread merged'),
+    ]);
+    expect(lines.every((l) => l.why)).toBe(true);
+  });
+
+  it('says what it did with each thread, with the person’s own settles beside it, the newest first', () => {
+    const did: CodeDustyDid[] = [
+      { kind: 'sent', ...thread('sent', '10:00'), intent: 'go_on' },
+      { kind: 'sent', ...thread('later', '09:30'), intent: 'something_new' },
+      { kind: 'handed', ...thread('handed', '08:30'), how: 'switch' },
+      { kind: 'taken_back', ...thread('back', '07:30') },
+      { kind: 'settled', ...thread('merged', '08:00'), origin: 'whombat', why: 'merged' },
+    ];
+    for (const locale of ['en', 'nl']) {
+      const lines = didLines({ log, did }, 'Neo', locale);
+      expect(lines.map((l) => l.key.split(':')[1])).toEqual([
+        'sent',
+        'later',
+        'picked',
+        'handed',
+        'merged',
+        'back',
+      ]);
+      for (const l of lines) {
+        expect(l.text).toContain(`Thread ${l.key.split(':')[1]}`);
+        expect(l.text).not.toContain('codeProjects.');
+      }
+      expect(lines.filter((l) => l.why).map((l) => l.key.split(':')[1])).toEqual(['picked', 'merged']);
+    }
+  });
+});
+
 describe('a project’s settings, read-only', () => {
   const opus = { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high', modelLabel: 'Opus 5.5' };
   const gpt = { provider: 'codex', model: 'gpt-6', effort: 'high', modelLabel: 'GPT-6' };
@@ -369,5 +438,12 @@ describe('a project’s settings, read-only', () => {
     const view = settingsView(response({}), 'Neo', 'nl');
     expect(view.kinds.every((k) => !k.own)).toBe(true);
     expect(view.head).not.toContain('Whombat');
+  });
+
+  it('names who sits on T3 Code’s own council where the Whombat knows', () => {
+    expect(settingsView({ ...response({}), council: [opus, gpt] }, 'Neo').council.summary).toContain('GPT-6');
+    const own = settingsView({ ...response({ council: { seats: [gpt, opus] } }), council: [opus] }, 'Neo');
+    expect(own.council.summary).toContain('GPT-6');
+    expect(own.council.summary).not.toContain('T3 Code');
   });
 });

@@ -8,6 +8,7 @@
 import type {
   CodeChange,
   CodeChatWork,
+  CodeDustyDid,
   CodeProjectAsk,
   CodeProjectDone,
   CodeProjectIdea,
@@ -191,6 +192,21 @@ function world(): ProjectState[] {
     'Reading the push code',
     at('10:05'),
   );
+  // A reviewer another agent started from Mara's thread: it shows under her card.
+  const review: CodeThreadCard = {
+    ...card(
+      'thr-android-push-review',
+      'Review · Android double push',
+      'shown',
+      'working',
+      null,
+      'Reading the change',
+      at('10:50'),
+    ),
+    origin: 'other_agent',
+    branch: null,
+    parentThreadId: own.threadId,
+  };
   return [
     {
       ref: ref('whombat', 'Whombat', 'proj-whombat', 'example/whombat', true),
@@ -202,7 +218,7 @@ function world(): ProjectState[] {
       ),
       dusty: [neoWork],
       handed: [handed],
-      own: [own],
+      own: [own, review],
       chat: [
         {
           kind: 'handoff',
@@ -367,9 +383,42 @@ function world(): ProjectState[] {
 }
 
 /** What Neo settled today, and the quiet threads it can't prove finished. */
-function settleWorld(): { log: CodeSettled[]; quiet: CodeQuietThread[] } {
+function settleWorld(): { log: CodeSettled[]; did: CodeDustyDid[]; quiet: CodeQuietThread[] } {
   const whombat = CODE_PROJECT_IDS.whombat;
+  const thread = (threadId: string, title: string, time: string) => ({
+    threadId,
+    title,
+    codeProjectId: whombat,
+    at: at(time),
+  });
   return {
+    // What Neo did with threads today, the newest first: its own settles, a message sent, a thread taken over.
+    did: [
+      {
+        kind: 'sent',
+        ...thread('thr-chat-open-faster', 'Make chat open faster', '10:20'),
+        intent: 'fix_checks',
+      },
+      {
+        kind: 'settled',
+        ...thread('thr-tailscale-page', 'Look at the Tailscale page', '09:40'),
+        origin: 'whombat',
+        why: 'merged',
+      },
+      { kind: 'handed', ...thread('thr-chat-open-faster', 'Make chat open faster', '09:30'), how: 'person' },
+      {
+        kind: 'settled',
+        ...thread('thr-fix-date-words', 'Fix the date words', '08:10'),
+        origin: 'person',
+        why: 'merged',
+      },
+      {
+        kind: 'settled',
+        ...thread('thr-backup-copy', 'Backup page copy', '07:55'),
+        origin: 'whombat',
+        why: 'finished',
+      },
+    ],
     log: [
       {
         threadId: 'thr-tailscale-page',
@@ -563,8 +612,10 @@ export function createCodeProjectFixtures(options: {
   seedWhombat();
 
   const byId = (id: string | undefined) => projects.find((p) => p.ref.id === id) ?? null;
+  // Only the person's own threads count: other agents' threads hang under them.
+  const ownTop = (p: ProjectState) => p.own.filter((c) => c.parentThreadId === null);
   const ownOpen = (p: ProjectState) =>
-    p.own.filter((c) => c.status === 'working' || c.status === 'waiting').length;
+    ownTop(p).filter((c) => c.status === 'working' || c.status === 'waiting').length;
 
   const summary = (p: ProjectState): CodeProjectSummary => {
     const atWork = p.dusty.length + p.handed.length + ownOpen(p) + p.chat.length;
@@ -591,7 +642,7 @@ export function createCodeProjectFixtures(options: {
           stage: h.stage,
           needsYou: h.status === 'waiting',
         })),
-        ...p.own.map((o) => ({
+        ...ownTop(p).map((o) => ({
           title: o.title,
           origin: 'own' as const,
           label: null,
@@ -613,12 +664,12 @@ export function createCodeProjectFixtures(options: {
   const settleLine = (projectId: string | null): CodeSettleLine => {
     const mine = <T extends { codeProjectId: string | null }>(list: T[]) =>
       projectId ? list.filter((x) => x.codeProjectId === projectId) : list;
-    const log = mine(settle.log);
+    const did = mine(settle.did);
     return {
-      today: projectId
-        ? (settledToday[projectId] ?? 0)
-        : Object.values(settledToday).reduce((a, b) => a + b, 0),
-      log,
+      // Only what Neo settled itself counts here, not the person's own picks.
+      today: did.filter((d) => d.kind === 'settled').length,
+      log: mine(settle.log),
+      did,
       quiet: mine(settle.quiet),
       listOnly: true,
     };
@@ -700,6 +751,10 @@ export function createCodeProjectFixtures(options: {
     }),
     options: null,
     t3: 'ready',
+    council: [
+      { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high', modelLabel: 'Opus 5.5' },
+      { provider: 'gemini', model: 'gemini-4-neon', effort: 'high', modelLabel: 'Gemini 4 Neon' },
+    ],
   });
 
   const tile = (
@@ -860,6 +915,16 @@ export function createCodeProjectFixtures(options: {
               p.own = [...p.own, moved];
             }
             p.asks = p.asks.map((a) => (a.threadId === b.threadId ? { ...a, state: moved.state } : a));
+            const did = {
+              threadId: moved.threadId,
+              title: moved.title,
+              codeProjectId: p.ref.id,
+              at: now().toISOString(),
+            };
+            settle.did = [
+              b.handed ? { kind: 'handed', ...did, how: 'person' } : { kind: 'taken_back', ...did },
+              ...settle.did,
+            ];
             return json({ ok: true, eventId: null });
           }
           case 'codeProjects.answer': {

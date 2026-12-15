@@ -61,6 +61,7 @@ describe('the Projects place in the demo world', () => {
     const handed = await client.codeProjects.get({ params: whombat });
     expect(handed.work.handed.map((c) => c.threadId)).toContain(own.threadId);
     expect(handed.needsYou.asks.find((a) => a.threadId === own.threadId)?.state).toBe('handed');
+    expect(handed.settle.did?.[0]).toMatchObject({ kind: 'handed', threadId: own.threadId });
 
     const ask = handed.needsYou.asks.find((a) => a.threadId === own.threadId);
     await ok(
@@ -84,7 +85,9 @@ describe('the Projects place in the demo world', () => {
     expect(settled.settled).toEqual([quiet.threadId]);
     const after = await client.codeProjects.get({ params: whombat });
     expect(after.settle.quiet.some((q) => q.threadId === quiet.threadId)).toBe(false);
-    expect(after.settle.today).toBe(before.settle.today + 1);
+    // The person's own pick is in the log, and the assistant's count stays its own.
+    expect(after.settle.log[0]).toMatchObject({ threadId: quiet.threadId, why: 'person' });
+    expect(after.settle.today).toBe(before.settle.today);
   });
 
   it('makes a project’s chat on first use, where Mara’s message lands', async () => {

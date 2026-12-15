@@ -89,6 +89,10 @@ export const CODE_PROJECTS_EN = {
   'codeProjects.work.status.waiting': 'Waiting for you',
   'codeProjects.work.status.idle': 'Quiet for now',
   'codeProjects.work.status.failed': 'Its last run failed',
+  'codeProjects.work.under': {
+    one: 'Under it · {count} thread in T3 Code',
+    other: 'Under it · {count} threads in T3 Code',
+  },
   'codeProjects.work.planning': '{assistant} is making the plan',
   'codeProjects.work.needsYou': 'Needs you',
   'codeProjects.work.handedNote':
@@ -127,9 +131,8 @@ export const CODE_PROJECTS_EN = {
   'codeProjects.done.settled': 'Settled {time}',
 
   'codeProjects.settle.today': {
-    one: '{assistant} settled {count} finished thread today: merged, quiet for two hours and waiting for nothing.',
-    other:
-      '{assistant} settled {count} finished threads today: each merged, quiet for two hours and waiting for nothing.',
+    one: '{assistant} settled {count} thread today.',
+    other: '{assistant} settled {count} threads today.',
   },
   'codeProjects.settle.none': '{assistant} hasn’t settled a thread today.',
   'codeProjects.settle.log': 'What {assistant} did',
@@ -142,7 +145,17 @@ export const CODE_PROJECTS_EN = {
   'codeProjects.settle.open': 'Settle quiet threads',
   'codeProjects.settle.one': 'Settle',
   'codeProjects.settle.failed': 'That didn’t settle. Try again.',
-  'codeProjects.settle.logLine': 'Settled “{title}”',
+  'codeProjects.did.settled': 'Settled “{title}”.',
+  'codeProjects.did.sent.go_on': 'Asked “{title}” to go on.',
+  'codeProjects.did.sent.fix_checks': 'Asked “{title}” to fix its failing checks.',
+  'codeProjects.did.sent.finish': 'Asked “{title}” to finish the work.',
+  'codeProjects.did.sent.anything_unpushed': 'Asked “{title}” to commit and push what’s left.',
+  'codeProjects.did.sent.option': 'Picked an option in “{title}”.',
+  'codeProjects.did.sent.person_words': 'Passed your words to “{title}”.',
+  'codeProjects.did.sent.other': 'Sent “{title}” a message.',
+  'codeProjects.did.handed.person': 'Took over “{title}”.',
+  'codeProjects.did.handed.switch': 'Took over “{title}” after two quiet hours.',
+  'codeProjects.did.takenBack': 'Gave “{title}” back to you.',
   'codeProjects.quiet.no_branch': 'It has no branch, so {assistant} can’t check it landed.',
   'codeProjects.quiet.on_main': 'It worked on main without a branch, so {assistant} can’t check it landed.',
   'codeProjects.quiet.not_merged': 'Its branch isn’t merged.',
@@ -193,6 +206,7 @@ export const CODE_PROJECTS_EN = {
   'codeProjects.settings.mustAgree': 'must agree',
   'codeProjects.settings.fallback': 'fallback {model}',
   'codeProjects.settings.councilT3': 'T3 Code’s own council',
+  'codeProjects.settings.councilT3Sits': 'T3 Code’s own council: {who}',
   'codeProjects.settings.councilRounds': { one: 'at most {count} round', other: 'at most {count} rounds' },
   'codeProjects.settings.councilTarget': 'stops at {score}',
   'codeProjects.settings.finishPr': 'Pull request',
@@ -299,6 +313,10 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   'codeProjects.work.status.waiting': 'Wacht op jou',
   'codeProjects.work.status.idle': 'Even stil',
   'codeProjects.work.status.failed': 'De laatste run mislukte',
+  'codeProjects.work.under': {
+    one: 'Eronder · {count} gesprek in T3 Code',
+    other: 'Eronder · {count} gesprekken in T3 Code',
+  },
   'codeProjects.work.planning': '{assistant} maakt het plan',
   'codeProjects.work.needsYou': 'Actie nodig',
   'codeProjects.work.handedNote':
@@ -337,9 +355,8 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   'codeProjects.done.settled': 'Afgehandeld {time}',
 
   'codeProjects.settle.today': {
-    one: '{assistant} handelde vandaag {count} klaar gesprek af: gemerged, twee uur stil en het wachtte nergens op.',
-    other:
-      '{assistant} handelde vandaag {count} klare gesprekken af: elk gemerged, twee uur stil en het wachtte nergens op.',
+    one: '{assistant} handelde vandaag {count} gesprek af.',
+    other: '{assistant} handelde vandaag {count} gesprekken af.',
   },
   'codeProjects.settle.none': '{assistant} heeft vandaag nog geen gesprek afgehandeld.',
   'codeProjects.settle.log': 'Wat {assistant} deed',
@@ -353,7 +370,18 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   'codeProjects.settle.open': 'Stille gesprekken afhandelen',
   'codeProjects.settle.one': 'Afhandelen',
   'codeProjects.settle.failed': 'Dat is niet afgehandeld. Probeer het opnieuw.',
-  'codeProjects.settle.logLine': '“{title}” afgehandeld',
+  'codeProjects.did.settled': '“{title}” afgehandeld.',
+  'codeProjects.did.sent.go_on': 'Vroeg “{title}” door te gaan.',
+  'codeProjects.did.sent.fix_checks': 'Vroeg “{title}” de falende checks op te lossen.',
+  'codeProjects.did.sent.finish': 'Vroeg “{title}” het werk af te maken.',
+  'codeProjects.did.sent.anything_unpushed':
+    'Vroeg “{title}” te committen en te pushen wat er nog openstaat.',
+  'codeProjects.did.sent.option': 'Koos een optie in “{title}”.',
+  'codeProjects.did.sent.person_words': 'Gaf jouw woorden door aan “{title}”.',
+  'codeProjects.did.sent.other': 'Stuurde “{title}” een bericht.',
+  'codeProjects.did.handed.person': 'Nam “{title}” over.',
+  'codeProjects.did.handed.switch': 'Nam “{title}” over na twee stille uren.',
+  'codeProjects.did.takenBack': 'Gaf “{title}” aan jou terug.',
   'codeProjects.quiet.no_branch': 'Het heeft geen branch, dus {assistant} kan niet zien of het geland is.',
   'codeProjects.quiet.on_main':
     'Het werkte op main zonder branch, dus {assistant} kan niet zien of het geland is.',
@@ -406,6 +434,7 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   'codeProjects.settings.mustAgree': 'moeten het eens zijn',
   'codeProjects.settings.fallback': 'reserve {model}',
   'codeProjects.settings.councilT3': 'De eigen raad van T3 Code',
+  'codeProjects.settings.councilT3Sits': 'De eigen raad van T3 Code: {who}',
   'codeProjects.settings.councilRounds': {
     one: 'hoogstens {count} ronde',
     other: 'hoogstens {count} rondes',

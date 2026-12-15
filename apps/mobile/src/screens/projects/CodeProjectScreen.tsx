@@ -36,6 +36,7 @@ import {
   askView,
   type CodeAskView,
   type CodeStart,
+  type CodeUnderRow,
   type CodeWorkCardView,
   type CodeWorkTone,
   chatWorkCard,
@@ -44,7 +45,9 @@ import {
   dustyOrigin,
   startFill,
   threadCard,
+  threadsUnder,
   tilesNote,
+  underRow,
 } from '../../data/codeProjects';
 import { useAgentWords, useTheAgentHere } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
@@ -197,8 +200,13 @@ function ProjectPage({
   const note = tilesNote(page.today, assistant, rawLocale);
   const asks = page.needsYou.asks.map((a) => askView(a, assistant, rawLocale));
   const needsCount = page.needsYou.inbox.length + asks.length;
-  const own = ownCardsShown(page.work.own, page.work.ownMore, CODE_OWN_CARDS_MAX);
-  const atWork = page.work.dusty.length + page.work.handed.length + own.cards.length + page.work.chat.length;
+  const own = ownCardsShown(page.work.own, page.work.ownMore, CODE_OWN_CARDS_MAX, page.work.handed);
+  const atWork =
+    page.work.dusty.length + page.work.handed.length + own.cards.length + own.folded + page.work.chat.length;
+  // Other agents' threads hang under the card they were started from, unless they show as cards of their own.
+  const onTop = new Set([...page.work.handed, ...own.cards].map((c) => c.threadId));
+  const under = (card: CodeThreadCard) =>
+    threadsUnder(card.threadId, page.work.own, onTop).map((c) => underRow(c, rawLocale));
   const dot: CodeWorkTone = needsCount > 0 ? 'warn' : atWork > 0 ? 'live' : 'calm';
 
   return (
@@ -278,11 +286,14 @@ function ProjectPage({
             {page.work.dusty.map((work) => (
               <DustyWorkCard key={work.id} work={work} assistant={assistant} />
             ))}
-            {page.work.handed.map((card) => (
-              <ThreadWorkCard key={card.threadId} card={card} beta={project.beta} codeProjectId={id} />
-            ))}
-            {own.cards.map((card) => (
-              <ThreadWorkCard key={card.threadId} card={card} beta={project.beta} codeProjectId={id} />
+            {[...page.work.handed, ...own.cards].map((card) => (
+              <ThreadWorkCard
+                key={card.threadId}
+                card={card}
+                under={under(card)}
+                beta={project.beta}
+                codeProjectId={id}
+              />
             ))}
             {own.folded > 0 ? (
               <Text size={13} color={theme.colors.mut} style={{ paddingBottom: 10, paddingLeft: 4 }}>
@@ -592,10 +603,12 @@ function DustyWorkCard({ work, assistant }: { work: ProjectWork; assistant: stri
  */
 function ThreadWorkCard({
   card,
+  under,
   beta,
   codeProjectId,
 }: {
   card: CodeThreadCard;
+  under: CodeUnderRow[];
   beta: boolean;
   codeProjectId: string;
 }) {
@@ -610,6 +623,7 @@ function ThreadWorkCard({
   return (
     <WorkCard
       view={view}
+      under={under}
       busy={hand.isPending}
       onAction={() =>
         hand.mutate(
@@ -642,7 +656,17 @@ function ChatWorkCard({ work, beta, back }: { work: CodeChatWork; beta: boolean;
   );
 }
 
-function WorkCard({ view, busy, onAction }: { view: CodeWorkCardView; busy: boolean; onAction: () => void }) {
+function WorkCard({
+  view,
+  under = [],
+  busy,
+  onAction,
+}: {
+  view: CodeWorkCardView;
+  under?: CodeUnderRow[];
+  busy: boolean;
+  onAction: () => void;
+}) {
   const theme = useTheme();
   const { t } = useMobileT();
   const openUrl = useOpenUrl();
@@ -682,7 +706,56 @@ function WorkCard({ view, busy, onAction }: { view: CodeWorkCardView; busy: bool
           onPress={onAction}
         />
       </OriginRow>
+      {under.length ? (
+        <View
+          style={{
+            marginTop: 12,
+            marginLeft: 24,
+            paddingTop: 10,
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.line,
+          }}
+        >
+          <Text size={10.5} weight={500} mono uppercase tracking={0.05} color={theme.colors.mut}>
+            {t('codeProjects.work.under', { count: under.length })}
+          </Text>
+          {under.map((row) => (
+            <UnderLine key={row.key} row={row} />
+          ))}
+        </View>
+      ) : null}
     </Card>
+  );
+}
+
+/** Another agent's thread under a card, as one small line that opens it in T3 Code. */
+function UnderLine({ row }: { row: CodeUnderRow }) {
+  const theme = useTheme();
+  const { t } = useMobileT();
+  const openUrl = useOpenUrl();
+  const url = row.url;
+  return (
+    <Touchable
+      onPress={() => url && openUrl(url)}
+      disabled={!url}
+      feedback="wash"
+      ringRadius={8}
+      accessibilityRole={url ? 'link' : undefined}
+      accessibilityLabel={row.spoken}
+      accessibilityHint={url ? t('codeProjects.work.openT3') : undefined}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}
+    >
+      <WorkMark tone={row.tone} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text size={13} numberOfLines={1}>
+          {row.title}
+        </Text>
+        <Text size={12} color={theme.colors.mut} numberOfLines={1}>
+          {row.meta}
+        </Text>
+      </View>
+      {url ? <ExternalLink size={14} color={theme.colors.mut} /> : null}
+    </Touchable>
   );
 }
 

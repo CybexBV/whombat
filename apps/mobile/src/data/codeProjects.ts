@@ -22,15 +22,20 @@ import {
   type CodeProjectSettingsResponse,
   type CodeProjectSummary,
   type CodeQuietReason,
+  type CodeSettled,
+  type CodeSettleLine,
   type CodeSettleWhy,
   type CodeThreadCard,
   type CodeThreadStatus,
   type CodeTile,
   type CodeToday,
   type CodeWorkPeek,
+  type CouncilSeatSetup,
   hasOverrides,
   kindSetupOf,
   type LightStage,
+  PROJECT_THREAD_INTENTS,
+  type ProjectThreadIntent,
   resolveCouncil,
   resolveFinishLine,
   type SoftwareCouncil,
@@ -208,6 +213,51 @@ export function threadCard(
     action,
     url: card.url,
     spoken: [card.title, originWord, line].join('. '),
+  };
+}
+
+/** A thread another agent started under a card, as one small line: its title, program and status. */
+export interface CodeUnderRow {
+  key: string;
+  title: string;
+  /** “Claude · claude-opus-5-5 · At work”. */
+  meta: string;
+  tone: CodeWorkTone;
+  url: string | null;
+  spoken: string;
+}
+
+/**
+ * The threads other agents started under a card (and under those), skipping any that show as cards of their own: a
+ * thread whose parent isn't among the cards shows on top instead (`ownCardsShown`).
+ */
+export function threadsUnder(
+  parentId: string,
+  own: readonly CodeThreadCard[],
+  shown: ReadonlySet<string>,
+): CodeThreadCard[] {
+  const found: CodeThreadCard[] = [];
+  const parents = [parentId];
+  for (let i = 0; i < parents.length; i++) {
+    for (const t of own) {
+      if (t.parentThreadId !== parents[i] || shown.has(t.threadId) || found.includes(t)) continue;
+      found.push(t);
+      parents.push(t.threadId);
+    }
+  }
+  return found;
+}
+
+export function underRow(card: CodeThreadCard, locale?: string | null): CodeUnderRow {
+  const { t } = mobileTranslator(locale);
+  const meta = [card.program, t(`codeProjects.work.status.${card.status}`)].filter(Boolean).join(' · ');
+  return {
+    key: card.threadId,
+    title: card.title,
+    meta,
+    tone: STATUS_TONE[card.status],
+    url: card.url,
+    spoken: `${card.title}. ${meta}`,
   };
 }
 
@@ -422,6 +472,58 @@ export function settledWhy(why: CodeSettleWhy, assistant: string, locale?: strin
   return mobileTranslator(locale).t(`codeProjects.why.${why}`, { assistant });
 }
 
+/** One line of What the assistant did: when, what, and for a settled thread why. */
+export interface CodeDidLine {
+  key: string;
+  at: string;
+  text: string;
+  why: string | null;
+}
+
+const INTENTS: readonly string[] = PROJECT_THREAD_INTENTS;
+const knownIntent = (intent: string): intent is ProjectThreadIntent => INTENTS.includes(intent);
+
+/**
+ * What the assistant did today, the newest first: its own list where the Whombat sends one (threads settled, messages
+ * sent, threads taken over and given back) with the person's own settles beside it; from an older Whombat, every thread
+ * settled today.
+ */
+export function didLines(
+  settle: Pick<CodeSettleLine, 'log' | 'did'>,
+  assistant: string,
+  locale?: string | null,
+): CodeDidLine[] {
+  const { t } = mobileTranslator(locale);
+  const settled = (e: CodeSettled): CodeDidLine => ({
+    key: `settled:${e.threadId}:${e.at}`,
+    at: e.at,
+    text: t('codeProjects.did.settled', { title: e.title }),
+    why: settledWhy(e.why, assistant, locale),
+  });
+  if (!settle.did) return settle.log.map(settled);
+  const did = settle.did.map((e): CodeDidLine => {
+    const title = e.title;
+    const line = (text: string): CodeDidLine => ({
+      key: `${e.kind}:${e.threadId}:${e.at}`,
+      at: e.at,
+      text,
+      why: null,
+    });
+    if (e.kind === 'settled')
+      return { ...line(t('codeProjects.did.settled', { title })), why: settledWhy(e.why, assistant, locale) };
+    if (e.kind === 'sent')
+      return line(
+        knownIntent(e.intent)
+          ? t(`codeProjects.did.sent.${e.intent}`, { title })
+          : t('codeProjects.did.sent.other', { title }),
+      );
+    if (e.kind === 'handed') return line(t(`codeProjects.did.handed.${e.how}`, { title }));
+    return line(t('codeProjects.did.takenBack', { title }));
+  });
+  const picked = settle.log.filter((e) => e.why === 'person').map(settled);
+  return [...did, ...picked].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
 /* The lists behind the tiles --------------------------------------------------------------------------------------- */
 
 /** A change's kind as its chip says it, and where the kind came from; “Being read” while the assistant hasn't. */
@@ -537,7 +639,7 @@ export function listWords(items: readonly string[], locale?: string | null): str
 }
 
 /** A model as T3 Code called it when it was saved: its label, else its id. */
-function modelName(m: SoftwareModel): string {
+function modelName(m: Pick<SoftwareModel, 'model' | 'modelLabel'>): string {
   return m.modelLabel?.trim() || m.model;
 }
 
@@ -554,11 +656,22 @@ export function kindSummary(k: SoftwareKindSetup, locale?: string | null): strin
   return parts.join(' · ');
 }
 
-/** The council in a line: its members, rounds and stop score, or T3 Code's own council. */
-export function councilSummary(c: SoftwareCouncil, locale?: string | null): string {
+/**
+ * The council in a line: its members, rounds and stop score, or T3 Code's own council with who sits on it now
+ * (`sits`) where the Whombat knows.
+ */
+export function councilSummary(
+  c: SoftwareCouncil,
+  locale?: string | null,
+  sits: readonly Pick<CouncilSeatSetup, 'model' | 'modelLabel'>[] = [],
+): string {
   const { t } = mobileTranslator(locale);
   const parts = [
-    c.seats.length ? listWords(c.seats.map(modelName), locale) : t('codeProjects.settings.councilT3'),
+    c.seats.length
+      ? listWords(c.seats.map(modelName), locale)
+      : sits.length
+        ? t('codeProjects.settings.councilT3Sits', { who: listWords(sits.map(modelName), locale) })
+        : t('codeProjects.settings.councilT3'),
   ];
   if (c.rounds) parts.push(t('codeProjects.settings.councilRounds', { count: c.rounds }));
   if (c.target) parts.push(t('codeProjects.settings.councilTarget', { score: c.target }));
@@ -613,7 +726,7 @@ export function settingsView(
     council: {
       key: 'council',
       label: t('codeProjects.settings.council'),
-      summary: councilSummary(resolveCouncil(s.setup, o), locale),
+      summary: councilSummary(resolveCouncil(s.setup, o), locale, s.council ?? []),
       own: !!o.council,
     },
     finish: {
