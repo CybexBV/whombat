@@ -17,18 +17,24 @@ import {
   lastAnswerItemOf,
 } from './threads';
 
+/** A thread's last answer text alongside the run that wrote it, when T3 Code included `runId`. */
+export interface LastAnswer {
+  text: string;
+  runId: string | null;
+}
+
 /**
- * The thread's last answer cut to `max` with its start and its end, or null; with `after`, only an answer at or after
- * that position of its timeline (one given after a message sent there). A failed read throws.
+ * The thread's last answer cut to `max` with its start and its end, plus the run that wrote it, or null; with `after`,
+ * only an answer at or after that position of its timeline (one given after a message sent there). A failed read throws.
  */
-export async function readLastAnswer(
+export async function readLastAnswerInfo(
   services: Services,
   connection: CatalogConnectionRow,
   threadId: string,
   items: number,
   max: number = T3_ANSWER_MAX,
   after?: number,
-): Promise<string | null> {
+): Promise<LastAnswer | null> {
   const first = lastAnswerItemOf(
     await callT3(services, connection, 't3_thread_read', answerArgs(threadId, items, max)),
     after,
@@ -53,5 +59,20 @@ export async function readLastAnswer(
     more = rest.more !== null && rest.more > more ? rest.more : null;
   }
   const said = text.trim();
-  return said ? fitAnswer(said, max) : null;
+  return said ? { text: fitAnswer(said, max), runId: first.runId ?? null } : null;
+}
+
+/**
+ * The thread's last answer cut to `max` with its start and its end, or null; with `after`, only an answer at or after
+ * that position of its timeline (one given after a message sent there). A failed read throws.
+ */
+export async function readLastAnswer(
+  services: Services,
+  connection: CatalogConnectionRow,
+  threadId: string,
+  items: number,
+  max: number = T3_ANSWER_MAX,
+  after?: number,
+): Promise<string | null> {
+  return (await readLastAnswerInfo(services, connection, threadId, items, max, after))?.text ?? null;
 }

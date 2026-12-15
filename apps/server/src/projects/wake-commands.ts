@@ -88,14 +88,38 @@ export const leadActive = defineCommand({
     moved: z.boolean().optional(),
     /** That thread and its item count while it waits on its own command: kept with when the wait began. */
     ownWait: z.string().max(400).optional(),
+    /** A completed/idle run that ended without a reply from that run: kept once with when it was first seen. */
+    silentEnd: z.string().max(700).optional(),
   }),
   async apply(tx, ctx, input): Promise<{ noted: boolean }> {
     asWhombat(ctx);
     const project = await lockProject(tx, ctx, input.projectId);
     const m = milestoneOf(project, input.stepId);
     if (!m) return { noted: false };
+    if (input.silentEnd) {
+      if (
+        m.handoffs.silentEnd === input.silentEnd &&
+        typeof m.handoffs.silentEndSince === 'string' &&
+        Number.isFinite(Date.parse(m.handoffs.silentEndSince))
+      )
+        return { noted: false };
+      // Do not move `eventAt`: a run that repeatedly flips between completed and running must still hit the stall limit.
+      const next = {
+        ...m,
+        handoffs: { ...m.handoffs, silentEnd: input.silentEnd, silentEndSince: ctx.at },
+      };
+      await tx
+        .update(projects)
+        .set({
+          milestones: project.milestones.map((x) => (x.stepId === m.stepId ? next : x)),
+          updatedAt: ctx.now,
+        })
+        .where(eq(projects.id, project.id));
+      return { noted: true };
+    }
     const activity = input.activity !== undefined ? input.activity : (m.handoffs.activity ?? null);
-    if (!input.moved && m.handoffs.items === input.items && m.handoffs.activity === activity)
+    const hadSilent = m.handoffs.silentEnd != null || m.handoffs.silentEndSince != null;
+    if (!input.moved && !hadSilent && m.handoffs.items === input.items && m.handoffs.activity === activity)
       return { noted: false };
     const waitSince =
       input.ownWait && m.handoffs.ownWait === input.ownWait && typeof m.handoffs.ownWaitSince === 'string'
@@ -108,6 +132,7 @@ export const leadActive = defineCommand({
         items: input.items,
         activity,
         eventAt: ctx.at,
+        ...(hadSilent ? { silentEnd: null, silentEndSince: null } : {}),
         ...(input.ownWait ? { ownWait: input.ownWait, ownWaitSince: waitSince } : {}),
       },
     };

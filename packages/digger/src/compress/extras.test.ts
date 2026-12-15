@@ -594,6 +594,10 @@ describe('secrets through the whole compaction', () => {
     expect(redactSummarySecrets('Saw sk-ant-secretvalue1234567890abcdef in logs.')).toBe(
       'Saw [REDACTED] in logs.',
     );
+    const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEFAKEBODY\n-----END RSA PRIVATE KEY-----';
+    for (const prefix of ['sk', 'sk-proj', 'sk-ant', 'SK', 'xoxb', 'XOXB', 'sk-'])
+      expect(redactSummarySecrets(`${prefix}${pem}`)).toBe(`${prefix}[REDACTED]`);
+    expect(redactSummarySecrets('sk----BEGIN RSA PRIVATE KEY----')).toBe('sk----BEGIN RSA PRIVATE KEY----');
   });
 });
 

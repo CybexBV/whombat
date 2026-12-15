@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Projects now wait briefly before restarting a builder or reviewer whose turn ended without a reply, and interrupt
+  any older attempt that wakes back up so duplicate copies don't run side by side.
+- Summary secret redaction no longer skips private keys that appear immediately after an API or Slack token prefix.
 - Opening Projects and individual project pages is much faster.
 - Star a project to keep it in view: a starred project always shows under Projects, even when nobody has worked on it
   for a while.

@@ -5,7 +5,7 @@
  * are on and the project runs; the daily cap, the tries and the person's yes are the record's to enforce.
  */
 import type { SoftwareModel } from '@whombat/core';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { leadName, placeArgs } from '../council/run';
 import { councilWays } from '../council/ways';
@@ -24,13 +24,13 @@ import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { chooseModel, modelWords, t3Caps } from '../software/choose';
-import { readLastAnswer } from '../t3code/answer';
+import { readLastAnswerInfo } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { kickPass } from '../t3code/kick';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
-import { stopThreads } from './approvals';
+import { interruptThreads, stopThreads } from './approvals';
 import {
   attemptOf,
   launchRefused,
@@ -43,7 +43,14 @@ import {
 import { goOnAfterPause, stoppedByPause } from './controls';
 import { councilBarrier, councilFindings, resolveCouncil } from './councils';
 import { followLanding, landingOnMain, runGate, sensitiveFor } from './gate';
-import { answerQuestions, launchProjectThread, projectCommit, send, stillWorking } from './launch';
+import {
+  answerQuestions,
+  launchProjectThread,
+  projectCommit,
+  send,
+  stillWorking,
+  waitForSilentEnd,
+} from './launch';
 import { readWorkOf, taskListLine } from './live';
 import { modelNoted } from './model-note';
 import { stageSetup } from './models';
@@ -75,6 +82,7 @@ import {
 } from './record';
 import { peekLandingHolder } from './repo-lock';
 import { roadmapApproved, workGoesOn } from './roadmap';
+import { PROJECT_SETTLE_TIMES } from './settle';
 import { PROJECT_SHOTS_MAX } from './shots';
 import {
   checksHoldForLanding,
@@ -94,6 +102,12 @@ import { isLaunchCapped, stallLimit, wakeFor } from './wake';
 
 /** A lead at work is noted as active at most this often. */
 const ACTIVE_NOTE_MS = 60_000;
+
+/** Why a superseded or failed builder thread is interrupted. */
+const REPLACED_LEAD_REASON = 'Whombat ended this builder attempt because another attempt replaced it.';
+
+/** Hard-failure reasons whose ended lead was replaced rather than asked to wrap up after Cancel. */
+const HARD_REPLACED: ReadonlySet<string> = new Set(['unfinished', 'stalled', 'gone', 'refused']);
 
 async function connectionOf(services: Services, id: string | null): Promise<CatalogConnectionRow | null> {
   if (!id) return null;
@@ -488,7 +502,8 @@ async function readLead(
     });
     return;
   }
-  const answer = await readLastAnswer(services, connection, launch.threadId, state.items);
+  const answerInfo = await readLastAnswerInfo(services, connection, launch.threadId, state.items);
+  const answer = answerInfo?.text ?? null;
   let report = leadReportOf(answer);
   // Told to land, it didn't say what landed: when the default branch holds the approved commit, it landed all the
   // same, and what landed is checked rather than the work done again.
@@ -502,6 +517,24 @@ async function readLead(
     await goOnAfterPause(services, connection, project, m, launch, runId);
     return;
   }
+  const answeredThisRun =
+    !!answerInfo && (!answerInfo.runId || !needs.runId || answerInfo.runId === needs.runId);
+  const expectsReport =
+    (m.state === 'landing' && typeof m.handoffs.landTold === 'string') ||
+    (m.state === 'running' && stageWaits(m) === 'work');
+  // A completed/idle wake turn with no reply of its own can be a quiet mid-turn pause (long streaming or compaction)
+  // that resumes seconds later: re-check for a short window before counting a hard failure and replacing the builder.
+  if (
+    report.kind === 'none' &&
+    expectsReport &&
+    !answeredThisRun &&
+    (await waitForSilentEnd(services, project, m, {
+      status: state.status,
+      key: `lead:${launch.threadId}#${runId}#${state.items}`,
+      items: state.items,
+    }))
+  )
+    return;
   // GitHub answers some reads only for the full id, so a short one is kept as GitHub has it.
   if (report.kind !== 'none') {
     const full = await fullSha(services, project, m, report.commit);
@@ -511,7 +544,7 @@ async function readLead(
   // What the lead said: why, when it didn't finish what it was told (the person hears it); else what it built and what
   // is left by hand, for the agent's word when the step lands and at the end.
   const unfinished = report.kind === 'none' || (m.state === 'landing' && report.kind !== 'landed');
-  const said = unfinished ? answer?.trim().slice(0, 2000) : undefined;
+  const said = unfinished && answeredThisRun ? answer?.trim().slice(0, 2000) : undefined;
   const summary = unfinished ? undefined : leadSummaryOf(answer);
   const testFiles = report.kind === 'stage' ? testFilesOf(answer) : undefined;
   const read = await services.pipeline.commit(
@@ -527,6 +560,9 @@ async function readLead(
     },
     projectCommit(project),
   );
+  // Interrupt an ended attempt right away (no-op if idle) so one that wakes up mid-flight cannot keep working.
+  if (read.status === 'ok' && (read.result.next === 'retry' || read.result.next === 'stopped'))
+    await interruptThreads(services, project, [launch], REPLACED_LEAD_REASON, connection);
   // The report moved the step (to its review, the landing check, a fix or a new builder): its next hop runs right after
   // this pass rather than at the next tick.
   if (read.status === 'ok' && read.result.next !== 'seen') kickPass(services);
@@ -555,16 +591,19 @@ async function stepTitles(services: Services, project: ProjectRow): Promise<Map<
 }
 
 /**
- * Whether an earlier lead of the milestone still works (Cancel told it to stop, but the word may not have reached it):
- * it is told again, under the same request id, and the next lead waits for it to settle.
+ * Checks recent unsettled ended leads of a milestone and interrupts any that are still working (or woke back up after
+ * a replacement started). Never interrupts a thread that currently owns a live launch of the project. Returns true
+ * while any earlier lead is still working or unreachable, so a replacement waits to start beside it.
  */
 async function earlierLeadWorks(
   services: Services,
   connection: CatalogConnectionRow,
   project: ProjectRow,
   m: ProjectMilestone,
+  opts: { hasLive?: boolean } = {},
 ): Promise<boolean> {
-  const [prev] = await services.db
+  const cutoff = new Date(services.clock().getTime() - PROJECT_SETTLE_TIMES.giveUpMs);
+  const ended = await services.db
     .select()
     .from(projectLaunches)
     .where(
@@ -573,24 +612,61 @@ async function earlierLeadWorks(
         eq(projectLaunches.milestoneId, m.stepId),
         eq(projectLaunches.kind, 'lead'),
         eq(projectLaunches.state, 'ended'),
+        isNull(projectLaunches.settledAt),
+        gt(projectLaunches.endedAt, cutoff),
       ),
     )
-    .orderBy(desc(projectLaunches.sentAt))
-    .limit(1);
-  if (!prev) return false;
-  if (!prev.threadId) {
-    // Cancel ended it before T3 Code answered: it may have started all the same. Asked again under the same id, T3
-    // Code gives back that thread (which is told to stop) or says it started none; the next lead waits until it knows.
-    // Only on the sign-in it went out on: on another, T3 Code doesn't know the id and would start it anew.
-    if (prev.answeredAt || !project.connectionId || prev.credentialVersion !== connection.credentialVersion)
-      return false;
-    const out = await send(services, project, project.connectionId, prev.requestId, prev.call);
-    return out.status !== 'refused';
+    .orderBy(desc(projectLaunches.endedAt), desc(projectLaunches.sentAt))
+    .limit(20);
+  if (!ended.length) return false;
+  const liveRows = await services.db
+    .select({ threadId: projectLaunches.threadId })
+    .from(projectLaunches)
+    .where(
+      and(
+        eq(projectLaunches.projectId, project.id),
+        inArray(projectLaunches.state, ['sent', 'started']),
+        isNotNull(projectLaunches.threadId),
+      ),
+    );
+  const liveThreads = new Set(liveRows.map((r) => r.threadId).filter((id): id is string => !!id));
+  const seen = new Set<string>();
+  let busy = false;
+  for (const prev of ended) {
+    if (!prev.threadId) {
+      // Cancel ended it before T3 Code answered: it may have started all the same. Asked again under the same id, T3
+      // Code gives back that thread (which is told to stop) or says it started none; the next lead waits until it
+      // knows. Only on the sign-in it went out on: on another, T3 Code doesn't know the id and would start it anew.
+      if (
+        opts.hasLive ||
+        prev.answeredAt ||
+        !project.connectionId ||
+        prev.credentialVersion !== connection.credentialVersion
+      )
+        continue;
+      const out = await send(services, project, project.connectionId, prev.requestId, prev.call);
+      if (out.status !== 'refused') busy = true;
+      continue;
+    }
+    if (liveThreads.has(prev.threadId) || seen.has(prev.threadId)) continue;
+    seen.add(prev.threadId);
+    // T3 Code not reachable now: wait rather than start a lead beside one that may still work.
+    const working = await stillWorking(services, connection, prev.threadId).catch((err: unknown) => {
+      if (signedOut(err)) throw err;
+      return null;
+    });
+    if (working === false) continue;
+    if (working === true) {
+      // Once a replacement is live, or when a hard failure ended the attempt, stop immediately so two builders cannot
+      // run side by side. After Cancel with no replacement yet, repeat the safe-point stop so it can finish pushing.
+      const hardStop =
+        opts.hasLive || (typeof m.handoffs.fixWhy === 'string' && HARD_REPLACED.has(m.handoffs.fixWhy));
+      if (hardStop) await interruptThreads(services, project, [prev], REPLACED_LEAD_REASON, connection);
+      else await stopThreads(services, project, [prev]);
+    }
+    busy = true;
   }
-  // T3 Code not reachable now: wait rather than start a lead beside one that may still work.
-  if (!(await stillWorking(services, connection, prev.threadId).catch(() => true))) return false;
-  await stopThreads(services, project, [prev]);
-  return true;
+  return busy;
 }
 
 /**
@@ -639,8 +715,9 @@ async function lead(
       ),
     )
     .limit(1);
-  if (live) return;
-  if (await earlierLeadWorks(services, connection, project, m)) return;
+  // Re-check unsettled ended leads even when a replacement is already live, in case one woke up after launch.
+  const earlierBusy = await earlierLeadWorks(services, connection, project, m, { hasLive: !!live });
+  if (live || earlierBusy) return;
   const attempt = Math.max(1, attemptOf(m));
   const stage = m.stage ?? m.stages[0] ?? 'backend';
   // Who builds this stage, as the milestone's copy of Settings says and T3 Code runs now.
