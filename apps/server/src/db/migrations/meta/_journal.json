@@ -960,6 +960,13 @@
       "when": 1797316928371,
       "tag": "0136_unread_search_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1797403328371,
+      "tag": "0137_code_project_favorites",
+      "breakpoints": true
     }
   ]
 }

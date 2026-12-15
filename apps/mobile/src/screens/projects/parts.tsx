@@ -1,15 +1,15 @@
 /**
  * The Projects place's shared pieces on the phone (docs/decisions/projects.md): a section's head with its rule, a
  * project's lettered tile, the marks of work (at work, waiting for the person, quiet, stopped), the assistant's line,
- * today's numbers as a row of tiles to swipe (each opens its list), T3 Code's state when it can't be read, and the settle
- * line with What the assistant did and Settle quiet threads.
+ * today's numbers as a row of tiles to swipe (each opens its list), T3 Code's state when it can't be read, a project's
+ * star, and the settle line with What the assistant did and Settle quiet threads.
  */
 import { HUMAN_INITIALS_COLOR, toneFor } from '@whombat/avatars';
 import { problemText } from '@whombat/client';
-import { useSettleThreads } from '@whombat/client/react';
+import { useFavoriteCodeProject, useSettleThreads } from '@whombat/client/react';
 import type { CodeProjectId, CodeSettleLine, CodeT3State } from '@whombat/core';
 import { formatClock } from '@whombat/core/text';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { WhombatAvatar } from '../../avatars/Avatars';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -25,7 +25,7 @@ import { mixColor } from '../../homeBoxApp/parts';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import type { LucideIcon } from '../../ui/icons';
+import { type LucideIcon, Star } from '../../ui/icons';
 import { StateMark } from '../../ui/projectCard';
 import { Touchable } from '../../ui/Touchable';
 import { showFailure } from '../feedback';
@@ -194,6 +194,61 @@ export function TodayTiles({
         </Touchable>
       ))}
     </ScrollView>
+  );
+}
+
+/**
+ * A project's star: a starred project always shows on All projects, never folded with the quiet ones. The press shows
+ * at once while the box saves it; a failure puts the star back as it was and says so.
+ */
+export function StarButton({
+  codeProjectId,
+  name,
+  favorite,
+}: {
+  codeProjectId: string;
+  name: string;
+  favorite: boolean;
+}) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const { t } = useMobileT();
+  const { slug } = useBurrowBase();
+  const save = useFavoriteCodeProject(slug, codeProjectId);
+  // What the person pressed, until the box's own answer agrees.
+  const [want, setWant] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (want !== null && favorite === want) setWant(null);
+  }, [favorite, want]);
+  const on = want ?? favorite;
+  const color = on ? theme.colors.warn : theme.colors.mut;
+  const press = () => {
+    if (save.isPending) return;
+    const next = !on;
+    setWant(next);
+    save.mutate(
+      { favorite: next },
+      {
+        onError: (error) => {
+          setWant(null);
+          showFailure(problemText(error, t('codeProjects.star.failed'), rawLocale), rawLocale);
+        },
+      },
+    );
+  };
+  return (
+    <Touchable
+      testID={`code-star-${codeProjectId}`}
+      onPress={press}
+      feedback="wash"
+      ringRadius={22}
+      accessibilityRole="button"
+      accessibilityLabel={t(on ? 'codeProjects.star.remove' : 'codeProjects.star.add', { name })}
+      accessibilityState={{ selected: on }}
+      style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <Star size={20} color={color} fill={on ? color : 'none'} strokeWidth={1.9} />
+    </Touchable>
   );
 }
 

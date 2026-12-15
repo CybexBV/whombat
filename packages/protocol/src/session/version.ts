@@ -316,8 +316,10 @@ export const THREAD_TITLES_MINOR = 134;
 export const PROJECT_CONTROLS_MINOR = 135;
 // Minor 136 adds the Projects place: `codeProjects.*` (`CODE_PROJECTS_MINOR`).
 export const CODE_PROJECTS_MINOR = 136;
+// Minor 137 adds starring a project: `codeProjects.favorite` and `CodeProjectRef.favorite` (`CODE_PROJECT_FAVORITES_MINOR`).
+export const CODE_PROJECT_FAVORITES_MINOR = 137;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 136 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 137 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

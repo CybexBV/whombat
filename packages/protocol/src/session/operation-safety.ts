@@ -583,7 +583,7 @@ const TABLE = {
   'software.setOn': RECEIPT,
   'software.save': RECEIPT,
   // The Projects place (Whombat projects-place.md): reads; handing a thread over or back and a project's settings are
-  // the same state again; an answer passed on to a thread or a settle must not be sent twice by itself.
+  // the same state again, and so is a star; an answer passed on to a thread or a settle must not be sent twice by itself.
   'codeProjects.list': READ,
   'codeProjects.get': READ,
   'codeProjects.tile': READ,
@@ -591,6 +591,7 @@ const TABLE = {
   'codeProjects.answer': NEVER,
   'codeProjects.settle': NEVER,
   'codeProjects.chat': RECEIPT,
+  'codeProjects.favorite': RECEIPT,
   'codeProjects.settings': READ,
   'codeProjects.saveSettings': RECEIPT,
   // The delegation card (Whombat delegate.md): a tick is the same tick again; handing over starts the tasks once (a

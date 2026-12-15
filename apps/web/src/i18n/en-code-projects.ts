@@ -44,6 +44,10 @@ export const EN_CODE_PROJECTS = {
   'cp.card.fixes': { one: '{n} fix', other: '{n} fixes' },
   'cp.card.inBeta': '{n} in Beta',
   'cp.card.alsoIn': 'Also in {names}',
+  'cp.star.add': 'Star {name}',
+  'cp.star.remove': 'Remove star from {name}',
+  'cp.star.added': 'Starred. It always shows under Your projects.',
+  'cp.star.removed': 'Star removed.',
 
   'cp.back': '‹ Projects',
   'cp.openInT3': 'Open in T3 Code ↗',

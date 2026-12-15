@@ -155,6 +155,10 @@ export const SaveCodeProjectSettingsBody = z.strictObject({
 });
 export type SaveCodeProjectSettingsBody = z.input<typeof SaveCodeProjectSettingsBody>;
 
+/** Star a project, so All projects always shows it, or take the star off. */
+export const FavoriteCodeProjectBody = z.strictObject({ favorite: z.boolean() });
+export type FavoriteCodeProjectBody = z.infer<typeof FavoriteCodeProjectBody>;
+
 export const codeProjectEndpoints = {
   list: endpoint({
     id: 'codeProjects.list',
@@ -212,6 +216,16 @@ export const codeProjectEndpoints = {
     params: B,
     body: SettleThreadsBody,
     response: SettleThreadsResponse,
+  }),
+  favorite: endpoint({
+    id: 'codeProjects.favorite',
+    method: 'PUT',
+    path: '/burrows/:burrow/code-projects/:codeProjectId/favorite',
+    summary:
+      'Star a project so All projects always shows it and never folds it with the quiet ones, or take the star off.',
+    params: P,
+    body: FavoriteCodeProjectBody,
+    response: z.object({ ok: z.literal(true), favorite: z.boolean() }),
   }),
   chat: endpoint({
     id: 'codeProjects.chat',

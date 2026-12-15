@@ -76,12 +76,16 @@ export function workedAt(t: Times): Date | null {
 }
 
 /**
- * Whether All projects folds a project away: nothing at work or waiting (`busy`), and no work in the last two days,
- * neither in T3 Code (`t3`) nor anything else the view saw (`seen`). Never when T3 Code couldn't say (`t3` undefined)
- * and nothing else is recent: a project is shown rather than folded on a guess. Pure.
+ * Whether All projects folds a project away: nothing at work or waiting (`busy`), not starred by the person
+ * (`favorite`), and no work in the last two days, neither in T3 Code (`t3`) nor anything else the view saw (`seen`).
+ * Never when T3 Code couldn't say (`t3` undefined) and nothing else is recent: a project is shown rather than folded on
+ * a guess. Pure.
  */
-export function quietOf(p: { busy: boolean; t3: Last; seen: Date | null }, now: Date): boolean {
-  if (p.busy) return false;
+export function quietOf(
+  p: { busy: boolean; favorite?: boolean; t3: Last; seen: Date | null },
+  now: Date,
+): boolean {
+  if (p.busy || p.favorite) return false;
   const cutoff = now.getTime() - QUIET_AFTER_MS;
   const recent = (d: Last) => !!d && d.getTime() > cutoff;
   if (recent(p.seen) || recent(p.t3)) return false;

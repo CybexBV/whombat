@@ -1,12 +1,13 @@
 /**
  * The Projects place's endpoints (docs/decisions/projects-place.md): All projects, one project's page, the list behind
- * a tile, handing a thread to Dusty and answering one, settling quiet threads, the project chat and the project's own
- * settings. The person's own place: only they read it or change it.
+ * a tile, handing a thread to Dusty and answering one, settling quiet threads, starring a project, the project chat and
+ * the project's own settings. The person's own place: only they read it or change it.
  */
 import { api, type CodeTileResponse, dayWindowOf } from '@whombat/core';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { type RouteDef, route } from '../routes/define';
 import { projectChatOf } from './chat';
+import { setFavorite } from './favorite';
 import { answerThread, handThread } from './hand';
 import { shownCodeProjects } from './inventory';
 import { tileOf } from './numbers';
@@ -81,6 +82,15 @@ export const codeProjectRoutes: RouteDef[] = [
   route(api.codeProjects.settle, async ({ services, access, body }) => {
     personOnly(access.principal.kind);
     return settleForPerson(services, { burrowId: access.burrow.id, personId: access.principal.id }, body);
+  }),
+  route(api.codeProjects.favorite, async ({ services, access, params, body }) => {
+    personOnly(access.principal.kind);
+    return setFavorite(
+      services,
+      { burrowId: access.burrow.id, personId: access.principal.id },
+      params.codeProjectId,
+      body.favorite,
+    );
   }),
   route(api.codeProjects.chat, async ({ services, access, params }) => {
     personOnly(access.principal.kind);

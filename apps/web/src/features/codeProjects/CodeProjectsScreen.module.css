@@ -18,8 +18,16 @@
 }
 
 .grid > li {
+  position: relative;
   display: flex;
   min-width: 0;
+}
+
+/* The star over the card's top-right corner, centred on the head's tile; the head leaves it room. */
+.star {
+  position: absolute;
+  top: 23px;
+  right: 12px;
 }
 
 .quiet {
@@ -53,6 +61,10 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+}
+
+.pc[data-starrable] .pch {
+  padding-right: 30px;
 }
 
 .names {
@@ -154,7 +166,34 @@
     font-size: 17px;
   }
 
+  .star {
+    top: 19px;
+    right: 10px;
+  }
+
   .pf {
     display: none;
+  }
+}
+
+/* A coarse pointer gets the 44px star: the same centre, more room for the head. */
+@media (pointer: coarse) {
+  .star {
+    top: 18px;
+    right: 6px;
+  }
+
+  .pc[data-starrable] .pch {
+    padding-right: 36px;
+  }
+}
+
+@media (max-width: 720px) and (pointer: coarse) {
+  .star {
+    top: 13px;
+  }
+
+  .pc[data-starrable] .pch {
+    padding-right: 38px;
   }
 }

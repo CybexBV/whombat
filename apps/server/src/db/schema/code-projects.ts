@@ -61,6 +61,8 @@ export const codeProjects = pgTable(
     chatConversationId: text('chat_conversation_id').references(() => conversations.id, {
       onDelete: 'set null',
     }),
+    /** When the person starred it: All projects never folds it with the quiet ones. Null: not starred. */
+    favoriteAt: ts('favorite_at'),
     hiddenAt: ts('hidden_at'),
     lastSeenAt: ts('last_seen_at').notNull(),
     createdAt: ts('created_at').notNull(),

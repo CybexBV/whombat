@@ -1,6 +1,6 @@
 /**
- * One project on the phone (docs/decisions/projects.md): the web's sections stacked. Its name with Settings (read-only
- * here); the assistant's line; today's numbers to swipe, each opening its list;
+ * One project on the phone (docs/decisions/projects.md): the web's sections stacked. Its name with its star and Settings
+ * (read-only here); the assistant's line; today's numbers to swipe, each opening its list;
  * Needs you (the Inbox's items for the project, and what its threads ask); At work, each card with its one button —
  * Pause or Carry on for the assistant's own work, Take back for a thread handed over, Hand to the assistant for the
  * person's own, Open in Chat for a job started there; Ideas with Talk about it and Go; Done today; the settle line; and
@@ -74,6 +74,7 @@ import {
   SectionHead,
   SettleLine,
   SmallButton,
+  StarButton,
   T3Notice,
   TodayTiles,
   WorkMark,
@@ -231,16 +232,21 @@ function ProjectPage({
         refreshControl={<ThemedRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 2 }}>
-          <Text
-            size={30}
-            weight={700}
-            tracking={-0.02}
-            numberOfLines={1}
-            accessibilityRole="header"
-            style={{ flex: 1 }}
-          >
-            {name}
-          </Text>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+            <Text
+              size={30}
+              weight={700}
+              tracking={-0.02}
+              numberOfLines={1}
+              accessibilityRole="header"
+              style={{ flexShrink: 1 }}
+            >
+              {name}
+            </Text>
+            {project.favorite !== undefined ? (
+              <StarButton codeProjectId={id} name={name} favorite={project.favorite} />
+            ) : null}
+          </View>
           <SmallButton
             label={t('codeProjects.page.settings')}
             onPress={() =>

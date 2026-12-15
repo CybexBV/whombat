@@ -508,6 +508,7 @@ function refOf(
     beta: betaBox && isOwnRepository(row.repo),
     url: connection ? webUrl(connection.baseUrl) : null,
     alsoIn: alsoInOf(row, all).map((n) => n.slice(0, 120)),
+    favorite: row.favoriteAt !== null,
   };
 }
 
@@ -1005,7 +1006,7 @@ export async function codeProjectsView(
       return {
         project: ref,
         busy,
-        quiet: quietOf({ busy, t3: t3Last, seen }, now),
+        quiet: quietOf({ busy, favorite: ref.favorite === true, t3: t3Last, seen }, now),
         line: projectCardLine(locale, {
           needsYou,
           working,
@@ -1026,6 +1027,7 @@ export async function codeProjectsView(
   summaries.sort(
     (a, b) =>
       Number(b.busy) - Number(a.busy) ||
+      Number(b.project.favorite === true) - Number(a.project.favorite === true) ||
       Number(a.quiet) - Number(b.quiet) ||
       (b.lastAt ?? '').localeCompare(a.lastAt ?? '') ||
       a.project.name.localeCompare(b.project.name),

@@ -40,6 +40,14 @@
   min-width: 0;
 }
 
+/* The name with its star beside it. */
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .h1 {
   margin: 0;
   color: var(--ink);

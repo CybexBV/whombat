@@ -11,7 +11,7 @@ and feedback from the person’s websites.
 
 - The Projects place (web: after Chat in the sidebar; phones: the Projects tab, both while software development is
   on) shows each T3 Code project worked on in the last two days, with the others folded under “quiet projects” (one
-  tap shows them): today’s numbers (changes landed, fixes, new features, issues solved, reached Beta
+  tap shows them); a project the person starred (the star on its card or page) always shows, after the busy ones: today’s numbers (changes landed, fixes, new features, issues solved, reached Beta
   for Whombat itself, threads settled; each with this week’s total and its own list), what needs the person, the
   work at hand by who started it (yours, threads they handed you, their own, jobs from Chat), ideas, what was done
   today, and what you settled. Each project has one chat with you, with a thread per job or idea; an idea stays a

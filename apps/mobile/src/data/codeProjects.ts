@@ -308,6 +308,8 @@ export interface CodeProjectCardView {
   id: string;
   name: string;
   repo: string | null;
+  /** Whether the person starred it; undefined from a Whombat that can't star projects (no star shows). */
+  favorite: boolean | undefined;
   /** The letter on its tile. */
   letter: string;
   tone: CodeWorkTone;
@@ -377,6 +379,7 @@ export function projectCardView(
     id: s.project.id,
     name: s.project.name,
     repo: s.project.repo,
+    favorite: s.project.favorite,
     letter: letterOf(s.project.name),
     tone,
     status,
