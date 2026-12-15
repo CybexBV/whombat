@@ -166,6 +166,8 @@ describe('All off and a page of many lights', () => {
     );
     const chip = await found('[data-dash-lights-off]');
     expect(chip.getAttribute('aria-haspopup')).toBe('dialog');
+    // Wait until the home overview loads the light count into the chip's spoken label.
+    await waitFor(() => expect(chip.getAttribute('aria-label')).toMatch(/\d/));
     await user.click(chip);
     const ask = await found('[data-dash-lights-off-ask]');
     expect(ask.textContent).toMatch(/\d/);

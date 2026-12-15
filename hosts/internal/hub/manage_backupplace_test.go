@@ -210,7 +210,7 @@ func TestBackupPlaceRoutes(t *testing.T) {
 	}
 
 	// Checked before the agent is asked.
-	before := len(fa.manages)
+	before := len(fa.nonPollManages())
 	for _, c := range []struct {
 		method, path string
 		body         map[string]any
@@ -237,8 +237,8 @@ func TestBackupPlaceRoutes(t *testing.T) {
 			t.Errorf("%s %s: %+v", c.method, c.path, p)
 		}
 	}
-	if len(fa.manages) != before {
-		t.Errorf("reached the agent: %+v", fa.manages[before:])
+	if after := fa.nonPollManages(); len(after) != before {
+		t.Errorf("reached the agent: %+v", after[before:])
 	}
 
 	// The agent's refusals.
@@ -297,14 +297,14 @@ func TestBackupPlaceSelf(t *testing.T) {
 		t.Errorf("backup_place = %v", d.BackupPlace)
 	}
 	base := "/api/v1/servers/blackbox"
-	n := len(fa.manages)
+	n := len(fa.nonPollManages())
 	if p := admin.problem(http.MethodPost, base+"/backup-place/ensure", map[string]any{"client": "whombat-home", "rest_password": strings.Repeat("p", 30)}, 409); p.Code != "self" {
 		t.Errorf("ensure on self: %+v", p)
 	}
 	if p := admin.problem(http.MethodPost, base+"/backup-place/nfs", map[string]any{"name": "whombat-pve-01", "clients": []string{"10.100.1.5"}}, 409); p.Code != "self" {
 		t.Errorf("nfs on self: %+v", p)
 	}
-	if len(fa.manages) != n {
+	if len(fa.nonPollManages()) != n {
 		t.Error("reached the agent")
 	}
 	// Taking a place away is allowed.

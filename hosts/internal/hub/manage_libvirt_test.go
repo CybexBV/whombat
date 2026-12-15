@@ -265,7 +265,7 @@ func TestLibvirtManageRoutes(t *testing.T) {
 	}
 	// A libvirt task without ?platform=.
 	admin.json(http.MethodGet, base+"/tasks/"+libvirtTestTask+"?log_start=0", nil, 200, nil)
-	if r := fa.lastManage(t); r.Platform != "libvirt" || r.Task != libvirtTestTask {
+	if r := fa.lastManageOp(t, proto.OpTaskStatus); r.Platform != "libvirt" || r.Task != libvirtTestTask {
 		t.Errorf("task.status: %+v", r)
 	}
 	// Host routes without a platform on a libvirt server are libvirt's.

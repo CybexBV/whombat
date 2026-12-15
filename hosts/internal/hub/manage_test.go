@@ -31,14 +31,67 @@ func setupManageHost(t *testing.T, e *env, admin *client) *fakeAgent {
 	return fa
 }
 
+// lastManage returns the most recent non-poll manage request received by the
+// agent, skipping asynchronous task.status polls triggered by Hub.pollTasks so
+// callers checking the route they just exercised do not race with task polling.
 func (a *fakeAgent) lastManage(t *testing.T) proto.ManageRequest {
 	t.Helper()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.manages) == 0 {
-		t.Fatal("the agent got no manage request")
+	for i := len(a.manages) - 1; i >= 0; i-- {
+		if a.manages[i].Op != proto.OpTaskStatus {
+			return a.manages[i]
+		}
 	}
-	return a.manages[len(a.manages)-1]
+	t.Fatal("the agent got no manage request")
+	return proto.ManageRequest{}
+}
+
+// lastManageOp returns the most recent manage request with the given Op.
+func (a *fakeAgent) lastManageOp(t *testing.T, op string) proto.ManageRequest {
+	t.Helper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := len(a.manages) - 1; i >= 0; i-- {
+		if a.manages[i].Op == op {
+			return a.manages[i]
+		}
+	}
+	t.Fatalf("the agent got no %s manage request", op)
+	return proto.ManageRequest{}
+}
+
+// nonPollManages returns a race-safe copy of manage requests excluding
+// background task.status polls.
+func (a *fakeAgent) nonPollManages() []proto.ManageRequest {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []proto.ManageRequest
+	for _, req := range a.manages {
+		if req.Op != proto.OpTaskStatus {
+			out = append(out, req)
+		}
+	}
+	return out
+}
+
+func TestFakeAgentLastManageSkipsTaskPolls(t *testing.T) {
+	fa := &fakeAgent{
+		manages: []proto.ManageRequest{
+			{Op: proto.OpDelete, Platform: proto.PlatformPVE, GuestID: "9000"},
+			{Op: proto.OpHASet, Platform: proto.PlatformPVE, GuestID: "100"},
+			{Op: proto.OpTaskStatus, Platform: proto.PlatformPVE, Task: "UPID:shale:qmdestroy:9000:", LogStart: -1},
+		},
+	}
+	if got := fa.lastManage(t); got.Op != proto.OpHASet || got.GuestID != "100" {
+		t.Fatalf("lastManage = %+v, want %s", got, proto.OpHASet)
+	}
+	if got := fa.lastManageOp(t, proto.OpTaskStatus); got.Op != proto.OpTaskStatus || got.Task != "UPID:shale:qmdestroy:9000:" {
+		t.Fatalf("lastManageOp(task.status) = %+v", got)
+	}
+	if got := fa.nonPollManages(); len(got) != 2 || got[0].Op != proto.OpDelete || got[1].Op != proto.OpHASet {
+		t.Fatalf("nonPollManages = %+v", got)
+	}
 }
 
 // problem is a problem+json body.

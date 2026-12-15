@@ -172,7 +172,8 @@ describe('All off and a page of many lights on the phone', () => {
     const here = hereFor('owner', 'family');
     const screen = await drawStart(here);
     const chip = () => screen.buttons().find((b) => b.label.startsWith(W.chips.allOff));
-    await until(screen, () => chip() !== undefined);
+    // Wait until the home overview loads the light count into the chip's spoken label.
+    await until(screen, () => /\d/.test(chip()?.label ?? ''));
     await chip()?.press();
     expect(alert).toHaveBeenCalledTimes(1);
     const [title, , actions] = alert.mock.calls[0] ?? [];
