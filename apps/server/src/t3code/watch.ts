@@ -83,7 +83,7 @@ import {
 } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
-import { isPlanWait, stripPlanWait } from './brief';
+import { stripPlanWait } from './brief';
 import { finishAtEnd, followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
 import {
@@ -99,6 +99,7 @@ import { OnePass, takeKicks } from './kick';
 import { sweepLaunches } from './launches';
 import { enrichHelpers, pollViewedWatches, resolveProjectTitle, T3_ACTIVE_WATCH_EVERY_MS } from './live';
 import { mergePromptJobs } from './merge';
+import { endsWithPlan } from './plan-end';
 import { withPlan } from './plan-item';
 import {
   checksOf,
@@ -713,7 +714,11 @@ export class T3Watcher {
     }
     const ordinary = !watch.councilId && !watch.delegationTaskId;
     const answer = withoutReviewEvidence(await this.#lastAnswer(connection, watch.threadId, state.items));
-    const plan = reviewStop || (ordinary && settlesWhenTold(state.status) && isPlanWait(answer));
+    const plan =
+      reviewStop ||
+      (ordinary &&
+        settlesWhenTold(state.status) &&
+        (await endsWithPlan(services, connection, watch.threadId, { items: state.items, body, answer })));
     if (plan)
       await dbWrite(db, (w) =>
         w

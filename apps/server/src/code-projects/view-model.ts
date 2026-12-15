@@ -210,7 +210,8 @@ export function peeksOf(
     ...work.chat.map(
       (w): CodeWorkPeek => ({
         title: w.title,
-        origin: 'chat',
+        // A job started in the project's own chat is Dusty's work there, not one from Chat.
+        origin: w.inProject ? 'dusty' : 'chat',
         label: w.label,
         stage: w.stage,
         needsYou: w.needsYou,

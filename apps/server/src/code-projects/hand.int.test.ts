@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { startT3Code, type T3CodeStub, type T3StubThread } from '../connections/testing/t3code-stub';
 import {
+  catalogConnections,
   codeProjects,
   codeProjectThreads,
   dispatches,
@@ -222,6 +223,20 @@ describe('Hand to Dusty and Take back', () => {
     expect(record).toMatchObject({ state: 'shown', handedAt: null });
     expect(record?.takenBackAt).toBeInstanceOf(Date);
     expect(await watchOf('own-1')).toBeUndefined();
+  });
+
+  it('hands nothing over while T3 Code is set to Look only, a thread it listed already too', async () => {
+    const access = (to: 'read' | 'manage') =>
+      db().update(catalogConnections).set({ access: to }).where(eq(catalogConnections.id, connectionId));
+    await access('read');
+    try {
+      await expect(
+        handThread(t.services, person, codeProjectId, { threadId: 'own-1', handed: true }),
+      ).rejects.toMatchObject({ code: 'forbidden' });
+      expect((await recordOf('own-1'))?.state).toBe('shown');
+    } finally {
+      await access('manage');
+    }
   });
 
   it('refuses Whombat’s own thread and one of another project', async () => {
@@ -465,7 +480,9 @@ describe('a handed thread stays watched while it is handed', () => {
     expect(await watchOf('handed-1')).toMatchObject({ handed: true });
 
     await db().delete(t3Watches).where(eq(t3Watches.threadId, 'quiet-1'));
-    expect(await keepHandedWatches(t.services)).toBe(1);
+    // Put back; and the one made quiet above is watched again, as its thread still runs in T3 Code.
+    expect(await keepHandedWatches(t.services)).toBe(2);
+    expect(await watchOf('handed-1')).toMatchObject({ state: 'watching' });
     expect(await watchOf('quiet-1')).toMatchObject({
       handed: true,
       state: 'watching',
@@ -485,5 +502,28 @@ describe('a handed thread stays watched while it is handed', () => {
     expect(await keepHandedWatches(t.services)).toBe(2);
     expect(await watchOf('handed-1')).toBeUndefined();
     expect(await watchOf('quiet-1')).toBeUndefined();
+  });
+
+  it('waits on T3 Code’s own plan, and is watched again once the person sets it going there hours later', async () => {
+    const thread = ownThread('planned-1', 3);
+    t3.finish('planned-1', 'Here is how I would do it.');
+    thread.proposedPlan = true;
+    await handThread(t.services, person, codeProjectId, { threadId: 'planned-1', handed: true });
+    // Dusty's turns in the project chat from the tests before are over.
+    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.conversationId, chatId));
+    // Its end is told as a plan waiting for the person; then the watch goes quiet, and nothing settles it.
+    await new T3Watcher(t.services).pass();
+    await new T3Watcher(t.services).pass();
+    const quiet = await watchOf('planned-1');
+    expect(quiet?.state).toBe('idle');
+    expect(quiet?.goAheadSince).toBeInstanceOf(Date);
+    // Read again, and left quiet while nothing moved.
+    expect(await keepHandedWatches(t.services)).toBe(0);
+    expect((await watchOf('planned-1'))?.state).toBe('idle');
+    // The person approves the plan in T3 Code itself: a new run, which no wake follows until it is read again.
+    t3.runAgain('planned-1');
+    expect(await keepHandedWatches(t.services)).toBe(1);
+    expect((await watchOf('planned-1'))?.state).toBe('watching');
+    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.conversationId, chatId));
   });
 });

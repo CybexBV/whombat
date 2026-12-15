@@ -15,7 +15,13 @@ import { thePerson } from '../domain/the-person';
 import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
 import type { Services } from '../services';
-import { dropHandedWatches, handedWatchKeys, restoreHandedWatch, watchedByWhombat } from '../t3code/handed';
+import {
+  dropHandedWatches,
+  handedWatchKeys,
+  restoreHandedWatch,
+  wakeMovedHandedWatches,
+  watchedByWhombat,
+} from '../t3code/handed';
 import { AT_WORK } from '../t3code/status';
 import { callT3, threadsOf } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
@@ -174,8 +180,9 @@ async function switchProject(
 
 /**
  * Keeps each handed thread watched from its project chat while it is handed and not settled: puts back a watch that is
- * missing and drops one whose thread was settled or isn't handed any more. How many watches it changed. The watches are
- * read before the records, so a hand-over or a take-back committed in between is never undone.
+ * missing, drops one whose thread was settled or isn't handed any more, and watches one gone quiet again once the thread
+ * runs. How many watches it changed. The watches are read before the records, so a hand-over or a take-back committed
+ * in between is never undone.
  */
 export async function keepHandedWatches(services: Services): Promise<number> {
   const { db } = services;
@@ -213,7 +220,7 @@ export async function keepHandedWatches(services: Services): Promise<number> {
     );
     if (restored) changed++;
   }
-  return changed;
+  return changed + (await wakeMovedHandedWatches(services));
 }
 
 /** Looks every few minutes while the server runs; returns its removal. */

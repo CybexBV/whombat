@@ -66,6 +66,9 @@ const SHIPPED: Item[] = [
   },
 ];
 
+/** The item one place further on (or back). */
+const moved = (by: number) => (item: Item) => ({ ...item, position: Number(item.position) + by });
+
 const MERGED_PR: Partial<GhPullRequest> = {
   number: 12,
   headRef: BRANCH,
@@ -298,6 +301,20 @@ describe('the proof that a thread of the person’s is finished', () => {
     );
   });
 
+  it('counts a command after the merge as work unless it plainly only reads', async () => {
+    const after = (text: string) => [...SHIPPED, command(6, 172, text)];
+    for (const text of [
+      '$ bash -c "git commit -am wip"',
+      '$ python3 -c "print(1)"',
+      "$ node -e \"require('fs').rmSync('a.ts')\"",
+      '$ git -c user.name=x push origin HEAD',
+      '$ git --git-dir=/srv/site/.git --work-tree=/srv/site commit -am wip',
+    ])
+      expect(await reasonOf({ items: after(text) }), text).toBe('after_merge');
+    for (const text of ['$ echo done', '$ git --no-pager log -1', '$ grep -i login src/login.ts'])
+      expect(await reasonOf({ items: after(text) }), text).toBe('holds');
+  });
+
   it('proves nothing from a command whose lines past what is read could be work', async () => {
     const after = (text: string) => [...SHIPPED, command(6, 172, text)];
     expect(await reasonOf({ items: after('$ echo ok\ngit commit -am wip') })).toBe('unreadable');
@@ -331,6 +348,29 @@ describe('the proof that a thread of the person’s is finished', () => {
   it('leaves a thread whose last push didn’t go through', async () => {
     const items = [...SHIPPED.slice(0, 3), command(3, 190, '$ git push origin t3/fix-login', 'failed')];
     expect(await reasonOf({ items })).toBe('unpushed');
+  });
+
+  it('leaves a thread that worked after its last push, before the merge too', async () => {
+    // Pushed 190 minutes ago, merged on GitHub 180 minutes ago: what came between never reached the branch.
+    const between = (item: Item) => [...SHIPPED.slice(0, 4), item, ...SHIPPED.slice(4).map(moved(1))];
+    const edit = { position: 4, type: 'file_change', status: 'completed', text: 'a.ts', updatedAt: ago(185) };
+    expect(await reasonOf({ items: between(edit) })).toBe('unpushed');
+    expect(await reasonOf({ items: between(command(4, 185, '$ git -C /srv/site commit -am wip')) })).toBe(
+      'unpushed',
+    );
+    expect(await reasonOf({ items: between(command(4, 185, "$ python3 -c \"open('a', 'w')\"")) })).toBe(
+      'unpushed',
+    );
+    expect(await reasonOf({ items: between({ ...edit, type: 'subagent', text: '' }) })).toBe('unpushed');
+    expect(await reasonOf({ items: between(command(4, 185, '$ git status')) })).toBe('holds');
+    expect(await reasonOf({ items: between(command(4, 185, '$ gh pr create --fill')) })).toBe('holds');
+    // A long command there is read again whole.
+    const long = { ...command(4, 185, ''), itemId: 'ls', full: `$ ls\n${'src\n'.repeat(600)}` };
+    expect(await reasonOf({ items: between(long) })).toBe('holds');
+    expect(await reasonOf({ items: between({ ...long, itemId: undefined }) })).toBe('unreadable');
+    // Without a push or land in the thread, nothing in it shipped its latest run's work.
+    const unpushed = [...SHIPPED.slice(0, 3), ...SHIPPED.slice(4).map(moved(-1))];
+    expect(await reasonOf({ items: unpushed })).toBe('unpushed');
   });
 
   it('proves nothing from what it can’t read', async () => {

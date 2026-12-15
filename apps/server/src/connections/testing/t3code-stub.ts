@@ -129,6 +129,8 @@ export interface T3StubThread {
   provider?: string;
   /** T3 Code's interaction mode: `plan` stops with a proposed plan for the person (default `default`). */
   interactionMode?: 'default' | 'plan';
+  /** Its last run ended with T3 Code's own proposed plan for the person (in the messages view); a new run drops it. */
+  proposedPlan?: boolean;
   /** The thread that handed it work (`delegate_task`): a review is that thread's `subagent` child. */
   parentThreadId?: string | null;
   relationshipToParent?: 'subagent' | null;
@@ -839,6 +841,8 @@ function threadRead(
     }
     if (t.answer)
       items.push({ position: t.items - 1, type: 'assistant_message', status: 'completed', text: t.answer });
+    if (t.proposedPlan)
+      items.push({ position: t.items - 1, type: 'proposed_plan', status: 'completed', text: 'The plan.' });
   } else {
     items.push(
       ...(t.sent ?? []).map((m) => ({ ...m, type: 'user_message', status: 'completed' })),
@@ -876,6 +880,10 @@ function threadRead(
       model: t.model ?? 'gpt-5.5',
       worktreePath: t.worktreePath ?? null,
       branch: t.branch ?? null,
+      interactionMode: t.interactionMode ?? 'default',
+      settled: t.settled,
+      createdAt: t.createdAt ?? null,
+      updatedAt: t.completedAt ?? t.createdAt ?? null,
       ...(t.parentThreadId
         ? { parentThreadId: t.parentThreadId, relationshipToParent: t.relationshipToParent ?? null }
         : {}),
@@ -946,6 +954,7 @@ function newRun(t: T3StubThread): string {
   t.runs.push(run);
   t.status = 'running';
   t.answer = null;
+  t.proposedPlan = false;
   t.items++;
   t.steps = [];
   t.startedAt = new Date().toISOString();
@@ -1072,6 +1081,7 @@ function callTool(
           (t) =>
             (args.includeSubagents === true || t.relationshipToParent !== 'subagent') &&
             (typeof args.projectId !== 'string' || t.projectId === args.projectId) &&
+            (typeof args.settled !== 'boolean' || t.settled === args.settled) &&
             (!contains || t.title.toLowerCase().includes(contains)),
         )
         .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
@@ -1095,6 +1105,7 @@ function callTool(
             interactionMode: t.interactionMode ?? 'default',
             parentThreadId: t.parentThreadId ?? null,
             relationshipToParent: t.relationshipToParent ?? null,
+            settled: t.settled,
           })),
           nextCursor: from + size < listed.length ? from + size : null,
         },

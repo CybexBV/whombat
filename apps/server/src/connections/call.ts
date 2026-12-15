@@ -37,7 +37,7 @@ import {
   serverAsksApply,
   type Tier,
   vaultStatusText,
-  type WorkKind,
+  WorkKind,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -292,6 +292,11 @@ export const callConnectionTool = defineCommand({
       .optional(),
     /** The earlier approval this call asks again for, saved before its yes was bound (`approvals/ask-again.ts`). */
     askAgainOf: z.string().min(1).max(64).optional(),
+    /**
+     * The kind of work a T3 Code launch named, taken out of its arguments before they were sealed: a launch approved
+     * later keeps it for the thread's record.
+     */
+    workKind: WorkKind.optional(),
   }),
   async requiredKey(input, { db, services, actor, approvalId }): Promise<KeyRequirement | null> {
     // Saved, and asked on a card, only while the connection and every other one the call acts through are the ones its
@@ -446,6 +451,7 @@ export const callConnectionTool = defineCommand({
           ...(input.change ? { change: input.change } : {}),
           ...(input.target ? { target: input.target } : {}),
           ...(input.others ? { others: input.others } : {}),
+          ...(input.workKind ? { workKind: input.workKind } : {}),
         }),
       );
     }
@@ -1009,6 +1015,8 @@ interface DeferredCall {
   target?: string;
   /** The same for each other connection it acts through, by id. */
   others?: Readonly<Record<string, string>>;
+  /** The kind of work a T3 Code launch named (`callConnectionTool`'s `workKind`). */
+  workKind?: WorkKind | null;
 }
 
 /**

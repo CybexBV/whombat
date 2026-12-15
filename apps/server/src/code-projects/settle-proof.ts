@@ -2,9 +2,9 @@
  * The proof that a thread of the person's is finished (docs/decisions/projects-place.md), before Dusty settles it (or,
  * while it only lists them, says it would): its branch is merged into the default branch after its latest run started
  * (a merged pull request, or `land`'s `Merge branch '<branch>'` commit), the branch on GitHub has nothing more, the
- * thread did no work after the merge (no edit, commit, push or helper) and its last push or land completed, it has been
- * quiet for two hours, it waits for nothing, and it didn't fail or get stopped. Whatever can't be read in full proves
- * nothing. Everything else leaves the thread to the person, with why.
+ * thread did no work after the merge (no edit, commit, push, helper or command that may change the code) nor after its
+ * last push or land, which completed, it has been quiet for two hours, it waits for nothing, and it didn't fail or get
+ * stopped. Whatever can't be read in full proves nothing. Everything else leaves the thread to the person, with why.
  */
 import type { CodeQuietReason } from '@whombat/core';
 import {
@@ -67,6 +67,8 @@ export type ItemsVerdict = 'clean' | 'after_merge' | 'unpushed' | 'unreadable';
 
 /** Kinds of item that are work on the code: an edit or a commit, shipping it, a helper. */
 const WORK = new Set(['editing', 'shipping', 'helpers']);
+/** Kinds of item that change the code without shipping it: after the last push or land, they are left unpushed. */
+const UNSHIPPED = new Set(['editing', 'helpers']);
 const STOPPED: readonly string[] = FINISHED.filter((s) => s !== 'completed');
 
 interface Seen {
@@ -80,6 +82,8 @@ interface Seen {
   whole: boolean;
   /** It merges the branch: `land`, or a merge of its pull request. */
   merges: boolean;
+  /** A command that only reads or does nothing: any other command (`bash -c …`, `python3 -c …`) may change the code. */
+  reads: boolean;
 }
 
 /**
@@ -105,9 +109,12 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
     command !== null
       ? !cut && !linesPastCommand(text).some(readsAsWork)
       : !cut || !tool || /"toolName"\s*:\s*"[^"]+"/.test(text);
+  const roles = command !== null ? partRoles(command) : [];
   const merges =
     kind?.doing === 'shipping' &&
-    (command !== null ? onlyMerges(command) : tool && toolName(text) === 'pull_request_merge');
+    (command !== null
+      ? roles.includes('merge') && !roles.includes('other')
+      : tool && toolName(text) === 'pull_request_merge');
   return {
     position,
     at,
@@ -117,6 +124,7 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
     status: str(item.status) ?? '',
     whole,
     merges,
+    reads: command !== null && roles.every((r) => r === 'quiet'),
   };
 }
 
@@ -127,31 +135,39 @@ function readsAsWork(line: string): boolean {
 }
 
 /**
- * Whether a command does nothing but merge the branch (`land`, `gh pr merge`), with only quiet or reading parts beside
- * it: `gh pr merge 12 && git commit -am wip` is work after the merge too.
+ * What each part of a command does for the proof: nothing or only reads (`quiet`), merges the branch (`land`,
+ * `gh pr merge`), or anything else. A command is the merge only when it has a merge and nothing else beside quiet parts:
+ * `gh pr merge 12 && git commit -am wip` is work after the merge too.
  */
-function onlyMerges(command: string): boolean {
-  let merge = false;
-  for (const { words, kind } of commandParts(command)) {
+function partRoles(command: string): ('quiet' | 'merge' | 'other')[] {
+  return commandParts(command).map(({ words, kind }) => {
     const part = words.join(' ');
     // A part that writes a file (`echo x > a.ts`, `sed -i`) is an edit whatever its program.
-    if (shellWriteOf(part) !== null || words.some((w) => /^(?:-i|--in-place)/.test(w))) return false;
-    if (!kind || kind.doing === 'reading') continue;
-    if (kind.what === 'join' || (kind.what === 'pullRequest' && /\bgh pr merge\b/.test(part))) merge = true;
-    else return false;
-  }
-  return merge;
+    if (shellWriteOf(part) !== null) return 'other';
+    if (!kind || kind.doing === 'reading') return 'quiet';
+    if (kind.what === 'join' || (kind.what === 'pullRequest' && /\bgh pr merge\b/.test(part))) return 'merge';
+    return 'other';
+  });
 }
+
+/** Work after the merge: an edit, a commit, shipping, a helper, or a command that doesn't plainly only read. */
+const workAfterMerge = (i: Seen) =>
+  (i.doing !== null && WORK.has(i.doing)) || (i.doing === 'command' && !i.reads);
+/** Work a push or land would have to carry: an edit, a commit, a helper, or a command that doesn't plainly only read. */
+const workToShip = (i: Seen) =>
+  (i.doing !== null && UNSHIPPED.has(i.doing)) || (i.doing === 'command' && !i.reads);
 
 const pushOrLand = (s: Seen) => s.doing === 'shipping' && (s.what === 'push' || s.what === 'join');
 
 /**
  * What a thread's items (read back from its end, `fromStart` once its first item is among them) say about the work after
- * its merge at `mergeAt`: nothing after it (`clean`), work after it (an edit, a commit, a push or a helper), its last push
- * or land didn't complete (`unpushed`), or what came after it couldn't be read whole. `more`: the items read don't reach
- * back far enough yet (to before the merge, and to its last push or land or the start of its latest run). The item that
- * made the merge (`land`, a merge of its pull request) ends after it: the first shipping after the merge isn't work after
- * it when it is such a merge, completed and read whole. Pure.
+ * its merge at `mergeAt`: nothing after it (`clean`), work after it (an edit, a commit, shipping, a helper, a command
+ * that may change the code), work its last push or land didn't carry (`unpushed`: it didn't complete, or an edit, a
+ * commit, a helper or such a command came after it, before the merge too; without a push or land read, any in the latest
+ * run), or what came after the merge couldn't be read whole. `more`: the items read don't reach back far enough yet (to
+ * before the merge, and to its last push or land or the start of its latest run). The item that made the merge (`land`,
+ * a merge of its pull request) ends after it: the first shipping after the merge isn't work after it when it is such a
+ * merge, completed and read whole. Pure.
  */
 export function itemsVerdict(
   raw: readonly unknown[],
@@ -178,9 +194,17 @@ export function itemsVerdict(
   for (const i of after) {
     if (i === merging) continue;
     if (!i.whole) return 'unreadable';
-    if (i.doing && WORK.has(i.doing)) return 'after_merge';
+    if (workAfterMerge(i)) return 'after_merge';
   }
   if (lastPush && lastPush.status !== 'completed') return 'unpushed';
+  // Work after the last push or land was never shipped, also when the pull request was merged after it. Without a push
+  // or land in the thread, nothing in it shipped the work of its latest run (all of it when there are no runs).
+  const shipped = lastPush?.position ?? null;
+  for (const i of items) {
+    if (shipped !== null ? i.position <= shipped : latestRun !== null && i.run !== latestRun) continue;
+    if (!i.whole) return 'unreadable';
+    if (workToShip(i)) return 'unpushed';
+  }
   return 'clean';
 }
 
@@ -219,6 +243,8 @@ async function wholeItem(
   return item;
 }
 
+const byNewest = (a: unknown, b: unknown) => Number(rec(b).position) - Number(rec(a).position);
+
 /** Reads a thread's items back from its end, a page at a time, until they say what came after the merge. */
 async function itemsAfter(
   reads: ProofReads,
@@ -230,14 +256,21 @@ async function itemsAfter(
   const items: unknown[] = [];
   let before = itemCount;
   let wholeReads = 0;
-  // Only a command after the merge decides anything when cut off: it is read again whole.
+  // Read back from the end: once a push or land is read, the work before it shipped.
+  let pushed = false;
+  // Only a command after the merge or after the last push or land decides anything when cut off: it is read again whole.
   const readWhole = async (raw: unknown) => {
     const item = rec(raw);
     const cutCommand = str(item.type) === 'command_execution' && item.textTruncated === true;
-    if (!cutCommand || !(Date.parse(str(item.updatedAt) ?? '') > mergeAt) || wholeReads >= WHOLE_READS)
-      return raw;
-    wholeReads++;
-    return wholeItem(reads, threadId, item);
+    const decides = !pushed || Date.parse(str(item.updatedAt) ?? '') > mergeAt;
+    let whole: unknown = raw;
+    if (cutCommand && decides && wholeReads < WHOLE_READS) {
+      wholeReads++;
+      whole = await wholeItem(reads, threadId, item);
+    }
+    const seen = seenOf(rec(whole));
+    if (seen && seen !== 'skip' && pushOrLand(seen)) pushed = true;
+    return whole;
   };
   for (let page = 0; page < PROOF_PAGES; page++) {
     const after = Math.max(-1, before - PROOF_PAGE - 1);
@@ -254,7 +287,7 @@ async function itemsAfter(
       return typeof at === 'number' && at > after && at < before;
     });
     const whole: unknown[] = [];
-    for (const item of read) whole.push(await readWhole(item));
+    for (const item of [...read].sort(byNewest)) whole.unshift(await readWhole(item));
     items.unshift(...whole);
     const verdict = itemsVerdict(items, mergeAt, latestRun, after < 0);
     if (verdict !== 'more') return verdict;

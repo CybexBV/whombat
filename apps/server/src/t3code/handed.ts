@@ -5,13 +5,21 @@
  * tells them in the project chat what came of it. Taking it back deletes the watch. It is kept while the thread is
  * handed, however long that is: the watcher's week and thirty days don't end it (`watch.ts`), and the own-threads
  * sweep (`code-projects/switch.ts`) puts back one that is missing and drops one whose thread was settled or given back.
+ * A handed watch gone quiet that nothing reads any more is read again by that sweep, more slowly, and watched again once
+ * the thread runs (`wakeMovedHandedWatches`).
  * Arming, re-arming and stopping run in the caller's commit; the sweep's repairs are bookkeeping (`dbWrite`).
  */
 import { and, eq, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
+import type { CatalogConnectionRow } from '../connections/types';
 import type { Db } from '../db/client';
-import { t3Watches } from '../db/schema/index';
+import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import type { Services } from '../services';
+import { callT3 } from '../things/kinds/business/t3code';
+import { kickPass } from './kick';
+import { AT_WORK } from './status';
+import { endedKey, threadStateOf } from './threads';
 
 export interface HandedWatch {
   connectionId: string;
@@ -195,4 +203,85 @@ export async function rearmHandedWatch(
     .where(and(theWatch(ctx.burrow.id, connectionId, threadId), eq(t3Watches.handed, true)))
     .returning({ conversationId: t3Watches.conversationId });
   return row?.conversationId ?? null;
+}
+
+/** At most this many quiet handed threads are read in one sweep. */
+const QUIET_READS = 20;
+
+/**
+ * Handed watches gone quiet that nothing reads any more: the end was told and settling let go of it after its quiet
+ * hours, a plan waits for the person, or the thread never had work. The person may set it going again in T3 Code itself
+ * (a plan approved, a message of theirs), which no wake follows, so each is read again, a few a sweep, the one read
+ * longest ago first, and watched again once it runs, waits on something, or ran since its end was told. One marked for
+ * settling is left to that, which reads it every minute and does the same. How many it watched again.
+ */
+export async function wakeMovedHandedWatches(services: Services): Promise<number> {
+  const { db } = services;
+  const rows = await db
+    .select({ watch: t3WatchColumns, connection: catalogConnections })
+    .from(t3Watches)
+    .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
+    .where(
+      and(
+        eq(t3Watches.handed, true),
+        eq(t3Watches.state, 'idle'),
+        eq(catalogConnections.status, 'active'),
+        // Not marked for settling (`settle-quiet.ts` reads those): no mark, or one taken off (`null`).
+        sql`${t3Watches.progress}->'settle'->>'at' is null`,
+      ),
+    )
+    .orderBy(sql`${t3Watches.checkedAt} asc nulls first`)
+    .limit(QUIET_READS);
+  let woke = 0;
+  for (const row of rows as { watch: T3WatchRow; connection: CatalogConnectionRow }[]) {
+    const { watch, connection } = row;
+    const moved = await threadMoved(services, connection, watch).catch((err: unknown) => {
+      services.log.debug(
+        { err: err instanceof Error ? err.message : String(err), connectionId: connection.id },
+        't3code: a quiet handed thread could not be read',
+      );
+      return false;
+    });
+    const [kept] = await dbWrite(db, (w) =>
+      w
+        .update(t3Watches)
+        .set(moved ? { state: 'watching' } : { checkedAt: services.clock() })
+        .where(
+          and(
+            eq(t3Watches.connectionId, watch.connectionId),
+            eq(t3Watches.threadId, watch.threadId),
+            eq(t3Watches.handed, true),
+            eq(t3Watches.state, 'idle'),
+          ),
+        )
+        .returning({ threadId: t3Watches.threadId }),
+    );
+    if (moved && kept) woke++;
+  }
+  if (woke) kickPass(services);
+  return woke;
+}
+
+/** Whether a quiet handed thread runs, waits on something, or ran since the end its watch told. */
+async function threadMoved(
+  services: Services,
+  connection: CatalogConnectionRow,
+  watch: T3WatchRow,
+): Promise<boolean> {
+  const state = threadStateOf(
+    await callT3(services, connection, 't3_thread_read', {
+      threadId: watch.threadId,
+      view: 'activity',
+      limit: 1,
+      runLimit: 1,
+      maxCharsPerItem: 1,
+    }),
+  );
+  if (!state) return false;
+  return (
+    state.activeRunId !== null ||
+    AT_WORK.includes(state.status) ||
+    state.activity.pending > 0 ||
+    (state.latestRunId !== null && endedKey(state.latestRunId) !== watch.seenKey)
+  );
 }

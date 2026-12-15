@@ -248,6 +248,25 @@ export function answerArgs(
   };
 }
 
+/**
+ * A read of the thread's newest messages, wherever they are among its other items: a plan or an answer may be followed by
+ * many tool items, past `answerArgs`' reach. T3 Code answers a read without a position with the newest (from 0.1.17,
+ * saying where the earlier ones are, `earlierPosition`); an older one answers with the first, so when more follow them
+ * its latest are read from the item count (`answerArgs`).
+ */
+export async function readNewestMessages(
+  read: (args: Record<string, unknown>) => Promise<unknown>,
+  threadId: string,
+  items: number,
+  max: number = T3_ANSWER_MAX,
+): Promise<unknown> {
+  // Read as if the thread had no items yet: without a position.
+  const body = await read(answerArgs(threadId, 0, max));
+  const page = rec(body);
+  const firstOnes = !('earlierPosition' in page) && page.hasMore === true;
+  return firstOnes ? read(answerArgs(threadId, items, max)) : body;
+}
+
 /** The thread's last answer: its latest assistant message, cut to `max` (`T3_ANSWER_MAX`); null when it has none. */
 export function lastAnswerOf(body: unknown, max: number = T3_ANSWER_MAX): string | null {
   const said = lastAnswerItemOf(body)?.text.trim();

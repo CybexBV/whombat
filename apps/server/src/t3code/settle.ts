@@ -18,9 +18,9 @@ import { isPlanWait } from './brief';
 import { planWaiting } from './go-ahead';
 import {
   ANSWER_REST_PAGES,
-  answerArgs,
   answerPartOf,
   answerRestArgs,
+  readNewestMessages,
   stateArgs,
   type T3ThreadState,
   threadStateOf,
@@ -193,7 +193,12 @@ export async function settleCheck(
     if (state.activity.pending > 0 || state.activity.asks || state.activity.approval) return no('asks');
     if (proposedPlanAtEnd(body)) return no('plan');
     const plan = planAtEnd(
-      await call('t3_thread_read', answerArgs(threadId, state.items, LAST_MESSAGE_CHARS)),
+      await readNewestMessages(
+        (args) => call('t3_thread_read', args),
+        threadId,
+        state.items,
+        LAST_MESSAGE_CHARS,
+      ),
     );
     const waits =
       plan.kind === 'cut'

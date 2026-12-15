@@ -4,7 +4,15 @@
  * 64 KiB (`CONNECTION_OUTPUT_MAX`) and one cut short can't be read at all, so a list of 60 or 100 threads in one call
  * fails as soon as T3 Code is busy. Twenty threads a page stay well under it.
  */
+import { T3_THREAD_ID_MAX } from '@whombat/core';
 import { list, rec } from '../things/words';
+
+/** A T3 Code project id's longest length, as the code project contracts take it. */
+const T3_PROJECT_ID_MAX = 200;
+
+/** Whether a listed thread's ids fit the contracts: an id is never cut (a cut one names no thread), only left out. */
+export const t3IdsFit = (threadId: string, projectId: string) =>
+  threadId.length <= T3_THREAD_ID_MAX && projectId.length <= T3_PROJECT_ID_MAX;
 
 /** Threads asked for in one call. */
 export const T3_LIST_PAGE = 20;

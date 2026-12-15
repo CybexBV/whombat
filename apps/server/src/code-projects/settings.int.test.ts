@@ -102,6 +102,8 @@ beforeAll(async () => {
       repositoryIdentity: { displayName: REPO },
     },
   ];
+  // T3 Code lists a project's branches only through one of its threads: the project has one already.
+  t3.addThread('mcp:earlier', 'An earlier thread', 'gpt-5.5');
   useVaultNetForTests(t.services, {
     resolve: async (host) => {
       const address = HOSTS[host];

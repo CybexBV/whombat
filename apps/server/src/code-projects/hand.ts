@@ -309,8 +309,9 @@ export async function handThread(
     throw conflict(
       await wordsNaming(services, services.db, ctx.burrowId, 'codeProjects.hand.whombats', true),
     );
-  if (!known)
-    await recordFirstSeen(services, project, await usableConnection(services, project), body.threadId);
+  // Handing over lets Whombat write to the thread: only where it may change things in T3 Code now.
+  const connection = await usableConnection(services, project);
+  if (!known) await recordFirstSeen(services, project, connection, body.threadId);
   const eventId = await handOver(
     services,
     { ...ctx, actorId: ctx.personId, how: 'person' },

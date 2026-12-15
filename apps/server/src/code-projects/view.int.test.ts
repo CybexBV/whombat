@@ -181,7 +181,22 @@ describe('the Projects place', () => {
 
     const page = await read(api.codeProjects.get, { codeProjectId });
     expect(page.work.chat.map((w: Json) => w.title).join(' ')).toContain('slow page');
+    expect(page.work.chat.some((w: Json) => w.inProject)).toBe(false);
     expect(page.work.own.map((c: Json) => c.threadId)).not.toContain(launched);
+  });
+
+  it('shows a job started in the project chat as the project’s, not one from Chat', async () => {
+    // The job was started in Dusty's chat: for this check that chat is the project's own.
+    const chatOf = (chatConversationId: string | null) =>
+      db().update(codeProjects).set({ chatConversationId }).where(eq(codeProjects.id, codeProjectId));
+    await chatOf(IDS.dmDusty);
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    const all = await read(api.codeProjects.list, {});
+    await chatOf(null);
+    const job = (page.work.chat as Json[]).find((w) => w.title.includes('slow page'));
+    expect(job).toMatchObject({ kind: 'handoff', inProject: true });
+    const peek = (all.projects[0].work as Json[]).find((p) => p.title.includes('slow page'));
+    expect(peek).toMatchObject({ origin: 'dusty' });
   });
 
   it('shows the person’s own threads, another agent’s under its parent, and what they ask', async () => {
@@ -223,6 +238,22 @@ describe('the Projects place', () => {
     const page = await read(api.codeProjects.get, { codeProjectId });
     expect((await threadRecordOf(db(), connectionId, 'mcp:person-1'))?.settledAt).toBeNull();
     expect(page.work.own.map((c: Json) => c.threadId)).toContain('mcp:person-1');
+    // One that had gone quiet and would settle no longer says so once it is at work again.
+    const now = t.services.clock();
+    await db()
+      .update(codeProjectThreads)
+      .set({
+        quietReason: 'would_settle',
+        quietSince: now,
+        settleLookAt: new Date(now.getTime() + 3_600_000),
+      })
+      .where(thread);
+    await read(api.codeProjects.get, { codeProjectId });
+    expect(await threadRecordOf(db(), connectionId, 'mcp:person-1')).toMatchObject({
+      quietReason: null,
+      quietSince: null,
+      settleLookAt: null,
+    });
   });
 
   it('refuses the agent’s change to the person’s thread, and lets it change its own', async () => {
@@ -287,6 +318,13 @@ describe('the Projects place', () => {
       });
     const theirBranch = await onBranch('their/work');
     const fromTheirs = await onBranch('whombat/their-work', { baseRef: 'their/work' });
+    // The person's own threads work in the project's folder: no thread of Whombat's starts there.
+    const inFolder = await a.t3('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Look at the footer',
+      message: 'Look.',
+      workKind: 'research',
+    });
     await a.end();
     expect(mine.status).toBe('ok');
     expect(refused).toMatchObject({ status: 'blocked' });
@@ -294,6 +332,8 @@ describe('the Projects place', () => {
     expect(theirBranch).toMatchObject({ status: 'blocked' });
     expect(JSON.stringify(theirBranch)).toContain(GUARD_WORDS.branch.slice(0, 40));
     expect(fromTheirs.status).toBe('ok');
+    expect(inFolder).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(inFolder)).toContain(GUARD_WORDS.root.slice(0, 40));
   });
 
   it('lets a pull request through by its branch alone, never by a link to it', async () => {
@@ -406,5 +446,39 @@ describe('the Projects place', () => {
     expect(one.status).toBe(200);
     expect((one.body as Json).project.id).toBe(codeProjectId);
     expect((await rootAnswer(t.services, 'GET', '/code-projects/nope', {})).status).toBe(400);
+  });
+
+  it('reads a handed thread older than the lists’ newest on its own, with the plan it waits on', async () => {
+    const old = ownThread('mcp:old-handed', 'Plan the old footer');
+    Object.assign(old, {
+      status: 'completed',
+      interactionMode: 'plan',
+      createdAt: '2020-01-01T00:00:00.000Z',
+    });
+    t3.step('mcp:old-handed', { type: 'proposed_plan', text: 'Plan: tidy the old footer.' });
+    for (let i = 0; i < 21; i++)
+      Object.assign(ownThread(`mcp:newer-${i}`, `Newer ${i}`), { status: 'completed' });
+    const now = t.services.clock();
+    await db().insert(codeProjectThreads).values({
+      connectionId,
+      threadId: 'mcp:old-handed',
+      burrowId: t.burrowId,
+      codeProjectId,
+      t3ProjectId: 'mcp:project-1',
+      origin: 'person',
+      state: 'handed',
+      handedAt: now,
+      handedHow: 'person',
+      title: 'Plan the old footer',
+      firstSeenAt: now,
+      updatedAt: now,
+    });
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    expect(page.needsYou.asks).toContainEqual(
+      expect.objectContaining({ threadId: 'mcp:old-handed', kind: 'plan', state: 'handed' }),
+    );
+    expect(page.work.handed).toContainEqual(
+      expect.objectContaining({ threadId: 'mcp:old-handed', status: 'waiting' }),
+    );
   });
 });

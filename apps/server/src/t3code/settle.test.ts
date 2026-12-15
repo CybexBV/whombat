@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAN_WAIT_MARKER } from './brief';
 import { cutAnswerWaits, planAtEnd, proposedPlanAtEnd, readsTail, readTail } from './settle';
+import { readNewestMessages } from './threads';
 
 const thread = (itemCount: number) => ({
   threadId: 't1',
@@ -50,6 +51,49 @@ describe('the tail of a thread', () => {
     expect(readsTail({ items: [] }, 0)).toBe(true);
     expect(readsTail({ items: items(0, 2) }, 3)).toBe(true);
     expect(readsTail({ items: items(0, 3) }, 9)).toBe(false);
+  });
+});
+
+describe('the newest messages of a thread', () => {
+  // The task, six answers, then a plan at 30 that nine tool calls (31–39) follow: none of them is a message.
+  const messages = [
+    { position: 0, type: 'user_message', status: 'completed', text: 'Fix the login' },
+    ...[2, 4, 6, 8, 10, 12].map((position) => ({
+      position,
+      type: 'assistant_message',
+      status: 'completed',
+      text: 'Looking.',
+    })),
+    { position: 30, type: 'proposed_plan', status: 'completed', text: 'The plan.' },
+  ];
+  /** T3 Code's messages view: the newest without a position from 0.1.17, the first ones before it. */
+  const t3 =
+    (newestFirst: boolean, asked: Record<string, unknown>[]) => async (args: Record<string, unknown>) => {
+      asked.push(args);
+      const limit = Number(args.limit);
+      if (typeof args.afterPosition === 'number') {
+        const after = args.afterPosition;
+        const rest = messages.filter((m) => m.position > after);
+        return { items: rest.slice(0, limit), hasMore: rest.length > limit };
+      }
+      if (!newestFirst) return { items: messages.slice(0, limit), hasMore: messages.length > limit };
+      const page = messages.slice(-limit);
+      return { items: page, hasMore: false, earlierPosition: messages.at(-limit - 1)?.position ?? null };
+    };
+
+  it('finds a plan that many tool calls follow, in one read', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const read = await readNewestMessages(t3(true, asked), 't1', 40, 4000);
+    expect(planAtEnd(read)).toEqual({ kind: 'plan' });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.afterPosition).toBeUndefined();
+  });
+
+  it('reads the latest from the item count when T3 Code answers with the first messages', async () => {
+    const asked: Record<string, unknown>[] = [];
+    await readNewestMessages(t3(false, asked), 't1', 40, 4000);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.afterPosition).toBe(33);
   });
 });
 

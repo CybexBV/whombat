@@ -474,6 +474,7 @@ export const CONNECTION_TOOL_HANDLERS: {
           ...(input.change ? { change: input.change } : {}),
           target,
           others,
+          ...(workKind ? { workKind } : {}),
         },
         { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },
       );

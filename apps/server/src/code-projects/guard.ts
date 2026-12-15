@@ -1,13 +1,14 @@
 /**
  * What the agent may change in T3 Code (docs/decisions/projects-place.md): the person's own work there stays theirs.
  * Every T3 Code call the agent makes through `connection_call` passes this allow-list before anything is asked or sent.
- * A call that only reads goes through. A call that changes something goes through only when it targets a thread
- * Whombat started, when it starts something new (a thread, a project, a scheduled task, an issue) or changes T3 Code's
- * own settings, or when it settles a thread (the settle check decides those). A new thread tied to another one, or
- * started in a worktree there is, needs that thread or that worktree's to be Whombat's; one started on a branch it
- * names needs that branch to be free of the person's work (no thread of theirs on it, no open pull request of theirs
- * from it) or to be a Whombat thread's. A pull request a call changes,
- * links or watches must be named, and is Whombat's only by its branch: Whombat's threads alone work on it, each in a
+ * A call that only reads goes through (T3 Code's own read mark never makes a known change one). A call that changes
+ * something goes through only when it targets a thread Whombat started, when it starts something new (a thread, a
+ * project, a scheduled task, an issue) or changes T3 Code's own settings, or when it settles a thread (the settle check
+ * decides those). A new thread tied to another one, or started in a worktree there is, needs that thread or that
+ * worktree's to be Whombat's; one started on a branch it names needs that branch to be a Whombat thread's or to exist
+ * nowhere yet (not in the checkout, not on GitHub); one started in the
+ * project's own folder needs no thread but Whombat's to work there. A pull request a call changes, links or watches
+ * must be named, and is Whombat's only by its branch: Whombat's threads alone work on it, each in a
  * worktree of its own. A link never counts (any thread can link any pull request), and a stack merge, which takes
  * layers nobody named, is refused. Anything else, an unknown thread or a tool the list doesn't know included, is
  * refused: it counts as the person's.
@@ -17,10 +18,12 @@
  */
 import { type CatalogEntry, mcpCallReads } from '@whombat/core';
 import type { CatalogConnectionRow } from '../connections/types';
-import { prBranch } from '../github/adapter';
+import { GitHubError, prBranch } from '../github/adapter';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
-import { mirroredPullRequestBranch, openPullRequestFrom, threadsOnBranch } from '../t3code/pull-requests';
+import { listPages } from '../t3code/list-pages';
+import { repoOfProject } from '../t3code/project-repo';
+import { mirroredPullRequestBranch, threadsOnBranch } from '../t3code/pull-requests';
 import { callT3 } from '../things/kinds/business/t3code';
 import { whombatThreadsOf } from './origins';
 import { codeProjectByT3, codeProjectRow, threadRecordOf } from './store';
@@ -98,6 +101,39 @@ export const T3_PULL_REQUEST_TOOLS: ReadonlySet<string> = new Set([
   'unwatch_pull_request',
 ]);
 
+/**
+ * Tools that change a thread they name: with T3_FREE_TOOLS and T3_PULL_REQUEST_TOOLS, every change T3 Code serves.
+ * T3 Code's own read mark never makes one of these a read; only the catalog's rule by argument does (`t3_queue` list).
+ */
+export const T3_THREAD_TOOLS: ReadonlySet<string> = new Set([
+  't3_thread_send',
+  't3_thread_send_attachments',
+  't3_thread_interrupt',
+  't3_thread_update',
+  't3_thread_configure',
+  't3_thread_organize',
+  't3_thread_transfer',
+  't3_thread_handoff',
+  't3_worktree_handoff',
+  't3_queue',
+  't3_pending_request',
+  't3_workflow_stop',
+  'link_issue',
+  'unlink_issue',
+]);
+
+/**
+ * Tools that act as the T3 Code thread calling them and take no thread to name: called from Whombat they have none, so
+ * they never run.
+ */
+export const T3_IN_THREAD_TOOLS: ReadonlySet<string> = new Set([
+  'send_to_user',
+  't3_submit_output',
+  'task_cancel',
+  'delegate_task',
+  'create_threads',
+]);
+
 /** Pull request tools that only take a thread off pull requests: they change no pull request, so only the thread counts. */
 const LETTING_GO: ReadonlySet<string> = new Set([
   'unlink_pull_request',
@@ -131,6 +167,11 @@ export interface BranchTarget {
   branch: string;
 }
 
+/** A launch into the T3 Code project's own folder (`root`, T3 Code's default), in the project it names. */
+export interface RootTarget {
+  projectId: string | null;
+}
+
 /** What the guard checks for one call. */
 export type GuardStep =
   /** It only reads. */
@@ -140,8 +181,9 @@ export type GuardStep =
   /** A settle: the settle check decides it. */
   | { kind: 'settle' }
   /**
-   * It acts on these threads, changes these pull requests, or starts a thread in this worktree or on this branch: each
-   * must be one Whombat started, lead to one, be one's worktree, or be free of the person's work.
+   * It acts on these threads, changes these pull requests, or starts a thread in this worktree, on this branch or in the
+   * project's own folder: each must be one Whombat started, lead to one, be one's worktree, or be free of the person's
+   * work.
    */
   | {
       kind: 'checks';
@@ -149,11 +191,14 @@ export type GuardStep =
       targets: PullTarget[];
       worktree: WorktreeTarget | null;
       branch: BranchTarget | null;
+      root: RootTarget | null;
       /** A pull request tool that doesn't name its pull request (“this thread's”): Whombat can't check which it is. */
       unnamed: boolean;
     }
   /** A merge of a stack of pull requests: the layers below may be the person's. */
   | { kind: 'stack' }
+  /** A tool that acts as the T3 Code thread calling it: Whombat's call has none. */
+  | { kind: 'inThread' }
   /** A change whose target Whombat can't name: refused. */
   | { kind: 'unknown' };
 
@@ -182,7 +227,7 @@ function pullTargetOf(r: Record<string, unknown>): PullTarget {
 const checks = (
   threadIds: string[],
   more: Partial<
-    Pick<Extract<GuardStep, { kind: 'checks' }>, 'targets' | 'worktree' | 'branch' | 'unnamed'>
+    Pick<Extract<GuardStep, { kind: 'checks' }>, 'targets' | 'worktree' | 'branch' | 'root' | 'unnamed'>
   > = {},
 ): GuardStep => ({
   kind: 'checks',
@@ -190,14 +235,16 @@ const checks = (
   targets: more.targets ?? [],
   worktree: more.worktree ?? null,
   branch: more.branch ?? null,
+  root: more.root ?? null,
   unnamed: more.unnamed ?? false,
 });
 
 /**
- * A launch starts something new, unless it names a thread, ties the new thread to another (`delegatedFrom`), starts it
- * in a worktree there is (`existing_worktree`) or on a branch it names: that thread, or that worktree's, must be
- * Whombat's, and that branch free of the person's work. Starting from their branch (`baseRef`) only reads it: the new
- * branch is Whombat's.
+ * A launch starts something new, unless it names a thread, ties the new thread to another (`delegatedFrom`), or starts
+ * it in a worktree there is (`existing_worktree`), on a branch it names, or in the project's own folder (`root`, T3
+ * Code's default): that thread, or that worktree's, must be Whombat's, that branch free of the person's work, and that
+ * folder free of anyone else's thread. Starting from their branch (`baseRef`) only reads it: the new branch is
+ * Whombat's. A scratch folder is new.
  */
 function launchStepOf(args: Readonly<Record<string, unknown>>, named: readonly string[]): GuardStep {
   const threadIds = [...named];
@@ -206,17 +253,24 @@ function launchStepOf(args: Readonly<Record<string, unknown>>, named: readonly s
     if (!from) return { kind: 'unknown' };
     threadIds.push(from);
   }
+  const projectId = text(args.projectId);
+  const given = args.workspaceStrategy !== undefined && args.workspaceStrategy !== null;
   const strategy = record(args.workspaceStrategy);
   let worktree: WorktreeTarget | null = null;
+  let branch: BranchTarget | null = null;
+  let root: RootTarget | null = null;
   if (strategy.type === 'existing_worktree') {
     const path = text(strategy.worktreePath);
     if (!path) return { kind: 'unknown' };
-    worktree = { projectId: text(args.projectId), path };
-  }
-  const onBranch = strategy.type === 'worktree' ? text(strategy.branch) : null;
-  const branch: BranchTarget | null = onBranch ? { projectId: text(args.projectId), branch: onBranch } : null;
-  return threadIds.length || worktree || branch
-    ? checks([...new Set(threadIds)], { worktree, branch })
+    worktree = { projectId, path };
+  } else if (strategy.type === 'worktree') {
+    const onBranch = text(strategy.branch);
+    if (onBranch) branch = { projectId, branch: onBranch };
+  } else if (!given || strategy.type === 'root') {
+    if (args.scratch !== true) root = { projectId };
+  } else return { kind: 'unknown' };
+  return threadIds.length || worktree || branch || root
+    ? checks([...new Set(threadIds)], { worktree, branch, root })
     : { kind: 'free' };
 }
 
@@ -226,7 +280,8 @@ function pullTargetsOf(tool: string, args: Readonly<Record<string, unknown>>): P
   if (tool === 'write_pull_request_guides')
     return many(args.pullRequests).map((p) => pullTargetOf(record(p)));
   if (tool === 'link_pull_requests') return many(args.urls).map((url) => pullTargetOf({ url }));
-  if (tool === 'pull_request_create') return [{ repo: null, number: null, branch: text(args.head) }];
+  if (tool === 'pull_request_create')
+    return [{ repo: text(args.repository), number: null, branch: text(args.head) }];
   return [pullTargetOf(args)];
 }
 
@@ -244,28 +299,43 @@ function pullRequestStepOf(
   if (LETTING_GO.has(tool)) return threadIds.length ? checks(threadIds) : { kind: 'unknown' };
   const inThread = threadIds[0] ?? null;
   const targets = pullTargetsOf(tool, args).map((t) => (t.repo === null ? { ...t, inThread } : t));
-  // A number alone is in the named thread's repository.
+  // A number or a branch alone is in the named thread's repository: a branch matches only within its repository.
   const named =
     targets.length > 0 &&
-    targets.every((t) => t.branch !== null || (t.number !== null && (t.repo !== null || inThread !== null)));
+    targets.every((t) => (t.branch !== null || t.number !== null) && (t.repo !== null || inThread !== null));
   return named ? checks(threadIds, { targets }) : checks(threadIds, { unnamed: true });
 }
 
+/** Whether a call reads: `catalog`, the catalog's rule by argument; `marked`, as the connection lists the tool. */
+export interface ReadMarks {
+  catalog?: boolean;
+  marked?: boolean;
+}
+
+/** Every change the guard knows: T3 Code marking one read later doesn't make it skip the checks. */
+const knownChange = (tool: string) =>
+  T3_FREE_TOOLS.has(tool) ||
+  T3_PULL_REQUEST_TOOLS.has(tool) ||
+  T3_THREAD_TOOLS.has(tool) ||
+  T3_IN_THREAD_TOOLS.has(tool);
+
 /**
- * What the guard checks for a call. `listedRead`: the call reads as the connection lists its tool (T3 Code's own mark,
- * or the catalog's reads by argument). Pure.
+ * What the guard checks for a call. A call reads when the guard lists its tool as a read or the catalog's rule by
+ * argument says so; T3 Code's own mark counts only for a tool the guard doesn't know as a change. Pure.
  */
 export function guardStepOf(
   tool: string,
   args: Readonly<Record<string, unknown>>,
-  listedRead: boolean,
+  read: ReadMarks = {},
 ): GuardStep {
-  if (listedRead || T3_READ_TOOLS.has(tool)) return { kind: 'reads' };
+  if (read.catalog || T3_READ_TOOLS.has(tool)) return { kind: 'reads' };
+  if (read.marked && !knownChange(tool)) return { kind: 'reads' };
   if (tool === 't3_thread_organize' && args.action === 'settle') return { kind: 'settle' };
   const threadIds = [...new Set(THREAD_ARGS.flatMap((k) => text(args[k]) ?? []))];
   if (T3_PULL_REQUEST_TOOLS.has(tool)) return pullRequestStepOf(tool, args, threadIds);
   if (tool === 't3_thread_launch') return launchStepOf(args, threadIds);
   if (threadIds.length) return checks(threadIds);
+  if (T3_IN_THREAD_TOOLS.has(tool)) return { kind: 'inThread' };
   if (T3_FREE_TOOLS.has(tool)) return { kind: 'free' };
   return { kind: 'unknown' };
 }
@@ -294,15 +364,24 @@ export interface GuardReads {
   /** Where Whombat's newest threads in a T3 Code project work, as T3 Code shows them (unread ones left out). */
   whombatPlaces(projectId: string): Promise<ThreadPlace[]>;
   /**
-   * Where a branch of a T3 Code project is checked out (`path` null: nowhere), as T3 Code lists it. Null when it can't
-   * be read.
+   * Whether the project's checkout has a branch of that name, checked out or not (a fetched remote one too), as T3 Code
+   * lists them. Null when it can't be read.
    */
-  branchCheckout(target: BranchTarget & { projectId: string }): Promise<{ path: string | null } | null>;
+  branchInCheckout(target: BranchTarget & { projectId: string }): Promise<boolean | null>;
   /**
-   * An open pull request in Whombat's copy from that branch, in the project's repository (any repository when Whombat
-   * doesn't know the project's): its repository, or null when there is none.
+   * Whether the project's repository on GitHub has a branch of that name; false for a project not on GitHub. Null when
+   * it can't be read.
    */
-  openPullRequestFrom(target: BranchTarget & { projectId: string }): Promise<{ repo: string } | null>;
+  branchOnGitHub(target: BranchTarget & { projectId: string }): Promise<boolean | null>;
+  /**
+   * The threads of a T3 Code project that aren't settled, helpers included, as T3 Code lists them. Null when the list
+   * can't be read, or holds more than can be looked at.
+   */
+  openThreadsOf(projectId: string): Promise<string[] | null>;
+  /** Where T3 Code shows a thread working; null when it can't be read. */
+  placeOf(threadId: string): Promise<ThreadPlace | null>;
+  /** The project's own folder, as Whombat knows it from T3 Code; null when it doesn't. */
+  folderOf(projectId: string): Promise<string | null>;
 }
 
 /** Where T3 Code shows a thread working: its own worktree (null: the project's checkout) and branch. */
@@ -325,9 +404,12 @@ export const GUARD_WORDS = {
   stack:
     'A stack merge also merges the pull requests below this one, which may be the person’s. Merge each pull request on its own, without stack.',
   unnamed:
-    'Name the pull request this call is about: its repository and number (or its url), or for a new one its branch (head). Whombat checks that it comes from a T3 Code thread it started.',
+    'Name the pull request this call is about: its repository and number (or its url), or for a new one its branch (head) and repository. Whombat checks that it comes from a T3 Code thread it started.',
   branch:
-    'That branch may hold the person’s own work (one of their threads is on it, or an open pull request comes from it), or Whombat can’t tell, so no thread starts on it. Leave out branch so T3 Code makes a new one; to build on their work, name their branch as baseRef instead.',
+    'That branch already exists and isn’t the branch of a T3 Code thread Whombat started, or Whombat can’t tell, so no thread starts on it: it may hold the person’s own work. Name a new branch, or leave out branch so T3 Code makes one; to build on their work, name their branch as baseRef instead.',
+  root: 'Someone may be working in that project’s own folder (a T3 Code thread there isn’t Whombat’s), or Whombat can’t tell, so no thread starts there: the person’s own work stays theirs. Start it in a new worktree from the default branch: workspaceStrategy {"type": "worktree", "startFromOrigin": true}.',
+  inThread:
+    'That T3 Code tool works only inside one of T3 Code’s own threads, for that thread, so it doesn’t run from Whombat. Tell the person what you would do, or ask a thread Whombat started to do it (t3_thread_send).',
 } as const;
 
 const bare = (path: string) => path.replace(/\/+$/, '');
@@ -344,22 +426,42 @@ async function leadsToWhombat(branch: string, repo: string | null, reads: GuardR
 }
 
 /**
- * Whether a new thread may start on a branch a launch names: a thread Whombat started works on it, or no thread of
- * anyone else's has it checked out and no open pull request from it leads elsewhere. What can't be read counts as the
- * person's.
+ * Whether a new thread may start on a branch a launch names: a thread Whombat started works on it in a worktree of its
+ * own, or the branch exists nowhere yet, so the new thread makes it. Any other branch may hold the person's work, even
+ * one nobody has checked out or opened a pull request from. What can't be read counts as the person's.
  */
 async function branchIsFree(target: BranchTarget, reads: GuardReads): Promise<boolean> {
   if (!target.projectId) return false;
   const at = { projectId: target.projectId, branch: target.branch };
   const places = await reads.whombatPlaces(at.projectId);
   if (places.some((p) => !!p.worktreePath && p.branch === at.branch)) return true;
-  // Checked out anywhere else (another thread's worktree, the project's own checkout): someone else works on it.
-  const checkout = await reads.branchCheckout(at);
-  if (!checkout) return false;
-  const path = checkout.path ? bare(checkout.path) : null;
-  if (path && !places.some((p) => !!p.worktreePath && bare(p.worktreePath) === path)) return false;
-  const open = await reads.openPullRequestFrom(at);
-  return !open || leadsToWhombat(at.branch, open.repo, reads);
+  const [inCheckout, onGitHub] = await Promise.all([reads.branchInCheckout(at), reads.branchOnGitHub(at)]);
+  return inCheckout === false && onGitHub === false;
+}
+
+/** T3 Code threads read at once while looking for one in the project's own folder. */
+const PLACE_READS_AT_ONCE = 8;
+
+/**
+ * Whether a new thread may start in the project's own folder: no thread there but Whombat's, as T3 Code shows each
+ * thread that isn't settled (no worktree of its own, or the folder itself). What can't be read counts as someone's.
+ */
+async function rootIsFree(target: RootTarget, reads: GuardReads): Promise<boolean> {
+  if (!target.projectId) return false;
+  const threads = await reads.openThreadsOf(target.projectId);
+  if (!threads) return false;
+  const others: string[] = [];
+  for (const threadId of threads)
+    if ((await reads.ownerOf(threadId))?.origin !== 'whombat') others.push(threadId);
+  if (!others.length) return true;
+  const folder = await reads.folderOf(target.projectId);
+  for (let i = 0; i < others.length; i += PLACE_READS_AT_ONCE) {
+    const places = await Promise.all(others.slice(i, i + PLACE_READS_AT_ONCE).map((id) => reads.placeOf(id)));
+    const inFolder = (p: ThreadPlace | null) =>
+      !p?.worktreePath || (folder !== null && bare(p.worktreePath) === bare(folder));
+    if (places.some(inFolder)) return false;
+  }
+  return true;
 }
 
 /** Why the call may not go through (`GUARD_WORDS`), or null when it may. */
@@ -373,6 +475,8 @@ export async function guardRefusal(step: GuardStep, reads: GuardReads): Promise<
       return GUARD_WORDS.noTarget;
     case 'stack':
       return GUARD_WORDS.stack;
+    case 'inThread':
+      return GUARD_WORDS.inThread;
     case 'checks': {
       for (const threadId of step.threadIds) {
         const owner = await reads.ownerOf(threadId);
@@ -387,6 +491,7 @@ export async function guardRefusal(step: GuardStep, reads: GuardReads): Promise<
       }
       if (step.worktree && !(await reads.worktreeIsWhombats(step.worktree))) return GUARD_WORDS.worktree;
       if (step.branch && !(await branchIsFree(step.branch, reads))) return GUARD_WORDS.branch;
+      if (step.root && !(await rootIsFree(step.root, reads))) return GUARD_WORDS.root;
       return null;
     }
   }
@@ -394,7 +499,7 @@ export async function guardRefusal(step: GuardStep, reads: GuardReads): Promise<
 
 /**
  * Why the agent's T3 Code call may not go through, or null when it may. `listedRead`: the call reads as the connection
- * lists its tool (`connectionCallAccess`). A settle is left to the settle check after it.
+ * lists its tool (`connectionCallAccess`, T3 Code's own mark included). A settle is left to the settle check after it.
  */
 export async function t3CallRefusal(
   services: Services,
@@ -405,7 +510,7 @@ export async function t3CallRefusal(
   listedRead: boolean,
 ): Promise<string | null> {
   if (connection.catalogId !== 't3code') return null;
-  const step = guardStepOf(tool, args, listedRead || mcpCallReads(entry, tool, args));
+  const step = guardStepOf(tool, args, { catalog: mcpCallReads(entry, tool, args), marked: listedRead });
   if (step.kind === 'reads' || step.kind === 'free' || step.kind === 'settle') return null;
   // Whombat's threads of the project a launch names, read once for its worktree and branch checks.
   const mine = new Map<string, Promise<string[]>>();
@@ -431,8 +536,10 @@ export async function t3CallRefusal(
     headOf: async (target) => {
       const repo =
         target.repo ?? (target.inThread ? await repoOfThread(services, connection, target.inThread) : null);
+      // A branch or a number means something only within its repository.
+      if (!repo) return null;
       if (target.branch) return { branch: target.branch, repo };
-      if (!repo || !target.number) return null;
+      if (!target.number) return null;
       const number = target.number;
       const kept = await mirroredPullRequestBranch(services.db, connection.burrowId, repo, number);
       if (kept) return { branch: kept, repo };
@@ -459,20 +566,20 @@ export async function t3CallRefusal(
       return places.some((p) => !!p.worktreePath && bare(p.worktreePath) === path);
     },
     whombatPlaces,
-    branchCheckout: async (target) => {
-      // T3 Code lists a project's branches through one of its threads: Whombat's newest, else the newest listed.
+    openThreadsOf: (projectId) => openThreadsOf(services, connection, projectId),
+    placeOf: (threadId) => placeOf(services, connection, threadId),
+    folderOf: async (projectId) =>
+      (await codeProjectByT3(services.db, connection.id, projectId))?.folder ?? null,
+    branchInCheckout: async (target) => {
+      // T3 Code lists a project's branches only through one of its threads: Whombat's newest, else the newest listed.
+      // A project without a thread can't be asked.
       const mine = (await whombatThreadIds(target.projectId))[0];
-      const seen = mine ? await checkoutOf(services, connection, mine, target.branch) : null;
-      if (seen) return seen;
+      const seen = mine ? await branchListed(services, connection, mine, target.branch) : null;
+      if (seen !== null) return seen;
       const any = await anyThreadOf(services, connection, target.projectId);
-      // A project without a single thread has none on the branch either.
-      if (any === null) return { path: null };
-      return any ? checkoutOf(services, connection, any, target.branch) : null;
+      return any ? branchListed(services, connection, any, target.branch) : null;
     },
-    openPullRequestFrom: async (target) => {
-      const project = await codeProjectByT3(services.db, connection.id, target.projectId);
-      return openPullRequestFrom(services.db, connection.burrowId, target.branch, project?.repo ?? null);
-    },
+    branchOnGitHub: (target) => branchOnGitHub(services, connection, target.projectId, target.branch),
   });
 }
 
@@ -516,6 +623,30 @@ async function placeOf(
   }
 }
 
+/** The most threads of a project that aren't settled the guard looks at before a launch into its folder. */
+const OPEN_THREADS_MAX = 40;
+
+/** A project's threads that aren't settled, helpers included; null when unread or more than `OPEN_THREADS_MAX`. */
+async function openThreadsOf(
+  services: Services,
+  connection: CatalogConnectionRow,
+  projectId: string,
+): Promise<string[] | null> {
+  try {
+    const body = await listPages(
+      (args) => callT3(services, connection, 't3_thread_list', args),
+      { projectId, settled: false, includeSubagents: true },
+      OPEN_THREADS_MAX + 1,
+    );
+    const open = body.threads.map(record).filter((t) => t.settled !== true);
+    if (open.length > OPEN_THREADS_MAX) return null;
+    const ids = open.map((t) => text(t.threadId));
+    return ids.every((id): id is string => id !== null) ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The newest thread of a T3 Code project, to ask T3 Code through about the project's branches: null when it has none,
  * undefined when the list can't be read.
@@ -543,29 +674,57 @@ async function anyThreadOf(
 const REFS_MAX = 100;
 
 /**
- * Where T3 Code shows a branch checked out (path null: nowhere), through one of its project's threads. Null when it
- * can't be read, or the branch may be past the page read.
+ * Whether T3 Code lists a branch of that name in the project's checkout, through one of its threads: a local one,
+ * checked out or not, or a fetched remote one (`origin/<branch>`). Null when it can't be read, or the branch may be
+ * past the page read.
  */
-async function checkoutOf(
+async function branchListed(
   services: Services,
   connection: CatalogConnectionRow,
   threadId: string,
   branch: string,
-): Promise<{ path: string | null } | null> {
+): Promise<boolean | null> {
   try {
     const body = record(
       await callT3(services, connection, 't3_worktree_list', {
         threadId,
         query: branch,
-        refKind: 'local',
+        refKind: 'all',
+        includeMatchingRemoteRefs: true,
         limit: REFS_MAX,
       }),
     );
     if (!Array.isArray(body.refs)) return null;
-    const ref = body.refs.map(record).find((r) => r.name === branch && r.isRemote !== true);
-    if (ref) return { path: text(ref.worktreePath) };
-    return body.nextCursor === null || body.nextCursor === undefined ? { path: null } : null;
+    const named = (r: Record<string, unknown>) =>
+      typeof r.name === 'string' &&
+      (r.name === branch || (r.isRemote === true && r.name.endsWith(`/${branch}`)));
+    if (body.refs.map(record).some(named)) return true;
+    return body.nextCursor === null || body.nextCursor === undefined ? false : null;
   } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the project's repository on GitHub has a branch of that name, read as the burrow: the repository Whombat
+ * knows for the code project, else the one T3 Code finds for the checkout. False for a project not on GitHub (or a
+ * repository GitHub doesn't show); null when it can't be read.
+ */
+async function branchOnGitHub(
+  services: Services,
+  connection: CatalogConnectionRow,
+  projectId: string,
+  branch: string,
+): Promise<boolean | null> {
+  try {
+    const kept = await codeProjectByT3(services.db, connection.id, projectId);
+    const repo = kept ? kept.repo : (await repoOfProject(services, connection, projectId)) || null;
+    if (!repo) return false;
+    const adapter = services.github.adapter;
+    if (!adapter) return null;
+    return await githubScope.run({ burrowId: connection.burrowId }, () => adapter.branchExists(repo, branch));
+  } catch (err) {
+    if (err instanceof GitHubError && err.status === 404) return false;
     return null;
   }
 }

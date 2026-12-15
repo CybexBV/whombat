@@ -20,7 +20,7 @@ export const CODE_PROJECTS = splitPairs({
   ],
   'codeProjects.line.settled': [
     { one: '{count} thread settled today', other: '{count} threads settled today' },
-    { one: 'vandaag {count} gesprek afgerond', other: 'vandaag {count} gesprekken afgerond' },
+    { one: 'vandaag {count} gesprek afgehandeld', other: 'vandaag {count} gesprekken afgehandeld' },
   ],
   'codeProjects.line.quiet': ['All quiet right now.', 'Alles is nu rustig.'],
   'codeProjects.line.nothingAtWork': ['Nothing at work right now.', 'Er loopt nu niets.'],

@@ -22,6 +22,7 @@ import {
   type Handoff,
   hasOverrides,
   projectsOn,
+  T3_THREAD_ID_MAX,
 } from '@whombat/core';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -49,7 +50,7 @@ import { threadHandoffs } from '../t3code/handoffs';
 import { listPages } from '../t3code/list-pages';
 import { cutAnswerWaits, planAtEnd, proposedPlanAtEnd } from '../t3code/settle';
 import { AT_WORK, type T3Status } from '../t3code/status';
-import { answerArgs, asksKey } from '../t3code/threads';
+import { asksKey } from '../t3code/threads';
 import { webUrl } from '../things/kinds/business/common';
 import {
   activityOf,
@@ -95,6 +96,10 @@ import {
 /** Threads at work read from T3 Code's list for All projects (all projects at once), and for one project. */
 const ALL_AT_WORK_MAX = 60;
 const PROJECT_AT_WORK_MAX = 40;
+/** Handed threads older than the lists' newest that one project's page reads on their own. */
+const HANDED_READS_MAX = 10;
+/** Inbox items, and asks of threads, a project's Needs you lists (and All projects counts) at most. */
+const NEEDS_YOU_MAX = 40;
 /** The newest threads of one project, whatever they do: a handed thread that went quiet still shows. */
 const PROJECT_RECENT_MAX = 20;
 /** Threads whose own page one project's read looks at, at most. */
@@ -122,10 +127,12 @@ interface Listed {
   planMode: boolean;
 }
 
+const idOrNull = (id: string | null | undefined) => (id && id.length <= T3_THREAD_ID_MAX ? id : null);
+
 /** The threads of a list answer, with the thread each hangs under. */
 function listedOf(body: unknown): Listed[] {
   const raw = list(rec(body).threads).map(rec);
-  const parents = new Map(raw.map((t) => [str(t.threadId)?.slice(0, 200) ?? '', str(t.parentThreadId)]));
+  const parents = new Map(raw.map((t) => [str(t.threadId) ?? '', str(t.parentThreadId)]));
   const planMode = new Set(raw.filter((t) => t.interactionMode === 'plan').map((t) => str(t.threadId)));
   return threadsOf(body).map((t) => ({
     id: t.id,
@@ -137,7 +144,8 @@ function listedOf(body: unknown): Listed[] {
     updatedAt: t.updatedAt,
     settled: t.settled,
     items: t.items,
-    parentThreadId: parents.get(t.id)?.slice(0, 200) ?? null,
+    // An id is never cut: one too long for the contract is left out.
+    parentThreadId: idOrNull(parents.get(t.id)),
     planMode: planMode.has(t.id),
   }));
 }
@@ -295,6 +303,8 @@ async function readRequests(
 
 /** How much of a thread's last answer is read for the go-ahead marker at its end, before reading on. */
 const PLAN_ANSWER_CHARS = 4000;
+/** The newest messages read for a plan at a thread's end. */
+const PLAN_MESSAGES = 6;
 
 /**
  * Whether each of these threads stopped with a plan that waits for the person's go-ahead, read once each time the
@@ -318,7 +328,16 @@ async function readPlans(
       }
       try {
         const read = (args: Record<string, unknown>) => callT3(services, connection, 't3_thread_read', args);
-        const end = planAtEnd(await read(answerArgs(t.id, t.items, PLAN_ANSWER_CHARS)));
+        // The newest messages, wherever they are among the thread's other items (a plan may be followed by many).
+        const end = planAtEnd(
+          await read({
+            threadId: t.id,
+            view: 'messages',
+            limit: PLAN_MESSAGES,
+            runLimit: 1,
+            maxCharsPerItem: PLAN_ANSWER_CHARS,
+          }),
+        );
         const plan =
           end.kind === 'cut' ? (await cutAnswerWaits(read, t.id, end)) === true : end.kind === 'plan';
         kept.set(key, { ...f, plan, planSeen: f.seen });
@@ -494,6 +513,28 @@ function cardOf(
   };
 }
 
+/** A handed thread T3 Code's lists didn't show (older than their newest), as its own page shows it; null unread. */
+async function listedByRead(
+  services: Services,
+  connection: CatalogConnectionRow,
+  threadId: string,
+): Promise<Listed | null> {
+  try {
+    const body = await callT3(services, connection, 't3_thread_read', {
+      threadId,
+      view: 'activity',
+      limit: 1,
+      runLimit: 1,
+      maxCharsPerItem: 1,
+    });
+    // Its page's thread carries the fields a list entry does.
+    const [t] = listedOf({ threads: [rec(body).thread] });
+    return t?.id === threadId ? t : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A handed thread T3 Code's lists didn't show this time, from what Whombat recorded of it. */
 function unlistedOf(record: CodeProjectThreadRow, t3ProjectId: string): Listed {
   const at = record.handedAt ?? record.firstSeenAt;
@@ -574,8 +615,17 @@ function tServerAsk(locale: string, kind: 'question' | 'plan' | 'permission', ab
     : tServer(locale, 'codeProjects.ask.permissionPlain');
 }
 
-/** A hand-over from Chat as its row under From Chat shows it. */
-function chatHandoffOf(h: Handoff, locale: string, now: Date, beta: boolean): CodeChatWork {
+/**
+ * A hand-over as its row shows it: from Chat, or (`inProject`) a job started in the project's own chat, which is Dusty's
+ * work there and opens in the project chat.
+ */
+function chatHandoffOf(
+  h: Handoff,
+  projectChat: string | null,
+  locale: string,
+  now: Date,
+  beta: boolean,
+): CodeChatWork {
   return {
     kind: 'handoff',
     title: h.title.slice(0, 200),
@@ -586,11 +636,12 @@ function chatHandoffOf(h: Handoff, locale: string, now: Date, beta: boolean): Co
     live: handoffLive(h),
     needsYou: handoffNeedsYou(h),
     since: h.since ?? h.endedAt ?? now.toISOString(),
+    ...(projectChat !== null && h.conversationId === projectChat ? { inProject: true } : {}),
   };
 }
 
-/** A project of the person's Chat as its row under From Chat shows it. */
-function chatProjectOf(c: T3ProjectCard): CodeChatWork {
+/** A project of the person's Chat as its row under From Chat shows it (`inProject`: one of the project chat's). */
+function chatProjectOf(c: T3ProjectCard, projectChat: string | null): CodeChatWork {
   return {
     kind: 'project',
     title: c.work.title.slice(0, 200),
@@ -601,6 +652,7 @@ function chatProjectOf(c: T3ProjectCard): CodeChatWork {
     live: c.work.live,
     needsYou: c.work.needsYou,
     since: c.createdAt.toISOString(),
+    ...(projectChat !== null && c.conversationId === projectChat ? { inProject: true } : {}),
   };
 }
 
@@ -789,8 +841,8 @@ export async function codeProjectsView(
       .filter((h) => h.t3ProjectId === row.t3ProjectId)
       .map((h) => h.handoff);
     const chat = [
-      ...fromChat.map(chatProjectOf),
-      ...handoffs.map((h) => chatHandoffOf(h, locale, now, beta)),
+      ...fromChat.map((c) => chatProjectOf(c, row.chatConversationId)),
+      ...handoffs.map((h) => chatHandoffOf(h, row.chatConversationId, locale, now, beta)),
     ];
     const projectWork: CodeProjectWork = {
       dusty: dusty.map((c) => c.work),
@@ -799,10 +851,14 @@ export async function codeProjectsView(
       ownMore,
       chat,
     };
+    // Counted as the project's page lists Needs you: a hand-over's question is already one of its Inbox items.
     const inPlace = placesOf(row.chatConversationId, [...cards, ...handoffs]);
-    const inbox = placed.filter(inPlace).length;
-    const asks = [...handedCards, ...ownCards].filter((c) => waitsOf(factsFor(c.threadId)) > 0).length;
-    const needsYou = inbox + asks + handoffs.filter(handoffNeedsYou).length;
+    const inbox = Math.min(placed.filter(inPlace).length, NEEDS_YOU_MAX);
+    const asks = Math.min(
+      [...handedCards, ...own].filter((c) => waitsOf(factsFor(c.threadId)) > 0).length,
+      NEEDS_YOU_MAX,
+    );
+    const needsYou = inbox + asks;
     const busyCount =
       dusty.filter((c) => c.work.live).length +
       handedCards.filter(cardBusy).length +
@@ -992,6 +1048,12 @@ export async function codeProjectView(
     handedThreadsOf(db, row.id),
   ]);
   const byId = new Map(listed.map((t) => [t.id, t]));
+  // A handed thread older than the lists' newest is read on its own, so its card shows what it does and asks now.
+  if (connection) {
+    const older = handed.filter((h) => !byId.has(h.threadId)).slice(0, HANDED_READS_MAX);
+    const read = await Promise.all(older.map((h) => listedByRead(services, connection, h.threadId)));
+    for (const t of read) if (t) byId.set(t.id, t);
+  }
   const handedIds = new Set(handed.map((h) => h.threadId));
   const ownListed = listed.filter(
     (t) =>
@@ -1079,8 +1141,8 @@ export async function codeProjectView(
     own,
     ownMore,
     chat: [
-      ...fromChat.map(chatProjectOf),
-      ...handoffs.map((h) => chatHandoffOf(h, locale, now, project.beta)),
+      ...fromChat.map((c) => chatProjectOf(c, row.chatConversationId)),
+      ...handoffs.map((h) => chatHandoffOf(h, row.chatConversationId, locale, now, project.beta)),
     ].slice(0, 20),
   };
 
@@ -1089,11 +1151,11 @@ export async function codeProjectView(
   const inbox = (await placedNeedsYou(services, viewer, now))
     .filter(inPlace)
     .map((p) => p.item)
-    .slice(0, 40);
+    .slice(0, NEEDS_YOU_MAX);
   const asks = [...handedCards, ...own]
     .flatMap((c) => askOf(c, factsFor(c.threadId), locale) ?? [])
     .sort((a, b) => Number(b.state === 'handed') - Number(a.state === 'handed') || a.at.localeCompare(b.at))
-    .slice(0, 40);
+    .slice(0, NEEDS_YOU_MAX);
 
   const [today, ideas, done, settle] = await Promise.all([
     numbersOf(services, burrowId, repoRefsOf([row]), row.id, window, now, betaBox),

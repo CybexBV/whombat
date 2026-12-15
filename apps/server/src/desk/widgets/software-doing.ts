@@ -200,6 +200,21 @@ function scriptKind(name: string, rest: readonly string[]): Kind | null {
   return s ? { doing: 'command' } : null;
 }
 
+/** git's own options before its command that take the next word (`git -C <dir> commit`, `git -c k=v push`). */
+const GIT_OPTION_WITH_WORD = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
+
+/** git's command after its own options (`git -C x --no-pager commit` → `commit`). */
+function gitCommandOf(args: readonly string[]): string {
+  let at = 0;
+  while (at < args.length) {
+    const a = args[at] ?? '';
+    if (GIT_OPTION_WITH_WORD.has(a)) at += 2;
+    else if (a.startsWith('-')) at += 1;
+    else break;
+  }
+  return args[at] ?? '';
+}
+
 /** One program and its arguments, as a command line runs it. */
 function programKind(words: readonly string[]): Kind | null {
   let at = 0;
@@ -230,15 +245,17 @@ function programKind(words: readonly string[]): Kind | null {
     }
     case 'ci-platform':
       return sub === 'run' ? { doing: 'testing', what: 'ci' } : { doing: 'reading' };
-    case 'git':
-      if (sub === 'push') return { doing: 'shipping', what: 'push' };
+    case 'git': {
+      const command = gitCommandOf(args);
+      if (command === 'push') return { doing: 'shipping', what: 'push' };
       if (
         /^(commit|add|merge|rebase|cherry-pick|revert|stash|checkout|switch|reset|restore|apply|am|mv|rm)$/.test(
-          sub,
+          command,
         )
       )
         return { doing: 'editing' };
       return { doing: 'reading' };
+    }
     case 'gh':
       return (sub === 'pr' && /^(create|merge|ready)$/.test(args[1] ?? '')) ||
         (sub === 'release' && args[1] === 'create')

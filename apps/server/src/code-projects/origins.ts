@@ -6,16 +6,17 @@
  * when T3 Code names the thread it hangs under (`noteListedThreads`). The guard (`guard.ts`) reads the record: only a
  * thread Whombat started is Whombat's to change.
  */
-import { type CodeThreadOrigin, WorkKind } from '@whombat/core';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
+import { type CodeThreadOrigin, T3_THREAD_ID_MAX, WorkKind } from '@whombat/core';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, max, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { codeProjectThreads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { type CodeProjectThreadRow, codeProjectByT3, recordThreadOrigin } from './store';
 
-/** The contract's longest T3 Code thread or project id: a longer one isn't recorded, so the page never carries it. */
-const MAX_ID = 200;
+/** The contract's longest T3 Code thread and project ids: a longer one isn't recorded, so the page never carries it. */
+const MAX_ID = T3_THREAD_ID_MAX;
+const MAX_PROJECT_ID = 200;
 const MAX_TITLE = 160;
 /** At most this many of Whombat's threads of a project are looked at for the work they show. */
 const WHOMBAT_THREADS_MAX = 200;
@@ -36,7 +37,9 @@ export function launchedThreadOf(
   return {
     threadId,
     t3ProjectId:
-      text(r.projectId, MAX_ID) ?? text(rec(r.thread).projectId, MAX_ID) ?? text(args.projectId, MAX_ID),
+      text(r.projectId, MAX_PROJECT_ID) ??
+      text(rec(r.thread).projectId, MAX_PROJECT_ID) ??
+      text(args.projectId, MAX_PROJECT_ID),
     title: text(args.title, 1000)?.slice(0, MAX_TITLE) ?? null,
     workKind: WorkKind.safeParse(args.workKind).data ?? null,
   };
@@ -148,8 +151,8 @@ export async function noteListedThreads(
           or (${codeProjectThreads.parentThreadId} is null and excluded.parent_thread_id is not null)`,
       }),
   );
-  // Someone sent a settled thread on (in T3 Code, or Whombat's own send): it is open work again, with no quiet reason
-  // from before it was settled.
+  // Someone sent a thread on (in T3 Code, or Whombat's own send): a settled one is open work again, and neither keeps
+  // a quiet reason (“would settle”) from before. One that was never quiet keeps the settle sweep's next look.
   const active = threads.filter((t) => t.active).map((t) => t.threadId);
   if (active.length)
     await dbWrite(db, (w) =>
@@ -160,7 +163,11 @@ export async function noteListedThreads(
           and(
             eq(codeProjectThreads.connectionId, place.connectionId),
             inArray(codeProjectThreads.threadId, active),
-            isNotNull(codeProjectThreads.settledAt),
+            or(
+              isNotNull(codeProjectThreads.settledAt),
+              isNotNull(codeProjectThreads.quietReason),
+              isNotNull(codeProjectThreads.quietSince),
+            ),
           ),
         ),
     );

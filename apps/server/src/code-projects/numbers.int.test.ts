@@ -5,9 +5,9 @@
  * kept there, and the reading goes through the commit pipeline into a queued turn.
  */
 import { addDays, type DayWindow, dayWindowOf, startOfDay } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { dispatches, repoChanges } from '../db/schema/index';
+import { dispatches, repoChanges, runtimeReleases } from '../db/schema/index';
 import type { FakeGitHub } from '../github/fake';
 import { IDS } from '../seed/test-world';
 import { useFinishOverridesForTests } from '../t3code/finish';
@@ -256,27 +256,60 @@ describe('today’s numbers', () => {
     expect((await numbers([widgets])).pending).toBe(0);
   });
 
-  it('counts the changes the running build contains as reached Beta', async () => {
+  it('dates each change that reached Beta by the first build that had it, on a first read of the week', async () => {
     const repo = await fake.addRepo({ fullName: 'acme/whombat' });
     const own: RepoRef = { githubRepoId: repo.id, repo: 'acme/whombat', whombat: true };
     const commit = (message: string, files: string[], at: string) =>
       fake.simulateCommitOn({ repo: own.repo, branch: 'main', message, files, at });
-    const first = await commit('Faster start', ['apps/server/src/start.ts'], daysAgo(2));
-    const docs = await commit('Explain the start', ['docs/start.md'], daysAgo(1));
-    await commit('Quicker lists', ['apps/web/src/lists.ts'], today.toISOString());
-    useFinishOverridesForTests(t.services, { buildSha: () => docs });
-    await refresh(own, true);
-    const n = await numbers([own], true);
-    // The build has the first two; the second changes nothing a Whombat runs, so only the first reached Beta.
-    expect(n.beta).toEqual({ today: 1, week: 1 });
-    const beta = await tileOf(t.services, t.burrowId, 'beta', [own], {
-      now: new Date(),
-      timeZone: TZ,
-      range: 'week',
-      betaBox: true,
-    });
-    expect(beta.beta?.map((b) => b.sha)).toEqual([first]);
-    // Not a Beta Whombat: no Reached Beta.
-    expect((await numbers([own], false)).beta).toBeNull();
+    const hours = (at: string, n: number) => new Date(new Date(at).getTime() + n * 3600_000);
+    const first = await commit('Faster start', ['apps/server/src/start.ts'], daysAgo(5));
+    const docs = await commit('Explain the start', ['docs/start.md'], daysAgo(4));
+    // Landed while the earlier build was on its way: that build was made without it.
+    const late = await commit('Quicker lists', ['apps/web/src/lists.ts'], daysAgo(3));
+    const recent = await commit('Sharper icons', ['apps/web/src/icons.ts'], daysAgo(1));
+    await commit(
+      'Calmer colours',
+      ['apps/web/src/colours.ts'],
+      new Date(today.getTime() + 2000).toISOString(),
+    );
+    // Three releases ran here: one before the week, one made from `docs` three days ago, and the running one today.
+    const earlier = { releaseId: 'whombat-test.2', version: '0.2.1', firstStartedAt: hours(daysAgo(3), 1) };
+    await t.services.db.insert(runtimeReleases).values([
+      { releaseId: 'whombat-test.1', version: '0.2.0', firstStartedAt: new Date(daysAgo(8)) },
+      { ...earlier, runs: { commit: docs } },
+      { releaseId: 'whombat-test.3', version: '0.2.2', firstStartedAt: today },
+    ]);
+    const config = t.services.config as { WHOMBAT_RELEASE_ID?: string };
+    const was = config.WHOMBAT_RELEASE_ID;
+    config.WHOMBAT_RELEASE_ID = 'whombat-test.3';
+    try {
+      useFinishOverridesForTests(t.services, { buildSha: () => recent });
+      await refresh(own, true);
+      const stamped = await t.services.db
+        .select({ sha: repoChanges.sha, betaAt: repoChanges.betaAt, betaVersion: repoChanges.betaVersion })
+        .from(repoChanges)
+        .where(and(eq(repoChanges.burrowId, t.burrowId), eq(repoChanges.githubRepoId, own.githubRepoId)));
+      const of = (sha: string) => stamped.find((r) => r.sha === sha);
+      expect(of(first)).toMatchObject({ betaAt: earlier.firstStartedAt, betaVersion: '0.2.1' });
+      expect(of(late)?.betaAt).toEqual(today);
+      expect(of(recent)?.betaAt).toEqual(today);
+      // Docs change nothing a Whombat runs; the newest isn't in the running build yet.
+      expect(stamped.filter((r) => r.betaAt)).toHaveLength(3);
+      expect((await numbers([own], true)).beta).toEqual({ today: 2, week: 3 });
+      const beta = await tileOf(t.services, t.burrowId, 'beta', [own], {
+        now: new Date(),
+        timeZone: TZ,
+        range: 'today',
+        betaBox: true,
+      });
+      expect(beta.beta?.map((b) => b.sha).sort()).toEqual([recent, late].sort());
+      // Not a Beta Whombat: no Reached Beta.
+      expect((await numbers([own], false)).beta).toBeNull();
+    } finally {
+      config.WHOMBAT_RELEASE_ID = was;
+      await t.services.db
+        .delete(runtimeReleases)
+        .where(inArray(runtimeReleases.releaseId, ['whombat-test.1', 'whombat-test.2', 'whombat-test.3']));
+    }
   });
 });

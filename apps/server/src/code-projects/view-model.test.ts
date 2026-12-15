@@ -197,6 +197,23 @@ describe('peeksOf', () => {
     expect(peeks.some((p) => p.title === 'Thread c')).toBe(false);
     expect(peeks.find((p) => p.title === 'Project a')?.stage).toBe('building');
   });
+
+  it('counts a job started in the project chat as Dusty’s, not one from Chat', () => {
+    const job = (title: string, inProject?: boolean) => ({
+      kind: 'handoff' as const,
+      title,
+      conversationId: 'cnv_a',
+      rootId: null,
+      label: null,
+      stage: null,
+      live: true,
+      needsYou: false,
+      since: '2026-12-15T09:00:00.000Z',
+      ...(inProject ? { inProject } : {}),
+    });
+    const peeks = peeksOf({ dusty: [], handed: [], own: [], chat: [job('Here', true), job('Chat')] }, 'en');
+    expect(peeks.map((p) => p.origin)).toEqual(['dusty', 'chat']);
+  });
 });
 
 describe('lines', () => {

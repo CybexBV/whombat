@@ -115,33 +115,6 @@ export async function mirroredPullRequestBranch(
 }
 
 /**
- * An open pull request in Whombat's copy opened from a branch (its own repository's, not a fork's), in that repository
- * when it is named: its repository, or null when there is none. The Projects place's guard holds a launch on that
- * branch against it.
- */
-export async function openPullRequestFrom(
-  db: Db | Tx,
-  burrowId: string,
-  branch: string,
-  repo: string | null,
-): Promise<{ repo: string } | null> {
-  const [row] = await db
-    .select({ repo: repos.fullName })
-    .from(pullRequests)
-    .innerJoin(repos, eq(repos.id, pullRequests.repoId))
-    .where(
-      and(
-        eq(pullRequests.burrowId, burrowId),
-        eq(pullRequests.state, 'open'),
-        eq(pullRequests.branch, branch),
-        repo ? sql`lower(${repos.fullName}) = lower(${repo})` : undefined,
-      ),
-    )
-    .limit(1);
-  return row ? { repo: row.repo } : null;
-}
-
-/**
  * The T3 Code threads Whombat watches that work on a branch, for the Projects place's guard: T3 Code's own word for each
  * thread's branch, in that repository when it is named. A link never counts (a pull request a watch lists, or its
  * job's linked one): any thread can link or watch any pull request.

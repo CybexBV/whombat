@@ -11,7 +11,7 @@
  *   the week not read in full; a day read after it ended is kept for good.
  * - **Reached Beta** (Whombat's own repository, on a Whombat that follows Beta): the week's changes the running build
  *   contains, by the rule a project step's Beta check uses (a change that doesn't touch what a Whombat runs never
- *   reaches it), dated by the first start of the build that brought them.
+ *   reaches it), dated by the first start of the earliest build here that had them (`beta-builds.ts`).
  */
 import {
   addDays,
@@ -26,7 +26,7 @@ import {
   walkFirstParents,
   whatsNewOf,
 } from '@whombat/core';
-import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { repoChanges, repoDays, runtimeReleases } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import {
@@ -40,6 +40,7 @@ import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { affectsRuntime, buildFacts } from '../t3code/finish';
 import { buildInfo } from '../version';
+import { type BuildRun, firstBuilds } from './beta-builds';
 import { nudgeCodeKinds } from './kinds';
 import { bugfixChanges } from './kinds-work';
 import type { RepoRef } from './numbers';
@@ -351,17 +352,39 @@ async function readIssues(
 
 /* Reached Beta ---------------------------------------------------------------------------------------------------- */
 
-/** When the running build first started on this Whombat: its release's record, else when this process started. */
-async function buildStartedAt(services: Services): Promise<Date> {
-  const id = services.config.WHOMBAT_RELEASE_ID?.trim();
-  if (id) {
-    const [row] = await services.db
-      .select({ at: runtimeReleases.firstStartedAt })
-      .from(runtimeReleases)
-      .where(eq(runtimeReleases.releaseId, id));
-    if (row) return row.at;
-  }
-  return BOOT_AT;
+/** Earlier builds kept for Reached Beta: about a month of Beta releases. */
+const BUILDS_MAX = 200;
+/** The most compares one Beta check makes to tell which earlier build first had a change. */
+const EARLIER_COMPARES_MAX = 20;
+
+/**
+ * The builds this Whombat ran, oldest first and the running one last: each release's first start here, and its commit
+ * once releases kept it. The running build without a release record started when this process did.
+ */
+async function buildsRun(services: Services, buildSha: string): Promise<BuildRun[]> {
+  const id = services.config.WHOMBAT_RELEASE_ID?.trim() || null;
+  const [me] = id
+    ? await services.db
+        .select({ at: runtimeReleases.firstStartedAt })
+        .from(runtimeReleases)
+        .where(eq(runtimeReleases.releaseId, id))
+    : [];
+  const start = me?.at ?? BOOT_AT;
+  // Only those that started before this one: one that started later and isn't running was gone back from.
+  const earlier = await services.db
+    .select({
+      start: runtimeReleases.firstStartedAt,
+      version: runtimeReleases.version,
+      runs: runtimeReleases.runs,
+    })
+    .from(runtimeReleases)
+    .where(lt(runtimeReleases.firstStartedAt, start))
+    .orderBy(desc(runtimeReleases.firstStartedAt))
+    .limit(BUILDS_MAX);
+  return [
+    ...earlier.reverse().map((r) => ({ start: r.start, commit: r.runs?.commit ?? null, version: r.version })),
+    { start, commit: buildSha, version: buildInfo().version },
+  ];
 }
 
 async function readBeta(
@@ -374,7 +397,12 @@ async function readBeta(
   const { buildSha } = buildFacts(services);
   if (!buildSha) return;
   const rows = await services.db
-    .select({ sha: repoChanges.sha, runtime: repoChanges.runtime, paths: repoChanges.paths })
+    .select({
+      sha: repoChanges.sha,
+      landedAt: repoChanges.landedAt,
+      runtime: repoChanges.runtime,
+      paths: repoChanges.paths,
+    })
     .from(repoChanges)
     .where(
       and(
@@ -412,40 +440,46 @@ async function readBeta(
   }
   const waiting = rows.filter((r) => r.runtime === true);
   if (!waiting.length) return;
-  // Newest first along the first parents: once the build contains one, it contains every older one, so the first one
-  // it contains is found by halving.
-  const contains = async (sha: string) => {
-    if (sameSha(sha, buildSha)) return true;
-    const status = await adapter.compareStatus(ref.repo, sha, buildSha).catch(() => 'unknown' as const);
-    return status === 'ahead' || status === 'identical';
+  // Newest first along the first parents: once a build contains one, it contains every older one, so the first one it
+  // contains is found by halving.
+  const has = async (sha: string, commit: string) => {
+    if (sameSha(sha, commit)) return true;
+    const status = await adapter.compareStatus(ref.repo, sha, commit).catch(() => null);
+    return status === null || status === 'unknown' ? null : status === 'ahead' || status === 'identical';
   };
   let lo = 0;
   let hi = waiting.length;
   for (let asked = 0; lo < hi && asked < COMPARES_MAX; asked++) {
     const mid = Math.floor((lo + hi) / 2);
-    if (await contains((waiting[mid] as { sha: string }).sha)) hi = mid;
+    if (await has((waiting[mid] as { sha: string }).sha, buildSha)) hi = mid;
     else lo = mid + 1;
   }
   if (lo !== hi || lo >= waiting.length) return;
-  const reached = waiting.slice(lo).map((r) => r.sha);
-  const startedAt = await buildStartedAt(services);
-  await dbWrite(services.db, (w) =>
-    w
-      .update(repoChanges)
-      .set({
-        // A build can't bring a change before it landed.
-        betaAt: sql`greatest(${startedAt.toISOString()}::timestamptz, ${repoChanges.landedAt})`,
-        betaVersion: buildInfo().version.slice(0, 40),
-      })
-      .where(
-        and(
-          eq(repoChanges.burrowId, burrowId),
-          eq(repoChanges.githubRepoId, ref.githubRepoId),
-          inArray(repoChanges.sha, reached),
-          isNull(repoChanges.betaAt),
+  // Each is dated by the build that first brought it, which may be an earlier one than this: a week read for the
+  // first time, or read again after builds nobody looked during.
+  const builds = await buildsRun(services, buildSha);
+  const first = await firstBuilds(waiting.slice(lo), builds, has, EARLIER_COMPARES_MAX);
+  for (const [index, build] of builds.entries()) {
+    const reached = [...first].filter(([, b]) => b === index).map(([sha]) => sha);
+    if (!reached.length) continue;
+    await dbWrite(services.db, (w) =>
+      w
+        .update(repoChanges)
+        .set({
+          // A build can't bring a change before it landed.
+          betaAt: sql`greatest(${build.start.toISOString()}::timestamptz, ${repoChanges.landedAt})`,
+          betaVersion: build.version.slice(0, 40),
+        })
+        .where(
+          and(
+            eq(repoChanges.burrowId, burrowId),
+            eq(repoChanges.githubRepoId, ref.githubRepoId),
+            inArray(repoChanges.sha, reached),
+            isNull(repoChanges.betaAt),
+          ),
         ),
-      ),
-  );
+    );
+  }
 }
 
 /* One repository ---------------------------------------------------------------------------------------------------- */
