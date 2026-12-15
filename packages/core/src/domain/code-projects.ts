@@ -195,11 +195,42 @@ export type CodeQuietThread = z.infer<typeof CodeQuietThread>;
 /** At most this many settled threads and quiet threads a settle line carries. */
 export const CODE_SETTLE_LOG_MAX = 30;
 export const CODE_QUIET_MAX = 50;
+/** At most this many entries of What Dusty did a settle line carries. */
+export const CODE_DUSTY_DID_MAX = 30;
+
+const DustyDidThread = {
+  threadId: T3ThreadId,
+  title: z.string().min(1).max(160),
+  codeProjectId: CodeProjectId.nullable(),
+  at: Timestamp,
+};
+
+/**
+ * One thing Dusty did today with a thread, for What Dusty did: settled it (not the person's own picks: why and who
+ * started it), sent a handed thread one of its fixed messages, an option or the person's words (`intent`, a
+ * `ProjectThreadIntent`: `go_on`, `fix_checks`, `finish`, `anything_unpushed`, `option`, `person_words`), took a thread
+ * over (`how`: the person handed it, or the own-threads switch after two quiet hours), or the person took one back.
+ */
+export const CodeDustyDid = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('settled'), ...DustyDidThread, origin: CodeThreadOrigin, why: CodeSettleWhy }),
+  z.object({ kind: z.literal('sent'), ...DustyDidThread, intent: z.string().min(1).max(40) }),
+  z.object({ kind: z.literal('handed'), ...DustyDidThread, how: z.enum(['person', 'switch']) }),
+  z.object({ kind: z.literal('taken_back'), ...DustyDidThread }),
+]);
+export type CodeDustyDid = z.infer<typeof CodeDustyDid>;
 
 /** The settle line: what Dusty settled today, its log, and the quiet threads it left for the person. */
 export const CodeSettleLine = z.object({
+  /**
+   * Threads Dusty settled today: Whombat's own finished jobs, the person's own threads proven merged, and the agent's
+   * settles in a turn. Not the person's own picks from Settle quiet threads. Each passed the live check: nothing in it
+   * still ran or waited.
+   */
   today: Count,
+  /** Every thread settled today, the person's picks included, the newest first. */
   log: z.array(CodeSettled).max(CODE_SETTLE_LOG_MAX),
+  /** What Dusty did today, the newest first; absent from a Whombat before it said. */
+  did: z.array(CodeDustyDid).max(CODE_DUSTY_DID_MAX).optional(),
   quiet: z.array(CodeQuietThread).max(CODE_QUIET_MAX),
   /** Dusty only lists the person's own threads it would settle, and settles none of them itself yet. */
   listOnly: z.boolean(),

@@ -144,6 +144,14 @@ export type CodeProjectSettingsResponse = z.infer<typeof CodeProjectSettingsResp
 export const SaveCodeProjectSettingsBody = z.strictObject({
   ownThreads: z.boolean().optional(),
   overrides: ProjectSoftwareOverrides.optional(),
+  /**
+   * The settings as the change was asked about (an assistant's card): when they changed since, nothing is saved and the
+   * answer is 409. The page leaves it out.
+   */
+  expectedHash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
 });
 export type SaveCodeProjectSettingsBody = z.input<typeof SaveCodeProjectSettingsBody>;
 

@@ -139,4 +139,10 @@ describe('ownCardsShown', () => {
     expect(ownCardsShown(own, 4, 2)).toEqual({ cards: [own[0], own[2]], folded: 5 });
     expect(ownCardsShown(own, 0, 8).folded).toBe(0);
   });
+
+  it('shows another agent’s thread on its own when its parent isn’t there, and under a handed thread when it is', () => {
+    const own = [thread('a'), thread('x1', 'x'), thread('h1', 'h')];
+    expect(ownCardsShown(own, 0, 8).cards.map((c) => c.threadId)).toEqual(['a', 'x1', 'h1']);
+    expect(ownCardsShown(own, 0, 8, [thread('h')]).cards.map((c) => c.threadId)).toEqual(['a', 'x1']);
+  });
 });

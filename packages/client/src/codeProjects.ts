@@ -107,14 +107,19 @@ export function codeTileCount(today: CodeToday, tile: CodeTile): { today: number
   return count ? { today: count.today, week: count.week } : { today: 0, week: 0 };
 }
 
-/** The person's own threads that show as cards, the rest folded into one row. */
+/**
+ * The person's own threads that show as cards, the rest folded into one row. Another agent's thread hangs under its
+ * parent when that is among `own` or `under` (the handed threads shown above them); one whose parent isn't there
+ * stands on its own, as the server lists it.
+ */
 export function ownCardsShown(
   own: readonly CodeThreadCard[],
   more: number,
   max: number,
+  under: readonly Pick<CodeThreadCard, 'threadId'>[] = [],
 ): { cards: CodeThreadCard[]; folded: number } {
-  // The other agents' threads hang under their parent: only the person's own count towards the cards.
-  const top = own.filter((t) => t.parentThreadId === null);
+  const parents = new Set([...own, ...under].map((t) => t.threadId));
+  const top = own.filter((t) => t.parentThreadId === null || !parents.has(t.parentThreadId));
   const cards = top.slice(0, max);
   return { cards, folded: top.length - cards.length + more };
 }
