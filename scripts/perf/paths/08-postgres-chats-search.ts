@@ -1054,7 +1054,7 @@ function si(q: string, locale: string): SearchInput {
   return { q, type: 'all', limit: 20, locale };
 }
 
-if (!process.env.VITEST) {
+if (!process.env.VITEST && process.env.WB_PERF_IMPORT_ONLY !== '1') {
   main().then(
     () => process.exit(0),
     (err) => {

@@ -6,7 +6,7 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "@whombat/core": ["../../packages/core/src/index.ts"],
-      "@whombat/core/*": ["../../packages/core/src/*.ts"],
+      "@whombat/core/*": ["../../packages/core/src/*.ts", "../../packages/core/src/*/index.ts"],
       "@whombat/protocol": ["../../packages/protocol/src/index.ts"],
       "@whombat/protocol/*": ["../../packages/protocol/src/*.ts", "../../packages/protocol/src/*/index.ts"],
       "@whombat/secure-channel": ["../../packages/secure-channel/src/index.ts"],
