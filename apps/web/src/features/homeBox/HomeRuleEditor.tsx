@@ -42,6 +42,7 @@ import {
   useHomeRuleSave,
   useHomeSceneDelete,
   useHomeSceneSave,
+  useRoutineRequest,
 } from '@whombat/client/home-box-app/react';
 import { ChevronLeft, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useId, useMemo, useState } from 'react';
@@ -190,6 +191,17 @@ function RuleEditor({
   const result = homeRuleInput(form, { rule, choices });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
+  const ask = useRoutineRequest(
+    !rule && r?.may ? r.app : null,
+    r?.minor ?? 0,
+    form,
+    choices,
+    w.request,
+    (next) => {
+      setNamed(!!next.name);
+      setForm(next);
+    },
+  );
   const nameId = useId();
   if (!r) return null;
   const problems = result.ok ? [] : result.problems;
@@ -200,6 +212,49 @@ function RuleEditor({
   return (
     <div className={e.layout} data-home-rule-editor={rule ?? 'new'}>
       <div className={e.main}>
+        {ask.visible && (
+          <section className={styles.card} data-home-routine="">
+            <div className={e.nameField}>
+              {!ask.editing && (
+                <>
+                  <label htmlFor={nameId + '-request'}>{w.request.label}</label>
+                  <textarea
+                    className={cx(e.input, e.request)}
+                    id={nameId + '-request'}
+                    maxLength={300}
+                    value={ask.text}
+                    placeholder={w.request.example}
+                    onChange={(ev) => ask.change(ev.target.value)}
+                  />
+                  <p className={e.hint}>{w.request.hint}</p>
+                </>
+              )}
+              <div aria-live="polite">
+                {ask.error && <p className={e.problem}>{ask.error}</p>}
+                {ask.lines.map((line) => (
+                  <p className={e.hint} key={line}>
+                    {line}
+                  </p>
+                ))}
+              </div>
+              {!ask.editing && (
+                <button
+                  className={styles.btn}
+                  type="button"
+                  disabled={!ask.run}
+                  onClick={ask.run ?? undefined}
+                >
+                  {ask.action}
+                </button>
+              )}
+              {ask.reset && (
+                <button className={styles.btn} type="button" disabled={save.isPending} onClick={ask.reset}>
+                  {w.request.reset}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
         <section className={styles.card}>
           <label className={e.nameField} htmlFor={nameId}>
             {w.rule.name}
@@ -378,20 +433,24 @@ function RuleEditor({
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
-            disabled={!ready || save.isPending}
+            disabled={!ready || save.isPending || ask.blocked}
             aria-busy={save.isPending || undefined}
             onClick={() => {
               if (!ready) return;
-              save.mutate(ready.draft, {
-                onSuccess: (saved) => {
-                  toast.show(rule ? w.save.savedChange : w.save.savedNew);
-                  void navigate({ to: homeRulePath(r.base, saved.rule) } as never);
-                },
-                onError: (err) =>
-                  toast.show(
-                    homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed,
-                  ),
-              });
+              void ask.save(() =>
+                save.mutate(ready.draft, {
+                  onSuccess: (saved) => {
+                    toast.show(rule ? w.save.savedChange : w.save.savedNew);
+                    void navigate({ to: homeRulePath(r.base, saved.rule) } as never);
+                  },
+                  onError: (err) => {
+                    ask.failed();
+                    toast.show(
+                      homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed,
+                    );
+                  },
+                }),
+              );
             }}
             data-home-rule-save=""
           >

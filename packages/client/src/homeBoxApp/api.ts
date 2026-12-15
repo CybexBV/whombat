@@ -28,6 +28,8 @@ import { fillWords, homeBoxAppWords } from './words';
 
 /** Home API 2's calls in the person's sealed session. */
 export interface HomeAppApi {
+  /** A local review must end when this sealed session closes or is replaced. */
+  reviewSession?(): (() => boolean) | null;
   call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>>;
   /** A call whose bytes follow it (Bring in's zip); absent where the session can't send them. */
   callWithBytes?<N extends HomeCallName>(
@@ -47,6 +49,21 @@ export function homeAppApi(
   now: () => Date = () => new Date(),
 ): HomeAppApi {
   return {
+    reviewSession() {
+      const current = session();
+      const state = current?.state();
+      if (!current || state?.state !== 'open') return null;
+      return () => {
+        const next = current.state();
+        return (
+          session() === current &&
+          next.state === 'open' &&
+          state.you.person === next.you.person &&
+          state.you.role === next.you.role &&
+          state.way === next.way
+        );
+      };
+    },
     async call(call, input) {
       const open = session();
       if (open?.state().state !== 'open') throw new HomeBoxV2Error(unreachable(now));

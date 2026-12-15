@@ -8,6 +8,30 @@ import { treeCatalogs } from '../tree';
 export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
   'homeRuleEditor',
   {
+    request: {
+      label: 'Describe a lighting routine',
+      example:
+        'When the last person leaves, turn off the hall lights and switch to Away, unless we have guests.',
+      hint: 'Use a room name and a time, sunrise, sunset, arrival or last departure. Your words stay on this device.',
+      preview: 'Preview routine',
+      checking: 'Checking…',
+      use: 'Use draft',
+      reset: 'Discard draft',
+      unsupported: 'Try the example with your room name, or use the fields below for other conditions.',
+      room: 'Which room? Use one unique room name exactly as it appears in Home.',
+      lights:
+        'Home needs a current, available on/off switch for every light in this room. Check the lights or choose them individually below.',
+      sharing: 'No one is sharing presence. Check presence settings or choose a different start.',
+      changed: 'This review could not be confirmed. Check your saved automations before trying again.',
+      presence: 'Only people who share presence count.',
+      on: '{room} lights on',
+      off: '{room} lights off',
+      turnOn: 'Switch on {lights}.',
+      turnOff: 'Switch off {lights}.',
+      away: 'Then switch to Away.',
+      guests: 'With Guests on, skip every step.',
+      save: 'Review the steps in the editor. Saving leaves the automation off.',
+    },
     open: {
       newRule: 'New automation',
       edit: 'Edit',
@@ -237,6 +261,32 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
     },
   },
   {
+    request: {
+      label: 'Beschrijf een routine voor je lampen',
+      example:
+        'Als de laatste persoon vertrekt, doe de lampen in de hal uit en schakel over naar Afwezig, tenzij we gasten hebben.',
+      hint: 'Gebruik een kamernaam en een tijd, zonsopkomst, zonsondergang, thuiskomst of het laatste vertrek. Je woorden blijven op dit apparaat.',
+      preview: 'Bekijk routine',
+      checking: 'Controleren…',
+      use: 'Gebruik concept',
+      reset: 'Concept weggooien',
+      unsupported:
+        'Probeer het voorbeeld met je kamernaam of gebruik de velden hieronder voor andere voorwaarden.',
+      room: 'Welke kamer bedoel je? Gebruik één unieke kamernaam zoals die in Home staat.',
+      lights:
+        'Voor elke lamp in deze kamer moet Home een actuele, beschikbare aan-uitknop hebben. Controleer de lampen of kies ze hieronder apart.',
+      sharing: 'Niemand deelt aanwezigheid. Controleer de instellingen of kies een ander startmoment.',
+      changed:
+        'Home kon dit voorstel niet bevestigen. Controleer je opgeslagen automatiseringen voordat je het opnieuw probeert.',
+      presence: 'Alleen mensen die hun aanwezigheid delen tellen mee.',
+      on: 'Lampen in {room} aan',
+      off: 'Lampen in {room} uit',
+      turnOn: 'Zet de volgende lampen aan. {lights}.',
+      turnOff: 'Zet de volgende lampen uit. {lights}.',
+      away: 'Schakel daarna over naar Afwezig.',
+      guests: 'Als Gasten aanstaat, slaat Home alle stappen over.',
+      save: 'Controleer de stappen hieronder. Na het opslaan staat de automatisering uit.',
+    },
     open: {
       newRule: 'Nieuwe automatisering',
       edit: 'Wijzig',

@@ -443,3 +443,12 @@
 .partHead:has(> .fields > .notify) > .fields {
   flex-basis: 100%;
 }
+
+.input.request {
+  height: auto;
+  min-height: 88px;
+  resize: vertical;
+  padding: 10px;
+  line-height: 1.5;
+  font-size: 16px;
+}
