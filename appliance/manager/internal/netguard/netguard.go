@@ -231,6 +231,8 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 		}
 		st.Phase = PhaseReverted
 		_ = g.Lock.ReleaseLock("network")
+		// Back on the network before: the next question checks again, and the last time control was reached stays.
+		g.staleOnline(true)
 		return 0, g.save(st)
 	}
 	return time.Minute, nil

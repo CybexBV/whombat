@@ -162,4 +162,8 @@ func TestRealAgentMovesToTheOtherAddress(t *testing.T) {
 	if out.Asked != 0 || out.Already != 1 {
 		t.Fatalf("second move = %+v", out)
 	}
+	// Nobody had to move: no hold.
+	if rc := hubInfo(t, svc)["reconnecting"]; rc != nil {
+		t.Fatalf("reconnecting = %v", rc)
+	}
 }

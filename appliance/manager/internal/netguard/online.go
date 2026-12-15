@@ -28,6 +28,8 @@ type onlineState struct {
 	at      time.Time     // zero: never checked
 	lastOk  time.Time     // the last check that reached control (zero: none since the network last changed)
 	running chan struct{} // closed when the check under way ends; nil when none runs
+	// gen counts the network's changes (staleOnline): a check that began before one says nothing about the network now.
+	gen uint64
 }
 
 // noteOnlineLocked records a check's answer; callers hold onlineMu.
@@ -50,6 +52,7 @@ func (g *Guard) noteOnline(ok bool) {
 func (g *Guard) staleOnline(keepOk bool) {
 	g.onlineMu.Lock()
 	g.online.at = time.Time{}
+	g.online.gen++
 	if !keepOk {
 		g.online.lastOk = time.Time{}
 	}
@@ -65,12 +68,15 @@ func (g *Guard) startCheck() <-chan struct{} {
 	}
 	done := make(chan struct{})
 	g.online.running = done
+	gen := g.online.gen
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), onlineCheckTimeout)
 		err := g.Check.Check(ctx)
 		cancel()
 		g.onlineMu.Lock()
-		g.noteOnlineLocked(err == nil)
+		if g.online.gen == gen {
+			g.noteOnlineLocked(err == nil)
+		}
 		g.online.running = nil
 		g.onlineMu.Unlock()
 		close(done)

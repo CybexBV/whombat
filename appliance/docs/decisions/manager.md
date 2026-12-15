@@ -3215,8 +3215,9 @@ single hiccup right when the person asked, and an unguarded change that cuts the
 checks in the background and the app asks for the network once when the page opens; the runtime asks every minute,
 so 5 minutes finds a recent answer on a box that was online (not right after the manager starts, when the fresh check
 decides as before). A change that fails keeps it (nothing changed); one undone keeps it (the box is back on the network
-that reached control); one kept keeps it only when guarded (its own check just reached control). Accepted: in the first
+that reached control); one kept keeps it only when guarded (its own check just reached control); a wired candidate undone keeps it too. A
+check that began before a change ended is dropped when it answers (`gen`): it was made on the network before. Accepted: in the first
 5 minutes of an outage a change that can't reach control is undone after 2 minutes rather than kept, also a join from
 the box's screen; asked again after that, it is kept. Checked:
 `TestAChangeRightAfterReachingControlIsGuarded`, `TestAChangeLongAfterReachingControlIsNotGuarded`,
-`TestCableWifiWithoutInternetGoesBack` (a retry right after the revert).
+`TestCableWifiWithoutInternetGoesBack` (a retry right after the revert), `TestACheckFromBeforeANetworkChangeIsDropped`.

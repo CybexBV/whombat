@@ -87,7 +87,7 @@ func overTailnet(c *AgentConn, target netip.AddrPort, targetIsIP bool, ours map[
 	if !c.via.IsValid() || !ours[c.via.Addr().Unmap()] {
 		return false
 	}
-	return !targetIsIP || !tailnetAddr(target.Addr())
+	return !targetIsIP || !ours[target.Addr().Unmap()]
 }
 
 // tailnetOwnAddrs are the addresses of the machine's Tailscale interface in
