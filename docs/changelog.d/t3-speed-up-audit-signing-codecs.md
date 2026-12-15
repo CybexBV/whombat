@@ -1,0 +1,1 @@
+- Signing audit records and encoding, decoding, and decompressing session messages run faster with lower peak memory use, keeping every signature, key check, validation limit, and compatibility guarantee unchanged.
