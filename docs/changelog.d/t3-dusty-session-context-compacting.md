@@ -1,1 +1,0 @@
-- Long chats with Dusty keep going after it tidies up older messages, instead of sometimes failing with an error.
