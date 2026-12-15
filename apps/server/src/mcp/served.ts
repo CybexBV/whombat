@@ -12,6 +12,7 @@ import {
   AHEAD_TOOL_NAMES,
   type ApprovalActionType,
   BROWSER_PREVIEW_TOOL,
+  CODE_KINDS_TOOL_NAMES,
   COUNCIL_TOOL_NAMES,
   type ConnectorService,
   DELEGATE_TOOL_NAMES,
@@ -388,6 +389,11 @@ export interface TurnShape {
    */
   threadTitle?: boolean;
   /**
+   * Reading what landed changes are (trigger `code_kinds`; projects-place.md): Whombat's quiet turn that says whether
+   * each change fixes something or adds something. Served `code_change_kinds` alone, which no other turn is. Absent: no.
+   */
+  codeKinds?: boolean;
+  /**
    * Quiet Finance document reading (trigger `finance_read`): served `finance_document_report` alone, which no other
    * turn is. Absent: no.
    */
@@ -553,6 +559,9 @@ export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
   // A thread's title only names it.
   if (turn.threadTitle) return (THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name);
   if ((THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name)) return false;
+  // Reading what changes are only says what they are.
+  if (turn.codeKinds) return (CODE_KINDS_TOOL_NAMES as readonly string[]).includes(name);
+  if ((CODE_KINDS_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // Quiet Finance document reading only reports fields from the single attached document.
   if (turn.financeRead) return (FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name);
   if ((FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name)) return false;
@@ -847,9 +856,16 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
  * none (`visibleConnections`, outsiders-turns.md OT-11).
  */
 function trailingTools(sel: ServedSelection): McpToolName[] {
-  // A Looks ahead check, update note, thread title or Finance document reading pass has neither browser nor connection
-  // tools.
-  if (sel.turn.ahead || sel.turn.updateNote || sel.turn.threadTitle || sel.turn.financeRead) return [];
+  // A Looks ahead check, update note, thread title, reading of changes or Finance document reading pass has neither
+  // browser nor connection tools.
+  if (
+    sel.turn.ahead ||
+    sel.turn.updateNote ||
+    sel.turn.threadTitle ||
+    sel.turn.codeKinds ||
+    sel.turn.financeRead
+  )
+    return [];
   const tools = [
     ...(sel.browser === 'none' || sel.turn.outside === true ? [] : BROWSER_TOOLS),
     ...(sel.connections ? CONNECTION_TOOL_NAMES : []),

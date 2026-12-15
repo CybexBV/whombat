@@ -3,7 +3,7 @@
  * Whombat settled. Bookkeeping, so outside the commit pipeline (`dbWrite`); what the person decides (handing a thread
  * over, a project's settings) goes through `commands.ts`. Other modules use these functions, never the tables.
  */
-import type { CodeSettleWhy, CodeThreadOrigin } from '@whombat/core';
+import type { CodeSettleWhy, CodeThreadOrigin, WorkKind } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { codeProjectSettles, codeProjects, codeProjectThreads } from '../db/schema/index';
@@ -23,6 +23,8 @@ export interface ThreadOriginInput {
   codeProjectId?: string | null;
   parentThreadId?: string | null;
   title?: string | null;
+  /** The kind of work Whombat started it for, when the launch named one (a hand-over's `workKind`). */
+  workKind?: WorkKind | null;
   at: Date;
 }
 
@@ -40,6 +42,7 @@ export async function recordThreadOrigin(db: Db | Tx, input: ThreadOriginInput):
     codeProjectId: input.codeProjectId ?? null,
     parentThreadId: input.parentThreadId ?? null,
     title: input.title ?? null,
+    workKind: input.workKind ?? null,
     firstSeenAt: input.at,
     updatedAt: input.at,
   };
@@ -57,6 +60,7 @@ export async function recordThreadOrigin(db: Db | Tx, input: ThreadOriginInput):
               handedBy: null,
               handedHow: null,
               t3ProjectId: sql`coalesce(excluded.t3_project_id, ${codeProjectThreads.t3ProjectId})`,
+              workKind: sql`coalesce(excluded.work_kind, ${codeProjectThreads.workKind})`,
               updatedAt: input.at,
             },
           })

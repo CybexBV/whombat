@@ -31,8 +31,12 @@ CREATE TABLE "code_project_threads" (
 	"taken_back_at" timestamp with time zone,
 	"sends" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"title" text,
+	"work_kind" text,
 	"first_seen_at" timestamp with time zone NOT NULL,
 	"settled_at" timestamp with time zone,
+	"quiet_reason" text,
+	"quiet_since" timestamp with time zone,
+	"settle_look_at" timestamp with time zone,
 	"updated_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "code_project_threads_pk" PRIMARY KEY("connection_id","thread_id"),
 	CONSTRAINT "code_project_threads_kind" CHECK ("code_project_threads"."origin" in ('whombat', 'person', 'other_agent') and "code_project_threads"."state" in ('shown', 'handed') and ("code_project_threads"."state" = 'shown' or "code_project_threads"."handed_at" is not null))
@@ -62,10 +66,19 @@ CREATE TABLE "repo_changes" (
 	"title" text NOT NULL,
 	"pr_number" integer,
 	"pr_title" text,
+	"branch" text,
 	"labels" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"paths" jsonb,
+	"paths_more" integer DEFAULT 0 NOT NULL,
+	"whats_new" text,
 	"kind" text,
 	"kind_from" text,
 	"kind_tries" integer DEFAULT 0 NOT NULL,
+	"kind_dispatch_id" text,
+	"kind_tried_at" timestamp with time zone,
+	"runtime" boolean,
+	"beta_at" timestamp with time zone,
+	"beta_version" text,
 	"read_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "repo_changes_pk" PRIMARY KEY("burrow_id","github_repo_id","sha")
 );
@@ -97,6 +110,9 @@ CREATE UNIQUE INDEX "code_projects_t3_idx" ON "code_projects" USING btree ("conn
 CREATE INDEX "code_projects_burrow_idx" ON "code_projects" USING btree ("burrow_id");--> statement-breakpoint
 CREATE INDEX "code_project_threads_project_idx" ON "code_project_threads" USING btree ("code_project_id");--> statement-breakpoint
 CREATE INDEX "code_project_threads_handed_idx" ON "code_project_threads" USING btree ("burrow_id") WHERE "code_project_threads"."state" = 'handed';--> statement-breakpoint
+CREATE INDEX "code_project_threads_look_idx" ON "code_project_threads" USING btree ("settle_look_at") WHERE "code_project_threads"."settled_at" is null and "code_project_threads"."origin" <> 'whombat';--> statement-breakpoint
 CREATE INDEX "code_project_settles_at_idx" ON "code_project_settles" USING btree ("burrow_id","at");--> statement-breakpoint
 CREATE INDEX "repo_changes_landed_idx" ON "repo_changes" USING btree ("burrow_id","github_repo_id","landed_at");--> statement-breakpoint
-CREATE INDEX "repo_changes_pending_idx" ON "repo_changes" USING btree ("burrow_id") WHERE "repo_changes"."kind" is null;
+CREATE INDEX "repo_changes_pending_idx" ON "repo_changes" USING btree ("burrow_id") WHERE "repo_changes"."kind" is null;--> statement-breakpoint
+CREATE INDEX "repo_changes_dispatch_idx" ON "repo_changes" USING btree ("kind_dispatch_id") WHERE "repo_changes"."kind_dispatch_id" is not null;--> statement-breakpoint
+ALTER TABLE "t3_watches" ADD COLUMN "handed" boolean DEFAULT false NOT NULL;

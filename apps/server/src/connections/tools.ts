@@ -28,6 +28,8 @@ import {
   toolOffText,
 } from '@whombat/core';
 import { handWaitWhenQueued, slicedWaitArgs } from '../automations/turn-waits';
+import { t3CallRefusal } from '../code-projects/guard';
+import { agentSettleRefusal, settleWentThrough } from '../code-projects/settle';
 import { limitWordsFor } from '../devices/store';
 import { AppBindError, bindAppUpdateArgs } from '../hosts/tools-apps';
 import { withImage } from '../mcp/image';
@@ -44,7 +46,6 @@ import { followT3Call, type PromptPolicy, promptPolicy, t3CallArgs } from '../t3
 import { goAheadRefusal } from '../t3code/go-ahead';
 import { launchRefused, prepareT3Call, retryableLaunchFailure } from '../t3code/launches';
 import { openQuestionRefusal } from '../t3code/open-question';
-import { settleRefusal } from '../t3code/settle';
 import { callT3 } from '../things/kinds/business/t3code';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { type CallWords, callWordsFor } from './adapters/index';
@@ -57,7 +58,7 @@ import {
   newCallId,
   otherTargetsOf,
 } from './call';
-import { coversReads } from './call-access';
+import { connectionCallAccess, coversReads } from './call-access';
 import { ChangedWhileAskedError, callTarget } from './call-target';
 import { connectionByHandle, keyTierOf, type VisibleConnection } from './context';
 import { limitsProblem } from './limits';
@@ -385,9 +386,19 @@ export const CONNECTION_TOOL_HANDLERS: {
     if (unknown) return failed('invalid_arguments', unknown);
     const refused = callWordsFor(c.row.catalogId)?.refuses?.(tool.name, args);
     if (refused) return failed('invalid_arguments', `${refused} Nothing ran and nobody was asked.`);
+    // The person's own work in T3 Code stays theirs: a change goes through only on what Whombat started.
+    if (c.row.catalogId === 't3code') {
+      const listedRead = connectionCallAccess(c.entry, tool, args) === 'read';
+      const guarded = await t3CallRefusal(services, c.row, c.entry, tool.name, args, listedRead);
+      if (guarded) return { status: 'blocked', eventId: null, message: guarded };
+    }
     // The agent settles a thread it handed work to once the job is finished; settling one still at work would stop it.
+    // One the person started it settles only when they ask.
     if (c.row.catalogId === 't3code' && tool.name === 't3_thread_organize') {
-      const wait = await settleRefusal(services, c.row, args);
+      const wait = await agentSettleRefusal(services, c.row, args, {
+        dispatch: ctx.dispatch,
+        reportTurn: !!c.reportTurn,
+      });
       if (wait) return { status: 'blocked', eventId: null, message: wait };
     }
     // A project's threads are Whombat's to send on (projects.md).
@@ -530,6 +541,25 @@ export const CONNECTION_TOOL_HANDLERS: {
       return failed(result.reason, result.message);
     }
     let out = result.output;
+    // A settle that went through is on the record: What Dusty did and Threads settled read it.
+    if (
+      c.row.catalogId === 't3code' &&
+      tool.name === 't3_thread_organize' &&
+      args.action === 'settle' &&
+      typeof args.threadId === 'string' &&
+      !out.isError
+    )
+      await settleWentThrough(services, {
+        connection: c.row,
+        threadId: args.threadId,
+        source: 'agent',
+        why: 'agent',
+      }).catch((err: unknown) =>
+        services.log.warn(
+          { err: err instanceof Error ? err.message : String(err), connectionId: c.row.id },
+          'connections: a settle went through but couldn’t be recorded',
+        ),
+      );
     // A report turn's thread list shows only its own threads and their reviews (OT-12).
     if (reportPlace && tool.name === 't3_thread_list' && !out.isError) {
       let body: unknown = out.structured ?? null;

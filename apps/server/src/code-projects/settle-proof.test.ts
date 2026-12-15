@@ -1,0 +1,283 @@
+/**
+ * The proof that a thread of the person's is finished (docs/decisions/projects-place.md): merged after its latest run
+ * started, nothing on its branch or in its items after the merge, its last push done, quiet two hours and waiting for
+ * nothing; anything else leaves it to the person with why. T3 Code's reads and GitHub are stand-ins.
+ */
+import { describe, expect, it } from 'vitest';
+import type { CompareStatus, GhCommit, GhPullRequest } from '../github/adapter';
+import type { SettleCheck } from '../t3code/settle';
+import { threadStateOf } from '../t3code/threads';
+import { PROOF_PAGE, PROOF_PAGES, type ProofReads, proveFinished } from './settle-proof';
+
+const NOW = new Date('2026-12-15T12:00:00Z');
+const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+const QUIET_MS = 2 * 3_600_000;
+const REPO = 'acme/site';
+const BRANCH = 't3/fix-login';
+
+type Item = Record<string, unknown>;
+
+interface World {
+  status?: string;
+  branch?: string | null;
+  startedMin?: number;
+  endedMin?: number;
+  pending?: number;
+  settled?: boolean;
+  items?: Item[];
+  prs?: Partial<GhPullRequest>[];
+  commits?: GhCommit[];
+  branchOnGitHub?: boolean;
+  compare?: Record<string, CompareStatus>;
+  check?: SettleCheck['ok'] | 'unreadable';
+  github?: 'none' | 'fails';
+}
+
+const command = (position: number, minutesAgo: number, text: string, status = 'completed'): Item => ({
+  position,
+  type: 'command_execution',
+  status,
+  text,
+  updatedAt: ago(minutesAgo),
+  runId: 'run-2',
+});
+
+/** A thread that pushed, opened and merged its pull request through `gh`, then reported. */
+const SHIPPED: Item[] = [
+  { position: 0, type: 'user_message', status: 'completed', text: 'Fix the login', runId: 'run-2' },
+  {
+    position: 1,
+    type: 'file_change',
+    status: 'completed',
+    text: 'src/login.ts',
+    updatedAt: ago(230),
+    runId: 'run-2',
+  },
+  command(2, 200, '$ git commit -m "fix login"'),
+  command(3, 190, '$ git push origin t3/fix-login'),
+  command(4, 179, '$ gh pr merge 12 --squash'),
+  {
+    position: 5,
+    type: 'assistant_message',
+    status: 'completed',
+    text: 'Merged.',
+    updatedAt: ago(178),
+    runId: 'run-2',
+  },
+];
+
+const MERGED_PR: Partial<GhPullRequest> = {
+  number: 12,
+  headRef: BRANCH,
+  baseRef: 'main',
+  fork: null,
+  merged: true,
+  state: 'closed',
+  mergedAt: ago(180),
+  headSha: 'a'.repeat(40),
+};
+
+function tailOf(w: World, items: Item[]) {
+  const status = w.status ?? 'completed';
+  return {
+    thread: {
+      threadId: 't1',
+      projectId: 'p1',
+      status,
+      latestRunId: 'run-2',
+      activeRunId: null,
+      runCount: 2,
+      itemCount: items.length,
+      pendingRequestCount: w.pending ?? 0,
+      branch: w.branch === undefined ? BRANCH : w.branch,
+      settled: w.settled ?? false,
+    },
+    recentRuns: [
+      {
+        runId: 'run-2',
+        status,
+        startedAt: ago(w.startedMin ?? 240),
+        completedAt: ago(w.endedMin ?? 170),
+      },
+    ],
+    items: items.slice(-4),
+  };
+}
+
+function readsOf(w: World): { reads: ProofReads; tail: unknown } {
+  const items = w.items ?? SHIPPED;
+  const tail = tailOf(w, items);
+  const passed = threadStateOf(tail);
+  const check: SettleCheck =
+    w.check === false
+      ? { ok: false, wait: 'helpers' }
+      : w.check === 'unreadable'
+        ? { ok: false, wait: 'unreadable' }
+        : { ok: true, state: passed as NonNullable<typeof passed>, body: tail };
+  const pr = (p: Partial<GhPullRequest>) => ({ ...MERGED_PR, ...p }) as GhPullRequest;
+  const fails = async (): Promise<never> => {
+    throw new Error('GitHub is down');
+  };
+  const github: ProofReads['github'] =
+    w.github === 'none'
+      ? null
+      : w.github === 'fails'
+        ? {
+            getRepo: fails,
+            pullRequestsForBranch: fails,
+            listCommits: fails,
+            branchExists: fails,
+            compareStatus: fails,
+          }
+        : {
+            getRepo: async () => ({
+              id: 1,
+              fullName: REPO,
+              description: null,
+              language: null,
+              defaultBranch: 'main',
+              pushedAt: null,
+              private: false,
+            }),
+            pullRequestsForBranch: async () => (w.prs ?? [MERGED_PR]).map(pr),
+            listCommits: async () => w.commits ?? [],
+            branchExists: async () => w.branchOnGitHub ?? false,
+            compareStatus: async (_repo, base, head) => w.compare?.[`${base}...${head}`] ?? 'unknown',
+          };
+  return {
+    tail,
+    reads: {
+      read: async (args) => {
+        const after = typeof args.afterPosition === 'number' ? args.afterPosition : -1;
+        const limit = typeof args.limit === 'number' ? args.limit : 100;
+        return { ...tail, items: items.filter((i) => (i.position as number) > after).slice(0, limit) };
+      },
+      check: async () => check,
+      github,
+    },
+  };
+}
+
+async function prove(w: World = {}) {
+  const { reads, tail } = readsOf(w);
+  return proveFinished(reads, { threadId: 't1', repo: REPO, tail, now: NOW, quietMs: QUIET_MS });
+}
+
+const reasonOf = async (w: World) => {
+  const proof = await prove(w);
+  return proof.kind === 'quiet' ? proof.reason : proof.kind;
+};
+
+describe('the proof that a thread of the person’s is finished', () => {
+  it('holds for a branch merged by its pull request, nothing after it, quiet and waiting for nothing', async () => {
+    const proof = await prove();
+    expect(proof.kind).toBe('holds');
+  });
+
+  it('holds for a branch `land` merged, the land itself ending after its merge commit', async () => {
+    const items = [
+      ...SHIPPED.slice(0, 3),
+      command(3, 176, '$ "$(git config whombat.ops)"/bin/land --what "fix login" --why "it broke"'),
+      { position: 4, type: 'assistant_message', status: 'completed', text: 'Landed.', updatedAt: ago(175) },
+    ];
+    const merge = {
+      sha: 'b'.repeat(40),
+      message: `Merge branch '${BRANCH}'`,
+      authorName: null,
+      authorEmail: null,
+      authorLogin: null,
+      at: ago(178),
+      committedAt: ago(178),
+    };
+    expect(await reasonOf({ items, prs: [], commits: [merge] })).toBe('holds');
+  });
+
+  it('leaves a thread whose branch isn’t merged since its latest run started', async () => {
+    expect(await reasonOf({ prs: [] })).toBe('not_merged');
+    expect(await reasonOf({ prs: [{ mergedAt: ago(300) }] })).toBe('not_merged');
+    expect(await reasonOf({ prs: [{ merged: false, state: 'open', mergedAt: null }] })).toBe('not_merged');
+  });
+
+  it('leaves a thread that worked after the merge', async () => {
+    const edited = [
+      ...SHIPPED,
+      { position: 6, type: 'file_change', status: 'completed', text: 'src/more.ts', updatedAt: ago(172) },
+    ];
+    expect(await reasonOf({ items: edited })).toBe('after_merge');
+    const helped = [...SHIPPED, { position: 6, type: 'subagent', status: 'completed', updatedAt: ago(172) }];
+    expect(await reasonOf({ items: helped })).toBe('after_merge');
+    const committed = [...SHIPPED, command(6, 172, '$ git commit -am "one more"')];
+    expect(await reasonOf({ items: committed })).toBe('after_merge');
+  });
+
+  it('leaves a branch that has more on GitHub than its merge, and passes a squash that left the branch as merged', async () => {
+    const compare = { [`main...${BRANCH}`]: 'diverged' as const };
+    expect(
+      await reasonOf({
+        branchOnGitHub: true,
+        compare: { ...compare, [`${'a'.repeat(40)}...${BRANCH}`]: 'ahead' },
+      }),
+    ).toBe('after_merge');
+    expect(
+      await reasonOf({
+        branchOnGitHub: true,
+        compare: { ...compare, [`${'a'.repeat(40)}...${BRANCH}`]: 'identical' },
+      }),
+    ).toBe('holds');
+    expect(await reasonOf({ branchOnGitHub: true, compare: { [`main...${BRANCH}`]: 'behind' } })).toBe(
+      'holds',
+    );
+  });
+
+  it('leaves a thread whose last push didn’t go through', async () => {
+    const items = [...SHIPPED.slice(0, 3), command(3, 190, '$ git push origin t3/fix-login', 'failed')];
+    expect(await reasonOf({ items })).toBe('unpushed');
+  });
+
+  it('proves nothing from what it can’t read', async () => {
+    const cut = [
+      ...SHIPPED,
+      { ...command(6, 172, '$ python3 - <<EOF'), text: 'x'.repeat(1000), textTruncated: true },
+    ];
+    expect(await reasonOf({ items: cut })).toBe('unreadable');
+    const untimed = [...SHIPPED, { position: 6, type: 'file_change', status: 'completed', text: 'a.ts' }];
+    expect(await reasonOf({ items: untimed })).toBe('unreadable');
+    expect(await reasonOf({ branchOnGitHub: true })).toBe('unreadable');
+    expect(await reasonOf({ github: 'fails' })).toBe('unreadable');
+    expect(await reasonOf({ github: 'none' })).toBe('unreadable');
+    expect(await reasonOf({ check: 'unreadable' })).toBe('unreadable');
+  });
+
+  it('proves nothing when more came after the merge than it reads', async () => {
+    const many = PROOF_PAGE * PROOF_PAGES + 10;
+    const items: Item[] = [
+      ...SHIPPED.slice(0, 5),
+      ...Array.from({ length: many }, (_, i) => ({
+        position: 5 + i,
+        type: 'reasoning',
+        status: 'completed',
+        text: 'Thinking',
+        updatedAt: ago(175),
+        runId: 'run-2',
+      })),
+    ];
+    expect(await reasonOf({ items })).toBe('unreadable');
+  });
+
+  it('names why for a thread without a branch, on main, stopped or waiting', async () => {
+    expect(await reasonOf({ branch: null })).toBe('no_branch');
+    expect(await reasonOf({ branch: 'main' })).toBe('on_main');
+    expect(await reasonOf({ status: 'failed' })).toBe('stopped');
+    expect(await reasonOf({ status: 'interrupted' })).toBe('stopped');
+    expect(await reasonOf({ pending: 1 })).toBe('waiting');
+    expect(await reasonOf({ check: false })).toBe('waiting');
+  });
+
+  it('looks again later at a thread at work or quiet less than two hours, and drops one settled in T3 Code', async () => {
+    const soon = await prove({ endedMin: 30 });
+    expect(soon.kind).toBe('busy');
+    if (soon.kind === 'busy') expect(soon.lookAt.toISOString()).toBe(ago(30 - 120));
+    expect((await prove({ status: 'running' })).kind).toBe('busy');
+    expect((await prove({ settled: true })).kind).toBe('settled');
+  });
+});

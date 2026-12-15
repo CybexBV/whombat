@@ -36,7 +36,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, type PrincipalRow, toActor } from '../read/principals';
 import { clearChat } from './clear';
-import { isFeedbackRoom } from './rooms';
+import { isFeedbackRoom, projectChatKeyOf } from './rooms';
 import { firstMessageChoice, setChatThreadRuntime, storeFirstMessageChoice } from './runtime';
 import { recordThreadEngine } from './thread-engine';
 import { CHAT_SUBJECT_NAME_MAX, clipTitle } from './title';
@@ -44,9 +44,12 @@ import { CHAT_SUBJECT_NAME_MAX, clipTitle } from './title';
 /** A subject as sent: `ChatSubject` (CT-337); the name is checked or replaced below. */
 export const ChatSubjectInput = ChatSubject;
 
-/** Whether a conversation row is a task chat (not the default DM, not the Feedback room). */
+/**
+ * Whether a conversation row is a task chat (not the default DM, not the Feedback room, not a project chat, which keeps
+ * its project's name and is never archived from Chat).
+ */
 export function isTaskChat(row: Pick<ConversationRow, 'kind' | 'taskKey'>): boolean {
-  return row.kind === 'dm' && row.taskKey !== null && !isFeedbackRoom(row);
+  return row.kind === 'dm' && row.taskKey !== null && !isFeedbackRoom(row) && !projectChatKeyOf(row);
 }
 
 /** The person and the agent they chat with, or a plain refusal. */

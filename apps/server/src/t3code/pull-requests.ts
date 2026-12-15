@@ -6,7 +6,7 @@
  */
 import type { AutomationDefinition } from '@whombat/core';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { pullRequests, repos, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { linkPullRequest, progressOf } from './progress';
 
@@ -90,4 +90,59 @@ export async function linkRunPullRequest(
     for (const l of linked) changed.add(l.conversationId);
   }
   return [...changed];
+}
+
+/**
+ * The T3 Code threads a pull request leads to, for the Projects place's guard: the jobs it is linked to (their progress
+ * names it, or T3 Code listed it for them), and the jobs that work on its branch (`target.branch`, else the branch
+ * Whombat mirrors for it). Empty when none does.
+ */
+export async function threadsOfPullRequest(
+  db: Db | Tx,
+  burrowId: string,
+  connectionId: string,
+  target: { repo: string | null; number: number | null; branch: string | null },
+): Promise<string[]> {
+  let branch = target.branch?.trim() || null;
+  if (!branch && target.repo && target.number) {
+    const [row] = await db
+      .select({ branch: pullRequests.branch })
+      .from(pullRequests)
+      .innerJoin(repos, eq(repos.id, pullRequests.repoId))
+      .where(
+        and(
+          eq(pullRequests.burrowId, burrowId),
+          sql`lower(${repos.fullName}) = lower(${target.repo})`,
+          eq(pullRequests.number, target.number),
+        ),
+      )
+      .limit(1);
+    branch = row?.branch.trim() || null;
+  }
+  const suffix = target.repo && target.number ? `/${target.repo.toLowerCase()}/pull/${target.number}` : '';
+  const linked =
+    target.repo && target.number
+      ? sql`(lower(${t3Watches.progress}->'pullRequest'->>'repo') = lower(${target.repo})
+          and ${t3Watches.progress}->'pullRequest'->>'number' = ${String(target.number)})
+          or exists (select 1 from jsonb_array_elements_text(coalesce(${t3Watches.prs}, '[]'::jsonb)) u
+            where right(lower(u), ${suffix.length}) = ${suffix})`
+      : null;
+  const onBranch = branch ? sql`${t3Watches.progress}->>'branch' = ${branch}` : null;
+  const any = [linked, onBranch].filter((c): c is NonNullable<typeof c> => c !== null);
+  if (!any.length) return [];
+  const rows = await db
+    .select({ threadId: t3Watches.threadId })
+    .from(t3Watches)
+    .where(
+      and(
+        eq(t3Watches.burrowId, burrowId),
+        eq(t3Watches.connectionId, connectionId),
+        sql`(${sql.join(
+          any.map((c) => sql`(${c})`),
+          sql` or `,
+        )})`,
+      ),
+    )
+    .limit(20);
+  return [...new Set(rows.map((r) => r.threadId))];
 }

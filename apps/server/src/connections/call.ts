@@ -43,6 +43,7 @@ import { z } from 'zod';
 import { askAgainThread, askAgainTier, askedAgain, askedAgainError } from '../approvals/ask-again';
 import { answerAfterApproval, grantedResult } from '../approvals/result';
 import { approvalThread } from '../approvals/wake';
+import { answerBody, recordLaunchOrigin } from '../code-projects/origins';
 import { sendInThread } from '../commands/messages';
 import { outsideCommandScope } from '../commit/scope';
 import { defineCommand, type KeyRequirement } from '../commit/types';
@@ -688,6 +689,9 @@ export async function executeConnectionCall(
       // it changed, and nothing was signed as it.
       if (changed && output.isError) throw new ConnectionChangedError(changed);
       result = { kind: 'ok', output };
+      // A thread Whombat started is recorded as its own for good, so the guard tells it from the person's.
+      if (row.catalogId === 't3code' && tool.name === 't3_thread_launch' && !output.isError)
+        await recordLaunchOrigin(services, row, call.args, answerBody(output));
       outcome = output.isError ? 'error' : 'done';
       bytes = output.bytes;
       if (output.httpStatus === 401) refused(services, row.id, bound[row.id]);

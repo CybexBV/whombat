@@ -35,7 +35,8 @@ import { approveRoadmap } from './approvals';
 import { current } from './checked';
 import { approveByPrompt } from './code';
 import { councilBarrier } from './councils';
-import { sameBuilder, stageModelsOf } from './models';
+import { milestoneModels } from './milestone-models';
+import { sameBuilder } from './models';
 import { checkOrder, milestoneOrder } from './order';
 import {
   AT_WORK,
@@ -146,6 +147,11 @@ export const resumeProject = defineCommand({
       return { resumed: false, changed: true };
     const from: ProjectState = project.pausedFrom ?? 'interview';
     const pausedStep = project.milestones.find((m) => m.handoffs.pausedHere);
+    // Paused because a builder couldn't run: the step at work takes the setup as it is now when it goes on.
+    const modelsNow =
+      project.pausedWhy === 'model'
+        ? await milestoneModels(tx, project, softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null)
+        : null;
     const milestones = project.milestones.map((m): ProjectMilestone => {
       if (m.state === 'queued') return { ...m, handoffs: clearRepoWait(m.handoffs) };
       if (m.state === 'failed') return resetFailedMilestone(m);
@@ -164,12 +170,9 @@ export const resumeProject = defineCommand({
               : null;
         return { ...m, handoffs: { ...m.handoffs, earlyOk: typeof looked === 'string' ? looked : null } };
       }
-      // Paused because its builder couldn't run: the person changed Settings or waited, so it takes Settings as now.
-      if (project.pausedWhy === 'model' && m.state === 'running')
-        return {
-          ...m,
-          software: stageModelsOf(softwareOn(ctx.burrow) ? softwareSetupOf(ctx.burrow) : null, project.brief),
-        };
+      // Paused because its builder couldn't run: the person changed Settings (or the project's own) or waited, so it
+      // takes them as they are now.
+      if (modelsNow && m.state === 'running') return { ...m, software: modelsNow(m) };
       if (m.state !== 'running' || project.pausedWhy !== 'launch_lost') return m;
       const round = m.stage ? stageKey(m.stage, 'Round') : null;
       return {

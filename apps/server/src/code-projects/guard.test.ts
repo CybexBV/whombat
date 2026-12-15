@@ -1,0 +1,282 @@
+/**
+ * The guard over the agent's T3 Code calls (docs/decisions/projects-place.md): every tool T3 Code serves goes through
+ * it, and a change reaches only threads Whombat started, pull requests that lead to one, or something new.
+ */
+import { catalogEntry, mcpCallReads, mcpToolHidden } from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import { T3_TOOLS } from '../connections/testing/t3code-stub';
+import {
+  GUARD_WORDS,
+  type GuardReads,
+  guardRefusal,
+  guardStepOf,
+  pullOfUrl,
+  T3_FREE_TOOLS,
+  T3_PULL_REQUEST_TOOLS,
+  T3_READ_TOOLS,
+  type ThreadOwner,
+} from './guard';
+
+const entry = catalogEntry('t3code');
+if (!entry) throw new Error('t3code');
+
+/** Every tool a T3 Code (0.1.x) serves over MCP, the ones only a thread of its own can use included. */
+const T3_SERVED = [
+  'ci_logs',
+  'ci_rerun',
+  'comment_on_issue',
+  'create_issue',
+  'create_threads',
+  'delegate_task',
+  'delete_scheduled_task',
+  'device_close',
+  'device_list',
+  'device_open',
+  'device_screenshot',
+  'html_preview',
+  'html_render',
+  'link_issue',
+  'link_pull_request',
+  'link_pull_requests',
+  'list_issues',
+  'list_scheduled_tasks',
+  'list_thread_issues',
+  'list_thread_pull_requests',
+  'orchestrator_capabilities',
+  'preview_act',
+  'preview_dialog',
+  'preview_evaluate',
+  'preview_navigate',
+  'preview_open',
+  'preview_recording_start',
+  'preview_recording_stop',
+  'preview_resize',
+  'preview_set_appearance',
+  'preview_snapshot',
+  'preview_status',
+  'preview_wait_for',
+  'pull_request_create',
+  'pull_request_list',
+  'pull_request_merge',
+  'pull_request_read',
+  'pull_request_respond',
+  'pull_request_review',
+  'pull_request_update',
+  'read_issue',
+  'read_pull_request_guide',
+  'request_secret',
+  'run_scheduled_task_now',
+  'schedule_task',
+  'send_to_user',
+  'set_issue_state',
+  't3_attachment_discard',
+  't3_attachment_prepare_upload',
+  't3_background_wait',
+  't3_environment_link',
+  't3_environment_links',
+  't3_environment_preferences_update',
+  't3_environment_read',
+  't3_environment_unlink',
+  't3_mcp_server_update',
+  't3_mcp_servers_read',
+  't3_pending_request',
+  't3_preview_close',
+  't3_preview_list',
+  't3_project_clone',
+  't3_project_create',
+  't3_project_delete',
+  't3_project_list',
+  't3_project_read',
+  't3_project_update',
+  't3_queue',
+  't3_submit_output',
+  't3_theme_read',
+  't3_theme_set',
+  't3_thread_configure',
+  't3_thread_handoff',
+  't3_thread_import',
+  't3_thread_interrupt',
+  't3_thread_launch',
+  't3_thread_list',
+  't3_thread_organize',
+  't3_thread_read',
+  't3_thread_search',
+  't3_thread_send',
+  't3_thread_send_attachments',
+  't3_thread_transfer',
+  't3_thread_update',
+  't3_thread_wait',
+  't3_workflow_stop',
+  't3_worktree_handoff',
+  't3_worktree_list',
+  't3_worktree_status',
+  'task_cancel',
+  'task_status',
+  'unlink_issue',
+  'unlink_pull_request',
+  'unlink_pull_requests',
+  'unwatch_pull_request',
+  'watch_pull_request',
+  'write_pull_request_guides',
+];
+
+/** The tools the connection lists: the ones T3 Code serves outside its own threads. */
+const LISTED = T3_SERVED.filter((name) => !mcpToolHidden(entry, name));
+
+/** A change each tool can make, as the agent would ask for it (`action` picks a change where a tool also reads). */
+const CHANGE: Record<string, Record<string, unknown>> = {
+  t3_pending_request: { action: 'respond', requestId: 'req-1', answers: { q: 'Yes' } },
+  t3_queue: { action: 'cancel', queuedRunId: 'run-1' },
+  t3_thread_organize: { action: 'archive' },
+  t3_thread_transfer: { action: 'fork' },
+  t3_thread_update: { action: 'rename', title: 'Renamed' },
+  t3_workflow_stop: { subagentId: 'sub-1' },
+};
+
+const MINE = 'thread-whombat';
+const YOURS = 'thread-person';
+const HANDED = 'thread-handed';
+const OTHERS = 'thread-other-agent';
+
+const OWNERS: Record<string, ThreadOwner> = {
+  [MINE]: { origin: 'whombat', state: 'shown' },
+  [YOURS]: { origin: 'person', state: 'shown' },
+  [HANDED]: { origin: 'person', state: 'handed' },
+  [OTHERS]: { origin: 'other_agent', state: 'shown' },
+};
+
+const reads: GuardReads = {
+  ownerOf: async (threadId) => OWNERS[threadId] ?? null,
+  threadsOf: async (t) =>
+    t.repo === 'acme/site' && t.number === 12
+      ? [MINE]
+      : t.repo === 'acme/site' && t.number === 13
+        ? [YOURS]
+        : t.branch === 'whombat/fix'
+          ? [MINE]
+          : [],
+};
+
+/** Whether a call reads, as the connection lists it at worst: T3 Code marking none of its tools a read. */
+const listedRead = (tool: string, args: Record<string, unknown>) => mcpCallReads(entry, tool, args);
+
+async function decide(tool: string, args: Record<string, unknown>): Promise<string | null> {
+  const step = guardStepOf(tool, args, listedRead(tool, args));
+  return guardRefusal(step, reads);
+}
+
+const reading = (tool: string, args: Record<string, unknown>) =>
+  guardStepOf(tool, args, listedRead(tool, args)).kind === 'reads';
+
+describe('every T3 Code tool the agent can call', () => {
+  const changes = LISTED.filter((tool) => !reading(tool, { ...CHANGE[tool] }));
+
+  it('is listed here, and every tool the guard names is one T3 Code serves', () => {
+    for (const t of T3_TOOLS) expect(T3_SERVED).toContain(t.name);
+    for (const name of [...T3_READ_TOOLS, ...T3_FREE_TOOLS, ...T3_PULL_REQUEST_TOOLS])
+      expect(T3_SERVED).toContain(name);
+    expect(changes.length).toBeGreaterThan(20);
+  });
+
+  it.each(changes)('%s changes nothing in the person’s own thread', async (tool) => {
+    const args = { ...CHANGE[tool], threadId: YOURS };
+    expect(await decide(tool, args)).toBe(GUARD_WORDS.own);
+    expect(await decide(tool, { ...CHANGE[tool], threadId: OTHERS })).toBe(GUARD_WORDS.own);
+    // A thread Whombat never saw counts as the person's.
+    expect(await decide(tool, { ...CHANGE[tool], threadId: 'thread-unknown' })).toBe(GUARD_WORDS.own);
+  });
+
+  it.each(changes)('%s sends a thread handed over to project_thread_say', async (tool) => {
+    expect(await decide(tool, { ...CHANGE[tool], threadId: HANDED })).toBe(GUARD_WORDS.handed);
+  });
+
+  it.each(changes)('%s goes through on a thread Whombat started', async (tool) => {
+    expect(await decide(tool, { ...CHANGE[tool], threadId: MINE })).toBeNull();
+  });
+
+  it.each(changes)(
+    '%s without a thread goes through only for something new or a pull request of Whombat’s',
+    async (tool) => {
+      const bare = { ...CHANGE[tool] };
+      const refused = await decide(tool, bare);
+      if (T3_FREE_TOOLS.has(tool)) expect(refused).toBeNull();
+      else expect(refused).toBe(GUARD_WORDS.noTarget);
+    },
+  );
+});
+
+describe('a change that names no thread', () => {
+  it.each([
+    'pull_request_merge',
+    'pull_request_update',
+    'pull_request_respond',
+    'pull_request_review',
+    'ci_rerun',
+  ])('%s goes through only for a pull request of a thread Whombat started', async (tool) => {
+    expect(await decide(tool, { repository: 'acme/site', number: 12, expectedHeadSha: 'abc' })).toBeNull();
+    expect(await decide(tool, { repository: 'acme/site', number: 13, expectedHeadSha: 'abc' })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+    expect(await decide(tool, { repository: 'acme/site', number: 99 })).toBe(GUARD_WORDS.pullRequest);
+  });
+
+  it('opens a pull request only from a branch a thread of Whombat’s works on', async () => {
+    expect(await decide('pull_request_create', { title: 'x', body: 'y', head: 'whombat/fix' })).toBeNull();
+    expect(await decide('pull_request_create', { title: 'x', body: 'y', head: 'their/work' })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+  });
+
+  it('writes guides only when every pull request is Whombat’s', async () => {
+    const mine = { url: 'https://github.com/acme/site/pull/12' };
+    const yours = { repository: 'acme/site', number: 13 };
+    expect(await decide('write_pull_request_guides', { pullRequests: [mine] })).toBeNull();
+    expect(await decide('write_pull_request_guides', { pullRequests: [mine, yours] })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+    expect(await decide('write_pull_request_guides', { pullRequests: [] })).toBe(GUARD_WORDS.noTarget);
+  });
+
+  it('refuses a pull request it can’t name', async () => {
+    expect(await decide('pull_request_merge', { expectedHeadSha: 'abc' })).toBe(GUARD_WORDS.noTarget);
+  });
+
+  it('leaves a pull request that also leads to the person’s thread alone', async () => {
+    const both: GuardReads = { ...reads, threadsOf: async () => [MINE, YOURS] };
+    const step = guardStepOf('pull_request_merge', { repository: 'acme/site', number: 12 }, false);
+    expect(await guardRefusal(step, both)).toBe(GUARD_WORDS.pullRequest);
+  });
+});
+
+describe('what the guard lets the settle check decide', () => {
+  it('passes a settle on, and nothing else of t3_thread_organize', async () => {
+    expect(guardStepOf('t3_thread_organize', { action: 'settle', threadId: YOURS }, false).kind).toBe(
+      'settle',
+    );
+    expect(await decide('t3_thread_organize', { action: 'unsettle', threadId: YOURS })).toBe(GUARD_WORDS.own);
+  });
+
+  it('reads whatever T3 Code marks them', () => {
+    expect(reading('t3_thread_wait', { threadId: YOURS })).toBe(true);
+    expect(reading('t3_pending_request', { action: 'list', threadId: YOURS })).toBe(true);
+    expect(reading('t3_pending_request', { action: 'respond', threadId: YOURS })).toBe(false);
+    expect(reading('t3_queue', { action: 'read', threadId: YOURS })).toBe(true);
+    // A tool T3 Code marks a read is one.
+    expect(guardStepOf('some_new_read', {}, true).kind).toBe('reads');
+    // One the guard doesn't know, unmarked, is a change.
+    expect(guardStepOf('some_new_tool', {}, false).kind).toBe('unknown');
+  });
+
+  it('checks every thread a call names', async () => {
+    expect(
+      await decide('t3_thread_transfer', { action: 'merge_back', threadId: MINE, targetThreadId: YOURS }),
+    ).toBe(GUARD_WORDS.own);
+  });
+});
+
+describe('pullOfUrl', () => {
+  it('reads a pull request’s repository and number from its address', () => {
+    expect(pullOfUrl('https://github.com/acme/site/pull/12')).toEqual({ repo: 'acme/site', number: 12 });
+    expect(pullOfUrl('https://github.com/acme/site/issues/12')).toBeNull();
+  });
+});

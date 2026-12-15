@@ -10,6 +10,7 @@ import { AgentFace, AgentProvider, AgentRuntime } from '../domain/agent.js';
 import { Approval } from '../domain/approval.js';
 import { AutomationRunId } from '../domain/automation.js';
 import { CareStepId, ChangeWindow } from '../domain/care-plan.js';
+import { CodeKindsContext } from '../domain/code-numbers.js';
 import { Count, Timestamp } from '../domain/common.js';
 import {
   ConnectionAccessLevel,
@@ -1079,6 +1080,11 @@ export const DispatchContext = z.object({
   financeRead: FinanceReadDispatchContext.nullable().optional(),
   /** The thread a title turn names, as data (trigger `thread_title`; Whombat thread-titles.md). Null otherwise. */
   threadTitle: ThreadTitleContext.nullable().optional(),
+  /**
+   * The changes a reading turn says are fixes or new features, as data (trigger `code_kinds`; Whombat
+   * projects-place.md). Null otherwise.
+   */
+  codeKinds: CodeKindsContext.nullable().optional(),
   /**
    * The T3 Code threads that moved on (trigger `t3_thread`; Whombat t3code.md): 1…`T3_THREADS_MAX`, in the
    * order they did, all in this turn's thread and for its person. Null or absent otherwise.

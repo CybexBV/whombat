@@ -17,6 +17,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { localCommitParent, localFileAt, localMergeBase } from '@whombat/agent-runtime/local-repos';
 import { prFileVersions, REPOS } from '@whombat/fixtures';
 import {
+  type CommitFiles,
   type CompareStatus,
   type Conditional,
   type ConditionalPages,
@@ -124,6 +125,8 @@ export interface FakePr {
   assignees?: string[];
   /** It clashes with its base branch (`simulateConflict`): GitHub refuses to merge it and says `dirty`. */
   conflict?: boolean;
+  /** Its labels' names (`simulateOpenPullRequest`'s `labels`); absent: lists carry none. */
+  labels?: string[];
 }
 
 /** An issue on the fake GitHub (automation-recipes.md). */
@@ -140,6 +143,11 @@ export interface FakeIssue {
   labels: string[];
   state: 'open' | 'closed';
   createdAt: string;
+  /** When it was last changed (default: when it was opened). */
+  updatedAt?: string;
+  /** When it was closed and why (`simulateIssueState`); absent while it never was. */
+  closedAt?: string | null;
+  stateReason?: string | null;
 }
 
 /** A comment Whombat left on an issue or pull request (tests read them). */
@@ -192,6 +200,8 @@ export interface FakeRepo extends GhRepo {
   mergeParents: Map<string, string[]>;
   /** In-memory repos: a seeded PR's head → the made-up commit its files are compared with (`mergeBase`). */
   bases: Map<string, string>;
+  /** In-memory repos: commit sha → the patch of each file it changed that one was given for (`simulateCommitOn`). */
+  patches: Map<string, Map<string, string>>;
 }
 
 export interface FakeSeed {
@@ -480,6 +490,7 @@ export class FakeGitHub implements GitHubAdapter {
       parents: new Map(),
       mergeParents: new Map(),
       bases: new Map(),
+      patches: new Map(),
     };
     if (this.options.gitRoot) {
       repo.git = join(this.options.gitRoot, `${r.fullName}.git`);
@@ -563,6 +574,8 @@ export class FakeGitHub implements GitHubAdapter {
       labels: [...i.labels],
       state: i.state,
       createdAt: i.createdAt,
+      ...(i.closedAt !== undefined ? { closedAt: i.closedAt } : {}),
+      ...(i.stateReason !== undefined ? { stateReason: i.stateReason } : {}),
     };
   }
 
@@ -876,19 +889,21 @@ export class FakeGitHub implements GitHubAdapter {
 
   async listCommits(
     repo: string,
-    opts: { sha?: string; since?: string; limit?: number } = {},
+    opts: { sha?: string; since?: string; limit?: number; page?: number } = {},
   ): Promise<GhCommit[]> {
     this.connected();
     await this.ready();
     const r = this.repo(repo);
     const branch = opts.sha ?? r.defaultBranch;
     const limit = Math.min(100, Math.max(1, opts.limit ?? 100));
+    const skip = (Math.max(1, Math.floor(opts.page ?? 1)) - 1) * limit;
     if (r.git) {
       const args = [
         'log',
         `-n${limit}`,
+        ...(skip ? [`--skip=${skip}`] : []),
         ...(opts.since ? [`--since=${opts.since}`] : []),
-        '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cI%x1f%B%x1e',
+        '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cI%x1f%P%x1f%B%x1e',
         branch,
         '--',
       ];
@@ -898,7 +913,8 @@ export class FakeGitHub implements GitHubAdapter {
         .map((record) => record.replace(/^\n+/, ''))
         .filter(Boolean)
         .map((line) => {
-          const [sha = '', name = '', email = '', at = '', committedAt = '', body = ''] = line.split('\x1f');
+          const [sha = '', name = '', email = '', at = '', committedAt = '', parents = '', body = ''] =
+            line.split('\x1f');
           return {
             sha,
             message: firstLine(body),
@@ -908,6 +924,7 @@ export class FakeGitHub implements GitHubAdapter {
             authorLogin: null,
             at,
             committedAt,
+            parents: parents.split(' ').filter(Boolean),
           };
         });
     }
@@ -940,16 +957,34 @@ export class FakeGitHub implements GitHubAdapter {
         const at = Date.parse(c.committedAt ?? c.at);
         return Number.isFinite(at) && at >= sinceMs;
       })
-      .slice(0, limit);
+      .slice(skip, skip + limit)
+      .map((c) => ({ ...c, parents: this.parentsOf(r, c.sha) }));
   }
 
-  async commitFiles(repo: string, sha: string): Promise<{ files: string[]; truncated: boolean } | null> {
+  /** In-memory repos: a commit's parents, first parent first, as far as the fake knows them. */
+  private parentsOf(r: FakeRepo, sha: string): string[] {
+    const first = r.parents.get(sha);
+    return [...(first ? [first] : []), ...(r.mergeParents.get(sha) ?? [])];
+  }
+
+  async commitFiles(
+    repo: string,
+    sha: string,
+    opts: { patches?: (path: string) => boolean } = {},
+  ): Promise<CommitFiles | null> {
     this.connected();
     await this.ready();
     const r = this.repo(repo);
+    const answer = async (files: string[], patchOf: (path: string) => Promise<string | null>) => {
+      if (!opts.patches) return { files, truncated: false };
+      const picked = files.filter((f) => opts.patches?.(f));
+      const patches = await Promise.all(picked.map(async (path) => ({ path, patch: await patchOf(path) })));
+      return { files, truncated: false, patches };
+    };
     if (r.git) {
+      const dir = r.git;
       if (!(await this.hasCommit(r, sha))) return null;
-      const out = await git(r.git, [
+      const out = await git(dir, [
         'diff-tree',
         '--no-commit-id',
         '--name-only',
@@ -960,14 +995,45 @@ export class FakeGitHub implements GitHubAdapter {
         sha,
       ]).catch(() => null);
       if (out === null) return null;
-      return { files: [...new Set(out.split('\n').filter(Boolean))], truncated: false };
+      return answer([...new Set(out.split('\n').filter(Boolean))], (path) =>
+        git(dir, [
+          'diff-tree',
+          '-p',
+          '-m',
+          '--first-parent',
+          '--root',
+          '--no-commit-id',
+          sha,
+          '--',
+          path,
+        ]).then(
+          // GitHub's patch starts at the first hunk.
+          (p) => p.slice(Math.max(0, p.indexOf('@@'))) || null,
+          () => null,
+        ),
+      );
     }
+    const patchOf = async (path: string) => r.patches.get(sha)?.get(path) ?? null;
     const known = r.changedFiles.get(sha);
-    if (known) return { files: [...known], truncated: false };
+    if (known) return answer([...known], patchOf);
     for (const pr of r.prs.values())
       if (pr.mergeSha && sameSha(pr.mergeSha, sha))
-        return { files: pr.files.map((f) => f.path), truncated: false };
+        return answer(
+          pr.files.map((f) => f.path),
+          patchOf,
+        );
     return null;
+  }
+
+  async commitPulls(repo: string, sha: string): Promise<GhPullRequest[]> {
+    this.connected();
+    await this.ready();
+    const r = this.repo(repo);
+    return [...r.prs.values()]
+      .filter((p) => (p.merged && p.mergeSha && sameSha(p.mergeSha, sha)) || sameSha(p.headSha, sha))
+      .sort((a, b) => b.number - a.number)
+      .slice(0, 10)
+      .map((p) => this.toGhPr(r, p));
   }
 
   async listReviewComments(repo: string, _number: number, reviewId: number): Promise<GhReviewComment[]> {
@@ -1416,6 +1482,7 @@ export class FakeGitHub implements GitHubAdapter {
       deletions: single ? pr.deletions : null,
       changedFiles: single ? pr.changedFiles : null,
       ...(single && pr.state === 'open' ? { mergeableState: pr.conflict ? 'dirty' : 'clean' } : {}),
+      ...(pr.labels ? { labels: [...pr.labels] } : {}),
     };
   }
 
@@ -1454,6 +1521,20 @@ export class FakeGitHub implements GitHubAdapter {
       .slice(0, 50)
       .map((i) => this.toGhIssue(r, i));
     return this.note(`issues ${repo}`, conditional(open, etag));
+  }
+
+  async closedIssues(repo: string, since: string, etag: string | null): Promise<Conditional<GhIssue[]>> {
+    this.connected();
+    await this.ready();
+    const r = this.repo(repo);
+    const sinceMs = Date.parse(since);
+    const updated = (i: FakeIssue) => i.updatedAt ?? i.closedAt ?? i.createdAt;
+    const closed = [...r.issues.values()]
+      .filter((i) => i.state === 'closed' && !(Date.parse(updated(i)) < sinceMs))
+      .sort((a, b) => updated(b).localeCompare(updated(a)) || b.number - a.number)
+      .slice(0, 300)
+      .map((i) => this.toGhIssue(r, i));
+    return this.note(`closed issues ${repo}`, conditional(closed, etag));
   }
 
   async checkRuns(repo: string, sha: string, etag: string | null): Promise<Conditional<GhCheckRun[]>> {
@@ -1701,6 +1782,8 @@ export class FakeGitHub implements GitHubAdapter {
     bot?: boolean;
     /** GitHub's `author_association` of `login` (default CONTRIBUTOR). */
     association?: string | null;
+    /** Its labels' names. */
+    labels?: string[];
   }): Promise<number> {
     await this.ready();
     const r = this.repo(o.repo);
@@ -1749,6 +1832,7 @@ export class FakeGitHub implements GitHubAdapter {
       draft: o.draft ?? false,
       authorBot: o.bot ?? /\[bot\]$/i.test(o.login),
       authorAssociation: o.association === undefined ? 'CONTRIBUTOR' : o.association,
+      ...(o.labels ? { labels: [...o.labels] } : {}),
     });
     return number;
   }
@@ -1806,12 +1890,25 @@ export class FakeGitHub implements GitHubAdapter {
     this.pr(r, o.number).assignees = [...o.logins];
   }
 
-  /** An issue is closed (or reopened) on GitHub. */
-  async simulateIssueState(o: { repo: string; number: number; state: 'open' | 'closed' }): Promise<void> {
+  /**
+   * An issue is closed (or reopened) on GitHub: closed as done (`completed`, the default) or as not planned, at `at`
+   * (default: now).
+   */
+  async simulateIssueState(o: {
+    repo: string;
+    number: number;
+    state: 'open' | 'closed';
+    reason?: 'completed' | 'not_planned';
+    at?: string;
+  }): Promise<void> {
     await this.ready();
     const issue = this.repo(o.repo).issues.get(o.number);
     if (!issue) throw new GitHubError('Not Found', 404);
+    const at = o.at ?? new Date().toISOString();
     issue.state = o.state;
+    issue.updatedAt = at;
+    issue.closedAt = o.state === 'closed' ? at : null;
+    issue.stateReason = o.state === 'closed' ? (o.reason ?? 'completed') : 'reopened';
   }
 
   /** Someone asks for reviews on GitHub. */
@@ -1829,6 +1926,8 @@ export class FakeGitHub implements GitHubAdapter {
     login: string;
     merged: boolean;
     at?: string;
+    /** In-memory repos: the merge commit's message, so the base's commits list it (a squash's “Title (#n)”). */
+    message?: string;
   }): Promise<void> {
     await this.ready();
     const r = this.repo(c.repo);
@@ -1845,6 +1944,18 @@ export class FakeGitHub implements GitHubAdapter {
         const files = r.files.get(pr.headSha);
         if (files) r.files.set(mergeSha, new Map(files));
         r.branches.set(pr.base, mergeSha);
+        if (c.message !== undefined)
+          r.commits.set(mergeSha, {
+            sha: mergeSha,
+            message: firstLine(c.message),
+            fullMessage: c.message,
+            authorName: c.login,
+            authorEmail: null,
+            authorLogin: c.login,
+            at: now,
+            committedAt: now,
+            branch: pr.base,
+          });
       }
     }
     Object.assign(pr, {
@@ -1872,6 +1983,8 @@ export class FakeGitHub implements GitHubAdapter {
     merge?: string;
     /** The commit's first parent when not the branch's head (a branch that starts from another one's commit). */
     parent?: string;
+    /** The patch of files it changed, by path (`commitFiles` with `patches`). */
+    patches?: Record<string, string>;
   }): Promise<string> {
     await this.ready();
     const r = this.repo(c.repo);
@@ -1896,6 +2009,7 @@ export class FakeGitHub implements GitHubAdapter {
       });
     }
     if (c.files) r.changedFiles.set(sha, [...c.files]);
+    if (c.patches) r.patches.set(sha, new Map(Object.entries(c.patches)));
     return sha;
   }
 

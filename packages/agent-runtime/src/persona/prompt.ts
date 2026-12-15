@@ -45,6 +45,7 @@ import { grantedApprovalLine, retryLine, undoRequestLines } from './approvals';
 import { attachmentNote } from './attachments';
 import { cardNote } from './cards';
 import { codeLines, unlandedFixLines } from './code';
+import { codeKindsTurnLines } from './code-kinds';
 import { connectionLines } from './connections';
 import { defuseDelimiters } from './defuse';
 import { deskTurnLines } from './desk';
@@ -820,6 +821,7 @@ function requestLines(ctx: DispatchContext): string[] {
     trigger === 'update_note' ||
     trigger === 'finance_read' ||
     trigger === 'thread_title' ||
+    trigger === 'code_kinds' ||
     trigger === 'project'
   ) {
     // The schedule's, the job's, the tasks', the T3 Code threads' or the look's lines say what to do (RA-30, RA-31,
@@ -878,6 +880,8 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
   if (ctx.dispatch.trigger === 'finance_read') return joined(financeReadTurnLines(ctx));
   // A thread's title: the thread as data and how to end, nothing else (thread-titles.md).
   if (ctx.dispatch.trigger === 'thread_title') return joined(threadTitleTurnLines(ctx));
+  // A reading of landed changes: the changes as data and how to end, nothing else (projects-place.md).
+  if (ctx.dispatch.trigger === 'code_kinds') return joined(codeKindsTurnLines(ctx));
   const root = ctx.thread?.root;
   const card = root?.card;
   if (ctx.conversation.kind === 'dm' && ctx.thread && root && card?.kind === 'pill' && card.homeQuestion) {

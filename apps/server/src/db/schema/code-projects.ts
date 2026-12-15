@@ -5,10 +5,12 @@
 import type {
   CodeChangeKind,
   CodeKindSource,
+  CodeQuietReason,
   CodeSettleWhy,
   CodeThreadOrigin,
   CodeThreadState,
   ProjectSoftwareOverrides,
+  WorkKind,
 } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import {
@@ -71,10 +73,17 @@ export const codeProjects = pgTable(
 );
 export type CodeProjectRow = typeof codeProjects.$inferSelect;
 
-/** One thread Dusty sent to a handed thread: when, and which of the fixed messages. */
+/**
+ * One thing Whombat sent a thread it didn't start: when, what (`project_thread_say`'s intent, or the person's own answer
+ * from Needs you), who chose it, and the digest of the words it sent (null for a question's answer, which is no message),
+ * so the thread's own messages tell this box's sends from the person's.
+ */
 export interface CodeThreadSend {
   at: string;
   intent: string;
+  /** Absent on a record from before it was kept: Dusty's. */
+  by?: 'dusty' | 'person';
+  digest?: string | null;
 }
 
 /**
@@ -104,18 +113,35 @@ export const codeProjectThreads = pgTable(
     handedHow: text('handed_how').$type<'person' | 'switch'>(),
     /** The person took it back: the switch never takes it again. */
     takenBackAt: ts('taken_back_at'),
-    /** What Dusty sent it (`project_thread_say`), the newest last. */
+    /** What Whombat sent it (`project_thread_say`, the person's answers), the newest last, the latest 20. */
     sends: jsonb('sends').$type<CodeThreadSend[]>().notNull().default(sql`'[]'::jsonb`),
     title: text('title'),
+    /**
+     * The kind of work Whombat started it for (a hand-over's `workKind`), when it said: a change it landed counts as a fix
+     * when this is `bugfix`.
+     */
+    workKind: text('work_kind').$type<WorkKind>(),
     firstSeenAt: ts('first_seen_at').notNull(),
     /** When it was settled (by anyone); null while open. */
     settledAt: ts('settled_at'),
+    /**
+     * Why Dusty left this quiet thread of the person's for them (Settle quiet threads), as its last look found; null
+     * while it is at work, not quiet long enough, or not looked at yet.
+     */
+    quietReason: text('quiet_reason').$type<CodeQuietReason>(),
+    /** Since when it is quiet, as that look found. */
+    quietSince: ts('quiet_since'),
+    /** When Dusty looks at this thread of the person's again, to settle it or list it; null: soon. */
+    settleLookAt: ts('settle_look_at'),
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [
     primaryKey({ name: 'code_project_threads_pk', columns: [t.connectionId, t.threadId] }),
     index('code_project_threads_project_idx').on(t.codeProjectId),
     index('code_project_threads_handed_idx').on(t.burrowId).where(sql`${t.state} = 'handed'`),
+    index('code_project_threads_look_idx')
+      .on(t.settleLookAt)
+      .where(sql`${t.settledAt} is null and ${t.origin} <> 'whombat'`),
     check(
       'code_project_threads_kind',
       sql`${t.origin} in ('whombat', 'person', 'other_agent') and ${t.state} in ('shown', 'handed') and (${t.state} = 'shown' or ${t.handedAt} is not null)`,
@@ -174,18 +200,36 @@ export const repoChanges = pgTable(
     title: text('title').notNull(),
     prNumber: integer('pr_number'),
     prTitle: text('pr_title'),
+    /** The branch it brought in (its pull request's, or the one its merge names), to find the Whombat work behind it. */
+    branch: text('branch'),
     labels: jsonb('labels').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The files it changed (the first few); null until read. */
+    paths: jsonb('paths').$type<string[]>(),
+    /** How many more files it changed than `paths` keeps, or that GitHub didn't list. */
+    pathsMore: integer('paths_more').notNull().default(0),
+    /** The What's new line it added, when the repository keeps one. */
+    whatsNew: text('whats_new'),
     /** Null while Dusty hasn't read it. */
     kind: text('kind').$type<CodeChangeKind>(),
     kindFrom: text('kind_from').$type<CodeKindSource>(),
     /** Readings that ended without a kind; a few, then it counts as `other`. */
     kindTries: integer('kind_tries').notNull().default(0),
+    /** The reading turn that has it now. */
+    kindDispatchId: text('kind_dispatch_id'),
+    /** When a reading last took it, or found no AI ready: the next waits a little. */
+    kindTriedAt: ts('kind_tried_at'),
+    /** Whether it changes what a Whombat runs (Whombat's own repository); null: not known yet. */
+    runtime: boolean('runtime'),
+    /** When the build that brought it first ran on this Whombat, and that build's version. */
+    betaAt: ts('beta_at'),
+    betaVersion: text('beta_version'),
     readAt: ts('read_at').notNull(),
   },
   (t) => [
     primaryKey({ name: 'repo_changes_pk', columns: [t.burrowId, t.githubRepoId, t.sha] }),
     index('repo_changes_landed_idx').on(t.burrowId, t.githubRepoId, t.landedAt),
     index('repo_changes_pending_idx').on(t.burrowId).where(sql`${t.kind} is null`),
+    index('repo_changes_dispatch_idx').on(t.kindDispatchId).where(sql`${t.kindDispatchId} is not null`),
   ],
 );
 export type RepoChangeRow = typeof repoChanges.$inferSelect;

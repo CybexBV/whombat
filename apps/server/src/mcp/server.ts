@@ -50,6 +50,7 @@ import { bearerOf } from '../auth/request';
 import { assessesInTurn, NOT_AN_ASSESSMENT } from '../automations/assessment';
 import { NOT_PROPOSING_ACTIONS, proposesInTurn } from '../automations/proposed-actions';
 import { HANDED_TURN_ENDED } from '../automations/turn-waits';
+import { CODE_KINDS_TOOL_REFUSED, NOT_A_KINDS_TURN } from '../code-projects/kinds';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
@@ -148,6 +149,7 @@ async function turnShape(
     ...(dispatch.trigger === 'ahead' ? { ahead: true } : {}),
     ...(dispatch.trigger === 'update_note' ? { updateNote: true } : {}),
     ...(dispatch.trigger === 'thread_title' ? { threadTitle: true } : {}),
+    ...(dispatch.trigger === 'code_kinds' ? { codeKinds: true } : {}),
     ...(dispatch.trigger === 'finance_read' ? { financeRead: true } : {}),
     ...(dispatch.trigger === 'ahead' && (await aheadCheckOfTurn(services.db, dispatch))?.source === 'triage'
       ? { aheadTriage: true }
@@ -508,6 +510,8 @@ async function notServed(
   if (row?.trigger === 'update_note') return errorResult('forbidden', UPDATE_NOTE_TOOL_REFUSED);
   if (name === 'thread_title') return errorResult('forbidden', NOT_A_THREAD_TITLE);
   if (row?.trigger === 'thread_title') return errorResult('forbidden', THREAD_TITLE_TOOL_REFUSED);
+  if (name === 'code_change_kinds') return errorResult('forbidden', NOT_A_KINDS_TURN);
+  if (row?.trigger === 'code_kinds') return errorResult('forbidden', CODE_KINDS_TOOL_REFUSED);
   if (name === 'finance_document_report') return errorResult('forbidden', NOT_A_FINANCE_READ);
   if (row?.trigger === 'finance_read') return errorResult('forbidden', FINANCE_READ_TOOL_REFUSED);
   if (name === 'ahead_watch') return errorResult('forbidden', NOT_THE_PERSONS_ASK);

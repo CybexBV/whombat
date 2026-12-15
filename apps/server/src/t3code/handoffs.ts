@@ -12,7 +12,7 @@ import {
   topics,
 } from '@whombat/core';
 import type { ConversationHandoffs } from '@whombat/core/contracts';
-import { and, desc, eq, gt, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { catalogConnections, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { iso } from '../lib/time';
@@ -58,6 +58,40 @@ export async function conversationHandoffs(
 }
 
 /**
+ * The hand-overs of these threads of a connection that show now, the newest hand-over first: the Projects place shows
+ * Chat's jobs under the code project they work on. Never a council's or a delegation's threads, which their own cards
+ * lead.
+ */
+export async function threadHandoffs(
+  db: Db | Tx,
+  burrowId: string,
+  connectionId: string,
+  threadIds: readonly string[],
+  now: Date,
+): Promise<Handoff[]> {
+  if (!threadIds.length) return [];
+  const rows = await db
+    .select(t3WatchColumns)
+    .from(t3Watches)
+    .where(
+      and(
+        eq(t3Watches.burrowId, burrowId),
+        eq(t3Watches.connectionId, connectionId),
+        inArray(t3Watches.threadId, [...threadIds]),
+        isNull(t3Watches.councilId),
+        isNull(t3Watches.delegationTaskId),
+        or(
+          eq(t3Watches.state, 'watching'),
+          gt(t3Watches.runEndedAt, new Date(now.getTime() - HANDOFF_RECEIPT_SHOWN_MS)),
+        ),
+      ),
+    )
+    .orderBy(desc(t3Watches.armedAt))
+    .limit(HANDOFFS_MAX);
+  return rows.map((r) => handoffOf(r, now)).filter((h): h is Handoff => h !== null);
+}
+
+/**
  * A job whose result is a message in the thread is listed without what that message says for it (its answer, plan,
  * changes, checks, pull request and receipt): the apps draw none of it, and twenty full answers made the list too large
  * to send, so every update reloaded the whole conversation.
@@ -91,7 +125,8 @@ export function handoffStateOf(row: { state: string; status: string | null }): '
 /**
  * `DispatchContext.t3Handoffs`: the T3 Code threads the agent handed work to from the thread a turn works in, newest
  * first, at most `T3_HANDOFFS_MAX`, so a follow-up finds its thread without listing all of T3 Code. Only on connections
- * that manage and can be reached; never a council's or a checklist's threads, which their own cards lead. A turn on a
+ * that manage and can be reached; never a council's or a checklist's threads, which their own cards lead, nor a thread
+ * the person handed over, which stays theirs (`project_thread_say` writes to it). A turn on a
  * customer's report reads only that report's own threads (`reportThreads`). Null when there are none.
  */
 export async function t3HandoffsOf(
@@ -122,6 +157,8 @@ export async function t3HandoffsOf(
                 : isNull(t3Watches.threadRootId),
               isNull(t3Watches.councilId),
               isNull(t3Watches.delegationTaskId),
+              // A thread the person handed over is theirs: no follow-up goes to it with `t3_thread_send`.
+              eq(t3Watches.handed, false),
             ),
         eq(catalogConnections.catalogId, 't3code'),
         eq(catalogConnections.status, 'active'),

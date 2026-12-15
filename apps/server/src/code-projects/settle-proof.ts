@@ -1,0 +1,276 @@
+/**
+ * The proof that a thread of the person's is finished (docs/decisions/projects-place.md), before Dusty settles it (or,
+ * while it only lists them, says it would): its branch is merged into the default branch after its latest run started
+ * (a merged pull request, or `land`'s `Merge branch '<branch>'` commit), the branch on GitHub has nothing more, the
+ * thread did no work after the merge (no edit, commit, push or helper) and its last push or land completed, it has been
+ * quiet for two hours, it waits for nothing, and it didn't fail or get stopped. Whatever can't be read in full proves
+ * nothing. Everything else leaves the thread to the person, with why.
+ */
+import type { CodeQuietReason } from '@whombat/core';
+import { itemKind } from '../desk/widgets/software-doing';
+import type { GhPullRequest, GitHubAdapter } from '../github/adapter';
+import { findBranchMerge } from '../t3code/finish';
+import { runEndedOf } from '../t3code/handoff';
+import type { SettleCheck } from '../t3code/settle';
+import { threadStateOf } from '../t3code/threads';
+import { AT_WORK, FINISHED } from '../things/kinds/business/t3code';
+import { list, rec, str } from '../things/words';
+
+/** A thread's items are read back from its end this many at a time, at most this many pages. */
+export const PROOF_PAGE = 50;
+export const PROOF_PAGES = 4;
+/** How much of each item is read: enough for a command's lines before its output. */
+const ITEM_CHARS = 1000;
+
+/** What the proof reads: the thread in T3 Code, the live settle check, and GitHub. */
+export interface ProofReads {
+  /** `t3_thread_read` with these arguments. */
+  read(args: Record<string, unknown>): Promise<unknown>;
+  /** The live settle check on the thread (`settleCheck`), with the read of its newest items. */
+  check(tail: unknown): Promise<SettleCheck>;
+  /** Null without a GitHub sign-in. */
+  github: Pick<
+    GitHubAdapter,
+    'getRepo' | 'pullRequestsForBranch' | 'listCommits' | 'branchExists' | 'compareStatus'
+  > | null;
+}
+
+export type Proof =
+  /** The thread couldn't be read now. */
+  | { kind: 'unknown' }
+  /** Settled or archived in T3 Code (by the person, or T3 Code's own auto-settle). */
+  | { kind: 'settled'; at: Date }
+  /** At work, or not quiet for long enough: looked at again then. */
+  | { kind: 'busy'; lookAt: Date }
+  /** Quiet, but not proven finished: left for the person, with why. */
+  | { kind: 'quiet'; reason: CodeQuietReason; quietSince: Date }
+  /** Proven finished: the check that passed goes with it, so the settle doesn't ask again. */
+  | { kind: 'holds'; quietSince: Date; check: Extract<SettleCheck, { ok: true }> };
+
+/** What a thread's items after the merge say. */
+export type ItemsVerdict = 'clean' | 'after_merge' | 'unpushed' | 'unreadable';
+
+/** Kinds of item that are work on the code: an edit or a commit, shipping it, a helper. */
+const WORK = new Set(['editing', 'shipping', 'helpers']);
+const STOPPED: readonly string[] = FINISHED.filter((s) => s !== 'completed');
+
+interface Seen {
+  position: number;
+  at: number;
+  run: string | null;
+  doing: string | null;
+  what: string | null;
+  status: string;
+  /** Its words were read far enough to say what it does. */
+  whole: boolean;
+}
+
+/**
+ * One item as the proof reads it: null when it has no place in the thread, or does something but has no time; `skip`
+ * for an item without a time that does nothing (a message), which can't be work after the merge.
+ */
+function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
+  const position = item.position;
+  if (typeof position !== 'number' || !Number.isInteger(position)) return null;
+  const kind = itemKind(item);
+  const at = Date.parse(str(item.updatedAt) ?? '');
+  if (!Number.isFinite(at)) return kind ? null : 'skip';
+  const type = str(item.type) ?? '';
+  const text = str(item.text) ?? '';
+  // A command is read by its first lines (`commandLines`): one cut off inside its first line can't be read, nor a tool
+  // call cut off before its name.
+  const cut = item.textTruncated === true;
+  const whole =
+    !cut ||
+    (type === 'command_execution'
+      ? text.includes('\n')
+      : type === 'dynamic_tool' || type === 'mcp_tool_call'
+        ? /"toolName"\s*:\s*"[^"]+"/.test(text)
+        : true);
+  return {
+    position,
+    at,
+    run: str(item.runId),
+    doing: kind?.doing ?? null,
+    what: kind?.what ?? null,
+    status: str(item.status) ?? '',
+    whole,
+  };
+}
+
+const pushOrLand = (s: Seen) => s.doing === 'shipping' && (s.what === 'push' || s.what === 'join');
+
+/**
+ * What a thread's items (read back from its end, `fromStart` once its first item is among them) say about the work after
+ * its merge at `mergeAt`: nothing after it (`clean`), work after it (an edit, a commit, a push or a helper), its last push
+ * or land didn't complete (`unpushed`), or what came after it couldn't be read whole. `more`: the items read don't reach
+ * back far enough yet (to before the merge, and to its last push or land or the start of its latest run). The item that
+ * made the merge (`land`, a merge of its pull request) ends after it and isn't work after it. Pure.
+ */
+export function itemsVerdict(
+  raw: readonly unknown[],
+  mergeAt: number,
+  latestRun: string | null,
+  fromStart: boolean,
+): ItemsVerdict | 'more' {
+  const items: Seen[] = [];
+  for (const r of raw) {
+    const seen = seenOf(rec(r));
+    if (!seen) return 'unreadable';
+    if (seen !== 'skip') items.push(seen);
+  }
+  items.sort((a, b) => a.position - b.position);
+  const reachedMerge = fromStart || items.some((i) => i.at <= mergeAt);
+  const lastPush = items.filter(pushOrLand).at(-1);
+  const reachedRun =
+    fromStart || items.some((i) => i.run !== null && latestRun !== null && i.run !== latestRun);
+  if (!reachedMerge || (!lastPush && !reachedRun)) return 'more';
+  const after = items.filter((i) => i.at > mergeAt);
+  const merging = after.find((i) => i.doing === 'shipping');
+  for (const i of after) {
+    if (i === merging) continue;
+    if (!i.whole) return 'unreadable';
+    if (i.doing && WORK.has(i.doing)) return 'after_merge';
+  }
+  if (lastPush && lastPush.status !== 'completed') return 'unpushed';
+  return 'clean';
+}
+
+/** Reads a thread's items back from its end, a page at a time, until they say what came after the merge. */
+async function itemsAfter(
+  reads: ProofReads,
+  threadId: string,
+  itemCount: number,
+  mergeAt: number,
+  latestRun: string | null,
+): Promise<ItemsVerdict> {
+  const items: unknown[] = [];
+  let before = itemCount;
+  for (let page = 0; page < PROOF_PAGES; page++) {
+    const after = Math.max(-1, before - PROOF_PAGE - 1);
+    const body = await reads.read({
+      threadId,
+      view: 'activity',
+      limit: PROOF_PAGE,
+      runLimit: 1,
+      maxCharsPerItem: ITEM_CHARS,
+      afterPosition: after,
+    });
+    const read = list(rec(body).items).filter((i) => {
+      const at = rec(i).position;
+      return typeof at === 'number' && at > after && at < before;
+    });
+    items.unshift(...read);
+    const verdict = itemsVerdict(items, mergeAt, latestRun, after < 0);
+    if (verdict !== 'more') return verdict;
+    if (after < 0) return 'unreadable';
+    before = after + 1;
+  }
+  return 'unreadable';
+}
+
+const dateOf = (v: unknown): Date | null => {
+  const t = Date.parse(str(v) ?? '');
+  return Number.isFinite(t) ? new Date(t) : null;
+};
+
+type Merge = { at: number; pr: GhPullRequest | null };
+
+/**
+ * The branch's merge into the default branch since `since`: its newest merged pull request into it, else `land`'s merge
+ * commit on it. Null when neither is there.
+ */
+async function mergeOf(
+  github: NonNullable<ProofReads['github']>,
+  repo: string,
+  branch: string,
+  base: string,
+  since: number,
+): Promise<Merge | null> {
+  const merged = (await github.pullRequestsForBranch(repo, branch))
+    .filter((p) => p.merged && !p.fork && p.baseRef === base && p.mergedAt && Date.parse(p.mergedAt) >= since)
+    .sort((a, b) => Date.parse(b.mergedAt as string) - Date.parse(a.mergedAt as string))[0];
+  if (merged) return { at: Date.parse(merged.mergedAt as string), pr: merged };
+  const commits = await github.listCommits(repo, {
+    sha: base,
+    since: new Date(since).toISOString(),
+    limit: 100,
+  });
+  const commit = findBranchMerge(commits, branch, new Date(since));
+  if (!commit) return null;
+  const at = Date.parse(commit.committedAt ?? commit.at);
+  return Number.isFinite(at) ? { at, pr: null } : null;
+}
+
+/**
+ * Whether the branch, while it is still on GitHub, has nothing the default branch lacks: it is in it (a merge), or it
+ * is still where its merged pull request left it (a squash or a rebase leaves the branch's own commits outside).
+ */
+async function nothingAhead(
+  github: NonNullable<ProofReads['github']>,
+  repo: string,
+  base: string,
+  branch: string,
+  pr: GhPullRequest | null,
+): Promise<'none' | 'ahead' | 'unreadable'> {
+  if (!(await github.branchExists(repo, branch))) return 'none';
+  const inBase = await github.compareStatus(repo, base, branch);
+  if (inBase === 'identical' || inBase === 'behind') return 'none';
+  if (inBase === 'unknown') return 'unreadable';
+  if (!pr) return 'ahead';
+  const sincePr = await github.compareStatus(repo, pr.headSha, branch);
+  if (sincePr === 'identical' || sincePr === 'behind') return 'none';
+  return sincePr === 'unknown' ? 'unreadable' : 'ahead';
+}
+
+/**
+ * The proof for one thread of the person's, from a read of its newest items (`tail`). Cheap first: a thread at work or
+ * not quiet for `quietMs` is looked at again later without asking GitHub; the live settle check comes last.
+ */
+export async function proveFinished(
+  reads: ProofReads,
+  input: { threadId: string; repo: string | null; tail: unknown; now: Date; quietMs: number },
+): Promise<Proof> {
+  const state = threadStateOf(input.tail);
+  if (!state) return { kind: 'unknown' };
+  const thread = rec(rec(input.tail).thread);
+  if (thread.settled === true || thread.archived === true)
+    return { kind: 'settled', at: dateOf(thread.settledAt) ?? input.now };
+  const now = input.now.getTime();
+  const later = (at: number) => ({ kind: 'busy' as const, lookAt: new Date(Math.max(at, now + 60_000)) });
+  if (state.activeRunId !== null || AT_WORK.includes(state.status)) return later(now + input.quietMs / 4);
+  const quiet = runEndedOf(input.tail) ?? dateOf(thread.updatedAt);
+  if (!quiet) return { kind: 'unknown' };
+  if (now - quiet.getTime() < input.quietMs) return later(quiet.getTime() + input.quietMs);
+  const left = (reason: CodeQuietReason): Proof => ({ kind: 'quiet', reason, quietSince: quiet });
+  if (STOPPED.includes(state.status)) return left('stopped');
+  if (state.activity.pending > 0 || state.activity.asks || state.activity.approval) return left('waiting');
+  const branch = str(thread.branch);
+  if (!branch) return left('no_branch');
+  const runStart = state.activity.startedAt?.getTime() ?? null;
+  if (!input.repo || !reads.github || runStart === null) return left('unreadable');
+  const github = reads.github;
+  let merge: Merge | null;
+  let ahead: 'none' | 'ahead' | 'unreadable';
+  try {
+    const base = (await github.getRepo(input.repo)).defaultBranch;
+    if (!base) return left('unreadable');
+    if (base === branch) return left('on_main');
+    merge = await mergeOf(github, input.repo, branch, base, runStart);
+    if (!merge) return left('not_merged');
+    ahead = await nothingAhead(github, input.repo, base, branch, merge.pr);
+  } catch {
+    return left('unreadable');
+  }
+  if (ahead !== 'none') return left(ahead === 'ahead' ? 'after_merge' : 'unreadable');
+  let items: ItemsVerdict;
+  try {
+    items = await itemsAfter(reads, input.threadId, state.items, merge.at, state.latestRunId);
+  } catch {
+    return left('unreadable');
+  }
+  if (items !== 'clean') return left(items);
+  const check = await reads.check(input.tail);
+  if (!check.ok) return left(check.wait === 'unreadable' || check.wait === 'gone' ? 'unreadable' : 'waiting');
+  return { kind: 'holds', quietSince: quiet, check };
+}

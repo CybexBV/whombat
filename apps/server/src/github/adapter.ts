@@ -90,6 +90,8 @@ export interface GhPullRequest {
    * GitHub works it out). Absent or null when it didn't say.
    */
   mergeableState?: string | null;
+  /** Its labels' names, where the answer carried them (lists and single reads do; absent otherwise). */
+  labels?: string[];
   /** Only on a single PR read (not in lists). */
   additions: number | null;
   deletions: number | null;
@@ -113,6 +115,10 @@ export interface GhIssue {
   labels: string[];
   state: 'open' | 'closed';
   createdAt: string | null;
+  /** When it was closed, where the answer said (absent: not read). */
+  closedAt?: string | null;
+  /** Why it was closed (`completed`, `not_planned`, `reopened`), where the answer said. */
+  stateReason?: string | null;
 }
 
 /**
@@ -137,6 +143,8 @@ export interface GhCommit {
   at: string;
   /** When it was committed (the committer's date; an amend or rebase moves it, the author's date stays). */
   committedAt?: string;
+  /** Its parents, first parent first (two or more: a merge), where the adapter has them. */
+  parents?: string[];
 }
 
 export interface GhFile {
@@ -234,6 +242,14 @@ export interface GhTreeFile {
   sha: string;
 }
 
+/** What `commitFiles` answers. */
+export interface CommitFiles {
+  files: string[];
+  truncated: boolean;
+  /** Only when asked for: the patches of the files picked. */
+  patches?: { path: string; patch: string | null }[];
+}
+
 /** The answer to a conditional read. */
 export type Conditional<T> = { modified: false } | { modified: true; etag: string | null; data: T };
 
@@ -292,10 +308,29 @@ export interface GitHubAdapter {
   listPullRequestCommits(repo: string, number: number): Promise<GhCommit[]>;
   /** A PR's files, every page up to 500 (what the burrow keeps). */
   listPullRequestFiles(repo: string, number: number): Promise<GhFile[]>;
-  /** Commits on `sha` (default: the repository's default branch) since `since`, newest first (up to 100). */
-  listCommits(repo: string, opts?: { sha?: string; since?: string; limit?: number }): Promise<GhCommit[]>;
-  /** File paths changed by commit `sha` (renames include the earlier path); null when GitHub doesn't have it. */
-  commitFiles(repo: string, sha: string): Promise<{ files: string[]; truncated: boolean } | null>;
+  /**
+   * Commits on `sha` (default: the repository's default branch) since `since`, newest first, `limit` (up to 100) a page;
+   * `page` (from 1) reads further back. Each with its parents.
+   */
+  listCommits(
+    repo: string,
+    opts?: { sha?: string; since?: string; limit?: number; page?: number },
+  ): Promise<GhCommit[]>;
+  /**
+   * File paths changed by commit `sha` (renames include the earlier path); null when GitHub doesn't have it. With
+   * `patches`, also the patch of each file it picks (null when GitHub sends none: a binary or very large file).
+   */
+  commitFiles(
+    repo: string,
+    sha: string,
+    opts?: { patches?: (path: string) => boolean },
+  ): Promise<CommitFiles | null>;
+  /**
+   * The pull requests a commit came with (`GET /commits/{sha}/pulls`): for a commit on the default branch, the merged
+   * pull request it landed through, squashed and rebased merges included. Empty when there is none or GitHub doesn't
+   * have the commit.
+   */
+  commitPulls(repo: string, sha: string): Promise<GhPullRequest[]>;
   listReviewComments(repo: string, number: number, reviewId: number): Promise<GhReviewComment[]>;
   /** Commits on `head` since `base` (oldest first, at most 100). */
   compare(repo: string, base: string, head: string): Promise<GhCommit[]>;
@@ -403,6 +438,11 @@ export interface GitHubAdapter {
    * Only read for repos an automation listens to with new issues (automation-recipes.md).
    */
   openIssues(repo: string, etag: string | null): Promise<Conditional<GhIssue[]>>;
+  /**
+   * Issues closed or changed since `since`, the most recently updated first, up to 300 (pull requests left out);
+   * conditional on the first page's ETag: when nothing was updated since, nothing changed.
+   */
+  closedIssues(repo: string, since: string, etag: string | null): Promise<Conditional<GhIssue[]>>;
   /** Open pull requests, every page (one ETag per page). */
   openPullRequests(repo: string, etags: readonly string[]): Promise<ConditionalPages<GhPullRequest>>;
   /**

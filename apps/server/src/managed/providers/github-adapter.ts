@@ -189,11 +189,14 @@ export class ManagedGitHub implements GitHubAdapter {
   async listPullRequestFiles(repo: string, number: number) {
     return (await this.forRepo(repo)).listPullRequestFiles(repo, number);
   }
-  async listCommits(repo: string, opts?: { sha?: string; since?: string; limit?: number }) {
+  async listCommits(repo: string, opts?: { sha?: string; since?: string; limit?: number; page?: number }) {
     return (await this.forRepo(repo)).listCommits(repo, opts);
   }
-  async commitFiles(repo: string, sha: string) {
-    return (await this.forRepo(repo)).commitFiles(repo, sha);
+  async commitFiles(repo: string, sha: string, opts?: { patches?: (path: string) => boolean }) {
+    return (await this.forRepo(repo)).commitFiles(repo, sha, opts);
+  }
+  async commitPulls(repo: string, sha: string) {
+    return (await this.forRepo(repo)).commitPulls(repo, sha);
   }
   async listReviewComments(repo: string, number: number, reviewId: number) {
     return (await this.forRepo(repo)).listReviewComments(repo, number, reviewId);
@@ -288,6 +291,9 @@ export class ManagedGitHub implements GitHubAdapter {
   }
   async openPullRequests(repo: string, etags: readonly string[]) {
     return (await this.forRepo(repo)).openPullRequests(repo, etags);
+  }
+  async closedIssues(repo: string, since: string, etag: string | null) {
+    return (await this.forRepo(repo)).closedIssues(repo, since, etag);
   }
   async closedPullRequests(repo: string, etag: string | null) {
     return (await this.forRepo(repo)).closedPullRequests(repo, etag);

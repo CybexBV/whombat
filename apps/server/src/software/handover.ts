@@ -2,15 +2,23 @@
  * A job the agent hands to T3 Code while software development is on (docs/decisions/software-development.md): the
  * launch names its kind of work (`workKind`, Whombat's own argument, never sent on), Whombat picks the AI that builds
  * it, keeps the standing rules (pull first, full access) and gives a change without a finish line its repository's
- * usual one. The agent reads who builds in the call's answer and names it in its line.
+ * usual one. The code project the work is in may have its own choices over Settings (docs/decisions/projects-place.md):
+ * a kind of work, the finish line. The agent reads who builds in the call's answer and names it in its line.
  */
-import { kindSetupOf, repoFinishLine, type SoftwareSetup, type T3FinishLine, WorkKind } from '@whombat/core';
+import {
+  kindSetupOf,
+  resolveFinishLine,
+  type SoftwareSetup,
+  type T3FinishLine,
+  WorkKind,
+} from '@whombat/core';
+import { softwareForPlace } from '../code-projects/settings-overrides';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Services } from '../services';
 import { isOwnRepository } from '../t3code/finish';
 import { repoOfProject } from '../t3code/project-repo';
 import { handoverWatch } from '../t3code/reads';
-import { choiceLine, chooseBuilder, KIND_WORDS, modelWords, softwareFor, t3Caps } from './choose';
+import { choiceLine, chooseBuilder, KIND_WORDS, modelWords, t3Caps } from './choose';
 import { requiredReviewsFor, reviewLines, withReviewers } from './review';
 
 /** Whombat's own arguments to `t3_thread_launch`, taken out before T3 Code sees the call. */
@@ -87,8 +95,14 @@ export async function softwareHandover(
       : undefined;
   if (send && (watch?.state !== 'idle' || watch.goAheadSince))
     return watch?.merge?.state === 'wanted' && finishLine ? { ...skip, finishLine: 'pr' } : skip;
-  const setup = await softwareFor(services, call.burrowId);
-  if (!setup) return skip;
+  // Settings, with the own choices of the code project the work is in (a launch's project, a thread's recorded one).
+  const place = await softwareForPlace(services, call.burrowId, {
+    connectionId: call.connection.id,
+    t3ProjectId: !send && typeof args.projectId === 'string' ? args.projectId : null,
+    threadId: send && typeof args.threadId === 'string' ? args.threadId : null,
+  });
+  if (!place) return skip;
+  const { setup, overrides } = place;
   const kind = WorkKind.safeParse(raw.workKind);
   if (!kind.success)
     return {
@@ -111,11 +125,15 @@ export async function softwareHandover(
   const named = !!out.modelSelection || raw.defaultModel === true;
   if (!named) {
     const choice = chooseBuilder(setup, kind.data, caps);
-    if (choice.use === 'wait')
+    if (choice.use === 'wait') {
+      const where = overrides?.kinds[kind.data]
+        ? `the project ${place.projectName}’s own settings`
+        : 'Settings → Software development';
       return {
         ok: false,
-        message: `${modelWords(choice.builder)}, the ${KIND_WORDS[kind.data]} builder in Settings → Software development, can’t run in T3 Code now and has no fallback. Ask the person: wait, use another AI this time (launch again with it as modelSelection), or T3 Code’s own choice (defaultModel: true). Nothing ran.`,
+        message: `${modelWords(choice.builder)}, the ${KIND_WORDS[kind.data]} builder in ${where}, can’t run in T3 Code now and has no fallback. Ask the person: wait, use another AI this time (launch again with it as modelSelection), or T3 Code’s own choice (defaultModel: true). Nothing ran.`,
       };
+    }
     if (choice.use === 'model') out = { ...out, modelSelection: choice.selection };
     note = choiceLine(kind.data, choice);
   }
@@ -137,7 +155,7 @@ export async function softwareHandover(
         message:
           'T3 Code couldn’t confirm the repository’s finish setting. Try again or specify finishLine. Nothing ran.',
       };
-    if (repo) line = repoFinishLine(setup, repo) ?? (isOwnRepository(repo) ? 'beta' : 'landed');
+    if (repo) line = resolveFinishLine(setup, overrides, repo) ?? (isOwnRepository(repo) ? 'beta' : 'landed');
   }
   let configure: Record<string, unknown> | undefined;
   if (send && out.modelSelection) {

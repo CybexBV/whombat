@@ -1,55 +1,265 @@
 /**
- * The settle line of the Projects place (docs/decisions/projects-place.md): what Dusty settled, the quiet threads it
- * left for the person with why, and Settle quiet threads.
- *
- * STUB: the settling owner fills these in; the signatures are what the views and routes call.
+ * The settle line of the Projects place (docs/decisions/projects-place.md): how many threads were settled today, what
+ * Dusty did (the settles, the newest first), the quiet threads of the person's it left for them with why, and Settle
+ * quiet threads, which settles the ones the person picks through the same check as every settle.
  */
-import type {
-  CodeSettled,
-  CodeSettleLine,
-  CodeTileCount,
-  DayWindow,
-  SettleThreadsBody,
-  SettleThreadsResponse,
+import {
+  CODE_QUIET_MAX,
+  CODE_SETTLE_LOG_MAX,
+  type CodeQuietThread,
+  type CodeSettled,
+  type CodeSettleLine,
+  type CodeTileCount,
+  type DayWindow,
+  type SettleThreadsBody,
+  type SettleThreadsResponse,
 } from '@whombat/core';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import type { CatalogConnectionRow } from '../connections/types';
+import { threadUrl } from '../council/run';
 import type { Db } from '../db/client';
+import { catalogConnections, codeProjectSettles, codeProjectThreads } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
+import { type ServerMessageKey, tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
+import type { SettleWait } from '../t3code/settle';
+import { settleThread } from './settle';
+import { ownThreadsListOnly } from './settle-sweep';
+import { codeProjectRow, threadRecordOf } from './store';
 
-/** The settle line of one code project, or of all (`codeProjectId` null). */
-export async function settleLineOf(
-  _services: Services,
-  _burrowId: string,
-  _codeProjectId: string | null,
-  _window: DayWindow,
-): Promise<CodeSettleLine> {
-  return { today: 0, log: [], quiet: [], listOnly: true };
-}
+/** At most this many of the person's picks are settled at once: each is checked live in T3 Code first. */
+const SETTLE_AT_ONCE = 3;
+/** The most settled threads a tile's list carries. */
+const SETTLED_LIST_MAX = 500;
+
+const forProject = (codeProjectId: string | null) =>
+  codeProjectId ? eq(codeProjectSettles.codeProjectId, codeProjectId) : undefined;
 
 /** Threads settled today and this week. */
 export async function settledCount(
-  _db: Db,
-  _burrowId: string,
-  _codeProjectId: string | null,
-  _window: DayWindow,
+  db: Db,
+  burrowId: string,
+  codeProjectId: string | null,
+  window: DayWindow,
 ): Promise<CodeTileCount> {
-  return { today: 0, week: 0 };
+  const [row] = await db
+    .select({
+      today: sql<number>`count(*) filter (where ${codeProjectSettles.at} >= ${window.todayStart.toISOString()}::timestamptz)::int`,
+      week: sql<number>`count(*)::int`,
+    })
+    .from(codeProjectSettles)
+    .where(
+      and(
+        eq(codeProjectSettles.burrowId, burrowId),
+        eq(codeProjectSettles.mode, 'settled'),
+        gte(codeProjectSettles.at, window.weekStart),
+        lt(codeProjectSettles.at, window.tomorrowStart),
+        forProject(codeProjectId),
+      ),
+    );
+  return { today: row?.today ?? 0, week: row?.week ?? 0 };
 }
 
 /** The threads settled since `since`, the newest first. */
 export async function settledList(
-  _db: Db,
-  _burrowId: string,
-  _codeProjectId: string | null,
-  _since: Date,
+  db: Db,
+  burrowId: string,
+  codeProjectId: string | null,
+  since: Date,
 ): Promise<CodeSettled[]> {
-  return [];
+  const rows = await db
+    .select()
+    .from(codeProjectSettles)
+    .where(
+      and(
+        eq(codeProjectSettles.burrowId, burrowId),
+        eq(codeProjectSettles.mode, 'settled'),
+        gte(codeProjectSettles.at, since),
+        forProject(codeProjectId),
+      ),
+    )
+    .orderBy(desc(codeProjectSettles.at))
+    .limit(SETTLED_LIST_MAX);
+  return rows.map((r) => ({
+    threadId: r.threadId,
+    title: r.title.slice(0, 160) || 'A thread',
+    origin: r.origin,
+    why: r.why,
+    at: r.at.toISOString(),
+    codeProjectId: r.codeProjectId,
+  }));
 }
 
-/** Settle quiet threads the person picked; a thread still at work or waiting is left, with why. */
+/** The person's quiet threads Dusty didn't settle by itself, the one quiet longest last. */
+async function quietThreads(
+  services: Services,
+  burrowId: string,
+  codeProjectId: string | null,
+): Promise<CodeQuietThread[]> {
+  const rows = await services.db
+    .select()
+    .from(codeProjectThreads)
+    .where(
+      and(
+        eq(codeProjectThreads.burrowId, burrowId),
+        ne(codeProjectThreads.origin, 'whombat'),
+        isNull(codeProjectThreads.settledAt),
+        isNotNull(codeProjectThreads.quietReason),
+        isNotNull(codeProjectThreads.quietSince),
+        codeProjectId ? eq(codeProjectThreads.codeProjectId, codeProjectId) : undefined,
+      ),
+    )
+    .orderBy(desc(codeProjectThreads.quietSince))
+    .limit(CODE_QUIET_MAX);
+  if (!rows.length) return [];
+  const connections = new Map(
+    (
+      await services.db
+        .select()
+        .from(catalogConnections)
+        .where(inArray(catalogConnections.id, [...new Set(rows.map((r) => r.connectionId))]))
+    ).map((c) => [c.id, c]),
+  );
+  return Promise.all(
+    rows.map(async (r) => {
+      const connection = connections.get(r.connectionId);
+      const url = connection ? await threadUrl(services, connection, r.threadId).catch(() => null) : null;
+      return {
+        threadId: r.threadId,
+        title: (r.title ?? '').trim().slice(0, 160) || 'A thread',
+        url: url && url.length <= 2000 ? url : null,
+        origin: r.origin,
+        codeProjectId: r.codeProjectId,
+        quietSince: (r.quietSince as Date).toISOString(),
+        reason: r.quietReason as CodeQuietThread['reason'],
+      };
+    }),
+  );
+}
+
+/** The settle line of one code project, or of all (`codeProjectId` null). */
+export async function settleLineOf(
+  services: Services,
+  burrowId: string,
+  codeProjectId: string | null,
+  window: DayWindow,
+): Promise<CodeSettleLine> {
+  const [count, log, quiet] = await Promise.all([
+    settledCount(services.db, burrowId, codeProjectId, window),
+    settledList(services.db, burrowId, codeProjectId, window.todayStart),
+    quietThreads(services, burrowId, codeProjectId),
+  ]);
+  return {
+    today: count.today,
+    log: log.slice(0, CODE_SETTLE_LOG_MAX),
+    quiet,
+    listOnly: ownThreadsListOnly(services),
+  };
+}
+
+/** Why a thread the person picked wasn't settled, in their words. */
+const WAIT_WORDS: Record<Exclude<SettleWait, 'gone'>, ServerMessageKey> = {
+  unreadable: 'codeProjects.settle.unreachable',
+  at_work: 'codeProjects.settle.atWork',
+  asks: 'codeProjects.settle.asks',
+  plan: 'codeProjects.settle.plan',
+  queued: 'codeProjects.settle.queued',
+  helpers: 'codeProjects.settle.helpers',
+  pull_request: 'codeProjects.settle.pullRequest',
+};
+
+/** The thread's record: by its code project when the person's pick names one, else by the thread alone. */
+async function recordOfPick(db: Db, burrowId: string, pick: SettleThreadsBody['threads'][number]) {
+  if (pick.codeProjectId) {
+    const project = await codeProjectRow(db, burrowId, pick.codeProjectId);
+    const record = project ? await threadRecordOf(db, project.connectionId, pick.threadId) : null;
+    if (record || project) return { connectionId: project?.connectionId ?? null, record };
+  }
+  const [record] = await db
+    .select()
+    .from(codeProjectThreads)
+    .where(and(eq(codeProjectThreads.burrowId, burrowId), eq(codeProjectThreads.threadId, pick.threadId)))
+    .limit(1);
+  return { connectionId: record?.connectionId ?? null, record: record ?? null };
+}
+
+/**
+ * Settle quiet threads the person picked. Each still goes through the live check: one at work or waiting for something
+ * is left, with why; one T3 Code can't be asked about now too. A thread T3 Code no longer has counts as settled.
+ */
 export async function settleForPerson(
-  _services: Services,
-  _ctx: { burrowId: string; personId: string },
+  services: Services,
+  ctx: { burrowId: string; personId: string },
   body: SettleThreadsBody,
 ): Promise<SettleThreadsResponse> {
-  return { settled: [], refused: body.threads.map((t) => ({ threadId: t.threadId, why: 'Not built yet.' })) };
+  const { db } = services;
+  const locale = await burrowLocale(services, ctx.burrowId);
+  const settled: string[] = [];
+  const refused: SettleThreadsResponse['refused'] = [];
+  const connections = new Map<string, CatalogConnectionRow | null>();
+  const connectionOf = async (id: string) => {
+    if (!connections.has(id)) {
+      const [row] = await db
+        .select()
+        .from(catalogConnections)
+        .where(
+          and(
+            eq(catalogConnections.id, id),
+            eq(catalogConnections.burrowId, ctx.burrowId),
+            eq(catalogConnections.catalogId, 't3code'),
+          ),
+        )
+        .limit(1);
+      connections.set(id, row ?? null);
+    }
+    return connections.get(id) ?? null;
+  };
+  const one = async (pick: SettleThreadsBody['threads'][number]) => {
+    const refuse = (key: ServerMessageKey) =>
+      refused.push({ threadId: pick.threadId, why: tServer(locale, key).slice(0, 400) });
+    const { connectionId, record } = await recordOfPick(db, ctx.burrowId, pick);
+    const connection = connectionId ? await connectionOf(connectionId) : null;
+    if (!connection) return refuse('codeProjects.settle.unknown');
+    if (connection.status !== 'active') return refuse('codeProjects.settle.unreachable');
+    const outcome = await settleThread(services, {
+      connection,
+      threadId: pick.threadId,
+      source: 'person',
+      why: 'person',
+      title: record?.title ?? null,
+    }).catch((err: unknown) => {
+      services.log.warn(
+        { err: err instanceof Error ? err.message : String(err), connectionId: connection.id },
+        'code projects: a thread the person picked could not be settled',
+      );
+      return { kind: 'declined' as const, code: 'error' };
+    });
+    if (outcome.kind === 'settled') return void settled.push(pick.threadId);
+    if (outcome.kind === 'gone') {
+      // Gone from T3 Code: nothing left to settle, and it leaves the quiet list.
+      const now = services.clock();
+      await dbWrite(db, (w) =>
+        w
+          .update(codeProjectThreads)
+          .set({ settledAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(codeProjectThreads.connectionId, connection.id),
+              eq(codeProjectThreads.threadId, pick.threadId),
+            ),
+          ),
+      );
+      return void settled.push(pick.threadId);
+    }
+    refuse(outcome.kind === 'waits' ? WAIT_WORDS[outcome.wait] : 'codeProjects.settle.declined');
+  };
+  const picks = [...new Map(body.threads.map((t) => [t.threadId, t])).values()];
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(SETTLE_AT_ONCE, picks.length) }, async () => {
+      while (next < picks.length) await one(picks[next++] as SettleThreadsBody['threads'][number]);
+    }),
+  );
+  return { settled, refused };
 }

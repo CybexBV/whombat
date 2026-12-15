@@ -730,7 +730,11 @@ export class T3Watcher {
       // A plan that waits did no work yet: its finish line is checked once the work's run ended.
       finish: plan ? null : await finishAtEnd(services, { ...watch, prs: watching }, progress),
     });
-    const report = ordinary ? await this.#report(connection, watch, state, body, progress, update.url) : null;
+    // A thread the person handed over is theirs: its end posts no result message, the agent tells them in its words.
+    const report =
+      ordinary && !watch.handed
+        ? await this.#report(connection, watch, state, body, progress, update.url)
+        : null;
     const moved = await this.#tell(watch, key, !watching.length && !plan, update, report);
     // Told: a message sent to the thread from now on asks for the next run, and the person's words were passed on.
     if (moved && !moved.later && (progress.held || progress.asked || progress.personSaid.length))
@@ -803,6 +807,7 @@ export class T3Watcher {
       card: false,
       plan: false,
       goOn: watch.goOn,
+      ...(watch.handed ? { handed: true } : {}),
       finish: null,
       at: this.services.clock().toISOString(),
       ...over,

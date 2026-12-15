@@ -1,0 +1,217 @@
+/**
+ * The Projects place's views and its guard against a real Postgres and a stand-in T3 Code: All projects fills its code
+ * projects from T3 Code's own list; a thread the agent starts is recorded as Whombat's and shows as Chat's job, a
+ * thread the person started as theirs with another agent's under it, and what the person's own thread asks shows under
+ * Needs you; the agent can't change the person's thread; the root socket answers as the owner. Postgres because the
+ * code projects, the thread records and the hand-overs are rows the views read back; the stand-in because T3 Code's
+ * lists and pages are read live.
+ */
+import { api, buildPath } from '@whombat/core';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
+import { dispatches, vaultNetworks } from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
+import { IDS } from '../seed/test-world';
+import { setConnectionKeys } from '../test/connections';
+import { useTestServer } from '../test/harness';
+import { mcpClient } from '../test/mcp';
+import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { useVaultNetForTests } from '../vault/net';
+import { GUARD_WORDS } from './guard';
+import { threadRecordOf } from './store';
+
+const t = useTestServer({ seed: true, listen: true });
+
+const HOSTS: Record<string, string> = { 't3.places.test': '192.168.96.10' };
+const ROOT = 'msg_dm-mara-1402';
+
+// biome-ignore lint/suspicious/noExplicitAny: untyped JSON answers in a test
+type Json = Record<string, any>;
+
+let t3: T3CodeStub;
+let cookie = '';
+let mara = '';
+let connectionId = '';
+const db = () => t.services.db;
+
+/** A turn of Dusty's for Mara: a T3 Code call through the connection. */
+async function turn() {
+  const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+    onBehalfOfAccountId: mara,
+    threadRootId: ROOT,
+  });
+  const mcp = await mcpClient(t.baseUrl, d.token);
+  return {
+    async t3(tool: string, args: Record<string, unknown>): Promise<Json> {
+      const res = await mcp.client.callTool({
+        name: 'connection_call',
+        arguments: { connection: 't3', tool, arguments: args },
+      });
+      return (res.structuredContent ?? {}) as Json;
+    },
+    async end() {
+      await mcp.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, d.dispatchId));
+    },
+  };
+}
+
+async function read(
+  ep: typeof api.codeProjects.list | typeof api.codeProjects.get,
+  params: Record<string, string>,
+) {
+  const res = await t.api.inject({
+    method: ep.method,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq', ...params })}`,
+    headers: { cookie },
+  });
+  expect(res.statusCode).toBe(200);
+  return res.json() as Json;
+}
+
+/** A thread the person started in T3 Code, at work. */
+function ownThread(id: string, title: string, parentThreadId: string | null = null) {
+  const thread = t3.addThread(id, title, 'gpt-5.5');
+  Object.assign(thread, { status: 'running', items: 3, runs: ['run-1'], parentThreadId });
+  return thread;
+}
+
+beforeAll(async () => {
+  t3 = await startT3Code();
+  t3.knobs.projects = [
+    {
+      id: 'mcp:project-1',
+      title: 'Demo site',
+      workspaceRoot: '/srv/demo',
+      repositoryIdentity: { displayName: 'acme/site' },
+    },
+  ];
+  useVaultNetForTests(t.services, {
+    resolve: async (host) => {
+      const address = HOSTS[host];
+      if (!address) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+      return [{ address, family: 4 }];
+    },
+    dialAddress: (address) => (address.startsWith('192.168.96.') ? '127.0.0.1' : address),
+    deadlineMs: 5000,
+  });
+  await db()
+    .insert(vaultNetworks)
+    .values({
+      id: 'vnw_code_projects_view_test',
+      cidr: '192.168.96.0/24',
+      ports: [t3.port],
+      note: 'T3 Code stand-in',
+      addedAt: t.services.clock(),
+    });
+  ({ cookie } = await sessionFor(t.services, IDS.mara));
+  mara = await accountOf(t.services, IDS.mara);
+  await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+  const ep = api.connections.create;
+  const res = await t.api.inject({
+    method: ep.method,
+    url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+    headers: { cookie },
+    payload: {
+      catalogId: 't3code',
+      signIn: 'password',
+      fields: { url: `http://t3.places.test:${t3.port}` },
+      login: { password: t3.pairingCode() },
+      access: 'manage',
+    },
+  });
+  expect(res.statusCode).toBe(201);
+  connectionId = (res.json() as Json).connection.id;
+  const on = api.software.setOn;
+  const set = await t.api.inject({
+    method: on.method,
+    url: `${on.base}${buildPath(on.path, { burrow: 'burrow-hq' })}`,
+    headers: { cookie },
+    payload: { on: true },
+  });
+  expect(set.statusCode).toBe(200);
+});
+
+afterAll(async () => {
+  await t3?.close();
+});
+
+describe('the Projects place', () => {
+  let codeProjectId = '';
+  let launched = '';
+
+  it('lists every T3 Code project as a code project, calm before anything runs', async () => {
+    const all = await read(api.codeProjects.list, {});
+    expect(all.on).toBe(true);
+    expect(all.t3).toBe('ready');
+    expect(all.projects).toHaveLength(1);
+    const [one] = all.projects;
+    expect(one.project).toMatchObject({ t3ProjectId: 'mcp:project-1', name: 'Demo site', repo: 'acme/site' });
+    expect(one.busy).toBe(false);
+    codeProjectId = one.project.id;
+  });
+
+  it('records the agent’s thread as Whombat’s and shows it as a job from Chat', async () => {
+    const a = await turn();
+    const res = await a.t3('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Look into the slow page',
+      message: 'Find out why the page is slow.',
+      workKind: 'research',
+    });
+    await a.end();
+    expect(res.status).not.toBe('blocked');
+    launched = [...t3.threads.keys()].find((id) => t3.threads.get(id)?.title.includes('slow page')) ?? '';
+    expect(launched).not.toBe('');
+    expect((await threadRecordOf(db(), connectionId, launched))?.origin).toBe('whombat');
+
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    expect(page.work.chat.map((w: Json) => w.title).join(' ')).toContain('slow page');
+    expect(page.work.own.map((c: Json) => c.threadId)).not.toContain(launched);
+  });
+
+  it('shows the person’s own threads, another agent’s under its parent, and what they ask', async () => {
+    ownThread('mcp:person-1', 'Tidy the footer');
+    ownThread('mcp:helper-1', 'Review the footer', 'mcp:person-1');
+    t3.ask('mcp:person-1', 'req-1', 'Which colour should it be?', ['Blue', 'Green']);
+
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    const own = page.work.own as Json[];
+    expect(own.map((c) => c.threadId)).toEqual(['mcp:person-1', 'mcp:helper-1']);
+    expect(own[0]).toMatchObject({ origin: 'person', state: 'shown', status: 'waiting' });
+    expect(own[1]).toMatchObject({ origin: 'other_agent', parentThreadId: 'mcp:person-1' });
+    const ask = (page.needsYou.asks as Json[])[0] as Json;
+    expect(ask).toMatchObject({ threadId: 'mcp:person-1', kind: 'question', origin: 'person' });
+    expect(ask.options.map((o: Json) => o.label)).toEqual(['Blue', 'Green']);
+    expect((await threadRecordOf(db(), connectionId, 'mcp:helper-1'))?.origin).toBe('other_agent');
+
+    const all = await read(api.codeProjects.list, {});
+    expect(all.projects[0]).toMatchObject({ busy: true });
+    expect(all.projects[0].needsYou).toBeGreaterThanOrEqual(1);
+    expect(all.projects[0].work.map((p: Json) => p.title)).toContain('Tidy the footer');
+  });
+
+  it('refuses the agent’s change to the person’s thread, and lets it change its own', async () => {
+    const a = await turn();
+    const theirs = await a.t3('t3_thread_send', { threadId: 'mcp:person-1', message: 'Use blue.' });
+    const mine = await a.t3('t3_thread_send', { threadId: launched, message: 'Look at the images too.' });
+    await a.end();
+    expect(theirs).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(theirs)).toContain(GUARD_WORDS.own.slice(0, 40));
+    expect(t3.calls.some((c) => c.name === 't3_thread_send' && c.args.threadId === 'mcp:person-1')).toBe(
+      false,
+    );
+    expect(mine.status).not.toBe('blocked');
+  });
+
+  it('answers on the root socket as the owner', async () => {
+    const all = await rootAnswer(t.services, 'GET', '/code-projects', {});
+    expect(all.status).toBe(200);
+    expect((all.body as Json).projects).toHaveLength(1);
+    const one = await rootAnswer(t.services, 'GET', `/code-projects/${codeProjectId}`, {});
+    expect(one.status).toBe(200);
+    expect((one.body as Json).project.id).toBe(codeProjectId);
+    expect((await rootAnswer(t.services, 'GET', '/code-projects/nope', {})).status).toBe(400);
+  });
+});

@@ -6,6 +6,40 @@
 import { splitPairs } from './pairs';
 
 export const PROJECTS = splitPairs({
+  // Settle quiet threads: why a thread the person picked was left open.
+  'codeProjects.settle.atWork': [
+    'It’s still working in T3 Code. Settle it once it’s done.',
+    'Het is nog bezig in T3 Code. Handel het af als het klaar is.',
+  ],
+  'codeProjects.settle.asks': [
+    'It waits for an answer or a permission in T3 Code. Answer it there first.',
+    'Het wacht op een antwoord of toestemming in T3 Code. Beantwoord het daar eerst.',
+  ],
+  'codeProjects.settle.plan': [
+    'Its plan waits for your go-ahead. Answer it first.',
+    'Het plan wacht op je akkoord. Beantwoord het eerst.',
+  ],
+  'codeProjects.settle.queued': [
+    'A message waits for its next turn. Settle it once that has run.',
+    'Er wacht een bericht op de volgende beurt. Handel het af als dat gedaan is.',
+  ],
+  'codeProjects.settle.helpers': [
+    'Its helpers or a command it started are still running. Try again once they’re done.',
+    'Zijn helpers of een opdracht die het startte zijn nog bezig. Probeer het opnieuw als ze klaar zijn.',
+  ],
+  'codeProjects.settle.pullRequest': [
+    'T3 Code still watches a pull request for it. Settle it once that is merged or closed.',
+    'T3 Code houdt er nog een pull request voor in de gaten. Handel het af als die is samengevoegd of gesloten.',
+  ],
+  'codeProjects.settle.unreachable': [
+    'T3 Code couldn’t be reached just now. Try again later.',
+    'T3 Code was nu niet bereikbaar. Probeer het later opnieuw.',
+  ],
+  'codeProjects.settle.declined': [
+    'T3 Code didn’t settle it. Try again later.',
+    'T3 Code heeft het niet afgehandeld. Probeer het later opnieuw.',
+  ],
+  'codeProjects.settle.unknown': ['Whombat doesn’t know that thread.', 'Whombat kent dat gesprek niet.'],
   'project.checks.billing': [
     'GitHub stopped the checks for step {step} of “{title}” because of billing. Please check the account’s spending limit or payment method and rerun the checks. I’ll continue when they pass.',
     'GitHub heeft de controles voor stap {step} van “{title}” gestopt vanwege de facturering. Controleer de bestedingslimiet of betaalmethode en start de controles opnieuw. Ik ga verder zodra ze slagen.',
@@ -255,5 +289,51 @@ export const PROJECTS = splitPairs({
   'project.card.waiting.missingCheck': [
     'It waited for a check that never reported. I’ll carry on by myself in a moment.',
     'Het wachtte op een controle die niets meldde. Ik ga zo vanzelf verder.',
+  ],
+
+  // A prompt sent from a project's chat in the Projects place (docs/decisions/projects-place.md).
+  'codeProjects.chat.otherProject': [
+    'This chat is about {project}: run the prompt on {project}, or start it from that project’s page.',
+    'Deze chat gaat over {project}: start de prompt op {project}, of vanaf de pagina van dat project.',
+  ],
+  'codeProjects.chat.otherConnection': [
+    '{project} belongs to an earlier T3 Code connection. Open it again in Projects.',
+    '{project} hoort bij een eerdere verbinding met T3 Code. Open het opnieuw vanuit Projecten.',
+  ],
+
+  // Handing one of the person's own threads to Dusty, and their answers to a handed one (projects-place.md).
+  'codeProjects.hand.whombats': [
+    'Dusty already looks after this thread.',
+    'Dusty zorgt al voor dit gesprek.',
+  ],
+  'codeProjects.hand.noChat': [
+    'The project’s chat with Dusty couldn’t be made. Try again in a moment.',
+    'De chat met Dusty voor dit project kon niet worden gemaakt. Probeer het zo opnieuw.',
+  ],
+  'codeProjects.answer.notHanded': [
+    'Hand this thread to Dusty first, or answer it in T3 Code.',
+    'Geef dit gesprek eerst aan Dusty, of antwoord in T3 Code.',
+  ],
+  'codeProjects.answer.answered': ['That question was answered already.', 'Die vraag is al beantwoord.'],
+  'codeProjects.answer.changed': [
+    'That question changed in T3 Code. Look again.',
+    'Die vraag is veranderd in T3 Code. Kijk nog eens.',
+  ],
+  'codeProjects.answer.pick': [
+    'Pick one of its choices, or answer it in T3 Code.',
+    'Kies een van de opties, of antwoord in T3 Code.',
+  ],
+  'codeProjects.answer.permission': [
+    'It waits for your permission. Give it in T3 Code.',
+    'Het wacht op je toestemming. Geef die in T3 Code.',
+  ],
+  'codeProjects.t3.signIn': ['T3 Code needs signing in again first.', 'Log eerst opnieuw in bij T3 Code.'],
+  'codeProjects.t3.unreachable': [
+    'T3 Code can’t be reached right now. Try again in a moment.',
+    'T3 Code is nu niet bereikbaar. Probeer het zo opnieuw.',
+  ],
+  'codeProjects.t3.refused': [
+    'T3 Code didn’t take it. Look at the thread in T3 Code.',
+    'T3 Code nam het niet aan. Kijk naar het gesprek in T3 Code.',
   ],
 });

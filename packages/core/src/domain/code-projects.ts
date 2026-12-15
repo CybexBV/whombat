@@ -10,7 +10,7 @@
  * person handed to it (`handed`); the person's own (`shown`) it only shows.
  */
 import { z } from 'zod';
-import { CodeProjectId, ConversationId, MessageId, PlanId, ProjectId } from '../ids.js';
+import { CodeProjectId, ConversationId, MessageId, PlanId, ProjectId, StepId } from '../ids.js';
 import { Count, IsoDate, RepoFullName, Timestamp } from './common.js';
 import { ProjectWork } from './handoff.js';
 import { SoftwareCouncil, SoftwareFinishLine, SoftwareKindSetup, WorkKind } from './software.js';
@@ -40,6 +40,8 @@ export type LightStage = z.infer<typeof LightStage>;
 /** A code project as every view names it. */
 export const CodeProjectRef = z.object({
   id: CodeProjectId,
+  /** T3 Code's own id for the project: what the drawer's prompts and their parts are run on. */
+  t3ProjectId: z.string().min(1).max(200),
   /** T3 Code's name for the project (“Whombat”). */
   name: z.string().min(1).max(120),
   /** Its GitHub repository (`owner/name`); null when it has none or T3 Code can't say. */
@@ -161,7 +163,8 @@ export type CodeSettled = z.infer<typeof CodeSettled>;
 /**
  * Why a quiet thread isn't settled by itself, for Settle quiet threads: no branch, it worked on the default branch, its
  * branch isn't merged, work after the merge, work not pushed, its history couldn't be read in full, it waits for
- * something, or the proof holds and Dusty only lists it (the person's own threads, before Dusty settles them itself).
+ * something, its last run failed or was stopped, or the proof holds and Dusty only lists it (the person's own threads,
+ * before Dusty settles them itself).
  */
 export const CODE_QUIET_REASONS = [
   'no_branch',
@@ -171,6 +174,7 @@ export const CODE_QUIET_REASONS = [
   'unpushed',
   'unreadable',
   'waiting',
+  'stopped',
   'would_settle',
 ] as const;
 export const CodeQuietReason = z.enum(CODE_QUIET_REASONS);
@@ -312,6 +316,8 @@ export const CodeProjectIdea = z.object({
   /** Its roadmap is drafted: Go starts it (the roadmap's Go ahead). */
   drafted: z.boolean(),
   planId: PlanId.nullable(),
+  /** The roadmap's step that waits for Go: Go is the plan card's Go ahead on it (`plans.startStep`); null until drafted. */
+  stepId: StepId.nullable(),
   /** The roadmap's approval, when one waits (`approvals.decide`). */
   approvalNumber: z.number().int().positive().nullable(),
   /** Its thread in the project chat. */
@@ -390,11 +396,23 @@ export function hasOverrides(o: ProjectSoftwareOverrides | null | undefined): bo
 
 /** The project chat's room key (`taskKey`): one chat with Dusty per code project. */
 export function codeProjectRoomKey(id: CodeProjectId | string): string {
-  return `code-project:${id}`;
+  return `${CODE_PROJECT_ROOM_PREFIX}${id}`;
 }
+
+/** What every project chat's room key starts with: Chat's lists leave those rooms out by it. */
+export const CODE_PROJECT_ROOM_PREFIX = 'code-project:';
 
 /** The code project a room key names, or null. */
 export function codeProjectOfRoomKey(key: string | null | undefined): string | null {
   const m = /^code-project:(cdp_[A-Za-z0-9_-]{1,64})$/.exec(key ?? '');
   return m ? (m[1] ?? null) : null;
+}
+
+/**
+ * A code project's page in the Projects place (`/projects/<id>`), at a thread of its chat when `rootId` is given
+ * (`?thread=<rootId>`, the thread's first message): where an Inbox question asked in a project chat opens.
+ */
+export function codeProjectHref(id: CodeProjectId | string, rootId?: string | null): string {
+  const page = `/projects/${encodeURIComponent(id)}`;
+  return rootId ? `${page}?thread=${encodeURIComponent(rootId)}` : page;
 }

@@ -121,6 +121,8 @@ export interface T3StubThread {
   completedAt: string | null;
   /** When T3 Code made it (`t3_thread_list` gives it). */
   createdAt?: string;
+  /** Who wrote its first message: `user` when the person started it in T3 Code (default `agent`). */
+  createdBy?: 'user' | 'agent';
   /** The model it runs, as T3 Code names it (default `gpt-5.5`). */
   model?: string;
   /** Its provider (`providerInstanceId`); default the model's own (`providerOfModel`). */
@@ -213,6 +215,11 @@ export interface T3CodeStub {
      * 5 December 2026); the lead's own timeline still shows them.
      */
     listHidesSubagents: boolean;
+    /**
+     * The messages view shows every message sent to a thread, with its sender and time, as T3 Code does (default: only
+     * the first message, untimed, and the answer).
+     */
+    messagesShowSent?: boolean;
     /** `t3_thread_wait` holds the call until the thread ends or `timeoutMs` passed, as T3 Code does (default: answers at once). */
     holdsWaits: boolean;
     /**
@@ -797,6 +804,7 @@ function threadRead(
   t: T3StubThread,
   view: unknown,
   args: Record<string, unknown> = {},
+  showSent = false,
 ): Record<string, unknown> {
   const run = t.runs.at(-1) ?? null;
   const live = WAITING.includes(t.status);
@@ -812,6 +820,21 @@ function threadRead(
     },
   ];
   if (view === 'messages') {
+    if (showSent) {
+      // The thread's first message, by whoever started it, then each sent after it, newest last as in T3 Code.
+      Object.assign(items[0] as Record<string, unknown>, {
+        createdBy: t.createdBy ?? 'agent',
+        createdAt: t.createdAt ?? t.startedAt ?? null,
+      });
+      items.push(
+        ...(t.sent ?? []).map((m) => ({
+          ...m,
+          createdAt: m.updatedAt,
+          type: 'user_message',
+          status: 'completed',
+        })),
+      );
+    }
     if (t.answer)
       items.push({ position: t.items - 1, type: 'assistant_message', status: 'completed', text: t.answer });
   } else {
@@ -1028,7 +1051,8 @@ function callTool(
     case 't3_thread_read':
       if (args.view !== undefined && args.view !== 'activity' && args.view !== 'messages')
         return failure('invalid_request', 'Unknown thread view.');
-      if (thread) return { failed: false, value: threadRead(thread, args.view, args) };
+      if (thread)
+        return { failed: false, value: threadRead(thread, args.view, args, knobs.messagesShowSent === true) };
       if (typeof args.threadId === 'string' && args.threadId.startsWith('mcp:thread-'))
         return failure('thread_not_found', 'Thread not found.');
       return { failed: false, value: { ok: true } };

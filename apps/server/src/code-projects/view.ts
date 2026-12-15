@@ -1,0 +1,985 @@
+/**
+ * The Projects place's two views (docs/decisions/projects-place.md): All projects (`codeProjects.list`) and one code
+ * project's page (`codeProjects.get`). Each reads T3 Code's thread lists with a status filter, a page of twenty at a
+ * time, and a thread's own page only when its list says it moved; never the desk's long list. All projects reads only
+ * what Whombat keeps (its pull requests, its records); one project's page may ask GitHub for the pull request of a
+ * thread's branch, kept a few minutes. Every line is written from the data, in the person's language.
+ */
+import {
+  type CodeChatWork,
+  type CodeProjectAsk,
+  type CodeProjectDone,
+  type CodeProjectRef,
+  type CodeProjectResponse,
+  type CodeProjectSummary,
+  type CodeProjectsResponse,
+  type CodeProjectWork,
+  type CodeT3State,
+  type CodeThreadCard,
+  type CodeToday,
+  type DayWindow,
+  dayWindowOf,
+  type Handoff,
+  hasOverrides,
+  projectsOn,
+} from '@whombat/core';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { CatalogConnectionRow } from '../connections/types';
+import { threadUrl } from '../council/run';
+import type { Db } from '../db/client';
+import { pullRequests, repos } from '../db/schema/index';
+import {
+  DOING_ITEM_CHARS,
+  type ListedThread as DoingThread,
+  type ThreadDoing,
+  threadDoings,
+} from '../desk/widgets/software-doing';
+import { type HomeViewer, type PlacedNeedsYou, placedNeedsYou } from '../home/overview';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
+import { notFound } from '../lib/errors';
+import { iso } from '../lib/time';
+import { type T3ProjectCard, t3ProjectCards } from '../projects/card';
+import { finishedOnT3 } from '../projects/reads';
+import type { Services } from '../services';
+import { buildFacts, isOwnRepository } from '../t3code/finish';
+import { programOf } from '../t3code/handoff';
+import { threadHandoffs } from '../t3code/handoffs';
+import { listPages } from '../t3code/list-pages';
+import { AT_WORK, type T3Status } from '../t3code/status';
+import { webUrl } from '../things/kinds/business/common';
+import {
+  activityOf,
+  callT3,
+  requestIdsOf,
+  requestOf,
+  type T3Request,
+  threadsOf,
+} from '../things/kinds/business/t3code';
+import { list, rec, str } from '../things/words';
+import { ideasOf } from './chat';
+import { alsoInOf, refreshInventory, shownCodeProjects, t3ConnectionsOf } from './inventory';
+import { type RepoRef, tileOf, todayOf } from './numbers';
+import {
+  handedThreadsIn,
+  handedThreadsOf,
+  lastThreadChangeOf,
+  noteListedThreads,
+  threadRecordsOf,
+  whombatThreadsOf,
+} from './origins';
+import { overridesOfRow } from './settings-overrides';
+import { settledCount, settledList, settleLineOf } from './settle-line';
+import { type CodeProjectRow, type CodeProjectThreadRow, codeProjectRow, codeProjectRows } from './store';
+import {
+  activityWords,
+  allProjectsLine,
+  cardBusy,
+  foldOwn,
+  handoffLightStage,
+  handoffLive,
+  handoffNeedsYou,
+  jobLabel,
+  lightStageOf,
+  peeksOf,
+  phaseLightStage,
+  projectCardLine,
+  projectLine,
+  threadStatusOf,
+} from './view-model';
+
+/** Threads at work read from T3 Code's list for All projects (all projects at once), and for one project. */
+const ALL_AT_WORK_MAX = 60;
+const PROJECT_AT_WORK_MAX = 40;
+/** The newest threads of one project, whatever they do: a handed thread that went quiet still shows. */
+const PROJECT_RECENT_MAX = 20;
+/** Threads whose own page one project's read looks at, at most. */
+const READS_MAX = 12;
+/** A hand-over from Chat is looked for among Whombat's threads of this long. */
+const CHAT_WORK_DAYS = 14;
+/** What GitHub said of a branch's pull request is kept this long. */
+const BRANCH_PR_KEEP_MS = 5 * 60_000;
+
+/* T3 Code's lists ------------------------------------------------------------------------------------------------- */
+
+/** A thread of T3 Code's list as the views read it. */
+interface Listed {
+  id: string;
+  projectId: string;
+  title: string;
+  status: T3Status;
+  program: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  settled: boolean;
+  items: number;
+  parentThreadId: string | null;
+}
+
+/** The threads of a list answer, with the thread each hangs under. */
+function listedOf(body: unknown): Listed[] {
+  const raw = list(rec(body).threads).map(rec);
+  const parents = new Map(raw.map((t) => [str(t.threadId)?.slice(0, 200) ?? '', str(t.parentThreadId)]));
+  return threadsOf(body).map((t) => ({
+    id: t.id,
+    projectId: t.projectId,
+    title: t.title,
+    status: t.status,
+    program: programOf({ thread: { providerInstanceId: t.program, model: t.model } }),
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+    settled: t.settled,
+    items: t.items,
+    parentThreadId: parents.get(t.id)?.slice(0, 200) ?? null,
+  }));
+}
+
+/** Up to `total` threads of one list, a page at a time; null when T3 Code couldn't be read. */
+async function listThreads(
+  services: Services,
+  connection: CatalogConnectionRow,
+  args: Record<string, unknown>,
+  total: number,
+): Promise<Listed[] | null> {
+  const body = await listPages((a) => callT3(services, connection, 't3_thread_list', a), args, total, {
+    partial: true,
+  });
+  return body ? listedOf(body) : null;
+}
+
+/* What a thread's own page said ----------------------------------------------------------------------------------- */
+
+/** What a thread's page said when it was last read, and the question it waits on, kept per server. */
+interface Facts {
+  seen: string;
+  branch: string | null;
+  pending: number;
+  asks: boolean;
+  approval: string | null;
+  /** The question it waits on, read once per change; null: not read (yet). */
+  request: T3Request | null;
+  requestSeen: string | null;
+}
+
+const FACTS = new WeakMap<Services, Map<string, Facts>>();
+const factsKey = (connectionId: string, threadId: string) => `${connectionId}\0${threadId}`;
+
+function factsOf(services: Services): Map<string, Facts> {
+  let kept = FACTS.get(services);
+  if (!kept) {
+    kept = new Map();
+    FACTS.set(services, kept);
+  }
+  return kept;
+}
+
+const seenOf = (t: Pick<Listed, 'items' | 'updatedAt'>) => `${t.items}\n${t.updatedAt.toISOString()}`;
+
+/** Keeps what a thread's page says: its branch, what it waits on. */
+function keepFacts(services: Services, connectionId: string, t: Listed, body: unknown): void {
+  const thread = rec(rec(body).thread);
+  const pending =
+    typeof thread.pendingRequestCount === 'number' ? Math.max(0, thread.pendingRequestCount) : 0;
+  const activity = activityOf(body);
+  const key = factsKey(connectionId, t.id);
+  const was = factsOf(services).get(key);
+  factsOf(services).set(key, {
+    seen: seenOf(t),
+    branch: str(thread.branch)?.slice(0, 255) ?? null,
+    pending,
+    asks: activity?.asks ?? false,
+    approval: activity?.approval ?? null,
+    request: was?.request ?? null,
+    requestSeen: was?.requestSeen ?? null,
+  });
+}
+
+/**
+ * What each of these threads does now (`threadDoings`, read only when the list says a thread moved), keeping what each
+ * page said. `key`: the place the reads are kept for, so two pages never let go of each other's threads.
+ */
+async function readThreads(
+  services: Services,
+  connection: CatalogConnectionRow,
+  key: string,
+  threads: readonly Listed[],
+  now: Date,
+): Promise<Map<string, ThreadDoing>> {
+  if (!threads.length) return new Map();
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  const listed: DoingThread[] = threads.map((t) => ({
+    id: t.id,
+    items: t.items,
+    updatedAt: t.updatedAt.toISOString(),
+  }));
+  return threadDoings(
+    key,
+    listed,
+    async (threadId, limit) => {
+      const body = await callT3(services, connection, 't3_thread_read', {
+        threadId,
+        view: 'activity',
+        limit,
+        maxCharsPerItem: DOING_ITEM_CHARS,
+        runLimit: 1,
+      });
+      const t = byId.get(threadId);
+      if (t) keepFacts(services, connection.id, t, body);
+      return body;
+    },
+    now.getTime(),
+  );
+}
+
+/** The question each waiting thread asks, read once each time the thread moved. Never throws. */
+async function readRequests(
+  services: Services,
+  connection: CatalogConnectionRow,
+  threads: readonly Listed[],
+): Promise<void> {
+  const kept = factsOf(services);
+  await Promise.all(
+    threads.map(async (t) => {
+      const f = kept.get(factsKey(connection.id, t.id));
+      if (!f || f.pending === 0 || !f.asks || f.requestSeen === f.seen) return;
+      try {
+        const ids = requestIdsOf(
+          await callT3(services, connection, 't3_pending_request', { action: 'list', threadId: t.id }),
+        );
+        const [requestId] = ids;
+        const request = requestId
+          ? requestOf(
+              await callT3(services, connection, 't3_pending_request', {
+                action: 'read',
+                threadId: t.id,
+                requestId,
+              }),
+              t.id,
+            )
+          : null;
+        kept.set(factsKey(connection.id, t.id), { ...f, request, requestSeen: f.seen });
+      } catch {
+        // Unread now: the next read asks again.
+      }
+    }),
+  );
+}
+
+/* Pull requests of branches --------------------------------------------------------------------------------------- */
+
+type CardPr = NonNullable<CodeThreadCard['pullRequest']>;
+
+/** The newest pull request Whombat keeps for each of these branches of a repository. */
+async function keptPullRequests(
+  db: Db,
+  burrowId: string,
+  repo: string | null,
+  branches: readonly string[],
+): Promise<Map<string, CardPr>> {
+  if (!repo || !branches.length) return new Map();
+  const rows = await db
+    .select({
+      branch: pullRequests.branch,
+      number: pullRequests.number,
+      url: pullRequests.url,
+      state: pullRequests.state,
+    })
+    .from(pullRequests)
+    .innerJoin(repos, eq(repos.id, pullRequests.repoId))
+    .where(
+      and(
+        eq(pullRequests.burrowId, burrowId),
+        sql`lower(${repos.fullName}) = lower(${repo})`,
+        inArray(pullRequests.branch, [...branches]),
+      ),
+    )
+    .orderBy(desc(pullRequests.openedAt));
+  const out = new Map<string, CardPr>();
+  for (const r of rows) {
+    if (out.has(r.branch)) continue;
+    const url = r.url ?? `https://github.com/${repo}/pull/${r.number}`;
+    out.set(r.branch, { number: r.number, url, state: r.state });
+  }
+  return out;
+}
+
+const BRANCH_PRS = new WeakMap<Services, Map<string, { at: number; pr: CardPr | null }>>();
+
+/** The pull request GitHub has for a branch, kept a few minutes; null when there is none or GitHub can't say. */
+async function githubPullRequest(services: Services, repo: string, branch: string): Promise<CardPr | null> {
+  const adapter = services.github.adapter;
+  if (!adapter) return null;
+  const kept = BRANCH_PRS.get(services) ?? new Map<string, { at: number; pr: CardPr | null }>();
+  BRANCH_PRS.set(services, kept);
+  const key = `${repo.toLowerCase()}\0${branch}`;
+  const was = kept.get(key);
+  if (was && Date.now() - was.at < BRANCH_PR_KEEP_MS) return was.pr;
+  let pr: CardPr | null = null;
+  try {
+    const [newest] = (await adapter.pullRequestsForBranch(repo, branch)).sort((a, b) => b.number - a.number);
+    if (newest)
+      pr = {
+        number: newest.number,
+        url: newest.url,
+        state: newest.merged ? 'merged' : newest.state,
+      };
+  } catch {
+    pr = was?.pr ?? null;
+  }
+  kept.set(key, { at: Date.now(), pr });
+  return pr;
+}
+
+/* Shared parts ---------------------------------------------------------------------------------------------------- */
+
+/** This Whombat follows Beta: Whombat's own repository then shows Beta. */
+export async function betaBoxOf(services: Services): Promise<boolean> {
+  return (await buildFacts(services).channel()) !== 'production';
+}
+
+function refOf(
+  row: CodeProjectRow,
+  all: readonly CodeProjectRow[],
+  connection: CatalogConnectionRow | null,
+  betaBox: boolean,
+): CodeProjectRef {
+  return {
+    id: row.id,
+    t3ProjectId: row.t3ProjectId,
+    name: row.name.slice(0, 120) || 'Project',
+    repo: row.repo,
+    beta: betaBox && isOwnRepository(row.repo),
+    url: connection ? webUrl(connection.baseUrl) : null,
+    alsoIn: alsoInOf(row, all).map((n) => n.slice(0, 120)),
+  };
+}
+
+export function repoRefOf(row: Pick<CodeProjectRow, 'githubRepoId' | 'repo'>): RepoRef | null {
+  return row.githubRepoId !== null && row.repo
+    ? { githubRepoId: row.githubRepoId, repo: row.repo, whombat: isOwnRepository(row.repo) }
+    : null;
+}
+
+/** The repositories of these projects, each once. */
+export function repoRefsOf(rows: readonly CodeProjectRow[]): RepoRef[] {
+  const out = new Map<number, RepoRef>();
+  for (const row of rows) {
+    const ref = repoRefOf(row);
+    if (ref && !out.has(ref.githubRepoId)) out.set(ref.githubRepoId, ref);
+  }
+  return [...out.values()];
+}
+
+async function numbersOf(
+  services: Services,
+  burrowId: string,
+  repoRefs: readonly RepoRef[],
+  codeProjectId: string | null,
+  window: DayWindow,
+  now: Date,
+  betaBox: boolean,
+): Promise<CodeToday> {
+  const settled = await settledCount(services.db, burrowId, codeProjectId, window);
+  return todayOf(services, burrowId, repoRefs, { now, timeZone: window.timeZone, betaBox, settled });
+}
+
+/** A thread handed to Dusty or one of the person's own, as its card shows it. */
+function cardOf(
+  t: Listed,
+  record: CodeProjectThreadRow | undefined,
+  facts: Facts | undefined,
+  doing: ThreadDoing | undefined,
+  pr: CardPr | null,
+  url: string | null,
+  locale: string,
+): CodeThreadCard {
+  const pending = facts?.pending ?? 0;
+  const status = threadStatusOf(t.status, pending);
+  const now = status === 'working' ? (doing?.doing ?? null) : null;
+  const branch = facts?.branch ?? null;
+  return {
+    threadId: t.id,
+    title: (record?.title ?? t.title).slice(0, 160) || t.id.slice(0, 160),
+    url,
+    origin: record?.origin ?? (t.parentThreadId ? 'other_agent' : 'person'),
+    state: record?.state ?? 'shown',
+    status,
+    // A merged change reached Beta only once the release that brought it ran here: the Beta list says when, not a card.
+    stage: lightStageOf({ pullRequest: pr, doing: now, branch }),
+    activity: activityWords(locale, now),
+    activityAt: now ? new Date(now.since).toISOString() : null,
+    program: t.program,
+    branch,
+    since: (record?.firstSeenAt && record.firstSeenAt < t.createdAt
+      ? record.firstSeenAt
+      : t.createdAt
+    ).toISOString(),
+    handedAt: record?.handedAt ? iso(record.handedAt) : null,
+    parentThreadId: t.parentThreadId,
+    pullRequest: pr,
+  };
+}
+
+/** A handed thread T3 Code's lists didn't show this time, from what Whombat recorded of it. */
+function unlistedOf(record: CodeProjectThreadRow, t3ProjectId: string): Listed {
+  const at = record.handedAt ?? record.firstSeenAt;
+  return {
+    id: record.threadId,
+    projectId: t3ProjectId,
+    title: record.title ?? record.threadId,
+    status: 'idle',
+    program: null,
+    createdAt: record.firstSeenAt,
+    updatedAt: at,
+    settled: false,
+    items: 0,
+    parentThreadId: record.parentThreadId,
+  };
+}
+
+const atWork = (t: Pick<Listed, 'status'>) => AT_WORK.includes(t.status);
+
+/** What the person's own thread or a handed one waits on, as Needs you lists it. */
+function askOf(card: CodeThreadCard, facts: Facts | undefined, locale: string): CodeProjectAsk | null {
+  if (!facts || facts.pending === 0) return null;
+  const base = {
+    threadId: card.threadId,
+    threadTitle: card.title,
+    origin: card.origin,
+    state: card.state,
+    url: card.url,
+    at: card.activityAt ?? card.since,
+  };
+  const question = facts.request?.questions[0];
+  if (facts.asks && question)
+    return {
+      ...base,
+      id: `${card.threadId}:${facts.request?.requestId ?? 'question'}`,
+      kind: 'question',
+      text: question.question.slice(0, 2000) || tServerAsk(locale, 'question'),
+      options: question.multiSelect
+        ? []
+        : question.options.slice(0, 8).map((o) => ({
+            label: o.label.slice(0, 200),
+            description: o.description?.slice(0, 400) ?? null,
+          })),
+    };
+  if (facts.asks)
+    return {
+      ...base,
+      id: `${card.threadId}:question`,
+      kind: 'question',
+      text: tServerAsk(locale, 'question'),
+      options: [],
+    };
+  if (facts.approval)
+    return {
+      ...base,
+      id: `${card.threadId}:permission`,
+      kind: 'permission',
+      text: tServerAsk(locale, 'permission', facts.approval),
+      options: [],
+    };
+  return {
+    ...base,
+    id: `${card.threadId}:plan`,
+    kind: 'plan',
+    text: tServerAsk(locale, 'plan'),
+    options: [],
+  };
+}
+
+function tServerAsk(locale: string, kind: 'question' | 'plan' | 'permission', about?: string): string {
+  if (kind === 'question') return tServer(locale, 'codeProjects.ask.question');
+  if (kind === 'plan') return tServer(locale, 'codeProjects.ask.plan');
+  return about
+    ? tServer(locale, 'codeProjects.ask.permission', { about: about.slice(0, 200) })
+    : tServer(locale, 'codeProjects.ask.permissionPlain');
+}
+
+/** A hand-over from Chat as its row under From Chat shows it. */
+function chatHandoffOf(h: Handoff, locale: string, now: Date): CodeChatWork {
+  return {
+    kind: 'handoff',
+    title: h.title.slice(0, 200),
+    conversationId: h.conversationId,
+    rootId: h.rootId,
+    label: jobLabel(locale, h).slice(0, 160),
+    stage: handoffLightStage(h.stage),
+    live: handoffLive(h),
+    needsYou: handoffNeedsYou(h),
+    since: h.since ?? h.endedAt ?? now.toISOString(),
+  };
+}
+
+/** A project of the person's Chat as its row under From Chat shows it. */
+function chatProjectOf(c: T3ProjectCard): CodeChatWork {
+  return {
+    kind: 'project',
+    title: c.work.title.slice(0, 200),
+    conversationId: c.conversationId,
+    rootId: c.rootId,
+    label: (c.work.status ?? c.work.label)?.slice(0, 160) ?? null,
+    stage: phaseLightStage(c.work.phase),
+    live: c.work.live,
+    needsYou: c.work.needsYou,
+    since: c.createdAt.toISOString(),
+  };
+}
+
+/** The places a code project's Needs you items wait in: its chat, and the Chat threads of its work. */
+function placesOf(
+  chatConversationId: string | null,
+  work: readonly { conversationId: string; rootId: string | null }[],
+): (p: Pick<PlacedNeedsYou, 'conversationId' | 'rootId'>) => boolean {
+  const threads = new Set(work.map((w) => `${w.conversationId}\0${w.rootId ?? ''}`));
+  return (p) =>
+    p.conversationId === chatConversationId || threads.has(`${p.conversationId}\0${p.rootId ?? ''}`);
+}
+
+/** The thread at work for each of Dusty's cards: Chat's hand-overs never show it twice. */
+const cardThreads = (cards: readonly T3ProjectCard[]) =>
+  new Set(cards.flatMap((c) => (c.threadId ? [c.threadId] : [])));
+
+/** When anything last happened on a project's work. */
+function lastOf(...ats: (Date | string | null | undefined)[]): Date | null {
+  let last: number | null = null;
+  for (const at of ats) {
+    if (!at) continue;
+    const ms = typeof at === 'string' ? Date.parse(at) : at.getTime();
+    if (Number.isFinite(ms) && (last === null || ms > last)) last = ms;
+  }
+  return last === null ? null : new Date(last);
+}
+
+/* All projects ---------------------------------------------------------------------------------------------------- */
+
+/** What All projects knows of one connection's work. */
+interface ConnectionWork {
+  listed: Listed[] | null;
+  cards: T3ProjectCard[];
+  handoffs: { handoff: Handoff; t3ProjectId: string | null }[];
+}
+
+async function connectionWork(
+  services: Services,
+  burrowId: string,
+  connection: CatalogConnectionRow,
+  rows: readonly CodeProjectRow[],
+  now: Date,
+): Promise<ConnectionWork> {
+  const db = services.db;
+  const t3Ids = rows.map((r) => r.t3ProjectId);
+  const [listed, cards, whombats] = await Promise.all([
+    listThreads(services, connection, { statuses: AT_WORK }, ALL_AT_WORK_MAX).catch(() => null),
+    t3ProjectCards(services, burrowId, connection.id, t3Ids, { pages: false }),
+    whombatThreadsOf(
+      db,
+      burrowId,
+      connection.id,
+      t3Ids,
+      new Date(now.getTime() - CHAT_WORK_DAYS * 86_400_000),
+    ),
+  ]);
+  const projectOf = new Map(whombats.map((w) => [w.threadId, w.t3ProjectId]));
+  const shown = cardThreads(cards);
+  const handoffs = (
+    await threadHandoffs(
+      db,
+      burrowId,
+      connection.id,
+      whombats.map((w) => w.threadId).filter((id) => !shown.has(id)),
+      now,
+    )
+  ).map((handoff) => ({ handoff, t3ProjectId: projectOf.get(handoff.id) ?? null }));
+  return { listed, cards, handoffs };
+}
+
+/** All projects as the person reads them. */
+export async function codeProjectsView(
+  services: Services,
+  viewer: HomeViewer,
+): Promise<CodeProjectsResponse> {
+  const db = services.db;
+  const burrowId = viewer.burrow.id;
+  const now = services.clock();
+  const window = dayWindowOf(now, viewer.burrow.timeZone);
+  const [inventory, locale, betaBox] = await Promise.all([
+    refreshInventory(services, burrowId),
+    burrowLocale(services, burrowId),
+    betaBoxOf(services),
+  ]);
+  const [rows, all, connections] = await Promise.all([
+    shownCodeProjects(db, burrowId),
+    codeProjectRows(db, burrowId),
+    t3ConnectionsOf(db, burrowId),
+  ]);
+  const works = new Map<string, ConnectionWork>();
+  for (const connection of connections) {
+    const mine = rows.filter((r) => r.connectionId === connection.id);
+    if (mine.length)
+      works.set(connection.id, await connectionWork(services, burrowId, connection, mine, now));
+  }
+  let t3: CodeT3State = inventory;
+  if (t3 === 'ready' && works.size && [...works.values()].every((w) => w.listed === null)) t3 = 'unreachable';
+  const [handed, lastChanges, placed] = await Promise.all([
+    handedThreadsIn(
+      db,
+      rows.map((r) => r.id),
+    ),
+    lastThreadChangeOf(
+      db,
+      rows.map((r) => r.id),
+    ),
+    placedNeedsYou(services, viewer, now),
+  ]);
+  const kept = factsOf(services);
+  const summaries: CodeProjectSummary[] = [];
+  for (const row of rows) {
+    const work = works.get(row.connectionId);
+    const connection = connections.find((c) => c.id === row.connectionId) ?? null;
+    const listed = (work?.listed ?? []).filter((t) => t.projectId === row.t3ProjectId && !t.settled);
+    if (listed.length)
+      await noteListedThreads(
+        db,
+        { burrowId, connectionId: row.connectionId, codeProjectId: row.id, t3ProjectId: row.t3ProjectId },
+        listed.map((t) => ({ threadId: t.id, title: t.title, parentThreadId: t.parentThreadId })),
+        now,
+      );
+    const records = await threadRecordsOf(
+      db,
+      row.connectionId,
+      listed.map((t) => t.id),
+    );
+    const mineHanded = handed.filter((h) => h.codeProjectId === row.id);
+    const handedIds = new Set(mineHanded.map((h) => h.threadId));
+    const byId = new Map(listed.map((t) => [t.id, t]));
+    const factsFor = (id: string) => kept.get(factsKey(row.connectionId, id));
+    const branches = [...handedIds, ...listed.map((t) => t.id)].flatMap((id) => factsFor(id)?.branch ?? []);
+    const prs = await keptPullRequests(db, burrowId, row.repo, branches);
+    const prOf = (id: string) => {
+      const branch = factsFor(id)?.branch;
+      return branch ? (prs.get(branch) ?? null) : null;
+    };
+    const handedCards = mineHanded.map((h) =>
+      cardOf(
+        byId.get(h.threadId) ?? unlistedOf(h, row.t3ProjectId),
+        h,
+        factsFor(h.threadId),
+        undefined,
+        prOf(h.threadId),
+        null,
+        locale,
+      ),
+    );
+    const ownCards = listed
+      .filter((t) => !handedIds.has(t.id) && (records.get(t.id)?.origin ?? 'person') !== 'whombat')
+      .filter((t) => !records.get(t.id)?.settledAt)
+      .map((t) => cardOf(t, records.get(t.id), factsFor(t.id), undefined, prOf(t.id), null, locale))
+      .filter(cardBusy);
+    const { own, ownMore } = foldOwn(ownCards);
+    const cards = (work?.cards ?? []).filter((c) => c.t3ProjectIds.includes(row.t3ProjectId));
+    const dusty = cards.filter((c) => c.conversationId === row.chatConversationId);
+    const fromChat = cards.filter((c) => c.conversationId !== row.chatConversationId);
+    const handoffs = (work?.handoffs ?? [])
+      .filter((h) => h.t3ProjectId === row.t3ProjectId)
+      .map((h) => h.handoff);
+    const chat = [...fromChat.map(chatProjectOf), ...handoffs.map((h) => chatHandoffOf(h, locale, now))];
+    const projectWork: CodeProjectWork = {
+      dusty: dusty.map((c) => c.work),
+      handed: handedCards,
+      own,
+      ownMore,
+      chat,
+    };
+    const inPlace = placesOf(row.chatConversationId, [...cards, ...handoffs]);
+    const inbox = placed.filter(inPlace).length;
+    const asks = [...handedCards, ...ownCards].filter((c) => (factsFor(c.threadId)?.pending ?? 0) > 0).length;
+    const needsYou = inbox + asks + handoffs.filter(handoffNeedsYou).length;
+    const busyCount =
+      dusty.filter((c) => c.work.live).length +
+      handedCards.filter(cardBusy).length +
+      own.filter((c) => !c.parentThreadId || !own.some((p) => p.threadId === c.parentThreadId)).length +
+      ownMore +
+      chat.filter((c) => c.live).length;
+    const today = await numbersOf(services, burrowId, repoRefsOf([row]), row.id, window, now, betaBox);
+    const lastAt = lastOf(
+      ...listed.map((t) => t.updatedAt),
+      ...cards.map((c) => c.updatedAt),
+      ...handoffs.map((h) => h.endedAt ?? h.since),
+      lastChanges.get(row.id),
+    );
+    const working = [
+      ...dusty.filter((c) => c.work.live).map((c) => c.work.title),
+      ...handedCards.filter(cardBusy).map((c) => c.title),
+      ...own.filter((c) => !c.parentThreadId).map((c) => c.title),
+      ...chat.filter((c) => c.live).map((c) => c.title),
+    ];
+    summaries.push({
+      project: refOf(row, all, connection, betaBox),
+      busy: busyCount > 0 || needsYou > 0,
+      line: projectCardLine(locale, {
+        needsYou,
+        working,
+        landedToday: today.landed.today,
+        lastAt,
+        now,
+        timeZone: window.timeZone,
+        dayStart: window.todayStart,
+      }),
+      today,
+      needsYou,
+      atWork: busyCount,
+      work: peeksOf(projectWork, locale),
+      lastAt: lastAt?.toISOString() ?? null,
+    });
+  }
+  summaries.sort(
+    (a, b) =>
+      Number(b.busy) - Number(a.busy) ||
+      (b.lastAt ?? '').localeCompare(a.lastAt ?? '') ||
+      a.project.name.localeCompare(b.project.name),
+  );
+  const [today, settle] = await Promise.all([
+    numbersOf(services, burrowId, repoRefsOf(rows), null, window, now, betaBox),
+    settleLineOf(services, burrowId, null, window),
+  ]);
+  return {
+    on: projectsOn(viewer.burrow),
+    t3,
+    line: allProjectsLine(locale, {
+      atWork: summaries.reduce((n, s) => n + s.atWork, 0),
+      busyProjects: summaries.filter((s) => s.atWork > 0).length,
+      needsYou: summaries.reduce((n, s) => n + s.needsYou, 0),
+      landedToday: today.landed.today,
+      t3,
+    }),
+    today,
+    projects: summaries.slice(0, 100),
+    settle,
+  };
+}
+
+/* One project ----------------------------------------------------------------------------------------------------- */
+
+/** What was done on the project today: changes landed and reached Beta, Dusty's projects finished, threads settled. */
+async function doneToday(
+  services: Services,
+  burrowId: string,
+  row: CodeProjectRow,
+  project: CodeProjectRef,
+  window: DayWindow,
+  now: Date,
+  betaBox: boolean,
+): Promise<CodeProjectDone[]> {
+  const ref = repoRefOf(row);
+  const opts = { now, timeZone: window.timeZone, range: 'today' as const, betaBox };
+  const [landed, beta, finished, settled] = await Promise.all([
+    ref ? tileOf(services, burrowId, 'landed', [ref], opts) : null,
+    ref && project.beta ? tileOf(services, burrowId, 'beta', [ref], opts) : null,
+    finishedOnT3(services.db, burrowId, row.t3ProjectId, window.todayStart),
+    settledList(services.db, burrowId, row.id, window.todayStart),
+  ]);
+  const done: CodeProjectDone[] = [
+    ...(landed?.changes ?? []).map(
+      (c): CodeProjectDone => ({ at: c.at, kind: 'landed', title: c.title.slice(0, 300), url: c.url }),
+    ),
+    ...(beta?.beta ?? []).map(
+      (c): CodeProjectDone => ({ at: c.betaAt, kind: 'beta', title: c.title.slice(0, 300), url: c.url }),
+    ),
+    ...finished.map(
+      (p): CodeProjectDone => ({
+        at: p.endedAt.toISOString(),
+        kind: 'finished',
+        title: p.title.slice(0, 300),
+        url: null,
+      }),
+    ),
+    ...settled.map(
+      (s): CodeProjectDone => ({ at: s.at, kind: 'settled', title: s.title.slice(0, 300), url: null }),
+    ),
+  ];
+  return done.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 60);
+}
+
+/** One code project's page as the person reads it. */
+export async function codeProjectView(
+  services: Services,
+  viewer: HomeViewer,
+  codeProjectId: string,
+): Promise<CodeProjectResponse> {
+  const db = services.db;
+  const burrowId = viewer.burrow.id;
+  const now = services.clock();
+  const window = dayWindowOf(now, viewer.burrow.timeZone);
+  const [inventory, locale, betaBox] = await Promise.all([
+    refreshInventory(services, burrowId),
+    burrowLocale(services, burrowId),
+    betaBoxOf(services),
+  ]);
+  const row = await codeProjectRow(db, burrowId, codeProjectId);
+  if (!row) throw notFound('Project');
+  const [all, connections] = await Promise.all([
+    codeProjectRows(db, burrowId),
+    t3ConnectionsOf(db, burrowId),
+  ]);
+  const connection = connections.find((c) => c.id === row.connectionId) ?? null;
+  const project = refOf(row, all, connection, betaBox);
+  let t3: CodeT3State = connection ? inventory : 'not_connected';
+
+  // T3 Code's lists of this project: what is at work, and the newest threads whatever they do.
+  let listed: Listed[] = [];
+  if (connection) {
+    const [active, recent] = await Promise.all([
+      listThreads(
+        services,
+        connection,
+        { projectId: row.t3ProjectId, statuses: AT_WORK },
+        PROJECT_AT_WORK_MAX,
+      ).catch(() => null),
+      listThreads(services, connection, { projectId: row.t3ProjectId }, PROJECT_RECENT_MAX).catch(() => null),
+    ]);
+    if (active === null && recent === null) t3 = 'unreachable';
+    listed = [...new Map([...(recent ?? []), ...(active ?? [])].map((t) => [t.id, t])).values()].filter(
+      (t) => !t.settled,
+    );
+    await noteListedThreads(
+      db,
+      { burrowId, connectionId: row.connectionId, codeProjectId: row.id, t3ProjectId: row.t3ProjectId },
+      listed.map((t) => ({ threadId: t.id, title: t.title, parentThreadId: t.parentThreadId })),
+      now,
+    );
+  }
+  const [records, handed] = await Promise.all([
+    threadRecordsOf(
+      db,
+      row.connectionId,
+      listed.map((t) => t.id),
+    ),
+    handedThreadsOf(db, row.id),
+  ]);
+  const byId = new Map(listed.map((t) => [t.id, t]));
+  const handedIds = new Set(handed.map((h) => h.threadId));
+  const ownListed = listed.filter(
+    (t) =>
+      !handedIds.has(t.id) &&
+      (records.get(t.id)?.origin ?? 'person') !== 'whombat' &&
+      !records.get(t.id)?.settledAt,
+  );
+  const kept = factsOf(services);
+  const factsFor = (id: string) => kept.get(factsKey(row.connectionId, id));
+  // Read the handed threads and the person's own at work (or waiting, as last read), the newest first.
+  const toRead = [
+    ...handed.flatMap((h) => byId.get(h.threadId) ?? []),
+    ...ownListed
+      .filter((t) => atWork(t) || (factsFor(t.id)?.pending ?? 0) > 0)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()),
+  ].slice(0, READS_MAX);
+  const doings = connection
+    ? await readThreads(services, connection, `cp:${row.connectionId}:${row.id}`, toRead, now)
+    : new Map<string, ThreadDoing>();
+  if (connection) await readRequests(services, connection, toRead);
+
+  // Pull requests: what Whombat keeps, else GitHub, for the threads Dusty doesn't follow itself.
+  const branches = toRead.flatMap((t) => factsFor(t.id)?.branch ?? []);
+  const prs = await keptPullRequests(db, burrowId, row.repo, branches);
+  const prOf = async (id: string): Promise<CardPr | null> => {
+    const branch = factsFor(id)?.branch;
+    if (!branch) return null;
+    return prs.get(branch) ?? (row.repo ? githubPullRequest(services, row.repo, branch) : null);
+  };
+  const urlOf = async (id: string) =>
+    connection ? threadUrl(services, connection, id).catch(() => project.url) : null;
+  const cardFor = async (t: Listed, record: CodeProjectThreadRow | undefined) =>
+    cardOf(t, record, factsFor(t.id), doings.get(t.id), await prOf(t.id), await urlOf(t.id), locale);
+  const handedCards = await Promise.all(
+    handed.map((h) => cardFor(byId.get(h.threadId) ?? unlistedOf(h, row.t3ProjectId), h)),
+  );
+  // Only the person's threads at work or waiting for them show: the others are never looked up on GitHub.
+  const busyOwn = ownListed.filter((t) =>
+    cardBusy({ status: threadStatusOf(t.status, factsFor(t.id)?.pending ?? 0) }),
+  );
+  const ownCards = await Promise.all(busyOwn.map((t) => cardFor(t, records.get(t.id))));
+  const { own, ownMore } = foldOwn(ownCards);
+
+  // Dusty's work, and the jobs started in Chat on this project.
+  const [cards, whombats] = await Promise.all([
+    connection
+      ? t3ProjectCards(services, burrowId, connection.id, [row.t3ProjectId], { pages: true })
+      : Promise.resolve([]),
+    connection
+      ? whombatThreadsOf(
+          db,
+          burrowId,
+          connection.id,
+          [row.t3ProjectId],
+          new Date(now.getTime() - CHAT_WORK_DAYS * 86_400_000),
+        )
+      : Promise.resolve([]),
+  ]);
+  const shown = cardThreads(cards);
+  const handoffs = connection
+    ? await threadHandoffs(
+        db,
+        burrowId,
+        connection.id,
+        whombats.map((w) => w.threadId).filter((id) => !shown.has(id)),
+        now,
+      )
+    : [];
+  const dusty = cards.filter((c) => c.conversationId === row.chatConversationId);
+  const fromChat = cards.filter((c) => c.conversationId !== row.chatConversationId);
+  const work: CodeProjectWork = {
+    dusty: dusty.map((c) => c.work).slice(0, 20),
+    handed: handedCards.slice(0, 40),
+    own,
+    ownMore,
+    chat: [...fromChat.map(chatProjectOf), ...handoffs.map((h) => chatHandoffOf(h, locale, now))].slice(
+      0,
+      20,
+    ),
+  };
+
+  // Needs you: the Inbox's items of this project's work and chat, and what its threads wait on.
+  const inPlace = placesOf(row.chatConversationId, [...cards, ...handoffs]);
+  const inbox = (await placedNeedsYou(services, viewer, now))
+    .filter(inPlace)
+    .map((p) => p.item)
+    .slice(0, 40);
+  const asks = [...handedCards, ...own]
+    .flatMap((c) => askOf(c, factsFor(c.threadId), locale) ?? [])
+    .sort((a, b) => Number(b.state === 'handed') - Number(a.state === 'handed') || a.at.localeCompare(b.at))
+    .slice(0, 40);
+
+  const [today, ideas, done, settle] = await Promise.all([
+    numbersOf(services, burrowId, repoRefsOf([row]), row.id, window, now, betaBox),
+    ideasOf(services, burrowId, row.id),
+    doneToday(services, burrowId, row, project, window, now, betaBox),
+    settleLineOf(services, burrowId, row.id, window),
+  ]);
+  const atWorkCount =
+    work.dusty.filter((w) => w.live).length +
+    work.handed.filter(cardBusy).length +
+    own.filter((c) => !c.parentThreadId || !own.some((p) => p.threadId === c.parentThreadId)).length +
+    ownMore +
+    work.chat.filter((c) => c.live).length;
+  return {
+    t3,
+    project,
+    line: projectLine(locale, {
+      atWork: atWorkCount,
+      needsYou: inbox.length + asks.length,
+      settledToday: today.settled.today,
+      t3,
+    }),
+    today,
+    needsYou: { inbox, asks },
+    work,
+    ideas: ideas.slice(0, 40),
+    done,
+    settle,
+    chat: { conversationId: row.chatConversationId },
+    ownThreads: row.ownThreads,
+    ownSettings: hasOverrides(overridesOfRow(row)),
+  };
+}

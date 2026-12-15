@@ -7,6 +7,7 @@
  * headers and pagination links. Only github.com for now; the API and web URLs are options so GHES stays a small change.
  */
 import {
+  type CommitFiles,
   type CompareStatus,
   type Conditional,
   type ConditionalPages,
@@ -137,6 +138,7 @@ interface RawPr {
   deletions?: number;
   changed_files?: number;
   mergeable_state?: string | null;
+  labels?: (string | { name?: string | null })[];
 }
 
 /** An issue (or, with `pull_request`, a pull request) as the issues API returns it. */
@@ -151,7 +153,17 @@ interface RawIssue {
   assignees?: { login: string }[] | null;
   labels?: (string | { name?: string | null })[];
   created_at?: string | null;
+  closed_at?: string | null;
+  state_reason?: string | null;
   pull_request?: unknown;
+}
+
+/** Label names as GitHub lists them (a name, or an object with one), at most 20. */
+function labelNames(labels: (string | { name?: string | null })[] | undefined): string[] {
+  return (labels ?? [])
+    .map((l) => (typeof l === 'string' ? l : (l.name ?? '')))
+    .filter((l): l is string => !!l)
+    .slice(0, 20);
 }
 
 export function toIssue(d: RawIssue): GhIssue {
@@ -164,12 +176,11 @@ export function toIssue(d: RawIssue): GhIssue {
     authorBot: isBotAccount(d.user),
     authorAssociation: d.author_association ?? null,
     assignees: (d.assignees ?? []).map((u) => u.login).slice(0, 20),
-    labels: (d.labels ?? [])
-      .map((l) => (typeof l === 'string' ? l : (l.name ?? '')))
-      .filter((l): l is string => !!l)
-      .slice(0, 20),
+    labels: labelNames(d.labels),
     state: d.state,
     createdAt: d.created_at ?? null,
+    ...(d.closed_at !== undefined ? { closedAt: d.closed_at } : {}),
+    ...(d.state_reason !== undefined ? { stateReason: d.state_reason } : {}),
   };
 }
 
@@ -190,6 +201,7 @@ interface RawCommit {
     committer?: { date?: string } | null;
   };
   author: { login: string } | null;
+  parents?: { sha: string }[];
 }
 
 export function toRepo(r: RawRepo): GhRepo {
@@ -244,6 +256,7 @@ export function toPr(d: RawPr): GhPullRequest {
     deletions: d.deletions ?? null,
     changedFiles: d.changed_files ?? null,
     mergeableState: d.mergeable_state ?? null,
+    ...(d.labels ? { labels: labelNames(d.labels) } : {}),
   };
 }
 
@@ -257,6 +270,7 @@ function toCommit(c: RawCommit): GhCommit {
     authorLogin: c.author?.login ?? null,
     at: c.commit.author?.date ?? new Date().toISOString(),
     ...(c.commit.committer?.date ? { committedAt: c.commit.committer.date } : {}),
+    ...(c.parents ? { parents: c.parents.map((p) => p.sha) } : {}),
   };
 }
 
@@ -646,7 +660,7 @@ export class GhCliGitHub implements GitHubAdapter {
 
   async listCommits(
     repo: string,
-    opts: { sha?: string; since?: string; limit?: number } = {},
+    opts: { sha?: string; since?: string; limit?: number; page?: number } = {},
   ): Promise<GhCommit[]> {
     try {
       const query: Record<string, string | number> = {
@@ -654,6 +668,7 @@ export class GhCliGitHub implements GitHubAdapter {
       };
       if (opts.sha) query.sha = opts.sha;
       if (opts.since) query.since = opts.since;
+      if (opts.page && opts.page > 1) query.page = Math.floor(opts.page);
       const data = await this.get<RawCommit[]>(`${repoPath(repo)}/commits`, query);
       return data.map(toCommit);
     } catch (err) {
@@ -664,25 +679,50 @@ export class GhCliGitHub implements GitHubAdapter {
     }
   }
 
-  async commitFiles(repo: string, sha: string): Promise<{ files: string[]; truncated: boolean } | null> {
-    type Raw = { files?: { filename?: string; previous_filename?: string }[] };
+  async commitFiles(
+    repo: string,
+    sha: string,
+    opts: { patches?: (path: string) => boolean } = {},
+  ): Promise<CommitFiles | null> {
+    type Raw = { files?: { filename?: string; previous_filename?: string; patch?: string }[] };
     try {
       const paths = new Set<string>();
+      const patches: { path: string; patch: string | null }[] = [];
+      const answer = (truncated: boolean): CommitFiles => ({
+        files: [...paths],
+        truncated,
+        ...(opts.patches ? { patches } : {}),
+      });
       for (let page = 1; page <= 5; page++) {
         const res = await this.request<Raw>('GET', `${repoPath(repo)}/commits/${encodeURIComponent(sha)}`, {
           query: { per_page: PER_PAGE, page },
         });
-        if (!Array.isArray(res.data.files)) return { files: [...paths], truncated: true };
+        if (!Array.isArray(res.data.files)) return answer(true);
         for (const f of res.data.files) {
           if (f.filename) paths.add(f.filename);
           if (f.previous_filename) paths.add(f.previous_filename);
+          if (f.filename && opts.patches?.(f.filename))
+            patches.push({ path: f.filename, patch: f.patch ?? null });
         }
-        if (!res.next) return { files: [...paths], truncated: false };
+        if (!res.next) return answer(false);
       }
-      return { files: [...paths], truncated: true };
+      return answer(true);
     } catch (err) {
       if (err instanceof GitHubError && (err.status === 404 || err.status === 422)) return null;
       throw wrap(err, `list the files of ${sha.slice(0, 7)}`);
+    }
+  }
+
+  async commitPulls(repo: string, sha: string): Promise<GhPullRequest[]> {
+    try {
+      const data = await this.get<RawPr[]>(`${repoPath(repo)}/commits/${encodeURIComponent(sha)}/pulls`, {
+        per_page: 10,
+      });
+      return data.map(toPr);
+    } catch (err) {
+      // A commit GitHub doesn't have (404, 422): no pull request to name.
+      if (err instanceof GitHubError && (err.status === 404 || err.status === 422)) return [];
+      throw wrap(err, `list the pull requests of ${sha.slice(0, 7)}`);
     }
   }
 
@@ -1201,6 +1241,37 @@ export class GhCliGitHub implements GitHubAdapter {
       );
     } catch (err) {
       throw wrap(err, `list the open issues of ${repo}`);
+    }
+  }
+
+  async closedIssues(repo: string, since: string, etag: string | null): Promise<Conditional<GhIssue[]>> {
+    const path = `${repoPath(repo)}/issues`;
+    const query = (page: number) => ({
+      state: 'closed',
+      since,
+      sort: 'updated',
+      direction: 'desc',
+      per_page: PER_PAGE,
+      page,
+    });
+    try {
+      // The most recently updated first: when the first page is unchanged, nothing was updated since.
+      const first = await this.request<RawIssue[]>('GET', path, { query: query(1), etag });
+      if (first.status === 304) return { modified: false };
+      const raw = [...first.data];
+      for (let page = 2, next = first.next; next && page <= 3; page++) {
+        const res = await this.request<RawIssue[]>('GET', path, { query: query(page) });
+        raw.push(...res.data);
+        next = res.next;
+      }
+      // The issues API lists pull requests too: those are counted as changes, not issues.
+      return {
+        modified: true,
+        etag: first.etag,
+        data: raw.filter((i) => i.pull_request == null).map(toIssue),
+      };
+    } catch (err) {
+      throw wrap(err, `list the closed issues of ${repo}`);
     }
   }
 

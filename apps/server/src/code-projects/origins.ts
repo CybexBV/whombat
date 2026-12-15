@@ -1,0 +1,233 @@
+/**
+ * Who started each T3 Code thread (docs/decisions/projects-place.md): Whombat's own launches are recorded the moment T3
+ * Code answers with the thread (`recordLaunchOrigin`, from the two places every launch passes: the connection call and
+ * the server's own `callT3`); the threads Whombat already started before the record existed are filled in at the start
+ * (`origins-backfill.ts`); and a thread first seen in a project's list is the person's, or another agent's
+ * when T3 Code names the thread it hangs under (`noteListedThreads`). The guard (`guard.ts`) reads the record: only a
+ * thread Whombat started is Whombat's to change.
+ */
+import type { CodeThreadOrigin } from '@whombat/core';
+import { and, desc, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../db/client';
+import { codeProjectThreads } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
+import type { Services } from '../services';
+import { type CodeProjectThreadRow, codeProjectByT3, recordThreadOrigin } from './store';
+
+const MAX_ID = 300;
+const MAX_TITLE = 160;
+/** At most this many of Whombat's threads of a project are looked at for the work they show. */
+const WHOMBAT_THREADS_MAX = 200;
+
+const text = (v: unknown, max: number): string | null =>
+  typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : null;
+const rec = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+
+/** The thread a `t3_thread_launch` answer started, with its project and title; null when it names none. Pure. */
+export function launchedThreadOf(
+  args: Readonly<Record<string, unknown>>,
+  body: unknown,
+): { threadId: string; t3ProjectId: string | null; title: string | null } | null {
+  const r = rec(body);
+  const threadId = text(r.threadId, MAX_ID) ?? text(rec(r.thread).threadId, MAX_ID);
+  if (!threadId) return null;
+  return {
+    threadId,
+    t3ProjectId:
+      text(r.projectId, MAX_ID) ?? text(rec(r.thread).projectId, MAX_ID) ?? text(args.projectId, MAX_ID),
+    title: text(args.title, 1000)?.slice(0, MAX_TITLE) ?? null,
+  };
+}
+
+/** The JSON a connection call answered: its structured copy, else its text read as JSON; null when it is neither. */
+export function answerBody(output: { structured?: unknown; content: string }): unknown {
+  if (output.structured !== undefined && output.structured !== null) return output.structured;
+  try {
+    return JSON.parse(output.content);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Records that Whombat started the thread a launch's answer names. Never throws: a record that couldn't be written
+ * leaves the thread counted as the person's (the guard then refuses changes to it), never the other way round.
+ */
+export async function recordLaunchOrigin(
+  services: Pick<Services, 'db' | 'log' | 'clock'>,
+  connection: { id: string; burrowId: string; catalogId: string },
+  args: Readonly<Record<string, unknown>>,
+  body: unknown,
+): Promise<void> {
+  if (connection.catalogId !== 't3code') return;
+  const launched = launchedThreadOf(args, body);
+  if (!launched) return;
+  try {
+    const project = launched.t3ProjectId
+      ? await codeProjectByT3(services.db, connection.id, launched.t3ProjectId)
+      : null;
+    await recordThreadOrigin(services.db, {
+      burrowId: connection.burrowId,
+      connectionId: connection.id,
+      threadId: launched.threadId,
+      origin: 'whombat',
+      t3ProjectId: launched.t3ProjectId,
+      codeProjectId: project?.id ?? null,
+      title: launched.title,
+      at: services.clock(),
+    });
+  } catch (err) {
+    services.log.warn(
+      { err: err instanceof Error ? err.name : 'error', connectionId: connection.id },
+      'code projects: could not record a launched thread',
+    );
+  }
+}
+
+/** Who started a thread Whombat first sees in a list: another agent when it hangs under a thread, else the person. */
+export function listedOrigin(t: { parentThreadId: string | null }): CodeThreadOrigin {
+  return t.parentThreadId ? 'other_agent' : 'person';
+}
+
+export interface ListedThread {
+  threadId: string;
+  title: string;
+  parentThreadId: string | null;
+}
+
+/**
+ * Records the threads of a code project's list that Whombat has no record of yet (the person's, or another agent's
+ * under its parent), and keeps the project and title of those it has. Who started a thread already recorded never
+ * changes here.
+ */
+export async function noteListedThreads(
+  db: Db | Tx,
+  place: { burrowId: string; connectionId: string; codeProjectId: string; t3ProjectId: string },
+  threads: readonly ListedThread[],
+  at: Date,
+): Promise<void> {
+  if (!threads.length) return;
+  const values = [...new Map(threads.map((t) => [t.threadId, t])).values()].map((t) => ({
+    connectionId: place.connectionId,
+    threadId: t.threadId,
+    burrowId: place.burrowId,
+    codeProjectId: place.codeProjectId,
+    t3ProjectId: place.t3ProjectId,
+    origin: listedOrigin(t),
+    parentThreadId: t.parentThreadId,
+    title: t.title.slice(0, MAX_TITLE),
+    firstSeenAt: at,
+    updatedAt: at,
+  }));
+  await dbWrite(db, (w) =>
+    w
+      .insert(codeProjectThreads)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [codeProjectThreads.connectionId, codeProjectThreads.threadId],
+        set: {
+          codeProjectId: sql`coalesce(${codeProjectThreads.codeProjectId}, excluded.code_project_id)`,
+          t3ProjectId: sql`coalesce(${codeProjectThreads.t3ProjectId}, excluded.t3_project_id)`,
+          parentThreadId: sql`coalesce(${codeProjectThreads.parentThreadId}, excluded.parent_thread_id)`,
+          title: sql`excluded.title`,
+          updatedAt: at,
+        },
+        // Only what changed: a list read every few minutes rewrites nothing that stayed the same.
+        setWhere: sql`${codeProjectThreads.codeProjectId} is null
+          or ${codeProjectThreads.t3ProjectId} is null
+          or ${codeProjectThreads.title} is distinct from excluded.title
+          or (${codeProjectThreads.parentThreadId} is null and excluded.parent_thread_id is not null)`,
+      }),
+  );
+}
+
+/** The records of these threads of one connection, by thread id. */
+export async function threadRecordsOf(
+  db: Db | Tx,
+  connectionId: string,
+  threadIds: readonly string[],
+): Promise<Map<string, CodeProjectThreadRow>> {
+  if (!threadIds.length) return new Map();
+  const rows = await db
+    .select()
+    .from(codeProjectThreads)
+    .where(
+      and(
+        eq(codeProjectThreads.connectionId, connectionId),
+        inArray(codeProjectThreads.threadId, [...new Set(threadIds)]),
+      ),
+    );
+  return new Map(rows.map((r) => [r.threadId, r]));
+}
+
+/** The threads of a code project handed to Dusty and not settled. */
+export async function handedThreadsOf(db: Db | Tx, codeProjectId: string): Promise<CodeProjectThreadRow[]> {
+  return db
+    .select()
+    .from(codeProjectThreads)
+    .where(
+      and(
+        eq(codeProjectThreads.codeProjectId, codeProjectId),
+        eq(codeProjectThreads.state, 'handed'),
+        sql`${codeProjectThreads.settledAt} is null`,
+      ),
+    );
+}
+
+/** Whombat's own threads of the burrow on these T3 Code projects (one connection), with their project. */
+export async function whombatThreadsOf(
+  db: Db | Tx,
+  burrowId: string,
+  connectionId: string,
+  t3ProjectIds: readonly string[],
+  since?: Date,
+): Promise<CodeProjectThreadRow[]> {
+  if (!t3ProjectIds.length) return [];
+  return db
+    .select()
+    .from(codeProjectThreads)
+    .where(
+      and(
+        eq(codeProjectThreads.burrowId, burrowId),
+        eq(codeProjectThreads.connectionId, connectionId),
+        eq(codeProjectThreads.origin, 'whombat'),
+        inArray(codeProjectThreads.t3ProjectId, [...t3ProjectIds]),
+        since ? gt(codeProjectThreads.firstSeenAt, since) : undefined,
+      ),
+    )
+    .orderBy(desc(codeProjectThreads.firstSeenAt))
+    .limit(WHOMBAT_THREADS_MAX);
+}
+
+/** The threads handed to Dusty and not settled, of these code projects. */
+export async function handedThreadsIn(
+  db: Db | Tx,
+  codeProjectIds: readonly string[],
+): Promise<CodeProjectThreadRow[]> {
+  if (!codeProjectIds.length) return [];
+  return db
+    .select()
+    .from(codeProjectThreads)
+    .where(
+      and(
+        inArray(codeProjectThreads.codeProjectId, [...codeProjectIds]),
+        eq(codeProjectThreads.state, 'handed'),
+        isNull(codeProjectThreads.settledAt),
+      ),
+    );
+}
+
+/** When each of these code projects' threads last changed, as Whombat recorded it. */
+export async function lastThreadChangeOf(
+  db: Db | Tx,
+  codeProjectIds: readonly string[],
+): Promise<Map<string, Date>> {
+  if (!codeProjectIds.length) return new Map();
+  const rows = await db
+    .select({ id: codeProjectThreads.codeProjectId, at: max(codeProjectThreads.updatedAt) })
+    .from(codeProjectThreads)
+    .where(inArray(codeProjectThreads.codeProjectId, [...codeProjectIds]))
+    .groupBy(codeProjectThreads.codeProjectId);
+  return new Map(rows.flatMap((r) => (r.id && r.at ? [[r.id, new Date(r.at)] as const] : [])));
+}

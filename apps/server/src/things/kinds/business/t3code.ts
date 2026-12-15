@@ -23,6 +23,7 @@ import {
   type ThingPagePanel,
   type ThingPageRow,
 } from '@whombat/core';
+import { recordLaunchOrigin } from '../../../code-projects/origins';
 import { externalEffect } from '../../../commit/scope';
 import { ConnectionChangedError } from '../../../connections/call-target';
 import { connectionsFor, signedInUntil } from '../../../connections/pool';
@@ -69,6 +70,7 @@ import {
   viewOrProblem,
   webUrl,
 } from './common';
+import { t3AnswerBody } from './t3code-answer';
 import { LINKS_OFF_TEXT, linksOff, SIGNED_OUT, signedOut } from './t3code-signin';
 import { weekCounts, withStat } from './week';
 
@@ -625,16 +627,10 @@ export async function callT3(
       : { refused: (err) => signedOut(err) || err instanceof ConnectionChangedError },
   );
   if (res.isError) throw failureOf(res.text);
-  if (res.structured) return res.structured;
-  try {
-    return JSON.parse(res.text);
-  } catch {
-    throw new ReadProblem(
-      res.truncated
-        ? `${NAME} answered with more than Whombat reads.`
-        : `${NAME} answered with something Whombat can’t read.`,
-    );
-  }
+  const body = t3AnswerBody(res);
+  // A thread Whombat started is recorded as its own for good, so the guard tells it from the person's.
+  if (tool === 't3_thread_launch') await recordLaunchOrigin(services, row, args, body);
+  return body;
 }
 
 /** A read's failure in words for the page. */
