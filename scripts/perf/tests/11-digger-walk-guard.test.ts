@@ -674,27 +674,40 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
       expect(expected.ok).toBe(true);
 
       setFlagsFromString('--expose-gc');
-      const runGc = runInNewContext('gc') as () => void;
+      const runGc = runInNewContext('gc') as (options?: {
+        type?: 'major' | 'minor';
+        execution?: 'sync' | 'async';
+      }) => Promise<void> | void;
+      // Async major GC runs with an empty stack; two passes drain V8's deferred ArrayBuffer sweeper.
+      const drainGc = async (): Promise<void> => {
+        for (let i = 0; i < 2; i++) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          await runGc({ type: 'major', execution: 'async' });
+        }
+      };
 
       await pool.warmup();
       const pooled = createGrepTool({ pool });
       const first = await pooled.run(query, mbCtx);
       expect(first.output).toBe(expected.output);
-      runGc();
+      await drainGc();
       const afterFirst = process.memoryUsage();
 
-      // Scan 120 MiB more (2 × 60 MiB) and confirm retained RSS and ArrayBuffers do not grow with bytes scanned.
-      for (let r = 0; r < 2; r++) {
+      // Scan 480 MiB more (8 × 60 MiB: 320 MiB text + 160 MiB binary) so any linear retention stands out
+      // above glibc's one-time dynamic M_MMAP_THRESHOLD arena cache (~32–44 MiB for 4 MiB buffers).
+      for (let r = 0; r < 8; r++) {
         const res = await pooled.run(query, mbCtx);
         expect(res.output).toBe(expected.output);
       }
-      runGc();
-      const afterThird = process.memoryUsage();
-      const rssGrowthMiB = (afterThird.rss - afterFirst.rss) / 1048576;
-      const arrayBufferGrowthMiB = (afterThird.arrayBuffers - afterFirst.arrayBuffers) / 1048576;
-      expect(rssGrowthMiB).toBeLessThan(32);
-      expect(arrayBufferGrowthMiB).toBeLessThan(8);
-      expect(afterThird.arrayBuffers / 1048576).toBeLessThan(32);
+      await drainGc();
+      const afterMore = process.memoryUsage();
+      const rssGrowthMiB = (afterMore.rss - afterFirst.rss) / 1048576;
+      const heapGrowthMiB = (afterMore.heapUsed - afterFirst.heapUsed) / 1048576;
+      const arrayBufferGrowthMiB = (afterMore.arrayBuffers - afterFirst.arrayBuffers) / 1048576;
+      expect(rssGrowthMiB).toBeLessThan(120);
+      expect(heapGrowthMiB).toBeLessThan(8);
+      expect(arrayBufferGrowthMiB).toBeLessThan(4);
+      expect(afterMore.arrayBuffers / 1048576).toBeLessThan(32);
     } finally {
       await pool.close();
       rmSync(mbRoot, { recursive: true, force: true });
