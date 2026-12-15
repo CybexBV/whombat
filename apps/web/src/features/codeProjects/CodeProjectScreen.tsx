@@ -1,7 +1,8 @@
 /**
- * One project (Whombat docs/decisions/projects-place.md): its head (Open in T3 Code, Project settings, Start something),
- * the assistant's status line, today's numbers, what needs the person, what is at work by who started it, ideas, what
- * was done today and the settle line, with the assistant's chat beside it. Read again every 20 seconds while open.
+ * One project (Whombat docs/decisions/projects-place.md): its head (its name and star, Open in T3 Code, Project
+ * settings, Start something), the assistant's status line, today's numbers, what needs the person, what is at work by
+ * who started it, ideas, what was done today and the settle line, with the assistant's chat beside it. Read again
+ * every 20 seconds while open.
  * `/projects/<id>/settings` opens its settings over it, `?start=1` the Start something drawer, `?thread=` a thread of
  * its chat.
  */
@@ -34,6 +35,7 @@ import { ProjectChat, type ProjectChatHandle } from './ProjectChat';
 import { ProjectSettingsDrawer } from './ProjectSettingsDrawer';
 import { type PlaceWords, ProjectTile, pressFailed, SectionHead, usePlaceWords } from './parts';
 import { SettleLine } from './SettleLine';
+import { StarButton } from './StarButton';
 import { StartDrawer, type StartKind } from './StartDrawer';
 import { TodayTiles } from './TodayTiles';
 import { atWorkCount, WorkCards } from './WorkCards';
@@ -165,7 +167,10 @@ function ProjectPage({
         <div className={styles.ph}>
           <ProjectTile name={project.name} size="lg" />
           <div className={styles.names}>
-            <h1 className={styles.h1}>{project.name}</h1>
+            <div className={styles.nameRow}>
+              <h1 className={styles.h1}>{project.name}</h1>
+              <StarButton burrow={burrow} project={project} words={words} announce />
+            </div>
             {project.repo || project.alsoIn.length ? (
               <div className={place.repo}>
                 {[

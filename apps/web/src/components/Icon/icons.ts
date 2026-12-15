@@ -57,6 +57,7 @@ import {
   ShieldCheck,
   Slash,
   SquarePen,
+  Star,
   Sun,
   Trash2,
   Users,
@@ -202,6 +203,8 @@ export const iconSlots = {
   folderCheck: FolderCheck,
   /** Below 1024 px: the button that opens the sidebar drawer (docs/decisions/web-efficiency.md WE-15). */
   menu: Menu,
+  /** A project's star in the Projects place: filled when starred, so All projects always shows it. */
+  star: Star,
 } as const satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof iconSlots;

@@ -1,6 +1,6 @@
 /**
  * The Projects place in the demo world (docs/decisions/projects.md): its answers match the contracts, and handing over,
- * answering, settling and opening a project's chat change the world as the server does.
+ * answering, settling, starring and opening a project's chat change the world as the server does.
  */
 import { api, type CodeProjectId } from '@whombat/core';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -14,6 +14,7 @@ import { createFixtureServer } from './fixture-server';
 const burrow = 'burrow-hq';
 const whombat = { burrow, codeProjectId: CODE_PROJECT_IDS.whombat as CodeProjectId };
 const fusebox = { burrow, codeProjectId: CODE_PROJECT_IDS.fusebox as CodeProjectId };
+const shop = { burrow, codeProjectId: CODE_PROJECT_IDS.shop as CodeProjectId };
 
 function setup() {
   const server = createFixtureServer({
@@ -88,6 +89,25 @@ describe('the Projects place in the demo world', () => {
     // The person's own pick is in the log, and the assistant's count stays its own.
     expect(after.settle.log[0]).toMatchObject({ threadId: quiet.threadId, why: 'person' });
     expect(after.settle.today).toBe(before.settle.today);
+  });
+
+  it('stars a quiet project so it stops folding, and takes the star off again', async () => {
+    const client = setup();
+    const summary = async () => {
+      const list = api.codeProjects.list.response.parse(
+        await client.codeProjects.list({ params: { burrow } }),
+      );
+      return list.projects.find((p) => p.project.id === CODE_PROJECT_IDS.shop);
+    };
+    expect(await summary()).toMatchObject({ quiet: true, project: { favorite: false } });
+    const starred = api.codeProjects.favorite.response.parse(
+      await ok(client.codeProjects.favorite({ params: shop, body: { favorite: true } })),
+    );
+    expect(starred.favorite).toBe(true);
+    expect(await summary()).toMatchObject({ quiet: false, project: { favorite: true } });
+    expect((await client.codeProjects.get({ params: shop })).project.favorite).toBe(true);
+    await ok(client.codeProjects.favorite({ params: shop, body: { favorite: false } }));
+    expect(await summary()).toMatchObject({ quiet: true, project: { favorite: false } });
   });
 
   it('makes a project’s chat on first use, where Mara’s message lands', async () => {

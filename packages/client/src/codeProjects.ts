@@ -65,16 +65,17 @@ export function codeProjectsSplit<P extends Pick<CodeProjectSummary, 'quiet'>>(
 }
 
 /**
- * The sidebar's rows under Projects: busy projects as rows of their own (at most five, in the server's order, which puts
- * them first), the rest worked on lately folded into one row; quiet projects aren't counted. The open project's row is
- * selected.
+ * The sidebar's rows under Projects: busy projects, then starred ones, as rows of their own (at most five, in the
+ * server's order, which puts them first), the rest worked on lately folded into one row; quiet projects aren't counted.
+ * The open project's row is selected.
  */
 export function codeSidebarSection(
   projects: readonly CodeProjectSummary[],
   selectedId: string | null,
 ): CodeSidebarSection {
   const busy = projects.filter((p) => p.busy);
-  const shown = busy.slice(0, CODE_SIDEBAR_ROWS_MAX);
+  const starred = projects.filter((p) => !p.busy && p.project.favorite === true);
+  const shown = [...busy, ...starred].slice(0, CODE_SIDEBAR_ROWS_MAX);
   const rows = shown.map((p) => ({
     id: p.project.id,
     name: p.project.name,
@@ -84,7 +85,7 @@ export function codeSidebarSection(
     selected: p.project.id === selectedId,
   }));
   const folded = codeProjectsSplit(projects).shown.length - shown.length;
-  return { rows, folded, foldedCalm: busy.length === shown.length };
+  return { rows, folded, foldedCalm: busy.length <= shown.length };
 }
 
 /** One stop on the lighter way row. */

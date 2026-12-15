@@ -9,11 +9,11 @@
  *   drafted), what landed and reached Beta today (Beta 30 to 90 minutes after landing), the settle log and two quiet
  *   threads, and its project chat;
  * - Fusebox, the assistant's checkout project with a question in Mara's Inbox; Acme Desk, Mara's own thread whose plan
- *   waits for her go-ahead; and three calm ones (Website, and Shop and Notes, quiet for days: All projects folds
- *   them).
+ *   waits for her go-ahead; and three calm ones (Website; Shop, quiet for days, which All projects folds; and Notes,
+ *   as quiet but starred, so it stays in view).
  *
- * Handing over, taking back, answering, settling, Pause and Carry on, Go and the project's settings change the world in
- * memory as the server does. Times count back from when the world was made, so they are mostly earlier today.
+ * Handing over, taking back, answering, settling, Pause and Carry on, Go, a star and the project's settings change the
+ * world in memory as the server does. Times count back from when the world was made, so they are mostly earlier today.
  *
  * i18n-ignore-file: the fixture world's own story, like packages/fixtures.
  */
@@ -122,6 +122,7 @@ function ref(
     beta: false,
     url: `${T3}/projects/${t3ProjectId}`,
     alsoIn: [],
+    favorite: false,
     ...extra,
   };
 }
@@ -770,7 +771,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       1300,
     ),
     calmProject('cdp_shop', 'prj_shop', 'Shop', 'example/shop', 'Nothing since Thursday.', 7000),
-    calmProject('cdp_notes', 'prj_notes', 'Notes', null, 'Nothing this week.', 12000),
+    calmProject('cdp_notes', 'prj_notes', 'Notes', null, 'Nothing this week.', 12000, true),
   ];
   function calmProject(
     id: string,
@@ -779,9 +780,10 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     repo: string | null,
     calm: string,
     minutesAgo: number,
+    favorite = false,
   ): ProjectState {
     return {
-      ref: ref(id, t3, name, repo),
+      ref: ref(id, t3, name, repo, { favorite }),
       line: calm,
       calm,
       today: quietToday({ github: repo !== null, asOf: repo ? ago(4) : null }),
@@ -1039,7 +1041,12 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       atWork: work,
       work: peeks(p),
       lastAt: p.lastAt,
-      quiet: work === 0 && needsYou(p) === 0 && !!p.lastAt && Date.parse(p.lastAt) < made - 2 * 86_400_000,
+      quiet:
+        work === 0 &&
+        needsYou(p) === 0 &&
+        !p.ref.favorite &&
+        !!p.lastAt &&
+        Date.parse(p.lastAt) < made - 2 * 86_400_000,
     };
   }
 
@@ -1068,9 +1075,14 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
   function list(): CodeProjectsResponse {
     const summaries = projects.map(summaryOf);
     const busy = summaries.filter((s) => s.busy);
+    // As the server: starred ones right after the busy ones, then the rest, newest first.
     const calm = summaries
       .filter((s) => !s.busy)
-      .sort((a, b) => Date.parse(b.lastAt ?? '0') - Date.parse(a.lastAt ?? '0'));
+      .sort(
+        (a, b) =>
+          Number(!!b.project.favorite) - Number(!!a.project.favorite) ||
+          Date.parse(b.lastAt ?? '0') - Date.parse(a.lastAt ?? '0'),
+      );
     const things = busy.reduce((n, s) => n + s.atWork, 0);
     const asks = busy.reduce((n, s) => n + s.needsYou, 0);
     return {
@@ -1316,7 +1328,9 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       const b = await body<{ threads: { threadId: string }[] }>(req);
       return settle(b.threads ?? []);
     }
-    const one = /^\/code-projects\/(cdp_[A-Za-z0-9_-]+)(\/hand|\/answer|\/chat|\/settings)?$/.exec(rest);
+    const one = /^\/code-projects\/(cdp_[A-Za-z0-9_-]+)(\/hand|\/answer|\/chat|\/settings|\/favorite)?$/.exec(
+      rest,
+    );
     if (one) {
       const p = byId(one[1] as string);
       if (!p) return problem('not_found', 'This project isn’t in T3 Code any more.', 404);
@@ -1337,6 +1351,11 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
           p.chat = id;
         }
         return json({ conversationId: p.chat });
+      }
+      if (part === '/favorite' && m === 'PUT') {
+        const b = await body<{ favorite: boolean }>(req);
+        p.ref = { ...p.ref, favorite: b.favorite };
+        return json({ ok: true, favorite: b.favorite });
       }
       if (part === '/settings' && m === 'GET') return json(settingsOf(p));
       if (part === '/settings' && m === 'PUT') {

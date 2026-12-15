@@ -58,6 +58,11 @@ export const CodeProjectRef = z.object({
   url: z.string().max(2000).nullable(),
   /** Other code projects on the same repository (“also in …”), by name. */
   alsoIn: z.array(z.string().max(120)).max(10),
+  /**
+   * The person starred it: All projects never folds it under its quiet projects, and it comes before the other calm
+   * ones. Absent (an older Whombat): no star to show.
+   */
+  favorite: z.boolean().optional(),
 });
 export type CodeProjectRef = z.infer<typeof CodeProjectRef>;
 
@@ -405,8 +410,8 @@ export const CodeProjectSummary = z.object({
   /** When anything last happened on it. */
   lastAt: Timestamp.nullable(),
   /**
-   * Nothing at work or waiting and no work on it for two days: All projects folds it under its quiet projects. Absent
-   * (an older Whombat): shown.
+   * Nothing at work or waiting, no work on it for two days and not starred: All projects folds it under its quiet
+   * projects. Absent (an older Whombat): shown.
    */
   quiet: z.boolean().optional(),
 });

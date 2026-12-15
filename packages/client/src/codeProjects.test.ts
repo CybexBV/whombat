@@ -108,6 +108,16 @@ describe('codeSidebarSection', () => {
     );
     expect(section).toMatchObject({ folded: 1, foldedCalm: true });
   });
+
+  it('names the starred calm projects after the busy ones', () => {
+    const star = (id: string) => summary(id, { project: { ...summary(id).project, favorite: true } });
+    const section = codeSidebarSection(
+      [summary('cdp_a', { busy: true, atWork: 1 }), star('cdp_s'), summary('cdp_b')],
+      null,
+    );
+    expect(section.rows.map((r) => r.id)).toEqual(['cdp_a', 'cdp_s']);
+    expect(section).toMatchObject({ folded: 1, foldedCalm: true });
+  });
 });
 
 describe('codeProjectsSplit', () => {
