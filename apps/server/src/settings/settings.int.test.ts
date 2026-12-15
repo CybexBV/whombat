@@ -5,13 +5,23 @@
  * a change to what the assistant may do, a key the person types on a card, and Just watch. Postgres
  * because a change is a keyed command, a signed event and an approval through the commit pipeline.
  */
-import { type AutomationKey, KEY_IDS, keyLabel } from '@whombat/core';
+import { type AutomationKey, KEY_IDS, keyLabel, newId } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { grantedResultOf } from '../approvals/granted-result';
 import { createAutomation, setAutomationKeys } from '../automations/commands';
 import { decideApproval } from '../commands/approvals';
-import { accounts, approvals, automations, burrows, events, grants, messages } from '../db/schema/index';
+import {
+  accounts,
+  approvals,
+  automations,
+  burrows,
+  catalogConnections,
+  codeProjects,
+  events,
+  grants,
+  messages,
+} from '../db/schema/index';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import type { DispatchRow } from '../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
@@ -203,6 +213,74 @@ describe('the assistant’s settings tools', () => {
       kinds: { frontend: { builder: model('chosen'), reviewers: [model('review')], mustAgree: true } },
       rules: { fullAccess: false },
     });
+  });
+
+  it('asks a project’s change in words, keeps its other choices, and refuses a stale second card', async () => {
+    const { services } = m.t;
+    const db = services.db;
+    const model = (name: string) => ({ provider: 'codex', model: name, effort: null });
+    const now = services.clock();
+    // A T3 Code that isn't asked: the save keeps the models' names as given.
+    const connectionId = 'con_settings_t3code';
+    await db.insert(catalogConnections).values({
+      id: connectionId,
+      catalogId: 't3code',
+      burrowId: TEST_BURROW_ID,
+      label: 'T3 Code',
+      handle: 't3-settings',
+      transport: 'mcp' as never,
+      signIn: 'token' as never,
+      baseUrl: 'http://127.0.0.1:1',
+      status: 'error',
+    });
+    const codeProjectId = newId('codeProject');
+    await db.insert(codeProjects).values({
+      id: codeProjectId,
+      burrowId: TEST_BURROW_ID,
+      connectionId,
+      t3ProjectId: 'project-garden',
+      name: 'Garden',
+      overrides: { kinds: {}, council: null, finishLine: 'beta' },
+      lastSeenAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    try {
+      const ask = async (body: Record<string, unknown>) => {
+        const out = await settingsChangeTool(ctx(), {
+          op: 'codeProjects.saveSettings',
+          input: { params: { codeProjectId }, body },
+        });
+        if (out.status !== 'pending_approval') throw new Error(JSON.stringify(out));
+        const [row] = await db.select().from(approvals).where(eq(approvals.id, out.approvalId));
+        if (!row) throw new Error('Missing approval');
+        return row;
+      };
+      const first = await ask({ overrides: { kinds: { frontend: { builder: model('project') } } } });
+      expect(first.whatHappens.slice(1)).toEqual([
+        expect.stringContaining('Own for Garden'),
+        expect.stringMatching(/Builder.*→.*project/),
+      ]);
+      expect(first.whatHappens.join('\n')).not.toMatch(/overrides|kinds\./);
+      const stale = await ask({ ownThreads: true });
+      await m.t.commit(IDS.mara, decideApproval, { number: first.number, decision: 'approve' });
+      expect(await grantedResultOf(services.db, services.custody, first.id)).toMatchObject({
+        outcome: 'done',
+      });
+      await m.t.commit(IDS.mara, decideApproval, { number: stale.number, decision: 'approve' });
+      expect(await grantedResultOf(services.db, services.custody, stale.id)).toMatchObject({
+        outcome: 'failed',
+      });
+      const [saved] = await db.select().from(codeProjects).where(eq(codeProjects.id, codeProjectId));
+      expect(saved?.ownThreads).toBe(false);
+      expect(saved?.overrides).toMatchObject({
+        kinds: { frontend: { builder: { model: 'project' } } },
+        finishLine: 'beta',
+      });
+    } finally {
+      await db.delete(codeProjects).where(eq(codeProjects.id, codeProjectId));
+      await db.delete(catalogConnections).where(eq(catalogConnections.id, connectionId));
+    }
   });
 
   it('still asks first for a change that always asks', async () => {

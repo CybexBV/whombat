@@ -491,9 +491,10 @@ export async function rewatchIdleDelegationWatches(
 }
 
 /**
- * Every T3 Code thread Whombat handed work to (its watches) or started (a launch T3 Code answered), with its title, for
- * the Projects place's record of who started each thread (`code-projects/origins.ts`). A launch is kept a week and a
- * watch while its thread is followed, so this reaches only the threads still known here.
+ * Every T3 Code thread Whombat started that this module still knows, with its title, for the Projects place's record of
+ * who started each thread (`code-projects/origins.ts`): a launch T3 Code answered (kept a week), and a watched thread
+ * that works for a council or a delegation task. Any other watch is left out: the agent also arms one when it only sent
+ * to or answered the person's own thread.
  */
 export async function t3ThreadsStarted(
   db: Db | Tx,
@@ -508,7 +509,12 @@ export async function t3ThreadsStarted(
       })
       .from(t3Watches)
       // A thread the person handed over is watched too, but they started it.
-      .where(eq(t3Watches.handed, false)),
+      .where(
+        and(
+          eq(t3Watches.handed, false),
+          or(isNotNull(t3Watches.councilId), isNotNull(t3Watches.delegationTaskId)),
+        ),
+      ),
     db
       .select({
         burrowId: t3Launches.burrowId,

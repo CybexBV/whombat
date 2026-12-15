@@ -77,6 +77,17 @@ const MERGED_PR: Partial<GhPullRequest> = {
   headSha: 'a'.repeat(40),
 };
 
+/** `land`'s merge commit on the default branch. */
+const landMerge: GhCommit = {
+  sha: 'b'.repeat(40),
+  message: `Merge branch '${BRANCH}'`,
+  authorName: null,
+  authorEmail: null,
+  authorLogin: null,
+  at: ago(178),
+  committedAt: ago(178),
+};
+
 function tailOf(w: World, items: Item[]) {
   const status = w.status ?? 'completed';
   return {
@@ -101,6 +112,24 @@ function tailOf(w: World, items: Item[]) {
       },
     ],
     items: items.slice(-4),
+  };
+}
+
+/**
+ * An item as a read gives it: one with its `full` text is cut off at the read's length, from its `textOffset`, as T3
+ * Code cuts it.
+ */
+function asRead(item: Item, args: Record<string, unknown>): Item {
+  if (typeof item.full !== 'string') return item;
+  const { full, ...rest } = item;
+  const from = typeof args.textOffset === 'number' ? args.textOffset : 0;
+  const max = typeof args.maxCharsPerItem === 'number' ? args.maxCharsPerItem : 20_000;
+  const cut = from + max < full.length;
+  return {
+    ...rest,
+    text: full.slice(from, from + max),
+    textTruncated: cut,
+    nextTextOffset: cut ? from + max : null,
   };
 }
 
@@ -148,9 +177,20 @@ function readsOf(w: World): { reads: ProofReads; tail: unknown } {
     tail,
     reads: {
       read: async (args) => {
+        if (typeof args.itemId === 'string')
+          return {
+            ...tail,
+            items: items.filter((i) => i.itemId === args.itemId).map((i) => asRead(i, args)),
+          };
         const after = typeof args.afterPosition === 'number' ? args.afterPosition : -1;
         const limit = typeof args.limit === 'number' ? args.limit : 100;
-        return { ...tail, items: items.filter((i) => (i.position as number) > after).slice(0, limit) };
+        return {
+          ...tail,
+          items: items
+            .filter((i) => (i.position as number) > after)
+            .slice(0, limit)
+            .map((i) => asRead(i, args)),
+        };
       },
       check: async () => check,
       github,
@@ -180,16 +220,7 @@ describe('the proof that a thread of the person’s is finished', () => {
       command(3, 176, '$ "$(git config whombat.ops)"/bin/land --what "fix login" --why "it broke"'),
       { position: 4, type: 'assistant_message', status: 'completed', text: 'Landed.', updatedAt: ago(175) },
     ];
-    const merge = {
-      sha: 'b'.repeat(40),
-      message: `Merge branch '${BRANCH}'`,
-      authorName: null,
-      authorEmail: null,
-      authorLogin: null,
-      at: ago(178),
-      committedAt: ago(178),
-    };
-    expect(await reasonOf({ items, prs: [], commits: [merge] })).toBe('holds');
+    expect(await reasonOf({ items, prs: [], commits: [landMerge] })).toBe('holds');
   });
 
   it('leaves a thread whose branch isn’t merged since its latest run started', async () => {
@@ -227,6 +258,39 @@ describe('the proof that a thread of the person’s is finished', () => {
     expect(await reasonOf({ branchOnGitHub: true, compare: { [`main...${BRANCH}`]: 'behind' } })).toBe(
       'holds',
     );
+  });
+
+  it('excuses only a merge after the merge, completed and read whole', async () => {
+    // Merged on GitHub; what the thread shipped after that is work after the merge.
+    const pushed = [...SHIPPED.slice(0, 4), command(4, 172, '$ git push origin t3/fix-login')];
+    expect(await reasonOf({ items: pushed })).toBe('after_merge');
+    const opened = [...SHIPPED.slice(0, 4), command(4, 172, '$ gh pr create --fill')];
+    expect(await reasonOf({ items: opened })).toBe('after_merge');
+    const failed = [...SHIPPED.slice(0, 4), command(4, 179, '$ gh pr merge 12 --squash', 'failed')];
+    expect(await reasonOf({ items: failed })).toBe('after_merge');
+    const cut = [
+      ...SHIPPED.slice(0, 4),
+      { ...command(4, 179, ''), text: '$ gh pr merge 12', textTruncated: true },
+    ];
+    expect(await reasonOf({ items: cut })).toBe('unreadable');
+  });
+
+  it('reads a long command after the merge again whole, and proves nothing when it can’t', async () => {
+    const land = '$ "$(git config whombat.ops)"/bin/land --what "fix login" --why "it broke"\n';
+    const landed = (output: number) => [
+      ...SHIPPED.slice(0, 4),
+      { ...command(4, 176, ''), itemId: 'land', full: `${land}${'Testing… ok\n'.repeat(output)}` },
+    ];
+    expect(await reasonOf({ items: landed(400), prs: [], commits: [landMerge] })).toBe('holds');
+    expect(await reasonOf({ items: landed(20_000), prs: [], commits: [landMerge] })).toBe('unreadable');
+    // A command cut off after its first line isn't read by that line alone.
+    const listed = [...SHIPPED, { ...command(6, 172, ''), text: '$ ls\nsrc', textTruncated: true }];
+    expect(await reasonOf({ items: listed })).toBe('unreadable');
+    const whole = [
+      ...SHIPPED,
+      { ...command(6, 172, ''), itemId: 'ls', full: `$ ls\n${'src\n'.repeat(600)}` },
+    ];
+    expect(await reasonOf({ items: whole })).toBe('holds');
   });
 
   it('leaves a thread whose last push didn’t go through', async () => {

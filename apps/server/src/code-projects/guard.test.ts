@@ -145,16 +145,24 @@ const OWNERS: Record<string, ThreadOwner> = {
   [OTHERS]: { origin: 'other_agent', state: 'shown' },
 };
 
+/** Whombat's thread works in this worktree; the person's in the other. */
+const MY_WORKTREE = '/srv/site/.t3/worktrees/whombat-fix';
+const YOUR_WORKTREE = '/srv/site/.t3/worktrees/their-work';
+
 const reads: GuardReads = {
   ownerOf: async (threadId) => OWNERS[threadId] ?? null,
-  threadsOf: async (t) =>
-    t.repo === 'acme/site' && t.number === 12
+  threadsOf: async (t) => {
+    // A number given without its repository is in the named thread's repository.
+    const repo = t.repo ?? (t.inThread ? 'acme/site' : null);
+    return repo === 'acme/site' && t.number === 12
       ? [MINE]
-      : t.repo === 'acme/site' && t.number === 13
+      : repo === 'acme/site' && t.number === 13
         ? [YOURS]
         : t.branch === 'whombat/fix'
           ? [MINE]
-          : [],
+          : [];
+  },
+  worktreeIsWhombats: async (w) => w.projectId === 'project-1' && w.path === MY_WORKTREE,
 };
 
 /** Whether a call reads, as the connection lists it at worst: T3 Code marking none of its tools a read. */
@@ -245,6 +253,78 @@ describe('a change that names no thread', () => {
     const both: GuardReads = { ...reads, threadsOf: async () => [MINE, YOURS] };
     const step = guardStepOf('pull_request_merge', { repository: 'acme/site', number: 12 }, false);
     expect(await guardRefusal(step, both)).toBe(GUARD_WORDS.pullRequest);
+  });
+});
+
+describe('a pull request tool that names a thread', () => {
+  it('also checks the pull request or branch it names', async () => {
+    const merge = { threadId: MINE, expectedHeadSha: 'abc' };
+    expect(await decide('pull_request_merge', merge)).toBeNull();
+    expect(await decide('pull_request_merge', { ...merge, repository: 'acme/site', number: 12 })).toBeNull();
+    expect(await decide('pull_request_merge', { ...merge, repository: 'acme/site', number: 13 })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+    // A number alone is read in the thread's own repository.
+    expect(await decide('pull_request_update', { threadId: MINE, number: 13, title: 'x' })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+    expect(await decide('ci_rerun', { threadId: MINE, number: 12 })).toBeNull();
+    expect(
+      await decide('pull_request_create', { threadId: MINE, title: 'x', body: 'y', head: 'their/work' }),
+    ).toBe(GUARD_WORDS.pullRequest);
+    expect(
+      await decide('write_pull_request_guides', {
+        threadId: MINE,
+        pullRequests: [{ url: 'https://github.com/acme/site/pull/13' }],
+      }),
+    ).toBe(GUARD_WORDS.pullRequest);
+  });
+
+  it('never merges a stack, whose layers below nobody named', async () => {
+    expect(await decide('pull_request_merge', { threadId: MINE, expectedHeadSha: 'abc', stack: true })).toBe(
+      GUARD_WORDS.stack,
+    );
+    expect(
+      await decide('pull_request_merge', {
+        repository: 'acme/site',
+        number: 12,
+        expectedHeadSha: 'a',
+        stack: true,
+      }),
+    ).toBe(GUARD_WORDS.stack);
+  });
+});
+
+describe('a launch', () => {
+  const launch = { projectId: 'project-1', title: 'A job', message: 'Do it.' };
+
+  it('starts something new in its own worktree or the project', async () => {
+    expect(await decide('t3_thread_launch', launch)).toBeNull();
+    expect(
+      await decide('t3_thread_launch', {
+        ...launch,
+        workspaceStrategy: { type: 'worktree', baseRef: 'main' },
+      }),
+    ).toBeNull();
+  });
+
+  it('ties itself only to a thread Whombat started', async () => {
+    const from = (threadId: string) => ({ environmentId: 'local', threadId, title: 'Parent' });
+    expect(await decide('t3_thread_launch', { ...launch, delegatedFrom: from(MINE) })).toBeNull();
+    expect(await decide('t3_thread_launch', { ...launch, delegatedFrom: from(YOURS) })).toBe(GUARD_WORDS.own);
+    expect(await decide('t3_thread_launch', { ...launch, delegatedFrom: { title: 'Parent' } })).toBe(
+      GUARD_WORDS.noTarget,
+    );
+  });
+
+  it('starts in a worktree there is only when a thread Whombat started works there', async () => {
+    const bind = (worktreePath?: string) => ({
+      ...launch,
+      workspaceStrategy: { type: 'existing_worktree', ...(worktreePath ? { worktreePath } : {}) },
+    });
+    expect(await decide('t3_thread_launch', bind(MY_WORKTREE))).toBeNull();
+    expect(await decide('t3_thread_launch', bind(YOUR_WORKTREE))).toBe(GUARD_WORDS.worktree);
+    expect(await decide('t3_thread_launch', bind())).toBe(GUARD_WORDS.noTarget);
   });
 });
 

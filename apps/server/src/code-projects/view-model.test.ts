@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activityWords,
   allProjectsLine,
+  askKindOf,
   foldOwn,
   handoffLightStage,
   handoffNeedsYou,
@@ -45,6 +46,17 @@ describe('threadStatusOf', () => {
     expect(threadStatusOf('rolled_back', 0)).toBe('failed');
     expect(threadStatusOf('completed', 0)).toBe('idle');
     expect(threadStatusOf('idle', 0)).toBe('idle');
+  });
+});
+
+describe('askKindOf', () => {
+  it('names a question, any other request as a permission, and a plan only when nothing else waits', () => {
+    expect(askKindOf({ pending: 1, asks: true, plan: false })).toBe('question');
+    expect(askKindOf({ pending: 1, asks: false, plan: false })).toBe('permission');
+    // A request T3 Code doesn't name is still one to allow, never a plan.
+    expect(askKindOf({ pending: 1, asks: false, plan: true })).toBe('permission');
+    expect(askKindOf({ pending: 0, asks: false, plan: true })).toBe('plan');
+    expect(askKindOf({ pending: 0, asks: true, plan: false })).toBeNull();
   });
 });
 

@@ -26,12 +26,11 @@ import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
 import type { Services } from '../services';
-import { armHandedWatch, stopHandedWatch, watchedByWhombat } from '../t3code/handed';
+import { armHandedWatch, stopHandedWatch } from '../t3code/handed';
 import { publishHandoffs } from '../t3code/handoffs';
 import { kickPass } from '../t3code/kick';
-import { callT3, T3Failure } from '../things/kinds/business/t3code';
+import { T3Failure } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
-import { rec, str } from '../things/words';
 import { projectChatOf } from './chat';
 import {
   afterSaid,
@@ -42,15 +41,10 @@ import {
   sendToThread,
   type ThreadSend,
   threadSaid,
-  wordsAnswers,
+  wordsAsAnswers,
 } from './say';
-import {
-  type CodeProjectRow,
-  type CodeProjectThreadRow,
-  codeProjectRow,
-  recordThreadOrigin,
-  threadRecordOf,
-} from './store';
+import { type CodeProjectRow, type CodeProjectThreadRow, codeProjectRow, threadRecordOf } from './store';
+import { recordSeenThread, type SeenThread, seenThreadOf } from './thread-seen';
 
 export interface PersonCtx {
   burrowId: string;
@@ -208,42 +202,16 @@ async function recordFirstSeen(
   connection: CatalogConnectionRow,
   threadId: string,
 ): Promise<CodeProjectThreadRow> {
-  let thread: Record<string, unknown>;
+  let seen: SeenThread | null;
   try {
-    thread = rec(
-      rec(
-        await callT3(services, connection, 't3_thread_read', {
-          threadId,
-          view: 'activity',
-          limit: 1,
-          runLimit: 1,
-          maxCharsPerItem: 1,
-        }),
-      ).thread,
-    );
+    seen = await seenThreadOf(services, connection, threadId);
   } catch (err) {
-    if (err instanceof T3Failure && err.code === 'thread_not_found') throw notFound('Thread');
     if (err instanceof T3Failure) throw conflict(await words(services, 'codeProjects.t3.refused'));
     throw conflict(await words(services, 'codeProjects.t3.unreachable'));
   }
-  if (str(thread.threadId) !== threadId || str(thread.projectId) !== project.t3ProjectId)
-    throw notFound('Thread');
-  if (await watchedByWhombat(services.db, connection.id, threadId))
-    throw conflict(await words(services, 'codeProjects.hand.whombats'));
-  const parent = str(thread.parentThreadId);
-  await recordThreadOrigin(services.db, {
-    burrowId: project.burrowId,
-    connectionId: connection.id,
-    threadId,
-    origin: parent ? 'other_agent' : 'person',
-    t3ProjectId: project.t3ProjectId,
-    codeProjectId: project.id,
-    parentThreadId: parent,
-    title: str(thread.title)?.slice(0, 160) ?? null,
-    at: services.clock(),
-  });
-  const record = await threadRecordOf(services.db, connection.id, threadId);
-  if (!record) throw notFound('Thread');
+  if (!seen || seen.projectId !== project.t3ProjectId) throw notFound('Thread');
+  const record = await recordSeenThread(services, project.burrowId, connection, seen);
+  if (!record) throw conflict(await words(services, 'codeProjects.hand.whombats'));
   return record;
 }
 
@@ -355,11 +323,11 @@ export async function answerThread(
   } else {
     const text = body.words ?? '';
     if (live.question) {
-      const answers = wordsAnswers(live.question, text);
+      const answers = wordsAsAnswers(live.question, text);
       if (!answers) throw conflict(await words(services, 'codeProjects.answer.pick'));
       send = { kind: 'answer', requestId: live.question.requestId, answers };
     } else if (live.permission) throw conflict(await words(services, 'codeProjects.answer.permission'));
-    else send = { kind: 'words', words: text, atWork: live.atWork };
+    else send = { kind: 'words', words: text };
   }
   try {
     await sendToThread(services, connection, body.threadId, send);

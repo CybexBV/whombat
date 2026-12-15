@@ -45,6 +45,7 @@ import { askAgainThread, askAgainTier, askedAgain, askedAgainError } from '../ap
 import { answerAfterApproval, grantedResult } from '../approvals/result';
 import { approvalThread } from '../approvals/wake';
 import { answerBody, recordLaunchOrigin } from '../code-projects/origins';
+import { settleWentThrough } from '../code-projects/settle';
 import { sendInThread } from '../commands/messages';
 import { outsideCommandScope } from '../commit/scope';
 import { defineCommand, type KeyRequirement } from '../commit/types';
@@ -60,6 +61,7 @@ import { ScopeNeededError } from '../mcp/client-pool';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import { settleRefusal } from '../t3code/settle';
 import { VaultCallError, VaultEchoError } from '../vault/net';
 import { VictronError, withModbus } from '../victron/session';
 import { adapterFor, callReaches, callWordsFor } from './adapters/index';
@@ -641,7 +643,14 @@ export async function executeConnectionCall(
   const changedText = (label: string) =>
     call.approvalId ? changedSinceYesText(label) : changedWhileAskedText(label);
   const otherChanged = call.target !== undefined && others ? changedOther(reached, others) : null;
-  if ((call.target !== undefined && callTarget(row) !== call.target) || otherChanged) {
+  const moved = (call.target !== undefined && callTarget(row) !== call.target) || otherChanged;
+  // A settle is checked live just before it runs, also one the person said yes to later: a thread at work, waiting for
+  // something or unreadable now isn't settled, and nothing is recorded.
+  const settleWait =
+    !moved && row.catalogId === 't3code' && tool.name === 't3_thread_organize'
+      ? (await signingOnlyAs(bound, () => settleRefusal(services, row, call.args))).value
+      : null;
+  if (moved) {
     // Asked for, or said yes to, while the connection, or another it acts through, went elsewhere or as someone else:
     // checked on the very rows the requests would be made with, and nothing is sent (the agent that asked hears it and
     // may ask again).
@@ -651,6 +660,9 @@ export async function executeConnectionCall(
       message: changedText(otherChanged && callTarget(row) === call.target ? otherChanged.label : row.label),
       changed: true,
     };
+    outcome = 'refused';
+  } else if (settleWait) {
+    result = { kind: 'failed', reason: 'invalid_arguments', message: settleWait };
     outcome = 'refused';
   } else if (!service.acquire(row.id)) {
     result = {
@@ -695,6 +707,26 @@ export async function executeConnectionCall(
       // A thread Whombat started is recorded as its own for good, so the guard tells it from the person's.
       if (row.catalogId === 't3code' && tool.name === 't3_thread_launch' && !output.isError)
         await recordLaunchOrigin(services, row, call.args, answerBody(output), call.workKind ?? null);
+      // A settle that went through is on the record (What Dusty did, Threads settled), one the person said yes to later
+      // too. The call went through either way, so a record that can't be written is only logged.
+      if (
+        row.catalogId === 't3code' &&
+        tool.name === 't3_thread_organize' &&
+        call.args.action === 'settle' &&
+        typeof call.args.threadId === 'string' &&
+        !output.isError
+      )
+        await settleWentThrough(services, {
+          connection: row,
+          threadId: call.args.threadId,
+          source: 'agent',
+          why: 'agent',
+        }).catch((err: unknown) =>
+          services.log.warn(
+            { err: err instanceof Error ? err.message : String(err), connectionId: row.id },
+            'connections: a settle went through but couldn’t be recorded',
+          ),
+        );
       outcome = output.isError ? 'error' : 'done';
       bytes = output.bytes;
       if (output.httpStatus === 401) refused(services, row.id, bound[row.id]);

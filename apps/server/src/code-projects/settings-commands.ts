@@ -16,7 +16,7 @@ import { defineCommand } from '../commit/types';
 import { codeProjects } from '../db/schema/index';
 import { ApiError, forbidden, notFound } from '../lib/errors';
 import { namedSetup } from '../software/setup';
-import { overridesOfRow } from './settings-overrides';
+import { codeProjectSettingsHash, overridesOfRow } from './settings-overrides';
 
 const EMPTY_COUNCIL = { seats: [], rounds: null, target: null };
 const NO_RULES = { pullFirst: true, fullAccess: true, finishLines: [] };
@@ -60,6 +60,11 @@ export const saveCodeProjectSettings = defineCommand({
       .limit(1)
       .for('update');
     if (!row) throw notFound('Project');
+    if (input.expectedHash && input.expectedHash !== codeProjectSettingsHash(row))
+      throw new ApiError(
+        'conflict',
+        'The project’s settings changed. Read them again and ask about just the remaining changes.',
+      );
     const before = overridesOfRow(row);
     let overrides = before;
     if (input.overrides) {

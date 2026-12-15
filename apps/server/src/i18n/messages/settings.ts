@@ -27,6 +27,15 @@ export const SETTINGS = splitPairs({
   'settings.software.pr': ['Pull request', 'Pull request'],
   'settings.software.landed': ['Landed', 'Samengevoegd'],
   'settings.software.beta': ['Beta', 'Beta'],
+  // A project's own settings on the assistant's card: where a choice comes from, the council, the finish line, the switch.
+  'settings.codeProject.same': ['Same as Settings', 'Hetzelfde als Instellingen'],
+  'settings.codeProject.own': ['Own for {name}', 'Eigen voor {name}'],
+  'settings.codeProject.council': ['Council', 'Raad'],
+  'settings.codeProject.finishLine': ['Usual finish line', 'Gewone eindstreep'],
+  'settings.codeProject.ownThreads': [
+    '{assistant} looks after my own threads on this Whombat',
+    '{assistant} zorgt voor mijn eigen gesprekken op deze Whombat',
+  ],
   'settings.open.page': ['Open {page}', 'Open {page}'],
   'settings.open.settings': ['Settings', 'Instellingen'],
   'settings.open.it': ['Open it', 'Openen'],

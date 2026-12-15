@@ -98,6 +98,13 @@ const sendsTo = (threadId: string) =>
       (c.name === 't3_thread_send' || (c.name === 't3_pending_request' && c.args.action === 'respond')),
   );
 
+/** A message of Mara's in a conversation: its id. */
+async function marasMessage(conversationId: string, text: string): Promise<string> {
+  const res = await t.commit(IDS.mara, sendMessage, { conversationId, text });
+  if (res.status !== 'ok') throw new Error(res.status);
+  return res.result.id;
+}
+
 /** Hands a thread over a while ago, so writing since then counts. */
 async function handedAgo(threadId: string, hours: number) {
   await handThread(t.services, person, codeProjectId, { threadId, handed: true });
@@ -280,16 +287,18 @@ describe('project_thread_say', () => {
     if (!thread?.sent?.[0]) throw new Error('no thread');
     thread.sent[0].updatedAt = ago(2.5 * HOURS);
     expect(await say({ threadId: 'handed-1', intent: 'go_on' })).toMatchObject({ status: 'sent' });
-    expect(sendsTo('handed-1').at(-1)?.args).toMatchObject({ message: THREAD_WORDS.go_on, mode: 'auto' });
+    // Queued: a new turn, never steering a run the person may have just started.
+    expect(sendsTo('handed-1').at(-1)?.args).toMatchObject({ message: THREAD_WORDS.go_on, mode: 'queue' });
     expect((await recordOf('handed-1'))?.sends.at(-1)).toMatchObject({ intent: 'go_on', by: 'dusty' });
-    // Its own message in the thread isn't the person's: the next send goes after the work at hand.
+    // T3 Code shows it in the thread: its own message isn't the person's, so the next one goes too.
+    writes(thread, THREAD_WORDS.go_on, 0, 'agent');
     expect(await say({ threadId: 'handed-1', intent: 'anything_unpushed' })).toMatchObject({
       status: 'sent',
     });
-    expect(sendsTo('handed-1').at(-1)?.args).toMatchObject({ mode: 'queue' });
   });
 
   it('answers a question only with one of its own options', async () => {
+    t3.runAgain('handed-1');
     t3.ask('handed-1', 'request-colour', 'Which colour?', ['Blue', 'Green']);
     expect(await say({ threadId: 'handed-1', intent: 'option', optionLabel: 'Red' })).toMatchObject({
       status: 'refused',
@@ -310,15 +319,6 @@ describe('project_thread_say', () => {
     expect((await recordOf('handed-1'))?.sends.at(-1)).toMatchObject({ intent: 'option', digest: null });
   });
 
-  it('passes on only the person’s own words', async () => {
-    const [dustys] = await db().select().from(messages).where(eq(messages.authorId, IDS.dusty)).limit(1);
-    if (!dustys) throw new Error('no message of Dusty’s');
-    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: dustys.id })).toMatchObject({
-      status: 'refused',
-      reason: 'not_theirs',
-    });
-  });
-
   it('is refused while a permission waits', async () => {
     t3.askPermission('handed-1', 'Run the migration');
     expect(await say({ threadId: 'handed-1', intent: 'go_on' })).toMatchObject({
@@ -327,6 +327,59 @@ describe('project_thread_say', () => {
     });
     const thread = t3.threads.get('handed-1');
     if (thread) thread.approval = null;
+  });
+
+  it('passes on only the person’s own words from the project chat since the hand-over', async () => {
+    const [dustys] = await db().select().from(messages).where(eq(messages.authorId, IDS.dusty)).limit(1);
+    if (!dustys) throw new Error('no message of Dusty’s');
+    const refused = { status: 'refused', reason: 'not_theirs' };
+    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: dustys.id })).toMatchObject(
+      refused,
+    );
+    const before = await marasMessage(chatId, 'Make the logo bigger.');
+    await db()
+      .update(messages)
+      .set({ createdAt: new Date(Date.now() - 4 * HOURS) })
+      .where(eq(messages.id, before));
+    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: before })).toMatchObject(
+      refused,
+    );
+    const elsewhere = await marasMessage(IDS.dmDusty, 'Make the logo smaller.');
+    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: elsewhere })).toMatchObject(
+      refused,
+    );
+    const since = await marasMessage(chatId, 'Make the logo blue.');
+    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: since })).toMatchObject({
+      status: 'sent',
+    });
+    expect(sendsTo('handed-1').at(-1)?.args).toMatchObject({ message: 'Make the logo blue.', mode: 'queue' });
+  });
+
+  it('answers a waiting question with the person’s words when they name one of its options', async () => {
+    t3.ask('handed-1', 'request-size', 'Which size?', ['Small', 'Large']);
+    const other = await marasMessage(chatId, 'Medium');
+    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: other })).toMatchObject({
+      status: 'refused',
+      reason: 'waiting',
+    });
+    const large = await marasMessage(chatId, 'Large');
+    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: large })).toMatchObject({
+      status: 'sent',
+    });
+    expect(sendsTo('handed-1').at(-1)?.args).toMatchObject({
+      requestId: 'request-size',
+      answers: { q1: 'Large' },
+    });
+  });
+
+  it('records a thread of the person’s it never listed before passing their words on', async () => {
+    ownThread('unlisted-1', 3);
+    const asked = await marasMessage(chatId, 'Tell that thread to use tabs.');
+    expect(
+      await say({ threadId: 'unlisted-1', intent: 'person_words', messageId: asked }, asked),
+    ).toMatchObject({ status: 'sent' });
+    expect(await recordOf('unlisted-1')).toMatchObject({ origin: 'person', state: 'shown', codeProjectId });
+    expect(sendsTo('unlisted-1').at(-1)?.args.message).toBe('Tell that thread to use tabs.');
   });
 });
 

@@ -20,7 +20,7 @@ import { buttonRefusal } from '../things/kinds/buttons';
 import { list, rec, str } from '../things/words';
 import { handOver } from './hand';
 import { type ListedThread, noteListedThreads, threadRecordsOf } from './origins';
-import { PERSON_QUIET_MS, personWroteAt, userMessagesOf } from './say';
+import { PERSON_QUIET_MS, personWroteAt, readMessagesSince } from './say';
 import type { CodeProjectRow } from './store';
 
 /** How often the switch looks. */
@@ -143,14 +143,16 @@ async function switchProject(
     )
       continue;
     budget.reads--;
-    const read = await callT3(services, connection, 't3_thread_read', {
-      threadId: t.id,
-      view: 'messages',
-      limit: 20,
-      maxCharsPerItem: 5000,
-    });
-    const wrote = personWroteAt(userMessagesOf(read), record.sends, now) ?? t.createdAt;
-    if (now.getTime() - wrote.getTime() < PERSON_QUIET_MS) continue;
+    const since = new Date(now.getTime() - PERSON_QUIET_MS);
+    const read = await readMessagesSince(
+      (tool, args) => callT3(services, connection, tool, args),
+      t.id,
+      since,
+    );
+    // Two hours it can't read in full can't show the person was quiet: the thread waits for a later look.
+    if (!read.complete) continue;
+    const wrote = personWroteAt(read.messages, record.sends, now);
+    if (wrote && wrote >= since) continue;
     const eventId = await handOver(
       services,
       { burrowId: project.burrowId, personId: person.id, actorId: agent.id, how: 'switch' },

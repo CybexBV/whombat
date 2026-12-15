@@ -69,6 +69,12 @@ export const CODE_PROJECTS = splitPairs({
     'Het wacht op je akkoord om verder te gaan.',
   ],
 
+  // Several threads settled today, as one row of Done today (its time says “settled”).
+  'codeProjects.done.settled': [
+    { one: '{count} thread', other: '{count} threads' },
+    { one: '{count} gesprek', other: '{count} gesprekken' },
+  ],
+
   'codeProjects.job.working': ['At work', 'Bezig'],
   'codeProjects.job.finishing': ['Finishing', 'Rondt af'],
   'codeProjects.job.asked': ['Asks something', 'Vraagt iets'],

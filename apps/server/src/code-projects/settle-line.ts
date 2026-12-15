@@ -1,11 +1,14 @@
 /**
- * The settle line of the Projects place (docs/decisions/projects-place.md): how many threads were settled today, what
- * Dusty did (the settles, the newest first), the quiet threads of the person's it left for them with why, and Settle
- * quiet threads, which settles the ones the person picks through the same check as every settle.
+ * The settle line of the Projects place (docs/decisions/projects-place.md): how many threads Dusty settled today, what
+ * Dusty did (its settles, its messages to handed threads, hand-overs and take-backs, the newest first), the quiet threads
+ * of the person's it left for them with why, and Settle quiet threads, which settles the ones the person picks through
+ * the same check as every settle.
  */
 import {
+  CODE_DUSTY_DID_MAX,
   CODE_QUIET_MAX,
   CODE_SETTLE_LOG_MAX,
+  type CodeDustyDid,
   type CodeQuietThread,
   type CodeSettled,
   type CodeSettleLine,
@@ -36,12 +39,13 @@ const SETTLED_LIST_MAX = 500;
 const forProject = (codeProjectId: string | null) =>
   codeProjectId ? eq(codeProjectSettles.codeProjectId, codeProjectId) : undefined;
 
-/** Threads settled today and this week. */
+/** Threads settled today and this week; `dustyOnly`: not the person's own picks from Settle quiet threads. */
 export async function settledCount(
   db: Db,
   burrowId: string,
   codeProjectId: string | null,
   window: DayWindow,
+  opts: { dustyOnly?: boolean } = {},
 ): Promise<CodeTileCount> {
   const [row] = await db
     .select({
@@ -56,9 +60,83 @@ export async function settledCount(
         gte(codeProjectSettles.at, window.weekStart),
         lt(codeProjectSettles.at, window.tomorrowStart),
         forProject(codeProjectId),
+        opts.dustyOnly ? ne(codeProjectSettles.source, 'person') : undefined,
       ),
     );
   return { today: row?.today ?? 0, week: row?.week ?? 0 };
+}
+
+/**
+ * What Dusty did since `since`, the newest first: its settles (not the person's own picks), what it sent the threads
+ * handed to it, the threads it took over and those the person took back.
+ */
+export async function dustyDid(
+  db: Db,
+  burrowId: string,
+  codeProjectId: string | null,
+  since: Date,
+): Promise<CodeDustyDid[]> {
+  const [settles, threads] = await Promise.all([
+    db
+      .select()
+      .from(codeProjectSettles)
+      .where(
+        and(
+          eq(codeProjectSettles.burrowId, burrowId),
+          eq(codeProjectSettles.mode, 'settled'),
+          ne(codeProjectSettles.source, 'person'),
+          gte(codeProjectSettles.at, since),
+          forProject(codeProjectId),
+        ),
+      )
+      .orderBy(desc(codeProjectSettles.at))
+      .limit(CODE_DUSTY_DID_MAX),
+    // A send, a hand-over and a take-back each touch the record, so one touched before `since` has none since.
+    db
+      .select()
+      .from(codeProjectThreads)
+      .where(
+        and(
+          eq(codeProjectThreads.burrowId, burrowId),
+          gte(codeProjectThreads.updatedAt, since),
+          codeProjectId ? eq(codeProjectThreads.codeProjectId, codeProjectId) : undefined,
+        ),
+      )
+      .orderBy(desc(codeProjectThreads.updatedAt))
+      .limit(SETTLED_LIST_MAX),
+  ]);
+  const did: CodeDustyDid[] = settles.map((r) => ({
+    kind: 'settled',
+    threadId: r.threadId,
+    title: r.title.slice(0, 160) || 'A thread',
+    codeProjectId: r.codeProjectId,
+    at: r.at.toISOString(),
+    origin: r.origin,
+    why: r.why,
+  }));
+  const from = since.getTime();
+  for (const r of threads) {
+    const thread = {
+      threadId: r.threadId,
+      title: (r.title ?? '').trim().slice(0, 160) || 'A thread',
+      codeProjectId: r.codeProjectId,
+    };
+    for (const send of r.sends) {
+      const at = Date.parse(send.at);
+      if (send.by !== 'person' && at >= from)
+        did.push({
+          kind: 'sent',
+          ...thread,
+          at: new Date(at).toISOString(),
+          intent: send.intent.slice(0, 40),
+        });
+    }
+    if (r.handedAt && r.handedAt.getTime() >= from)
+      did.push({ kind: 'handed', ...thread, at: r.handedAt.toISOString(), how: r.handedHow ?? 'person' });
+    if (r.takenBackAt && r.takenBackAt.getTime() >= from)
+      did.push({ kind: 'taken_back', ...thread, at: r.takenBackAt.toISOString() });
+  }
+  return did.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, CODE_DUSTY_DID_MAX);
 }
 
 /** The threads settled since `since`, the newest first. */
@@ -145,14 +223,16 @@ export async function settleLineOf(
   codeProjectId: string | null,
   window: DayWindow,
 ): Promise<CodeSettleLine> {
-  const [count, log, quiet] = await Promise.all([
-    settledCount(services.db, burrowId, codeProjectId, window),
+  const [count, log, did, quiet] = await Promise.all([
+    settledCount(services.db, burrowId, codeProjectId, window, { dustyOnly: true }),
     settledList(services.db, burrowId, codeProjectId, window.todayStart),
+    dustyDid(services.db, burrowId, codeProjectId, window.todayStart),
     quietThreads(services, burrowId, codeProjectId),
   ]);
   return {
     today: count.today,
     log: log.slice(0, CODE_SETTLE_LOG_MAX),
+    did,
     quiet,
     listOnly: ownThreadsListOnly(services),
   };

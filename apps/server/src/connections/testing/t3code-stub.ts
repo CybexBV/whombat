@@ -127,6 +127,8 @@ export interface T3StubThread {
   model?: string;
   /** Its provider (`providerInstanceId`); default the model's own (`providerOfModel`). */
   provider?: string;
+  /** T3 Code's interaction mode: `plan` stops with a proposed plan for the person (default `default`). */
+  interactionMode?: 'default' | 'plan';
   /** The thread that handed it work (`delegate_task`): a review is that thread's `subagent` child. */
   parentThreadId?: string | null;
   relationshipToParent?: 'subagent' | null;
@@ -1084,6 +1086,7 @@ function callTool(
             model: t.model ?? 'gpt-5.5',
             providerInstanceId: t.provider ?? providerOfModel(t.model ?? 'gpt-5.5'),
             itemCount: t.items,
+            interactionMode: t.interactionMode ?? 'default',
             parentThreadId: t.parentThreadId ?? null,
             relationshipToParent: t.relationshipToParent ?? null,
           })),

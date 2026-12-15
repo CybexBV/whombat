@@ -17,7 +17,10 @@ import { list, rec, str } from '../things/words';
 import { isPlanWait } from './brief';
 import { planWaiting } from './go-ahead';
 import {
+  ANSWER_REST_PAGES,
   answerArgs,
+  answerPartOf,
+  answerRestArgs,
   stateArgs,
   type T3ThreadState,
   threadStateOf,
@@ -36,6 +39,8 @@ export const T3_SETTLE_QUIET_MS = 2 * 3_600_000;
 const PROBE_MS = 1000;
 /** How much of a message at the thread's end is read to see whether it ends waiting for a go-ahead. */
 const LAST_MESSAGE_CHARS = 4000;
+/** How much of a cut-off answer's end is kept while its rest is read: its last lines, where the marker would be. */
+const ANSWER_END_KEPT = 8000;
 
 /**
  * Why a thread may not be settled now: T3 Code no longer has it, it couldn't be read (fail closed: settling blind could
@@ -92,16 +97,77 @@ export async function readTail(
 export const readThreadTail = (services: Services, connection: CatalogConnectionRow, threadId: string) =>
   readTail((args) => callT3(services, connection, 't3_thread_read', args), threadId);
 
+/** A read's items, oldest first by position; one without a position counts as the newest. */
+function byPosition(read: unknown): Record<string, unknown>[] {
+  const at = (i: Record<string, unknown>) =>
+    typeof i.position === 'number' ? i.position : Number.POSITIVE_INFINITY;
+  return list(rec(read).items)
+    .map(rec)
+    .sort((a, b) => (at(a) > at(b) ? 1 : at(a) < at(b) ? -1 : 0));
+}
+
+/** The items after the last message sent to the thread (by the person or an agent): what its latest turn did. */
+function latestTurn(read: unknown): Record<string, unknown>[] {
+  const items = byPosition(read);
+  return items.slice(items.findLastIndex((i) => str(i.type) === 'user_message') + 1);
+}
+
+/** Whether T3 Code's own proposed plan came after the last message sent to the thread: it waits for the go-ahead. Pure. */
+export function proposedPlanAtEnd(read: unknown): boolean {
+  return latestTurn(read).some((i) => str(i.type) === 'proposed_plan');
+}
+
+/** A plan at a thread's end, none, or a last answer cut off before its end (where its rest goes on). */
+export type PlanAtEnd =
+  | { kind: 'plan' }
+  | { kind: 'none' }
+  | { kind: 'cut'; itemId: string | null; text: string; more: number | null };
+
 /**
- * Whether the thread's newest message is a plan that waits for the person's go-ahead: T3 Code's own proposed plan as
- * its last item, or a last answer that ends with Whombat's go-ahead marker. Pure.
+ * Whether a read of the thread's messages ends with a plan waiting for the person's go-ahead: T3 Code's own proposed
+ * plan, or a last answer ending with Whombat's go-ahead marker, after the last message sent to it. `cut`: that answer
+ * was cut off, so its end, where the marker would be, is still to be read (`cutAnswerWaits`). Pure.
  */
-export function planAtEnd(messages: unknown, items: number): boolean {
-  const read = list(rec(messages).items).map(rec);
-  const last = read.at(-1);
-  if (!last) return false;
-  if (str(last.type) === 'proposed_plan' && (items <= 0 || last.position === items - 1)) return true;
-  return str(last.type) === 'assistant_message' && last.textTruncated !== true && isPlanWait(str(last.text));
+export function planAtEnd(messages: unknown): PlanAtEnd {
+  const turn = latestTurn(messages);
+  if (turn.some((i) => str(i.type) === 'proposed_plan')) return { kind: 'plan' };
+  const last = turn.filter((i) => str(i.type) === 'assistant_message' && str(i.text)?.trim()).at(-1);
+  if (!last) return { kind: 'none' };
+  const text = rawText(last);
+  if (last.textTruncated === true)
+    return { kind: 'cut', itemId: str(last.itemId), text, more: answerPartOf(last).more };
+  return isPlanWait(text) ? { kind: 'plan' } : { kind: 'none' };
+}
+
+/** An item's text as T3 Code sent it: a page of a cut-off message keeps the line break it starts or ends with. */
+const rawText = (item: Record<string, unknown>) => (typeof item.text === 'string' ? item.text : '');
+
+/**
+ * Whether a cut-off last answer ends with the go-ahead marker: its rest is read on to its end, keeping only its last
+ * lines. Null when its end can't be read (nowhere to read on from, the rest missing, or longer than the reads allow):
+ * the settle then waits, as for a thread that can't be read.
+ */
+export async function cutAnswerWaits(
+  read: (args: Record<string, unknown>) => Promise<unknown>,
+  threadId: string,
+  cut: Extract<PlanAtEnd, { kind: 'cut' }>,
+): Promise<boolean | null> {
+  const itemId = cut.itemId;
+  if (!itemId || cut.more === null) return null;
+  let end = cut.text.slice(-ANSWER_END_KEPT);
+  let offset = cut.more;
+  for (let page = 0; page < ANSWER_REST_PAGES; page++) {
+    const item = list(rec(await read(answerRestArgs(threadId, itemId, offset))).items)
+      .map(rec)
+      .find((i) => str(i.itemId) === itemId);
+    if (!item) return null;
+    const rest = answerPartOf(item);
+    end = (end + rawText(item)).slice(-ANSWER_END_KEPT);
+    if (item.textTruncated !== true) return isPlanWait(end);
+    if (rest.more === null || rest.more <= offset) return null;
+    offset = rest.more;
+  }
+  return null;
 }
 
 /**
@@ -129,13 +195,17 @@ export async function settleCheck(
     if (!state) return no('unreadable');
     if (state.activeRunId !== null || AT_WORK.includes(state.status)) return no('at_work');
     if (state.activity.pending > 0 || state.activity.asks || state.activity.approval) return no('asks');
-    if (
-      planAtEnd(
-        await call('t3_thread_read', answerArgs(threadId, state.items, LAST_MESSAGE_CHARS)),
-        state.items,
-      )
-    )
-      return no('plan');
+    if (proposedPlanAtEnd(body)) return no('plan');
+    const plan = planAtEnd(
+      await call('t3_thread_read', answerArgs(threadId, state.items, LAST_MESSAGE_CHARS)),
+    );
+    const waits =
+      plan.kind === 'cut'
+        ? await cutAnswerWaits((args) => call('t3_thread_read', args), threadId, plan)
+        : plan.kind === 'plan';
+    // An answer whose end can't be read might end waiting for the go-ahead: settling it would drop the plan.
+    if (waits === null) return no('unreadable');
+    if (waits) return no('plan');
     if (list(rec(await call('t3_queue', { action: 'list', threadId })).items).length) return no('queued');
     const wait = await call('t3_thread_wait', {
       threadId,

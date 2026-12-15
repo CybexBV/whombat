@@ -18,9 +18,10 @@ const MAX_TITLE = 160;
 const BACKFILL_BATCH = 500;
 
 /**
- * Records every thread Whombat knows it started before the record existed: its launches T3 Code answered, the threads
- * it handed work to, its projects', councils' and checklists' threads. Only threads with no record yet: a thread the
- * person handed over keeps its record. Returns how many it recorded.
+ * Records every thread Whombat knows it started before the record existed: its launches T3 Code answered, its
+ * projects', councils' and checklists' threads. A thread it only sent to or answered stays unrecorded, so it counts as
+ * the person's. Only threads with no record yet: a thread the person handed over keeps its record. Returns how many it
+ * recorded.
  */
 export async function backfillThreadOrigins(services: Pick<Services, 'db' | 'clock'>): Promise<number> {
   const { db } = services;

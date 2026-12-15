@@ -20,6 +20,19 @@ import { AT_WORK } from '../t3code/status';
 /** At most this many peeks a project's card on All projects shows. */
 export const PEEKS_MAX = 6;
 
+/**
+ * What a thread waits on the person for, as Needs you shows it: its question, a permission (also any other request it
+ * waits on), else a plan waiting for the go-ahead; null: nothing. Pure.
+ */
+export function askKindOf(f: {
+  pending: number;
+  asks: boolean;
+  plan: boolean;
+}): 'question' | 'permission' | 'plan' | null {
+  if (f.pending > 0) return f.asks ? 'question' : 'permission';
+  return f.plan ? 'plan' : null;
+}
+
 /** What a thread's card says it does: waiting on the person first, then at work, a failed run, else quiet. */
 export function threadStatusOf(status: string, pending: number): CodeThreadStatus {
   if (pending > 0) return 'waiting';

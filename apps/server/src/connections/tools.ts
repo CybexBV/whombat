@@ -30,7 +30,7 @@ import {
 } from '@whombat/core';
 import { handWaitWhenQueued, slicedWaitArgs } from '../automations/turn-waits';
 import { t3CallRefusal } from '../code-projects/guard';
-import { agentSettleRefusal, settleWentThrough } from '../code-projects/settle';
+import { agentSettleRefusal } from '../code-projects/settle';
 import { limitWordsFor } from '../devices/store';
 import { AppBindError, bindAppUpdateArgs } from '../hosts/tools-apps';
 import { withImage } from '../mcp/image';
@@ -548,25 +548,6 @@ export const CONNECTION_TOOL_HANDLERS: {
       return failed(result.reason, result.message);
     }
     let out = result.output;
-    // A settle that went through is on the record: What Dusty did and Threads settled read it.
-    if (
-      c.row.catalogId === 't3code' &&
-      tool.name === 't3_thread_organize' &&
-      args.action === 'settle' &&
-      typeof args.threadId === 'string' &&
-      !out.isError
-    )
-      await settleWentThrough(services, {
-        connection: c.row,
-        threadId: args.threadId,
-        source: 'agent',
-        why: 'agent',
-      }).catch((err: unknown) =>
-        services.log.warn(
-          { err: err instanceof Error ? err.message : String(err), connectionId: c.row.id },
-          'connections: a settle went through but couldn’t be recorded',
-        ),
-      );
     // A report turn's thread list shows only its own threads and their reviews (OT-12).
     if (reportPlace && tool.name === 't3_thread_list' && !out.isError) {
       let body: unknown = out.structured ?? null;

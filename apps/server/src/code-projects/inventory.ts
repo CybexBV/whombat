@@ -12,6 +12,7 @@ import type { T3ProjectFound } from '../council/run';
 import type { Db } from '../db/client';
 import { catalogConnections, codeProjects, repos } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { knownProjects } from '../t3code/project-repo';
 import type { CodeProjectRow } from './store';
@@ -223,7 +224,8 @@ async function githubIdOf(services: Services, burrowId: string, repo: string): P
   const last = asked.get(key);
   if (last !== undefined && Date.now() - last < GITHUB_RETRY_MS) return null;
   try {
-    return (await adapter.getRepo(repo)).id;
+    // As the burrow: a managed Whombat reaches GitHub only for the repositories of the burrow that asks.
+    return (await githubScope.run({ burrowId }, () => adapter.getRepo(repo))).id;
   } catch {
     asked.set(key, Date.now());
     return null;

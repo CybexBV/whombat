@@ -7,7 +7,7 @@
  * nothing. Everything else leaves the thread to the person, with why.
  */
 import type { CodeQuietReason } from '@whombat/core';
-import { itemKind } from '../desk/widgets/software-doing';
+import { commandLines, itemKind, toolName } from '../desk/widgets/software-doing';
 import type { GhPullRequest, GitHubAdapter } from '../github/adapter';
 import { findBranchMerge } from '../t3code/finish';
 import { runEndedOf } from '../t3code/handoff';
@@ -21,6 +21,13 @@ export const PROOF_PAGE = 50;
 export const PROOF_PAGES = 4;
 /** How much of each item is read: enough for a command's lines before its output. */
 const ITEM_CHARS = 1000;
+/**
+ * A command after the merge that was cut off is read again whole, this much at a time (T3 Code's most), at most this many
+ * pages, and at most this many commands a proof: one longer than that, or more of them, can't be read and proves nothing.
+ */
+const REST_CHARS = 20_000;
+const REST_PAGES = 5;
+const WHOLE_READS = 6;
 
 /** What the proof reads: the thread in T3 Code, the live settle check, and GitHub. */
 export interface ProofReads {
@@ -63,6 +70,8 @@ interface Seen {
   status: string;
   /** Its words were read far enough to say what it does. */
   whole: boolean;
+  /** It merges the branch: `land`, or a merge of its pull request. */
+  merges: boolean;
 }
 
 /**
@@ -77,16 +86,18 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
   if (!Number.isFinite(at)) return kind ? null : 'skip';
   const type = str(item.type) ?? '';
   const text = str(item.text) ?? '';
-  // A command is read by its first lines (`commandLines`): one cut off inside its first line can't be read, nor a tool
-  // call cut off before its name.
+  // A command cut off can't be read: its lines after the cut may run something else, and where its output starts
+  // decides which lines are the command. A tool call is read by its name, so one cut off before it can't be read.
   const cut = item.textTruncated === true;
-  const whole =
-    !cut ||
-    (type === 'command_execution'
-      ? text.includes('\n')
-      : type === 'dynamic_tool' || type === 'mcp_tool_call'
-        ? /"toolName"\s*:\s*"[^"]+"/.test(text)
-        : true);
+  const tool = type === 'dynamic_tool' || type === 'mcp_tool_call';
+  const whole = !cut || (type !== 'command_execution' && (!tool || /"toolName"\s*:\s*"[^"]+"/.test(text)));
+  const merges =
+    kind?.doing === 'shipping' &&
+    (kind.what === 'join' ||
+      (kind.what === 'pullRequest' &&
+        (type === 'command_execution'
+          ? /\bgh\s+pr\s+merge\b/.test(commandLines(text))
+          : toolName(text) === 'pull_request_merge')));
   return {
     position,
     at,
@@ -95,6 +106,7 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
     what: kind?.what ?? null,
     status: str(item.status) ?? '',
     whole,
+    merges,
   };
 }
 
@@ -105,7 +117,8 @@ const pushOrLand = (s: Seen) => s.doing === 'shipping' && (s.what === 'push' || 
  * its merge at `mergeAt`: nothing after it (`clean`), work after it (an edit, a commit, a push or a helper), its last push
  * or land didn't complete (`unpushed`), or what came after it couldn't be read whole. `more`: the items read don't reach
  * back far enough yet (to before the merge, and to its last push or land or the start of its latest run). The item that
- * made the merge (`land`, a merge of its pull request) ends after it and isn't work after it. Pure.
+ * made the merge (`land`, a merge of its pull request) ends after it: the first shipping after the merge isn't work after
+ * it when it is such a merge, completed and read whole. Pure.
  */
 export function itemsVerdict(
   raw: readonly unknown[],
@@ -126,7 +139,9 @@ export function itemsVerdict(
     fromStart || items.some((i) => i.run !== null && latestRun !== null && i.run !== latestRun);
   if (!reachedMerge || (!lastPush && !reachedRun)) return 'more';
   const after = items.filter((i) => i.at > mergeAt);
-  const merging = after.find((i) => i.doing === 'shipping');
+  // Only a merge that completed and was read whole: any other shipping after the merge is work after it.
+  const first = after.find((i) => i.doing === 'shipping');
+  const merging = first?.merges && first.whole && first.status === 'completed' ? first : null;
   for (const i of after) {
     if (i === merging) continue;
     if (!i.whole) return 'unreadable';
@@ -134,6 +149,41 @@ export function itemsVerdict(
   }
   if (lastPush && lastPush.status !== 'completed') return 'unpushed';
   return 'clean';
+}
+
+/**
+ * A command item read again whole by its id, from where its text was cut off; as it was when it can't be (no id, the
+ * rest missing, or longer than `REST_PAGES` reads).
+ */
+async function wholeItem(
+  reads: ProofReads,
+  threadId: string,
+  item: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const itemId = str(item.itemId);
+  if (!itemId || typeof item.nextTextOffset !== 'number') return item;
+  let offset = item.nextTextOffset;
+  let text = typeof item.text === 'string' ? item.text : '';
+  for (let page = 0; page < REST_PAGES; page++) {
+    const body = await reads.read({
+      threadId,
+      view: 'activity',
+      itemId,
+      textOffset: offset,
+      limit: 1,
+      maxCharsPerItem: REST_CHARS,
+    });
+    const rest = list(rec(body).items)
+      .map(rec)
+      .find((i) => str(i.itemId) === itemId);
+    if (!rest) return item;
+    text += typeof rest.text === 'string' ? rest.text : '';
+    if (rest.textTruncated !== true) return { ...item, text, textTruncated: false, nextTextOffset: null };
+    const next = rest.nextTextOffset;
+    if (typeof next !== 'number' || next <= offset) return item;
+    offset = next;
+  }
+  return item;
 }
 
 /** Reads a thread's items back from its end, a page at a time, until they say what came after the merge. */
@@ -146,6 +196,16 @@ async function itemsAfter(
 ): Promise<ItemsVerdict> {
   const items: unknown[] = [];
   let before = itemCount;
+  let wholeReads = 0;
+  // Only a command after the merge decides anything when cut off: it is read again whole.
+  const readWhole = async (raw: unknown) => {
+    const item = rec(raw);
+    const cutCommand = str(item.type) === 'command_execution' && item.textTruncated === true;
+    if (!cutCommand || !(Date.parse(str(item.updatedAt) ?? '') > mergeAt) || wholeReads >= WHOLE_READS)
+      return raw;
+    wholeReads++;
+    return wholeItem(reads, threadId, item);
+  };
   for (let page = 0; page < PROOF_PAGES; page++) {
     const after = Math.max(-1, before - PROOF_PAGE - 1);
     const body = await reads.read({
@@ -160,7 +220,9 @@ async function itemsAfter(
       const at = rec(i).position;
       return typeof at === 'number' && at > after && at < before;
     });
-    items.unshift(...read);
+    const whole: unknown[] = [];
+    for (const item of read) whole.push(await readWhole(item));
+    items.unshift(...whole);
     const verdict = itemsVerdict(items, mergeAt, latestRun, after < 0);
     if (verdict !== 'more') return verdict;
     if (after < 0) return 'unreadable';

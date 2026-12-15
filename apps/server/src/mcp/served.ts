@@ -807,8 +807,13 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
     (!sel.council || sel.automationStep)
   )
     return false;
+  // Writing to one of the person's own T3 Code threads (one they handed over, or their own words when they ask) needs
+  // only T3 Code at Manage, projects or not: the person's, so never from an automation's step or a member's ask.
+  if (name === 'project_thread_say') {
+    if (!sel.council || sel.automationStep || sel.memberAsked) return false;
+  }
   // A project is the person's: while projects are on, never from an automation's step or a member's ask (projects.md).
-  if (
+  else if (
     (PROJECT_TOOL_NAMES as readonly string[]).includes(name) &&
     (!sel.projects || sel.automationStep || sel.memberAsked)
   )

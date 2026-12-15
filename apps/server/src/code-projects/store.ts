@@ -116,7 +116,14 @@ export async function recordSettle(db: Db | Tx, input: SettleRecordInput): Promi
     if (input.mode === 'settled')
       await w
         .update(codeProjectThreads)
-        .set({ settledAt: input.at, updatedAt: input.at })
+        // A settled thread is no quiet thread to look at any more: an old reason mustn't come back if it opens again.
+        .set({
+          settledAt: input.at,
+          quietReason: null,
+          quietSince: null,
+          settleLookAt: null,
+          updatedAt: input.at,
+        })
         .where(
           and(
             eq(codeProjectThreads.connectionId, input.connectionId),

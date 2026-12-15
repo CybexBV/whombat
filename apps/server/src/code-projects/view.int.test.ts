@@ -2,15 +2,16 @@
  * The Projects place's views and its guard against a real Postgres and a stand-in T3 Code: All projects fills its code
  * projects from T3 Code's own list; a thread the agent starts is recorded as Whombat's and shows as Chat's job, a
  * thread the person started as theirs with another agent's under it, and what the person's own thread asks shows under
- * Needs you; the agent can't change the person's thread; the root socket answers as the owner. Postgres because the
- * code projects, the thread records and the hand-overs are rows the views read back; the stand-in because T3 Code's
- * lists and pages are read live.
+ * Needs you, a plan waiting for them included; the agent can't change the person's thread or start one in their
+ * worktree; the settled threads make one row of Done today; filling in old records leaves a thread the agent only sent
+ * to the person's; the root socket answers as the owner. Postgres because the code projects, the thread records and
+ * the hand-overs are rows the views read back; the stand-in because T3 Code's lists and pages are read live.
  */
 import { api, buildPath } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
-import { codeProjectThreads, dispatches, vaultNetworks } from '../db/schema/index';
+import { codeProjectThreads, dispatches, t3Watches, vaultNetworks } from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
@@ -19,7 +20,8 @@ import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { GUARD_WORDS } from './guard';
-import { threadRecordOf } from './store';
+import { backfillThreadOrigins } from './origins-backfill';
+import { recordSettle, threadRecordOf } from './store';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -217,6 +219,83 @@ describe('the Projects place', () => {
       false,
     );
     expect(mine.status).not.toBe('blocked');
+  });
+
+  it('shows a plan that waits for the person under Needs you', async () => {
+    const thread = ownThread('mcp:person-plan', 'Plan the header');
+    Object.assign(thread, { status: 'completed', interactionMode: 'plan' });
+    t3.step('mcp:person-plan', { type: 'proposed_plan', text: 'Plan: move the logo left.' });
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    expect(page.needsYou.asks).toContainEqual(
+      expect.objectContaining({ threadId: 'mcp:person-plan', kind: 'plan' }),
+    );
+    expect(page.work.own).toContainEqual(
+      expect.objectContaining({ threadId: 'mcp:person-plan', status: 'waiting' }),
+    );
+  });
+
+  it('starts a thread in a worktree there is only when it is one of Whombat’s threads', async () => {
+    const theirs = ownThread('mcp:person-tree', 'Their branch');
+    theirs.worktreePath = '/srv/demo/.t3/worktrees/their-work';
+    const a = await turn();
+    const own = await a.t3('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Try the new layout',
+      message: 'Try it.',
+      workKind: 'research',
+      workspaceStrategy: { type: 'worktree', baseRef: 'main', branch: 'whombat/layout' },
+    });
+    expect(own.status).toBe('ok');
+    const started = [...t3.threads.values()].find((th) => th.title.includes('new layout'));
+    expect(started?.worktreePath).toBeTruthy();
+    const bind = (worktreePath: string) =>
+      a.t3('t3_thread_launch', {
+        projectId: 'mcp:project-1',
+        title: `Go on in ${worktreePath}`,
+        message: 'Go on.',
+        workKind: 'research',
+        workspaceStrategy: { type: 'existing_worktree', worktreePath },
+      });
+    const mine = await bind(started?.worktreePath ?? '');
+    const refused = await bind('/srv/demo/.t3/worktrees/their-work');
+    await a.end();
+    expect(mine.status).toBe('ok');
+    expect(refused).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(refused)).toContain(GUARD_WORDS.worktree.slice(0, 40));
+  });
+
+  it('lists the threads settled today as one row of Done today', async () => {
+    for (const threadId of ['mcp:old-1', 'mcp:old-2'])
+      await recordSettle(db(), {
+        burrowId: t.burrowId,
+        connectionId,
+        threadId,
+        codeProjectId,
+        title: `Old ${threadId}`,
+        origin: 'person',
+        why: 'person',
+        source: 'person',
+        mode: 'settled',
+        at: t.services.clock(),
+      });
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    const settled = (page.done as Json[]).filter((d) => d.kind === 'settled');
+    expect(settled).toHaveLength(1);
+    expect(settled[0]?.title).toContain('2');
+  });
+
+  it('leaves a thread the agent only sent to the person’s when it fills in old records', async () => {
+    await db().insert(t3Watches).values({
+      burrowId: t.burrowId,
+      connectionId,
+      threadId: 'mcp:sent-1',
+      title: 'Their old thread',
+      conversationId: IDS.dmDusty,
+      agentId: IDS.dusty,
+      armedAt: t.services.clock(),
+    });
+    await backfillThreadOrigins(t.services);
+    expect(await threadRecordOf(db(), connectionId, 'mcp:sent-1')).toBeNull();
   });
 
   it('answers on the root socket as the owner', async () => {

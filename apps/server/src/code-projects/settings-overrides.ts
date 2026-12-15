@@ -3,7 +3,9 @@
  * the own choices of the code project it works in over them. Read where one setup is picked today: a hand-over, a
  * checklist, a council, a project's milestones. Other modules call these, never the table.
  */
+import { createHash } from 'node:crypto';
 import {
+  canonicalJson,
   hasOverrides,
   ProjectSoftwareOverrides,
   type SoftwareSetupSaved,
@@ -14,6 +16,7 @@ import type { Db, Tx } from '../db/client';
 import { codeProjects } from '../db/schema/index';
 import type { Services } from '../services';
 import { softwareFor } from '../software/choose';
+import { loadSoftware } from '../software/setup';
 import { codeProjectByT3, codeProjectRow, threadRecordOf } from './store';
 
 /** A code project's own choices as kept, or null: none, or nothing readable. */
@@ -21,6 +24,35 @@ export function overridesOfRow(row: { overrides?: unknown }): ProjectSoftwareOve
   if (!row.overrides) return null;
   const parsed = ProjectSoftwareOverrides.safeParse(row.overrides);
   return parsed.success && hasOverrides(parsed.data) ? parsed.data : null;
+}
+
+/**
+ * A fingerprint of a code project's own settings as kept: a change asked about on a card runs only while it still
+ * matches, so a yes never undoes what changed on the page meanwhile.
+ */
+export function codeProjectSettingsHash(row: { ownThreads: boolean; overrides?: unknown }): string {
+  return createHash('sha256')
+    .update(canonicalJson({ ownThreads: row.ownThreads, overrides: overridesOfRow(row) }))
+    .digest('hex');
+}
+
+/**
+ * A code project's own settings as they are now, with Settings' setup that whatever it leaves out follows, and their
+ * fingerprint: what an assistant's card about a change starts from. Null when the project isn't this burrow's.
+ */
+export async function codeProjectSettingsNow(db: Db | Tx, burrowId: string, codeProjectId: string) {
+  const [row, software] = await Promise.all([
+    codeProjectRow(db, burrowId, codeProjectId),
+    loadSoftware(db, burrowId),
+  ]);
+  if (!row || !software) return null;
+  return {
+    name: row.name,
+    ownThreads: row.ownThreads,
+    overrides: overridesOfRow(row) ?? { kinds: {}, council: null, finishLine: null },
+    setup: software.setup,
+    hash: codeProjectSettingsHash(row),
+  };
 }
 
 /** The own choices of the code projects of these T3 Code projects on one connection, by T3 Code's project id. */

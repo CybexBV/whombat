@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { PLAN_WAIT_MARKER } from './brief';
-import { planAtEnd, readsTail, readTail } from './settle';
+import { cutAnswerWaits, planAtEnd, proposedPlanAtEnd, readsTail, readTail } from './settle';
 
 const thread = (itemCount: number) => ({
   threadId: 't1',
@@ -54,24 +54,73 @@ describe('the tail of a thread', () => {
 });
 
 describe('a plan at the end', () => {
-  it('sees T3 Code’s proposed plan as its last item', () => {
-    const body = {
-      items: [
-        { position: 8, type: 'user_message' },
-        { position: 9, type: 'proposed_plan', text: '1. Do it' },
-      ],
-    };
-    expect(planAtEnd(body, 10)).toBe(true);
-    expect(planAtEnd(body, 12)).toBe(false);
+  it('sees T3 Code’s proposed plan after the last message, in whichever order the items come', () => {
+    const plan = { position: 9, type: 'proposed_plan', text: '1. Do it' };
+    const asked = { position: 8, type: 'user_message' };
+    // Newest first, as T3 Code answers a read without a position.
+    expect(planAtEnd({ items: [plan, asked] })).toEqual({ kind: 'plan' });
+    expect(proposedPlanAtEnd({ items: [{ position: 10, type: 'reasoning' }, plan, asked] })).toBe(true);
+    // Sent on: the go-ahead came after it.
+    const goAhead = { position: 10, type: 'user_message' };
+    expect(planAtEnd({ items: [goAhead, plan, asked] })).toEqual({ kind: 'none' });
+    expect(proposedPlanAtEnd({ items: [plan, goAhead] })).toBe(false);
   });
 
-  it('sees an answer that ends waiting for the go-ahead, only when read whole', () => {
+  it('sees an answer that ends waiting for the go-ahead, and asks for the rest of one cut off', () => {
     const answer = (text: string, cut = false) => ({
-      items: [{ position: 4, type: 'assistant_message', text, textTruncated: cut }],
+      items: [
+        {
+          position: 4,
+          type: 'assistant_message',
+          text,
+          itemId: 'a4',
+          textTruncated: cut,
+          nextTextOffset: 10,
+        },
+        { position: 3, type: 'assistant_message', text: `Earlier.\n${PLAN_WAIT_MARKER}` },
+      ],
     });
-    expect(planAtEnd(answer(`The plan.\n${PLAN_WAIT_MARKER}`), 5)).toBe(true);
-    expect(planAtEnd(answer('Done and merged.'), 5)).toBe(false);
-    expect(planAtEnd(answer('The plan, cut off', true), 5)).toBe(false);
-    expect(planAtEnd({ items: [] }, 5)).toBe(false);
+    expect(planAtEnd(answer(`The plan.\n${PLAN_WAIT_MARKER}`))).toEqual({ kind: 'plan' });
+    expect(planAtEnd(answer('Done and merged.'))).toEqual({ kind: 'none' });
+    expect(planAtEnd(answer('A long pla', true))).toMatchObject({ kind: 'cut', itemId: 'a4', more: 10 });
+    expect(planAtEnd({ items: [] })).toEqual({ kind: 'none' });
+  });
+});
+
+describe('the end of a cut-off answer', () => {
+  const cut = { kind: 'cut' as const, itemId: 'a4', text: 'A long plan', more: 11 };
+  /** The answer's text, read on from `textOffset` a page at a time, as T3 Code reads the rest of a message. */
+  const reader = (text: string, page = 20, asked: number[] = []) => {
+    return async (args: Record<string, unknown>) => {
+      const from = args.textOffset as number;
+      asked.push(from);
+      const more = from + page < text.length;
+      return {
+        items: [
+          {
+            itemId: 'a4',
+            text: text.slice(from, from + page),
+            textTruncated: more,
+            nextTextOffset: more ? from + page : null,
+          },
+        ],
+      };
+    };
+  };
+
+  it('reads on to the end and finds the marker there', async () => {
+    const text = `A long plan${' with many steps'.repeat(5)}\n${PLAN_WAIT_MARKER}\n`;
+    const asked: number[] = [];
+    expect(await cutAnswerWaits(reader(text, 20, asked), 't1', cut)).toBe(true);
+    expect(asked[0]).toBe(11);
+    expect(asked.length).toBeGreaterThan(2);
+    expect(await cutAnswerWaits(reader(`A long plan, then it was done.`), 't1', cut)).toBe(false);
+  });
+
+  it('can’t tell when the rest can’t be read to its end', async () => {
+    expect(await cutAnswerWaits(reader('x'.repeat(10_000), 20), 't1', cut)).toBeNull();
+    expect(await cutAnswerWaits(async () => ({ items: [] }), 't1', cut)).toBeNull();
+    expect(await cutAnswerWaits(reader('irrelevant'), 't1', { ...cut, itemId: null })).toBeNull();
+    expect(await cutAnswerWaits(reader('irrelevant'), 't1', { ...cut, more: null })).toBeNull();
   });
 });

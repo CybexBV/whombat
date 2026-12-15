@@ -147,13 +147,14 @@ export async function noteListedThreads(
           or (${codeProjectThreads.parentThreadId} is null and excluded.parent_thread_id is not null)`,
       }),
   );
-  // Someone sent a settled thread on (in T3 Code, or Whombat's own send): it is open work again.
+  // Someone sent a settled thread on (in T3 Code, or Whombat's own send): it is open work again, with no quiet reason
+  // from before it was settled.
   const active = threads.filter((t) => t.active).map((t) => t.threadId);
   if (active.length)
     await dbWrite(db, (w) =>
       w
         .update(codeProjectThreads)
-        .set({ settledAt: null, updatedAt: at })
+        .set({ settledAt: null, quietReason: null, quietSince: null, settleLookAt: null, updatedAt: at })
         .where(
           and(
             eq(codeProjectThreads.connectionId, place.connectionId),

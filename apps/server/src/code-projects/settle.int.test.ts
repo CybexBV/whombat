@@ -6,12 +6,14 @@
  * person's own threads whose work is proven merged are only listed while Dusty only lists them, and settled once it
  * doesn't. Postgres because the records, the watches and the agent's calls are rows and commits.
  */
-import { api, buildPath, dayWindowOf, newId } from '@whombat/core';
+import { api, buildPath, CodeSettleLine, dayWindowOf, newId } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { decideApproval } from '../commands/approvals';
 import { startT3Code, type T3CodeStub, type T3StubThread } from '../connections/testing/t3code-stub';
 import type { CatalogConnectionRow } from '../connections/types';
 import {
+  approvals,
   catalogConnections,
   codeProjectSettles,
   codeProjects,
@@ -318,6 +320,57 @@ describe('every settle goes through one function and is recorded', () => {
     ]);
   });
 
+  it('an agent’s settle the person said yes to later', async () => {
+    thread('mcp:thread-asked');
+    await recordOf('mcp:thread-asked', 'whombat');
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
+    try {
+      const asked = await agentSettles('mcp:thread-asked', 'mention');
+      expect(asked).toMatchObject({ status: 'pending_approval' });
+      expect(organized('mcp:thread-asked')).toBe(false);
+      const decided = await t.services.pipeline.commit(
+        decideApproval,
+        { number: asked.approvalNumber, decision: 'approve' },
+        { burrowId: t.burrowId, actorId: IDS.mara },
+      );
+      expect(decided.status).toBe('ok');
+      await expect
+        .poll(async () => (await settlesOf('mcp:thread-asked')).length, { timeout: 10_000 })
+        .toBe(1);
+    } finally {
+      await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+    }
+    expect(organized('mcp:thread-asked')).toBe(true);
+    expect(await settlesOf('mcp:thread-asked')).toEqual([
+      expect.objectContaining({ source: 'agent', why: 'agent', origin: 'whombat' }),
+    ]);
+  });
+
+  it('checks a settle the person says yes to later again, and leaves a thread at work by then', async () => {
+    thread('mcp:thread-asked-busy');
+    await recordOf('mcp:thread-asked-busy', 'whombat');
+    await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
+    try {
+      const asked = await agentSettles('mcp:thread-asked-busy', 'mention');
+      expect(asked).toMatchObject({ status: 'pending_approval' });
+      // While the card waits, the person writes to the thread in T3 Code and it works again.
+      t3.message('mcp:thread-asked-busy', 'One more thing.');
+      await t.services.pipeline.commit(
+        decideApproval,
+        { number: asked.approvalNumber, decision: 'approve' },
+        { burrowId: t.burrowId, actorId: IDS.mara },
+      );
+      const execution = async () =>
+        (await db().select().from(approvals).where(eq(approvals.id, asked.approvalId)))[0]?.execution;
+      await expect.poll(async () => (await execution())?.state, { timeout: 10_000 }).toBe('failed');
+      expect((await execution())?.error).toContain(SETTLE_WAIT_WORDS.at_work);
+    } finally {
+      await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'can' });
+    }
+    expect(organized('mcp:thread-asked-busy')).toBe(false);
+    expect(await settlesOf('mcp:thread-asked-busy')).toEqual([]);
+  });
+
   it('the person’s Settle quiet threads, leaving one still at work with why', async () => {
     thread('mcp:thread-picked');
     await recordOf('mcp:thread-picked', 'person');
@@ -360,6 +413,55 @@ describe('every settle goes through one function and is recorded', () => {
     expect(
       await settleRefusal(t.services, unreachable, { action: 'settle', threadId: 'mcp:thread-agents' }),
     ).toBe(SETTLE_WAIT_WORDS.unreadable);
+  });
+});
+
+describe('the settle line', () => {
+  it('counts only Dusty’s settles today and says what Dusty did, the newest first', async () => {
+    const now = new Date();
+    const at = now.toISOString();
+    const row = (threadId: string) =>
+      and(eq(codeProjectThreads.connectionId, connection.id), eq(codeProjectThreads.threadId, threadId));
+    // Dusty took one of Mara's threads over by the switch and sent it on; she wrote in it herself too.
+    await db()
+      .update(codeProjectThreads)
+      .set({
+        state: 'handed',
+        handedAt: now,
+        handedHow: 'switch',
+        sends: [
+          { at, intent: 'go_on', by: 'dusty' },
+          { at, intent: 'person_words', by: 'person' },
+        ],
+        updatedAt: now,
+      })
+      .where(row('mcp:thread-busy'));
+    await db()
+      .update(codeProjectThreads)
+      .set({ takenBackAt: now, updatedAt: now })
+      .where(row('mcp:thread-persons'));
+
+    const line = CodeSettleLine.parse(
+      await settleLineOf(t.services, t.burrowId, codeProjectId, dayWindowOf(now, 'UTC')),
+    );
+    const did = line.did ?? [];
+    const settled = did.filter((d) => d.kind === 'settled').map((d) => d.threadId);
+    expect(settled).toEqual(
+      expect.arrayContaining(['mcp:thread-watched', 'mcp:thread-agents', 'mcp:thread-asked']),
+    );
+    expect(settled).not.toContain('mcp:thread-picked');
+    expect(line.log.map((l) => l.threadId)).toContain('mcp:thread-picked');
+    expect(line.today).toBe(line.log.filter((l) => l.why !== 'person').length);
+    expect(did).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'sent', threadId: 'mcp:thread-busy', intent: 'go_on' }),
+        expect.objectContaining({ kind: 'handed', threadId: 'mcp:thread-busy', how: 'switch' }),
+        expect.objectContaining({ kind: 'taken_back', threadId: 'mcp:thread-persons' }),
+      ]),
+    );
+    expect(did.filter((d) => d.kind === 'sent')).toHaveLength(1);
+    const times = did.map((d) => Date.parse(d.at));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
   });
 });
 
@@ -432,6 +534,6 @@ describe('the person’s own threads', () => {
     expect(settled.listOnly).toBe(false);
     expect(settled.log.map((l) => l.threadId)).toContain('mcp:thread-mine');
     expect(settled.quiet.map((q) => q.threadId)).toEqual(['mcp:thread-unmerged']);
-    expect(settled.today).toBe(settled.log.length);
+    expect(settled.today).toBe(settled.log.filter((l) => l.why !== 'person').length);
   });
 });

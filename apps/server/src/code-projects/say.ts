@@ -7,9 +7,10 @@
  * thread takes any of them; one of the person's own threads they didn't hand over takes only their words, in a turn
  * their own message started. Before anything goes the thread is read live: nothing goes to a handed thread while the
  * person wrote in it since they handed it over, in the last two hours (any message this box didn't send counts as
- * theirs), nor while a plan or a permission waits, which only they answer in T3 Code. A message goes in `auto` mode, or
- * `queue` while the thread is at work, and never changes its model. Each send is recorded on the thread's record, so the
- * thread's own messages tell this box's sends from the person's, and a handed thread is watched again.
+ * theirs), nor while a plan or a permission waits, which only they answer in T3 Code. A message always goes in `queue`
+ * mode, which starts an idle thread at once and waits behind a run at work, so it never steers a run the person just
+ * started; it never changes the thread's model. Each send is recorded on the thread's record, so the thread's own
+ * messages tell this box's sends from the person's, and a handed thread is watched again.
  */
 import { createHash } from 'node:crypto';
 import type { ProjectThreadIntent, ProjectThreadSayOutput } from '@whombat/core';
@@ -31,10 +32,20 @@ import { publishHandoffs } from '../t3code/handoffs';
 import { kickPass } from '../t3code/kick';
 import { personsOwnWords } from '../t3code/person-words';
 import { AT_WORK, type T3Status } from '../t3code/status';
-import { needsOf, stateArgs, threadStateOf } from '../t3code/threads';
+import {
+  ANSWER_REST_PAGES,
+  answerPartOf,
+  answerRestArgs,
+  needsOf,
+  stateArgs,
+  threadStateOf,
+} from '../t3code/threads';
 import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
 import { dateOf, list, rec, str } from '../things/words';
+import { t3ConnectionsOf } from './inventory';
+import { type CodeProjectThreadRow, codeProjectRow } from './store';
+import { recordSeenThread, seenThreadOf } from './thread-seen';
 
 /** How long the person's own writing in a handed thread keeps the agent out of it. */
 export const PERSON_QUIET_MS = 2 * 3_600_000;
@@ -47,6 +58,8 @@ const MESSAGE_PAGE = 50;
 const MESSAGE_PAGES = 3;
 /** Long enough that a send of the person's words (at most 4,000 characters) is read whole. */
 const MESSAGE_CHARS = 5000;
+/** How much of a long answer's end is kept while it is read on, so a marker cut across two reads is still found. */
+const PLAN_TAIL = 400;
 
 /**
  * The words Whombat writes for the fixed intents. They go to a coding agent, in English, and never ask for a release
@@ -91,6 +104,8 @@ export function userMessagesOf(body: unknown): ThreadMessage[] {
 
 /** Whether this box sent a message: the words of a recorded send, at about that send's time. */
 export function sentHere(message: ThreadMessage, sends: readonly CodeThreadSend[]): boolean {
+  // Typed in T3 Code itself: the person's, whatever it says.
+  if (message.createdBy === 'user') return false;
   const digest = sendDigest(message.text);
   return sends.some(
     (s) =>
@@ -150,6 +165,11 @@ export function wordsAnswers(request: T3Request, words: string): Record<string, 
   return { [q.id]: words };
 }
 
+/** The person's words as a waiting question's answer: the option they name, or their words for a free-text question. */
+export function wordsAsAnswers(request: T3Request, words: string): Record<string, string> | null {
+  return optionAnswers(request, words) ?? wordsAnswers(request, words);
+}
+
 /** A thread as Whombat reads it before writing to it. */
 export interface LiveThread {
   status: T3Status;
@@ -165,6 +185,80 @@ export interface LiveThread {
   complete: boolean;
 }
 
+/** One call to T3 Code: a tool and its arguments, its answer. */
+export type T3Read = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
+
+const byPosition = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  Number(a.position ?? 0) - Number(b.position ?? 0);
+
+/** What the messages sent to a thread say, back to a moment: the newest page's items too, to look at its end. */
+export interface MessagesSince {
+  messages: ThreadMessage[];
+  /** The read reached back to that moment, or to the thread's start; false: it can't say what came before. */
+  complete: boolean;
+  newest: Record<string, unknown>[];
+}
+
+/** Reads the thread's messages view, newest page first, until it reaches back past `since` (at most a few pages). */
+export async function readMessagesSince(read: T3Read, threadId: string, since: Date): Promise<MessagesSince> {
+  const messages: ThreadMessage[] = [];
+  let newest: Record<string, unknown>[] = [];
+  let before: number | null = null;
+  for (let page = 0; page < MESSAGE_PAGES; page++) {
+    const body = rec(
+      await read('t3_thread_read', {
+        threadId,
+        view: 'messages',
+        limit: MESSAGE_PAGE,
+        maxCharsPerItem: MESSAGE_CHARS,
+        ...(before !== null ? { beforePosition: before } : {}),
+      }),
+    );
+    const items = list(body.items).map(rec);
+    if (page === 0) newest = items;
+    messages.push(...userMessagesOf(body));
+    const times = items.map((i) => dateOf(i.createdAt) ?? dateOf(i.updatedAt)).filter((d) => d !== null);
+    const oldest = times.length ? Math.min(...times.map((d) => d.getTime())) : null;
+    const earlier = body.earlierPosition;
+    if (!items.length || typeof earlier !== 'number' || (oldest !== null && oldest < since.getTime()))
+      return { messages, complete: true, newest };
+    before = earlier;
+  }
+  return { messages, complete: false, newest };
+}
+
+/**
+ * Whether the thread's newest message is a plan that waits for the person: T3 Code's own proposed plan, or an answer
+ * whose last line is Whombat's go-ahead marker. A long answer is read on to its end for that line; one that can't be
+ * read to its end counts as a plan, so nothing goes past a plan unseen.
+ */
+export async function planWaits(
+  read: T3Read,
+  threadId: string,
+  items: readonly Record<string, unknown>[],
+): Promise<boolean> {
+  const last = [...items]
+    .filter((i) => ['user_message', 'assistant_message', 'proposed_plan'].includes(str(i.type) ?? ''))
+    .sort(byPosition)
+    .at(-1);
+  if (str(last?.type) === 'proposed_plan') return true;
+  if (!last || str(last.type) !== 'assistant_message') return false;
+  let part = answerPartOf(last);
+  let tail = part.text;
+  for (let reads = 0; part.more !== null; reads++) {
+    const itemId = part.itemId;
+    if (!itemId || reads >= ANSWER_REST_PAGES) return true;
+    const body = await read('t3_thread_read', answerRestArgs(threadId, itemId, part.more));
+    const next = list(rec(body).items)
+      .map(rec)
+      .find((i) => str(i.itemId) === itemId);
+    if (!next) return true;
+    part = answerPartOf(next);
+    tail = tail.slice(-PLAN_TAIL) + part.text;
+  }
+  return isPlanWait(tail);
+}
+
 /**
  * Reads the thread now: its state and what it waits on from its latest items, and the messages sent to it back to
  * `since` (its messages view, newest first). A read that fails throws.
@@ -175,7 +269,7 @@ export async function readLive(
   threadId: string,
   since: Date,
 ): Promise<LiveThread> {
-  const call = (tool: string, args: Record<string, unknown>) => callT3(services, connection, tool, args);
+  const call: T3Read = (tool, args) => callT3(services, connection, tool, args);
   const head = threadStateOf(
     await call('t3_thread_read', { threadId, view: 'activity', limit: 1, runLimit: 1, maxCharsPerItem: 1 }),
   );
@@ -197,44 +291,20 @@ export async function readLive(
         threadId,
       );
   }
-  const latest = list(rec(body).items)
-    .map(rec)
-    .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
-    .at(-1);
-  let plan = !atWork && str(latest?.type) === 'proposed_plan';
-  const messages: ThreadMessage[] = [];
-  let complete = false;
-  let before: number | null = null;
-  for (let page = 0; page < MESSAGE_PAGES; page++) {
-    const read = rec(
-      await call('t3_thread_read', {
-        threadId,
-        view: 'messages',
-        limit: MESSAGE_PAGE,
-        maxCharsPerItem: MESSAGE_CHARS,
-        ...(before !== null ? { beforePosition: before } : {}),
-      }),
-    );
-    const items = list(read.items).map(rec);
-    if (page === 0) {
-      // Whombat's own plan stop: its last answer, after the last message sent to it, ends with the marker.
-      const last = [...items]
-        .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
-        .filter((i) => str(i.type) === 'user_message' || str(i.type) === 'assistant_message')
-        .at(-1);
-      if (!atWork && str(last?.type) === 'assistant_message' && isPlanWait(str(last?.text))) plan = true;
-    }
-    messages.push(...userMessagesOf(read));
-    const times = items.map((i) => dateOf(i.createdAt) ?? dateOf(i.updatedAt)).filter((d) => d !== null);
-    const oldest = times.length ? Math.min(...times.map((d) => d.getTime())) : null;
-    const earlier = read.earlierPosition;
-    if (!items.length || typeof earlier !== 'number' || (oldest !== null && oldest < since.getTime())) {
-      complete = true;
-      break;
-    }
-    before = earlier;
-  }
-  return { status: state.status, atWork, question, permission, plan, messages, complete };
+  const latest = list(rec(body).items).map(rec).sort(byPosition).at(-1);
+  const read = await readMessagesSince(call, threadId, since);
+  // A plan waits only while nothing runs: a run at work since means the person already sent it on.
+  const plan =
+    !atWork && (str(latest?.type) === 'proposed_plan' || (await planWaits(call, threadId, read.newest)));
+  return {
+    status: state.status,
+    atWork,
+    question,
+    permission,
+    plan,
+    messages: read.messages,
+    complete: read.complete,
+  };
 }
 
 /* Sending ------------------------------------------------------------------------------------------------------------ */
@@ -242,7 +312,7 @@ export async function readLive(
 /** What goes to the thread: an answer to its waiting question, or a message. */
 export type ThreadSend =
   | { kind: 'answer'; requestId: string; answers: Record<string, string> }
-  | { kind: 'words'; words: string; atWork: boolean; clientRequestId?: string };
+  | { kind: 'words'; words: string; clientRequestId?: string };
 
 /** Sends it. T3 Code's refusal throws `T3Failure`. */
 export async function sendToThread(
@@ -268,8 +338,8 @@ export async function sendToThread(
     {
       threadId,
       message: send.words,
-      // A new turn when it is idle; after the work at hand when it is at work: never steered, never restarted.
-      mode: send.atWork ? 'queue' : 'auto',
+      // A new turn: at once on an idle thread, after the run at work otherwise; never steered, never restarted.
+      mode: 'queue',
       ...(send.clientRequestId ? { clientRequestId: send.clientRequestId } : {}),
     },
     'things.action',
@@ -369,6 +439,24 @@ function requestIdOf(ctx: ToolContext, threadId: string, what: string): string {
   return `wb-say-${hash.slice(0, 32)}`;
 }
 
+/**
+ * A thread of the person's the place never listed, found on the Whombat's T3 Code connections and recorded as T3 Code
+ * tells it (`thread-seen.ts`): its record; `whombat` when Whombat watches it as its own; null when none has it.
+ */
+async function recordFromT3(
+  services: Services,
+  burrowId: string,
+  threadId: string,
+): Promise<CodeProjectThreadRow | 'whombat' | null> {
+  for (const connection of await t3ConnectionsOf(services.db, burrowId)) {
+    if (buttonRefusal({ row: connection })) continue;
+    // One connection T3 Code can't be asked on now doesn't hide the thread on another.
+    const seen = await seenThreadOf(services, connection, threadId).catch(() => null);
+    if (seen) return (await recordSeenThread(services, burrowId, connection, seen)) ?? 'whombat';
+  }
+  return null;
+}
+
 /** `project_thread_say`. */
 export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
   ctx,
@@ -376,14 +464,18 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
 ): Promise<ProjectThreadSayOutput> => {
   const { services } = ctx;
   const { db } = services;
-  const record = await recordOf(db, ctx.burrowId, input.threadId);
-  if (!record || record.origin === 'whombat')
-    return record
-      ? refuse('not_handed', 'Whombat started that thread: write to it with t3_thread_send.')
-      : refuse(
-          'not_found',
-          'Whombat doesn’t know that thread as one of a project’s: only a thread the person handed over takes this.',
-        );
+  const ownTurn = once(() => personsOwnTurn(ctx));
+  let record: CodeProjectThreadRow | 'whombat' | null = await recordOf(db, ctx.burrowId, input.threadId);
+  // The person's own words go to a thread of theirs the place never listed too, when they ask: recorded first.
+  if (!record && input.intent === 'person_words' && (await ownTurn()))
+    record = await recordFromT3(services, ctx.burrowId, input.threadId);
+  if (!record)
+    return refuse(
+      'not_found',
+      'Whombat doesn’t know that thread: only a thread the person handed over, or one of theirs they ask you to pass their words to, takes this.',
+    );
+  if (record === 'whombat' || record.origin === 'whombat')
+    return refuse('not_handed', 'Whombat started that thread: write to it with t3_thread_send.');
   const connection = await connectionRow(db, record.connectionId);
   if (connection?.status !== 'active' || buttonRefusal({ row: connection }))
     return refuse('no_t3', 'T3 Code can’t be written to now. Nothing was sent.');
@@ -396,7 +488,7 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
         'not_handed',
         'That thread is the person’s own and they haven’t handed it to you: write to it only once they do. Their own words go to it with person_words, in the turn they ask for that.',
       );
-    if (!(await personsOwnTurn(ctx)))
+    if (!(await ownTurn()))
       return refuse(
         'not_handed',
         'That thread is the person’s own: their words go to it only in a turn their own message started.',
@@ -413,11 +505,10 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
       personId: person.id,
       agentId: ctx.agentId,
     });
-    // On a thread they didn't hand over, only words they wrote here, where they asked for it.
-    if (!own || (!handed && own.conversationId !== ctx.dispatch.conversationId))
+    if (!own || !(await wordsFromHere(ctx, record, input.messageId, own)))
       return refuse(
         'not_theirs',
-        'That message isn’t the person’s own words: only what they wrote themselves goes to the thread. Nothing was sent.',
+        'Only the person’s own words go to the thread: the message that started this turn, or (on a thread they handed over) one of theirs in its project chat since then. Nothing was sent.',
       );
     words = own.words;
   } else if (input.intent === 'option') {
@@ -461,19 +552,23 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
           : 'Only the person answers that question, in T3 Code. Nothing was sent.',
       );
     send = { kind: 'answer', requestId: live.question.requestId, answers };
-  } else {
-    if (live.question)
+  } else if (live.question) {
+    // The person's own words answer the question waiting: the option they name, or the words of a free-text answer.
+    const answers = input.intent === 'person_words' && words ? wordsAsAnswers(live.question, words) : null;
+    if (!answers)
       return refuse(
         'waiting',
-        'It waits for an answer to its question first: pick one of its own options with option, or ask the person. Nothing was sent.',
+        input.intent === 'person_words'
+          ? 'It waits for an answer to its question, and the person’s words name none of its options: ask them which. Nothing was sent.'
+          : 'It waits for an answer to its question first: pick one of its own options with option, or ask the person. Nothing was sent.',
       );
+    send = { kind: 'answer', requestId: live.question.requestId, answers };
+  } else
     send = {
       kind: 'words',
       words: words ?? '',
-      atWork: live.atWork,
       clientRequestId: requestIdOf(ctx, input.threadId, `${input.intent}\n${input.messageId ?? ''}`),
     };
-  }
   try {
     await sendToThread(services, connection, input.threadId, send);
   } catch (err) {
@@ -501,9 +596,38 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
     status: 'sent',
     message:
       send.kind === 'answer'
-        ? 'Answered with that option.'
+        ? input.intent === 'option'
+          ? 'Answered with that option.'
+          : 'Answered its question with the person’s words.'
         : handed
           ? 'Sent. Whombat wakes you in the project chat when it moves on.'
           : 'Passed on their words. The thread stays theirs.',
   };
 };
+
+/**
+ * Whether the person's message may go to the thread from where the agent is: the message that started this turn; on a
+ * thread they didn't hand over, one of theirs in this conversation (this turn is theirs); on a handed one, one of theirs
+ * in its project chat written since they handed it, never an older one or one from elsewhere.
+ */
+async function wordsFromHere(
+  ctx: ToolContext,
+  record: CodeProjectThreadRow,
+  messageId: string,
+  own: { conversationId: string; at: Date },
+): Promise<boolean> {
+  if (messageId === ctx.dispatch.messageId) return true;
+  if (record.state !== 'handed') return own.conversationId === ctx.dispatch.conversationId;
+  if (!record.handedAt || own.at < record.handedAt || !record.codeProjectId) return false;
+  const project = await codeProjectRow(ctx.services.db, ctx.burrowId, record.codeProjectId);
+  return !!project?.chatConversationId && own.conversationId === project.chatConversationId;
+}
+
+/** A value read once, the first time it is asked for. */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let value: Promise<T> | null = null;
+  return () => {
+    value ??= load();
+    return value;
+  };
+}
