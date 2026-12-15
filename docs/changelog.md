@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Unread counts and message search run faster for both narrow and broad queries, keeping every count, access rule,
+  result order, and upgrade check unchanged.
 - Long chats with Dusty keep going after it tidies up older messages, instead of sometimes failing with an error.
 - Projects shows the projects you worked on in the last two days; the others fold under one line, and Show opens them.
 - Whombat checks which project steps can safely run together so independent work can finish sooner.

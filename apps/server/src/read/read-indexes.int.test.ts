@@ -2,11 +2,20 @@
  * Read paths that scanned (docs/decisions/server-efficiency.md SV-01, SV-09, SV-12): their indexes, and the
  * rewritten unread and open-question queries count exactly what the queries they replace counted.
  */
+
+import { randomBytes } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { newId } from '@whombat/core';
 import { sql } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { isThreadedUnreadRoom, unreadThreadCounts } from '../chats/unread';
 import { hasOpenQuestion } from '../commands/agent-status';
-import { messages, readStates } from '../db/schema/index';
+import { loadConfig } from '../config';
+import { checkSchema, MIGRATIONS_FOLDER, readMigrations, runMigrations } from '../db/migrate';
+import { conversations, messages, readStates } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { personUnreadCounts, type UnreadCounts, unreadCounts } from './conversations';
@@ -159,5 +168,198 @@ describe('0084 read indexes (SV-01, SV-09, SV-12)', () => {
     await post(IDS.mara, 90, { deletedAt: new Date(base + 95_000) });
     expect(await hasOpenQuestion(db, IDS.dusty, now)).toBe(false);
     void q2;
+  });
+});
+
+describe('0136 unread and search indexes (upgrade safety and reversibility)', () => {
+  const tempDbs: string[] = [];
+  const tempDirs: string[] = [];
+  const ADDED_INDEXES = [
+    'messages_thread_mentions_idx',
+    'messages_thread_ord_idx',
+    'messages_top_level2_idx',
+    'messages_unsearchable_idx',
+  ] as const;
+
+  afterAll(async () => {
+    const base = loadConfig().DATABASE_URL;
+    if (tempDbs.length) {
+      const admin = postgres(base, { max: 1, onnotice: () => {} });
+      try {
+        for (const name of tempDbs) await admin.unsafe(`drop database if exists "${name}" with (force)`);
+      } finally {
+        await admin.end({ timeout: 5 });
+      }
+    }
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('creates all four additive partial indexes with INCLUDE columns while keeping messages_top_level_idx', async () => {
+    const rows = await t.services.db.execute<{ indexname: string; indexdef: string }>(sql`
+      select indexname, indexdef from pg_indexes
+       where indexname in (
+         'messages_top_level_idx',
+         'messages_thread_ord_idx',
+         'messages_thread_mentions_idx',
+         'messages_top_level2_idx',
+         'messages_unsearchable_idx'
+       )
+       order by indexname`);
+    const byName = new Map(rows.map((r) => [r.indexname, r.indexdef]));
+    expect(byName.get('messages_top_level_idx')).toContain(
+      '(conversation_id, ord) INCLUDE (author_id, mentions, deleted_at) WHERE (thread_root_id IS NULL)',
+    );
+    expect(byName.get('messages_thread_ord_idx')).toContain(
+      '(thread_root_id, ord) INCLUDE (author_id, deleted_at, quiet, mentions) WHERE (thread_root_id IS NOT NULL)',
+    );
+    expect(byName.get('messages_thread_mentions_idx')).toContain(
+      '(thread_root_id, ord) INCLUDE (author_id, mentions)',
+    );
+    expect(byName.get('messages_thread_mentions_idx')).toContain('cardinality(mentions) > 0');
+    expect(byName.get('messages_top_level2_idx')).toContain(
+      '(conversation_id, ord) INCLUDE (author_id, mentions, deleted_at, quiet, settled_at) WHERE (thread_root_id IS NULL)',
+    );
+    expect(byName.get('messages_unsearchable_idx')).toContain('(id)');
+    expect(byName.get('messages_unsearchable_idx')).toContain('outsiders_run');
+    expect(byName.get('messages_unsearchable_idx')).toContain('finance');
+    expect(byName.get('messages_unsearchable_idx')).toContain('feedback_assessment');
+  });
+
+  it('upgrades from 0135 without a checkpoint, stays read-write for older binaries, and reverses cleanly', async () => {
+    const all = readMigrations(MIGRATIONS_FOLDER);
+    const idx = all.findIndex((m) => m.tag === '0136_unread_search_indexes');
+    expect(idx).toBeGreaterThan(0);
+
+    // Build a pre-0136 migration folder representing the prior release binary.
+    const prevDir = mkdtempSync(join(tmpdir(), 'whombat-pre-0136-'));
+    tempDirs.push(prevDir);
+    cpSync(MIGRATIONS_FOLDER, prevDir, { recursive: true });
+    const journalPath = join(prevDir, 'meta', '_journal.json');
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
+    journal.entries = journal.entries.slice(0, idx);
+    writeFileSync(journalPath, JSON.stringify(journal));
+    const compatPath = join(prevDir, 'compat.json');
+    const compat = JSON.parse(readFileSync(compatPath, 'utf8')) as {
+      migrations: Record<string, unknown>;
+    };
+    const allowed = new Set(journal.entries.map((e) => e.tag));
+    compat.migrations = Object.fromEntries(Object.entries(compat.migrations).filter(([k]) => allowed.has(k)));
+    writeFileSync(compatPath, JSON.stringify(compat));
+
+    const name = `whombat_test_0136_${randomBytes(5).toString('hex')}`;
+    const base = loadConfig().DATABASE_URL;
+    const admin = postgres(base, { max: 1, onnotice: () => {} });
+    try {
+      await admin.unsafe(`create database "${name}"`);
+    } finally {
+      await admin.end({ timeout: 5 });
+    }
+    tempDbs.push(name);
+    const url = new URL(base);
+    url.pathname = `/${name}`;
+    const conn = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    try {
+      await runMigrations(conn, { folder: prevDir });
+      await conn.unsafe(`
+        insert into burrows (id, name, slug) values ('bur_u', 'U', 'u');
+        insert into principals (id, burrow_id, kind, name, handle, public_key, fingerprint, secret_key_enc)
+          values ('prn_u', 'bur_u', 'person', 'U', 'u', 'pk', 'fp', 'sk');
+        insert into conversations (id, burrow_id, kind, slug, title)
+          values ('cnv_u', 'bur_u', 'channel', 'u', 'U');
+        insert into messages (id, burrow_id, conversation_id, author_id, created_at, text, mentions, finance, outsiders_run, provenance)
+          values ('msg_r', 'bur_u', 'cnv_u', 'prn_u', now(), 'root', array['prn_u'], false, false, null),
+                 ('msg_f', 'bur_u', 'cnv_u', 'prn_u', now(), 'fin', '{}', true, false, null),
+                 ('msg_o', 'bur_u', 'cnv_u', 'prn_u', now(), 'out', '{}', false, true, null),
+                 ('msg_a', 'bur_u', 'cnv_u', 'prn_u', now(), 'ass', '{}', false, false, 'feedback_assessment');
+        insert into messages (id, burrow_id, conversation_id, author_id, created_at, text, mentions, thread_root_id)
+          values ('msg_c', 'bur_u', 'cnv_u', 'prn_u', now(), 'reply', array['prn_u'], 'msg_r');
+      `);
+      const indexList = async () =>
+        (
+          await conn<{ indexname: string }[]>`
+            select indexname from pg_indexes where schemaname = 'public' and tablename = 'messages' order by indexname`
+        ).map((r) => r.indexname);
+      const beforeIndexes = await indexList();
+      for (const added of ADDED_INDEXES) expect(beforeIndexes).not.toContain(added);
+
+      const pendingCheck = await checkSchema(conn);
+      expect(pendingCheck).toMatchObject({
+        verdict: 'migration_required',
+        pending: all.slice(idx).map((m) => m.tag),
+        needsCheckpoint: [],
+        target: { readers: 77, writers: 77 },
+      });
+
+      // Runs cleanly without a checkpoint and is idempotent on repeat.
+      const migrated = await runMigrations(conn);
+      expect(migrated.applied).toEqual(all.slice(idx).map((m) => m.tag));
+      expect((await runMigrations(conn)).applied).toEqual([]);
+
+      const afterIndexes = await indexList();
+      for (const added of ADDED_INDEXES) expect(afterIndexes).toContain(added);
+      const [countRow] = await conn<{ n: number }[]>`select count(*)::int as n from messages`;
+      expect(countRow?.n).toBe(5);
+
+      // The prior release binary stays read-write compatible on the migrated schema.
+      expect(await checkSchema(conn, { folder: prevDir })).toMatchObject({
+        verdict: 'newer_compatible',
+        access: 'read-write',
+      });
+
+      // Dropping the four indexes restores the exact pre-0136 index set.
+      for (const added of ADDED_INDEXES) await conn.unsafe(`drop index if exists "${added}"`);
+      expect(await indexList()).toEqual(beforeIndexes);
+    } finally {
+      await conn.end({ timeout: 5 });
+    }
+  });
+
+  it('agrees between isThreadedUnreadRoom and SQL threadedRoomSql across room shapes', async () => {
+    const db = t.services.db;
+    const shapes = [
+      { id: 'cnv_shp_ch', kind: 'channel' as const, dmAgentId: null, dmPersonId: null, taskKey: null },
+      {
+        id: 'cnv_shp_fb',
+        kind: 'dm' as const,
+        dmAgentId: IDS.dusty,
+        dmPersonId: IDS.mara,
+        taskKey: 'feedback',
+      },
+      {
+        id: 'cnv_shp_cp',
+        kind: 'dm' as const,
+        dmAgentId: IDS.dusty,
+        dmPersonId: IDS.mara,
+        taskKey: 'code-project:cdp_test1',
+      },
+      {
+        id: 'cnv_shp_tk',
+        kind: 'dm' as const,
+        dmAgentId: IDS.dusty,
+        dmPersonId: IDS.mara,
+        taskKey: 'task-1',
+      },
+      { id: 'cnv_shp_na', kind: 'dm' as const, dmAgentId: null, dmPersonId: IDS.mara, taskKey: 'task-2' },
+    ];
+    for (const s of shapes) {
+      await db.insert(conversations).values({
+        id: s.id,
+        burrowId: TEST_BURROW_ID,
+        kind: s.kind,
+        slug: s.id,
+        title: s.id,
+        dmAgentId: s.dmAgentId,
+        dmPersonId: s.dmPersonId,
+        taskKey: s.taskKey,
+      });
+    }
+    const sqlThreaded = await unreadThreadCounts(
+      db,
+      IDS.mara,
+      shapes.map((s) => s.id),
+    );
+    for (const s of shapes) {
+      expect(sqlThreaded.has(s.id), s.id).toBe(isThreadedUnreadRoom(s));
+    }
   });
 });

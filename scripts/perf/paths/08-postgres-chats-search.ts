@@ -1,12 +1,21 @@
 /**
- * Path 8 worker: unread counts and full-text search against a lived-in, skewed world on a disposable Postgres 17.
+ * Path 8 worker: unread counts and exact full-text search against a lived-in, skewed world on a disposable Postgres 17.
  *
- *   --variant baseline | 8a | 8b | 8s-a | 8s-c   [--quick]
+ *   --variant baseline | 8a | 8b | 8s-a | 8s-c   [--quick] [--scale <n>]
  *
- * Every variant emits every workload (the ones it doesn't change run the production code), so baseline and candidate
- * always pair up. Reads are measured after `VACUUM ANALYZE` and again after fresh writes (`.fresh`), each pool
- * connection warmed past Postgres's five-execution generic-plan threshold first. The 8s-c in-process index (a ceiling
- * experiment, not a drop-in) lives here too, beside the seeding the integration test shares.
+ * Variants:
+ * - `baseline`: pre-step-7 schema (the 4 indexes from `0136_unread_search_indexes` dropped) and frozen pre-step-7
+ *   unread & search implementations (`scripts/perf/baselines/08-postgres-chats-search-baseline.ts`).
+ * - `8a`: unmodified migrated production build (all 4 indexes from `0136_unread_search_indexes` plus integrated
+ *   production unread counts, `personUnreadCounts`, and exact `search`).
+ * - `8s-a`: isolated exact-search view (`messages_unsearchable_idx` from `0136` plus integrated production `search`,
+ *   with frozen baseline unread and the 3 unread indexes dropped).
+ * - `8b`: experimental last-two-authors trigger prototype (`scripts/perf/prototypes/08-postgres-chats-search.ts`,
+ *   not shipped) on pre-step-7 indexes.
+ * - `8s-c`: experimental in-process inverted index ceiling (not shipped, excluded from drop-in speedups).
+ *
+ * Reads are measured after `VACUUM ANALYZE` and again after fresh writes (`.fresh`), each pool connection warmed
+ * past Postgres's five-execution generic-plan threshold first.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,11 +28,26 @@ import type { BurrowRow } from '../../../apps/server/src/commit/types.ts';
 import type { Db, Sql } from '../../../apps/server/src/db/client.ts';
 import * as schema from '../../../apps/server/src/db/schema/index.ts';
 import { hiddenConversationIds } from '../../../apps/server/src/github/visibility.ts';
-import { burrowConversationIds, personUnreadCounts } from '../../../apps/server/src/read/conversations.ts';
+import {
+  burrowConversationIds,
+  personUnreadCounts,
+  unreadCounts,
+} from '../../../apps/server/src/read/conversations.ts';
 import { loadPrincipalRow, type PrincipalRow } from '../../../apps/server/src/read/principals.ts';
 import { type SearchInput, search } from '../../../apps/server/src/read/search.ts';
 import { IDS, TEST_BURROW_ID } from '../../../apps/server/src/seed/test-world.ts';
 import type { Services } from '../../../apps/server/src/services.ts';
+import {
+  ALL_STEP7_INDEXES,
+  dropIndexes,
+  personUnreadCountsBaseline,
+  SEARCH_STEP7_INDEX,
+  searchBaseline,
+  UNREAD_STEP7_INDEXES,
+  unreadCountsBaseline,
+  unreadRootIdsBaseline,
+  unreadThreadsBaseline,
+} from '../baselines/08-postgres-chats-search-baseline.ts';
 import { forceGc, measureWorkload, type SampleStats } from '../lib/harness.ts';
 import { createPerfDb, diffWalSnapshots, type PerfDbHandle, type PgWalSnapshot } from '../lib/pg-lease.ts';
 import { SeededRng } from '../lib/prng.ts';
@@ -31,13 +55,9 @@ import type { WorkerPayload } from '../lib/runner-process.ts';
 import {
   DECISION_JOIN,
   decisionReadable,
-  INDEX_8SA,
-  INDEXES_8A,
-  search8sa,
   TRACKER_8B,
   tsQueryOf,
   type UnreadImpl,
-  unread8a,
   unread8b,
   ZERO_COUNTS,
 } from '../prototypes/08-postgres-chats-search.ts';
@@ -651,8 +671,15 @@ const POOL = 10;
 const VARIANTS = ['baseline', '8a', '8b', '8s-a', '8s-c'] as const;
 type Variant = (typeof VARIANTS)[number];
 
-const productionUnread: UnreadImpl = {
+const baselineUnread: UnreadImpl = {
   name: 'baseline',
+  unreadThreads: unreadThreadsBaseline,
+  unreadRootIds: unreadRootIdsBaseline,
+  personUnreadCounts: personUnreadCountsBaseline,
+};
+
+const productionUnread: UnreadImpl = {
+  name: '8a',
   unreadThreads,
   unreadRootIds,
   personUnreadCounts,
@@ -715,6 +742,9 @@ async function main(): Promise<void> {
   const variant = process.argv[process.argv.indexOf('--variant') + 1] as Variant;
   if (!VARIANTS.includes(variant)) throw new Error(`--variant must be one of ${VARIANTS.join(', ')}`);
   const quick = process.argv.includes('--quick');
+  const scaleIdx = process.argv.indexOf('--scale');
+  const scaleArg = scaleIdx >= 0 ? Number.parseFloat(process.argv[scaleIdx + 1] ?? '') : Number.NaN;
+  const scale = Number.isFinite(scaleArg) && scaleArg > 0 ? scaleArg : quick ? 0.25 : 1;
   const opts = quick
     ? { warmupRuns: 2, minSamples: 5, maxSamples: 12, minWallMs: 20, maxWallMs: 500 }
     : { warmupRuns: 12, minSamples: 35, maxSamples: 300, minWallMs: 600, maxWallMs: 3000 };
@@ -728,22 +758,40 @@ async function main(): Promise<void> {
   ]);
   const payloads: WorkerPayload[] = [];
   try {
+    // Prepare the exact index set before seeding so baseline and non-shipped variants match the pre-0136 schema.
+    if (variant === 'baseline' || variant === '8b' || variant === '8s-c') {
+      await dropIndexes(handle.sql, ALL_STEP7_INDEXES);
+    } else if (variant === '8s-a') {
+      await dropIndexes(handle.sql, UNREAD_STEP7_INDEXES);
+    }
     const t0 = performance.now();
     await loadSeedWorld(services, testWorld());
-    const world = await seedChatsWorld(handle.sql, { scale: quick ? 0.25 : 1 });
+    const world = await seedChatsWorld(handle.sql, { scale });
     await handle.vacuumAnalyze();
     const seedMs = performance.now() - t0;
     const db = services.db;
     const setupStart = performance.now();
-    const ddl =
-      variant === '8a' ? INDEXES_8A : variant === '8b' ? TRACKER_8B : variant === '8s-a' ? [INDEX_8SA] : [];
-    for (const stmt of ddl) await handle.sql.unsafe(stmt);
-    if (ddl.length) await handle.sql.unsafe('VACUUM ANALYZE messages');
+    if (variant === '8b') {
+      for (const stmt of TRACKER_8B) await handle.sql.unsafe(stmt);
+      await handle.sql.unsafe('VACUUM ANALYZE messages');
+    } else if (variant === '8a' || variant === '8s-a') {
+      const expected = variant === '8a' ? ALL_STEP7_INDEXES : [SEARCH_STEP7_INDEX];
+      const present = new Set(
+        (
+          await handle.sql<{ indexname: string }[]>`
+            select indexname from pg_indexes where tablename = 'messages' and indexname like 'messages_%'`
+        ).map((r) => r.indexname),
+      );
+      for (const idx of expected) {
+        if (!present.has(idx))
+          throw new Error(`expected migration index ${idx} to exist for variant ${variant}`);
+      }
+    }
     const setupMs = performance.now() - setupStart;
     const burrow = (await burrowRow(db, world.burrowId)) as BurrowRow;
     const ownerRow = (await loadPrincipalRow(db, world.owner)) as PrincipalRow;
     const memberRow = (await loadPrincipalRow(db, world.member)) as PrincipalRow;
-    const unread = variant === '8a' ? unread8a : variant === '8b' ? unread8b : productionUnread;
+    const unread = variant === '8a' ? productionUnread : variant === '8b' ? unread8b : baselineUnread;
     const now = new Date();
 
     let index: InProcessIndex | null = null;
@@ -781,13 +829,26 @@ async function main(): Promise<void> {
         input: { ...si('kubernetes', 'en-US'), in: world.team },
       },
       {
+        name: 'filter-only-team',
+        viewer: ownerRow,
+        key: 'owner',
+        input: { ...si('', 'en-US'), in: world.team },
+      },
+      {
         name: 'private-member',
         viewer: memberRow,
         key: 'member',
         input: { ...si('gateway rollout', 'en-US'), hiddenChannelIds: [world.board] },
       },
     ];
-    const first = await search(db, ownerRow, burrow, searches[0]?.input as SearchInput, now);
+    const useIntegratedSearch = variant === '8a' || variant === '8s-a';
+    const first = await (useIntegratedSearch ? search : searchBaseline)(
+      db,
+      ownerRow,
+      burrow,
+      searches[0]?.input as SearchInput,
+      now,
+    );
     searches.push({
       name: 'en-selective-page2',
       viewer: ownerRow,
@@ -795,8 +856,9 @@ async function main(): Promise<void> {
       input: { ...si('kubernetes cluster', 'en-US'), ...(first.next ? { cursor: first.next } : {}) },
     });
     const runSearch = async (s: (typeof searches)[number], on: Db = db) => {
-      if (variant === '8s-a') return search8sa(on, s.viewer, burrow, s.input, now);
+      if (useIntegratedSearch) return search(on, s.viewer, burrow, s.input, now);
       if (variant === '8s-c' && index) {
+        if (!s.input.q.trim()) return searchBaseline(on, s.viewer, burrow, s.input, now);
         const lang = s.input.locale === 'nl-NL' ? 'nl' : 'en';
         const tsq = await tsQueryOf(on, s.input.q, lang);
         const r = queryInProcess(index, s.key, tsq, {
@@ -804,7 +866,7 @@ async function main(): Promise<void> {
           offset: s.input.cursor ? s.input.limit : 0,
           ...(s.input.in ? { in: s.input.in } : {}),
         });
-        if (r.fallback) return search(on, s.viewer, burrow, s.input, now);
+        if (r.fallback) return searchBaseline(on, s.viewer, burrow, s.input, now);
         // Only the returned page goes back to Postgres for its fields.
         const rows = r.ids.length
           ? await on.execute(sql`select id, "where", left(text, 1000) as snippet, link, created_at, status
@@ -812,13 +874,14 @@ async function main(): Promise<void> {
           : [];
         return { counts: r.counts, results: rows, ids: r.ids };
       }
-      return search(on, s.viewer, burrow, s.input, now);
+      return searchBaseline(on, s.viewer, burrow, s.input, now);
     };
-    // The in-process index against what production returns for the same searches (before any writes).
+    // The in-process index against what the baseline returns for the same searches (before any writes).
     const parityRows: Record<string, unknown>[] = [];
     if (variant === '8s-c' && index)
       for (const s of searches) {
-        const base = await search(db, s.viewer, burrow, s.input, now);
+        if (!s.input.q.trim()) continue;
+        const base = await searchBaseline(db, s.viewer, burrow, s.input, now);
         const tsq = await tsQueryOf(db, s.input.q, s.input.locale === 'nl-NL' ? 'nl' : 'en');
         const r = queryInProcess(index, s.key, tsq, {
           limit: s.input.limit,
@@ -872,6 +935,10 @@ async function main(): Promise<void> {
         `unread.personCounts10${suffix}`,
         () => unread.personUnreadCounts(db, world.burrowId, team, null),
         (on) => unread.personUnreadCounts(on, world.burrowId, team, null),
+      );
+      const countFn = variant === '8a' ? unreadCounts : unreadCountsBaseline;
+      await measured(`unread.counts.behind${suffix}`, () =>
+        countFn(db, world.behind, [team, world.board, world.chat]),
       );
       const place = {
         id: team,
@@ -954,14 +1021,21 @@ async function main(): Promise<void> {
       summary.rebuildAfterWrites = rebuild;
       summary.parity = parityRows;
     }
-    if (variant === '8s-a') {
-      // Under a generic plan the parameterized production predicate can't use a partial index; literals can.
-      const probe = `select count(*) from search_documents sd where not exists (select 1 from messages m where m.id = sd.id
-        and (m.outsiders_run or m.finance or m.provenance = 'feedback_assessment')) and sd.burrow_id = $1`;
-      const plan = await handle.sql.unsafe(`explain (generic_plan) ${probe}`);
-      summary.genericPlanUsesPartialIndex = plan.some((r) =>
-        String((r as Record<string, unknown>)['QUERY PLAN']).includes('messages_unsearchable_idx'),
-      );
+    if (useIntegratedSearch) {
+      // Verify the actual production SQL matches `messages_unsearchable_idx` under a forced generic plan.
+      const captured: string[] = [];
+      const loggingDb = drizzle(handle.sql, {
+        schema,
+        logger: { logQuery: (query) => captured.push(query) },
+      }) as unknown as Db;
+      await search(loggingDb, ownerRow, burrow, searches[0]?.input as SearchInput, now);
+      const countSql = captured.find((q) => q.includes('group by') && q.includes('search_documents'));
+      if (countSql) {
+        const plan = await handle.sql.unsafe(`explain (generic_plan) ${countSql}`);
+        summary.genericPlanUsesPartialIndex = plan.some((r) =>
+          String((r as Record<string, unknown>)['QUERY PLAN']).includes('messages_unsearchable_idx'),
+        );
+      }
     }
     if (payloads[0]) payloads[0].extra = { ...payloads[0].extra, ...summary };
   } finally {

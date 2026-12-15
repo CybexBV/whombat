@@ -2,7 +2,11 @@
  * The search's tsquery across languages (docs/decisions/resourceful-agents.md RA-26, RA-DS20): English stems and the
  * words as written, English stopwords left out of the natural question's words, web-search syntax kept in each half.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isThreadedUnreadRoom } from '../chats/unread';
+import { UNSEARCHABLE_PROVENANCE } from '../domain/search-index';
 import { combinedTsQuery, withoutStopwords } from './search';
 
 describe('combinedTsQuery', () => {
@@ -65,5 +69,40 @@ describe('withoutStopwords', () => {
     expect(withoutStopwords('factuur or offerte', dutch)).toBe('factuur or offerte');
     expect(withoutStopwords('de or factuur', dutch)).toBe('factuur');
     expect(withoutStopwords('factuur or andere', dutch)).toBe('factuur');
+  });
+});
+
+describe('unsearchable partial index guard', () => {
+  it('keeps UNSEARCHABLE_PROVENANCE aligned with messages_unsearchable_idx', () => {
+    expect([...UNSEARCHABLE_PROVENANCE]).toEqual(['feedback_assessment']);
+    const migration = readFileSync(
+      resolve(import.meta.dirname, '../db/migrations/0136_unread_search_indexes.sql'),
+      'utf8',
+    );
+    expect(migration).toContain('messages_unsearchable_idx');
+    expect(migration).toContain(`"outsiders_run" OR "finance" OR "provenance" = 'feedback_assessment'`);
+  });
+});
+
+describe('isThreadedUnreadRoom', () => {
+  it('matches channels, Chat, Feedback, and project chats, and excludes flat rooms', () => {
+    expect(isThreadedUnreadRoom({ kind: 'channel', dmAgentId: null, dmPersonId: null, taskKey: null })).toBe(
+      true,
+    );
+    expect(isThreadedUnreadRoom({ kind: 'dm', dmAgentId: 'a', dmPersonId: 'p', taskKey: null })).toBe(true);
+    expect(isThreadedUnreadRoom({ kind: 'dm', dmAgentId: 'a', dmPersonId: 'p', taskKey: 'feedback' })).toBe(
+      true,
+    );
+    expect(
+      isThreadedUnreadRoom({ kind: 'dm', dmAgentId: 'a', dmPersonId: 'p', taskKey: 'code-project:cdp_1' }),
+    ).toBe(true);
+    expect(isThreadedUnreadRoom({ kind: 'dm', dmAgentId: 'a', dmPersonId: 'p', taskKey: 'task-1' })).toBe(
+      false,
+    );
+    expect(isThreadedUnreadRoom({ kind: 'dm', dmAgentId: null, dmPersonId: 'p', taskKey: null })).toBe(false);
+    expect(isThreadedUnreadRoom({ kind: 'dm', dmAgentId: 'a', dmPersonId: null, taskKey: null })).toBe(false);
+    expect(isThreadedUnreadRoom({ kind: 'branch', dmAgentId: null, dmPersonId: null, taskKey: null })).toBe(
+      false,
+    );
   });
 });
