@@ -23,6 +23,8 @@ const PAGE = 5;
 const PAGES_MAX = 4;
 /** Projects read at the same time. */
 const AT_ONCE = 6;
+/** How long All projects waits for never-read projects on a cold start; stale reads refresh in the background. */
+const COLD_WAIT_MS = 500;
 /** A settle this close to a thread's last change was that change. */
 const SETTLE_SAME_MS = 2000;
 
@@ -134,7 +136,8 @@ export async function lastWorkFrom(
 
 /**
  * When each of a connection's projects was last worked on in T3 Code, by code project id: null when it has no thread;
- * left out when T3 Code couldn't say. A project read in the last ten minutes isn't asked again.
+ * left out when T3 Code couldn't say. A project read in the last ten minutes isn't asked again; stale entries refresh
+ * in the background without blocking, while never-attempted projects are waited for briefly on a cold start.
  */
 export async function lastWorkOf(
   services: Services,
@@ -143,36 +146,65 @@ export async function lastWorkOf(
 ): Promise<Map<string, Date | null>> {
   const all = keptOf(services);
   const now = services.clock();
-  const due = rows.filter((r) => {
-    const k = all.get(r.id);
-    return !k || (!k.pending && now.getTime() - k.at >= READ_EVERY_MS);
-  });
-  for (let i = 0; i < due.length; i += AT_ONCE) {
-    await Promise.all(
-      due.slice(i, i + AT_ONCE).map((r) => {
-        const entry: Kept = all.get(r.id) ?? { at: 0, last: undefined, pending: null };
-        all.set(r.id, entry);
+  const nowMs = now.getTime();
+  const queue: { row: CodeProjectRow; entry: Kept; finish: () => void }[] = [];
+  const waitFor: Promise<void>[] = [];
+  for (const r of rows) {
+    let entry = all.get(r.id);
+    if (!entry) {
+      entry = { at: 0, last: undefined, pending: null };
+      all.set(r.id, entry);
+    }
+    const cold = entry.at === 0 && entry.last === undefined;
+    if (!entry.pending && nowMs - entry.at >= READ_EVERY_MS) {
+      let finish!: () => void;
+      entry.pending = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      queue.push({ row: r, entry, finish });
+    }
+    if (cold && entry.pending) waitFor.push(entry.pending);
+  }
+  if (queue.length) {
+    let next = 0;
+    const worker = async () => {
+      while (next < queue.length) {
+        const { row, entry, finish } = queue[next++] as {
+          row: CodeProjectRow;
+          entry: Kept;
+          finish: () => void;
+        };
         const page = (args: { limit: number; cursor?: number }) =>
           callT3(services, connection, 't3_thread_list', {
-            projectId: r.t3ProjectId,
+            projectId: row.t3ProjectId,
             includeSubagents: true,
             ...args,
           });
-        entry.pending = lastWorkFrom(page, now)
-          .catch(() => undefined)
-          .then((last) => {
-            // What the view saw in between still counts when it is newer; a failed read keeps what was known.
-            if (last !== undefined) entry.last = laterOf(last, entry.last);
-            entry.at = last === undefined ? now.getTime() - READ_EVERY_MS + RETRY_MS : now.getTime();
-          })
-          .finally(() => {
-            entry.pending = null;
-          });
-        return entry.pending;
-      }),
-    );
+        try {
+          const last = await lastWorkFrom(page, now).catch(() => undefined);
+          // What the view saw in between still counts when it is newer; a failed read keeps what was known.
+          if (last !== undefined) entry.last = laterOf(last, entry.last);
+          entry.at = last === undefined ? Math.max(1, nowMs - READ_EVERY_MS + RETRY_MS) : Math.max(1, nowMs);
+        } finally {
+          entry.pending = null;
+          finish();
+        }
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, worker));
   }
-  await Promise.all(rows.map((r) => all.get(r.id)?.pending));
+  if (waitFor.length) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, COLD_WAIT_MS);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([Promise.all(waitFor), late]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   const out = new Map<string, Date | null>();
   for (const r of rows) {
     const last = all.get(r.id)?.last;

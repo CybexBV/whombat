@@ -171,8 +171,8 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   thread.
 - **The Projects place** (`code-projects/inventory.ts`, `view.ts`, `view-model.ts`, `routes.ts`): one code project per T3
   Code project of each T3 Code connection, refreshed from T3 Code's project list at most every three minutes when the
-  place is read; a project T3 Code no longer lists is hidden, its row kept; GitHub's repository id (Whombat's
-  repositories, else one GitHub read) keeps a renamed repository the same. All projects (`codeProjects.list`) reads one
+  place is read (in the background once rows exist in Postgres, waiting only on the first read or a missing project id); a project T3 Code no longer lists is hidden, its row kept; GitHub's repository id (Whombat's
+  repositories, else one GitHub read) keeps a renamed repository the same. The box's update channel (`managed/update-channel.ts`) is cached per server instance, warmed at boot, refreshed in the background once stale, and updated on `updates.channel.set` so `betaBoxOf` never waits on the manager's repository scan. Today's numbers (`numbers.ts`) are loaded once per read for all shown repositories and summarised in memory per project; repositories with stored rows (or already tried in this process) refresh from GitHub in the background, while never-read repositories wait up to 2.5 seconds. All projects (`codeProjects.list`) reads one
   list of threads at work per connection (every project's, helpers included), Whombat's own records, the pull requests
   Whombat keeps and the person's approvals and questions; it reads no thread's page, so what a thread waited on counts
   there only while the thread hasn't moved since its page was read, a person's thread that stopped with a question or

@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Services } from '../services';
-import { betaOnlyAllowed, updateChannelOf, useUpdateChannel } from './update-channel';
+import {
+  betaOnlyAllowed,
+  rememberUpdateChannel,
+  UPDATE_CHANNEL_FRESH_MS,
+  updateChannelOf,
+  useUpdateChannel,
+} from './update-channel';
 
 describe('betaOnlyAllowed', () => {
   it('allows Beta and refuses Production, whatever the server runs as', () => {
@@ -38,5 +44,62 @@ describe('updateChannelOf', () => {
       },
     });
     expect(await updateChannelOf(broken)).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('caches the channel, shares concurrent reads, and refreshes stale reads in the background', async () => {
+    vi.useFakeTimers();
+    const s = services();
+    let calls = 0;
+    let resolveFirst!: (v: { v: 1; channel: 'development' | 'production' }) => void;
+    let resolveSecond!: (v: { v: 1; channel: 'development' | 'production' }) => void;
+    useUpdateChannel(s, {
+      updateChannel: () => {
+        calls++;
+        return new Promise((resolve) => {
+          if (calls === 1) resolveFirst = resolve;
+          else resolveSecond = resolve;
+        });
+      },
+    });
+    const a = updateChannelOf(s);
+    const b = updateChannelOf(s);
+    expect(calls).toBe(1);
+    resolveFirst({ v: 1, channel: 'development' });
+    expect(await Promise.all([a, b])).toEqual(['development', 'development']);
+
+    // Still fresh: no manager call.
+    expect(await updateChannelOf(s)).toBe('development');
+    expect(calls).toBe(1);
+
+    // Past TTL: returns the last channel immediately and refreshes in the background once.
+    vi.advanceTimersByTime(UPDATE_CHANNEL_FRESH_MS + 1);
+    expect(await updateChannelOf(s)).toBe('development');
+    expect(await updateChannelOf(s)).toBe('development');
+    expect(calls).toBe(2);
+    resolveSecond({ v: 1, channel: 'production' });
+    await vi.waitFor(async () => expect(await updateChannelOf(s)).toBe('production'));
+  });
+
+  it('clears the cache when the manager changes and ignores stale in-flight replies after rememberUpdateChannel', async () => {
+    const s = services();
+    let resolveSlow!: (v: { v: 1; channel: 'development' }) => void;
+    useUpdateChannel(s, {
+      updateChannel: () =>
+        new Promise((resolve) => {
+          resolveSlow = resolve;
+        }),
+    });
+    const pending = updateChannelOf(s);
+    rememberUpdateChannel(s, 'production');
+    resolveSlow({ v: 1, channel: 'development' });
+    await pending;
+    expect(await updateChannelOf(s)).toBe('production');
+
+    useUpdateChannel(s, { updateChannel: async () => ({ v: 1, channel: 'development' }) });
+    expect(await updateChannelOf(s)).toBe('development');
   });
 });

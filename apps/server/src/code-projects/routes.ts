@@ -45,14 +45,17 @@ export const codeProjectRoutes: RouteDef[] = [
       const settled = await settledList(services.db, burrowId, row?.id ?? null, since);
       return { tile: 'settled', range, settled: settled.slice(0, 500) };
     }
-    const repos = row
-      ? [repoRefOf(row)].filter((r) => r !== null)
-      : repoRefsOf(await shownCodeProjects(services.db, burrowId));
+    const [repos, betaBox] = await Promise.all([
+      row
+        ? Promise.resolve([repoRefOf(row)].filter((r) => r !== null))
+        : shownCodeProjects(services.db, burrowId).then(repoRefsOf),
+      betaBoxOf(services),
+    ]);
     return tileOf(services, burrowId, params.tile, repos, {
       now,
       timeZone: window.timeZone,
       range,
-      betaBox: await betaBoxOf(services),
+      betaBox,
     });
   }),
   route(api.codeProjects.hand, async ({ services, access, params, body }) => {

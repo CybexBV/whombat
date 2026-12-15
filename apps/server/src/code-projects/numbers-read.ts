@@ -48,6 +48,8 @@ import type { RepoRef } from './numbers';
 /** A repository's default branch and Beta are read at most this often; its issues at most every `ISSUES_EVERY_MS`. */
 export const READ_EVERY_MS = 3 * 60_000;
 export const ISSUES_EVERY_MS = 15 * 60_000;
+/** After a failed GitHub read, wait this long before trying again so views do not hammer a broken repository. */
+const RETRY_MS = 60_000;
 /** One read walks at most this many pages of commits (100 a page). */
 const PAGES_MAX = 20;
 /** One read keeps at most this many new changes (each costs a read of its pull request), the newest. */
@@ -99,6 +101,12 @@ function readsOf(services: Services, burrowId: string, repoId: number): RepoRead
     all.set(key, st);
   }
   return st;
+}
+
+/** Whether this process has already attempted a GitHub numbers read for the repository (or one is running). */
+export function repoNumbersAttempted(services: Services, burrowId: string, repoId: number): boolean {
+  const st = memory.get(services)?.get(`${burrowId}:${repoId}`);
+  return !!st && (st.landedAt > 0 || st.issues !== null);
 }
 
 /** Tests: forget what this process read, as after a restart. */
@@ -564,6 +572,7 @@ async function readRepo(
     } catch (err) {
       log('landed changes', err);
       if (err instanceof GitHubNotConnectedError) return false;
+      st.landedAt = Math.max(1, now - READ_EVERY_MS + RETRY_MS);
     }
   }
   if (opts.force || !st.issues || now - st.issues.at >= ISSUES_EVERY_MS) {
@@ -572,6 +581,11 @@ async function readRepo(
       read = true;
     } catch (err) {
       log('issues', err);
+      st.issues = {
+        since: st.issues?.since ?? '',
+        etag: st.issues?.etag ?? null,
+        at: Math.max(1, now - ISSUES_EVERY_MS + RETRY_MS),
+      };
     }
   }
   if (ref.whombat && opts.betaBox && (opts.force || now - st.betaAt >= READ_EVERY_MS)) {
@@ -580,6 +594,7 @@ async function readRepo(
       st.betaAt = now;
     } catch (err) {
       log('beta', err);
+      st.betaAt = Math.max(1, now - READ_EVERY_MS + RETRY_MS);
     }
   }
   if (read) await readNow(services, burrowId, ref, opts.window, new Date(now));
