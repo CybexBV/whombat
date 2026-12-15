@@ -220,6 +220,7 @@ function ProjectPage({
           onHand={onHand}
           handing={handing}
           onPressed={refresh}
+          onOpenThread={openThread}
         />
         <Ideas
           burrow={burrow}

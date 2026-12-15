@@ -1,11 +1,12 @@
 /**
  * At work on a project (Whombat docs/decisions/projects-place.md): every piece of work in the repository, wherever it
  * started, each with the one button that is the person's own — Pause or Carry on for the assistant's projects, Take back
- * for a thread they handed over, Hand to the assistant for their own, and a link for work that stays in Chat. More of
- * the person's own threads than eight fold into one row.
+ * for a thread they handed over, Hand to the assistant for their own, a job started in the project chat opens its thread
+ * beside the page, and a link for work that stays in Chat. More of the person's own threads than eight fold into one
+ * row.
  */
 import { chatLinkPath, chatLinkTarget, handoffMinutes, ownCardsShown, projectCard } from '@whombat/client';
-import { useChatRooms, useProjectControl } from '@whombat/client/react';
+import { useChannels, useChatRooms, useProjectControl } from '@whombat/client/react';
 import {
   CODE_OWN_CARDS_MAX,
   type CodeChatWork,
@@ -46,6 +47,8 @@ export interface WorkCardsProps {
   handing: string | null;
   /** After Pause or Carry on: the page reads itself again. */
   onPressed: () => void;
+  /** Open a thread of the project chat beside the page. */
+  onOpenThread: (rootId: string) => void;
 }
 
 export function WorkCards({
@@ -57,6 +60,7 @@ export function WorkCards({
   onHand,
   handing,
   onPressed,
+  onOpenThread,
 }: WorkCardsProps) {
   const { t, tp } = words;
   const own = ownCardsShown(work.own, work.ownMore, CODE_OWN_CARDS_MAX, work.handed);
@@ -113,6 +117,7 @@ export function WorkCards({
           work={c}
           beta={project.beta}
           words={words}
+          onOpenThread={onOpenThread}
         />
       ))}
     </section>
@@ -380,31 +385,81 @@ function ThreadCard({
   );
 }
 
-/** A job started in Chat on this project: it stays in Chat, so its card links there. */
+/**
+ * A job started in a chat on this project. One started in the project chat (a job, `/code`) is the assistant's work
+ * here and opens its thread beside the page; one started in Chat or a channel stays there, so its card links there.
+ */
 function ChatWorkCard({
   burrow,
   work,
   beta,
   words,
+  onOpenThread,
 }: {
   burrow: string;
   work: CodeChatWork;
   beta: boolean;
   words: PlaceWords;
+  onOpenThread: (rootId: string) => void;
+}) {
+  const { t } = words;
+  const here = work.inProject === true;
+  const card = {
+    label: work.title,
+    title: work.title,
+    dot: work.needsYou ? 'wait' : work.live ? 'work' : 'idle',
+    now: work.label,
+    meta: null,
+    way: work.stage ? <LightWayRow stage={work.stage} beta={beta} /> : null,
+    open: null,
+  } as const;
+  if (here) {
+    const rootId = work.rootId;
+    return (
+      <Card
+        {...card}
+        origin={t('cp.origin.dusty')}
+        dusty
+        by={t('cp.by.dusty')}
+        action={
+          rootId ? (
+            <button
+              type="button"
+              className={cx(place.link, place.linkButton)}
+              data-work-thread={rootId}
+              onClick={() => onOpenThread(rootId)}
+            >
+              {t('cp.work.openHere')}
+            </button>
+          ) : null
+        }
+      />
+    );
+  }
+  return <ElsewhereCard burrow={burrow} work={work} words={words} card={card} />;
+}
+
+/** A job started in Chat or a channel: its card links to its thread there. */
+function ElsewhereCard({
+  burrow,
+  work,
+  words,
+  card,
+}: {
+  burrow: string;
+  work: CodeChatWork;
+  words: PlaceWords;
+  card: Omit<Parameters<typeof Card>[0], 'origin' | 'by' | 'action' | 'dusty'>;
 }) {
   const { t } = words;
   const rooms = useChatRooms(burrow);
+  const channels = useChannels(burrow).data?.channels ?? null;
   const href = chatLinkPath(
-    chatLinkTarget({ rooms, channels: null, member: false, id: work.conversationId, thread: work.rootId }),
+    chatLinkTarget({ rooms, channels, member: false, id: work.conversationId, thread: work.rootId }),
   );
   return (
     <Card
-      label={work.title}
-      title={work.title}
-      dot={work.needsYou ? 'wait' : work.live ? 'work' : 'idle'}
-      now={work.label}
-      meta={null}
-      way={work.stage ? <LightWayRow stage={work.stage} beta={beta} /> : null}
+      {...card}
       origin={t('cp.origin.chat')}
       by={t('cp.by.chat')}
       action={
@@ -412,7 +467,6 @@ function ChatWorkCard({
           {t('cp.work.openInChat')}
         </AppLink>
       }
-      open={null}
     />
   );
 }

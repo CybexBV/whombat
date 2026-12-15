@@ -327,6 +327,19 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     needsYou: false,
     since: ago(25),
   };
+  // A `/code` job started in Whombat's own project chat: the assistant's work there, opened beside the page.
+  const docsJob: CodeChatWork = {
+    kind: 'handoff',
+    title: 'Make the docs match the code',
+    conversationId: CP_WHOMBAT_CHAT as CodeChatWork['conversationId'],
+    rootId: 'msg_cp-w-docs' as CodeChatWork['rootId'],
+    label: 'GPT 6.2 Sol is reading the docs',
+    stage: 'building',
+    live: true,
+    needsYou: false,
+    since: ago(48),
+    inProject: true,
+  };
   const changes: CodeChange[] = [
     change('a1c9e02', 'home apps: the safety line stays after a reload', 'fix', 'work', 96, 241),
     change(
@@ -535,7 +548,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     dusty: [projectsWork],
     threads: [chatSpeed, androidPush, androidReview],
     ownMore: 0,
-    chatWork: [backupJob],
+    chatWork: [docsJob, backupJob],
     ideas: [
       {
         projectId: 'prj_cp-weekly' as CodeProjectIdea['projectId'],
@@ -833,6 +846,19 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
         'Quiet night. The Software page is back to the old design and in Beta. Next I’d build the Projects screen. Shall I start?',
       ),
       msg(CP_WHOMBAT_CHAT, 'msg_cp-w-3', mara.id, 76, 'Yes, go.'),
+      msg(CP_WHOMBAT_CHAT, 'msg_cp-w-docs', mara.id, 48, 'Make the docs match the code.', {
+        replyCount: 1,
+        lastReplyAt: ago(47),
+        threadParticipantIds: [neo] as Message['threadParticipantIds'],
+      }),
+      msg(
+        CP_WHOMBAT_CHAT,
+        'msg_cp-w-docs-r1',
+        neo,
+        47,
+        'On it. GPT 6.2 Sol reads the docs against the code and fixes what’s out of date. About an hour.',
+        { threadRootId: 'msg_cp-w-docs' as Message['threadRootId'] },
+      ),
       msg(
         CP_WHOMBAT_CHAT,
         'msg_cp-w-start',
@@ -989,7 +1015,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       ...p.chatWork.map(
         (w): CodeWorkPeek => ({
           title: w.title,
-          origin: 'chat',
+          origin: w.inProject ? 'dusty' : 'chat',
           label: null,
           stage: w.stage,
           needsYou: w.needsYou,

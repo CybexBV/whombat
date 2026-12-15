@@ -111,6 +111,7 @@ export const EN_CODE_PROJECTS = {
   'cp.work.hand': 'Hand to {assistant}',
   'cp.work.openInChat': 'Open in Chat ↗',
   'cp.work.openThread': 'Open ↗',
+  'cp.work.openHere': 'Show in the chat',
   'cp.work.handed': 'Handed to {assistant}. It shows under At work.',
   'cp.work.takenBack': 'It’s yours again.',
   'cp.by.dusty': '{assistant} runs it, after your go',
