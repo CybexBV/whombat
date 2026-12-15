@@ -1,16 +1,15 @@
 import { QueryClient } from '@tanstack/query-core';
 import { type InboxRowOptions, inboxRows } from '@whombat/client/chat/inbox';
+import { clientTree } from '@whombat/client/i18n/catalog';
 import { CHAT_AREA_WORDS } from '@whombat/client/i18n/messages/chatWork/chat';
 import { QUERY_ROOT } from '@whombat/client/query/keys';
 import { mergeLogLines } from '@whombat/client/query/reducers';
 import { collectSavedReads, SAVED_READ_ENDPOINTS, savedReadPolicy } from '@whombat/client/query/savedReads';
 import type { ChatThread, RunLogLine } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
+import { inboxRowsBaseline, mergeLogLinesBaseline } from '../baselines/12-client-inbox-baseline.ts';
 import {
-  clientTreeCached,
   collectSavedReadsFast,
-  inboxRowsFast,
-  mergeLogLinesFast,
   SavedReadsJsonCache,
   serializeSavedReads,
   WEB_SNAPSHOT_MAX_CHARS,
@@ -43,20 +42,20 @@ function makeThreads(timestamps: readonly string[]): ChatThread[] {
   }));
 }
 
-describe('Path 12: Client Inbox, Log Merge & Persisted Reads equivalence', () => {
-  it('12a clientTreeCached returns deep-frozen trees preserving en, nl, and pseudo locales', () => {
-    const enTree = clientTreeCached('en', CHAT_AREA_WORDS);
-    const nlTree = clientTreeCached('nl', CHAT_AREA_WORDS);
-    const pseudoTree = clientTreeCached('pseudo', CHAT_AREA_WORDS);
+describe('Path 12: Integrated Client Inbox, Immutable Log Merge & Persisted Reads equivalence', () => {
+  it('12a integrated clientTree returns deep-frozen trees preserving en, nl, and pseudo locales', () => {
+    const enTree = clientTree('en', CHAT_AREA_WORDS);
+    const nlTree = clientTree('nl', CHAT_AREA_WORDS);
+    const pseudoTree = clientTree('pseudo', CHAT_AREA_WORDS);
 
     expect(Object.isFrozen(enTree)).toBe(true);
     expect(Object.isFrozen(enTree.inbox)).toBe(true);
-    expect(clientTreeCached('en', CHAT_AREA_WORDS)).toBe(enTree);
+    expect(clientTree('en', CHAT_AREA_WORDS)).toBe(enTree);
     expect(nlTree.inbox.waitingForYou).not.toBe(enTree.inbox.waitingForYou);
     expect(pseudoTree.inbox.waitingForYou).not.toBe(enTree.inbox.waitingForYou);
   });
 
-  it('12a inboxRowsFast matches baseline identically across EN, NL, pseudo, and Europe/Amsterdam DST days', () => {
+  it('12a integrated inboxRows matches frozen baseline identically across EN, NL, pseudo, and Europe/Amsterdam DST days', () => {
     // Include spring-forward (2026-03-29 23h day) & fall-back (2026-10-25 25h day) in Europe/Amsterdam!
     const scenarios: { label: string; now: number; times: string[] }[] = [
       {
@@ -116,8 +115,8 @@ describe('Path 12: Client Inbox, Log Merge & Persisted Reads equivalence', () =>
           openRootId: threads[0]?.rootId,
           locale,
         };
-        const expected = inboxRows(threads, unread, opts);
-        const actual = inboxRowsFast(threads, unread, opts);
+        const expected = inboxRowsBaseline(threads, unread, opts);
+        const actual = inboxRows(threads, unread, opts);
         expect(actual, `${sc.label} (${String(locale)})`).toEqual(expected);
       }
     }
@@ -217,7 +216,7 @@ describe('Path 12: Client Inbox, Log Merge & Persisted Reads equivalence', () =>
     }
   });
 
-  it('12b mergeLogLinesFast matches baseline identically on ascending, out-of-order, no-op ref, dupes, and 500-line cap', () => {
+  it('integrated mergeLogLines matches frozen baseline identically on ascending, out-of-order, no-op ref, dupes, and 500-line cap', () => {
     const mk = (seq: number, label = ''): RunLogLine => ({
       seq,
       at: '2026-07-15T10:00:00.000Z',
@@ -227,29 +226,29 @@ describe('Path 12: Client Inbox, Log Merge & Persisted Reads equivalence', () =>
     // 1. Strictly ascending append
     const base = [mk(1), mk(2), mk(3)];
     const inc = [mk(4), mk(5)];
-    expect(mergeLogLinesFast(base, inc)).toEqual(mergeLogLines(base, inc));
+    expect(mergeLogLines(base, inc)).toEqual(mergeLogLinesBaseline(base, inc));
 
     // 2. No-op returns exact same reference
-    expect(mergeLogLinesFast(base, [])).toBe(base);
-    expect(mergeLogLinesFast(base, [mk(1), mk(3)])).toBe(base);
+    expect(mergeLogLines(base, [])).toBe(base);
+    expect(mergeLogLines(base, [mk(1), mk(3)])).toBe(base);
 
     // 3. Out-of-order merge with overlapping duplicates
     const ooo = [mk(5), mk(2, 'dup'), mk(0), mk(4)];
-    expect(mergeLogLinesFast(base, ooo)).toEqual(mergeLogLines(base, ooo));
+    expect(mergeLogLines(base, ooo)).toEqual(mergeLogLinesBaseline(base, ooo));
 
     // 4. Intra-incoming duplicate seq retention (matches baseline Set(lines) behavior)
     const dupes = [mk(4, 'a'), mk(4, 'b'), mk(6)];
-    expect(mergeLogLinesFast(base, dupes)).toEqual(mergeLogLines(base, dupes));
+    expect(mergeLogLines(base, dupes)).toEqual(mergeLogLinesBaseline(base, dupes));
 
     // 5. Unsorted existing lines fallback
     const unsorted = [mk(3), mk(1), mk(2)];
-    expect(mergeLogLinesFast(unsorted, [mk(4), mk(0)])).toEqual(mergeLogLines(unsorted, [mk(4), mk(0)]));
+    expect(mergeLogLines(unsorted, [mk(4), mk(0)])).toEqual(mergeLogLinesBaseline(unsorted, [mk(4), mk(0)]));
 
     // 6. 500-line cap enforcement (both ascending and out-of-order)
     const full500 = Array.from({ length: 500 }, (_, i) => mk(i + 1));
     const more10 = Array.from({ length: 10 }, (_, i) => mk(501 + i));
-    const resCap = mergeLogLinesFast(full500, more10, 500);
-    expect(resCap).toEqual(mergeLogLines(full500, more10, 500));
+    const resCap = mergeLogLines(full500, more10, 500);
+    expect(resCap).toEqual(mergeLogLinesBaseline(full500, more10, 500));
     expect(resCap).toHaveLength(500);
     expect(resCap[0]?.seq).toBe(11);
     expect(resCap[499]?.seq).toBe(510);

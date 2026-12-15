@@ -1,12 +1,12 @@
 /**
- * Path 2 worker: `home.overview` end to end on a lived-in box, and the phrasebook walk inside it.
+ * Path 2 worker: `home.overview` end to end on a lived-in box, and the integrated phrasebook & wire cache.
  *
- *   --variant baseline  the server as it is: `homeOverview` in English and in Dutch (the owner's account language),
- *                       `localizeTree` / `localizePhrase`, and the session answer (`ReadMemoCache`, ETag,
- *                       `encodeSessionMessage`, per-frame deflate) on a miss, a memo hit and a `notModified`
- *   --variant 2a        the indexed phrasebook (exact)
- *   --variant 2b        2a with the byte-bounded phrase memo in front (exact)
- *   --variant 2c        the single-flight shared read keeping (outputJson, etag), each answer spliced per request
+ *   --variant baseline  frozen pre-optimization baseline (`scripts/perf/baselines/02-home-overview-baseline.ts`):
+ *                       linear `localizeTreeBaseline` / `localizePhraseBaseline`, and `ReadMemoCacheBaseline`
+ *                       without single-flight or wire splicing (`encodeSessionMessage` + per-frame deflate)
+ *   --variant 2a        integrated indexed phrasebook without memo (`localizeTreeUncached` / `localizePhraseUncached`)
+ *   --variant 2b        integrated indexed phrasebook + byte-bounded GDPR-cleared phrase memo (`localizeTree` / `localizePhrase`)
+ *   --variant 2c        integrated single-flight `ReadMemoCache` keeping validated `(outputJson, etag)` + `spliceResult`
  *   --only <groups>     `overview`, `localize`, `wire` (comma separated). Defaults: baseline all three, 2a and 2b
  *                       `localize`, 2c `wire`. An ABBA comparison passes the candidate's groups to both sides.
  *   --quick             a few samples each (smoke)
@@ -32,15 +32,31 @@ import {
 } from '../../../apps/server/src/home/overview.ts';
 import { tServer } from '../../../apps/server/src/i18n/catalog.ts';
 import { clearLocaleCache } from '../../../apps/server/src/i18n/locale.ts';
-import { localizePhrase, localizeTree } from '../../../apps/server/src/i18n/phrases.ts';
+import {
+  clearPhraseMemo,
+  localizePhrase,
+  localizePhraseUncached,
+  localizeTree,
+  localizeTreeUncached,
+  phraseMemoStats,
+} from '../../../apps/server/src/i18n/phrases.ts';
 import { MemoryMailer } from '../../../apps/server/src/mail/mailer.ts';
-import { computeContentEtagWithSize, ReadMemoCache } from '../../../apps/server/src/managed/read-cache.ts';
+import {
+  computeContentEtagWithSize,
+  ReadMemoCache,
+  spliceResult,
+} from '../../../apps/server/src/managed/read-cache.ts';
 import type { SessionPrincipal } from '../../../apps/server/src/managed/trust.ts';
 import { compressControlPayload } from '../../../apps/server/src/managed/wire-compression.ts';
 import { loadPrincipalRow } from '../../../apps/server/src/read/principals.ts';
 import { loadSeedWorld } from '../../../apps/server/src/seed/load.ts';
 import { IDS, TEST_BURROW_ID, testWorld } from '../../../apps/server/src/seed/test-world.ts';
 import { createServices, type Services, silentLogger } from '../../../apps/server/src/services.ts';
+import {
+  localizePhraseBaseline,
+  localizeTreeBaseline,
+  ReadMemoCacheBaseline,
+} from '../baselines/02-home-overview-baseline.ts';
 import { type BenchmarkOptions, measureSyncWorkload, measureWorkload } from '../lib/harness.ts';
 import { createPerfDb, type PerfDbHandle } from '../lib/pg-lease.ts';
 import { SeededRng } from '../lib/prng.ts';
@@ -48,16 +64,10 @@ import type { WorkerPayload } from '../lib/runner-process.ts';
 import {
   fillTemplate,
   HOME_LIMITS_COPY,
-  localizePhraseIndexed,
-  localizeTreeIndexed,
-  localizeTreeMemo,
   NAME_FILLS,
-  PhraseMemo,
   phraseSample,
   phraseTemplates,
   rotatedPool,
-  SingleFlightReadCache,
-  spliceResult,
 } from '../prototypes/02-home-overview.ts';
 
 /* The lived-in world ------------------------------------------------------------------------------------------- */
@@ -245,10 +255,10 @@ export interface WireAnswer {
   etag: string | undefined;
 }
 
-/** The server's answer to one `home.overview` request today: memo, ETag, encode, per-frame deflate. */
+/** Frozen pre-optimization answer to one `home.overview` request: memo without single-flight or wire splice. */
 export async function baselineAnswer(
   services: Services,
-  memo: ReadMemoCache,
+  memo: ReadMemoCacheBaseline,
   memoKey: string,
   id: string,
   clientEtag: string | undefined,
@@ -368,25 +378,24 @@ async function main(): Promise<void> {
     if (groups.has('localize')) {
       const tree = { things: en.things, needsYouList: en.needsYouList, chats: en.chats };
       const opts = { max: HOME_LIMITS_COPY };
-      const memo = new PhraseMemo();
       const said =
         variant === '2a'
-          ? (t: unknown) => localizeTreeIndexed(t, 'nl-NL', opts)
+          ? (t: unknown) => localizeTreeUncached(t, 'nl-NL', opts)
           : variant === '2b'
-            ? (t: unknown) => localizeTreeMemo(memo, t, 'nl-NL', opts)
-            : (t: unknown) => localizeTree(t, 'nl-NL', opts);
+            ? (t: unknown) => localizeTree(t, 'nl-NL', opts)
+            : (t: unknown) => localizeTreeBaseline(t, 'nl-NL', opts);
       const phrase =
         variant === '2a'
-          ? (s: string) => localizePhraseIndexed(s, 'nl-NL')
+          ? (s: string) => localizePhraseUncached(s, 'nl-NL')
           : variant === '2b'
-            ? (s: string) => memo.phrase(s, 'nl-NL')
-            : (s: string) => localizePhrase(s, 'nl-NL');
-      // Exact before fast: the candidate's tree is the server's, string for string.
-      const exact = JSON.stringify(said(tree)) === JSON.stringify(localizeTree(tree, 'nl-NL', opts));
-      if (!exact) throw new Error(`${variant} localized the lived-in tree differently from the server`);
-      const memoStats = () => (variant === '2b' ? memo.stats() : null);
+            ? (s: string) => localizePhrase(s, 'nl-NL')
+            : (s: string) => localizePhraseBaseline(s, 'nl-NL');
+      // Exact before fast: the integrated path matches the frozen pre-optimization baseline string for string.
+      const exact = JSON.stringify(said(tree)) === JSON.stringify(localizeTreeBaseline(tree, 'nl-NL', opts));
+      if (!exact) throw new Error(`${variant} localized the lived-in tree differently from the baseline`);
+      const memoStats = () => (variant === '2b' ? phraseMemoStats() : null);
 
-      memo.clearOnErase();
+      clearPhraseMemo();
       push('localize.overviewTree.nl', await measureSyncWorkload(() => said(tree), syncOpts), {
         exact,
         memo: memoStats(),
@@ -395,7 +404,7 @@ async function main(): Promise<void> {
         'localize.overviewTree.nl.coldMemo',
         await measureSyncWorkload(() => said(tree), {
           ...syncOpts,
-          beforeSample: () => memo.clearOnErase(),
+          beforeSample: () => clearPhraseMemo(),
         }),
         { memo: memoStats() },
       );
@@ -403,8 +412,8 @@ async function main(): Promise<void> {
       const pool = rotatedPool(new SeededRng(0x20000), 24_000);
       const batch = 64;
       let at = 0;
-      memo.clearOnErase();
-      const before = memo.stats();
+      clearPhraseMemo();
+      const before = phraseMemoStats();
       push(
         'localize.rotated24k.nl',
         await measureSyncWorkload(
@@ -423,7 +432,8 @@ async function main(): Promise<void> {
           memo: memoStats(),
           memoHitRate:
             variant === '2b'
-              ? (memo.hits - before.hits) / Math.max(1, memo.hits - before.hits + memo.misses - before.misses)
+              ? (phraseMemoStats().hits - before.hits) /
+                Math.max(1, phraseMemoStats().hits - before.hits + phraseMemoStats().misses - before.misses)
               : null,
         },
       );
@@ -456,18 +466,21 @@ async function main(): Promise<void> {
     if (groups.has('wire')) {
       const principal = ownerPrincipal(h, 'nl-NL');
       const services = h.services;
-      const readMemo = new ReadMemoCache(services.bus);
-      const memoKey = readMemo.key(principal, 'home.overview', {}, 'nl-NL');
-      const shared = new SingleFlightReadCache(services.bus);
+      const readMemoBase = new ReadMemoCacheBaseline(services.bus);
+      const baseKey = readMemoBase.key(principal, 'home.overview', {}, 'nl-NL');
+      const shared = new ReadMemoCache(services.bus);
+      const sharedKey = shared.key(principal, 'home.overview', {}, 'nl-NL');
       let req = 0;
       const nextId = () => `request-${(req++).toString(36).padStart(10, '0')}`;
       const answer = async (clientEtag?: string): Promise<WireAnswer> => {
         if (variant === '2c') {
-          const read = await shared.read(memoKey, overview);
+          const outcome = await shared.read(sharedKey, overview);
+          const read = outcome.kind === 'cached' ? outcome.entry : outcome.entry;
+          if (!read) throw new Error('ReadMemoCache did not validate home.overview output');
           const out = spliceResult(nextId(), read, clientEtag);
           return { payload: out.payload, compressed: out.compressed, etag: read.etag };
         }
-        return baselineAnswer(services, readMemo, memoKey, nextId(), clientEtag, overview);
+        return baselineAnswer(services, readMemoBase, baseKey, nextId(), clientEtag, overview);
       };
       const bump = () => services.bus.bumpRevision();
       const sizes = await answer();
@@ -493,7 +506,7 @@ async function main(): Promise<void> {
         }),
         extra(),
       );
-      readMemo.close();
+      readMemoBase.close();
       shared.close();
     }
   } finally {
@@ -532,18 +545,21 @@ async function check(): Promise<Record<string, unknown>> {
     });
     const changedLines = nlOut.things.filter((t, i) => t.line && t.line !== enOut.things[i]?.line).length;
 
-    // 2c against the server's answer, for several request ids.
+    // Integrated 2c ReadMemoCache + spliceResult against frozen baseline answer, for several request ids.
     const principal = ownerPrincipal(h, 'nl-NL');
-    const memo = new ReadMemoCache(services.bus);
-    const key = memo.key(principal, 'home.overview', {}, 'nl-NL');
-    const shared = new SingleFlightReadCache(services.bus);
+    const memo = new ReadMemoCacheBaseline(services.bus);
+    const baseKey = memo.key(principal, 'home.overview', {}, 'nl-NL');
+    const shared = new ReadMemoCache(services.bus);
+    const sharedKey = shared.key(principal, 'home.overview', {}, 'nl-NL');
     services.bus.bumpRevision();
-    const read = await shared.read(key, overview);
+    const readOutcome = await shared.read(sharedKey, overview);
+    const read = readOutcome.kind === 'cached' ? readOutcome.entry : readOutcome.entry;
+    if (!read) throw new Error('ReadMemoCache did not validate home.overview output');
     const output = JSON.parse(read.outputJson) as unknown;
     const answers = [];
     for (const id of ['request-00000001', 'request-00000002', 'another_request-3xyz']) {
       const mine = spliceResult(id, read, undefined);
-      const theirs = await baselineAnswer(services, memo, key, id, undefined, async () => output);
+      const theirs = await baselineAnswer(services, memo, baseKey, id, undefined, async () => output);
       const decoded = decodeApplianceMessage(mine.payload);
       answers.push({
         id,
@@ -571,7 +587,7 @@ async function check(): Promise<Record<string, unknown>> {
     shared.close();
 
     // Single flight: callers that ask together share one run; one that gives up stops nobody else's.
-    const flight = new SingleFlightReadCache(services.bus);
+    const flight = new ReadMemoCache(services.bus);
     const flightKey = 'owner|nl-NL|home.overview|{}';
     services.bus.bumpRevision();
     let runs = 0;
@@ -581,11 +597,11 @@ async function check(): Promise<Record<string, unknown>> {
     };
     const gaveUp = new AbortController();
     const reads = Array.from({ length: 6 }, (_, i) =>
-      flight.read(flightKey, compute, Date.now(), i === 0 ? gaveUp.signal : undefined),
+      flight.read(flightKey, compute, { nowMs: Date.now(), signal: i === 0 ? gaveUp.signal : undefined }),
     );
     gaveUp.abort(new Error('caller left'));
     const settled = await Promise.allSettled(reads);
-    const others = settled.slice(1).map((r) => (r.status === 'fulfilled' ? r.value : null));
+    const others = settled.slice(1).map((r) => (r.status === 'fulfilled' ? r.value.entry : null));
     const runsTogether = runs;
     await flight.read(flightKey, compute);
     const runsAfterKeptRead = runs;
@@ -600,7 +616,9 @@ async function check(): Promise<Record<string, unknown>> {
       { burrowId: TEST_BURROW_ID, actorId: IDS.dusty },
     );
     await services.background.settle();
-    const fresh = await flight.read(flightKey, compute);
+    const freshOutcome = await flight.read(flightKey, compute);
+    const fresh = freshOutcome.kind === 'cached' ? freshOutcome.entry : freshOutcome.entry;
+    if (!fresh) throw new Error('ReadMemoCache did not validate fresh home.overview output');
     // What the read says now, straight from the server, without the time it was made.
     const stable = (json: string) => JSON.stringify({ ...(JSON.parse(json) as object), generatedAt: '' });
     const now = stable(JSON.stringify(await overview()));

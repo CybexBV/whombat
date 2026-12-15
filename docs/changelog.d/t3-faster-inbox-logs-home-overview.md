@@ -1,0 +1,1 @@
+- Your chat inbox, live run logs and Home overview load faster in both English and Dutch while keeping formatting, privacy and live updates unchanged.
