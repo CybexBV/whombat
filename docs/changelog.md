@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Whombat checks which project steps can safely run together so independent work can finish sooner.
 - Small encrypted transfers and live updates arrive with less delay and lower memory use, keeping all security,
   replay, erasure, access separation, and compatibility checks unchanged.
 - Signing audit records and encoding, decoding, and decompressing session messages run faster with lower peak memory use, keeping every signature, key check, validation limit, and compatibility guarantee unchanged.
