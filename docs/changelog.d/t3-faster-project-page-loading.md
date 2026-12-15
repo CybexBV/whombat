@@ -1,1 +1,0 @@
-- Opening Projects and individual project pages is much faster.
