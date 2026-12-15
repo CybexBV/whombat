@@ -133,8 +133,8 @@ is the box itself (`reason`: `address_changed`, `many_dropped`, `move`;
 Moving the servers to another of the box's addresses (Whombat NM-05):
 `POST /hub/agents/move` `{"url": "wss://10.100.1.97:8443"}`, `url` one of
 the hub's own addresses now (else 400 `bad_request`), asks every connected
-agent not already there to connect there (`hub_move`) and opens a
-`reconnecting` hold (`move`); `200 {"asked", "already"}`. Each item of
+agent not already there and not on the tailnet to connect there
+(`hub_move`) and opens a `reconnecting` hold (`move`) when it asked any; `200 {"asked", "already"}`. Each item of
 `GET /agents` and `GET /fleet`'s `servers` carries `via`, the hub's IP the
 agent's connection arrived at (absent when not connected): “4 of 6 servers
 found Home's new address” counts the connected servers whose `via` is the

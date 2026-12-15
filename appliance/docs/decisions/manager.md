@@ -3205,11 +3205,13 @@ cable and keep a Wi-Fi that doesn't reach the internet, and with the cable then 
 wait is capped because a wired interface the change doesn't switch off (a USB-tethered phone) keeps its address
 (MG-148's reason for not holding Wi-Fi only on `WiredConnected`). Checked: `TestWifiOnlyWaitsForTheCableToLoseItsAddress`.
 
-## MG-204 A network change is guarded when the box reached control in the last minute too (2026-12-15; Whombat NM-19)
+## MG-204 A network change is guarded when the box reached control in the last 5 minutes (2026-12-15; Whombat NM-19)
 
-Whether a Wi-Fi join, a forget or a cable change is guarded (HD-06) is decided by `wasOnline`: the last check reached
-control at most `OnlineFor` (60 seconds) earlier, or else a fresh 5-second check does. *Why:* deciding on one
-check made a change unguarded after a single hiccup right when the person asked, and an unguarded change that cuts the
-box off is never undone. The app polls the network state every 2 seconds while the page is open, so a recent answer is
-there when someone asks. Checked: `TestAChangeRightAfterReachingControlIsGuarded`,
-`TestAChangeLongAfterReachingControlIsNotGuarded`.
+Whether a Wi-Fi join, a forget or a cable change is guarded (HD-06) is decided by `wasOnline`: a check reached control
+at most `GuardedFor` (5 minutes) earlier, or else a fresh 5-second check does. The last check that reached control is
+kept apart from the last answer (`lastOk`), so a check that failed since doesn't erase it; it is forgotten when a
+network change ends (the network is another one then). *Why:* deciding on one check made a change unguarded after a
+single hiccup right when the person asked, and an unguarded change that cuts the box off is never undone. Nothing
+checks in the background and the app asks for the network once when the page opens; the runtime asks every minute,
+so 5 minutes always finds a recent answer on a box that was online. Checked:
+`TestAChangeRightAfterReachingControlIsGuarded`, `TestAChangeLongAfterReachingControlIsNotGuarded`.

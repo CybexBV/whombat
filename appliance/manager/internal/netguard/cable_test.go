@@ -518,9 +518,13 @@ func TestAChangeRightAfterReachingControlIsGuarded(t *testing.T) {
 	if ok, _ := w.g.Online(ctx, 5*time.Second); !ok {
 		t.Fatal("not online")
 	}
-	// A moment's hiccup exactly when the person asks: the box was online, so the change is still guarded.
-	w.clock.Advance(30 * time.Second)
+	// The page was opened a while ago, then one check failed (the runtime's own question), and the hiccup lasts while the
+	// person asks: the box was online, so the change is still guarded.
+	w.clock.Advance(2 * time.Minute)
 	w.ctl.up.Store(false)
+	if ok, _ := w.g.Online(ctx, 5*time.Second); ok {
+		t.Fatal("online")
+	}
 	if _, err := w.g.CableSet(ctx, "wifi", 120); err != nil {
 		t.Fatal(err)
 	}
@@ -539,8 +543,8 @@ func TestAChangeLongAfterReachingControlIsNotGuarded(t *testing.T) {
 	if ok, _ := w.g.Online(ctx, 5*time.Second); !ok {
 		t.Fatal("not online")
 	}
-	// Reached control more than a minute ago and not now: nothing to lose, kept at once.
-	w.clock.Advance(netguard.OnlineFor + time.Second)
+	// Reached control long ago and not now: nothing to lose, kept at once.
+	w.clock.Advance(netguard.GuardedFor + time.Second)
 	w.ctl.up.Store(false)
 	if _, err := w.g.CableSet(ctx, "wifi", 120); err != nil {
 		t.Fatal(err)

@@ -17,6 +17,7 @@ func TestMoveAgents(t *testing.T) {
 	ifs := []netaddrs.Interface{
 		{Name: "enp1s0", Up: true, Prefixes: []netip.Prefix{pfx("10.100.1.81/24")}},
 		{Name: "wlan0", Up: true, Prefixes: []netip.Prefix{pfx("10.100.1.97/24")}},
+		{Name: "tailscale0", Up: true, Prefixes: []netip.Prefix{pfx("100.84.0.1/32")}},
 	}
 	e := newEnv(t, func(c *Config) {
 		c.AgentURL, c.AgentListen = "wss://10.100.1.81:8443", ":8443"
@@ -107,6 +108,7 @@ func TestMoveAgents(t *testing.T) {
 func TestMoveLeavesTailnetAgents(t *testing.T) {
 	ap := netip.MustParseAddrPort
 	lan, tail := ap("10.100.1.97:8443"), ap("100.84.0.1:8443")
+	ours := map[netip.Addr]bool{netip.MustParseAddr("100.84.0.1"): true, netip.MustParseAddr("fd7a:115c:a1e0::1"): true}
 	for _, tc := range []struct {
 		via    string
 		target netip.AddrPort
@@ -119,13 +121,14 @@ func TestMoveLeavesTailnetAgents(t *testing.T) {
 		{"[fd7a:115c:a1e0::1]:8443", lan, true, true},      // the tailnet's IPv6 too
 		{"[::ffff:100.84.0.1]:8443", lan, true, true},      // as a mapped address
 		{"100.84.0.1:8443", netip.AddrPort{}, false, true}, // a name as the target
-		{"100.84.0.2:8443", tail, true, false},             // a move within the tailnet is asked
+		{"100.84.0.1:8443", tail, true, false},             // a move within the tailnet is asked
+		{"100.70.0.5:8443", lan, true, false},              // the range on another network (a provider's): moves
 	} {
 		c := &AgentConn{}
 		if tc.via != "" {
 			c.via = ap(tc.via)
 		}
-		if got := overTailnet(c, tc.target, tc.isIP); got != tc.stays {
+		if got := overTailnet(c, tc.target, tc.isIP, ours); got != tc.stays {
 			t.Errorf("via %q to %v: stays = %v, want %v", tc.via, tc.target, got, tc.stays)
 		}
 	}

@@ -38,6 +38,7 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 	}
 	ap, isIP := urlAddr(target)
 	_, conns := h.connectedServers()
+	tail := h.tailnetOwnAddrs()
 	var ask []*AgentConn
 	var ids []string
 	already := 0
@@ -46,14 +47,17 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 			already++
 			continue
 		}
-		if overTailnet(c, ap, isIP) {
+		if overTailnet(c, ap, isIP, tail) {
 			continue
 		}
 		ask = append(ask, c)
 		ids = append(ids, c.ServerID)
 	}
-	// The hold first, so an agent that drops while it moves is covered.
-	h.startHold(r.Context(), holdMove, ids)
+	// The hold first, so an agent that drops while it moves is covered;
+	// none when nobody has to move.
+	if len(ids) > 0 {
+		h.startHold(r.Context(), holdMove, ids)
+	}
 	for _, c := range ask {
 		// One slow agent doesn't hold up the others or the answer (a send
 		// may wait for its write deadline).
@@ -76,9 +80,33 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 // hold doesn't wait for it to reconnect. Moving it would only trade a path
 // that keeps working for one on the box's network, or keep the hold open for
 // nothing when it can't reach that network.
-func overTailnet(c *AgentConn, target netip.AddrPort, targetIsIP bool) bool {
-	if !c.via.IsValid() || !tailnetAddr(c.via.Addr().Unmap()) {
+// ours are the hub's own addresses on its Tailscale interface: another
+// network in Tailscale's ranges (a provider's shared addresses on a cable)
+// moves like any other.
+func overTailnet(c *AgentConn, target netip.AddrPort, targetIsIP bool, ours map[netip.Addr]bool) bool {
+	if !c.via.IsValid() || !ours[c.via.Addr().Unmap()] {
 		return false
 	}
 	return !targetIsIP || !tailnetAddr(target.Addr())
+}
+
+// tailnetOwnAddrs are the addresses of the machine's Tailscale interface in
+// Tailscale's ranges (none when the interfaces can't be read).
+func (h *Hub) tailnetOwnAddrs() map[netip.Addr]bool {
+	out := map[netip.Addr]bool{}
+	ifs, err := h.interfaces()
+	if err != nil {
+		return out
+	}
+	for _, ifc := range ifs {
+		if !tailnetInterface(ifc) {
+			continue
+		}
+		for _, p := range ifc.Prefixes {
+			if a := p.Addr().Unmap(); tailnetAddr(a) {
+				out[a] = true
+			}
+		}
+	}
+	return out
 }

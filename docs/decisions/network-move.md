@@ -102,7 +102,7 @@ against the code and Home. Numbers continue above.
   the wired interfaces that had an address have none, 15 seconds at most. *Why:* a check made over the cable before
   networkd dropped its address could keep a Wi-Fi that doesn't reach the internet; once the cable is unplugged nothing
   undoes that.
-- **NM-19 A change is guarded when the box reached Whombat in the last minute** (appliance MG-204), not only in the
+- **NM-19 A change is guarded when the box reached Whombat in the last 5 minutes** (appliance MG-204), not only in the
   check made when the person asks. *Why:* one failed check at that moment made the change unguarded.
 - **NM-20 The router tip keeps the new address**: “Home’s address changed from 10.100.1.81 to 10.100.1.97. To keep
   10.100.1.97, have your router reserve it for the Wi-Fi card (A8:E2:91:16:47:58).” No restart. *Why:* giving the old
