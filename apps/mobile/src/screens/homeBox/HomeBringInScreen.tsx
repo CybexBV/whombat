@@ -26,7 +26,12 @@ import {
   type ImportFrom,
 } from '@whombat/client/home-box';
 import { useHomeBoxSettings, useHomeBringIn } from '@whombat/client/home-box/react';
-import { homeFolderProblemText, homeFolderStageText, homeMigrateWords } from '@whombat/client/home-box-app';
+import {
+  type HomeFolderChoice,
+  homeFolderProblemText,
+  homeFolderStageText,
+  homeMigrateWords,
+} from '@whombat/client/home-box-app';
 import { useHomeBringInFolder } from '@whombat/client/home-box-app/react';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRef, useState } from 'react';
@@ -106,6 +111,8 @@ export function HomeBringInScreen({ navigation, route }: Props) {
     },
   );
   const [folderKey, setFolderKey] = useState<string | null>(null);
+  // The folder read last: Read again reads it again, whatever the list says now.
+  const [readChoice, setReadChoice] = useState<HomeFolderChoice | null>(null);
   const folderChoice = folderKey
     ? (folder.choices.find((c) => c.key === folderKey && c.ready) ?? null)
     : null;
@@ -157,16 +164,20 @@ export function HomeBringInScreen({ navigation, route }: Props) {
     );
   };
 
+  const readFolder = (choice: HomeFolderChoice) => {
+    readFrom.current = { kind: 'folder' };
+    setReadChoice(choice);
+    folder.read.mutate(choice, {
+      onError: (error) => setProblem(homeFolderProblemText(error, choice, rawLocale)),
+    });
+  };
+
   const read = () => {
     setTried(true);
     setProblem(null);
     if (reading) return;
     if (folderChoice) {
-      const choice = folderChoice;
-      readFrom.current = { kind: 'folder' };
-      folder.read.mutate(choice, {
-        onError: (error) => setProblem(homeFolderProblemText(error, choice, rawLocale)),
-      });
+      readFolder(folderChoice);
       return;
     }
     if (!check.from) return;
@@ -174,6 +185,22 @@ export function HomeBringInScreen({ navigation, route }: Props) {
     preview.mutate(check.from, {
       onError: (error) => setProblem(homeBoxErrorText(error, { locale: rawLocale })),
     });
+  };
+
+  /** What a Read button says while it reads: where a folder's read is, or Reading. */
+  const readingText =
+    folder.stage && readChoice
+      ? homeFolderStageText(folder.stage, readChoice.whombat, rawLocale)
+      : reading
+        ? w.reading
+        : null;
+
+  /** Reads where the preview came from again: the same folder, or what is picked. */
+  const readAgain = () => {
+    if (readFrom.current?.kind === 'folder' && readChoice) {
+      setProblem(null);
+      if (!reading) readFolder(readChoice);
+    } else read();
   };
 
   const bring = () => {
@@ -259,11 +286,11 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                     <ErrorLine text={problem} />
                     {expired ? (
                       <Button
-                        label={reading ? w.reading : w.readAgain}
+                        label={readingText ?? w.readAgain}
                         busy={reading}
                         onPress={() => {
                           commit.reset();
-                          read();
+                          readAgain();
                         }}
                       />
                     ) : (
@@ -399,13 +426,7 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                 <HomeQuietLine icon={Eye} text={w.onlyReads} />
                 <ErrorLine text={problem} />
                 <Button
-                  label={
-                    folder.stage && folderChoice
-                      ? homeFolderStageText(folder.stage, folderChoice.whombat, rawLocale)
-                      : reading
-                        ? w.reading
-                        : w.read
-                  }
+                  label={readingText ?? w.read}
                   size="lg"
                   busy={reading}
                   disabled={folderChoice ? false : !check.from || upload.isPending}

@@ -121,7 +121,7 @@ export async function haFolderExport(
   services: Services,
   principal: SessionPrincipal,
   input: HomeBoxHaFilesInput,
-  options: HaHandoverOptions = {},
+  options: HaHandoverOptions & { signal?: AbortSignal } = {},
 ): Promise<{ zip: Uint8Array; name: string }> {
   if (!isOwner(principal) || !principal.account)
     throw new ApiError('not_allowed', 'Only the Whombat’s owner reads Home Assistant’s folder.');
@@ -142,7 +142,10 @@ export async function haFolderExport(
   if (!row || !url) throw new ApiError('not_found', 'There is no such Home Assistant connection.');
   const hint = await haHintOf(services, row, options);
   try {
-    const read = await readHaFolder(services, { account, burrowIds }, url, hint, options.folder);
+    const read = await readHaFolder(services, { account, burrowIds }, url, hint, {
+      ...options.folder,
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
     services.log.info(
       { files: read.files, bytes: read.bytes, leftOut: read.leftOut, zip: read.zip.byteLength },
       'home: read Home Assistant’s folder over SSH for Bring in',

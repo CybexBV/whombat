@@ -8,7 +8,7 @@
  */
 import type { HaCandidates, HaFilesProblem } from '@whombat/home-api/v2';
 import { homeSetupWords } from '../homeBox/setup';
-import { HomeHaFolderError, type HomeHaFolderProblem } from '../homeBox/v2/whombat';
+import { HomeBoxV2Error, HomeHaFolderError, type HomeHaFolderProblem } from '../homeBox/v2/whombat';
 import { homeAppErrorText } from './api';
 import { fillWords } from './words';
 
@@ -109,16 +109,26 @@ export function homeFolderStageText(stage: HomeFolderStage, whombat: string, loc
   return w.reading;
 }
 
-/** Why reading the folder didn't work: the Whombat's reason, or the Home box's. */
+/** Why reading the folder didn't work: the Whombat's reason, or the Home box's (its refusal of the zip in these words). */
 export function homeFolderProblemText(
   error: unknown,
   choice: Pick<HomeFolderChoice, 'whombat' | 'server'>,
   locale?: string | null,
 ): string {
-  if (error instanceof HomeHaFolderError) {
-    const w = homeSetupWords(locale).bringIn.folderCant;
-    const text = (w as Record<HomeHaFolderProblem, string>)[error.problem] ?? w.failed;
-    return fillWords(text, { whombat: choice.whombat, server: choice.server });
+  const w = homeSetupWords(locale).bringIn;
+  const vars = { whombat: choice.whombat, server: choice.server };
+  if (error instanceof HomeHaFolderError)
+    return fillWords(
+      (w.folderCant as Record<HomeHaFolderProblem, string>)[error.problem] ?? w.folderCant.failed,
+      vars,
+    );
+  if (error instanceof HomeBoxV2Error) {
+    const e = error.error;
+    if (e.code === 'too_big' || (e.code === 'import_source' && e.problem === 'too_big'))
+      return fillWords(w.folderCant.too_big, vars);
+    if (e.code === 'import_source' && e.problem === 'no_config')
+      return fillWords(w.folderCant.no_folder, vars);
+    if (e.code === 'import_source') return fillWords(w.folderBoxUnreadable, vars);
   }
   return homeAppErrorText(error, { locale: locale ?? null });
 }

@@ -63,8 +63,11 @@ const problemOf = async (p: Promise<unknown>) => {
 
 describe('Home Assistant’s folder through a Whombat', () => {
   it('reads the zip from the Whombat’s export, and only from one at session minor 138', async () => {
-    const { s, asked } = exporting([Uint8Array.of(1, 2), Uint8Array.of(3)]);
-    expect(await readHaFolderZip(s, 'con_main')).toEqual(Uint8Array.of(1, 2, 3));
+    const head = new Uint8Array(20).fill(7);
+    const { s, asked } = exporting([head, Uint8Array.of(1, 2), Uint8Array.of(3)]);
+    expect(await readHaFolderZip(s, 'con_main')).toEqual(Uint8Array.of(...head, 1, 2, 3));
+    // Less than an empty zip isn't one.
+    expect(await problemOf(readHaFolderZip(exporting([Uint8Array.of(1)]).s, 'con_main'))).toBe('failed');
     expect(asked).toEqual([{ kind: 'export', op: 'homeBox.haFiles', input: { connection: 'con_main' } }]);
 
     const mine = { device: 'hq', name: 'Burrow HQ', owner: true };

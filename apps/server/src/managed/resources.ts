@@ -404,7 +404,12 @@ export async function openExport(
   if (haFolder) {
     // Home Assistant's folder for Home's Bring in (home.md HOM-275): a zip read over the owner's own SSH key, refused
     // (with `details.code: ha_files`) before the stream opens when it can't be read.
-    const out = await haFolderExport(ctx.services, ctx.principal, parsed.data as HomeBoxHaFilesInput);
+    // The app giving up the stream (Cancel, leaving the page) stops the read on the server too.
+    const asked = new AbortController();
+    ctx.stream.onReset(() => asked.abort());
+    const out = await haFolderExport(ctx.services, ctx.principal, parsed.data as HomeBoxHaFilesInput, {
+      signal: asked.signal,
+    });
     return {
       meta: {
         kind: 'export',

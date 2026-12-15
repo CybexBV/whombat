@@ -132,6 +132,8 @@ export async function readHaFolderZip(
     if (err instanceof HomeHaFolderError) throw err;
     throw new HomeHaFolderError('failed', err);
   }
+  // Less than an empty zip: not a zip at all.
+  if (total < 22) throw new HomeHaFolderError('failed');
   const zip = new Uint8Array(total);
   let at = 0;
   for (const part of parts) {

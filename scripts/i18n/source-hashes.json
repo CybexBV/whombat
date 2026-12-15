@@ -6314,6 +6314,7 @@
   "client:homeSetup.bringIn.devices": "43a3c906dd5a77ec",
   "client:homeSetup.bringIn.done": "1b77693b4ed0b225",
   "client:homeSetup.bringIn.floors": "62114136089b7762",
+  "client:homeSetup.bringIn.folderBoxUnreadable": "c6f2a14bb6235bcf",
   "client:homeSetup.bringIn.folderCant.failed": "3ab5ae6af4e8285a",
   "client:homeSetup.bringIn.folderCant.host_key": "e4058a9a7f314da0",
   "client:homeSetup.bringIn.folderCant.no_folder": "cb2eed66c1fbb39f",

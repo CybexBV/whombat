@@ -119,6 +119,8 @@ export const HOME_CALL_TIMEOUT_MS: Partial<Record<HomeCallName, number>> = {
   'lights.off': 60_000,
   // Home gives an archive transfer up to half an hour before it opens and applies the backup.
   'backup.restore': 31 * 60_000,
+  // Bring in from a zip of Home Assistant's folder: the Home box opens up to 64 MiB of it after the last chunk.
+  'import.preview': 90_000,
 };
 
 /** How long a call's bytes (Bring in's zip) may take to send: the Home box keeps an upload open for two minutes. */

@@ -64,7 +64,9 @@ export function useHomeBringInFolder(
           { from: { kind: 'zip', bytes: zip.byteLength, sha256: sha256Hex(zip) } },
           zip,
           (sent, total) =>
-            say(sent >= total ? { step: 'previewing' } : { step: 'sending', sent: sent / total }),
+            say(
+              sent >= total || total <= 0 ? { step: 'previewing' } : { step: 'sending', sent: sent / total },
+            ),
           signal,
         )) as ImportPreview;
       } finally {

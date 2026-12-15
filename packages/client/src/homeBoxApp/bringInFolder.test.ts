@@ -125,7 +125,15 @@ describe('Bring in from Home Assistant’s folder', () => {
       choice,
       'en',
     );
-    expect(boxSays).toBeTruthy();
-    expect(boxSays).not.toContain('main-ssh');
+    expect(boxSays).toBe('The Home box couldn’t open what Burrow HQ read. Try again.');
+    const say = (error: ConstructorParameters<typeof HomeBoxV2Error>[0]) =>
+      homeFolderProblemText(new HomeBoxV2Error(error), choice, 'en');
+    expect(say({ code: 'import_source', source: 'zip', problem: 'too_big' })).toBe(
+      'Home Assistant’s folder is too big to bring in this way.',
+    );
+    expect(say({ code: 'too_big' })).toBe('Home Assistant’s folder is too big to bring in this way.');
+    expect(say({ code: 'import_source', source: 'zip', problem: 'no_config' })).toContain(
+      'finds no Home Assistant folder',
+    );
   });
 });

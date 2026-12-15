@@ -242,6 +242,38 @@ describe('what the Whombat reads of the folder', () => {
     await expect(
       readHaFolderFiles(memoryHost(homeFolder('/srv/ha')), '/srv/ha', null, { until: Date.now() - 1 }),
     ).rejects.toBeInstanceOf(SshFailure);
+    const stopped = new AbortController();
+    stopped.abort();
+    await expect(
+      readHaFolderFiles(memoryHost(homeFolder('/srv/ha')), '/srv/ha', null, { signal: stopped.signal }),
+    ).rejects.toBeInstanceOf(SshFailure);
+  });
+
+  it('lists a folder an include names once, never a dot folder or ssh_keys, and at most 64', async () => {
+    const files = homeFolder('/srv/ha');
+    const dirs = Array.from({ length: 80 }, (_, i) => `d${i}`);
+    files['/srv/ha/configuration.yaml'] = [
+      'a: !include_dir_named .git',
+      'b: !include_dir_list ssh_keys',
+      'c: !include_dir_list packages',
+      'd: !include_dir_list packages',
+      ...dirs.map((d, i) => `e${i}: !include_dir_list ${d}`),
+    ].join('\n');
+    files['/srv/ha/.git/config.yaml'] = 'x: 1\n';
+    for (const d of dirs) files[`/srv/ha/${d}/f.yaml`] = 'y: 1\n';
+    const host = memoryHost(files);
+    const listed: string[] = [];
+    const list = host.list.bind(host);
+    host.list = async (root, rel, depth) => {
+      listed.push(rel);
+      return list(root, rel, depth);
+    };
+    await readHaFolderFiles(host, '/srv/ha', null);
+    const included = listed.filter((rel) => rel !== '.storage');
+    expect(included).not.toContain('.git');
+    expect(included).not.toContain('ssh_keys');
+    expect(included.filter((rel) => rel === 'packages')).toHaveLength(1);
+    expect(included.length).toBe(64);
   });
 
   it('packs them into a zip by their paths in the folder', async () => {

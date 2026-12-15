@@ -97,6 +97,7 @@
     "finance.yearEndSave",
     "guides.act",
     "homeBox.call",
+    "homeBox.haFiles",
     "host.mail.set",
     "host.mail.test",
     "host.wifi.join",

@@ -107,12 +107,23 @@ function execCollect(client: Client, command: string, max: number, timeoutMs: nu
       if (done) return;
       done = true;
       clearTimeout(timer);
+      client.removeListener('close', ended);
       reject(new SshFailure(reason));
     };
     const timer = setTimeout(() => {
       client.end();
       fail('timeout');
     }, timeoutMs);
+    // A connection that ends before the command answers fails it now, not at its timer.
+    const ended = () => fail('unreachable');
+    client.once('close', ended);
+    const settle = (result: ExecResult) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      client.removeListener('close', ended);
+      resolve(result);
+    };
     try {
       client.exec(command, {}, (err, stream: ClientChannel) => {
         if (err) {
@@ -131,7 +142,11 @@ function execCollect(client: Client, command: string, max: number, timeoutMs: nu
           if (over) return;
           size += chunk.length;
           if (size > max) {
+            // Past the most it reads: answered at once with what came within it, and the channel closed.
             over = true;
+            const within = Buffer.concat(parts);
+            parts.length = 0;
+            settle({ code: null, out: within, over: true });
             stream.close();
             return;
           }
@@ -142,12 +157,7 @@ function execCollect(client: Client, command: string, max: number, timeoutMs: nu
           if (typeof exit === 'number') code = exit;
         });
         stream.on('error', () => undefined);
-        stream.on('close', () => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          resolve({ code, out: Buffer.concat(parts), over });
-        });
+        stream.on('close', () => settle({ code, out: Buffer.concat(parts), over }));
         stream.end();
       });
     } catch {
@@ -178,19 +188,21 @@ export function sshFolderHost(
   options: { docker?: boolean; execMs?: number } = {},
 ): HaFolderHost {
   const execMs = options.execMs ?? EXEC_MS;
-  const lines = (out: Buffer) =>
-    out
-      .toString('utf8')
+  /** An answer's whole lines: when it was cut at its most, the last, cut short, is dropped. */
+  const lines = (res: ExecResult) => {
+    const text = res.out.toString('utf8');
+    return (res.over ? text.slice(0, text.lastIndexOf('\n') + 1) : text)
       .split('\n')
       .filter((l) => l.length > 0);
+  };
   const relOk = (root: string, rel: string) => safeAbsoluteFolder(root) && haFolderPathSafe(rel);
   return {
     async findFolders(candidates) {
       const safe = [...new Set(candidates.map((c) => c.replace(/\/+$/, '')))].filter(safeAbsoluteFolder);
       if (safe.length === 0) return [];
-      const command = `for d in ${safe.map(shellWord).join(' ')}; do if [ -f "$d/configuration.yaml" ] && [ -d "$d/.storage" ]; then printf '%s\\n' "$d"; fi; done`;
+      const command = `for d in ${safe.map(shellWord).join(' ')}; do if [ -f "$d/configuration.yaml" ] && [ -r "$d/configuration.yaml" ] && [ -d "$d/.storage" ] && [ -r "$d/.storage" ] && [ -x "$d/.storage" ]; then printf '%s\\n' "$d"; fi; done`;
       const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
-      const found = new Set(lines(res.out));
+      const found = new Set(lines(res));
       // Only folders it was asked about: anything else a login script printed is not an answer.
       return safe.filter((d) => found.has(d));
     },
@@ -198,10 +210,10 @@ export function sshFolderHost(
       if (options.docker === false) return [];
       // A tab between the image and the folder: a folder's name may hold a space.
       const format = `{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}`;
-      const command = `if command -v docker >/dev/null 2>&1; then for c in $(docker ps -q 2>/dev/null); do docker inspect --format ${shellWord(format)} "$c" 2>/dev/null; done; fi`;
+      const command = `if command -v docker >/dev/null 2>&1; then c=$(docker ps -q 2>/dev/null); [ -n "$c" ] && docker inspect --format ${shellWord(format)} $c 2>/dev/null; fi; true`;
       const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
       const out: string[] = [];
-      for (const line of lines(res.out)) {
+      for (const line of lines(res)) {
         const tab = line.indexOf('\t');
         if (tab < 0) continue;
         const image = line.slice(0, tab);
@@ -217,7 +229,7 @@ export function sshFolderHost(
       const command = inside(root, rel, `cd -- "$p" && find . -maxdepth ${levels} -type f 2>/dev/null`);
       const res = await execCollect(client, command, LIST_MAX_BYTES, execMs);
       const out: string[] = [];
-      for (const line of lines(res.out)) {
+      for (const line of lines(res)) {
         if (!line.startsWith('./')) continue;
         const name = line.slice(2);
         if (haFolderPathSafe(name)) out.push(name);
@@ -405,6 +417,13 @@ async function inTurns<T, R>(items: readonly T[], width: number, fn: (item: T) =
   return out;
 }
 
+/** The most folders one read lists for `!include_dir_*`. */
+const HA_FOLDER_LISTINGS_MAX = 64;
+
+/** A folder an include may list: none in a dot folder or `ssh_keys`, whose files are never read anyway. */
+const listable = (folder: string) =>
+  folder.split('/').every((seg) => !seg.startsWith('.') && seg.toLowerCase() !== 'ssh_keys');
+
 /** The `.storage` files Home API names come before the many dashboards' and people's own. */
 const storageOrder = (a: string, b: string) =>
   Number(/\.storage\/(?:lovelace\.|frontend\.user_data_)/.test(a)) -
@@ -420,7 +439,7 @@ export async function readHaFolderFiles(
   host: HaFolderHost,
   root: string,
   forms: SshKeyForms | null,
-  options: { until?: number } = {},
+  options: { until?: number; signal?: AbortSignal } = {},
 ): Promise<HaFolderFiles> {
   const files = new Map<string, Uint8Array>();
   let bytes = 0;
@@ -430,8 +449,11 @@ export async function readHaFolderFiles(
   const seen = new Set<string>();
   const decoder = new TextDecoder();
   const inTime = () => {
-    if (options.until !== undefined && Date.now() > options.until) throw new SshFailure('timeout');
+    if (options.signal?.aborted || (options.until !== undefined && Date.now() > options.until))
+      throw new SshFailure('timeout');
   };
+  /** Folders an `!include_dir_*` named, each listed once, and at most `HA_FOLDER_LISTINGS_MAX` of them. */
+  const listed = new Set<string>();
 
   const waiting: (() => void)[] = [];
   /**
@@ -494,7 +516,8 @@ export async function readHaFolderFiles(
         const joined = joinInclude(from, target);
         if (!joined) continue;
         if (tag === 'include') next.push(joined);
-        else {
+        else if (!listed.has(joined) && listed.size < HA_FOLDER_LISTINGS_MAX && listable(joined)) {
+          listed.add(joined);
           inTime();
           for (const rel of await host.list(root, joined, 8)) next.push(`${joined}/${rel}`);
         }
@@ -557,7 +580,10 @@ const trusted = (s: VaultSshServerRow) => pinOf(s) !== null && !s.seenHostKeyFin
 /** The host in a Home Assistant address (`http://10.0.0.5:8123` → `10.0.0.5`), lower case, or null. */
 function hostOf(url: string): string | null {
   try {
-    const host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const host = new URL(url).hostname
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '')
+      .toLowerCase();
     return host || null;
   } catch {
     return null;
@@ -603,13 +629,16 @@ export async function haFolderServers(
         isNotNull(vaultEntries.sealed),
       ),
     )
+    .orderBy(vaultSshServers.name, vaultSshServers.id)
     .limit(200);
   if (rows.length === 0) return [];
-  const others = [...new Set(rows.map((r) => r.server.host.toLowerCase()).filter((h) => h !== host))];
-  const [haAddresses, ...resolved] = await Promise.all(
-    [host, ...others].map((h) => within(RESOLVE_MS, resolveSshHost(services, h), [] as string[])),
+  const ha = new Set(await within(RESOLVE_MS, resolveSshHost(services, host), [] as string[]));
+  // Another name can be the same machine only by an address of the Home Assistant's: none, none to look up.
+  const others =
+    ha.size === 0 ? [] : [...new Set(rows.map((r) => r.server.host.toLowerCase()).filter((h) => h !== host))];
+  const resolved = await Promise.all(
+    others.map((h) => within(RESOLVE_MS, resolveSshHost(services, h), [] as string[])),
   );
-  const ha = new Set(haAddresses);
   const addressesOf = new Map(others.map((h, i) => [h, resolved[i] ?? []]));
   const matches = rows.filter((row) => {
     const serverHost = row.server.host.toLowerCase();
@@ -787,12 +816,14 @@ export async function readHaFolder(
   owner: { account: string; burrowIds: readonly string[] },
   url: string,
   hint: HaHint,
-  options: HaFolderOptions & { readMs?: number } = {},
+  options: HaFolderOptions & { readMs?: number; signal?: AbortSignal } = {},
 ): Promise<{ zip: Uint8Array; files: number; bytes: number; leftOut: number }> {
   const servers = (await haFolderServers(services, owner, url)).slice(0, SERVERS_TRIED);
   if (servers.length === 0) throw new HaFolderProblem('no_server');
+  const { signal } = options;
   let problem: HaFilesProblem | null = null;
   for (const found of servers) {
+    if (signal?.aborted) break;
     const res = await openHaFolder(services, found, hint, options);
     if (!res.ok) {
       problem ??= res.problem;
@@ -800,10 +831,16 @@ export async function readHaFolder(
     }
     const { client, host, root, forms } = res.opened;
     const readMs = options.readMs ?? HA_FOLDER_READ_MS;
-    // Past the time a read under way gets no answer: the connection ends, and the reader stops at its next step.
-    const timer = setTimeout(() => client.end(), readMs + 1_000);
+    // Past the time, or once the app stopped asking, a read under way gets no answer: the connection ends, and the
+    // reader stops at its next step.
+    const stop = () => client.end();
+    const timer = setTimeout(stop, readMs + 1_000);
+    signal?.addEventListener('abort', stop, { once: true });
     try {
-      const read = await readHaFolderFiles(host, root, forms, { until: Date.now() + readMs });
+      const read = await readHaFolderFiles(host, root, forms, {
+        until: Date.now() + readMs,
+        ...(signal ? { signal } : {}),
+      });
       if (!read.files.has(HA_FOLDER_CONFIGURATION)) {
         problem ??= 'no_folder';
         continue;
@@ -814,6 +851,7 @@ export async function readHaFolder(
       problem ??= problemOf(err);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
       client.end();
     }
   }
