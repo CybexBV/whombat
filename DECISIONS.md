@@ -570,6 +570,7 @@ decision gets a row in the section it belongs to.
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
 | ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
 | FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
+| PRJ-148 | A completed or idle project run with no reply waits two minutes before counting as unfinished; replaced leads are interrupted and re-checked on later passes. (`projects.md`) |
 | PRJ-147 | A project says once that it started: a self-approved `/code` project only in the agent's line, naming no AI; a one-step project names itself once. (`projects.md`) |
 | PRJ-146 | When a project starts in a thread, the thread takes the project's name unless the person named it; `project_start` asks for a short name. (`projects.md`) |
 | PRJ-145 | A plan carries its project (`Plan.project`): goal, steps, results and history from the record; `ProjectWork` adds `status`, its label without the kind. (`projects.md`) |

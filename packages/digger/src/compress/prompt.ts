@@ -100,6 +100,13 @@ function probeSummaryStages(text: string): number {
   for (let m = SUMMARY_FAST_PROBE_RE.exec(text); m !== null; m = SUMMARY_FAST_PROBE_RE.exec(text)) {
     const hit = m[0];
     const c0 = hit.charCodeAt(0);
+    // `-----BEGIN ` needs no word boundary, so a prefix ending in `-` (`sk-`, `sk-proj-`, `xoxb-`, any case)
+    // consumes its first `-`; check the remaining four dashes and keyword right after the hit.
+    if (
+      hit.charCodeAt(hit.length - 1) === 45 &&
+      text.startsWith('----BEGIN ', SUMMARY_FAST_PROBE_RE.lastIndex)
+    )
+      mask |= 1 << 0;
     if (c0 === 45) {
       if (hit === '-----BEGIN ') mask |= 1 << 0;
     } else if (c0 === 115 && hit.startsWith('sk-')) {

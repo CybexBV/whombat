@@ -229,6 +229,16 @@ describe('what a thread needs', () => {
       text: 'All of it.',
       more: null,
     });
+    expect(
+      lastAnswerItemOf({
+        items: [{ type: 'assistant_message', itemId: 'i', text: 'Done.', runId: 'run:2' }],
+      }),
+    ).toEqual({
+      itemId: 'i',
+      text: 'Done.',
+      more: null,
+      runId: 'run:2',
+    });
   });
 
   it('reads a wait: timed out, or the run with the final answer', () => {
