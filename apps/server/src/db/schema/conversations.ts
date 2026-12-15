@@ -237,6 +237,24 @@ export const messages = pgTable(
     // A conversation's top level by position (server-efficiency.md SV-01, SV-12): unread badges, open questions. The
     // migration (0084) also INCLUDEs author_id, mentions and deleted_at, which drizzle can't declare.
     index('messages_top_level_idx').on(t.conversationId, t.ord).where(sql`${t.threadRootId} is null`),
+    // Thread replies by position for index-only unread scans and existence checks. Migration 0136 also INCLUDEs
+    // author_id, deleted_at, quiet and mentions, which drizzle can't declare.
+    index('messages_thread_ord_idx').on(t.threadRootId, t.ord).where(sql`${t.threadRootId} is not null`),
+    // Visible thread replies carrying mentions, for unread mention counts. Migration 0136 also INCLUDEs
+    // author_id and mentions.
+    index('messages_thread_mentions_idx')
+      .on(t.threadRootId, t.ord)
+      .where(
+        sql`${t.threadRootId} is not null and ${t.deletedAt} is null and not ${t.quiet} and cardinality(${t.mentions}) > 0`,
+      ),
+    // Top-level messages by position for unread counts without heap fetches for quiet and settled_at, keeping
+    // messages_top_level_idx intact for reversible, compatible upgrades. Migration 0136 also INCLUDEs
+    // author_id, mentions, deleted_at, quiet and settled_at.
+    index('messages_top_level2_idx').on(t.conversationId, t.ord).where(sql`${t.threadRootId} is null`),
+    // Unsearchable legacy messages excluded from exact search; matches read/search.ts's literal NOT EXISTS predicate.
+    index('messages_unsearchable_idx')
+      .on(t.id)
+      .where(sql`${t.outsidersRun} or ${t.finance} or ${t.provenance} = 'feedback_assessment'`),
     index('messages_asks_idx').on(t.authorId).where(sql`${t.asks}`),
     // Guide cards still waiting for their person (assistant-guides.md AG-11: expiry, “no open guide card”).
     index('messages_open_guides_idx')

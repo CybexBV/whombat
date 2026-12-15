@@ -825,6 +825,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "New tables keep the Projects place's code projects, their threads with who started them, the threads Dusty settled, the scheduled tasks Whombat made, and the changes and days its numbers count. An older release never reads them. A new column marks a T3 Code thread's watch as one the person handed over; an older release leaves it false on the watches it makes and posts a result message for a handed one."
+    },
+    "0136_unread_search_indexes": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Four additive, reversible partial indexes on messages for unread thread/mention counts and exact search exclusion (messages_thread_ord_idx, messages_thread_mentions_idx, messages_top_level2_idx, messages_unsearchable_idx). Existing indexes and columns stay untouched, no checkpoint is required, and older releases read and write past them safely."
     }
   }
 }

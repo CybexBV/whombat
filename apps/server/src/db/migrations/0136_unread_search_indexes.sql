@@ -1,0 +1,4 @@
+CREATE INDEX IF NOT EXISTS "messages_thread_ord_idx" ON "messages" USING btree ("thread_root_id", "ord") INCLUDE ("author_id", "deleted_at", "quiet", "mentions") WHERE "thread_root_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "messages_thread_mentions_idx" ON "messages" USING btree ("thread_root_id", "ord") INCLUDE ("author_id", "mentions") WHERE "thread_root_id" IS NOT NULL AND "deleted_at" IS NULL AND NOT "quiet" AND cardinality("mentions") > 0;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "messages_top_level2_idx" ON "messages" USING btree ("conversation_id", "ord") INCLUDE ("author_id", "mentions", "deleted_at", "quiet", "settled_at") WHERE "thread_root_id" IS NULL;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "messages_unsearchable_idx" ON "messages" USING btree ("id") WHERE "outsiders_run" OR "finance" OR "provenance" = 'feedback_assessment';

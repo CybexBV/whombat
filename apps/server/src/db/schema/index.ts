@@ -2,7 +2,8 @@
  * Drizzle schema. Run `pnpm --filter @whombat/server db:generate` to create a migration after changing it, then give it
  * its `compat.json` entry. It matches the baseline (`migrations/0000_baseline.sql`, one-agent.md OA-S84) except what
  * only SQL says: `events_append_only()` and its triggers on `events` and `appliance_events`, the INCLUDE columns of
- * `events_listed_kind_idx` and `messages_top_level_idx`, and `authz_generation_seq`; and from `0062_finance`, the
+ * `events_listed_kind_idx` and `messages_top_level_idx`, and `authz_generation_seq`; from `0136_unread_search_indexes`,
+ * the INCLUDE columns of `messages_thread_ord_idx`, `messages_thread_mentions_idx` and `messages_top_level2_idx`; and from `0062_finance`, the
  * journal's guards: `finance_append_only()` and its triggers on `finance_entries` and `finance_lines`, the deferred
  * constraint trigger `finance_entry_balanced` (debits equal credits, at least two lines) and `finance_closed_period`
  * (nothing dated in a closed month); and from `0089_finance_difference_explained_figures`, the trigger of the same name
