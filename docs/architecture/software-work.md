@@ -85,6 +85,52 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   passing checks, pending, failing and ready checks, and wrong or unverified targets. Landing requires evidence on
   the default branch. The watcher logs durations from the requesting turn to the run, during checks, waiting on
   a reply and from the run’s end to the Chat result (`timing.ts`).
+- **The person's own threads, handed over** (`code-projects/hand.ts`, `say.ts`, `switch.ts`, `t3code/handed.ts`): a
+  thread the person or another agent started is theirs; Hand to Dusty (`codeProjects.hand`, signed
+  `code_project.thread_handed`, the record's `state: handed`, `handedHow: person`) gives it to the agent until Take back
+  (`code_project.thread_taken_back`, `taken_back_at`). A thread the place never listed is recorded first from T3 Code
+  (another agent's when it has a parent); one Whombat watches as its own is refused. A handed thread is watched from the
+  project chat (`t3_watches.handed`): its wakes go there, marked handed, with no finish line and no result message or
+  hand-over card, and Take back deletes the watch. The own-threads switch (`code_projects.own_threads`) does the same by
+  itself every five minutes (`handedHow: switch`, signed by the agent for the person) for each of the person's threads
+  with work in the last two days once they haven't written in it for two hours, never one taken back, at most three a
+  pass. The agent writes to such a thread only with `project_thread_say`: Whombat's own words for `go_on`, `fix_checks`,
+  `finish` and `anything_unpushed`, one of a waiting question's own options (`option`), or the person's words from a
+  message of theirs, checked in Postgres (`person_words`, `personsOwnWords`); a thread they didn't hand over takes only
+  that, in a turn their own message started. It reads the thread live first and refuses while the person wrote in it
+  since the hand-over in the last two hours (any message whose words and time match no recorded send counts as theirs),
+  while a plan or a permission waits, or while a question waits that the call doesn't answer with one of its options.
+  A message goes in `auto` mode, or `queue` while the thread works. The person's answer from Needs you
+  (`codeProjects.answer`) goes the same way. Each send is kept on the record (`code_project_threads.sends`: when, what
+  kind, by whom, the words' digest; the last 20, signed `code_project.thread_said`) and watches a handed thread again.
+- **Who started a thread** (`code-projects/origins.ts`): every thread Whombat starts is recorded `whombat` in
+  `code_project_threads` when T3 Code answers its launch, at both places a launch goes out (`callT3` for the server's
+  own calls, `executeConnectionCall` for the agent's, an automation's and an approved call), and kept while the thread
+  exists. At start the records are filled once from what Whombat still knows (`t3_watches`, answered `t3_launches`,
+  `project_launches`, council members and builders, checklist tasks; `origins-backfill.ts`), never changing a record
+  that exists. A thread the Projects place first sees in T3 Code's list is `other_agent` when T3 Code names a parent,
+  else `person`.
+- **The guard** (`code-projects/guard.ts`, in `connections/tools.ts` before the other T3 Code rules): an allow-list over
+  every T3 Code tool the agent calls. Reads (T3 Code's read marks and the guard's own list) pass. A call that changes a
+  thread passes only on a thread Whombat started: one the person handed over is written to with `project_thread_say`,
+  the person's own (or one Whombat has no record of) not at all, in plain words the agent passes on. A settle
+  (`t3_thread_organize`) goes on to the settle rules. A pull request tool goes through only when its pull request leads
+  to Whombat's threads alone (its branch, from the call, Whombat's copy or GitHub, to the watches of that branch or pull
+  request, `t3code/pull-requests.ts`). Starting something new, issues and T3 Code's own settings, projects and scheduled
+  tasks touch no thread and pass; any other tool, a new one too, counts as a change and is refused without a thread.
+- **The Projects place** (`code-projects/inventory.ts`, `view.ts`, `view-model.ts`, `routes.ts`): one code project per T3
+  Code project of each T3 Code connection, refreshed from T3 Code's project list at most every three minutes when the
+  place is read; a project T3 Code no longer lists is hidden, its row kept; GitHub's repository id (Whombat's
+  repositories, else one GitHub read) keeps a renamed repository the same. All projects (`codeProjects.list`) reads one
+  list of threads at work per connection, Whombat's own records, the pull requests Whombat keeps and the person's
+  approvals and questions; one project's page (`codeProjects.get`) also lists that project's newest threads, reads a
+  thread's own page only when its list says it moved (`threadDoings`, kept per project), reads the question a waiting
+  thread asks, and asks GitHub for a branch's pull request (kept five minutes). Work shows by who started it: the
+  agent's projects in the project chat, threads handed over, the person's own while at work or waiting (more than eight
+  fold, another agent's under its parent) and Chat's jobs and projects on that T3 Code project. Needs you is the
+  person's Inbox items of the project chat and of its work's Chat threads (`placedNeedsYou`), and what handed and own
+  threads wait on. The lines are written from the data in the person's language, without a model. The root socket
+  answers both reads as the owner (`/code-projects`, `/code-projects/<id>`).
 - **Root-socket reads** (`t3code/root-reads.ts`, `council/root-reads.ts`, `projects/root-reads.ts`): read-only thread
   inspection and open-project lookups for the runtime's root socket (`managed/root-socket.ts`, `managed/chat-root.ts`)
   stay inside their owning modules (`t3_watches`, `councils`, `projects`, `project_launches`).
@@ -158,6 +204,25 @@ At the owner's request, support can fill the Default reviewer on unfinished stag
 (`projects/reviewer.ts`). The choice is saved on the milestones. The watcher prepares a new review again if
 the choice changed before it recorded the launch. A launch already recorded always keeps its original call.
 
+A code project of the Projects place (one T3 Code project) has its own settings over these
+([projects-place.md](../decisions/projects-place.md)): `code_projects.overrides` (`ProjectSoftwareOverrides`: per kind
+of work a builder, reviewers and fallback, the council, the usual finish line; anything left out follows Settings) and
+the own-threads switch (`own_threads`). `codeProjects.settings` reads them with Settings' setup and what T3 Code can run
+now; `codeProjects.saveSettings` keeps them through the commit pipeline (`code-projects/settings-commands.ts`, key
+`burrow.manage`, the person only, signed `code_project.settings_changed` with counts only), refusing a model twice in
+one place as Settings does and keeping each model with T3 Code's names for it; a body without `overrides` leaves them,
+and overrides with nothing of their own are kept as none. Which setup a piece of work runs on is decided in
+`@whombat/core` (`code-project-settings.ts`): per kind, the record's own (a project's brief), else the code project's,
+else Settings'; the council and the finish line the code project's, else Settings' (`resolveKindSetup`,
+`withProjectOverrides`, `resolveFinishLine`). The server reads them where one setup is picked
+(`code-projects/settings-overrides.ts` `softwareForPlace`, `overridesByT3`): a hand-over by its launch's project or a
+send by the thread's recorded project (`code_project_threads`), a checklist's tasks and launches by the delegation's
+project, a council once its target project is known (its card says when the project's own members can't sit), and a
+project's milestones each by their own T3 Code project (`m.t3ProjectId ?? project.t3ProjectId`,
+`projects/milestone-models.ts`) when the roadmap is approved or a project paused because nothing could build carries on.
+Who of them builds is still decided at launch by `software/choose.ts`. The project's own settings never go into its
+brief, so a `/code` prompt still approves a project whose brief has no models of its own.
+
 ## Projects (`apps/server/src/projects/`)
 
 A project is Whombat running a change to code, from one line to a large piece of work, from its brief to Beta
@@ -182,6 +247,24 @@ A thread the project is done with (`ended`: a review whose verdict is in, a lead
 failed, work the person withdrew) is settled in T3 Code by the pass a minute later (`projects/settle.ts`), once it
 waits for nothing (`t3code/settle.ts` `settleRefusal`); a paused project's threads stay open, and after a day Whombat
 leaves one it couldn't settle to T3 Code's own auto-settle (`project_launches.settled_at`, `settle_looked_at`).
+
+A project lives in a thread of the person's Chat or of a **project chat**, their chat with the agent about one code
+project of the Projects place ([projects-place.md](../decisions/projects-place.md), `code-projects/chat.ts`): a `dm` of
+the person with the agent keyed `code-project:<id>` (`codeProjectRoomKey`), made on first use by the person's commit
+`code_project.open_chat` (`projectChatOf`, signed `chat.started` with `room: code_project`, never published to the
+apps' lists) and kept on `code_projects.chat_conversation_id`. It is threaded as Chat is (`threadedRoom`,
+`isProjectChat`): each top-level message opens a thread the agent answers in, with its own read marks and thread
+badges, and every job or idea there has its own thread and record. Chat's lists leave it out (`chatRowsOf` without
+`projectChats`: `chats.list` for every app, an older one's included, and Home's chats); the Inbox still reads its
+questions, which open in the Projects place (`codeProjectHref`) and are answered in their thread. A turn there is told
+its code project in a few lines instead of Chat's topic (`projectChatTopic`: the project and repository, the agent's
+projects and the threads handed to it, its ideas, today's numbers when they come within a moment) with how the chat's
+messages are taken: how it goes is answered from that, a job runs as a project, and an idea stays a discussion until
+the person says go, kept as a project in its interview. Its **ideas** (`ideasOf`) are the agent's open projects of the
+chat in `interview` or `roadmap`, `drafted` with the waiting step (`stepId`) once the roadmap waits for its Go ahead,
+which is the plan card's (`plans.startStep`). The page's drawer sends `/code` prompts there (`prompts.use`, `prompts.run`
+with the chat as `conversationId`): they run only on that code project's own T3 Code project over the connection it came
+from, under the same rules as in Chat, with Merge off when the project has no GitHub repository.
 
 Projects run while software development is on (`projectsOn`); off, nothing below runs. The person's `/code` prompt
 with Merge on is a project of one step (`projects/code.ts`): in the prompt's own turn `project_start` takes the brief from
