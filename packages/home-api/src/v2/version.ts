@@ -67,5 +67,12 @@ export {
  * `dashboards` and `move_ai` in `changed`.
  * 2.15 answers a dashboard one page at a time (`dashboard-pages.ts`: `dashboard`'s `page`), so a whole house's fits:
  * up to 40 pages, with limits on each page and on the pages' size together.
+ * 2.16 lists every dashboard a person may see, the shared ones and their own personal ones (`personal-dashboards.ts`);
+ * lets a page hold 96 lights, each answered once with its level, and adds the “All off” chip with the floors it names
+ * (`dashboard-lights.ts`: `lights_off`, `DashboardLight`'s `control` and `level`, `DashboardView.floors`); and has
+ * `move.ai.decide` answer the dashboards it saved and the suggestions it left as safety items now
+ * (`move-ai-outcomes.ts`).
+ * 2.17 has `rules.runs` say a step was left out because a scene Bring in made from Home Assistant may not set it
+ * (`run-not-for-scenes.ts`: `RunSent.refused`'s `not_for_scenes`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 15 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 17 };

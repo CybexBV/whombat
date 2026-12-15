@@ -545,7 +545,7 @@ const CONNECTIONS: Record<
     catalogId: 'homeassistant',
     label: 'Home Assistant',
     handle: 'home-assistant',
-    url: 'http://10.100.0.131:8123',
+    url: 'http://192.0.2.131:8123',
     tools: [
       ['ha_states', 'Reads the state of lights, sensors, locks and the alarm', 'read', 'can'],
       ['ha_turn_on', 'Turns a light or a switch on', 'write', 'can'],

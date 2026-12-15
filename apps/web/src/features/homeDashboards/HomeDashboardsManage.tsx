@@ -10,6 +10,7 @@ import type { DashboardsBringInOutput, HaDashboard } from '@whombat/client/home-
 import {
   dashDraftNew,
   dashDraftSave,
+  dashFullText,
   dashManageRows,
   type HomeDashboardWords,
   homeAppError,
@@ -72,11 +73,15 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
   const admin = role === 'owner' || role === 'admin';
   const names = new Map((people.data?.people ?? []).map((p) => [p.person, p.name] as const));
   const rows = list.data ? dashManageRows(list.data, names, role, o) : [];
-  const failed = (e: unknown) => toast.show(homeAppError(e)?.code === 'full' ? m.full : m.failed);
+  const api = here.state.phase === 'open' ? here.state.api : here.version;
+  // `full` says which limit a new or re-shared dashboard reached: the shared ones, or the person's own.
+  const failedAs = (shared: boolean) => (e: unknown) =>
+    toast.show(homeAppError(e)?.code === 'full' ? dashFullText(shared, api, o) : m.failed);
+  const failed = failedAs(false);
   const edit = (id: string) => void navigate({ to: `${here.base}/dashboards/${id}/edit` as never });
 
   const create = () => {
-    const draft = dashDraftNew(m.newName, w.edit.firstPage, false);
+    const draft = dashDraftNew(m.newName, w.edit.firstPage, false, api);
     save.mutate(dashDraftSave(draft), { onSuccess: (d) => edit(d.id), onError: failed });
   };
 
@@ -155,7 +160,8 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
                             ? [
                                 {
                                   label: r.shared ? m.makePersonal : m.makeShared,
-                                  onSelect: () => void resave(r.id, { shared: !r.shared }).catch(failed),
+                                  onSelect: () =>
+                                    void resave(r.id, { shared: !r.shared }).catch(failedAs(!r.shared)),
                                 },
                               ]
                             : []),
@@ -419,7 +425,13 @@ export function HomeDashboardsBringIn({ here, o }: { here: HomeBoxHere; o: HomeV
             {bring.isPending ? b.going : b.go}
           </button>
         </div>
-        {bring.isError ? <p className={ms.error}>{w.manage.failed}</p> : null}
+        {bring.isError ? (
+          <p className={ms.error}>
+            {homeAppError(bring.error)?.code === 'full'
+              ? dashFullText(shared, here.state.phase === 'open' ? here.state.api : here.version, o)
+              : w.manage.failed}
+          </p>
+        ) : null}
       </div>
     </div>
   );

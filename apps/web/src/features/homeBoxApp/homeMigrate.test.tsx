@@ -12,7 +12,7 @@ import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HOME_MIGRATION_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
+import { HOME_MIGRATION_FIXTURE_KEY, HOME_SAFETY_NOW_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
@@ -29,7 +29,10 @@ function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScen
   });
 }
 
-afterEach(() => localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY));
+afterEach(() => {
+  localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY);
+  localStorage.removeItem(HOME_SAFETY_NOW_FIXTURE_KEY);
+});
 
 function renderIn(app: AppServices, ui: ReactNode, at = '/') {
   const router = createRouter({
@@ -178,6 +181,7 @@ describe('Sort it out', () => {
   const SAFETY = 'hm_blindswindaaaaaa';
   const PANTRY = 'hm_pantrylightaaaaa';
   const DASHBOARD = 'hm_halltabletaaaaaa';
+  const RULE = 'hm_hallmotionaaaaaa';
 
   it('shows what goes to the AI, runs once started, and accepts the safe suggestions; safety stays the owner’s', async () => {
     const user = userEvent.setup();
@@ -216,7 +220,11 @@ describe('Sort it out', () => {
     expect(
       document.querySelector(`[data-home-move-ai-proposal="${SAFETY}"]`)?.getAttribute('data-state'),
     ).toBe('proposed');
-    // The accepted dashboard is offered as the person's own start.
+    // The accepted dashboard opens, by the id the decision gave, and is offered as the person's own start.
+    const open = await found('[data-home-move-ai-open]');
+    const saved = open.getAttribute('data-home-move-ai-open') ?? '';
+    expect(saved).toMatch(/^hb_/);
+    expect(open.getAttribute('href')).toContain(saved);
     await user.click(await enabled('[data-home-move-ai-make-start]'));
     await waitFor(() => expect(document.querySelector('[data-home-move-ai-make-start]')).toBeNull());
 
@@ -238,6 +246,32 @@ describe('Sort it out', () => {
     const safety = await found(`[data-home-move-ai-proposal="${SAFETY}"]`);
     expect(safety.textContent).toContain(W.ai.ownerOnly);
     expect(document.querySelector(`[data-home-move-ai-accept="${SAFETY}"]`)).toBeNull();
+  });
+
+  it('says a suggestion that became a safety item needs the owner, and shows it as one', async () => {
+    localStorage.setItem(HOME_SAFETY_NOW_FIXTURE_KEY, 'on');
+    const user = userEvent.setup();
+    renderIn(
+      services('admin', 'rooms'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+      '/?sort=1',
+    );
+    await user.click(await enabled('[data-home-move-ai-start]'));
+    // The Home box made it a safe rule; it counts it as a safety item now, and says so when it is accepted.
+    await user.click(await enabled(`[data-home-move-ai-accept="${RULE}"]`));
+    await found(`[data-home-move-ai-safety-now="${RULE}"]`);
+    const rule = await found(`[data-home-move-ai-proposal="${RULE}"]`);
+    expect(rule.getAttribute('data-state')).toBe('proposed');
+    expect(rule.textContent).toContain(W.ai.ownerOnly);
+    expect(rule.textContent).toContain(W.ai.safetyNowOwner);
+    expect(document.querySelector(`[data-home-move-ai-accept="${RULE}"]`)).toBeNull();
+    await waitFor(() =>
+      expect(document.querySelector('[role="status"]')?.textContent).toContain(
+        W.ai.safetyNowDoneOwner(1, { count: 1 }),
+      ),
+    );
   });
 });
 

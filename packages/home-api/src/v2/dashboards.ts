@@ -2,14 +2,16 @@
  * Home API 2.14: dashboards, the home's start screen as the household arranges it (Whombat home.md HOM-252).
  *
  * A dashboard is a stored, ordered set of pages the apps draw as the home's start screen; the first page is where it
- * opens. The Home box keeps up to `HOME_DASHBOARDS_MAX`. Each is shared with everyone on the Home box or personal to
- * the person who made it (`maker`), whom nobody else sees it for, not even the owner. Each person picks their own start
+ * opens. The Home box keeps up to `HOME_DASHBOARDS_MAX` shared ones and, besides them, up to
+ * `HOME_PERSONAL_DASHBOARDS_MAX` personal ones for each person. Each is shared with everyone on the Home box or personal
+ * to the person who made it (`maker`), whom nobody else sees it for, not even the owner. Each person picks their own start
  * dashboard (`dashboards.start.set`); without one the apps open Home as before.
  *
  * A dashboard names things by reference only (values, rooms, scenes, its own pages), never by a copy of their names or
  * readings: `dashboard` answers it with what it names resolved (`DashboardView`), and the live `values` messages keep
  * the readings current as they do everywhere else. From 2.15 that answer resolves one page, the one asked for
- * (`dashboard-pages.ts`); below 2.15, every page at once. A reference to something that went away is listed in
+ * (`dashboard-pages.ts`); below 2.15, every page at once. From 2.16 a page holds more lights, each answered with its
+ * level on its row, and an “All off” chip (`dashboard-lights.ts`). A reference to something that went away is listed in
  * `missing` and the apps skip it; nothing breaks.
  *
  * Everyone may make personal dashboards and change or delete their own; shared ones are the owner's and admins'.
@@ -17,29 +19,58 @@
  * 'bring_in'`), and the AI move proposes others (`madeBy: 'ai'`, `move-ai.ts`). Every save is checked the same way: each
  * reference exists (`not_found`), the dashboard keeps within the limits below, and each `dashboard` answer it can get
  * fits in one message (`too_big`). The limits keep a dashboard as large as a whole house's within the message ceiling
- * (`HOME_MESSAGE_MAX_BYTES`), so `dashboard` never pages. Changes send `changed` with `dashboards` to the sessions that
+ * (`HOME_MESSAGE_MAX_BYTES`), so `dashboard` never splits an answer. Changes send `changed` with `dashboards` to the sessions that
  * may see the dashboard (a start choice, to that person's). An asker below 2.14 hears nothing of it.
  */
 import { z } from 'zod';
-import { Count, DeviceKind, Label, Name, Reading, RoomId, SceneId, Timestamp, ValueId } from '../common.js';
+import {
+  Count,
+  DeviceKind,
+  FloorId,
+  Label,
+  Name,
+  Reading,
+  RoomId,
+  SceneId,
+  Timestamp,
+  ValueId,
+} from '../common.js';
 import { ValueRange, ValueWord } from '../control.js';
 import { homeJsonBytes } from '../sizes.js';
 import {
+  DASHBOARD_FLOOR_ROOMS_MAX,
+  DASHBOARD_PAGE_FLOORS_MAX,
+  DASHBOARD_PAGE_LIGHTS_MAX_2_15,
+  DashboardLightLevel,
+  DashboardLightsPlace,
+} from './dashboard-lights.js';
+import {
   DASHBOARD_PAGE_ITEMS_MAX,
+  DASHBOARD_PAGE_LIGHTS_MAX,
   DASHBOARD_PAGE_ROOMS_MAX,
   DASHBOARD_PAGE_SCENES_MAX,
   DASHBOARD_PAGE_VALUES_MAX,
   DASHBOARD_PAGES_MAX_BYTES,
 } from './dashboard-pages.js';
+import type { LightsWhere } from './lights.js';
 import { PersonId } from './people.js';
+import { HOME_PERSONAL_DASHBOARDS_MAX } from './personal-dashboards.js';
 
 /** The minor of major 2 that brings dashboards. */
 export const HOME_DASHBOARDS_MINOR = 14;
 
 /* Limits --------------------------------------------------------------------------------------------------------- */
 
-/** The most dashboards a Home box keeps, shared and personal together; one more is `full` (`dashboards`). */
+/**
+ * The most shared dashboards a Home box keeps; one more is `full` (`dashboards`). Each person keeps up to
+ * `HOME_PERSONAL_DASHBOARDS_MAX` personal ones besides them.
+ */
 export const HOME_DASHBOARDS_MAX = 16;
+/**
+ * The most dashboards one person's list holds from 2.16: every shared one and their own personal ones. Below 2.16 the
+ * list holds `HOME_DASHBOARDS_MAX`.
+ */
+export const HOME_DASHBOARDS_LIST_MAX = HOME_DASHBOARDS_MAX + HOME_PERSONAL_DASHBOARDS_MAX;
 /** The most pages in one dashboard (from 2.15; 2.14 kept `DASHBOARD_WHOLE_PAGES_MAX`). */
 export const DASHBOARD_PAGES_MAX = 40;
 /** The most pages in a dashboard's bar (the phone's floating bottom bar). */
@@ -72,7 +103,8 @@ export const DASHBOARD_ROOMS_MAX = 24;
 export const DASHBOARD_SCENES_MAX = 24;
 /**
  * The most lights a whole dashboard's answer lists (`DashboardView.lights`): those its sections name, those of the
- * rooms it shows and, with an `all_lights` section, the whole home's. A home with more lists the ones on first.
+ * rooms it shows and, with an `all_lights` section, the whole home's. A home with more lists the ones on first. With
+ * it, a `lights` section of a dashboard within 2.14's limits names at most 48 lights.
  */
 export const DASHBOARD_LIGHTS_MAX = 48;
 
@@ -180,7 +212,10 @@ const once = <T extends z.ZodType>(item: T, max: number, key: (v: z.output<T>) =
 /** Every section may have a small upper-case label above it; the apps draw none without one. */
 const title = { title: Label.optional() };
 
-/** A chip: a value's reading (with a short label of its own), or how many lights are on in the home. */
+/**
+ * A chip: a value's reading (with a short label of its own), how many lights are on in the home, or (from 2.16) “All
+ * off” for the lights of one place.
+ */
 export const DashboardChip = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('value'),
@@ -190,8 +225,19 @@ export const DashboardChip = z.discriminatedUnion('kind', [
     page: DashboardPageKey.optional(),
   }),
   z.strictObject({ kind: z.literal('lights_on'), page: DashboardPageKey.optional() }),
+  /**
+   * From 2.16, “All off”, shown while any light of its place is on: the floor or the room it names, else the whole
+   * home. A tap asks first, saying how many are on, then calls `lights.off` there (`dashboardLightsOffWhere`).
+   */
+  z.strictObject({ kind: z.literal('lights_off'), where: DashboardLightsPlace.optional() }),
 ]);
 export type DashboardChip = z.infer<typeof DashboardChip>;
+
+/** What `lights.off` an “All off” chip calls: its floor or room, or the whole home. */
+export function dashboardLightsOffWhere(chip: { where?: DashboardLightsPlace | undefined }): LightsWhere {
+  if (!chip.where) return { home: true };
+  return 'floor' in chip.where ? { floor: chip.where.floor } : { room: chip.where.room };
+}
 
 /** A room's tile: the room's lights on (lit while any is), and up to three readings of its own. */
 export const DashboardRoomTile = z.strictObject({
@@ -243,12 +289,13 @@ export const DashboardSection = z.discriminatedUnion('kind', [
   }),
   /**
    * A switch per light and, for a dimmable one, a dimmer. A light is named by its switch or its level; `dashboard`
-   * resolves both. `all` adds an “All lights” row for these.
+   * resolves both, from 2.16 as one row of `lights` with its level. `all` adds an “All lights” row for these. Up to
+   * `DASHBOARD_PAGE_LIGHTS_MAX` from 2.16; 48 before (`DASHBOARD_PAGE_LIGHTS_MAX_2_15`).
    */
   z.strictObject({
     kind: z.literal('lights'),
     ...title,
-    lights: once(ValueId, 48, (v) => v),
+    lights: once(ValueId, DASHBOARD_PAGE_LIGHTS_MAX, (v) => v),
     all: z.boolean(),
   }),
   /** Every light that is on now in the whole home, with “All lights off” (`lights.off`). */
@@ -307,8 +354,16 @@ export type DashboardPage = z.infer<typeof DashboardPage>;
 
 /** Everything a dashboard names, each once, in the order its pages name them. */
 export interface DashboardRefs {
+  /** Every value it names, wherever: what the Home box checks exists. */
   values: string[];
+  /** The values its `lights` sections name: from 2.16 the answer lists each as a light, with its level. */
+  lights: string[];
+  /** The values it names outside its `lights` sections: from 2.16 the answer's `values`. */
+  others: string[];
+  /** Its own rooms, its tiles', and those its “All off” chips name. */
   rooms: string[];
+  /** The floors its “All off” chips name. */
+  floors: string[];
   scenes: string[];
   /** The pages its sections open, by key. */
   pages: string[];
@@ -319,13 +374,17 @@ export interface DashboardRefs {
 /** What a dashboard names: what the Home box checks on a save and resolves in `dashboard`. */
 export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
   const values = new Set<string>();
+  const lights = new Set<string>();
+  const others = new Set<string>();
   const rooms = new Set<string>();
+  const floors = new Set<string>();
   const scenes = new Set<string>();
   const links = new Set<string>();
   let items = 0;
-  const value = (v: string | undefined) => {
+  const value = (v: string | undefined, light = false) => {
     if (v === undefined) return;
     values.add(v);
+    (light ? lights : others).add(v);
     items++;
   };
   const link = (p: string | undefined) => {
@@ -343,7 +402,10 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
           for (const chip of section.chips) {
             if (chip.kind === 'value') value(chip.value);
             else items++;
-            link(chip.page);
+            if (chip.kind === 'lights_off') {
+              if (chip.where && 'room' in chip.where) rooms.add(chip.where.room);
+              if (chip.where && 'floor' in chip.where) floors.add(chip.where.floor);
+            } else link(chip.page);
           }
           break;
         case 'rooms':
@@ -367,7 +429,7 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
           for (const item of section.items) value(item.value);
           break;
         case 'lights':
-          for (const v of section.lights) value(v);
+          for (const v of section.lights) value(v, true);
           break;
         case 'scenes':
           for (const s of section.scenes) scenes.add(s);
@@ -395,7 +457,16 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
       }
     }
   }
-  return { values: [...values], rooms: [...rooms], scenes: [...scenes], pages: [...links], items };
+  return {
+    values: [...values],
+    lights: [...lights],
+    others: [...others],
+    rooms: [...rooms],
+    floors: [...floors],
+    scenes: [...scenes],
+    pages: [...links],
+    items,
+  };
 }
 
 /**
@@ -405,7 +476,8 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
  */
 export function dashboardPageRefs(pages: readonly DashboardPage[], key: string | undefined): DashboardRefs {
   const page = pages.find((p) => p.key === key) ?? pages[0];
-  if (!page) return { values: [], rooms: [], scenes: [], pages: [], items: 0 };
+  if (!page)
+    return { values: [], lights: [], others: [], rooms: [], floors: [], scenes: [], pages: [], items: 0 };
   const refs = dashboardRefs([page]);
   const rooms = new Set(refs.rooms);
   for (const link of refs.pages) {
@@ -415,13 +487,19 @@ export function dashboardPageRefs(pages: readonly DashboardPage[], key: string |
   return { ...refs, rooms: [...rooms] };
 }
 
+/** Whether every `lights` section names at most `max` lights. */
+const lightsWithin = (pages: readonly DashboardPage[], max: number) =>
+  pages.every((p) => p.sections.every((s) => s.kind !== 'lights' || s.lights.length <= max));
+
 /**
  * Whether a dashboard keeps within 2.14's limits on a whole dashboard: answered whole, all its pages at once, to an
- * asker below 2.15, and valid whatever one of its pages holds.
+ * asker below 2.15, and valid whatever one of its pages holds. Its `lights` sections name at most 48 lights each, as
+ * 2.14's did.
  */
 export function dashboardFitsWhole(pages: readonly DashboardPage[]): boolean {
   if (pages.length > DASHBOARD_WHOLE_PAGES_MAX) return false;
   if (pages.reduce((n, p) => n + p.sections.length, 0) > DASHBOARD_SECTIONS_MAX) return false;
+  if (!lightsWithin(pages, DASHBOARD_LIGHTS_MAX)) return false;
   const refs = dashboardRefs(pages);
   return (
     refs.items <= DASHBOARD_ITEMS_MAX &&
@@ -432,36 +510,90 @@ export function dashboardFitsWhole(pages: readonly DashboardPage[]): boolean {
 }
 
 /**
- * The checks across pages: keys once, the bar, links only to its own pages, and the limits: 2.14's on the whole
- * dashboard, or else 2.15's on each page and on the pages' size together.
+ * Whether each page keeps within the limits of a page: from 2.16 its values besides its lights, and its lights
+ * (`lights` true); 2.15 counted a `lights` section's lights among the values. Without `report` it only answers.
+ */
+function pagesWithin(
+  pages: readonly DashboardPage[],
+  lights: boolean,
+  report?: (page: number, message: string) => void,
+): boolean {
+  let within = true;
+  pages.forEach((page, i) => {
+    const refs = dashboardPageRefs(pages, page.key);
+    const over = (n: number, max: number, what: string) => {
+      if (n <= max) return;
+      within = false;
+      report?.(i, `at most ${max} ${what} on a page`);
+    };
+    over(refs.items, DASHBOARD_PAGE_ITEMS_MAX, 'items');
+    over((lights ? refs.others : refs.values).length, DASHBOARD_PAGE_VALUES_MAX, 'values');
+    if (lights) over(refs.lights.length, DASHBOARD_PAGE_LIGHTS_MAX, 'lights');
+    over(refs.rooms.length, DASHBOARD_PAGE_ROOMS_MAX, 'rooms');
+    over(refs.scenes.length, DASHBOARD_PAGE_SCENES_MAX, 'scenes');
+  });
+  return within;
+}
+
+/**
+ * The checks across pages: keys once, the bar, links only to its own pages, the floors each page's “All off” chips
+ * name, and the limits: 2.14's on the whole dashboard, or else those on each page (from 2.16 its lights apart from its
+ * values) and on the pages' size together.
  */
 function checkPages(pages: readonly DashboardPage[], ctx: z.RefinementCtx): void {
   const keys = new Set<string>();
   pages.forEach((page, i) => {
     if (keys.has(page.key)) ctx.addIssue({ code: 'custom', path: [i, 'key'], message: 'each page key once' });
     keys.add(page.key);
+    if (dashboardRefs([page]).floors.length > DASHBOARD_PAGE_FLOORS_MAX)
+      ctx.addIssue({
+        code: 'custom',
+        path: [i],
+        message: `at most ${DASHBOARD_PAGE_FLOORS_MAX} floors on a page`,
+      });
   });
   if (pages.filter((p) => p.bar).length > DASHBOARD_BAR_MAX)
     ctx.addIssue({ code: 'custom', path: [], message: `at most ${DASHBOARD_BAR_MAX} pages in the bar` });
   for (const key of dashboardRefs(pages).pages)
     if (!keys.has(key)) ctx.addIssue({ code: 'custom', path: [], message: `no page ${key}` });
   if (dashboardFitsWhole(pages)) return;
-  pages.forEach((page, i) => {
-    const refs = dashboardPageRefs(pages, page.key);
-    const over = (n: number, max: number, what: string) => {
-      if (n > max) ctx.addIssue({ code: 'custom', path: [i], message: `at most ${max} ${what} on a page` });
-    };
-    over(refs.items, DASHBOARD_PAGE_ITEMS_MAX, 'items');
-    over(refs.values.length, DASHBOARD_PAGE_VALUES_MAX, 'values');
-    over(refs.rooms.length, DASHBOARD_PAGE_ROOMS_MAX, 'rooms');
-    over(refs.scenes.length, DASHBOARD_PAGE_SCENES_MAX, 'scenes');
-  });
+  pagesWithin(pages, true, (i, message) => ctx.addIssue({ code: 'custom', path: [i], message }));
   if (homeJsonBytes(pages) > DASHBOARD_PAGES_MAX_BYTES)
     ctx.addIssue({
       code: 'custom',
       path: [],
       message: `at most ${DASHBOARD_PAGES_MAX_BYTES} bytes of pages`,
     });
+}
+
+/**
+ * A dashboard's pages as an asker below 2.16 hears them: without “All off” chips, and without a chips section left
+ * with none. The same array when there is none.
+ */
+export function dashboardPagesBefore216<P extends DashboardPage>(pages: readonly P[]): readonly P[] {
+  const has = (s: DashboardSection) => s.kind === 'chips' && s.chips.some((c) => c.kind === 'lights_off');
+  if (!pages.some((p) => p.sections.some(has))) return pages;
+  return pages.map((page) => {
+    if (!page.sections.some(has)) return page;
+    const sections = page.sections.flatMap((s) => {
+      if (!has(s) || s.kind !== 'chips') return [s];
+      const chips = s.chips.filter((c) => c.kind !== 'lights_off');
+      return chips.length > 0 ? [{ ...s, chips }] : [];
+    });
+    return { ...page, sections };
+  });
+}
+
+/**
+ * Whether an asker below 2.16 reads a dashboard as it is: no “All off” chip, at most 48 lights in each `lights`
+ * section, and within 2.14's limits on a whole dashboard or else 2.15's on each page (a `lights` section's lights
+ * counted among the values) and on the pages' size. Its pages' links and bar are checked by the schema already.
+ */
+export function dashboardFitsBefore216(pages: readonly DashboardPage[]): boolean {
+  if (dashboardPagesBefore216(pages) !== pages) return false;
+  if (!lightsWithin(pages, DASHBOARD_PAGE_LIGHTS_MAX_2_15)) return false;
+  if (dashboardFitsWhole(pages)) return true;
+  return pagesWithin(pages, false) && homeJsonBytes(pages) <= DASHBOARD_PAGES_MAX_BYTES;
 }
 
 /** A dashboard's pages, the first where it opens. */
@@ -516,9 +648,13 @@ export const DashboardSummary = z.object({
 });
 export type DashboardSummary = z.infer<typeof DashboardSummary>;
 
-/** The dashboards this person may see, shared ones first, then by name; and their own start dashboard. */
+/**
+ * The dashboards this person may see, shared ones first, then by name; and their own start dashboard. From 2.16 every
+ * one: the shared ones and their own personal ones. Below 2.16 at most `HOME_DASHBOARDS_MAX`: past it, their own and
+ * their start stay and the last shared ones are left out (`answerForMinor`).
+ */
 export const DashboardsList = z.object({
-  dashboards: z.array(DashboardSummary).max(HOME_DASHBOARDS_MAX),
+  dashboards: z.array(DashboardSummary).max(HOME_DASHBOARDS_LIST_MAX),
   start: DashboardId.nullable(),
 });
 export type DashboardsList = z.infer<typeof DashboardsList>;
@@ -560,14 +696,38 @@ export const DashboardRoom = z.object({
 });
 export type DashboardRoom = z.infer<typeof DashboardRoom>;
 
-/** A light, by its switch, with whether it is on now; the apps keep `on` and the rooms' counts current from `values`. */
+/**
+ * A light, by its switch (or by its level when it has none), with whether it is on now; the apps keep `on` and the
+ * rooms' counts current from `values`. From 2.16 a light a `lights` section names carries what draws and controls it,
+ * since its switch and level are no values of the answer then: `control` and `level`. Other lights have neither.
+ */
 export const DashboardLight = z.object({
   value: ValueId,
   name: Name,
   room: RoomId.nullable(),
   on: z.boolean(),
+  /** From 2.16, on a light a `lights` section names: whether `value` is set from here; false: it is only read. */
+  control: z.boolean().optional(),
+  /**
+   * From 2.16, on a light a `lights` section names: its level, which may be `value` itself; null when it only
+   * switches. A light without a switch is switched by its level, to 100 and 0.
+   */
+  level: DashboardLightLevel.nullable().optional(),
 });
 export type DashboardLight = z.infer<typeof DashboardLight>;
+
+/**
+ * From 2.16, a floor an “All off” chip names: its name, its rooms (so a light's room says it is on this floor) and its
+ * lights now. The apps keep `lightsOn` current from `values` as they do a room's.
+ */
+export const DashboardFloor = z.object({
+  floor: FloorId,
+  name: Name,
+  rooms: z.array(RoomId).max(DASHBOARD_FLOOR_ROOMS_MAX),
+  lightsOn: Count,
+  lightsTotal: Count,
+});
+export type DashboardFloor = z.infer<typeof DashboardFloor>;
 
 export const DashboardScene = z.object({ scene: SceneId, name: Name, room: RoomId.nullable() });
 export type DashboardScene = z.infer<typeof DashboardScene>;
@@ -577,6 +737,8 @@ export const DashboardMissing = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('value'), value: ValueId }),
   z.object({ kind: z.literal('room'), room: RoomId }),
   z.object({ kind: z.literal('scene'), scene: SceneId }),
+  /** From 2.16: a floor an “All off” chip names. */
+  z.object({ kind: z.literal('floor'), floor: FloorId }),
 ]);
 export type DashboardMissing = z.infer<typeof DashboardMissing>;
 
@@ -590,12 +752,32 @@ export const DashboardView = z.object({
   mine: z.boolean(),
   /** From 2.15: the page resolved, the one asked for or else the first. */
   page: DashboardPageKey.optional(),
+  /**
+   * The values it names, with blinds' Stops where the answer has room. From 2.16 those it names outside its `lights`
+   * sections; below 2.16 also those, and beside a light's switch or level the other.
+   */
   values: z.array(DashboardValue).max(DASHBOARD_VALUES_MAX),
+  /** The rooms it names (its own, its tiles', those its pages open and, from 2.16, its “All off” chips'). */
   rooms: z.array(DashboardRoom).max(DASHBOARD_ROOMS_MAX),
-  /** The lights it names, those of the rooms it shows and, with `all_lights`, every light of the home; on first. */
-  lights: z.array(DashboardLight).max(DASHBOARD_LIGHTS_MAX),
+  /**
+   * From 2.16, every light its `lights` sections name, with `control` and `level`; then those of the rooms it shows, of
+   * the floors its chips name and, with `all_lights`, every light of the home, on first, while the answer fits one
+   * message. Below 2.16 the lights it names, those of the rooms it shows and, with `all_lights`, every light of the
+   * home; on first, at most 48.
+   */
+  lights: z.array(DashboardLight).max(DASHBOARD_PAGE_LIGHTS_MAX),
   scenes: z.array(DashboardScene).max(DASHBOARD_SCENES_MAX),
-  missing: z.array(DashboardMissing).max(DASHBOARD_VALUES_MAX + DASHBOARD_ROOMS_MAX + DASHBOARD_SCENES_MAX),
+  /** From 2.16: the floors its “All off” chips name. */
+  floors: z.array(DashboardFloor).max(DASHBOARD_PAGE_FLOORS_MAX).optional(),
+  missing: z
+    .array(DashboardMissing)
+    .max(
+      DASHBOARD_PAGE_VALUES_MAX +
+        DASHBOARD_PAGE_LIGHTS_MAX +
+        DASHBOARD_ROOMS_MAX +
+        DASHBOARD_SCENES_MAX +
+        DASHBOARD_PAGE_FLOORS_MAX,
+    ),
 });
 export type DashboardView = z.infer<typeof DashboardView>;
 

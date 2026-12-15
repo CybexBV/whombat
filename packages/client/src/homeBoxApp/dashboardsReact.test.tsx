@@ -11,12 +11,19 @@ import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 import { homeAppApi } from './api';
-import { dashResolves } from './dashboards';
+import {
+  DASH_SCENE_NOTE_NAMES,
+  type DashSceneMissed,
+  dashResolves,
+  dashSceneNote,
+  dashValueNames,
+} from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
 import {
   type DashPageAsk,
   homeDashboardConflict,
   useHomeDashboard,
+  useHomeDashboardAct,
   useHomeDashboardEditing,
   useHomeDashboardPrefetch,
 } from './dashboardsReact';
@@ -148,5 +155,109 @@ describe('the editor’s dashboard', () => {
     act(() => hook.result.current.reopen(newer as number));
     expect(hook.result.current.key).not.toBe(key);
     expect(hook.result.current.view?.dashboard.name).toBe('Theirs');
+  });
+});
+
+describe('a scene’s button', () => {
+  /** The made-up home, with the Home box answering Dinner's cupboard lights as refused and its table light late. */
+  function partlySetup(how: (values: { value: string; outcome: string }[]) => void) {
+    const h = setup();
+    const devices: unknown[] = [];
+    const app = {
+      call: (async (call: string, input: unknown) => {
+        if (call === 'device') devices.push(input);
+        const out = await h.app.call(call as never, input as never);
+        if (call !== 'scenes.apply') return out;
+        const values = structuredClone((out as { values: { value: string; outcome: string }[] }).values);
+        how(values);
+        const outcome = values.every((v) => v.outcome === 'confirmed') ? 'confirmed' : 'partly';
+        return { ...(out as object), outcome, values };
+      }) as typeof h.app.call,
+    };
+    return { ...h, app, devices };
+  }
+  const dinner = async (app: { call: ReturnType<typeof setup>['app']['call'] }) =>
+    (await app.call('scenes', {})).scenes.find((x) => x.name === 'Dinner')?.scene as string;
+
+  it('keeps what a partly answer didn’t set, named by the page or else by the device’s page', async () => {
+    const h = partlySetup((values) => {
+      for (const v of values) {
+        if (v.value === 'kitchen-cupboards.level') v.outcome = 'refused';
+        if (v.value === 'kitchen-dining-table.on') v.outcome = 'not_confirmed';
+      }
+    });
+    const scene = await dinner(h.app);
+    // The page names the table light; the cupboard lights aren't on it.
+    const names = (value: string) => (value === 'kitchen-dining-table.on' ? 'Dining table' : null);
+    const hook = renderHook(() => useHomeDashboardAct(h.app, names), { wrapper: h.wrapper });
+    await act(() => hook.result.current.act(`scene:${scene}`, { kind: 'scene', scene, name: 'Dinner' }));
+    const press = hook.result.current.press;
+    expect(press).toMatchObject({ state: 'done', scene: { name: 'Dinner', output: { outcome: 'partly' } } });
+    const missed = (press as { scene: DashSceneMissed }).scene;
+    expect(missed.names).toEqual({
+      'kitchen-dining-table.on': 'Dining table',
+      'kitchen-cupboards.level': 'Under the cupboards',
+    });
+    // Only the device the page doesn't name is read.
+    expect(h.devices).toEqual([{ device: 'kitchen-cupboards' }]);
+    const note = dashSceneNote(missed, { locale: 'en' }) ?? '';
+    expect(note.indexOf('under the cupboards')).toBeGreaterThan(-1);
+    expect(note.indexOf('dining table')).toBeGreaterThan(note.indexOf('under the cupboards'));
+  });
+
+  it('says nothing more when it all went, and reads no device', async () => {
+    const h = partlySetup(() => {});
+    const scene = await dinner(h.app);
+    const hook = renderHook(() => useHomeDashboardAct(h.app, () => null), { wrapper: h.wrapper });
+    await act(() => hook.result.current.act(`scene:${scene}`, { kind: 'scene', scene, name: 'Dinner' }));
+    expect(hook.result.current.press).toEqual({ key: `scene:${scene}`, state: 'done' });
+    expect(h.devices).toEqual([]);
+  });
+
+  it('counts a value whose device can’t be read, and reads only as many devices as the note names', async () => {
+    const h = partlySetup((values) => {
+      for (const v of values) v.outcome = 'refused';
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) values.push({ value: `gone-${n}.on`, outcome: 'refused' });
+    });
+    const scene = await dinner(h.app);
+    const hook = renderHook(() => useHomeDashboardAct(h.app), { wrapper: h.wrapper });
+    await act(() => hook.result.current.act(`scene:${scene}`, { kind: 'scene', scene, name: 'Dinner' }));
+    const missed = (hook.result.current.press as { scene: DashSceneMissed }).scene;
+    expect(h.devices).toHaveLength(DASH_SCENE_NOTE_NAMES * 2);
+    // Every value refused: nothing of it was set, and it says how many more it doesn't name.
+    const note = dashSceneNote(missed, { locale: 'en' }) ?? '';
+    expect(note).toContain('isn’t set');
+    expect(note).toMatch(/\d+ more/);
+  });
+});
+
+describe('the names a dashboard gives its values', () => {
+  it('names a light by its own name, its level too, and another value by its device', () => {
+    const nameOf = dashValueNames({
+      lights: [
+        {
+          value: 'porch.on-2',
+          name: 'Porch light',
+          room: null,
+          on: true,
+          level: { value: 'porch.level-2', percent: 40, control: true },
+        },
+      ],
+      values: [
+        {
+          value: 'garage-door.position',
+          deviceName: 'Garage door',
+          name: 'Position',
+          deviceKind: 'blind',
+          room: null,
+          reading: null,
+          control: null,
+        },
+      ],
+    } as never);
+    expect(nameOf('porch.on-2')).toBe('Porch light');
+    expect(nameOf('porch.level-2')).toBe('Porch light');
+    expect(nameOf('garage-door.position')).toBe('Garage door');
+    expect(nameOf('porch.on-1')).toBeNull();
   });
 });

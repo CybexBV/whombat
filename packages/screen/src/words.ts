@@ -149,7 +149,6 @@ function screenCatalog(word: Word) {
     /** The Software page (Whombat software-page.md): its sections, states and notes. */
     flows: {
       models: word('flows.models'),
-      day: word('flows.day'),
       answering: word('flows.answering'),
       quiet: word('flows.quiet'),
       perSecond: word('flows.perSecond'),
@@ -280,12 +279,6 @@ function screenCatalog(word: Word) {
       },
       machine: {
         cpu: word('flows.machine.cpu'),
-        status: {
-          ok: word('flows.machine.status.ok'),
-          warn: word('flows.machine.status.warn'),
-          bad: word('flows.machine.status.bad'),
-          off: word('flows.machine.off'),
-        },
         memory: word('flows.machine.memory'),
         threads: word('flows.machine.threads'),
         memoryOf: word('flows.machine.memoryOf'),
@@ -352,7 +345,6 @@ function screenCatalog(word: Word) {
         how: word('flows.way.how'),
         quiet: word('flows.way.quiet'),
         recent: word('flows.way.recent'),
-        outToday: word('flows.way.outToday'),
         more: word('flows.way.more'),
         moreOne: word('flows.way.moreOne'),
       },
@@ -360,7 +352,6 @@ function screenCatalog(word: Word) {
         check: word('flows.stop.check'),
         join: word('flows.stop.join'),
         release: word('flows.stop.release'),
-        out: word('flows.stop.out'),
       },
       change: {
         hidden: word('flows.change.hidden'),
@@ -536,11 +527,6 @@ function format(
 /** “14:34”, in the Whombat's time zone. */
 export function clockText(ms: number, timeZone?: string, locale?: string | null): string {
   return format(locale, timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
-}
-
-/** The day a moment falls on in the Whombat's time zone, to tell whether two moments share it. */
-export function dayKey(ms: number, timeZone?: string): string {
-  return format('en-GB', timeZone, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
 }
 
 /** A forecast's day (`YYYY-MM-DD`, the place's own) by its short name: “Wed”. */

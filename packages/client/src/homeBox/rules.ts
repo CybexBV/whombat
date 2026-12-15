@@ -410,15 +410,63 @@ function whyNotMet(run: RunSummary, o: HomeRulesOptions): string {
   }
 }
 
-/** The devices a run sent to that didn't arrive, named (“the right blind”); empty without what it sent. */
-function notArrived(run: RunSummary | RuleRun, o: HomeRulesOptions): string[] {
-  if (!('sent' in run)) return [];
-  const w = homeRulesWords(o.locale).run;
+type RunSentRow = RuleRun['sent'][number];
+
+/** A step the Home box left out because a scene from Home Assistant never sets it (from Home API 2.17). */
+const leftOutOfScene = (s: RunSentRow) => s.state === 'refused' && s.refused === 'not_for_scenes';
+
+/** Some of a run's devices: each once (`ids`), and those with a name named (“the right blind”). */
+interface RunDevices {
+  ids: Set<string>;
+  named: string[];
+}
+
+/**
+ * The devices of the steps `pick` takes, leaving out those `told` names already; none without what the run sent. With
+ * `some`, devices without a name are said as “some of it”.
+ */
+function runDevices(
+  run: RunSummary | RuleRun,
+  o: HomeRulesOptions,
+  pick: (s: RunSentRow) => boolean,
+  told?: RunDevices,
+  some = false,
+): RunDevices {
+  if (!('sent' in run)) return { ids: new Set(), named: [] };
+  const w = homeRulesWords(o.locale);
   const names = o.names ?? NO_RULE_NAMES;
-  const missing = run.sent.filter((s) => s.state === 'not_confirmed' || s.state === 'refused');
-  return [...new Set(missing.map((s) => names.device(s.device)).filter((n): n is string => !!n))].map(
-    (device) => fill(w.theDevice, { device: inline(device) }),
-  );
+  const ids = new Set(run.sent.filter(pick).map((s) => s.device));
+  for (const id of told?.ids ?? []) ids.delete(id);
+  const known = [...new Set([...ids].map((id) => names.device(id)).filter((n): n is string => !!n))];
+  const named = known.map((device) => fill(w.run.theDevice, { device: inline(device) }));
+  if (some && [...ids].some((id) => !names.device(id))) named.push(w.scenes.someOfIt);
+  return { ids, named };
+}
+
+/** The devices a run sent to that didn't arrive, named (“the right blind”); empty without what it sent. */
+function notArrived(run: RunSummary | RuleRun, o: HomeRulesOptions, told?: RunDevices): string[] {
+  return runDevices(
+    run,
+    o,
+    (s) => (s.state === 'not_confirmed' || s.state === 'refused') && !leftOutOfScene(s),
+    told,
+  ).named;
+}
+
+/**
+ * Why a run went partly or didn't work when it left a step out of a scene from Home Assistant: what Home left out, then
+ * what didn't report back (a device with both is told once, as left out); null when it left nothing out.
+ */
+function leftOutWhy(run: RunSummary | RuleRun, o: HomeRulesOptions): string | null {
+  // A step left out is said even when its device has no name, so it never reads as one that didn't arrive.
+  const left = runDevices(run, o, leftOutOfScene, undefined, true);
+  if (!left.named.length) return null;
+  const w = homeRulesWords(o.locale).run;
+  const late = notArrived(run, o, left);
+  const devices = formatLocaleList(left.named, o.locale);
+  return late.length
+    ? fill(w.leftOutAndLate, { notSet: devices, late: formatLocaleList(late, o.locale) })
+    : fill(w.leftOut, { devices });
 }
 
 /** A rule's run in one line: what started it and what it read, or what didn't hold; how it went as its mark. */
@@ -441,15 +489,15 @@ export function homeRunLine(
       return { mark: 'not_met', text: fill(t(w.notMet), { when, why: whyNotMet(run, o) }), warn: false };
     case 'partly': {
       const devices = notArrived(run, o);
-      const text = devices.length
-        ? fill(t(w.partly), {
-            when,
-            why: fill(w.notReported, { devices: formatLocaleList(devices, o.locale) }),
-          })
-        : fill(t(w.partlyNoWhy), { when });
+      const why =
+        leftOutWhy(run, o) ??
+        (devices.length ? fill(w.notReported, { devices: formatLocaleList(devices, o.locale) }) : null);
+      const text = why ? fill(t(w.partly), { when, why }) : fill(t(w.partlyNoWhy), { when });
       return { mark: 'partly', text, warn: true };
     }
     case 'failed': {
+      const left = leftOutWhy(run, o);
+      if (left) return { mark: 'failed', text: fill(t(w.failed), { when, why: left }), warn: true };
       const devices = notArrived(run, o);
       const first = devices[0];
       const text = first
@@ -901,8 +949,11 @@ export function homeRulePageView(
     'sent' in run
       ? run.sent.map((s) => {
           const value = names.value(s.value);
-          const state =
-            s.state === 'refused' ? w.page.sentState.refused : (w.page.sentState[s.state] ?? s.state);
+          const state = leftOutOfScene(s)
+            ? w.page.leftOut
+            : s.state === 'refused'
+              ? w.page.sentState.refused
+              : (w.page.sentState[s.state] ?? s.state);
           const lead = fill(w.page.sent, {
             device: names.device(s.device) ?? s.device,
             value: value ? inline(value.name) : s.value,
@@ -1012,11 +1063,16 @@ export interface HomeSceneLineView {
 /** How long “Dinner is set.” stays under the buttons. */
 export const HOME_SCENE_SET_MS = 5_000;
 
-/** The line under a room's scene buttons after a press. */
+/**
+ * The line under a room's scene buttons after a press, and the note a dashboard's scene button leaves. A press that
+ * went partly says what the Home box didn't set (it refused or left out those values) apart from what didn't report
+ * back, by name, and one where nothing was set says so. `nameOf` names a value (else its device's name); `most` names
+ * at most that many of each, the rest counted.
+ */
 export function homeSceneLine(
   scene: string,
   result: HomeSceneOutcome | { paused: true } | { failed: true },
-  o: HomeRulesOptions = {},
+  o: HomeRulesOptions & { nameOf?: (value: string) => string | null; most?: number } = {},
 ): HomeSceneLineView {
   const w = homeRulesWords(o.locale).scenes;
   if ('paused' in result) return { text: w.paused, warn: false, clearAfterMs: HOME_SCENE_SET_MS };
@@ -1033,28 +1089,70 @@ export function homeSceneLine(
       clearAfterMs: HOME_SCENE_SET_MS,
     };
   }
-  const missing = [
-    ...new Set(
-      result.values
-        .filter((v) => v.outcome === 'not_confirmed' || v.outcome === 'refused')
-        .map((v) => names.device(deviceOfValue(v.value)))
-        .filter((n): n is string => !!n),
-    ),
-  ];
   const run = homeRulesWords(o.locale).run;
-  return {
-    text: missing.length
-      ? fill(w.partly, {
-          scene,
-          devices: formatLocaleList(
-            missing.map((device) => fill(run.theDevice, { device: inline(device) })),
-            o.locale,
-          ),
-        })
-      : fill(w.partlyNoNames, { scene }),
-    warn: true,
-    clearAfterMs: null,
+  const nameOf = o.nameOf ?? ((value: string) => names.device(deviceOfValue(value)));
+  const notSet = sceneMissed(result.values, 'refused', nameOf);
+  // A device of which one value wasn't set and another didn't report back is told once, as not set.
+  const late = sceneMissed(result.values, 'not_confirmed', nameOf, notSet);
+  const list = (missed: SceneMissed): string | null => {
+    if (!missed.names.length) return null;
+    const most = Math.max(1, o.most ?? missed.names.length);
+    const shown = missed.names
+      .slice(0, most)
+      .map((device) => fill(run.theDevice, { device: inline(device) }));
+    const more = missed.names.length - shown.length + missed.unnamed.size;
+    return formatLocaleList(more > 0 ? [...shown, fill(w.more, { count: String(more) })] : shown, o.locale);
   };
+  const notSetList = list(notSet);
+  const lateList = list(late);
+  let text: string;
+  if (!notSet.any)
+    text = lateList ? fill(w.partly, { scene, devices: lateList }) : fill(w.partlyNoNames, { scene });
+  else if (result.values.every((v) => v.outcome === 'refused'))
+    text = notSetList ? fill(w.notSet, { scene, devices: notSetList }) : fill(w.notSetNoNames, { scene });
+  else if (!late.any)
+    text = notSetList
+      ? fill(w.partlyNotSet, { scene, devices: notSetList })
+      : fill(w.partlyNotSetNoNames, { scene });
+  else if (!notSetList && !lateList) text = fill(w.partlyBothNoNames, { scene });
+  else
+    text = fill(w.partlyBoth, {
+      scene,
+      notSet: notSetList ?? w.someOfIt,
+      late: lateList ?? w.someOfIt,
+    });
+  return { text, warn: true, clearAfterMs: null };
+}
+
+interface SceneMissed {
+  /** Whether any value went this way (and isn't told already). */
+  any: boolean;
+  /** Their names, each once, in the scene's order. */
+  names: string[];
+  /** The devices among them without a name. */
+  unnamed: Set<string>;
+}
+
+/** The values of a press that went `how`, named; what `told` already names or counts is left to it. */
+function sceneMissed(
+  values: HomeSceneOutcome['values'],
+  how: 'refused' | 'not_confirmed',
+  nameOf: (value: string) => string | null,
+  told?: SceneMissed,
+): SceneMissed {
+  let any = false;
+  const names: string[] = [];
+  const unnamed = new Set<string>();
+  for (const v of values) {
+    if (v.outcome !== how) continue;
+    const name = nameOf(v.value);
+    const device = deviceOfValue(v.value);
+    if (name ? told?.names.includes(name) : told?.unnamed.has(device)) continue;
+    any = true;
+    if (!name) unnamed.add(device);
+    else if (!names.includes(name)) names.push(name);
+  }
+  return { any, names, unnamed };
 }
 
 /* A room's automations ------------------------------------------------------------------------------------------- */

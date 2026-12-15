@@ -3,7 +3,16 @@
  * of the same name, so a test reads what a screen draws (its words, labels and buttons) without a phone. Only what the
  * rendered screens use is here; a screen that needs more fails loudly at import, and the missing piece goes here.
  */
-import { createContext, createElement, forwardRef, type ReactNode } from 'react';
+import {
+  type ComponentType,
+  createContext,
+  createElement,
+  Fragment,
+  forwardRef,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 
@@ -19,7 +28,52 @@ export const View = host('View');
 export const Text = host('Text');
 export const Image = host('Image');
 export const ScrollView = Object.assign(host('ScrollView'), { Context: createContext<unknown>(null) });
-export const FlatList = host('FlatList');
+
+type ListPart = ComponentType | ReactElement | null | undefined;
+type ListProps = {
+  data?: readonly unknown[] | null;
+  renderItem?: (info: { item: unknown; index: number }) => ReactNode;
+  keyExtractor?: (item: unknown, index: number) => string;
+  ListHeaderComponent?: ListPart;
+  ListFooterComponent?: ListPart;
+  ListEmptyComponent?: ListPart;
+  ItemSeparatorComponent?: ListPart;
+};
+
+function part(p: ListPart): ReactNode {
+  if (p == null) return null;
+  return isValidElement(p) ? p : createElement(p);
+}
+
+/** Draws every row as if all were on screen, with its header, separators and footer, or its empty view when it has none. */
+export const FlatList = forwardRef<unknown, Props>(function FlatList(props, ref) {
+  // The list's own props; the rest stay on the element, as its data does for a test to read.
+  const {
+    data,
+    renderItem,
+    keyExtractor,
+    ListHeaderComponent,
+    ListFooterComponent,
+    ListEmptyComponent,
+    ItemSeparatorComponent,
+  } = props as ListProps;
+  const items = data ?? [];
+  const rows = items.map((item, index) =>
+    createElement(
+      Fragment,
+      { key: keyExtractor ? keyExtractor(item, index) : String(index) },
+      index > 0 ? part(ItemSeparatorComponent) : null,
+      renderItem ? renderItem({ item, index }) : null,
+    ),
+  );
+  return createElement(
+    'FlatList',
+    { ...props, ref },
+    part(ListHeaderComponent),
+    items.length > 0 ? rows : part(ListEmptyComponent),
+    part(ListFooterComponent),
+  );
+});
 export const TextInput = host('TextInput');
 export const Switch = host('Switch');
 export const ActivityIndicator = host('ActivityIndicator');

@@ -20,7 +20,7 @@ import {
   type ValueRange,
   wantedReading,
 } from '@whombat/home-api';
-import type { FakeDeviceSpec, FakeHomeState } from './fakeHome';
+import { type FakeDeviceSpec, type FakeHomeState, isFakeExtraLightValue } from './fakeHome';
 
 const SET_TO = { kind: 'number', min: 5, max: 30, step: 0.5, unit: '°C' } as const;
 const PERCENT = { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } as const;
@@ -53,6 +53,9 @@ const WRITABLE: Record<string, ValueRange> = {
   'menerga-ventilation.running': { kind: 'on' },
   'menerga-ventilation.air-set-to': { kind: 'number', min: 16, max: 26, step: 0.5, unit: '°C' },
 };
+
+/** An extra made-up light's switch or level, as the home's own lights are set. */
+const extraLightRange = (id: string): ValueRange => (id.endsWith('.on') ? { kind: 'on' } : PERCENT);
 
 /** Where the made-up home's KNX values are written, for the device pages' “Sends”. */
 const KNX_SENDS: Record<string, { address: string; type: string }> = {
@@ -192,7 +195,7 @@ export function upgradeFakeHomeToControl(state: FakeHomeState, owner: string): v
   for (const dev of state.devices) {
     for (let i = 0; i < dev.values.length; i++) {
       const v = dev.values[i] as Value;
-      const range = WRITABLE[v.id];
+      const range = WRITABLE[v.id] ?? (isFakeExtraLightValue(v.id) ? extraLightRange(v.id) : undefined);
       dev.values[i] = range
         ? { ...v, writable: true, range, lastSet: sets[v.id] ?? null }
         : { ...v, writable: false };

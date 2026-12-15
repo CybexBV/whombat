@@ -1,13 +1,29 @@
-import { DashboardsBringInOutput, DashboardsList, DashboardView } from '@whombat/home-api/v2';
-import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_WHOLE_VIEW } from '@whombat/home-api/v2/examples';
+import {
+  type DashboardPage,
+  DashboardsBringInOutput,
+  DashboardsList,
+  DashboardView,
+  HOME_DASHBOARDS_LIST_MAX,
+  HOME_DASHBOARDS_MAX,
+  HOME_PERSONAL_DASHBOARDS_MAX,
+} from '@whombat/home-api/v2';
+import {
+  DASHBOARD_ALL_OFF_VIEW,
+  DASHBOARD_CALL_EXAMPLES,
+  DASHBOARD_KITCHEN_VIEW_2_15,
+  DASHBOARD_WHOLE_VIEW,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 import {
   dashBar,
   dashFigure,
+  dashFullText,
   dashHead,
   dashHello,
   dashLight,
+  dashLightsMax,
+  dashLightsOffNote,
   dashLightToggle,
   dashManageRows,
   dashPage,
@@ -17,9 +33,14 @@ import {
   dashSpark,
   homeDashboardPagesSpoken,
   homeDashboardsSpoken,
+  homeDashboardWords,
 } from './dashboards';
 import { dashboardWithReadings } from './dashboardsCache';
-import { createFakeHomeApp, FAKE_TWO_CHANNEL_DASHBOARD as twoChannels } from './fake';
+import {
+  createFakeHomeApp,
+  FAKE_TWO_CHANNEL_DASHBOARD as twoChannels,
+  FAKE_TWO_CHANNEL_DASHBOARD_2_15 as twoChannels215,
+} from './fake';
 
 const view = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
 const o = { locale: 'en', now: new Date('2026-12-14T09:20:00+01:00'), timeZone: 'Europe/Amsterdam' };
@@ -61,7 +82,7 @@ describe('a dashboard’s figures and greeting', () => {
 describe('a dashboard’s pages', () => {
   it('pairs a light’s switch and dimmer, whichever the section names', () => {
     const cupboards = dashLight(view, 'kitchen-cupboards.level', o);
-    expect(cupboards).toMatchObject({ key: 'kitchen-cupboards', on: false, dimmable: true });
+    expect(cupboards).toMatchObject({ key: 'kitchen-cupboards.on', on: false, dimmable: true });
     expect(cupboards?.switch?.control).toBe('on');
     expect(cupboards?.dim?.control).toBe('level');
     expect(dashLight(view, 'kitchen-ceiling.on', o)).toMatchObject({ on: true, dimmable: false });
@@ -80,9 +101,9 @@ describe('a dashboard’s pages', () => {
     );
     expect(lights?.kind === 'lights' && lights.all?.on).toBe(1);
     expect(lights?.kind === 'lights' && lights.lights.map((l) => l.key)).toEqual([
-      'kitchen-ceiling',
-      'kitchen-dining-table',
-      'kitchen-cupboards',
+      'kitchen-ceiling.on',
+      'kitchen-dining-table.on',
+      'kitchen-cupboards.on',
     ]);
   });
 
@@ -110,6 +131,41 @@ describe('a dashboard’s pages', () => {
     expect(next.lights.find((l) => l.value === 'kitchen-dining-table.on')?.on).toBe(true);
     expect(next.rooms.find((r) => r.room === 'kitchen')?.lightsOn).toBe(2);
     expect(dashboardWithReadings(view, [])).toBe(view);
+  });
+
+  it('leaves out of a lights section a value that is no light any more, from 2.14 and 2.15 answers', () => {
+    // The kitchen ceiling's switch became a socket's power: still a writable switch, no longer a light.
+    const asPower = (answer: unknown) => {
+      const v = DashboardView.parse(answer);
+      return DashboardView.parse({
+        ...v,
+        values: v.values.map((x) =>
+          x.value.startsWith('kitchen-ceiling.') ? { ...x, deviceKind: 'power' } : x,
+        ),
+        lights: v.lights.filter((l) => !l.value.startsWith('kitchen-ceiling.')),
+      });
+    };
+    for (const answer of [DASHBOARD_WHOLE_VIEW, DASHBOARD_KITCHEN_VIEW_2_15]) {
+      const v = asPower(answer);
+      expect(v.values.find((x) => x.value === 'kitchen-ceiling.on')?.control).not.toBeNull();
+      expect(dashLight(v, 'kitchen-ceiling.on', o)).toBeNull();
+      const kitchen = dashPage(v, 'kitchen');
+      if (!kitchen) throw new Error('no kitchen page');
+      const lights = dashSections({ view: v, page: kitchen, homeLights: null, o }).find(
+        (x) => x.kind === 'lights',
+      );
+      if (lights?.kind !== 'lights') throw new Error('no lights section');
+      expect(lights.lights.map((l) => l.key)).not.toContain('kitchen-ceiling.on');
+      expect(lights.lights.length).toBeGreaterThan(0);
+      // All lights switches only the lights.
+      expect(lights.all?.all).toBe(lights.lights.length);
+    }
+    // A light it still is draws as before.
+    expect(
+      dashLight(DashboardView.parse(DASHBOARD_KITCHEN_VIEW_2_15), 'kitchen-ceiling.on', o),
+    ).toMatchObject({
+      key: 'kitchen-ceiling.on',
+    });
   });
 
   it('keeps room tiles and All lights current on a 2.15 page that lists its lights only as lights', () => {
@@ -167,6 +223,16 @@ describe('a dashboard’s pages', () => {
     expect(lights.all).toMatchObject({ on: 1, all: 2 });
     // The right light named by its switch is the same light as by its level.
     expect(dashLight(twoChannels, 'hall-dimmer.on-2', o)?.key).toBe(lights.lights[1]?.key);
+    // From a Home box at 2.15 the answer doesn't say which level is which switch's: each light by its own switch,
+    // without a dimmer, and the right one, named by a level the answer ties to no switch, isn't drawn half.
+    const before = dashSections({ view: twoChannels215, page: hall, homeLights: null, o }).find(
+      (s) => s.kind === 'lights',
+    );
+    if (before?.kind !== 'lights') throw new Error('no lights');
+    expect(before.lights.map((l) => [l.name, l.on, l.switch?.control, l.dim])).toEqual([
+      ['Hall left', true, 'on', null],
+    ]);
+    expect(dashLight(twoChannels215, 'hall-dimmer.on-2', o)).toMatchObject({ name: 'Hall right', dim: null });
   });
 
   it('stops each blind of a device with its own channel’s Stop, and moves a blind that only moves', () => {
@@ -278,18 +344,30 @@ describe('a dashboard’s pages', () => {
   });
 
   it('draws a light off while its level remembers a brightness', () => {
-    // The right light's switch is off and missing from the answer; its level still holds 40 %.
+    // From 2.16 the right light's row: its switch off, its level still at 40 %.
     const remembered = DashboardView.parse({
       ...twoChannels,
-      values: twoChannels.values.flatMap((v) =>
-        v.value === 'hall-dimmer.on-2'
-          ? []
-          : v.value === 'hall-dimmer.level-2'
-            ? [{ ...v, reading: { kind: 'number', value: 40, unit: '%' } as const }]
-            : [v],
+      lights: twoChannels.lights.map((l) =>
+        l.value === 'hall-dimmer.on-2' && l.level ? { ...l, level: { ...l.level, percent: 40 } } : l,
       ),
     });
     expect(dashLight(remembered, 'hall-dimmer.level-2', o)).toMatchObject({ on: false, level: 0 });
+    // Below 2.16 on a device of one light: its switch's row says it is off, even without the switch among the values.
+    // Of the dimmer the answer keeps only its left level (remembering 40 %) and its left switch's row, which is off.
+    const single = DashboardView.parse({
+      ...twoChannels215,
+      values: twoChannels215.values
+        .filter((v) => !v.value.startsWith('hall-dimmer.') || v.value === 'hall-dimmer.level')
+        .map((v) =>
+          v.value === 'hall-dimmer.level'
+            ? { ...v, reading: { kind: 'number' as const, value: 40, unit: '%' as const } }
+            : v,
+        ),
+      lights: twoChannels215.lights
+        .filter((l) => l.value === 'hall-dimmer.on')
+        .map((l) => ({ ...l, on: false })),
+    });
+    expect(dashLight(single, 'hall-dimmer.level', o)).toMatchObject({ on: false, level: 0, dimmable: true });
   });
 
   it('draws today’s line up to now', () => {
@@ -297,6 +375,305 @@ describe('a dashboard’s pages', () => {
     expect(spark?.points.length).toBe(3);
     expect(spark?.now).toBeCloseTo(0.6);
     expect(dashSpark([null, 4], 2)).toBeNull();
+  });
+});
+
+/**
+ * A bridge with two lights whose value names don't say which level is whose: the porch light (`on`) only switches, and
+ * the path light switches by `on-ep2` and dims by `brightness`, a name with no `-ep2`.
+ */
+describe('a light of a bridge whose names don’t pair its switch and level', () => {
+  const percent = { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } as const;
+  const value = (id: string, name: string, reading: unknown, control: unknown) => ({
+    value: `porch-bridge.${id}`,
+    deviceName: 'Porch bridge',
+    name,
+    deviceKind: 'light',
+    room: 'garden',
+    reading,
+    control,
+  });
+  const porchOn = value('on', 'Porch', { kind: 'on', on: true }, { word: 'on', range: { kind: 'on' } });
+  const pathOn = value('on-ep2', 'Path', { kind: 'on', on: true }, { word: 'on-ep2', range: { kind: 'on' } });
+  const pathLevel = value(
+    'brightness',
+    'Path brightness',
+    { kind: 'number', value: 30, unit: '%' },
+    { word: 'brightness', range: percent },
+  );
+  const porchRow = { value: 'porch-bridge.on', name: 'Porch light', room: 'garden', on: true };
+  const pathRow = { value: 'porch-bridge.on-ep2', name: 'Path light', room: 'garden', on: true };
+  const pageNaming = (lights: string[], readings: string[] = []): DashboardPage => ({
+    key: 'garden',
+    title: 'Garden',
+    icon: 'tree',
+    accent: 'green',
+    room: 'garden',
+    bar: true,
+    sections: [
+      { kind: 'lights', title: 'Lights', lights, all: true },
+      ...(readings.length > 0
+        ? [{ kind: 'readings' as const, items: readings.map((v) => ({ value: v, chart: false })) }]
+        : []),
+    ],
+  });
+  /** The page's answer as a Home box at `minor` gives it: rows naming each half from 2.16, two values each before. */
+  const answer = (
+    minor: 14 | 15 | 16,
+    lights = ['porch-bridge.on', 'porch-bridge.brightness'],
+    over: Partial<DashboardView> = {},
+  ): DashboardView =>
+    DashboardView.parse({
+      dashboard: { ...view.dashboard, pages: [pageNaming(lights)] },
+      mine: true,
+      ...(minor >= 15 ? { page: 'garden' } : {}),
+      values: minor >= 16 ? [] : [porchOn, pathOn, pathLevel],
+      rooms: [{ room: 'garden', name: 'Garden', floor: null, lightsOn: 2, lightsTotal: 2 }],
+      lights:
+        minor >= 16
+          ? [
+              { ...porchRow, control: true, level: null },
+              { ...pathRow, control: true, level: { value: pathLevel.value, percent: 30, control: true } },
+            ]
+          : [porchRow, pathRow],
+      scenes: [],
+      ...(minor >= 16 ? { floors: [] } : {}),
+      missing: [],
+      ...over,
+    });
+  const lightsOf = (v: DashboardView) => {
+    const page = dashPage(v, 'garden');
+    if (!page) throw new Error('no garden page');
+    const section = dashSections({ view: v, page, homeLights: null, o }).find((x) => x.kind === 'lights');
+    return section?.kind === 'lights' ? section : null;
+  };
+
+  it('controls the path light by its own switch and level from 2.16, whichever the section names it by', () => {
+    const v = answer(16);
+    const path = dashLight(v, 'porch-bridge.brightness', o);
+    expect(path).toMatchObject({ name: 'Path light', on: true, level: 30, dimmable: true });
+    expect([path?.switch?.value, path?.dim?.value]).toEqual([
+      'porch-bridge.on-ep2',
+      'porch-bridge.brightness',
+    ]);
+    expect(dashLight(v, 'porch-bridge.on-ep2', o)?.key).toBe(path?.key);
+    const porch = dashLight(v, 'porch-bridge.on', o);
+    expect(porch).toMatchObject({ name: 'Porch light', dimmable: false, dim: null, level: null });
+    expect(porch?.switch?.value).toBe('porch-bridge.on');
+    const section = lightsOf(v);
+    expect(section?.lights.map((l) => l.name)).toEqual(['Porch light', 'Path light']);
+    // All lights dims only the path light, by its own level.
+    expect(section?.all?.lights.flatMap((l) => (l.dim ? [l.dim.value] : []))).toEqual([
+      'porch-bridge.brightness',
+    ]);
+  });
+
+  it('never pairs the porch light with the path light’s level below 2.16, whole (2.14) or a page at a time', () => {
+    for (const minor of [14, 15] as const) {
+      const v = answer(minor);
+      const porch = dashLight(v, 'porch-bridge.on', o);
+      expect(porch).toMatchObject({ name: 'Porch light', dimmable: false, dim: null });
+      expect(porch?.switch?.value).toBe('porch-bridge.on');
+      // Its level is named, but the answer ties it to no switch: left out, never drawn as the porch light.
+      expect(dashLight(v, 'porch-bridge.brightness', o)).toBeNull();
+      // By its switch the path light is its own.
+      expect(dashLight(v, 'porch-bridge.on-ep2', o)).toMatchObject({ name: 'Path light', dim: null });
+      const section = lightsOf(v);
+      expect(section?.lights.map((l) => l.name)).toEqual(['Porch light']);
+      expect(section?.all?.lights.flatMap((l) => (l.dim ? [l.dim.value] : []))).toEqual([]);
+    }
+  });
+
+  it('never takes a level the page names for itself as a light’s, below 2.16', () => {
+    // Only the porch light is a light here; the path light's level is a reading of the page. The device looks like one
+    // light, but the answer carries that level for the reading.
+    const page = pageNaming(['porch-bridge.on'], ['porch-bridge.brightness']);
+    const v = DashboardView.parse({
+      ...answer(15),
+      dashboard: { ...view.dashboard, pages: [page] },
+      values: [porchOn, pathLevel],
+      lights: [porchRow],
+    });
+    expect(dashLight(v, 'porch-bridge.on', o)).toMatchObject({ dimmable: false, dim: null });
+  });
+
+  it('skips a light the answer lists as gone, at every minor', () => {
+    for (const minor of [14, 15, 16] as const) {
+      // A value with the porch light's channel that Home no longer has.
+      const v = answer(minor, ['porch-bridge.dimmer', 'porch-bridge.on-ep2'], {
+        missing: [{ kind: 'value', value: 'porch-bridge.dimmer' }],
+      });
+      expect(dashLight(v, 'porch-bridge.dimmer', o)).toBeNull();
+      expect(lightsOf(v)?.lights.map((l) => l.name)).toEqual(['Path light']);
+    }
+  });
+
+  it('keeps each light current from its own switch and level only', () => {
+    // From 2.16: the path light's level moves its row's level, not the porch light; its switch moves only itself.
+    const v16 = answer(16);
+    const row = (v: DashboardView, id: string) => v.lights.find((l) => l.value === id);
+    const dimmed = dashboardWithReadings(v16, [
+      { value: 'porch-bridge.brightness', reading: { kind: 'number', value: 70, unit: '%' } },
+    ]);
+    expect(row(dimmed, 'porch-bridge.on-ep2')?.level?.percent).toBe(70);
+    expect(row(dimmed, 'porch-bridge.on')).toBe(row(v16, 'porch-bridge.on'));
+    expect(dashLight(dimmed, 'porch-bridge.brightness', o)?.level).toBe(70);
+    const pathOff = dashboardWithReadings(v16, [
+      { value: 'porch-bridge.on-ep2', reading: { kind: 'on', on: false } },
+    ]);
+    expect([row(pathOff, 'porch-bridge.on')?.on, row(pathOff, 'porch-bridge.on-ep2')?.on]).toEqual([
+      true,
+      false,
+    ]);
+    expect(pathOff.rooms[0]?.lightsOn).toBe(1);
+    // A light with only a level, beside the porch light's switch of the same name: the switch never moves it.
+    for (const minor of [15, 16] as const) {
+      const lamp =
+        minor >= 16
+          ? {
+              value: pathLevel.value,
+              name: 'Path lamp',
+              room: 'garden',
+              on: true,
+              control: true,
+              level: { value: pathLevel.value, percent: 30, control: true },
+            }
+          : { value: pathLevel.value, name: 'Path lamp', room: 'garden', on: true };
+      const v = DashboardView.parse({ ...answer(minor), lights: [porchRow, lamp] });
+      const porchOff = dashboardWithReadings(v, [
+        { value: 'porch-bridge.on', reading: { kind: 'on', on: false } },
+      ]);
+      expect([row(porchOff, 'porch-bridge.on')?.on, row(porchOff, pathLevel.value)?.on]).toEqual([
+        false,
+        true,
+      ]);
+      const lampOff = dashboardWithReadings(v, [
+        { value: pathLevel.value, reading: { kind: 'number', value: 0, unit: '%' } },
+      ]);
+      expect([row(lampOff, 'porch-bridge.on')?.on, row(lampOff, pathLevel.value)?.on]).toEqual([true, false]);
+    }
+  });
+
+  it('draws two lights of one device as two, though their ids share a channel', () => {
+    // The porch light only switches; the path lamp has only a level, named `brightness`.
+    const lamp = {
+      value: pathLevel.value,
+      name: 'Path lamp',
+      room: 'garden',
+      on: true,
+      control: true,
+      level: { value: pathLevel.value, percent: 30, control: true },
+    };
+    const v = DashboardView.parse({
+      ...answer(16),
+      lights: [{ ...porchRow, control: true, level: null }, lamp],
+    });
+    const section = lightsOf(v);
+    expect(section?.lights.map((l) => [l.name, l.switch?.value ?? null, l.dim?.value ?? null])).toEqual([
+      ['Porch light', 'porch-bridge.on', null],
+      ['Path lamp', null, 'porch-bridge.brightness'],
+    ]);
+  });
+});
+
+describe('All off and the lights a page carries (Home API 2.16)', () => {
+  const allOff = DashboardView.parse(DASHBOARD_ALL_OFF_VIEW);
+  const evening = dashPage(allOff, 'evening');
+  if (!evening) throw new Error('no evening page');
+  const chipsOf = (v: DashboardView, homeLights: { on: number; of: number } | null) => {
+    const page = dashPage(v, 'evening');
+    if (!page) throw new Error('no evening page');
+    const chips = dashSections({ view: v, page, homeLights, o }).find((s) => s.kind === 'chips');
+    return chips?.kind === 'chips' ? chips.chips : [];
+  };
+
+  it('shows an All off chip for the whole home, a floor and a room, each with what is on there', () => {
+    const chips = chipsOf(allOff, { on: 5, of: 52 });
+    expect(chips.map((c) => c.off?.where)).toEqual([
+      { home: true },
+      { floor: 'ground-floor' },
+      { room: 'kitchen' },
+    ]);
+    expect(chips.map((c) => c.off?.on)).toEqual([5, 2, allOff.rooms[0]?.lightsOn]);
+    expect(chips.map((c) => c.label)).toEqual([null, 'Ground floor', 'Kitchen']);
+    // Each place has its own press, so one place's chip is busy while its lights go off.
+    expect(new Set(chips.map((c) => c.off?.press)).size).toBe(3);
+    // It asks first, with how many.
+    expect(chips[0]?.off?.ask.title).toContain('5');
+    expect(chips[1]?.off?.ask.text).toContain('Ground floor');
+  });
+
+  it('asks without a number while the whole home’s count isn’t known, never with the page’s own', () => {
+    // The page lists some of the home's lights, one of them on; `lights.off` switches the whole home.
+    const chips = chipsOf(allOff, null);
+    const home = chips.find((c) => c.off && 'home' in c.off.where);
+    expect(allOff.lights.some((l) => l.on)).toBe(true);
+    expect(home?.off?.on).toBeNull();
+    expect(home?.off?.ask.title).toBe(homeDashboardWords('en').lightsOff.titleAny);
+    expect(home?.off?.ask.title).not.toMatch(/\d/);
+    expect(home?.spoken).not.toMatch(/\d/);
+    expect(homeDashboardWords('nl').lightsOff.titleAny).not.toBe(homeDashboardWords('en').lightsOff.titleAny);
+    // A floor's and a room's counts are the whole place's, from the answer: they keep their number.
+    expect(chips.filter((c) => c.off && !('home' in c.off.where)).map((c) => c.off?.on)).toEqual([
+      2,
+      allOff.rooms[0]?.lightsOn,
+    ]);
+    // With none of the page's lights on and no count for the home, nothing says one is on: no chip for the home.
+    const dark = { ...allOff, lights: allOff.lights.map((l) => ({ ...l, on: false })) };
+    expect(chipsOf(dark, null).some((c) => c.off && 'home' in c.off.where)).toBe(false);
+  });
+
+  it('hides an All off chip while nothing is on in its place, or its place is gone', () => {
+    const dark = {
+      ...allOff,
+      rooms: allOff.rooms.map((r) => ({ ...r, lightsOn: 0 })),
+      floors: allOff.floors?.map((f) => ({ ...f, lightsOn: 0 })),
+    };
+    expect(chipsOf(dark, { on: 0, of: 52 })).toEqual([]);
+    const gone = { ...allOff, rooms: [], floors: [] };
+    expect(chipsOf(gone, { on: 3, of: 52 }).map((c) => c.off?.where)).toEqual([{ home: true }]);
+  });
+
+  it('says which lights didn’t switch off, the first three by name', () => {
+    const failed = ['Hall ceiling', 'Cupboards', 'Porch', 'Garden'].map((name, i) => ({
+      device: `light-${i}`,
+      name,
+      why: 'unreachable' as const,
+    }));
+    expect(dashLightsOffNote({ failed: [] }, o)).toBeNull();
+    expect(dashLightsOffNote({ failed: failed.slice(0, 1) }, o)).toContain('Hall ceiling');
+    const four = dashLightsOffNote({ failed }, o);
+    expect(four).toContain('4');
+    expect(four).toContain('Porch');
+    expect(four).not.toContain('Garden');
+  });
+
+  it('draws a named light from its own row, with its level, and keeps it current', () => {
+    const cupboards = dashLight(allOff, 'kitchen-cupboards.level', o);
+    expect(cupboards).toMatchObject({ on: false, dimmable: true, level: 0 });
+    expect(cupboards?.dim?.value).toBe('kitchen-cupboards.level');
+    expect(cupboards?.switch?.value).toBe('kitchen-cupboards.on');
+    const lit = dashboardWithReadings(allOff, [
+      { value: 'kitchen-cupboards.level', reading: { kind: 'number', value: 40, unit: '%' } },
+      { value: 'kitchen-cupboards.on', reading: { kind: 'on', on: true } },
+    ]);
+    expect(dashLight(lit, 'kitchen-cupboards.level', o)).toMatchObject({ on: true, level: 40 });
+    // The ground floor's count moves with its light.
+    expect(lit.floors?.[0]?.lightsOn).toBe(3);
+    // A 2.15 answer still draws the light from its values.
+    const before = DashboardView.parse(DASHBOARD_KITCHEN_VIEW_2_15);
+    expect(dashLight(before, 'kitchen-cupboards.level', o)).toMatchObject({ dimmable: true });
+  });
+
+  it('lets a page name 96 lights from 2.16, 48 before, and says which dashboards are full', () => {
+    expect(dashLightsMax({ major: 2, minor: 16 })).toBe(96);
+    expect(dashLightsMax({ major: 2, minor: 15 })).toBe(48);
+    expect(dashFullText(true, { major: 2, minor: 16 }, o)).toContain('16');
+    expect(dashFullText(false, { major: 2, minor: 16 }, o)).toContain('8');
+    expect(dashFullText(false, { major: 2, minor: 16 }, o)).not.toBe(
+      dashFullText(true, { major: 2, minor: 16 }, o),
+    );
+    expect(dashFullText(false, { major: 2, minor: 15 }, o)).toContain('16');
   });
 });
 
@@ -371,5 +748,36 @@ describe('managing dashboards', () => {
 
     await owner.session.call('dashboards.delete', { id: FAKE_DASHBOARD_IDS.family });
     expect(DashboardsList.parse(await owner.session.call('dashboards', {})).start).toBeNull();
+  });
+
+  it('keeps to 2.16: 16 shared and 8 of one’s own, each full apart, and 16 in all for an app at 2.15', async () => {
+    const owner = createFakeHomeApp({ as: 'owner', dashboards: 'many' });
+    const list = DashboardsList.parse(await owner.session.call('dashboards', {}));
+    expect(list.dashboards).toHaveLength(HOME_DASHBOARDS_LIST_MAX);
+    expect(list.dashboards.filter((d) => d.shared)).toHaveLength(HOME_DASHBOARDS_MAX);
+    expect(list.dashboards.filter((d) => !d.shared)).toHaveLength(HOME_PERSONAL_DASHBOARDS_MAX);
+    const page: DashboardPage = {
+      key: 'home',
+      title: 'Home',
+      icon: 'home',
+      accent: 'blue',
+      room: null,
+      bar: true,
+      sections: [{ kind: 'greeting', mode: true }],
+    };
+    for (const shared of [true, false])
+      await expect(
+        owner.session.call('dashboards.save', { dashboard: { name: 'One more', shared, pages: [page] } }),
+      ).rejects.toMatchObject({ error: { code: 'full' } });
+    // Its page of every light: all 96, each a row with what switches it.
+    const every = DashboardView.parse(
+      await owner.session.call('dashboard', { id: FAKE_DASHBOARD_IDS.everyLight }),
+    );
+    expect(every.lights).toHaveLength(96);
+    expect(every.lights.every((l) => l.control !== undefined)).toBe(true);
+
+    const before = createFakeHomeApp({ as: 'owner', dashboards: 'many', minor: 15 });
+    const older = DashboardsList.parse(await before.session.call('dashboards', {}));
+    expect(older.dashboards.length).toBeLessThanOrEqual(HOME_DASHBOARDS_MAX);
   });
 });

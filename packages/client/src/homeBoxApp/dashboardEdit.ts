@@ -4,27 +4,42 @@
  * kind) and item by item, saved once with the revision they started from. Pure, so the web and the phone edit alike;
  * a change that would break the contract (an empty section, a link to a removed page, a sixth bar page) never happens.
  * From Home API 2.15 the answer the draft starts from resolves one page, so the names of what other pages show come
- * in as the person opens them (`names`); a Home box below 2.15 keeps a dashboard within 2.14's whole limits.
+ * in as the person opens them (`names`); a Home box below 2.15 keeps a dashboard within 2.14's whole limits. From 2.16
+ * a chips section may hold “All off” chips for the whole home, a floor or a room, and a `lights` section up to 96 lights;
+ * a Home box below it gets neither.
  */
 
 import type { DeviceRow, Reading } from '@whombat/home-api';
 import {
   DASHBOARD_BAR_MAX,
+  DASHBOARD_PAGE_LIGHTS_MAX,
   DASHBOARD_PAGE_SECTIONS_MAX,
   DASHBOARD_PAGES_MAX,
   DASHBOARD_WHOLE_PAGES_MAX,
   type Dashboard,
+  type DashboardChip,
   type DashboardIcon,
   DashboardInput,
+  type DashboardLightsPlace,
   type DashboardPage,
   type DashboardSection,
   type DashboardSectionKind,
   type DashboardsSaveInput,
   type DashboardView,
   dashboardFitsWhole,
+  dashboardLightsOffWhere,
+  dashboardPagesBefore216,
   deviceOfValue,
+  type HomeApiVersion,
 } from '@whombat/home-api/v2';
-import { dashChannel, dashLight, dashLightPart } from './dashboards';
+import {
+  dashChannel,
+  dashLight,
+  dashLightPart,
+  dashLightsMax,
+  dashLightsOffKey,
+  homeDashboardLightsSpoken,
+} from './dashboards';
 
 export interface DashDraft {
   id: string | undefined;
@@ -39,7 +54,14 @@ export interface DashDraft {
   names: Record<string, string>;
   /** The Home box answers a dashboard whole (below Home API 2.15), so it keeps one within 2.14's whole limits. */
   whole: boolean;
+  /** The most lights one `lights` section names on this Home box: 96 from Home API 2.16, 48 below it. */
+  lightsMax: number;
+  /** The Home box keeps “All off” chips (from Home API 2.16). */
+  allOff: boolean;
 }
+
+/** The Home API version a draft is for, as far as it changes what a dashboard may hold. */
+type DraftApi = Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined;
 
 /** The kinds a section can be, in the order “What kind?” lists them. */
 export const DASH_KINDS: readonly DashboardSectionKind[] = [
@@ -66,11 +88,17 @@ export const DASH_KIND_MAX: Partial<Record<DashboardSectionKind, number>> = {
   rooms: 32,
   pages: 16,
   readings: 12,
-  lights: 48,
+  lights: DASHBOARD_PAGE_LIGHTS_MAX,
   scenes: 12,
   blinds: 24,
   switches: 32,
 };
+
+/** How many items a kind may hold in this draft: its lights as many as its Home box takes. */
+export function dashKindMax(kind: DashboardSectionKind, draft: Pick<DashDraft, 'lightsMax'>): number {
+  if (kind === 'lights') return draft.lightsMax;
+  return DASH_KIND_MAX[kind] ?? 32;
+}
 
 /** What the person picks for a kind: values, rooms, scenes or pages; nothing for a kind that names nothing. */
 export type DashPickKind = 'values' | 'rooms' | 'scenes' | 'pages' | 'note' | null;
@@ -107,14 +135,19 @@ export function dashNames(view: DashboardView): Record<string, string> {
     names[v.value] =
       (v.deviceKind === 'light' && dashLightPart(v.value, v) ? dashLightName(view, v.value) : null) ??
       (v.name === v.deviceName ? v.deviceName : `${v.deviceName} · ${v.name}`);
-  for (const l of view.lights) names[l.value] = l.name;
+  for (const l of view.lights) {
+    names[l.value] = l.name;
+    // From 2.16 a light's row names its level too, by which a section may name the light.
+    if (l.level) names[l.level.value] ??= l.name;
+  }
   for (const r of view.rooms) names[`room:${r.room}`] = r.name;
+  for (const f of view.floors ?? []) names[`floor:${f.floor}`] = f.name;
   for (const s of view.scenes) names[`scene:${s.scene}`] = s.name;
   return names;
 }
 
-/** A draft of a stored dashboard, opened on its first page (or `page`). */
-export function dashDraftOf(view: DashboardView, page = 0): DashDraft {
+/** A draft of a stored dashboard, opened on its first page (or `page`), for a Home box at `api`. */
+export function dashDraftOf(view: DashboardView, page = 0, api: DraftApi = null): DashDraft {
   const d: Dashboard = view.dashboard;
   return {
     id: d.id,
@@ -125,11 +158,18 @@ export function dashDraftOf(view: DashboardView, page = 0): DashDraft {
     page: Math.min(Math.max(0, page), d.pages.length - 1),
     names: dashNames(view),
     whole: view.page === undefined,
+    lightsMax: dashLightsMax(api),
+    allOff: homeDashboardLightsSpoken(api),
   };
 }
 
 /** A new dashboard: one page, empty but for a greeting. */
-export function dashDraftNew(name: string, firstPage: string, shared: boolean): DashDraft {
+export function dashDraftNew(
+  name: string,
+  firstPage: string,
+  shared: boolean,
+  api: DraftApi = null,
+): DashDraft {
   return {
     id: undefined,
     name,
@@ -149,6 +189,8 @@ export function dashDraftNew(name: string, firstPage: string, shared: boolean): 
     page: 0,
     names: {},
     whole: false,
+    lightsMax: dashLightsMax(api),
+    allOff: homeDashboardLightsSpoken(api),
   };
 }
 
@@ -163,11 +205,18 @@ export function dashDraftSave(draft: DashDraft): DashboardsSaveInput {
   return { dashboard, ...(draft.revision !== null ? { revision: draft.revision } : {}) };
 }
 
-/** Whether the draft is a dashboard the Home box takes: the contract's own checks, and 2.14's where it answers whole. */
+/**
+ * Whether the draft is a dashboard the Home box takes: the contract's own checks, 2.14's where it answers whole, and
+ * below 2.16 no “All off” chip and no more lights in a section than it keeps.
+ */
 export function dashDraftValid(draft: DashDraft): boolean {
   return (
     DashboardInput.safeParse(dashDraftSave(draft).dashboard).success &&
-    (!draft.whole || dashboardFitsWhole(draft.pages))
+    (!draft.whole || dashboardFitsWhole(draft.pages)) &&
+    (draft.allOff || dashboardPagesBefore216(draft.pages) === draft.pages) &&
+    draft.pages.every((p) =>
+      p.sections.every((s) => s.kind !== 'lights' || s.lights.length <= draft.lightsMax),
+    )
   );
 }
 
@@ -179,6 +228,23 @@ export interface DashItem {
   name: string;
 }
 
+/** What the editor calls an “All off” chip: “All off · Kitchen”, the whole home in its own words. */
+export interface DashOffWords {
+  item: string;
+  home: string;
+}
+
+/** Where an “All off” chip is, by its name in the draft: its floor's or room's, or the whole home. */
+function offPlace(
+  draft: Pick<DashDraft, 'names'>,
+  where: DashboardLightsPlace | undefined,
+  words: DashOffWords,
+): string {
+  if (!where) return words.home;
+  const ref = 'floor' in where ? `floor:${where.floor}` : `room:${where.room}`;
+  return draft.names[ref] ?? ('floor' in where ? where.floor : where.room);
+}
+
 function nameOf(draft: Pick<DashDraft, 'names' | 'pages'>, ref: string): string {
   if (ref.startsWith('page:')) {
     const key = ref.slice(5);
@@ -187,11 +253,15 @@ function nameOf(draft: Pick<DashDraft, 'names' | 'pages'>, ref: string): string 
   return draft.names[ref] ?? draft.names[deviceOfValue(ref)] ?? ref;
 }
 
-/** A section's items, in order; empty for a kind that names nothing. `lightsOn` names the lights-on chip. */
+/**
+ * A section's items, in order; empty for a kind that names nothing. `lightsOn` names the lights-on chip, `off` an “All
+ * off” chip with its place.
+ */
 export function dashItems(
   draft: Pick<DashDraft, 'names' | 'pages'>,
   s: DashboardSection,
   lightsOn: string,
+  off: DashOffWords = { item: 'All off · {place}', home: 'Whole home' },
 ): DashItem[] {
   const n = (ref: string) => nameOf(draft, ref);
   switch (s.kind) {
@@ -201,7 +271,12 @@ export function dashItems(
       return s.chips.map((c, i) =>
         c.kind === 'value'
           ? { key: `${i}:${c.value}`, name: c.label ?? n(c.value) }
-          : { key: `${i}:lights`, name: lightsOn },
+          : c.kind === 'lights_off'
+            ? {
+                key: `${i}:off:${dashLightsOffKey(dashboardLightsOffWhere(c))}`,
+                name: off.item.replace('{place}', offPlace(draft, c.where, off)),
+              }
+            : { key: `${i}:lights`, name: lightsOn },
       );
     case 'rooms':
       return s.rooms.map((t) => ({ key: t.room, name: n(`room:${t.room}`) }));
@@ -307,7 +382,7 @@ function unlinked(sections: readonly DashboardSection[], key: string): Dashboard
       out.push({
         ...s,
         chips: s.chips.map((c) => {
-          if (c.page !== key) return c;
+          if (c.kind === 'lights_off' || c.page !== key) return c;
           const { page: _gone, ...rest } = c;
           return rest as typeof c;
         }),
@@ -453,7 +528,9 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
     case 'sectionAdd': {
       const page = draft.pages[draft.page];
       if (!page || page.sections.length >= DASHBOARD_PAGE_SECTIONS_MAX) return draft;
-      const next = onPage(draft, (s) => [...s, e.section]);
+      const section = forBox(draft, e.section);
+      if (!section) return draft;
+      const next = onPage(draft, (s) => [...s, section]);
       return e.names ? { ...next, names: { ...draft.names, ...e.names } } : next;
     }
     case 'itemRemove':
@@ -468,8 +545,10 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
     case 'itemMove':
       return onPage(draft, (list) => list.map((s, i) => (i === e.section ? itemsMoved(s, e.item, e.by) : s)));
     case 'itemsAdd': {
+      const from = forBox(draft, e.from);
+      if (!from) return draft;
       const next = onPage(draft, (list) =>
-        list.map((s, i) => (i === e.section ? (itemsAdded(s, e.from) ?? s) : s)),
+        list.map((s, i) => (i === e.section ? (itemsAdded(s, from, draft) ?? s) : s)),
       );
       return e.names ? { ...next, names: { ...draft.names, ...e.names } } : next;
     }
@@ -481,13 +560,43 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
   }
 }
 
+/**
+ * A new section as this Home box keeps it: no “All off” chip below 2.16 (a chips section with nothing else is none) and
+ * a `lights` section's lights up to its most.
+ */
+function forBox(
+  draft: Pick<DashDraft, 'allOff' | 'lightsMax'>,
+  s: DashboardSection,
+): DashboardSection | null {
+  if (s.kind === 'chips' && !draft.allOff) {
+    const chips = s.chips.filter((c) => c.kind !== 'lights_off');
+    if (chips.length === 0) return null;
+    return chips.length === s.chips.length ? s : { ...s, chips };
+  }
+  if (s.kind === 'lights' && s.lights.length > draft.lightsMax)
+    return { ...s, lights: s.lights.slice(0, draft.lightsMax) };
+  return s;
+}
+
+/** The key a chip is told apart by: its value, the lights-on count, or “All off” and its place. */
+const chipKey = (c: DashboardChip) =>
+  c.kind === 'value'
+    ? c.value
+    : c.kind === 'lights_off'
+      ? `off:${dashLightsOffKey(dashboardLightsOffWhere(c))}`
+      : 'lights_on';
+
 /** Items of `from` appended to `s` where they are new, up to the kind's most; null when the kinds differ. */
-function itemsAdded(s: DashboardSection, from: DashboardSection): DashboardSection | null {
+function itemsAdded(
+  s: DashboardSection,
+  from: DashboardSection,
+  draft: Pick<DashDraft, 'lightsMax'>,
+): DashboardSection | null {
   const join = <T>(a: readonly T[], b: readonly T[], key: (x: T) => string, max: number): T[] => {
     const seen = new Set(a.map(key));
     return [...a, ...b.filter((x) => !seen.has(key(x)))].slice(0, max);
   };
-  const max = DASH_KIND_MAX[s.kind] ?? 32;
+  const max = dashKindMax(s.kind, draft);
   if (s.kind !== from.kind) return null;
   switch (s.kind) {
     case 'greeting': {
@@ -501,12 +610,7 @@ function itemsAdded(s: DashboardSection, from: DashboardSection): DashboardSecti
     case 'chips':
       return {
         ...s,
-        chips: join(
-          s.chips,
-          (from as typeof s).chips,
-          (c) => (c.kind === 'value' ? c.value : 'lights_on'),
-          max,
-        ),
+        chips: join(s.chips, (from as typeof s).chips, chipKey, max),
       };
     case 'rooms':
       return { ...s, rooms: join(s.rooms, (from as typeof s).rooms, (r) => r.room, max) };
@@ -609,6 +713,8 @@ export interface DashPicks {
   /** Every value of the picked values' devices, for a climate's set point, humidity and mode. */
   deviceValues?: readonly DashPickValue[];
   rooms?: readonly { room: string; name: string; page?: string }[];
+  /** “All off” chips, each for the whole home (`where` null), a floor or a room, with its place's name. */
+  offs?: readonly { where: DashboardLightsPlace | null; name: string }[];
   scenes?: readonly { scene: string; name: string }[];
   pages?: readonly string[];
   text?: string;
@@ -628,6 +734,9 @@ export function dashSectionOf(
   for (const v of values) names[v.value] = v.name;
   for (const r of picks.rooms ?? []) names[`room:${r.room}`] = r.name;
   for (const s of picks.scenes ?? []) names[`scene:${s.scene}`] = s.name;
+  for (const off of picks.offs ?? [])
+    if (off.where)
+      names['floor' in off.where ? `floor:${off.where.floor}` : `room:${off.where.room}`] = off.name;
   const ids = values.map((v) => v.value);
   switch (kind) {
     case 'greeting': {
@@ -646,6 +755,10 @@ export function dashSectionOf(
     case 'chips': {
       const chips: Extract<DashboardSection, { kind: 'chips' }>['chips'] = [
         ...(picks.lightsOn ? [{ kind: 'lights_on' as const }] : []),
+        ...(picks.offs ?? []).map((off) => ({
+          kind: 'lights_off' as const,
+          ...(off.where ? { where: off.where } : {}),
+        })),
         ...ids.map((value) => ({ kind: 'value' as const, value })),
       ].slice(0, 6);
       return chips.length > 0 ? { section: { kind, chips }, names } : null;
@@ -720,6 +833,15 @@ export function dashSectionOf(
   }
 }
 
+/**
+ * Whether the picker's Find keeps a row: what was typed is in the row's words, in any case. Every row it lists goes by
+ * it, a value as much as Lights on or an All off (by “All off” and its place).
+ */
+export function dashPickFound(find: string, ...words: readonly (string | null | undefined)[]): boolean {
+  const q = find.trim().toLocaleLowerCase();
+  return !q || words.filter(Boolean).join(' ').toLocaleLowerCase().includes(q);
+}
+
 /** The values of the home's devices the picker offers, grouped by room in the devices' order. */
 export function dashPickGroups(
   kind: DashboardSectionKind,
@@ -727,11 +849,10 @@ export function dashPickGroups(
   find: string,
   noRoom: string,
 ): { room: string; values: DashPickValue[] }[] {
-  const q = find.trim().toLocaleLowerCase();
   const groups = new Map<string, DashPickValue[]>();
   for (const v of values) {
     if (!dashPickFits(kind, v)) continue;
-    if (q && !`${v.name} ${v.deviceName} ${v.roomName ?? ''}`.toLocaleLowerCase().includes(q)) continue;
+    if (!dashPickFound(find, v.name, v.deviceName, v.roomName)) continue;
     const room = v.roomName ?? noRoom;
     groups.set(room, [...(groups.get(room) ?? []), v]);
   }

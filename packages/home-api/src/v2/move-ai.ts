@@ -21,7 +21,9 @@
  *   protection, dew point, floor heating or cooling, the energy manager, locks, alarms, gates, doors) is never accepted
  *   in bulk and only by the owner. An accepted suggestion is applied as its own call would (`import.review.check` or
  *   `devices.place`, `dashboards.save`, `rules.draft` and `rules.save`); a rule is saved off, to take over later after
- *   its check (`rule-checks.ts`). A suggestion whose subject changed meanwhile goes `stale` and is not applied.
+ *   its check (`rule-checks.ts`). A suggestion whose subject changed meanwhile goes `stale` and is not applied. From
+ *   2.16 the answer also gives the dashboards it saved and the suggestions it left because they are safety items now
+ *   (`move-ai-outcomes.ts`).
  *
  * Progress goes to owners and admins as `move_ai` live messages with fixed steps, never the AI's own words, and
  * `changed` with `move_ai` when the run or its suggestions change. An asker below 2.14 hears none of it.
@@ -29,7 +31,7 @@
 import { z } from 'zod';
 import { Count, DeviceKind, Name, RoomId, Timestamp } from '../common.js';
 import { BuilderProvider } from './builder.js';
-import { DashboardInput } from './dashboards.js';
+import { DashboardId, DashboardInput, HOME_DASHBOARDS_LIST_MAX } from './dashboards.js';
 import { ReviewAnswer, ReviewItemId } from './migration.js';
 import { RuleGroup } from './rule-checks.js';
 import { HaCounterpartId, RuleBody } from './rules.js';
@@ -305,8 +307,11 @@ const ProposalIds = z
 
 /**
  * Accept and decline suggestions. Each is applied on its own, wholly or not at all; one whose subject changed goes
- * `stale` and isn't. `acceptAllSafe` accepts every `proposed` one `proposalSafeForBulk` takes, besides `accept`. An
- * admin who names a safety suggestion in `accept` is `not_allowed` (the owner's) and nothing is decided.
+ * `stale` and isn't. `acceptAllSafe` accepts every `proposed` one `proposalSafeForBulk` takes, besides `accept`, and
+ * none Home marks a safety item when the call starts. A safety suggestion is the owner's, accepted on a call of its
+ * own: from 2.16 one this call may not accept is listed in the answer's `safety` and stays proposed
+ * (`move-ai-outcomes.ts`); below 2.16 the call fails, `not_allowed` (`owner`) to an admin and `invalid_input` at
+ * `accept` to the owner. Either way nothing is decided when one it names in `accept` was a safety item from the start.
  */
 export const MoveAiDecideInput = z
   .strictObject({
@@ -321,14 +326,35 @@ export const MoveAiDecideInput = z
   );
 export type MoveAiDecideInput = z.infer<typeof MoveAiDecideInput>;
 
+/** From 2.16, the dashboard an accepted dashboard suggestion saved. */
+export const MoveAiDecidedDashboard = z.object({ proposal: ProposalId, dashboard: DashboardId });
+export type MoveAiDecidedDashboard = z.infer<typeof MoveAiDecidedDashboard>;
+
 /**
  * What came of it, by suggestion: applied, declined, or stale and not applied. A suggestion decided before answers as
- * it stands, so asking again after a lost answer changes nothing.
+ * it stands, so asking again after a lost answer changes nothing. One the call named that is in none of these lists
+ * wasn't decided and stays as it was. A Home box at 2.16 always sends `dashboards` and `safety`, empty when there is
+ * nothing to list (`move-ai-outcomes.ts`); one below 2.16 sends neither.
  */
 export const MoveAiDecided = z.object({
   applied: z.array(ProposalId).max(MOVE_AI_PROPOSALS_MAX),
   declined: z.array(ProposalId).max(MOVE_AI_PROPOSALS_MAX),
   stale: z.array(ProposalId).max(MOVE_AI_PROPOSALS_MAX),
+  /**
+   * From 2.16, for each dashboard suggestion in `applied`, the dashboard it saved, while the Home box keeps it and the
+   * asker may open it: “Open it” and “Make it my start”. Each suggestion once.
+   */
+  dashboards: z
+    .array(MoveAiDecidedDashboard)
+    .max(HOME_DASHBOARDS_LIST_MAX)
+    .refine((all) => new Set(all.map((d) => d.proposal)).size === all.length, 'each suggestion once')
+    .optional(),
+  /**
+   * From 2.16, the suggestions the call named in `accept` or took for `acceptAllSafe` that are safety items now and that
+   * this call may not accept: an admin's call, or the owner's beside another accept or with Accept all. Each stays
+   * proposed, for the owner to accept on a call of its own.
+   */
+  safety: ProposalIds.optional(),
 });
 export type MoveAiDecided = z.infer<typeof MoveAiDecided>;
 

@@ -105,6 +105,58 @@ function worstCompare(values: readonly Value[]): CompareState {
   return 'not_compared';
 }
 
+/** The words extra made-up lights are named with, in turn: “Spot 1”, “Downlight 2”, … in each room. */
+const EXTRA_LIGHT_WORDS = ['Spot', 'Downlight', 'Wall light', 'Pendant', 'Strip', 'Lamp'] as const;
+
+/** Whether a value is one of the extra made-up lights' (`extra-light-<n>.on`, `.level`). */
+export function isFakeExtraLightValue(id: string): boolean {
+  return /^extra-light-\d+\.(on|level)$/.test(id);
+}
+
+/**
+ * Adds `count` made-up lights to the home, spread over its rooms inside, for a whole house's lights page (Home API
+ * 2.16 shows up to 96 on one page): every third one on, every other one dimmable. Their values are named
+ * `extra-light-<n>.on` and `extra-light-<n>.level`; added before the home is upgraded to control, they can be switched.
+ */
+export function addFakeExtraLights(state: FakeHomeState, count: number): void {
+  const inside = state.rooms.filter((r) => !r.outside);
+  const since = new Date(state.now().getTime() - 40 * 60_000).toISOString();
+  for (let i = 1; i <= count; i++) {
+    const room = inside[(i - 1) % inside.length] as FakeRoomSpec;
+    const id = `extra-light-${i}`;
+    const on = i % 3 === 1;
+    const dims = i % 2 === 0;
+    const values: Value[] = [val(`${id}.on`, 'Power', { kind: 'on', on }, since)];
+    if (dims)
+      values.push(val(`${id}.level`, 'Brightness', { kind: 'number', value: on ? 60 : 0, unit: '%' }, since));
+    state.devices.push({
+      id,
+      // Numbered across the home, so each has a name of its own on a page of every light.
+      name: `${EXTRA_LIGHT_WORDS[(i - 1) % EXTRA_LIGHT_WORDS.length]} ${i}`,
+      room: room.id,
+      kind: 'light',
+      maker: 'knx',
+      where: `1/5/${i}`,
+      mainId: `${id}.on`,
+      moreIds: dims ? [`${id}.level`] : [],
+      values,
+      valueGroups: [],
+      source: {
+        via: 'knx',
+        interface: '10.100.20.2',
+        groups: values.map((v, j) => ({
+          value: v.id,
+          address: `1/${5 + j}/${i}`,
+          type: j ? '5.001' : '1.001',
+        })),
+        sends: 'nothing',
+      },
+      comparison: null,
+      chart: [],
+    });
+  }
+}
+
 export function createFakeHomeState(now: () => Date): FakeHomeState {
   const iso = (offsetMs = 0) => new Date(now().getTime() + offsetMs).toISOString();
   const at = iso();

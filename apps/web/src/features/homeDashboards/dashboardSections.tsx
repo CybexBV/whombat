@@ -1,6 +1,6 @@
 /**
- * A dashboard page's sections on the web (docs/design-handoff/home-dashboards/, decisions 7–20): the greeting with the
- * mode chip, chips, people, room tiles and rows, page rows, readings with today's line, lights with All lights, every
+ * A dashboard page's sections on the web (docs/design-handoff/home-dashboards/, decisions 7–20 and 37): the greeting with
+ * the mode chip, chips with All off, people, room tiles and rows, page rows, readings with today's line, lights with All lights, every
  * light on, scenes, blinds, climate, switches and a note. Energy and the charger are in `dashboardEnergy.tsx`. Every
  * control goes through the Home box's own calls; a value it can only read shows its reading.
  */
@@ -14,6 +14,7 @@ import type { DashboardView } from '@whombat/client/home-box-app';
 import {
   type DashBlindView,
   type DashChipIcon,
+  type DashChipView,
   type DashClimateView,
   type DashLightView,
   type DashSectionView,
@@ -56,10 +57,11 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
 import {
   Aic,
@@ -99,6 +101,7 @@ const CHIP_ICONS: Record<DashChipIcon, LucideIcon> = {
   battery: BatteryMedium,
   sun: Sun,
   plug: Plug,
+  power: Power,
 };
 
 const MODE_ICONS: Record<PlaceMode, LucideIcon> = {
@@ -138,6 +141,71 @@ function PageLink({
   );
 }
 
+/**
+ * An “All off” chip: it asks first with the count (a chip on a start page is easy to touch and may reach every light),
+ * then switches its place's lights off. Busy while that runs; the page says what didn't go.
+ */
+function AllOffChip({
+  chip,
+  off,
+  ctx,
+}: {
+  chip: DashChipView;
+  off: NonNullable<DashChipView['off']>;
+  ctx: DashCtx;
+}) {
+  const [asking, setAsking] = useState(false);
+  const busy = ctx.press?.key === off.press && ctx.press.state === 'sending';
+  return (
+    <>
+      <button
+        type="button"
+        className={cx(s.chip, s.chipOff)}
+        aria-label={chip.spoken}
+        aria-haspopup="dialog"
+        aria-busy={busy || undefined}
+        disabled={busy}
+        onClick={() => setAsking(true)}
+        data-dash-lights-off={off.press}
+      >
+        <Icon icon={Power} size={16} />
+        {chip.label ? (
+          // A floor's or a room's chip names its place on every width: after “All off”, or under it when narrow.
+          <span className={s.chipPlace}>
+            {chip.figure}
+            <small>{chip.label}</small>
+          </span>
+        ) : (
+          chip.figure
+        )}
+      </button>
+      <Modal open={asking} onOpenChange={setAsking} padded={false} className={s.askBox}>
+        <div className={s.ask} data-dash-lights-off-ask={off.press}>
+          <ModalTitle>{off.ask.title}</ModalTitle>
+          <ModalDescription>{off.ask.text}</ModalDescription>
+          <div className={s.askActs}>
+            <button type="button" className={cx(s.btn, s.btnLg)} onClick={() => setAsking(false)}>
+              {off.ask.no}
+            </button>
+            <button
+              type="button"
+              className={cx(s.btn, s.btnLg, s.btnPri)}
+              onClick={() => {
+                setAsking(false);
+                ctx.act(off.press, { kind: 'lightsOff', where: off.where });
+              }}
+              data-dash-lights-off-yes=""
+            >
+              <Icon icon={Power} size={16} />
+              {off.ask.yes}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
 export function DashSections({ sections, ctx }: { sections: readonly DashSectionView[]; ctx: DashCtx }) {
   return (
     <>
@@ -162,20 +230,24 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
         <>
           {label(null)}
           <div className={s.chips}>
-            {section.chips.map((c) => (
-              <PageLink
-                key={c.key}
-                ctx={ctx}
-                page={c.page}
-                className={cx(s.chip, c.lit && s.lit, c.icon === 'bolt' && s.chipBolt)}
-                label={c.spoken}
-              >
-                <Icon icon={CHIP_ICONS[c.icon]} size={16} />
-                {c.figure}
-                {c.unit ? ` ${c.unit}` : ''}
-                {c.label ? <small>{c.label}</small> : null}
-              </PageLink>
-            ))}
+            {section.chips.map((c) =>
+              c.off ? (
+                <AllOffChip key={c.key} chip={c} off={c.off} ctx={ctx} />
+              ) : (
+                <PageLink
+                  key={c.key}
+                  ctx={ctx}
+                  page={c.page}
+                  className={cx(s.chip, c.lit && s.lit, c.icon === 'bolt' && s.chipBolt)}
+                  label={c.spoken}
+                >
+                  <Icon icon={CHIP_ICONS[c.icon]} size={16} />
+                  {c.figure}
+                  {c.unit ? ` ${c.unit}` : ''}
+                  {c.label ? <small>{c.label}</small> : null}
+                </PageLink>
+              ),
+            )}
           </div>
         </>
       );
@@ -284,14 +356,15 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
           <div className={s.scenes}>
             {section.scenes.map((x) => {
               const key = `scene:${x.scene}`;
-              const done = ctx.press?.key === key && ctx.press.state === 'done';
+              // Lit once it is all set; one that went partly says so in its note instead.
+              const done = ctx.press?.key === key && ctx.press.state === 'done' && !ctx.press.scene;
               return (
                 <button
                   key={x.scene}
                   type="button"
                   className={cx(s.scene, done && s.sceneOn)}
                   aria-busy={ctx.press?.key === key && ctx.press.state === 'sending'}
-                  onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene })}
+                  onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
                 >
                   <Icon icon={SCENE_ICON} size={18} />
                   <span>{x.name}</span>

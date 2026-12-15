@@ -187,7 +187,7 @@ describe('the made-up move from Home Assistant', () => {
     m = await w.step({ do: 'step', step: 'bring_in' }, INES);
     expect(m.step).toBe('bring_in');
     const preview = await w.read('import.preview', { from: { kind: 'home_assistant' } }, INES);
-    expect(preview.automations?.ownVersions).toBe(12);
+    expect(preview.automations?.ownVersions).toBe(13);
     expect(preview.automations?.stay).toEqual({ automations: 3, scenes: 1 });
     await w.read('import.commit', { preview: preview.preview }, INES);
     m = await w.read('migration');

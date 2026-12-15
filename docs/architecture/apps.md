@@ -264,26 +264,46 @@ each page is read on its own (`dashboard {id, page}`): every page is its own cac
 while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
 and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each
 page's names in as it is opened (`useHomeDashboardPageNames`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
-`scenes.apply`) and respect read-only values and the person's role; readings, room tiles and All lights follow the live `values` messages
-(`dashboardsCache.ts`, from the page's own `lights` on a 2.15 answer) and the small charts read `history` (`useHomeDashboardSparks`).
-A device with several channels (`on`, `on-2`; `position-2` with its `move-2`) is one light or blind per channel: its
-halves, its Stop, its controls and its live readings are matched by the channel (`dashChannel`), and a value that is
-neither half of a light (a battery's percentage, a colour) never switches it. A light named by its switch is on only by
+`scenes.apply`) and respect read-only values and the person's role; a scene that went partly lights no button and
+leaves a note naming what the Home box refused and what didn't report back (`dashSceneNote`, the room's `homeSceneLine`
+words; names from the page, else each device's page); readings, room tiles and All lights follow the live `values` messages
+(`dashboardsCache.ts`, from the page's own `lights` on a 2.15 answer, and a light's level and its floor's count from 2.16) and the small charts read `history` (`useHomeDashboardSparks`).
+From Home API 2.16 a light a `lights` section names is drawn from its own row (`control`, `level`), a page holds up to
+96 of them, and a page of many lights draws only what is near the screen: on the phone the page is a `FlatList` with
+one row a light card (`dashRows` in `sections.tsx`), on the web a light card off screen is skipped
+(`content-visibility`). An “All off” chip for the whole home, a floor or a room shows among the figures (up to 6,
+three to a row) while a light there is on, a floor's or a room's with its place's name on every width (under “All off”
+where the chip is narrow), counted from the whole place: the overview's lights for the home, the answer's `floors` or
+its room; a tap asks first with how many (a dialog on the web, `Alert` on the phone), or without a number while the
+overview's count for the home isn't known (the page's own lights are only some of the home's), then sends `lights.off`
+for that place, the chip busy meanwhile, and a toast says when Home is paused or which lights didn't switch off
+(`dashLightsOffNote`). From 2.16 a light is found by the exact switch or level its row names, and controlled and kept
+current by those two only; a value the answer lists in `missing` is never drawn. Below 2.16 the answer doesn't say
+which level is which switch's, so a switch and a level are one light only on a device that shows the answer one light
+of one channel, and never with a value the page names for itself elsewhere (`soleLight`); on a device with several, each
+light goes by its own switch without a dimmer, and one named by a level the answer ties to no switch is left out. A
+blind's Stop is matched by its channel (`position-2` with `move-2`). Each light follows only its own values' live
+readings, never another light's of the same device or a battery's percentage; a value the Home box doesn't list as a
+light, of a device that isn't one (any more), is left out of a lights section (`dashLight`). A light named by its switch is on only by
 that switch, so a level it remembers while off never turns it on; a light named by its level (it has no switch) follows
 its level and is switched on and off by it, with 100 and 0 (`dashLightToggle`). A blind that only moves (`up`, `down`, `stop`) is moved with ▲ and ▼. The editor's picker offers each
-channel once, by its own name, and a blind that only moves too (`dashPickValues`, `dashPickGroups`). Manage dashboards
+channel once, by its own name, and a blind that only moves too (`dashPickValues`, `dashPickGroups`); its Find goes by
+every row it lists, Lights on and All off too (`dashPickFound`). Manage dashboards
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
-and deletes; Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
+and deletes, and when the Home box is full says which limit it reached, 16 shared or 8 of the person's own from 2.16
+(`dashFullText`); Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
 and lists what it left out and why, with a link to the move for Home's AI and Make it my start; Edit (`/dashboards/<id>/edit`, phone
 `HomeBoxDashboardEdit`) reorders and removes pages, sections and items (a section's title field follows the section at
-its place, `useDashTitleField`), adds a section and picks what it shows, and
+its place, `useDashTitleField`), adds a section and picks what it shows (from 2.16 a chips section offers All off for
+the whole home, each floor and each room, and a lights section takes up to 96; `dashKindMax`, `DashDraft.allOff`), and
 saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
 (`conflict`: their version opens) or it grew too big (`too_big`); a live change meanwhile leaves the edit as it is
 (`useHomeDashboardEditing`). The words, views and edits are `@whombat/client`
 `homeBoxApp/dashboards.ts`, `dashboardEdit.ts` and `dashboardEnergy.ts` (pure), the reads and writes
 `dashboardsReact.ts` (a live `changed: dashboards` reads them again) and the words `i18n/messages/homeDashboards.ts`;
-the made-up Home box answers them in `homeBox/fakeDashboards.ts`, and in web fixture mode
-`whombat:fixture-home-dashboards` = `family` gives everyone a start.
+the made-up Home box answers them in `homeBox/fakeDashboards.ts` at the Home API minor it is given, and in web fixture
+mode `whombat:fixture-home-dashboards` = `family` gives everyone a start, and `many` fills the list (16 shared, 8 of the
+owner's own) with a page of 96 lights.
 A Home box that speaks Home API 2.13 opens on the household places on every screen
 ([design](../design-handoff/home-everywhere/NOTES.md)): Home (what needs the person and what happens next), Rooms,
 Routines (the household's goals before the advanced rules), Energy (why comfort, charging and cost came out as they
@@ -360,7 +380,10 @@ AutomationsTab.tsx`, `HomeRuleScreen.tsx`, `HomeSwitchOverScreen.tsx`), a room's
 Rooms' whole-home scenes. Which Home API the Home box speaks comes from its session (`api` on the open connection); the
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
 patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
-scenes `homeBox/fakeRules.ts`. Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
+scenes `homeBox/fakeRules.ts`. An automation's page lists what each run sent and how each went (`rules.runs`); from Home
+API 2.17 a step the Home box left out because a scene from Home Assistant never sets a door, gate, lock or valve
+(`not_for_scenes`) says so beside it, and the run's line names what Home left out apart from what didn't report back
+(`homeRunLine`). Edit with Dusty starts a chat on the person's Whombat whose way in has the Assistant job.
 Owners and admins also edit them in the apps: the automation editor (web `HomeRuleEditor.tsx` at
 `/automations/new` and `/automations/<rule>/edit`, phone `screens/homeBox/HomeRuleEditor.tsx`) and the scene editor
 from a room's Scenes card share the form, its mapping to the rule's body and its checks (`homeBox/ruleForm.ts`, words
@@ -503,9 +526,15 @@ at most 50 pages, saying so when the list went on) and shows them grouped by kin
 decided yet in one box with Accept both, an earlier run's decided ones on their own), each with its evidence, how
 sure Home is and what it does in Home's own words (`homeBoxApp/moveAiDoes.ts`, names from Home's own reads; a message
 with its title, words and whether it is urgent), and sends
-`move.ai.decide`, a safety suggestion on a call of its own; an accepted dashboard offers Make it my start. Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
+`move.ai.decide`, a safety suggestion on a call of its own; an accepted dashboard offers Open it and Make it my start.
+From 2.16 the answer names the dashboard each accepted suggestion saved and the suggestions that are safety items now
+and waited; the app keeps both in the Home box's cache while it runs (`useHomeMoveAiOutcomes`), opens the saved
+dashboard by its id, shows a waiting one as a safety item with a line saying it became one (the owner's alone, out of
+Accept all; kept by its id, since the list read again marks it a safety item without saying it became one) and says so
+in a toast (`homeMoveAiDecidedNote`). Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
 ends elsewhere in the app shows a notice that opens it (web `HomeMoveAiDone.tsx`, phone `moveAiDone.tsx`). The made-up
-Home box's run is `homeBoxApp/fakeMoveAi.ts`.
+Home box's run is `homeBoxApp/fakeMoveAi.ts`; web fixture mode's `whombat:fixture-home-safety-now` = `on` makes its
+hall motion rule a safety item now, which it lists as one once a decision said so, as a Home box does.
 Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
 and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
 live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is

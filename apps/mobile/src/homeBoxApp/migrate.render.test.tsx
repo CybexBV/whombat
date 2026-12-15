@@ -240,6 +240,14 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     await until(screen, () => screen.texts().includes(W.ai.readyTitle));
     await press(screen, fillWords(W.ai.acceptAll, { count: '3' }));
     await until(screen, () => screen.texts().includes(W.ai.accepted));
+    // The accepted dashboard opens, by the id the decision gave.
+    await until(screen, () => screen.buttons().some((b) => b.label === W.ai.openIt));
+    nav.navigate.mockClear();
+    await press(screen, W.ai.openIt);
+    expect(nav.navigate).toHaveBeenCalledWith(
+      'HomeBoxDashboard',
+      expect.objectContaining({ dashboard: expect.stringMatching(/^hb_/) }),
+    );
     await press(screen, W.ai.next);
 
     // 4. Rooms and devices: a guess checked with Right says so.

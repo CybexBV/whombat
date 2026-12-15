@@ -45,6 +45,10 @@
   border-radius: var(--radius-button-large);
   background: var(--sf);
   box-shadow: var(--shadow-toast);
+  /* A long list (24 dashboards) scrolls inside the window. */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* A choice in a menu (the bell's All / Mentions / Nothing, AP-469): a tick column, then the label and its line. */

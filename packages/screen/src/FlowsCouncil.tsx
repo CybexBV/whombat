@@ -1,9 +1,9 @@
 /**
- * The Software page's council (FlowsView.tsx), under the threads, where the models' streams reach it from the left: the
- * painted burrow behind the elders, who sit at a wooden desk with a name plate each (the maker's dot, the name, and how
- * far it got: thinking, or its verdict with its score). Above them the topic, and at the top right which round it is in,
- * as words and marks.
- * Resting, the elders doze behind the same desk and the last council's outcome stays in the corner.
+ * The Software page's Council Chamber (FlowsView.tsx): horizontal split card right under Whombat in the middle column.
+ * Left pane carries the topic, project tag, live tok/s, multi-council switcher, open-ended round pips (or last council
+ * outcome when resting) over a deep warm vignette; right pane reveals the painted burrow wall bathed in warm overhead
+ * lantern light, with up to four painted elders at their wooden table, pose-coloured backlit auras, thought dots /
+ * sleeping Zz, one-off answer rings, and maker-accented paper plaques with scores or per-seat timers.
  */
 
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
@@ -11,20 +11,25 @@ import fc from './council.module.css';
 import f from './flows.module.css';
 import {
   type BenchSeat,
+  CODE_W,
+  CODE_X,
   councilStateOf,
   type Flow,
   MAKER_COLOUR,
   MAKER_NAME,
-  type StageRect,
 } from './flowsLayout';
 import { elapsed, parse, shortCount, type Words } from './flowsText';
 import { cx, keyed, useEnv } from './parts';
 import type { DeskFlowCouncil, DeskFlowsView, DeskFlowWho } from './types';
 import { agoText, fillWords } from './words';
 
-const TICK = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d="m6 12.5 4 4 8-9" />
+const THOUGHT = (
+  <svg viewBox="0 0 34 30" aria-hidden="true">
+    <g fill="currentColor">
+      <circle data-dot="1" cx="5" cy="25" r="3.2" />
+      <circle data-dot="2" cx="16" cy="17" r="3.8" />
+      <circle data-dot="3" cx="28" cy="7" r="4.5" />
+    </g>
   </svg>
 );
 
@@ -64,6 +69,7 @@ export function Council({
   seats,
   inflow,
   box,
+  compact,
   dim,
   onSelect,
   words,
@@ -82,7 +88,8 @@ export function Council({
   seats: BenchSeat[];
   /** The makers' tokens flowing into this council now, the most first. */
   inflow: readonly Flow[];
-  box: StageRect;
+  box: { y: number; h: number };
+  compact: boolean;
   dim: boolean;
   onSelect?: (() => void) | undefined;
   words: Words;
@@ -150,9 +157,8 @@ export function Council({
     : fw.pose.resting;
 
   const since = c?.since ? elapsed(c.since, now, words, locale) : undefined;
-  // Three elders sit at 112 px with their paws on the desk; a fourth makes them all a little smaller.
-  const size = seats.length > 3 ? 92 : 112;
-  const gap = seats.length > 3 ? 6 : 8;
+  const baseElder = compact ? (box.h <= 134 ? 66 : 74) : 84;
+  const size = seats.length > 3 ? Math.floor(baseElder * 0.84) : baseElder;
   const hasPaintings = !!env.elderPicture;
 
   const makerName = (who: DeskFlowWho) =>
@@ -161,13 +167,13 @@ export function Council({
   const keyedSeats = keyed(seats, (s) => `${s.who}:${s.elder}:${s.name}`);
 
   const cardStyle: CSSProperties = {
-    left: box.x,
+    left: CODE_X,
     top: box.y,
-    width: box.w,
+    width: CODE_W,
     height: box.h,
     ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
+    '--seats': Math.max(1, seats.length),
     '--elder': `${size}px`,
-    '--gap': `${gap}px`,
   } as CSSProperties;
 
   const last = !c ? v.councilLast : undefined;
@@ -179,14 +185,12 @@ export function Council({
         : fillWords(fw.lastCouncil, { ago: fillWords(fw.ago, { ago: agoText(lastAt, now, locale) }) })
       : undefined;
 
-  const roundText = [roundLine, since].filter(Boolean).join(' · ');
-  const marks = c?.rounds ? Math.min(12, Math.max(1, c.rounds)) : 0;
-  const donePips = c?.round && !c.rounds ? Math.min(7, Math.max(0, c.round - 1)) : 0;
-  const tok = c && inflowMeasured && inflowRate >= 0.5 && fed;
+  const showProjRow = !!c && ((!v.locked && !!c.project) || (inflowMeasured && inflowRate >= 0.5));
+  const donePips = c?.round ? Math.min(7, Math.max(0, c.round - 1)) : 0;
 
   return (
     <div
-      className={cx(f.card, fc.chamber, onSelect && fc.interactive)}
+      className={cx(f.card, fc.chamber, compact && fc.compact, onSelect && fc.interactive)}
       style={cardStyle}
       data-council=""
       data-fed={fed}
@@ -210,167 +214,201 @@ export function Council({
         />
       )}
 
-      <div className={fc.head}>
-        <span className={fc.headLeft}>
-          <span>{fw.council}</span>
-          {thinking > 0 ? (
-            <em className={fc.thinkingPill}>
-              {thinking === 1 ? fw.thinkingOne : fillWords(fw.thinking, { n: thinking })}
-            </em>
-          ) : wrapping ? (
-            <em className={cx(fc.thinkingPill, allAgreed && fc.pillOk)}>{fw.wrapping}</em>
-          ) : !c && (v.councilsToday ?? 0) > 0 ? (
-            <em className={cx(fc.thinkingPill, fc.pillQuiet)}>
-              {fillWords(fw.councilsToday, { n: v.councilsToday ?? 0 })}
-            </em>
-          ) : null}
-        </span>
-        {c && councilCount > 1 && onNextCouncil && (
-          <button
-            type="button"
-            className={fc.switcher}
-            aria-label={fillWords(fw.switchCouncil, { i: councilIndex + 1, n: councilCount })}
-            onClick={(e) => {
-              e.stopPropagation();
-              onNextCouncil();
-            }}
-          >
-            {councilIndex + 1}/{councilCount} ▾
-          </button>
-        )}
-        {c ? (
-          <span className={fc.rounds}>
-            <span className={fc.roundText}>{roundText}</span>
-            {marks > 0 ? (
-              <span className={fc.roundMarks} data-many={marks > 6 || undefined} aria-hidden="true">
-                {Array.from({ length: marks }, (_, i) => `r${i}`).map((k, i) => (
-                  <i
-                    key={k}
-                    data-done={(c.round !== undefined && i + 1 < c.round) || undefined}
-                    data-now={(c.round !== undefined && i + 1 === c.round) || undefined}
-                  />
-                ))}
-              </span>
-            ) : c.round ? (
-              <span className={fc.roundMarks} aria-hidden="true">
-                {Array.from({ length: donePips }, (_, i) => `p${i}`).map((k) => (
-                  <i key={k} data-done="" />
-                ))}
-                <i data-now="" />
-                <span className={fc.openTail} />
-              </span>
+      <div className={fc.info}>
+        <div className={fc.head}>
+          <span className={fc.headLeft}>
+            <span>{fw.council}</span>
+            {thinking > 0 ? (
+              <em className={fc.thinkingPill}>
+                {thinking === 1 ? fw.thinkingOne : fillWords(fw.thinking, { n: thinking })}
+              </em>
+            ) : wrapping ? (
+              <em className={cx(fc.thinkingPill, allAgreed && fc.pillOk)}>{fw.wrapping}</em>
+            ) : !c && (v.councilsToday ?? 0) > 0 ? (
+              <em className={cx(fc.thinkingPill, fc.pillQuiet)}>
+                {fillWords(fw.councilsToday, { n: v.councilsToday ?? 0 })}
+              </em>
             ) : null}
           </span>
-        ) : last ? (
-          <span
-            className={cx(
-              fc.lastSummary,
-              last.agreed === true && fc.lastSummaryOk,
-              last.agreed === false && fc.lastSummaryWarn,
-            )}
-          >
-            <span className={fc.lastVerdict}>
-              {last.agreed === true
-                ? fw.allAgreed
-                : last.agreed === false
-                  ? fw.changesWanted
-                  : fw.councilDoneShort}
-            </span>
-            {last.scores && last.scores.length > 0 && (
-              <span className={fc.miniScores}>
-                {last.scores.map((s, idx) => (
-                  <span
-                    // biome-ignore lint/suspicious/noArrayIndexKey: fixed seat order up to 4
-                    key={`${s.who}-${idx}`}
-                    className={fc.miniScore}
-                    style={
-                      {
-                        '--maker': s.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[s.who],
-                      } as CSSProperties
-                    }
-                  >
-                    <i aria-hidden="true" />
-                    {s.score}
-                  </span>
-                ))}
-              </span>
-            )}
-          </span>
-        ) : null}
-      </div>
+          {c && councilCount > 1 && onNextCouncil && (
+            <button
+              type="button"
+              className={fc.switcher}
+              aria-label={fillWords(fw.switchCouncil, { i: councilIndex + 1, n: councilCount })}
+              onClick={(e) => {
+                e.stopPropagation();
+                onNextCouncil();
+              }}
+            >
+              {councilIndex + 1}/{councilCount} ▾
+            </button>
+          )}
+        </div>
 
-      <div className={fc.topicRow}>
-        {c && !v.locked && c.project && <span className={fc.projTag}>{c.project}</span>}
-        {!c && lastKicker && <span className={fc.lastKicker}>{lastKicker}</span>}
-        <span className={cx(fc.topic, (v.locked || (!c && !last)) && fc.topicQuiet)}>
-          {c ? c.topic : last ? last.topic : fw.noCouncil}
-        </span>
-        {tok && (
-          <span className={fc.tokChip} style={{ '--tok': MAKER_COLOUR[fed] } as CSSProperties}>
-            <i className={fc.tokDot} aria-hidden="true" />
-            {shortCount(inflowRate, locale)} {fw.totalUnit}
-          </span>
+        {c ? (
+          <>
+            <div className={fc.bodyBlock}>
+              {showProjRow && (
+                <div className={fc.projRow}>
+                  {!v.locked && c.project ? <span className={fc.projTag}>{c.project}</span> : <span />}
+                  {inflowMeasured && inflowRate >= 0.5 && fed && (
+                    <span className={fc.tokChip} style={{ '--tok': MAKER_COLOUR[fed] } as CSSProperties}>
+                      <i className={fc.tokDot} aria-hidden="true" />
+                      {shortCount(inflowRate, locale)} {fw.totalUnit}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className={cx(fc.topic, v.locked && fc.topicQuiet)}>{c.topic}</div>
+            </div>
+            <div className={fc.metaBlock}>
+              <div className={fc.roundRow}>
+                <span className={fc.roundText}>{roundLine}</span>
+                {since && <span className={fc.since}>{since}</span>}
+              </div>
+              {c.rounds ? (
+                <div className={fc.roundsBar} aria-hidden="true">
+                  {Array.from({ length: Math.min(12, Math.max(1, c.rounds)) }, (_, i) => `r${i}`).map(
+                    (k, i) => (
+                      <i
+                        key={k}
+                        data-done={(c.round !== undefined && i + 1 < c.round) || undefined}
+                        data-now={(c.round !== undefined && i + 1 === c.round) || undefined}
+                      />
+                    ),
+                  )}
+                </div>
+              ) : c.round ? (
+                <div className={fc.roundPips} aria-hidden="true">
+                  {Array.from({ length: donePips }, (_, i) => `p${i}`).map((k) => (
+                    <i key={k} />
+                  ))}
+                  <i className={allAgreed ? fc.pipNowOk : fc.pipNow} />
+                  <span className={fc.openTail} />
+                </div>
+              ) : null}
+            </div>
+          </>
+        ) : last ? (
+          <>
+            <div className={fc.bodyBlock}>
+              {lastKicker && <div className={fc.lastKicker}>{lastKicker}</div>}
+              <div className={cx(fc.lastTopic, v.locked && fc.topicQuiet)}>{last.topic}</div>
+            </div>
+            <div
+              className={cx(
+                fc.lastSummary,
+                last.agreed === true && fc.lastSummaryOk,
+                last.agreed === false && fc.lastSummaryWarn,
+              )}
+            >
+              {last.scores && last.scores.length > 0 && (
+                <span className={fc.miniScores}>
+                  {last.scores.map((s, idx) => (
+                    <span
+                      // biome-ignore lint/suspicious/noArrayIndexKey: fixed seat order up to 4
+                      key={`${s.who}-${idx}`}
+                      className={fc.miniScore}
+                      style={
+                        {
+                          '--maker': s.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[s.who],
+                        } as CSSProperties
+                      }
+                    >
+                      <i aria-hidden="true" />
+                      {s.score}
+                    </span>
+                  ))}
+                </span>
+              )}
+              <span className={fc.lastVerdict}>
+                {last.agreed === true
+                  ? fw.allAgreed
+                  : last.agreed === false
+                    ? fw.changesWanted
+                    : fw.councilDoneShort}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={cx(fc.topic, fc.topicQuiet)}>{fw.noCouncil}</div>
+            <div className={fc.metaBlock}>
+              <div className={fc.roundRow}>
+                <span>{fw.pose.resting}</span>
+              </div>
+            </div>
+          </>
         )}
       </div>
 
-      <div className={fc.elders} aria-hidden="true">
-        {keyedSeats.map(([key, seat], idx) => {
-          const src = env.elderPicture?.(seat.elder, seat.pose);
-          const col = seat.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[seat.who];
-          const ring = moment.rings[idx];
-          return (
-            <span
-              key={key}
-              className={fc.elder}
-              data-pose={seat.pose}
-              style={{ '--flow': col } as CSSProperties}
-            >
-              <span className={fc.aura} />
-              {ring && <span key={`rg-${ring.seq}`} className={fc.answerRing} data-tone={ring.tone} />}
-              {src ? (
-                <img
-                  className={fc.elderImg}
-                  src={src}
-                  alt=""
-                  width={size}
-                  height={size}
-                  decoding="async"
-                  draggable={false}
-                />
-              ) : (
-                <span className={fc.blank} />
-              )}
-              {seat.pose === 'thinking' && (
-                <span className={fc.think}>
-                  <i />
-                  <i />
-                  <i />
-                </span>
-              )}
-              {seat.pose === 'agrees' && <span className={fc.tick}>{TICK}</span>}
-              {seat.pose === 'resting' && <span className={fc.mark}>{SLEEP}</span>}
-            </span>
-          );
-        })}
-      </div>
+      <div className={fc.stage} data-narrow={seats.length > 3 || undefined}>
+        <div className={fc.elders} aria-hidden="true">
+          {keyedSeats.map(([key, seat], idx) => {
+            const src = env.elderPicture?.(seat.elder, seat.pose);
+            const col = seat.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[seat.who];
+            const ring = moment.rings[idx];
+            return (
+              <span
+                key={key}
+                className={fc.elder}
+                data-pose={seat.pose}
+                style={{ '--flow': col } as CSSProperties}
+              >
+                <span className={fc.aura} />
+                {ring && <span key={`rg-${ring.seq}`} className={fc.answerRing} data-tone={ring.tone} />}
+                {src ? (
+                  <img
+                    className={fc.elderImg}
+                    src={src}
+                    alt=""
+                    width={size}
+                    height={size}
+                    decoding="async"
+                    draggable={false}
+                  />
+                ) : (
+                  <span className={fc.blank} />
+                )}
+                {seat.pose === 'thinking' && <span className={fc.mark}>{THOUGHT}</span>}
+                {seat.pose === 'resting' && <span className={fc.mark}>{SLEEP}</span>}
+              </span>
+            );
+          })}
+        </div>
 
-      <div className={fc.desk} aria-hidden="true" />
-      <ul className={fc.bench}>
-        {keyedSeats.map(([key, seat]) => {
-          const maker = makerName(seat.who);
-          const col = seat.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[seat.who];
-          const title = hasPaintings ? seat.name : seat.model;
-          const timer = seat.pose === 'thinking' ? seatElapsed(seat.since, now, fw) : undefined;
-          const hasScore = seat.score !== undefined && seat.pose !== 'resting' && seat.pose !== 'thinking';
-          const state = [fw.pose[seat.pose], hasScore ? `${seat.score}/10` : timer]
-            .filter(Boolean)
-            .join(' · ');
-          return (
-            <li key={key} className={fc.seat}>
-              <div className={fc.plaque} data-pose={seat.pose} style={{ '--maker': col } as CSSProperties}>
-                <span className={fc.plaqueName} title={maker ? `${seat.model} · ${maker}` : seat.model}>
-                  {title}
-                </span>
+        <ul className={fc.bench}>
+          {keyedSeats.map(([key, seat]) => {
+            const maker = makerName(seat.who);
+            const col = seat.who === 'other' ? 'var(--brand)' : MAKER_COLOUR[seat.who];
+            const title = hasPaintings ? seat.name : seat.model;
+            const timer = seat.pose === 'thinking' ? seatElapsed(seat.since, now, fw) : undefined;
+            const hasScore = seat.score !== undefined && seat.pose !== 'resting' && seat.pose !== 'thinking';
+            return (
+              <li
+                key={key}
+                className={fc.plaque}
+                data-pose={seat.pose}
+                style={{ '--maker': col } as CSSProperties}
+              >
+                <div className={fc.plaqueTop}>
+                  <span className={fc.plaqueName} title={maker ? `${seat.model} · ${maker}` : seat.model}>
+                    {title}
+                  </span>
+                  {hasScore ? (
+                    <span
+                      className={cx(
+                        fc.plaqueScore,
+                        seat.pose === 'agrees' && fc.plaqueOk,
+                        seat.pose === 'doubts' && fc.plaqueWarn,
+                      )}
+                    >
+                      {seat.score}/10
+                    </span>
+                  ) : timer ? (
+                    <span className={fc.plaqueTimer}>{timer}</span>
+                  ) : null}
+                </div>
                 <span
                   className={cx(
                     fc.plaqueSub,
@@ -378,13 +416,13 @@ export function Council({
                     seat.pose === 'doubts' && fc.plaqueWarn,
                   )}
                 >
-                  {state}
+                  {fw.pose[seat.pose]}
                 </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }

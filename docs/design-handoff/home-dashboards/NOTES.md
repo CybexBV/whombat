@@ -26,8 +26,12 @@ pictures or figures.
 
 | `?screen=` | What it shows |
 | --- | --- |
-| `start` | 1 · The start page of the dashboard “Family”: greeting with date, outside temperature, wind and the mode chip; chips (grid power, lights on, wind); people home or away; room tiles in two titled groups; page rows with a status; doors and gates. On the phone, the floating bar of pages. |
+| `start` | 1 · The start page of the dashboard “Family”: greeting with date, outside temperature, wind and the mode chip; chips (grid power, lights on, All off); people home or away; room tiles in two titled groups; page rows with a status; doors and gates. On the phone, the floating bar of pages. |
+| `all-off` | 1 · All off, asking first: “Switch off 7 lights?”, what goes off, Cancel and Switch off. |
+| `all-off-any` | 1 · The same before the app knows how many are on in the whole home: “Switch off the lights?”, without a number. |
+| `all-off-failed` | 1 · After All off, one light stayed on: the chips say 1 light and keep All off, the rooms are dark, and a note names the light that didn't switch off. |
 | `room` | 2 · The Kitchen's page: header with floor and “2 of 6 lights”, readings with today's line, All lights with switch and dimmer, three scenes, six lights, two blinds, climate with − + and Heating · Cooling · Off. |
+| `scene-partly` | 2 · The Kitchen's page after Evening went partly: Home left out the driveway gate (Bring in made Evening, and such a scene never opens a door, gate, lock or valve), so the button doesn't light and a note says what wasn't set. |
 | `lights` | 3 · All lights: 7 of 52 on, All lights off, the lights on now with their room. |
 | `energy` | 3 · Energy: sun, grid, battery and use now with today's lines, today's bars, the battery, measured by plugs. |
 | `charger` | 3 · Charger: not connected, the last charge, this month, current; Charging and Current; the last charges. |
@@ -36,10 +40,12 @@ pictures or figures.
 | `bringin-done` | 4 · Brought in: what was copied, the 7 cards not copied with the reason, and “Let Home’s AI copy the rest”. |
 | `edit` | 4 · Edit mode on the start page: pages, sections and their items to move or remove, and “What kind?” for a new section. |
 | `edit-pick` | 4 · Edit mode, adding a Readings section: values by room with their reading now, 3 picked. |
+| `edit-chips` | 4 · Edit mode, adding Chips: Lights on, All off for the whole home, a floor or a room, then values by room. |
 | `move` | 5 · Let Home sort it out: the three parts, what goes to the AI and what never does, Start. |
 | `move-off` | 5 · The same while it can't start (learning is off). |
 | `move-running` | 5 · Working: the five fixed steps. |
 | `move-ready` | 5 · What Home decided: four tiles, Accept all safe ones, then the suggestions in four groups. |
+| `move-decided` | 5 · The same after accepting: an accepted dashboard with Make it my start and Open it, and a suggestion Home counts as a safety item now, which says so and waits for the owner's own Accept; the note after Accept all. |
 | `rule` | 6 · A rule that can't be changed here. |
 | `takeover` | 6 · Take over automations (a move page): each rule's check, a group that takes over together, Take over anyway. |
 | `anyway` | 6 · The owner's Take over anyway, asking first. |
@@ -55,13 +61,15 @@ a longer screen taken whole, a dialog at the frame's own size. Retake them with 
 has one under `node_modules/.pnpm/playwright@*/node_modules/playwright/`).
 
 - Desktop, both themes (`<screen>-desktop-<theme>.png`): every screen in the table.
-- The iPhone app, both themes (`<screen>-app-<theme>.png`): `start`, `room`, `lights`, `energy`, `charger`,
-  `dashboards`, `edit`, `edit-pick`, `move`, `move-ready`, `rule`, `takeover`, `anyway`.
+- The iPhone app, both themes (`<screen>-app-<theme>.png`): `start`, `all-off`, `all-off-failed`, `room`,
+  `scene-partly`, `lights`, `energy`, `charger`, `dashboards`, `edit`, `edit-pick`, `edit-chips`, `move`, `move-ready`, `move-decided`, `rule`,
+  `takeover`, `anyway`.
 - The web at phone width, dark (`<screen>-phone-dark.png`): `start`, `room`, `lights`.
-- Dutch, light: `start`, `room`, `dashboards`, `bringin-done`, `move`, `move-ready`, `rule`, `takeover`
-  (`<screen>-desktop-nl.png`) and the app's `start`, `room`, `move-ready` (`<screen>-app-nl.png`).
-- Who looks: `move-ready-admin-desktop-light.png`, `takeover-admin-desktop-light.png`,
-  `dashboards-member-desktop-light.png`.
+- Dutch, light: `start`, `all-off`, `room`, `scene-partly`, `dashboards`, `bringin-done`, `edit-chips`, `move`,
+  `move-ready`, `move-decided`, `rule`, `takeover` (`<screen>-desktop-nl.png`) and the app's `start`, `all-off`,
+  `room`, `scene-partly`, `move-ready` (`<screen>-app-nl.png`).
+- Who looks: `move-ready-admin-desktop-light.png`, `move-decided-admin-desktop-light.png`,
+  `takeover-admin-desktop-light.png`, `dashboards-member-desktop-light.png`.
 
 ## Decisions taken in this mock
 
@@ -74,7 +82,7 @@ has one under `node_modules/.pnpm/playwright@*/node_modules/playwright/`).
 | 5 | **Lit.** A room tile, a light card or All lights with a light on gets the lit look: a border of the lit orange mixed into the line, a lit wash from the top left, a soft lit shadow, the icon in the lit orange, and on a room tile a badge with a bulb and the count. The lit orange is `chart2` as everywhere in Home; a light's switch and dimmer are lit orange, other switches the app's green. |
 | 6 | **Page accents.** The page's `accent` maps to tokens: blue `chart1`, amber the lit orange (`chart2`), green `chart3`, violet `chart4`, cyan `chart1` and `chart3` mixed half and half, rose `bad`, neutral `ink2`. It colours the page's icon tile (a 14 % wash, a 22 % border), the current bar item and the current pill, never text blocks. A room's page with a light on carries a small lit dot on its icon. |
 | 7 | **Greeting.** “Good morning” (05:00–12:00), “Good afternoon” (12:00–18:00), “Good evening” (18:00–05:00) by the box's clock, then the short date, the outside temperature and the wind from the section's values, and the mode chip (Home's four modes in the existing words) that opens the mode menu. |
-| 8 | **Chips.** One row of up to 6, each a figure with its unit; at desktop width the label follows in the muted colour, on a phone it is left out (the icon says it). The lights-on chip has the lit look. A chip with a `page` opens it. |
+| 8 | **Chips.** Up to 6, three to a row, each a figure with its unit; at desktop width the label follows in the muted colour, on a phone it is left out (the icon says it). The lights-on chip has the lit look. A chip with a `page` opens it. An All off chip is a button (decision 37). |
 | 9 | **People.** One card each: initials in the human avatar tones, a green dot when home and a hollow ring when away, the first name and Home or Away. Only people who share their presence. No places, no photos. |
 | 10 | **Room tiles.** Four a row at desktop width, two on a phone, titled groups as the person named them. A tile: the room's icon, name, temperature with humidity after it, the lights-on badge. A tile with a `page` opens it. Style `rows` draws the rooms like page rows. |
 | 11 | **Page rows.** One card of rows: icon, the page's title, one status on the right (muted; lit orange when it counts lights on), a chevron. |
@@ -103,6 +111,12 @@ has one under `node_modules/.pnpm/playwright@*/node_modules/playwright/`).
 | 34 | **A quiet week is not proof.** A rule with no firing says Waiting, never Matched, and doesn't count toward ready. |
 | 35 | **Take over anyway is the owner's.** On a rule that isn't ready the owner has “Take over anyway”, which asks first and says what goes off and what Home runs from now; an admin sees “Only the owner can take over before the check is done.” |
 | 36 | **Words and figures.** Plain short English and informal Dutch (“je”), Home is “Thuis”. Figures follow the Home mock's rule 26: one decimal for °C and kW, Dutch with a decimal comma, a space before % and units. Home Assistant is named only on the move's pages (Bring in, Let Home sort it out, What Home decided, Take over), each with the move's kicker and Home Assistant's own mark. |
+| 37 | **All off.** A chip that switches the lights off in its place: the whole home, a floor or a room (`lights.off`). It shows only while a light there is on: the power icon in the lit orange, “All off”, and the place's name on every width (none for the whole home): after it at desktop width, under it on a phone, where a third of the width is too narrow for both. Its count comes from the overview's lights for the whole home, the answer's `floors` for a floor and `rooms` for a room, kept current live. A tap asks first with the count of the whole place, since a chip on a start page is easy to touch and may reach every light; while the overview's count for the whole home isn't known it asks without a number (“Switch off the lights?”), never with the page's own lights, which are only some of the home's; the All lights page's wide button (decision 19) doesn't ask, as it sits under the lights it switches. While it runs every All off chip of that place is busy. When control is paused it says so; when lights stay on it names the first three (“1 light didn’t switch off: Barn light.”), and the chip stays while they are on. |
+| 38 | **Picking All off.** The Chips picker lists Lights on, then under All off the whole home, each floor (“The whole floor”) and each room with its floor, then the values by room; six chips at most. A Home box below 2.16 has no All off: the picker leaves it out, and a dashboard with one can't be saved by an app below 2.16. |
+| 39 | **Many dashboards, many lights.** The list holds every dashboard a person may see: up to 16 shared and 8 of their own, 24 in all; the name menu and the start picker scroll. When one more can't be made, the note says which limit: the shared ones or their own. A page lists up to 96 lights; the phone draws only the cards on screen and the web leaves cards off screen undrawn, so a long page scrolls smoothly. |
+| 40 | **After accepting a dashboard.** The accepted suggestion keeps “Accepted”, with Make it my start (or “Your start”) and Open it for the dashboard Home saved, found by the id Home gives with the accept. |
+| 41 | **A safety item now.** A suggestion can become a safety item after it was made (Home checks again when it is accepted). It then gets the amber wash, the Safety chip and a line with a shield: “Home counts this as a safety item now. Accept it on its own.” The owner accepts it on its own with its primary Accept; an admin sees “Only the owner accepts this” and “… so the owner accepts it”. After Accept all, a note says how many waited. |
+| 42 | **A scene that went partly.** A scene button lights only when everything it sets went. When the Home box refused some of it (a scene Bring in made never opens a door, gate, lock or valve, so it leaves those steps out) or some of it didn't report back, the button stays as it was and a note says which, by name, as All off names its lights: what Home didn't set first, then what didn't report back, the first three of each and the rest counted (“Evening is partly set: Home didn’t set the driveway gate.”). When nothing was set it says so (“… isn’t set: …”). A room's scene line under its buttons uses the same words. |
 
 ## The words
 
@@ -148,7 +162,20 @@ room, device and dashboard names in the mock are the home's own data, not words 
 | --- | --- | --- |
 | `c.grid` | from the grid | van het net |
 | `c.lights` | {n} lights | {n} lampen |
-| `c.wind` | wind | wind |
+| `c.light1` | 1 light | 1 lamp |
+| `c.allOff` | All off | Alles uit |
+| `c.allOffLabel` | All off. {n} lights on | Alles uit. {n} lampen aan |
+
+**All off**
+
+| Key | English | Dutch |
+| --- | --- | --- |
+| `lo.title` | Switch off {n} lights? | {n} lampen uitzetten? |
+| `lo.titleAny` | Switch off the lights? | De lampen uitzetten? |
+| `lo.home` | Every light in the home that’s on now goes off. | Elke lamp in huis die nu aan is, gaat uit. |
+| `lo.yes` | Switch off | Uitzetten |
+| `lo.no` | Cancel | Annuleren |
+| `lo.failed1` | 1 light didn’t switch off: {names}. | 1 lamp ging niet uit: {names}. |
 
 **People**
 
@@ -201,6 +228,7 @@ room, device and dashboard names in the mock are the home's own data, not words 
 | `rm.cooling` | Cooling | Koelen |
 | `rm.climOff` | Off | Uit |
 | `rm.valve` | Floor heating valve {p} open | Klep vloerverwarming {p} open |
+| `rm.sceneNotSet` | {scene} is partly set: Home didn’t set {devices}. | {scene} staat deels klaar: Thuis heeft {devices} niet ingesteld. |
 | `rm.up` | Up | Omhoog |
 | `rm.stop` | Stop | Stop |
 | `rm.down` | Down | Omlaag |
@@ -348,6 +376,13 @@ room, device and dashboard names in the mock are the home's own data, not words 
 | `ed.backKinds` | Other kind | Ander onderdeel |
 | `ed.chart` | With today’s line | Met de lijn van vandaag |
 | `ed.max` | Up to 12 | Hooguit 12 |
+| `ed.pickChips` | Pick figures | Getallen kiezen |
+| `ed.max6` | Up to 6 | Hooguit 6 |
+| `ed.lightsOn` | Lights on | Lampen aan |
+| `ed.allOff` | All off | Alles uit |
+| `ed.offItem` | All off · {place} | Alles uit · {place} |
+| `ed.offHome` | Whole home | Het hele huis |
+| `ed.offFloor` | The whole floor | De hele verdieping |
 
 **Section kinds**
 
@@ -470,6 +505,11 @@ room, device and dashboard names in the mock are the home's own data, not words 
 | `ai.declined` | Declined | Afgewezen |
 | `ai.ownerOnly` | Only the owner accepts this | Alleen de eigenaar accepteert dit |
 | `ai.lowNote` | Not in Accept all. It stays a question until you answer. | Niet bij Alle accepteren. Het blijft een vraag tot je antwoordt. |
+| `ai.openIt` | Open it | Openen |
+| `ai.safetyNow` | Home counts this as a safety item now. Accept it on its own. | Thuis ziet dit nu als een veiligheidszaak. Accepteer het apart. |
+| `ai.safetyNowOwner` | Home counts this as a safety item now, so the owner accepts it. | Thuis ziet dit nu als een veiligheidszaak, dus de eigenaar accepteert het. |
+| `ai.safetyNowDone` | 1 suggestion is a safety item now. Accept it on its own. | 1 voorstel is nu een veiligheidszaak. Accepteer het apart. |
+| `ai.safetyNowDoneOwner` | 1 suggestion is a safety item now. Only the owner can accept it. | 1 voorstel is nu een veiligheidszaak. Alleen de eigenaar kan het accepteren. |
 | `ai.together` | {name} · {n} of Home’s automations take over together | {name} · {n} automatiseringen van Thuis nemen samen over |
 | `ai.acceptBoth` | Accept both | Beide accepteren |
 | `ai.moreN` | {n} more | Nog {n} |

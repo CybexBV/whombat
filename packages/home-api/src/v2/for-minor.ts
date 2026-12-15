@@ -25,7 +25,15 @@
  * without losing part of it, or take over before its check, stays as it is. From 2.15 an asker at 2.14 hears no
  * `dashboard` answer's `page`, a dashboard summary of at most 32 pages, and no dashboard the AI move suggests past
  * 2.14's limits on a whole dashboard; the Home box answers its `dashboard` whole, or `too_big` for a dashboard past
- * those limits, and brings in within them.
+ * those limits, and brings in within them. From 2.16 an asker at 2.15 or below hears a `dashboards` list of at most 16
+ * (its own personal ones and its start kept), no “All off” chip, no light row's `control` or `level`, no `floors` and no
+ * missing floor in a `dashboard` answer, at most 48 lights listed, no suggestion of the AI move whose dashboard it
+ * couldn't read (`dashboardFitsBefore216`), and no `dashboards` or `safety` in `move.ai.decide`'s answer, which
+ * reaches it as the refusal it had when `safety` names any (`moveAiDecideRefusalForMinor`). The Home box answers its
+ * `dashboard` as 2.15 resolved it, or `too_big` for a dashboard it couldn't read, brings in within 2.15's rules, and
+ * refuses its save over a dashboard that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`). From 2.17 an
+ * asker at 2.16 or below hears a step of a run that a scene from Home Assistant may not set as refused `read_only`,
+ * never `not_for_scenes`.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -34,13 +42,26 @@ import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 import { HOME_CONNECTORS_MINOR } from './connectors.js';
+import { DASHBOARD_PAGE_LIGHTS_MAX_2_15, HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
 import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
-import { DASHBOARD_WHOLE_PAGES_MAX, dashboardFitsWhole, HOME_DASHBOARDS_MINOR } from './dashboards.js';
+import {
+  DASHBOARD_WHOLE_PAGES_MAX,
+  type DashboardPage,
+  type DashboardsList,
+  dashboardFitsBefore216,
+  dashboardFitsWhole,
+  dashboardPagesBefore216,
+  HOME_DASHBOARDS_MAX,
+  HOME_DASHBOARDS_MINOR,
+} from './dashboards.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import type { HomeError } from './errors.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
-import { HOME_MOVE_AI_MINOR } from './move-ai.js';
+import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
+import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
+import type { HomeRole } from './people.js';
+import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
 import { HOME_RULE_CHECKS_MINOR, RULE_ROW_2_14 } from './rule-checks.js';
 import {
@@ -52,12 +73,19 @@ import {
   ruleIfUses28,
   ruleWhenUses28,
 } from './rules.js';
+import { HOME_RUN_NOT_FOR_SCENES_MINOR } from './run-not-for-scenes.js';
 import { HOME_TARGETS_MINOR } from './targets.js';
 
 const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
 const CHANGED_213 = new Set<string>(CHANGED_WHAT_2_13);
 /** Dashboards, the AI move and rule checks all came with 2.14. */
 const HOME_2_14_MINOR = Math.min(HOME_DASHBOARDS_MINOR, HOME_MOVE_AI_MINOR, HOME_RULE_CHECKS_MINOR);
+/** The whole list, a page's lights with their level and the “All off” chip, and decide's outcomes came with 2.16. */
+const HOME_2_16_MINOR = Math.min(
+  HOME_PERSONAL_DASHBOARDS_MINOR,
+  HOME_DASHBOARD_LIGHTS_MINOR,
+  HOME_MOVE_AI_OUTCOMES_MINOR,
+);
 /** The error codes only 2.14 has; `not_found` and `full` gained words of 2.14 too. */
 const ERRORS_2_14 = new Set<string>(['conflict', 'rule_not_editable', 'check_needed', 'move_ai']);
 const NOT_FOUND_2_14 = new Set<string>(['dashboard', 'proposal']);
@@ -784,13 +812,114 @@ function without215<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
+/**
+ * The `dashboards` list as 2.15 had it, at most 16: the asker's own personal ones and their start stay, and the last
+ * shared ones are left out, as many as it takes; the start only while it is listed.
+ */
+function dashboardsListBefore216(list: DashboardsList): DashboardsList {
+  if (list.dashboards.length <= HOME_DASHBOARDS_MAX) return list;
+  const kept = (d: DashboardsList['dashboards'][number]) => !d.shared || d.id === list.start;
+  let room = HOME_DASHBOARDS_MAX - list.dashboards.filter(kept).length;
+  const dashboards = list.dashboards.filter((d) => kept(d) || room-- > 0).slice(0, HOME_DASHBOARDS_MAX);
+  const start = list.start !== null && dashboards.some((d) => d.id === list.start) ? list.start : null;
+  return { dashboards, start };
+}
+
+/** A dashboard as an asker below 2.16 hears it: without “All off” chips. */
+function dashboardBefore216<D extends { pages: readonly DashboardPage[] }>(dashboard: D): D {
+  const pages = dashboardPagesBefore216(dashboard.pages);
+  return pages === dashboard.pages ? dashboard : { ...dashboard, pages };
+}
+
+/**
+ * A copy without what 2.16 added, each part from its own minor: the list past 16, “All off” chips, a light row's
+ * `control` and `level`, `floors`, missing floors and lights past 48 in a `dashboard` answer, the AI move's dashboard
+ * suggestions such an asker couldn't read, and `move.ai.decide`'s `dashboards` and `safety`.
+ */
+/**
+ * `rules.runs` as 2.16 says it: a step left out because a scene from Home Assistant may not set it is refused
+ * `read_only`, which a 2.16 reader knows; everything else stays as it is, the same object when nothing changes.
+ */
+function without217<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  if (call !== 'rules.runs') return given;
+  const out = given as HomeCallOutput<'rules.runs'>;
+  if (!out.runs.some((run) => run.sent.some((s) => s.refused === 'not_for_scenes'))) return given;
+  const runs = out.runs.map((run) =>
+    run.sent.some((s) => s.refused === 'not_for_scenes')
+      ? {
+          ...run,
+          sent: run.sent.map((s) =>
+            s.refused === 'not_for_scenes' ? { ...s, refused: 'read_only' as const } : s,
+          ),
+        }
+      : run,
+  );
+  return { ...out, runs } as HomeCallOutput<N>;
+}
+
+function without216<N extends HomeCallName>(
+  call: N,
+  given: HomeCallOutput<N>,
+  minor: number,
+): HomeCallOutput<N> {
+  switch (call) {
+    case 'dashboards': {
+      if (minor >= HOME_PERSONAL_DASHBOARDS_MINOR) return given;
+      return dashboardsListBefore216(given as HomeCallOutput<'dashboards'>) as HomeCallOutput<N>;
+    }
+    case 'dashboard': {
+      if (minor >= HOME_DASHBOARD_LIGHTS_MINOR) return given;
+      const { floors: _floors, ...view } = given as HomeCallOutput<'dashboard'>;
+      return {
+        ...view,
+        dashboard: dashboardBefore216(view.dashboard),
+        lights: view.lights
+          .slice(0, DASHBOARD_PAGE_LIGHTS_MAX_2_15)
+          .map(({ control: _control, level: _level, ...light }) => light),
+        missing: view.missing.filter((m) => m.kind !== 'floor'),
+      } as HomeCallOutput<N>;
+    }
+    case 'dashboards.save': {
+      if (minor >= HOME_DASHBOARD_LIGHTS_MINOR) return given;
+      return dashboardBefore216(given as HomeCallOutput<'dashboards.save'>) as HomeCallOutput<N>;
+    }
+    case 'dashboards.bringIn': {
+      if (minor >= HOME_DASHBOARD_LIGHTS_MINOR) return given;
+      const out = given as HomeCallOutput<'dashboards.bringIn'>;
+      const dashboard = dashboardBefore216(out.dashboard);
+      return (dashboard === out.dashboard ? out : { ...out, dashboard }) as HomeCallOutput<N>;
+    }
+    case 'move.ai.proposals': {
+      if (minor >= HOME_DASHBOARD_LIGHTS_MINOR) return given;
+      const out = given as HomeCallOutput<'move.ai.proposals'>;
+      const items = out.items.filter(
+        (p) => p.kind !== 'dashboard' || dashboardFitsBefore216(p.payload.dashboard.pages),
+      );
+      return (items.length === out.items.length ? out : { ...out, items }) as HomeCallOutput<N>;
+    }
+    case 'move.ai.decide': {
+      if (minor >= HOME_MOVE_AI_OUTCOMES_MINOR) return given;
+      const {
+        dashboards: _dashboards,
+        safety: _safety,
+        ...decided
+      } = given as HomeCallOutput<'move.ai.decide'>;
+      return decided as HomeCallOutput<N>;
+    }
+    default:
+      return given;
+  }
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before215 = minor < HOME_DASHBOARD_PAGES_MINOR ? without215(call, given) : given;
+  const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, given) : given;
+  const before216 = minor < HOME_2_16_MINOR ? without216(call, before217, minor) : before217;
+  const before215 = minor < HOME_DASHBOARD_PAGES_MINOR ? without215(call, before216) : before216;
   const output = (
     minor < HOME_RULE_CHECKS_MINOR ? without214(call, before215 as Json) : before215
   ) as HomeCallOutput<N>;
@@ -830,6 +959,36 @@ export function answerForMinor<N extends HomeCallName>(
   if (minor >= HOME_RULES_MINOR) return before24 as HomeCallOutput<N>;
   const scenesHere = call === 'room' || (call === 'widget' && (output as { view?: string }).view === 'room');
   return without21(before24, scenesHere) as HomeCallOutput<N>;
+}
+
+/**
+ * `move.ai.decide` for an asker at `minor`: null when it hears the answer (through `answerForMinor`), or the refusal an
+ * asker below 2.16 had when the answer lists safety items (`safety`): `not_allowed` (`owner`) to anyone but the owner,
+ * `invalid_input` at `accept` to the owner. What the call decided stays decided either way.
+ */
+export function moveAiDecideRefusalForMinor(
+  decided: MoveAiDecided,
+  minor: number,
+  role: HomeRole,
+): HomeError | null {
+  if (minor >= HOME_MOVE_AI_OUTCOMES_MINOR || !decided.safety?.length) return null;
+  return role === 'owner'
+    ? { code: 'invalid_input', paths: ['accept'] }
+    : { code: 'not_allowed', need: 'owner' };
+}
+
+/**
+ * Whether the Home box refuses a save from an asker at `minor` that would replace the dashboard kept as `stored`: below
+ * 2.16, one holding what 2.15 can't say (an “All off” chip, more lights than 2.15 kept), which its app never saw and
+ * would leave out. It answers `unsupported_version`, so the app says to update, and nothing changes.
+ */
+export function dashboardSaveRefusalForMinor(
+  stored: readonly DashboardPage[],
+  minor: number,
+  homeBox: HomeApiVersion,
+): HomeError | null {
+  if (minor >= HOME_DASHBOARD_LIGHTS_MINOR || dashboardFitsBefore216(stored)) return null;
+  return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
 }
 
 /**

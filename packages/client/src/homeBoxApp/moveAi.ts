@@ -15,6 +15,7 @@ import {
   MOVE_AI_STEPS,
   type MoveAi,
   type MoveAiCannot,
+  type MoveAiDecided,
   type MoveAiPart,
   type MoveAiProblem,
   type MoveAiProposals,
@@ -338,12 +339,74 @@ export interface HomeProposalView {
    * dashboards aren't read. Only ever the person's own start: nobody else's Home changes.
    */
   start: { id: string; now: boolean; label: string } | null;
+  /** An accepted dashboard: “Open it”, the dashboard it saved; null otherwise. */
+  open: { id: string; label: string } | null;
+  /**
+   * A suggestion Home counts as a safety item since it was made (Home API 2.16 said so when it was accepted): why it
+   * waits, in plain words; null otherwise.
+   */
+  safetyNow: string | null;
 }
 
-/** What the review's cards name things by, and the person's dashboards for Make it my start. */
+/** What the review's cards name things by, the person's dashboards for Make it my start, and what deciding told. */
 export interface HomeMoveAiViewOptions extends HomeViewOptions {
   names?: HomeMoveAiNames;
   dashboards?: Pick<DashboardsList, 'dashboards' | 'start'> | null;
+  outcomes?: HomeMoveAiOutcomes | null;
+}
+
+/**
+ * What `move.ai.decide` told the app (Home API 2.16), kept while the app runs: the dashboard each accepted dashboard
+ * suggestion saved, by suggestion, and the suggestions Home counts as safety items now, which wait for the owner's own
+ * accept. The list of suggestions says neither.
+ */
+export interface HomeMoveAiOutcomes {
+  dashboards: Readonly<Record<string, string>>;
+  safety: readonly string[];
+}
+
+export const HOME_MOVE_AI_NO_OUTCOMES: HomeMoveAiOutcomes = { dashboards: {}, safety: [] };
+
+/** The outcomes with a new answer in: its saved dashboards, and its safety items; one it decided waits no longer. */
+export function homeMoveAiOutcomesWith(
+  before: HomeMoveAiOutcomes,
+  out: Pick<MoveAiDecided, 'applied' | 'declined' | 'stale' | 'dashboards' | 'safety'>,
+): HomeMoveAiOutcomes {
+  if (!out.dashboards?.length && !out.safety?.length && before.safety.length === 0) return before;
+  const dashboards = { ...before.dashboards };
+  for (const d of out.dashboards ?? []) dashboards[d.proposal] = d.dashboard;
+  const decided = new Set([...out.applied, ...out.declined, ...out.stale]);
+  const safety = [...new Set([...before.safety.filter((id) => !decided.has(id)), ...(out.safety ?? [])])];
+  return { dashboards, safety };
+}
+
+/**
+ * Whether a decision told that Home counts a suggestion as a safety item now, while the suggestion still waits. Kept by
+ * its id: once the list is read again the Home box marks it `safety` itself, and its card still says why it waits.
+ */
+function safetyNowOf(p: Pick<Proposal, 'id' | 'state'>, o: HomeMoveAiViewOptions): boolean {
+  return p.state === 'proposed' && (o.outcomes?.safety.includes(p.id) ?? false);
+}
+
+/** The suggestions as Home has them now: one it said is a safety item now is one, for the cards and Accept all. */
+function withSafetyNow(items: readonly Proposal[], o: HomeMoveAiViewOptions): readonly Proposal[] {
+  if (!o.outcomes?.safety.length) return items;
+  return items.map((p) => (!p.safety && safetyNowOf(p, o) ? ({ ...p, safety: true } as Proposal) : p));
+}
+
+/**
+ * What a decision said beside what it decided, for a toast: the suggestions that are safety items now and wait, for
+ * the owner to accept each on its own, or for an admin that only the owner can. Null when there are none.
+ */
+export function homeMoveAiDecidedNote(
+  out: Pick<MoveAiDecided, 'safety'>,
+  role: HomeRole | null | undefined,
+  o: HomeViewOptions = {},
+): string | null {
+  const n = out.safety?.length ?? 0;
+  if (n === 0) return null;
+  const w = words(o);
+  return (role === 'owner' ? w.safetyNowDone : w.safetyNowDoneOwner)(n, { count: n });
 }
 
 /**
@@ -420,14 +483,17 @@ export function homeProposalView(
   const w = words(o);
   const owner = role === 'owner';
   const stays = p.kind === 'stays';
+  const now = safetyNowOf(p, o);
+  const safe = p.safety || now;
   const act: HomeProposalView['act'] =
     stays || p.state === 'accepted' || p.state === 'declined'
       ? 'none'
       : p.state === 'stale'
         ? 'stale'
-        : p.safety && !owner
+        : safe && !owner
           ? 'owner_only'
           : 'decide';
+  const made = madeOf(p, o);
   return {
     id: p.id,
     kind: p.kind,
@@ -435,7 +501,7 @@ export function homeProposalView(
     why: p.why,
     evidence: p.evidence.map((e) => ({ kind: w.evKinds[e.kind], ref: e.ref, says: e.says })),
     confidence: { tone: CONFIDENCE_TONE[p.confidence], label: w[p.confidence] },
-    safety: p.safety ? w.safety : null,
+    safety: safe ? w.safety : null,
     state: p.state,
     chip:
       stays || p.state === 'proposed' || p.state === 'stale'
@@ -446,16 +512,29 @@ export function homeProposalView(
     lowNote: p.kind === 'answer' && p.confidence === 'low' && p.state === 'proposed' ? w.lowNote : null,
     act,
     note: act === 'owner_only' ? w.ownerOnly : act === 'stale' ? w.stale : null,
-    primary: p.safety && act === 'decide',
+    primary: safe && act === 'decide',
     stays: p.kind === 'stays' ? { automation: p.payload.automation, reason: p.payload.reason } : null,
     does: homeProposalDoes(p, o.names, o),
-    start: startOf(p, o),
+    start: made ? startOf(made, o) : null,
+    open: made ? { id: made, label: w.openIt } : null,
+    safetyNow: now ? (owner ? w.safetyNow : w.safetyNowOwner) : null,
   };
 }
 
-function startOf(p: Proposal, o: HomeMoveAiViewOptions): HomeProposalView['start'] {
-  const id = homeMoveAiDashboardOf(p, o.dashboards);
-  if (!id || !o.dashboards) return null;
+/**
+ * The dashboard an accepted dashboard suggestion saved, while the person's list still has it: the one `move.ai.decide`
+ * named (Home API 2.16), else the newest Home's AI made with its name (a Home box below 2.16, or an accept made before
+ * the app started). Null while the list isn't read.
+ */
+function madeOf(p: Proposal, o: HomeMoveAiViewOptions): string | null {
+  if (p.kind !== 'dashboard' || p.state !== 'accepted' || !o.dashboards) return null;
+  const named = o.outcomes?.dashboards[p.id];
+  if (named) return o.dashboards.dashboards.some((d) => d.id === named) ? named : null;
+  return homeMoveAiDashboardOf(p, o.dashboards);
+}
+
+function startOf(id: string, o: HomeMoveAiViewOptions): HomeProposalView['start'] {
+  if (!o.dashboards) return null;
   const now = o.dashboards.start === id;
   const m = homeDashboardWords(o.locale).manage;
   return { id, now, label: now ? m.yourStart : m.makeStart };
@@ -539,13 +618,16 @@ export function homeMoveAiReadyView(
   o: HomeMoveAiViewOptions & { open?: ReadonlySet<ProposalKind> } = {},
 ): HomeMoveAiReadyView {
   const w = words(o);
-  const items = proposals.items;
+  const items = withSafetyNow(proposals.items, o);
   const count = (n: number) => formatHomeCount(n, o.locale);
   const proposed = items.filter((p) => p.state === 'proposed' && p.kind !== 'stays');
   const look = proposed.filter((p) => p.safety).length;
   const unsure = proposed.filter((p) => !p.safety && p.confidence === 'low').length;
   const stays = items.filter((p) => p.kind === 'stays').length;
-  const safe = proposals.counts.safe;
+  // Accept all no longer takes what Home said is a safety item now, while the list read before still counts it (a list
+  // read since marks it a safety item and leaves it out of `safe` itself).
+  const nowSafety = proposals.items.filter((p) => safetyNowOf(p, o) && proposalSafeForBulk(p)).length;
+  const safe = Math.max(0, proposals.counts.safe - nowSafety);
   const owner = role === 'owner';
   const groups: HomeMoveAiGroupView[] = [];
   for (const kind of KIND_ORDER) {

@@ -1,20 +1,23 @@
 /*
- * The Software page's machines (FlowsMachines.tsx), one above the other under the models: each a small card with its
- * name and temperature, the processor and memory now and over the last hour, and what from this page runs there.
+ * The Software page's full-width bottom server band (FlowsMachines.tsx): wide side-by-side server cards with glowing
+ * CPU/Memory radial gauges, a wide 1-hour dual-trace oscilloscope, and a 3-column active workloads strip.
  */
 
 .band {
   display: grid;
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.band[data-single] {
+  grid-template-columns: 1fr;
 }
 
 .machine {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 9px 12px 8px;
+  padding: 10px 15px 9px;
   overflow: hidden;
 }
 
@@ -38,122 +41,189 @@
   opacity: 0.54;
 }
 
-/* The name with its state, and its temperature. */
 .head {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 7px;
-  height: 18px;
+  gap: 8px;
+  height: 22px;
   min-width: 0;
-  white-space: nowrap;
-}
-
-.status {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok);
-}
-
-.machine[data-state="off"] .status {
-  background: var(--mut);
-}
-
-.machine[data-state="warn"] .status {
-  background: var(--warn);
-}
-
-.machine[data-state="bad"] .status {
-  background: var(--bad);
 }
 
 .mark {
   display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
   color: var(--ink2);
 }
 
 .mark svg {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
 }
 
 .name {
+  flex: none;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.model {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
+  color: var(--mut);
+  font: 400 10.5px var(--font-mono);
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.right {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--mut);
+  font: 500 11px var(--font-mono);
+  white-space: nowrap;
 }
 
 .temp {
-  flex: none;
-  margin-left: auto;
-  color: var(--mut);
-  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: var(--radius-tag);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink2);
 }
 
 .temp[data-temp="warm"] {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
   color: var(--warn-text);
 }
 
 .temp[data-temp="hot"] {
+  background: color-mix(in srgb, var(--bad) 20%, transparent);
   color: var(--bad);
 }
 
-/* The processor and memory now, and their last hour. */
-.telemetry {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  height: 36px;
+.spec {
+  color: var(--mut);
+  font-weight: 400;
 }
 
-.stat {
+/* Telemetry row: CPU gauge + MEM gauge + wide oscilloscope */
+.telemetry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 90px;
+  margin-top: 7px;
+}
+
+.gauge {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  width: 76px;
+  height: 90px;
 }
 
-.stat b {
+.gauge svg {
+  display: block;
+  width: 72px;
+  height: 72px;
+  overflow: visible;
+  transform: rotate(135deg);
+}
+
+.ringTrack {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink) 10%, transparent);
+  stroke-width: 6.2;
+  stroke-linecap: round;
+}
+
+.ringValue {
+  fill: none;
+  stroke-width: 6.2;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.7s ease;
+}
+
+.gauge[data-gauge="cpu"] .ringValue {
+  stroke: var(--chart1);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--chart1) 62%, transparent));
+}
+
+.gauge[data-gauge="memory"] .ringValue {
+  stroke: var(--chart4);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--chart4) 58%, transparent));
+}
+
+.gaugeIn {
+  position: absolute;
+  top: 0;
+  left: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  padding-top: 3px;
+}
+
+.gaugeIn b {
   color: var(--ink);
-  font: 700 18px / 1 var(--font-sans);
-  letter-spacing: -0.02em;
+  font: 700 19px / 1 var(--font-sans);
 }
 
-.stat b small {
+.gaugeIn b small {
   margin-left: 1px;
   color: var(--mut);
   font-size: 10.5px;
   font-weight: 500;
 }
 
-.stat span {
+.gaugeIn span {
+  margin-top: 2px;
+  color: var(--mut);
   font: 500 8.5px var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.stat[data-stat="cpu"] span {
-  color: var(--chart1);
+.gaugeSub {
+  margin-top: 2px;
+  color: var(--mut);
+  font: 400 10px var(--font-mono);
+  white-space: nowrap;
 }
 
-.stat[data-stat="memory"] span {
-  color: var(--chart4);
+/* Wide 1-hour live oscilloscope */
+.scopeWrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  height: 88px;
 }
 
 .scopeBox {
   flex: 1;
-  min-width: 0;
-  height: 34px;
+  min-height: 0;
   overflow: hidden;
+  border: 1px solid var(--line);
   border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--bg) 62%, var(--sf));
 }
 
 .scopeCanvas {
@@ -162,105 +232,140 @@
   height: 100%;
 }
 
-/* What from this page runs there now: the first, and how many more. */
-.work {
+.scopeAxis {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 6px;
-  height: 16px;
-  min-width: 0;
-  font-size: 12px;
-  white-space: nowrap;
+  justify-content: space-between;
+  color: var(--mut);
+  font: 400 9.5px var(--font-mono);
+}
+
+.scopeKey {
+  display: inline-flex;
+  gap: 10px;
+}
+
+.scopeKey i {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+}
+
+.scopeKey i::before {
+  content: "";
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--chart1);
+}
+
+.scopeKey i[data-key="memory"]::before {
+  background: var(--chart4);
+}
+
+/* Clean 3-column active workloads strip across the bottom of each card (zero overlap) */
+.workStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: center;
+  height: 28px;
+  margin-top: auto;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.workStrip[data-empty] {
+  display: flex;
 }
 
 .workNone {
   color: var(--mut);
+  font: 400 11px var(--font-mono);
 }
 
-.workLine {
+.workChip {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   overflow: hidden;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .workDot {
   flex: none;
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--ok);
   box-shadow: 0 0 7px color-mix(in srgb, var(--ok) 55%, transparent);
 }
 
-.workLine[data-kind="code"] .workDot {
+.workChip[data-kind="code"] .workDot {
   background: var(--maker-claude);
   box-shadow: 0 0 7px color-mix(in srgb, var(--maker-claude) 55%, transparent);
 }
 
-.workLine[data-state="failed"] .workDot {
+.workChip[data-state="failed"] .workDot {
   background: var(--bad);
   box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 65%, transparent);
 }
 
-.workLine[data-state="waiting"] .workDot,
-.workLine[data-state="queued"] .workDot {
+.workChip[data-state="waiting"] .workDot,
+.workChip[data-state="queued"] .workDot {
   background: var(--warn);
   box-shadow: 0 0 7px color-mix(in srgb, var(--warn) 55%, transparent);
 }
 
-.workLine[data-state="idle"] .workDot {
+.workChip[data-state="idle"] .workDot {
   background: var(--line2);
   box-shadow: none;
 }
 
-.workLine b {
+.workChip b {
   flex: none;
-  color: var(--ink2);
-  font-weight: 500;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .workDetail {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--mut);
+  font: 400 10.5px var(--font-mono);
   text-overflow: ellipsis;
 }
 
-.workLine em {
+.workChip em {
   flex: none;
   color: var(--ok-text);
-  font: 500 11px var(--font-mono);
-  font-style: normal;
+  font: 500 10.5px var(--font-mono);
 }
 
-.workLine[data-kind="code"] em {
+.workChip[data-kind="code"] em {
   color: var(--ink2);
   font-weight: 400;
 }
 
-.workLine[data-state="failed"] em {
+.workChip[data-state="failed"] em {
   color: var(--bad);
 }
 
-.workLine[data-state="waiting"] em,
-.workLine[data-state="queued"] em {
+.workChip[data-state="waiting"] em,
+.workChip[data-state="queued"] em {
   color: var(--warn-text);
-}
-
-.workMore {
-  flex: none;
-  margin-left: auto;
-  color: var(--mut);
-  font: 500 11px var(--font-mono);
-  font-style: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .machine[data-busy="true"],
   .workDot {
     box-shadow: none;
+  }
+  .gauge .ringValue {
+    filter: none;
   }
 }

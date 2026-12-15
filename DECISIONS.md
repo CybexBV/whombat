@@ -159,7 +159,7 @@ decision gets a row in the section it belongs to.
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
 | DK-216 | A `house:` widget ref stays valid: nothing makes or draws one, a layout keeps it when saved, and an app below minor 78 doesn't see it. (`desk-display.md`, `house-removed.md`) |
 | DK-217 | Screens in the app is an option, off until turned on: the apps' menu gets Screens, the Whombat's screens drawn live. (`desk-display.md`) |
-| SWP-01…SWP-58 | The Software page answers who thinks, who works and where the work is: models and machines, threads and council, one track from Check to the phones. (`software-page.md`) |
+| SWP-01…SWP-59 | A GPU-native Software page streams model tokens, checks, fix loops, releases and apps to the agents at work, says what each is busy with, and links councils by glow and seat dots. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -448,6 +448,8 @@ decision gets a row in the section it belongs to.
 | HOM-255 | An app below Home API 2.14 sees 2.13: new fields and messages are left out, and 2.14’s errors reach it as a request to update. (`home.md`) |
 | HOM-256 | Home opens on a dashboard only for someone who picked a start; an edit saves at its revision, keeps through live changes, and a conflict opens the newer version. (`home.md`) |
 | HOM-267 | From Home API 2.15 a dashboard opens one page at a time, up to 40 pages; an app at 2.14 opens it whole, or hears too big past 2.14’s caps. (`home.md`) |
+| HOM-269 | From Home API 2.16 the list holds every dashboard, a page up to 96 lights and “All off” chips, and decide names saved dashboards and safety items; 2.15 apps hear 2.15. (`home.md`) |
+| HOM-272 | From Home API 2.17 a rule run names a step a scene from Home Assistant may not set (`not_for_scenes`), and the apps say why; an app at 2.16 hears it as read only. (`home.md`) |
 
 ## Conversations and behaviour
 

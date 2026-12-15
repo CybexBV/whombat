@@ -234,7 +234,7 @@ describe('panels', () => {
     expect(rows[0]?.spoken).toContain('Disk full in about 2 months');
     expect(rows.find((r) => r.id === 'homewizard')?.action?.run).toEqual({
       kind: 'url',
-      url: 'http://10.100.0.131:8123/config/repairs',
+      url: 'http://192.0.2.131:8123/config/repairs',
     });
     // The count is what asks: the heads-ups wait folded.
     expect(noticesBadge(panel(page, 'notices'))).toEqual({ text: '4', tone: 'warn' });

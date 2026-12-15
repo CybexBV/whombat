@@ -7,13 +7,14 @@
  * once more and is a person's Start.
  */
 
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   type HomeMoveAiEntry,
   type HomeMoveAiGroupView,
   type HomeProposalDoes,
   type HomeProposalTone,
   type HomeProposalView,
+  homeMoveAiDecidedNote,
   homeMoveAiDecideProblem,
   homeMoveAiEndNote,
   homeMoveAiParts,
@@ -36,6 +37,7 @@ import {
   useHomeMoveAiDecide,
   useHomeMoveAiFacts,
   useHomeMoveAiNames,
+  useHomeMoveAiOutcomes,
   useHomeMoveAiProposals,
   useHomeMoveAiStart,
 } from '@whombat/client/home-box-app/react';
@@ -380,8 +382,15 @@ const GROUP_ICONS: Record<ProposalKind, LucideIcon> = {
   stays: Cloud,
 };
 
-/** A suggestion's two buttons' words, and Make it my start for an accepted dashboard. */
-type Acts = { accept: string; decline: string; makeStart: (id: string) => void; starting: boolean };
+/** A suggestion's two buttons' words, and Make it my start and Open it for an accepted dashboard. */
+type Acts = {
+  accept: string;
+  decline: string;
+  makeStart: (id: string) => void;
+  starting: boolean;
+  /** Where the dashboard `id` opens. */
+  openAt: (id: string) => string;
+};
 
 type Decide = (input: { accept?: string[]; decline?: string[]; acceptAllSafe?: boolean }) => void;
 
@@ -403,6 +412,7 @@ function Ready({
   const names = useHomeMoveAiNames(ctx.here.app);
   const dashboards = useHomeDashboards(ctx.here.app);
   const start = useHomeDashboardStart(ctx.here.app);
+  const outcomes = useHomeMoveAiOutcomes();
   const [open, setOpen] = useState<ReadonlySet<ProposalKind>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const v = homeMoveAiReadyView(ai, all, ctx.here.role, {
@@ -410,12 +420,14 @@ function Ready({
     open,
     names,
     dashboards: dashboards.data ?? null,
+    outcomes,
   });
   const acts: Acts = {
     accept: v.accept,
     decline: v.decline,
     makeStart: (id) => start.mutate(id, { onError: () => toast.show(ctx.w.ai.decideFailed) }),
     starting: start.isPending,
+    openAt: (id) => `${ctx.here.base}/dashboards/${id}`,
   };
   const send: Decide = ({ accept = [], decline = [], acceptAllSafe }) => {
     const ids = [...accept, ...decline];
@@ -423,6 +435,11 @@ function Ready({
     decide.mutate(
       { accept, decline, ...(acceptAllSafe ? { acceptAllSafe: true } : {}) },
       {
+        // Suggestions that became safety items waited: say so once, in plain words.
+        onSuccess: (out) => {
+          const note = homeMoveAiDecidedNote(out, ctx.here.role, ctx.o);
+          if (note) toast.show(note);
+        },
         onError: (e) => toast.show(homeMoveAiDecideProblem(e, { accept, acceptAllSafe }, all.items, ctx.o)),
         onSettled: () =>
           setBusy((b) => {
@@ -657,6 +674,12 @@ function Suggestion({
           ) : null}
           {p.lowNote ? <span className={s.metaNote}>{p.lowNote}</span> : null}
         </div>
+        {p.safetyNow ? (
+          <p className={s.safetyNow} data-home-move-ai-safety-now={p.id}>
+            <Icon icon={Shield} size={15} />
+            {p.safetyNow}
+          </p>
+        ) : null}
       </div>
       <div className={s.pa}>
         {p.chip ? (
@@ -680,6 +703,15 @@ function Suggestion({
                   {p.start.label}
                 </button>
               )
+            ) : null}
+            {p.open ? (
+              <Link
+                to={acts.openAt(p.open.id) as never}
+                className={cx(m.btn, m.sm)}
+                data-home-move-ai-open={p.open.id}
+              >
+                {p.open.label}
+              </Link>
             ) : null}
           </span>
         ) : p.note ? (

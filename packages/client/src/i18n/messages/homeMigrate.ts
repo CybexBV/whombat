@@ -542,6 +542,17 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       decideFailed: 'That didn’t work. Try again.',
       safetyAlone: 'Accept a safety suggestion on its own, one at a time.',
       oneByOne: 'Safety: one at a time',
+      safetyNow: 'Home counts this as a safety item now. Accept it on its own.',
+      safetyNowOwner: 'Home counts this as a safety item now, so the owner accepts it.',
+      safetyNowDone: {
+        one: '1 suggestion is a safety item now. Accept it on its own.',
+        other: '{count} suggestions are safety items now. Accept each on its own.',
+      },
+      safetyNowDoneOwner: {
+        one: '1 suggestion is a safety item now. Only the owner can accept it.',
+        other: '{count} suggestions are safety items now. Only the owner can accept them.',
+      },
+      openIt: 'Open it',
       does: {
         label: 'What Home does',
         answer: {
@@ -1169,6 +1180,17 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       decideFailed: 'Dat lukte niet. Probeer het opnieuw.',
       safetyAlone: 'Accepteer een veiligheidsvoorstel apart, één tegelijk.',
       oneByOne: 'Veiligheid: één tegelijk',
+      safetyNow: 'Thuis ziet dit nu als een veiligheidszaak. Accepteer het apart.',
+      safetyNowOwner: 'Thuis ziet dit nu als een veiligheidszaak, dus de eigenaar accepteert het.',
+      safetyNowDone: {
+        one: '1 voorstel is nu een veiligheidszaak. Accepteer het apart.',
+        other: '{count} voorstellen zijn nu een veiligheidszaak. Accepteer ze elk apart.',
+      },
+      safetyNowDoneOwner: {
+        one: '1 voorstel is nu een veiligheidszaak. Alleen de eigenaar kan het accepteren.',
+        other: '{count} voorstellen zijn nu een veiligheidszaak. Alleen de eigenaar kan ze accepteren.',
+      },
+      openIt: 'Openen',
       does: {
         label: 'Wat Thuis doet',
         answer: {

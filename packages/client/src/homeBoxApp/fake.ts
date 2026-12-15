@@ -25,7 +25,7 @@ import {
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
-import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
+import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
@@ -58,8 +58,9 @@ import {
 import { seedRoomPilotMemory } from './roomPilotMemory';
 
 /** The made-up dashboards' ids, for tests that open one. */
-export { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
-export { FAKE_TWO_CHANNEL_DASHBOARD } from './fakeDashboardChannels';
+export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
+export { FAKE_TWO_CHANNEL_DASHBOARD, FAKE_TWO_CHANNEL_DASHBOARD_2_15 } from './fakeDashboardChannels';
+export { FAKE_MOVE_AI_SAFETY_NOW } from './fakeMoveAi';
 
 /** Who the made-up Home box sees: its owner Mara, its admin Ines, or its member Teo. */
 export const FAKE_HOME_PEOPLE = ['owner', 'admin', 'member'] as const;
@@ -133,9 +134,20 @@ export interface FakeHomeAppOptions {
    * `family`: everyone starts on a dashboard as the design has it (Home API 2.14). Without it the dashboards are there
    * but nobody has a start one, so Home opens as before.
    */
-  dashboards?: 'none' | 'family';
+  /**
+   * `many` is `family` with as many dashboards as a Home box keeps (Home API 2.16): 16 shared and 8 of the owner's
+   * own, one of them a page of every light in a home of 96, with “All off” for the home and each floor.
+   */
+  dashboards?: 'none' | 'family' | 'many';
   /** A Home box at 2.14: it says it speaks 2.14 and answers a dashboard whole, every page at once. */
   wholeDashboards?: boolean;
+  /** The Home API minor of major 2 the Home box says it speaks and answers as; the newest by default. */
+  minor?: number;
+  /**
+   * Suggestions of the AI move (by id) the Home box counts as safety items now, though they weren't when made: from
+   * 2.16 an accept of one that this call may not accept answers it in `safety` and leaves it proposed.
+   */
+  safetyNow?: readonly string[];
 }
 
 export interface FakeHomeApp {
@@ -241,16 +253,19 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const via = options.via ?? { device: 'fixture-whombat', name: 'Home Whombat' };
   const healthOverride = resolveHealthOption(options.health);
   const startPaused = healthOverride?.paused === true || typeof healthOverride?.paused === 'object';
+  const many = options.dashboards === 'many';
   const home = createFakeHomeBox({
     world: startPaused ? 'paused' : 'paired',
     now,
     owner: PEOPLE.mara.name,
+    ...(many && { extraLights: FAKE_EXTRA_LIGHTS }),
   });
   const energy = createFakeHomeEnergy({ now, meters: options.energy ?? 'some' });
+  const boxMinor = options.minor ?? (options.wholeDashboards ? 14 : HOME_API.minor);
   const reportedApi = healthOverride?.legacyApi
     ? { major: 2, minor: 7 }
-    : options.wholeDashboards
-      ? { major: 2, minor: 14 }
+    : boxMinor < HOME_API.minor
+      ? { major: 2, minor: boxMinor }
       : HOME_API;
 
   // People, from the examples: Mara's own view, then everyone as the owner sees them.
@@ -436,12 +451,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     now,
     emit,
     ...(options.moveAiMs !== undefined && { runMs: options.moveAiMs }),
-    saveDashboard: (dashboard) => void dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }),
+    minor: boxMinor,
+    ...(options.safetyNow && { safetyNow: options.safetyNow }),
+    saveDashboard: async (dashboard) =>
+      (await dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }))?.id ?? null,
   });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
     owner: PEOPLE.mara.name,
     emit,
+    minor: boxMinor,
     person: (id) => people.find((p) => p.person === id)?.name ?? null,
     device: async (device) => {
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
@@ -488,8 +507,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
     owner: PEOPLE.mara.person,
     admin: PEOPLE.ines.person,
-    starts: options.dashboards ?? 'none',
-    wholeDashboards: options.wholeDashboards ?? false,
+    starts: options.dashboards === 'many' ? 'family' : (options.dashboards ?? 'none'),
+    minor: boxMinor,
+    many,
     changed: (what, person) => {
       if (person === null || person === youPerson) emit({ kind: 'changed', what: [what] });
     },
@@ -841,8 +861,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const out = await quickly;
         return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
       }
-      const sorted = moveAi.answer(call, (parsed.data ?? {}) as Record<string, unknown>, { role: role() });
-      if (sorted) return sorted.ok ? (sorted.output as HomeCallOutput<N>) : refuse(sorted.error);
+      const sorting = moveAi.answer(call, (parsed.data ?? {}) as Record<string, unknown>, { role: role() });
+      if (sorting) {
+        const sorted = await sorting;
+        return sorted.ok ? (sorted.output as HomeCallOutput<N>) : refuse(sorted.error);
+      }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
         name: you().name,

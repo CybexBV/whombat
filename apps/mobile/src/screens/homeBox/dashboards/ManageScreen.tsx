@@ -10,6 +10,7 @@ import {
   type DashboardsBringInOutput,
   dashDraftNew,
   dashDraftSave,
+  dashFullText,
   dashManageRows,
   type HaDashboard,
   homeAppError,
@@ -84,10 +85,14 @@ export function DashboardsManagePage({
   const admin = role === 'owner' || role === 'admin';
   const names = new Map((people.data?.people ?? []).map((p) => [p.person, p.name] as const));
   const rows = list.data ? dashManageRows(list.data, names, role, o) : [];
-  const failed = (e: unknown) => showToast(homeAppError(e)?.code === 'full' ? m.full : m.failed);
+  const api = here.state.phase === 'open' ? here.state.api : null;
+  // `full` says which limit a new or re-shared dashboard reached: the shared ones, or the person's own.
+  const failedAs = (shared: boolean) => (e: unknown) =>
+    showToast(homeAppError(e)?.code === 'full' ? dashFullText(shared, api, o) : m.failed);
+  const failed = failedAs(false);
   const edit = (id: string) => navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id });
   const create = () =>
-    save.mutate(dashDraftSave(dashDraftNew(m.newName, w.edit.firstPage, false)), {
+    save.mutate(dashDraftSave(dashDraftNew(m.newName, w.edit.firstPage, false, api)), {
       onSuccess: (d) => edit(d.id),
       onError: failed,
     });
@@ -195,7 +200,10 @@ export function DashboardsManagePage({
                                 id: 'share',
                                 title: r.shared ? m.makePersonal : m.makeShared,
                                 onPick: () =>
-                                  change.mutate({ id: r.id, shared: !r.shared }, { onError: failed }),
+                                  change.mutate(
+                                    { id: r.id, shared: !r.shared },
+                                    { onError: failedAs(!r.shared) },
+                                  ),
                               },
                             ]
                           : []),
@@ -570,7 +578,9 @@ export function DashboardsBringInPage({
         </Text>
         {bring.isError ? (
           <Text size={14} color={theme.colors.bad}>
-            {w.manage.failed}
+            {homeAppError(bring.error)?.code === 'full'
+              ? dashFullText(shared, here.state.phase === 'open' ? here.state.api : null, o)
+              : w.manage.failed}
           </Text>
         ) : null}
         <Button

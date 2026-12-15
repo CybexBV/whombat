@@ -5,6 +5,22 @@ them once they have been tried on Beta.
 
 ## 14 December 2026
 
+- An automation's history in Home now says when Home left a gate, door, lock or valve out of a scene from Home
+  Assistant, and why, instead of calling it read only.
+- When a scene button on a Home dashboard couldn't set everything, it now says what Home didn't set and what didn't
+  report back, instead of looking done.
+- On a dashboard, each light's switch and brightness slider control that light only, also on a bridge with several
+  lights, and “All off” for the whole home no longer asks with a count that is too low.
+- A Home dashboard's “All off” button for a floor or a room now shows its place on a phone too, and the dashboard
+  editor's Find also finds “Lights on” and “All off”.
+- In Sort it out, a suggestion that became a safety item keeps saying why it waits for the owner.
+- The Software page is back to its earlier layout: the AI models on the left, the threads and the council in the middle, “On its way” on the right and the two machines along the bottom.
+- Home dashboards have an “All off” button for the whole home, a floor or a room: it asks first, then switches those
+  lights off and tells you if any stayed on.
+- A Home dashboard page can hold up to 96 lights and still scrolls smoothly, and Manage dashboards shows every dashboard
+  you have, up to 24.
+- After you accept a dashboard Home’s AI suggested, Open it takes you straight there; a suggestion that became a safety
+  item since is shown as one and waits for the owner.
 - The arrow at the end of a software project’s strip folds it again, not only opens it.
 - On a dashboard, a light that only dims switches on and off again, the phone shows everyone at home rather than the
   first four, and when editing, a section’s title stays with it after you move or remove one beside it.

@@ -1091,13 +1091,19 @@ const RUNS = {
     ['Yesterday 18:12', 'mut', 'Didn’t act: control was paused.'],
   ],
 };
+/* A run on an automation's page: its time, what it did and why, and a line for each value it sent. */
+const runRow = ([t, tone, w, sent], i) => `<div class="run ${i ? '' : 'first'}"><span class="t">${t}</span><div><div class="w ${tone}">${icon(tone === 'ok' ? 'check' : tone === 'warn' ? 'alert' : w.includes('paused') ? 'pause' : 'dash', 15)}<span>${w}</span></div>${(Array.isArray(sent) ? sent : sent ? [sent] : []).map((x) => `<div class="sent">${x}</div>`).join('')}</div></div>`;
+/* A rule that runs a scene Bring in made from Home Assistant, which also closes the gate: Home left that step out. */
+const LEFT_OUT = ['08:40', 'warn', 'Partly done: Home left out the gate.', [
+  'Hall light, switch: <span class="mono">off</span> · confirmed',
+  'Gate: <span class="mono">closed</span> · <span class="warn-text">left out: scenes from Home Assistant never open or close doors, gates, locks or valves</span>',
+]];
 function automation() {
   const r = RULE(state.rule === 'energy' ? 'energy' : 'sun');
   const runs = RUNS[r.id];
   const can = CAN();
   const room = r.group === 'home' ? 'Whole home' : 'Living room';
   const made = r.id === 'energy' ? '10 December' : '9 December';
-  const runRow = ([t, tone, w, sent], i) => `<div class="run ${i ? '' : 'first'}"><span class="t">${t}</span><div><div class="w ${tone}">${icon(tone === 'ok' ? 'check' : tone === 'warn' ? 'alert' : w.includes('paused') ? 'pause' : 'dash', 15)}<span>${w}</span></div>${sent ? `<div class="sent">${sent}</div>` : ''}</div></div>`;
   const ha = r.ha;
   const sets = r.id === 'energy'
     ? [['Car charger', 'Charging, on or off'], ['Car charger', 'Current, 6 to 32 A'], ['Victron GX', 'Keep the battery at least, 0 to 100 %']]
@@ -1290,6 +1296,11 @@ function states() {
         ${pair('A device is gone', 'Something it uses was removed.', ruleRow(RULE('cupboard'), 0, { note: 'A light it switches is gone, so it can’t do all it says. Ask Dusty to change it.' }))}
         ${pair('No assistant here', 'An owner or admin none of whose Whombats may read the home: the switch, no Edit.', ruleRow(sun, 0, { nodusty: true }))}
         ${pair('As a member sees it', 'No switch and no Edit: on or off in a word.', ruleRow(sun, 0, { member: true }))}
+      </section>
+      <section class="card"><div class="ch"><span class="ic">${icon('clock', 18)}</span><div><h3>A run on an automation’s page</h3><small>What it sent, and how each went</small></div></div>
+        ${pair('Done', 'Each value reports what was wanted.', runRow(RUNS.sun[0], 0), true)}
+        ${pair('Not confirmed', 'A device didn’t report back.', runRow(RUNS.energy[2], 0))}
+        ${pair('Left out of a scene', 'A scene from Home Assistant never opens or closes a door, gate, lock or valve: Home leaves that step out, and the run says so.', runRow(LEFT_OUT, 0))}
       </section>
       <section class="card"><div class="ch"><span class="ic">${icon('sparkles', 18)}</span><div><h3>A scene button</h3><small>The line under the buttons says how a press went, then goes</small></div></div>
         ${pair('Ready', 'Anyone can press it.', card(['Dinner', 'Cooking'].map((n) => scb(n)).join('')), true)}

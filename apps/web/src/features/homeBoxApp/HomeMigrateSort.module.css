@@ -377,6 +377,21 @@
   font-size: 12.5px;
 }
 
+/* A suggestion Home counts as a safety item now: why it waits. */
+.safetyNow {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 9px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--warn-text);
+}
+.safetyNow svg {
+  flex: none;
+  margin-top: 1px;
+}
+
 .pa {
   display: flex;
   align-items: flex-start;
