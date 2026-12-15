@@ -177,3 +177,6 @@ export function raiseKeyboard() {
 
 /** Android's toast: shown to nobody in a test. */
 export const ToastAndroid = { show: () => {}, SHORT: 0, LONG: 1 };
+
+/** Opening links: no browser in a test. */
+export const Linking = { openURL: async () => {}, canOpenURL: async () => true };
