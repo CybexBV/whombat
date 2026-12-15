@@ -20,8 +20,11 @@ export class DeflateError extends Error {
   }
 }
 
-/** Input slice size when streaming into `Inflate` so worst-case expansion per push stays bounded. */
-const INFLATE_INPUT_SLICE_BYTES = 128;
+/** Minimum and maximum input slice sizes when streaming into `Inflate`. */
+const INFLATE_MIN_SLICE_BYTES = 128;
+const INFLATE_MAX_SLICE_BYTES = 4096;
+/** RFC 1951 theoretical maximum DEFLATE expansion ratio (~1032:1). */
+const DEFLATE_MAX_EXPANSION_RATIO = 1032;
 
 /**
  * Inflates an RFC 1951 raw DEFLATE buffer synchronously while enforcing a hard `maxOutputBytes` cap.
@@ -46,9 +49,15 @@ export function inflateRawLimited(compressed: Uint8Array, maxOutputBytes: number
   });
 
   try {
-    for (let offset = 0; offset < compressed.length; offset += INFLATE_INPUT_SLICE_BYTES) {
-      const end = Math.min(offset + INFLATE_INPUT_SLICE_BYTES, compressed.length);
+    for (let offset = 0; offset < compressed.length; ) {
+      const remaining = maxOutputBytes - total;
+      const slice = Math.min(
+        INFLATE_MAX_SLICE_BYTES,
+        Math.max(INFLATE_MIN_SLICE_BYTES, Math.floor(remaining / DEFLATE_MAX_EXPANSION_RATIO)),
+      );
+      const end = Math.min(offset + slice, compressed.length);
       inflater.push(compressed.subarray(offset, end), end === compressed.length);
+      offset = end;
     }
   } catch (err) {
     if (err instanceof DeflateError) throw err;

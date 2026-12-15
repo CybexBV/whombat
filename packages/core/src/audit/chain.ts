@@ -7,7 +7,7 @@
  *   sig               = ed25519.sign(hash bytes, actor secret key)
  */
 import { EventEnvelope, GENESIS_HASH, type SignedEvent } from '../domain/audit.js';
-import { canonicalJson } from './canonical.js';
+import { canonicalJson, canonicalJsonSortedFields } from './canonical.js';
 import { hexToBytes, publicKeyOf, sha256Hex, signBytes, verifyBytes } from './crypto.js';
 
 export interface ChainHead {
@@ -17,6 +17,9 @@ export interface ChainHead {
 
 /** Envelope fields covered by the hash, in schema order. Anything else (hash, sig, read-model fields) is not. */
 export const ENVELOPE_KEYS = Object.keys(EventEnvelope.shape) as (keyof EventEnvelope)[];
+
+const SORTED_ENVELOPE_KEYS = [...ENVELOPE_KEYS].sort();
+const SORTED_ENVELOPE_PREFIXES = SORTED_ENVELOPE_KEYS.map((key) => `${JSON.stringify(key)}:`);
 
 /** Extracts exactly the signed envelope from a stored or read-model event. */
 export function envelopeOf(event: EventEnvelope | SignedEvent): EventEnvelope {
@@ -28,9 +31,17 @@ export function envelopeOf(event: EventEnvelope | SignedEvent): EventEnvelope {
   return out as EventEnvelope;
 }
 
+/** RFC 8785 canonical JSON text of the signed envelope fields (omitting hash, sig and read-model fields). */
+export function canonicalEnvelope(envelope: EventEnvelope | SignedEvent): string {
+  return (
+    canonicalJsonSortedFields(envelope, SORTED_ENVELOPE_KEYS, SORTED_ENVELOPE_PREFIXES) ??
+    canonicalJson(envelopeOf(envelope))
+  );
+}
+
 /** sha256 hex of the canonical envelope. */
 export function hashEnvelope(envelope: EventEnvelope): string {
-  return sha256Hex(canonicalJson(envelopeOf(envelope)));
+  return sha256Hex(canonicalEnvelope(envelope));
 }
 
 /** Signs an envelope with the actor's secret key. */

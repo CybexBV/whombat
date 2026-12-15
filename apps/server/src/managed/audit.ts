@@ -5,17 +5,11 @@
  * `WHOMBAT_MASTER_KEY` (like principals' keys, D-06). Envelope hash = sha256(canonicalJson(envelope)),
  * `sig = ed25519(hash)`, `prevHash` links the chain; appends hold a transaction-level advisory lock.
  */
-import { randomBytes } from 'node:crypto';
-import {
-  canonicalJson,
-  generateKeypair,
-  sha256Hex,
-  signBytes,
-  utf8ToBytes,
-  verifyBytes,
-} from '@whombat/core';
+import { createHash, randomBytes } from 'node:crypto';
+import { canonicalJson, generateKeypair, utf8ToBytes, verifyBytes } from '@whombat/core';
 import type { APPLIANCE_EVENT_TYPES } from '@whombat/protocol/session';
 import { asc, desc, eq, sql } from 'drizzle-orm';
+import { signBytesNative } from '../audit/sign';
 import type { Db, Tx } from '../db/client';
 import { applianceEvents, applianceKeys } from '../db/schema/index';
 import type { KeyCustody } from '../keys/custody';
@@ -54,7 +48,7 @@ export function localId(prefix: string): string {
 }
 
 export function envelopeHash(envelope: ApplianceEnvelope): string {
-  return sha256Hex(canonicalJson(envelope));
+  return createHash('sha256').update(canonicalJson(envelope), 'utf8').digest('hex');
 }
 
 async function auditKey(tx: Tx, custody: KeyCustody): Promise<{ publicKey: string; secretKey: string }> {
@@ -95,7 +89,7 @@ export async function appendApplianceEvent(
     prevHash: head?.hash ?? GENESIS_HASH,
   };
   const hash = envelopeHash(envelope);
-  const sig = signBytes(utf8ToBytes(hash), key.secretKey);
+  const sig = signBytesNative(Buffer.from(hash, 'utf8'), key.secretKey);
   await tx.insert(applianceEvents).values({
     seq: envelope.seq,
     type: envelope.type,

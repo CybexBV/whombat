@@ -62,7 +62,6 @@ import { siteKeyFingerprint, verifySiteCard } from '@whombat/core/feedback/drop'
 import {
   encodeFrame,
   FrameDecoder,
-  inflateRawLimited,
   SESSION_INITIAL_STREAM_CREDIT,
   SESSION_MAX_DECOMPRESSED_CONTROL_BYTES,
 } from '@whombat/protocol';
@@ -103,6 +102,7 @@ import {
 } from './ports';
 import type { ManagedRuntime } from './runtime';
 import { SessionConnection } from './session/connection';
+import { inflateRawLimitedServer } from './wire-compression';
 
 /**
  * Control's side of the feedback drop, in memory (control FD-11, FD-12, FD-19, FD-20, FD-34): verifies and stores
@@ -1042,7 +1042,7 @@ export class TestSessionClient {
         if (frame.type === 'control' || frame.type === 'controlDeflate') {
           const payload =
             frame.type === 'controlDeflate'
-              ? inflateRawLimited(frame.payload, SESSION_MAX_DECOMPRESSED_CONTROL_BYTES)
+              ? inflateRawLimitedServer(frame.payload, SESSION_MAX_DECOMPRESSED_CONTROL_BYTES)
               : frame.payload;
           const decoded = decodeApplianceMessage(
             payload,

@@ -7,8 +7,12 @@
  * Compression is strictly stateless per frame (no cross-frame dictionary or stream state).
  */
 import { promisify } from 'node:util';
-import { deflateRaw as deflateRawCb, deflateRawSync } from 'node:zlib';
-import { SESSION_MAX_CONTROL_BYTES, SESSION_MAX_DECOMPRESSED_CONTROL_BYTES } from '@whombat/protocol';
+import { deflateRaw as deflateRawCb, deflateRawSync, inflateRawSync } from 'node:zlib';
+import {
+  DeflateError,
+  SESSION_MAX_CONTROL_BYTES,
+  SESSION_MAX_DECOMPRESSED_CONTROL_BYTES,
+} from '@whombat/protocol';
 
 const deflateRawAsync = promisify(deflateRawCb);
 
@@ -148,4 +152,24 @@ export async function compressExportPayload(utf8Payload: Uint8Array): Promise<Ui
       : await deflateRawAsync(utf8Payload, { level: 1 });
   if (compressed.length >= utf8Payload.length - WIRE_COMPRESS_MIN_SAVINGS) return null;
   return new Uint8Array(compressed.buffer, compressed.byteOffset, compressed.byteLength);
+}
+
+/**
+ * Server-only Node zlib bounded raw DEFLATE decompression, equivalent to `@whombat/protocol`'s
+ * portable `inflateRawLimited` with identical input validation, hard output limit enforcement
+ * (`maxOutputLength`), and `DeflateError('too_large' | 'corrupt')` error semantics.
+ */
+export function inflateRawLimitedServer(compressed: Uint8Array, maxOutputBytes: number): Uint8Array {
+  if (compressed.length === 0) throw new DeflateError('corrupt', 'empty deflate payload');
+  if (!Number.isInteger(maxOutputBytes) || maxOutputBytes < 1)
+    throw new DeflateError('too_large', 'invalid output limit');
+  try {
+    const out = inflateRawSync(compressed, { maxOutputLength: maxOutputBytes });
+    return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new DeflateError('too_large', `decompressed payload exceeds ${maxOutputBytes} bytes`);
+    }
+    throw new DeflateError('corrupt', err instanceof Error ? err.message : 'corrupt deflate stream');
+  }
 }
