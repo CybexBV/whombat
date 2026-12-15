@@ -98,29 +98,40 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   with work in the last two days once they haven't written in it for two hours, never one taken back, at most three a
   pass. The agent writes to such a thread only with `project_thread_say`: Whombat's own words for `go_on`, `fix_checks`,
   `finish` and `anything_unpushed`, one of a waiting question's own options (`option`), or the person's words from a
-  message of theirs, checked in Postgres (`person_words`, `personsOwnWords`); a thread they didn't hand over takes only
-  that, in a turn their own message started. It reads the thread live first and refuses while the person wrote in it
-  since the hand-over in the last two hours (any message whose words and time match no recorded send counts as theirs),
-  while a plan or a permission waits, or while a question waits that the call doesn't answer with one of its options.
-  A message goes in `auto` mode, or `queue` while the thread works. The person's answer from Needs you
+  message of theirs, checked in Postgres (`person_words`, `personsOwnWords`): the one that started the turn, or on a
+  handed thread one of theirs in its project chat since the hand-over; their words answer a waiting question too. A
+  thread they didn't hand over takes only that, in a turn their own message started, and one the place never listed is
+  recorded from T3 Code first (`thread-seen.ts`). The tool is served wherever T3 Code is at Manage, in the owner's own
+  turns, projects on or not. It reads the thread live first and refuses while the person wrote in it since the
+  hand-over in the last two hours (a message typed in T3 Code, or one whose words and time match no recorded send, is
+  theirs), while a plan waits (T3 Code's proposed plan, or an answer read to its end that ends with the go-ahead
+  marker; one it can't read to its end counts), while a permission waits, or while a question waits that the call
+  doesn't answer. A message always goes in `queue` mode, which T3 Code starts at once on an idle thread, so it never
+  steers a run the person just started. The switch reads back across the two hours the same way and leaves a thread
+  whose two hours it can't read in full. The person's answer from Needs you
   (`codeProjects.answer`) goes the same way. Each send is kept on the record (`code_project_threads.sends`: when, what
   kind, by whom, the words' digest; the last 20, signed `code_project.thread_said`) and watches a handed thread again.
 - **Who started a thread** (`code-projects/origins.ts`): every thread Whombat starts is recorded `whombat` in
   `code_project_threads` when T3 Code answers its launch, at both places a launch goes out (`callT3` for the server's
   own calls, `executeConnectionCall` for the agent's, an automation's and an approved call), with the kind of work the
   agent's launch named (`work_kind`, never sent to T3 Code), and kept while the thread exists. At start the records are
-  filled once from what Whombat still knows (`t3_watches`, answered `t3_launches`, `project_launches`, council members
-  and builders, checklist tasks; `origins-backfill.ts`), never changing a record that exists. A thread the Projects
-  place first sees in T3 Code's list is `other_agent` when T3 Code names a parent, else `person`; a settled one the list
-  shows at work again is open again (`settled_at` cleared).
+  filled once from what Whombat still knows (answered `t3_launches`, `project_launches`, council members and builders,
+  checklist tasks, and watches tied to a council or a checklist task; `origins-backfill.ts`), never changing a record
+  that exists: a thread the agent only sent to or answered stays the person's. A thread the Projects place first sees in
+  T3 Code's list is `other_agent` when T3 Code names a parent, else `person`; a settled one the list shows at work again
+  is open again (`settled_at` cleared).
 - **The guard** (`code-projects/guard.ts`, in `connections/tools.ts` before the other T3 Code rules): an allow-list over
   every T3 Code tool the agent calls. Reads (T3 Code's read marks and the guard's own list) pass. A call that changes a
   thread passes only on a thread Whombat started: one the person handed over is written to with `project_thread_say`,
   the person's own (or one Whombat has no record of) not at all, in plain words the agent passes on. A settle
-  (`t3_thread_organize`) goes on to the settle rules. A pull request tool goes through only when its pull request leads
-  to Whombat's threads alone (its branch, from the call, Whombat's copy or GitHub, to the watches of that branch or pull
-  request, `t3code/pull-requests.ts`). Starting something new, issues and T3 Code's own settings, projects and scheduled
-  tasks touch no thread and pass; any other tool, a new one too, counts as a change and is refused without a thread.
+  (`t3_thread_organize`) goes on to the settle rules. A pull request tool goes through only when its thread is
+  Whombat's and every pull request or branch it names leads to Whombat's threads alone (its branch, from the call,
+  Whombat's copy or GitHub, to the watches of that branch or pull request, `t3code/pull-requests.ts`; a number alone is
+  in its thread's repository); a stack merge (`stack`), which takes layers nobody named, never does. Starting something
+  new, issues and T3 Code's own settings, projects and scheduled tasks touch no thread and pass; a launch tied to a
+  thread (`delegatedFrom`) needs that thread to be Whombat's, and one in a worktree there is (`existing_worktree`) needs
+  it to be the worktree of one of Whombat's newest threads in that project, as T3 Code shows them. Any other tool, a new
+  one too, counts as a change and is refused without a thread.
 - **The Projects place** (`code-projects/inventory.ts`, `view.ts`, `view-model.ts`, `routes.ts`): one code project per T3
   Code project of each T3 Code connection, refreshed from T3 Code's project list at most every three minutes when the
   place is read; a project T3 Code no longer lists is hidden, its row kept; GitHub's repository id (Whombat's
@@ -132,7 +143,10 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   agent's projects in the project chat, threads handed over, the person's own while at work or waiting (more than eight
   fold, another agent's under its parent) and Chat's jobs and projects on that T3 Code project. Needs you is the
   person's Inbox items of the project chat and of its work's Chat threads (`placedNeedsYou`), and what handed and own
-  threads wait on. The lines are written from the data in the person's language, without a model. The root socket
+  threads wait on: a question, a permission (any other request too), or a plan that waits for the go-ahead (T3 Code's
+  proposed plan, or an answer read to its end that ends with Whombat's marker; read once per change, for a thread in
+  plan mode or handed over). Done today shows each change once (one that reached Beta as Beta) and the threads settled
+  today as one row. The lines are written from the data in the person's language, without a model. The root socket
   answers both reads as the owner (`/code-projects`, `/code-projects/<id>`).
 - **Root-socket reads** (`t3code/root-reads.ts`, `council/root-reads.ts`, `projects/root-reads.ts`): read-only thread
   inspection and open-project lookups for the runtime's root socket (`managed/root-socket.ts`, `managed/chat-root.ts`)
