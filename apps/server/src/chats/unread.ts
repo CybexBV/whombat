@@ -7,6 +7,7 @@
  * room past it (`read_states`), because the room shows it. Settled threads count for nothing: a new message opens them
  * again (chat-settle.md), and then counts.
  */
+import { CODE_PROJECT_ROOM_PREFIX } from '@whombat/core';
 import { type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { threadReads } from '../db/schema/index';
@@ -22,6 +23,24 @@ const threadedRoomSql = sql`(c.kind = 'channel' or (c.kind = 'dm' and c.dm_agent
   and c.dm_person_id is not null and (c.task_key is null or c.task_key = 'feedback'
   or c.task_key like 'code-project:%')))`;
 
+/** Matches `threadedRoomSql` in code so multi-reader unread counts skip thread queries for flat rooms. */
+export function isThreadedUnreadRoom(row: {
+  kind: string;
+  dmAgentId: string | null;
+  dmPersonId: string | null;
+  taskKey: string | null;
+}): boolean {
+  return (
+    row.kind === 'channel' ||
+    (row.kind === 'dm' &&
+      row.dmAgentId !== null &&
+      row.dmPersonId !== null &&
+      (row.taskKey === null ||
+        row.taskKey === 'feedback' ||
+        row.taskKey.startsWith(CODE_PROJECT_ROOM_PREFIX)))
+  );
+}
+
 function idList(ids: readonly string[]): SQL {
   return sql`array[${sql.join(
     ids.map((i) => sql`${i}`),
@@ -29,12 +48,39 @@ function idList(ids: readonly string[]): SQL {
   )}]::text[]`;
 }
 
+/** Whether a thread's root message is itself unread by `viewer`. */
+function rootNewSql(viewer: SQL): SQL {
+  return sql`(r.deleted_at is null and not r.quiet and r.author_id <> ${viewer}
+    and r.ord > coalesce(tr.last_read_ord, -1) and r.ord > coalesce(rs.last_read_ord, -1))`;
+}
+
+/** Whether a thread has any visible reply from someone else after `viewer`'s marker (stops at the first hit). */
+function existsUnreadReplySql(viewer: SQL): SQL {
+  return sql`exists (
+    select 1 from messages m
+     where m.thread_root_id = r.id
+       and m.ord > coalesce(tr.last_read_ord, -1)
+       and m.deleted_at is null
+       and not m.quiet
+       and m.author_id <> ${viewer})`;
+}
+
+/** Unread replies in thread `p` naming `viewer`, matching the partial `messages_thread_mentions_idx` predicate. */
+function unreadMentionCountSql(viewer: SQL): SQL {
+  return sql`(select count(*) from messages m
+     where m.thread_root_id = p.id
+       and m.deleted_at is null
+       and not m.quiet
+       and cardinality(m.mentions) > 0
+       and ${viewer} = any(m.mentions)
+       and m.author_id <> ${viewer}
+       and m.ord > p.tmark)`;
+}
+
 type UnreadThreadRow = {
   conversation_id: string;
   root_id: string;
   unread: number;
-  /** How many of the new messages name the viewer. */
-  mentions: number;
 };
 
 /**
@@ -51,34 +97,26 @@ async function unreadThreadRows(
   if (options.rootIds && options.rootIds.length === 0) return [];
   const roots = options.rootIds ? sql`and r.id = any(${idList(options.rootIds)})` : sql``;
   const limit = options.limit ? sql`limit ${options.limit}` : sql``;
-  // Replies through `messages_thread_idx`, one range per open thread; the first message from its own row.
+  const v = sql`${viewerId}::text`;
+  // Single-pass index-only range per open thread via `messages_thread_ord_idx`, avoiding a second scan after EXISTS.
   return db.execute<UnreadThreadRow>(sql`
-    select r.conversation_id, r.id as root_id, (x.replies + case
-             when r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId}
-              and r.ord > coalesce(tr.last_read_ord, -1)
-              and r.ord > coalesce(rs.last_read_ord, -1) then 1 else 0 end)::int as unread,
-           (x.mentions + case
-             when r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId} and ${viewerId} = any(r.mentions)
-              and r.ord > coalesce(tr.last_read_ord, -1)
-              and r.ord > coalesce(rs.last_read_ord, -1) then 1 else 0 end)::int as mentions
+    select r.conversation_id, r.id as root_id, (x.replies + (${rootNewSql(v)})::int)::int as unread
       from conversations c
       join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
-      left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${viewerId}
-      left join thread_reads tr on tr.root_id = r.id and tr.principal_id = ${viewerId}
+      left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${v}
+      left join thread_reads tr on tr.root_id = r.id and tr.principal_id = ${v}
       cross join lateral (
-        select count(*)::int as replies,
-               count(*) filter (where ${viewerId} = any(m.mentions))::int as mentions
+        select count(*)::int as replies
           from messages m
          where m.thread_root_id = r.id
            and m.deleted_at is null
            and not m.quiet
-           and m.author_id <> ${viewerId}
+           and m.author_id <> ${v}
            and m.ord > coalesce(tr.last_read_ord, -1)) x
      where c.id = any(${idList([...new Set(conversationIds)])})
        and ${threadedRoomSql}
        ${roots}
-       and (x.replies > 0 or (r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId}
-            and r.ord > coalesce(tr.last_read_ord, -1) and r.ord > coalesce(rs.last_read_ord, -1)))
+       and (x.replies > 0 or ${rootNewSql(v)})
      order by coalesce(r.last_reply_at, r.created_at) desc, r.id desc
      ${limit}`);
 }
@@ -86,11 +124,13 @@ async function unreadThreadRows(
 /**
  * How many threads have something new, per conversation, for the conversations that are threaded rooms: their badge,
  * and how many new messages in them name the viewer. Conversations that aren't threaded rooms are left out of the map.
+ * Pass `mentionConversationIds` to skip thread-mention probes for rooms whose badge only reads top-level mentions.
  */
 export async function unreadThreadCounts(
   db: Db | Tx,
   viewerId: string,
   conversationIds: readonly string[],
+  options: { mentionConversationIds?: ReadonlySet<string> } = {},
 ): Promise<Map<string, { threads: number; mentions: number }>> {
   if (conversationIds.length === 0) return new Map();
   const ids = [...new Set(conversationIds)];
@@ -99,35 +139,91 @@ export async function unreadThreadCounts(
   if (rooms.length === 0) return new Map();
   const out = new Map(rooms.map((r) => [r.id, { threads: 0, mentions: 0 }]));
   const roomIds = rooms.map((r) => r.id);
-  const rows = await db.execute<{ conversation_id: string; threads: number; mentions: number }>(sql`
-    select r.conversation_id,
-           count(*)::int as threads,
-           coalesce(sum(x.mentions + case
-             when r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId} and ${viewerId} = any(r.mentions)
-              and r.ord > coalesce(tr.last_read_ord, -1)
-              and r.ord > coalesce(rs.last_read_ord, -1) then 1 else 0 end), 0)::int as mentions
-      from conversations c
-      join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
-      left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${viewerId}
-      left join thread_reads tr on tr.root_id = r.id and tr.principal_id = ${viewerId}
-      cross join lateral (
-        select count(*)::int as replies,
-               count(*) filter (where ${viewerId} = any(m.mentions))::int as mentions
-          from messages m
-         where m.thread_root_id = r.id
-           and m.deleted_at is null
-           and not m.quiet
-           and m.author_id <> ${viewerId}
-           and m.ord > coalesce(tr.last_read_ord, -1)) x
-     where c.id = any(${idList(roomIds)})
-       and ${threadedRoomSql}
-       and (x.replies > 0 or (r.deleted_at is null and not r.quiet and r.author_id <> ${viewerId}
-            and r.ord > coalesce(tr.last_read_ord, -1) and r.ord > coalesce(rs.last_read_ord, -1)))
-     group by r.conversation_id`);
+  const v = sql`${viewerId}::text`;
+  const mentionIds = options.mentionConversationIds
+    ? roomIds.filter((id) => options.mentionConversationIds?.has(id))
+    : roomIds;
+  const rows =
+    mentionIds.length === 0
+      ? await db.execute<{ conversation_id: string; threads: number; mentions: number }>(sql`
+          select r.conversation_id, count(*)::int as threads, 0::int as mentions
+            from conversations c
+            join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
+            left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${v}
+            left join thread_reads tr on tr.root_id = r.id and tr.principal_id = ${v}
+           where c.id = any(${idList(roomIds)})
+             and ${threadedRoomSql}
+             and (${rootNewSql(v)} or ${existsUnreadReplySql(v)})
+           group by r.conversation_id`)
+      : await db.execute<{ conversation_id: string; threads: number; mentions: number }>(sql`
+          with p as materialized (
+            select r.conversation_id, r.id, r.mentions, coalesce(tr.last_read_ord, -1) as tmark,
+                   ${rootNewSql(v)} as root_new
+              from conversations c
+              join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
+              left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${v}
+              left join thread_reads tr on tr.root_id = r.id and tr.principal_id = ${v}
+             where c.id = any(${idList(roomIds)})
+               and ${threadedRoomSql}
+               and (${rootNewSql(v)} or ${existsUnreadReplySql(v)})
+          )
+          select p.conversation_id,
+                 count(*)::int as threads,
+                 coalesce(sum(${
+                   mentionIds.length === roomIds.length
+                     ? sql`${unreadMentionCountSql(v)} + (p.root_new and ${v} = any(p.mentions))::int`
+                     : sql`case when p.conversation_id = any(${idList(mentionIds)})
+                             then ${unreadMentionCountSql(v)} + (p.root_new and ${v} = any(p.mentions))::int
+                             else 0 end`
+                 }), 0)::int as mentions
+            from p
+           group by p.conversation_id`);
   for (const r of rows) {
     out.set(r.conversation_id, { threads: r.threads, mentions: r.mentions });
   }
   return out;
+}
+
+/**
+ * Unread thread counts (and optional thread-mention counts) for every reader of one threaded conversation in a single
+ * set-based query. Readers with no unread threads are omitted from the returned map.
+ */
+export async function unreadThreadCountsForReaders(
+  db: Db | Tx,
+  conversationId: string,
+  readerIds: readonly string[],
+  options: { includeMentions?: boolean } = {},
+): Promise<Map<string, { threads: number; mentions: number }>> {
+  const ids = [...new Set(readerIds)];
+  if (ids.length === 0) return new Map();
+  const includeMentions = options.includeMentions !== false;
+  const v = sql`v.pid`;
+  const rows = includeMentions
+    ? await db.execute<{ pid: string; threads: number; mentions: number }>(sql`
+        with p as materialized (
+          select v.pid, r.id, r.mentions, coalesce(tr.last_read_ord, -1) as tmark, ${rootNewSql(v)} as root_new
+            from unnest(${sql.param(ids)}::text[]) as v(pid)
+            join conversations c on c.id = ${conversationId} and ${threadedRoomSql}
+            join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
+            left join read_states rs on rs.conversation_id = c.id and rs.principal_id = v.pid
+            left join thread_reads tr on tr.root_id = r.id and tr.principal_id = v.pid
+           where ${rootNewSql(v)} or ${existsUnreadReplySql(v)}
+        )
+        select p.pid,
+               count(*)::int as threads,
+               coalesce(sum(${unreadMentionCountSql(sql`p.pid`)} + (p.root_new and p.pid = any(p.mentions))::int), 0)::int as mentions
+          from p
+         group by p.pid`)
+    : await db.execute<{ pid: string; threads: number; mentions: number }>(sql`
+        select v.pid, count(*)::int as threads, 0::int as mentions
+          from unnest(${sql.param(ids)}::text[]) as v(pid)
+          join conversations c on c.id = ${conversationId} and ${threadedRoomSql}
+          join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
+          left join read_states rs on rs.conversation_id = c.id and rs.principal_id = v.pid
+          left join thread_reads tr on tr.root_id = r.id and tr.principal_id = v.pid
+         where ${rootNewSql(v)} or ${existsUnreadReplySql(v)}
+         group by v.pid`);
+  return new Map(rows.map((r) => [r.pid, { threads: r.threads, mentions: r.mentions }]));
 }
 
 /** One room's threads with something new for the viewer, newest activity first (`chats.unread`). */
@@ -140,13 +236,22 @@ export async function unreadThreads(
   return rows.map((r) => ({ rootId: r.root_id, unread: r.unread }));
 }
 
-/** Every open thread of one room with something new for the viewer, uncapped: what settling must leave open (CIB-07). */
+/** Every open thread of one room with something new for the viewer, uncapped: what settling must leave open. */
 export async function unreadRootIds(
   db: Db | Tx,
   viewerId: string,
   conversationId: string,
 ): Promise<Set<string>> {
-  const rows = await unreadThreadRows(db, viewerId, [conversationId]);
+  const v = sql`${viewerId}::text`;
+  const rows = await db.execute<{ root_id: string }>(sql`
+    select r.id as root_id
+      from conversations c
+      join messages r on r.conversation_id = c.id and r.thread_root_id is null and r.settled_at is null
+      left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${v}
+      left join thread_reads tr on tr.root_id = r.id and tr.principal_id = ${v}
+     where c.id = ${conversationId}
+       and ${threadedRoomSql}
+       and (${rootNewSql(v)} or ${existsUnreadReplySql(v)})`);
   return new Set(rows.map((r) => r.root_id));
 }
 

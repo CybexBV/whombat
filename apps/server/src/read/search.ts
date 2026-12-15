@@ -25,31 +25,12 @@ import {
   searchFilterOf,
   zonedInstant,
 } from '@whombat/core';
-import {
-  type AnyColumn,
-  and,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  notExists,
-  or,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { type AnyColumn, and, desc, eq, gte, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { BurrowRow } from '../commit/types';
 import type { Db } from '../db/client';
-import {
-  approvals,
-  conversations,
-  messages,
-  principals,
-  searchAnswers,
-  searchDocuments,
-} from '../db/schema/index';
+import { approvals, conversations, principals, searchAnswers, searchDocuments } from '../db/schema/index';
 import { UNSEARCHABLE_PROVENANCE } from '../domain/search-index';
 import { hiddenConversationIds } from '../github/visibility';
 import { tServer } from '../i18n/catalog';
@@ -456,66 +437,66 @@ interface Scope {
   visible: ReadonlySet<string>;
 }
 
-async function searchScope(
+/**
+ * Literal SQL matching `messages_unsearchable_idx` so Postgres can prove the partial index under generic plans too
+ * (derived from `UNSEARCHABLE_PROVENANCE` so an added value is never skipped silently).
+ */
+const UNSEARCHABLE_MESSAGE_PREDICATE = (() => {
+  const provenances = UNSEARCHABLE_PROVENANCE.map((value) => {
+    if (!/^[a-z_]+$/.test(value)) throw new Error(`unexpected unsearchable provenance: ${value}`);
+    return `'${value}'`;
+  });
+  const provenance =
+    provenances.length === 0
+      ? 'false'
+      : provenances.length === 1
+        ? `m.provenance = ${provenances[0]}`
+        : `m.provenance in (${provenances.join(', ')})`;
+  return sql.raw(`m.outsiders_run or m.finance or ${provenance}`);
+})();
+
+interface SearchPreamble {
+  roomIds: readonly string[];
+  fromAuthorId: string | undefined;
+  channelIds: readonly string[];
+  agentHidden: ReadonlySet<string>;
+}
+
+function searchScope(
   db: Db,
   viewer: PrincipalRow,
   burrow: BurrowRow,
   input: {
-    from?: string;
     in?: string;
     after?: string;
     before?: string;
     authorId?: string;
     types?: readonly SearchResultType[];
-    withoutChannels?: boolean;
     hiddenChannelIds?: readonly string[];
   },
   tsq: string | null,
   zone: string,
-): Promise<Scope> {
+  preamble: SearchPreamble,
+): Scope {
   const where: SQL[] = [
     eq(searchDocuments.burrowId, burrow.id),
-    // Documents of messages indexed before they stopped being indexed: an assessor's output (FB-F3-03), what an
-    // outsiders' run posted, a Finance answer.
-    notExists(
-      db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.id, searchDocuments.id),
-            or(
-              inArray(messages.provenance, [...UNSEARCHABLE_PROVENANCE]),
-              eq(messages.outsidersRun, true),
-              eq(messages.finance, true),
-            ),
-          ),
-        ),
-    ),
+    // Documents of messages indexed before they stopped being indexed: an assessor's output, what an outsiders' run
+    // posted, or a Finance answer.
+    sql`not exists (select 1 from messages m where m.id = ${searchDocuments.id} and (${UNSEARCHABLE_MESSAGE_PREDICATE}))`,
   ];
   if (tsq) where.push(sql`${searchDocuments.tsv} @@ ${tsq}::tsquery`);
-  if (input.from) {
-    // Someone nobody in the burrow is called: nothing matches.
-    const [author] = await db
-      .select({ id: principals.id })
-      .from(principals)
-      .where(and(eq(principals.burrowId, burrow.id), eq(principals.handle, input.from)));
-    where.push(eq(searchDocuments.authorId, author?.id ?? ''));
-  }
+  // When `from` names nobody in the burrow, `fromAuthorId` is '' so nothing matches.
+  if (preamble.fromAuthorId !== undefined) where.push(eq(searchDocuments.authorId, preamble.fromAuthorId));
   if (input.authorId) where.push(eq(searchDocuments.authorId, input.authorId));
   if (input.types?.length) where.push(inArray(searchDocuments.type, [...input.types]));
   if (input.in) where.push(eq(searchDocuments.conversationId, input.in));
   if (input.after) where.push(gte(searchDocuments.createdAt, dayStart(input.after, zone)));
   if (input.before) where.push(lt(searchDocuments.createdAt, dayStart(input.before, zone, true)));
 
-  const rooms = new Set(await burrowConversationIds(db, burrow.id));
-  const visible = await visibleConversations(db, viewer, rooms);
-  if (input.withoutChannels)
-    for (const r of await db
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(and(eq(conversations.burrowId, burrow.id), eq(conversations.kind, 'channel'))))
-      visible.delete(r.id);
+  const rooms = new Set(preamble.roomIds);
+  const visible = new Set(rooms);
+  for (const id of preamble.agentHidden) visible.delete(id);
+  for (const id of preamble.channelIds) visible.delete(id);
   for (const id of input.hiddenChannelIds ?? []) visible.delete(id);
   // With `in` the gate is one question, answered here: whether that conversation is visible. Kept out of the query,
   // the planner estimates the room's size right (an index for a small room, a parallel scan to count a big one).
@@ -526,7 +507,7 @@ async function searchScope(
       sql`(${searchDocuments.conversationId} is null or ${searchDocuments.conversationId} = any(${sql.param([...visible])}::text[]))`,
     );
   }
-  // A DECISION also keeps to its approval's own rule (WS-22, WS-34).
+  // A DECISION also keeps to its approval's own rule.
   const decision = decisionApproval(db);
   where.push(sql`(${searchDocuments.type} <> 'DECISION' or ${decisionReadable(decision, viewer, rooms)})`);
   return {
@@ -656,7 +637,6 @@ async function readPage(
     budget: number;
   },
 ): Promise<{ rows: Row[]; next: Position | null; refused: Row[] }> {
-  const cols = columns(scope);
   const refused: Row[] = [];
   const typed = opts.type === 'all' ? undefined : inArray(searchDocuments.type, typesOf(opts.type));
   const rows: Row[] = [];
@@ -666,7 +646,7 @@ async function readPage(
 
   if (!ranked && citedIds.length) {
     const found = await db
-      .select(cols)
+      .select(columns(scope))
       .from(searchDocuments)
       .leftJoinLateral(scope.decision, sql`true`)
       .where(and(scope.where, typed, inArray(searchDocuments.id, citedIds)));
@@ -693,20 +673,56 @@ async function readPage(
     // One row past the page says whether there is more; later batches (after refused rows) read further ahead.
     const size = Math.min(budget, batchNo === 0 ? need + 1 : Math.max(need + 1, 100));
     const from: RankedPosition | null = last ? ['r', last.rank, last.at, last.id] : ranked;
+    // Rank and limit on the narrow sort keys first, then join the surviving rows inside the same statement so wide
+    // columns, `left(text, 1000)` and `to_char` are evaluated only for the returned batch in one MVCC snapshot.
+    const rankedPage = db.$with('search_page').as(
+      db
+        .select({
+          id: searchDocuments.id,
+          createdAt: searchDocuments.createdAt,
+          rank: (scope.rank ? sql<number | null>`${scope.rank}` : sql<number | null>`null::float8`).as(
+            'rank',
+          ),
+        })
+        .from(searchDocuments)
+        .leftJoinLateral(scope.decision, sql`true`)
+        .where(
+          and(
+            scope.where,
+            typed,
+            citedIds.length ? sql`${searchDocuments.id} <> all(${sql.param(citedIds)}::text[])` : undefined,
+            from ? after(scope, from) : undefined,
+          ),
+        )
+        .orderBy(...orderOf(scope))
+        .limit(size),
+    );
+    const full = alias(searchDocuments, 'search_documents_full');
+    const outerOrder = scope.rank
+      ? [
+          sql`${rankedPage.rank} desc`,
+          sql`${rankedPage.createdAt} desc`,
+          sql`${rankedPage.id} collate "C" desc`,
+        ]
+      : [sql`${rankedPage.createdAt} desc`, sql`${rankedPage.id} collate "C" desc`];
     const batch: Row[] = await db
-      .select(cols)
-      .from(searchDocuments)
-      .leftJoinLateral(scope.decision, sql`true`)
-      .where(
-        and(
-          scope.where,
-          typed,
-          citedIds.length ? sql`${searchDocuments.id} <> all(${sql.param(citedIds)}::text[])` : undefined,
-          from ? after(scope, from) : undefined,
-        ),
-      )
-      .orderBy(...orderOf(scope))
-      .limit(size);
+      .with(rankedPage)
+      .select({
+        id: full.id,
+        type: full.type,
+        conversationId: full.conversationId,
+        where: full.where,
+        authorId: full.authorId,
+        snippet: sql<string>`left(${full.text}, 1000)`,
+        link: full.link,
+        createdAt: full.createdAt,
+        status: full.status,
+        rank: sql<number | null>`${rankedPage.rank}`,
+        at: sql<string>`to_char(${full.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      })
+      .from(rankedPage)
+      .innerJoin(full, eq(full.id, rankedPage.id))
+      .orderBy(...outerOrder);
     budget -= batch.length;
     exhausted = batch.length < size;
     const ok = await readable(db, viewer, scope, batch);
@@ -799,29 +815,49 @@ export async function search(
   if (!q && !filtered) return { query: q, results: [], counts: { ...ZERO_COUNTS }, answer: null, next: null };
 
   const lang = resolveLanguage(input.locale);
-  const [answerRow] = q
-    ? await db
-        .select()
-        .from(searchAnswers)
-        .where(
-          and(
-            eq(searchAnswers.burrowId, burrow.id),
-            eq(searchAnswers.askedById, viewer.id),
-            sameSearchWords(searchAnswers.query, q),
-            inSearchLanguage(lang),
-          ),
-        )
-        .orderBy(desc(searchAnswers.createdAt))
-        .limit(1)
-    : [];
+  // Independent preamble lookups run concurrently on the pool (or queued cleanly inside a transaction).
+  const [answerRow, tsq, roomIds, fromAuthorId, channelIds, agentHidden] = await Promise.all([
+    q
+      ? db
+          .select()
+          .from(searchAnswers)
+          .where(
+            and(
+              eq(searchAnswers.burrowId, burrow.id),
+              eq(searchAnswers.askedById, viewer.id),
+              sameSearchWords(searchAnswers.query, q),
+              inSearchLanguage(lang),
+            ),
+          )
+          .orderBy(desc(searchAnswers.createdAt))
+          .limit(1)
+          .then((rows) => rows[0])
+      : Promise.resolve(undefined),
+    q ? tsQuery(db, q, lang) : Promise.resolve(null),
+    burrowConversationIds(db, burrow.id),
+    input.from
+      ? db
+          .select({ id: principals.id })
+          .from(principals)
+          .where(and(eq(principals.burrowId, burrow.id), eq(principals.handle, input.from)))
+          .then((rows) => rows[0]?.id ?? '')
+      : Promise.resolve(undefined),
+    input.withoutChannels
+      ? db
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(and(eq(conversations.burrowId, burrow.id), eq(conversations.kind, 'channel')))
+          .then((rows) => rows.map((r) => r.id))
+      : Promise.resolve<string[]>([]),
+    viewer.kind === 'agent' ? hiddenConversationIds(db, viewer.burrowId) : Promise.resolve(new Set<string>()),
+  ]);
   const answer = answerRow ? toSearchAnswer(answerRow) : null;
 
-  const tsq = q ? await tsQuery(db, q, lang) : null;
   if (q && !tsq) return { query: q, results: [], counts: { ...ZERO_COUNTS }, answer, next: null };
   const zone = input.timeZone ?? burrow.timeZone;
   const key = scopeKey({ ...input, burrowId: burrow.id, viewerId: viewer.id, q, zone, lang });
   const cursor = input.cursor ? decodeCursor(input.cursor, key, !!tsq) : null;
-  // Queries that carry the cursor's values: a value Postgres can't read is a cursor that isn't this search's (SRP-04).
+  // Queries that carry the cursor's values: a value Postgres can't read is a cursor that isn't this search's.
   const withCursor = async <T>(work: () => Promise<T>): Promise<T> => {
     try {
       return await work();
@@ -830,7 +866,7 @@ export async function search(
       throw err;
     }
   };
-  // A walk keeps to the receipts of the answer it started with (SRP-06); an answer with receipts never changes.
+  // A walk keeps to the receipts of the answer it started with; an answer with receipts never changes.
   const pinned = cursor ? cursor.a : answer?.citations.length ? answer.id : null;
   const citations = !pinned
     ? []
@@ -839,7 +875,12 @@ export async function search(
       : (answer?.citations ?? []);
   const cited = new Map(citations.map((c) => [c.resultId, c.n]));
 
-  const scope = await searchScope(db, viewer, burrow, input, tsq, zone);
+  const scope = searchScope(db, viewer, burrow, input, tsq, zone, {
+    roomIds,
+    fromAuthorId,
+    channelIds,
+    agentHidden,
+  });
   // Two scans of the matches: side by side on the pool (a transaction runs them one after the other).
   const [counts, page] = await Promise.all([
     input.counts === false ? { ...ZERO_COUNTS } : countsOf(db, scope),

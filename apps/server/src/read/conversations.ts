@@ -2,7 +2,7 @@ import { type Conversation, type ConversationSummary, conversationLink, notifyLe
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { channelAudience } from '../channels/access';
 import { roomByKey } from '../chats/rooms';
-import { unreadThreadCounts } from '../chats/unread';
+import { isThreadedUnreadRoom, unreadThreadCounts, unreadThreadCountsForReaders } from '../chats/unread';
 import { chatOf } from '../chats/view';
 import type { Db } from '../db/client';
 import { conversations, readStates, repos } from '../db/schema/index';
@@ -105,35 +105,56 @@ export async function unreadCounts(
   );
   // A channel's badge is all its threads' (below): its top-level messages aren't counted here.
   const topLevel = ids.filter((id) => !channelIds.has(id));
-  const rows = topLevel.length
-    ? await db.execute<{ conversation_id: string; unread: number; mentions: number }>(sql`
-    select c.id as conversation_id, x.unread, x.mentions
-      from unnest(array[${sql.join(
-        topLevel.map((i) => sql`${i}`),
-        sql`, `,
-      )}]::text[]) as c(id)
-      left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${viewerId}
-      cross join lateral (
-        select count(*)::int as unread,
-               count(*) filter (where ${viewerId} = any(m.mentions))::int as mentions
-          from messages m
-         where m.conversation_id = c.id
-           and m.thread_root_id is null
-           and m.deleted_at is null
-           and not m.quiet
-           and m.author_id <> ${viewerId}
-           and m.ord > coalesce(rs.last_read_ord, -1)) x`)
-    : [];
+  const [rows, threads] = await Promise.all([
+    topLevel.length
+      ? db.execute<{ conversation_id: string; unread: number; mentions: number }>(sql`
+          select c.id as conversation_id, x.unread, x.mentions
+            from unnest(${sql.param(topLevel)}::text[]) as c(id)
+            left join read_states rs on rs.conversation_id = c.id and rs.principal_id = ${viewerId}
+            cross join lateral (
+              select count(*)::int as unread,
+                     count(*) filter (where ${viewerId} = any(m.mentions))::int as mentions
+                from messages m
+               where m.conversation_id = c.id
+                 and m.thread_root_id is null
+                 and m.deleted_at is null
+                 and not m.quiet
+                 and m.author_id <> ${viewerId}
+                 and m.ord > coalesce(rs.last_read_ord, -1)) x`)
+      : Promise.resolve([]),
+    // Threaded rooms count their threads with something new instead; only channels count mentions inside threads.
+    unreadThreadCounts(db, viewerId, ids, { mentionConversationIds: channelIds }),
+  ]);
   for (const r of rows) out.set(r.conversation_id, { unread: r.unread, mentions: r.mentions });
-  // The person's Chat and Feedback rooms count their threads with something new instead: every answer there is a reply
-  // in a thread (docs/decisions/thread-unread.md).
-  const threads = await unreadThreadCounts(db, viewerId, ids);
   for (const [id, n] of threads) {
     // A channel's mentions are its new messages naming the viewer, in threads too: every message there is in one.
     const channel = channelIds.has(id);
     out.set(id, { unread: n.threads, mentions: channel ? n.mentions : (out.get(id)?.mentions ?? 0) });
   }
   return out;
+}
+
+/** Top-level unread and mention counts for every reader of one non-channel conversation in a single query. */
+async function topLevelUnreadCountsForReaders(
+  db: Db,
+  conversationId: string,
+  readers: readonly string[],
+): Promise<Map<string, UnreadCounts>> {
+  const rows = await db.execute<{ pid: string; unread: number; mentions: number }>(sql`
+    select v.pid, x.unread, x.mentions
+      from unnest(${sql.param([...readers])}::text[]) as v(pid)
+      left join read_states rs on rs.conversation_id = ${conversationId} and rs.principal_id = v.pid
+      cross join lateral (
+        select count(*)::int as unread,
+               count(*) filter (where v.pid = any(m.mentions))::int as mentions
+          from messages m
+         where m.conversation_id = ${conversationId}
+           and m.thread_root_id is null
+           and m.deleted_at is null
+           and not m.quiet
+           and m.author_id <> v.pid
+           and m.ord > coalesce(rs.last_read_ord, -1)) x`);
+  return new Map(rows.map((r) => [r.pid, { unread: r.unread, mentions: r.mentions }]));
 }
 
 /**
@@ -149,15 +170,29 @@ export async function personUnreadCounts(
   exceptId: string | null,
 ): Promise<Map<string, UnreadCounts>> {
   const row = await loadConversationRow(db, conversationId);
-  const readers =
+  const people =
     row?.kind === 'channel'
       ? await channelAudience(db, row)
       : [await thePerson(db, burrowId)].filter((p) => p !== null);
+  const readers = [...new Set(people.map((p) => p.id).filter((id) => id !== exceptId))];
   const out = new Map<string, UnreadCounts>();
-  for (const person of readers) {
-    if (person.id === exceptId) continue;
-    const counts = await unreadCounts(db, person.id, [conversationId]);
-    out.set(person.id, counts.get(conversationId) ?? { unread: 0, mentions: 0 });
+  if (readers.length === 0) return out;
+  if (!row) {
+    for (const id of readers) out.set(id, { unread: 0, mentions: 0 });
+    return out;
+  }
+  const channel = row.kind === 'channel';
+  const threaded = isThreadedUnreadRoom(row);
+  const [top, threads] = await Promise.all([
+    channel ? null : topLevelUnreadCountsForReaders(db, conversationId, readers),
+    threaded ? unreadThreadCountsForReaders(db, conversationId, readers, { includeMentions: channel }) : null,
+  ]);
+  for (const id of readers) {
+    const t = threads?.get(id) ?? { threads: 0, mentions: 0 };
+    const tl = top?.get(id) ?? { unread: 0, mentions: 0 };
+    if (channel) out.set(id, { unread: t.threads, mentions: t.mentions });
+    else if (threaded) out.set(id, { unread: t.threads, mentions: tl.mentions });
+    else out.set(id, tl);
   }
   return out;
 }
