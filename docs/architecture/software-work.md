@@ -180,7 +180,8 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   project quiet (`recent.ts`) when nothing is at work or waiting and nothing was worked on for two days: no thread of
   it changed in T3 Code (each project's five newest, read at most every ten minutes and further only past threads whose
   last change was their settle, which counts from when the thread was made), no message in its project chat and no job
-  from Chat; T3 Code not answering marks none. The apps fold quiet projects under one line. Both reads count
+  from Chat; T3 Code not answering marks none, and neither is a project the person starred (`codeProjects.favorite`,
+  `code_projects.favorite_at`), which comes right after the busy ones. The apps fold quiet projects under one line. Both reads count
   at work alike: another agent's thread counts on its own only when its parent isn't shown. One project's page (`codeProjects.get`) also lists
   that project's newest threads (helpers included), reads a handed thread older than those on its own page (one the
   person settled in T3 Code leaves the page, its record marked settled until it opens again), reads a

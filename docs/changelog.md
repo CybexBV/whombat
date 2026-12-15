@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Star a project to keep it in view: a starred project always shows under Projects, even when nobody has worked on it
+  for a while.
 - Unread counts and message search run faster for both narrow and broad queries, keeping every count, access rule,
   result order, and upgrade check unchanged.
 - Long chats with Dusty keep going after it tidies up older messages, instead of sometimes failing with an error.

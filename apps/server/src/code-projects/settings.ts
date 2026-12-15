@@ -53,6 +53,7 @@ async function refOf(services: Services, row: CodeProjectRow): Promise<CodeProje
     beta: isOwnRepository(row.repo) && (await buildFacts(services).channel()) !== 'production',
     url: null,
     alsoIn: alsoInOf(row, all).map((name) => name.slice(0, 120)),
+    favorite: row.favoriteAt !== null,
   };
 }
 

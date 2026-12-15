@@ -45,6 +45,10 @@ export const NL_CODE_PROJECTS = {
   'cp.card.fixes': { one: '{n} fix', other: '{n} fixes' },
   'cp.card.inBeta': '{n} in Beta',
   'cp.card.alsoIn': 'Ook in {names}',
+  'cp.star.add': 'Ster toevoegen aan {name}',
+  'cp.star.remove': 'Ster weghalen bij {name}',
+  'cp.star.added': 'Ster toegevoegd. Het staat nu altijd bij Je projecten.',
+  'cp.star.removed': 'Ster weggehaald.',
 
   'cp.back': '‹ Projecten',
   'cp.openInT3': 'Openen in T3 Code ↗',

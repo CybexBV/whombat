@@ -2,8 +2,8 @@
  * The Projects place in the demo (docs/decisions/projects.md): four made-up T3 Code projects on Mara's Whombat, as
  * `codeProjects.*` answers them, with today's numbers, Neo's own work, a thread Mara handed over that asks a question,
  * one of her own threads, a job started in Chat, two ideas, what was done today and the settle line, plus the Whombat
- * project's chat with Neo (its conversation, messages and threads). Presses change the world: hand over and take back,
- * answer, settle, open a chat, keep settings.
+ * project's chat with Neo (its conversation, messages and threads). Garden planner is starred. Presses change the world:
+ * hand over and take back, answer, settle, star, open a chat, keep settings.
  */
 import type {
   CodeChange,
@@ -72,7 +72,7 @@ interface ProjectState {
   chatId: string | null;
   ownThreads: boolean;
   overrides: ProjectSoftwareOverrides;
-  /** No work for two days: All projects folds it. */
+  /** No work for two days: All projects folds it, unless it is starred. */
   quiet?: boolean;
 }
 
@@ -105,6 +105,7 @@ function ref(
   t3: string,
   repo: string | null,
   beta = false,
+  favorite = false,
 ) {
   return {
     id: CODE_PROJECT_IDS[key],
@@ -114,6 +115,7 @@ function ref(
     beta,
     url: `https://t3.example.com/projects/${t3}`,
     alsoIn: [],
+    favorite,
   } satisfies CodeProjectRef;
 }
 
@@ -366,7 +368,7 @@ function world(): ProjectState[] {
       overrides: ProjectSoftwareOverrides.parse({}),
     },
     {
-      ref: ref('garden', 'Garden planner', 'proj-garden', null),
+      ref: ref('garden', 'Garden planner', 'proj-garden', null, false, true),
       line: 'Quiet since Monday.',
       today: todayOf(false, { settled: [0, 1] }),
       dusty: [],
@@ -688,7 +690,7 @@ export function createCodeProjectFixtures(options: {
         })),
       ].slice(0, 6),
       lastAt: at('11:20'),
-      quiet: p.quiet === true,
+      quiet: p.quiet === true && p.ref.favorite !== true,
     };
   };
 
@@ -732,12 +734,14 @@ export function createCodeProjectFixtures(options: {
     };
   };
 
+  const rank = (s: CodeProjectSummary) => (s.busy ? 0 : s.project.favorite ? 1 : 2);
   const list = (): CodeProjectsResponse => ({
     on: true,
     t3: 'ready',
     line: 'Four things at work in two projects. Two questions for you.',
     today: sumToday(),
-    projects: projects.map(summary),
+    // As the server orders them: busy ones first, then starred ones, then the rest.
+    projects: projects.map(summary).sort((a, b) => rank(a) - rank(b)),
     settle: settleLine(null),
   });
 
@@ -1002,6 +1006,12 @@ export function createCodeProjectFixtures(options: {
               settled.push(threadId);
             }
             return json({ settled, refused });
+          }
+          case 'codeProjects.favorite': {
+            if (!p) return missing('That project');
+            const b = await bodyOf<{ favorite: boolean }>(init);
+            p.ref = { ...p.ref, favorite: b.favorite };
+            return json({ ok: true, favorite: b.favorite });
           }
           case 'codeProjects.chat': {
             if (!p) return missing('That project');

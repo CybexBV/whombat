@@ -831,6 +831,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Four additive, reversible partial indexes on messages for unread thread/mention counts and exact search exclusion (messages_thread_ord_idx, messages_thread_mentions_idx, messages_top_level2_idx, messages_unsearchable_idx). Existing indexes and columns stay untouched, no checkpoint is required, and older releases read and write past them safely."
+    },
+    "0137_code_project_favorites": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "A new nullable column keeps when the person starred a code project. An older release never reads it and leaves it as it is."
     }
   }
 }

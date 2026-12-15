@@ -20,6 +20,7 @@ import { countWord } from './model';
 import place from './Place.module.css';
 import { AssistantFace, type PlaceWords, ProjectTile, SectionHead, usePlaceWords } from './parts';
 import { SettleLine } from './SettleLine';
+import { StarButton } from './StarButton';
 import { TodayTiles } from './TodayTiles';
 
 export function CodeProjectsScreen({ burrow }: { burrow: string }) {
@@ -66,7 +67,7 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
       <TodayTiles burrow={burrow} today={data.today} />
       <SectionHead>{t('cp.all.yours')}</SectionHead>
       {data.projects.length ? (
-        <ProjectCards projects={data.projects} words={w} />
+        <ProjectCards burrow={burrow} projects={data.projects} words={w} />
       ) : (
         <p className={place.note}>{t('cp.all.empty')}</p>
       )}
@@ -76,18 +77,28 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
 }
 
 /**
- * The project cards: those worked on lately, then the quiet ones (no work for two days, nothing at work or waiting)
- * folded into one line that shows them.
+ * The project cards, each with its star: those worked on lately or starred, then the quiet ones (no work for two days,
+ * nothing at work or waiting, no star) folded into one line that shows them.
  */
-function ProjectCards({ projects, words }: { projects: readonly CodeProjectSummary[]; words: PlaceWords }) {
+function ProjectCards({
+  burrow,
+  projects,
+  words,
+}: {
+  burrow: string;
+  projects: readonly CodeProjectSummary[];
+  words: PlaceWords;
+}) {
   const { t, tp } = words;
   const [open, setOpen] = useState(false);
   const { shown, quiet } = codeProjectsSplit(projects);
+  // The star sits beside the card's link, not in it (a button can't be inside a link), over its top-right corner.
   const grid = (list: readonly CodeProjectSummary[]) => (
     <ul className={styles.grid}>
       {list.map((p) => (
         <li key={p.project.id}>
           <ProjectCard summary={p} words={words} />
+          <StarButton burrow={burrow} project={p.project} words={words} className={styles.star} />
         </li>
       ))}
     </ul>
@@ -155,6 +166,7 @@ function ProjectCard({ summary, words }: { summary: CodeProjectSummary; words: P
       href={`/projects/${encodeURIComponent(project.id)}`}
       className={styles.pc}
       data-project-card={project.id}
+      data-starrable={project.favorite === undefined ? undefined : ''}
     >
       <div className={styles.pch}>
         <ProjectTile name={project.name} />

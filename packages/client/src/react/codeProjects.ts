@@ -1,7 +1,7 @@
 /**
  * The Projects place in React (Whombat docs/decisions/projects-place.md): All projects, one project's page, the list
  * behind a tile, a project's settings, and the person's presses — hand a thread to Dusty or take it back, answer a
- * handed thread, settle quiet threads, open the project's chat, keep its settings. While a Projects page is open its
+ * handed thread, settle quiet threads, star a project, open the project's chat, keep its settings. While a Projects page is open its
  * reads come again about every 20 seconds; each press reads the place again. A Whombat without the ops answers
  * `unknown_op`: `missing`, and the apps show no Projects place. Works in React DOM and React Native.
  */
@@ -13,6 +13,7 @@ import {
   type CodeProjectChatResponse,
   type CodeProjectSettingsResponse,
   type CodeTileQuery,
+  type FavoriteCodeProjectBody,
   type HandThreadBody,
   type SaveCodeProjectSettingsBody,
   type SettleThreadsBody,
@@ -120,6 +121,25 @@ export function useSaveCodeProjectSettings(burrow: string, codeProjectId: string
       qc.setQueryData(endpointKey(api.codeProjects.settings, { params }), data);
       readAgain(qc);
     },
+  });
+}
+
+/**
+ * Star a project so All projects always shows it, or take the star off (`codeProjects.favorite`). The cards show the
+ * new star at once; the place reads again after.
+ */
+export function useFavoriteCodeProject(burrow: string, codeProjectId: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, FavoriteCodeProjectBody>({
+    mutationFn: async (body) =>
+      okData(
+        await client.request(api.codeProjects.favorite, {
+          params: { burrow, codeProjectId: codeProjectId as CodeProjectId },
+          body,
+        }),
+      ),
+    onSettled: () => readAgain(qc),
   });
 }
 

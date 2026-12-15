@@ -41,6 +41,11 @@ describe('quietOf', () => {
     expect(quietOf({ busy: false, t3: old, seen: ago(2) }, NOW)).toBe(false);
   });
 
+  it('never folds a starred project', () => {
+    expect(quietOf({ busy: false, favorite: true, t3: old, seen: null }, NOW)).toBe(false);
+    expect(quietOf({ busy: false, favorite: true, t3: null, seen: null }, NOW)).toBe(false);
+  });
+
   it('shows a project when T3 Code couldn’t say', () => {
     expect(quietOf({ busy: false, t3: undefined, seen: old }, NOW)).toBe(false);
     expect(quietOf({ busy: false, t3: undefined, seen: null }, NOW)).toBe(false);
