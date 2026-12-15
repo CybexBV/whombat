@@ -10,8 +10,11 @@ import {
 import {
   extractHomeStartSnapshot,
   HOME_START_CACHE_MAX_AGE_MS,
+  HOME_START_CACHE_MAX_CHARS,
   readHomeStartSnapshot,
   seedHomeStartCache,
+  seedHomeStartSnapshot,
+  serializeHomeStartSnapshot,
 } from './startCache';
 
 describe('Home start snapshot cache & route ordering', () => {
@@ -84,5 +87,101 @@ describe('Home start snapshot cache & route ordering', () => {
 
     clearRememberedHomeRoutes(box);
     expect(preferredHomeRouteKey(box, 'wifi|10.99.0.4')).toBeNull();
+  });
+
+  it('persists and hydrates household targets and plans, and drops targets gracefully when over size cap', () => {
+    const qc = new QueryClient();
+    const box = '12D3KooWHouseholdCacheTest11111111111111111111111111';
+    const liveNow = Date.parse('2026-12-15T12:00:00Z');
+    const targetsPage = {
+      privacy: 'personal' as const,
+      permissions: {
+        configure: true,
+        diagnose: true,
+        manageAccess: true,
+        pauseHome: true,
+        shareSelf: true,
+        policy: 'existing' as const,
+      },
+      at: '2026-12-15T11:59:58.000Z',
+      expires: '2026-12-15T12:00:13.000Z',
+      targets: [
+        {
+          target: 'ht_aaaaaaaaaaaaaaaa',
+          revision: 0,
+          device: 'lamp-1',
+          room: 'living',
+          name: 'Reading lamp',
+          kind: 'light' as const,
+          channels: { power: 'lamp-1.on' },
+          state: {
+            basis: 'measured' as const,
+            source: 'lamp-1.on',
+            reading: { kind: 'on' as const, on: true },
+            freshness: {
+              state: 'fresh' as const,
+              at: '2026-12-15T11:59:58.000Z',
+              validUntil: '2026-12-15T12:00:28.000Z',
+            },
+          },
+          capabilities: [
+            {
+              action: 'power' as const,
+              value: 'lamp-1.on',
+              range: { kind: 'on' as const },
+              permission: 'off' as const,
+            },
+          ],
+          unavailable: 'unsupported' as const,
+          handover: { state: 'unknown' as const, writer: null },
+          dependencies: [],
+          decision: null,
+          hold: null,
+        },
+      ],
+      next: null,
+    };
+    const plansPage = { goals: [], plans: [], next: null };
+
+    qc.setQueryData(homeAppQueryKey('dashboards'), { dashboards: [], start: null }, { updatedAt: liveNow });
+    qc.setQueryData(
+      homeAppQueryKey('targets', { house: true }),
+      { pages: [{ page: targetsPage, receivedAt: liveNow }] },
+      { updatedAt: liveNow },
+    );
+    qc.setQueryData(homeAppQueryKey('plans'), plansPage, { updatedAt: liveNow });
+
+    const snap = extractHomeStartSnapshot(qc, box, { api: { major: 2, minor: 18 }, nowMs: liveNow });
+    if (!snap) throw new Error('expected extracted snapshot');
+    expect(snap.targets).toEqual([targetsPage]);
+    expect(snap.plans).toEqual(plansPage);
+
+    const json = serializeHomeStartSnapshot(snap);
+    if (!json) throw new Error('expected serialized snapshot');
+    const parsed = readHomeStartSnapshot(JSON.parse(json), box, liveNow + 1_000);
+    expect(parsed).toEqual(snap);
+    if (!parsed) throw new Error('expected parsed snapshot');
+
+    // Hydrate into a fresh QueryClient as stale (dataUpdatedAt === 1), preserving savedAt as receivedAt.
+    const fresh = new QueryClient();
+    expect(seedHomeStartSnapshot(fresh, parsed, { stale: true })).toBe(true);
+    expect(fresh.getQueryState(homeAppQueryKey('targets', { house: true }))?.dataUpdatedAt).toBe(1);
+    expect(fresh.getQueryData(homeAppQueryKey('targets', { house: true }))).toEqual({
+      pages: [{ page: targetsPage, receivedAt: liveNow }],
+    });
+    expect(fresh.getQueryState(homeAppQueryKey('plans'))?.dataUpdatedAt).toBe(1);
+    expect(fresh.getQueryData(homeAppQueryKey('plans'))).toEqual(plansPage);
+
+    // Oversized targets fall back to saving the rest of the snapshot without targets.
+    const huge = {
+      ...snap,
+      targets: Array.from({ length: Math.ceil(HOME_START_CACHE_MAX_CHARS / 400) }, () => targetsPage),
+    };
+    const trimmed = serializeHomeStartSnapshot(huge);
+    if (!trimmed) throw new Error('expected trimmed snapshot');
+    const parsedTrimmed = readHomeStartSnapshot(JSON.parse(trimmed), box, liveNow + 1_000);
+    expect(parsedTrimmed?.targets).toBeUndefined();
+    expect(parsedTrimmed?.plans).toEqual(plansPage);
+    expect(parsedTrimmed?.start.dashboards).toEqual({ dashboards: [], start: null });
   });
 });

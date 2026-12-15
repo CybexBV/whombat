@@ -84,5 +84,7 @@ export interface HomeAppSession {
   passkeyContext?(): { homeBoxPeerId: string; appPeerId: string; nonce: string } | null;
   /** Sends a lightweight ping and waits for the matching pong within `timeoutMs`. Returns false (and closes) if dead. */
   probe?(timeoutMs?: number): Promise<boolean>;
+  /** Epoch milliseconds of the last frame received from the Home box. */
+  lastActivityAt?(): number;
   close(): Promise<void>;
 }
