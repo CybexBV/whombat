@@ -579,6 +579,51 @@ describe('Glob and Grep tools', () => {
     }
   });
 
+  it('keeps a concurrent pooled search’s deadline intact while another search fills every worker', async () => {
+    const slowDir = join(work, 'concurrent-slow');
+    const fastDir = join(work, 'concurrent-fast');
+    await mkdir(slowDir, { recursive: true });
+    await mkdir(fastDir, { recursive: true });
+    for (let i = 0; i < 4; i += 1) {
+      await writeFile(join(slowDir, `s${i}.txt`), `${'a'.repeat(40)}b\n`);
+    }
+    const filler = 'plain log line\n'.repeat(1000);
+    await writeFile(join(fastDir, 'a.log'), `${filler}first_match_q\n`);
+    await writeFile(join(fastDir, 'b.log'), `${filler}second_match_q\n`);
+
+    const pool = new GrepWorkerPool({ size: 4, idleMs: 0 });
+    try {
+      await pool.warmup();
+      const searchA = createGrepTool({ pool, deadlineMs: 400 }).run(
+        { pattern: '(a+)+$', path: slowDir },
+        makeCtx(),
+      );
+      // Wait until search A occupies all four workers so search B queues behind it.
+      const waitUntil = performance.now() + 2000;
+      while (pool.busyWorkerCount < 4) {
+        if (performance.now() >= waitUntil) throw new Error('search A did not saturate pool workers');
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      }
+
+      const tB = performance.now();
+      const searchB = createGrepTool({ pool, deadlineMs: 150 }).run(
+        { pattern: '(\\w|\\s)*q', path: fastDir },
+        makeCtx(),
+      );
+      const [resA, resB] = await Promise.all([searchA, searchB]);
+      const elapsedB = performance.now() - tB;
+
+      expect(elapsedB).toBeGreaterThan(150);
+      expect(resA.ok).toBe(false);
+      expect(resA.output).toContain('took longer than');
+      expect(resB.ok, resB.output).toBe(true);
+      expect(resB.output).toContain('a.log:1001:first_match_q');
+      expect(resB.output).toContain('b.log:1001:second_match_q');
+    } finally {
+      await pool.close();
+    }
+  });
+
   it('keeps DiggerTurnRunner’s grep worker pool lazy, owner-only, and cleaned up on forget/close', async () => {
     const profileDir = join(root, 'runner-profile');
     const outsiderDir = join(root, 'isolated', 'profiles', '_feedback');

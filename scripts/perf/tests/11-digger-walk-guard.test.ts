@@ -13,6 +13,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { createGlobTool, createGrepTool, extractSoundAsciiLiteral } from '@whombat/digger/tools/files';
 import { GrepDeadline, GrepWorkerPool, LineMatchStopped } from '@whombat/digger/tools/grep-worker';
 import {
@@ -431,10 +433,11 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
     }
   });
 
-  it('handles queued cancellation, queued deadlines, and bounded queue capacity', async () => {
+  it('handles queued cancellation, shared queued sibling deadlines, and bounded queue capacity', async () => {
     const pool = new GrepWorkerPool({ size: 1, maxQueueSize: 2, idleMs: 0 });
     const slowAbort = new AbortController();
     const queuedAbort = new AbortController();
+    const sharedDeadline = new GrepDeadline(80);
     try {
       await pool.warmup();
       const captureErr = <T>(p: Promise<T>): Promise<unknown> =>
@@ -448,7 +451,7 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
           flags: '',
           text: `${'a'.repeat(50)}!`,
           max: 1,
-          deadline: new GrepDeadline(30_000),
+          deadline: sharedDeadline,
           signal: slowAbort.signal,
         }),
       );
@@ -462,13 +465,13 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
           signal: queuedAbort.signal,
         }),
       );
-      const queuedTimeout = captureErr(
+      const queuedSiblingTimeout = captureErr(
         pool.matchLines({
           source: 'abc',
           flags: '',
           text: 'abc',
           max: 1,
-          deadline: new GrepDeadline(30),
+          deadline: sharedDeadline,
           signal: new AbortController().signal,
         }),
       );
@@ -488,14 +491,91 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
 
       queuedAbort.abort();
       expect(await queuedCancel).toMatchObject({ reason: 'cancelled' });
-      const timeoutErr = await queuedTimeout;
-      expect(timeoutErr).toBeInstanceOf(LineMatchStopped);
-      expect(timeoutErr).toMatchObject({ reason: 'deadline' });
+      const siblingErr = await queuedSiblingTimeout;
+      expect(siblingErr).toBeInstanceOf(LineMatchStopped);
+      expect(siblingErr).toMatchObject({ reason: 'deadline' });
 
-      slowAbort.abort();
-      expect(await blocker).toMatchObject({ reason: 'cancelled' });
+      expect(await blocker).toMatchObject({ reason: 'deadline' });
+      expect(pool.activeWorkerCount).toBe(0);
     } finally {
+      slowAbort.abort();
       await pool.close();
+    }
+  });
+
+  it('preserves a queued search’s budget behind a slow search on pools of size 1 and 4', async () => {
+    const isoRoot = mkdtempSync(join(tmpdir(), 'wb-test-11-iso-'));
+    const slowDir = join(isoRoot, 'slow');
+    const fastDir = join(isoRoot, 'fast');
+    const pool1 = new GrepWorkerPool({ size: 1, idleMs: 0 });
+    const pool4 = new GrepWorkerPool({ size: 4, idleMs: 0 });
+    try {
+      mkdirSync(slowDir, { recursive: true });
+      mkdirSync(fastDir, { recursive: true });
+      for (let i = 0; i < 4; i++) {
+        writeFileSync(join(slowDir, `s${i}.txt`), `${'a'.repeat(35)}b\n`);
+      }
+      const smallLog = join(fastDir, 'small.log');
+      writeFileSync(smallLog, 'intro\nneedle_q\noutro\n');
+      const fourMb = 4 * 1024 * 1024;
+      const line = 'abcdefg\n';
+      const body = `${line.repeat(Math.floor(fourMb / line.length) - 1)}needle_q\n`;
+      const bigLog = join(fastDir, 'large.log');
+      writeFileSync(bigLog, body);
+
+      const isoCtx = makeCtx(isoRoot, forbiddenDir, hermesHome);
+      const baseSmall = await createGrepToolBaseline({ deadlineMs: 5_000 }).run(
+        { pattern: 'needle_q', path: smallLog },
+        isoCtx,
+      );
+      const baseRegex = await createGrepToolBaseline({ deadlineMs: 5_000 }).run(
+        { pattern: '(\\w|\\s)*q', path: bigLog },
+        isoCtx,
+      );
+      expect(baseSmall.ok).toBe(true);
+      expect(baseRegex.ok).toBe(true);
+
+      // Pool of 1: cheap search waiting behind a 350 ms backtracking job keeps its 150 ms budget.
+      await pool1.warmup();
+      const a1 = createGrepTool({ pool: pool1, deadlineMs: 350 }).run(
+        { pattern: '(a+)+$', path: join(slowDir, 's0.txt') },
+        isoCtx,
+      );
+      await waitUntil(() => pool1.busyWorkerCount === 1, 2000);
+      const t1 = performance.now();
+      const b1 = createGrepTool({ pool: pool1, deadlineMs: 150 }).run(
+        { pattern: 'needle_q', path: smallLog },
+        isoCtx,
+      );
+      const [resA1, resB1] = await Promise.all([a1, b1]);
+      expect(performance.now() - t1).toBeGreaterThan(150);
+      expect(resA1.ok).toBe(false);
+      expect(resA1.output).toContain('took longer than');
+      expect(resB1.ok, resB1.output).toBe(true);
+      expect(resB1.output).toBe(baseSmall.output);
+
+      // Pool of 4: four backtracking files fill every slot while a 4 MiB regex search starts right after.
+      await pool4.warmup();
+      const a4 = createGrepTool({ pool: pool4, deadlineMs: 500 }).run(
+        { pattern: '(a+)+$', path: slowDir },
+        isoCtx,
+      );
+      await waitUntil(() => pool4.busyWorkerCount === 4, 2000);
+      const t4 = performance.now();
+      const b4 = createGrepTool({ pool: pool4, deadlineMs: 250 }).run(
+        { pattern: '(\\w|\\s)*q', path: bigLog },
+        isoCtx,
+      );
+      const [resA4, resB4] = await Promise.all([a4, b4]);
+      expect(performance.now() - t4).toBeGreaterThan(250);
+      expect(resA4.ok).toBe(false);
+      expect(resA4.output).toContain('took longer than');
+      expect(resB4.ok, resB4.output).toBe(true);
+      expect(resB4.output).toBe(baseRegex.output);
+    } finally {
+      await pool1.close();
+      await pool4.close();
+      rmSync(isoRoot, { recursive: true, force: true });
     }
   });
 
@@ -574,11 +654,13 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
       const fourMb = 4 * 1024 * 1024;
       const fiveMb = 5 * 1024 * 1024;
       const line = `${'x'.repeat(127)}\n`;
-      const template = Buffer.from(line.repeat(Math.ceil(fourMb / line.length)).slice(0, fourMb), 'ascii');
-      for (let i = 0; i < 10; i++) {
-        const buf = Buffer.from(template);
-        buf.write(`MULTI_MB_HIT_${i}\n`, 0, 'ascii');
-        writeFileSync(join(mbRoot, `text_${String(i).padStart(2, '0')}.log`), buf);
+      {
+        const template = Buffer.from(line.repeat(Math.ceil(fourMb / line.length)).slice(0, fourMb), 'ascii');
+        for (let i = 0; i < 10; i++) {
+          const buf = Buffer.from(template);
+          buf.write(`MULTI_MB_HIT_${i}\n`, 0, 'ascii');
+          writeFileSync(join(mbRoot, `text_${String(i).padStart(2, '0')}.log`), buf);
+        }
       }
       for (let i = 0; i < 4; i++) {
         const p = join(mbRoot, `blob_${i}.bin`);
@@ -591,20 +673,27 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
       const expected = await createGrepToolBaseline().run(query, mbCtx);
       expect(expected.ok).toBe(true);
 
+      setFlagsFromString('--expose-gc');
+      const runGc = runInNewContext('gc') as () => void;
+
       await pool.warmup();
       const pooled = createGrepTool({ pool });
       const first = await pooled.run(query, mbCtx);
       expect(first.output).toBe(expected.output);
+      runGc();
       const afterFirst = process.memoryUsage();
 
-      // Scan 120 MiB more (2 × 60 MiB) and confirm RSS does not grow linearly with bytes scanned.
+      // Scan 120 MiB more (2 × 60 MiB) and confirm retained RSS and ArrayBuffers do not grow with bytes scanned.
       for (let r = 0; r < 2; r++) {
         const res = await pooled.run(query, mbCtx);
         expect(res.output).toBe(expected.output);
       }
+      runGc();
       const afterThird = process.memoryUsage();
       const rssGrowthMiB = (afterThird.rss - afterFirst.rss) / 1048576;
+      const arrayBufferGrowthMiB = (afterThird.arrayBuffers - afterFirst.arrayBuffers) / 1048576;
       expect(rssGrowthMiB).toBeLessThan(32);
+      expect(arrayBufferGrowthMiB).toBeLessThan(8);
       expect(afterThird.arrayBuffers / 1048576).toBeLessThan(32);
     } finally {
       await pool.close();

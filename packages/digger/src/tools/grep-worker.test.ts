@@ -129,6 +129,19 @@ describe('GrepDeadline', () => {
     expect(deadline.leave(10_115)).toBe(0);
     expect(deadline.active).toBe(false);
     expect(deadline.remainingMs(20_000)).toBe(0);
+
+    // `expire()` zeroes remaining budget immediately (covering early timer jitter) while keeping `active` accurate.
+    const jittered = new GrepDeadline(50);
+    jittered.enter(0);
+    jittered.enter(10);
+    jittered.expire();
+    expect(jittered.remainingMs(49)).toBe(0);
+    expect(jittered.active).toBe(true);
+    expect(jittered.leave(49)).toBe(0);
+    expect(jittered.active).toBe(true);
+    expect(jittered.leave(50)).toBe(0);
+    expect(jittered.active).toBe(false);
+    expect(jittered.remainingMs(100)).toBe(0);
   });
 });
 
@@ -432,6 +445,149 @@ describe('GrepWorkerPool', () => {
       expect(shared.active).toBe(false);
     } finally {
       await pool.close();
+    }
+  });
+
+  it('does not charge queue wait behind another search and immediately evicts expired queued siblings', async () => {
+    const capture = <T>(p: Promise<T>): Promise<unknown> =>
+      p.then(
+        () => null,
+        (err: unknown) => err,
+      );
+
+    // Case 1: search B waits behind search A longer than B's own entire budget, yet still gets its full budget.
+    const pool = new GrepWorkerPool({ size: 1, idleMs: 0 });
+    try {
+      await pool.warmup();
+      const deadlineA = new GrepDeadline(300);
+      const deadlineB = new GrepDeadline(100);
+      const t0 = performance.now();
+      const jobA = capture(
+        pool.matchLines({
+          source: '(a+)+$',
+          flags: '',
+          text: `${'a'.repeat(50)}!`,
+          max: 1,
+          deadline: deadlineA,
+          signal: new AbortController().signal,
+        }),
+      );
+      const jobB = pool.matchLines({
+        source: 'needle',
+        flags: '',
+        text: 'no\nneedle\n',
+        max: 5,
+        deadline: deadlineB,
+        signal: new AbortController().signal,
+      });
+      // Queued sibling of A placed behind B must still be rejected as soon as A's budget runs out.
+      const siblingA = capture(
+        pool.matchLines({
+          source: 'never-runs',
+          flags: '',
+          text: 'never-runs\n',
+          max: 1,
+          deadline: deadlineA,
+          signal: new AbortController().signal,
+        }),
+      );
+      expect(pool.queuedCount).toBe(2);
+      expect(deadlineA.active).toBe(true);
+      expect(deadlineB.active).toBe(false);
+      expect(deadlineB.remainingMs()).toBe(100);
+
+      const [errA, errSiblingA, hitsB] = await Promise.all([jobA, siblingA, jobB]);
+      const elapsed = performance.now() - t0;
+      expect(elapsed).toBeGreaterThanOrEqual(250);
+      expect(errA).toMatchObject({ reason: 'deadline' });
+      expect(errSiblingA).toMatchObject({ reason: 'deadline' });
+      expect(hitsB).toEqual([1]);
+      expect(deadlineA.active).toBe(false);
+      expect(deadlineA.remainingMs()).toBe(0);
+      expect(deadlineB.active).toBe(false);
+      expect(deadlineB.remainingMs()).toBeGreaterThan(0);
+    } finally {
+      await pool.close();
+    }
+
+    // Case 2: queued sibling sharing an expired deadline is evicted before pumping so no replacement worker spawns.
+    const pool2 = new GrepWorkerPool({ size: 1, idleMs: 0 });
+    try {
+      await pool2.warmup();
+      const shared = new GrepDeadline(60);
+      const first = capture(
+        pool2.matchLines({
+          source: '(a+)+$',
+          flags: '',
+          text: `${'a'.repeat(50)}!`,
+          max: 1,
+          deadline: shared,
+          signal: new AbortController().signal,
+        }),
+      );
+      const second = capture(
+        pool2.matchLines({
+          source: 'abc',
+          flags: '',
+          text: 'abc\n',
+          max: 1,
+          deadline: shared,
+          signal: new AbortController().signal,
+        }),
+      );
+      expect(await first).toMatchObject({ reason: 'deadline' });
+      expect(await second).toMatchObject({ reason: 'deadline' });
+      expect(pool2.queuedCount).toBe(0);
+      expect(pool2.activeWorkerCount).toBe(0);
+      expect(shared.active).toBe(false);
+      expect(shared.remainingMs()).toBe(0);
+    } finally {
+      await pool2.close();
+    }
+
+    // Case 3: queued sibling behind a still-running unrelated job is evicted right away without waiting for it.
+    const pool3 = new GrepWorkerPool({ size: 1, idleMs: 0 });
+    const stopB = new AbortController();
+    try {
+      await pool3.warmup();
+      const shared = new GrepDeadline(60);
+      const firstA = capture(
+        pool3.matchLines({
+          source: '(a+)+$',
+          flags: '',
+          text: `${'a'.repeat(50)}!`,
+          max: 1,
+          deadline: shared,
+          signal: new AbortController().signal,
+        }),
+      );
+      const slowB = capture(
+        pool3.matchLines({
+          source: '(a+)+$',
+          flags: '',
+          text: `${'a'.repeat(50)}!`,
+          max: 1,
+          deadline: new GrepDeadline(30_000),
+          signal: stopB.signal,
+        }),
+      );
+      const queuedA = capture(
+        pool3.matchLines({
+          source: 'abc',
+          flags: '',
+          text: 'abc\n',
+          max: 1,
+          deadline: shared,
+          signal: new AbortController().signal,
+        }),
+      );
+      expect(await firstA).toMatchObject({ reason: 'deadline' });
+      expect(await queuedA).toMatchObject({ reason: 'deadline' });
+      expect(pool3.queuedCount).toBe(0);
+      stopB.abort();
+      expect(await slowB).toMatchObject({ reason: 'cancelled' });
+    } finally {
+      await pool3.close();
     }
   });
 });
