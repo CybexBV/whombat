@@ -6,7 +6,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { homeBoxWords, homeRulesWords } from '@whombat/client/home-box';
+import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
 import { homeBoxPath } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { burrow } from '@whombat/fixtures';
@@ -42,6 +42,22 @@ function open(as: 'owner' | 'member', path: string, options: { fromWhombat?: boo
 }
 
 describe('Automations on a shared Home box', () => {
+  it('reviews a room request and saves it switched off on the web', async () => {
+    const { hub } = open('owner', BASE + '/automations/new');
+    const { request } = homeRuleEditorWords('en');
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText(request.label);
+    await user.click(field);
+    await user.paste(request.example.replace('hall', 'kitchen'));
+    await user.click(screen.getByRole('button', { name: request.preview }));
+    await user.click(await screen.findByRole('button', { name: request.use }));
+    const save = await waitForEl('[data-home-rule-save]:enabled');
+    await user.click(save);
+    await waitFor(() =>
+      expect(hub.app.rules.rows().find((r) => r.name === 'Kitchen lights off')?.on).toBe(false),
+    );
+  });
+
   it('is a tab between Energy and Compare at Home API 2.1', async () => {
     open('owner', BASE);
     await waitForEl('[data-home-section="paired"]');

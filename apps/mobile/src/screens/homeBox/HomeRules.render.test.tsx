@@ -128,6 +128,7 @@ function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean }
   const base = homeAppApi(() => fake.session);
   const held: (() => void)[] = [];
   const app: HomeAppApi = {
+    ...base,
     call: ((call, input) =>
       options.hold && call === 'rules.switch'
         ? new Promise((resolve, reject) => held.push(() => void base.call(call, input).then(resolve, reject)))
@@ -166,6 +167,7 @@ function navigationStub() {
     goBack: vi.fn(),
     navigate: vi.fn(),
     push: vi.fn(),
+    replace: vi.fn(),
     setParams: vi.fn(),
   };
 }
@@ -503,6 +505,31 @@ describe('making and changing automations and scenes on the phone', () => {
     await screen.settle();
     expect(fake.rules.rows().find((r) => r.rule === id)?.name).toBe('Good night, all');
     expect(navigation.goBack).toHaveBeenCalled();
+    await screen.unmount();
+  });
+
+  it('reviews a room request and saves it switched off from the phone', async () => {
+    const { here, fake } = hereFor('owner');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeRuleEditScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleEditScreen>['navigation']}
+        route={{ key: 'new', name: 'HomeRuleEdit', params: { homeBox: here.box } }}
+      />,
+    );
+    const request = () => screen.all('TextInput').find((n) => n.props.testID === 'home-routine-request');
+    const button = (label: string) => screen.buttons().find((b) => b.label === label);
+    await until(() => !!request());
+    await act(async () => request()?.props.onChangeText?.(E.request.example.replace('hall', 'kitchen')));
+    await button(E.request.preview)?.press();
+    await until(() => !!button(E.request.use));
+    await button(E.request.use)?.press();
+    await until(() => button(E.save.save)?.disabled === false);
+    await button(E.save.save)?.press();
+    await screen.settle();
+    expect(fake.rules.rows().find((r) => r.name === 'Kitchen lights off')?.on).toBe(false);
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
     await screen.unmount();
   });
 

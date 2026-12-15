@@ -40,6 +40,7 @@ import {
   useHomeSceneDelete,
   useHomeSceneSave,
   useHomeScenes,
+  useRoutineRequest,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Alert, View } from 'react-native';
@@ -152,6 +153,17 @@ function RuleForm({
   const result = homeRuleInput(form, { rule, choices });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
+  const ask = useRoutineRequest(
+    !rule && r?.may ? r.app : null,
+    r?.minor ?? 0,
+    form,
+    choices,
+    w.request,
+    (next) => {
+      setNamed(!!next.name);
+      setForm(next);
+    },
+  );
   const problems = result.ok ? [] : result.problems;
   // The name asks only once the person has typed one or everything else is filled in.
   const shown = named ? problems : problems.filter((p) => p.at !== 'name' || problems.length === 1);
@@ -160,6 +172,33 @@ function RuleForm({
   const until = form.until;
   return (
     <>
+      {ask.visible && (
+        <HomeCard>
+          <View style={{ padding: 16, gap: 10 }}>
+            {!ask.editing && (
+              <>
+                <FormField
+                  multiline
+                  label={w.request.label}
+                  placeholder={w.request.example}
+                  maxLength={300}
+                  value={ask.text}
+                  onChangeText={ask.change}
+                  testID="home-routine-request"
+                />
+                <Hint text={w.request.hint} />
+              </>
+            )}
+            {ask.error && <Notice text={ask.error} />}
+            {ask.lines.map((line) => (
+              <Hint text={line} key={line} />
+            ))}
+            {ask.busy && <Hint text={w.request.checking} />}
+            {ask.run && <HomeEditorButton primary label={ask.action} onPress={ask.run} />}
+            {ask.reset && !save.isPending && <HomeEditorButton label={w.request.reset} onPress={ask.reset} />}
+          </View>
+        </HomeCard>
+      )}
       <FormField
         label={w.rule.name}
         value={form.name}
@@ -308,20 +347,23 @@ function RuleForm({
         w={w}
       />
       <SaveBar
-        ready={!!ready}
+        ready={!!ready && !ask.blocked}
         saving={save.isPending}
         failed={failed}
         onCancel={onCancel}
         onSave={() => {
           if (!ready) return;
           setFailed(null);
-          save.mutate(ready.draft, {
-            onSuccess: (saved) => onSaved(saved.rule),
-            onError: (err) => {
-              const e = homeAppError(err);
-              setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
-            },
-          });
+          void ask.save(() =>
+            save.mutate(ready.draft, {
+              onSuccess: (saved) => onSaved(saved.rule),
+              onError: (err) => {
+                ask.failed();
+                const e = homeAppError(err);
+                setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
+              },
+            }),
+          );
         }}
         w={w}
       />

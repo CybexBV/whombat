@@ -22,6 +22,7 @@ import {
   type LinkJob,
   type OwnWayIn,
   type PersonRow,
+  TargetsPage,
   type You,
 } from '@whombat/home-api/v2';
 import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
@@ -848,6 +849,52 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!out.ok) refuse(out.error);
         // Its overview carries the devices' health too (2.8).
         return decorateHealth(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
+      }
+      // Kitchen has the shipping read-only projection. Keep the whole-house and pilot fixtures independent.
+      if (call === 'targets' && !roomPilot && (parsed.data as { room?: string }).room === 'kitchen') {
+        const page = await session.call('room', { room: 'kitchen' });
+        const at = iso(now());
+        const expires = iso(new Date(Date.parse(at) + 15000));
+        const configure = role() === 'owner' || role() === 'admin';
+        const targets = page.groups
+          .flatMap((g) => g.devices)
+          .filter((d) => d.kind === 'light')
+          .map((d, i) => ({
+            target: 'ht_kitchenlampaaaa' + String.fromCharCode(97 + i),
+            revision: 1,
+            room: 'kitchen',
+            name: d.name,
+            device: d.id,
+            kind: 'light',
+            channels: { power: d.main?.id },
+            state: {
+              basis: 'measured',
+              source: d.main?.id,
+              reading: d.main?.reading,
+              freshness: { state: 'fresh', at, validUntil: expires },
+            },
+            capabilities: [{ action: 'power', value: d.main?.id, range: { kind: 'on' }, permission: 'off' }],
+            handover: { state: 'unknown', writer: null },
+            unavailable: 'unsupported',
+            dependencies: [],
+            hold: null,
+            decision: null,
+          }));
+        return TargetsPage.parse({
+          privacy: 'personal',
+          at,
+          expires,
+          permissions: {
+            configure,
+            diagnose: configure,
+            manageAccess: role() === 'owner',
+            pauseHome: role() === 'owner',
+            shareSelf: true,
+            policy: 'existing',
+          },
+          targets,
+          next: null,
+        }) as HomeCallOutput<N>;
       }
       const housed = household?.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),

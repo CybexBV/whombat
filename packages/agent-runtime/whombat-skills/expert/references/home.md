@@ -139,6 +139,11 @@ the combined installer with `--keep-guests`.
   On a Home box from Home 2.8 an automation can also start when the home mode changes or someone arrives or leaves,
   check the home mode or who is home, switch the home mode and send a message to everyone or chosen people; its page
   says whether each message reached a phone and why not.
+- From Home 2.13, try a sentence on a blank New automation page, for example “When the last person leaves, turn off
+  the hall lights and switch to Away, unless we have guests.” Use the room's exact name. Preview lists the switches
+  and what happens with Guests on. Use draft opens the ordinary fields. Review, save, then switch it on separately.
+  Only people who share presence count. The app reads the sentence locally in English or Dutch. If a lamp lacks
+  a current, writable switch or someone changed it during review, check the room and start a fresh review.
 - Home modes and who's home (from Home 2.8), at the top of Rooms: the mode (Home, Away, Night or Holiday) with since
   when and who or what set it, changed with one tap by anyone in the home, and a Guests staying switch that tells
   automations someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).
