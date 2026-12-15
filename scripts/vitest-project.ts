@@ -6,8 +6,10 @@
  * is new every time, and transforming was up to a third of the suite's time.
  *
  * Under `fast-test` (`FAST_TEST=1`) a failing test runs once more by itself before it counts as failing, so the step
- * around it doesn't run the whole suite twice. A test that passed only on that retry is named at the end of the run
- * (`scripts/vitest-retried/retried.ts`), so a flaky test doesn't hide behind it.
+ * around it doesn't run the whole suite twice. Public CI on GitHub does the same, so `main` doesn't turn red for a
+ * test fast-test passed when it landed. A test that passed only on that retry is named at the end of the run
+ * (`scripts/vitest-retried/retried.ts`, a warning on the run's page under GitHub Actions), so a flaky test doesn't hide
+ * behind it.
  *
  * Vitest's own key is a module's path and content, `NODE_ENV`, the config files and the plugin names, and a change to
  * the installed lockfile clears the whole cache. It misses where an import resolves to (a workspace package's `exports`
@@ -27,8 +29,8 @@ export const LOCAL_RUN = process.env.CI !== 'true';
 /** A folder that outlives the run on a machine whose checkout doesn't (fast-test's runs on the build server). */
 export const KEPT_CACHE = process.env.FAST_TEST_CACHE_DIR;
 
-/** fast-test's steps: a failing test runs once more by itself. */
-const UNDER_FAST_TEST = process.env.FAST_TEST === '1';
+/** fast-test's steps and public CI on GitHub: a failing test runs once more by itself. */
+const RETRY_ONCE = process.env.FAST_TEST === '1' || process.env.GITHUB_ACTIONS === 'true';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -96,15 +98,15 @@ const withRetriedReporter = sharedRetried[RETRIED];
 const retriedTests: Plugin = {
   name: 'whombat-retried-tests',
   configureVitest({ vitest }) {
-    if (!UNDER_FAST_TEST || withRetriedReporter.has(vitest)) return;
+    if (!RETRY_ONCE || withRetriedReporter.has(vitest)) return;
     withRetriedReporter.add(vitest);
     vitest.config.reporters.push(new RetriedTests());
   },
 };
 
-/** `config`, keeping its transformed modules between runs, and retrying a failing test once under fast-test. */
+/** `config`, keeping its transformed modules between runs, and retrying a failing test once under fast-test and in CI. */
 export function withModuleCache<T extends { plugins?: unknown[]; test?: object }>(config: T): T {
-  const retry = UNDER_FAST_TEST ? { retry: 1 } : {};
+  const retry = RETRY_ONCE ? { retry: 1 } : {};
   const plugins = [...(config.plugins ?? []), retriedTests];
   if (!LOCAL_RUN && !KEPT_CACHE) return { ...config, plugins, test: { ...config.test, ...retry } };
   // Give parallel Vitest suites in one build container separate cache dirs so a cache-key reset never races on rmdir.

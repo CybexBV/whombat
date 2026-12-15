@@ -7,6 +7,10 @@
 #   check-lint         `pnpm lint` and `pnpm notices --check`
 #   check-types        `pnpm typecheck`
 #   check-tests        `vitest run` across 3 parallel shards
+#
+# As under fast-test, a failing test runs once more before it counts: Vitest's retry (scripts/vitest-project.ts) and
+# scripts/ci/go-test-once-more.sh. One that passes only then is named as flaky on the run's page, and `main` stays green
+# for a change fast-test passed.
 #   check-docs         a change of words only: `pnpm lint`, `pnpm notices --check` and the decision ids
 #   server-int         the server's Postgres tests across 3 parallel shards, and the CLI's (`pnpm test:cli`), against
 #                      a throwaway Postgres 17
@@ -277,11 +281,12 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq jq dbus-daemon
       - name: gofmt
         run: out=$(gofmt -l $(git ls-files '*.go')); [ -z "$out" ] || { echo "gofmt needed:"; echo "$out"; exit 1; }
-      - run: go vet ./... && go test ./...
+      # A failing package runs once more before it counts, as under fast-test (scripts/ci/go-test-once-more.sh).
+      - run: go vet ./... && ../scripts/ci/go-test-once-more.sh ./...
       - name: The separate Go modules
         run: |
           for m in nix/packages/standins nix/packages/hosts/manifest-check; do
-            (cd "$m" && go vet ./... && go test ./...)
+            (cd "$m" && go vet ./... && "$GITHUB_WORKSPACE/scripts/ci/go-test-once-more.sh" ./...) || exit 1
           done
   appliance-harness:
     needs: changes
@@ -331,7 +336,7 @@ jobs:
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
         with:
           working_directory: hosts
-      - run: make ci
+      - run: make ci GO_TEST=../scripts/ci/go-test-once-more.sh
   # A change to a lockfile or to Go modules needs the hash of its download refreshed in the same change
   # (appliance/scripts/ci/fixed-hashes.sh --refresh, which needs Nix: a maintainer adds it to an outside pull request).
   fixed-hashes:

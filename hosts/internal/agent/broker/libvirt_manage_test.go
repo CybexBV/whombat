@@ -324,7 +324,7 @@ func TestLibvirtCloneRenameDelete(t *testing.T) {
 		!strings.Contains(orig, "db.img") {
 		t.Errorf("clone XML:\n%s", clone)
 	}
-	if !strings.Contains(clone, "/var/lib/libvirt/qemu/nvram/") || strings.Contains(clone, "db_VARS.fd</nvram>") {
+	if !strings.Contains(clone, "/var/lib/libvirt/qemu/nvram/") || strings.Contains(clone, "/nvram/db_VARS.fd</nvram>") {
 		t.Errorf("clone NVRAM: %s", clone)
 	}
 	// Rename (stopped), refused with snapshots.

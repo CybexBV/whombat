@@ -51,6 +51,16 @@ export function retriedReport(retried: readonly RetriedTest[]): string {
   return [`\nPassed only on a retry: ${count}, likely flaky.`, ...lines, ''].join('\n');
 }
 
+/** GitHub Actions' warning lines for the run's page: one per retried test, on its file. */
+export function githubWarnings(retried: readonly RetriedTest[]): string {
+  return retried
+    .map((test) => {
+      const name = test.name.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+      return `::warning file=${test.file},title=Flaky test::${name} passed only on a retry\n`;
+    })
+    .join('');
+}
+
 /** The history's file names to delete so that the newest `keep` stay: names sort by when their run ended. */
 export function overCap(names: readonly string[], keep = 500): string[] {
   const runs = names.filter((name) => name.endsWith('.json')).sort();
@@ -123,6 +133,7 @@ export class RetriedTests implements Reporter {
     this.finished.length = 0;
     if (retried.length === 0) return;
     process.stdout.write(`${retriedReport(retried)}\n`);
+    if (process.env.GITHUB_ACTIONS === 'true') process.stdout.write(githubWarnings(retried));
     const git = gitFolder(this.root);
     const folder = git && join(git, 'fast-test');
     if (!folder || !existsSync(folder)) return;

@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { type FinishedTest, overCap, recordRun, retriedReport, retriedTests } from './retried.js';
+import {
+  type FinishedTest,
+  githubWarnings,
+  overCap,
+  recordRun,
+  retriedReport,
+  retriedTests,
+} from './retried.js';
 
 const test = (over: Partial<FinishedTest>): FinishedTest => ({
   project: 'p',
@@ -47,6 +54,16 @@ describe('retried tests', () => {
     expect(report).toContain('[@whombat/web] apps/web/src/a.test.tsx › opens');
     expect(report).toContain('b.test.ts › closes');
     expect(report).not.toContain('[]');
+  });
+
+  it('gives GitHub one warning per retried test, on its file, with a line break kept out of the name', () => {
+    expect(githubWarnings([])).toBe('');
+    const lines = githubWarnings([
+      { project: 'p', file: 'apps/web/src/a.test.tsx', name: 'opens\nfast', retries: 1 },
+      { project: 'p', file: 'b.test.ts', name: '50% done', retries: 2 },
+    ]).split('\n');
+    expect(lines[0]).toMatch(/^::warning file=apps\/web\/src\/a\.test\.tsx,title=[^:]+::opens%0Afast /);
+    expect(lines[1]).toMatch(/^::warning file=b\.test\.ts,.*::50%25 done /);
   });
 
   it('trims the oldest runs beyond the cap, and only run files', () => {
