@@ -29,6 +29,7 @@ describe('projectTurnLines', () => {
   it('starts the read-only look with the interview, and a look back before the answers posts nothing', () => {
     const text = projectTurnLines(inProject('interview'), NO).join('\n');
     expect(text).toContain('same turn as the interview');
+    for (const fact of ['feature folders', 'uses', 'apps/server/src/audit']) expect(text).toContain(fact);
     expect(text).toContain('t3_thread_read');
     expect(text).toContain('end with only NO_REPLY');
   });
