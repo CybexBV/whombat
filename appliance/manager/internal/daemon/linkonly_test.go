@@ -330,15 +330,18 @@ func TestLinkOnlyLifecycleAndRestart(t *testing.T) {
 		t.Fatalf("registered: %+v", h.fc.Registered)
 	}
 
-	// Owner confirms on app.whombat.com; a ticket carries the new "on" state and push works.
+	// Owner confirms on app.whombat.com; the box learns the new "on" state and tickets and push work. The ticket's answer
+	// and the keeper's own poll both carry the state, and a poll that is under way when the ticket arrives wins, so the
+	// state is awaited rather than read straight after the ticket (the keeper's tests cover the ticket path itself).
 	h.fc.SetLink(&device.DeviceLinkStatus{State: protocol.LinkStateOn, Since: time.Now().Unix()})
 	code, body = h.post(local.ManagerPathTicket, ticketBody)
 	if code != http.StatusOK || !strings.Contains(body, `"ticket"`) || !strings.Contains(body, `"relayUrl"`) {
 		t.Fatalf("ticket: %d %s", code, body)
 	}
-	if st := h.linkState(); st.Link.State != protocol.LinkStateOn || st.Link.CheckedAt == nil {
-		t.Fatalf("link state after ticket: %+v", st)
-	}
+	h.eventually("link on after the owner confirmed", func() bool {
+		st := h.linkState()
+		return st.Link.State == protocol.LinkStateOn && st.Link.CheckedAt != nil
+	})
 
 	// Push token registration and push send work through Link.
 	code, body = h.post(local.ManagerPathPushRegister, `{"token":{"platform":"apns","token":"`+strings.Repeat("a", 64)+`","appId":"com.example.whombat"}}`)
@@ -371,15 +374,17 @@ func TestLinkOnlyLifecycleAndRestart(t *testing.T) {
 		t.Fatalf("link.begin called %d times across restart, want 1", n)
 	}
 
-	// Control ending Link stops tickets once observed while keeping security pushes available.
+	// Control ending Link stops tickets once observed while keeping security pushes available. A fresh ticket asks
+	// control and carries "ended"; the keeper's poll may see it first (then the ticket is refused already), or an older
+	// poll answer may land after the ticket's, so the runtime's next ticket brings it again.
 	h.fc.SetLink(&device.DeviceLinkStatus{State: protocol.LinkStateEnded, Since: time.Now().Unix()})
-	h.d.Broker.DropTickets()
-	if code, body := h.post(local.ManagerPathTicket, ticketBody); code != http.StatusOK {
-		t.Fatalf("ticket carrying ended status: %d %s", code, body)
-	}
-	if st := h.linkState(); st.Link.State != protocol.LinkStateEnded {
-		t.Fatalf("state after ended: %+v", st)
-	}
+	h.eventually("link ended", func() bool {
+		h.d.Broker.DropTickets()
+		if code, body := h.post(local.ManagerPathTicket, ticketBody); code != http.StatusOK && code != http.StatusNotFound {
+			t.Fatalf("ticket carrying ended status: %d %s", code, body)
+		}
+		return h.linkState().Link.State == protocol.LinkStateEnded
+	})
 	if code, _ := h.post(local.ManagerPathTicket, ticketBody); code != http.StatusNotFound {
 		t.Fatalf("ticket while ended: %d, want 404", code)
 	}
