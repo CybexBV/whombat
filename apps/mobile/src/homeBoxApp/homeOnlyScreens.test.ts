@@ -23,13 +23,13 @@ function sources(dir: string): string[] {
 
 describe('the Home-only navigator', () => {
   const root = readFileSync(join(SRC, 'homeBoxApp/HomeOnlyRoot.tsx'), 'utf8');
-  const registered = new Set([...root.matchAll(/<Stack\.Screen name="([A-Za-z]+)"/g)].map((m) => m[1]));
+  const registered = new Set([...root.matchAll(/<Stack\.Screen\s+name="([A-Za-z]+)"/g)].map((m) => m[1]));
 
   it('has every page a Home box’s own pages open', () => {
     const opened = new Set<string>();
     for (const file of [...sources(join(SRC, 'screens/homeBox')), ...sources(join(SRC, 'homeBoxApp'))]) {
       for (const m of readFileSync(file, 'utf8').matchAll(
-        /navigation\.(?:push|navigate|replace)\('([A-Za-z]+)'/g,
+        /navigation\.(?:push|navigate|replace)\(\s*'([A-Za-z]+)'/g,
       ))
         if (m[1]) opened.add(m[1]);
     }
