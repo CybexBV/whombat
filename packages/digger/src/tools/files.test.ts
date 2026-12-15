@@ -1,11 +1,34 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, constants, openSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { DiggerTurnStart } from '@whombat/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeModelTransport, fakeTextReply, fakeToolCallReply } from '../model/index.js';
+import { type TurnContext, WarmSessionStore } from '../runner.js';
+import { DiggerTurnRunner } from '../turn-runner.js';
 import { createTurnAsker } from './asks';
-import { createEditTool, createGlobTool, createGrepTool, createReadTool, createWriteTool } from './files';
+import {
+  createEditTool,
+  createGlobTool,
+  createGrepTool,
+  createReadTool,
+  createWriteTool,
+  extractSoundAsciiLiteral,
+} from './files';
+import { GrepWorkerPool } from './grep-worker';
 import { parseToolPolicy } from './policy';
 import type { Sandbox, ToolContext } from './types';
 import { noopWriteRecorder } from './writes';
@@ -357,5 +380,350 @@ describe('Glob and Grep tools', () => {
     expect(res.output).toContain('src/crlf.txt:2:needle a');
     expect(res.output).not.toContain('needle b');
     expect(res.output).toContain('capped at 1');
+  });
+
+  it('stops pooled Grep once an earlier file satisfies limit even if a sibling in the same batch backtracks', async () => {
+    const dir = join(work, 'early');
+    await mkdir(dir, { recursive: true });
+    // `a_00.txt` satisfies limit=2 (plus a 3rd match for truncation) immediately; `a_01.txt` would stall.
+    await writeFile(join(dir, 'a_00.txt'), 'aaa\naaa\naaa\n');
+    await writeFile(join(dir, 'a_01.txt'), `${'a'.repeat(50)}!\n`);
+
+    const pool = new GrepWorkerPool({ size: 4 });
+    try {
+      await pool.warmup();
+      const grep = createGrepTool({ pool, deadlineMs: 30_000 });
+      const res = await grep.run({ pattern: '(a+)+$', path: dir, limit: 2 }, makeCtx());
+      expect(res.ok).toBe(true);
+      expect(res.output).toBe('a_00.txt:1:aaa\na_00.txt:2:aaa\n\n[Matches capped at 2.]');
+
+      // With limit=5, `a_01.txt` is needed and still hits the deadline cleanly.
+      const shortGrep = createGrepTool({ pool, deadlineMs: 80 });
+      const timedOut = await shortGrep.run({ pattern: '(a+)+$', path: dir, limit: 5 }, makeCtx());
+      expect(timedOut.ok).toBe(false);
+      expect(timedOut.output).toContain('took longer than');
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('does not count walk or read delays between batches against the pooled Grep matching deadline', async () => {
+    const dir = join(work, 'long-walk');
+    await mkdir(dir, { recursive: true });
+    for (let i = 1; i <= 4; i += 1) {
+      await writeFile(join(dir, `a${i}.txt`), 'z1\n');
+    }
+    // Non-matching files walked between the first 4-file batch and the trailing match.
+    for (let d = 0; d < 10; d += 1) {
+      const sub = join(dir, 'm', `d${d}`);
+      await mkdir(sub, { recursive: true });
+      for (let f = 0; f < 40; f += 1) {
+        await writeFile(join(sub, `f${f}.md`), 'skip\n');
+      }
+    }
+    await writeFile(join(dir, 'z.txt'), 'z2\n');
+
+    const pool = new GrepWorkerPool({ size: 4 });
+    let batchCalls = 0;
+    const origMatch = pool.matchLines.bind(pool);
+    vi.spyOn(pool, 'matchLines').mockImplementation(async (params) => {
+      const result = await origMatch(params);
+      batchCalls += 1;
+      // Inject an idle gap longer than deadlineMs right after the 4th file (first batch) finishes matching.
+      if (batchCalls === 4) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 140));
+      }
+      return result;
+    });
+
+    try {
+      await pool.warmup();
+      const t0 = performance.now();
+      const pooled = await createGrepTool({ pool, deadlineMs: 80 }).run(
+        { pattern: 'z\\d', glob: '*.txt', path: dir },
+        makeCtx(),
+      );
+      const elapsed = performance.now() - t0;
+      const standalone = await createGrepTool({ deadlineMs: 80 }).run(
+        { pattern: 'z\\d', glob: '*.txt', path: dir },
+        makeCtx(),
+      );
+
+      expect(elapsed).toBeGreaterThan(120);
+      expect(pooled.ok, pooled.output).toBe(true);
+      expect(pooled.output).toBe(standalone.output);
+      expect(pooled.output.split('\n')).toHaveLength(5);
+      expect(pooled.output).toContain('z.txt:1:z2');
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('bounds concurrent batch bytes for multi-megabyte files and enforces the 5 MiB file boundary', async () => {
+    const dir = join(work, 'sized');
+    await mkdir(dir, { recursive: true });
+    const fourMb = 4 * 1024 * 1024;
+    const fiveMb = 5 * 1024 * 1024;
+    const chunk = Buffer.alloc(fourMb, 0x78); // 'x'
+    chunk[0] = 0x41; // 'A'
+    chunk[1] = 0x0a;
+    await writeFile(join(dir, 'f1.txt'), chunk);
+    await writeFile(join(dir, 'f2.txt'), chunk);
+    await writeFile(join(dir, 'f3.txt'), chunk);
+
+    // 5 MiB binary file (NUL in first 8 KiB) is skipped without reading the whole file.
+    const binFiveMb = join(dir, 'bin.dat');
+    await writeFile(binFiveMb, 'A\n\0binary');
+    await truncate(binFiveMb, fiveMb);
+
+    // Exact 5 MiB text file matches; 5 MiB + 1 is skipped.
+    const exactFive = Buffer.alloc(fiveMb, 0x78);
+    exactFive.write('EXACT_5MB\n', 0, 'ascii');
+    await writeFile(join(dir, 'exact5.txt'), exactFive);
+    const overFive = join(dir, 'over5.txt');
+    await writeFile(overFive, 'OVER_5MB\n');
+    await truncate(overFive, fiveMb + 1);
+
+    const pool = new GrepWorkerPool({ size: 4 });
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const origMatch = pool.matchLines.bind(pool);
+    vi.spyOn(pool, 'matchLines').mockImplementation(async (params) => {
+      inFlight += 1;
+      if (inFlight > peakInFlight) peakInFlight = inFlight;
+      try {
+        return await origMatch(params);
+      } finally {
+        inFlight -= 1;
+      }
+    });
+
+    try {
+      const grep = createGrepTool({ pool });
+      const res = await grep.run({ pattern: '^A$|EXACT_5MB|OVER_5MB', path: dir, limit: 20 }, makeCtx());
+      expect(res.ok).toBe(true);
+      expect(res.output).toContain('f1.txt:1:A');
+      expect(res.output).toContain('f2.txt:1:A');
+      expect(res.output).toContain('f3.txt:1:A');
+      expect(res.output).toContain('exact5.txt:1:EXACT_5MB');
+      expect(res.output).not.toContain('bin.dat');
+      expect(res.output).not.toContain('over5.txt');
+      // Each file is >= 4 MiB, so the 5 MiB batch budget prevents queuing multiple huge files concurrently.
+      expect(peakInFlight).toBe(1);
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('does not spawn pool workers on pre-aborted searches or literal-prefilter misses, and rejects FIFOs/ENOTDIR', async () => {
+    const pipe = join(work, 'src', 'grep.pipe');
+    execFileSync('mkfifo', [pipe]);
+    pipeToRelease = pipe;
+
+    const pool = new GrepWorkerPool({ size: 4 });
+    try {
+      const grep = createGrepTool({ pool });
+      const aborted = new AbortController();
+      aborted.abort();
+      const cancelRes = await grep.run({ pattern: 'hello' }, makeCtx({ signal: aborted.signal }));
+      expect(cancelRes.ok).toBe(false);
+      expect(cancelRes.outcome.error).toBe('cancelled');
+      expect(pool.activeWorkerCount).toBe(0);
+
+      // No file contains this required ASCII literal, so zero workers are spawned.
+      expect(extractSoundAsciiLiteral('ABSENT_TOKEN_\\d+', false)?.toString('ascii')).toBe('ABSENT_TOKEN_');
+      const miss = await grep.run({ pattern: 'ABSENT_TOKEN_\\d+' }, makeCtx());
+      expect(miss.ok).toBe(true);
+      expect(miss.output).toBe('(no matches)');
+      expect(pool.activeWorkerCount).toBe(0);
+
+      // Non-directory prefix keeps exact ENOTDIR error instead of "Path not found".
+      const notDir = await grep.run({ pattern: 'x', path: 'notes.txt/child' }, makeCtx());
+      expect(notDir.ok).toBe(false);
+      expect(notDir.output).toContain('ENOTDIR');
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('catches a parent directory swapped to an outside symlink mid-walk', async () => {
+    const dir = join(work, 'swap', 'd2');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'a.txt'), 'SWAP_TEST_A\n');
+    await writeFile(join(dir, 'b.txt'), 'SWAP_TEST_B\n');
+    await writeFile(join(outside, 'b.txt'), 'OUTSIDE_SWAP_LEAK SWAP_TEST_B\n');
+
+    const pool = new GrepWorkerPool({ size: 1 });
+    let swapped = false;
+    const origMatch = pool.matchLines.bind(pool);
+    vi.spyOn(pool, 'matchLines').mockImplementation(async (params) => {
+      const res = await origMatch(params);
+      if (!swapped) {
+        swapped = true;
+        await rename(dir, join(work, 'swap', 'd2-old'));
+        await symlink(outside, dir);
+      }
+      return res;
+    });
+
+    try {
+      const res = await createGrepTool({ pool }).run(
+        { pattern: 'SWAP_TEST', path: join(work, 'swap') },
+        makeCtx(),
+      );
+      expect(res.ok).toBe(true);
+      expect(res.output).toContain('d2/a.txt:1:SWAP_TEST_A');
+      expect(res.output).not.toContain('OUTSIDE_SWAP_LEAK');
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('keeps a concurrent pooled search’s deadline intact while another search fills every worker', async () => {
+    const slowDir = join(work, 'concurrent-slow');
+    const fastDir = join(work, 'concurrent-fast');
+    await mkdir(slowDir, { recursive: true });
+    await mkdir(fastDir, { recursive: true });
+    for (let i = 0; i < 4; i += 1) {
+      await writeFile(join(slowDir, `s${i}.txt`), `${'a'.repeat(40)}b\n`);
+    }
+    const filler = 'plain log line\n'.repeat(1000);
+    await writeFile(join(fastDir, 'a.log'), `${filler}first_match_q\n`);
+    await writeFile(join(fastDir, 'b.log'), `${filler}second_match_q\n`);
+
+    const pool = new GrepWorkerPool({ size: 4, idleMs: 0 });
+    try {
+      await pool.warmup();
+      const searchA = createGrepTool({ pool, deadlineMs: 400 }).run(
+        { pattern: '(a+)+$', path: slowDir },
+        makeCtx(),
+      );
+      // Wait until search A occupies all four workers so search B queues behind it.
+      const waitUntil = performance.now() + 2000;
+      while (pool.busyWorkerCount < 4) {
+        if (performance.now() >= waitUntil) throw new Error('search A did not saturate pool workers');
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      }
+
+      const tB = performance.now();
+      const searchB = createGrepTool({ pool, deadlineMs: 150 }).run(
+        { pattern: '(\\w|\\s)*q', path: fastDir },
+        makeCtx(),
+      );
+      const [resA, resB] = await Promise.all([searchA, searchB]);
+      const elapsedB = performance.now() - tB;
+
+      expect(elapsedB).toBeGreaterThan(150);
+      expect(resA.ok).toBe(false);
+      expect(resA.output).toContain('took longer than');
+      expect(resB.ok, resB.output).toBe(true);
+      expect(resB.output).toContain('a.log:1001:first_match_q');
+      expect(resB.output).toContain('b.log:1001:second_match_q');
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('keeps DiggerTurnRunner’s grep worker pool lazy, owner-only, and cleaned up on forget/close', async () => {
+    const profileDir = join(root, 'runner-profile');
+    const outsiderDir = join(root, 'isolated', 'profiles', '_feedback');
+    await mkdir(join(profileDir, 'memories'), { recursive: true });
+    await mkdir(outsiderDir, { recursive: true, mode: 0o700 });
+
+    const makeStart = (overrides: Partial<DiggerTurnStart> = {}): DiggerTurnStart => ({
+      type: 'turn.start',
+      dispatchId: `dsp_${Math.random().toString(36).slice(2, 8)}`,
+      attempt: 1,
+      resumeSessionId: null,
+      prompt: 'Search for target.',
+      attachments: [],
+      model: 'claude-sonnet-5-5',
+      effort: 'medium',
+      fast: false,
+      cwd: work,
+      sandbox: 'read-only',
+      network: false,
+      mcp: { url: 'http://127.0.0.1:1/mcp', token: 'tok_grep_pool' },
+      policy: {
+        default: 'block',
+        rules: [
+          { tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep'], action: 'allow' },
+          { tools: ['*'], action: 'block', message: 'Blocked.' },
+        ],
+      },
+      persona: { soul: 'Dusty.', whombat: 'Be brief.', notes: '' },
+      replyLanguage: 'en',
+      disabledSkills: [],
+      route: { kind: 'none' },
+      attemptRef: 'att_grep_pool',
+      ...overrides,
+    });
+    const makeTurnCtx = (): TurnContext => ({
+      emit: () => {},
+      ask: async () => ({ allow: false, reason: 'denied' }),
+      steered: () => {},
+      onSteer: () => () => {},
+      sessions: new WarmSessionStore(),
+      signal: new AbortController().signal,
+    });
+
+    const transports: FakeModelTransport[] = [];
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => {
+        const t = new FakeModelTransport([
+          fakeToolCallReply([{ id: 'tc_grep', name: 'Grep', input: { pattern: 'target' } }]),
+          fakeTextReply('Found it.'),
+        ]);
+        transports.push(t);
+        return t;
+      },
+      connectMcp: async () => ({
+        serverName: 'whombat',
+        url: 'http://127.0.0.1:1/mcp',
+        closed: false,
+        servedTools: [],
+        call: async () => ({ ok: true, isError: false, text: '' }),
+        close: async () => {},
+      }),
+      compression: { enabled: false, backgroundEnabled: false },
+      review: { enabled: false },
+    });
+
+    try {
+      expect(runner.grepPool.activeWorkerCount).toBe(0);
+
+      // Outsider turn must never share or spawn into the owner profile's warm grep pool.
+      const outsiderRes = await runner.run(
+        makeStart({ outside: true, profileDir: outsiderDir }),
+        makeTurnCtx(),
+      );
+      expect(outsiderRes.stopReason, outsiderRes.error).not.toBe('error');
+      const outsiderToolReply = transports[0]?.requests[1]?.request.messages.find(
+        (m) => m.role === 'tool' && m.toolCallId === 'tc_grep',
+      );
+      expect(String(outsiderToolReply?.content)).toContain('src/app.ts:2:');
+      expect(runner.grepPool.activeWorkerCount).toBe(0);
+
+      // Owner turn uses the warm pool lazily, and forgetSession discards idle workers.
+      const ownerRes = await runner.run(makeStart(), makeTurnCtx());
+      expect(ownerRes.stopReason, ownerRes.error).not.toBe('error');
+      const ownerToolReply = transports[1]?.requests[1]?.request.messages.find(
+        (m) => m.role === 'tool' && m.toolCallId === 'tc_grep',
+      );
+      expect(String(ownerToolReply?.content)).toContain('src/app.ts:2:');
+      expect(runner.grepPool.activeWorkerCount).toBeGreaterThan(0);
+
+      await runner.forgetSession('nonexistent-session');
+      expect(runner.grepPool.activeWorkerCount).toBe(0);
+
+      // Subsequent owner turn spawns into the pool again cleanly.
+      const ownerRes2 = await runner.run(makeStart(), makeTurnCtx());
+      expect(ownerRes2.stopReason).not.toBe('error');
+      expect(runner.grepPool.activeWorkerCount).toBeGreaterThan(0);
+    } finally {
+      await runner.close();
+    }
+    expect(runner.grepPool.activeWorkerCount).toBe(0);
   });
 });
