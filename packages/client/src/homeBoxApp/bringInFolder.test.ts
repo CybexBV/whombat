@@ -25,7 +25,11 @@ const candidate = (
   url,
   ha,
   version: '2026.12.0',
-  test: { state: 'works', checked: CHECKED, found: { devices: 10, entities: 40, areas: 4, knx: true } },
+  test: {
+    state: 'works',
+    checked: CHECKED,
+    found: { devices: 10, rooms: 4, automations: 6, scenes: 2, knx: true },
+  },
   ...(files !== undefined && { files }),
 });
 
