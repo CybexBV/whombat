@@ -69,7 +69,17 @@ export const T3_TOOLS: ToolSpec[] = [
   tool('t3_thread_wait', false, { threadId: { type: 'string' }, timeoutMs: { type: 'number' } }),
   tool('list_thread_pull_requests', true, { threadId: { type: 'string' } }),
   tool('t3_thread_organize', false, { threadId: { type: 'string' }, action: { type: 'string' } }),
+  tool('schedule_task', false, {
+    projectId: { type: 'string' },
+    prompt: { type: 'string' },
+    scheduledTaskId: { type: 'string' },
+    bindToCurrentThread: { type: 'boolean' },
+  }),
+  tool('run_scheduled_task_now', false, { taskId: { type: 'string' } }),
 ];
+
+/** Scheduled tasks the stand-ins made, numbering the next one's id. */
+let tasksMade = 0;
 
 /**
  * A thread on the stand-in, as T3 Code keeps it: its runs (one per piece of work), its state, the questions and the
@@ -1036,6 +1046,22 @@ function callTool(
     return failure('orchestration_error', 'The operation could not be completed.');
   const thread = typeof args.threadId === 'string' ? threads.get(args.threadId) : undefined;
   switch (name) {
+    case 'schedule_task': {
+      // T3 Code answers with the task's record: a new one's id, or the one named, changed in place.
+      const id =
+        typeof args.scheduledTaskId === 'string' ? args.scheduledTaskId : `scheduled-task:${++tasksMade}`;
+      return {
+        failed: false,
+        value: {
+          scheduledTaskId: id,
+          title: String(args.title ?? 'A task'),
+          enabled: true,
+          projectId: String(args.projectId ?? 'mcp:project-1'),
+          boundThreadId: null,
+          nextRunAt: null,
+        },
+      };
+    }
     case 't3_thread_launch': {
       const id = `mcp:thread-${threads.size + 1}`;
       const t = blankThread(id, String(args.projectId ?? 'mcp:project-1'), String(args.title ?? 'A thread'));
@@ -1076,12 +1102,14 @@ function callTool(
         );
       // Newest first; reviews handed out (`subagent` children) only when asked for, as in T3 Code.
       const contains = typeof args.titleContains === 'string' ? args.titleContains.toLowerCase() : null;
+      const statuses = Array.isArray(args.statuses) ? (args.statuses as unknown[]) : null;
       const listed = [...threads.values()]
         .filter(
           (t) =>
             (args.includeSubagents === true || t.relationshipToParent !== 'subagent') &&
             (typeof args.projectId !== 'string' || t.projectId === args.projectId) &&
             (typeof args.settled !== 'boolean' || t.settled === args.settled) &&
+            (!statuses || statuses.includes(t.status)) &&
             (!contains || t.title.toLowerCase().includes(contains)),
         )
         .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));

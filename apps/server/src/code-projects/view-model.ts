@@ -181,6 +181,18 @@ export function foldOwn(
   return { own: own.slice(0, max * 2), ownMore: Math.max(0, top.length - shown.length) };
 }
 
+/**
+ * The person's own cards that stand on their own, as `ownCardsShown` shows them: not another agent's thread whose parent
+ * is shown with them (among `own`, or the handed cards `under`).
+ */
+export function ownTop(
+  own: readonly CodeThreadCard[],
+  under: readonly Pick<CodeThreadCard, 'threadId'>[] = [],
+): CodeThreadCard[] {
+  const parents = new Set([...own, ...under].map((c) => c.threadId));
+  return own.filter((c) => !c.parentThreadId || !parents.has(c.parentThreadId));
+}
+
 /** A project's work in peeks for its card on All projects: what needs the person first, then Dusty's, handed, own, Chat. */
 export function peeksOf(
   work: Pick<CodeProjectWork, 'dusty' | 'handed' | 'own' | 'chat'>,
@@ -196,7 +208,7 @@ export function peeksOf(
         needsYou: w.needsYou,
       }),
     ),
-    ...[...work.handed, ...work.own.filter((c) => !c.parentThreadId)].map(
+    ...[...work.handed, ...ownTop(work.own, work.handed)].map(
       (c): CodeWorkPeek => ({
         title: c.title.slice(0, 200),
         origin: c.state === 'handed' ? 'handed' : 'own',

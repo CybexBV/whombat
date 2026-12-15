@@ -37,7 +37,7 @@ import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../t
 import { buttonRefusal } from '../things/kinds/buttons';
 import { dateOf, list, rec, str } from '../things/words';
 import { t3ConnectionsOf } from './inventory';
-import { type CodeProjectThreadRow, codeProjectRow } from './store';
+import type { CodeProjectThreadRow } from './store';
 import { recordSeenThread, seenThreadOf } from './thread-seen';
 
 /** How long the person's own writing in a handed thread keeps the agent out of it. */
@@ -484,7 +484,7 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
     if (!own || !(await wordsFromHere(ctx, record, input.messageId, own)))
       return refuse(
         'not_theirs',
-        'Only the person’s own words go to the thread: the message that started this turn, or (on a thread they handed over) one of theirs in its project chat since then. Nothing was sent.',
+        'Only the person’s own words go to the thread: the message that started this turn, or one of theirs in this same chat thread (since your last reply there; on a handed thread, since they handed it). Nothing was sent.',
       );
     words = own.words;
   } else if (input.intent === 'option') {
@@ -582,32 +582,35 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
 };
 
 /**
- * Whether the person's message may go to the thread from where the agent is: the message that started this turn; on a
- * thread they didn't hand over, one they wrote in this conversation since the agent's last reply there, never older
- * words they may have moved on from; on a handed one, one of theirs in its project chat written since they handed it,
- * never an older one or one from elsewhere.
+ * Whether the person's message may go to the thread from where the agent is: the message that started this turn, or one
+ * of theirs in the same chat thread as this turn (a project chat holds a thread per job, idea and handed thread, and
+ * words in one are never another's). In it: on a handed thread, one written since they handed it, and at the
+ * conversation's top level, where everything else is too, only since the agent's last reply there; on a thread they
+ * didn't hand over, one since the agent's last reply there, never older words they may have moved on from.
  */
 async function wordsFromHere(
   ctx: ToolContext,
   record: CodeProjectThreadRow,
   messageId: string,
-  own: { conversationId: string; at: Date },
+  own: { conversationId: string; threadRootId: string | null; at: Date },
 ): Promise<boolean> {
   if (messageId === ctx.dispatch.messageId) return true;
-  if (record.state !== 'handed')
-    return (
-      own.conversationId === ctx.dispatch.conversationId &&
-      !(await agentRepliedSince(ctx.services.db, own.conversationId, messageId, ctx.agentId))
-    );
-  if (!record.handedAt || own.at < record.handedAt || !record.codeProjectId) return false;
-  const project = await codeProjectRow(ctx.services.db, ctx.burrowId, record.codeProjectId);
-  return !!project?.chatConversationId && own.conversationId === project.chatConversationId;
+  const root = ctx.dispatch.threadRootId ?? null;
+  // The chat thread's first message is in it too: its replies point at it.
+  const here = root === null ? own.threadRootId === null : own.threadRootId === root || messageId === root;
+  if (own.conversationId !== ctx.dispatch.conversationId || !here) return false;
+  if (record.state === 'handed') {
+    if (!record.handedAt || own.at < record.handedAt) return false;
+    if (root !== null) return true;
+  }
+  return !(await agentRepliedSince(ctx.services.db, own.conversationId, root, messageId, ctx.agentId));
 }
 
-/** Whether the agent wrote in the conversation after the message (in any of its threads: that fails closed). */
+/** Whether the agent wrote in that chat thread of the conversation (null: its top level) after the message. */
 async function agentRepliedSince(
   db: Db,
   conversationId: string,
+  threadRootId: string | null,
   messageId: string,
   agentId: string,
 ): Promise<boolean> {
@@ -622,6 +625,9 @@ async function agentRepliedSince(
     .where(
       and(
         eq(chatMessages.conversationId, conversationId),
+        threadRootId === null
+          ? isNull(chatMessages.threadRootId)
+          : eq(chatMessages.threadRootId, threadRootId),
         eq(chatMessages.authorId, agentId),
         gt(chatMessages.ord, own.ord),
         isNull(chatMessages.deletedAt),

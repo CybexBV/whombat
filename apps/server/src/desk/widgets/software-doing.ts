@@ -204,7 +204,7 @@ function scriptKind(name: string, rest: readonly string[]): Kind | null {
 const GIT_OPTION_WITH_WORD = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
 
 /** git's command after its own options (`git -C x --no-pager commit` → `commit`). */
-function gitCommandOf(args: readonly string[]): string {
+export function gitCommandOf(args: readonly string[]): string {
   let at = 0;
   while (at < args.length) {
     const a = args[at] ?? '';
@@ -352,7 +352,7 @@ export function commandKind(command: string): Kind {
 /* A tool ---------------------------------------------------------------------------------------------------------- */
 
 const EDIT_TOOL =
-  /^(edit|write|multiedit|notebookedit|apply_patch|str_replace\w*|replace_file_content|multi_replace_file_content|write_to_file|create_file|edit_file|delete_file)$/;
+  /^(edit|write|multiedit|notebookedit|apply_patch|str_replace\w*|replace_file_content|multi_replace_file_content|write_to_file|write_file|create_file|edit_file|delete_file)$/;
 const READ_TOOL =
   /^(read|read_file|view_file|view|grep|grep_search|glob|ls|list_dir|find_by_name|codebase_search|search|notebookread|webfetch|websearch|web_search|read_url_content|search_web|toolsearch|tool_search|skill|t3_thread_read|t3_thread_list|t3_thread_search|task_status|ci_logs|pull_request_read)$/;
 const PLAN_TOOL = /^(todowrite|todo_write|update_plan|write_todos|exitplanmode|enterplanmode)$/;

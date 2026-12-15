@@ -6,7 +6,7 @@
 import type { CodeSettleWhy, CodeThreadOrigin, WorkKind } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { codeProjectSettles, codeProjects, codeProjectThreads } from '../db/schema/index';
+import { codeProjectSettles, codeProjects, codeProjectTasks, codeProjectThreads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 
 export type { CodeProjectRow, CodeProjectThreadRow } from '../db/schema/code-projects';
@@ -25,14 +25,18 @@ export interface ThreadOriginInput {
   title?: string | null;
   /** The kind of work Whombat started it for, when the launch named one (a hand-over's `workKind`). */
   workKind?: WorkKind | null;
+  /** When Whombat sent the launch that answered with this thread (origin `whombat` only). */
+  launchedAt?: Date;
   at: Date;
 }
 
 /**
- * Records who started a thread. Whombat's own launch is the truth and wins over an earlier sighting (a thread first
- * listed before its launch was answered); a sighting never changes a thread already recorded.
+ * Records who started a thread; false when an earlier record was kept as it was. Whombat's own launch wins over a
+ * sighting made while it was on its way (a thread listed before its launch was answered): a thread Whombat knew before
+ * it sent the launch (an earlier thread T3 Code answered with again for a reused request id) stays whose it was. A
+ * sighting never changes a thread already recorded.
  */
-export async function recordThreadOrigin(db: Db | Tx, input: ThreadOriginInput): Promise<void> {
+export async function recordThreadOrigin(db: Db | Tx, input: ThreadOriginInput): Promise<boolean> {
   const values = {
     connectionId: input.connectionId,
     threadId: input.threadId,
@@ -46,7 +50,10 @@ export async function recordThreadOrigin(db: Db | Tx, input: ThreadOriginInput):
     firstSeenAt: input.at,
     updatedAt: input.at,
   };
-  await dbWrite(db, (w) =>
+  const takesOver = input.launchedAt
+    ? sql`${codeProjectThreads.origin} = 'whombat' or ${codeProjectThreads.firstSeenAt} >= ${input.launchedAt.toISOString()}::timestamptz`
+    : sql`${codeProjectThreads.origin} = 'whombat'`;
+  const written = await dbWrite(db, (w) =>
     input.origin === 'whombat'
       ? w
           .insert(codeProjectThreads)
@@ -63,9 +70,44 @@ export async function recordThreadOrigin(db: Db | Tx, input: ThreadOriginInput):
               workKind: sql`coalesce(excluded.work_kind, ${codeProjectThreads.workKind})`,
               updatedAt: input.at,
             },
+            setWhere: takesOver,
           })
-      : w.insert(codeProjectThreads).values(values).onConflictDoNothing(),
+          .returning({ threadId: codeProjectThreads.threadId })
+      : w
+          .insert(codeProjectThreads)
+          .values(values)
+          .onConflictDoNothing()
+          .returning({ threadId: codeProjectThreads.threadId }),
   );
+  return written.length > 0;
+}
+
+/** Records a scheduled task Whombat made in T3 Code, so the guard lets Whombat change, run or delete it later. */
+export async function recordWhombatTask(
+  db: Db | Tx,
+  input: { burrowId: string; connectionId: string; taskId: string; at: Date },
+): Promise<void> {
+  await dbWrite(db, (w) =>
+    w
+      .insert(codeProjectTasks)
+      .values({
+        connectionId: input.connectionId,
+        taskId: input.taskId,
+        burrowId: input.burrowId,
+        createdAt: input.at,
+      })
+      .onConflictDoNothing(),
+  );
+}
+
+/** Whether Whombat made that scheduled task (`recordWhombatTask`). */
+export async function isWhombatTask(db: Db | Tx, connectionId: string, taskId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ taskId: codeProjectTasks.taskId })
+    .from(codeProjectTasks)
+    .where(and(eq(codeProjectTasks.connectionId, connectionId), eq(codeProjectTasks.taskId, taskId)))
+    .limit(1);
+  return !!row;
 }
 
 /** The record of a thread, or null when Whombat never recorded it. */

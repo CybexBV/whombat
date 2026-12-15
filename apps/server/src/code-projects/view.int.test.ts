@@ -15,6 +15,7 @@ import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub
 import {
   catalogConnections,
   codeProjects,
+  codeProjectTasks,
   codeProjectThreads,
   dispatches,
   t3Watches,
@@ -28,8 +29,9 @@ import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { GUARD_WORDS, t3CallRefusal } from './guard';
+import { recordLaunchOrigin } from './origins';
 import { backfillThreadOrigins } from './origins-backfill';
-import { recordSettle, threadRecordOf } from './store';
+import { recordSettle, recordThreadOrigin, threadRecordOf } from './store';
 
 const t = useTestServer({ seed: true, listen: true });
 
@@ -45,11 +47,12 @@ let mara = '';
 let connectionId = '';
 const db = () => t.services.db;
 
-/** A turn of Dusty's for Mara: a T3 Code call through the connection. */
-async function turn() {
+/** A turn of Dusty's for Mara: a T3 Code call through the connection. `trigger`: what started it (her message). */
+async function turn(trigger: 'mention' | 'automation' = 'mention') {
   const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
     onBehalfOfAccountId: mara,
     threadRootId: ROOT,
+    trigger,
   });
   const mcp = await mcpClient(t.baseUrl, d.token);
   return {
@@ -269,6 +272,79 @@ describe('the Projects place', () => {
     expect(mine.status).not.toBe('blocked');
   });
 
+  it('keeps a thread it knew before a launch whose answer names it', async () => {
+    const connection = { id: connectionId, burrowId: t.burrowId, catalogId: 't3code' };
+    const now = t.services.clock();
+    const minute = 60_000;
+    // T3 Code answering a reused request id with the person's earlier thread doesn't make that thread Whombat's.
+    await recordLaunchOrigin(
+      t.services,
+      connection,
+      { projectId: 'mcp:project-1' },
+      { threadId: 'mcp:person-1' },
+      { sentAt: new Date(now.getTime() + minute) },
+    );
+    expect(await threadRecordOf(db(), connectionId, 'mcp:person-1')).toMatchObject({ origin: 'person' });
+    // One first listed while its launch was on the way is Whombat's.
+    await recordThreadOrigin(db(), {
+      burrowId: t.burrowId,
+      connectionId,
+      threadId: 'mcp:raced-1',
+      origin: 'person',
+      at: now,
+    });
+    await recordLaunchOrigin(
+      t.services,
+      connection,
+      { projectId: 'mcp:project-1' },
+      { threadId: 'mcp:raced-1' },
+      { sentAt: new Date(now.getTime() - minute) },
+    );
+    expect(await threadRecordOf(db(), connectionId, 'mcp:raced-1')).toMatchObject({ origin: 'whombat' });
+  });
+
+  it('changes, runs or deletes only a scheduled task Whombat made, unless the person asks', async () => {
+    const asked = await turn();
+    const made = await asked.t3('schedule_task', { projectId: 'mcp:project-1', prompt: 'Check the build.' });
+    expect(made.status).not.toBe('blocked');
+    const [task] = await db()
+      .select()
+      .from(codeProjectTasks)
+      .where(eq(codeProjectTasks.connectionId, connectionId));
+    if (!task) throw new Error('no task recorded');
+    // Changing it records nothing new.
+    await asked.t3('schedule_task', { scheduledTaskId: 'scheduled-task:person', prompt: 'Check it twice.' });
+    const theirsAsked = await asked.t3('run_scheduled_task_now', { taskId: 'scheduled-task:person' });
+    await asked.end();
+    expect(theirsAsked.status).not.toBe('blocked');
+    expect(await db().select().from(codeProjectTasks)).toHaveLength(1);
+
+    const woken = await turn('automation');
+    const mine = await woken.t3('run_scheduled_task_now', { taskId: task.taskId });
+    const theirs = await woken.t3('run_scheduled_task_now', { taskId: 'scheduled-task:person' });
+    const rewrite = await woken.t3('schedule_task', {
+      scheduledTaskId: 'scheduled-task:person',
+      prompt: 'Hi.',
+    });
+    const bound = await woken.t3('schedule_task', {
+      projectId: 'mcp:project-1',
+      prompt: 'Post here.',
+      bindToCurrentThread: true,
+    });
+    const unasked = await woken.t3('schedule_task', { projectId: 'mcp:project-1', prompt: 'Check nightly.' });
+    await woken.end();
+    expect(JSON.stringify(mine)).not.toContain(GUARD_WORDS.task.slice(0, 40));
+    expect(theirs).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(theirs)).toContain(GUARD_WORDS.task.slice(0, 40));
+    expect(rewrite).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(bound)).toContain(GUARD_WORDS.bindsThread.slice(0, 40));
+    // A new task only when the person asks: its runs start threads when nobody watches.
+    expect(JSON.stringify(unasked)).toContain(GUARD_WORDS.newTask.slice(0, 40));
+    expect(await db().select().from(codeProjectTasks)).toHaveLength(1);
+    const sent = t3.calls.filter((c) => c.name === 'run_scheduled_task_now');
+    expect(sent.filter((c) => c.args.taskId === 'scheduled-task:person')).toHaveLength(1);
+  });
+
   it('shows a plan that waits for the person under Needs you', async () => {
     const thread = ownThread('mcp:person-plan', 'Plan the header');
     Object.assign(thread, { status: 'completed', interactionMode: 'plan' });
@@ -279,6 +355,11 @@ describe('the Projects place', () => {
     );
     expect(page.work.own).toContainEqual(
       expect.objectContaining({ threadId: 'mcp:person-plan', status: 'waiting' }),
+    );
+    // All projects lists only what is at work, and still counts it from what its page showed.
+    const all = await read(api.codeProjects.list, {});
+    expect(all.projects[0].work).toContainEqual(
+      expect.objectContaining({ title: 'Plan the header', needsYou: true }),
     );
   });
 
@@ -341,7 +422,10 @@ describe('the Projects place', () => {
     const entry = catalogEntry('t3code');
     if (!row || !entry) throw new Error('t3code');
     const refusal = (tool: string, args: Record<string, unknown>) =>
-      t3CallRefusal(t.services, row, entry, tool, args, false);
+      t3CallRefusal(t.services, row, entry, tool, args, false, {
+        dispatch: { trigger: 'automation', askedById: null, capped: false },
+        reportTurn: false,
+      });
     // The seeded pull request #482 of whombat/billing, opened from feat/invoice-pdf.
     const merge = { repository: 'whombat/billing', number: 482, expectedHeadSha: 'e9f114' };
     const watch = (progress: Record<string, unknown>, prs: string[]) =>
@@ -480,5 +564,12 @@ describe('the Projects place', () => {
     expect(page.work.handed).toContainEqual(
       expect.objectContaining({ threadId: 'mcp:old-handed', status: 'waiting' }),
     );
+
+    // The person settles it in T3 Code: it leaves the page, and its record says so.
+    old.settled = true;
+    const after = await read(api.codeProjects.get, { codeProjectId });
+    expect(after.work.handed.map((c: Json) => c.threadId)).not.toContain('mcp:old-handed');
+    expect(after.needsYou.asks.map((a: Json) => a.threadId)).not.toContain('mcp:old-handed');
+    expect((await threadRecordOf(db(), connectionId, 'mcp:old-handed'))?.settledAt).not.toBeNull();
   });
 });

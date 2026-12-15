@@ -7,11 +7,12 @@ import type { Services } from '../services';
 import { callT3 } from '../things/kinds/business/t3code';
 import { isPlanWait } from './brief';
 import { proposedPlanAtEnd } from './settle';
-import { answerArgs } from './threads';
+import { readNewestMessages } from './threads';
 
 /**
  * Its last answer ends with Whombat's go-ahead marker, or T3 Code's own proposed plan (plan mode) ends its latest turn:
- * looked for in what the watcher just read (`body`), else in the thread's last messages.
+ * looked for in what the watcher just read (`body`), else in the thread's newest messages, however many tool calls
+ * follow them.
  */
 export async function endsWithPlan(
   services: Services,
@@ -21,6 +22,11 @@ export async function endsWithPlan(
 ): Promise<boolean> {
   if (isPlanWait(run.answer) || proposedPlanAtEnd(run.body)) return true;
   return proposedPlanAtEnd(
-    await callT3(services, connection, 't3_thread_read', answerArgs(threadId, run.items, 1)),
+    await readNewestMessages(
+      (args) => callT3(services, connection, 't3_thread_read', args),
+      threadId,
+      run.items,
+      1,
+    ),
   );
 }

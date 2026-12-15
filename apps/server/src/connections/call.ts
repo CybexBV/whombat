@@ -44,7 +44,7 @@ import { z } from 'zod';
 import { askAgainThread, askAgainTier, askedAgain, askedAgainError } from '../approvals/ask-again';
 import { answerAfterApproval, grantedResult } from '../approvals/result';
 import { approvalThread } from '../approvals/wake';
-import { answerBody, recordLaunchOrigin } from '../code-projects/origins';
+import { answerBody, recordLaunchOrigin, recordTaskOrigin } from '../code-projects/origins';
 import { sendInThread } from '../commands/messages';
 import { outsideCommandScope } from '../commit/scope';
 import { defineCommand, type KeyRequirement } from '../commit/types';
@@ -681,6 +681,8 @@ export async function executeConnectionCall(
     };
     outcome = 'busy';
   } else {
+    // When the call left: a launch's thread Whombat knew from before then isn't taken for Whombat's.
+    const sentAt = services.clock();
     try {
       const { value, refused: changed } = await signingOnlyAs(bound, async () => {
         // A write that works becomes a change on Done recently, with its inverse where Whombat knows one (ONE-08): the
@@ -713,9 +715,15 @@ export async function executeConnectionCall(
       // it changed, and nothing was signed as it.
       if (changed && output.isError) throw new ConnectionChangedError(changed);
       result = { kind: 'ok', output };
-      // A thread Whombat started is recorded as its own for good, so the guard tells it from the person's.
+      // A thread or a scheduled task Whombat started is recorded as its own for good, so the guard tells it from the
+      // person's.
       if (row.catalogId === 't3code' && tool.name === 't3_thread_launch' && !output.isError)
-        await recordLaunchOrigin(services, row, call.args, answerBody(output), call.workKind ?? null);
+        await recordLaunchOrigin(services, row, call.args, answerBody(output), {
+          sentAt,
+          workKind: call.workKind ?? null,
+        });
+      if (row.catalogId === 't3code' && tool.name === 'schedule_task' && !output.isError)
+        await recordTaskOrigin(services, row, call.args, answerBody(output));
       // A settle that went through is on the record (What Dusty did, Threads settled), one the person said yes to later
       // too. The call went through either way, so a record that can't be written is only logged.
       if (

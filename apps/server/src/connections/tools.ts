@@ -395,7 +395,10 @@ export const CONNECTION_TOOL_HANDLERS: {
     // The person's own work in T3 Code stays theirs: a change goes through only on what Whombat started.
     if (c.row.catalogId === 't3code') {
       const listedRead = connectionCallAccess(c.entry, tool, args) === 'read';
-      const guarded = await t3CallRefusal(services, c.row, c.entry, tool.name, args, listedRead);
+      const guarded = await t3CallRefusal(services, c.row, c.entry, tool.name, args, listedRead, {
+        dispatch: ctx.dispatch,
+        reportTurn: !!c.reportTurn,
+      });
       if (guarded) return { status: 'blocked', eventId: null, message: guarded };
     }
     // The agent settles a thread it handed work to once the job is finished; settling one still at work would stop it.

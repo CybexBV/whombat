@@ -115,8 +115,12 @@ describe('lightWay', () => {
     expect(lightWay(null, true).every((s) => s.state === 'next')).toBe(true);
   });
 
-  it('puts a thread past landing on a project without Beta at landing', () => {
-    expect(lightWay('beta', false).map((s) => s.state)).toEqual(['done', 'done', 'now']);
+  it('shows a thread past landing on a project without Beta with landing done', () => {
+    expect(lightWay('beta', false).map((s) => [s.stage, s.state])).toEqual([
+      ['building', 'done'],
+      ['checks', 'done'],
+      ['landing', 'done'],
+    ]);
   });
 });
 

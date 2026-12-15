@@ -8,6 +8,7 @@ import {
   handoffLightStage,
   handoffNeedsYou,
   lightStageOf,
+  ownTop,
   PEEKS_MAX,
   peeksOf,
   phaseLightStage,
@@ -213,6 +214,19 @@ describe('peeksOf', () => {
     });
     const peeks = peeksOf({ dusty: [], handed: [], own: [], chat: [job('Here', true), job('Chat')] }, 'en');
     expect(peeks.map((p) => p.origin)).toEqual(['dusty', 'chat']);
+  });
+
+  it('shows another agent’s thread whose parent isn’t shown, as the count and the page do', () => {
+    const own = [
+      card('o'),
+      card('c', { parentThreadId: 'o', origin: 'other_agent' }),
+      card('u', { parentThreadId: 'h', origin: 'other_agent' }),
+      card('lone', { parentThreadId: 'gone', origin: 'other_agent' }),
+    ];
+    const handed = [card('h', { state: 'handed' })];
+    expect(ownTop(own, handed).map((c) => c.threadId)).toEqual(['o', 'lone']);
+    const peeks = peeksOf({ dusty: [], handed, own, chat: [] }, 'en');
+    expect(peeks.map((p) => p.title)).toEqual(['Thread h', 'Thread o', 'Thread lone']);
   });
 });
 

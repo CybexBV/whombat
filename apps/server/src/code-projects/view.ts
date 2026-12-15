@@ -50,7 +50,7 @@ import { threadHandoffs } from '../t3code/handoffs';
 import { listPages } from '../t3code/list-pages';
 import { cutAnswerWaits, planAtEnd, proposedPlanAtEnd } from '../t3code/settle';
 import { AT_WORK, type T3Status } from '../t3code/status';
-import { asksKey } from '../t3code/threads';
+import { asksKey, readNewestMessages } from '../t3code/threads';
 import { webUrl } from '../things/kinds/business/common';
 import {
   activityOf,
@@ -69,6 +69,7 @@ import {
   handedThreadsOf,
   lastThreadChangeOf,
   noteListedThreads,
+  noteSettledThreads,
   threadRecordsOf,
   whombatThreadsOf,
 } from './origins';
@@ -86,6 +87,7 @@ import {
   handoffNeedsYou,
   jobLabel,
   lightStageOf,
+  ownTop,
   peeksOf,
   phaseLightStage,
   projectCardLine,
@@ -303,8 +305,6 @@ async function readRequests(
 
 /** How much of a thread's last answer is read for the go-ahead marker at its end, before reading on. */
 const PLAN_ANSWER_CHARS = 4000;
-/** The newest messages read for a plan at a thread's end. */
-const PLAN_MESSAGES = 6;
 
 /**
  * Whether each of these threads stopped with a plan that waits for the person's go-ahead, read once each time the
@@ -329,15 +329,7 @@ async function readPlans(
       try {
         const read = (args: Record<string, unknown>) => callT3(services, connection, 't3_thread_read', args);
         // The newest messages, wherever they are among the thread's other items (a plan may be followed by many).
-        const end = planAtEnd(
-          await read({
-            threadId: t.id,
-            view: 'messages',
-            limit: PLAN_MESSAGES,
-            runLimit: 1,
-            maxCharsPerItem: PLAN_ANSWER_CHARS,
-          }),
-        );
+        const end = planAtEnd(await readNewestMessages(read, t.id, t.items, PLAN_ANSWER_CHARS));
         const plan =
           end.kind === 'cut' ? (await cutAnswerWaits(read, t.id, end)) === true : end.kind === 'plan';
         kept.set(key, { ...f, plan, planSeen: f.seen });
@@ -683,6 +675,34 @@ function lastOf(...ats: (Date | string | null | undefined)[]): Date | null {
 
 /* All projects ---------------------------------------------------------------------------------------------------- */
 
+/**
+ * The person's own threads of a project that stopped waiting on them (a question, a plan), as their page last showed:
+ * not at work, so All projects' list misses them, while the project's page lists them. Each holds until a list shows
+ * the thread moved or settled.
+ */
+async function waitingUnlisted(
+  db: Db,
+  kept: Map<string, Facts>,
+  row: CodeProjectRow,
+  seen: readonly string[],
+): Promise<CodeProjectThreadRow[]> {
+  const prefix = factsKey(row.connectionId, '');
+  const skip = new Set(seen);
+  const ids = [...kept]
+    .filter(([key, f]) => key.startsWith(prefix) && waitsOf(f) > 0 && !skip.has(key.slice(prefix.length)))
+    .map(([key]) => key.slice(prefix.length))
+    .slice(0, NEEDS_YOU_MAX);
+  if (!ids.length) return [];
+  const records = await threadRecordsOf(db, row.connectionId, ids);
+  return [...records.values()].filter(
+    (r) =>
+      r.origin !== 'whombat' &&
+      r.state === 'shown' &&
+      !r.settledAt &&
+      (r.codeProjectId === row.id || (r.codeProjectId === null && r.t3ProjectId === row.t3ProjectId)),
+  );
+}
+
 /** What All projects knows of one connection's work. */
 interface ConnectionWork {
   listed: Listed[] | null;
@@ -828,11 +848,25 @@ export async function codeProjectsView(
         beta,
       ),
     );
-    const ownCards = listed
-      .filter((t) => !handedIds.has(t.id) && (records.get(t.id)?.origin ?? 'person') !== 'whombat')
-      .filter((t) => !records.get(t.id)?.settledAt)
-      .map((t) => cardOf(t, records.get(t.id), factsFor(t.id), undefined, prOf(t.id), null, locale, beta))
-      .filter(cardBusy);
+    const waiting = await waitingUnlisted(db, kept, row, [...byId.keys(), ...handedIds]);
+    const ownCards = [
+      ...listed
+        .filter((t) => !handedIds.has(t.id) && (records.get(t.id)?.origin ?? 'person') !== 'whombat')
+        .filter((t) => !records.get(t.id)?.settledAt)
+        .map((t) => cardOf(t, records.get(t.id), factsFor(t.id), undefined, prOf(t.id), null, locale, beta)),
+      ...waiting.map((r) =>
+        cardOf(
+          unlistedOf(r, row.t3ProjectId),
+          r,
+          factsFor(r.threadId),
+          undefined,
+          prOf(r.threadId),
+          null,
+          locale,
+          beta,
+        ),
+      ),
+    ].filter(cardBusy);
     const { own, ownMore } = foldOwn(ownCards);
     const cards = (work?.cards ?? []).filter((c) => c.t3ProjectIds.includes(row.t3ProjectId));
     const dusty = cards.filter((c) => c.conversationId === row.chatConversationId);
@@ -862,7 +896,7 @@ export async function codeProjectsView(
     const busyCount =
       dusty.filter((c) => c.work.live).length +
       handedCards.filter(cardBusy).length +
-      own.filter((c) => !c.parentThreadId || !own.some((p) => p.threadId === c.parentThreadId)).length +
+      ownTop(own, handedCards).length +
       ownMore +
       chat.filter((c) => c.live).length;
     const today =
@@ -877,7 +911,7 @@ export async function codeProjectsView(
     const working = [
       ...dusty.filter((c) => c.work.live).map((c) => c.work.title),
       ...handedCards.filter(cardBusy).map((c) => c.title),
-      ...own.filter((c) => !c.parentThreadId).map((c) => c.title),
+      ...ownTop(own, handedCards).map((c) => c.title),
       ...chat.filter((c) => c.live).map((c) => c.title),
     ];
     summaries.push({
@@ -1027,6 +1061,8 @@ export async function codeProjectView(
     listed = [...new Map([...(recent ?? []), ...(active ?? [])].map((t) => [t.id, t])).values()].filter(
       (t) => !t.settled,
     );
+    // What a settled thread waited on no longer counts anywhere, All projects included.
+    for (const t of recent ?? []) if (t.settled) factsOf(services).delete(factsKey(row.connectionId, t.id));
     await noteListedThreads(
       db,
       { burrowId, connectionId: row.connectionId, codeProjectId: row.id, t3ProjectId: row.t3ProjectId },
@@ -1039,7 +1075,7 @@ export async function codeProjectView(
       now,
     );
   }
-  const [records, handed] = await Promise.all([
+  const [records, handedRows] = await Promise.all([
     threadRecordsOf(
       db,
       row.connectionId,
@@ -1048,12 +1084,17 @@ export async function codeProjectView(
     handedThreadsOf(db, row.id),
   ]);
   const byId = new Map(listed.map((t) => [t.id, t]));
-  // A handed thread older than the lists' newest is read on its own, so its card shows what it does and asks now.
+  // A handed thread older than the lists' newest is read on its own, so its card shows what it does and asks now. One
+  // the person settled in T3 Code is done: it leaves At work, and its record says so until it opens again.
+  const settledNow = new Set<string>();
   if (connection) {
-    const older = handed.filter((h) => !byId.has(h.threadId)).slice(0, HANDED_READS_MAX);
+    const older = handedRows.filter((h) => !byId.has(h.threadId)).slice(0, HANDED_READS_MAX);
     const read = await Promise.all(older.map((h) => listedByRead(services, connection, h.threadId)));
-    for (const t of read) if (t) byId.set(t.id, t);
+    for (const t of read) if (t?.settled) settledNow.add(t.id);
+    for (const t of read) if (t && !t.settled) byId.set(t.id, t);
+    await noteSettledThreads(db, row.connectionId, [...settledNow], now);
   }
+  const handed = handedRows.filter((h) => !settledNow.has(h.threadId));
   const handedIds = new Set(handed.map((h) => h.threadId));
   const ownListed = listed.filter(
     (t) =>
@@ -1166,7 +1207,7 @@ export async function codeProjectView(
   const atWorkCount =
     work.dusty.filter((w) => w.live).length +
     work.handed.filter(cardBusy).length +
-    own.filter((c) => !c.parentThreadId || !own.some((p) => p.threadId === c.parentThreadId)).length +
+    ownTop(own, work.handed).length +
     ownMore +
     work.chat.filter((c) => c.live).length;
   return {

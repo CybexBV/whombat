@@ -57,6 +57,14 @@ CREATE TABLE "code_project_settles" (
 	CONSTRAINT "code_project_settles_mode" CHECK ("code_project_settles"."mode" in ('settled', 'would'))
 );
 --> statement-breakpoint
+CREATE TABLE "code_project_tasks" (
+	"connection_id" text NOT NULL,
+	"task_id" text NOT NULL,
+	"burrow_id" text NOT NULL,
+	"created_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "code_project_tasks_pk" PRIMARY KEY("connection_id","task_id")
+);
+--> statement-breakpoint
 CREATE TABLE "repo_changes" (
 	"burrow_id" text NOT NULL,
 	"github_repo_id" bigint NOT NULL,
@@ -104,6 +112,8 @@ ALTER TABLE "code_project_threads" ADD CONSTRAINT "code_project_threads_handed_b
 ALTER TABLE "code_project_settles" ADD CONSTRAINT "code_project_settles_connection_id_catalog_connections_id_fk" FOREIGN KEY ("connection_id") REFERENCES "public"."catalog_connections"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "code_project_settles" ADD CONSTRAINT "code_project_settles_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "code_project_settles" ADD CONSTRAINT "code_project_settles_code_project_id_code_projects_id_fk" FOREIGN KEY ("code_project_id") REFERENCES "public"."code_projects"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "code_project_tasks" ADD CONSTRAINT "code_project_tasks_connection_id_catalog_connections_id_fk" FOREIGN KEY ("connection_id") REFERENCES "public"."catalog_connections"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "code_project_tasks" ADD CONSTRAINT "code_project_tasks_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "repo_changes" ADD CONSTRAINT "repo_changes_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "repo_days" ADD CONSTRAINT "repo_days_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "code_projects_t3_idx" ON "code_projects" USING btree ("connection_id","t3_project_id");--> statement-breakpoint

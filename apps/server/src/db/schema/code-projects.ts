@@ -182,6 +182,25 @@ export const codeProjectSettles = pgTable(
 export type CodeProjectSettleRow = typeof codeProjectSettles.$inferSelect;
 
 /**
+ * A scheduled task Whombat made in T3 Code, recorded from `schedule_task`'s answer: only these are Whombat's to change,
+ * run or delete. Every other task is the person's (one may post in their own thread).
+ */
+export const codeProjectTasks = pgTable(
+  'code_project_tasks',
+  {
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => catalogConnections.id, { onDelete: 'cascade' }),
+    taskId: text('task_id').notNull(),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'code_project_tasks_pk', columns: [t.connectionId, t.taskId] })],
+);
+
+/**
  * A change on a repository's default branch (its first-parent line), kept once per Whombat and repository (by GitHub's
  * id, so two T3 Code projects on one repository count it once), with its pull request and its kind.
  */

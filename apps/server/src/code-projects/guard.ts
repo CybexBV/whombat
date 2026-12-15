@@ -3,15 +3,20 @@
  * Every T3 Code call the agent makes through `connection_call` passes this allow-list before anything is asked or sent.
  * A call that only reads goes through (T3 Code's own read mark never makes a known change one). A call that changes
  * something goes through only when it targets a thread Whombat started, when it starts something new (a thread, a
- * project, a scheduled task, an issue) or changes T3 Code's own settings, or when it settles a thread (the settle check
- * decides those). A new thread tied to another one, or started in a worktree there is, needs that thread or that
+ * project, an issue) or changes how T3 Code or a project looks, or when it settles a thread (the settle check decides
+ * those). A scheduled task is Whombat's to change, run or delete only when Whombat made it; a new one, a project's
+ * scripts, folders and archive, the MCP servers every agent gets and the environment's settings come only in a turn the
+ * person's own message started: each reaches the person's own work (a task's runs start threads in the project when
+ * nobody watches, or post in their thread; a script runs in their worktree). A new thread tied to another one, or started in a worktree there is, needs that thread or that
  * worktree's to be Whombat's; one started on a branch it names needs that branch to be a Whombat thread's or to exist
  * nowhere yet (not in the checkout, not on GitHub); one started in the
- * project's own folder needs no thread but Whombat's to work there. A pull request a call changes, links or watches
- * must be named, and is Whombat's only by its branch: Whombat's threads alone work on it, each in a
+ * project's own folder needs no thread but Whombat's to work there, in a project T3 Code lists. A pull request a call
+ * changes, links or watches must be named on GitHub (its repository and number, and its address when given, each
+ * checked), and is Whombat's only by its branch: Whombat's threads alone work on it, each in a
  * worktree of its own. A link never counts (any thread can link any pull request), and a stack merge, which takes
- * layers nobody named, is refused. Anything else, an unknown thread or a tool the list doesn't know included, is
- * refused: it counts as the person's.
+ * layers nobody named, is refused. A change on another machine linked to T3 Code (`environmentId`) is refused: the
+ * checks read only this one. Anything else, an unknown thread or a tool the list doesn't know included, is refused: it
+ * counts as the person's.
  *
  * Whombat's own server calls (a project's builder, a council, the hand-over watcher) don't pass here: they only ever
  * reach threads Whombat started or that the person handed over.
@@ -26,7 +31,8 @@ import { repoOfProject } from '../t3code/project-repo';
 import { mirroredPullRequestBranch, threadsOnBranch } from '../t3code/pull-requests';
 import { callT3 } from '../things/kinds/business/t3code';
 import { whombatThreadsOf } from './origins';
-import { codeProjectByT3, codeProjectRow, threadRecordOf } from './store';
+import { personsAsk } from './settle';
+import { codeProjectByT3, codeProjectRow, isWhombatTask, threadRecordOf } from './store';
 
 /**
  * Tools that only read, whatever T3 Code marks them: T3 Code doesn't mark every read as one (reading a thread, waiting
@@ -59,9 +65,11 @@ export const T3_READ_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Changes that touch no thread: something new (a thread, a project, a scheduled task or its run, an issue), T3 Code's
- * own settings and projects, which hold nobody's work in progress, and issues on the tracker. Deleting a project or a
- * scheduled task still asks the person first, as on every connection.
+ * Changes that touch no thread: something new (a thread, a project, a scheduled task, an issue), T3 Code's own settings
+ * and projects, and issues on the tracker. Those that can still reach the person's work are held to more: a scheduled
+ * task, new or there (`TASK_ARG`), a project's settings beyond its looks (`PROJECT_LOOKS`) and the settings every
+ * agent works with (`PERSONS_SETTINGS`). Deleting a project or a scheduled task still asks the person first, as on every
+ * connection.
  */
 export const T3_FREE_TOOLS: ReadonlySet<string> = new Set([
   't3_thread_launch',
@@ -86,7 +94,6 @@ export const T3_FREE_TOOLS: ReadonlySet<string> = new Set([
  * pull request acts on it inside T3 Code, where no guard runs.
  */
 export const T3_PULL_REQUEST_TOOLS: ReadonlySet<string> = new Set([
-  'pull_request_create',
   'pull_request_merge',
   'pull_request_update',
   'pull_request_respond',
@@ -124,14 +131,43 @@ export const T3_THREAD_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * Tools that act as the T3 Code thread calling them and take no thread to name: called from Whombat they have none, so
- * they never run.
+ * they never run. Opening a pull request pushes the calling thread's branch (or a `head` relative to it).
  */
 export const T3_IN_THREAD_TOOLS: ReadonlySet<string> = new Set([
+  'pull_request_create',
   'send_to_user',
   't3_submit_output',
   'task_cancel',
   'delegate_task',
   'create_threads',
+]);
+
+/** The scheduled task a call changes, runs or deletes, by the argument that names it; a new task names none. */
+const TASK_ARG: ReadonlyMap<string, string> = new Map([
+  ['schedule_task', 'scheduledTaskId'],
+  ['run_scheduled_task_now', 'taskId'],
+  ['delete_scheduled_task', 'scheduledTaskId'],
+]);
+
+/**
+ * What `t3_project_update` changes freely: which project, how it looks and the model new threads start with. Anything
+ * else reaches the person's own work: a script runs in their next worktree or settle, the folders and pulls change what
+ * they work in, an archive hides their threads.
+ */
+const PROJECT_LOOKS: ReadonlySet<string> = new Set([
+  'projectId',
+  'environmentId',
+  'title',
+  'projectIcon',
+  'pinned',
+  'faviconPath',
+  'defaultModelSelection',
+]);
+
+/** Changes that reach every T3 Code thread, the person's too: the MCP servers agents get, the environment's settings. */
+const PERSONS_SETTINGS: ReadonlySet<string> = new Set([
+  't3_mcp_server_update',
+  't3_environment_preferences_update',
 ]);
 
 /** Pull request tools that only take a thread off pull requests: they change no pull request, so only the thread counts. */
@@ -145,13 +181,12 @@ const LETTING_GO: ReadonlySet<string> = new Set([
 const THREAD_ARGS = ['threadId', 'targetThreadId'] as const;
 
 /**
- * A pull request a call changes: its repository (`owner/name`) and number, or the branch it is opened from. `inThread`:
- * the thread the call names, whose repository a number given without one is in.
+ * A pull request a call changes: its repository (`owner/name`) and number on GitHub. `inThread`: the thread the call
+ * names, whose repository a number given without one is in.
  */
 export interface PullTarget {
   repo: string | null;
   number: number | null;
-  branch: string | null;
   inThread?: string | null;
 }
 
@@ -199,6 +234,17 @@ export type GuardStep =
   | { kind: 'stack' }
   /** A tool that acts as the T3 Code thread calling it: Whombat's call has none. */
   | { kind: 'inThread' }
+  /** A change on the machine `environmentId` names: it goes on as `here` only when that is this T3 Code's own. */
+  | { kind: 'elsewhere'; environmentId: string; here: GuardStep }
+  /** A scheduled task that is there: Whombat's to change, run or delete when it made it, else only when the person asks. */
+  | { kind: 'task'; taskId: string }
+  /** A scheduled task bound to the thread calling: Whombat's call has none, so it may land in the person's. */
+  | { kind: 'bindsThread' }
+  /**
+   * A change that reaches the person's own work (a project's scripts and folders, every agent's tools and settings): only
+   * in a turn the person's own message started.
+   */
+  | { kind: 'personsTurn'; words: 'newTask' | 'project' | 'environment' }
   /** A change whose target Whombat can't name: refused. */
   | { kind: 'unknown' };
 
@@ -208,20 +254,31 @@ const positive = (v: unknown): number | null =>
 const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-/** A pull request's repository and number from its GitHub address. */
+const given = (v: unknown) => v !== undefined && v !== null;
+
+/** A pull request's repository and number from its address on GitHub; null for any other address. */
 export function pullOfUrl(url: string | null): { repo: string; number: number } | null {
-  const m = /^https?:\/\/[^/]+\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)/i.exec(url ?? '');
-  return m?.[1] && m[2] ? { repo: m[1], number: Number(m[2]) } : null;
+  const m = /^https?:\/\/(?:www\.)?github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]|$)/i.exec(url ?? '');
+  const number = positive(Number(m?.[2]));
+  return m?.[1] && number ? { repo: m[1], number } : null;
 }
 
-/** A pull request one call names: `repository` and `number`, or its `url`. */
-function pullTargetOf(r: Record<string, unknown>): PullTarget {
-  const fromUrl = pullOfUrl(text(r.url));
-  return {
-    repo: text(r.repository) ?? fromUrl?.repo ?? null,
-    number: positive(r.number) ?? fromUrl?.number ?? null,
-    branch: null,
-  };
+/**
+ * The pull requests one call names: by `repository` and `number`, and by its `url`, each checked when both are given
+ * (they may name two). Null when it names one Whombat can't read: an address that isn't a GitHub pull request's, a
+ * `host` other than GitHub, or a repository or number that isn't one.
+ */
+function pullTargetsIn(r: Record<string, unknown>): PullTarget[] | null {
+  if (given(r.host) && !/^(?:www\.)?github\.com$/i.test(text(r.host) ?? '')) return null;
+  const repo = text(r.repository);
+  const number = positive(r.number);
+  if ((given(r.repository) && !repo) || (given(r.number) && !number)) return null;
+  const fromUrl = given(r.url) ? pullOfUrl(text(r.url)) : null;
+  if (given(r.url) && !fromUrl) return null;
+  const targets: PullTarget[] = fromUrl ? [fromUrl] : [];
+  if (!fromUrl || repo !== null || number !== null)
+    targets.push({ repo: repo ?? fromUrl?.repo ?? null, number: number ?? fromUrl?.number ?? null });
+  return targets;
 }
 
 const checks = (
@@ -274,15 +331,16 @@ function launchStepOf(args: Readonly<Record<string, unknown>>, named: readonly s
     : { kind: 'free' };
 }
 
-/** The pull requests a pull request tool names. */
-function pullTargetsOf(tool: string, args: Readonly<Record<string, unknown>>): PullTarget[] {
+/** The pull requests a pull request tool names; null when one of them can't be read. */
+function pullTargetsOf(tool: string, args: Readonly<Record<string, unknown>>): PullTarget[] | null {
   const many = (v: unknown) => (Array.isArray(v) ? v : []);
-  if (tool === 'write_pull_request_guides')
-    return many(args.pullRequests).map((p) => pullTargetOf(record(p)));
-  if (tool === 'link_pull_requests') return many(args.urls).map((url) => pullTargetOf({ url }));
-  if (tool === 'pull_request_create')
-    return [{ repo: text(args.repository), number: null, branch: text(args.head) }];
-  return [pullTargetOf(args)];
+  const each = (named: Record<string, unknown>[]) => {
+    const all = named.map(pullTargetsIn);
+    return all.every((t) => t !== null) ? all.flat() : null;
+  };
+  if (tool === 'write_pull_request_guides') return each(many(args.pullRequests).map(record));
+  if (tool === 'link_pull_requests') return each(many(args.urls).map((url) => ({ url })));
+  return pullTargetsIn(args);
 }
 
 /**
@@ -298,12 +356,27 @@ function pullRequestStepOf(
   if (tool === 'pull_request_merge' && args.stack === true) return { kind: 'stack' };
   if (LETTING_GO.has(tool)) return threadIds.length ? checks(threadIds) : { kind: 'unknown' };
   const inThread = threadIds[0] ?? null;
-  const targets = pullTargetsOf(tool, args).map((t) => (t.repo === null ? { ...t, inThread } : t));
-  // A number or a branch alone is in the named thread's repository: a branch matches only within its repository.
+  const read = pullTargetsOf(tool, args);
+  if (!read) return checks(threadIds, { unnamed: true });
+  const targets = read.map((t) => (t.repo === null ? { ...t, inThread } : t));
+  // A number alone is in the named thread's repository.
   const named =
-    targets.length > 0 &&
-    targets.every((t) => (t.branch !== null || t.number !== null) && (t.repo !== null || inThread !== null));
+    targets.length > 0 && targets.every((t) => t.number !== null && (t.repo !== null || inThread !== null));
   return named ? checks(threadIds, { targets }) : checks(threadIds, { unnamed: true });
+}
+
+/**
+ * A scheduled task tool: a new task comes only when the person asks (its runs start threads in the project, maybe in its
+ * own folder, when nobody watches), one that is there is checked. Bound to the thread calling, a task has no thread of
+ * Whombat's to post in and may land in the person's.
+ */
+function taskStepOf(tool: string, args: Readonly<Record<string, unknown>>, arg: string): GuardStep {
+  if (args.bindToCurrentThread === true) return { kind: 'bindsThread' };
+  const named = args[arg];
+  if (named === undefined || named === null)
+    return tool === 'schedule_task' ? { kind: 'personsTurn', words: 'newTask' } : { kind: 'unknown' };
+  const taskId = text(named);
+  return taskId ? { kind: 'task', taskId } : { kind: 'unknown' };
 }
 
 /** Whether a call reads: `catalog`, the catalog's rule by argument; `marked`, as the connection lists the tool. */
@@ -321,21 +394,37 @@ const knownChange = (tool: string) =>
 
 /**
  * What the guard checks for a call. A call reads when the guard lists its tool as a read or the catalog's rule by
- * argument says so; T3 Code's own mark counts only for a tool the guard doesn't know as a change. Pure.
+ * argument says so; T3 Code's own mark counts only for a tool the guard doesn't know as a change. A change that names a
+ * machine (`environmentId`) goes on only on this T3 Code's own: every check reads this one. Pure.
  */
 export function guardStepOf(
   tool: string,
   args: Readonly<Record<string, unknown>>,
   read: ReadMarks = {},
 ): GuardStep {
+  const step = stepHere(tool, args, read);
+  if (step.kind === 'reads' || !given(args.environmentId)) return step;
+  return { kind: 'elsewhere', environmentId: text(args.environmentId) ?? '', here: step };
+}
+
+/** What the guard checks for a call on this T3 Code's own machine. */
+function stepHere(tool: string, args: Readonly<Record<string, unknown>>, read: ReadMarks): GuardStep {
   if (read.catalog || T3_READ_TOOLS.has(tool)) return { kind: 'reads' };
   if (read.marked && !knownChange(tool)) return { kind: 'reads' };
   if (tool === 't3_thread_organize' && args.action === 'settle') return { kind: 'settle' };
+  // A thread named alongside (no such tool takes one) never lets these through.
+  if (T3_IN_THREAD_TOOLS.has(tool)) return { kind: 'inThread' };
+  const taskArg = TASK_ARG.get(tool);
+  if (taskArg) return taskStepOf(tool, args, taskArg);
+  if (tool === 't3_project_update')
+    return Object.keys(args).every((k) => PROJECT_LOOKS.has(k))
+      ? { kind: 'free' }
+      : { kind: 'personsTurn', words: 'project' };
+  if (PERSONS_SETTINGS.has(tool)) return { kind: 'personsTurn', words: 'environment' };
   const threadIds = [...new Set(THREAD_ARGS.flatMap((k) => text(args[k]) ?? []))];
   if (T3_PULL_REQUEST_TOOLS.has(tool)) return pullRequestStepOf(tool, args, threadIds);
   if (tool === 't3_thread_launch') return launchStepOf(args, threadIds);
   if (threadIds.length) return checks(threadIds);
-  if (T3_IN_THREAD_TOOLS.has(tool)) return { kind: 'inThread' };
   if (T3_FREE_TOOLS.has(tool)) return { kind: 'free' };
   return { kind: 'unknown' };
 }
@@ -382,6 +471,14 @@ export interface GuardReads {
   placeOf(threadId: string): Promise<ThreadPlace | null>;
   /** The project's own folder, as Whombat knows it from T3 Code; null when it doesn't. */
   folderOf(projectId: string): Promise<string | null>;
+  /** Whether Whombat made that scheduled task. */
+  taskIsWhombats(taskId: string): Promise<boolean>;
+  /** Whether T3 Code lists the project (it isn't another machine's, or gone). */
+  projectListed(projectId: string): Promise<boolean>;
+  /** This T3 Code's own machine (`environmentId`); null when it can't be read. */
+  ownEnvironment(): Promise<string | null>;
+  /** Whether the person's own message started this turn (not a wake, a schedule, a member's or a report's turn). */
+  personsTurn(): Promise<boolean>;
 }
 
 /** Where T3 Code shows a thread working: its own worktree (null: the project's checkout) and branch. */
@@ -404,12 +501,23 @@ export const GUARD_WORDS = {
   stack:
     'A stack merge also merges the pull requests below this one, which may be the person’s. Merge each pull request on its own, without stack.',
   unnamed:
-    'Name the pull request this call is about: its repository and number (or its url), or for a new one its branch (head) and repository. Whombat checks that it comes from a T3 Code thread it started.',
+    'Name the pull request this call is about on GitHub: its repository and number, or its url (both name the same one when you give both). Whombat checks that it comes from a T3 Code thread it started.',
   branch:
     'That branch already exists and isn’t the branch of a T3 Code thread Whombat started, or Whombat can’t tell, so no thread starts on it: it may hold the person’s own work. Name a new branch, or leave out branch so T3 Code makes one; to build on their work, name their branch as baseRef instead.',
   root: 'Someone may be working in that project’s own folder (a T3 Code thread there isn’t Whombat’s), or Whombat can’t tell, so no thread starts there: the person’s own work stays theirs. Start it in a new worktree from the default branch: workspaceStrategy {"type": "worktree", "startFromOrigin": true}.',
   inThread:
     'That T3 Code tool works only inside one of T3 Code’s own threads, for that thread, so it doesn’t run from Whombat. Tell the person what you would do, or ask a thread Whombat started to do it (t3_thread_send).',
+  newTask:
+    'A T3 Code scheduled task runs on its own later, starting threads in the project (maybe in its own folder) when nobody watches, so Whombat makes one only when the person asks in their own message. Ask the person, or tell them what you would schedule.',
+  task: 'That T3 Code scheduled task isn’t one Whombat made: it may post in the person’s own thread, so Whombat changes, runs or deletes it only when the person asks in their own message. Tell the person what you would do.',
+  elsewhere:
+    'That call names another machine linked to T3 Code (environmentId), where Whombat can’t check whose work it reaches, so it doesn’t run. Leave out environmentId to work on this T3 Code itself.',
+  bindsThread:
+    'Whombat’s call has no T3 Code thread of its own, so a task can’t post “here”: leave out bindToCurrentThread, and each run starts a thread of its own.',
+  project:
+    'That change reaches the person’s own work in the project: its scripts run in their worktrees and when they settle, and its folders, pulls and archive change what they work in. Whombat makes it only when the person asks in their own message; the title, icon, pin, favicon and default model it may change any time.',
+  environment:
+    'That change reaches every T3 Code thread, the person’s too: the tools their agents get, and how their threads start and write. Whombat makes it only when the person asks in their own message.',
 } as const;
 
 const bare = (path: string) => path.replace(/\/+$/, '');
@@ -448,6 +556,8 @@ const PLACE_READS_AT_ONCE = 8;
  */
 async function rootIsFree(target: RootTarget, reads: GuardReads): Promise<boolean> {
   if (!target.projectId) return false;
+  // A project T3 Code doesn't list (another machine's, or gone) has no list of its threads here to go by.
+  if (!(await reads.projectListed(target.projectId))) return false;
   const threads = await reads.openThreadsOf(target.projectId);
   if (!threads) return false;
   const others: string[] = [];
@@ -477,6 +587,19 @@ export async function guardRefusal(step: GuardStep, reads: GuardReads): Promise<
       return GUARD_WORDS.stack;
     case 'inThread':
       return GUARD_WORDS.inThread;
+    case 'bindsThread':
+      return GUARD_WORDS.bindsThread;
+    case 'elsewhere': {
+      const own = step.environmentId ? await reads.ownEnvironment() : null;
+      return own !== null && own === step.environmentId
+        ? guardRefusal(step.here, reads)
+        : GUARD_WORDS.elsewhere;
+    }
+    case 'task':
+      if (await reads.taskIsWhombats(step.taskId)) return null;
+      return (await reads.personsTurn()) ? null : GUARD_WORDS.task;
+    case 'personsTurn':
+      return (await reads.personsTurn()) ? null : GUARD_WORDS[step.words];
     case 'checks': {
       for (const threadId of step.threadIds) {
         const owner = await reads.ownerOf(threadId);
@@ -497,9 +620,13 @@ export async function guardRefusal(step: GuardStep, reads: GuardReads): Promise<
   }
 }
 
+/** The turn a call is made in, as the person-turn test reads it. */
+export type GuardTurn = Parameters<typeof personsAsk>[1];
+
 /**
  * Why the agent's T3 Code call may not go through, or null when it may. `listedRead`: the call reads as the connection
- * lists its tool (`connectionCallAccess`, T3 Code's own mark included). A settle is left to the settle check after it.
+ * lists its tool (`connectionCallAccess`, T3 Code's own mark included). `turn`: the turn it is made in, for the changes
+ * only the person's own message may ask for. A settle is left to the settle check after it.
  */
 export async function t3CallRefusal(
   services: Services,
@@ -508,6 +635,7 @@ export async function t3CallRefusal(
   tool: string,
   args: Readonly<Record<string, unknown>>,
   listedRead: boolean,
+  turn: GuardTurn,
 ): Promise<string | null> {
   if (connection.catalogId !== 't3code') return null;
   const step = guardStepOf(tool, args, { catalog: mcpCallReads(entry, tool, args), marked: listedRead });
@@ -536,10 +664,8 @@ export async function t3CallRefusal(
     headOf: async (target) => {
       const repo =
         target.repo ?? (target.inThread ? await repoOfThread(services, connection, target.inThread) : null);
-      // A branch or a number means something only within its repository.
-      if (!repo) return null;
-      if (target.branch) return { branch: target.branch, repo };
-      if (!target.number) return null;
+      // A number means something only within its repository.
+      if (!repo || !target.number) return null;
       const number = target.number;
       const kept = await mirroredPullRequestBranch(services.db, connection.burrowId, repo, number);
       if (kept) return { branch: kept, repo };
@@ -580,6 +706,16 @@ export async function t3CallRefusal(
       return any ? branchListed(services, connection, any, target.branch) : null;
     },
     branchOnGitHub: (target) => branchOnGitHub(services, connection, target.projectId, target.branch),
+    taskIsWhombats: (taskId) => isWhombatTask(services.db, connection.id, taskId),
+    projectListed: (projectId) => projectListed(services, connection, projectId),
+    ownEnvironment: async () => {
+      try {
+        return text(record(await callT3(services, connection, 't3_environment_read', {})).environmentId);
+      } catch {
+        return null;
+      }
+    },
+    personsTurn: () => personsAsk(services, turn),
   });
 }
 
@@ -621,6 +757,33 @@ async function placeOf(
   } catch {
     return null;
   }
+}
+
+/** Pages of T3 Code's project list read while looking for one project. */
+const PROJECT_PAGES_MAX = 5;
+
+/** Whether T3 Code lists the project; false when it doesn't, or the list can't be read. */
+async function projectListed(
+  services: Services,
+  connection: CatalogConnectionRow,
+  projectId: string,
+): Promise<boolean> {
+  try {
+    let cursor = 0;
+    for (let page = 0; page < PROJECT_PAGES_MAX; page++) {
+      const body = record(
+        await callT3(services, connection, 't3_project_list', { limit: 100, ...(cursor ? { cursor } : {}) }),
+      );
+      if (!Array.isArray(body.projects)) return false;
+      if (body.projects.map(record).some((p) => p.id === projectId && !p.deletedAt)) return true;
+      const next = body.nextCursor;
+      if (typeof next !== 'number' || !Number.isSafeInteger(next) || next <= cursor) return false;
+      cursor = next;
+    }
+  } catch {
+    // Unread: it can't be told from another machine's.
+  }
+  return false;
 }
 
 /** The most threads of a project that aren't settled the guard looks at before a launch into its folder. */

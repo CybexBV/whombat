@@ -22,6 +22,7 @@ import {
   wakeMovedHandedWatches,
   watchedByWhombat,
 } from '../t3code/handed';
+import { listPages } from '../t3code/list-pages';
 import { AT_WORK } from '../t3code/status';
 import { callT3, threadsOf } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
@@ -35,8 +36,11 @@ import type { CodeProjectRow } from './store';
 export const OWN_THREADS_EVERY_MS = 5 * 60_000;
 /** A thread with no work for longer than this is left as it is. */
 const RECENT_MS = 2 * 24 * 3_600_000;
-/** The threads of a project listed in one look. */
-const LISTED = 50;
+/**
+ * The most threads of a project that aren't settled listed in one look, a page at a time: a busy day starts a hundred or
+ * more, and one past the first page may be the person's quietest.
+ */
+const LISTED = 200;
 /** At most this many threads' messages are read, and handed over, in one pass over all projects. */
 const READS_PER_PASS = 10;
 const HANDS_PER_PASS = 3;
@@ -90,10 +94,11 @@ async function switchProject(
   ]);
   if (!person || !agent) return;
   const now = services.clock();
-  const body = await callT3(services, connection, 't3_thread_list', {
-    projectId: project.t3ProjectId,
-    limit: LISTED,
-  });
+  const body = await listPages(
+    (args) => callT3(services, connection, 't3_thread_list', args),
+    { projectId: project.t3ProjectId, settled: false },
+    LISTED,
+  );
   const recent = threadsOf(body)
     .filter(
       (t) =>

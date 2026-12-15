@@ -88,8 +88,8 @@ const LIGHT_WAY: readonly LightStage[] = ['building', 'checks', 'landing'];
  */
 export function lightWay(stage: LightStage | null, beta: boolean): LightWayItem[] {
   const stages = beta ? [...LIGHT_WAY, 'beta' as const] : LIGHT_WAY;
-  // A thread past landing on a project without Beta shows as landing done.
-  const at = stage === null ? -1 : stages.indexOf(stage === 'beta' && !beta ? 'landing' : stage);
+  // A thread past landing on a project without Beta shows every stop done, landing too.
+  const at = stage === null ? -1 : stage === 'beta' && !beta ? stages.length : stages.indexOf(stage);
   return stages.map((s, i) => ({ stage: s, state: i < at ? 'done' : i === at ? 'now' : 'next' }));
 }
 

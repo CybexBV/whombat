@@ -70,12 +70,13 @@ async function watchOf(threadId: string) {
   return row;
 }
 
-/** Dusty's turn in the project chat for Mara, as the tool is called from. */
-async function dustyTurn(messageId?: string): Promise<ToolContext> {
+/** Dusty's turn in the project chat for Mara (in one of its threads: `threadRootId`), as the tool is called from. */
+async function dustyTurn(messageId?: string, threadRootId?: string): Promise<ToolContext> {
   const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, chatId, {
     onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
     trigger: messageId ? 'dm' : 't3_thread',
     ...(messageId ? { messageId } : {}),
+    ...(threadRootId ? { threadRootId } : {}),
   });
   const [dispatch] = await db().select().from(dispatches).where(eq(dispatches.id, d.dispatchId));
   if (!dispatch) throw new Error('no turn');
@@ -88,8 +89,11 @@ async function dustyTurn(messageId?: string): Promise<ToolContext> {
   };
 }
 
-const say = async (input: Parameters<typeof projectThreadSay>[1], messageId?: string) =>
-  projectThreadSay(await dustyTurn(messageId), input);
+const say = async (
+  input: Parameters<typeof projectThreadSay>[1],
+  messageId?: string,
+  threadRootId?: string,
+) => projectThreadSay(await dustyTurn(messageId, threadRootId), input);
 
 /** What the stand-in was sent to a thread, newest last. */
 const sendsTo = (threadId: string) =>
@@ -99,9 +103,13 @@ const sendsTo = (threadId: string) =>
       (c.name === 't3_thread_send' || (c.name === 't3_pending_request' && c.args.action === 'respond')),
   );
 
-/** A message of Mara's in a conversation: its id. */
-async function marasMessage(conversationId: string, text: string): Promise<string> {
-  const res = await t.commit(IDS.mara, sendMessage, { conversationId, text });
+/** A message of Mara's in a conversation (in one of its threads: `threadRootId`): its id. */
+async function marasMessage(conversationId: string, text: string, threadRootId?: string): Promise<string> {
+  const res = await t.commit(IDS.mara, sendMessage, {
+    conversationId,
+    text,
+    ...(threadRootId ? { threadRootId } : {}),
+  });
   if (res.status !== 'ok') throw new Error(res.status);
   return res.result.id;
 }
@@ -384,6 +392,28 @@ describe('project_thread_say', () => {
       status: 'sent',
     });
     expect(sendsTo('handed-1').at(-1)?.args).toMatchObject({ message: 'Make the logo blue.', mode: 'queue' });
+  });
+
+  it('never passes on words from another thread of the project chat, or from its top level, to a wake in a thread', async () => {
+    const refused = { status: 'refused', reason: 'not_theirs' };
+    // The handed thread's wake has a chat thread of its own; an idea has another.
+    const wakeRoot = await marasMessage(chatId, 'How is the logo thread doing?');
+    const ideaRoot = await marasMessage(chatId, 'An idea: a dark mode.');
+    const idea = await marasMessage(chatId, 'Yes, drop the old table.', ideaRoot);
+    const top = await marasMessage(chatId, 'Make the logo green.');
+    const here = await marasMessage(chatId, 'Make the logo round.', wakeRoot);
+    const fromWake = (messageId: string) =>
+      say({ threadId: 'handed-1', intent: 'person_words', messageId }, undefined, wakeRoot);
+    expect(await fromWake(idea)).toMatchObject(refused);
+    expect(await fromWake(top)).toMatchObject(refused);
+    expect(await fromWake(here)).toMatchObject({ status: 'sent' });
+    expect(sendsTo('handed-1').at(-1)?.args.message).toBe('Make the logo round.');
+    // At the top level, only since the assistant last replied there.
+    const replied = await t.commit(IDS.dusty, sendMessage, { conversationId: chatId, text: 'On it.' });
+    if (replied.status !== 'ok') throw new Error(replied.status);
+    expect(await say({ threadId: 'handed-1', intent: 'person_words', messageId: top })).toMatchObject(
+      refused,
+    );
   });
 
   it('answers a waiting question with the person’s words when they name one of its options', async () => {

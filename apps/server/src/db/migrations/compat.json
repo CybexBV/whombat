@@ -824,7 +824,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "New tables keep the Projects place's code projects, their threads with who started them, the threads Dusty settled, and the changes and days its numbers count. An older release never reads them. A new column marks a T3 Code thread's watch as one the person handed over; an older release leaves it false on the watches it makes and posts a result message for a handed one."
+      "note": "New tables keep the Projects place's code projects, their threads with who started them, the threads Dusty settled, the scheduled tasks Whombat made, and the changes and days its numbers count. An older release never reads them. A new column marks a T3 Code thread's watch as one the person handed over; an older release leaves it false on the watches it makes and posts a result message for a handed one."
     }
   }
 }

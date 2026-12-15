@@ -3,8 +3,9 @@
  * Code answers with the thread (`recordLaunchOrigin`, from the two places every launch passes: the connection call and
  * the server's own `callT3`); the threads Whombat already started before the record existed are filled in at the start
  * (`origins-backfill.ts`); and a thread first seen in a project's list is the person's, or another agent's
- * when T3 Code names the thread it hangs under (`noteListedThreads`). The guard (`guard.ts`) reads the record: only a
- * thread Whombat started is Whombat's to change.
+ * when T3 Code names the thread it hangs under (`noteListedThreads`). The scheduled tasks Whombat makes are recorded
+ * from their answer the same way (`recordTaskOrigin`). The guard (`guard.ts`) reads the records: only a thread or a task
+ * Whombat started is Whombat's to change.
  */
 import { type CodeThreadOrigin, T3_THREAD_ID_MAX, WorkKind } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, max, or, sql } from 'drizzle-orm';
@@ -12,7 +13,7 @@ import type { Db, Tx } from '../db/client';
 import { codeProjectThreads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
-import { type CodeProjectThreadRow, codeProjectByT3, recordThreadOrigin } from './store';
+import { type CodeProjectThreadRow, codeProjectByT3, recordThreadOrigin, recordWhombatTask } from './store';
 
 /** The contract's longest T3 Code thread and project ids: a longer one isn't recorded, so the page never carries it. */
 const MAX_ID = T3_THREAD_ID_MAX;
@@ -57,16 +58,17 @@ export function answerBody(output: { structured?: unknown; content: string }): u
 
 /**
  * Records that Whombat started the thread a launch's answer names, with the kind of work it was started for:
- * `workKind`, which the agent's launch names but T3 Code never sees, else one the arguments still carry. Never throws: a
- * record that couldn't be written leaves the thread counted as the person's (the guard then refuses changes to it),
- * never the other way round.
+ * `workKind`, which the agent's launch names but T3 Code never sees, else one the arguments still carry. `sentAt`: when
+ * the launch was sent; a thread Whombat already knew from before then stays whose it was. Never throws: a record that
+ * couldn't be written leaves the thread counted as the person's (the guard then refuses changes to it), never the other
+ * way round.
  */
 export async function recordLaunchOrigin(
   services: Pick<Services, 'db' | 'log' | 'clock'>,
   connection: { id: string; burrowId: string; catalogId: string },
   args: Readonly<Record<string, unknown>>,
   body: unknown,
-  workKind: WorkKind | null = null,
+  launch: { sentAt: Date; workKind?: WorkKind | null },
 ): Promise<void> {
   if (connection.catalogId !== 't3code') return;
   const launched = launchedThreadOf(args, body);
@@ -75,7 +77,7 @@ export async function recordLaunchOrigin(
     const project = launched.t3ProjectId
       ? await codeProjectByT3(services.db, connection.id, launched.t3ProjectId)
       : null;
-    await recordThreadOrigin(services.db, {
+    const recorded = await recordThreadOrigin(services.db, {
       burrowId: connection.burrowId,
       connectionId: connection.id,
       threadId: launched.threadId,
@@ -83,15 +85,85 @@ export async function recordLaunchOrigin(
       t3ProjectId: launched.t3ProjectId,
       codeProjectId: project?.id ?? null,
       title: launched.title,
-      workKind: workKind ?? launched.workKind,
+      workKind: launch.workKind ?? launched.workKind,
+      launchedAt: launch.sentAt,
       at: services.clock(),
     });
+    if (!recorded)
+      services.log.warn(
+        { connectionId: connection.id },
+        'code projects: a launch answered with a thread known from before it, which stays whose it was',
+      );
   } catch (err) {
     services.log.warn(
       { err: err instanceof Error ? err.name : 'error', connectionId: connection.id },
       'code projects: could not record a launched thread',
     );
   }
+}
+
+/** The scheduled task a new `schedule_task`'s answer names; null when it names none. Pure. */
+export function scheduledTaskOf(body: unknown): string | null {
+  const r = rec(body);
+  return (
+    text(r.scheduledTaskId, MAX_ID) ??
+    text(rec(r.task).scheduledTaskId, MAX_ID) ??
+    text(rec(r.scheduledTask).scheduledTaskId, MAX_ID)
+  );
+}
+
+/**
+ * Records that Whombat made the scheduled task a new `schedule_task`'s answer names (one that names an existing task
+ * changes it and makes nothing). Never throws: a task left unrecorded only counts as the person's.
+ */
+export async function recordTaskOrigin(
+  services: Pick<Services, 'db' | 'log' | 'clock'>,
+  connection: { id: string; burrowId: string; catalogId: string },
+  args: Readonly<Record<string, unknown>>,
+  body: unknown,
+): Promise<void> {
+  if (connection.catalogId !== 't3code') return;
+  if (args.scheduledTaskId !== undefined && args.scheduledTaskId !== null) return;
+  const taskId = scheduledTaskOf(body);
+  if (!taskId) return;
+  try {
+    await recordWhombatTask(services.db, {
+      burrowId: connection.burrowId,
+      connectionId: connection.id,
+      taskId,
+      at: services.clock(),
+    });
+  } catch (err) {
+    services.log.warn(
+      { err: err instanceof Error ? err.name : 'error', connectionId: connection.id },
+      'code projects: could not record a scheduled task Whombat made',
+    );
+  }
+}
+
+/**
+ * Marks threads T3 Code shows settled that the record still has open (the person settled them in T3 Code): they leave
+ * the place's work until a list shows them at work again. No settle record: the person settled them, not Dusty.
+ */
+export async function noteSettledThreads(
+  db: Db | Tx,
+  connectionId: string,
+  threadIds: readonly string[],
+  at: Date,
+): Promise<void> {
+  if (!threadIds.length) return;
+  await dbWrite(db, (w) =>
+    w
+      .update(codeProjectThreads)
+      .set({ settledAt: at, quietReason: null, quietSince: null, settleLookAt: null, updatedAt: at })
+      .where(
+        and(
+          eq(codeProjectThreads.connectionId, connectionId),
+          inArray(codeProjectThreads.threadId, [...threadIds]),
+          isNull(codeProjectThreads.settledAt),
+        ),
+      ),
+  );
 }
 
 /** Who started a thread Whombat first sees in a list: another agent when it hangs under a thread, else the person. */

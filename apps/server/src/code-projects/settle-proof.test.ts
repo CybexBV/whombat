@@ -373,6 +373,57 @@ describe('the proof that a thread of the person’s is finished', () => {
     expect(await reasonOf({ items: unpushed })).toBe('unpushed');
   });
 
+  it('counts a push only as far as its own command goes, and only read whole', async () => {
+    const pushed = (item: Item) => [...SHIPPED.slice(0, 3), item, ...SHIPPED.slice(4)];
+    const then = command(3, 190, '$ git push origin t3/fix-login && git commit -am wip');
+    expect(await reasonOf({ items: pushed(then) })).toBe('unpushed');
+    const before = command(3, 190, '$ git add -A && git commit -m "fix" && git push origin t3/fix-login');
+    expect(await reasonOf({ items: pushed(before) })).toBe('holds');
+    const long = {
+      ...command(3, 190, ''),
+      itemId: 'push',
+      full: `$ git push origin t3/fix-login\n${'Writing objects ok\n'.repeat(200)}`,
+    };
+    expect(await reasonOf({ items: pushed(long) })).toBe('holds');
+    expect(await reasonOf({ items: pushed({ ...long, itemId: undefined }) })).toBe('unreadable');
+  });
+
+  it('counts a tool it doesn’t know as work, and a file a tool writes as an edit', async () => {
+    const tool = (position: number, minutesAgo: number, name: string): Item => ({
+      position,
+      type: 'dynamic_tool',
+      status: 'completed',
+      text: JSON.stringify({ toolName: name }),
+      updatedAt: ago(minutesAgo),
+      runId: 'run-2',
+    });
+    expect(await reasonOf({ items: [...SHIPPED, tool(6, 172, 'mystery_tool')] })).toBe('after_merge');
+    expect(await reasonOf({ items: [...SHIPPED, tool(6, 172, 'read_file')] })).toBe('holds');
+    const between = (item: Item) => [...SHIPPED.slice(0, 4), item, ...SHIPPED.slice(4).map(moved(1))];
+    expect(await reasonOf({ items: between(tool(4, 185, 'write_file')) })).toBe('unpushed');
+    expect(await reasonOf({ items: between(tool(4, 185, 'mystery_tool')) })).toBe('unpushed');
+    expect(await reasonOf({ items: between(tool(4, 185, 'read_file')) })).toBe('holds');
+  });
+
+  it('counts a redirect into a file, a substitution that does more than read, and any change beside a test', async () => {
+    const after = (text: string) => [...SHIPPED, command(6, 172, text)];
+    for (const text of [
+      "$ jq '.a=1' a.json > b.json",
+      '$ echo $(git commit -am wip)',
+      '$ pnpm test && git commit -am wip',
+    ])
+      expect(await reasonOf({ items: after(text) }), text).toBe('after_merge');
+    expect(await reasonOf({ items: after('$ git log -1 > /tmp/last.txt') })).toBe('holds');
+    const between = (text: string) => [
+      ...SHIPPED.slice(0, 4),
+      command(4, 185, text),
+      ...SHIPPED.slice(4).map(moved(1)),
+    ];
+    expect(await reasonOf({ items: between("$ sed 's/a/b/' src/a.ts > src/b.ts") })).toBe('unpushed');
+    expect(await reasonOf({ items: between('$ pnpm test && git commit -am wip') })).toBe('unpushed');
+    expect(await reasonOf({ items: between('$ pnpm test 2>&1 | tail -5') })).toBe('holds');
+  });
+
   it('proves nothing from what it can’t read', async () => {
     const cut = [
       ...SHIPPED,

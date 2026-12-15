@@ -10,7 +10,6 @@ import type { CodeQuietReason } from '@whombat/core';
 import {
   commandKind,
   commandLines,
-  commandParts,
   itemKind,
   linesPastCommand,
   toolName,
@@ -18,11 +17,12 @@ import {
 import type { GhPullRequest, GitHubAdapter } from '../github/adapter';
 import { findBranchMerge } from '../t3code/finish';
 import { runEndedOf } from '../t3code/handoff';
-import { commandOf, shellWriteOf } from '../t3code/progress';
+import { commandOf } from '../t3code/progress';
 import type { SettleCheck } from '../t3code/settle';
 import { threadStateOf } from '../t3code/threads';
 import { AT_WORK, FINISHED } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
+import { commandRoles } from './settle-shell';
 
 /** A thread's items are read back from its end this many at a time, at most this many pages. */
 export const PROOF_PAGE = 50;
@@ -76,14 +76,17 @@ interface Seen {
   at: number;
   run: string | null;
   doing: string | null;
-  what: string | null;
   status: string;
   /** Its words were read far enough to say what it does. */
   whole: boolean;
-  /** It merges the branch: `land`, or a merge of its pull request. */
+  /** It merges the branch, and does nothing else but read: `land`, or a merge of its pull request. */
   merges: boolean;
-  /** A command that only reads or does nothing: any other command (`bash -c …`, `python3 -c …`) may change the code. */
-  reads: boolean;
+  /** It pushes or lands the branch: what came before it, in the thread and in its own command, went with it. */
+  pushes: boolean;
+  /** Work were it after the merge: an edit, a commit, shipping, a helper, or what may change the code. */
+  work: boolean;
+  /** Work a push or land would have to carry: what may change the code, after its own push or land when it has one. */
+  changes: boolean;
 }
 
 /**
@@ -95,8 +98,9 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
   if (typeof position !== 'number' || !Number.isInteger(position)) return null;
   const kind = itemKind(item);
   const at = Date.parse(str(item.updatedAt) ?? '');
-  if (!Number.isFinite(at)) return kind ? null : 'skip';
   const type = str(item.type) ?? '';
+  const tool = type === 'dynamic_tool' || type === 'mcp_tool_call';
+  if (!Number.isFinite(at)) return kind || tool ? null : 'skip';
   const text = str(item.text) ?? '';
   // A command cut off can't be read: its lines after the cut may run something else, and where its output starts
   // decides which lines are the command. Nor can one with a line past what is read as its command (`commandLines`) that
@@ -104,27 +108,40 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
   // read by its name, so one cut off before it can't be read.
   const cut = item.textTruncated === true;
   const command = type === 'command_execution' ? commandLines(text) : null;
-  const tool = type === 'dynamic_tool' || type === 'mcp_tool_call';
   const whole =
     command !== null
       ? !cut && !linesPastCommand(text).some(readsAsWork)
       : !cut || !tool || /"toolName"\s*:\s*"[^"]+"/.test(text);
-  const roles = command !== null ? partRoles(command) : [];
-  const merges =
-    kind?.doing === 'shipping' &&
-    (command !== null
-      ? roles.includes('merge') && !roles.includes('other')
-      : tool && toolName(text) === 'pull_request_merge');
-  return {
+  const base = {
     position,
     at,
     run: str(item.runId),
     doing: kind?.doing ?? null,
-    what: kind?.what ?? null,
     status: str(item.status) ?? '',
     whole,
-    merges,
-    reads: command !== null && roles.every((r) => r === 'quiet'),
+  };
+  if (command === null) {
+    // A tool the desk's reader doesn't know may change anything.
+    const unknown = tool && !kind;
+    const doing = kind?.doing ?? '';
+    return {
+      ...base,
+      merges: tool && toolName(text) === 'pull_request_merge',
+      pushes: false,
+      work: unknown || WORK.has(doing),
+      changes: unknown || UNSHIPPED.has(doing),
+    };
+  }
+  const roles = commandRoles(command);
+  const shipped = Math.max(roles.lastIndexOf('push'), roles.lastIndexOf('land'));
+  return {
+    ...base,
+    merges:
+      roles.some((r) => r === 'land' || r === 'merge') &&
+      roles.every((r) => r === 'quiet' || r === 'land' || r === 'merge'),
+    pushes: shipped >= 0,
+    work: roles.some((r) => r !== 'quiet' && r !== 'runs'),
+    changes: roles.slice(shipped + 1).includes('other'),
   };
 }
 
@@ -135,36 +152,12 @@ function readsAsWork(line: string): boolean {
 }
 
 /**
- * What each part of a command does for the proof: nothing or only reads (`quiet`), merges the branch (`land`,
- * `gh pr merge`), or anything else. A command is the merge only when it has a merge and nothing else beside quiet parts:
- * `gh pr merge 12 && git commit -am wip` is work after the merge too.
- */
-function partRoles(command: string): ('quiet' | 'merge' | 'other')[] {
-  return commandParts(command).map(({ words, kind }) => {
-    const part = words.join(' ');
-    // A part that writes a file (`echo x > a.ts`, `sed -i`) is an edit whatever its program.
-    if (shellWriteOf(part) !== null) return 'other';
-    if (!kind || kind.doing === 'reading') return 'quiet';
-    if (kind.what === 'join' || (kind.what === 'pullRequest' && /\bgh pr merge\b/.test(part))) return 'merge';
-    return 'other';
-  });
-}
-
-/** Work after the merge: an edit, a commit, shipping, a helper, or a command that doesn't plainly only read. */
-const workAfterMerge = (i: Seen) =>
-  (i.doing !== null && WORK.has(i.doing)) || (i.doing === 'command' && !i.reads);
-/** Work a push or land would have to carry: an edit, a commit, a helper, or a command that doesn't plainly only read. */
-const workToShip = (i: Seen) =>
-  (i.doing !== null && UNSHIPPED.has(i.doing)) || (i.doing === 'command' && !i.reads);
-
-const pushOrLand = (s: Seen) => s.doing === 'shipping' && (s.what === 'push' || s.what === 'join');
-
-/**
  * What a thread's items (read back from its end, `fromStart` once its first item is among them) say about the work after
  * its merge at `mergeAt`: nothing after it (`clean`), work after it (an edit, a commit, shipping, a helper, a command
- * that may change the code), work its last push or land didn't carry (`unpushed`: it didn't complete, or an edit, a
- * commit, a helper or such a command came after it, before the merge too; without a push or land read, any in the latest
- * run), or what came after the merge couldn't be read whole. `more`: the items read don't reach back far enough yet (to
+ * or tool that may change the code), work its last push or land didn't carry (`unpushed`: it didn't complete, its own
+ * command did more after it, or an edit, a commit, a helper or such a command or tool came after it, before the merge
+ * too; without a push or land read, any in the latest run), or what came after the merge, or that last push, couldn't be
+ * read whole. `more`: the items read don't reach back far enough yet (to
  * before the merge, and to its last push or land or the start of its latest run). The item that made the merge (`land`,
  * a merge of its pull request) ends after it: the first shipping after the merge isn't work after it when it is such a
  * merge, completed and read whole. Pure.
@@ -183,7 +176,7 @@ export function itemsVerdict(
   }
   items.sort((a, b) => a.position - b.position);
   const reachedMerge = fromStart || items.some((i) => i.at <= mergeAt);
-  const lastPush = items.filter(pushOrLand).at(-1);
+  const lastPush = items.filter((i) => i.pushes).at(-1);
   const reachedRun =
     fromStart || items.some((i) => i.run !== null && latestRun !== null && i.run !== latestRun);
   if (!reachedMerge || (!lastPush && !reachedRun)) return 'more';
@@ -194,16 +187,18 @@ export function itemsVerdict(
   for (const i of after) {
     if (i === merging) continue;
     if (!i.whole) return 'unreadable';
-    if (workAfterMerge(i)) return 'after_merge';
+    if (i.work) return 'after_merge';
   }
-  if (lastPush && lastPush.status !== 'completed') return 'unpushed';
+  // A push read only in part may have done more after it, or not have been a push.
+  if (lastPush && !lastPush.whole) return 'unreadable';
+  if (lastPush && (lastPush.status !== 'completed' || lastPush.changes)) return 'unpushed';
   // Work after the last push or land was never shipped, also when the pull request was merged after it. Without a push
   // or land in the thread, nothing in it shipped the work of its latest run (all of it when there are no runs).
   const shipped = lastPush?.position ?? null;
   for (const i of items) {
     if (shipped !== null ? i.position <= shipped : latestRun !== null && i.run !== latestRun) continue;
     if (!i.whole) return 'unreadable';
-    if (workToShip(i)) return 'unpushed';
+    if (i.changes) return 'unpushed';
   }
   return 'clean';
 }
@@ -269,7 +264,7 @@ async function itemsAfter(
       whole = await wholeItem(reads, threadId, item);
     }
     const seen = seenOf(rec(whole));
-    if (seen && seen !== 'skip' && pushOrLand(seen)) pushed = true;
+    if (seen && seen !== 'skip' && seen.pushes) pushed = true;
     return whole;
   };
   for (let page = 0; page < PROOF_PAGES; page++) {

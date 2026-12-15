@@ -107,6 +107,7 @@ describe('a tool call', () => {
     expect(toolKind('delegate_task')?.doing).toBe('helpers');
     expect(toolKind('tool_search')?.doing).toBe('reading');
     expect(toolKind('edit')?.doing).toBe('editing');
+    expect(toolKind('write_file')?.doing).toBe('editing');
     expect(toolKind('preview_snapshot')).toEqual({ doing: 'testing', what: 'browser' });
     // Asking how a background command does says nothing of its own.
     expect(toolKind('manage_task')).toBeNull();

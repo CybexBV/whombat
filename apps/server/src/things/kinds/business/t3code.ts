@@ -619,6 +619,7 @@ export async function callT3(
   if (!url) throw new ReadProblem(`${NAME} has no address Whombat can read.`);
   // A session T3 Code forgot when it restarted is opened again by the pool itself.
   const service = connectionsFor(services);
+  const sentAt = services.clock();
   const res = await externalEffect(
     label,
     () => service.pool.call(service.target(row, url), tool, args),
@@ -629,7 +630,7 @@ export async function callT3(
   if (res.isError) throw failureOf(res.text);
   const body = t3AnswerBody(res);
   // A thread Whombat started is recorded as its own for good, so the guard tells it from the person's.
-  if (tool === 't3_thread_launch') await recordLaunchOrigin(services, row, args, body);
+  if (tool === 't3_thread_launch') await recordLaunchOrigin(services, row, args, body, { sentAt });
   return body;
 }
 

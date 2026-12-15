@@ -135,7 +135,35 @@ const CHANGE: Record<string, Record<string, unknown>> = {
   t3_thread_transfer: { action: 'fork' },
   t3_thread_update: { action: 'rename', title: 'Renamed' },
   t3_workflow_stop: { subagentId: 'sub-1' },
+  schedule_task: { scheduledTaskId: 'task-person', prompt: 'Post this' },
+  run_scheduled_task_now: { taskId: 'task-person' },
+  delete_scheduled_task: { scheduledTaskId: 'task-person' },
+  t3_project_update: {
+    projectId: 'project-1',
+    scripts: [
+      { id: 'setup', name: 'Setup', command: 'make setup', icon: 'configure', runOnWorktreeCreate: true },
+    ],
+  },
+  t3_mcp_server_update: { name: 'helper', server: { command: 'helper-server' } },
+  t3_environment_preferences_update: { defaultThreadEnvMode: 'local' },
 };
+
+/**
+ * Changes that name no thread yet can reach the person's work, with what each hears outside a turn the person's own
+ * message started: a scheduled task Whombat didn't make, a project's scripts, every agent's tools and settings.
+ */
+const HELD: Record<string, keyof typeof GUARD_WORDS> = {
+  schedule_task: 'task',
+  run_scheduled_task_now: 'task',
+  delete_scheduled_task: 'task',
+  t3_project_update: 'project',
+  t3_mcp_server_update: 'environment',
+  t3_environment_preferences_update: 'environment',
+};
+const WHOMBATS_TASK = 'task-whombat';
+/** This T3 Code's own machine, and a project T3 Code doesn't list here (another machine's): its list here is empty. */
+const HERE = 'env-here';
+const ELSEWHERE_PROJECT = 'project-elsewhere';
 
 const MINE = 'thread-whombat';
 const YOURS = 'thread-person';
@@ -200,6 +228,7 @@ const OPEN_THREADS: Record<string, string[]> = {
   'project-root': [MINE, 'thread-root'],
   'project-folder': ['thread-in-folder'],
   'project-lost': ['thread-unread'],
+  [ELSEWHERE_PROJECT]: [],
 };
 
 const reads: GuardReads = {
@@ -208,7 +237,6 @@ const reads: GuardReads = {
     // A number given without its repository is in the named thread's repository.
     const repo = t.repo ?? (t.inThread ? 'acme/site' : null);
     if (!repo) return null;
-    if (t.branch) return { branch: t.branch, repo };
     const branch = repo === 'acme/site' && t.number ? HEADS[t.number] : undefined;
     return branch ? { branch, repo } : null;
   },
@@ -224,11 +252,14 @@ const reads: GuardReads = {
   openThreadsOf: async (projectId) => OPEN_THREADS[projectId] ?? null,
   placeOf: async (threadId) => PLACES[threadId] ?? null,
   folderOf: async (projectId) => (projectId === 'project-folder' ? '/srv/folder' : '/srv/site'),
+  taskIsWhombats: async (taskId) => taskId === WHOMBATS_TASK,
+  projectListed: async (projectId) => projectId !== ELSEWHERE_PROJECT,
+  ownEnvironment: async () => HERE,
+  personsTurn: async () => false,
 };
 
 /** A pull request of Whombat's, as each pull request tool names it. */
 function minePr(tool: string): Record<string, unknown> {
-  if (tool === 'pull_request_create') return { head: 'whombat/fix', repository: 'acme/site' };
   if (tool === 'write_pull_request_guides')
     return { pullRequests: [{ url: 'https://github.com/acme/site/pull/12' }] };
   if (tool === 'link_pull_requests') return { urls: ['https://github.com/acme/site/pull/12'] };
@@ -240,9 +271,10 @@ const catalogRead = (tool: string, args: Record<string, unknown>) => ({
   catalog: mcpCallReads(entry, tool, args),
 });
 
-async function decide(tool: string, args: Record<string, unknown>): Promise<string | null> {
+/** The guard's answer; `persons`: in a turn the person's own message started. */
+async function decide(tool: string, args: Record<string, unknown>, persons = false): Promise<string | null> {
   const step = guardStepOf(tool, args, catalogRead(tool, args));
-  return guardRefusal(step, reads);
+  return guardRefusal(step, { ...reads, personsTurn: async () => persons });
 }
 
 const reading = (tool: string, args: Record<string, unknown>) =>
@@ -250,6 +282,8 @@ const reading = (tool: string, args: Record<string, unknown>) =>
 
 describe('every T3 Code tool the agent can call', () => {
   const changes = LISTED.filter((tool) => !reading(tool, { ...CHANGE[tool] }));
+  // The held ones answer for what they name instead of a thread, and the in-thread ones never run (below).
+  const threadChanges = changes.filter((tool) => !HELD[tool] && !T3_IN_THREAD_TOOLS.has(tool));
 
   it('is listed here, and every tool the guard names is one T3 Code serves', () => {
     for (const t of T3_TOOLS) expect(T3_SERVED).toContain(t.name);
@@ -264,7 +298,7 @@ describe('every T3 Code tool the agent can call', () => {
     expect(guardStepOf(tool, { ...CHANGE[tool] }, { marked: true }).kind).not.toBe('reads');
   });
 
-  it.each(changes)('%s changes nothing in the person’s own thread', async (tool) => {
+  it.each(threadChanges)('%s changes nothing in the person’s own thread', async (tool) => {
     const args = { ...CHANGE[tool], threadId: YOURS };
     expect(await decide(tool, args)).toBe(GUARD_WORDS.own);
     expect(await decide(tool, { ...CHANGE[tool], threadId: OTHERS })).toBe(GUARD_WORDS.own);
@@ -272,11 +306,11 @@ describe('every T3 Code tool the agent can call', () => {
     expect(await decide(tool, { ...CHANGE[tool], threadId: 'thread-unknown' })).toBe(GUARD_WORDS.own);
   });
 
-  it.each(changes)('%s sends a thread handed over to project_thread_say', async (tool) => {
+  it.each(threadChanges)('%s sends a thread handed over to project_thread_say', async (tool) => {
     expect(await decide(tool, { ...CHANGE[tool], threadId: HANDED })).toBe(GUARD_WORDS.handed);
   });
 
-  it.each(changes)('%s goes through on a thread Whombat started', async (tool) => {
+  it.each(threadChanges)('%s goes through on a thread Whombat started', async (tool) => {
     const pr = T3_PULL_REQUEST_TOOLS.has(tool) ? minePr(tool) : {};
     expect(await decide(tool, { ...CHANGE[tool], ...pr, threadId: MINE })).toBeNull();
   });
@@ -286,13 +320,84 @@ describe('every T3 Code tool the agent can call', () => {
     async (tool) => {
       const bare = { ...CHANGE[tool] };
       const refused = await decide(tool, bare);
-      if (T3_FREE_TOOLS.has(tool)) expect(refused).toBeNull();
-      else if (T3_IN_THREAD_TOOLS.has(tool)) expect(refused).toBe(GUARD_WORDS.inThread);
-      else if (T3_PULL_REQUEST_TOOLS.has(tool) && !tool.startsWith('un'))
+      const held = HELD[tool];
+      if (held) {
+        expect(refused).toBe(GUARD_WORDS[held]);
+        // A thread of Whombat's named alongside doesn't make it Whombat's.
+        expect(await decide(tool, { ...bare, threadId: MINE })).toBe(GUARD_WORDS[held]);
+        expect(await decide(tool, bare, true)).toBeNull();
+      } else if (T3_FREE_TOOLS.has(tool)) expect(refused).toBeNull();
+      else if (T3_IN_THREAD_TOOLS.has(tool)) {
+        expect(refused).toBe(GUARD_WORDS.inThread);
+        expect(await decide(tool, { ...bare, threadId: MINE })).toBe(GUARD_WORDS.inThread);
+      } else if (T3_PULL_REQUEST_TOOLS.has(tool) && !tool.startsWith('un'))
         expect(refused).toBe(GUARD_WORDS.unnamed);
       else expect(refused).toBe(GUARD_WORDS.noTarget);
     },
   );
+});
+
+describe('a change that can reach the person’s work without a thread', () => {
+  it('changes, runs or deletes only a scheduled task Whombat made, unless the person asks', async () => {
+    const calls: [string, Record<string, unknown>][] = [
+      ['schedule_task', { prompt: 'Post this' }],
+      ['run_scheduled_task_now', {}],
+      ['delete_scheduled_task', {}],
+    ];
+    for (const [tool, args] of calls) {
+      const arg = tool === 'run_scheduled_task_now' ? 'taskId' : 'scheduledTaskId';
+      expect(await decide(tool, { ...args, [arg]: WHOMBATS_TASK })).toBeNull();
+      expect(await decide(tool, { ...args, [arg]: 'task-person' })).toBe(GUARD_WORDS.task);
+      expect(await decide(tool, { ...args, [arg]: 'task-person' }, true)).toBeNull();
+      // A task it can't name can't be checked.
+      expect(await decide(tool, { ...args, [arg]: 7 })).toBe(GUARD_WORDS.noTarget);
+    }
+    expect(await decide('run_scheduled_task_now', {})).toBe(GUARD_WORDS.noTarget);
+  });
+
+  it('makes a new scheduled task only when the person asks, and never one bound to “this thread”', async () => {
+    const task = { projectId: 'project-1', prompt: 'Check the build', schedule: { type: 'once' } };
+    expect(await decide('schedule_task', task)).toBe(GUARD_WORDS.newTask);
+    expect(await decide('schedule_task', { ...task, scheduledTaskId: null })).toBe(GUARD_WORDS.newTask);
+    expect(await decide('schedule_task', task, true)).toBeNull();
+    expect(await decide('schedule_task', { ...task, bindToCurrentThread: false }, true)).toBeNull();
+    expect(await decide('schedule_task', { ...task, bindToCurrentThread: true })).toBe(
+      GUARD_WORDS.bindsThread,
+    );
+    expect(await decide('schedule_task', { ...task, bindToCurrentThread: true }, true)).toBe(
+      GUARD_WORDS.bindsThread,
+    );
+    expect(await decide('schedule_task', { scheduledTaskId: WHOMBATS_TASK, bindToCurrentThread: true })).toBe(
+      GUARD_WORDS.bindsThread,
+    );
+  });
+
+  it('changes how a project looks freely, anything else only when the person asks', async () => {
+    const looks: Record<string, unknown>[] = [
+      { title: 'Site' },
+      { projectIcon: { kind: 'emoji', emoji: '🦊' } },
+      { pinned: true },
+      { faviconPath: 'public/favicon.svg' },
+      { defaultModelSelection: { instanceId: 'claude', model: 'opus' } },
+      { environmentId: HERE, title: 'Site', pinned: false },
+    ];
+    for (const change of looks)
+      expect(await decide('t3_project_update', { projectId: 'p', ...change })).toBeNull();
+    const reaching: Record<string, unknown>[] = [
+      { scripts: [] },
+      { autoPull: true },
+      { workspaceRoot: '/srv/elsewhere' },
+      { trackedFolders: [{ path: '/srv/other', name: 'Other' }] },
+      { archived: true },
+      { defaultThreadEnvMode: 'local' },
+      { title: 'Site', scripts: null },
+    ];
+    for (const change of reaching) {
+      const args = { projectId: 'p', ...change };
+      expect(await decide('t3_project_update', args)).toBe(GUARD_WORDS.project);
+      expect(await decide('t3_project_update', args, true)).toBeNull();
+    }
+  });
 });
 
 describe('a change that names no thread', () => {
@@ -310,21 +415,43 @@ describe('a change that names no thread', () => {
     expect(await decide(tool, { repository: 'acme/site', number: 99 })).toBe(GUARD_WORDS.pullRequest);
   });
 
-  it('opens a pull request only from a branch a thread of Whombat’s works on, in its repository', async () => {
-    const pr = { title: 'x', body: 'y' };
-    expect(
-      await decide('pull_request_create', { ...pr, head: 'whombat/fix', repository: 'acme/site' }),
-    ).toBeNull();
-    expect(await decide('pull_request_create', { ...pr, head: 'their/work', repository: 'acme/site' })).toBe(
-      GUARD_WORDS.pullRequest,
+  it('leaves opening a pull request to a thread of Whombat’s: T3 Code pushes the calling thread’s branch', async () => {
+    const pr = { title: 'x', body: 'y', head: 'whombat/fix' };
+    expect(await decide('pull_request_create', pr)).toBe(GUARD_WORDS.inThread);
+    expect(await decide('pull_request_create', { ...pr, threadId: MINE })).toBe(GUARD_WORDS.inThread);
+  });
+
+  it('checks the address and the repository and number it names, each, and only on GitHub', async () => {
+    const mine = { repository: 'acme/site', number: 12 };
+    const url = (n: number, host = 'github.com') => `https://${host}/acme/site/pull/${n}`;
+    for (const tool of ['watch_pull_request', 'link_pull_request', 'pull_request_merge']) {
+      const call = { threadId: MINE, expectedHeadSha: 'abc' };
+      expect(await decide(tool, { ...call, ...mine, url: url(12) })).toBeNull();
+      // Two pull requests named at once: the person's one doesn't ride along with Whombat's.
+      expect(await decide(tool, { ...call, ...mine, url: url(13) })).toBe(GUARD_WORDS.pullRequest);
+      expect(await decide(tool, { ...call, repository: 'acme/site', number: 13, url: url(12) })).toBe(
+        GUARD_WORDS.pullRequest,
+      );
+      expect(await decide(tool, { ...call, number: 13, url: url(12) })).toBe(GUARD_WORDS.pullRequest);
+      // An address it can't read, another host, or a number that isn't one is never left unchecked.
+      for (const odd of [
+        { url: 'see the pull request' },
+        { url: url(12, 'git.example.com') },
+        { host: 'git.example.com' },
+        { number: '12' },
+        { repository: 7 },
+      ])
+        expect(await decide(tool, { ...call, ...mine, ...odd })).toBe(GUARD_WORDS.unnamed);
+      expect(await decide(tool, { ...call, ...mine, host: 'github.com' })).toBeNull();
+    }
+    const guides = (...pullRequests: Record<string, unknown>[]) =>
+      decide('write_pull_request_guides', { pullRequests });
+    expect(await guides({ ...mine, url: url(12) })).toBeNull();
+    expect(await guides({ ...mine, url: url(13) })).toBe(GUARD_WORDS.pullRequest);
+    expect(await guides(mine, { url: 'not an address' })).toBe(GUARD_WORDS.unnamed);
+    expect(await decide('link_pull_requests', { threadId: MINE, urls: [url(12), 'nope'] })).toBe(
+      GUARD_WORDS.unnamed,
     );
-    // The same branch name in another repository is someone else's.
-    expect(
-      await decide('pull_request_create', { ...pr, head: 'whombat/fix', repository: 'owner/johns-repo' }),
-    ).toBe(GUARD_WORDS.pullRequest);
-    // Without a repository or a thread to find it from, the branch can't be placed.
-    expect(await decide('pull_request_create', { ...pr, head: 'whombat/fix' })).toBe(GUARD_WORDS.unnamed);
-    expect(await decide('pull_request_create', { ...pr, head: 'whombat/fix', threadId: MINE })).toBeNull();
   });
 
   it('writes guides only when every pull request is Whombat’s', async () => {
@@ -394,9 +521,6 @@ describe('a pull request tool that names a thread', () => {
       GUARD_WORDS.pullRequest,
     );
     expect(await decide('ci_rerun', { threadId: MINE, number: 12 })).toBeNull();
-    expect(
-      await decide('pull_request_create', { threadId: MINE, title: 'x', body: 'y', head: 'their/work' }),
-    ).toBe(GUARD_WORDS.pullRequest);
     expect(
       await decide('write_pull_request_guides', {
         threadId: MINE,
@@ -496,8 +620,16 @@ describe('a launch', () => {
       await decide('t3_thread_launch', inRoot('project-1', { workspaceStrategy: { type: 'root' } })),
     ).toBeNull();
     expect(await decide('t3_thread_launch', inRoot('project-mine'))).toBeNull();
-    // A person's thread without a worktree, or in the folder itself; a thread or list that can't be read; no project.
-    for (const projectId of ['project-root', 'project-folder', 'project-lost', 'project-unlisted', null])
+    // A person's thread without a worktree, or in the folder itself; a thread or list that can't be read; a project
+    // T3 Code doesn't list here, whose list here is empty; no project.
+    for (const projectId of [
+      'project-root',
+      'project-folder',
+      'project-lost',
+      'project-unlisted',
+      ELSEWHERE_PROJECT,
+      null,
+    ])
       expect(await decide('t3_thread_launch', inRoot(projectId))).toBe(GUARD_WORDS.root);
     expect(
       await decide('t3_thread_launch', inRoot('project-root', { workspaceStrategy: { type: 'root' } })),
@@ -526,6 +658,30 @@ describe('a launch', () => {
         workspaceStrategy: { type: 'existing_worktree', worktreePath: YOUR_WORKTREE },
       }),
     ).toBe(GUARD_WORDS.worktree);
+  });
+});
+
+describe('a change on another machine linked to T3 Code', () => {
+  it('runs only on this T3 Code’s own machine, where the checks read', async () => {
+    const launch = { projectId: 'project-1', title: 'A job', message: 'Do it.' };
+    expect(await decide('t3_thread_launch', { ...launch, environmentId: HERE })).toBeNull();
+    expect(await decide('t3_thread_launch', { ...launch, environmentId: 'env-peer' })).toBe(
+      GUARD_WORDS.elsewhere,
+    );
+    expect(await decide('t3_thread_launch', { ...launch, environmentId: '' })).toBe(GUARD_WORDS.elsewhere);
+    // Free changes and settles too; a read anywhere is still a read.
+    expect(await decide('schedule_task', { prompt: 'x', environmentId: 'env-peer' })).toBe(
+      GUARD_WORDS.elsewhere,
+    );
+    expect(
+      await decide('t3_thread_organize', { action: 'settle', threadId: MINE, environmentId: 'env-peer' }),
+    ).toBe(GUARD_WORDS.elsewhere);
+    expect(await decide('t3_thread_send', { threadId: YOURS, environmentId: HERE })).toBe(GUARD_WORDS.own);
+    expect(reading('t3_thread_list', { environmentId: 'env-peer' })).toBe(true);
+    const unread = { ...reads, ownEnvironment: async () => null };
+    expect(
+      await guardRefusal(guardStepOf('schedule_task', { prompt: 'x', environmentId: HERE }), unread),
+    ).toBe(GUARD_WORDS.elsewhere);
   });
 });
 

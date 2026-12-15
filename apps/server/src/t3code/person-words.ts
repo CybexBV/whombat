@@ -80,12 +80,12 @@ export function personWordsOfTurn(turn: WordsTurn, message: WordsMessage | null)
  * The words of a message in Whombat, when the person wrote it themself: theirs (never a member's or the agent's), not
  * deleted, and neither something Whombat posted for them with instructions of its own (a button's line, a saved prompt)
  * nor text that is someone else's (an assessment, a report). Its words as they are handed over (`personWordsOf`), its
- * conversation and when it was written; null otherwise.
+ * conversation, the chat thread it is in (null: the conversation's top level) and when it was written; null otherwise.
  */
 export async function personsOwnWords(
   db: Db,
   input: { burrowId: string; messageId: string; personId: string; agentId: string },
-): Promise<{ words: string; conversationId: string; at: Date } | null> {
+): Promise<{ words: string; conversationId: string; threadRootId: string | null; at: Date } | null> {
   const message = await loadMessageRow(db, input.messageId);
   if (!message || message.burrowId !== input.burrowId || message.authorId !== input.personId) return null;
   if (message.provenance || message.deletedAt) return null;
@@ -93,5 +93,12 @@ export async function personsOwnWords(
   if (author?.kind !== 'person') return null;
   if ((await agentBriefOf(db, message.burrowId, message.id, input.agentId)) !== null) return null;
   const words = personWordsOf(message.text);
-  return words ? { words, conversationId: message.conversationId, at: message.createdAt } : null;
+  return words
+    ? {
+        words,
+        conversationId: message.conversationId,
+        threadRootId: message.threadRootId,
+        at: message.createdAt,
+      }
+    : null;
 }

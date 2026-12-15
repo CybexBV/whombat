@@ -123,7 +123,7 @@ export const NOT_YOURS_TO_SETTLE =
   'That T3 Code thread is the person’s own: Whombat didn’t start it. Settle it only when the person asks you to, in their own message; tell them it looks finished if you think it is.';
 
 /** A turn the person's own message started: their ask, not a wake, a schedule, a member's turn or a report's. */
-async function personsAsk(
+export async function personsAsk(
   services: Services,
   turn: { dispatch: Pick<DispatchRow, 'trigger' | 'askedById' | 'capped'>; reportTurn: boolean },
 ): Promise<boolean> {
