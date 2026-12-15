@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Home's dashboard pages on the web scroll again: Manage dashboards, Bring in a dashboard and its result, a dashboard
+  and its editor. A long Not copied list no longer hides “Let Home sort it out”, and a one-page dashboard says “1 page”.
 - Bring in can read Home Assistant's folder through your own Whombat, over the SSH server in its Vault. It also brings
   in each person's own start dashboard and the gates and doors set up in YAML, and works before the Home box has a
   Home Assistant token. Whombat reads only what Bring in needs, never secrets.yaml or Home Assistant's logins.
