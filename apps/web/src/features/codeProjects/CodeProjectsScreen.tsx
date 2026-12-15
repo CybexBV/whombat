@@ -97,17 +97,19 @@ function ProjectCards({ projects, words }: { projects: readonly CodeProjectSumma
       {shown.length ? grid(shown) : <p className={place.note}>{t('cp.all.noneRecent')}</p>}
       {quiet.length ? (
         <>
-          <p className={cx(place.note, styles.quiet)}>
-            {tp('cp.all.quiet', quiet.length, { countWord: countWord(t('cp.numbers'), quiet.length) })}{' '}
-            <button
-              type="button"
-              className={cx(place.link, place.linkButton)}
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-            >
-              {open ? t('cp.all.quietHide') : t('cp.all.quietShow')}
-            </button>
-          </p>
+          <div className={styles.quiet}>
+            <p className={place.note}>
+              {tp('cp.all.quiet', quiet.length, { countWord: countWord(t('cp.numbers'), quiet.length) })}{' '}
+              <button
+                type="button"
+                className={cx(place.link, place.linkButton)}
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+              >
+                {open ? t('cp.all.quietHide') : t('cp.all.quietShow')}
+              </button>
+            </p>
+          </div>
           {open ? grid(quiet) : null}
         </>
       ) : null}
