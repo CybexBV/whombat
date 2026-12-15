@@ -8,7 +8,9 @@
  * 2. Pattern-based redaction of vendor API keys, private key blocks, authorization headers, JWTs,
  *    database connection strings, URL credentials, and sensitive key/value assignments.
  *
- * Fails closed: if any redaction pass raises unexpectedly, raw text is never returned to the model.
+ * Uses compact Aho-Corasick prefix automata as sound candidate filters before running exact
+ * replacement and regex stages, skipping all scanning regexes on clean text while preserving exact
+ * output and fail-closed behavior.
  */
 import { VAULT_SCRUBBED, vaultSecretForms } from '@whombat/core';
 
@@ -16,6 +18,185 @@ export const REDACTION_UNAVAILABLE = '[hidden: redaction unavailable]';
 export const REDACTED_MARKER = '[redacted]';
 const MAX_REGISTERED_SECRETS = 128;
 const DEFAULT_WALK_MAX_DEPTH = 32;
+const DEFAULT_AC_PREFIX = 16;
+const MAX_AC_STATE_BUDGET = 8192;
+
+interface AcPatternMeta {
+  readonly id: number;
+  readonly length: number;
+}
+
+/**
+ * Compact Aho-Corasick multi-pattern DFA with flat ASCII transition table and sparse Unicode
+ * transitions, used as a zero-false-negative trigger filter for registered secrets and built-in
+ * credential patterns.
+ */
+class AcAutomaton {
+  readonly asciiNext: Int32Array;
+  readonly unicodeNext: (Map<number, number> | undefined)[];
+  readonly fail: Int32Array;
+  readonly outputs: (readonly AcPatternMeta[] | undefined)[];
+  readonly ci: boolean;
+
+  constructor(patterns: readonly { text: string; id: number }[], caseInsensitiveAscii = false) {
+    this.ci = caseInsensitiveAscii;
+    const asciiRows: Int32Array[] = [new Int32Array(128).fill(-1)];
+    const unicodeRows: (Map<number, number> | undefined)[] = [undefined];
+    const rawOutputs: (AcPatternMeta[] | undefined)[] = [undefined];
+
+    for (const { text, id } of patterns) {
+      if (text.length === 0) continue;
+      let state = 0;
+      for (let i = 0; i < text.length; i++) {
+        let code = text.charCodeAt(i);
+        if (caseInsensitiveAscii && code >= 65 && code <= 90) code += 32;
+        let next =
+          code < 128
+            ? ((asciiRows[state] as Int32Array)[code] as number)
+            : (unicodeRows[state]?.get(code) ?? -1);
+        if (next === -1) {
+          next = asciiRows.length;
+          asciiRows.push(new Int32Array(128).fill(-1));
+          unicodeRows.push(undefined);
+          rawOutputs.push(undefined);
+          if (code < 128) {
+            (asciiRows[state] as Int32Array)[code] = next;
+          } else {
+            let map = unicodeRows[state];
+            if (!map) {
+              map = new Map<number, number>();
+              unicodeRows[state] = map;
+            }
+            map.set(code, next);
+          }
+        }
+        state = next;
+      }
+      let out = rawOutputs[state];
+      if (!out) {
+        out = [];
+        rawOutputs[state] = out;
+      }
+      out.push({ id, length: text.length });
+    }
+
+    const numStates = asciiRows.length;
+    const fail = new Int32Array(numStates);
+    const queue: number[] = [];
+    const rootRow = asciiRows[0] as Int32Array;
+    for (let c = 0; c < 128; c++) {
+      const nxt = rootRow[c] as number;
+      if (nxt > 0) queue.push(nxt);
+      else rootRow[c] = 0;
+    }
+    if (unicodeRows[0]) {
+      for (const nxt of unicodeRows[0].values()) queue.push(nxt);
+    }
+
+    for (let head = 0; head < queue.length; head++) {
+      const s = queue[head] as number;
+      const row = asciiRows[s] as Int32Array;
+      const f = fail[s] as number;
+      const fRow = asciiRows[f] as Int32Array;
+      for (let c = 0; c < 128; c++) {
+        const nxt = row[c] as number;
+        if (nxt !== -1) {
+          const tf = fRow[c] as number;
+          fail[nxt] = tf;
+          const fOut = rawOutputs[tf];
+          if (fOut?.length) {
+            rawOutputs[nxt] = rawOutputs[nxt]
+              ? [...(rawOutputs[nxt] as AcPatternMeta[]), ...fOut]
+              : [...fOut];
+          }
+          queue.push(nxt);
+        } else {
+          row[c] = fRow[c] as number;
+        }
+      }
+      const uMap = unicodeRows[s];
+      if (uMap) {
+        for (const [code, nxt] of uMap) {
+          let fb = f;
+          while (fb !== 0 && !unicodeRows[fb]?.has(code)) fb = fail[fb] as number;
+          const tf = unicodeRows[fb]?.get(code) ?? 0;
+          fail[nxt] = tf;
+          const fOut = rawOutputs[tf];
+          if (fOut?.length) {
+            rawOutputs[nxt] = rawOutputs[nxt]
+              ? [...(rawOutputs[nxt] as AcPatternMeta[]), ...fOut]
+              : [...fOut];
+          }
+          queue.push(nxt);
+        }
+      }
+    }
+
+    const flat = new Int32Array(numStates * 128);
+    for (let s = 0; s < numStates; s++) flat.set(asciiRows[s] as Int32Array, s * 128);
+    this.asciiNext = flat;
+    this.unicodeNext = unicodeRows;
+    this.fail = fail;
+    this.outputs = rawOutputs;
+  }
+
+  scan(text: string, onMatch: (id: number, endExclusive: number, length: number) => void): void {
+    const ascii = this.asciiNext;
+    const unicode = this.unicodeNext;
+    const fail = this.fail;
+    const outputs = this.outputs;
+    const ci = this.ci;
+    let state = 0;
+    for (let i = 0; i < text.length; i++) {
+      let code = text.charCodeAt(i);
+      if (code < 128) {
+        if (ci && code >= 65 && code <= 90) code += 32;
+        state = ascii[(state << 7) + code] as number;
+      } else {
+        let s = state;
+        while (s !== 0 && !unicode[s]?.has(code)) s = fail[s] as number;
+        state = unicode[s]?.get(code) ?? 0;
+      }
+      const outs = outputs[state];
+      if (outs !== undefined) {
+        const end = i + 1;
+        for (let k = 0; k < outs.length; k++) {
+          const m = outs[k] as AcPatternMeta;
+          onMatch(m.id, end, m.length);
+        }
+      }
+    }
+  }
+
+  scanUntil(text: string, onMatch: (id: number, endExclusive: number, length: number) => boolean): boolean {
+    const ascii = this.asciiNext;
+    const unicode = this.unicodeNext;
+    const fail = this.fail;
+    const outputs = this.outputs;
+    const ci = this.ci;
+    let state = 0;
+    for (let i = 0; i < text.length; i++) {
+      let code = text.charCodeAt(i);
+      if (code < 128) {
+        if (ci && code >= 65 && code <= 90) code += 32;
+        state = ascii[(state << 7) + code] as number;
+      } else {
+        let s = state;
+        while (s !== 0 && !unicode[s]?.has(code)) s = fail[s] as number;
+        state = unicode[s]?.get(code) ?? 0;
+      }
+      const outs = outputs[state];
+      if (outs !== undefined) {
+        const end = i + 1;
+        for (let k = 0; k < outs.length; k++) {
+          const m = outs[k] as AcPatternMeta;
+          if (onMatch(m.id, end, m.length)) return true;
+        }
+      }
+    }
+    return false;
+  }
+}
 
 /** Known vendor API key and token prefixes (never allowed in URLs and always masked in output). */
 const VENDOR_PREFIX_PATTERNS: readonly RegExp[] = [
@@ -115,6 +296,102 @@ function shouldRedactAssignment(key: string, value: string): boolean {
   return KEY_WORD_RE.test(key);
 }
 
+const STRUCT_ID_BASE = 100;
+const ASSIGN_KEYWORD_ID = 200;
+
+// Every built-in regex has a mandatory ASCII literal prefix here (including zero-punctuation keys
+// such as AIza, AKIA, gAAAA, and GR1348941) so no pattern is ever skipped when it could match.
+const BUILTIN_TRIGGER_SPECS: readonly (readonly [number, readonly string[]])[] = [
+  [0, ['sk-']],
+  [1, ['ctx7sk-']],
+  [2, ['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_']],
+  [3, ['github_pat_']],
+  [4, ['xapp-']],
+  [5, ['xoxb-', 'xoxa-', 'xoxp-', 'xoxr-', 'xoxs-']],
+  [6, ['aiza']],
+  [7, ['gocspx-']],
+  [8, ['ya29.']],
+  [9, ['aq.']],
+  [10, ['1//0']],
+  [11, ['pplx-']],
+  [12, ['fal_']],
+  [13, ['fc-']],
+  [14, ['bb_live_']],
+  [15, ['gaaaa']],
+  [16, ['akia', 'asia', 'agpa', 'aida', 'aroa', 'anpa']],
+  [17, ['sk_live_', 'sk_test_', 'rk_live_']],
+  [18, ['sg.']],
+  [19, ['hf_']],
+  [20, ['r8_']],
+  [21, ['npm_']],
+  [22, ['pypi-']],
+  [23, ['dop_v1_', 'doo_v1_']],
+  [24, ['am_']],
+  [25, ['sk_']],
+  [26, ['tvly-']],
+  [27, ['exa_']],
+  [28, ['gsk_']],
+  [29, ['syt_']],
+  [30, ['retaindb_']],
+  [31, ['hsk-']],
+  [32, ['mem0_']],
+  [33, ['brv_']],
+  [34, ['xai-']],
+  [35, ['ntn_']],
+  [36, ['fw-', 'fw_', 'fpk_']],
+  [
+    37,
+    [
+      'glpat-',
+      'gloas-',
+      'gldt-',
+      'glrt-',
+      'glrtr-',
+      'glcbt-',
+      'glptt-',
+      'glft-',
+      'glimt-',
+      'glagent-',
+      'glsoat-',
+      'glffct-',
+      'glwt-',
+    ],
+  ],
+  [38, ['gr1348941']],
+  [39, ['glsa_']],
+  [40, ['glc_eyj']],
+  [41, ['pk-lf-']],
+  [42, ['wat_', 'wt_', 'ws_', 'whk_', 'ml_']],
+  [STRUCT_ID_BASE + 0, ['-----begin ']],
+  [STRUCT_ID_BASE + 1, ['-----begin pgp private key block-----']],
+  [STRUCT_ID_BASE + 2, ['age-secret-key-1']],
+  [STRUCT_ID_BASE + 3, ['ls0tls1crudjti']],
+  [STRUCT_ID_BASE + 4, ['authorization']],
+  [STRUCT_ID_BASE + 5, ['bearer', 'basic']],
+  [STRUCT_ID_BASE + 6, ['eyj']],
+  [STRUCT_ID_BASE + 7, ['://']],
+  [
+    ASSIGN_KEYWORD_ID,
+    [
+      'key',
+      'token',
+      'secret',
+      'password',
+      'passwd',
+      'passphrase',
+      'credential',
+      'bearer',
+      'mysql_pwd',
+      'sshpass',
+    ],
+  ],
+];
+
+const BUILTIN_AC = new AcAutomaton(
+  BUILTIN_TRIGGER_SPECS.flatMap(([id, literals]) => literals.map((text) => ({ text, id }))),
+  true,
+);
+
 function hexEscape(code: number, upper: boolean): string {
   const h = code.toString(16).padStart(4, '0');
   return `\\u${upper ? h.toUpperCase() : h}`;
@@ -132,10 +409,42 @@ function extraJsonForms(value: string): string[] {
   return out;
 }
 
+/** True if replacing a longer secret with `marker` could create a new match for `form`. */
+function overlapsMarker(form: string, marker: string): boolean {
+  if (marker.includes(form) || form.includes(marker)) return true;
+  const maxOverlap = Math.min(form.length, marker.length) - 1;
+  for (let k = 1; k <= maxOverlap; k++) {
+    if (form.endsWith(marker.slice(0, k)) || marker.endsWith(form.slice(0, k))) return true;
+  }
+  return false;
+}
+
+function chooseAcPrefixLimit(forms: readonly string[]): number {
+  for (const limit of [DEFAULT_AC_PREFIX, 8, 4]) {
+    let total = 0;
+    for (let i = 0; i < forms.length; i++) {
+      const len = (forms[i] as string).length;
+      total += len < limit ? len : limit;
+      if (total > MAX_AC_STATE_BUDGET) break;
+    }
+    if (total <= MAX_AC_STATE_BUDGET) return limit;
+  }
+  return 4;
+}
+
 interface SecretEntry {
   readonly raw: string;
   readonly forms: readonly string[];
   readonly blockInUrls: boolean;
+}
+
+interface CompiledSecretIndex {
+  readonly forms: readonly string[];
+  readonly ac: AcAutomaton;
+  readonly maxPrefix: number;
+  readonly markerOverlapIndices: readonly number[];
+  readonly urlBlockedFlags: Uint8Array;
+  readonly hasAnyUrlForm: boolean;
 }
 
 /**
@@ -144,8 +453,7 @@ interface SecretEntry {
  */
 export class BrowserRedactor {
   readonly #entries = new Map<string, SecretEntry>();
-  #cachedForms: string[] | null = null;
-  #cachedUrlForms: string[] | null = null;
+  #compiled: CompiledSecretIndex | null = null;
 
   constructor(turnSecrets?: readonly string[]) {
     if (turnSecrets) this.registerTurnSecrets(turnSecrets);
@@ -188,8 +496,7 @@ export class BrowserRedactor {
       if (oldest === undefined) break;
       this.#entries.delete(oldest);
     }
-    this.#cachedForms = null;
-    this.#cachedUrlForms = null;
+    this.#compiled = null;
   }
 
   /** Registers non-empty secrets owned by the turn (tokens, API keys, attempt ref). */
@@ -209,47 +516,67 @@ export class BrowserRedactor {
   /** Clears all registered secrets from memory (called when the browser session closes). */
   clear(): void {
     this.#entries.clear();
-    this.#cachedForms = null;
-    this.#cachedUrlForms = null;
+    this.#compiled = null;
   }
 
-  #allForms(): readonly string[] {
-    if (this.#cachedForms) return this.#cachedForms;
-    const set = new Set<string>();
-    for (const entry of this.#entries.values()) {
-      for (const form of entry.forms) set.add(form);
-    }
-    this.#cachedForms = [...set].sort((a, b) => b.length - a.length);
-    return this.#cachedForms;
-  }
+  #index(): CompiledSecretIndex | null {
+    if (this.#entries.size === 0) return null;
+    if (this.#compiled) return this.#compiled;
 
-  #urlCheckForms(): readonly string[] {
-    if (this.#cachedUrlForms) return this.#cachedUrlForms;
-    const set = new Set<string>();
+    const formMap = new Map<string, boolean>();
     for (const entry of this.#entries.values()) {
-      if (!entry.blockInUrls) continue;
       for (const form of entry.forms) {
-        if (form.length >= 6) set.add(form);
+        formMap.set(form, (formMap.get(form) ?? false) || (entry.blockInUrls && form.length >= 6));
       }
     }
-    this.#cachedUrlForms = [...set].sort((a, b) => b.length - a.length);
-    return this.#cachedUrlForms;
+    const forms = [...formMap.keys()].sort((a, b) => b.length - a.length);
+    const maxPrefix = chooseAcPrefixLimit(forms);
+    const urlBlockedFlags = new Uint8Array(forms.length);
+    const markerOverlapIndices: number[] = [];
+    const acEntries: { text: string; id: number }[] = new Array(forms.length);
+    let hasAnyUrlForm = false;
+
+    for (let i = 0; i < forms.length; i++) {
+      const f = forms[i] as string;
+      acEntries[i] = { text: f.length > maxPrefix ? f.slice(0, maxPrefix) : f, id: i };
+      if (formMap.get(f)) {
+        urlBlockedFlags[i] = 1;
+        hasAnyUrlForm = true;
+      }
+      if (overlapsMarker(f, VAULT_SCRUBBED)) markerOverlapIndices.push(i);
+    }
+
+    this.#compiled = {
+      forms,
+      ac: new AcAutomaton(acEntries, false),
+      maxPrefix,
+      markerOverlapIndices,
+      urlBlockedFlags,
+      hasAnyUrlForm,
+    };
+    return this.#compiled;
   }
 
   /** True when `url` (raw or percent-decoded) embeds any registered secret. */
   containsSecretInUrl(url: string): boolean {
-    const forms = this.#urlCheckForms();
-    if (forms.length === 0) return false;
-    const candidates = [url];
-    try {
-      const decoded = decodeURIComponent(url);
-      if (decoded !== url) candidates.push(decoded);
-    } catch {
-      // Partial or malformed percent escapes: check raw string only.
-    }
-    for (const candidate of candidates) {
-      for (const form of forms) {
-        if (candidate.includes(form)) return true;
+    const idx = this.#index();
+    if (!idx?.hasAnyUrlForm) return false;
+    const flags = idx.urlBlockedFlags;
+    const forms = idx.forms;
+    const maxPrefix = idx.maxPrefix;
+    const matchesIn = (candidate: string): boolean =>
+      idx.ac.scanUntil(candidate, (id, end, len) => {
+        if (flags[id] !== 1) return false;
+        const form = forms[id] as string;
+        return form.length <= maxPrefix || candidate.startsWith(form, end - len);
+      });
+    if (matchesIn(url)) return true;
+    if (url.includes('%')) {
+      try {
+        const decoded = decodeURIComponent(url);
+        if (decoded !== url && matchesIn(decoded)) return true;
+      } catch {
+        // Partial or malformed percent escapes: check raw string only.
       }
     }
     return false;
@@ -260,31 +587,130 @@ export class BrowserRedactor {
     if (typeof text !== 'string' || !text) return text;
     try {
       let out = text;
+
       // 1. Registered Vault and turn secrets first (longest first so substrings never shadow).
-      for (const form of this.#allForms()) {
-        if (out.includes(form)) {
-          out = out.split(form).join(VAULT_SCRUBBED);
+      const idx = this.#index();
+      if (idx !== null) {
+        let hitSet: Set<number> | null = null;
+        idx.ac.scan(out, (id) => {
+          hitSet ??= new Set<number>();
+          hitSet.add(id);
+        });
+        if (hitSet !== null) {
+          const candidates = hitSet as Set<number>;
+          let hasExactHit = false;
+          for (const id of candidates) {
+            const form = idx.forms[id] as string;
+            if (form.length <= idx.maxPrefix || out.includes(form)) {
+              hasExactHit = true;
+              break;
+            }
+          }
+          if (hasExactHit) {
+            for (const m of idx.markerOverlapIndices) candidates.add(m);
+            const ordered = [...candidates].sort((a, b) => a - b);
+            for (const id of ordered) {
+              const form = idx.forms[id] as string;
+              if (out.includes(form)) out = out.split(form).join(VAULT_SCRUBBED);
+            }
+          }
         }
       }
+
+      // Single-pass trigger scan for vendor, structural, and assignment stages.
+      let vendorLo = 0;
+      let vendorHi = 0;
+      let structMask = 0;
+      let hasAssignKeyword = false;
+      let hasDigitColon = false;
+      let hasQuote = false;
+      let hasColon = false;
+      let hasEq = false;
+      let prevIsDigit = false;
+
+      const ascii = BUILTIN_AC.asciiNext;
+      const unicode = BUILTIN_AC.unicodeNext;
+      const fail = BUILTIN_AC.fail;
+      const outputs = BUILTIN_AC.outputs;
+      let state = 0;
+      for (let i = 0; i < out.length; i++) {
+        let code = out.charCodeAt(i);
+        if (code < 128) {
+          if (code === 58) {
+            hasColon = true;
+            if (prevIsDigit) hasDigitColon = true;
+            prevIsDigit = false;
+          } else {
+            prevIsDigit = code >= 48 && code <= 57;
+            if (code === 34) hasQuote = true;
+            else if (code === 61) hasEq = true;
+            else if (code >= 65 && code <= 90) code += 32;
+          }
+          state = ascii[(state << 7) + code] as number;
+        } else {
+          prevIsDigit = false;
+          let s = state;
+          while (s !== 0 && !unicode[s]?.has(code)) s = fail[s] as number;
+          state = unicode[s]?.get(code) ?? 0;
+        }
+        const outs = outputs[state];
+        if (outs !== undefined) {
+          for (let k = 0; k < outs.length; k++) {
+            const id = (outs[k] as AcPatternMeta).id;
+            if (id < 32) vendorLo |= 1 << id;
+            else if (id < 64) vendorHi |= 1 << (id - 32);
+            else if (id < ASSIGN_KEYWORD_ID) structMask |= 1 << (id - STRUCT_ID_BASE);
+            else hasAssignKeyword = true;
+          }
+        }
+      }
+      if (hasDigitColon) structMask |= 1 << 10;
+
       // 2. Vendor API key prefixes.
-      for (const pattern of VENDOR_PREFIX_PATTERNS) {
-        pattern.lastIndex = 0;
-        out = out.replace(pattern, REDACTED_MARKER);
+      if (vendorLo !== 0) {
+        for (let p = 0; p < 32; p++) {
+          if ((vendorLo & (1 << p)) !== 0) {
+            const pat = VENDOR_PREFIX_PATTERNS[p] as RegExp;
+            pat.lastIndex = 0;
+            out = out.replace(pat, REDACTED_MARKER);
+          }
+        }
       }
+      if (vendorHi !== 0) {
+        for (let p = 32; p < VENDOR_PREFIX_PATTERNS.length; p++) {
+          if ((vendorHi & (1 << (p - 32))) !== 0) {
+            const pat = VENDOR_PREFIX_PATTERNS[p] as RegExp;
+            pat.lastIndex = 0;
+            out = out.replace(pat, REDACTED_MARKER);
+          }
+        }
+      }
+
       // 3. Structural secrets (private keys, auth headers, JWTs, DSNs, URL creds, bot tokens).
-      for (const [pattern, replacement] of STRUCTURAL_PATTERNS) {
-        pattern.lastIndex = 0;
-        out = out.replace(pattern, replacement);
+      if (structMask !== 0) {
+        if ((structMask & (1 << 7)) !== 0) structMask |= (1 << 8) | (1 << 9);
+        for (let s = 0; s < STRUCTURAL_PATTERNS.length; s++) {
+          if ((structMask & (1 << s)) !== 0) {
+            const [pat, repl] = STRUCTURAL_PATTERNS[s] as readonly [RegExp, string];
+            pat.lastIndex = 0;
+            out = out.replace(pat, repl);
+          }
+        }
       }
+
       // 4. Sensitive JSON and ENV key/value assignments.
-      JSON_SECRET_FIELD_RE.lastIndex = 0;
-      out = out.replace(JSON_SECRET_FIELD_RE, (full, quotedKey: string, key: string, value: string) =>
-        shouldRedactAssignment(key, value) ? `${quotedKey}: "${REDACTED_MARKER}"` : full,
-      );
-      ENV_SECRET_ASSIGN_RE.lastIndex = 0;
-      out = out.replace(ENV_SECRET_ASSIGN_RE, (full, key: string, quote: string, value: string) =>
-        shouldRedactAssignment(key, value) ? `${key}=${quote}${REDACTED_MARKER}${quote}` : full,
-      );
+      if (hasAssignKeyword && hasQuote && hasColon) {
+        JSON_SECRET_FIELD_RE.lastIndex = 0;
+        out = out.replace(JSON_SECRET_FIELD_RE, (full, quotedKey: string, key: string, value: string) =>
+          shouldRedactAssignment(key, value) ? `${quotedKey}: "${REDACTED_MARKER}"` : full,
+        );
+      }
+      if (hasAssignKeyword && hasEq) {
+        ENV_SECRET_ASSIGN_RE.lastIndex = 0;
+        out = out.replace(ENV_SECRET_ASSIGN_RE, (full, key: string, quote: string, value: string) =>
+          shouldRedactAssignment(key, value) ? `${key}=${quote}${REDACTED_MARKER}${quote}` : full,
+        );
+      }
       return out;
     } catch {
       return REDACTION_UNAVAILABLE;
@@ -296,11 +722,18 @@ export class BrowserRedactor {
     const walk = (node: unknown, depth: number): unknown => {
       if (depth > maxDepth) return '[…]';
       if (typeof node === 'string') return this.redactText(node);
-      if (Array.isArray(node)) return node.map((item) => walk(item, depth + 1));
+      if (Array.isArray(node)) {
+        const res = new Array<unknown>(node.length);
+        for (let i = 0; i < node.length; i++) res[i] = walk(node[i], depth + 1);
+        return res;
+      }
       if (node !== null && typeof node === 'object') {
+        const record = node as Record<string, unknown>;
+        const keys = Object.keys(record);
         const out: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-          out[this.redactText(k)] = walk(v, depth + 1);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i] as string;
+          out[this.redactText(k)] = walk(record[k], depth + 1);
         }
         return out;
       }
@@ -321,23 +754,47 @@ export class BrowserRedactor {
   }
 }
 
+function hasVendorPrefixSecret(text: string): boolean {
+  let vendorLo = 0;
+  let vendorHi = 0;
+  BUILTIN_AC.scan(text, (id) => {
+    if (id < 32) vendorLo |= 1 << id;
+    else if (id < 64) vendorHi |= 1 << (id - 32);
+  });
+  if (vendorLo !== 0) {
+    for (let p = 0; p < 32; p++) {
+      if ((vendorLo & (1 << p)) !== 0) {
+        const pat = VENDOR_PREFIX_PATTERNS[p] as RegExp;
+        pat.lastIndex = 0;
+        if (pat.test(text)) return true;
+      }
+    }
+  }
+  if (vendorHi !== 0) {
+    for (let p = 32; p < VENDOR_PREFIX_PATTERNS.length; p++) {
+      if ((vendorHi & (1 << (p - 32))) !== 0) {
+        const pat = VENDOR_PREFIX_PATTERNS[p] as RegExp;
+        pat.lastIndex = 0;
+        if (pat.test(text)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * True when `url` (raw or percent-decoded) appears to contain a known API key/token prefix or a
  * registered turn/vault secret.
  */
 export function hasSecretInUrl(url: string, redactor?: BrowserRedactor): boolean {
   if (redactor?.containsSecretInUrl(url)) return true;
-  const candidates = [url];
-  try {
-    const decoded = decodeURIComponent(url);
-    if (decoded !== url) candidates.push(decoded);
-  } catch {
-    // Ignore malformed percent-escapes and inspect the raw string.
-  }
-  for (const candidate of candidates) {
-    for (const pattern of VENDOR_PREFIX_PATTERNS) {
-      pattern.lastIndex = 0;
-      if (pattern.test(candidate)) return true;
+  if (hasVendorPrefixSecret(url)) return true;
+  if (url.includes('%')) {
+    try {
+      const decoded = decodeURIComponent(url);
+      if (decoded !== url && hasVendorPrefixSecret(decoded)) return true;
+    } catch {
+      // Ignore malformed percent-escapes and inspect the raw string.
     }
   }
   return false;
