@@ -284,6 +284,8 @@ async function reviewAgain(
     ...m.handoffs,
     [round]: Number(m.handoffs[round] ?? 1) + 1,
     [stageKey(stage, 'Reviewer')]: null,
+    silentEnd: null,
+    silentEndSince: null,
   };
   if (!hard) {
     await saveOne(tx, ctx, project, { ...m, handoffs });
@@ -917,7 +919,13 @@ export const leadReported = defineCommand({
     // A run read is no longer one the person's pause may have stopped.
     const seen: ProjectMilestone = {
       ...m,
-      handoffs: { ...m.handoffs, leadRun: input.runId, pauseStopped: null },
+      handoffs: {
+        ...m.handoffs,
+        leadRun: input.runId,
+        pauseStopped: null,
+        silentEnd: null,
+        silentEndSince: null,
+      },
     };
     const withSeen = {
       ...project,
@@ -1022,6 +1030,8 @@ export const reviewReported = defineCommand({
         [stageKey(input.stage, 'Notes')]: reviewNotesOf(input.findings),
         [stageKey(input.stage, 'Reviewer')]: null,
         activity: null,
+        silentEnd: null,
+        silentEndSince: null,
       },
     });
     return { next: 'passed' };

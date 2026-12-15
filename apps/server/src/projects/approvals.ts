@@ -270,3 +270,43 @@ export async function stopThreads(
     );
   }
 }
+
+/**
+ * Interrupts each thread's running turn at once (`stop: true`) without starting a new turn on one that is already
+ * idle. Used for threads a project replaced or ended, so an orphaned run that wakes up cannot keep working beside it.
+ */
+export async function interruptThreads(
+  services: Services,
+  project: Pick<ProjectRow, 'id' | 'connectionId'>,
+  launches: readonly { threadId: string | null; requestId?: string | null }[],
+  reason: string,
+  given?: CatalogConnectionRow | null,
+): Promise<void> {
+  let connection = given ?? null;
+  if (!connection) {
+    if (!project.connectionId) return;
+    const [row] = await services.db
+      .select()
+      .from(catalogConnections)
+      .where(eq(catalogConnections.id, project.connectionId));
+    connection = (row as CatalogConnectionRow | undefined) ?? null;
+  }
+  if (!connection) return;
+  const seen = new Set<string>();
+  for (const l of launches) {
+    if (!l.threadId || seen.has(l.threadId)) continue;
+    seen.add(l.threadId);
+    await callT3(
+      services,
+      connection,
+      't3_thread_interrupt',
+      { threadId: l.threadId, stop: true, reason },
+      'things.action',
+    ).catch((err: unknown) =>
+      services.log.warn(
+        { projectId: project.id, requestId: l.requestId, err: err instanceof Error ? err.name : 'error' },
+        'project: an ended thread could not be interrupted',
+      ),
+    );
+  }
+}
