@@ -164,7 +164,8 @@ function execCollect(client: Client, command: string, max: number, timeoutMs: nu
         });
         stream.on('error', () => undefined);
         stream.on('close', () => settle({ code, out: Buffer.concat(parts), over }));
-        stream.end(`${command}\n`);
+        // In a group without stdin, so nothing it runs reads the rest of the script.
+        stream.end(`{ ${command}; } </dev/null\n`);
       });
     } catch {
       // The connection ended already: `exec` throws at once.
@@ -926,7 +927,8 @@ export async function haFilesOf(
   };
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([
-    tryAll(),
+    // Failing after the time is up (the servers' lookup), it is answered already: nothing to tell.
+    tryAll().catch(() => undefined),
     new Promise<HaFiles | undefined>((resolve) => {
       timer = setTimeout(
         () => {
