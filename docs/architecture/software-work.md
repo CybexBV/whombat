@@ -176,7 +176,11 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   list of threads at work per connection (every project's, helpers included), Whombat's own records, the pull requests
   Whombat keeps and the person's approvals and questions; it reads no thread's page, so what a thread waited on counts
   there only while the thread hasn't moved since its page was read, a person's thread that stopped with a question or
-  a plan waiting (not at work, so not in that list) included until a list shows it moved or settled. Both reads count
+  a plan waiting (not at work, so not in that list) included until a list shows it moved or settled. It marks a
+  project quiet (`recent.ts`) when nothing is at work or waiting and nothing was worked on for two days: no thread of
+  it changed in T3 Code (each project's five newest, read at most every ten minutes and further only past threads whose
+  last change was their settle, which counts from when the thread was made), no message in its project chat and no job
+  from Chat; T3 Code not answering marks none. The apps fold quiet projects under one line. Both reads count
   at work alike: another agent's thread counts on its own only when its parent isn't shown. One project's page (`codeProjects.get`) also lists
   that project's newest threads (helpers included), reads a handed thread older than those on its own page (one the
   person settled in T3 Code leaves the page, its record marked settled until it opens again), reads a

@@ -1,6 +1,6 @@
 /**
  * All projects on the phone (docs/decisions/projects.md): the assistant's line, today's tiles (each opening its list),
- * a card per project opening its page, and the settle line with its quiet threads.
+ * a card per project opening its page (a quiet one folded until Show), and the settle line with its quiet threads.
  */
 import { SEED_NOW } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -19,7 +19,7 @@ vi.mock('../../ui/topRow', () => ({ TabTop: () => null }));
 vi.mock('../../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 
 describe('All projects on the phone', () => {
-  it('opens a tile’s list and a project’s page, and lists the quiet threads to settle', async () => {
+  it('opens a tile’s list and a project’s page, folds quiet projects, and lists the quiet threads to settle', async () => {
     const phone = await renderOnPhone(
       <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => SEED_NOW} renderState={() => null}>
         <ProjectsScreen />
@@ -29,6 +29,13 @@ describe('All projects on the phone', () => {
     try {
       await phone.settle();
       await vi.waitFor(() => expect(phone.texts()).toContain('Garden planner'));
+      // A project with no work for two days folds away until Show opens it.
+      expect(phone.texts()).not.toContain('Shop');
+      await phone
+        .buttons()
+        .find((b) => b.label === 'Show')
+        ?.press();
+      expect(phone.texts()).toContain('Shop');
       const press = (testID: string) =>
         phone
           .all('Pressable')

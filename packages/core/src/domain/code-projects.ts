@@ -404,6 +404,11 @@ export const CodeProjectSummary = z.object({
   work: z.array(CodeWorkPeek).max(6),
   /** When anything last happened on it. */
   lastAt: Timestamp.nullable(),
+  /**
+   * Nothing at work or waiting and no work on it for two days: All projects folds it under its quiet projects. Absent
+   * (an older Whombat): shown.
+   */
+  quiet: z.boolean().optional(),
 });
 export type CodeProjectSummary = z.infer<typeof CodeProjectSummary>;
 

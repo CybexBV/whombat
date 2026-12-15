@@ -9,7 +9,8 @@
  *   drafted), what landed and reached Beta today (Beta 30 to 90 minutes after landing), the settle log and two quiet
  *   threads, and its project chat;
  * - Fusebox, the assistant's checkout project with a question in Mara's Inbox; Acme Desk, Mara's own thread whose plan
- *   waits for her go-ahead; and three calm ones (Website, Shop, Notes).
+ *   waits for her go-ahead; and three calm ones (Website, and Shop and Notes, quiet for days: All projects folds
+ *   them).
  *
  * Handing over, taking back, answering, settling, Pause and Carry on, Go and the project's settings change the world in
  * memory as the server does. Times count back from when the world was made, so they are mostly earlier today.
@@ -1038,6 +1039,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       atWork: work,
       work: peeks(p),
       lastAt: p.lastAt,
+      quiet: work === 0 && needsYou(p) === 0 && !!p.lastAt && Date.parse(p.lastAt) < made - 2 * 86_400_000,
     };
   }
 

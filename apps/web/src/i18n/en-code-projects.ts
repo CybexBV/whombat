@@ -28,6 +28,13 @@ export const EN_CODE_PROJECTS = {
   'cp.all.today': 'Today, all projects',
   'cp.all.yours': 'Your projects',
   'cp.all.empty': 'No projects in T3 Code yet. Each project you make there shows here.',
+  'cp.all.noneRecent': 'No work on any project in the last two days.',
+  'cp.all.quiet': {
+    one: 'One quiet project, with no work for two days.',
+    other: '{countWord} quiet projects, with no work for two days.',
+  },
+  'cp.all.quietShow': 'Show',
+  'cp.all.quietHide': 'Hide',
   'cp.card.atWork': { one: 'One at work', other: '{countWord} at work' },
   'cp.card.needsYou': { one: '{n} needs you', other: '{n} need you' },
   'cp.card.calm': 'Calm',
