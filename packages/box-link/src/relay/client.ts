@@ -147,6 +147,13 @@ export interface RelayClientOptions {
    * never pause to fetch a ticket first. Default 60 s; 0 turns it off.
    */
   ticketWarmAheadMs?: number;
+  /**
+   * Maximum number of pre-warmed standby data sockets to park at the relay when the relay advertises `welcome.standby`.
+   * Capped by the relay's `welcome.standby.max`. Default 2; 0 disables standby sockets.
+   */
+  standbyMax?: number;
+  /** Initial backoff before replacing a standby socket that closed unexpectedly. Default 1 s. */
+  standbyRetryMs?: number;
   /** Optional TLS client options passed to the outbound wss:// agent (tests: CA certificate). */
   tlsOptions?: { ca?: string | Buffer; rejectUnauthorized?: boolean };
   /** Optional predicate identifying transient manager-unreachable errors (defaults to `isManagerUnreachableError`). */
@@ -280,6 +287,13 @@ export class RelayClient {
   /** The open control connection's lease; null for a relay that names none (it takes no renewal). */
   private lease: Lease | null = null;
   private readonly data = new Set<WebSocket>();
+  /** Pre-warmed standby data sockets parked at the relay for the active control connection. */
+  private readonly standby = new Set<WebSocket>();
+  private standbyControl: WebSocket | null = null;
+  private standbyLimit = 0;
+  private standbyPending = 0;
+  private standbyAttempt = 0;
+  private standbyTimer: NodeJS.Timeout | null = null;
   /** Counters for the manager's health view (no content, no ids). */
   readonly stats = {
     controlConnects: 0,
@@ -290,6 +304,9 @@ export class RelayClient {
     controlStalls: 0,
     /** Data connections that got a second dial beside them. */
     dataRaces: 0,
+    /** Pre-warmed standby data sockets connected and assigned to incoming sessions. */
+    standbyConnected: 0,
+    standbyUsed: 0,
     /** Door streams joined, and refused (undeclared or unknown class, a bad `src`, over budget). */
     doorStreams: 0,
     doorRefused: 0,
@@ -351,6 +368,7 @@ export class RelayClient {
     this.ticketWarmTimer = null;
     this.ticketFetch = null;
     this.endLease();
+    this.clearStandby();
     this.control?.close(1000, 'stopping');
     this.control = null;
     this.controlTicket = null;
@@ -559,6 +577,7 @@ export class RelayClient {
     if (!ws || this.reopenNow) return;
     this.reopenNow = true;
     this.stats.redeclares += 1;
+    this.clearStandby();
     this.options.log.info({ why }, 'relay: declaring the own address anew');
     ws.close(1000, 'redeclare');
   }
@@ -706,7 +725,19 @@ export class RelayClient {
         }
         if (ticketLabel(this.ticket.ticket) !== this.declaredLabel) {
           if (this.lease && this.lease.ws === ws) this.renewForLabel(this.lease, this.ticket);
-          else this.redeclare('label');
+          else {
+            this.redeclare('label');
+            return;
+          }
+        }
+        // Start maintaining pre-warmed standby data sockets when the relay advertises support.
+        this.clearStandby();
+        const cap = this.options.standbyMax ?? 2;
+        if (msg.standby && cap > 0) {
+          this.standbyControl = ws;
+          this.standbyLimit = Math.min(cap, msg.standby.max);
+          this.standbyAttempt = 0;
+          this.replenishStandby();
         }
       } else if (msg.t === 'renewed' || msg.t === 'renew_refused') {
         const lease = this.lease;
@@ -737,6 +768,7 @@ export class RelayClient {
         }
         void this.openData(msg.session, msg.class, workerTicket);
       } else if (msg.t === 'drain') {
+        this.clearStandby();
         ws.close(1000, 'relay draining');
         this.control = null;
         this.controlTicket = null;
@@ -747,6 +779,7 @@ export class RelayClient {
       if (liveness) clearInterval(liveness);
       liveness = null;
       if (this.lease?.ws === ws) this.endLease();
+      if (this.standbyControl === ws) this.clearStandby();
       if (this.control !== ws) return;
       this.control = null;
       this.controlTicket = null;
@@ -975,6 +1008,171 @@ export class RelayClient {
       }, raceAfterMs);
       race.unref?.();
     }
+  }
+
+  /** Closes all parked standby data sockets and cancels pending standby replenishment. */
+  private clearStandby(): void {
+    if (this.standbyTimer) clearTimeout(this.standbyTimer);
+    this.standbyTimer = null;
+    this.standbyControl = null;
+    this.standbyLimit = 0;
+    this.standbyAttempt = 0;
+    for (const ws of [...this.standby]) {
+      this.standby.delete(ws);
+      ws.close(1000, 'standby reset');
+    }
+  }
+
+  private scheduleStandbyReplenish(ownerControl: WebSocket): void {
+    if (this.stopped || this.standbyControl !== ownerControl || this.control !== ownerControl) return;
+    if (this.standbyTimer || this.standbyLimit <= 0) return;
+    const base = this.options.standbyRetryMs ?? 1_000;
+    const delay = Math.max(
+      100,
+      backoffDelay(this.standbyAttempt, base, 15_000, this.options.random ?? Math.random),
+    );
+    this.standbyAttempt += 1;
+    this.standbyTimer = setTimeout(() => {
+      this.standbyTimer = null;
+      this.replenishStandby();
+    }, delay);
+    this.standbyTimer.unref?.();
+  }
+
+  private replenishStandby(): void {
+    const ownerControl = this.standbyControl;
+    const controlTicket = this.lease?.ws === ownerControl ? this.lease.ticket : this.controlTicket;
+    if (
+      this.stopped ||
+      !ownerControl ||
+      this.control !== ownerControl ||
+      !controlTicket ||
+      this.standbyLimit <= 0
+    ) {
+      return;
+    }
+    const needed = this.standbyLimit - (this.standby.size + this.standbyPending);
+    for (let i = 0; i < needed; i += 1) {
+      void this.openStandby(ownerControl, controlTicket);
+    }
+  }
+
+  private async openStandby(ownerControl: WebSocket, controlTicket: AdmissionTicket): Promise<void> {
+    const generation = this.generation;
+    const stale = () =>
+      this.stopped ||
+      this.generation !== generation ||
+      this.standbyControl !== ownerControl ||
+      this.control !== ownerControl;
+    this.standbyPending += 1;
+    let ticket: AdmissionTicket | null;
+    try {
+      ticket = await this.ticketForWorker(controlTicket);
+    } catch {
+      ticket = null;
+    } finally {
+      this.standbyPending -= 1;
+    }
+    if (stale() || this.standby.size >= this.standbyLimit) return;
+    if (!ticket) {
+      this.scheduleStandbyReplenish(ownerControl);
+      return;
+    }
+    const url = relayUrl(ticket.relayUrl);
+    const ws = new WebSocket(url, RELAY_SUBPROTOCOL, {
+      maxPayload: RELAY_MAX_MESSAGE_BYTES,
+      handshakeTimeout: this.options.dialTimeoutMs ?? 10_000,
+      ...this.wsAgentOption(url),
+    });
+    this.standby.add(ws);
+    const onMessage = (raw: WebSocket.RawData, isBinary: boolean) => {
+      if (isBinary) {
+        ws.close(RELAY_CLOSE.badHello, 'binary before ready');
+        return;
+      }
+      const parsed = parseRelayDownstream(raw.toString());
+      if (!parsed.ok) {
+        ws.close(parsed.close, parsed.error.slice(0, 100));
+        return;
+      }
+      if (parsed.value.t === 'welcome') return;
+      if (parsed.value.t !== 'ready') return;
+      const msg = parsed.value;
+      this.standby.delete(ws);
+      if (this.stopped || this.generation !== generation) {
+        ws.close(1001, 'stopping');
+        return;
+      }
+      const cls = msg.class;
+      if (!msg.session || !cls) {
+        ws.close(RELAY_CLOSE.badHello, 'standby ready missing assignment');
+        return;
+      }
+      // Detach text listener synchronously before handing off so zero binary frames are lost.
+      ws.off('message', onMessage);
+      this.data.add(ws);
+      this.stats.standbyUsed += 1;
+      this.replenishStandby();
+      try {
+        if (cls === 'web' || cls === 'acme') {
+          const door = this.options.door;
+          const src = msg.src;
+          const release =
+            door && this.declared.includes(cls) && src && isIP(src) ? door.admit(cls, src) : null;
+          if (!door || !src || !release) {
+            this.stats.doorRefused += 1;
+            ws.close(RELAY_CLOSE.rateLimited, 'refused');
+            return;
+          }
+          this.stats.doorStreams += 1;
+          const stream = new RelayDuplex(ws, { remote: src, local: 'door' });
+          stream.once('close', release);
+          door.onStream(stream, cls, src);
+        } else {
+          if (!this.options.accept()) {
+            this.stats.refused += 1;
+            ws.close(RELAY_CLOSE.rateLimited, 'capacity');
+            return;
+          }
+          this.options.onStream(nodeWebSocketByteStream(ws as never));
+        }
+      } catch (err) {
+        this.stats.dataFailures += 1;
+        this.options.log.warn({ err: String(err) }, 'relay standby data connection failed');
+        ws.close(1011, 'failed');
+      }
+    };
+    ws.on('open', () => {
+      if (stale()) {
+        ws.close(1000, 'standby stale');
+        return;
+      }
+      this.standbyAttempt = 0;
+      this.stats.standbyConnected += 1;
+      ws.send(
+        JSON.stringify(
+          RelayHello.parse({
+            t: 'hello',
+            v: RELAY_PROTOCOL_VERSION,
+            ticket: ticket.ticket,
+            class: 'interactive',
+            standby: true,
+          }),
+        ),
+      );
+    });
+    ws.on('message', onMessage);
+    ws.on('close', (code) => {
+      const wasStandby = this.standby.delete(ws);
+      this.data.delete(ws);
+      if (code === RELAY_CLOSE.badTicket) this.ticket = null;
+      if (wasStandby && !stale()) {
+        this.scheduleStandbyReplenish(ownerControl);
+      }
+    });
+    ws.on('error', () => {
+      this.invalidateDnsFor(url);
+    });
   }
 }
 

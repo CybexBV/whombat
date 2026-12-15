@@ -24,7 +24,6 @@ import {
   householdSpoken,
 } from '@whombat/client/home-box-app';
 import {
-  useHomeBoxQueryClient,
   useHomeConnectionState,
   useHomeJoins,
   useHomeMe,
@@ -68,6 +67,7 @@ import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomeNameKept } from './HomeRename';
 import type { HomeBoxHub } from './hub';
 import { pageHomePasskeyRpId } from './passkey';
+import { useWarmWebHomeQueryClient } from './warmPool';
 
 export function HomeBoxShell() {
   const { box } = useParams({ strict: false }) as { box: string };
@@ -91,8 +91,8 @@ export function HomeBoxShell() {
 
   const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
-  // The Home box's own answers, shared by the page and the frame's foot (the person's name there, joins waiting).
-  const client = useHomeBoxQueryClient(box);
+  // The Home box's own answers, shared by the page and the frame's foot (kept warm across quick navigation per hub).
+  const client = useWarmWebHomeQueryClient(box, hub);
   const household = useHouseholdFrame(connection);
   const base = homeBoxPath(box);
   // A dashboard's floating bar of pages takes the bottom of a phone's screen from the household's tabs.

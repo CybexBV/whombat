@@ -80,6 +80,7 @@ export * from './discovery.js';
 export * from './energy.js';
 export * from './envelope.js';
 export * from './errors.js';
+export * from './fast-start.js';
 export * from './favourites.js';
 export * from './for-minor.js';
 export * from './health.js';

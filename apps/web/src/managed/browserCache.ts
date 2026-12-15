@@ -43,6 +43,7 @@ import {
   type ScopedCache,
 } from '@whombat/client/session';
 import type { ResourceBlobStore, StoredResourceBlob } from '@whombat/client/web';
+import { wipeAllWebHomeStartSnapshots } from '../features/homeBoxApp/startCache';
 
 const KEY_DB = 'whombat-cache-keys';
 const KEY_STORE = 'keys';
@@ -452,6 +453,7 @@ export async function wipeAllBrowserCache(): Promise<void> {
     }
   }
   broadcastWipe({ type: 'wipe_all' });
+  void wipeAllWebHomeStartSnapshots();
   if (typeof indexedDB === 'undefined') return;
   const run = Promise.allSettled([
     runTx(openKeyDb, KEY_STORE, 'readwrite', (s) => s.delete(KEY_ID)),

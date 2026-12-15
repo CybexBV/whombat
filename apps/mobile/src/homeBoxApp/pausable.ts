@@ -59,6 +59,12 @@ export function pausableHomeConnection(make: () => HomeConnection): PausableHome
     retry() {
       inner?.retry();
     },
+    probe(timeoutMs?: number) {
+      return inner?.probe ? inner.probe(timeoutMs) : Promise.resolve(false);
+    },
+    onNetworkChange() {
+      inner?.onNetworkChange?.();
+    },
     // While resting there is nothing to sign in on: the person brings the app back first.
     signInWithPasskey: (makePasskey) =>
       inner ? inner.signInWithPasskey(makePasskey) : Promise.resolve('unreachable'),

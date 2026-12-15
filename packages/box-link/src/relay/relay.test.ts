@@ -31,6 +31,8 @@ class MiniRelay {
   refused: string[] = [];
   renews: string[] = [];
   lease: number | null = null;
+  standbyMax: number | null = null;
+  standbySockets: WebSocket[] = [];
   ignoreData = 0;
   private readonly hellos = new Map<WebSocket, Record<string, unknown>>();
   private readonly sockets = new Map<WebSocket, Socket>();
@@ -42,6 +44,19 @@ class MiniRelay {
       ws.once('message', (raw) => {
         const hello = JSON.parse(raw.toString()) as Record<string, unknown>;
         this.hellos.set(ws, hello);
+        if (hello.standby === true) {
+          this.standbySockets.push(ws);
+          ws.send(
+            JSON.stringify({
+              t: 'welcome',
+              v: 1,
+              conn: 'conn-standby',
+              heartbeatMs: 20000,
+              maxMessage: 262144,
+            }),
+          );
+          return;
+        }
         if (typeof hello.session === 'string') {
           this.dataHellos.push(hello.session);
           this.dataClasses.push(String(hello.class));
@@ -73,6 +88,7 @@ class MiniRelay {
             heartbeatMs: 20000,
             maxMessage: 262144,
             ...(this.lease === null ? {} : { lease: { renewWithinS: this.lease } }),
+            ...(this.standbyMax === null ? {} : { standby: { max: this.standbyMax } }),
           }),
         );
       });
@@ -429,5 +445,71 @@ describe('RelayClient', () => {
     expect(relay.dataHellos).toHaveLength(0);
     expect(doorStreams).toHaveLength(0);
     expect(client.status).toBe('stopped');
+  });
+
+  it('parks standby data sockets when welcome.standby is advertised, splices on ready, and replenishes', async () => {
+    const relay = new MiniRelay();
+    relay.standbyMax = 2;
+    const url = await relay.listen();
+    cleanups.push(() => relay.close());
+
+    const manager = {
+      ticket: async (): Promise<AdmissionTicket> => ({
+        ticket: fakeJwt({ seq: 1 }),
+        relayUrl: url,
+        worker: 'w1',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      }),
+    };
+    const received: Buffer[] = [];
+    const doorSrcs: string[] = [];
+    const client = new RelayClient({
+      manager,
+      log: silentBoxLinkLogger,
+      accept: () => true,
+      onStream: (stream) => {
+        void (async () => {
+          const chunk = await stream.read();
+          if (chunk) received.push(Buffer.from(chunk));
+        })();
+      },
+      door: {
+        accepts: () => ['web'],
+        admit: () => () => {},
+        onStream: (stream, _cls, src) => {
+          doorSrcs.push(src);
+          stream.destroy();
+        },
+      },
+      ticketWarmAheadMs: 0,
+    });
+    cleanups.push(() => client.stop());
+    client.start();
+
+    // Two standby sockets park immediately after welcome.standby: { max: 2 }.
+    await waitFor(() => relay.standbySockets.length === 2);
+    expect(client.stats.standbyConnected).toBe(2);
+
+    // Assigning the first standby to an interactive session delivers binary frames immediately and replenishes.
+    const first = relay.standbySockets[0];
+    expect(first).toBeDefined();
+    first?.send(JSON.stringify({ t: 'ready', session: 'ses-standby01', class: 'interactive' }));
+    first?.send(Buffer.from('zero-rtt-hello'));
+    await waitFor(() => received.length === 1);
+    expect(received[0]?.toString('utf8')).toBe('zero-rtt-hello');
+    expect(client.stats.standbyUsed).toBe(1);
+    await waitFor(() => relay.standbySockets.length === 3);
+
+    // Assigning the second standby to a declared door stream routes to door.onStream.
+    const second = relay.standbySockets[1];
+    expect(second).toBeDefined();
+    second?.send(JSON.stringify({ t: 'ready', session: 'ses-standby02', class: 'web', src: '203.0.113.42' }));
+    await waitFor(() => doorSrcs.length === 1);
+    expect(doorSrcs).toEqual(['203.0.113.42']);
+    expect(client.stats.doorStreams).toBe(1);
+
+    // Stopping closes all remaining parked standby sockets.
+    client.stop();
+    await waitFor(() => relay.standbySockets.every((s) => s.readyState === WebSocket.CLOSED));
   });
 });

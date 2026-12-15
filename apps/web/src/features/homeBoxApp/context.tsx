@@ -20,8 +20,10 @@ import {
   homeBoxPath,
   homeBoxStatus,
   homeSessionApi,
+  seedHomeStartCache,
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState, useHomeLive } from '@whombat/client/home-box-app/react';
+import { QUERY_ROOT } from '@whombat/client/query';
 import {
   createContext,
   type ReactNode,
@@ -30,12 +32,14 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
 import { useAppServices, useAppServicesOrNull } from '../../app/providers';
 import type { ManagedContext } from '../../app/services';
 import type { UnifiedSwitch } from '../unified/unifiedSwitch';
 import type { HomeBoxHub } from './hub';
+import { clearWebHomeStartSnapshot, loadWebHomeStartSnapshot, saveWebHomeStartSnapshot } from './startCache';
 
 export interface HomeBoxHere {
   box: string;
@@ -197,13 +201,86 @@ export function HomeBoxProvider({
   const box = entry.box;
   const state = useHomeConnectionState(connection);
   useHomeLive(connection, qc);
+  const [hydratedApi, setHydratedApi] = useState<HomeApiVersion | null>(null);
   const openedAt = useRef<string | null>(null);
   if (state.phase === 'open' && openedAt.current === null) openedAt.current = new Date().toISOString();
   const spoke = useRef<HomeApiVersion | null>(null);
   if (state.phase === 'open') spoke.current = state.api;
-  const version = spoke.current;
+  const version = spoke.current ?? hydratedApi;
   const entryRef = useRef(entry);
   entryRef.current = entry;
+
+  // Seed fresh fast-start data (`app_welcome.start`) synchronously when the session opens.
+  const seededStartRef = useRef<unknown>(null);
+  if (state.phase === 'open' && state.start && seededStartRef.current !== state.start) {
+    seededStartRef.current = state.start;
+    seedHomeStartCache(qc, state.start);
+  }
+
+  // Hydrate encrypted start snapshot while connecting; wipe immediately on refusal or removal.
+  useEffect(() => {
+    let alive = true;
+    void loadWebHomeStartSnapshot(box).then((snap) => {
+      if (!alive || !snap) return;
+      const st = connection.state();
+      if (st.phase === 'refused' || (st.phase === 'closed' && st.why === 'removed')) return;
+      seedHomeStartCache(qc, snap.start, { stale: true });
+      if (snap.api) setHydratedApi((prev) => prev ?? snap.api ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [box, connection, qc]);
+
+  useEffect(() => {
+    if (state.phase === 'refused' || (state.phase === 'closed' && state.why === 'removed')) {
+      qc.clear();
+      setHydratedApi(null);
+      void clearWebHomeStartSnapshot(box);
+    }
+  }, [box, qc, state]);
+
+  // Debounce-save allowlisted live start-screen reads into encrypted IndexedDB while the session is open.
+  useEffect(() => {
+    if (state.phase !== 'open') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSave = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        if (connection.state().phase !== 'open') return;
+        void saveWebHomeStartSnapshot(box, qc, { api: state.api });
+      }, 400);
+    };
+    scheduleSave();
+    const START_CALLS = new Set([
+      'dashboards',
+      'dashboard',
+      'overview',
+      'pause',
+      'mode',
+      'presence',
+      'favourites',
+    ]);
+    const off = qc.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      const key = event.query.queryKey;
+      if (
+        Array.isArray(key) &&
+        key[0] === QUERY_ROOT &&
+        key[1] === 'homeBox' &&
+        typeof key[2] === 'object' &&
+        key[2] !== null &&
+        START_CALLS.has(String((key[2] as { call?: unknown }).call ?? ''))
+      ) {
+        scheduleSave();
+      }
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [box, connection, qc, state]);
 
   const app = useHomeAppApi(connection);
   const api = useMemo(

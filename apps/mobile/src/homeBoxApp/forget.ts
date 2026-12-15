@@ -6,6 +6,7 @@
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { WhombatLive } from '../../modules/whombat-live';
 import type { HomeDevice } from './device';
+import { dropHomeBox } from './held';
 import { forgetHomePhonePush } from './notify';
 
 export function forgetHomeOnPhone(
@@ -20,4 +21,5 @@ export function forgetHomeOnPhone(
     .stop(box)
     .catch(() => {});
   options.device.own.remove(box);
+  dropHomeBox(box);
 }

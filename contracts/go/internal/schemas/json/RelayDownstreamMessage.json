@@ -42,6 +42,19 @@
           "required": [
             "renewWithinS"
           ]
+        },
+        "standby": {
+          "type": "object",
+          "properties": {
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            }
+          },
+          "required": [
+            "max"
+          ]
         }
       },
       "required": [
@@ -110,6 +123,26 @@
         "t": {
           "type": "string",
           "const": "ready"
+        },
+        "session": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "class": {
+          "type": "string",
+          "enum": [
+            "interactive",
+            "bulk",
+            "web",
+            "acme"
+          ]
+        },
+        "src": {
+          "type": "string",
+          "maxLength": 39,
+          "pattern": "^(((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7})$"
         }
       },
       "required": [

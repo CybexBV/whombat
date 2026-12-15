@@ -74,5 +74,7 @@ export {
  * (`move-ai-outcomes.ts`).
  * 2.17 has `rules.runs` say a step was left out because a scene Bring in made from Home Assistant may not set it
  * (`run-not-for-scenes.ts`: `RunSent.refused`'s `not_for_scenes`).
+ * 2.18 lets an app ask for the start screen's reads in `app_hello.start` and receive what fits in `app_welcome.start`
+ * (`fast-start.ts`), saving the serial startup round trips after the handshake.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 17 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 18 };

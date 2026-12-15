@@ -28,9 +28,11 @@ import { useIsOwner } from '../data/role';
 import { AddBoxChoice } from '../homeBoxApp/AddBoxChoice';
 import { useHomeDevice } from '../homeBoxApp/device';
 import { useHomeBoxes } from '../homeBoxApp/entries';
+import { warmHomeBox } from '../homeBoxApp/held';
 import { useHomeBoxScope } from '../homeBoxApp/here';
 import { useOpenHomePages } from '../homeBoxApp/over';
 import { HomeBoxSwitchRows, phoneHomeSeen, WaitingPill } from '../homeBoxApp/SwitchRows';
+import { connectHomeBox } from '../homeBoxApp/scope';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { type Elsewhere, sendPushNames, useElsewhere } from '../push/elsewhereStore';
@@ -85,6 +87,7 @@ export function WhombatsSheet({ visible, onClose, home, back }: WhombatsSheetPro
  */
 function useHomeRows(onClose: () => void, open: string | null, elsewhere: Elsewhere) {
   const { rawLocale } = useI18n();
+  const device = useHomeDevice();
   const homes = useHomeBoxes();
   const openPages = useOpenHomePages();
   const { later, onDismissed } = useAfterSheet();
@@ -103,7 +106,24 @@ function useHomeRows(onClose: () => void, open: string | null, elsewhere: Elsewh
     onDismissed,
     /** Closes the sheet and runs `then` once it is down. */
     after,
-    openHome: (box: string) => (box === open ? onClose() : after(() => openPages({ screen: 'box', box }))),
+    openHome: (box: string) => {
+      if (box === open) {
+        onClose();
+        return;
+      }
+      // Start warming the Home connection, encrypted snapshot, and HomeOnlyRoot bundle immediately while the sheet animates down.
+      if (device && !device.demo) {
+        const entry = homes.entries.find((e) => e.box === box) ?? null;
+        const latest = { current: { entry, locale: rawLocale } };
+        warmHomeBox(box, () => connectHomeBox(box, device, latest));
+        try {
+          require('../homeBoxApp/HomeOnlyRoot');
+        } catch {
+          // Loaded on mount if deferred in test environments.
+        }
+      }
+      after(() => openPages({ screen: 'box', box }));
+    },
     addHome: () => after(() => openPages({ screen: 'add' })),
   };
 }

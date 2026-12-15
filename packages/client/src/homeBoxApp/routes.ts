@@ -387,13 +387,87 @@ export interface HomeRouteOpenerOptions {
   onOpened?: (reach: HomeBoxReach) => void;
 }
 
+/** Head start (ms) for the preferred/local Home route before dialing fallback routes in parallel. */
+export const HOME_ROUTE_STAGGER_MS = 150;
+
+/** Timeout (ms) for opening a Home box WebSocket on the local network. */
+export const HOME_NETWORK_DIAL_TIMEOUT_MS = 2_500;
+
+/** Stable identifier for one route candidate so the last working route per network can be tried first. */
+export function homeReachKey(reach: HomeBoxReach): string {
+  return reach.route === 'home_network' ? `home_network:${reach.address}` : `own_link:${reach.host ?? ''}`;
+}
+
+const rememberedHomeRoutes = new Map<string, string>();
+const REMEMBERED_ROUTES_MAX = 64;
+
+/** Remembers which route succeeded for `box` on `networkKey` (e.g. `wifi|192.168.1.5` or `cellular|`). */
+export function rememberHomeRoute(
+  box: string,
+  networkKey: string | null | undefined,
+  reach: HomeBoxReach,
+): void {
+  const k = `${box}|${networkKey ?? ''}`;
+  rememberedHomeRoutes.delete(k);
+  rememberedHomeRoutes.set(k, homeReachKey(reach));
+  if (rememberedHomeRoutes.size > REMEMBERED_ROUTES_MAX) {
+    const oldest = rememberedHomeRoutes.keys().next().value;
+    if (oldest !== undefined) rememberedHomeRoutes.delete(oldest);
+  }
+}
+
+/** Returns the last working route key for `box` on `networkKey`, or null. */
+export function preferredHomeRouteKey(box: string, networkKey: string | null | undefined): string | null {
+  return rememberedHomeRoutes.get(`${box}|${networkKey ?? ''}`) ?? null;
+}
+
+/** Clears remembered routes (all boxes, or one box on forget/removal). */
+export function clearRememberedHomeRoutes(box?: string): void {
+  if (!box) {
+    rememberedHomeRoutes.clear();
+    return;
+  }
+  const prefix = `${box}|`;
+  for (const k of rememberedHomeRoutes.keys()) {
+    if (k.startsWith(prefix)) rememberedHomeRoutes.delete(k);
+  }
+}
+
+/**
+ * Orders Home box routes for the current network:
+ * - On cellular, `home_network` moves to the end behind `own_link` so mobile dials skip unreachable private LAN IPs
+ *   while keeping them as a last fallback for VPNs over cellular.
+ * - If a route already succeeded on this network (`preferredKey`), it moves to the front for 0 ms dial start.
+ */
+export function orderHomeBoxReach(
+  reach: readonly HomeBoxReach[],
+  options: { cellular?: boolean; preferredKey?: string | null } = {},
+): HomeBoxReach[] {
+  if (reach.length <= 1) return [...reach];
+  const ordered = options.cellular
+    ? [...reach.filter((r) => r.route !== 'home_network'), ...reach.filter((r) => r.route === 'home_network')]
+    : [...reach];
+  if (options.preferredKey) {
+    const idx = ordered.findIndex((r) => homeReachKey(r) === options.preferredKey);
+    if (idx > 0) {
+      const [hit] = ordered.splice(idx, 1);
+      if (hit) ordered.unshift(hit);
+    }
+  }
+  return ordered;
+}
+
 /** Opens a pipe over each direct way the app may try (home network or own Link); a way it can't use is refused. */
 export function homeRouteOpener(options: HomeRouteOpenerOptions): HomeRouteOpener {
   return async (box, reach) => {
     let pipe: HomeSealedPipe;
     if (reach.route === 'home_network') {
       if (!options.webSocket) throw new Error('The home network is out of reach here');
-      const socket = await openWebSocket(options.webSocket, homeNetworkAppUrl(reach.address));
+      const socket = await openWebSocket(
+        options.webSocket,
+        homeNetworkAppUrl(reach.address),
+        HOME_NETWORK_DIAL_TIMEOUT_MS,
+      );
       pipe = webSocketHomePipe(socket, 'home_network');
     } else {
       const resolved = (await options.ownLink?.resolve?.(box, reach)) ?? null;
