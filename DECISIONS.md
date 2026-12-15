@@ -171,7 +171,7 @@ decision gets a row in the section it belongs to.
 | C-16 | **Secrets come from mode-600 files** (`<NAME>_FILE`) or the unit's systemd credentials. (`managed-runtime.md`) |
 | BP-F01, BP-F07, BP-F20 | **Runtime bundles are reproducible and signed** (`SHA256SUMS.sig`); migrations run under one advisory lock. (`bp-distribution.md`) |
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
-| NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
+| NM-01…NM-21 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
 | FIN-2184…FIN-2192 | Mail stored without its own date gets it from the mailboxes it was read from; nothing asks or books meanwhile, a later copy's date never counts, and drafts follow the day found. (`finance.md`) |
 | FIN-2220…FIN-2229 | To do groups “Which business?” by addressee or supplier for one answer, the card standing for its questions; *Private* and *Not an invoice* work on Whombat's untouched draft. (`finance.md`) |

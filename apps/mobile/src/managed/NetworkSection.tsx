@@ -11,7 +11,7 @@
  * - **Join a Wi-Fi network** across the bottom, which opens the Wi-Fi sheet (`WifiSheet`);
  * - Wi-Fi only (Whombat network-move.md; network-move-app.md): **Use Wi-Fi only** or **Use the cable
  *   again** across the bottom above Join, asked in an alert; the cable change's line, the servers finding the box's new
- *   address with **Point them here** (`onRepoint`) for those that don't, and how to keep the old address.
+ *   address with **Point them here** (`onRepoint`) for those that don't, and how to keep the new address.
  *
  * The rows and every word are the shared `networkSectionView` and `networkTextHere`; the poller follows a change every 2 s
  * while it runs (`useNetwork`). Every target 44dp.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -311,6 +312,30 @@ func (g *Guard) NetworkState(ctx context.Context) (protocol.HostNetwork, error) 
 func (g *Guard) WiredConnected() bool {
 	for _, w := range g.Wired() {
 		if w.Connected {
+			return true
+		}
+	}
+	return false
+}
+
+// wiredConnectedNames are the wired interfaces that work now (carrier and an address).
+func (g *Guard) wiredConnectedNames() []string {
+	var out []string
+	for _, w := range g.Wired() {
+		if w.Connected {
+			out = append(out, w.Interface)
+		}
+	}
+	return out
+}
+
+// anyWiredConnected reports whether one of names still works (carrier and an address).
+func (g *Guard) anyWiredConnected(names []string) bool {
+	if len(names) == 0 {
+		return false
+	}
+	for _, w := range g.Wired() {
+		if w.Connected && slices.Contains(names, w.Interface) {
 			return true
 		}
 	}

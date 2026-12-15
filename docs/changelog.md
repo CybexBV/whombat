@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Use Wi-Fi only is safer: servers that reach your Whombat over Tailscale stay as they are, and the tip about its
+  address now tells you how to keep the new one, without a restart.
 - Opening Whombat Home in a browser now paints the Home screen right away from the encrypted start cache instead of
   waiting on “Checking with Home…”, skips loading full device and automation lists on start, and recovers quickly if a
   backgrounded browser tab loses its connection.

@@ -804,9 +804,10 @@ enrollments waiting for approval), 409 `restore_pending` (one is staged
 already), 503 `audit_unavailable`, 507 `no_space`.
 
 **`POST /hub/agents/move`** `{"url": "wss://10.100.1.97:8443"}`: asks every
-connected agent that isn't already connected through `url` to connect
-there instead (the control message `hub_move`, `docs/AGENT-PROTOCOL.md`)
-and opens a `reconnecting` hold with reason `move` for them. An agent
+connected agent that isn't already connected through `url`, and didn't
+connect over the tailnet (HS-512), to connect there instead (the control
+message `hub_move`, `docs/AGENT-PROTOCOL.md`) and opens a `reconnecting`
+hold with reason `move` for them (none when nobody is asked). An agent
 counts as already there when the host and port it dialled are `url`'s, or
 its connection arrived at `url`'s IP and port. Answers `200 {"asked": 2,
 "already": 4}` (the messages go out in the background; agents too old for
