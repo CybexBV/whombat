@@ -3,6 +3,7 @@
  * validation parity, identity isolation, single-flight coalescing & abort safety, erasure barriers,
  * freshness across bus/control/TTL invalidation, and strict memory bounds (no Postgres required).
  */
+import { REALTIME_EVENT_TOPICS, type RealtimeEvent } from '@whombat/core';
 import { SESSION_MAX_CONTROL_BYTES, SESSION_MAX_DECOMPRESSED_CONTROL_BYTES } from '@whombat/protocol';
 import { decodeApplianceMessage, encodeSessionMessage, SessionEncodeError } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +14,9 @@ import {
   encodeSplicedNotModifiedPayload,
   encodeSplicedResultPayload,
   isValidJsonValue,
+  MEMOIZED_READ_OPS,
   ReadMemoCache,
+  RUN_PROGRESS_INDEPENDENT_OPS,
   spliceResult,
 } from './read-cache';
 import type { SessionPrincipal } from './trust';
@@ -309,6 +312,147 @@ describe('ReadMemoCache single-flight, isolation, erasure, freshness, and memory
       expect(cache.stats().bytes).toBeLessThanOrEqual(maxBytes);
     } finally {
       cache.close();
+    }
+  });
+
+  it('keeps channels.list and audit.list fresh across run progress while invalidating all other ops and failing closed on gaps', async () => {
+    const bus = new RealtimeBus();
+    const cache = new ReadMemoCache(bus);
+    const owner = makePrincipal();
+    const member = makePrincipal({
+      account: { id: 'acc_member_1', preferences: { locale: 'en-GB' } } as never,
+      member: { admin: false, burrowId: 'bur_1', principalId: 'prn_m1' } as never,
+    });
+    const at = '2026-12-15T06:00:00.000Z';
+    const keyOf = (op: string, who: SessionPrincipal = owner) => cache.key(who, op, { limit: 20 }, 'en-GB');
+    const ops = [...MEMOIZED_READ_OPS];
+    try {
+      let globalVer = 0;
+      let runVer = 0;
+      const expected = (op: string) =>
+        RUN_PROGRESS_INDEPENDENT_OPS.has(op) ? { globalVer } : { globalVer, runVer };
+      const populate = (nowMs = 1_000) => {
+        const rev = bus.globalRevision();
+        for (const op of ops) cache.set(keyOf(op), expected(op), rev, nowMs);
+      };
+      populate();
+
+      for (const type of Object.keys(REALTIME_EVENT_TOPICS)) {
+        bus.publish({ at, topic: 'run:run_1', eventId: null, event: { type } as RealtimeEvent });
+        if (type === 'run.log' || type === 'run.updated') {
+          runVer += 1;
+          for (const op of ops) {
+            const hit = cache.get(keyOf(op), 1_000);
+            if (RUN_PROGRESS_INDEPENDENT_OPS.has(op)) {
+              expect(hit?.output, `${op} should survive ${type}`).toEqual(expected(op));
+            } else {
+              expect(hit, `${op} must invalidate on ${type}`).toBeNull();
+            }
+          }
+        } else if (type === 'typing' || type === 'hosts.metrics') {
+          for (const op of ops) expect(cache.get(keyOf(op), 1_000)?.output).toEqual(expected(op));
+        } else {
+          globalVer += 1;
+          for (const op of ops)
+            expect(cache.get(keyOf(op), 1_000), `${op} must invalidate on ${type}`).toBeNull();
+        }
+        populate();
+      }
+
+      // Raw keys not created via cache.key() fail closed on run.log.
+      cache.set('raw-custom-key', { ok: true }, bus.globalRevision(), 1_000);
+      bus.publish({ at, topic: 'run:run_1', eventId: null, event: { type: 'run.log' } as RealtimeEvent });
+      expect(cache.getEntry('raw-custom-key', 1_000)).toBeNull();
+
+      // Zero-frame bumpRevision, control, erase, and bumpRevision + run.log/typing all fail closed.
+      for (const act of [
+        () => bus.bumpRevision(),
+        () => bus.control({ type: 'authz.changed', accountId: 'acc_owner_1', generation: 2 }),
+        () => bus.erase({ burrowId: 'bur_1' }),
+        () => {
+          bus.bumpRevision();
+          bus.publish({ at, topic: 'run:run_1', eventId: null, event: { type: 'run.log' } as RealtimeEvent });
+        },
+        () => {
+          bus.bumpRevision();
+          bus.publish({ at, topic: 'run:run_1', eventId: null, event: { type: 'typing' } as RealtimeEvent });
+        },
+      ]) {
+        const rev = bus.globalRevision();
+        cache.set(keyOf('channels.list'), { stale: true }, rev, 1_000);
+        cache.set(keyOf('audit.list'), { stale: true }, rev, 1_000);
+        act();
+        expect(cache.getEntry(keyOf('channels.list'), 1_000)).toBeNull();
+        expect(cache.getEntry(keyOf('audit.list'), 1_000)).toBeNull();
+        // Late set using the pre-mutation revision must not populate the cache.
+        cache.set(keyOf('channels.list'), { stale: true }, rev, 1_000);
+        expect(cache.getEntry(keyOf('channels.list'), 1_000)).toBeNull();
+      }
+
+      // Late set across a run.log revision bump also fails closed (never caches a cross-revision read).
+      const beforeRunLog = bus.globalRevision();
+      bus.publish({ at, topic: 'run:run_1', eventId: null, event: { type: 'run.log' } as RealtimeEvent });
+      cache.set(keyOf('channels.list'), { fromOldRev: true }, beforeRunLog, 1_000);
+      expect(cache.getEntry(keyOf('channels.list'), 1_000)).toBeNull();
+
+      // Access separation and single-flight hit across run.log.
+      const ownerKey = keyOf('channels.list', owner);
+      const memberKey = keyOf('channels.list', member);
+      let ownerRuns = 0;
+      let memberRuns = 0;
+      await cache.read(
+        ownerKey,
+        async () => {
+          ownerRuns += 1;
+          return { who: 'owner' };
+        },
+        { nowMs: 1_000 },
+      );
+      await cache.read(
+        memberKey,
+        async () => {
+          memberRuns += 1;
+          return { who: 'member' };
+        },
+        { nowMs: 1_000 },
+      );
+      bus.publish({ at, topic: 'run:run_1', eventId: null, event: { type: 'run.updated' } as RealtimeEvent });
+      const ownerHit = await cache.read(ownerKey, async () => ({ who: 'recomputed' }), { nowMs: 1_500 });
+      const memberHit = await cache.read(memberKey, async () => ({ who: 'recomputed' }), { nowMs: 1_500 });
+      expect(ownerHit.kind).toBe('cached');
+      expect(memberHit.kind).toBe('cached');
+      if (ownerHit.kind === 'cached') expect(JSON.parse(ownerHit.entry.outputJson)).toEqual({ who: 'owner' });
+      if (memberHit.kind === 'cached')
+        expect(JSON.parse(memberHit.entry.outputJson)).toEqual({ who: 'member' });
+      expect(ownerRuns).toBe(1);
+      expect(memberRuns).toBe(1);
+    } finally {
+      cache.close();
+    }
+
+    // An earlier bus listener reading during publish(run.log) before ReadMemoCache's listener runs fails closed.
+    const orderedBus = new RealtimeBus();
+    let seenMidPublish: unknown = 'unset';
+    let orderedCache!: ReadMemoCache;
+    let orderedKey = '';
+    const offEarly = orderedBus.onFrame(() => {
+      seenMidPublish = orderedCache.getEntry(orderedKey, 1_000);
+    });
+    orderedCache = new ReadMemoCache(orderedBus);
+    orderedKey = orderedCache.key(owner, 'channels.list', {}, 'en-GB');
+    try {
+      orderedCache.set(orderedKey, { ok: true }, orderedBus.globalRevision(), 1_000);
+      orderedBus.publish({
+        at,
+        topic: 'run:run_1',
+        eventId: null,
+        event: { type: 'run.log' } as RealtimeEvent,
+      });
+      expect(seenMidPublish).toBeNull();
+      expect(orderedCache.getEntry(orderedKey, 1_000)).toBeNull();
+    } finally {
+      offEarly();
+      orderedCache.close();
     }
   });
 });

@@ -31,7 +31,7 @@ export interface BusErase {
 type Listener<T> = (value: T) => void;
 
 /** Ephemeral frame types that never mutate Postgres state or advance read-cache revisions. */
-const REVISION_IGNORED_EVENTS: ReadonlySet<string> = new Set(['typing', 'hosts.metrics']);
+export const REVISION_IGNORED_EVENTS: ReadonlySet<string> = new Set(['typing', 'hosts.metrics']);
 
 export class RealtimeBus {
   private readonly frames = new Set<Listener<BusFrame>>();

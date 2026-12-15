@@ -144,9 +144,236 @@ export type SubscribeResult = {
   close(): void;
 };
 
+const MIN_RING_CAPACITY = 32;
+
+function nextPowerOfTwo(n: number): number {
+  let cap = MIN_RING_CAPACITY;
+  while (cap < n) cap <<= 1;
+  return cap;
+}
+
+/**
+ * Flat power-of-two circular queue with amortized O(1) push/shift, hysteresis shrinking after bursts,
+ * and contiguous segment iteration so full replays avoid per-element index masking.
+ */
+export class RingBuffer<T> {
+  private buf: (T | undefined)[];
+  private mask: number;
+  private head = 0;
+  private count = 0;
+
+  constructor(initialCapacity = MIN_RING_CAPACITY) {
+    const cap = nextPowerOfTwo(initialCapacity);
+    this.buf = new Array<T | undefined>(cap);
+    this.mask = cap - 1;
+  }
+
+  static fromArray<T>(items: readonly T[]): RingBuffer<T> {
+    const ring = new RingBuffer<T>(items.length);
+    for (let i = 0; i < items.length; i += 1) ring.buf[i] = items[i];
+    ring.count = items.length;
+    return ring;
+  }
+
+  get length(): number {
+    return this.count;
+  }
+
+  /** Current backing-array slot count (used by retention/memory tests). */
+  get capacity(): number {
+    return this.buf.length;
+  }
+
+  peek(): T | undefined {
+    return this.count > 0 ? this.buf[this.head] : undefined;
+  }
+
+  at(index: number): T {
+    return this.buf[(this.head + index) & this.mask] as T;
+  }
+
+  push(item: T): void {
+    if (this.count === this.buf.length) this.resize(this.buf.length << 1);
+    this.buf[(this.head + this.count) & this.mask] = item;
+    this.count += 1;
+  }
+
+  shift(): T | undefined {
+    if (this.count === 0) return undefined;
+    const item = this.buf[this.head];
+    this.buf[this.head] = undefined;
+    this.head = (this.head + 1) & this.mask;
+    this.count -= 1;
+    this.maybeShrink();
+    return item;
+  }
+
+  delete(target: T): boolean {
+    for (let i = 0; i < this.count; i += 1) {
+      if (this.buf[(this.head + i) & this.mask] !== target) continue;
+      for (let j = i; j + 1 < this.count; j += 1) {
+        this.buf[(this.head + j) & this.mask] = this.buf[(this.head + j + 1) & this.mask];
+      }
+      this.count -= 1;
+      this.buf[(this.head + this.count) & this.mask] = undefined;
+      this.maybeShrink();
+      return true;
+    }
+    return false;
+  }
+
+  /** Appends entries starting at logical index `startIndex` that satisfy `keep`, returning whether any were added. */
+  appendMatchingFrom(startIndex: number, out: T[], keep: (item: T) => boolean): boolean {
+    const remaining = this.count - startIndex;
+    if (remaining <= 0) return false;
+    const buf = this.buf;
+    const start = (this.head + startIndex) & this.mask;
+    const firstLen = Math.min(remaining, buf.length - start);
+    let added = false;
+    for (let i = start, end = start + firstLen; i < end; i += 1) {
+      const item = buf[i] as T;
+      if (keep(item)) {
+        out.push(item);
+        added = true;
+      }
+    }
+    const rest = remaining - firstLen;
+    for (let i = 0; i < rest; i += 1) {
+      const item = buf[i] as T;
+      if (keep(item)) {
+        out.push(item);
+        added = true;
+      }
+    }
+    return added;
+  }
+
+  clear(): void {
+    this.buf = new Array<T | undefined>(MIN_RING_CAPACITY);
+    this.mask = MIN_RING_CAPACITY - 1;
+    this.head = 0;
+    this.count = 0;
+  }
+
+  private maybeShrink(): void {
+    if (this.buf.length > MIN_RING_CAPACITY && this.count * 4 <= this.buf.length) {
+      this.resize(this.buf.length >>> 1);
+    }
+  }
+
+  private resize(newCap: number): void {
+    const next = new Array<T | undefined>(newCap);
+    const firstLen = Math.min(this.count, this.buf.length - this.head);
+    for (let i = 0; i < firstLen; i += 1) next[i] = this.buf[this.head + i];
+    const rest = this.count - firstLen;
+    for (let i = 0; i < rest; i += 1) next[firstLen + i] = this.buf[i];
+    this.buf = next;
+    this.head = 0;
+    this.mask = newCap - 1;
+  }
+}
+
+const isNotErased = (entry: RingEntry): boolean => !entry.erased;
+
+function quotedJsonByteLength(s: string): number {
+  const len = s.length;
+  let extra = 2;
+  for (let i = 0; i < len; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c >= 0x20 && c < 0x80) {
+      if (c === 34 || c === 92) extra += 1;
+      continue;
+    }
+    if (c < 0x20) {
+      extra += c === 8 || c === 9 || c === 10 || c === 12 || c === 13 ? 1 : 5;
+      continue;
+    }
+    if (c < 0x800) {
+      extra += 1;
+      continue;
+    }
+    if (c >= 0xd800 && c <= 0xdfff) {
+      const next = s.charCodeAt(i + 1);
+      if (c <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+        // Surrogate pair: 2 UTF-16 code units encode to 4 UTF-8 bytes (+2).
+        extra += 2;
+        i += 1;
+      } else {
+        // Lone surrogate: JSON.stringify escapes to \uXXXX (6 ASCII bytes vs 1 code unit, +5).
+        extra += 5;
+      }
+      continue;
+    }
+    // BMP >= 0x800: 1 UTF-16 code unit encodes to 3 UTF-8 bytes (+2).
+    extra += 2;
+  }
+  return len + extra;
+}
+
+/** Exact UTF-8 byte length of `JSON.stringify(value)` without allocating the serialized string. */
+export function jsonByteLength(value: unknown, depth = 0): number {
+  if (value === null) return 4;
+  const kind = typeof value;
+  if (kind === 'string') return quotedJsonByteLength(value as string);
+  if (kind === 'boolean') return value ? 4 : 5;
+  if (kind === 'number') return Number.isFinite(value as number) ? String(value).length : 4;
+  if (kind === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+  if (kind !== 'object') return 4;
+  if (depth > 128 || typeof (value as { toJSON?: unknown }).toJSON === 'function') {
+    const serialized = JSON.stringify(value);
+    return serialized === undefined ? 4 : Buffer.byteLength(serialized, 'utf8');
+  }
+  if (Array.isArray(value)) {
+    let n = 2;
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      if (
+        item !== null &&
+        typeof item === 'object' &&
+        typeof (item as { toJSON?: unknown }).toJSON === 'function'
+      ) {
+        return Buffer.byteLength(JSON.stringify(value), 'utf8');
+      }
+      if (i > 0) n += 1;
+      n += jsonByteLength(item, depth + 1);
+    }
+    return n;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  let n = 2;
+  let first = true;
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i] as string;
+    const v = obj[k];
+    if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
+    if (v !== null && typeof v === 'object' && typeof (v as { toJSON?: unknown }).toJSON === 'function') {
+      const pair = JSON.stringify({ [k]: v });
+      if (pair.length > 2) {
+        if (!first) n += 1;
+        first = false;
+        n += Buffer.byteLength(pair, 'utf8') - 2;
+      }
+      continue;
+    }
+    if (!first) n += 1;
+    first = false;
+    n += quotedJsonByteLength(k) + 1 + jsonByteLength(v, depth + 1);
+  }
+  return n;
+}
+
 function estimateBytes(topic: string, event: RealtimeEvent): number {
+  if (event === undefined || typeof event === 'function' || typeof event === 'symbol') return 512;
   try {
-    return topic.length + Buffer.byteLength(JSON.stringify(event), 'utf8') + 64;
+    if (
+      event !== null &&
+      typeof event === 'object' &&
+      typeof (event as { toJSON?: unknown }).toJSON === 'function'
+    ) {
+      return topic.length + Buffer.byteLength(JSON.stringify(event), 'utf8') + 64;
+    }
+    return topic.length + jsonByteLength(event) + 64;
   } catch {
     return 512;
   }
@@ -174,10 +401,11 @@ export class SessionEventLog {
   /** A cursor below this can't resume (rows after it were pruned, or predate this process's epoch). */
   private floor = 0;
   private head = 0;
-  private ring: (RingEntry | undefined)[] = [];
-  private ringStart = 0;
+  private readonly ring = new RingBuffer<RingEntry>();
   private ringBytes = 0;
-  private readonly byTopic = new Map<string, RingEntry[]>();
+  private readonly byTopic = new Map<string, RingBuffer<RingEntry>>();
+  /** Deduplicates concurrent `fillFrame` calls for the exact same `(row, viewer)` only while in flight. */
+  private readonly inflightFills = new WeakMap<Row, Map<string, Promise<RealtimeEvent>>>();
   /** Ids erased via GDPR tracker erasure; prevents in-flight deliveries from emitting erased words. */
   private readonly erasedIds = new Set<number>();
   private readonly topicSubscribers = new Map<string, number>();
@@ -221,8 +449,7 @@ export class SessionEventLog {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const sub of [...this.subs]) this.closeSubscription(sub);
-    this.ring = [];
-    this.ringStart = 0;
+    this.ring.clear();
     this.ringBytes = 0;
     this.byTopic.clear();
     this.erasedIds.clear();
@@ -256,19 +483,26 @@ export class SessionEventLog {
       const list = this.byTopic.get(topic);
       if (!list?.length) continue;
       const kept: RingEntry[] = [];
-      for (const entry of list) {
+      let bucketRemoved = 0;
+      for (let i = 0; i < list.length; i += 1) {
+        const entry = list.at(i);
         if (!entry.erased && matchesErase(entry, spec, burrowTopic, convTopics)) {
           entry.erased = true;
           entry.event = { type: 'erased' } as unknown as RealtimeEvent;
           this.ringBytes = Math.max(0, this.ringBytes - entry.bytes);
           this.erasedIds.add(entry.id);
           removed += 1;
+          bucketRemoved += 1;
         } else if (!entry.erased) {
           kept.push(entry);
+        } else {
+          bucketRemoved += 1;
         }
       }
-      if (kept.length) this.byTopic.set(topic, kept);
-      else this.byTopic.delete(topic);
+      if (bucketRemoved > 0) {
+        if (kept.length) this.byTopic.set(topic, RingBuffer.fromArray(kept));
+        else this.byTopic.delete(topic);
+      }
     }
     for (const sub of this.subs) {
       if (sub.buffer?.length) {
@@ -308,27 +542,25 @@ export class SessionEventLog {
     this.ringBytes += bytes;
     let bucket = this.byTopic.get(frame.topic);
     if (!bucket) {
-      bucket = [];
+      bucket = new RingBuffer<RingEntry>();
       this.byTopic.set(frame.topic, bucket);
     }
     bucket.push(entry);
-    this.enforceLimits();
+    this.prune(Number.NEGATIVE_INFINITY);
     this.deliverAll(entry);
   }
 
-  private enforceLimits(): void {
+  private prune(cutoffMs: number): number {
     const maxCount = Math.max(1, this.options.maxCount);
     const maxBytes = this.options.maxBytes ?? DEFAULT_EVENT_LOG_MAX_BYTES;
+    let removed = 0;
     let topEvicted = 0;
-    while (
-      this.ringStart < this.ring.length &&
-      (this.ring.length - this.ringStart > maxCount || this.ringBytes > maxBytes)
-    ) {
-      const idx = this.ringStart++;
-      const entry = this.ring[idx];
-      this.ring[idx] = undefined;
-      if (!entry) continue;
-      topEvicted = Math.max(topEvicted, entry.id);
+    while (this.ring.length > 0) {
+      const entry = this.ring.peek() as RingEntry;
+      if (entry.createdAtMs > cutoffMs && this.ring.length <= maxCount && this.ringBytes <= maxBytes) break;
+      this.ring.shift();
+      removed += 1;
+      if (entry.id > topEvicted) topEvicted = entry.id;
       if (!entry.erased) {
         this.ringBytes = Math.max(0, this.ringBytes - entry.bytes);
         this.removeFromTopic(entry);
@@ -336,26 +568,15 @@ export class SessionEventLog {
       this.erasedIds.delete(entry.id);
     }
     if (topEvicted > 0) this.floor = Math.max(this.floor, topEvicted);
-    this.compactRingIfNeeded();
+    return removed;
   }
 
   private removeFromTopic(entry: RingEntry): void {
     const list = this.byTopic.get(entry.topic);
     if (!list?.length) return;
-    if (list[0] === entry) {
-      list.shift();
-    } else {
-      const idx = list.indexOf(entry);
-      if (idx >= 0) list.splice(idx, 1);
-    }
+    if (list.peek() === entry) list.shift();
+    else list.delete(entry);
     if (list.length === 0) this.byTopic.delete(entry.topic);
-  }
-
-  private compactRingIfNeeded(): void {
-    if (this.ringStart > 1024 && this.ringStart * 2 >= this.ring.length) {
-      this.ring = this.ring.slice(this.ringStart);
-      this.ringStart = 0;
-    }
   }
 
   private deliverAll(row: Row): void {
@@ -388,6 +609,8 @@ export class SessionEventLog {
     if (sub.closed) return;
     sub.closed = true;
     sub.buffer = null;
+    sub.inFlight.clear();
+    sub.pending = 0;
     if (this.subs.delete(sub)) this.trackTopics(sub, -1);
   }
 
@@ -397,25 +620,89 @@ export class SessionEventLog {
     sub.subscriber.overflow(sub.id, this.cursor(sub.subscriber.generation));
   }
 
+  /** Fast path for `run.log` inside the deferred drain task: never needs frame enrichment or personalization. */
+  private tryDeliverRunLog(sub: Subscription, row: Row): boolean {
+    if (row.event.type !== 'run.log') return false;
+    const t = sub.topics.get(row.topic);
+    if (!t) return true;
+    if (isMemberRow(t.principal) || !knowsChannels(sub.subscriber.protocolMinor)) return false;
+    if (row.id !== null) {
+      if (row.id <= sub.lastId) return true;
+      sub.lastId = row.id;
+    }
+    sub.subscriber.send({
+      subscription: sub.id,
+      cursor: row.id === null ? null : this.cursor(sub.subscriber.generation, row.id),
+      ephemeral: row.id === null,
+      topic: row.topic,
+      event: row.event,
+      eventId: row.eventId,
+      at: row.at,
+    });
+    return true;
+  }
+
+  private fillEvent(row: Row, rawEvent: RealtimeEvent, viewer: string): Promise<RealtimeEvent> {
+    if ((this.topicSubscribers.get(row.topic) ?? 0) <= 1) {
+      return fillFrame(this.services.db, rawEvent, viewer);
+    }
+    let byViewer = this.inflightFills.get(row);
+    if (!byViewer) {
+      byViewer = new Map();
+      this.inflightFills.set(row, byViewer);
+    }
+    const existing = byViewer.get(viewer);
+    if (existing) return existing;
+    const map = byViewer;
+    let pending: Promise<RealtimeEvent>;
+    try {
+      pending = fillFrame(this.services.db, rawEvent, viewer);
+    } catch (err) {
+      if (map.size === 0) this.inflightFills.delete(row);
+      return Promise.reject(err);
+    }
+    const work = pending.finally(() => {
+      if (map.get(viewer) === work) map.delete(viewer);
+      if (map.size === 0 && this.inflightFills.get(row) === map) this.inflightFills.delete(row);
+    });
+    map.set(viewer, work);
+    return work;
+  }
+
+  // Drain each subscriber's ordered `inFlight` set in one task instead of allocating a promise chain per frame.
+  // Items published while draining append to the set and are visited strictly in insertion order.
   private enqueue(sub: Subscription, row: Row): void {
     if (sub.closed) return;
     if (sub.pending >= MAX_PENDING_PER_SUBSCRIPTION) {
       this.overflow(sub);
       return;
     }
-    sub.pending += 1;
+    if (sub.inFlight.has(row)) return;
     sub.inFlight.add(row);
-    sub.chain = sub.chain
-      .then(() => this.deliver(sub, row))
-      .catch((err) => {
-        this.services.log.warn({ err: String(err) }, 'session event delivery failed');
-        // A later cursor would conceal the missed event. Refetch before following any more.
-        this.overflow(sub);
-      })
-      .finally(() => {
-        sub.inFlight.delete(row);
-        sub.pending -= 1;
-      });
+    sub.pending += 1;
+    if (sub.pending > 1) return;
+    sub.chain = Promise.resolve().then(async () => {
+      try {
+        for (const item of sub.inFlight) {
+          if (sub.closed) break;
+          if (!this.isRowErased(item)) {
+            try {
+              if (!this.tryDeliverRunLog(sub, item)) await this.deliver(sub, item);
+            } catch (err) {
+              this.services.log.warn({ err: String(err) }, 'session event delivery failed');
+              // A later cursor would conceal the missed event. Refetch before following any more.
+              this.overflow(sub);
+            }
+          }
+          if (sub.inFlight.delete(item)) sub.pending -= 1;
+        }
+      } finally {
+        if (sub.closed) {
+          sub.inFlight.clear();
+          sub.pending = 0;
+        }
+      }
+    });
   }
 
   private isRowErased(row: Row): boolean {
@@ -424,43 +711,37 @@ export class SessionEventLog {
   }
 
   private async deliver(sub: Subscription, row: Row): Promise<void> {
-    if (sub.closed) return;
-    if (this.isRowErased(row)) return;
+    const stale = (): boolean => sub.closed || this.isRowErased(row) || !sub.topics.has(row.topic);
     const t = sub.topics.get(row.topic);
-    if (!t) return;
+    if (!t || stale()) return;
     if (row.id !== null) {
       if (row.id <= sub.lastId) return;
       sub.lastId = row.id;
     }
     const viewer = t.principal.id;
     const rawEvent = row.event;
+    const member = isMemberRow(t.principal);
     // A member gets only what is about channels, checked again now: a channel archived since the subscribe is dropped.
-    if (
-      isMemberRow(t.principal) &&
-      !(await memberMayReceive(this.services, t.principal, row.topic, rawEvent))
-    )
-      return;
-    if (this.isRowErased(row)) return;
+    if (member && !(await memberMayReceive(this.services, t.principal, row.topic, rawEvent))) return;
+    if (stale()) return;
     if (
       !knowsChannels(sub.subscriber.protocolMinor) &&
       (await aboutChannel(this.services, row.topic, rawEvent))
     )
       return;
-    if (this.isRowErased(row)) return;
-    const filled = await fillFrame(this.services.db, rawEvent, viewer);
-    if (this.isRowErased(row)) return;
+    if (stale()) return;
+    const filled = rawEvent.type === 'run.log' ? rawEvent : await this.fillEvent(row, rawEvent, viewer);
+    if (stale()) return;
     // A member sees an approval card's state, not what it would run, nor the words it was posted with.
     // Their activity rows are worded again from how the work went, never from what it worked on.
-    const event = isMemberRow(t.principal)
-      ? eventForMember(
-          filled,
-          await memberLocale(this.services, t.principal, filled),
-          await memberActivityFacts(this.services.db, filled),
-        )
-      : filled;
-    // Enrichment can wait on a read while the replay overflows, closes, or erases the row.
-    if (sub.closed || !sub.topics.has(row.topic)) return;
-    if (this.isRowErased(row)) return;
+    let event = filled;
+    if (member) {
+      const locale = await memberLocale(this.services, t.principal, filled);
+      if (stale()) return;
+      const facts = await memberActivityFacts(this.services.db, filled);
+      if (stale()) return;
+      event = eventForMember(filled, locale, facts);
+    }
     sub.subscriber.send({
       subscription: sub.id,
       cursor: row.id === null ? null : this.cursor(sub.subscriber.generation, row.id),
@@ -473,7 +754,7 @@ export class SessionEventLog {
   }
 
   private collectReplay(topics: Iterable<string>, afterId: number): RingEntry[] {
-    const out: RingEntry[] = [];
+    const matched: { list: RingBuffer<RingEntry>; lo: number }[] = [];
     for (const topic of topics) {
       const list = this.byTopic.get(topic);
       if (!list?.length) continue;
@@ -482,14 +763,70 @@ export class SessionEventLog {
       let hi = list.length;
       while (lo < hi) {
         const mid = (lo + hi) >>> 1;
-        if ((list[mid] as RingEntry).id <= afterId) lo = mid + 1;
+        if (list.at(mid).id <= afterId) lo = mid + 1;
         else hi = mid;
       }
-      for (let i = lo; i < list.length; i++) {
-        const entry = list[i] as RingEntry;
-        if (!entry.erased) out.push(entry);
-      }
+      if (lo < list.length) matched.push({ list, lo });
     }
+    if (matched.length === 0) return [];
+    if (matched.length === 1) {
+      const only = matched[0] as { list: RingBuffer<RingEntry>; lo: number };
+      const out: RingEntry[] = [];
+      only.list.appendMatchingFrom(only.lo, out, isNotErased);
+      return out;
+    }
+    // Two sorted buckets merge directly in linear time without per-comparison sort callbacks.
+    if (matched.length === 2) {
+      const a = matched[0] as { list: RingBuffer<RingEntry>; lo: number };
+      const b = matched[1] as { list: RingBuffer<RingEntry>; lo: number };
+      const lenA = a.list.length;
+      const lenB = b.list.length;
+      let ia = a.lo;
+      let ib = b.lo;
+      const out = new Array<RingEntry>(lenA - ia + (lenB - ib));
+      let k = 0;
+      while (ia < lenA && ib < lenB) {
+        const ea = a.list.at(ia);
+        if (ea.erased) {
+          ia += 1;
+          continue;
+        }
+        const eb = b.list.at(ib);
+        if (eb.erased) {
+          ib += 1;
+          continue;
+        }
+        if (ea.id <= eb.id) {
+          out[k] = ea;
+          k += 1;
+          ia += 1;
+        } else {
+          out[k] = eb;
+          k += 1;
+          ib += 1;
+        }
+      }
+      while (ia < lenA) {
+        const ea = a.list.at(ia);
+        ia += 1;
+        if (!ea.erased) {
+          out[k] = ea;
+          k += 1;
+        }
+      }
+      while (ib < lenB) {
+        const eb = b.list.at(ib);
+        ib += 1;
+        if (!eb.erased) {
+          out[k] = eb;
+          k += 1;
+        }
+      }
+      out.length = k;
+      return out;
+    }
+    const out: RingEntry[] = [];
+    for (const part of matched) part.list.appendMatchingFrom(part.lo, out, isNotErased);
     if (out.length > 1) out.sort((a, b) => a.id - b.id);
     return out;
   }
@@ -647,34 +984,7 @@ export class SessionEventLog {
 
   /** Retention: entries older than `maxAgeMs`, beyond `maxCount`, or above `maxBytes` go; `floor` moves past them. */
   async sweep(now = this.services.clock()): Promise<number> {
-    const cutoffMs = now.getTime() - this.options.maxAgeMs;
-    const maxCount = Math.max(1, this.options.maxCount);
-    const maxBytes = this.options.maxBytes ?? DEFAULT_EVENT_LOG_MAX_BYTES;
-    let removed = 0;
-    let top = 0;
-    while (this.ringStart < this.ring.length) {
-      const entry = this.ring[this.ringStart];
-      if (!entry) {
-        this.ringStart += 1;
-        continue;
-      }
-      const tooOld = entry.createdAtMs <= cutoffMs;
-      const tooMany = this.ring.length - this.ringStart > maxCount;
-      const tooBig = this.ringBytes > maxBytes;
-      if (!tooOld && !tooMany && !tooBig) break;
-      this.ring[this.ringStart] = undefined;
-      this.ringStart += 1;
-      removed += 1;
-      top = Math.max(top, entry.id);
-      if (!entry.erased) {
-        this.ringBytes = Math.max(0, this.ringBytes - entry.bytes);
-        this.removeFromTopic(entry);
-      }
-      this.erasedIds.delete(entry.id);
-    }
-    if (removed > 0) this.floor = Math.max(this.floor, top);
-    this.compactRingIfNeeded();
-    return removed;
+    return this.prune(now.getTime() - this.options.maxAgeMs);
   }
 }
 

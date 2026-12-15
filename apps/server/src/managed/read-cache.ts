@@ -14,7 +14,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { SESSION_MAX_CONTROL_BYTES, SESSION_MAX_DECOMPRESSED_CONTROL_BYTES } from '@whombat/protocol';
 import { RequestId, SessionEncodeError } from '@whombat/protocol/session';
-import type { RealtimeBus } from '../realtime/bus';
+import { REVISION_IGNORED_EVENTS, type RealtimeBus } from '../realtime/bus';
 import type { SessionPrincipal } from './trust';
 import { compressControlPayload } from './wire-compression';
 
@@ -387,6 +387,9 @@ interface MemoEntry extends CachedReadEntry {
   expiresAt: number;
   /** Accounted in-memory bytes (UTF-16 string size + map entry overhead). */
   memBytes: number;
+  globalEpoch: number;
+  runEpoch: number;
+  runProgressIndependent: boolean;
 }
 
 interface FlightResult<T> {
@@ -410,6 +413,19 @@ const DEFAULT_MEMO_MAX_ENTRIES = 128;
 const DEFAULT_MEMO_MAX_BYTES = 8 * 1024 * 1024;
 const SINGLE_ENTRY_MAX_BYTES = 1024 * 1024;
 
+/** Live run-progress frames that do not change visible audit rows (text != null) or channel listings. */
+const RUN_PROGRESS_EVENTS: ReadonlySet<string> = new Set(['run.log', 'run.updated']);
+
+/**
+ * Memoized reads whose outputs do not depend on `run.log` or `run.updated` alone: listed audit events
+ * always emit `audit.appended`, and channel listing changes (channels, messages, unreads, dispatches,
+ * membership, preferences) emit their own frames or bump the bus revision.
+ */
+export const RUN_PROGRESS_INDEPENDENT_OPS: ReadonlySet<string> = new Set(['channels.list', 'audit.list']);
+
+const RUN_INDEPENDENT_PREFIX = 'r\u0000';
+const ALL_EVENTS_PREFIX = 'a\u0000';
+
 function viewerCacheKey(principal: SessionPrincipal): string {
   const accountId = principal.account?.id ?? `peer:${principal.peerId}`;
   const member = principal.member
@@ -424,6 +440,9 @@ export class ReadMemoCache {
   private readonly inflight = new Map<string, Promise<FlightResult<unknown>>>();
   private totalBytes = 0;
   private clearGeneration = 0;
+  private globalEpoch = 0;
+  private runEpoch = 0;
+  private seenRev: number;
   private readonly off: (() => void)[] = [];
   computes = 0;
   joins = 0;
@@ -433,8 +452,44 @@ export class ReadMemoCache {
     private readonly bus: RealtimeBus,
     private readonly options: { ttlMs?: number; maxEntries?: number; maxBytes?: number } = {},
   ) {
+    this.seenRev = this.bus.globalRevision();
     this.off.push(this.bus.onControl(() => this.clear()));
     this.off.push(this.bus.onErase(() => this.clear()));
+    this.off.push(
+      this.bus.onFrame(({ event }) => {
+        const rev = this.bus.globalRevision();
+        if (REVISION_IGNORED_EVENTS.has(event.type)) {
+          if (rev !== this.seenRev) this.invalidateGlobal(rev);
+          return;
+        }
+        // Any revision gap means a zero-frame commit, control/erase, or an earlier listener read during
+        // publication before this listener ran. All of those fail closed.
+        if (rev !== this.seenRev + 1) {
+          this.invalidateGlobal(rev);
+          return;
+        }
+        if (RUN_PROGRESS_EVENTS.has(event.type)) {
+          this.seenRev = rev;
+          this.runEpoch += 1;
+          return;
+        }
+        this.invalidateGlobal(rev);
+      }),
+    );
+  }
+
+  private invalidateGlobal(rev: number): void {
+    this.globalEpoch += 1;
+    this.seenRev = rev;
+    if (this.entries.size > 0) {
+      this.entries.clear();
+      this.totalBytes = 0;
+    }
+  }
+
+  private syncRevision(): void {
+    const rev = this.bus.globalRevision();
+    if (rev !== this.seenRev) this.invalidateGlobal(rev);
   }
 
   /** Registers an external invalidation unsubscribe callback cleaned up by `close()`. */
@@ -448,14 +503,20 @@ export class ReadMemoCache {
   }
 
   key(principal: SessionPrincipal, op: string, input: unknown, locale: string): string {
-    return `${viewerCacheKey(principal)}\u0000${locale}\u0000${op}\u0000${canonicalInputKey(input)}`;
+    const scope = RUN_PROGRESS_INDEPENDENT_OPS.has(op) ? RUN_INDEPENDENT_PREFIX : ALL_EVENTS_PREFIX;
+    return `${scope}${viewerCacheKey(principal)}\u0000${locale}\u0000${op}\u0000${canonicalInputKey(input)}`;
   }
 
   /** Synchronous LRU cache hit returning the validated `(outputJson, etag, bytes)` entry without parsing JSON. */
   getEntry(key: string, nowMs = Date.now()): CachedReadEntry | null {
+    this.syncRevision();
     const entry = this.entries.get(key);
     if (!entry) return null;
-    if (entry.expiresAt <= nowMs || entry.busRev !== this.bus.globalRevision()) {
+    if (
+      entry.expiresAt <= nowMs ||
+      entry.globalEpoch !== this.globalEpoch ||
+      (!entry.runProgressIndependent && entry.runEpoch !== this.runEpoch)
+    ) {
       this.entries.delete(key);
       this.totalBytes = Math.max(0, this.totalBytes - entry.memBytes);
       return null;
@@ -589,13 +650,14 @@ export class ReadMemoCache {
   }
 
   private keep(key: string, entry: CachedReadEntry, memBytes: number, clearGen: number, nowMs: number): void {
+    this.syncRevision();
     const maxBytes = this.options.maxBytes ?? DEFAULT_MEMO_MAX_BYTES;
     const maxEntries = this.options.maxEntries ?? DEFAULT_MEMO_MAX_ENTRIES;
     const ttlMs = this.options.ttlMs ?? DEFAULT_MEMO_TTL_MS;
     // Never cache stale flights (after any bus revision bump, control event, locale change, or erasure)
     // or oversized entries exceeding the single-entry or cache byte cap.
     if (
-      entry.busRev !== this.bus.globalRevision() ||
+      entry.busRev !== this.seenRev ||
       clearGen !== this.clearGeneration ||
       entry.bytes > Math.min(maxBytes, SINGLE_ENTRY_MAX_BYTES) ||
       memBytes > maxBytes
@@ -616,12 +678,21 @@ export class ReadMemoCache {
       if (oldest) this.totalBytes = Math.max(0, this.totalBytes - oldest.memBytes);
       this.entries.delete(oldestKey);
     }
-    this.entries.set(key, { ...entry, expiresAt: nowMs + ttlMs, memBytes });
+    this.entries.set(key, {
+      ...entry,
+      expiresAt: nowMs + ttlMs,
+      memBytes,
+      globalEpoch: this.globalEpoch,
+      runEpoch: this.runEpoch,
+      runProgressIndependent: key.startsWith(RUN_INDEPENDENT_PREFIX),
+    });
     this.totalBytes += memBytes;
   }
 
   clear(): void {
     this.clearGeneration += 1;
+    this.globalEpoch += 1;
+    this.seenRev = this.bus.globalRevision();
     this.entries.clear();
     this.inflight.clear();
     this.totalBytes = 0;
