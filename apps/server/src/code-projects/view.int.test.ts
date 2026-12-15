@@ -3,15 +3,23 @@
  * projects from T3 Code's own list; a thread the agent starts is recorded as Whombat's and shows as Chat's job, a
  * thread the person started as theirs with another agent's under it, and what the person's own thread asks shows under
  * Needs you, a plan waiting for them included; the agent can't change the person's thread or start one in their
- * worktree; the settled threads make one row of Done today; filling in old records leaves a thread the agent only sent
- * to the person's; the root socket answers as the owner. Postgres because the code projects, the thread records and
- * the hand-overs are rows the views read back; the stand-in because T3 Code's lists and pages are read live.
+ * worktree, and a pull request is Whombat's by its branch, never by a link; the settled threads make one row of Done
+ * today; filling in old records leaves a thread the agent only sent to the person's; the root socket answers as the
+ * owner. Postgres because the code projects, the thread records and the hand-overs are rows the views read back; the
+ * stand-in because T3 Code's lists and pages are read live.
  */
-import { api, buildPath } from '@whombat/core';
+import { api, buildPath, catalogEntry } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
-import { codeProjectThreads, dispatches, t3Watches, vaultNetworks } from '../db/schema/index';
+import {
+  catalogConnections,
+  codeProjects,
+  codeProjectThreads,
+  dispatches,
+  t3Watches,
+  vaultNetworks,
+} from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
@@ -19,7 +27,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
-import { GUARD_WORDS } from './guard';
+import { GUARD_WORDS, t3CallRefusal } from './guard';
 import { backfillThreadOrigins } from './origins-backfill';
 import { recordSettle, threadRecordOf } from './store';
 
@@ -179,7 +187,8 @@ describe('the Projects place', () => {
   it('shows the person’s own threads, another agent’s under its parent, and what they ask', async () => {
     ownThread('mcp:person-1', 'Tidy the footer');
     ownThread('mcp:helper-1', 'Review the footer', 'mcp:person-1');
-    t3.ask('mcp:person-1', 'req-1', 'Which colour should it be?', ['Blue', 'Green']);
+    // T3 Code's request ids run to hundreds of characters.
+    t3.ask('mcp:person-1', `req-${'r'.repeat(400)}`, 'Which colour should it be?', ['Blue', 'Green']);
 
     const page = await read(api.codeProjects.get, { codeProjectId });
     const own = page.work.own as Json[];
@@ -188,6 +197,7 @@ describe('the Projects place', () => {
     expect(own[1]).toMatchObject({ origin: 'other_agent', parentThreadId: 'mcp:person-1' });
     const ask = (page.needsYou.asks as Json[])[0] as Json;
     expect(ask).toMatchObject({ threadId: 'mcp:person-1', kind: 'question', origin: 'person' });
+    expect(ask.id.length).toBeLessThanOrEqual(300);
     expect(ask.options.map((o: Json) => o.label)).toEqual(['Blue', 'Green']);
     expect((await threadRecordOf(db(), connectionId, 'mcp:helper-1'))?.origin).toBe('other_agent');
 
@@ -195,6 +205,13 @@ describe('the Projects place', () => {
     expect(all.projects[0]).toMatchObject({ busy: true });
     expect(all.projects[0].needsYou).toBeGreaterThanOrEqual(1);
     expect(all.projects[0].work.map((p: Json) => p.title)).toContain('Tidy the footer');
+
+    // The person answers in T3 Code and the thread goes on: All projects no longer counts its question.
+    const person = t3.threads.get('mcp:person-1');
+    if (!person) throw new Error('person-1');
+    Object.assign(person, { asks: [], items: person.items + 2 });
+    const after = await read(api.codeProjects.list, {});
+    expect(after.projects[0].needsYou).toBe(all.projects[0].needsYou - 1);
   });
 
   it('opens a settled thread again once T3 Code lists it at work', async () => {
@@ -234,9 +251,10 @@ describe('the Projects place', () => {
     );
   });
 
-  it('starts a thread in a worktree there is only when it is one of Whombat’s threads', async () => {
+  it('starts a thread in a worktree there is, or on a branch, only when it is Whombat’s', async () => {
     const theirs = ownThread('mcp:person-tree', 'Their branch');
     theirs.worktreePath = '/srv/demo/.t3/worktrees/their-work';
+    theirs.branch = 'their/work';
     const a = await turn();
     const own = await a.t3('t3_thread_launch', {
       projectId: 'mcp:project-1',
@@ -258,10 +276,92 @@ describe('the Projects place', () => {
       });
     const mine = await bind(started?.worktreePath ?? '');
     const refused = await bind('/srv/demo/.t3/worktrees/their-work');
+    // A new thread on the person's branch would add to their work; starting from it is fine.
+    const onBranch = (branch: string, more: Record<string, unknown> = {}) =>
+      a.t3('t3_thread_launch', {
+        projectId: 'mcp:project-1',
+        title: `Work on ${branch}`,
+        message: 'Go on.',
+        workKind: 'research',
+        workspaceStrategy: { type: 'worktree', branch, ...more },
+      });
+    const theirBranch = await onBranch('their/work');
+    const fromTheirs = await onBranch('whombat/their-work', { baseRef: 'their/work' });
     await a.end();
     expect(mine.status).toBe('ok');
     expect(refused).toMatchObject({ status: 'blocked' });
     expect(JSON.stringify(refused)).toContain(GUARD_WORDS.worktree.slice(0, 40));
+    expect(theirBranch).toMatchObject({ status: 'blocked' });
+    expect(JSON.stringify(theirBranch)).toContain(GUARD_WORDS.branch.slice(0, 40));
+    expect(fromTheirs.status).toBe('ok');
+  });
+
+  it('lets a pull request through by its branch alone, never by a link to it', async () => {
+    const [row] = await db().select().from(catalogConnections).where(eq(catalogConnections.id, connectionId));
+    const entry = catalogEntry('t3code');
+    if (!row || !entry) throw new Error('t3code');
+    const refusal = (tool: string, args: Record<string, unknown>) =>
+      t3CallRefusal(t.services, row, entry, tool, args, false);
+    // The seeded pull request #482 of whombat/billing, opened from feat/invoice-pdf.
+    const merge = { repository: 'whombat/billing', number: 482, expectedHeadSha: 'e9f114' };
+    const watch = (progress: Record<string, unknown>, prs: string[]) =>
+      db()
+        .insert(t3Watches)
+        .values({
+          burrowId: t.burrowId,
+          connectionId,
+          threadId: launched,
+          title: 'Look into the slow page',
+          conversationId: IDS.dmDusty,
+          agentId: IDS.dusty,
+          armedAt: t.services.clock(),
+          repo: 'whombat/billing',
+          progress,
+          prs,
+        })
+        .onConflictDoUpdate({
+          target: [t3Watches.connectionId, t3Watches.threadId],
+          set: { repo: 'whombat/billing', progress, prs },
+        });
+    // Whombat's thread links and watches the person's pull request on a branch of its own: that makes it no one's.
+    await watch({ branch: 'look/slow-page', pullRequest: { repo: 'whombat/billing', number: 482 } }, [
+      'https://github.com/whombat/billing/pull/482',
+    ]);
+    expect(await refusal('pull_request_merge', merge)).toBe(GUARD_WORDS.pullRequest);
+    expect(await refusal('watch_pull_request', { threadId: launched, ...merge })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+    // On the pull request's branch, in a worktree of its own, the pull request is Whombat's.
+    const thread = t3.threads.get(launched);
+    if (!thread) throw new Error('launched');
+    Object.assign(thread, {
+      worktreePath: '/srv/demo/.t3/worktrees/feat-invoice-pdf',
+      branch: 'feat/invoice-pdf',
+    });
+    await watch({ branch: 'feat/invoice-pdf' }, []);
+    expect(await refusal('pull_request_merge', merge)).toBeNull();
+    // In the project's own checkout that branch may be the person's.
+    thread.worktreePath = null;
+    expect(await refusal('pull_request_merge', merge)).toBe(GUARD_WORDS.pullRequest);
+    // A new thread on the branch of an open pull request that leads to no thread of Whombat's stays off it.
+    const launch = (branch: string) =>
+      refusal('t3_thread_launch', {
+        projectId: 'mcp:project-1',
+        title: 'Go on',
+        message: 'Go on.',
+        workspaceStrategy: { type: 'worktree', branch },
+      });
+    thread.branch = 'look/slow-page';
+    await watch({ branch: 'look/slow-page' }, []);
+    // The pull request is in whombat/billing: the project is, for this check.
+    const inRepo = (repo: string) =>
+      db().update(codeProjects).set({ repo }).where(eq(codeProjects.id, codeProjectId));
+    await inRepo('whombat/billing');
+    const onTheirs = await launch('feat/invoice-pdf');
+    const onNew = await launch('look/faster-page');
+    await inRepo('acme/site');
+    expect(onTheirs).toBe(GUARD_WORDS.branch);
+    expect(onNew).toBeNull();
   });
 
   it('lists the threads settled today as one row of Done today', async () => {

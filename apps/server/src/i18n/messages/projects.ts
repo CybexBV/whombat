@@ -302,17 +302,21 @@ export const PROJECTS = splitPairs({
   ],
 
   // Handing one of the person's own threads to Dusty, and their answers to a handed one (projects-place.md).
+  'codeProjects.hand.onlyYou': [
+    'Only you hand your threads to {assistant} or take them back.',
+    'Alleen jij geeft je gesprekken aan {assistant} of neemt ze terug.',
+  ],
   'codeProjects.hand.whombats': [
-    'Dusty already looks after this thread.',
-    'Dusty zorgt al voor dit gesprek.',
+    '{assistant} already looks after this thread.',
+    '{assistant} zorgt al voor dit gesprek.',
   ],
   'codeProjects.hand.noChat': [
-    'The project’s chat with Dusty couldn’t be made. Try again in a moment.',
-    'De chat met Dusty voor dit project kon niet worden gemaakt. Probeer het zo opnieuw.',
+    'The project’s chat with {assistant} couldn’t be made. Try again in a moment.',
+    'De chat met {assistant} voor dit project kon niet worden gemaakt. Probeer het zo opnieuw.',
   ],
   'codeProjects.answer.notHanded': [
-    'Hand this thread to Dusty first, or answer it in T3 Code.',
-    'Geef dit gesprek eerst aan Dusty, of antwoord in T3 Code.',
+    'Hand this thread to {assistant} first, or answer it in T3 Code.',
+    'Geef dit gesprek eerst aan {assistant}, of antwoord in T3 Code.',
   ],
   'codeProjects.answer.answered': ['That question was answered already.', 'Die vraag is al beantwoord.'],
   'codeProjects.answer.changed': [

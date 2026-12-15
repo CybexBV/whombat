@@ -14,32 +14,25 @@
  */
 import { createHash } from 'node:crypto';
 import type { ProjectThreadIntent, ProjectThreadSayOutput } from '@whombat/core';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import { connectionRow } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db } from '../db/client';
-import { type CodeThreadSend, codeProjectThreads } from '../db/schema/index';
+import { type CodeThreadSend, messages as chatMessages, codeProjectThreads } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { forbidden, notFound } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import type { Services } from '../services';
-import { isPlanWait } from '../t3code/brief';
 import { personWordsFor } from '../t3code/follow';
 import { rearmHandedWatch } from '../t3code/handed';
 import { publishHandoffs } from '../t3code/handoffs';
 import { kickPass } from '../t3code/kick';
 import { personsOwnWords } from '../t3code/person-words';
+import { cutAnswerWaits, planAtEnd, proposedPlanAtEnd } from '../t3code/settle';
 import { AT_WORK, type T3Status } from '../t3code/status';
-import {
-  ANSWER_REST_PAGES,
-  answerPartOf,
-  answerRestArgs,
-  needsOf,
-  stateArgs,
-  threadStateOf,
-} from '../t3code/threads';
+import { stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
 import { dateOf, list, rec, str } from '../things/words';
@@ -58,8 +51,6 @@ const MESSAGE_PAGE = 50;
 const MESSAGE_PAGES = 3;
 /** Long enough that a send of the person's words (at most 4,000 characters) is read whole. */
 const MESSAGE_CHARS = 5000;
-/** How much of a long answer's end is kept while it is read on, so a marker cut across two reads is still found. */
-const PLAN_TAIL = 400;
 
 /**
  * The words Whombat writes for the fixed intents. They go to a coding agent, in English, and never ask for a release
@@ -188,9 +179,6 @@ export interface LiveThread {
 /** One call to T3 Code: a tool and its arguments, its answer. */
 export type T3Read = (tool: string, args: Record<string, unknown>) => Promise<unknown>;
 
-const byPosition = (a: Record<string, unknown>, b: Record<string, unknown>) =>
-  Number(a.position ?? 0) - Number(b.position ?? 0);
-
 /** What the messages sent to a thread say, back to a moment: the newest page's items too, to look at its end. */
 export interface MessagesSince {
   messages: ThreadMessage[];
@@ -228,35 +216,19 @@ export async function readMessagesSince(read: T3Read, threadId: string, since: D
 }
 
 /**
- * Whether the thread's newest message is a plan that waits for the person: T3 Code's own proposed plan, or an answer
- * whose last line is Whombat's go-ahead marker. A long answer is read on to its end for that line; one that can't be
- * read to its end counts as a plan, so nothing goes past a plan unseen.
+ * Whether a plan waits for the person after the last message sent to the thread, by the rule the settle check keeps
+ * (`t3code/settle.ts` `planAtEnd`): T3 Code's own proposed plan anywhere in its latest turn, also with a short answer
+ * after it, or a last answer ending with Whombat's go-ahead marker, read on to its end when it was cut off. One that
+ * can't be read to its end counts as a plan, so nothing goes past a plan unseen.
  */
 export async function planWaits(
   read: T3Read,
   threadId: string,
   items: readonly Record<string, unknown>[],
 ): Promise<boolean> {
-  const last = [...items]
-    .filter((i) => ['user_message', 'assistant_message', 'proposed_plan'].includes(str(i.type) ?? ''))
-    .sort(byPosition)
-    .at(-1);
-  if (str(last?.type) === 'proposed_plan') return true;
-  if (!last || str(last.type) !== 'assistant_message') return false;
-  let part = answerPartOf(last);
-  let tail = part.text;
-  for (let reads = 0; part.more !== null; reads++) {
-    const itemId = part.itemId;
-    if (!itemId || reads >= ANSWER_REST_PAGES) return true;
-    const body = await read('t3_thread_read', answerRestArgs(threadId, itemId, part.more));
-    const next = list(rec(body).items)
-      .map(rec)
-      .find((i) => str(i.itemId) === itemId);
-    if (!next) return true;
-    part = answerPartOf(next);
-    tail = tail.slice(-PLAN_TAIL) + part.text;
-  }
-  return isPlanWait(tail);
+  const end = planAtEnd({ items });
+  if (end.kind !== 'cut') return end.kind === 'plan';
+  return (await cutAnswerWaits((args) => read('t3_thread_read', args), threadId, end)) ?? true;
 }
 
 /**
@@ -269,7 +241,11 @@ export async function readLive(
   threadId: string,
   since: Date,
 ): Promise<LiveThread> {
-  const call: T3Read = (tool, args) => callT3(services, connection, tool, args);
+  return readLiveWith((tool, args) => callT3(services, connection, tool, args), threadId, since);
+}
+
+/** `readLive` through any reader of T3 Code. */
+export async function readLiveWith(call: T3Read, threadId: string, since: Date): Promise<LiveThread> {
   const head = threadStateOf(
     await call('t3_thread_read', { threadId, view: 'activity', limit: 1, runLimit: 1, maxCharsPerItem: 1 }),
   );
@@ -280,22 +256,22 @@ export async function readLive(
   const atWork = AT_WORK.includes(state.status);
   let question: T3Request | null = null;
   let permission = state.activity.approval !== null;
-  if (needsOf(state).kind === 'pending') {
+  if (state.activity.pending > 0) {
     const ids = requestIdsOf(await call('t3_pending_request', { action: 'list', threadId }));
     const first = ids[0];
-    // Permission requests aren't listed: one that waits with no question listed is a permission.
-    if (!first) permission = true;
-    else
+    if (first)
       question = requestOf(
         await call('t3_pending_request', { action: 'read', threadId, requestId: first }),
         threadId,
       );
+    // Anything waiting that can't be read as the one question answered here stays the person's: a permission request
+    // (T3 Code doesn't list those), a request of a shape Whombat can't read, more waiting than listed. It counts as a
+    // permission, so nothing is sent past it.
+    if (!question || state.activity.pending > ids.length) permission = true;
   }
-  const latest = list(rec(body).items).map(rec).sort(byPosition).at(-1);
   const read = await readMessagesSince(call, threadId, since);
   // A plan waits only while nothing runs: a run at work since means the person already sent it on.
-  const plan =
-    !atWork && (str(latest?.type) === 'proposed_plan' || (await planWaits(call, threadId, read.newest)));
+  const plan = !atWork && (proposedPlanAtEnd(body) || (await planWaits(call, threadId, read.newest)));
   return {
     status: state.status,
     atWork,
@@ -607,8 +583,9 @@ export const projectThreadSay: ToolHandler<'project_thread_say'> = async (
 
 /**
  * Whether the person's message may go to the thread from where the agent is: the message that started this turn; on a
- * thread they didn't hand over, one of theirs in this conversation (this turn is theirs); on a handed one, one of theirs
- * in its project chat written since they handed it, never an older one or one from elsewhere.
+ * thread they didn't hand over, one they wrote in this conversation since the agent's last reply there, never older
+ * words they may have moved on from; on a handed one, one of theirs in its project chat written since they handed it,
+ * never an older one or one from elsewhere.
  */
 async function wordsFromHere(
   ctx: ToolContext,
@@ -617,10 +594,41 @@ async function wordsFromHere(
   own: { conversationId: string; at: Date },
 ): Promise<boolean> {
   if (messageId === ctx.dispatch.messageId) return true;
-  if (record.state !== 'handed') return own.conversationId === ctx.dispatch.conversationId;
+  if (record.state !== 'handed')
+    return (
+      own.conversationId === ctx.dispatch.conversationId &&
+      !(await agentRepliedSince(ctx.services.db, own.conversationId, messageId, ctx.agentId))
+    );
   if (!record.handedAt || own.at < record.handedAt || !record.codeProjectId) return false;
   const project = await codeProjectRow(ctx.services.db, ctx.burrowId, record.codeProjectId);
   return !!project?.chatConversationId && own.conversationId === project.chatConversationId;
+}
+
+/** Whether the agent wrote in the conversation after the message (in any of its threads: that fails closed). */
+async function agentRepliedSince(
+  db: Db,
+  conversationId: string,
+  messageId: string,
+  agentId: string,
+): Promise<boolean> {
+  const [own] = await db
+    .select({ ord: chatMessages.ord })
+    .from(chatMessages)
+    .where(eq(chatMessages.id, messageId));
+  if (!own) return true;
+  const [reply] = await db
+    .select({ id: chatMessages.id })
+    .from(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.conversationId, conversationId),
+        eq(chatMessages.authorId, agentId),
+        gt(chatMessages.ord, own.ord),
+        isNull(chatMessages.deletedAt),
+      ),
+    )
+    .limit(1);
+  return reply !== undefined;
 }
 
 /** A value read once, the first time it is asked for. */

@@ -149,21 +149,68 @@ const OWNERS: Record<string, ThreadOwner> = {
 const MY_WORKTREE = '/srv/site/.t3/worktrees/whombat-fix';
 const YOUR_WORKTREE = '/srv/site/.t3/worktrees/their-work';
 
+/**
+ * The branches of acme/site's pull requests: Whombat's #12, the person's #13, #14 from the branch a thread of Whombat's
+ * has in the project's own checkout, #15 from a branch both work on.
+ */
+const HEADS: Record<number, string> = {
+  12: 'whombat/fix',
+  13: 'their/work',
+  14: 'their/feature',
+  15: 'shared/fix',
+};
+const ON_BRANCH: Record<string, string[]> = {
+  'whombat/fix': [MINE],
+  'their/work': [YOURS],
+  'their/feature': [MINE],
+  'shared/fix': [MINE, YOURS],
+  'whombat/older': [MINE],
+};
+
+/**
+ * Where project-1's branches are checked out: Whombat's thread on whombat/fix in its worktree, the person's thread on
+ * their/work in theirs, main in the project's own checkout. Others are checked out nowhere; T3 Code can't say for one.
+ */
+const CHECKOUTS: Record<string, string> = {
+  'whombat/fix': `${MY_WORKTREE}/`,
+  'their/work': YOUR_WORKTREE,
+  main: '/srv/site',
+};
+const UNREAD_BRANCH = 'lost/branch';
+/** Open pull requests in Whombat's copy, by branch: the person's from their/pr, Whombat's older one. */
+const OPEN_FROM: Record<string, string> = { 'their/pr': 'acme/site', 'whombat/older': 'acme/site' };
+
 const reads: GuardReads = {
   ownerOf: async (threadId) => OWNERS[threadId] ?? null,
-  threadsOf: async (t) => {
+  headOf: async (t) => {
     // A number given without its repository is in the named thread's repository.
     const repo = t.repo ?? (t.inThread ? 'acme/site' : null);
-    return repo === 'acme/site' && t.number === 12
-      ? [MINE]
-      : repo === 'acme/site' && t.number === 13
-        ? [YOURS]
-        : t.branch === 'whombat/fix'
-          ? [MINE]
-          : [];
+    if (t.branch) return { branch: t.branch, repo };
+    const branch = repo === 'acme/site' && t.number ? HEADS[t.number] : undefined;
+    return branch ? { branch, repo } : null;
   },
+  threadsOnBranch: async (branch) => ON_BRANCH[branch] ?? [],
+  // Whombat's thread on their/feature works in the project's own checkout, not a worktree of its own.
+  worksOnBranch: async (threadId, branch) => !(threadId === MINE && branch === 'their/feature'),
   worktreeIsWhombats: async (w) => w.projectId === 'project-1' && w.path === MY_WORKTREE,
+  whombatPlaces: async (projectId) =>
+    projectId === 'project-1' ? [{ worktreePath: MY_WORKTREE, branch: 'whombat/fix' }] : [],
+  branchCheckout: async ({ branch }) =>
+    branch === UNREAD_BRANCH ? null : { path: CHECKOUTS[branch] ?? null },
+  openPullRequestFrom: async ({ branch }) => {
+    const repo = OPEN_FROM[branch];
+    return repo ? { repo } : null;
+  },
 };
+
+/** A pull request of Whombat's, as each pull request tool names it. */
+function minePr(tool: string): Record<string, unknown> {
+  if (tool === 'pull_request_create') return { head: 'whombat/fix' };
+  if (tool === 'write_pull_request_guides')
+    return { pullRequests: [{ url: 'https://github.com/acme/site/pull/12' }] };
+  if (tool === 'link_pull_requests') return { urls: ['https://github.com/acme/site/pull/12'] };
+  return { repository: 'acme/site', number: 12 };
+}
 
 /** Whether a call reads, as the connection lists it at worst: T3 Code marking none of its tools a read. */
 const listedRead = (tool: string, args: Record<string, unknown>) => mcpCallReads(entry, tool, args);
@@ -199,7 +246,8 @@ describe('every T3 Code tool the agent can call', () => {
   });
 
   it.each(changes)('%s goes through on a thread Whombat started', async (tool) => {
-    expect(await decide(tool, { ...CHANGE[tool], threadId: MINE })).toBeNull();
+    const pr = T3_PULL_REQUEST_TOOLS.has(tool) ? minePr(tool) : {};
+    expect(await decide(tool, { ...CHANGE[tool], ...pr, threadId: MINE })).toBeNull();
   });
 
   it.each(changes)(
@@ -208,6 +256,8 @@ describe('every T3 Code tool the agent can call', () => {
       const bare = { ...CHANGE[tool] };
       const refused = await decide(tool, bare);
       if (T3_FREE_TOOLS.has(tool)) expect(refused).toBeNull();
+      else if (T3_PULL_REQUEST_TOOLS.has(tool) && !tool.startsWith('un'))
+        expect(refused).toBe(GUARD_WORDS.unnamed);
       else expect(refused).toBe(GUARD_WORDS.noTarget);
     },
   );
@@ -242,24 +292,57 @@ describe('a change that names no thread', () => {
     expect(await decide('write_pull_request_guides', { pullRequests: [mine, yours] })).toBe(
       GUARD_WORDS.pullRequest,
     );
-    expect(await decide('write_pull_request_guides', { pullRequests: [] })).toBe(GUARD_WORDS.noTarget);
+    expect(await decide('write_pull_request_guides', { pullRequests: [] })).toBe(GUARD_WORDS.unnamed);
   });
 
   it('refuses a pull request it can’t name', async () => {
-    expect(await decide('pull_request_merge', { expectedHeadSha: 'abc' })).toBe(GUARD_WORDS.noTarget);
+    expect(await decide('pull_request_merge', { expectedHeadSha: 'abc' })).toBe(GUARD_WORDS.unnamed);
   });
 
-  it('leaves a pull request that also leads to the person’s thread alone', async () => {
-    const both: GuardReads = { ...reads, threadsOf: async () => [MINE, YOURS] };
-    const step = guardStepOf('pull_request_merge', { repository: 'acme/site', number: 12 }, false);
-    expect(await guardRefusal(step, both)).toBe(GUARD_WORDS.pullRequest);
+  it('leaves a pull request alone whose branch the person’s thread also works on', async () => {
+    expect(await decide('pull_request_merge', { repository: 'acme/site', number: 15 })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+  });
+
+  it('leaves one alone whose branch Whombat’s thread has only in the project’s own checkout', async () => {
+    expect(await decide('pull_request_merge', { repository: 'acme/site', number: 14 })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+  });
+});
+
+describe('tying a thread to a pull request', () => {
+  it('links or watches only a pull request of Whombat’s', async () => {
+    for (const tool of ['link_pull_request', 'watch_pull_request']) {
+      expect(await decide(tool, { threadId: MINE, repository: 'acme/site', number: 12 })).toBeNull();
+      expect(await decide(tool, { threadId: MINE, url: 'https://github.com/acme/site/pull/13' })).toBe(
+        GUARD_WORDS.pullRequest,
+      );
+    }
+    const urls = (...n: number[]) => n.map((x) => `https://github.com/acme/site/pull/${x}`);
+    expect(await decide('link_pull_requests', { threadId: MINE, urls: urls(12) })).toBeNull();
+    expect(await decide('link_pull_requests', { threadId: MINE, urls: urls(12, 13) })).toBe(
+      GUARD_WORDS.pullRequest,
+    );
+  });
+
+  it('lets Whombat’s own thread let go of any pull request, and no other thread', async () => {
+    const theirs = { repository: 'acme/site', number: 13 };
+    expect(await decide('unwatch_pull_request', { threadId: MINE, ...theirs })).toBeNull();
+    expect(await decide('unlink_pull_request', { threadId: MINE, ...theirs })).toBeNull();
+    expect(await decide('unlink_pull_requests', { threadId: MINE, states: ['merged'] })).toBeNull();
+    expect(await decide('unwatch_pull_request', { threadId: YOURS, ...theirs })).toBe(GUARD_WORDS.own);
+    expect(await decide('unlink_pull_requests', { states: ['merged'] })).toBe(GUARD_WORDS.noTarget);
   });
 });
 
 describe('a pull request tool that names a thread', () => {
-  it('also checks the pull request or branch it names', async () => {
+  it('also checks the pull request or branch it names, and must name it', async () => {
     const merge = { threadId: MINE, expectedHeadSha: 'abc' };
-    expect(await decide('pull_request_merge', merge)).toBeNull();
+    // “This thread's” pull request isn't named: Whombat can't tell whose it is.
+    expect(await decide('pull_request_merge', merge)).toBe(GUARD_WORDS.unnamed);
+    expect(await decide('pull_request_merge', { ...merge, threadId: YOURS })).toBe(GUARD_WORDS.own);
     expect(await decide('pull_request_merge', { ...merge, repository: 'acme/site', number: 12 })).toBeNull();
     expect(await decide('pull_request_merge', { ...merge, repository: 'acme/site', number: 13 })).toBe(
       GUARD_WORDS.pullRequest,
@@ -306,6 +389,39 @@ describe('a launch', () => {
         workspaceStrategy: { type: 'worktree', baseRef: 'main' },
       }),
     ).toBeNull();
+    // Starting from the person's branch only reads it: the new branch is Whombat's.
+    expect(
+      await decide('t3_thread_launch', {
+        ...launch,
+        workspaceStrategy: { type: 'worktree', baseRef: 'their/work', startFromOrigin: true },
+      }),
+    ).toBeNull();
+  });
+
+  it('starts on a branch it names only when the person has no work on it', async () => {
+    const on = (branch: string, more: Record<string, unknown> = launch) => ({
+      ...more,
+      workspaceStrategy: { type: 'worktree', branch, baseRef: 'main' },
+    });
+    // A branch Whombat's thread works on, a new one, and one only Whombat's older pull request comes from.
+    expect(await decide('t3_thread_launch', on('whombat/fix'))).toBeNull();
+    expect(await decide('t3_thread_launch', on('new/idea'))).toBeNull();
+    expect(await decide('t3_thread_launch', on('whombat/older'))).toBeNull();
+    expect(
+      await decide('t3_thread_launch', on('new/idea', { ...launch, projectId: 'project-2' })),
+    ).toBeNull();
+    // Checked out by the person's thread or in the project's own checkout, or their open pull request's branch.
+    expect(guardStepOf('t3_thread_launch', on('their/work'), false)).toMatchObject({
+      kind: 'checks',
+      branch: { projectId: 'project-1', branch: 'their/work' },
+    });
+    expect(await decide('t3_thread_launch', on('their/work'))).toBe(GUARD_WORDS.branch);
+    expect(await decide('t3_thread_launch', on('main'))).toBe(GUARD_WORDS.branch);
+    expect(await decide('t3_thread_launch', on('their/pr'))).toBe(GUARD_WORDS.branch);
+    // What can't be read, or a launch naming no project, counts as the person's.
+    expect(await decide('t3_thread_launch', on(UNREAD_BRANCH))).toBe(GUARD_WORDS.branch);
+    const { projectId: _, ...noProject } = launch;
+    expect(await decide('t3_thread_launch', on('new/idea', noProject))).toBe(GUARD_WORDS.branch);
   });
 
   it('ties itself only to a thread Whombat started', async () => {
@@ -325,6 +441,22 @@ describe('a launch', () => {
     expect(await decide('t3_thread_launch', bind(MY_WORKTREE))).toBeNull();
     expect(await decide('t3_thread_launch', bind(YOUR_WORKTREE))).toBe(GUARD_WORDS.worktree);
     expect(await decide('t3_thread_launch', bind())).toBe(GUARD_WORDS.noTarget);
+  });
+
+  it('checks a thread it names as well as where it starts', async () => {
+    const from = { environmentId: 'local', threadId: YOURS, title: 'Parent' };
+    expect(await decide('t3_thread_launch', { ...launch, threadId: MINE })).toBeNull();
+    expect(await decide('t3_thread_launch', { ...launch, threadId: YOURS })).toBe(GUARD_WORDS.own);
+    expect(await decide('t3_thread_launch', { ...launch, threadId: MINE, delegatedFrom: from })).toBe(
+      GUARD_WORDS.own,
+    );
+    expect(
+      await decide('t3_thread_launch', {
+        ...launch,
+        threadId: MINE,
+        workspaceStrategy: { type: 'existing_worktree', worktreePath: YOUR_WORKTREE },
+      }),
+    ).toBe(GUARD_WORDS.worktree);
   });
 });
 

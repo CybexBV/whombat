@@ -1,9 +1,10 @@
 /**
  * The own-threads switch (docs/decisions/projects-place.md): on a code project where the person turned on “Dusty looks
  * after my own threads on this Whombat”, each thread they started there goes to Dusty once they haven't written in it
- * for two hours, as if they had pressed Hand to Dusty (`handedHow: 'switch'`). Never one they took back or one that is
- * settled. Only threads with work in the last two days: an older one is left to settling, so turning the switch on
- * doesn't wake Dusty for every old thread at once. A few each pass, the quietest first.
+ * for two hours, as if they had pressed Hand to Dusty (`handedHow: 'switch'`). Never one they took back, one that is
+ * settled, or one at work or that moved in the last two hours. Only threads with work in the last two days: an older
+ * one is left to settling, so turning the switch on doesn't wake Dusty for every old thread at once. A few each pass,
+ * the quietest first.
  *
  * The same sweep keeps every handed thread watched while it is handed, whoever handed it (`keepHandedWatches`).
  */
@@ -15,6 +16,7 @@ import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
 import type { Services } from '../services';
 import { dropHandedWatches, handedWatchKeys, restoreHandedWatch, watchedByWhombat } from '../t3code/handed';
+import { AT_WORK } from '../t3code/status';
 import { callT3, threadsOf } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
 import { list, rec, str } from '../things/words';
@@ -94,7 +96,11 @@ async function switchProject(
         !t.child &&
         now.getTime() - t.updatedAt.getTime() <= RECENT_MS &&
         // Started in the last two hours: the person wrote its first message then.
-        now.getTime() - t.createdAt.getTime() >= PERSON_QUIET_MS,
+        now.getTime() - t.createdAt.getTime() >= PERSON_QUIET_MS &&
+        // At work, or moved in the last two hours: the person may have set it going (a plan approved or a question
+        // answered in T3 Code writes no message), so it is still theirs.
+        !AT_WORK.includes(t.status) &&
+        now.getTime() - t.updatedAt.getTime() >= PERSON_QUIET_MS,
     )
     .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime());
   if (!recent.length) return;

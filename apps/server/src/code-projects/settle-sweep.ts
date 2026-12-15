@@ -104,6 +104,8 @@ export async function sweepOwnThreads(
         isNull(codeProjects.hiddenAt),
         eq(catalogConnections.catalogId, 't3code'),
         eq(catalogConnections.status, 'active'),
+        // Look only: Whombat changes nothing there, so it neither settles nor says it would.
+        ne(catalogConnections.access, 'read'),
       ),
     )
     .orderBy(sql`${codeProjectThreads.settleLookAt} asc nulls first`, asc(codeProjectThreads.firstSeenAt))

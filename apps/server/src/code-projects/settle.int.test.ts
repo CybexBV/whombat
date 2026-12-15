@@ -32,9 +32,10 @@ import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { buttonRefusal } from '../things/kinds/buttons';
 import { settleReleaseThread } from '../trackers/release';
 import { useVaultNetForTests } from '../vault/net';
-import { NOT_YOURS_TO_SETTLE } from './settle';
+import { LOOK_ONLY, NOT_YOURS_TO_SETTLE, settleThread } from './settle';
 import { settleForPerson, settleLineOf } from './settle-line';
 import { sweepOwnThreads, useOwnThreadsListOnlyForTests } from './settle-sweep';
 import { recordThreadOrigin } from './store';
@@ -369,6 +370,48 @@ describe('every settle goes through one function and is recorded', () => {
     }
     expect(organized('mcp:thread-asked-busy')).toBe(false);
     expect(await settlesOf('mcp:thread-asked-busy')).toEqual([]);
+  });
+
+  it('settles nothing through a connection set to Look only', async () => {
+    thread('mcp:thread-look-only');
+    await recordOf('mcp:thread-look-only', 'person');
+    const lookOnly = { ...connection, access: 'read' as const };
+    const row = eq(codeProjectThreads.threadId, 'mcp:thread-look-only');
+    const access = (to: typeof connection.access) =>
+      db().update(catalogConnections).set({ access: to }).where(eq(catalogConnections.id, connection.id));
+    await access('read');
+    try {
+      expect(
+        await settleForPerson(
+          t.services,
+          { burrowId: t.burrowId, personId: IDS.mara },
+          { threads: [{ threadId: 'mcp:thread-look-only', codeProjectId }] },
+        ),
+      ).toEqual({
+        settled: [],
+        refused: [{ threadId: 'mcp:thread-look-only', why: buttonRefusal({ row: lookOnly }) }],
+      });
+      expect(
+        await settleThread(t.services, {
+          connection: lookOnly,
+          threadId: 'mcp:thread-look-only',
+          source: 'watcher',
+          why: 'finished',
+        }),
+      ).toEqual({ kind: 'declined', code: LOOK_ONLY });
+      // Due for Dusty's look, which passes it by.
+      await db().update(codeProjectThreads).set({ settleLookAt: null }).where(row);
+      await sweepOwnThreads(t.services);
+      expect((await db().select().from(codeProjectThreads).where(row))[0]?.settleLookAt).toBeNull();
+    } finally {
+      await access(connection.access);
+      await db()
+        .update(codeProjectThreads)
+        .set({ settleLookAt: new Date(Date.now() + 30 * 24 * HOUR) })
+        .where(row);
+    }
+    expect(organized('mcp:thread-look-only')).toBe(false);
+    expect(await settlesOf('mcp:thread-look-only')).toEqual([]);
   });
 
   it('the person’s Settle quiet threads, leaving one still at work with why', async () => {

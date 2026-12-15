@@ -7,10 +7,18 @@
  * nothing. Everything else leaves the thread to the person, with why.
  */
 import type { CodeQuietReason } from '@whombat/core';
-import { commandLines, itemKind, toolName } from '../desk/widgets/software-doing';
+import {
+  commandKind,
+  commandLines,
+  commandParts,
+  itemKind,
+  linesPastCommand,
+  toolName,
+} from '../desk/widgets/software-doing';
 import type { GhPullRequest, GitHubAdapter } from '../github/adapter';
 import { findBranchMerge } from '../t3code/finish';
 import { runEndedOf } from '../t3code/handoff';
+import { commandOf, shellWriteOf } from '../t3code/progress';
 import type { SettleCheck } from '../t3code/settle';
 import { threadStateOf } from '../t3code/threads';
 import { AT_WORK, FINISHED } from '../things/kinds/business/t3code';
@@ -87,17 +95,19 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
   const type = str(item.type) ?? '';
   const text = str(item.text) ?? '';
   // A command cut off can't be read: its lines after the cut may run something else, and where its output starts
-  // decides which lines are the command. A tool call is read by its name, so one cut off before it can't be read.
+  // decides which lines are the command. Nor can one with a line past what is read as its command (`commandLines`) that
+  // would be work if it were a line of the command: its output can't be told from more of the command. A tool call is
+  // read by its name, so one cut off before it can't be read.
   const cut = item.textTruncated === true;
+  const command = type === 'command_execution' ? commandLines(text) : null;
   const tool = type === 'dynamic_tool' || type === 'mcp_tool_call';
-  const whole = !cut || (type !== 'command_execution' && (!tool || /"toolName"\s*:\s*"[^"]+"/.test(text)));
+  const whole =
+    command !== null
+      ? !cut && !linesPastCommand(text).some(readsAsWork)
+      : !cut || !tool || /"toolName"\s*:\s*"[^"]+"/.test(text);
   const merges =
     kind?.doing === 'shipping' &&
-    (kind.what === 'join' ||
-      (kind.what === 'pullRequest' &&
-        (type === 'command_execution'
-          ? /\bgh\s+pr\s+merge\b/.test(commandLines(text))
-          : toolName(text) === 'pull_request_merge')));
+    (command !== null ? onlyMerges(command) : tool && toolName(text) === 'pull_request_merge');
   return {
     position,
     at,
@@ -108,6 +118,29 @@ function seenOf(item: Record<string, unknown>): Seen | 'skip' | null {
     whole,
     merges,
   };
+}
+
+/** Whether a line would be work (an edit, a commit, shipping) were it a line of a command. */
+function readsAsWork(line: string): boolean {
+  const command = commandOf(line);
+  return command !== '' && WORK.has(commandKind(command).doing);
+}
+
+/**
+ * Whether a command does nothing but merge the branch (`land`, `gh pr merge`), with only quiet or reading parts beside
+ * it: `gh pr merge 12 && git commit -am wip` is work after the merge too.
+ */
+function onlyMerges(command: string): boolean {
+  let merge = false;
+  for (const { words, kind } of commandParts(command)) {
+    const part = words.join(' ');
+    // A part that writes a file (`echo x > a.ts`, `sed -i`) is an edit whatever its program.
+    if (shellWriteOf(part) !== null || words.some((w) => /^(?:-i|--in-place)/.test(w))) return false;
+    if (!kind || kind.doing === 'reading') continue;
+    if (kind.what === 'join' || (kind.what === 'pullRequest' && /\bgh pr merge\b/.test(part))) merge = true;
+    else return false;
+  }
+  return merge;
 }
 
 const pushOrLand = (s: Seen) => s.doing === 'shipping' && (s.what === 'push' || s.what === 'join');

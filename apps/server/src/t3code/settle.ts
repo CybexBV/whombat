@@ -133,14 +133,10 @@ export function planAtEnd(messages: unknown): PlanAtEnd {
   if (turn.some((i) => str(i.type) === 'proposed_plan')) return { kind: 'plan' };
   const last = turn.filter((i) => str(i.type) === 'assistant_message' && str(i.text)?.trim()).at(-1);
   if (!last) return { kind: 'none' };
-  const text = rawText(last);
-  if (last.textTruncated === true)
-    return { kind: 'cut', itemId: str(last.itemId), text, more: answerPartOf(last).more };
-  return isPlanWait(text) ? { kind: 'plan' } : { kind: 'none' };
+  const part = answerPartOf(last);
+  if (last.textTruncated === true) return { kind: 'cut', ...part };
+  return isPlanWait(part.text) ? { kind: 'plan' } : { kind: 'none' };
 }
-
-/** An item's text as T3 Code sent it: a page of a cut-off message keeps the line break it starts or ends with. */
-const rawText = (item: Record<string, unknown>) => (typeof item.text === 'string' ? item.text : '');
 
 /**
  * Whether a cut-off last answer ends with the go-ahead marker: its rest is read on to its end, keeping only its last
@@ -162,7 +158,7 @@ export async function cutAnswerWaits(
       .find((i) => str(i.itemId) === itemId);
     if (!item) return null;
     const rest = answerPartOf(item);
-    end = (end + rawText(item)).slice(-ANSWER_END_KEPT);
+    end = (end + rest.text).slice(-ANSWER_END_KEPT);
     if (item.textTruncated !== true) return isPlanWait(end);
     if (rest.more === null || rest.more <= offset) return null;
     offset = rest.more;

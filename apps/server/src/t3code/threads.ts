@@ -271,7 +271,11 @@ export function lastAnswerItemOf(
   return item ? answerPartOf(item) : null;
 }
 
-/** One read of a message item: its text and where the rest goes on, if T3 Code cut it off. */
+/**
+ * One read of a message item: its text and where the rest goes on, if T3 Code cut it off (its `nextTextOffset`, never
+ * this read's length: T3 Code may send less than was asked). The text is as sent, so pages joined keep the line break
+ * or space at their seam.
+ */
 export function answerPartOf(item: Record<string, unknown>): {
   itemId: string | null;
   text: string;
@@ -279,7 +283,7 @@ export function answerPartOf(item: Record<string, unknown>): {
 } {
   const more =
     item.textTruncated === true && typeof item.nextTextOffset === 'number' ? item.nextTextOffset : null;
-  return { itemId: str(item.itemId), text: str(item.text) ?? '', more };
+  return { itemId: str(item.itemId), text: typeof item.text === 'string' ? item.text : '', more };
 }
 
 /** `t3_thread_read`'s arguments for the rest of a cut-off message, from `offset`. */
@@ -294,9 +298,9 @@ export function answerRestArgs(threadId: string, itemId: string, offset: number)
   };
 }
 
-/** How much of a cut-off answer's rest one read brings, and how many reads go after its end. */
-export const ANSWER_REST_PAGE = 50_000;
-export const ANSWER_REST_PAGES = 8;
+/** How much of a cut-off answer's rest one read brings (T3 Code's most), and how many reads go after its end. */
+export const ANSWER_REST_PAGE = 20_000;
+export const ANSWER_REST_PAGES = 20;
 
 const CUT = '\n…\n';
 

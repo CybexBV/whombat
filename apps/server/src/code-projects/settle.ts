@@ -13,6 +13,7 @@ import type { Services } from '../services';
 import { PERSONS_TURN } from '../t3code/brief';
 import { type SettleCheck, type SettleWait, settleCheck, settleRefusal } from '../t3code/settle';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
+import { buttonRefusal } from '../things/kinds/buttons';
 import { rec, str } from '../things/words';
 import { codeProjectByT3, recordSettle, type SettleSource, threadRecordOf } from './store';
 
@@ -38,11 +39,16 @@ export type SettleOutcome =
   | { kind: 'waits'; wait: Exclude<SettleWait, 'gone'> }
   | { kind: 'declined'; code: string };
 
+/** What a settle through a Look-only connection comes back as: Whombat changes nothing there. */
+export const LOOK_ONLY = 'look_only';
+
 /**
  * Settles one thread in T3 Code once the live check lets it, and records it. A thread still at work, waiting for
- * something, or that can't be read now is left as it is (`waits`); a refusal from T3 Code itself is `declined`.
+ * something, or that can't be read now is left as it is (`waits`); a refusal from T3 Code itself is `declined`, and so
+ * is a connection set to Look only (`LOOK_ONLY`), which is never asked.
  */
 export async function settleThread(services: Services, input: SettleThreadInput): Promise<SettleOutcome> {
+  if (buttonRefusal({ row: input.connection })) return { kind: 'declined', code: LOOK_ONLY };
   const check =
     input.checked ?? (await settleCheck(services, input.connection, input.threadId, { tail: input.tail }));
   if (!check.ok) return check.wait === 'gone' ? { kind: 'gone' } : { kind: 'waits', wait: check.wait };

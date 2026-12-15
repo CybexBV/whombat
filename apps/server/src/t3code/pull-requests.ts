@@ -92,44 +92,67 @@ export async function linkRunPullRequest(
   return [...changed];
 }
 
+/** The branch Whombat's copy of a pull request is opened from (`owner:branch` for a fork's), or null when it has none. */
+export async function mirroredPullRequestBranch(
+  db: Db | Tx,
+  burrowId: string,
+  repo: string,
+  number: number,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ branch: pullRequests.branch })
+    .from(pullRequests)
+    .innerJoin(repos, eq(repos.id, pullRequests.repoId))
+    .where(
+      and(
+        eq(pullRequests.burrowId, burrowId),
+        sql`lower(${repos.fullName}) = lower(${repo})`,
+        eq(pullRequests.number, number),
+      ),
+    )
+    .limit(1);
+  return row?.branch.trim() || null;
+}
+
 /**
- * The T3 Code threads a pull request leads to, for the Projects place's guard: the jobs it is linked to (their progress
- * names it, or T3 Code listed it for them), and the jobs that work on its branch (`target.branch`, else the branch
- * Whombat mirrors for it). Empty when none does.
+ * An open pull request in Whombat's copy opened from a branch (its own repository's, not a fork's), in that repository
+ * when it is named: its repository, or null when there is none. The Projects place's guard holds a launch on that
+ * branch against it.
  */
-export async function threadsOfPullRequest(
+export async function openPullRequestFrom(
+  db: Db | Tx,
+  burrowId: string,
+  branch: string,
+  repo: string | null,
+): Promise<{ repo: string } | null> {
+  const [row] = await db
+    .select({ repo: repos.fullName })
+    .from(pullRequests)
+    .innerJoin(repos, eq(repos.id, pullRequests.repoId))
+    .where(
+      and(
+        eq(pullRequests.burrowId, burrowId),
+        eq(pullRequests.state, 'open'),
+        eq(pullRequests.branch, branch),
+        repo ? sql`lower(${repos.fullName}) = lower(${repo})` : undefined,
+      ),
+    )
+    .limit(1);
+  return row ? { repo: row.repo } : null;
+}
+
+/**
+ * The T3 Code threads Whombat watches that work on a branch, for the Projects place's guard: T3 Code's own word for each
+ * thread's branch, in that repository when it is named. A link never counts (a pull request a watch lists, or its
+ * job's linked one): any thread can link or watch any pull request.
+ */
+export async function threadsOnBranch(
   db: Db | Tx,
   burrowId: string,
   connectionId: string,
-  target: { repo: string | null; number: number | null; branch: string | null },
+  branch: string,
+  repo: string | null,
 ): Promise<string[]> {
-  let branch = target.branch?.trim() || null;
-  if (!branch && target.repo && target.number) {
-    const [row] = await db
-      .select({ branch: pullRequests.branch })
-      .from(pullRequests)
-      .innerJoin(repos, eq(repos.id, pullRequests.repoId))
-      .where(
-        and(
-          eq(pullRequests.burrowId, burrowId),
-          sql`lower(${repos.fullName}) = lower(${target.repo})`,
-          eq(pullRequests.number, target.number),
-        ),
-      )
-      .limit(1);
-    branch = row?.branch.trim() || null;
-  }
-  const suffix = target.repo && target.number ? `/${target.repo.toLowerCase()}/pull/${target.number}` : '';
-  const linked =
-    target.repo && target.number
-      ? sql`(lower(${t3Watches.progress}->'pullRequest'->>'repo') = lower(${target.repo})
-          and ${t3Watches.progress}->'pullRequest'->>'number' = ${String(target.number)})
-          or exists (select 1 from jsonb_array_elements_text(coalesce(${t3Watches.prs}, '[]'::jsonb)) u
-            where right(lower(u), ${suffix.length}) = ${suffix})`
-      : null;
-  const onBranch = branch ? sql`${t3Watches.progress}->>'branch' = ${branch}` : null;
-  const any = [linked, onBranch].filter((c): c is NonNullable<typeof c> => c !== null);
-  if (!any.length) return [];
   const rows = await db
     .select({ threadId: t3Watches.threadId })
     .from(t3Watches)
@@ -137,10 +160,8 @@ export async function threadsOfPullRequest(
       and(
         eq(t3Watches.burrowId, burrowId),
         eq(t3Watches.connectionId, connectionId),
-        sql`(${sql.join(
-          any.map((c) => sql`(${c})`),
-          sql` or `,
-        )})`,
+        sql`${t3Watches.progress}->>'branch' = ${branch}`,
+        repo ? sql`lower(${t3Watches.repo}) = lower(${repo})` : undefined,
       ),
     )
     .limit(20);

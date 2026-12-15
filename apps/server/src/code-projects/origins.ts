@@ -14,7 +14,8 @@ import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { type CodeProjectThreadRow, codeProjectByT3, recordThreadOrigin } from './store';
 
-const MAX_ID = 300;
+/** The contract's longest T3 Code thread or project id: a longer one isn't recorded, so the page never carries it. */
+const MAX_ID = 200;
 const MAX_TITLE = 160;
 /** At most this many of Whombat's threads of a project are looked at for the work they show. */
 const WHOMBAT_THREADS_MAX = 200;

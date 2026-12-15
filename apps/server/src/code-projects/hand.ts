@@ -18,13 +18,15 @@ import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import { connectionRow } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
+import type { Db, Tx } from '../db/client';
 import { codeProjectThreads } from '../db/schema/index';
 import { isThePerson } from '../domain/the-person';
+import { assistantCalled } from '../home/assistant-name';
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
-import { loadAgentRow } from '../read/principals';
+import { loadAgentRow, shortName } from '../read/principals';
 import type { Services } from '../services';
 import { armHandedWatch, stopHandedWatch } from '../t3code/handed';
 import { publishHandoffs } from '../t3code/handoffs';
@@ -85,7 +87,8 @@ export const threadHanded = defineCommand({
         : ctx.actor.kind === 'person' &&
           (!input.handed || input.personId === ctx.actor.id) &&
           (await isThePerson(tx, ctx.burrow.id, ctx.actor.id));
-    if (!allowed) throw forbidden('Only you hand your threads to Dusty or take them back.');
+    if (!allowed)
+      throw forbidden(await wordsNaming(ctx.services, tx, ctx.burrow.id, 'codeProjects.hand.onlyYou'));
     const pk = and(
       eq(codeProjectThreads.burrowId, ctx.burrow.id),
       eq(codeProjectThreads.connectionId, input.connectionId),
@@ -116,7 +119,8 @@ export const threadHanded = defineCommand({
       });
       return { changed: true, conversationId };
     }
-    if (row.origin === 'whombat') throw conflict('Dusty already looks after this thread.');
+    if (row.origin === 'whombat')
+      throw conflict(await wordsNaming(ctx.services, tx, ctx.burrow.id, 'codeProjects.hand.whombats', true));
     if (row.state === 'handed') return { changed: false, conversationId: null };
     // The switch takes only a thread still the person's to give: never one they took back or one settled meanwhile.
     if (input.how === 'switch' && (row.takenBackAt || row.settledAt || row.origin !== 'person'))
@@ -192,6 +196,19 @@ async function words(services: Services, key: ServerMessageKey): Promise<string>
   return tServer(await burrowLocale(services), key);
 }
 
+/** Words that name the assistant: by its own name, as all of Whombat's words do (`start` when they begin with it). */
+async function wordsNaming(
+  services: Services,
+  db: Db | Tx,
+  burrowId: string,
+  key: ServerMessageKey,
+  start = false,
+): Promise<string> {
+  const locale = await burrowLocale(services);
+  const agent = await loadAgentRow(db, burrowId);
+  return tServer(locale, key, { assistant: assistantCalled(agent ? shortName(agent) : null, start, locale) });
+}
+
 /**
  * A thread the place never recorded, as T3 Code tells it: in this project, it is recorded as the person's, or another
  * agent's when it has a parent. One Whombat watches as its own is refused. The record, or a 404.
@@ -211,7 +228,10 @@ async function recordFirstSeen(
   }
   if (!seen || seen.projectId !== project.t3ProjectId) throw notFound('Thread');
   const record = await recordSeenThread(services, project.burrowId, connection, seen);
-  if (!record) throw conflict(await words(services, 'codeProjects.hand.whombats'));
+  if (!record)
+    throw conflict(
+      await wordsNaming(services, services.db, project.burrowId, 'codeProjects.hand.whombats', true),
+    );
   return record;
 }
 
@@ -236,7 +256,8 @@ export async function handOver(
   threadId: string,
 ): Promise<string | null> {
   const conversationId = await projectChatOf(services, ctx, project.id, true);
-  if (!conversationId) throw conflict(await words(services, 'codeProjects.hand.noChat'));
+  if (!conversationId)
+    throw conflict(await wordsNaming(services, services.db, ctx.burrowId, 'codeProjects.hand.noChat'));
   const res = await services.pipeline.commit(
     threadHanded,
     {
@@ -284,7 +305,10 @@ export async function handThread(
     return { eventId: res.eventIds[0] ?? null };
   }
   if (known?.state === 'handed') return { eventId: null };
-  if (known?.origin === 'whombat') throw conflict(await words(services, 'codeProjects.hand.whombats'));
+  if (known?.origin === 'whombat')
+    throw conflict(
+      await wordsNaming(services, services.db, ctx.burrowId, 'codeProjects.hand.whombats', true),
+    );
   if (!known)
     await recordFirstSeen(services, project, await usableConnection(services, project), body.threadId);
   const eventId = await handOver(
@@ -305,7 +329,8 @@ export async function answerThread(
 ): Promise<void> {
   const { project, record } = await projectAndRecord(services, ctx.burrowId, codeProjectId, body.threadId);
   if (!record) throw notFound('Thread');
-  if (record.state !== 'handed') throw conflict(await words(services, 'codeProjects.answer.notHanded'));
+  if (record.state !== 'handed')
+    throw conflict(await wordsNaming(services, services.db, ctx.burrowId, 'codeProjects.answer.notHanded'));
   const connection = await usableConnection(services, project);
   let live: LiveThread;
   try {

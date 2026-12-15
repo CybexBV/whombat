@@ -65,7 +65,7 @@ async function readDue(
   window: DayWindow,
   betaBox: boolean,
 ): Promise<void> {
-  if (!repos.length || !services.github.adapter) return;
+  if (!repos.length) return;
   const reads = Promise.all(
     repos.map((ref) => refreshRepoNumbers(services, burrowId, ref, { window, betaBox }).catch(() => false)),
   );
@@ -181,7 +181,9 @@ export async function todayOf(
 ): Promise<CodeToday> {
   const window = dayWindowOf(opts.now, opts.timeZone);
   const unique = uniqueRepos(repos);
-  await readDue(services, burrowId, unique, window, opts.betaBox);
+  // On the appliance GitHub's adapter is always there; the burrow may still not be connected to it.
+  const github = unique.length > 0 && (await services.github.isConnected(burrowId));
+  if (github) await readDue(services, burrowId, unique, window, opts.betaBox);
   const [changes, { issues, asOf }] = await Promise.all([
     weekChanges(services, burrowId, unique, window),
     weekIssues(services, burrowId, unique, window),
@@ -214,7 +216,7 @@ export async function todayOf(
         )
       : null,
     settled: opts.settled,
-    github: unique.length > 0 && services.github.adapter !== null,
+    github,
     asOf: asOf?.toISOString() ?? null,
   };
 }

@@ -89,9 +89,13 @@ describe('a plan at the end', () => {
 
 describe('the end of a cut-off answer', () => {
   const cut = { kind: 'cut' as const, itemId: 'a4', text: 'A long plan', more: 11 };
-  /** The answer's text, read on from `textOffset` a page at a time, as T3 Code reads the rest of a message. */
+  /**
+   * The answer's text, read on from `textOffset` a page at a time, as T3 Code reads the rest of a message: a page shorter
+   * than asked, so only its `nextTextOffset` says where the rest goes on.
+   */
   const reader = (text: string, page = 20, asked: number[] = []) => {
     return async (args: Record<string, unknown>) => {
+      if ((args.maxCharsPerItem as number) > 20_000) throw new Error('more than T3 Code gives in one read');
       const from = args.textOffset as number;
       asked.push(from);
       const more = from + page < text.length;

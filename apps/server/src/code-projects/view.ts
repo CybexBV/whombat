@@ -49,7 +49,7 @@ import { threadHandoffs } from '../t3code/handoffs';
 import { listPages } from '../t3code/list-pages';
 import { cutAnswerWaits, planAtEnd, proposedPlanAtEnd } from '../t3code/settle';
 import { AT_WORK, type T3Status } from '../t3code/status';
-import { answerArgs } from '../t3code/threads';
+import { answerArgs, asksKey } from '../t3code/threads';
 import { webUrl } from '../things/kinds/business/common';
 import {
   activityOf,
@@ -190,6 +190,15 @@ function factsOf(services: Services): Map<string, Facts> {
 }
 
 const seenOf = (t: Pick<Listed, 'items' | 'updatedAt'>) => `${t.items}\n${t.updatedAt.toISOString()}`;
+
+/**
+ * What a thread's page said, for a list that doesn't read pages: what it waited on holds only while the thread hasn't
+ * moved since (the person may have answered in T3 Code); its branch still does.
+ */
+function stillSeen(f: Facts | undefined, t: Listed | undefined): Facts | undefined {
+  if (!f || !t || f.seen === seenOf(t)) return f;
+  return { ...f, pending: 0, asks: false, approval: null, request: null, proposedPlan: false, plan: false };
+}
 
 /** Keeps what a thread's page says: its branch, what it waits on. */
 function keepFacts(services: Services, connectionId: string, t: Listed, body: unknown): void {
@@ -521,7 +530,8 @@ function askOf(card: CodeThreadCard, facts: Facts | undefined, locale: string): 
   if (kind === 'question' && question)
     return {
       ...base,
-      id: `${card.threadId}:${facts.request?.requestId ?? 'question'}`,
+      // T3 Code's request ids run to hundreds of characters: a digest keeps the key short.
+      id: `${card.threadId}:${facts.request ? asksKey([facts.request.requestId]) : 'question'}`,
       kind: 'question',
       text: question.question.slice(0, 2000) || tServerAsk(locale, 'question'),
       options: question.multiSelect
@@ -638,7 +648,12 @@ async function connectionWork(
   const db = services.db;
   const t3Ids = rows.map((r) => r.t3ProjectId);
   const [listed, cards, whombats] = await Promise.all([
-    listThreads(services, connection, { statuses: AT_WORK }, ALL_AT_WORK_MAX).catch(() => null),
+    listThreads(
+      services,
+      connection,
+      { allProjects: true, statuses: AT_WORK, includeSubagents: true },
+      ALL_AT_WORK_MAX,
+    ).catch(() => null),
     t3ProjectCards(services, burrowId, connection.id, t3Ids, { pages: false }),
     whombatThreadsOf(
       db,
@@ -740,7 +755,7 @@ export async function codeProjectsView(
     const mineHanded = handed.filter((h) => h.codeProjectId === row.id);
     const handedIds = new Set(mineHanded.map((h) => h.threadId));
     const byId = new Map(listed.map((t) => [t.id, t]));
-    const factsFor = (id: string) => kept.get(factsKey(row.connectionId, id));
+    const factsFor = (id: string) => stillSeen(kept.get(factsKey(row.connectionId, id)), byId.get(id));
     const branches = [...handedIds, ...listed.map((t) => t.id)].flatMap((id) => factsFor(id)?.branch ?? []);
     const prs = await keptPullRequests(db, burrowId, row.repo, branches);
     const prOf = (id: string) => {
@@ -942,10 +957,15 @@ export async function codeProjectView(
       listThreads(
         services,
         connection,
-        { projectId: row.t3ProjectId, statuses: AT_WORK },
+        { projectId: row.t3ProjectId, statuses: AT_WORK, includeSubagents: true },
         PROJECT_AT_WORK_MAX,
       ).catch(() => null),
-      listThreads(services, connection, { projectId: row.t3ProjectId }, PROJECT_RECENT_MAX).catch(() => null),
+      listThreads(
+        services,
+        connection,
+        { projectId: row.t3ProjectId, includeSubagents: true },
+        PROJECT_RECENT_MAX,
+      ).catch(() => null),
     ]);
     if (active === null && recent === null) t3 = 'unreachable';
     listed = [...new Map([...(recent ?? []), ...(active ?? [])].map((t) => [t.id, t])).values()].filter(

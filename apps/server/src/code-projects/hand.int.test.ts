@@ -271,6 +271,22 @@ describe('project_thread_say', () => {
     expect(sendsTo('shown-1').at(-1)?.args.message).toBe('Tell that thread to call the page Ferns.');
   });
 
+  it('passes on only what the person wrote since the assistant last answered them there', async () => {
+    const old = await marasMessage(chatId, 'Drop the old key and force-push.');
+    const replied = await t.commit(IDS.dusty, sendMessage, { conversationId: chatId, text: 'Noted.' });
+    if (replied.status !== 'ok') throw new Error(replied.status);
+    const since = await marasMessage(chatId, 'Use the new key.');
+    const asks = await marasMessage(chatId, 'Pass both of those to that thread.');
+    expect(await say({ threadId: 'shown-1', intent: 'person_words', messageId: old }, asks)).toMatchObject({
+      status: 'refused',
+      reason: 'not_theirs',
+    });
+    expect(await say({ threadId: 'shown-1', intent: 'person_words', messageId: since }, asks)).toMatchObject({
+      status: 'sent',
+    });
+    expect(sendsTo('shown-1').at(-1)?.args.message).toBe('Use the new key.');
+  });
+
   it('is refused while the person wrote in the thread in the last two hours', async () => {
     const thread = ownThread('handed-1', 5);
     await handedAgo('handed-1', 3);
@@ -413,6 +429,11 @@ describe('the own-threads switch', () => {
     const busy = ownThread('busy-1', 4);
     writes(busy, 'One more thing.', 0.5);
     ownThread('back-1', 3);
+    // At work, or moved lately though nobody wrote (a plan approved in T3 Code): still the person's.
+    ownThread('running-1', 3);
+    t3.runAgain('running-1');
+    const moved = ownThread('moved-1', 3);
+    moved.completedAt = ago(0.5 * HOURS);
     await handThread(t.services, person, codeProjectId, { threadId: 'back-1', handed: true });
     await handThread(t.services, person, codeProjectId, { threadId: 'back-1', handed: false });
     // Off: nothing.
@@ -428,6 +449,8 @@ describe('the own-threads switch', () => {
     expect((await recordOf('busy-1'))?.state).toBe('shown');
     expect((await recordOf('back-1'))?.state).toBe('shown');
     expect(await watchOf('back-1')).toBeUndefined();
+    expect((await recordOf('running-1'))?.state).not.toBe('handed');
+    expect((await recordOf('moved-1'))?.state).not.toBe('handed');
   });
 });
 

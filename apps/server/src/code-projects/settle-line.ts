@@ -27,6 +27,7 @@ import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
 import type { SettleWait } from '../t3code/settle';
+import { buttonRefusal } from '../things/kinds/buttons';
 import { settleThread } from './settle';
 import { ownThreadsListOnly } from './settle-sweep';
 import { codeProjectRow, threadRecordOf } from './store';
@@ -301,6 +302,9 @@ export async function settleForPerson(
     const { connectionId, record } = await recordOfPick(db, ctx.burrowId, pick);
     const connection = connectionId ? await connectionOf(connectionId) : null;
     if (!connection) return refuse('codeProjects.settle.unknown');
+    // Look only: Whombat changes nothing there, in the words the place's other buttons use.
+    const lookOnly = buttonRefusal({ row: connection });
+    if (lookOnly) return void refused.push({ threadId: pick.threadId, why: lookOnly.slice(0, 400) });
     if (connection.status !== 'active') return refuse('codeProjects.settle.unreachable');
     const outcome = await settleThread(services, {
       connection,

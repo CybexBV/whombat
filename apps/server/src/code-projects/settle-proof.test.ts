@@ -275,6 +275,41 @@ describe('the proof that a thread of the person’s is finished', () => {
     expect(await reasonOf({ items: cut })).toBe('unreadable');
   });
 
+  it('counts a command as the merge only when the rest of it only reads', async () => {
+    const merged = (text: string) => [...SHIPPED.slice(0, 4), command(4, 179, text)];
+    expect(
+      await reasonOf({ items: merged('$ gh pr merge 12 --squash && echo x > a.ts && git commit -am wip') }),
+    ).toBe('after_merge');
+    expect(await reasonOf({ items: merged('$ gh pr merge 12 --squash; sed -i s/a/b/ a.ts') })).toBe(
+      'after_merge',
+    );
+    expect(await reasonOf({ items: merged('$ gh pr merge 12 --squash && git log -1') })).toBe('holds');
+    const land = (tail: string) => [
+      ...SHIPPED.slice(0, 3),
+      command(
+        3,
+        176,
+        `$ cd /srv/site && "$(git config whombat.ops)"/bin/land --what "fix" --why "it broke"${tail}`,
+      ),
+    ];
+    expect(await reasonOf({ items: land(' 2>&1 | tail -50'), prs: [], commits: [landMerge] })).toBe('holds');
+    expect(await reasonOf({ items: land(' && git push origin main'), prs: [], commits: [landMerge] })).toBe(
+      'after_merge',
+    );
+  });
+
+  it('proves nothing from a command whose lines past what is read could be work', async () => {
+    const after = (text: string) => [...SHIPPED, command(6, 172, text)];
+    expect(await reasonOf({ items: after('$ echo ok\ngit commit -am wip') })).toBe('unreadable');
+    // Thirteen lines before T3 Code's mark: the last isn't read as the command.
+    const long = `$ ${'cd src\n'.repeat(12)}git commit -am wip\nCommand exited with code 0`;
+    expect(await reasonOf({ items: after(long) })).toBe('unreadable');
+    // Output that couldn't be work is only output.
+    expect(
+      await reasonOf({ items: after('$ git status\nOn branch main\nnothing to commit, working tree clean') }),
+    ).toBe('holds');
+  });
+
   it('reads a long command after the merge again whole, and proves nothing when it can’t', async () => {
     const land = '$ "$(git config whombat.ops)"/bin/land --what "fix login" --why "it broke"\n';
     const landed = (output: number) => [

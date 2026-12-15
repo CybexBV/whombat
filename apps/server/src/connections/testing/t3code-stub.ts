@@ -1059,6 +1059,12 @@ function callTool(
         return failure('thread_not_found', 'Thread not found.');
       return { failed: false, value: { ok: true } };
     case 't3_thread_list': {
+      // One project's, or every project's when asked: a client outside a thread has no project of its own.
+      if (typeof args.projectId !== 'string' && args.allProjects !== true)
+        return failure(
+          'target_required',
+          'Pass projectId or allProjects: this MCP client is not running inside a T3 thread.',
+        );
       // Newest first; reviews handed out (`subagent` children) only when asked for, as in T3 Code.
       const contains = typeof args.titleContains === 'string' ? args.titleContains.toLowerCase() : null;
       const listed = [...threads.values()]
@@ -1289,6 +1295,21 @@ function callTool(
           nextCursor: null,
         },
       };
+    case 't3_worktree_list': {
+      // The project's branches its threads work on, and where each is checked out, as T3 Code lists a workspace's.
+      if (!thread) return failure('thread_not_found', 'Thread not found.');
+      const query = typeof args.query === 'string' ? args.query : '';
+      const refs = [...threads.values()]
+        .filter((t) => t.projectId === thread.projectId && t.branch?.includes(query))
+        .map((t) => ({
+          name: t.branch,
+          isRemote: false,
+          current: false,
+          isDefault: false,
+          worktreePath: t.worktreePath ?? null,
+        }));
+      return { failed: false, value: { refs, nextCursor: null, totalCount: refs.length } };
+    }
     case 't3_pending_request':
       if (typeof args.threadId !== 'string')
         return failure(

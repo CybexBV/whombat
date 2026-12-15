@@ -8,6 +8,7 @@ import {
   personWroteAt,
   personWroteLately,
   planWaits,
+  readLiveWith,
   readMessagesSince,
   sendDigest,
   type T3Read,
@@ -154,9 +155,14 @@ describe('planWaits', () => {
     ...extra,
   });
 
-  it('sees T3 Code’s own plan, or an answer ending with the marker, as the newest message', async () => {
+  it('sees T3 Code’s own plan in the latest turn, or an answer ending with the marker', async () => {
     const plan = { type: 'proposed_plan', position: 6 };
     expect(await planWaits(reads(), 't', [plan, answer('Done.')])).toBe(true);
+    // A short answer after T3 Code's plan doesn't hide it.
+    const asked = { type: 'user_message', position: 2, text: 'Plan the footer.' };
+    const early = { type: 'proposed_plan', position: 4 };
+    const ready = { ...answer('Plan ready, approve?'), position: 7 };
+    expect(await planWaits(reads(), 't', [asked, early, ready])).toBe(true);
     expect(await planWaits(reads(), 't', [answer(`The plan.\n${PLAN_WAIT_MARKER}`)])).toBe(true);
     // A message sent after it: the plan was answered.
     const later = { type: 'user_message', position: 9, text: 'Go ahead.' };
@@ -201,5 +207,40 @@ describe('readMessagesSince', () => {
     const res = await readMessagesSince(read, 't', ago(PERSON_QUIET_MS));
     expect(res.complete).toBe(false);
     expect(res.messages.length).toBe(read.asked.length);
+  });
+});
+
+describe('readLiveWith', () => {
+  const question = (requestId: string, questions: unknown[]) => ({ requestId, questions });
+  const asks = [{ id: 'q1', question: 'Which colour?', options: [{ label: 'Blue' }] }];
+  /** A running thread with `pending` waiting, the ids T3 Code lists and what each one reads as. */
+  function thread(pending: number, listed: Record<string, unknown>) {
+    const body = {
+      thread: { threadId: 't', status: 'running', pendingRequestCount: pending, itemCount: 2 },
+      recentRuns: [],
+      items: [],
+    };
+    return async (tool: string, args: Record<string, unknown>) => {
+      if (tool === 't3_pending_request')
+        return args.action === 'list' ? { requestIds: Object.keys(listed) } : listed[String(args.requestId)];
+      return args.view === 'activity' ? body : { items: [], earlierPosition: null };
+    };
+  }
+
+  it('answers the one question it can read', async () => {
+    const live = await readLiveWith(thread(1, { r1: question('r1', asks) }), 't', now);
+    expect(live.question?.requestId).toBe('r1');
+    expect(live.permission).toBe(false);
+  });
+
+  it('counts anything waiting it can’t read as that question as a permission', async () => {
+    // A request of a shape it can't read.
+    const odd = await readLiveWith(thread(1, { r1: question('r1', []) }), 't', now);
+    expect(odd).toMatchObject({ question: null, permission: true });
+    // More waiting than T3 Code lists: a permission request beside the question.
+    const more = await readLiveWith(thread(2, { r1: question('r1', asks) }), 't', now);
+    expect(more.permission).toBe(true);
+    // Nothing listed at all.
+    expect((await readLiveWith(thread(1, {}), 't', now)).permission).toBe(true);
   });
 });
