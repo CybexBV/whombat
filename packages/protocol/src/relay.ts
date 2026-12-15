@@ -76,6 +76,12 @@ export const RelayHello = z.object({
    * The relay sends `incoming` of a door class only to a control connection that declared it; ignored elsewhere.
    */
   accepts: z.array(RelayDoorClass).max(2).optional(),
+  /**
+   * Appliance standby data connection only: pre-warmed socket parked at the relay so the next client or door stream
+   * splices immediately via `ready{session, class, src}` without a box↔relay dial round-trip. Must omit `session` and
+   * only be sent after `welcome.standby`.
+   */
+  standby: z.boolean().optional(),
 });
 export type RelayHello = z.infer<typeof RelayHello>;
 
@@ -85,6 +91,13 @@ export type RelayHello = z.infer<typeof RelayHello>;
  */
 export const RelayLease = z.object({ renewWithinS: z.number().int().min(0).max(3_600) });
 export type RelayLease = z.infer<typeof RelayLease>;
+
+/**
+ * How many pre-warmed standby data sockets an appliance may park with this relay worker while its control connection
+ * is open. Absent on older relays, which do not understand `hello.standby`.
+ */
+export const RelayStandby = z.object({ max: z.number().int().min(1).max(8) });
+export type RelayStandby = z.infer<typeof RelayStandby>;
 
 export const RelayWelcome = z.object({
   t: z.literal('welcome'),
@@ -97,6 +110,11 @@ export const RelayWelcome = z.object({
    * sending `renew` with 4400, so never send one.
    */
   lease: RelayLease.optional(),
+  /**
+   * Control connections of a relay that accepts pre-warmed standby data sockets. Absent: an older relay, so never
+   * send `hello.standby`.
+   */
+  standby: RelayStandby.optional(),
 });
 export type RelayWelcome = z.infer<typeof RelayWelcome>;
 
@@ -125,9 +143,16 @@ export const RelayDrain = z.object({
 });
 export type RelayDrain = z.infer<typeof RelayDrain>;
 
-/** Relay → both ends of a spliced session: from now on only binary messages, forwarded unmodified. */
+/**
+ * Relay → both ends of a spliced session: from now on only binary messages, forwarded unmodified.
+ * When assigning a pre-warmed standby data socket on the appliance side, carries `session`, `class`, and (for door
+ * streams) `src` so the appliance knows what stream just started without an `incoming` round trip.
+ */
 export const RelayReady = z.object({
   t: z.literal('ready'),
+  session: RelayId.optional(),
+  class: RelayStreamClass.optional(),
+  src: RelayPeerAddress.optional(),
 });
 export type RelayReady = z.infer<typeof RelayReady>;
 

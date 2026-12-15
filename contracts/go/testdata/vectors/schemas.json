@@ -53266,6 +53266,173 @@
         "v": 1,
         "chargeLimit": 101
       }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "standby data connection",
+      "valid": true,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "standby": true
+      }
+    },
+    {
+      "schema": "RelayHello",
+      "name": "standby non-boolean",
+      "valid": false,
+      "value": {
+        "t": "hello",
+        "v": 1,
+        "ticket": "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "class": "interactive",
+        "standby": "yes"
+      }
+    },
+    {
+      "schema": "RelayWelcome",
+      "name": "control connection advertising standby pool",
+      "valid": true,
+      "value": {
+        "t": "welcome",
+        "v": 1,
+        "conn": "conn_abcdefgh",
+        "heartbeatMs": 20000,
+        "maxMessage": 262144,
+        "standby": {
+          "max": 2
+        }
+      }
+    },
+    {
+      "schema": "RelayWelcome",
+      "name": "standby max 0",
+      "valid": false,
+      "value": {
+        "t": "welcome",
+        "v": 1,
+        "conn": "conn_abcdefgh",
+        "heartbeatMs": 20000,
+        "maxMessage": 262144,
+        "standby": {
+          "max": 0
+        }
+      }
+    },
+    {
+      "schema": "RelayWelcome",
+      "name": "standby max above 8",
+      "valid": false,
+      "value": {
+        "t": "welcome",
+        "v": 1,
+        "conn": "conn_abcdefgh",
+        "heartbeatMs": 20000,
+        "maxMessage": 262144,
+        "standby": {
+          "max": 9
+        }
+      }
+    },
+    {
+      "schema": "RelayStandby",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "max": 2
+      }
+    },
+    {
+      "schema": "RelayStandby",
+      "name": "max 1",
+      "valid": true,
+      "value": {
+        "max": 1
+      }
+    },
+    {
+      "schema": "RelayStandby",
+      "name": "max 8",
+      "valid": true,
+      "value": {
+        "max": 8
+      }
+    },
+    {
+      "schema": "RelayStandby",
+      "name": "max 0",
+      "valid": false,
+      "value": {
+        "max": 0
+      }
+    },
+    {
+      "schema": "RelayStandby",
+      "name": "max 9",
+      "valid": false,
+      "value": {
+        "max": 9
+      }
+    },
+    {
+      "schema": "RelayStandby",
+      "name": "fractional max",
+      "valid": false,
+      "value": {
+        "max": 1.5
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "t": "ready"
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "standby interactive assignment",
+      "valid": true,
+      "value": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "interactive"
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "standby door assignment",
+      "valid": true,
+      "value": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "203.0.113.10"
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "standby bad src",
+      "valid": false,
+      "value": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "web",
+        "src": "not-an-ip"
+      }
+    },
+    {
+      "schema": "RelayReady",
+      "name": "standby unknown class",
+      "valid": false,
+      "value": {
+        "t": "ready",
+        "session": "ses_12345678",
+        "class": "video"
+      }
     }
   ]
 }

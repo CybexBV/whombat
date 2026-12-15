@@ -24,6 +24,7 @@ import { HomeLiveCarried } from '../live.js';
 import { PeerIdString } from '../pairing.js';
 import { HomeApiVersion, WhoMustUpdate } from '../version.js';
 import { HomeError } from './errors.js';
+import { AppHelloStart, AppWelcomeStart } from './fast-start.js';
 import { HomeRole, PersonId, WayInId } from './people.js';
 import { HomeRoute } from './tunnel.js';
 
@@ -192,6 +193,8 @@ export const AppFrame = z.discriminatedUnion('t', [
       .optional(),
     passkeyEndpoint: PasskeyEndpoint.optional(),
     device: Name.optional(),
+    /** From 2.18: ask for the initial screen's reads in `app_welcome.start` (0 extra RPC round trips). */
+    start: AppHelloStart.optional(),
   }),
   /** Home box → app: who the person is here, at the lower minor of the two. */
   z.object({
@@ -200,6 +203,8 @@ export const AppFrame = z.discriminatedUnion('t', [
     you: z.object({ person: PersonId, name: Name, role: HomeRole }),
     way: WayInId,
     route: HomeRoute,
+    /** From 2.18: initial screen reads packed within `HOME_MESSAGE_MAX_BYTES`, only when requested in `app_hello`. */
+    start: AppWelcomeStart.optional(),
   }),
   AppRefused,
   /** App → Home box: one Home API call. */

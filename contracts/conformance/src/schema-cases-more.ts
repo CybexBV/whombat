@@ -289,6 +289,66 @@ const BATTERY_CARE_CASES: Case[] = [
   ]),
 ];
 
+/** Pre-warmed standby data sockets parked by an appliance at a relay worker. */
+const relayTicket = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ';
+const relayHelloBase = { t: 'hello', v: 1, ticket: relayTicket, class: 'interactive' };
+const relayWelcomeBase = {
+  t: 'welcome',
+  v: 1,
+  conn: 'conn_abcdefgh',
+  heartbeatMs: 20_000,
+  maxMessage: 262_144,
+};
+const RELAY_STANDBY_CASES: Case[] = [
+  {
+    schema: 'RelayHello',
+    name: 'standby data connection',
+    valid: true,
+    value: { ...relayHelloBase, standby: true },
+  },
+  {
+    schema: 'RelayHello',
+    name: 'standby non-boolean',
+    valid: false,
+    value: { ...relayHelloBase, standby: 'yes' },
+  },
+  {
+    schema: 'RelayWelcome',
+    name: 'control connection advertising standby pool',
+    valid: true,
+    value: { ...relayWelcomeBase, standby: { max: 2 } },
+  },
+  {
+    schema: 'RelayWelcome',
+    name: 'standby max 0',
+    valid: false,
+    value: { ...relayWelcomeBase, standby: { max: 0 } },
+  },
+  {
+    schema: 'RelayWelcome',
+    name: 'standby max above 8',
+    valid: false,
+    value: { ...relayWelcomeBase, standby: { max: 9 } },
+  },
+  ...cases('RelayStandby', { max: 2 }, [
+    ['max 1', { max: 1 }, true],
+    ['max 8', { max: 8 }, true],
+    ['max 0', { max: 0 }, false],
+    ['max 9', { max: 9 }, false],
+    ['fractional max', { max: 1.5 }, false],
+  ]),
+  ...cases('RelayReady', { t: 'ready' }, [
+    ['standby interactive assignment', { t: 'ready', session: 'ses_12345678', class: 'interactive' }, true],
+    [
+      'standby door assignment',
+      { t: 'ready', session: 'ses_12345678', class: 'web', src: '203.0.113.10' },
+      true,
+    ],
+    ['standby bad src', { t: 'ready', session: 'ses_12345678', class: 'web', src: 'not-an-ip' }, false],
+    ['standby unknown class', { t: 'ready', session: 'ses_12345678', class: 'video' }, false],
+  ]),
+];
+
 export const SCHEMA_CASES: Case[] = [
   ...BASE_SCHEMA_CASES,
   ...PERSONAL_PASSKEY_CASES,
@@ -298,4 +358,5 @@ export const SCHEMA_CASES: Case[] = [
   ...CASED_TAG_CASES,
   ...LINK_BACKUP_CASES,
   ...BATTERY_CARE_CASES,
+  ...RELAY_STANDBY_CASES,
 ];
