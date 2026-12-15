@@ -44,10 +44,15 @@ func (g *Guard) noteOnline(ok bool) {
 	g.onlineMu.Unlock()
 }
 
-// staleOnline makes the next question check again: the network changed since the last check (a change ended).
-func (g *Guard) staleOnline() {
+// staleOnline makes the next question check again: the network changed since the last check (a change ended). The
+// last time control was reached stays when it still says something about the network now (keepOk): the change was
+// undone (the box is back on the network that reached it) or kept by its own check reaching control.
+func (g *Guard) staleOnline(keepOk bool) {
 	g.onlineMu.Lock()
-	g.online.at, g.online.lastOk = time.Time{}, time.Time{}
+	g.online.at = time.Time{}
+	if !keepOk {
+		g.online.lastOk = time.Time{}
+	}
 	g.onlineMu.Unlock()
 }
 

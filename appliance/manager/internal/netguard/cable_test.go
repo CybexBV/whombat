@@ -186,6 +186,14 @@ func TestCableWifiWithoutInternetGoesBack(t *testing.T) {
 	if n := w.net(); *n.WifiOnly || !n.Wired[0].Connected {
 		t.Fatalf("%+v", n)
 	}
+	// Asked again at once while control is still out of reach: the box was online on its cable, so it stays guarded.
+	if _, err := w.g.CableSet(context.Background(), "wifi", 30); err != nil {
+		t.Fatal(err)
+	}
+	w.g.Step(context.Background())
+	if !w.h.CableDeadmanArmed() {
+		t.Fatal("a retry right after the revert is unguarded")
+	}
 }
 
 func TestCableOfflineIsKeptAtOnce(t *testing.T) {

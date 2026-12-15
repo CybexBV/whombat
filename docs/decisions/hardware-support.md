@@ -70,7 +70,8 @@ Build brief: `docs/archive/implementation/hardware-support/assignment.md`.
   come with an on-screen keyboard; a real keyboard works too. *Why:* touch-only machines and a Z13 without its cover have
   no keys, and Chromium in the kiosk brings no keyboard of its own.
 - **HD-10 “Online” means the box reached Whombat**: the manager connected to control's endpoint in its last check (at most
-  60 s ago). The screen's rule (HD-07) and the guard (HD-06) use the same fact.
+  60 s ago). The screen's rule (HD-07) and the guard (HD-06) use the same fact (superseded in part by NM-19: the guard also
+  counts the box as online when it reached Whombat in the last 5 minutes).
 - **HD-11 Words** (concise-replies): “Cable · Connected”, “Wi-Fi · Home · Strong signal”, “Join a Wi-Fi network”,
   “That password didn’t work.”, “Joined Home, but Whombat couldn’t reach the internet there, so it went back to Office.”,
   “This Wi-Fi card has no driver yet.”, “This Wi-Fi card needs firmware that isn’t there.”. Kinds and states cross the

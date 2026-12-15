@@ -245,7 +245,7 @@ func (g *Guard) endCable(s *CableState, phase, failure string) error {
 	_ = g.Lock.ReleaseLock("network")
 	if phase != PhaseFailed {
 		// The box reaches the internet another way now: the last check was made the way before.
-		g.staleOnline()
+		g.staleOnline(phase == PhaseReverted || s.Guarded)
 	}
 	g.log().Info("network.cable_set ended", "use", s.Use, "by", s.By, "changeId", s.ID, "phase", phase, "failure", failure)
 	return g.putCable(s)

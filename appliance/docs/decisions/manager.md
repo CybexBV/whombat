@@ -1663,7 +1663,7 @@ updated. `HostNow` gained the optional `cpuTempC` and `uptimeS` (MG-72), which a
   helper kept nothing. One change at a time, wired or Wi-Fi (`busy`, answered before any check a new change makes, and asked again when it
   is recorded). State in `<network stateDir>/wifi.json` (0600).
 - **Guarded only when the box was online before** (HD-06, HD-10), decided on a fresh check (≤ 5 s) when the change is
-  asked for: a box that can't reach Whombat anyway has nothing to lose, so its change is kept once made. A guarded
+  asked for (superseded in part by MG-204: a check that reached control in the last 5 minutes counts too): a box that can't reach Whombat anyway has nothing to lose, so its change is kept once made. A guarded
   change sends the helper `deadlineSec = confirmTimeoutSec` (the dead-man, NX-245); the manager's deadline starts when
   the join is done (`confirmTimeoutSec` later), so a slow join doesn't eat the time to confirm. A forget, which carries no
   timeout in the contract, has 120 s (HD-06's 2 minutes).
@@ -3210,8 +3210,13 @@ wait is capped because a wired interface the change doesn't switch off (a USB-te
 Whether a Wi-Fi join, a forget or a cable change is guarded (HD-06) is decided by `wasOnline`: a check reached control
 at most `GuardedFor` (5 minutes) earlier, or else a fresh 5-second check does. The last check that reached control is
 kept apart from the last answer (`lastOk`), so a check that failed since doesn't erase it; it is forgotten when a
-network change ends (the network is another one then). *Why:* deciding on one check made a change unguarded after a
+network change is kept unguarded (the network is another one then). *Why:* deciding on one check made a change unguarded after a
 single hiccup right when the person asked, and an unguarded change that cuts the box off is never undone. Nothing
 checks in the background and the app asks for the network once when the page opens; the runtime asks every minute,
-so 5 minutes always finds a recent answer on a box that was online. Checked:
-`TestAChangeRightAfterReachingControlIsGuarded`, `TestAChangeLongAfterReachingControlIsNotGuarded`.
+so 5 minutes finds a recent answer on a box that was online (not right after the manager starts, when the fresh check
+decides as before). A change that fails keeps it (nothing changed); one undone keeps it (the box is back on the network
+that reached control); one kept keeps it only when guarded (its own check just reached control). Accepted: in the first
+5 minutes of an outage a change that can't reach control is undone after 2 minutes rather than kept, also a join from
+the box's screen; asked again after that, it is kept. Checked:
+`TestAChangeRightAfterReachingControlIsGuarded`, `TestAChangeLongAfterReachingControlIsNotGuarded`,
+`TestCableWifiWithoutInternetGoesBack` (a retry right after the revert).

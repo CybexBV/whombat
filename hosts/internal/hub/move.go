@@ -96,6 +96,7 @@ func (h *Hub) tailnetOwnAddrs() map[netip.Addr]bool {
 	out := map[netip.Addr]bool{}
 	ifs, err := h.interfaces()
 	if err != nil {
+		h.log.Warn("reading the interfaces for a move; agents on the tailnet are asked too", "err", err)
 		return out
 	}
 	for _, ifc := range ifs {

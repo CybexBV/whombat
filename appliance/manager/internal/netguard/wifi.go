@@ -313,7 +313,7 @@ func (g *Guard) endWifi(s *WifiState, phase, failure string) error {
 	_ = g.Lock.ReleaseLock("network")
 	if phase != PhaseFailed {
 		// On another network now (or back on the old one): the last check was made on the one before.
-		g.staleOnline()
+		g.staleOnline(phase == PhaseReverted || s.Guarded)
 	}
 	g.wmu.Lock()
 	defer g.wmu.Unlock()
