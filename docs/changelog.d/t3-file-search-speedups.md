@@ -1,2 +1,1 @@
-- Searching files and file contents is faster while keeping every folder, link, limit, cancellation, and worker
-  isolation check unchanged.
+- File searches are faster, while keeping the same folder and access checks.

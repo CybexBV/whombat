@@ -12,7 +12,7 @@
  *   searches, literal and non-literal regexes, and a large 4,000-file workspace).
  */
 
-import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGlobTool, createGrepTool } from '@whombat/digger/tools/files';
@@ -28,7 +28,7 @@ import {
   createGlobToolBaseline,
   createGrepToolBaseline,
 } from '../baselines/11-digger-walk-guard-baseline.ts';
-import { measureWorkload } from '../lib/harness.ts';
+import { forceGc, measureWorkload } from '../lib/harness.ts';
 import { SeededRng } from '../lib/prng.ts';
 import type { WorkerPayload } from '../lib/runner-process.ts';
 
@@ -139,12 +139,59 @@ function createWorkspaceFixture(totalFiles: number, seed: number): WorkspaceFixt
   };
 }
 
+interface MultiMbFixture {
+  root: string;
+  workspace: string;
+  forbiddenDir: string;
+  totalBytes: number;
+  cleanup: () => void;
+}
+
+function createMultiMbFixture(): MultiMbFixture {
+  const root = mkdtempSync(join(tmpdir(), 'wb-perf-11-mb-'));
+  const workspace = join(root, 'workspace');
+  const forbiddenDir = join(root, 'forbidden');
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(forbiddenDir, { recursive: true });
+
+  const fourMb = 4 * 1024 * 1024;
+  const fiveMb = 5 * 1024 * 1024;
+  const line = `${'x'.repeat(127)}\n`;
+  const template = Buffer.from(line.repeat(Math.ceil(fourMb / line.length)).slice(0, fourMb), 'ascii');
+  let totalBytes = 0;
+
+  // 10 × 4 MiB text files (40 MiB) searched with a non-literal pattern + 4 × 5 MiB binary files (20 MiB).
+  for (let i = 0; i < 10; i++) {
+    const buf = Buffer.from(template);
+    const marker = `MULTI_MB_HIT_${i}\n`;
+    buf.write(marker, 0, 'ascii');
+    writeFileSync(join(workspace, `text_${String(i).padStart(2, '0')}.log`), buf);
+    totalBytes += buf.byteLength;
+  }
+  for (let i = 0; i < 4; i++) {
+    const p = join(workspace, `blob_${String(i).padStart(2, '0')}.bin`);
+    writeFileSync(p, `MULTI_MB_HIT_0\n\0binary_payload_${i}`);
+    truncateSync(p, fiveMb);
+    totalBytes += fiveMb;
+  }
+
+  return {
+    root,
+    workspace,
+    forbiddenDir,
+    totalBytes,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
 async function main(): Promise<void> {
   const { variant, quick } = parseArgs(process.argv.slice(2));
   const fixture = createWorkspaceFixture(1000, 0x11f11e01);
   const largeFixture = createWorkspaceFixture(4000, 0x11f11e04);
+  const multiMbFixture = createMultiMbFixture();
   const ctx = makeToolCtx(fixture.workspace, fixture.forbiddenDir);
   const largeCtx = makeToolCtx(largeFixture.workspace, largeFixture.forbiddenDir);
+  const multiMbCtx = makeToolCtx(multiMbFixture.workspace, multiMbFixture.forbiddenDir);
   const guardConfig: PathGuardConfig = {
     cwd: ctx.cwd,
     allowedRoots: ctx.allowedRoots,
@@ -317,8 +364,42 @@ async function main(): Promise<void> {
       ),
       extra: { workspaceFiles: largeFixture.fileCount, outputLength: grep4kLen },
     });
+
+    // 8. Multi-megabyte workspace (40 MiB text + 20 MiB binary) with a non-literal pattern to measure bounded memory
+    let multiMbLen = 0;
+    forceGc();
+    const rssBeforeMultiMb = process.memoryUsage().rss;
+    const multiMbStats = await measureWorkload(
+      async () => {
+        const res = await grepTool.run({ pattern: 'MULTI_MB_HIT_0|MULTI_MB_HIT_9', limit: 50 }, multiMbCtx);
+        multiMbLen = res.output.length;
+        return res.output;
+      },
+      {
+        warmupRuns: 1,
+        minSamples: quick ? 3 : 6,
+        maxSamples: quick ? 5 : 12,
+        minWallMs: quick ? 80 : 400,
+        maxWallMs: quick ? 1500 : 5000,
+        unitsPerCall: multiMbFixture.totalBytes / (1024 * 1024),
+        unitName: 'MiB',
+      },
+    );
+    payloads.push({
+      variant,
+      workload: 'grep_multi_mb_files',
+      stats: multiMbStats,
+      extra: {
+        totalWorkspaceBytes: multiMbFixture.totalBytes,
+        outputLength: multiMbLen,
+        rssDeltaMiB: Number(((multiMbStats.memoryAfter.rssBytes - rssBeforeMultiMb) / 1048576).toFixed(2)),
+        peakRssDeltaMiB: Number(((multiMbStats.peakRssBytes - rssBeforeMultiMb) / 1048576).toFixed(2)),
+        arrayBuffersMiB: Number((multiMbStats.memoryAfter.arrayBuffersBytes / 1048576).toFixed(2)),
+      },
+    });
   } finally {
     await pool?.close();
+    multiMbFixture.cleanup();
     largeFixture.cleanup();
     fixture.cleanup();
   }

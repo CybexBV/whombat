@@ -524,4 +524,91 @@ describe('Path 11: integrated Digger File Walk, Path Guard & Grep equivalence & 
       rmSync(bigRoot, { recursive: true, force: true });
     }
   });
+
+  it('completes a 6,000-file filtered walk matching baseline when walk time exceeds deadlineMs', async () => {
+    const walkRoot = mkdtempSync(join(tmpdir(), 'wb-test-11-walk-'));
+    const pool = new GrepWorkerPool({ size: 4 });
+    try {
+      for (let i = 1; i <= 4; i++) {
+        writeFileSync(join(walkRoot, `a${i}.txt`), 'z1\n');
+      }
+      for (let d = 0; d < 12; d++) {
+        for (let k = 0; k < 10; k++) {
+          const sub = join(walkRoot, 'm', `d${d}`, `k${k}`);
+          mkdirSync(sub, { recursive: true });
+          for (let f = 0; f < 50; f++) {
+            writeFileSync(join(sub, `f${f}.md`), 'irrelevant\n');
+          }
+        }
+      }
+      writeFileSync(join(walkRoot, 'z.txt'), 'z2\n');
+
+      const walkCtx = makeCtx(walkRoot, forbiddenDir, hermesHome);
+      await pool.warmup();
+      const base = await createGrepToolBaseline({ deadlineMs: 150 }).run(
+        { pattern: 'z\\d', glob: '*.txt' },
+        walkCtx,
+      );
+      const t0 = performance.now();
+      const pooled = await createGrepTool({ pool, deadlineMs: 150 }).run(
+        { pattern: 'z\\d', glob: '*.txt' },
+        walkCtx,
+      );
+      const elapsed = performance.now() - t0;
+
+      expect(elapsed).toBeGreaterThan(150);
+      expect(base.ok, base.output).toBe(true);
+      expect(pooled.ok, pooled.output).toBe(true);
+      expect(pooled.output).toBe(base.output);
+      expect(pooled.output.split('\n')).toHaveLength(5);
+    } finally {
+      await pool.close();
+      rmSync(walkRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps RSS and ArrayBuffer usage bounded across repeated multi-megabyte pooled searches', async () => {
+    const mbRoot = mkdtempSync(join(tmpdir(), 'wb-test-11-mb-'));
+    const pool = new GrepWorkerPool({ size: 4 });
+    try {
+      const fourMb = 4 * 1024 * 1024;
+      const fiveMb = 5 * 1024 * 1024;
+      const line = `${'x'.repeat(127)}\n`;
+      const template = Buffer.from(line.repeat(Math.ceil(fourMb / line.length)).slice(0, fourMb), 'ascii');
+      for (let i = 0; i < 10; i++) {
+        const buf = Buffer.from(template);
+        buf.write(`MULTI_MB_HIT_${i}\n`, 0, 'ascii');
+        writeFileSync(join(mbRoot, `text_${String(i).padStart(2, '0')}.log`), buf);
+      }
+      for (let i = 0; i < 4; i++) {
+        const p = join(mbRoot, `blob_${i}.bin`);
+        writeFileSync(p, 'MULTI_MB_HIT_0\n\0bin');
+        truncateSync(p, fiveMb);
+      }
+
+      const mbCtx = makeCtx(mbRoot, forbiddenDir, hermesHome);
+      const query = { pattern: 'MULTI_MB_HIT_0|MULTI_MB_HIT_9', limit: 20 };
+      const expected = await createGrepToolBaseline().run(query, mbCtx);
+      expect(expected.ok).toBe(true);
+
+      await pool.warmup();
+      const pooled = createGrepTool({ pool });
+      const first = await pooled.run(query, mbCtx);
+      expect(first.output).toBe(expected.output);
+      const afterFirst = process.memoryUsage();
+
+      // Scan 120 MiB more (2 × 60 MiB) and confirm RSS does not grow linearly with bytes scanned.
+      for (let r = 0; r < 2; r++) {
+        const res = await pooled.run(query, mbCtx);
+        expect(res.output).toBe(expected.output);
+      }
+      const afterThird = process.memoryUsage();
+      const rssGrowthMiB = (afterThird.rss - afterFirst.rss) / 1048576;
+      expect(rssGrowthMiB).toBeLessThan(32);
+      expect(afterThird.arrayBuffers / 1048576).toBeLessThan(32);
+    } finally {
+      await pool.close();
+      rmSync(mbRoot, { recursive: true, force: true });
+    }
+  });
 });

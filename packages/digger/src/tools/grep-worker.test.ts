@@ -103,6 +103,35 @@ describe('Grep’s line matcher', () => {
   });
 });
 
+describe('GrepDeadline', () => {
+  it('charges only active matching intervals, ignores idle gaps, and counts overlapping jobs once', () => {
+    const deadline = new GrepDeadline(100);
+    expect(deadline.active).toBe(false);
+    expect(deadline.remainingMs(0)).toBe(100);
+    // Leaving while inactive is a safe no-op.
+    expect(deadline.leave(50)).toBe(100);
+
+    // Overlapping intervals [10, 70] and [30, 90] cover 80 ms total, not 60 + 60 = 120 ms.
+    expect(deadline.enter(10)).toBe(100);
+    expect(deadline.active).toBe(true);
+    expect(deadline.enter(30)).toBe(80);
+    expect(deadline.leave(70)).toBe(40);
+    expect(deadline.active).toBe(true);
+    expect(deadline.leave(90)).toBe(20);
+    expect(deadline.active).toBe(false);
+
+    // A 10-second idle gap (folder walk / file reads) does not consume any matching budget.
+    expect(deadline.remainingMs(10_090)).toBe(20);
+
+    // A later 20 ms matching interval exhausts the remaining budget cleanly.
+    expect(deadline.enter(10_090)).toBe(20);
+    expect(deadline.remainingMs(10_105)).toBe(5);
+    expect(deadline.leave(10_115)).toBe(0);
+    expect(deadline.active).toBe(false);
+    expect(deadline.remainingMs(20_000)).toBe(0);
+  });
+});
+
 describe('GrepWorkerPool', () => {
   it('spawns lazily up to the configured cap, excludes cold boot from short deadlines, and evicts idle workers', async () => {
     const clamped = new GrepWorkerPool({ size: 99 });
@@ -328,6 +357,81 @@ describe('GrepWorkerPool', () => {
       expect(r2.stdout.trim()).toBe('ok2:1');
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not drain a shared deadline while idle between calls, but still cuts off cumulative or parallel matching', async () => {
+    const pool = new GrepWorkerPool({ size: 2, idleMs: 0 });
+    try {
+      await pool.warmup();
+      const deadline = new GrepDeadline(60);
+
+      expect(
+        await pool.matchLines({
+          source: 'hit',
+          flags: '',
+          text: 'hit\n',
+          max: 5,
+          deadline,
+          signal: new AbortController().signal,
+        }),
+      ).toEqual([0]);
+      expect(deadline.active).toBe(false);
+
+      // Idle longer than the entire 60 ms budget between batches.
+      await new Promise<void>((resolve) => setTimeout(resolve, 90));
+      expect(deadline.remainingMs()).toBeGreaterThan(20);
+
+      expect(
+        await pool.matchLines({
+          source: 'hit',
+          flags: '',
+          text: 'no\nhit\n',
+          max: 5,
+          deadline,
+          signal: new AbortController().signal,
+        }),
+      ).toEqual([1]);
+      expect(deadline.active).toBe(false);
+
+      // Parallel backtracking jobs sharing one deadline both stop when the active budget expires.
+      const shared = new GrepDeadline(80);
+      const capture = <T>(p: Promise<T>) =>
+        p.then(
+          () => null,
+          (err: unknown) => err,
+        );
+      const t0 = performance.now();
+      const [e1, e2] = await Promise.all([
+        capture(
+          pool.matchLines({
+            source: '(a+)+$',
+            flags: '',
+            text: `${'a'.repeat(50)}!`,
+            max: 1,
+            deadline: shared,
+            signal: new AbortController().signal,
+          }),
+        ),
+        capture(
+          pool.matchLines({
+            source: '(a+)+$',
+            flags: '',
+            text: `${'a'.repeat(50)}!`,
+            max: 1,
+            deadline: shared,
+            signal: new AbortController().signal,
+          }),
+        ),
+      ]);
+      const elapsed = performance.now() - t0;
+      expect(e1).toMatchObject({ reason: 'deadline' });
+      expect(e2).toMatchObject({ reason: 'deadline' });
+      expect(elapsed).toBeGreaterThanOrEqual(65);
+      expect(elapsed).toBeLessThan(1500);
+      expect(shared.active).toBe(false);
+    } finally {
+      await pool.close();
     }
   });
 });

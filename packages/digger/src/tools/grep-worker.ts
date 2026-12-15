@@ -241,29 +241,53 @@ export class LineMatcher {
 }
 
 /**
- * Cumulative matching deadline shared across every file of one pooled `Grep` call.
- * Starts counting once a worker is ready (or the search queues behind already-running workers)
- * so cold worker boot does not spuriously cut off a short-deadline search.
+ * Cumulative active-matching budget shared across every file of one pooled `Grep` call.
+ * Only intervals while at least one job of the search is actively matching in a worker (or waiting in
+ * the queue behind already-running workers) count against `budgetMs`; folder walking, path checks,
+ * file reads between batches, and cold worker startup do not. Overlapping parallel jobs of the same
+ * search count once (union of active matching intervals), so parallelism never cuts off a search
+ * earlier than the sequential `LineMatcher` while still capping total matching wall time at
+ * `budgetMs`.
  */
 export class GrepDeadline {
   readonly budgetMs: number;
-  #deadlineAt: number | null = null;
+  #remainingMs: number;
+  #activeCount = 0;
+  #activeSince: number | null = null;
 
   constructor(budgetMs: number) {
-    this.budgetMs = Math.max(0, Number.isFinite(budgetMs) ? budgetMs : DEFAULT_GREP_DEADLINE_MS);
+    const normalized = Math.max(0, Number.isFinite(budgetMs) ? budgetMs : DEFAULT_GREP_DEADLINE_MS);
+    this.budgetMs = normalized;
+    this.#remainingMs = normalized;
   }
 
-  get started(): boolean {
-    return this.#deadlineAt !== null;
+  /** True while at least one job is actively consuming this budget. */
+  get active(): boolean {
+    return this.#activeCount > 0;
   }
 
-  start(now = performance.now()): number {
-    if (this.#deadlineAt === null) this.#deadlineAt = now + this.budgetMs;
-    return this.#deadlineAt;
+  /** Marks a job as entering an active matching (or queued-behind-running) interval. */
+  enter(now = performance.now()): number {
+    if (this.#activeCount === 0) this.#activeSince = now;
+    this.#activeCount += 1;
+    return this.remainingMs(now);
   }
 
+  /** Marks a job as leaving an active interval; pauses the clock when the last active job leaves. */
+  leave(now = performance.now()): number {
+    if (this.#activeCount === 0) return this.#remainingMs;
+    this.#activeCount -= 1;
+    if (this.#activeCount === 0 && this.#activeSince !== null) {
+      this.#remainingMs = Math.max(0, this.#remainingMs - Math.max(0, now - this.#activeSince));
+      this.#activeSince = null;
+    }
+    return this.remainingMs(now);
+  }
+
+  /** Remaining matching budget in milliseconds at `now`. */
   remainingMs(now = performance.now()): number {
-    return this.#deadlineAt === null ? this.budgetMs : this.#deadlineAt - now;
+    if (this.#activeSince === null) return this.#remainingMs;
+    return Math.max(0, this.#remainingMs - Math.max(0, now - this.#activeSince));
   }
 }
 
@@ -311,6 +335,7 @@ interface PoolJob {
   readonly onAbort: () => void;
   timer: ReturnType<typeof setTimeout> | null;
   activeSlot: PoolSlot | null;
+  budgetHeld: boolean;
   settled: boolean;
   retried: boolean;
 }
@@ -435,6 +460,7 @@ export class GrepWorkerPool {
         onAbort: () => this.#abortJob(job, new LineMatchStopped('cancelled', 'cancelled')),
         timer: null,
         activeSlot: null,
+        budgetHeld: false,
         settled: false,
         retried: false,
       };
@@ -487,10 +513,25 @@ export class GrepWorkerPool {
     return this.#closing;
   }
 
+  #enterDeadline(job: PoolJob): void {
+    if (!job.budgetHeld) {
+      job.budgetHeld = true;
+      job.deadline.enter();
+    }
+  }
+
+  #leaveDeadline(job: PoolJob): void {
+    if (job.budgetHeld) {
+      job.budgetHeld = false;
+      job.deadline.leave();
+    }
+  }
+
   #settleJobOk(job: PoolJob, found: number[]): void {
     if (job.settled) return;
     job.settled = true;
     job.text = '';
+    this.#leaveDeadline(job);
     if (job.timer) {
       clearTimeout(job.timer);
       job.timer = null;
@@ -503,6 +544,7 @@ export class GrepWorkerPool {
     if (job.settled) return;
     job.settled = true;
     job.text = '';
+    this.#leaveDeadline(job);
     if (job.timer) {
       clearTimeout(job.timer);
       job.timer = null;
@@ -570,14 +612,14 @@ export class GrepWorkerPool {
     void slot.worker.terminate();
   }
 
-  #allSlotsStarted(): boolean {
-    return this.#slots.length >= this.#size && this.#slots.every((s) => s.started);
+  #canArmQueueTimers(): boolean {
+    return this.#slots.length > 0 && !this.#slots.some((s) => !s.started);
   }
 
   #armQueueTimer(job: PoolJob): void {
     if (job.settled || job.activeSlot !== null || job.timer !== null) return;
-    if (!job.deadline.started && !this.#allSlotsStarted()) return;
-    job.deadline.start();
+    if (!this.#canArmQueueTimers()) return;
+    this.#enterDeadline(job);
     const remaining = Math.max(0, job.deadline.remainingMs());
     job.timer = setTimeout(() => {
       job.timer = null;
@@ -587,7 +629,7 @@ export class GrepWorkerPool {
   }
 
   #armPendingQueueTimers(): void {
-    if (this.#queue.length === 0 || !this.#allSlotsStarted()) return;
+    if (this.#queue.length === 0 || !this.#canArmQueueTimers()) return;
     for (let i = 0; i < this.#queue.length; i += 1) {
       this.#armQueueTimer(this.#queue[i] as PoolJob);
     }
@@ -659,6 +701,7 @@ export class GrepWorkerPool {
         return;
       }
       this.#pump(slot.started);
+      this.#armPendingQueueTimers();
     };
     worker.once('error', (err: unknown) => failSlot(err instanceof Error ? err.message : String(err)));
     worker.once('exit', () => failSlot('the matching stopped unexpectedly'));
@@ -711,6 +754,8 @@ export class GrepWorkerPool {
     }
     slot.worker.ref();
     if (!slot.started) {
+      // Pause matching budget while waiting for a freshly spawned worker to come online.
+      this.#leaveDeadline(job);
       void slot.ready.then(() => this.#postOnReady(slot, job));
       return;
     }
@@ -740,6 +785,7 @@ export class GrepWorkerPool {
         );
         return;
       }
+      this.#leaveDeadline(job);
       job.retried = true;
       this.#queue.unshift(job);
       this.#pump();
@@ -747,7 +793,6 @@ export class GrepWorkerPool {
       return;
     }
 
-    job.deadline.start();
     const remainingMs = job.deadline.remainingMs();
     if (job.signal.aborted || remainingMs <= 0) {
       slot.currentJob = null;
@@ -762,6 +807,8 @@ export class GrepWorkerPool {
       this.#releaseIdleOrPump(slot);
       return;
     }
+
+    this.#enterDeadline(job);
 
     const id = ++this.#nextId;
     job.id = id;

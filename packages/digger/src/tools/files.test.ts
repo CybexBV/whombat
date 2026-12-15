@@ -407,6 +407,58 @@ describe('Glob and Grep tools', () => {
     }
   });
 
+  it('does not count walk or read delays between batches against the pooled Grep matching deadline', async () => {
+    const dir = join(work, 'long-walk');
+    await mkdir(dir, { recursive: true });
+    for (let i = 1; i <= 4; i += 1) {
+      await writeFile(join(dir, `a${i}.txt`), 'z1\n');
+    }
+    // Non-matching files walked between the first 4-file batch and the trailing match.
+    for (let d = 0; d < 10; d += 1) {
+      const sub = join(dir, 'm', `d${d}`);
+      await mkdir(sub, { recursive: true });
+      for (let f = 0; f < 40; f += 1) {
+        await writeFile(join(sub, `f${f}.md`), 'skip\n');
+      }
+    }
+    await writeFile(join(dir, 'z.txt'), 'z2\n');
+
+    const pool = new GrepWorkerPool({ size: 4 });
+    let batchCalls = 0;
+    const origMatch = pool.matchLines.bind(pool);
+    vi.spyOn(pool, 'matchLines').mockImplementation(async (params) => {
+      const result = await origMatch(params);
+      batchCalls += 1;
+      // Inject an idle gap longer than deadlineMs right after the 4th file (first batch) finishes matching.
+      if (batchCalls === 4) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 140));
+      }
+      return result;
+    });
+
+    try {
+      await pool.warmup();
+      const t0 = performance.now();
+      const pooled = await createGrepTool({ pool, deadlineMs: 80 }).run(
+        { pattern: 'z\\d', glob: '*.txt', path: dir },
+        makeCtx(),
+      );
+      const elapsed = performance.now() - t0;
+      const standalone = await createGrepTool({ deadlineMs: 80 }).run(
+        { pattern: 'z\\d', glob: '*.txt', path: dir },
+        makeCtx(),
+      );
+
+      expect(elapsed).toBeGreaterThan(120);
+      expect(pooled.ok, pooled.output).toBe(true);
+      expect(pooled.output).toBe(standalone.output);
+      expect(pooled.output.split('\n')).toHaveLength(5);
+      expect(pooled.output).toContain('z.txt:1:z2');
+    } finally {
+      await pool.close();
+    }
+  });
+
   it('bounds concurrent batch bytes for multi-megabyte files and enforces the 5 MiB file boundary', async () => {
     const dir = join(work, 'sized');
     await mkdir(dir, { recursive: true });
