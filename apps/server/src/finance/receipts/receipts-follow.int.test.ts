@@ -13,7 +13,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { AccountRole, DraftOrigin, newId, TodoKind } from '@whombat/core';
-import { emptyInvoiceFields } from '@whombat/core/finance';
+import { addDays, emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,12 +31,13 @@ import {
 import { runApiHandler } from '../../managed/dispatcher';
 import { rootAnswer } from '../../managed/root-socket';
 import { ROUTES } from '../../routes/index';
-import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { IDS, TEST_BURROW_ID, TEST_TZ } from '../../seed/test-world';
 import { READ_IN_THREAD } from '../../test/finance-read';
 import { useTestServer } from '../../test/harness';
 import { minimalPdf } from '../../test/pdf';
 import { matchStoredBankLines } from '../booking/bank-lines';
 import { draftReadyDossiers } from '../booking/dossiers';
+import { dayIn } from '../dates';
 import { financeStoreExtraction } from '../documents/intake';
 import { startFinance } from '../start';
 import { receiptsWorld, typed } from './receipts-world';
@@ -284,9 +285,10 @@ describe('one receipt, one payment', () => {
 
   it('drafts the payment once a receipt that waited is drafted', async () => {
     const lineId = await seedBankLine(-1331, '2026-03-15');
-    // A day after today: the receipt waits for the owner to say its fields are right.
+    // More than a month after today: the receipt waits for the owner to say its fields are right.
+    const futureDate = addDays(dayIn(t.services.clock(), TEST_TZ), 45);
     const out = await typeReceipt(
-      typed({ date: '2027-01-15', total: 1331, vat: { kind: 'rate', rate: '21' } }),
+      typed({ date: futureDate, total: 1331, vat: { kind: 'rate', rate: '21' } }),
       {
         bankLineId: lineId,
         expectedDraft: null,
