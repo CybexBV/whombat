@@ -20,12 +20,14 @@ import {
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { notifications } from '../db/schema/index';
+import { catalogConnections, conversations, notifications } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
+import { clearPhraseMemo, localizePhrase, phraseMemoHolds } from '../i18n/phrases';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { ETAG_ONLY_READ_OPS, MEMOIZED_READ_OPS } from './read-cache';
 import { SessionConnection } from './session/connection';
-import { memoryChannelPair, TestSessionClient } from './testing';
+import { memoryChannelPair, TEST_WAYS, TestSessionClient, testIdentity } from './testing';
 import { COMPRESSIBLE_EVENT_TYPES, COMPRESSIBLE_READ_OPS } from './wire-compression';
 
 const m = useManagedRuntime({ seed: true });
@@ -711,6 +713,183 @@ describe('wire efficiency and 5.102 compatibility', () => {
     } finally {
       client.close();
       await client.closed;
+    }
+  });
+
+  it('switches home.overview cleanly between English and Dutch on cold and warm loads, coalesces concurrent reads, enforces member permissions, and clears caches on erasure', async () => {
+    m.runtime.trust.ways = () => TEST_WAYS;
+    const mara = await m.enroll(IDS.mara);
+    // Ensure a connection needing re-auth exists so English vs Dutch Home overview copy visibly differs.
+    const now = m.t.services.clock();
+    await m.t.services.db
+      .insert(catalogConnections)
+      .values({
+        id: 'ccn_wire_locale_test',
+        catalogId: 'plex',
+        burrowId: m.t.burrowId,
+        connectedById: IDS.mara,
+        label: 'Plex Wire Test',
+        handle: 'plex-wire-test',
+        transport: 'http',
+        signIn: 'token',
+        baseUrl: 'https://plex-wire.example.com',
+        status: 'needs_reauth',
+        glance: { status: 'bad', line: 'Update waiting', reason: 'Update waiting', facts: [] },
+        glanceAt: now,
+        checkedAt: now,
+      } as never)
+      .onConflictDoNothing();
+
+    const ownerA = await openSpySession({
+      minor: SESSION_PROTOCOL.minor,
+      capabilities: [
+        CAPABILITIES.events,
+        CAPABILITIES.export,
+        CAPABILITIES.wireDeflateRaw,
+        CAPABILITIES.rpcEtag,
+      ],
+      identity: mara,
+    });
+    const ownerB = await openSpySession({
+      minor: SESSION_PROTOCOL.minor,
+      capabilities: [
+        CAPABILITIES.events,
+        CAPABILITIES.export,
+        CAPABILITIES.wireDeflateRaw,
+        CAPABILITIES.rpcEtag,
+      ],
+      identity: mara,
+    });
+    const ownerClient = await m.client(mara);
+    let memberClient: TestSessionClient | null = null;
+    try {
+      // 1. Cold & warm English home.overview
+      await ownerClient.request('me.updatePreferences', { body: { locale: null } });
+      m.runtime.dispatcher.readMemo.clear();
+      const dutchSignIn = tServer('nl-NL', 'home.action.signInAgain');
+      const enCold = await ownerA.request('home.overview', { params: { burrow: 'burrow-hq' } });
+      const enColdMsg = enCold.message as Extract<ApplianceMessage, { t: 'result' }>;
+      expect(JSON.stringify(enColdMsg.output)).not.toContain(dutchSignIn);
+      expect(enColdMsg.etag).toBeTruthy();
+
+      const hitsBeforeEnWarm = m.runtime.dispatcher.readMemo.stats().hits;
+      const enWarm = await ownerA.request('home.overview', { params: { burrow: 'burrow-hq' } });
+      const enWarmMsg = enWarm.message as Extract<ApplianceMessage, { t: 'result' }>;
+      expect(m.runtime.dispatcher.readMemo.stats().hits).toBeGreaterThan(hitsBeforeEnWarm);
+      expect(enWarmMsg.etag).toBe(enColdMsg.etag);
+      expect(enWarmMsg.output).toEqual(enColdMsg.output);
+
+      // 2. Switch owner locale to Dutch: cache invalidates immediately and returns Dutch on cold & warm loads.
+      await ownerClient.request('me.updatePreferences', { body: { locale: 'nl-NL' } });
+      clearPhraseMemo();
+      const nlCold = await ownerA.request('home.overview', { params: { burrow: 'burrow-hq' } });
+      const nlColdMsg = nlCold.message as Extract<ApplianceMessage, { t: 'result' }>;
+      expect(JSON.stringify(nlColdMsg.output)).toContain(dutchSignIn);
+      expect(nlColdMsg.etag).not.toBe(enColdMsg.etag);
+
+      const hitsBeforeNlWarm = m.runtime.dispatcher.readMemo.stats().hits;
+      const nlWarm = await ownerA.request('home.overview', { params: { burrow: 'burrow-hq' } });
+      const nlWarmMsg = nlWarm.message as Extract<ApplianceMessage, { t: 'result' }>;
+      expect(m.runtime.dispatcher.readMemo.stats().hits).toBeGreaterThan(hitsBeforeNlWarm);
+      expect(nlWarmMsg.etag).toBe(nlColdMsg.etag);
+      expect(nlWarmMsg.output).toEqual(nlColdMsg.output);
+
+      // Conditional 304 notModified on warm Dutch cache uses spliced notModified response.
+      const nl304 = await ownerA.request(
+        'home.overview',
+        { params: { burrow: 'burrow-hq' } },
+        nlWarmMsg.etag,
+      );
+      const nl304Msg = nl304.message as Extract<ApplianceMessage, { t: 'result' }>;
+      expect(nl304Msg.notModified).toBe(true);
+      expect(nl304Msg.output).toBeNull();
+      expect(nl304Msg.etag).toBe(nlWarmMsg.etag);
+
+      // 3. Concurrent identical cache-miss requests coalesce via single-flight with distinct request ids.
+      m.runtime.dispatcher.readMemo.clear();
+      const before = m.runtime.dispatcher.readMemo.stats();
+      const burst = await Promise.all([
+        ownerA.request('home.overview', { params: { burrow: 'burrow-hq' } }),
+        ownerB.request('home.overview', { params: { burrow: 'burrow-hq' } }),
+        ownerA.request('home.overview', { params: { burrow: 'burrow-hq' } }),
+        ownerB.request('home.overview', { params: { burrow: 'burrow-hq' } }),
+      ]);
+      const after = m.runtime.dispatcher.readMemo.stats();
+      expect(after.computes - before.computes).toBe(1);
+      expect(after.joins - before.joins + (after.hits - before.hits)).toBe(3);
+      const ids = new Set(burst.map((f) => (f.message as Extract<ApplianceMessage, { t: 'result' }>).id));
+      expect(ids.size).toBe(4);
+      const etags = new Set(burst.map((f) => (f.message as Extract<ApplianceMessage, { t: 'result' }>).etag));
+      expect(etags.size).toBe(1);
+
+      // 4. Member identity isolation and permissions: member cannot read owner's cached home.overview.
+      const invite = (await ownerClient.request('members.invite', { name: 'Sam', access: 'ask' })) as Extract<
+        ApplianceMessage,
+        { t: 'result' }
+      >;
+      memberClient = await m.client(testIdentity());
+      await memberClient.request('enroll.invite.accept', {
+        secret: (invite.output as { secret: string }).secret,
+        name: 'Sam',
+        endpoint: { label: 'Sam phone', platform: 'web' },
+      });
+      const memberHome = await memberClient.request('home.overview', { params: { burrow: 'burrow-hq' } });
+      expect(memberHome.t).toBe('error');
+      if (memberHome.t === 'error') {
+        expect(memberHome.code).toBe('unknown_op');
+      }
+
+      // On an op both owner and member may call (`channels.list`), responses are strictly identity-isolated
+      // and never share cache entries or single-flight computations across principals.
+      await m.t.services.db
+        .insert(conversations)
+        .values({
+          id: 'cnv_wire_picked_owner_only',
+          burrowId: m.t.burrowId,
+          kind: 'channel',
+          slug: 'wire-owner-only',
+          title: 'Owner Only',
+          channelVisibility: 'picked',
+        } as never)
+        .onConflictDoNothing();
+      m.runtime.dispatcher.readMemo.clear();
+      const [ownerChannels, memberChannels] = await Promise.all([
+        ownerClient.request('channels.list', { params: { burrow: 'burrow-hq' }, query: {} }),
+        memberClient.request('channels.list', { params: { burrow: 'burrow-hq' }, query: {} }),
+      ]);
+      expect(ownerChannels.t).toBe('result');
+      expect(memberChannels.t).toBe('result');
+      expect(m.runtime.dispatcher.readMemo.stats().computes).toBeGreaterThanOrEqual(2);
+      const ownerChanList =
+        ownerChannels.t === 'result'
+          ? ((ownerChannels.output as { channels?: { id: string }[] }).channels ?? []).map((c) => c.id)
+          : [];
+      const memberChanList =
+        memberChannels.t === 'result'
+          ? ((memberChannels.output as { channels?: { id: string }[] }).channels ?? []).map((c) => c.id)
+          : [];
+      expect(ownerChanList).toContain('cnv_wire_picked_owner_only');
+      expect(memberChanList).not.toContain('cnv_wire_picked_owner_only');
+
+      // 5. Erasure synchronously purges both the phrase memo and ReadMemoCache.
+      localizePhrase('Restart Erase-Wire-992', 'nl-NL');
+      expect(phraseMemoHolds('Erase-Wire-992')).toBe(true);
+      expect(m.runtime.dispatcher.readMemo.stats().entries).toBeGreaterThan(0);
+
+      m.t.services.bus.erase({ burrowId: m.t.burrowId, messageIds: ['msg_erase_wire_992'] });
+      expect(phraseMemoHolds('Erase-Wire-992')).toBe(false);
+      expect(m.runtime.dispatcher.readMemo.stats()).toMatchObject({ entries: 0, bytes: 0 });
+
+      // Switch back to English and confirm English returns cleanly.
+      await ownerClient.request('me.updatePreferences', { body: { locale: null } });
+      const enAgain = await ownerA.request('home.overview', { params: { burrow: 'burrow-hq' } });
+      const enAgainMsg = enAgain.message as Extract<ApplianceMessage, { t: 'result' }>;
+      expect(JSON.stringify(enAgainMsg.output)).not.toContain(dutchSignIn);
+    } finally {
+      memberClient?.close();
+      ownerClient.close();
+      await ownerA.close();
+      await ownerB.close();
     }
   });
 });

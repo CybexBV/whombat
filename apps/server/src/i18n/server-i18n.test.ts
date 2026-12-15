@@ -52,7 +52,15 @@ import {
 } from '../things/kinds/home/fixtures/pihole';
 import { quietOf } from '../things/quiet/wire';
 import { EN, NL, tServer } from './catalog';
-import { localizePhrase, localizeTree } from './phrases';
+import {
+  clearPhraseMemo,
+  localizePhrase,
+  localizePhraseUncached,
+  localizeTree,
+  PhraseMemo,
+  phraseMemoHolds,
+  phraseMemoStats,
+} from './phrases';
 
 const SLOTS = /\{(\w+)\}/g;
 const slotsOf = (v: unknown): string[] =>
@@ -736,5 +744,38 @@ describe('the phrasebook never half-translates', () => {
     expect(localizePhrase('1.2.3 running', 'nl-NL')).toBe('1.2.3 running');
     expect(localizePhrase('3 of 4.5.6 online', 'nl-NL')).toBe('3 of 4.5.6 online');
     expect(localizePhrase('Update 1.2.3', 'nl-NL')).toBe('Update 1.2.3');
+  });
+
+  it('keeps the phrase memo bounded by bytes, skips long private strings, and clears synchronously on erasure', () => {
+    const memo = new PhraseMemo({ maxBytes: 4096, maxTextLength: 256, maxLocales: 2 });
+    for (let i = 0; i < 400; i++) {
+      const sample = `Restart Service-${i}`;
+      expect(memo.phrase(sample, 'nl-NL')).toBe(localizePhraseUncached(sample, 'nl-NL'));
+    }
+    expect(memo.stats().bytes).toBeLessThanOrEqual(4096);
+    expect(memo.stats().entries).toBeGreaterThan(0);
+
+    // Strings longer than maxTextLength bypass the memo and are never retained.
+    const longPrivate = `Restart ${'z'.repeat(300)}`;
+    const skippedBefore = memo.stats().skipped;
+    expect(memo.phrase(longPrivate, 'nl-NL')).toBe(localizePhraseUncached(longPrivate, 'nl-NL'));
+    expect(memo.stats().skipped).toBe(skippedBefore + 1);
+    expect(memo.holds('z'.repeat(100))).toBe(false);
+
+    // Distinct locale count is bounded.
+    memo.phrase('Running', 'nl-NL');
+    memo.phrase('Running', 'nl');
+    expect(memo.stats().locales).toBe(2);
+    memo.phrase('Running', 'pseudo');
+    expect(memo.stats()).toMatchObject({ locales: 1, entries: 1 });
+
+    // Process-wide phrase memo caches short strings and clears completely on clearPhraseMemo().
+    clearPhraseMemo();
+    const secret = 'Restart Erase-Check-991';
+    expect(localizePhrase(secret, 'nl-NL')).toBe(localizePhraseUncached(secret, 'nl-NL'));
+    expect(phraseMemoHolds('Erase-Check-991')).toBe(true);
+    clearPhraseMemo();
+    expect(phraseMemoHolds('Erase-Check-991')).toBe(false);
+    expect(phraseMemoStats()).toMatchObject({ entries: 0, bytes: 0, locales: 0 });
   });
 });

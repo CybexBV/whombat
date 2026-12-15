@@ -21,11 +21,25 @@ interface Pattern {
   counted: boolean;
   /** Open slots that must look like a name (see `looksLikeName`). */
   guarded: Set<string>;
+  /** Fixed text before the first slot ('' when the template starts with a slot). */
+  prefix: string;
+  /** Fixed text after the last slot. */
+  suffix: string;
+  /** Fixed texts between slots (each must appear in a match). */
+  inner: string[];
+  /** Shortest string the pattern can match: its fixed characters plus one per slot. */
+  minLen: number;
+  /** Starts with a slot whose shape begins with an ASCII digit. */
+  digitLed: boolean;
 }
 
 interface Book {
   exact: Map<string, ServerMessageKey>;
   patterns: Pattern[];
+  /** By the text's first character: patterns that may match it, in exact weight/catalog order. */
+  byFirst: Map<string, Pattern[]>;
+  /** Text whose first character starts no template: only templates starting with a free slot. */
+  openFree: Pattern[];
 }
 
 /** The messages that make up the phrasebook. */
@@ -91,14 +105,20 @@ function formsOf(value: MessageValue): string[] {
 
 function compile(key: ServerMessageKey, template: string, counted: boolean): Pattern | null {
   const names: string[] = [];
+  const literals: string[] = [];
   let source = '';
   let last = 0;
   let weight = 0;
+  let slots = 0;
+  let firstName: string | null = null;
   for (const m of template.matchAll(SLOT)) {
     const literal = template.slice(last, m.index);
+    literals.push(literal);
     source += escapeRegExp(literal);
     weight += literal.length;
     const name = m[1] ?? '';
+    if (firstName === null) firstName = name;
+    slots += 1;
     // The same slot twice must say the same thing.
     const seen = names.indexOf(name);
     if (seen >= 0) source += `\\${seen + 1}`;
@@ -118,8 +138,23 @@ function compile(key: ServerMessageKey, template: string, counted: boolean): Pat
   const oneSided = template.startsWith('{') || template.endsWith('}');
   const short = literal.split(/\s+/).filter(Boolean).length < 3;
   const guarded = new Set(oneSided && short ? names.filter((name) => !SLOT_SHAPES[name]) : []);
-  return { key, re: new RegExp(`^${source}$`, 's'), names, weight, counted, guarded };
+  const prefix = literals[0] ?? '';
+  return {
+    key,
+    re: new RegExp(`^${source}$`, 's'),
+    names,
+    weight,
+    counted,
+    guarded,
+    prefix,
+    suffix: tail,
+    inner: literals.slice(1).filter((l) => l.length > 0),
+    minLen: weight + slots,
+    digitLed: prefix === '' && firstName !== null && SLOT_SHAPES[firstName] !== undefined,
+  };
 }
+
+const isDigit = (c: string): boolean => c >= '0' && c <= '9';
 
 function phrasebook(): Book {
   if (book) return book;
@@ -138,7 +173,17 @@ function phrasebook(): Book {
     }
   }
   patterns.sort((a, b) => b.weight - a.weight);
-  book = { exact, patterns };
+  const firsts = new Set<string>('0123456789');
+  for (const p of patterns) if (p.prefix) firsts.add(p.prefix[0] as string);
+  const byFirst = new Map<string, Pattern[]>();
+  for (const c of firsts) {
+    byFirst.set(
+      c,
+      patterns.filter((p) => (p.prefix ? p.prefix[0] === c : !p.digitLed || isDigit(c))),
+    );
+  }
+  const openFree = patterns.filter((p) => !p.prefix && !p.digitLed);
+  book = { exact, patterns, byFirst, openFree };
   return book;
 }
 
@@ -177,12 +222,31 @@ function exactKey(text: string, button: boolean): ServerMessageKey | null {
   return BUTTON_ONLY.has(key) && !button ? null : key;
 }
 
+function candidatesFor(b: Book, text: string): Pattern[] {
+  const first = text[0];
+  if (first === undefined) return b.openFree;
+  return b.byFirst.get(first) ?? b.openFree;
+}
+
 /** One whole string, by an exact phrase or a template; null when the book has nothing for it. */
 function whole(text: string, locale: string, button: boolean): string | null {
+  const b = phrasebook();
   const tr = serverTranslator(locale);
   const key = exactKey(text, button);
   if (key) return tr.t(key);
-  for (const p of phrasebook().patterns) {
+  const len = text.length;
+  for (const p of candidatesFor(b, text)) {
+    if (len < p.minLen) continue;
+    if (p.prefix.length > 1 && !text.startsWith(p.prefix)) continue;
+    if (p.suffix && !text.endsWith(p.suffix)) continue;
+    let inside = true;
+    for (let i = 0; i < p.inner.length; i++) {
+      if (!text.includes(p.inner[i] as string)) {
+        inside = false;
+        break;
+      }
+    }
+    if (!inside) continue;
     const m = p.re.exec(text);
     if (!m) continue;
     const captured = p.names.map((_, i) => m[i + 1] ?? '');
@@ -217,24 +281,14 @@ function whole(text: string, locale: string, button: boolean): string | null {
   return null;
 }
 
-/**
- * A finished English string in `locale`: the whole of it when the phrasebook knows it, else each part between ` · `
- * on its own, else as it was. English locales get it back untouched.
- */
-export function localizePhrase(
-  text: string,
-  locale: string | null | undefined,
-  options: PhraseOptions = {},
-): string {
-  if (!text || isEnglish(locale)) return text;
-  const button = options.button === true;
-  const own = whole(text, locale ?? '', button);
+function phraseOf(text: string, locale: string, button: boolean): string {
+  const own = whole(text, locale, button);
   if (own !== null) return own;
   if (text.includes(' · ')) {
     const parts = text.split(' · ');
     let changed = false;
     const said = parts.map((part) => {
-      const found = whole(part, locale ?? '', false);
+      const found = whole(part, locale, false);
       if (found === null) return part;
       changed = true;
       return found;
@@ -247,7 +301,7 @@ export function localizePhrase(
     if (sentences.length > 1) {
       let changed = false;
       const said = sentences.map((s) => {
-        const found = whole(s, locale ?? '', false);
+        const found = whole(s, locale, false);
         if (found === null) return s;
         changed = true;
         return found;
@@ -256,6 +310,157 @@ export function localizePhrase(
     }
   }
   return text;
+}
+
+export interface PhraseMemoOptions {
+  /** Total bytes the memo may hold (keys and values at 2 bytes/char plus per-entry overhead). Default 2 MiB. */
+  maxBytes?: number;
+  /** Longer strings bypass the memo so private prose or one-off text is never retained. Default 256. */
+  maxTextLength?: number;
+  /** Maximum distinct locales kept at once; exceeding clears the memo. Default 8. */
+  maxLocales?: number;
+}
+
+const ENTRY_OVERHEAD_BYTES = 64;
+
+/**
+ * Byte-bounded LRU memo over the indexed phrasebook. A localized phrase is a pure function of
+ * `(text, locale, button)`. `clearOnErase` drops every remembered string synchronously on GDPR/tracker erasure.
+ */
+export class PhraseMemo {
+  readonly maxBytes: number;
+  readonly maxTextLength: number;
+  readonly maxLocales: number;
+  private readonly entries = new Map<string, string>();
+  private readonly locales = new Set<string>();
+  private bytes = 0;
+  hits = 0;
+  misses = 0;
+  skipped = 0;
+
+  constructor(options: PhraseMemoOptions = {}) {
+    this.maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
+    this.maxTextLength = options.maxTextLength ?? 256;
+    this.maxLocales = options.maxLocales ?? 8;
+  }
+
+  private static key(locale: string, button: boolean, text: string): string {
+    return `${locale}\u0000${button ? 'b' : 't'}\u0000${text}`;
+  }
+
+  private static cost(key: string, value: string): number {
+    return (key.length + value.length) * 2 + ENTRY_OVERHEAD_BYTES;
+  }
+
+  phrase(text: string, locale: string | null | undefined, options: PhraseOptions = {}): string {
+    if (!text || isEnglish(locale)) return text;
+    const loc = locale ?? '';
+    const button = options.button === true;
+    if (text.length > this.maxTextLength) {
+      this.skipped += 1;
+      return phraseOf(text, loc, button);
+    }
+    const key = PhraseMemo.key(loc, button, text);
+    const hit = this.entries.get(key);
+    if (hit !== undefined) {
+      this.hits += 1;
+      this.entries.delete(key);
+      this.entries.set(key, hit);
+      return hit;
+    }
+    this.misses += 1;
+    const said = phraseOf(text, loc, button);
+    this.put(loc, key, said);
+    return said;
+  }
+
+  private put(locale: string, key: string, value: string): void {
+    if (!this.locales.has(locale)) {
+      if (this.locales.size >= this.maxLocales) this.clearOnErase();
+      this.locales.add(locale);
+    }
+    const cost = PhraseMemo.cost(key, value);
+    if (cost > this.maxBytes) return;
+    while (this.bytes + cost > this.maxBytes && this.entries.size > 0) {
+      const oldest = this.entries.keys().next().value as string;
+      this.bytes -= PhraseMemo.cost(oldest, this.entries.get(oldest) ?? '');
+      this.entries.delete(oldest);
+    }
+    this.entries.set(key, value);
+    this.bytes += cost;
+  }
+
+  /** Drops every remembered string synchronously (wired to `bus.onErase`). */
+  clearOnErase(): void {
+    this.entries.clear();
+    this.locales.clear();
+    this.bytes = 0;
+  }
+
+  /** Whether any remembered key or translation contains `text` (used by erasure tests). */
+  holds(text: string): boolean {
+    for (const [k, v] of this.entries) if (k.includes(text) || v.includes(text)) return true;
+    return false;
+  }
+
+  stats(): {
+    entries: number;
+    bytes: number;
+    hits: number;
+    misses: number;
+    skipped: number;
+    locales: number;
+  } {
+    return {
+      entries: this.entries.size,
+      bytes: this.bytes,
+      hits: this.hits,
+      misses: this.misses,
+      skipped: this.skipped,
+      locales: this.locales.size,
+    };
+  }
+}
+
+const defaultPhraseMemo = new PhraseMemo();
+
+/** Drops all cached phrase translations (wired to `RealtimeBus.onErase`). */
+export function clearPhraseMemo(): void {
+  defaultPhraseMemo.clearOnErase();
+}
+
+/** Snapshot of the process-wide phrase memo's memory usage and hit counters. */
+export function phraseMemoStats() {
+  return defaultPhraseMemo.stats();
+}
+
+/** Whether the process-wide phrase memo currently retains `text` in any key or value. */
+export function phraseMemoHolds(text: string): boolean {
+  return defaultPhraseMemo.holds(text);
+}
+
+/**
+ * A finished English string in `locale` evaluated directly through the indexed phrasebook (no memo).
+ */
+export function localizePhraseUncached(
+  text: string,
+  locale: string | null | undefined,
+  options: PhraseOptions = {},
+): string {
+  if (!text || isEnglish(locale)) return text;
+  return phraseOf(text, locale ?? '', options.button === true);
+}
+
+/**
+ * A finished English string in `locale`: the whole of it when the phrasebook knows it, else each part between ` · `
+ * on its own, else as it was. English locales get it back untouched.
+ */
+export function localizePhrase(
+  text: string,
+  locale: string | null | undefined,
+  options: PhraseOptions = {},
+): string {
+  return defaultPhraseMemo.phrase(text, locale, options);
 }
 
 /**
@@ -463,13 +668,8 @@ function firstColumnOf(obj: Record<string, unknown>): string | null {
   return null;
 }
 
-/**
- * A copy of a finished tree (a service's page, a glance, a desk view) with every word field said in `locale`. Fields of
- * machine data stay as they were, and so do a button's or a choice's `value` (what it sends back) and the names the
- * service gave its own things; a translation longer than its field allows stays English. English gets the tree back
- * as it is.
- */
-export function localizeTree<T>(
+function localizeTreeWith<T>(
+  phrase: (text: string, locale: string | null | undefined, options?: PhraseOptions) => string,
   tree: T,
   locale: string | null | undefined,
   options: LocalizeTreeOptions = {},
@@ -481,7 +681,7 @@ export function localizeTree<T>(
     if (typeof value === 'string') {
       if (field !== null && keep.has(field)) return value;
       if (field === 'value' && where.sends) return value;
-      const said = localizePhrase(value, locale, { button: where.button });
+      const said = phrase(value, locale, { button: where.button });
       return fits(field, value, said, limits) ? said : value;
     }
     if (Array.isArray(value)) {
@@ -527,6 +727,29 @@ export function localizeTree<T>(
     return value;
   };
   return walk(tree, null, OUTSIDE) as T;
+}
+
+/**
+ * A copy of a finished tree (a service's page, a glance, a desk view) with every word field said in `locale`. Fields of
+ * machine data stay as they were, and so do a button's or a choice's `value` (what it sends back) and the names the
+ * service gave its own things; a translation longer than its field allows stays English. English gets the tree back
+ * as it is.
+ */
+export function localizeTree<T>(
+  tree: T,
+  locale: string | null | undefined,
+  options: LocalizeTreeOptions = {},
+): T {
+  return localizeTreeWith(localizePhrase, tree, locale, options);
+}
+
+/** `localizeTree` evaluated directly against the indexed phrasebook without using the phrase memo. */
+export function localizeTreeUncached<T>(
+  tree: T,
+  locale: string | null | undefined,
+  options: LocalizeTreeOptions = {},
+): T {
+  return localizeTreeWith(localizePhraseUncached, tree, locale, options);
 }
 
 /** `MACHINE_DATA_FIELDS` with a few more. */
