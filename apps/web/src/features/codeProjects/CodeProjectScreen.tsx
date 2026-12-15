@@ -1,0 +1,391 @@
+/**
+ * One project (Whombat docs/decisions/projects-place.md): its head (Open in T3 Code, Project settings, Start something),
+ * the assistant's status line, today's numbers, what needs the person, what is at work by who started it, ideas, what
+ * was done today and the settle line, with the assistant's chat beside it. Read again every 20 seconds while open.
+ * `/projects/<id>/settings` opens its settings over it, `?start=1` the Start something drawer, `?thread=` a thread of
+ * its chat.
+ */
+import {
+  useCodeProject,
+  useCodeProjectChat,
+  useDecideApproval,
+  useHandThread,
+  usePlanWrite,
+  useRefreshCodeProjects,
+} from '@whombat/client/react';
+import type { CodeProjectDone, CodeProjectIdea, CodeProjectResponse, CodeThreadCard } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { useEffect, useRef, useState } from 'react';
+import { useOptionalAppServices } from '../../app/providers';
+import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
+import { Button, ButtonLink } from '../../components/Button';
+import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { useToast } from '../../components/Toast';
+import { AppLink } from '../files/AppLink';
+import { requestReplyFocus } from '../messaging/replyFocus';
+import { useNow } from '../messaging/useRoom';
+import styles from './CodeProjectScreen.module.css';
+import { T3Note } from './CodeProjectsScreen';
+import { Dot } from './Dot';
+import { whenOf } from './model';
+import { NeedsYouSection } from './NeedsYouSection';
+import place from './Place.module.css';
+import { ProjectChat, type ProjectChatHandle } from './ProjectChat';
+import { ProjectSettingsDrawer } from './ProjectSettingsDrawer';
+import { type PlaceWords, ProjectTile, pressFailed, SectionHead, usePlaceWords } from './parts';
+import { SettleLine } from './SettleLine';
+import { StartDrawer, type StartKind } from './StartDrawer';
+import { TodayTiles } from './TodayTiles';
+import { atWorkCount, WorkCards } from './WorkCards';
+
+export interface CodeProjectScreenProps {
+  burrow: string;
+  /** The code project (`cdp_…`). */
+  id: string;
+  /** Its settings drawer is open (`/projects/<id>/settings`). */
+  settings: boolean;
+  /** A thread of its chat open beside it. */
+  thread: string | null;
+  /** The Start something drawer is open. */
+  start: boolean;
+}
+
+export function CodeProjectScreen({ burrow, id, settings, thread, start }: CodeProjectScreenProps) {
+  const w = usePlaceWords(burrow);
+  const { t } = w;
+  const page = useCodeProject(burrow, id);
+  const openTiming = useOptionalAppServices()?.openTiming;
+  useEffect(() => {
+    if (page.data) openTiming?.mark('content');
+  }, [page.data, openTiming]);
+
+  if (!page.data) {
+    const gone = (page.error as { status?: number } | null)?.status === 404;
+    return (
+      <div className={place.page} data-screen="project">
+        <AppLink href="/projects" className={styles.back}>
+          {t('cp.back')}
+        </AppLink>
+        {page.error ? (
+          gone ? (
+            <p className={place.note}>{t('cp.notFound')}</p>
+          ) : (
+            <ErrorNote
+              message={t('cp.loadFailed')}
+              onRetry={() => void page.refetch()}
+              retryLabel={t('cp.tryAgain')}
+            />
+          )
+        ) : (
+          <SkeletonRows count={5} />
+        )}
+      </div>
+    );
+  }
+  return (
+    <ProjectPage
+      burrow={burrow}
+      id={id}
+      data={page.data}
+      words={w}
+      settings={settings}
+      thread={thread}
+      start={start}
+    />
+  );
+}
+
+function ProjectPage({
+  burrow,
+  id,
+  data,
+  words,
+  settings,
+  thread,
+  start,
+}: {
+  burrow: string;
+  id: string;
+  data: CodeProjectResponse;
+  words: PlaceWords;
+  settings: boolean;
+  thread: string | null;
+  start: boolean;
+}) {
+  const { t } = words;
+  const { project, today, work } = data;
+  const toast = useToast();
+  const navigateHref = useNavigateHref();
+  const updateSearch = useSearchUpdate();
+  const refresh = useRefreshCodeProjects();
+  const chat = useRef<ProjectChatHandle>(null);
+  const makeChat = useCodeProjectChat(burrow, id);
+  const hand = useHandThread(burrow, id);
+  const [handing, setHanding] = useState<string | null>(null);
+  const pageHref = `/projects/${encodeURIComponent(id)}`;
+
+  const ensureChat = async (): Promise<string> =>
+    data.chat.conversationId ?? (await makeChat.mutateAsync()).conversationId;
+
+  const onHand = async (card: Pick<CodeThreadCard, 'threadId' | 'title'>, handed: boolean) => {
+    setHanding(card.threadId);
+    try {
+      await hand.mutateAsync({ threadId: card.threadId, handed });
+      toast.show(handed ? t('cp.work.handed') : t('cp.work.takenBack'));
+    } catch (err) {
+      toast.show(pressFailed(err, t('cp.failed')));
+    } finally {
+      setHanding(null);
+    }
+  };
+
+  const openThread = (rootId: string | null) =>
+    void updateSearch((s) => ({ ...s, thread: rootId ?? undefined }), { replace: !rootId });
+  const setStart = (open: boolean) => void updateSearch((s) => ({ ...s, start: open ? 1 : undefined }));
+  const openSettings = () => navigateHref(`${pageHref}/settings${thread ? `?thread=${thread}` : ''}`);
+  const closeSettings = () => navigateHref(`${pageHref}${thread ? `?thread=${thread}` : ''}`);
+
+  const startWithAssistant = (kind: StartKind) => {
+    setStart(false);
+    chat.current?.draft(
+      t(kind === 'idea' ? 'cp.chip.ideaDraft' : kind === 'job' ? 'cp.chip.jobDraft' : 'cp.chip.bigDraft'),
+    );
+  };
+
+  const asks = data.needsYou.inbox.length + data.needsYou.asks.length;
+  const busy = atWorkCount(work);
+  const dot = asks > 0 ? 'wait' : busy > 0 ? 'work' : 'idle';
+
+  return (
+    <div className={styles.split} data-screen="project" data-code-project={id}>
+      <div className={styles.pcol}>
+        <AppLink href="/projects" className={styles.back}>
+          {t('cp.back')}
+        </AppLink>
+        <div className={styles.ph}>
+          <ProjectTile name={project.name} size="lg" />
+          <div className={styles.names}>
+            <h1 className={styles.h1}>{project.name}</h1>
+            {project.repo || project.alsoIn.length ? (
+              <div className={place.repo}>
+                {[
+                  project.repo,
+                  project.alsoIn.length ? t('cp.card.alsoIn', { names: project.alsoIn.join(', ') }) : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+            ) : null}
+          </div>
+          <span className={styles.spacer} />
+          <div className={styles.headActs}>
+            {project.url ? (
+              <ButtonLink size="sm" href={project.url} target="_blank" rel="noreferrer">
+                {t('cp.openInT3')}
+              </ButtonLink>
+            ) : null}
+            <Button size="sm" title={t('cp.settingsHint', { name: project.name })} onClick={openSettings}>
+              {t('cp.settings')}
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => setStart(true)}>
+              {t('cp.start')}
+            </Button>
+          </div>
+        </div>
+        <T3Note state={data.t3} words={words} />
+        <div className={styles.status}>
+          <Dot dot={dot} className={styles.statusDot} />
+          <span>{data.line ?? t('cp.calmLine')}</span>
+        </div>
+        <section aria-labelledby="cp-today">
+          <SectionHead id="cp-today">{t('cp.today')}</SectionHead>
+          <TodayTiles burrow={burrow} today={today} codeProjectId={id} />
+        </section>
+        <NeedsYouSection
+          burrow={burrow}
+          codeProjectId={id}
+          inbox={data.needsYou.inbox}
+          asks={data.needsYou.asks}
+          words={words}
+          onTalk={(text) => chat.current?.draft(text)}
+          onHand={onHand}
+          handing={handing}
+        />
+        <WorkCards
+          burrow={burrow}
+          project={project}
+          work={work}
+          timeZone={today.timeZone}
+          words={words}
+          onHand={onHand}
+          handing={handing}
+          onPressed={refresh}
+        />
+        <Ideas
+          burrow={burrow}
+          ideas={data.ideas}
+          words={words}
+          timeZone={today.timeZone}
+          onTalk={(idea) => {
+            if (idea.rootId && idea.conversationId === data.chat.conversationId) {
+              requestReplyFocus(idea.rootId);
+              openThread(idea.rootId);
+            } else chat.current?.draft(t('cp.talk.draft', { work: idea.title }));
+          }}
+          onStarted={refresh}
+        />
+        <DoneToday done={data.done} words={words} timeZone={today.timeZone} />
+        <SettleLine burrow={burrow} settle={data.settle} timeZone={today.timeZone} />
+      </div>
+      <ProjectChat
+        ref={chat}
+        burrow={burrow}
+        project={project}
+        conversationId={data.chat.conversationId}
+        ensureChat={ensureChat}
+        thread={thread}
+        onCloseThread={() => openThread(null)}
+        onPrompts={() => setStart(true)}
+      />
+      <StartDrawer
+        burrow={burrow}
+        project={project}
+        open={start}
+        onOpenChange={setStart}
+        ensureChat={ensureChat}
+        onStartWithAssistant={startWithAssistant}
+        onOpenSettings={() => {
+          setStart(false);
+          openSettings();
+        }}
+        onStarted={refresh}
+      />
+      <ProjectSettingsDrawer
+        burrow={burrow}
+        project={project}
+        open={settings}
+        onOpenChange={(open) => (open ? openSettings() : closeSettings())}
+      />
+    </div>
+  );
+}
+
+/** Ideas: the assistant's projects still a discussion; Go once the plan is drafted. */
+function Ideas({
+  burrow,
+  ideas,
+  words,
+  timeZone,
+  onTalk,
+  onStarted,
+}: {
+  burrow: string;
+  ideas: readonly CodeProjectIdea[];
+  words: PlaceWords;
+  timeZone: string;
+  onTalk: (idea: CodeProjectIdea) => void;
+  onStarted: () => void;
+}) {
+  const { t, locale } = words;
+  const toast = useToast();
+  const now = useNow(60_000);
+  const decide = useDecideApproval(burrow);
+  const startStep = usePlanWrite(api.plans.startStep);
+  const [going, setGoing] = useState<string | null>(null);
+  if (!ideas.length) return null;
+
+  const go = async (idea: CodeProjectIdea) => {
+    setGoing(idea.projectId);
+    try {
+      // The roadmap's Go ahead: its approval when one waits, else the plan card's start of its step.
+      const r = idea.approvalNumber
+        ? await decide.mutateAsync({ number: idea.approvalNumber, decision: 'approve' })
+        : idea.planId && idea.stepId
+          ? await startStep.mutateAsync({
+              params: { burrow, planId: idea.planId, stepId: idea.stepId },
+              body: {},
+            })
+          : null;
+      if (r && r.status !== 'ok') throw Object.assign(new Error(r.status), { outcome: r });
+      toast.show(t('cp.idea.started'));
+      onStarted();
+    } catch (err) {
+      toast.show(pressFailed(err, t('cp.failed')));
+    } finally {
+      setGoing(null);
+    }
+  };
+
+  return (
+    <section aria-labelledby="cp-ideas">
+      <SectionHead id="cp-ideas">{t('cp.ideas.title', { n: ideas.length })}</SectionHead>
+      {ideas.map((idea) => (
+        <div key={idea.projectId} className={styles.idea} data-idea={idea.projectId}>
+          <span className={styles.bulb} aria-hidden="true" />
+          <div className={styles.ideaText}>
+            <div className={styles.it}>{idea.title}</div>
+            <div className={styles.im}>
+              {idea.drafted
+                ? t('cp.idea.ready', { when: whenOf(idea.at, timeZone, locale, now) })
+                : t('cp.idea.new')}
+            </div>
+          </div>
+          <Button size="sm" onClick={() => onTalk(idea)}>
+            {t('cp.idea.talk')}
+          </Button>
+          {idea.drafted && (idea.approvalNumber || (idea.planId && idea.stepId)) ? (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={going === idea.projectId}
+              onClick={() => void go(idea)}
+            >
+              {t('cp.idea.go')}
+            </Button>
+          ) : null}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Done today: what landed, reached Beta, finished or was settled. */
+function DoneToday({
+  done,
+  words,
+  timeZone,
+}: {
+  done: readonly CodeProjectDone[];
+  words: PlaceWords;
+  timeZone: string;
+}) {
+  const { t, locale } = words;
+  const now = useNow(60_000);
+  if (!done.length) return null;
+  return (
+    <section aria-labelledby="cp-done">
+      <SectionHead id="cp-done">{t('cp.done.title')}</SectionHead>
+      <ul className={styles.done}>
+        {done.map((d) => (
+          <li key={`${d.kind}:${d.at}:${d.title}`}>
+            <span className={styles.ok} aria-hidden="true">
+              ✓
+            </span>
+            <span className={styles.doneTitle}>
+              {d.url ? (
+                <a href={d.url} target="_blank" rel="noreferrer" className={styles.doneLink}>
+                  {d.title}
+                </a>
+              ) : (
+                d.title
+              )}
+            </span>
+            <span className={styles.m}>
+              {t(`cp.done.${d.kind}`, { time: whenOf(d.at, timeZone, locale, now) })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
