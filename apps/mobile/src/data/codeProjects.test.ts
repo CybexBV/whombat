@@ -219,12 +219,18 @@ describe('what a thread asks', () => {
     expect(view.talk).toBeTruthy();
     expect(view.from).toContain('Make chat open faster');
     expect(askView(ask({ options: [] }), 'Neo').words).toBe(true);
+    expect(view.note).toBeNull();
   });
 
   it('approves a plan or a permission in T3 Code, and leaves the person’s own thread to them', () => {
     const plan = askView(ask({ kind: 'plan' }), 'Neo');
     expect(plan.options).toEqual([]);
     expect(plan.openLabel).toBeTruthy();
+    // Handed or not, the assistant never approves it, and says so.
+    expect(plan.note).toContain('Neo');
+    expect(askView(ask({ kind: 'plan', state: 'shown' }), 'Neo', 'nl').note).toBe(
+      askView(ask({ kind: 'plan' }), 'Neo', 'nl').note,
+    );
     const own = askView(ask({ state: 'shown' }), 'Neo');
     expect(own.options).toEqual([]);
     expect(own.openLabel).toBeTruthy();

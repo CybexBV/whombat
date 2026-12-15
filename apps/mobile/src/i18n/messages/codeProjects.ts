@@ -104,9 +104,10 @@ export const CODE_PROJECTS_EN = {
   'codeProjects.work.takeBackFailed': 'That didn’t go through. Try again.',
   'codeProjects.way.checks': 'Checks',
 
-  'codeProjects.ask.fromHanded': 'From “{thread}” · handed to {assistant} · also in Inbox',
+  'codeProjects.ask.fromHanded': 'From “{thread}” · handed to {assistant}',
   'codeProjects.ask.fromOwn': 'From your thread “{thread}” in T3 Code',
   'codeProjects.ask.ownNote': 'Your own thread, so {assistant} leaves the answer to you.',
+  'codeProjects.ask.approveNote': '{assistant} never approves a plan or a permission for you.',
   'codeProjects.ask.openToApprove': 'Open in T3 Code to approve',
   'codeProjects.ask.answerInT3': 'Answer in T3 Code',
   'codeProjects.ask.talk': 'Talk about it',
@@ -139,6 +140,10 @@ export const CODE_PROJECTS_EN = {
   'codeProjects.settle.quiet': {
     one: '{count} quiet thread {assistant} can’t prove finished.',
     other: '{count} quiet threads {assistant} can’t prove finished.',
+  },
+  'codeProjects.settle.quietListed': {
+    one: 'One quiet thread to look at.',
+    other: '{count} quiet threads to look at.',
   },
   'codeProjects.settle.listOnly': 'For now {assistant} only lists your own threads it would settle.',
   'codeProjects.settle.open': 'Settle quiet threads',
@@ -327,9 +332,10 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   'codeProjects.work.takeBackFailed': 'Dat ging niet door. Probeer het opnieuw.',
   'codeProjects.way.checks': 'Checks',
 
-  'codeProjects.ask.fromHanded': 'Uit “{thread}” · overgedragen aan {assistant} · ook in Inbox',
+  'codeProjects.ask.fromHanded': 'Uit “{thread}” · overgedragen aan {assistant}',
   'codeProjects.ask.fromOwn': 'Uit je gesprek “{thread}” in T3 Code',
   'codeProjects.ask.ownNote': 'Je eigen gesprek, dus {assistant} laat het antwoord aan jou.',
+  'codeProjects.ask.approveNote': '{assistant} keurt nooit een plan of toestemming voor je goed.',
   'codeProjects.ask.openToApprove': 'Openen in T3 Code om goed te keuren',
   'codeProjects.ask.answerInT3': 'Antwoorden in T3 Code',
   'codeProjects.ask.talk': 'Erover praten',
@@ -362,6 +368,10 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   'codeProjects.settle.quiet': {
     one: '{count} stil gesprek waarvan {assistant} niet kan zien dat het klaar is.',
     other: '{count} stille gesprekken waarvan {assistant} niet kan zien dat ze klaar zijn.',
+  },
+  'codeProjects.settle.quietListed': {
+    one: 'Eén stil gesprek om naar te kijken.',
+    other: '{count} stille gesprekken om naar te kijken.',
   },
   'codeProjects.settle.listOnly':
     'Voorlopig zet {assistant} je eigen gesprekken die het zou afhandelen alleen op een lijst.',

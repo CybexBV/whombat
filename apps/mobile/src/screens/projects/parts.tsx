@@ -301,7 +301,11 @@ export function SettleLine({ settle, assistant }: { settle: CodeSettleLine; assi
       {settle.quiet.length ? (
         <>
           <Text size={13.5} lh={1.45} color={theme.colors.mut} style={{ paddingTop: 4 }}>
-            {t('codeProjects.settle.quiet', { count: settle.quiet.length, assistant })}
+            {/* While it only lists them, it doesn't claim it couldn't prove them finished. */}
+            {t(settle.listOnly ? 'codeProjects.settle.quietListed' : 'codeProjects.settle.quiet', {
+              count: settle.quiet.length,
+              assistant,
+            })}
           </Text>
           {settle.listOnly ? (
             <Text size={12.5} lh={1.4} color={theme.colors.mut}>

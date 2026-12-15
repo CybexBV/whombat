@@ -401,10 +401,10 @@ export function letterOf(name: string): string {
 export interface CodeAskView {
   id: string;
   threadId: string;
-  /** “From “make chat open faster” · handed to Neo · also in Inbox”. */
+  /** “From “make chat open faster” · handed to Neo”. */
   from: string;
   text: string;
-  /** Under it, quietly: why the assistant leaves it alone; null otherwise. */
+  /** Under it, quietly: why the assistant leaves it alone (a plan or a permission, the person's own thread); else null. */
   note: string | null;
   /** A handed thread's own options, answered here; empty for anything the person answers in T3 Code. */
   options: string[];
@@ -443,7 +443,12 @@ export function askView(ask: CodeProjectAsk, assistant: string, locale?: string 
     threadId: ask.threadId,
     from,
     text: ask.text,
-    note: handed ? null : t('codeProjects.ask.ownNote', { assistant }),
+    // A plan or a permission is the person's to approve, handed or not; a question of their own thread is theirs too.
+    note: !question
+      ? t('codeProjects.ask.approveNote', { assistant })
+      : handed
+        ? null
+        : t('codeProjects.ask.ownNote', { assistant }),
     options: handed && question ? ask.options.map((o) => o.label) : [],
     words: handed && question && ask.options.length === 0,
     openLabel,

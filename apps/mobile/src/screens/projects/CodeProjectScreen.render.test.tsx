@@ -82,6 +82,10 @@ describe('one project on the phone', () => {
       expect(cards).toContain('code-work-thread:thr-android-double-push');
       expect(cards).not.toContain('code-work-thread:thr-android-push-review');
       expect(phone.texts()).toContain('Review · Android double push');
+      // While the assistant only lists quiet threads, it doesn't say it couldn't prove them finished.
+      const words = phone.texts().join(' ');
+      expect(words).toContain('to look at');
+      expect(words).not.toContain('can’t prove');
     } finally {
       await phone.unmount();
     }
