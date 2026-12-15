@@ -538,6 +538,7 @@ func (h *Hub) attach(c *AgentConn, hello proto.Hello) {
 	if v := cleanText(hello.AgentVersion, 32); v != "" {
 		s.meta.AgentVersion = v
 	}
+	prevHostname, prevAddr := s.meta.Hostname, s.meta.Address
 	if hn := cleanText(hello.Hostname, 128); hn != "" {
 		s.meta.Hostname = hn
 	}
@@ -545,7 +546,9 @@ func (h *Hub) attach(c *AgentConn, hello proto.Hello) {
 		s.meta.Address = c.remote
 	}
 	// The host name and address decide which host this server runs on.
-	h.parentsChangedLocked()
+	if s.meta.Hostname != prevHostname || s.meta.Address != prevAddr {
+		h.parentsChangedLocked()
+	}
 	machineMismatch := s.meta.MachineID != "" && hello.MachineID != "" && s.meta.MachineID != hello.MachineID
 	wasOffline := s.offline
 	s.offline = false

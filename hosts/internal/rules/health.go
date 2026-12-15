@@ -470,12 +470,15 @@ func (m *Memo) Observe(r *proto.Report, now time.Time) {
 	}
 	m.oomAt = keep
 
-	present := map[string]bool{}
-	for _, g := range r.AllGuests() {
+	var present map[string]bool
+	forEachGuest(r, func(platform string, g *proto.Guest) {
 		if g.RestartCount == nil {
-			continue
+			return
 		}
-		k := g.Platform + "/" + g.ID
+		if present == nil {
+			present = map[string]bool{}
+		}
+		k := platform + "/" + g.ID
 		present[k] = true
 		n := *g.RestartCount
 		if old, ok := m.restarts[k]; ok && n > old {
@@ -485,7 +488,7 @@ func (m *Memo) Observe(r *proto.Report, now time.Time) {
 		}
 		m.restarts[k] = n
 		m.names[k] = orDefault(g.Name, g.ID)
-	}
+	})
 	for k, ts := range m.restAt {
 		var keep []time.Time
 		for _, t := range ts {
@@ -569,9 +572,9 @@ func oomLimitHints(r *proto.Report, now time.Time) []Hint {
 		processes []string // empty process names use the translated fallback
 	}
 	names := map[string]string{}
-	for _, g := range r.AllGuests() {
-		names[g.Platform+":"+g.ID] = orDefault(g.Name, g.ID)
-	}
+	forEachGuest(r, func(platform string, g *proto.Guest) {
+		names[platform+":"+g.ID] = orDefault(g.Name, g.ID)
+	})
 	var guests []*group
 	byID := map[string]*group{}
 	other := &group{}

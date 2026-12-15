@@ -78,7 +78,259 @@ func (t Text) Equal(other Text) bool {
 		t.Code == other.Code && maps.EqualFunc(t.Params, other.Params, equalParam)
 }
 
+// maxExactFloatInt is 2^53, the largest integer magnitude where float64 is
+// exact and injective for JSON number comparison.
+const maxExactFloatInt = int64(1) << 53
+
 func equalParam(a, b any) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	switch av := a.(type) {
+	case string:
+		switch bv := b.(type) {
+		case string:
+			return av == bv
+		case nil, bool, int, int64, int32, uint, uint64, uint32, float64, float32, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case bool:
+		switch bv := b.(type) {
+		case bool:
+			return av == bv
+		case nil, string, int, int64, int32, uint, uint64, uint32, float64, float32, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case int:
+		switch bv := b.(type) {
+		case int:
+			return av == bv
+		case int64:
+			return int64(av) == bv
+		case int32:
+			return int64(av) == int64(bv)
+		case uint:
+			return av >= 0 && uint64(av) == uint64(bv)
+		case uint64:
+			return av >= 0 && uint64(av) == bv
+		case uint32:
+			return av >= 0 && uint64(av) == uint64(bv)
+		case float64:
+			return equalInt64Float64(int64(av), bv)
+		case nil, string, bool, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case int64:
+		switch bv := b.(type) {
+		case int64:
+			return av == bv
+		case int:
+			return av == int64(bv)
+		case int32:
+			return av == int64(bv)
+		case uint:
+			return av >= 0 && uint64(av) == uint64(bv)
+		case uint64:
+			return av >= 0 && uint64(av) == bv
+		case uint32:
+			return av >= 0 && uint64(av) == uint64(bv)
+		case float64:
+			return equalInt64Float64(av, bv)
+		case nil, string, bool, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case int32:
+		switch bv := b.(type) {
+		case int32:
+			return av == bv
+		case int:
+			return int64(av) == int64(bv)
+		case int64:
+			return int64(av) == bv
+		case uint:
+			return av >= 0 && uint64(av) == uint64(bv)
+		case uint64:
+			return av >= 0 && uint64(av) == bv
+		case uint32:
+			return av >= 0 && uint64(av) == uint64(bv)
+		case float64:
+			return equalInt64Float64(int64(av), bv)
+		case nil, string, bool, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case uint:
+		switch bv := b.(type) {
+		case uint:
+			return av == bv
+		case int:
+			return bv >= 0 && uint64(av) == uint64(bv)
+		case int64:
+			return bv >= 0 && uint64(av) == uint64(bv)
+		case int32:
+			return bv >= 0 && uint64(av) == uint64(bv)
+		case uint64:
+			return uint64(av) == bv
+		case uint32:
+			return uint64(av) == uint64(bv)
+		case float64:
+			if uint64(av) <= uint64(maxExactFloatInt) {
+				return equalInt64Float64(int64(av), bv)
+			}
+			return equalParamSlow(a, b)
+		case nil, string, bool, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case uint64:
+		switch bv := b.(type) {
+		case uint64:
+			return av == bv
+		case int:
+			return bv >= 0 && av == uint64(bv)
+		case int64:
+			return bv >= 0 && av == uint64(bv)
+		case int32:
+			return bv >= 0 && av == uint64(bv)
+		case uint:
+			return av == uint64(bv)
+		case uint32:
+			return av == uint64(bv)
+		case float64:
+			if av <= uint64(maxExactFloatInt) {
+				return equalInt64Float64(int64(av), bv)
+			}
+			return equalParamSlow(a, b)
+		case nil, string, bool, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case uint32:
+		switch bv := b.(type) {
+		case uint32:
+			return av == bv
+		case int:
+			return bv >= 0 && uint64(av) == uint64(bv)
+		case int64:
+			return bv >= 0 && uint64(av) == uint64(bv)
+		case int32:
+			return bv >= 0 && uint64(av) == uint64(bv)
+		case uint:
+			return uint64(av) == uint64(bv)
+		case uint64:
+			return uint64(av) == bv
+		case float64:
+			return equalInt64Float64(int64(av), bv)
+		case nil, string, bool, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case float64:
+		switch bv := b.(type) {
+		case float64:
+			// Matches reflect.DeepEqual(float64, float64): NaN != NaN, +Inf == +Inf, -0.0 == 0.0.
+			return av == bv
+		case int:
+			return equalInt64Float64(int64(bv), av)
+		case int64:
+			return equalInt64Float64(bv, av)
+		case int32:
+			return equalInt64Float64(int64(bv), av)
+		case uint:
+			if uint64(bv) <= uint64(maxExactFloatInt) {
+				return equalInt64Float64(int64(bv), av)
+			}
+			return equalParamSlow(a, b)
+		case uint64:
+			if bv <= uint64(maxExactFloatInt) {
+				return equalInt64Float64(int64(bv), av)
+			}
+			return equalParamSlow(a, b)
+		case uint32:
+			return equalInt64Float64(int64(bv), av)
+		case nil, string, bool, []string, []any, map[string]any:
+			return false
+		default:
+			return equalParamSlow(a, b)
+		}
+	case []string:
+		switch bv := b.(type) {
+		case []string:
+			if (av == nil) != (bv == nil) || len(av) != len(bv) {
+				return false
+			}
+			for i := range av {
+				if av[i] != bv[i] {
+					return false
+				}
+			}
+			return true
+		case []any:
+			if (av == nil) != (bv == nil) || len(av) != len(bv) {
+				return false
+			}
+			for i := range av {
+				bs, ok := bv[i].(string)
+				if !ok {
+					return equalParamSlow(a, b)
+				}
+				if av[i] != bs {
+					return false
+				}
+			}
+			return true
+		default:
+			return equalParamSlow(a, b)
+		}
+	case []any:
+		if bv, ok := b.([]string); ok {
+			if (av == nil) != (bv == nil) || len(av) != len(bv) {
+				return false
+			}
+			for i := range av {
+				as, ok := av[i].(string)
+				if !ok {
+					return equalParamSlow(a, b)
+				}
+				if as != bv[i] {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return equalParamSlow(a, b)
+}
+
+func equalInt64Float64(i int64, f float64) bool {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return false
+	}
+	if i == 0 {
+		// json.Marshal(-0.0) produces "-0", whereas json.Marshal(0) produces "0".
+		return f == 0 && !math.Signbit(f)
+	}
+	if i >= -maxExactFloatInt && i <= maxExactFloatInt {
+		return f == float64(i)
+	}
+	// Beyond +/-2^53 float64 loses integer precision or switches to scientific
+	// notation; fall back to exact JSON byte comparison.
+	return equalParamSlow(i, f)
+}
+
+func equalParamSlow(a, b any) bool {
 	if reflect.TypeOf(a) == reflect.TypeOf(b) {
 		return reflect.DeepEqual(a, b)
 	}
@@ -347,12 +599,16 @@ func spaceEntities(r *proto.Report) []spaceEntity {
 // like a ZFS pool: it is that pool seen by Proxmox, and both read
 // “Storage “vmdata” 83% full” to people.
 func watchedVolumes(r *proto.Report) []proto.Volume {
-	pools := map[string]bool{}
+	vols := r.Volumes()
+	if len(r.Pools) == 0 || r.PVE == nil {
+		return vols
+	}
+	pools := make(map[string]bool, len(r.Pools))
 	for _, p := range r.Pools {
 		pools[p.Name] = true
 	}
-	var out []proto.Volume
-	for _, v := range r.Volumes() {
+	out := make([]proto.Volume, 0, len(vols))
+	for _, v := range vols {
 		if id, ok := strings.CutPrefix(v.Entity, "storage:"); ok && pools[id] {
 			continue
 		}

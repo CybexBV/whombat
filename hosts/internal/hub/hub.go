@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -607,10 +608,84 @@ func (h *Hub) detectParentsLocked() map[string]string {
 }
 
 // parentsChangedLocked drops the cached parents. Call it, holding h.mu for
-// writing, whenever a server is added or removed or its report, address or
+// writing, whenever a server is added or removed or its topology, address or
 // host name changes.
 func (h *Hub) parentsChangedLocked() {
 	h.parents.Store(nil)
+}
+
+func guestsTopologyEqual(a, b []proto.Guest, checkNames bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if checkNames && (a[i].Name != b[i].Name || a[i].ID != b[i].ID) {
+			return false
+		}
+		if !slices.Equal(a[i].Addresses, b[i].Addresses) {
+			return false
+		}
+	}
+	return true
+}
+
+func platformGuests(p *proto.Platform) []proto.Guest {
+	if p == nil {
+		return nil
+	}
+	return p.Guests
+}
+
+func pveGuestsSlice(p *proto.PVE) []proto.Guest {
+	if p == nil {
+		return nil
+	}
+	return p.Guests
+}
+
+// reportTopologyEqual reports whether prev and next have the same host
+// addresses and guest topology for parent detection (including Docker guest
+// addresses, which still match server addresses even though Docker guest names
+// are ignored).
+func reportTopologyEqual(prev, next *proto.Report) bool {
+	if prev == next {
+		return true
+	}
+	if prev == nil || next == nil {
+		return false
+	}
+	if !slices.Equal(prev.Host.Addresses, next.Host.Addresses) {
+		return false
+	}
+	// Docker guests populate byAddr (only names are skipped).
+	if !guestsTopologyEqual(platformGuests(prev.Docker), platformGuests(next.Docker), false) {
+		return false
+	}
+	if !guestsTopologyEqual(platformGuests(prev.Incus), platformGuests(next.Incus), true) {
+		return false
+	}
+	if !guestsTopologyEqual(platformGuests(prev.Libvirt), platformGuests(next.Libvirt), true) {
+		return false
+	}
+	if !guestsTopologyEqual(pveGuestsSlice(prev.PVE), pveGuestsSlice(next.PVE), true) {
+		return false
+	}
+	return true
+}
+
+// applyReportTopologyLocked installs next on s, refreshes s.meta.Address from
+// next's primary host address, and invalidates the cached parent map only when
+// the address or guest topology changed. Caller holds h.mu for writing.
+func (h *Hub) applyReportTopologyLocked(s *srvState, next *proto.Report) {
+	prev := s.report
+	prevAddr := s.meta.Address
+	s.report = next
+	if len(next.Host.Addresses) > 0 {
+		s.meta.Address = cleanText(next.Host.Addresses[0], 64)
+	}
+	if s.meta.Address != prevAddr || !reportTopologyEqual(prev, next) {
+		h.parentsChangedLocked()
+	}
 }
 
 // computeParentsLocked finds, for each server, the enrolled host it runs on:
@@ -631,24 +706,23 @@ func (h *Hub) computeParentsLocked() map[string]string {
 	}
 	byName := map[string]string{} // guest short name -> host id ("" = ambiguous)
 	byAddr := map[string]string{}
-	for id, s := range h.servers {
-		if s.report == nil {
-			continue
+	addName := func(id, raw string) {
+		n := short(raw)
+		if n == "" {
+			return
 		}
-		for _, g := range s.report.AllGuests() {
-			names := []string{short(g.Name), short(g.ID)}
-			if g.Platform == proto.PlatformDocker {
-				names = nil // application containers do not run a host's agent
-			}
-			for _, n := range names {
-				if n == "" {
-					continue
-				}
-				if prev, ok := byName[n]; ok && prev != id {
-					byName[n] = ""
-				} else {
-					byName[n] = id
-				}
+		if prev, ok := byName[n]; ok && prev != id {
+			byName[n] = ""
+		} else {
+			byName[n] = id
+		}
+	}
+	addGuests := func(id string, guests []proto.Guest, withNames bool) {
+		for i := range guests {
+			g := &guests[i]
+			if withNames {
+				addName(id, g.Name)
+				addName(id, g.ID)
 			}
 			for _, a := range g.Addresses {
 				byAddr[a] = id
@@ -656,18 +730,31 @@ func (h *Hub) computeParentsLocked() map[string]string {
 		}
 	}
 	for id, s := range h.servers {
-		var addrs []string
-		if s.meta.Address != "" {
-			addrs = append(addrs, s.meta.Address)
+		if s.report == nil {
+			continue
 		}
-		if s.report != nil {
-			addrs = append(addrs, s.report.Host.Addresses...)
-		}
+		// Application containers do not run a host's agent, so Docker guest
+		// names are skipped while their addresses still populate byAddr.
+		addGuests(id, platformGuests(s.report.Docker), false)
+		addGuests(id, platformGuests(s.report.Incus), true)
+		addGuests(id, platformGuests(s.report.Libvirt), true)
+		addGuests(id, pveGuestsSlice(s.report.PVE), true)
+	}
+	for id, s := range h.servers {
 		parent := ""
-		for _, a := range addrs {
-			if p, ok := byAddr[strings.SplitN(a, "/", 2)[0]]; ok && p != id {
+		if s.meta.Address != "" {
+			ip, _, _ := strings.Cut(s.meta.Address, "/")
+			if p, ok := byAddr[ip]; ok && p != id {
 				parent = p
-				break
+			}
+		}
+		if parent == "" && s.report != nil {
+			for _, a := range s.report.Host.Addresses {
+				ip, _, _ := strings.Cut(a, "/")
+				if p, ok := byAddr[ip]; ok && p != id {
+					parent = p
+					break
+				}
 			}
 		}
 		if parent == "" {
