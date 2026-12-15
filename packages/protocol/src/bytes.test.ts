@@ -44,6 +44,12 @@ describe('bytes', () => {
     for (const [text, n] of UTF8_BYTE_LENGTHS) expect(utf8ByteLength(text), JSON.stringify(text)).toBe(n);
   });
 
+  it('preserves a leading UTF-8 BOM and decodes subarray slices cleanly', () => {
+    const withBom = new Uint8Array([0x00, 0xef, 0xbb, 0xbf, 0x7b, 0x7d, 0xff]);
+    expect(utf8Decode(withBom.subarray(1, 6))).toBe('\ufeff{}');
+    expect(() => utf8Decode(withBom.subarray(1))).toThrowError('invalid UTF-8 at byte 5');
+  });
+
   it('decodes base64url strictly', () => {
     expect([...base64urlDecode('AQI')]).toEqual([1, 2]);
     expect(() => base64urlDecode('AQI=')).toThrow();

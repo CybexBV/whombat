@@ -45,10 +45,28 @@ describe('raw DEFLATE wire helpers', () => {
     expect((caught as DeflateError).code).toBe('too_large');
   });
 
-  it('rejects empty and corrupt streams', () => {
+  it('rejects empty, truncated, invalid-limit, and corrupt streams', () => {
     expect(() => inflateRawLimited(new Uint8Array(0), 1024)).toThrowError(DeflateError);
     expect(() => inflateRawLimited(new Uint8Array([0xff, 0xff, 0xff, 0xff]), 1024)).toThrowError(
       DeflateError,
+    );
+    const valid = deflateRaw(utf8Encode('hello world '.repeat(200)));
+    expect(() => inflateRawLimited(valid.subarray(0, valid.length - 1), 8192)).toThrowError(
+      expect.objectContaining({ name: 'DeflateError', code: 'corrupt' }),
+    );
+    expect(() => inflateRawLimited(valid, 0)).toThrowError(
+      expect.objectContaining({ name: 'DeflateError', code: 'too_large' }),
+    );
+    expect(() => inflateRawLimited(valid, 1.5)).toThrowError(
+      expect.objectContaining({ name: 'DeflateError', code: 'too_large' }),
+    );
+    expect(inflateRawLimited(deflateRaw(new Uint8Array(0)), 16)).toEqual(new Uint8Array(0));
+
+    // Subarray views with non-zero byteOffset inflate identically.
+    const framed = new Uint8Array(valid.length + 7);
+    framed.set(valid, 5);
+    expect(utf8Decode(inflateRawLimited(framed.subarray(5, 5 + valid.length), 8192))).toBe(
+      'hello world '.repeat(200),
     );
   });
 

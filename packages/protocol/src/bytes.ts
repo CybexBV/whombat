@@ -5,7 +5,52 @@
 import { base58, base64urlnopad } from '@scure/base';
 import { decodeUtf8, utf8ByteLength } from '@whombat/core/text/utf8';
 
-declare const TextEncoder: { new (): { encode(input: string): Uint8Array } };
+interface NativeTextEncoder {
+  encode(input: string): Uint8Array;
+}
+interface NativeTextDecoder {
+  decode(input: Uint8Array): string;
+}
+declare const TextEncoder: { new (): NativeTextEncoder };
+declare const TextDecoder:
+  | { new (label: string, options: { fatal: boolean; ignoreBOM: boolean }): NativeTextDecoder }
+  | undefined;
+
+let sharedEncoder: NativeTextEncoder | undefined;
+let probedDecoder: NativeTextDecoder | null | undefined;
+
+function getNativeUtf8Decoder(): NativeTextDecoder | null {
+  if (probedDecoder !== undefined) return probedDecoder;
+  if (typeof TextDecoder !== 'function') {
+    probedDecoder = null;
+    return null;
+  }
+  try {
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    // Some mobile runtimes ignore `ignoreBOM` or `fatal`; probe both before trusting native decode.
+    if (decoder.decode(new Uint8Array([0xef, 0xbb, 0xbf])) !== '\ufeff') {
+      probedDecoder = null;
+      return null;
+    }
+    for (const invalid of [[0xff], [0xc0, 0x80], [0xed, 0xa0, 0x80], [0xe2, 0x82]]) {
+      let threw = false;
+      try {
+        decoder.decode(new Uint8Array(invalid));
+      } catch {
+        threw = true;
+      }
+      if (!threw) {
+        probedDecoder = null;
+        return null;
+      }
+    }
+    probedDecoder = decoder;
+    return decoder;
+  } catch {
+    probedDecoder = null;
+    return null;
+  }
+}
 
 /** base64url without padding (RFC 7515 §2). */
 export function base64urlEncode(bytes: Uint8Array): string {
@@ -18,7 +63,8 @@ export function base64urlDecode(text: string): Uint8Array {
 }
 
 export function utf8Encode(text: string): Uint8Array {
-  return new TextEncoder().encode(text);
+  sharedEncoder ??= new TextEncoder();
+  return sharedEncoder.encode(text);
 }
 
 /** Byte length of the UTF-8 encoding of a string (lone surrogates count as U+FFFD, like TextEncoder). */
@@ -33,6 +79,14 @@ export class Utf8Error extends Error {
 
 /** Strict UTF-8 decoding (rejects overlong forms, surrogates, code points above U+10FFFF, truncation). */
 export function utf8Decode(bytes: Uint8Array): string {
+  const native = getNativeUtf8Decoder();
+  if (native) {
+    try {
+      return native.decode(bytes);
+    } catch {
+      // Fall back to core's strict decoder for exact byte offsets and SharedArrayBuffer views.
+    }
+  }
   const text = decodeUtf8(bytes);
   if (typeof text !== 'string') throw new Utf8Error(text.offset);
   return text;
