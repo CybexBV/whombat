@@ -11,6 +11,7 @@ import type { z } from 'zod';
 import { buildApp } from '../app';
 import type { CommandDef, CommitOptions, CommitResult } from '../commit/types';
 import { loadConfig } from '../config';
+import { FakeGoogleWorkspace } from '../connectors/workspace-fake';
 import { MemoryMailer } from '../mail/mailer';
 import { loadSeedWorld } from '../seed/load';
 import { TEST_BURROW_ID, testWorld } from '../seed/test-world';
@@ -89,7 +90,12 @@ export function useTestServer(
       LOG_LEVEL: 'silent',
     });
     const log = testLogger();
-    services = createServices({ config, sql: testDb.sql, mailer, log });
+    const created = createServices({ config, sql: testDb.sql, mailer, log });
+    // Read services.clock dynamically so suites overriding t.services.clock also move FakeGoogleWorkspace's clock.
+    if (created.google.workspace instanceof FakeGoogleWorkspace) {
+      created.google.workspace = new FakeGoogleWorkspace(() => created.clock());
+    }
+    services = created;
     if (options.seed) await loadSeedWorld(services, testWorld());
     if (options.app || options.listen) {
       app = await buildApp({ services, logger: options.logger ?? false });
