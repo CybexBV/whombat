@@ -28,6 +28,7 @@ import { settleAgentStatus } from '../commands/agent-status';
 import { answerRun, runsAwaitingAnswer } from '../commands/run-answers';
 import type { ApplyContext } from '../commit/types';
 import { conversations, messages, principals } from '../db/schema/index';
+import { errorForLog, isFatalTransactionError } from '../lib/db-errors';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { type ConversationRow, personUnreadCounts } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
@@ -353,10 +354,6 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     args.onBehalfOfAccountId !== undefined ? { onBehalfOfAccountId: args.onBehalfOfAccountId } : {};
   const carriesOn = args.carriesOnApprovalId ? { carriesOnApprovalId: args.carriesOnApprovalId } : {};
 
-  ctx.after(async () => {
-    await indexMessage(services.db, id);
-    if (rootId) await indexMessage(services.db, rootId);
-  });
   // Badges and notifications don't hold the response (server-efficiency.md SV-02); a room's badges in order. In the
   // person's Chat and Feedback rooms a reply counts too, and their own message may have read a thread, so they hear it
   // on their other devices as well.
@@ -458,6 +455,29 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       ...(args.planStep ? { planStep: args.planStep } : {}),
     });
     posted.dispatches.push(...queued.map((q) => ({ dispatchId: q.dispatchId, agentId: q.agentId })));
+  });
+  // Index inside the same transaction under a savepoint so a posted message is searchable at once without a
+  // second WAL flush, while an indexing failure only rolls back the savepoint and never drops the message.
+  const indexIds = rootId && rootId !== id ? [id, rootId] : [id];
+  ctx.beforeCommit(async function indexPostedMessages() {
+    for (const messageId of indexIds) {
+      let indexThrew = false;
+      let indexError: unknown;
+      try {
+        await tx.transaction(async (sp) => {
+          try {
+            await indexMessage(sp, messageId);
+          } catch (err) {
+            indexThrew = true;
+            indexError = err;
+            throw err;
+          }
+        });
+      } catch (err) {
+        if (!indexThrew || err !== indexError || isFatalTransactionError(err)) throw err;
+        services.log.error({ ...errorForLog(err), messageId }, 'message search indexing failed');
+      }
+    }
   });
   if (authorKind === 'person') {
     // A person's message may answer the agent's question: a waiting agent settles its status (agent-status.md AS-03),

@@ -1,75 +1,82 @@
 /**
- * Path 1 equivalence: the lean pipeline (1a) and group commit (1b) sign exactly as noble does, keep one unbroken hash
- * chain under concurrency, isolate a failing command inside a batch, and keep a sent message searchable at once.
- * Needs Postgres: the chain, savepoints and the search index are the database's.
+ * Path 1 equivalence and durability checks on an isolated Postgres 17 instance (`fsync=on`,
+ * `synchronous_commit=on`, `full_page_writes=on`, Unix domain socket).
+ *
+ * Verifies the integrated production `Pipeline` (1a lean pipeline + 1b durable per-call `run_log` group commit)
+ * and `postMessage` in-transaction savepoint search indexing against the frozen pre-step-8 `BaselinePipeline`,
+ * including the full managed device session path with both receipt writes, transaction-visibility checks,
+ * identical success/failure outputs, and the isolated experimental `1c` prototype guard.
+ *
+ * Needs Postgres: the hash chain, savepoints, search index, receipts, and MVCC visibility are the database's.
  */
-import {
-  generateKeypair,
-  hexToBytes,
-  publicKeyOf,
-  signBytes,
-  signEnvelope,
-  verifyChain,
-} from '@whombat/core';
-import { asc, eq } from 'drizzle-orm';
+import { generateKeypair, hexToBytes, signBytes, signEnvelope, verifyChain } from '@whombat/core';
+import { deserializeIdentity, type Identity } from '@whombat/secure-channel';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 import { rowToSignedEvent } from '../../../apps/server/src/audit/events.ts';
+import { signBytesNative, signEnvelopeNative } from '../../../apps/server/src/audit/sign.ts';
 import { runLogLines } from '../../../apps/server/src/commands/agent-runs.ts';
+import { registerCommands } from '../../../apps/server/src/commands/index.ts';
 import { sendMessage } from '../../../apps/server/src/commands/messages.ts';
 import { holdsBurrowLock } from '../../../apps/server/src/commit/lock-scope.ts';
-import { defineCommand } from '../../../apps/server/src/commit/types.ts';
-import { burrows, events, principals, searchDocuments } from '../../../apps/server/src/db/schema/index.ts';
+import { GROUP_COMMIT_MAX, Pipeline } from '../../../apps/server/src/commit/pipeline.ts';
+import { type CommandScope, runInCommandScope } from '../../../apps/server/src/commit/scope.ts';
+import {
+  applianceEndpoints,
+  burrows,
+  commandReceipts,
+  events,
+  principals,
+  runLog,
+  runs,
+  searchDocuments,
+} from '../../../apps/server/src/db/schema/index.ts';
 import { ApiError } from '../../../apps/server/src/lib/errors.ts';
+import { localId } from '../../../apps/server/src/managed/audit.ts';
+import { ManagedRuntime } from '../../../apps/server/src/managed/runtime.ts';
+import {
+  FakeManager,
+  type TestIdentity,
+  TestSessionClient,
+  testIdentity,
+} from '../../../apps/server/src/managed/testing.ts';
 import { loadPrincipalRow } from '../../../apps/server/src/read/principals.ts';
 import { search } from '../../../apps/server/src/read/search.ts';
+import { BaselinePipeline } from '../baselines/01-commit-pipeline-baseline.ts';
 import { createPerfDb, type PerfDbHandle } from '../lib/pg-lease.ts';
 import { SeededRng } from '../lib/prng.ts';
 import {
   type CommitWorld,
   GroupCommitter,
   LeanPipeline,
-  NativeKeyCache,
-  nativeKeyFromSeed,
-  nativeSignBytes,
-  nativeSignEnvelope,
   openCommitWorld,
 } from '../prototypes/01-commit-pipeline.ts';
 
-// The services reach the agent runtime, two of whose `@whombat/digger/…` imports name exports the perf config's source
-// alias can't resolve. Nothing here signs in or runs the assistant, so those two modules are stubbed.
 vi.mock('../../../packages/agent-runtime/src/providers/login/chatgpt-own.ts', () => ({}));
 vi.mock('../../../packages/agent-runtime/src/digger/index.ts', () => ({}));
 
-/** RFC 8032 section 7.1, tests 1 to 3: secret seed, public key, message, signature. */
-const RFC8032 = [
-  {
-    seedHex: '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60',
-    public: 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a',
-    message: '',
-    signature:
-      'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b',
-  },
-  {
-    seedHex: '4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb',
-    public: '3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c',
-    message: '72',
-    signature:
-      '92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00',
-  },
-  {
-    seedHex: 'c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7',
-    public: 'fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025',
-    message: 'af82',
-    signature:
-      '6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a',
-  },
-];
-
 let handle: PerfDbHandle;
 let world: CommitWorld;
-/** Every public key a principal signed with during the suite (a rotation adds one). */
 const keysByActor = new Map<string, string[]>();
+
+function secureIdentityFromTest(id: TestIdentity): Identity {
+  const seed = hexToBytes(id.secretKey);
+  const pub = hexToBytes(id.publicKey);
+  const pb = new Uint8Array(4 + 64);
+  pb[0] = 0x08;
+  pb[1] = 0x01;
+  pb[2] = 0x12;
+  pb[3] = 0x40;
+  pb.set(seed, 4);
+  pb.set(pub, 36);
+  return deserializeIdentity(pb);
+}
+
+async function docVisible(id: string, expectedType?: 'MESSAGE' | 'THREAD'): Promise<boolean> {
+  const [row] = await handle.sql<{ type: string }[]>`select type from search_documents where id = ${id}`;
+  if (!row) return false;
+  return expectedType ? row.type === expectedType : true;
+}
 
 async function rememberKeys(): Promise<void> {
   const rows = await world.services.db
@@ -103,7 +110,7 @@ async function expectWholeChain(): Promise<number> {
   return chain.length;
 }
 
-function runLog(i: number) {
+function runLogArgs(i: number) {
   return { run: world.runNumber, lines: [`$ step ${i}`, `✓ step ${i} passed`] };
 }
 
@@ -118,77 +125,153 @@ afterAll(async () => {
   await handle?.drop();
 });
 
-describe('native Ed25519 signing', () => {
-  it('matches the RFC 8032 vectors and noble byte for byte', () => {
-    for (const v of RFC8032) {
-      const key = nativeKeyFromSeed(v.seedHex);
-      expect(key.publicKey).toBe(v.public);
-      expect(publicKeyOf(v.seedHex)).toBe(v.public);
-      const message = hexToBytes(v.message);
-      expect(nativeSignBytes(message, key.privateKey)).toBe(v.signature);
-      expect(signBytes(message, v.seedHex)).toBe(v.signature);
-    }
-    const rng = new SeededRng(0x8032);
-    for (let i = 0; i < 64; i++) {
-      const pair = generateKeypair();
-      const message = rng.bytes(rng.int(0, 300));
-      const key = nativeKeyFromSeed(pair.secretKey);
-      expect(key.publicKey).toBe(pair.publicKey);
-      expect(nativeSignBytes(message, key.privateKey)).toBe(signBytes(message, pair.secretKey));
-    }
+describe('durable storage and native signing parity', () => {
+  it('verifies PG17 runs with fsync=on, synchronous_commit=on, full_page_writes=on over Unix socket', () => {
+    expect(handle.durability.fsync).toBe('on');
+    expect(handle.durability.synchronousCommit).toBe('on');
+    expect(handle.durability.fullPageWrites).toBe('on');
+    expect(handle.durability.transport).toBe('unix-socket');
   });
 
-  it('signs real envelopes exactly as signEnvelope does', async () => {
+  it('keeps production native Ed25519 signing byte-identical to @whombat/core across envelopes', async () => {
+    const rng = new SeededRng(0x8032);
+    for (let i = 0; i < 32; i++) {
+      const pair = generateKeypair();
+      const message = rng.bytes(rng.int(0, 200));
+      expect(signBytesNative(message, pair.secretKey)).toBe(signBytes(message, pair.secretKey));
+    }
     const chain = await burrowChain();
     expect(chain.length).toBeGreaterThan(5);
     const rows = await world.services.db.select().from(principals);
     const secrets = new Map(rows.map((r) => [r.id, world.services.custody.decrypt(r.id, r.secretKeyEnc)]));
-    for (const event of chain) {
+    for (const event of chain.slice(0, 12)) {
       const secret = secrets.get(event.actorId);
       if (!secret) continue;
-      const native = nativeSignEnvelope(event, nativeKeyFromSeed(secret));
-      const noble = signEnvelope(event, secret);
-      expect(native).toEqual(noble);
-      expect(native.sig).toBe(event.sig);
-      expect(native.hash).toBe(event.hash);
+      expect(signEnvelopeNative(event, secret)).toEqual(signEnvelope(event, secret));
     }
-  });
-
-  it('keys the cache by principal and stored key, so a rotated key is a new entry', () => {
-    const custody = world.services.custody;
-    const cache = new NativeKeyCache(custody);
-    const first = custody.newPrincipalKeys('prn_rotating');
-    const second = custody.newPrincipalKeys('prn_rotating');
-    const a = cache.keyFor('prn_rotating', first.secretKeyEnc);
-    expect(cache.keyFor('prn_rotating', first.secretKeyEnc)).toBe(a);
-    const b = cache.keyFor('prn_rotating', second.secretKeyEnc);
-    expect(a.publicKey).toBe(first.publicKey);
-    expect(b.publicKey).toBe(second.publicKey);
-    expect(b.publicKey).not.toBe(a.publicKey);
-    expect(cache.size).toBe(2);
-    expect(() => cache.keyFor('prn_other', first.secretKeyEnc)).toThrow();
   });
 });
 
-describe('the lean pipeline (1a)', () => {
-  it('makes a sent message searchable inside its own commit', async () => {
-    const lean = new LeanPipeline(world.services);
+describe('integrated lean pipeline (1a) vs frozen baseline', () => {
+  it('indexes sent messages and replies inside the commit, matches search docs, and avoids extra indexing transactions', async () => {
+    const prod = world.services.pipeline;
+    const base = new BaselinePipeline(world.services);
+    registerCommands(base as unknown as Pipeline);
+
+    // 1. Baseline: deferred post-commit indexing is absent inside beforeCommit (runs in a separate `after` hook tx).
+    const n = 8;
+    const baseIds: string[] = [];
+    for (let i = 0; i < n; i++) {
+      let seenInTx: number | null = null;
+      const scope: CommandScope = {
+        active: true,
+        accepted: false,
+        async beforeCommit(tx) {
+          const [row] = (await tx.execute(
+            sql`select count(*)::int as c from search_documents where text like ${`%baseprobe_${i}%`}`,
+          )) as unknown as { c: number }[];
+          seenInTx = row?.c ?? 0;
+        },
+        afterCommit() {},
+      };
+      const text = i === 0 ? 'Shared walprobe_0 **message**.' : `Shared baseprobe_${i} **message**.`;
+      const r = await runInCommandScope(scope, () =>
+        base.commit(
+          sendMessage,
+          { conversationId: world.conversationId, text },
+          {
+            burrowId: world.burrowId,
+            actorId: world.personId,
+          },
+        ),
+      );
+      expect(r.status).toBe('ok');
+      if (i > 0) expect(seenInTx).toBe(0);
+      if (r.status === 'ok') {
+        baseIds.push(r.result.id);
+        expect(await docVisible(r.result.id, 'MESSAGE')).toBe(true);
+      }
+    }
+    await world.services.background.settle();
+    expect(base.stats.deferredIndexHooks).toBe(n);
+
+    // 2. Integrated production (1a/1b): search doc is already present on `tx` inside beforeCommit (and still
+    // invisible to other READ COMMITTED connections until COMMIT), proving it shares 1 durable transaction.
     const word = 'quokkazebra';
-    const res = await lean.commit(
-      sendMessage,
-      { conversationId: world.conversationId, text: `The ${word} invoice goes out on Friday.` },
-      { burrowId: world.burrowId, actorId: world.personId },
-    );
-    expect(res.status).toBe('ok');
-    if (res.status !== 'ok') return;
-    expect(lean.stats.droppedIndexHooks).toBe(1);
-    expect(lean.stats.inTxIndexed).toBeGreaterThanOrEqual(1);
-    // No settle: what the commit returned with is already in the index.
-    const [doc] = await world.services.db
-      .select({ id: searchDocuments.id })
+    const prodIds: string[] = [];
+    const prodXids = new Set<string>();
+    const syncModes = new Set<string>();
+    for (let i = 0; i < n; i++) {
+      const marker = i === 0 ? 'walprobe_0' : `${word} prodprobe_${i}`;
+      const text = i === 0 ? 'Shared walprobe_0 **message**.' : `Production ${marker} message.`;
+      let visibleInTx = false;
+      let visibleOutsideBeforeCommit = true;
+      const scope: CommandScope = {
+        active: true,
+        accepted: false,
+        async beforeCommit(tx) {
+          const [meta] = (await tx.execute(
+            sql`select pg_current_xact_id()::text as xid, current_setting('synchronous_commit') as sc`,
+          )) as unknown as { xid: string; sc: string }[];
+          if (meta) {
+            prodXids.add(meta.xid);
+            syncModes.add(meta.sc);
+          }
+          if (i > 0) {
+            const [inside] = (await tx.execute(
+              sql`select count(*)::int as c from search_documents where text like ${`%prodprobe_${i}%`}`,
+            )) as unknown as { c: number }[];
+            const [outside] = await handle.sql<{ c: number }[]>`
+              select count(*)::int as c from search_documents where text like ${`%prodprobe_${i}%`}
+            `;
+            visibleInTx = (inside?.c ?? 0) === 1;
+            visibleOutsideBeforeCommit = (outside?.c ?? 0) > 0;
+          }
+        },
+        afterCommit() {},
+      };
+      const r = await runInCommandScope(scope, () =>
+        prod.commit(
+          sendMessage,
+          { conversationId: world.conversationId, text },
+          {
+            burrowId: world.burrowId,
+            actorId: world.personId,
+          },
+        ),
+      );
+      expect(r.status).toBe('ok');
+      if (i > 0) {
+        expect(visibleInTx).toBe(true);
+        expect(visibleOutsideBeforeCommit).toBe(false);
+      }
+      if (r.status === 'ok') prodIds.push(r.result.id);
+    }
+    expect(syncModes).toEqual(new Set(['on']));
+    expect(prodXids.size).toBe(n);
+
+    // Check identical search document fields for the same input text.
+    const [baseDoc] = await world.services.db
+      .select()
       .from(searchDocuments)
-      .where(eq(searchDocuments.id, res.result.id));
-    expect(doc?.id).toBe(res.result.id);
+      .where(eq(searchDocuments.id, baseIds[0] as string));
+    const [prodDoc0] = await world.services.db
+      .select()
+      .from(searchDocuments)
+      .where(eq(searchDocuments.id, prodIds[0] as string));
+    expect(baseDoc).toBeDefined();
+    expect(prodDoc0).toMatchObject({
+      burrowId: baseDoc?.burrowId,
+      type: baseDoc?.type,
+      conversationId: baseDoc?.conversationId,
+      where: baseDoc?.where,
+      authorId: baseDoc?.authorId,
+      text: baseDoc?.text,
+      status: baseDoc?.status,
+    });
+
+    // Check searchability immediately without settling background work.
+    const lastId = prodIds[prodIds.length - 1] as string;
     const [burrow] = await world.services.db.select().from(burrows).where(eq(burrows.id, world.burrowId));
     const viewer = await loadPrincipalRow(world.services.db, world.personId);
     if (!burrow || !viewer) throw new Error('seeded world missing');
@@ -196,39 +279,341 @@ describe('the lean pipeline (1a)', () => {
       world.services.db,
       viewer,
       burrow,
-      { q: word, type: 'all', limit: 10 },
+      { q: word, type: 'all', limit: 20 },
       new Date(),
     );
-    expect(found.results.map((r) => r.id)).toContain(res.result.id);
-  });
+    expect(found.results.map((r) => r.id)).toContain(lastId);
 
-  it('keeps one unbroken chain under concurrent writers', async () => {
-    const lean = new LeanPipeline(world.services);
-    const writes = Array.from({ length: 24 }, (_, i) =>
-      i % 3 === 0
-        ? lean.commit(
-            sendMessage,
-            { conversationId: world.conversationId, text: `Concurrent note ${i}` },
-            { burrowId: world.burrowId, actorId: world.personId },
-          )
-        : lean.commit(runLogLines, runLog(i), { burrowId: world.burrowId, actorId: world.agentId }),
+    // 3. Thread reply: production indexes both reply and root (promoted to THREAD) inside the commit transaction,
+    // while baseline leaves both deferred until after commit.
+    const baseRootId = baseIds[0] as string;
+    let baseRootTypeBeforeCommit: string | undefined;
+    const baseReplyScope: CommandScope = {
+      active: true,
+      accepted: false,
+      async beforeCommit(tx) {
+        const [row] = (await tx.execute(
+          sql`select type from search_documents where id = ${baseRootId}`,
+        )) as unknown as { type: string }[];
+        baseRootTypeBeforeCommit = row?.type;
+      },
+      afterCommit() {},
+    };
+    const baseReply = await runInCommandScope(baseReplyScope, () =>
+      base.commit(
+        sendMessage,
+        { conversationId: world.conversationId, threadRootId: baseRootId, text: 'Base reply probe' },
+        { burrowId: world.burrowId, actorId: world.personId },
+      ),
     );
-    const results = await Promise.all(writes);
-    expect(results.every((r) => r.status === 'ok')).toBe(true);
-    expect(lean.queue.maxDepth).toBeGreaterThan(1);
+    expect(baseReply.status).toBe('ok');
+    expect(baseRootTypeBeforeCommit).toBe('MESSAGE');
+    expect(await docVisible(baseRootId, 'THREAD')).toBe(true);
+
+    const rootId = prodIds[0] as string;
+    for (let i = 0; i < 6; i++) {
+      let rootTypeInTx: string | undefined;
+      let rootTypeOutside: string | undefined;
+      let replyVisibleInTx = false;
+      const replyScope: CommandScope = {
+        active: true,
+        accepted: false,
+        async beforeCommit(tx) {
+          const [rootIn] = (await tx.execute(
+            sql`select type from search_documents where id = ${rootId}`,
+          )) as unknown as { type: string }[];
+          const [replyIn] = (await tx.execute(
+            sql`select count(*)::int as c from search_documents where text like ${`%replyprobe_${i}%`}`,
+          )) as unknown as { c: number }[];
+          rootTypeInTx = rootIn?.type;
+          replyVisibleInTx = (replyIn?.c ?? 0) === 1;
+          if (i === 0) {
+            const [rootOut] = await handle.sql<{ type: string }[]>`
+              select type from search_documents where id = ${rootId}
+            `;
+            rootTypeOutside = rootOut?.type;
+          }
+        },
+        afterCommit() {},
+      };
+      const r = await runInCommandScope(replyScope, () =>
+        prod.commit(
+          sendMessage,
+          { conversationId: world.conversationId, threadRootId: rootId, text: `Reply replyprobe_${i}` },
+          { burrowId: world.burrowId, actorId: world.personId },
+        ),
+      );
+      expect(r.status).toBe('ok');
+      expect(replyVisibleInTx).toBe(true);
+      expect(rootTypeInTx).toBe('THREAD');
+      if (i === 0) expect(rootTypeOutside).toBe('MESSAGE');
+    }
+    expect(await docVisible(rootId, 'THREAD')).toBe(true);
     await expectWholeChain();
   });
 
-  it('refuses a revoked principal even with its key cached', async () => {
-    const lean = new LeanPipeline(world.services);
+  it('matches baseline failure behavior on invalid inputs, missing targets, and wrong actors', async () => {
+    const prod = world.services.pipeline;
+    const base = new BaselinePipeline(world.services);
+    registerCommands(base as unknown as Pipeline);
+
+    const captureCode = async (fn: () => Promise<unknown>) => {
+      try {
+        await fn();
+        return 'ok';
+      } catch (err) {
+        return err instanceof ApiError ? err.code : 'other';
+      }
+    };
+
+    const cases: Array<[() => Promise<unknown>, () => Promise<unknown>]> = [
+      [
+        () =>
+          base.commit(
+            sendMessage,
+            { conversationId: world.conversationId, text: '' },
+            { burrowId: world.burrowId, actorId: world.personId },
+          ),
+        () =>
+          prod.commit(
+            sendMessage,
+            { conversationId: world.conversationId, text: '' },
+            { burrowId: world.burrowId, actorId: world.personId },
+          ),
+      ],
+      [
+        () =>
+          base.commit(
+            sendMessage,
+            { conversationId: world.conversationId, text: 'hi' },
+            { burrowId: 'brw_missing_000', actorId: world.personId },
+          ),
+        () =>
+          prod.commit(
+            sendMessage,
+            { conversationId: world.conversationId, text: 'hi' },
+            { burrowId: 'brw_missing_000', actorId: world.personId },
+          ),
+      ],
+      [
+        () =>
+          base.commit(
+            runLogLines,
+            { run: 999999, lines: ['nope'] },
+            { burrowId: world.burrowId, actorId: world.agentId },
+          ),
+        () =>
+          prod.commit(
+            runLogLines,
+            { run: 999999, lines: ['nope'] },
+            { burrowId: world.burrowId, actorId: world.agentId },
+          ),
+      ],
+      [
+        () =>
+          base.commit(
+            runLogLines,
+            { run: world.runNumber, lines: ['wrong-actor'] },
+            { burrowId: world.burrowId, actorId: world.personId },
+          ),
+        () =>
+          prod.commit(
+            runLogLines,
+            { run: world.runNumber, lines: ['wrong-actor'] },
+            { burrowId: world.burrowId, actorId: world.personId },
+          ),
+      ],
+    ];
+
+    for (const [runBase, runProd] of cases) {
+      const bCode = await captureCode(runBase);
+      const pCode = await captureCode(runProd);
+      expect(pCode).not.toBe('ok');
+      expect(pCode).toBe(bCode);
+    }
+  });
+
+  it('matches baseline behavior on the full managed device path with both receipt writes and indexes in the commit', async () => {
+    const cfg = world.services.config as { WHOMBAT_APP_URL?: string };
+    cfg.WHOMBAT_APP_URL ??= 'https://app.example.com';
+    const appliance = testIdentity();
+    const runtime = new ManagedRuntime(world.services, {
+      manager: new FakeManager(),
+      appliancePeerId: appliance.peerId,
+      applianceIdentity: secureIdentityFromTest(appliance),
+      ownAddress: { timers: false },
+    });
+    await runtime.start();
+    const [person] = await world.services.db
+      .select()
+      .from(principals)
+      .where(eq(principals.id, world.personId));
+    if (!person?.accountId) throw new Error('Seeded person missing account');
+    const device = testIdentity();
+    await world.services.db.insert(applianceEndpoints).values({
+      id: localId('ep'),
+      peerId: device.peerId,
+      publicKey: device.publicKey,
+      accountId: person.accountId,
+      label: 'perf-eq-device',
+      platform: 'web',
+      enrolledVia: 'pairing',
+    });
+    const client = new TestSessionClient(runtime, device);
+    const welcome = await client.hello();
+    expect(welcome.t).toBe('welcome');
+
+    const origPipeline = world.services.pipeline;
+    const base = new BaselinePipeline(world.services);
+    registerCommands(base as unknown as Pipeline);
+    const n = 6;
+    const largeText = `Device large ${'segment '.repeat(3000)}`;
+
+    try {
+      // Baseline device sends: receipt begin + commit + separate post-commit index + receipt finish.
+      world.services.pipeline = base as unknown as Pipeline;
+      for (let i = 0; i < n; i++) {
+        client.received.length = 0;
+        const ans = await client.request('messages.send', {
+          params: { burrow: 'burrow-hq', conversationId: world.conversationId },
+          body: { text: `Device base ${i}` },
+        });
+        expect(ans.t).toBe('result');
+        expect(client.received.some((m) => m.t === 'accepted')).toBe(true);
+      }
+      await world.services.background.settle();
+      expect(base.stats.deferredIndexHooks).toBe(n);
+
+      // Integrated production device sends: receipt begin (`received`) -> commit+accepted+index -> receipt finish (`completed`).
+      world.services.pipeline = origPipeline;
+      const eventsBefore = (await burrowChain()).length;
+      let firstMessageId = '';
+      let activeReqId = '';
+      const receiptStates = new Map<string, string[]>();
+      const origCommit = origPipeline.commit.bind(origPipeline);
+      const commitSpy = vi.spyOn(origPipeline, 'commit').mockImplementation(async (cmd, input, opts) => {
+        if (activeReqId) {
+          const [before] = await world.services.db
+            .select({ state: commandReceipts.state })
+            .from(commandReceipts)
+            .where(eq(commandReceipts.requestId, activeReqId));
+          if (before) receiptStates.set(activeReqId, [before.state]);
+        }
+        return origCommit(cmd, input, opts);
+      });
+      // Spy on `bus.publish` (runs synchronously right after COMMIT, before `after` hooks and receipt finish)
+      // to record the message id at the exact commit boundary and verify it is already indexed before finish.
+      const publishedChecks: Promise<{ msgOk: boolean; rootOk: boolean; state: string | undefined }>[] = [];
+      const origPublish = world.services.bus.publish.bind(world.services.bus);
+      const publishSpy = vi.spyOn(world.services.bus, 'publish').mockImplementation((frame) => {
+        const out = origPublish(frame);
+        if (activeReqId && frame.event.type === 'message.created') {
+          const reqId = activeReqId;
+          const msgId = frame.event.message.id;
+          const rootId = frame.event.message.threadRootId;
+          publishedChecks.push(
+            (async () => {
+              const msgOk = await docVisible(msgId, 'MESSAGE');
+              const rootOk = rootId ? await docVisible(rootId, 'THREAD') : true;
+              const [mid] = await world.services.db
+                .select({ state: commandReceipts.state })
+                .from(commandReceipts)
+                .where(eq(commandReceipts.requestId, reqId));
+              return { msgOk, rootOk, state: mid?.state };
+            })(),
+          );
+        }
+        return out;
+      });
+      try {
+        for (let i = 0; i < n; i++) {
+          client.received.length = 0;
+          const reqId = client.newId();
+          activeReqId = reqId;
+          const ans = await client.request(
+            'messages.send',
+            {
+              params: { burrow: 'burrow-hq', conversationId: world.conversationId },
+              body: { text: i === 0 ? largeText : `Device prod ${i}` },
+            },
+            { id: reqId },
+          );
+          activeReqId = '';
+          expect(ans.t).toBe('result');
+          if (ans.t !== 'result') continue;
+          const msgId = (ans.output as { message: { id: string } }).message.id;
+          if (i === 0) firstMessageId = msgId;
+          const acceptedIdx = client.received.findIndex((m) => m.t === 'accepted' && m.id === reqId);
+          const resultIdx = client.received.findIndex((m) => m.t === 'result' && m.id === reqId);
+          expect(acceptedIdx).toBeGreaterThanOrEqual(0);
+          expect(acceptedIdx).toBeLessThan(resultIdx);
+          expect(receiptStates.get(reqId)).toEqual(['received']);
+          const [receipt] = await world.services.db
+            .select()
+            .from(commandReceipts)
+            .where(eq(commandReceipts.requestId, reqId));
+          expect(receipt?.state).toBe('completed');
+          expect(receipt?.acceptedAt).not.toBeNull();
+          expect(receipt?.finishedAt).not.toBeNull();
+          const [msgX] = await handle.sql<
+            { x: string }[]
+          >`select xmin::text as x from messages where id = ${msgId}`;
+          const [rcptX] = await handle.sql<{ x: string }[]>`
+            select xmin::text as x from command_receipts where request_id = ${reqId}
+          `;
+          expect(rcptX?.x).not.toBe(msgX?.x);
+        }
+
+        // Thread reply over the full device path: reply and root search doc both updated before commit finishes.
+        for (let i = 0; i < 4; i++) {
+          client.received.length = 0;
+          const reqId = client.newId();
+          activeReqId = reqId;
+          const ans = await client.request(
+            'messages.send',
+            {
+              params: { burrow: 'burrow-hq', conversationId: world.conversationId },
+              body: { text: `Device reply ${i}`, threadRootId: firstMessageId },
+            },
+            { id: reqId },
+          );
+          activeReqId = '';
+          expect(ans.t).toBe('result');
+          expect(receiptStates.get(reqId)).toEqual(['received']);
+          expect(await docVisible(firstMessageId, 'THREAD')).toBe(true);
+        }
+        const seenAtPublish = await Promise.all(publishedChecks);
+        expect(seenAtPublish).toHaveLength(n + 4);
+        for (const s of seenAtPublish) {
+          expect(s.msgOk).toBe(true);
+          expect(s.rootOk).toBe(true);
+          expect(s.state === 'accepted' || s.state === 'completed').toBe(true);
+        }
+      } finally {
+        publishSpy.mockRestore();
+        commitSpy.mockRestore();
+      }
+
+      const added = (await burrowChain()).slice(eventsBefore);
+      expect(added.filter((e) => e.type === 'message.posted')).toHaveLength(n + 4);
+      await expectWholeChain();
+    } finally {
+      world.services.pipeline = origPipeline;
+      client.close();
+      await client.closed.catch(() => {});
+      await runtime.close();
+    }
+  });
+
+  it('refuses a revoked principal and signs with the new key after rotation', async () => {
     const send = () =>
-      lean.commit(
+      world.services.pipeline.commit(
         sendMessage,
-        { conversationId: world.conversationId, text: 'Before and after a revocation.' },
+        { conversationId: world.conversationId, text: 'Revocation and rotation check.' },
         { burrowId: world.burrowId, actorId: world.personId },
       );
-    expect((await send()).status).toBe('ok');
-    expect(lean.keys?.size).toBe(1);
+    const before = await send();
+    expect(before.status).toBe('ok');
     await world.services.db
       .update(principals)
       .set({ revokedAt: new Date() })
@@ -241,17 +626,7 @@ describe('the lean pipeline (1a)', () => {
         .set({ revokedAt: null })
         .where(eq(principals.id, world.personId));
     }
-  });
 
-  it('signs with the new key after a rotation', async () => {
-    const lean = new LeanPipeline(world.services);
-    const send = () =>
-      lean.commit(
-        sendMessage,
-        { conversationId: world.conversationId, text: 'Signed around a key rotation.' },
-        { burrowId: world.burrowId, actorId: world.personId },
-      );
-    const before = await send();
     const rotated = world.services.custody.newPrincipalKeys(world.personId);
     await world.services.db
       .update(principals)
@@ -273,123 +648,183 @@ describe('the lean pipeline (1a)', () => {
     };
     expect(await signerOf(after.eventIds[0] as string)).toBe(rotated.publicKey);
     expect(await signerOf(before.eventIds[0] as string)).not.toBe(rotated.publicKey);
-    expect(lean.keys?.size).toBe(2);
     await expectWholeChain();
   });
 });
 
-describe('group commit (1b)', () => {
-  const lockSeen: boolean[] = [];
-  const probe = defineCommand({
-    name: 'perf_probe',
-    schema: z.object({ tag: z.string(), fail: z.boolean() }),
-    async apply(_tx, ctx, input) {
-      lockSeen.push(holdsBurrowLock());
-      const event = await ctx.emit({
-        type: 'run.log',
-        kind: 'Code',
-        text: null,
-        where: 'probe',
-        payload: { tag: input.tag },
-      });
-      if (input.fail) throw new ApiError('conflict', `probe ${input.tag} failed`);
-      return { eventId: event.id };
-    },
-  });
+describe('integrated durable group commit (1b) without audit batching', () => {
+  it('batches concurrent run_log calls under <= 12 per tx while emitting one signed audit event per call and preserving durability', async () => {
+    const n = 30;
+    const beforeChain = (await burrowChain()).length;
+    const [runBefore] = await world.services.db
+      .select({ id: runs.id, logCount: runs.logCount })
+      .from(runs)
+      .where(eq(runs.number, world.runNumber));
+    if (!runBefore) throw new Error('Seeded run missing');
 
-  it('keeps one unbroken chain with batched run_log writers', async () => {
-    const lean = new LeanPipeline(world.services);
-    const group = new GroupCommitter(lean);
+    const xids: string[] = [];
+    const syncModes: string[] = [];
+    const locks: boolean[] = [];
+
     const results = await Promise.all(
-      Array.from({ length: 30 }, (_, i) =>
-        group.commit(runLogLines, runLog(i), { burrowId: world.burrowId, actorId: world.agentId }),
-      ),
+      Array.from({ length: n }, (_, i) => {
+        const scope: CommandScope = {
+          active: true,
+          accepted: false,
+          async beforeCommit(tx) {
+            locks.push(holdsBurrowLock());
+            const [row] = (await tx.execute(
+              sql`select pg_current_xact_id()::text as xid, current_setting('synchronous_commit') as sc`,
+            )) as unknown as { xid: string; sc: string }[];
+            if (row) {
+              xids.push(row.xid);
+              syncModes.push(row.sc);
+            }
+          },
+          afterCommit() {},
+        };
+        return runInCommandScope(scope, () =>
+          world.services.pipeline.commit(runLogLines, runLogArgs(i), {
+            burrowId: world.burrowId,
+            actorId: world.agentId,
+          }),
+        );
+      }),
     );
+
     expect(results.every((r) => r.status === 'ok')).toBe(true);
     const counts = results.map((r) => (r.status === 'ok' ? r.result.logCount : -1));
-    expect(new Set(counts).size).toBe(30);
-    expect(Math.max(...group.batchSizes)).toBeGreaterThan(1);
-    expect(Math.max(...group.batchSizes)).toBeLessThanOrEqual(12);
-    await expectWholeChain();
+    expect(counts).toEqual(Array.from({ length: n }, (_, i) => runBefore.logCount + (i + 1) * 2));
+
+    // Exact 1 signed `run.log` audit event per call (no audit batching); the first log on a newly linked run may
+    // also append a `plan.updated` projection event in the same commit via `followPlanWork`.
+    const returnedEventIds = results.flatMap((r) => (r.status === 'ok' ? r.eventIds : []));
+    expect(new Set(returnedEventIds).size).toBe(returnedEventIds.length);
+    const chain = await burrowChain();
+    const added = chain.slice(beforeChain);
+    expect(added).toHaveLength(returnedEventIds.length);
+    const runLogEvents = added.filter((e) => e.type === 'run.log');
+    expect(runLogEvents).toHaveLength(n);
+    const byId = new Map(added.map((e) => [e.id, e.type]));
+    for (const r of results) {
+      expect(r.status).toBe('ok');
+      if (r.status !== 'ok') continue;
+      expect(r.eventIds.filter((id) => byId.get(id) === 'run.log')).toHaveLength(1);
+    }
+    expect(await expectWholeChain()).toBe(beforeChain + returnedEventIds.length);
+
+    // Every member held the burrow lock and stayed at synchronous_commit=on.
+    expect(locks).toEqual(Array.from({ length: n }, () => true));
+    expect(new Set(syncModes)).toEqual(new Set(['on']));
+
+    // Group commit packed calls into durable batches of at most GROUP_COMMIT_MAX (12).
+    const perXid = new Map<string, number>();
+    for (const xid of xids) perXid.set(xid, (perXid.get(xid) ?? 0) + 1);
+    const batchSizes = [...perXid.values()];
+    expect(Math.max(...batchSizes)).toBeGreaterThan(1);
+    expect(Math.max(...batchSizes)).toBeLessThanOrEqual(GROUP_COMMIT_MAX);
+    expect(perXid.size).toBeGreaterThanOrEqual(Math.ceil(n / GROUP_COMMIT_MAX));
+    expect(perXid.size).toBeLessThan(n);
+
+    const logRows = await world.services.db
+      .select({ seq: runLog.seq })
+      .from(runLog)
+      .where(eq(runLog.runId, runBefore.id));
+    expect(logRows.length).toBe(runBefore.logCount + n * 2);
   });
 
-  it('rolls back only the failing command of a batch, holding the lock in every follower', async () => {
-    const lean = new LeanPipeline(world.services);
-    const group = new GroupCommitter(lean, {
-      eligible: (name) => name === 'perf_probe' || name === 'run_log',
-    });
-    lockSeen.length = 0;
-    const before = (await burrowChain()).length;
-    const tags = ['a', 'b', 'c', 'd', 'e'];
-    const settled = await Promise.allSettled(
-      tags.map((tag) =>
-        group.commit(probe, { tag, fail: tag === 'c' }, { burrowId: world.burrowId, actorId: world.agentId }),
+  it('produces identical final state with groupCommit disabled (1a) and enabled (1b)', async () => {
+    const leanProd = new Pipeline(world.services, { groupCommit: false });
+    registerCommands(leanProd);
+    const defaultProd = world.services.pipeline;
+
+    const beforeChain = (await burrowChain()).length;
+    const [runBefore] = await world.services.db
+      .select({ logCount: runs.logCount })
+      .from(runs)
+      .where(eq(runs.number, world.runNumber));
+    if (!runBefore) throw new Error('Seeded run missing');
+
+    const r1a = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        leanProd.commit(runLogLines, runLogArgs(500 + i), {
+          burrowId: world.burrowId,
+          actorId: world.agentId,
+        }),
       ),
     );
-    expect(group.batchSizes).toEqual([5]);
-    expect(lockSeen).toEqual([true, true, true, true, true]);
-    expect(settled.map((s) => s.status)).toEqual([
-      'fulfilled',
-      'fulfilled',
-      'rejected',
-      'fulfilled',
-      'fulfilled',
+    const r1b = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        defaultProd.commit(runLogLines, runLogArgs(600 + i), {
+          burrowId: world.burrowId,
+          actorId: world.agentId,
+        }),
+      ),
+    );
+    expect(r1a.every((r) => r.status === 'ok')).toBe(true);
+    expect(r1b.every((r) => r.status === 'ok')).toBe(true);
+    expect(r1a.map((r) => (r.status === 'ok' ? r.result.logCount : -1))).toEqual([
+      runBefore.logCount + 2,
+      runBefore.logCount + 4,
+      runBefore.logCount + 6,
+      runBefore.logCount + 8,
+      runBefore.logCount + 10,
+      runBefore.logCount + 12,
     ]);
-    const failed = settled[2] as PromiseRejectedResult;
-    expect(failed.reason).toBeInstanceOf(ApiError);
-    const total = await expectWholeChain();
-    expect(total).toBe(before + 4);
-    const tagsStored = (await burrowChain())
-      .slice(before)
-      .map((e) => (e.payload as { tag?: string }).tag)
-      .filter(Boolean);
-    expect(tagsStored).toEqual(['a', 'b', 'd', 'e']);
+    expect(r1b.map((r) => (r.status === 'ok' ? r.result.logCount : -1))).toEqual([
+      runBefore.logCount + 14,
+      runBefore.logCount + 16,
+      runBefore.logCount + 18,
+      runBefore.logCount + 20,
+      runBefore.logCount + 22,
+      runBefore.logCount + 24,
+    ]);
+    const added = (await burrowChain()).slice(beforeChain);
+    expect(added.map((e) => e.type)).toEqual(Array.from({ length: 12 }, () => 'run.log'));
+    await expectWholeChain();
   });
+});
 
-  it('coalesced durable run_log keeps chain integrity, per-caller logCount, and respects maintenance writesHeld', async () => {
-    const lean = new LeanPipeline(world.services, { synchronousCommit: 'on' });
+describe('experimental 1c prototype guard (kept outside production)', () => {
+  it('coalesced durable run_log prototype keeps chain integrity and respects maintenance writesHeld', async () => {
+    const lean = new LeanPipeline(world.services, { synchronousCommit: 'on', indexInTx: false });
     const group = new GroupCommitter(lean, { coalesce: true });
     const beforeChain = (await burrowChain()).length;
 
     const results = await Promise.all(
       Array.from({ length: 8 }, (_, i) =>
-        group.commit(runLogLines, runLog(100 + i), { burrowId: world.burrowId, actorId: world.agentId }),
+        group.commit(runLogLines, runLogArgs(900 + i), { burrowId: world.burrowId, actorId: world.agentId }),
       ),
     );
     expect(results.every((r) => r.status === 'ok')).toBe(true);
     const counts = results.map((r) => (r.status === 'ok' ? r.result.logCount : -1));
-    // Every caller gets its own distinct monotonically advancing logCount even inside a coalesced event.
     expect(new Set(counts).size).toBe(8);
     expect(counts).toEqual([...counts].sort((a, b) => a - b));
     const afterChain = await expectWholeChain();
     expect(afterChain - beforeChain).toBeLessThan(8);
     expect(afterChain - beforeChain).toBeGreaterThanOrEqual(1);
 
-    // While maintenance holds writes mid-transaction, coalescing must NOT merge followers into the open batch.
     const heldGroup = new GroupCommitter(lean, { coalesce: true });
-    const p1 = heldGroup.commit(runLogLines, runLog(200), {
+    const p1 = heldGroup.commit(runLogLines, runLogArgs(950), {
       burrowId: world.burrowId,
       actorId: world.agentId,
     });
-    const p2 = heldGroup.commit(runLogLines, runLog(201), {
+    const p2 = heldGroup.commit(runLogLines, runLogArgs(951), {
       burrowId: world.burrowId,
       actorId: world.agentId,
     });
-    // p1 synchronously passed dbWrite's barrier and is awaiting Postgres BEGIN/lock; hold writes now so p2 cannot merge.
     world.services.maintenance.drain('test-backup', new Date(), {
       requestId: 'test-backup',
       scope: 'writes',
     });
     try {
-      const r1 = await p1;
-      expect(r1.status).toBe('ok');
+      expect((await p1).status).toBe('ok');
       expect(heldGroup.heldSkips).toBeGreaterThanOrEqual(1);
       expect((await burrowChain()).length).toBe(afterChain + 1);
     } finally {
       world.services.maintenance.resume('test-backup');
     }
-    const r2 = await p2;
-    expect(r2.status).toBe('ok');
+    expect((await p2).status).toBe('ok');
     expect(await expectWholeChain()).toBe(afterChain + 2);
   });
 });

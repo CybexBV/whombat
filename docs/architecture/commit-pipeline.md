@@ -23,12 +23,13 @@ commit({burrowId, actorId, onBehalfOf?}, command, input)
        deny  → a signed Blocked event, answer `blocked` with the key it needed
        ask   → a pending Approval and a signed Asks event, answer `pending_approval`
        allow → continue
-  3. one transaction: apply the change, finish dependent writes with `beforeCommit`,
-     append signed events, collect realtime frames in memory and write the receipt
+  3. one transaction: apply the change, finish dependent writes with `beforeCommit`
+     (including savepoint-guarded search indexing of posted messages), append signed events,
+     collect realtime frames in memory and write the receipt
   4. after commit: run synchronous `beforePublish` hooks (such as replay-log erasures),
      publish frames directly to the in-process bus (bumping its revision on zero-frame commits),
-     run `after` hooks (search index, approval checks), and start `background` hooks
-     (badges, notifications, push) without holding the answer
+     start `background` hooks (badges, notifications, push) in commit order without holding the
+     answer, and run `after` hooks (other search index updates, approval checks)
   5. required `complete` continuations run without the database lock; their result or
      failure reaches the caller
 ```
@@ -49,8 +50,15 @@ Posting a message queues its agent turns in the same transaction, after attachme
 “More detail” and an answer resuming a waiting run save their markers and jobs together. A crash after the commit
 leaves a durable turn for the runner; retrying the message does not create another one.
 
-The transaction holds the burrow's write lock (step 3), so every other write of the box waits while it runs. A
-statement in it, and its wait for the lock, may take at most a minute (`WRITE_LIMIT`). Calls to outside services
+The transaction holds the burrow's write lock (step 3), so every other write of the box waits while it runs. Within
+one server process, burrow writes wait in a single FIFO queue before taking a database pool connection, leaving the
+other pool connections free for concurrent reads while keeping the transaction-scoped Postgres advisory lock for
+cross-process safety. Consecutive queued `run_log` writes share up to `GROUP_COMMIT_MAX` (12) calls in one durable
+transaction, each follower isolated in its own savepoint and emitting its own signed audit event; batching stops at any
+other queued command, when two calls share a `CommandScope`, or when a backup hold begins (`writesHeld`). Each
+transaction tracks its burrow's audit chain head only for the life of that transaction (rewound on savepoint rollback
+and refreshed after any direct `appendSignedEvent` call). A statement in it, and its wait for the lock, may take at most
+a minute (`WRITE_LIMIT`). Calls to outside services
 belong after the commit: an allowed Google change is a `complete` continuation that calls Google and then signs its
 content-free event (`connectors/commands.ts` `changeAfterCommit`). `callGoogle` refuses to run under the lock in
 development and tests and logs it in production (`commit/lock-scope.ts`), except for the reads an approval card shows,
