@@ -15,7 +15,6 @@ import {
   HA_TOKEN_NAME_PREFIX,
   type HaCandidate,
   type HaCandidates,
-  type HaFiles,
   type HaHandOver,
   HaInstanceId,
   HaVersion,
