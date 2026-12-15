@@ -9,7 +9,8 @@
  *    controls read-only until the session is open.
  *
  * Allowlist is strictly limited to safe start-screen reads (`dashboards`, start `dashboard` page 1, `overview`, `pause`,
- * `mode`, `presence`, `favourites`) — never people, invites, settings, backups, recovery codes, or credentials.
+ * `mode`, `presence`, `favourites`, `targets`, `plans`) — never people, invites, settings, backups, recovery codes, or
+ * credentials.
  */
 import type { QueryClient } from '@tanstack/react-query';
 import {
@@ -23,16 +24,20 @@ import {
   type HomeOverview,
   type PauseState,
   type PlaceModeState,
+  type PlansPage,
+  PlansPage as PlansPageSchema,
   type PresenceOutput,
+  TargetsPage as TargetsPageSchema,
 } from '@whombat/home-api/v2';
 import { z } from 'zod';
 import { QUERY_ROOT } from '../query/keys';
+import type { HouseTargets } from './household';
 
 /** Maximum age of an encrypted start-page snapshot on disk before it is ignored and deleted. */
 export const HOME_START_CACHE_MAX_AGE_MS = 7 * 24 * 3600_000;
 
 /** Maximum serialized size of a single Home start snapshot written to encrypted local storage. */
-export const HOME_START_CACHE_MAX_CHARS = 160_000;
+export const HOME_START_CACHE_MAX_CHARS = 512_000;
 
 export const HomeStartSnapshotSchema = z.object({
   v: z.literal(1),
@@ -40,6 +45,8 @@ export const HomeStartSnapshotSchema = z.object({
   box: z.string().min(1),
   api: HomeApiVersionSchema.optional(),
   start: AppWelcomeStartSchema,
+  targets: z.array(TargetsPageSchema).optional(),
+  plans: PlansPageSchema.optional(),
 });
 export type HomeStartSnapshot = z.infer<typeof HomeStartSnapshotSchema>;
 
@@ -91,6 +98,39 @@ export function seedHomeStartCache(
 }
 
 /**
+ * Seeds a full decrypted start snapshot into `qc`, including cached household `targets` and `plans` when present.
+ * Never overwrites fresher live data when `options.stale` is true.
+ */
+export function seedHomeStartSnapshot(
+  qc: QueryClient,
+  snapshot: HomeStartSnapshot,
+  options: { stale?: boolean; nowMs?: number } = {},
+): boolean {
+  const updatedAt = options.stale ? 1 : (options.nowMs ?? Date.now());
+  let seeded = seedHomeStartCache(qc, snapshot.start, options);
+
+  const set = <T>(call: string, data: T | undefined, input: Record<string, unknown> = {}) => {
+    if (data === undefined) return;
+    if (options.stale) {
+      const existing = qc.getQueryState(keyOf(call, input));
+      if (existing && existing.data !== undefined && existing.dataUpdatedAt > 1) return;
+    }
+    qc.setQueryData(keyOf(call, input), data, { updatedAt });
+    seeded = true;
+  };
+
+  if (snapshot.targets && snapshot.targets.length > 0) {
+    const house: HouseTargets = {
+      pages: snapshot.targets.map((page) => ({ page, receivedAt: snapshot.savedAt })),
+    };
+    set('targets', house, { house: true });
+  }
+  set('plans', snapshot.plans);
+
+  return seeded;
+}
+
+/**
  * Extracts a minimal, allowlisted start-screen snapshot from `qc` for encrypted at-rest persistence.
  * Only reads that have fresh live data (`dataUpdatedAt > 1`) are persisted; returns null if nothing is available.
  */
@@ -119,6 +159,9 @@ export function extractHomeStartSnapshot(
   const mode = liveData<PlaceModeState>('mode');
   const presence = liveData<PresenceOutput>('presence');
   const favourites = liveData<FavouritesOutput>('favourites');
+  const house = liveData<HouseTargets>('targets', { house: true });
+  const targets = house && house.pages.length > 0 ? house.pages.map((p) => p.page) : undefined;
+  const plans = liveData<PlansPage>('plans');
 
   const start: AppWelcomeStart = {
     ...(dashboards ? { dashboards } : {}),
@@ -130,7 +173,7 @@ export function extractHomeStartSnapshot(
     ...(favourites ? { favourites } : {}),
   };
 
-  if (Object.keys(start).length === 0) return null;
+  if (Object.keys(start).length === 0 && !targets && !plans) return null;
 
   return {
     v: 1,
@@ -138,7 +181,23 @@ export function extractHomeStartSnapshot(
     box,
     ...(options.api ? { api: options.api } : {}),
     start,
+    ...(targets ? { targets } : {}),
+    ...(plans ? { plans } : {}),
   };
+}
+
+/**
+ * Serializes a snapshot within `HOME_START_CACHE_MAX_CHARS`. For very large homes where `targets` would push the
+ * payload over the cap, omits `targets` so the smaller start reads (`dashboards`, `overview`, `plans`, etc.) still save.
+ */
+export function serializeHomeStartSnapshot(snapshot: HomeStartSnapshot): string | null {
+  const full = JSON.stringify(snapshot);
+  if (full.length <= HOME_START_CACHE_MAX_CHARS) return full;
+  if (!snapshot.targets) return null;
+  const { targets: _omitted, ...slim } = snapshot;
+  if (Object.keys(slim.start).length === 0 && !slim.plans) return null;
+  const trimmed = JSON.stringify(slim);
+  return trimmed.length <= HOME_START_CACHE_MAX_CHARS ? trimmed : null;
 }
 
 /** Validates and checks freshness + box binding of a decrypted start-screen snapshot. */

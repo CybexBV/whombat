@@ -1097,4 +1097,45 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
     expect(await s217.probe?.(50)).toBe(false);
     expect(s217.state()).toEqual({ state: 'closed', why: 'unreachable' });
   });
+
+  it('probes and closes a silently dead socket after a call timeout', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: boxPipe,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      answerPing: false,
+      onCall: () => new Promise(() => {}),
+    });
+
+    const session = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: clientPipe,
+      identity: appId,
+      appKind: 'browser',
+      appVersion: '4.27.0',
+      callTimeoutMs: 30,
+    });
+    expect(session.lastActivityAt?.()).toBeGreaterThan(0);
+    await expect(session.call('overview', {})).rejects.toMatchObject({ error: { code: 'unreachable' } });
+    // After the call times out on a silent peer, the follow-up liveness probe closes the dead session.
+    await new Promise<void>((resolve, reject) => {
+      if (session.state().state === 'closed') {
+        resolve();
+        return;
+      }
+      const timer = setTimeout(() => reject(new Error('expected dead session to close after probe')), 3_000);
+      const off = session.onState((st) => {
+        if (st.state === 'closed') {
+          clearTimeout(timer);
+          off();
+          resolve();
+        }
+      });
+    });
+    expect(session.state()).toEqual({ state: 'closed', why: 'unreachable' });
+  });
 });

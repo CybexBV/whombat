@@ -21,6 +21,7 @@ import {
   homeBoxStatus,
   homeSessionApi,
   seedHomeStartCache,
+  seedHomeStartSnapshot,
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState, useHomeLive } from '@whombat/client/home-box-app/react';
 import { QUERY_ROOT } from '@whombat/client/query';
@@ -58,6 +59,8 @@ export interface HomeBoxHere {
    * needs 2.1 (Automations, scenes) doesn't vanish on a short drop; null until a session has opened.
    */
   version: HomeApiVersion | null;
+  /** Whether the box's start cache already holds hydrated data so pages can paint while connecting. */
+  hydrated: boolean;
   /** Where its pages are (`/homebox/<key>`). */
   base: string;
 }
@@ -190,17 +193,25 @@ export function HomeBoxProvider({
   entry,
   connection,
   client: qc,
+  onHydrated,
   children,
 }: {
   hub: HomeBoxHub;
   entry: HomeBoxEntry;
   connection: HomeConnection;
   client: QueryClient;
+  onHydrated?: (api: HomeApiVersion | null) => void;
   children: ReactNode;
 }) {
   const box = entry.box;
   const state = useHomeConnectionState(connection);
   useHomeLive(connection, qc);
+  const [hydrated, setHydrated] = useState(() =>
+    qc
+      .getQueryCache()
+      .findAll({ queryKey: [QUERY_ROOT, 'homeBox'] })
+      .some((q) => q.state.data !== undefined),
+  );
   const [hydratedApi, setHydratedApi] = useState<HomeApiVersion | null>(null);
   const openedAt = useRef<string | null>(null);
   if (state.phase === 'open' && openedAt.current === null) openedAt.current = new Date().toISOString();
@@ -209,13 +220,42 @@ export function HomeBoxProvider({
   const version = spoke.current ?? hydratedApi;
   const entryRef = useRef(entry);
   entryRef.current = entry;
+  const onHydratedRef = useRef(onHydrated);
+  onHydratedRef.current = onHydrated;
+
+  if (qc.getQueryData(HOME_BOX_STATUS_KEY) === undefined) {
+    qc.setQueryData(HOME_BOX_STATUS_KEY, homeBoxStatus(entry, state, { openedAt: openedAt.current }));
+  }
 
   // Seed fresh fast-start data (`app_welcome.start`) synchronously when the session opens.
   const seededStartRef = useRef<unknown>(null);
-  if (state.phase === 'open' && state.start && seededStartRef.current !== state.start) {
-    seededStartRef.current = state.start;
-    seedHomeStartCache(qc, state.start);
+  const openNowRef = useRef<number | null>(null);
+  const wasOpenRenderRef = useRef(state.phase === 'open');
+  if (state.phase === 'open') {
+    if (!wasOpenRenderRef.current || openNowRef.current === null) {
+      openNowRef.current = Date.now();
+    }
+    if (state.start && seededStartRef.current !== state.start) {
+      seededStartRef.current = state.start;
+      seedHomeStartCache(qc, state.start, { nowMs: openNowRef.current });
+    }
   }
+  wasOpenRenderRef.current = state.phase === 'open';
+
+  // Refresh hydrated or stale cached queries when the session transitions to open (including the very first open,
+  // because `read_again` only fires on reconnects). Queries freshly seeded by `app_welcome.start` keep `openNow`.
+  const prevPhaseRef = useRef(state.phase);
+  useEffect(() => {
+    const wasOpen = prevPhaseRef.current === 'open';
+    prevPhaseRef.current = state.phase;
+    if (state.phase === 'open' && !wasOpen) {
+      const openNow = openNowRef.current ?? Date.now();
+      void qc.invalidateQueries({
+        queryKey: [QUERY_ROOT, 'homeBox'],
+        predicate: (query) => (query.state.dataUpdatedAt ?? 0) < openNow,
+      });
+    }
+  }, [qc, state.phase]);
 
   // Hydrate encrypted start snapshot while connecting; wipe immediately on refusal or removal.
   useEffect(() => {
@@ -224,8 +264,12 @@ export function HomeBoxProvider({
       if (!alive || !snap) return;
       const st = connection.state();
       if (st.phase === 'refused' || (st.phase === 'closed' && st.why === 'removed')) return;
-      seedHomeStartCache(qc, snap.start, { stale: true });
-      if (snap.api) setHydratedApi((prev) => prev ?? snap.api ?? null);
+      const seeded = seedHomeStartSnapshot(qc, snap, { stale: true });
+      if (seeded) setHydrated(true);
+      if (snap.api) {
+        setHydratedApi((prev) => prev ?? snap.api ?? null);
+        onHydratedRef.current?.(snap.api);
+      }
     });
     return () => {
       alive = false;
@@ -235,7 +279,9 @@ export function HomeBoxProvider({
   useEffect(() => {
     if (state.phase === 'refused' || (state.phase === 'closed' && state.why === 'removed')) {
       qc.clear();
+      setHydrated(false);
       setHydratedApi(null);
+      onHydratedRef.current?.(null);
       void clearWebHomeStartSnapshot(box);
     }
   }, [box, qc, state]);
@@ -261,6 +307,8 @@ export function HomeBoxProvider({
       'mode',
       'presence',
       'favourites',
+      'targets',
+      'plans',
     ]);
     const off = qc.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated' || event.action.type !== 'success') return;
@@ -309,9 +357,10 @@ export function HomeBoxProvider({
       api,
       role,
       version,
+      hydrated,
       base: homeBoxPath(box),
     }),
-    [box, entry, hub, connection, state, app, api, role, version],
+    [box, entry, hub, connection, state, app, api, role, version, hydrated],
   );
   return (
     <HomeBoxContext.Provider value={value}>

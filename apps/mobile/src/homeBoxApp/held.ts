@@ -20,6 +20,7 @@ import {
   type HomeApiVersion,
   type HomeConnection,
   seedHomeStartCache,
+  seedHomeStartSnapshot,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { QUERY_ROOT } from '@whombat/client/query';
@@ -50,6 +51,8 @@ const START_SNAPSHOT_CALLS = new Set([
   'mode',
   'presence',
   'favourites',
+  'targets',
+  'plans',
 ]);
 
 export interface HeldHomeBox {
@@ -216,7 +219,7 @@ function getOrCreateKept(box: string, make: () => HomeConnection, options: HoldH
     if (!snap || made.disposed) return;
     const st = connection.state();
     if (st.phase === 'refused' || (st.phase === 'closed' && st.why === 'removed')) return;
-    const seeded = seedHomeStartCache(queryClient, snap.start, { stale: true });
+    const seeded = seedHomeStartSnapshot(queryClient, snap, { stale: true });
     if (snap.api && !made.lastApi) made.lastApi = snap.api;
     if (seeded) {
       made.hydrated = true;

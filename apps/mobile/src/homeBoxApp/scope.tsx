@@ -56,6 +56,7 @@ export function connectHomeBox(
     appKind: 'phone',
     appVersion: device.appVersion,
     lang: () => homeV2Lang(latest.current.locale),
+    keepaliveMs: 45_000,
     ...(device.crypto && { crypto: device.crypto }),
   });
 }

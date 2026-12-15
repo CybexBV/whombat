@@ -64,6 +64,8 @@ export interface OpenHomeAppSessionOverPipeOptions {
   readonly makePasskey?: HomePasskeyMaker;
   readonly handshakeTimeoutMs?: number;
   readonly callTimeoutMs?: number;
+  /** Periodic keepalive ping interval (ms) when idle; 0 or omitted disables background pings. */
+  readonly keepaliveMs?: number;
   /** Limits for single calls, over `HOME_CALL_TIMEOUT_MS` (a test makes them short). */
   readonly callTimeoutsMs?: Partial<Record<HomeCallName, number>>;
   /** Fast-start request for `app_hello.start` on Home API 2.18+ (`false` disables; default `{}`). */
@@ -185,6 +187,7 @@ export async function openHomeAppSessionOverPipe(
   const ownApi = options.api ?? HOME_API;
   const handshakeTimeoutMs = options.handshakeTimeoutMs ?? 10_000;
   const callTimeoutMs = options.callTimeoutMs ?? 30_000;
+  const keepaliveMs = options.keepaliveMs ?? 0;
   const callTimeouts = { ...HOME_CALL_TIMEOUT_MS, ...options.callTimeoutsMs };
 
   let currentState: HomeSessionState = { state: 'connecting' };
@@ -200,6 +203,9 @@ export async function openHomeAppSessionOverPipe(
   >();
   const pendingPings = new Map<number, () => void>();
   let nextPingSeq = 1;
+  let lastActivityMs = Date.now();
+  let keepaliveTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeProbe: Promise<boolean> | null = null;
 
   let channel: SecureConnection | null = null;
   let sendChain: Promise<void> = Promise.resolve();
@@ -265,6 +271,7 @@ export async function openHomeAppSessionOverPipe(
             ])
           : await ch.receive();
       if (raw === null) return null;
+      lastActivityMs = Date.now();
       const parsed: unknown = JSON.parse(decoder.decode(raw));
       return fast ? parseSteadyAppFrame(parsed) : AppFrame.parse(parsed);
     } finally {
@@ -272,9 +279,17 @@ export async function openHomeAppSessionOverPipe(
     }
   };
 
+  const clearKeepalive = () => {
+    if (keepaliveTimer !== null) {
+      clearTimeout(keepaliveTimer);
+      keepaliveTimer = null;
+    }
+  };
+
   const closeAll = async (why: Extract<HomeSessionState, { state: 'closed' }>['why'] = 'closed') => {
     if (closed) return;
     closed = true;
+    clearKeepalive();
     failPending(new HomeBoxV2Error({ code: 'tunnel', problem: 'closed' }));
     pendingPings.clear();
     const ch = channel;
@@ -284,6 +299,59 @@ export async function openHomeAppSessionOverPipe(
     }
     if (ch) await ch.close().catch(() => ch.abort(new Error('Home app session closed')));
     await options.pipe.close().catch(() => {});
+  };
+
+  const probeSession = async (timeoutMs = 2_500): Promise<boolean> => {
+    if (closed || currentState.state !== 'open' || !channel) return false;
+    if (activeProbe) return activeProbe;
+    const run = (async () => {
+      const n = nextPingSeq;
+      nextPingSeq = (nextPingSeq + 1) & 0x7fff_ffff || 1;
+      const alive = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          pendingPings.delete(n);
+          resolve(false);
+        }, timeoutMs);
+        pendingPings.set(n, () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+        void sendFrame({ t: 'ping', n }).catch(() => {
+          clearTimeout(timer);
+          pendingPings.delete(n);
+          resolve(false);
+        });
+      });
+      if (!alive && !closed) {
+        await closeAll('unreachable');
+      }
+      return alive;
+    })();
+    activeProbe = run;
+    try {
+      return await run;
+    } finally {
+      if (activeProbe === run) activeProbe = null;
+    }
+  };
+
+  const scheduleKeepalive = () => {
+    if (closed || keepaliveMs <= 0) return;
+    clearKeepalive();
+    const idle = Date.now() - lastActivityMs;
+    const wait = Math.max(1_000, keepaliveMs - idle);
+    keepaliveTimer = setTimeout(() => {
+      keepaliveTimer = null;
+      if (closed || currentState.state !== 'open') return;
+      if (Date.now() - lastActivityMs >= keepaliveMs) {
+        void probeSession(4_000).then((alive) => {
+          if (alive && !closed) scheduleKeepalive();
+        });
+      } else {
+        scheduleKeepalive();
+      }
+    }, wait);
+    (keepaliveTimer as { unref?: () => void }).unref?.();
   };
 
   const stream = pipeByteStream(options.pipe);
@@ -360,6 +428,7 @@ export async function openHomeAppSessionOverPipe(
             ...(ready.t === 'app_ready' && { home: { name: ready.homeBox.name } }),
             ...(reply.start ? { start: reply.start } : {}),
           });
+          scheduleKeepalive();
 
           const activeChannel = channel;
           void (async () => {
@@ -439,6 +508,10 @@ export async function openHomeAppSessionOverPipe(
         const timer = setTimeout(() => {
           pendingCalls.delete(id);
           reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
+          // Verify whether the underlying socket died silently so subsequent calls reconnect instead of hanging again.
+          if (!closed && currentState.state === 'open') {
+            void probeSession(2_000);
+          }
         }, callTimeouts[call] ?? callTimeoutMs);
         pendingCalls.set(id, { resolve, reject, timer });
       });
@@ -466,30 +539,8 @@ export async function openHomeAppSessionOverPipe(
       };
     },
     passkeyContext: () => (currentState.state === 'open' ? passkeyContext : null),
-    async probe(timeoutMs = 2_500): Promise<boolean> {
-      if (closed || currentState.state !== 'open' || !channel) return false;
-      const n = nextPingSeq;
-      nextPingSeq = (nextPingSeq + 1) & 0x7fff_ffff || 1;
-      const alive = await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => {
-          pendingPings.delete(n);
-          resolve(false);
-        }, timeoutMs);
-        pendingPings.set(n, () => {
-          clearTimeout(timer);
-          resolve(true);
-        });
-        void sendFrame({ t: 'ping', n }).catch(() => {
-          clearTimeout(timer);
-          pendingPings.delete(n);
-          resolve(false);
-        });
-      });
-      if (!alive && !closed) {
-        await closeAll('unreachable');
-      }
-      return alive;
-    },
+    probe: probeSession,
+    lastActivityAt: () => lastActivityMs,
     close: () => closeAll('closed'),
   };
 }

@@ -101,6 +101,9 @@ export function holdWarmWebHomeConnection(
   };
 }
 
+/** How long an adopted warm connection may sit quiet before we verify liveness on claim. */
+const CLAIM_PROBE_IDLE_MS = 10_000;
+
 /** Adopts a warm Home connection started by Manage, removing it from the transient handoff map. */
 export function claimWarmWebHomeConnection(box: string): HomeConnection | null {
   const entry = handoffs.get(box);
@@ -114,6 +117,12 @@ export function claimWarmWebHomeConnection(box: string): HomeConnection | null {
   if (st.phase === 'refused' || (st.phase === 'closed' && st.why === 'removed')) {
     entry.connection.close();
     return null;
+  }
+  if (st.phase === 'open') {
+    const last = entry.connection.lastActivityAt?.() ?? null;
+    if (last !== null && Date.now() - last > CLAIM_PROBE_IDLE_MS) {
+      void entry.connection.probe?.(2_000);
+    }
   }
   return entry.connection;
 }
