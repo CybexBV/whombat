@@ -498,7 +498,12 @@ function BringInDone({
               <div>
                 <b>{b.aiTitle}</b>
                 <p>{b.aiText}</p>
-                <Link to={`${here.base}/migrate` as never} className={s.btn} data-dash-ai-move="">
+                <Link
+                  to={`${here.base}/migrate` as never}
+                  search={{ sort: true } as never}
+                  className={s.btn}
+                  data-dash-ai-move=""
+                >
                   {b.aiGo}
                 </Link>
               </div>

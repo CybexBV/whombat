@@ -168,7 +168,7 @@ function Start({
   const [ticked, setTicked] = useState<ReadonlySet<MoveAiPart>>(
     () => new Set(again && ai.run ? ai.run.parts : (['answers', 'dashboards', 'automations'] as const)),
   );
-  const v = homeMoveAiStartView(ai, facts, ctx.o);
+  const v = homeMoveAiStartView(ai, { ...facts, after: ctx.after }, ctx.o);
   const parts = homeMoveAiParts(ticked);
   const toggle = (part: MoveAiPart) =>
     setTicked((t) => {
@@ -421,6 +421,7 @@ function Ready({
     names,
     dashboards: dashboards.data ?? null,
     outcomes,
+    after: ctx.after,
   });
   const acts: Acts = {
     accept: v.accept,

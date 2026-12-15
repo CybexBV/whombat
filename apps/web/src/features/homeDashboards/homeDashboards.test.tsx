@@ -305,7 +305,7 @@ describe('Bring in', () => {
     const done = await found('[role="status"]');
     expect(done.textContent).toContain('Wall tablet');
     expect(document.querySelectorAll('[data-dash-not-copied]').length).toBeGreaterThan(0);
-    expect((await found('[data-dash-ai-move]')).getAttribute('href')).toMatch(/\/migrate$/);
+    expect((await found('[data-dash-ai-move]')).getAttribute('href')).toMatch(/\/migrate\?sort=true$/);
     // The shell's frame doesn't scroll: a long Not copied list scrolls in the page's own scroller, so the AI
     // move under it can be reached.
     const scroll = done.closest('[data-dash-scroll]');

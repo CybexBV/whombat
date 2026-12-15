@@ -539,6 +539,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       footNote: 'Accepted rules are saved off. You switch each on in Take over.',
       done: 'Home sorted out your move. Have a look at what it decided.',
       doneOpen: 'Have a look',
+      offer:
+        'Home’s AI can still copy the rest of your dashboards and rewrite your automations. Nothing changes until you accept.',
+      notNow: 'Not now',
+      backToMove: 'Back to the move',
       decideFailed: 'That didn’t work. Try again.',
       safetyAlone: 'Accept a safety suggestion on its own, one at a time.',
       oneByOne: 'Safety: one at a time',
@@ -1177,6 +1181,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       footNote: 'Geaccepteerde regels worden uit bewaard. Je zet ze één voor één aan bij Overnemen.',
       done: 'Thuis heeft je verhuizing uitgezocht. Bekijk wat het besloot.',
       doneOpen: 'Bekijken',
+      offer:
+        'De AI van Thuis kan de rest van je dashboards nog kopiëren en je automatiseringen omschrijven. Er verandert niets tot jij het accepteert.',
+      notNow: 'Niet nu',
+      backToMove: 'Terug naar de verhuizing',
       decideFailed: 'Dat lukte niet. Probeer het opnieuw.',
       safetyAlone: 'Accepteer een veiligheidsvoorstel apart, één tegelijk.',
       oneByOne: 'Veiligheid: één tegelijk',

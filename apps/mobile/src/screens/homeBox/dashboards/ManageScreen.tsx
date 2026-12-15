@@ -413,7 +413,9 @@ export function DashboardsBringInPage({
               <Button
                 label={b.aiGo}
                 icon={Sparkles}
-                onPress={() => navigation.push('HomeBoxMigrate', { box: here.box, back: b.title })}
+                onPress={() =>
+                  navigation.push('HomeBoxMigrate', { box: here.box, back: b.title, sort: true })
+                }
               />
             </DashCard>
           ) : null}

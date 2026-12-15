@@ -195,7 +195,11 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   if (sort && search.sort && !showTakeOver && screen !== 'home_assistant')
     return (
       <Frame wide>
-        <SortStep ctx={ctx} m={data} onNext={picked} />
+        <SortStep
+          ctx={screen === 'shadow' || screen === 'choose' ? { ...ctx, after: true } : ctx}
+          m={data}
+          onNext={picked}
+        />
       </Frame>
     );
   return (
@@ -203,7 +207,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
       {showTakeOver ? (
         <TakeOverScreen ctx={ctx} m={data} onHandedBack={() => setTakeOver(false)} />
       ) : screen === 'shadow' ? (
-        <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} />
+        <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={toSort} />
       ) : (
         <Wizard ctx={ctx} m={data} step={screen} onSort={toSort} onTakeOver={() => setTakeOver(true)} />
       )}

@@ -224,14 +224,16 @@ function Migrate({
   if (showTakeOver) return <TakeOverScreen ctx={ctx} m={data} onHandedBack={() => setTakeOver(false)} />;
   // Sort it out opens from Bring in's Continue, Rooms' Back, its notice or a link; the Home box's own step stays Rooms
   // and devices meanwhile, so leaving it there changes nothing.
-  if (sort && sortOpen && screen !== 'home_assistant' && screen !== 'shadow') {
+  if (sort && sortOpen && screen !== 'home_assistant') {
     const fail = (e: unknown) => toasts.show(homeMigrateProblemText(e, o));
+    // Past Rooms and devices (Shadow's line, or a link), Back and Next go back to where the move stands, unchanged.
+    const after = screen === 'shadow' ? w.shadow.h1 : screen === 'choose' ? w.steps.choose : undefined;
     return (
       <SortStep
-        ctx={ctx}
+        ctx={after ? { ...ctx, after } : ctx}
         m={data}
         onBack={() =>
-          screen === 'bring_in'
+          screen === 'bring_in' || after
             ? onSort(false)
             : set.mutate({ do: 'step', step: 'bring_in' }, { onSuccess: () => onSort(false), onError: fail })
         }
@@ -243,7 +245,10 @@ function Migrate({
       />
     );
   }
-  if (screen === 'shadow') return <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} />;
+  if (screen === 'shadow')
+    return (
+      <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={() => onSort(true)} />
+    );
   switch (screen) {
     case 'home_assistant':
       return <PickStep ctx={ctx} m={data} />;

@@ -72,6 +72,8 @@ export interface HomeMoveAiFacts {
   automations?: number | null;
   /** Who signed the AI in (the owner), by name; null while unknown. */
   owner?: string | null;
+  /** The move is past Rooms and devices (Shadow, or choosing): Skip goes back to where it stands. */
+  after?: boolean;
 }
 
 export interface HomeMoveAiPartView {
@@ -192,7 +194,7 @@ export function homeMoveAiStartView(
     who: d.to ? (facts.owner ? fill(w.who, { who: facts.owner }) : w.whoOwner) : null,
     off: ai.can.start ? null : homeMoveAiOff(ai.can.why ?? 'busy', o),
     start: w.start,
-    skip: w.skip,
+    skip: facts.after ? w.notNow : w.skip,
     time: w.time,
     offGo: w.offGo,
   };
@@ -615,7 +617,8 @@ export function homeMoveAiReadyView(
   ai: Pick<MoveAi, 'run'>,
   proposals: Pick<MoveAiProposals, 'counts'> & { items: readonly Proposal[]; cut?: boolean },
   role: HomeRole | null | undefined,
-  o: HomeMoveAiViewOptions & { open?: ReadonlySet<ProposalKind> } = {},
+  // `after`: the move is past Rooms and devices (Shadow, or choosing), so Continue goes back to where it stands.
+  o: HomeMoveAiViewOptions & { open?: ReadonlySet<ProposalKind>; after?: boolean } = {},
 ): HomeMoveAiReadyView {
   const w = words(o);
   const items = withSafetyNow(proposals.items, o);
@@ -668,7 +671,7 @@ export function homeMoveAiReadyView(
     groups,
     none: items.length === 0 ? w.none : null,
     cut: proposals.cut ? w.cut : null,
-    next: w.next,
+    next: o.after ? w.backToMove : w.next,
     footNote: w.footNote,
   };
 }
@@ -711,4 +714,27 @@ export function homeMoveAiWaiting(
     ai.state === 'ready' &&
     !!proposals?.items.some((p) => p.state === 'proposed' && p.kind !== 'stays')
   );
+}
+
+/** The line that leads to Sort it out once the move is past it: how far a run is, what waits, or the offer. */
+export interface HomeMoveAiOffer {
+  key: 'running' | 'ready' | 'offer';
+  text: string;
+  open: string;
+}
+
+/**
+ * Shadow's line for owners and admins, where the move's steps no longer lead to Sort it out: a run going, a run whose
+ * suggestions wait for a person, or that the AI can still copy what Bring in couldn't. Null while it isn't read yet.
+ */
+export function homeMoveAiOffer(
+  ai: Pick<MoveAi, 'state'> | null | undefined,
+  proposals: { items: readonly Pick<Proposal, 'kind' | 'state'>[] } | null | undefined,
+  o: HomeViewOptions = {},
+): HomeMoveAiOffer | null {
+  if (!ai) return null;
+  const w = words(o);
+  if (ai.state === 'running') return { key: 'running', text: w.workTitle, open: w.workOpen };
+  if (homeMoveAiWaiting(ai, proposals)) return { key: 'ready', text: w.done, open: w.doneOpen };
+  return { key: 'offer', text: w.offer, open: w.title };
 }
