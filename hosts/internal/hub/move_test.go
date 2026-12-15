@@ -129,6 +129,7 @@ func TestMoveLeavesTailnetAgents(t *testing.T) {
 		{"100.84.0.1:8443", netip.AddrPort{}, false, true}, // a name as the target
 		{"100.84.0.1:8443", tail, true, false},             // a move within the tailnet is asked
 		{"100.70.0.5:8443", lan, true, false},              // the range on another network (a provider's): moves
+		{"100.84.0.1:8443", ap("100.70.0.1:8443"), true, true}, // to the range on another network: stays on the tailnet
 	} {
 		c := &AgentConn{}
 		if tc.via != "" {

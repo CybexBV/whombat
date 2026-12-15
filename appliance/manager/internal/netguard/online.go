@@ -7,7 +7,8 @@ import (
 
 // “Online” (Whombat HD-10, MG-101): the manager connected to control's endpoint in its last check, at most OnlineFor
 // ago (an answer that it didn't counts for OfflineFor). A check is a TCP connect (Check, the guard's DialChecker): made when someone asks and the last one is older,
-// and by every confirmation step of a change. Nothing checks in the background.
+// and by every confirmation step of a change. Nothing else checks in the background, except the cable-as-backup's check
+// every minute while the box uses Wi-Fi only.
 
 // OnlineFor is how long a check that reached control answers for; OfflineFor how long one that didn't: shorter, so the
 // box looks online again soon after its network came back (a revert, a cable plugged in).
@@ -26,7 +27,7 @@ const GuardedFor = 5 * time.Minute
 type onlineState struct {
 	ok      bool
 	at      time.Time     // zero: never checked
-	lastOk  time.Time     // the last check that reached control (zero: none since the network last changed)
+	lastOk  time.Time     // the last check that reached control (zero: none, or forgotten when a change was kept unguarded)
 	running chan struct{} // closed when the check under way ends; nil when none runs
 	// gen counts the network's changes (staleOnline): a check that began before one says nothing about the network now.
 	gen uint64
@@ -46,6 +47,23 @@ func (g *Guard) noteOnline(ok bool) {
 	g.onlineMu.Unlock()
 }
 
+// onlineGen is the network's change count now, for a check that notes its answer later (noteOnlineSince).
+func (g *Guard) onlineGen() uint64 {
+	g.onlineMu.Lock()
+	defer g.onlineMu.Unlock()
+	return g.online.gen
+}
+
+// noteOnlineSince records a check's answer unless the network changed since it began (gen): it was made on the one
+// before.
+func (g *Guard) noteOnlineSince(gen uint64, ok bool) {
+	g.onlineMu.Lock()
+	if g.online.gen == gen {
+		g.noteOnlineLocked(ok)
+	}
+	g.onlineMu.Unlock()
+}
+
 // staleOnline makes the next question check again: the network changed since the last check (a change ended). The
 // last time control was reached stays when it still says something about the network now (keepOk): the change was
 // undone (the box is back on the network that reached it) or kept by its own check reaching control.
@@ -53,6 +71,8 @@ func (g *Guard) staleOnline(keepOk bool) {
 	g.onlineMu.Lock()
 	g.online.at = time.Time{}
 	g.online.gen++
+	// A check under way was made on the network before: the next question doesn't wait for it.
+	g.online.running = nil
 	if !keepOk {
 		g.online.lastOk = time.Time{}
 	}
@@ -77,7 +97,9 @@ func (g *Guard) startCheck() <-chan struct{} {
 		if g.online.gen == gen {
 			g.noteOnlineLocked(err == nil)
 		}
-		g.online.running = nil
+		if g.online.running == done {
+			g.online.running = nil
+		}
 		g.onlineMu.Unlock()
 		close(done)
 	}()
@@ -126,26 +148,35 @@ func (g *Guard) wasOnline(ctx context.Context) bool {
 func (g *Guard) CheckOnline(ctx context.Context, wait time.Duration) bool {
 	t := time.NewTimer(wait)
 	defer t.Stop()
+	ended := func(done <-chan struct{}) bool {
+		select {
+		case <-done:
+			return true
+		case <-ctx.Done():
+		case <-t.C:
+		}
+		return false
+	}
 	g.onlineMu.Lock()
 	running := g.online.running
 	g.onlineMu.Unlock()
-	for _, step := range []func() <-chan struct{}{
-		func() <-chan struct{} { return running }, // a check under way began before this question: then ask again
-		g.startCheck,
-	} {
-		done := step()
-		if done == nil {
-			continue
-		}
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return false
-		case <-t.C:
-			return false
-		}
+	// A check under way began before this question: wait for it, then ask again.
+	if running != nil && !ended(running) {
+		return false
 	}
-	g.onlineMu.Lock()
-	defer g.onlineMu.Unlock()
-	return g.online.ok
+	for {
+		g.onlineMu.Lock()
+		gen := g.online.gen
+		g.onlineMu.Unlock()
+		if !ended(g.startCheck()) {
+			return false
+		}
+		g.onlineMu.Lock()
+		ok, kept := g.online.ok, g.online.gen == gen && !g.online.at.IsZero()
+		g.onlineMu.Unlock()
+		if kept {
+			return ok
+		}
+		// A change ended meanwhile and its answer was dropped: ask again, on the network now.
+	}
 }

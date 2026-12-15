@@ -2,6 +2,7 @@ package netguard
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -34,5 +35,33 @@ func TestACheckOnTheNetworkNowCounts(t *testing.T) {
 	defer g.onlineMu.Unlock()
 	if !g.online.ok || g.online.lastOk.IsZero() || time.Since(g.online.lastOk) > time.Minute {
 		t.Fatalf("%+v", g.online)
+	}
+}
+
+// firstHangs never answers its first check (a network that drops everything); later ones reach control.
+type firstHangs struct {
+	n       atomic.Int32
+	started chan struct{} // closed when the first check is under way
+	hang    chan struct{}
+}
+
+func (c *firstHangs) Check(ctx context.Context) error {
+	if c.n.Add(1) == 1 {
+		close(c.started)
+		<-c.hang
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func TestAQuestionAfterANetworkChangeDoesntWaitForTheOldCheck(t *testing.T) {
+	c := &firstHangs{started: make(chan struct{}), hang: make(chan struct{})}
+	defer close(c.hang)
+	g := &Guard{Check: c}
+	g.startCheck() // on the network before, hanging
+	<-c.started
+	g.staleOnline(false) // a change was kept: another network now
+	if !g.CheckOnline(context.Background(), 2*time.Second) {
+		t.Fatal("the question waited for the old network's check")
 	}
 }

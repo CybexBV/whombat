@@ -368,10 +368,11 @@ func (g *Guard) BackupStep(ctx context.Context) (*protocol.CableChange, error) {
 		}
 		return nil, err
 	}
+	gen := g.onlineGen()
 	cctx, cancel := context.WithTimeout(ctx, onlineCheckTimeout)
 	cerr := g.Check.Check(cctx)
 	cancel()
-	g.noteOnline(cerr == nil)
+	g.noteOnlineSince(gen, cerr == nil)
 	now := g.now()
 	if cerr == nil {
 		g.backup.offlineSince = time.Time{}
