@@ -85,6 +85,7 @@ function homeFolder(root: string): Record<string, string> {
       'template: !include_dir_merge_list templates/',
       'group: !include groups.yaml',
       'http: !include secrets.yaml',
+      'mqtt: !include mqtt.yaml',
       'knx: !include ../outside.yaml',
       '# cover: !include commented.yaml',
       'mqtt:',
@@ -94,6 +95,7 @@ function homeFolder(root: string): Record<string, string> {
     [`${root}/scripts.yaml`]: 'open_gate:\n  sequence: []\n',
     [`${root}/groups.yaml`]: 'downstairs:\n  entities: [light.hall]\n',
     [`${root}/secrets.yaml`]: 'mqtt_password: hunter2\n',
+    [`${root}/mqtt.yaml`]: 'password: written-in-place\n',
     [`${root}/commented.yaml`]: 'never: read\n',
     [`${root}/packages/garden.yaml`]: 'cover: !include ../covers/gate.yaml\n',
     [`${root}/packages/deep/heating.yml`]: 'climate: []\n',
@@ -158,12 +160,49 @@ describe('what the Whombat reads of the folder', () => {
   it('finds the includes of every kind, outside comments, quoted or not', () => {
     expect(
       includesOf(
-        'a: !include x.yaml\n  # b: !include y.yaml\nc: [!include z.yaml]\nd: !include_dir_named "p q"',
+        'a: !include x.yaml # !include inline.yaml\n  # b: !include y.yaml\nc: [!include z.yaml]\nd: !include_dir_named "p q"',
       ),
     ).toEqual([
-      { tag: 'include', target: 'x.yaml' },
-      { tag: 'include', target: 'z.yaml' },
-      { tag: 'include_dir_named', target: 'p q' },
+      { tag: 'include', target: 'x.yaml', place: 'section' },
+      { tag: 'include', target: 'z.yaml', place: 'section' },
+      { tag: 'include_dir_named', target: 'p q', place: 'section' },
+    ]);
+  });
+
+  it('follows an include only in a part Bring in reads, and Home Assistant’s packages', () => {
+    const configuration = [
+      'homeassistant:',
+      '  customize: !include customize.yaml',
+      '  packages:',
+      '    lights: !include pkg/lights.yaml',
+      'automation ui: !include automations.yaml',
+      'light:',
+      '  - !include lights/hall.yaml',
+      'http: !include http.yaml',
+      'mqtt:',
+      '  broker: !include mqtt.yaml',
+      "alias: Mara's lamp # !include comment.yaml",
+    ].join('\n');
+    expect(includesOf(configuration, 'configuration')).toEqual([
+      { tag: 'include', target: 'pkg/lights.yaml', place: 'package' },
+      { tag: 'include', target: 'automations.yaml', place: 'section' },
+      { tag: 'include', target: 'lights/hall.yaml', place: 'section' },
+    ]);
+    // `homeassistant:` in a file of its own, and packages however they are included.
+    expect(includesOf('homeassistant: !include core.yaml', 'configuration')).toEqual([
+      { tag: 'include', target: 'core.yaml', place: 'core' },
+    ]);
+    expect(
+      includesOf('customize: !include c.yaml\npackages: !include_dir_merge_named packages', 'core'),
+    ).toEqual([{ tag: 'include_dir_merge_named', target: 'packages', place: 'packages' }]);
+    expect(includesOf('packages: !include_dir_named packages', 'core')).toEqual([
+      { tag: 'include_dir_named', target: 'packages', place: 'package' },
+    ]);
+    expect(
+      includesOf('garden:\n  cover: !include gate.yaml\n  recorder: !include db.yaml', 'packages'),
+    ).toEqual([{ tag: 'include', target: 'gate.yaml', place: 'section' }]);
+    expect(includesOf('script: !include s.yaml\nsensor: !include x.yaml', 'package')).toEqual([
+      { tag: 'include', target: 's.yaml', place: 'section' },
     ]);
   });
 
@@ -184,6 +223,7 @@ describe('what the Whombat reads of the folder', () => {
     // Never opened, not even to look: secrets, logins, the database, another program's settings, a comment's include.
     for (const never of [
       'secrets.yaml',
+      'mqtt.yaml',
       '.storage/auth',
       'home-assistant_v2.db',
       'zigbee2mqtt',
@@ -209,7 +249,24 @@ describe('what the Whombat reads of the folder', () => {
   });
 
   it('keeps of the integrations only what Bring in reads, never their logins', async () => {
-    const read = await readHaFolderFiles(memoryHost(homeFolder('/srv/ha')), '/srv/ha', null);
+    const files = homeFolder('/srv/ha');
+    const entries = JSON.parse(files['/srv/ha/.storage/core.config_entries'] as string);
+    entries.data.entries.push(
+      {
+        entry_id: 't1',
+        domain: 'template',
+        title: 'Gate',
+        options: { template_type: 'cover', name: 'Gate' },
+      },
+      {
+        entry_id: 't2',
+        domain: 'template',
+        title: 'Rate',
+        options: { template_type: 'sensor', state: '{{ 1 }}' },
+      },
+    );
+    files['/srv/ha/.storage/core.config_entries'] = JSON.stringify(entries);
+    const read = await readHaFolderFiles(memoryHost(files), '/srv/ha', null);
     const kept = JSON.parse(strFromU8(read.files.get('.storage/core.config_entries') as Uint8Array));
     expect(kept).toEqual({
       version: 1,
@@ -224,6 +281,14 @@ describe('what the Whombat reads of the folder', () => {
             title: 'Hall',
             options: { group_type: 'light', entities: ['light.a'] },
           },
+          // A template helper's settings only when it is a cover.
+          {
+            entry_id: 't1',
+            domain: 'template',
+            title: 'Gate',
+            options: { template_type: 'cover', name: 'Gate' },
+          },
+          { entry_id: 't2', domain: 'template', title: 'Rate' },
         ],
       },
     });
@@ -276,11 +341,11 @@ describe('what the Whombat reads of the folder', () => {
     const files = homeFolder('/srv/ha');
     const dirs = Array.from({ length: 80 }, (_, i) => `d${i}`);
     files['/srv/ha/configuration.yaml'] = [
-      'a: !include_dir_named .git',
-      'b: !include_dir_list ssh_keys',
-      'c: !include_dir_list packages',
-      'd: !include_dir_list packages',
-      ...dirs.map((d, i) => `e${i}: !include_dir_list ${d}`),
+      'automation a: !include_dir_named .git',
+      'automation b: !include_dir_list ssh_keys',
+      'automation c: !include_dir_list packages',
+      'automation d: !include_dir_list packages',
+      ...dirs.map((d, i) => `automation e${i}: !include_dir_list ${d}`),
     ].join('\n');
     files['/srv/ha/.git/config.yaml'] = 'x: 1\n';
     for (const d of dirs) files[`/srv/ha/${d}/f.yaml`] = 'y: 1\n';
@@ -351,6 +416,8 @@ describe('finding Home Assistant’s folder', () => {
     expect(samePlace({ ...PLACE, latitude: 0, longitude: 0 }, PLACE)).toBe(true);
     expect(samePlace({ ...PLACE, name: 'Other' }, PLACE)).toBe(true);
     expect(samePlace({ ...PLACE, name: 'Other', latitude: 0 }, PLACE)).toBe(false);
+    // Two homes that kept Home Assistant's own name are told apart by where they are.
+    expect(samePlace({ ...PLACE, latitude: 51.9, longitude: 4.5 }, PLACE)).toBe(false);
   });
 });
 
@@ -381,13 +448,16 @@ describe('its commands, run by a shell over SSH', () => {
     await mkdir(join(dir, 'elsewhere'), { recursive: true });
     await writeFile(join(dir, 'elsewhere', 'linked.yaml'), 'y: 2\n');
     await writeFile(join(dir, 'elsewhere', 'secrets.yaml'), 'z: 3\n');
-    // Links out of the folder, to a folder and to a file, and one inside it.
+    // Links out of the folder, to a folder and to a file, and inside it: to a folder, to the secrets, and to the
+    // integrations' logins under a name Bring in reads.
     await symlink(join(dir, 'elsewhere'), join(root, 'linked'));
     await symlink(join(dir, 'elsewhere', 'secrets.yaml'), join(root, 'escape.yaml'));
     await symlink(join(root, 'packages'), join(root, 'pkglink'));
+    await symlink(join(root, 'secrets.yaml'), join(root, 'scenes.yaml'));
+    await symlink(join(root, '.storage', 'core.config_entries'), join(root, 'packages', 'entries.yaml'));
     await writeFile(
       join(root, 'configuration.yaml'),
-      `${homeFolder(root)[`${root}/configuration.yaml`]}\nx: !include escape.yaml\ny: !include_dir_named linked\n`,
+      `${homeFolder(root)[`${root}/configuration.yaml`]}\nautomation x: !include escape.yaml\nscript y: !include_dir_named linked\nscene: !include scenes.yaml\nlight: !include_dir_list pkglink\nzone: !include packages/entries.yaml\n`,
     );
     fake = await fakeSsh();
     fake.exec = async (command) => {
@@ -428,10 +498,12 @@ describe('its commands, run by a shell over SSH', () => {
       'notes.txt',
       'secrets.yaml',
     ]);
-    // A link that leads out of the folder is never followed, to a folder or to a file; one inside it is.
+    // No link is followed: out of the folder, to a folder or to a file, nor inside it.
     expect(await host.list(root, 'linked', 8)).toEqual([]);
     expect(await host.read(root, 'escape.yaml', 1024)).toBeNull();
-    expect(await host.list(root, 'pkglink', 1)).toContain('garden.yaml');
+    expect(await host.list(root, 'pkglink', 1)).toEqual([]);
+    expect(await host.read(root, 'scenes.yaml', 1024)).toBeNull();
+    expect(await host.read(root, 'packages/entries.yaml', 1 << 20)).toBeNull();
     expect(await host.list(root, 'missing', 8)).toEqual([]);
     expect(new TextDecoder().decode((await host.read(root, 'groups.yaml', 1024)) as Uint8Array)).toContain(
       'downstairs',

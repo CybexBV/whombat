@@ -10,11 +10,11 @@
  *
  * - `ha.candidates` says so on that Home Assistant (`HaCandidate.files`), tested as it is asked: the Whombat signs in
  *   with the server's own key, only when the server shows the host key the owner trusted, and finds Home Assistant's
- *   folder there (a `configuration.yaml` beside a `.storage`, whose instance id is that Home Assistant's when it says
- *   one). A Home Assistant the Whombat has no such server for has `files: null`.
+ *   folder there (a `configuration.yaml` beside a `.storage`, whose place in `.storage/core.config` is that Home
+ *   Assistant's when it keeps one there). A Home Assistant the Whombat has no such server for has `files: null`.
  * - The person's app then has the Whombat read it (Whombat's session export `homeBox.haFiles`): a zip of only what
- *   Bring in opens (`haFolderFileAllowed`): `configuration.yaml`, the YAML files it includes and the `.storage` files
- *   named here. Never `secrets.yaml`, the login files (`.storage/auth*`), the database, SSH keys or anything else. The
+ *   Bring in opens (`haFolderFileAllowed`): `configuration.yaml`, the YAML files it includes in the parts Bring in
+ *   reads and the `.storage` files named here. Never `secrets.yaml`, the login files (`.storage/auth*`), the database, SSH keys or anything else. The
  *   Whombat only reads, and keeps nothing of it.
  * - The app gives the zip to the Home box's Bring in as it would give a zip the person made (`import.preview` from
  *   `{kind: 'zip'}`). The Whombat and the Home box still never talk to each other.

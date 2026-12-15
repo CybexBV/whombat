@@ -177,10 +177,12 @@ const HA_IMAGE = /(?:^|[/:])home-?assistant(?:[/:@]|$)/i;
 
 /**
  * Shell that sets `$r` to the folder `root` really is and `$p` to what `rel` in it really is (`readlink -f`, links
- * resolved), and goes on only when `$p` lies inside `$r`: a link never takes a read or a listing out of the folder.
+ * resolved), and goes on only when `$p` is `rel` in `$r` itself: no link in the folder is followed, so none takes a
+ * read or a listing out of it or to a file under another name (`secrets.yaml`, `.storage/core.config_entries`
+ * unscrubbed). The folder itself may be a link.
  */
 function inside(root: string, rel: string, then: string): string {
-  return `r=$(readlink -f -- ${shellWord(root)}) && p=$(readlink -f -- ${shellWord(`${root}/${rel}`)}) && case "$p" in "$r"/*) ${then} ;; *) exit 3 ;; esac`;
+  return `r=$(readlink -f -- ${shellWord(root)}) && p=$(readlink -f -- ${shellWord(`${root}/${rel}`)}) && if [ "$p" = "$r"/${shellWord(rel)} ]; then ${then}; else exit 3; fi`;
 }
 
 /**
@@ -220,7 +222,7 @@ export function sshFolderHost(
       if (options.docker === false) return [];
       // A tab between the image and the folder: a folder's name may hold a space.
       const format = `{{.Config.Image}}\t{{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}`;
-      const command = `if command -v docker >/dev/null 2>&1; then c=$(docker ps -q 2>/dev/null); [ -n "$c" ] && docker inspect --format ${shellWord(format)} $c 2>/dev/null; fi; true`;
+      const command = `if command -v docker >/dev/null 2>&1; then docker ps -q 2>/dev/null | xargs docker inspect --format ${shellWord(format)} 2>/dev/null; fi; true`;
       const res = await execCollect(client, command, LIST_MAX_BYTES, ms());
       const out: string[] = [];
       for (const line of lines(res)) {
@@ -295,17 +297,22 @@ export function placeOfCoreConfig(bytes: Uint8Array): HaPlaceHint | null {
   }
 }
 
-/** Whether a folder's place is the one Home Assistant says: the same time zone, and the same spot or the same name. */
+/** Whether a place has a spot set: both its coordinates, and not Home Assistant's unset 0, 0. */
+const spotted = (p: HaPlaceHint) =>
+  p.latitude !== null && p.longitude !== null && !(p.latitude === 0 && p.longitude === 0);
+
+/**
+ * Whether a folder's place is the one Home Assistant says: the same time zone, and the same spot; only where one of
+ * them has no spot set, the same name (many keep Home Assistant's own "Home").
+ */
 export function samePlace(a: HaPlaceHint, b: HaPlaceHint): boolean {
   if (a.timeZone !== b.timeZone) return false;
-  const near =
-    a.latitude !== null &&
-    b.latitude !== null &&
-    a.longitude !== null &&
-    b.longitude !== null &&
-    Math.abs(a.latitude - b.latitude) < 1e-4 &&
-    Math.abs(a.longitude - b.longitude) < 1e-4;
-  return near || (a.name !== null && a.name === b.name);
+  if (spotted(a) && spotted(b))
+    return (
+      Math.abs((a.latitude as number) - (b.latitude as number)) < 1e-4 &&
+      Math.abs((a.longitude as number) - (b.longitude as number)) < 1e-4
+    );
+  return a.name !== null && a.name === b.name;
 }
 
 /**
@@ -349,14 +356,110 @@ type IncludeTag =
 const INCLUDE_RE =
   /!(include(?:_dir_(?:list|named|merge_list|merge_named))?)[ \t]+(?:'([^'\n]*)'|"([^"\n]*)"|([^\s#,\]}]+))/g;
 
-/** The `!include` tags of a YAML file's text, outside comment lines: the tag and what it names. */
-export function includesOf(text: string): { tag: IncludeTag; target: string }[] {
-  const out: { tag: IncludeTag; target: string }[] = [];
-  for (const line of text.split('\n')) {
-    if (line.trimStart().startsWith('#')) continue;
-    for (const m of line.matchAll(INCLUDE_RE)) {
+/**
+ * Where a YAML file sits in what Bring in reads: `configuration.yaml`; `homeassistant:` in a file of its own (`core`);
+ * packages by name (`packages`); one package; or inside a part Bring in reads (`section`), where every include is read.
+ */
+export type YamlPlace = 'configuration' | 'core' | 'packages' | 'package' | 'section';
+
+/** The parts of the configuration Bring in reads, each a domain (`automation`) or a domain and a label (`automation ui`). */
+const BRING_IN_SECTIONS: ReadonlySet<string> = new Set([
+  'automation',
+  'binary_sensor',
+  'cover',
+  'group',
+  'knx',
+  'light',
+  'modbus',
+  'notify',
+  'scene',
+  'script',
+  'switch',
+  'template',
+  'zone',
+]);
+
+const bringInSection = (key: string | undefined) =>
+  key !== undefined && BRING_IN_SECTIONS.has(key.split(' ')[0] ?? key);
+
+/**
+ * Where an include brings its files, by the keys it is under (`path`) in a file at `place`; null when Bring in doesn't
+ * read that part (`http:`, `mqtt:`, `recorder:`…), so a password written there in place never leaves the machine.
+ */
+function includedPlace(place: YamlPlace, path: readonly string[], tag: IncludeTag): YamlPlace | null {
+  const [first, ...rest] = path;
+  switch (place) {
+    case 'section':
+      return 'section';
+    case 'configuration':
+      if (first === 'homeassistant') return includedPlace('core', rest, tag);
+      return bringInSection(first) ? 'section' : null;
+    case 'core':
+      if (first === undefined) return 'core';
+      return first === 'packages' ? includedPlace('packages', rest, tag) : null;
+    case 'packages':
+      // `packages:` itself: a file of packages by name, or a package in each file of a folder.
+      if (first === undefined)
+        return tag === 'include' || tag === 'include_dir_merge_named' ? 'packages' : 'package';
+      return rest.length === 0 ? 'package' : includedPlace('package', rest, tag);
+    case 'package':
+      return bringInSection(first) ? 'section' : null;
+  }
+}
+
+/** A line without its comment: from a `#` that starts a word, outside a quoted value. */
+function withoutComment(line: string): string {
+  let quote: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    const before = i === 0 ? ' ' : (line[i - 1] as string);
+    if (quote) {
+      if (c === quote) quote = null;
+    } else if ((c === "'" || c === '"') && /[\s:[{,-]/.test(before)) quote = c;
+    else if (c === '#' && /\s/.test(before)) return line.slice(0, i);
+  }
+  return line;
+}
+
+/** A mapping key at the start of a line (after its indent and list dashes): `automation ui:`. */
+const KEY_RE = /^([^\s'"#!&*[\]{}|>%@`,-][^:#]*?)[ \t]*:(?:[ \t]|$)/;
+
+/**
+ * The `!include` tags of the YAML text of a file at `place`, outside comments, that Bring in reads: the tag, what it
+ * names and where that sits. Which keys an include is under comes from the lines' indents.
+ */
+export function includesOf(
+  text: string,
+  place: YamlPlace = 'section',
+): { tag: IncludeTag; target: string; place: YamlPlace }[] {
+  const out: { tag: IncludeTag; target: string; place: YamlPlace }[] = [];
+  const keys: { indent: number; key: string }[] = [];
+  for (const raw of text.split('\n')) {
+    const line = withoutComment(raw.replace(/\r$/, ''));
+    if (line.trim() === '') continue;
+    let indent = line.length - line.trimStart().length;
+    let rest = line.slice(indent);
+    // A list item's content sits past its dash.
+    while (rest === '-' || rest.startsWith('- ')) {
+      const after = rest.slice(1);
+      const trimmed = after.trimStart();
+      indent += 1 + after.length - trimmed.length;
+      rest = trimmed;
+    }
+    while (keys.length > 0 && (keys[keys.length - 1] as { indent: number }).indent >= indent) keys.pop();
+    const key = KEY_RE.exec(rest)?.[1];
+    if (key !== undefined) keys.push({ indent, key });
+    for (const m of rest.matchAll(INCLUDE_RE)) {
       const target = (m[2] ?? m[3] ?? m[4] ?? '').trim();
-      if (target) out.push({ tag: m[1] as IncludeTag, target });
+      const tag = m[1] as IncludeTag;
+      const to = target
+        ? includedPlace(
+            place,
+            keys.map((k) => k.key),
+            tag,
+          )
+        : null;
+      if (to) out.push({ tag, target, place: to });
     }
   }
   return out;
@@ -375,6 +478,9 @@ const CONFIG_ENTRIES = '.storage/core.config_entries';
 const ENTRY_HOST_DOMAINS: ReadonlySet<string> = new Set(['knx', 'shelly']);
 /** Helpers whose entry's `options` are what Bring in brings in (a group, a switch as a light, a template cover). */
 const ENTRY_OPTIONS_DOMAINS: ReadonlySet<string> = new Set(['group', 'switch_as_x', 'template']);
+/** Of a helper's `options`, whether Bring in reads them: a template helper's only when it is a cover. */
+const optionsRead = (domain: string, options: Record<string, unknown>) =>
+  ENTRY_OPTIONS_DOMAINS.has(domain) && (domain !== 'template' || options.template_type === 'cover');
 const ENTRY_FIELDS = ['entry_id', 'domain', 'title', 'source', 'disabled_by', 'state'] as const;
 
 /**
@@ -396,7 +502,7 @@ export function scrubConfigEntries(bytes: Uint8Array): Uint8Array | null {
     const domain = typeof e.domain === 'string' ? e.domain : '';
     if (ENTRY_HOST_DOMAINS.has(domain) && isRecord(e.data) && typeof e.data.host === 'string')
       out.data = { host: e.data.host };
-    if (ENTRY_OPTIONS_DOMAINS.has(domain) && isRecord(e.options)) out.options = e.options;
+    if (isRecord(e.options) && optionsRead(domain, e.options)) out.options = e.options;
     return out;
   });
   const kept = {
@@ -491,6 +597,7 @@ export async function readHaFolderFiles(
     // No room or no file left: not read, and left out.
     let got: Uint8Array | 'too_big' | null = 'too_big';
     try {
+      inTime();
       if (max > 0 && files.size < HA_FOLDER_FILES_MAX) got = await host.read(root, path, max);
     } finally {
       reserved -= max;
@@ -513,25 +620,33 @@ export async function readHaFolderFiles(
     return text;
   };
 
-  let wave = [HA_FOLDER_CONFIGURATION];
+  type Yaml = { path: string; place: YamlPlace };
+  let wave: Yaml[] = [{ path: HA_FOLDER_CONFIGURATION, place: 'configuration' }];
   while (wave.length > 0 && seen.size < HA_FOLDER_FILES_MAX) {
-    const now = [...new Set(wave)]
-      .filter((p) => !seen.has(p) && haFolderYamlAllowed(p))
-      .slice(0, HA_FOLDER_FILES_MAX - seen.size);
-    for (const p of now) seen.add(p);
-    const texts = await inTurns(now, 4, fetch);
-    const next: string[] = [];
+    const now: Yaml[] = [];
+    for (const file of wave) {
+      if (seen.has(file.path) || !haFolderYamlAllowed(file.path) || seen.size >= HA_FOLDER_FILES_MAX)
+        continue;
+      seen.add(file.path);
+      now.push(file);
+    }
+    const texts = await inTurns(
+      now.map((f) => f.path),
+      4,
+      fetch,
+    );
+    const next: Yaml[] = [];
     for (const [i, text] of texts.entries()) {
+      const from = now[i] as Yaml;
       if (text === null) continue;
-      const from = now[i] as string;
-      for (const { tag, target } of includesOf(text)) {
-        const joined = joinInclude(from, target);
+      for (const { tag, target, place } of includesOf(text, from.place)) {
+        const joined = joinInclude(from.path, target);
         if (!joined) continue;
-        if (tag === 'include') next.push(joined);
+        if (tag === 'include') next.push({ path: joined, place });
         else if (!listed.has(joined) && listed.size < HA_FOLDER_LISTINGS_MAX && listable(joined)) {
           listed.add(joined);
           inTime();
-          for (const rel of await host.list(root, joined, 8)) next.push(`${joined}/${rel}`);
+          for (const rel of await host.list(root, joined, 8)) next.push({ path: `${joined}/${rel}`, place });
         }
       }
     }
@@ -758,8 +873,9 @@ const PROBE_EXEC_MS = 5_000;
 
 /**
  * Whether the owner's Whombat reads this Home Assistant's folder (`HaCandidate.files`), tried now: null without a
- * server at its address; otherwise the first server that works, or why the first one tried didn't. All of it within
- * `budgetMs` (`HA_FILES_PROBE_MS`), so the list of Home Assistants never waits long for it.
+ * server at its address; otherwise the first server that works, or why the first one tried didn't. All of it, finding
+ * the servers included, within `budgetMs` (`HA_FILES_PROBE_MS`), so the list of Home Assistants never waits long for
+ * it; undefined (nothing said) when even the servers weren't known by then.
  */
 export async function haFilesOf(
   services: Services,
@@ -767,33 +883,30 @@ export async function haFilesOf(
   url: string,
   hint: HaHint | Promise<HaHint>,
   options: HaFolderOptions & { budgetMs?: number } = {},
-): Promise<HaFiles | null> {
-  const servers = (await haFolderServers(services, owner, url)).slice(0, SERVERS_TRIED);
-  if (servers.length === 0) return null;
+): Promise<HaFiles | null | undefined> {
+  const until = Date.now() + (options.budgetMs ?? HA_FILES_PROBE_MS);
   const checked = () => services.clock().toISOString();
+  let servers: HaFolderServer[] | null = null;
   let first: { server: HaFolderServer; problem: HaFilesProblem } | null = null;
   let late = false;
-  const tryAll = async (): Promise<HaFiles> => {
+  const tryAll = async (): Promise<HaFiles | null | undefined> => {
+    servers = (await haFolderServers(services, owner, url)).slice(0, SERVERS_TRIED);
+    if (servers.length === 0) return null;
     for (const found of servers) {
-      const res = await openHaFolder(services, found, hint, { execMs: PROBE_EXEC_MS, ...options });
+      if (late) break;
+      const res = await openHaFolder(services, found, hint, { execMs: PROBE_EXEC_MS, ...options, until });
       if (res.ok) {
         res.opened.client.end();
         return { state: 'ready', server: serverName(found.server), checked: checked() };
       }
       first ??= { server: found, problem: res.problem };
-      if (late) break;
     }
-    const failed = first ?? { server: servers[0] as HaFolderServer, problem: 'unreachable' as const };
-    return {
-      state: 'cant_read',
-      server: serverName(failed.server.server),
-      checked: checked(),
-      problem: failed.problem,
-    };
+    return cantRead();
   };
-  const timedOut = (): HaFiles => {
-    late = true;
-    const failed = first ?? { server: servers[0] as HaFolderServer, problem: 'unreachable' as const };
+  /** Why the first server tried couldn't, else the first that would be tried, unreachable; undefined without any. */
+  const cantRead = (): HaFiles | undefined => {
+    const failed = first ?? (servers?.[0] ? { server: servers[0], problem: 'unreachable' as const } : null);
+    if (!failed) return undefined;
     return {
       state: 'cant_read',
       server: serverName(failed.server.server),
@@ -804,8 +917,14 @@ export async function haFilesOf(
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([
     tryAll(),
-    new Promise<HaFiles>((resolve) => {
-      timer = setTimeout(() => resolve(timedOut()), options.budgetMs ?? HA_FILES_PROBE_MS);
+    new Promise<HaFiles | undefined>((resolve) => {
+      timer = setTimeout(
+        () => {
+          late = true;
+          resolve(cantRead());
+        },
+        Math.max(0, until - Date.now()),
+      );
     }),
   ]).finally(() => clearTimeout(timer));
 }

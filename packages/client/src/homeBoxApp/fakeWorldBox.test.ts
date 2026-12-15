@@ -328,6 +328,20 @@ describe('the fake world’s move from Home Assistant', () => {
       ),
     ).rejects.toMatchObject({ error: { code: 'unreachable' } });
     expect((await s.call('me', {})).ways).toHaveLength(2);
+    // Stopped halfway: the rest isn't sent, an empty last chunk ends the upload, and the session goes on.
+    const halfway = new AbortController();
+    await expect(
+      s.callWithBytes(
+        'import.preview',
+        { from: { kind: 'zip', bytes: zip.byteLength, sha256: sha256Hex(zip) } },
+        zip,
+        (n) => {
+          if (n === HOME_LINK_CHUNK_BYTES) halfway.abort();
+        },
+        halfway.signal,
+      ),
+    ).rejects.toMatchObject({ error: { code: 'unreachable' } });
+    expect((await s.call('me', {})).ways).toHaveLength(2);
     await s.close();
   });
 

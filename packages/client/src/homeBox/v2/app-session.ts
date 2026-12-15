@@ -511,7 +511,7 @@ export async function openHomeAppSessionOverPipe(
       signal?: AbortSignal | undefined;
     } | null,
   ): Promise<HomeCallOutput<N>> {
-    if (closed || currentState.state !== 'open' || !channel) {
+    if (closed || currentState.state !== 'open' || !channel || attached?.signal?.aborted) {
       throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
     }
     const id = randomCallId();
@@ -554,7 +554,9 @@ export async function openHomeAppSessionOverPipe(
     if (attached) {
       const { bytes, onSent, signal } = attached;
       const sendTimer = setTimeout(giveUp, HOME_CALL_BYTES_SEND_MS);
+      // Stopping counts until the answer, the wait for it after the last chunk too.
       signal?.addEventListener('abort', giveUp, { once: true });
+      void resultPromise.finally(() => signal?.removeEventListener('abort', giveUp)).catch(() => {});
       // The bytes go on their own: a pipe that stalls then fails the call by its timer, not by never answering.
       void (async () => {
         try {
@@ -579,7 +581,6 @@ export async function openHomeAppSessionOverPipe(
           giveUp();
         } finally {
           clearTimeout(sendTimer);
-          signal?.removeEventListener('abort', giveUp);
         }
       })();
     }

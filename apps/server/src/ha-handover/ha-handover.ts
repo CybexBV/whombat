@@ -321,13 +321,15 @@ async function probeCandidate(
   options: HaHandoverOptions,
 ): Promise<HaCandidate> {
   const hint: HaHint = { configDir: null, place: null };
-  const testing = testCandidate(services, row, url, options, hint);
+  let told: () => void = () => {};
+  // What Home Assistant says of itself, as soon as it said it (not once the whole test is done), or once the test ends.
+  const said = new Promise<HaHint>((resolve) => {
+    told = () => resolve(hint);
+  });
+  const testing = testCandidate(services, row, url, options, hint, () => told());
+  void testing.then(told, told);
   if (!options.account || !options.burrowIds) return testing;
   // The folder's sign-in starts at once; what Home Assistant says of itself is waited for only to look for the folder.
-  const said = testing.then(
-    () => hint,
-    () => hint,
-  );
   const [tested, files] = await Promise.all([
     testing,
     (options.filesOf ?? haFilesOf)(
@@ -344,13 +346,17 @@ async function probeCandidate(
   return files === undefined ? tested : { ...tested, files };
 }
 
-/** Tests one Home Assistant connection live over its WebSocket API; `hint` gets what it says of itself. */
+/**
+ * Tests one Home Assistant connection live over its WebSocket API; `hint` gets what it says of itself, and `hinted` is
+ * called once it has.
+ */
 async function testCandidate(
   services: Services,
   row: CatalogConnectionRow,
   url: string,
   options: HaHandoverOptions,
   hint: HaHint,
+  hinted: () => void = () => {},
 ): Promise<HaCandidate> {
   const name = candidateName(row.label);
   const deadlineMs = options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS;
@@ -383,6 +389,7 @@ async function testCandidate(
 
   try {
     const inspected = await inspectSocket(ws, deadlineMs, hint);
+    hinted();
     if (!inspected.ok) {
       return cantUse(inspected.problem, inspected.ha, inspected.version);
     }
