@@ -11,9 +11,31 @@ import { isSvgDocument } from './images.js';
 /** The largest HTML page shown as a preview, in characters (a longer one is a plain code block or a download). */
 export const HTML_PREVIEW_MAX = 512 * 1024;
 
-/** A BOM, whitespace and comments before the first tag. */
-const LEAD = /^﻿?\s*(?:<!--[\s\S]*?-->\s*)*/;
-const DOC_START = /^(?:<!doctype\s+html\b|<html(?:[\s>]|$))/i;
+const DOC_START_Y = /(?:<!doctype\s+html\b|<html(?:[\s>]|$))/iy;
+
+function isJsSpaceCode(src: string, idx: number): boolean {
+  const c = src.charCodeAt(idx);
+  return c === 32 || (c >= 9 && c <= 13) || (c >= 0x80 && /\s/.test(src[idx] as string));
+}
+
+function skipWs(src: string, pos: number): number {
+  while (pos < src.length && isJsSpaceCode(src, pos)) pos++;
+  return pos;
+}
+
+/**
+ * Skips an optional BOM, whitespace and leading HTML comments linearly so malformed comment runs never backtrack.
+ * Each leading comment closes at its first `-->`.
+ */
+function skipHtmlLead(text: string): number {
+  let pos = skipWs(text, text.charCodeAt(0) === 0xfeff ? 1 : 0);
+  while (pos < text.length && text.startsWith('<!--', pos)) {
+    const end = text.indexOf('-->', pos + 4);
+    if (end < 0) break;
+    pos = skipWs(text, end + 3);
+  }
+  return pos;
+}
 
 /**
  * Whether `text` is an HTML document: after a BOM, whitespace and comments it starts with `<!DOCTYPE html` or an
@@ -22,7 +44,8 @@ const DOC_START = /^(?:<!doctype\s+html\b|<html(?:[\s>]|$))/i;
  */
 export function isHtmlDocument(text: string): boolean {
   if (text.length > HTML_PREVIEW_MAX) return false;
-  return DOC_START.test(text.replace(LEAD, ''));
+  DOC_START_Y.lastIndex = skipHtmlLead(text);
+  return DOC_START_Y.test(text);
 }
 
 /** Any element tag, doctype or comment. */

@@ -3,6 +3,10 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 15 December 2026
+
+- Long and streaming chat replies appear faster on the web and phone apps, keeping formatting, tables and emoji unchanged.
+
 ## 14 December 2026
 
 - An automation's history in Home now says when Home left a gate, door, lock or valve out of a scene from Home

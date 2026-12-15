@@ -9,8 +9,18 @@
  */
 
 import { UITextView } from '@bsky.app/react-native-uitextview';
-import { type Block, type Inline, parseMessage, type TableAlign, type TableBlock } from '@whombat/core';
-import { type ComponentType, memo, type ReactNode, useEffect, useId, useMemo } from 'react';
+import { useParsedMessage } from '@whombat/client/react';
+import type { Block, Inline, TableAlign, TableBlock } from '@whombat/core';
+import {
+  type ComponentType,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+} from 'react';
 import { Platform, Text as RNText, ScrollView, type TextProps, type TextStyle, View } from 'react-native';
 import { headingSize } from '../data/richPreview';
 import { useMobileT } from '../i18n';
@@ -157,8 +167,15 @@ function taskLabel(item: readonly Block[], task: string): string {
 }
 
 /** A column's width: its longest cell's text at about 0.55 em a character, plus padding; 72…240 dp. */
-function columnWidth(cells: readonly (readonly Inline[])[], size: number): number {
-  const longest = Math.max(0, ...cells.map((c) => inlineLength(c)));
+function columnWidth(block: TableBlock, col: number, size: number): number {
+  let longest = inlineLength(block.header[col] ?? []);
+  for (let r = 0; r < block.rows.length; r++) {
+    const cell = block.rows[r]?.[col];
+    if (cell) {
+      const len = inlineLength(cell);
+      if (len > longest) longest = len;
+    }
+  }
   return Math.min(240, Math.max(72, Math.ceil(longest * size * 0.56) + 22));
 }
 
@@ -188,9 +205,7 @@ function TableView({ block, p }: { block: TableBlock; p: Palette }) {
   const { t: tMobile } = useMobileT();
   const theme = useTheme();
   // Rows are laid out one by one: every cell of a column gets the column's width (from its longest text).
-  const widths = block.align.map((_, col) =>
-    columnWidth([block.header[col] ?? [], ...block.rows.map((r) => r[col] ?? [])], p.size * 0.9),
-  );
+  const widths = block.align.map((_, col) => columnWidth(block, col, p.size * 0.9));
   const cell = (content: readonly Inline[], col: number, header: boolean, key: string) => (
     <View
       key={key}
@@ -374,34 +389,53 @@ export const RichText = memo(function RichText({
   selectable = false,
 }: RichTextProps) {
   const { t: tMobile } = useMobileT();
-  const blocks = useMemo(() => parseMessage(text), [text]);
+  const blocks = useParsedMessage(text);
   const open = useOpenUrl();
-  const base: TextStyle = { ...textMetrics({ size, lineHeight: lh }), color, includeFontPadding: false };
-  const p: Palette = {
-    base,
-    bold: { fontFamily: textMetrics({ size, weight: 600 }).fontFamily },
-    code: {
-      fontFamily: textMetrics({ size, family: 'mono' }).fontFamily,
-      fontSize: Math.round(size * 0.875 * 100) / 100,
-      ...(codeBackground ? { backgroundColor: codeBackground } : null),
-    },
-    accent: accentColor,
-    size,
-    open,
-    words: { image: tMobile('screens2.rich.image'), task: tMobile('screens2.rich.task') },
-    ...(selectable && Platform.OS === 'ios'
-      ? {
-          T: UITextView as ComponentType<SelectableTextProps>,
-          select: { selectable: true, uiTextView: true } as const,
-        }
-      : { T: RNText, select: {} }),
-  };
-  return (
-    <View style={{ gap: 8 }}>
-      {blocks.map((b, i) => (
+  // Keep `Palette` stable across streaming chunks even if `useOpenUrl` refreshes its closure.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const openStable = useCallback((href: string) => openRef.current(href), []);
+  const imageWord = tMobile('screens2.rich.image');
+  const taskWord = tMobile('screens2.rich.task');
+  const p = useMemo<Palette>(() => {
+    const base: TextStyle = { ...textMetrics({ size, lineHeight: lh }), color, includeFontPadding: false };
+    return {
+      base,
+      bold: { fontFamily: textMetrics({ size, weight: 600 }).fontFamily },
+      code: {
+        fontFamily: textMetrics({ size, family: 'mono' }).fontFamily,
+        fontSize: Math.round(size * 0.875 * 100) / 100,
+        ...(codeBackground ? { backgroundColor: codeBackground } : null),
+      },
+      accent: accentColor,
+      size,
+      open: openStable,
+      words: { image: imageWord, task: taskWord },
+      ...(selectable && Platform.OS === 'ios'
+        ? {
+            T: UITextView as ComponentType<SelectableTextProps>,
+            select: { selectable: true, uiTextView: true } as const,
+          }
+        : { T: RNText, select: {} }),
+    };
+  }, [color, accentColor, codeBackground, size, lh, selectable, openStable, imageWord, taskWord]);
+  // Reuse the rendered React element for each committed block whose reference did not change so React skips
+  // re-rendering earlier blocks while later chunks stream in, without adding memo wrapper fibers.
+  const renderedRef = useRef<{ blocks: readonly Block[]; nodes: ReactNode[]; p: Palette } | null>(null);
+  const prev = renderedRef.current;
+  let rendered: ReactNode[];
+  if (prev !== null && prev.blocks === blocks && prev.p === p) {
+    rendered = prev.nodes;
+  } else {
+    rendered = blocks.map((b, i) =>
+      prev !== null && prev.p === p && prev.blocks[i] === b ? (
+        prev.nodes[i]
+      ) : (
         // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional and never reorder
         <BlockView key={i} block={b} p={p} />
-      ))}
-    </View>
-  );
+      ),
+    );
+    renderedRef.current = { blocks, nodes: rendered, p };
+  }
+  return <View style={{ gap: 8 }}>{rendered}</View>;
 });
