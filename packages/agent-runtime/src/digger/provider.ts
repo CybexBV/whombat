@@ -421,8 +421,9 @@ export class DiggerProvider implements AgentProvider {
     const outside = runsApart(ctx);
     // A Finance document read: no tool but Whombat's report tool, no persona, no notes, no memory or skills.
     const reading = isFinanceReadTurn(ctx);
-    // A thread's title reads only the thread it is given: no persona, notes, skills or tools of the engine's either.
-    const bare = reading || ctx.dispatch.trigger === 'thread_title';
+    // A thread's title, or a reading of landed changes, reads only what it is given: no persona, notes, skills or tools
+    // of the engine's either.
+    const bare = reading || ctx.dispatch.trigger === 'thread_title' || ctx.dispatch.trigger === 'code_kinds';
     const assessment = ctx.dispatch.trigger === 'feedback';
     const profile = this.profileOf(input);
     const ownerProfile = hermesPersonProfile(this.#root());

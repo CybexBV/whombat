@@ -40,6 +40,7 @@ import {
 } from './channelsFixtures';
 import { createChatChannelFixtures } from './chatChannelFixtures';
 import { codeSeeded } from './codeFixtures';
+import { codeProjectsSeeded, createCodeProjectsFixtures } from './codeProjectsFixtures';
 import { createCommandFixtures } from './commandFixtures';
 import { createConnectorFixtures } from './connectorFixtures';
 import { councilSeeded } from './councilFixtures';
@@ -362,6 +363,12 @@ export interface WebFixtureOptions {
    * Default: `VITE_FIXTURE_CODE=1` or the visual suite's `whombat:fixture-code`, so Chat stays as drawn otherwise.
    */
   code?: boolean;
+  /**
+   * The Projects place (`codeProjectsFixtures.ts`): software development on, Mara's T3 Code projects and the assistant
+   * at work on them. Default: `VITE_FIXTURE_CODE_PROJECTS=1` or the visual suite's `whombat:fixture-code-projects`, so
+   * the sidebar and every other screen stay as drawn otherwise.
+   */
+  codeProjects?: boolean;
   /**
    * Looks Neo looked into (`lookFixtures.ts`, look-research-web.md AP-5909): Home Assistant found with its step, UniFi
    * found that only Mara can fix, pve-02 being looked into, each on Home, its page and in a thread of Chat. Default:
@@ -1070,6 +1077,20 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
         if (own) return own;
       }
       return inner(req);
+    };
+  }
+  if (codeProjectsSeeded(options.codeProjects)) {
+    // The Projects place (Whombat projects-place.md): its reads, presses and project chats, and software development on
+    // in the bootstrap.
+    const inner = out;
+    const place = createCodeProjectsFixtures();
+    out = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      if (signedIn) {
+        const own = await place.handle(req.clone());
+        if (own) return own;
+      }
+      return place.decorate(req, await inner(req.clone()));
     };
   }
   {

@@ -12,6 +12,7 @@ import { canvasEndpoints } from './canvas.js';
 import { changeWindowEndpoints } from './care.js';
 import { channelEndpoints } from './channels.js';
 import { clientEndpoints } from './clients.js';
+import { codeProjectEndpoints } from './code-projects.js';
 import { connectionCatalogEndpoints, connectorAppEndpoints } from './connections.js';
 import { connectionEndpoints, connectorEndpoints } from './connectors.js';
 import { conversationEndpoints, messageEndpoints, uploadEndpoints } from './conversations.js';
@@ -84,6 +85,7 @@ export * from './canvas.js';
 export * from './care.js';
 export * from './channels.js';
 export * from './clients.js';
+export * from './code-projects.js';
 export * from './connections.js';
 export * from './connectors.js';
 export * from './conversations.js';
@@ -248,6 +250,7 @@ export interface Api {
   prompts: typeof promptEndpoints;
   councils: typeof councilEndpoints;
   software: typeof softwareEndpoints;
+  codeProjects: typeof codeProjectEndpoints;
   delegations: typeof delegationEndpoints;
   home: typeof homeEndpoints;
   overview: typeof overviewEndpoints;
@@ -364,6 +367,8 @@ export const api: Api = {
   councils: councilEndpoints,
   /** Settings → Software development (Whombat software.md): the switch, the builders and reviewers, the rules. */
   software: softwareEndpoints,
+  /** The Projects place (Whombat projects-place.md): every T3 Code project, its numbers, its threads and its chat. */
+  codeProjects: codeProjectEndpoints,
   /** The delegation card's checklist, hand-over and Stop (Whombat delegate.md). */
   delegations: delegationEndpoints,
   // One Whombat (Whombat one-whombat.md, 0.80, CT-336…CT-343): session ops too, feature `shell.assistant`.

@@ -67,6 +67,9 @@
  *                                               (verified on GitHub): `{step?, commit, why}` → `{step, milestoneState, …}`
  *   POST /projects/<id>/default-reviewer        choose a reviewer for stages still on Default, at the owner's request
  *                                               `{provider, model, effort}` → `{changed}`
+ *   GET  /code-projects                         the Projects place's All projects as the owner's app reads it (every
+ *                                               code project, its work, today's numbers, the settle line); `?burrowId=`
+ *   GET  /code-projects/<cdp_…>                 one code project's page as the owner's app reads it; `?burrowId=`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -97,6 +100,7 @@ import {
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
+import { codeProjectRootAnswer } from '../code-projects/root';
 import { chosenAi, providerOptions } from '../council/members';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
@@ -206,6 +210,8 @@ export async function rootAnswer(
   if (pathname === '/software/reviewers')
     return reviewerSettings(services, method, searchParams.get('burrowId'), body);
   if (parts[0] === 'projects') return projectRootAnswer(services, method, parts.slice(1), body);
+  if (parts[0] === 'code-projects')
+    return codeProjectRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')

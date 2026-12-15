@@ -18,6 +18,7 @@ import {
   catalogEntry,
   chatHref,
   chatThreadHref,
+  codeProjectHref,
   DONE_RECENTLY_MAX,
   type HomeOverview,
   type HomeRef,
@@ -46,8 +47,6 @@ import { UNIFIED_APP_MINOR, WIRE_EFFICIENCY_MINOR } from '@whombat/protocol/sess
 import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { financeCardHref, financeCardWaits, isFinanceData } from '../approvals/finance-card';
 import { windowStartOf } from '../care/window';
-import { chatListTitle, chatRowsOf } from '../chats/read';
-import { type ChatRoom, roomByKey } from '../chats/rooms';
 import type { BurrowRow } from '../commit/types';
 import { logoOf } from '../connections/look';
 import type { Db } from '../db/client';
@@ -84,7 +83,6 @@ import { arrangedOf } from './arrange';
 import { assistantCalled } from './assistant-name';
 import { doneRecently } from './changes';
 import {
-  type ChatLine,
   type HomeChat,
   homeChats,
   type PlanProgress,
@@ -107,6 +105,7 @@ import {
 } from './registry';
 import { nextLocalTime, startOfLocalDay } from './time';
 import type { ConnectionGlance } from './types';
+import { type ViewerChats, viewerChats } from './viewer-chats';
 import { listWidgets } from './widgets';
 
 /** When “Remind me tomorrow” and “Not now” bring an item back: tomorrow at this local time (`home/time.ts`). */
@@ -116,48 +115,12 @@ const SEVERITY_ORDER = { bad: 0, warn: 1, info: 2 } as const;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-/**
- * The viewer's assistant and their chats with it (its default DM and task chats not archived); with `rooms` (the
- * assistant shell, chat-channel.md CHT-08) their Chat and Feedback room marked as the threaded rooms they are.
- */
-interface ViewerChats {
-  agentId: string | null;
-  name: string | null;
-  ids: string[];
-  lines: ChatLine[];
-  /** The threaded rooms among `ids` (Chat, Feedback); a task chat isn't one. */
-  rooms: Map<string, ChatRoom>;
-}
-
-async function viewerChats(
-  db: Db,
-  viewer: PrincipalRow,
-  rooms = true,
-  agentRow: Promise<PrincipalRow | undefined> = loadAgentRow(db, viewer.burrowId),
-): Promise<ViewerChats> {
-  const agent = await agentRow;
-  if (!agent) return { agentId: null, name: null, ids: [], lines: [], rooms: new Map() };
-  const rows = await chatRowsOf(db, viewer, agent.id);
-  return {
-    agentId: agent.id,
-    name: agent.name,
-    ids: rows.map((r) => r.id),
-    rooms: new Map(
-      rooms ? rows.flatMap((r) => (roomByKey(r) ? [[r.id, roomByKey(r) as ChatRoom] as const] : [])) : [],
-    ),
-    lines: rows.map((r) => ({
-      id: r.id,
-      title: chatListTitle(r, agent.name),
-      lastAt: r.lastMessageAt ?? r.createdAt,
-      default: r.taskKey === null,
-    })),
-  };
-}
-
 /** A Needs you item and the chat with the assistant it waits in, if any (a chat's `waiting`, HR-41). */
 interface Sourced {
   item: NeedsYouItem;
   conversationId: string | null;
+  /** The thread of that chat it waits in (its root message); null: none known. */
+  rootId: string | null;
 }
 
 /* Needs you ------------------------------------------------------------------------------------- */
@@ -183,8 +146,10 @@ async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow
     action_data: unknown;
     own_lines: string[] | null;
     yes: ApprovalYes | null;
+    root_id: string | null;
   }>(sql`
     select a.id, a.number, a.title, a.question, a.explainer, a.summary, a.conversation_id, a.created_at, a.yes,
+           (select coalesce(m.thread_root_id, m.id) from messages m where m.id = a.message_id) as root_id,
            case when a.action->>'type' = 'custom' then a.action->'params'->>'name' end as action_name,
            case when a.action->>'type' = 'custom' then a.action->'params'->'data' end as action_data,
            case when a.action->>'type' = 'connection_call'
@@ -236,6 +201,7 @@ async function approvalItems(
     };
     return {
       conversationId: r.conversation_id,
+      rootId: r.root_id,
       item:
         r.action_name === TEAM_REPORT_ACTION
           ? draftItem(item, r.action_data, locale)
@@ -336,11 +302,11 @@ const QUESTIONS_MAX = NEEDS_YOU_LIST_MAX;
 
 /**
  * The assistant's questions in the viewer's chats they haven't answered yet, one per thread (Whombat inbox.md): in a
- * task chat a later message of theirs answers; in a threaded room (Chat, Feedback) a later message of theirs in that
- * thread, and a thread the person settled holds none. A newer question in the same thread (or task chat) takes the
- * older one's place. Its title is the question itself (`questionTitle`), its quick replies answer it from the row where
- * it was asked, and Answer opens the thread. One left unanswered for a week waits in Later, where it doesn't count, and
- * after a month it leaves the Inbox.
+ * task chat a later message of theirs answers; in a threaded room (Chat, Feedback, a project chat) a later message of
+ * theirs in that thread, and a thread the person settled holds none. A newer question in the same thread (or task
+ * chat) takes the older one's place. Its title is the question itself (`questionTitle`), its quick replies answer it
+ * from the row where it was asked, and Answer opens the thread. One left unanswered for a week waits in Later, where it
+ * doesn't count, and after a month it leaves the Inbox.
  */
 async function questionItems(
   ctx: SourceCtx,
@@ -348,7 +314,8 @@ async function questionItems(
   chats: ViewerChats,
   marks: Marks,
 ): Promise<Sourced[]> {
-  const { agentId, name, ids, rooms } = chats;
+  const { agentId, name, rooms, projectChats } = chats;
+  const ids = [...chats.ids, ...projectChats.keys()];
   if (!agentId || !ids.length) return [];
   const marked = markedIds(marks, 'question');
   const later = sql`r.conversation_id = ${messages.conversationId} and r.author_id = ${viewer.id}
@@ -397,8 +364,8 @@ async function questionItems(
   };
   // Each kind of chat on its own, so each check uses an index: in a threaded room the thread's few replies by its root,
   // in a task chat only the task chats' messages, instead of every message of the room once per question.
-  const threaded = ids.filter((id) => rooms.has(id));
-  const others = ids.filter((id) => !rooms.has(id));
+  const threaded = ids.filter((id) => rooms.has(id) || projectChats.has(id));
+  const others = ids.filter((id) => !rooms.has(id) && !projectChats.has(id));
   const [inThreads, inTasks] = await Promise.all([
     threaded.length
       ? questionsIn(
@@ -431,6 +398,7 @@ async function questionItems(
       : (questionTitle(r.text, 200) ??
         tServer(locale, 'home.question.asked', { assistant: assistantCalled(name, true, locale) }));
     const room = rooms.get(r.conversationId);
+    const projectId = projectChats.get(r.conversationId);
     const root = r.threadRootId ?? r.id;
     const answers = r.finance
       ? []
@@ -440,11 +408,14 @@ async function questionItems(
           .slice(0, SUGGESTIONS_MAX);
     // In a threaded room the answer goes into the question's thread; a task chat has none of its own, so it goes into
     // the chat (into the question's thread only when it was asked in one).
-    const where = room ? { threadRootId: root } : r.threadRootId ? { threadRootId: r.threadRootId } : {};
+    const threadAt = room ? chatThreadHref(room, root) : projectId && codeProjectHref(projectId, root);
+    const where = threadAt ? { threadRootId: root } : r.threadRootId ? { threadRootId: r.threadRootId } : {};
+    const inChat = projectId ? 'home.question.inProject' : 'home.question.inChat';
     // Unanswered for a week: still the person's to answer, but not what needs them now.
     const waited = ctx.now.getTime() - r.createdAt.getTime() >= QUESTION_LATER_AFTER_MS;
     return {
       conversationId: r.conversationId,
+      rootId: root,
       item: {
         id: `question:${r.id}`,
         ref: { kind: 'question', id: r.id },
@@ -455,7 +426,7 @@ async function questionItems(
           room === 'feedback'
             ? tServer(locale, 'home.question.inFeedback')
             : r.chatTitle && !room && !r.finance
-              ? clip(tServer(locale, 'home.question.inChat', { chat: r.chatTitle }), 600)
+              ? clip(tServer(locale, inChat, { chat: r.chatTitle }), 600)
               : tServer(locale, 'home.question.inYourChat', {
                   assistant: assistantCalled(name, false, locale),
                 }),
@@ -469,8 +440,8 @@ async function questionItems(
             // With its quick replies the row answers itself; Answer is the way to say something else.
             style: answers.length ? 'secondary' : 'primary',
             kind: 'open',
-            // The thread it asks in; a task chat from before Chat opens as itself.
-            href: room ? chatThreadHref(room, root) : chatHref(r.conversationId),
+            // The thread it asks in (a project chat's in Projects); a task chat from before Chat opens as itself.
+            href: threadAt || chatHref(r.conversationId),
           },
         ],
       } satisfies NeedsYouItem,
@@ -1071,6 +1042,46 @@ export async function needsYou(
   reads = homeReads(services, viewer, now),
 ) {
   return (await needsYouOf(services, viewer, now, reads)).items;
+}
+
+/** A Needs you item with the chat and thread it waits in. */
+export interface PlacedNeedsYou {
+  item: NeedsYouItem;
+  conversationId: string;
+  /** The thread of that chat (its root message); null: none known. */
+  rootId: string | null;
+}
+
+/**
+ * The viewer's approvals and the assistant's questions, as Inbox shows them (snoozed and put-off ones left out), each
+ * with the chat and thread it waits in, worst first then newest: the Projects place counts and lists the ones of each
+ * code project's work and chat. Only these two sources are read: nothing else waits in a chat.
+ */
+export async function placedNeedsYou(
+  services: Services,
+  viewer: HomeViewer,
+  now = services.clock(),
+): Promise<PlacedNeedsYou[]> {
+  const reads = homeReads(services, viewer, now);
+  const locale = await reads.locale();
+  const ctx = { ...reads.ctx, locale };
+  const [marks, chats, name] = await Promise.all([reads.marks(), reads.chats(), reads.assistantName()]);
+  const [approvals, asked] = await Promise.all([
+    approvalItems(ctx, viewer.principal, viewer.burrow, marks),
+    questionItems(ctx, viewer.principal, chats, marks),
+  ]);
+  const ask = askWord(name, locale);
+  return [...approvals, ...asked]
+    .flatMap(({ item, conversationId, rootId }) => {
+      if (!conversationId || marks.has(refKey(item.ref)) || quietAlready(item)) return [];
+      const shown = homeWords(withAskWord(item, ask), locale);
+      return [{ item: { ...shown, group: needsYouGroupOf(shown) }, conversationId, rootId }];
+    })
+    .sort(
+      (a, b) =>
+        SEVERITY_ORDER[a.item.severity] - SEVERITY_ORDER[b.item.severity] ||
+        b.item.at.localeCompare(a.item.at),
+    );
 }
 
 /**

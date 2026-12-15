@@ -621,6 +621,12 @@ decision gets a row in the section it belongs to.
 | PRJ-86 | A required review holds the step until every reviewer clears the revision being landed, including after fixes and retries. (`projects.md`) |
 | PRJ-01…PRJ-85 | A project is a record tied to one plan; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
 | SDV-01…SDV-26 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
+| SDV-27…SDV-31 | A project in the Projects place may set its own builders, council and finish line; its work takes them before Settings'. (`software-development.md`) |
+| PPL-01…PPL-04 | Projects is a place beside Chat; each T3 Code project is a code project whose threads keep who started them, and the agent changes only Whombat's. (`projects-place.md`) |
+| PPL-05…PPL-08 | The person hands a thread to Dusty, which then writes to it only with fixed messages, offered options or the person's own words. (`projects-place.md`) |
+| PPL-09…PPL-12 | One settle function; the person's threads settle only with proof that they merged, and at first Dusty only lists them. (`projects-place.md`) |
+| PPL-13…PPL-15 | Today's numbers are kept per repository: landed, fixes, new features, issues solved, reached Beta. (`projects-place.md`) |
+| PPL-16…PPL-21 | One chat with Dusty per project; the drawer runs `/code` there; Projects is a phone tab; lines come from data. (`projects-place.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |

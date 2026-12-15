@@ -59,6 +59,13 @@ export function homeBoxPageOf(pathname: string): Extract<HomeLink, { to: 'box' }
   return { to: 'box', box, page: (m?.[2] as 'settings' | 'people' | undefined) ?? 'home' };
 }
 
+/** A Home box's pages, the web's `/homebox/<key>` (and its `/settings`, `/people`): the Home box's screens. */
+export function homeBoxScreenUrl(pathname: string): string | null {
+  const page = homeBoxPageOf(pathname);
+  if (!page) return null;
+  return `whombat://homebox/${page.box}${page.page === 'home' ? '' : `/${page.page}`}`;
+}
+
 /**
  * The phone's address for an invite path (the web's `/home/join#…`, or `?invite=…`): Add a Whombat Home with the
  * invite filled in. Null for any other path.

@@ -22,7 +22,8 @@ import type { Services } from '../services';
 import { softwareSetupOf } from '../software/setup';
 import { kickPass } from '../t3code/kick';
 import { callT3 } from '../things/kinds/business/t3code';
-import { stageModelsOf, withModels } from './models';
+import { milestoneModels } from './milestone-models';
+import { withModels } from './models';
 import {
   AT_WORK,
   afterLanding,
@@ -104,7 +105,7 @@ export async function approveRoadmap(
     : project.milestones;
   let milestones = afterLanding(
     project,
-    withModels(prepared, stageModelsOf(setup, project.brief)).map((m) =>
+    withModels(prepared, await milestoneModels(ctx.tx, project, setup)).map((m) =>
       m.state === 'stopped'
         ? restarted(m)
         : m.state === 'landing' && m.handoffs.landTold !== m.approvedCommit

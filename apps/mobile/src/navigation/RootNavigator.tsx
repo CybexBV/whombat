@@ -3,8 +3,8 @@
  * without the tab bar, as in the mock. On a wide window (the iPhone Duo open) the same stack shows as two pages, the
  * tabs on the left and what they opened on the right, and the tabs go down the side where the system keeps its own
  * bar (`SplitStack`, docs/app/decisions/iphone-duo.md). Along the bottom of an iPhone the bar is iOS's own (`GlassTabs`,
- * native-feel.md). The bar is Chat, Inbox, Automations and Settings on every Whombat (one-layout-android.md), and the
- * app opens on Chat at every cold start.
+ * native-feel.md). The bar is Chat, Inbox, Automations and Settings on every Whombat (one-layout-android.md), with
+ * Projects after Chat while software development is on (`barTabs.ts`), and the app opens on Chat at every cold start.
  *
  * Only Chat, where the app opens, is imported up front (AP-2644); every other screen's module is required the first
  * time it shows (`getComponent`, AP-932), so the navigator's first render doesn't load ~40 screens. `typeof import(…)`
@@ -38,10 +38,10 @@ import { Linking, Platform, View } from 'react-native';
 import { ChatTab } from '../all/AllChat';
 import { AllDataProvider } from '../all/data';
 import { AllHops, useAllOn } from '../all/host';
-import { tabIn, tabsIn } from '../all/model';
+import { tabIn } from '../all/model';
 import { useBurrowBase, useBurrowName } from '../data/BurrowProvider';
 import { leaveChecked } from '../data/leaveUnsent';
-import { tabFor, tabsFor } from '../data/memberApp';
+import { tabFor } from '../data/memberApp';
 import { useIsOwner, useRole } from '../data/role';
 import { isShareUrl } from '../data/shareInbox';
 import { INBOX_TAB, knownTab, type Tab as TabName, tabWords } from '../data/shell';
@@ -67,12 +67,14 @@ import { TabRootContext } from '../ui/headers';
 import { StartHold } from '../ui/StartHold';
 import { useScreenShape } from '../ui/screenShape';
 import { ToastHost } from '../ui/Toast';
+import { useBarTabs } from './barTabs';
 import { ConnectReturnBridge } from './ConnectReturnBridge';
 import { createGlassTabNavigator } from './GlassTabs';
 import { homeJoinAppUrl, homeLinkOf, homeOnlyStartOf } from './homeLinks';
 import { APP_ORIGINS, navigationRef, openAppUrl } from './hooks';
 import { PageBoundary } from './PageBoundary';
 import { useLastTab } from './panes';
+import { PROJECT_SCREEN_IDS } from './projectLinks';
 import {
   appScreenOfLink,
   appUrlForPath,
@@ -99,6 +101,9 @@ import { useNavigationPersistence } from './useNavigationPersistence';
 import { ViewingProvider } from './ViewingReport';
 
 const Stack = createSplitStackNavigator<RootStackParamList>();
+/** The Projects place's pages, loaded the first time one opens as the other screens are. */
+const projectPages = () =>
+  require('../screens/projects/screens') as typeof import('../screens/projects/screens');
 const Tab = createBottomTabNavigator<TabParamList>();
 const GlassTab = createGlassTabNavigator<TabParamList>();
 
@@ -146,6 +151,17 @@ function tabScreens(member: boolean): Record<TabName, ReactElement> {
   return {
     // Chat and the Inbox show every Whombat's with All Whombats on, the open Whombat's own otherwise.
     ChatRoom: <Tab.Screen key="ChatRoom" name="ChatRoom" component={ChatTab} />,
+    Projects: (
+      <Tab.Screen
+        key="Projects"
+        name="Projects"
+        getComponent={() =>
+          (
+            require('../screens/projects/ProjectsScreen') as typeof import('../screens/projects/ProjectsScreen')
+          ).ProjectsScreen
+        }
+      />
+    ),
     NeedsYou: (
       <Tab.Screen
         key="NeedsYou"
@@ -200,9 +216,10 @@ function Tabs() {
   // A member has Chat and Settings only (members-channels.md).
   const { role } = useRole();
   const screens = tabScreens(role === 'member');
-  // All Whombats keeps Chat and the Inbox, the two lists every Whombat has; the others are one Whombat's.
+  // All Whombats keeps Chat and the Inbox, the two lists every Whombat has; the others are one Whombat's. Projects
+  // shows while the Whombat has software development on.
   const all = useAllOn();
-  const tabs = tabsIn(all, tabsFor(role));
+  const tabs = useBarTabs();
   const lastTab = useLastTab();
   // Drawn anew when the window goes from one page to two or back, or to the other bar: on the tab it showed.
   const initialRouteName = tabIn(all, tabs, tabFor(role, knownTab(lastTab)));
@@ -1360,6 +1377,22 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
               (require('../screens/NeedsYouSheet') as typeof import('../screens/NeedsYouSheet'))
                 .NeedsYouItemScreen
             }
+          />
+          {/* The Projects place: a project, its chat with the assistant, its settings and the list behind a number. */}
+          <Stack.Screen
+            name="CodeProject"
+            getId={PROJECT_SCREEN_IDS.CodeProject}
+            getComponent={() => projectPages().CodeProjectScreen}
+          />
+          <Stack.Screen
+            name="CodeProjectChat"
+            getId={PROJECT_SCREEN_IDS.CodeProjectChat}
+            getComponent={() => projectPages().CodeProjectChatScreen}
+          />
+          <Stack.Screen name="CodeProjectTile" getComponent={() => projectPages().CodeProjectTileScreen} />
+          <Stack.Screen
+            name="CodeProjectSettings"
+            getComponent={() => projectPages().CodeProjectSettingsScreen}
           />
           {/* Everything I did (home-redesign-mobile.md AP-2261). */}
           <Stack.Screen

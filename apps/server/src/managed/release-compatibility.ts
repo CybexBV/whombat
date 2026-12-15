@@ -35,9 +35,9 @@ export function rollbackTarget(update: UpdateFacts | null | undefined, me: strin
 }
 
 /**
- * Records the running release in `runtime_releases` (once, at its first start), on a managed box that names it. A
- * runtime that started before the box's release was recorded names none yet: it is restarted once it is
- * (`provisioning.nix`), and records itself then.
+ * Records the running release in `runtime_releases` (once, at its first start, with the commit it was built from), on a
+ * managed box that names it. A runtime that started before the box's release was recorded names none yet: it is
+ * restarted once it is (`provisioning.nix`), and records itself then.
  */
 export async function recordRuntimeRelease(
   db: Database,
@@ -50,7 +50,13 @@ export async function recordRuntimeRelease(
   await dbWrite(db, (w) =>
     w
       .insert(runtimeReleases)
-      .values({ releaseId, version: build.version, schema: build.schema, firstStartedAt: now })
+      .values({
+        releaseId,
+        version: build.version,
+        schema: build.schema,
+        firstStartedAt: now,
+        runs: build.gitSha ? { commit: build.gitSha } : null,
+      })
       .onConflictDoNothing(),
   );
 }

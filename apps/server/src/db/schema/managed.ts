@@ -502,4 +502,6 @@ export interface BoxRuns {
   system?: string;
   systemBuild?: string;
   kernel?: string;
+  /** The commit Whombat's build was made from, kept at its first start: Reached Beta dates a change by its first build. */
+  commit?: string;
 }

@@ -87,6 +87,12 @@ describe('a command item', () => {
     ["cat > apps/web/src/a.test.ts <<'EOF'", 'editing'],
     ["sed -i 's/a/b/' apps/web/src/a.ts", 'editing'],
     ['git commit -m "web: fix"', 'editing'],
+    // git's own options before its command.
+    ['git -C /srv/site commit -am wip', 'editing'],
+    ['git --git-dir=/srv/site/.git --work-tree=/srv/site commit -am wip', 'editing'],
+    ['git --git-dir /srv/site/.git add .', 'editing'],
+    ['git --no-pager -c core.pager=cat log -5', 'reading'],
+    ['git -c user.name=x push origin HEAD', 'shipping'],
     ['curl -s http://localhost:4400/health', 'command'],
   ])('%s is %s', (command, doing) => {
     expect(commandKind(command).doing).toBe(doing);
@@ -101,6 +107,7 @@ describe('a tool call', () => {
     expect(toolKind('delegate_task')?.doing).toBe('helpers');
     expect(toolKind('tool_search')?.doing).toBe('reading');
     expect(toolKind('edit')?.doing).toBe('editing');
+    expect(toolKind('write_file')?.doing).toBe('editing');
     expect(toolKind('preview_snapshot')).toEqual({ doing: 'testing', what: 'browser' });
     // Asking how a background command does says nothing of its own.
     expect(toolKind('manage_task')).toBeNull();

@@ -1,9 +1,9 @@
 /**
  * Published project reads for shared server surfaces (Home overview, chat thread state).
  */
-import { and, eq, inArray, isNotNull, isNull, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { burrows, projectShots, projects } from '../db/schema/index';
+import { burrows, type ProjectRow, projectShots, projects } from '../db/schema/index';
 import type { ViewProject } from './view';
 
 /**
@@ -101,6 +101,60 @@ export async function openProjectThreadsInRoom(
   return new Set(rows.flatMap((r) => (r.rootId ? [r.rootId] : [])));
 }
 
+/** What the Projects place reads of an open project: its ideas, and what the project chat's turns are told. */
+export type OpenProjectBrief = Pick<
+  ProjectRow,
+  | 'id'
+  | 'title'
+  | 'state'
+  | 'pausedFrom'
+  | 'planId'
+  | 'ask'
+  | 'conversationId'
+  | 'threadRootId'
+  | 't3ProjectId'
+  | 'createdAt'
+  | 'updatedAt'
+>;
+
+/**
+ * The burrow's open projects in one conversation (a project chat: its jobs and ideas, each in a thread of its own), or
+ * on one T3 Code project wherever they were started, the newest first.
+ */
+export async function openProjectsWhere(
+  db: Db | Tx,
+  burrowId: string,
+  where: { conversationId: string } | { t3ProjectId: string },
+  limit = 40,
+): Promise<OpenProjectBrief[]> {
+  return db
+    .select({
+      id: projects.id,
+      title: projects.title,
+      state: projects.state,
+      pausedFrom: projects.pausedFrom,
+      planId: projects.planId,
+      ask: projects.ask,
+      conversationId: projects.conversationId,
+      threadRootId: projects.threadRootId,
+      t3ProjectId: projects.t3ProjectId,
+      createdAt: projects.createdAt,
+      updatedAt: projects.updatedAt,
+    })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.burrowId, burrowId),
+        isNull(projects.endedAt),
+        'conversationId' in where
+          ? eq(projects.conversationId, where.conversationId)
+          : eq(projects.t3ProjectId, where.t3ProjectId),
+      ),
+    )
+    .orderBy(desc(projects.updatedAt))
+    .limit(limit);
+}
+
 /**
  * SQL predicate that holds while an attachment is still retained by an open or recently ended project's pictures.
  */
@@ -124,4 +178,36 @@ export function approvedProjectInThread(conversationId: SQLWrapper, threadRootId
       and p.thread_root_id = ${threadRootId}
       and p.approval is not null
   )`;
+}
+
+/** The projects on a T3 Code project (their own or a step's) that finished since `since`, the newest first. */
+export async function finishedOnT3(
+  db: Db | Tx,
+  burrowId: string,
+  t3ProjectId: string,
+  since: Date,
+): Promise<
+  { id: string; title: string; endedAt: Date; conversationId: string; threadRootId: string | null }[]
+> {
+  const rows = await db
+    .select({
+      id: projects.id,
+      title: projects.title,
+      endedAt: projects.endedAt,
+      conversationId: projects.conversationId,
+      threadRootId: projects.threadRootId,
+    })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.burrowId, burrowId),
+        eq(projects.state, 'finished'),
+        sql`${projects.endedAt} >= ${since.toISOString()}::timestamptz`,
+        sql`(${projects.t3ProjectId} = ${t3ProjectId} or exists (select 1 from jsonb_array_elements(${projects.milestones}) m
+              where m->>'t3ProjectId' = ${t3ProjectId}))`,
+      ),
+    )
+    .orderBy(desc(projects.endedAt))
+    .limit(20);
+  return rows.flatMap((r) => (r.endedAt ? [{ ...r, endedAt: r.endedAt }] : []));
 }

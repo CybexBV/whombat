@@ -761,6 +761,26 @@ describe('the delegation’s tools (delegate.md)', () => {
   });
 });
 
+describe('writing to the person’s own T3 Code threads (projects-place.md)', () => {
+  const person: ServedSelection = {
+    turn: { personal: true, answer: false, run: false, teamWork: true, code: false },
+    usable: [],
+    browser: 'preview',
+    connections: true,
+  };
+  const has = (sel: ServedSelection) => servedToolNames(sel).includes('project_thread_say');
+
+  it('is served whenever T3 Code manages, projects or not, only in the owner’s own turns', () => {
+    expect(has({ ...person, council: true })).toBe(true);
+    expect(servedToolNames({ ...person, council: true })).not.toContain('project_start');
+    expect(has({ ...person, council: true, projects: true })).toBe(true);
+    expect(has(person)).toBe(false);
+    expect(has({ ...person, council: true, automationStep: true })).toBe(false);
+    expect(has({ ...person, council: true, memberAsked: true })).toBe(false);
+    expect(has({ ...person, council: true, turn: { ...person.turn, outside: true } })).toBe(false);
+  });
+});
+
 describe('the owner’s settings (assistant-settings.md)', () => {
   const owner: ServedSelection = {
     turn: { personal: true, answer: false, run: false, teamWork: true, code: false },

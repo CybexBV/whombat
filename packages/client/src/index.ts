@@ -21,6 +21,7 @@ export * from './backup';
 export * from './cardDisplay';
 export * from './cardFrame';
 export * from './chat';
+export * from './codeProjects';
 export * from './codeTokens';
 export * from './composer';
 export * from './conversations';

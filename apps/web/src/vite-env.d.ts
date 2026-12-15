@@ -85,6 +85,8 @@ interface ImportMetaEnv {
   readonly VITE_FIXTURE_COUNCIL?: string;
   /** Fixture mode: five of Mara’s Chat threads with software work going on (`codeFixtures.ts`); `jobs` adds a T3 Code job in every state of the job view. */
   readonly VITE_FIXTURE_CODE?: string;
+  /** `1`: the Projects place with Mara's four T3 Code projects and the assistant at work on them (`codeProjectsFixtures.ts`). */
+  readonly VITE_FIXTURE_CODE_PROJECTS?: string;
   /** `none`: Settings → the assistant → Council starts with none set (`councilSetupFixtures.ts`). */
   readonly VITE_FIXTURE_COUNCIL_SETUP?: string;
   /** How T3 Code answers for a prompt's projects in fixture mode: `ready` (default), `not_connected`, `unreachable`. */

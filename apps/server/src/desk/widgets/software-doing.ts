@@ -86,15 +86,31 @@ const SETUP = /^(?:export\s|cd\s|set\s|source\s|\.\s|ulimit\s|unset\s|[A-Za-z_][
  * it while those only set things up (`export PATH=…` on a line of its own). The output never counts.
  */
 export function commandLines(text: string): string {
+  return splitCommand(text).command.map(commandOf).join('\n');
+}
+
+/**
+ * The lines of a command item past what `commandLines` reads: lines of a longer command it leaves out, or (without T3
+ * Code's mark) its output, which can't be told from more lines of the command.
+ */
+export function linesPastCommand(text: string): string[] {
+  return splitCommand(text).rest;
+}
+
+/** A command item's lines `commandLines` reads, and the rest before the output T3 Code marked (all of it, unmarked). */
+function splitCommand(text: string): { command: string[]; rest: string[] } {
   const lines = text.replace(/^\$\s*/, '').split('\n');
   const marked = lines.findIndex((l) => OUTPUT_MARK.test(l.trim()));
-  if (marked > 0) return lines.slice(0, Math.min(marked, 12)).map(commandOf).join('\n');
-  const out: string[] = [];
+  if (marked > 0) {
+    const read = Math.min(marked, 12);
+    return { command: lines.slice(0, read), rest: lines.slice(read, marked) };
+  }
+  const command: string[] = [];
   for (const line of lines.slice(0, 6)) {
-    out.push(commandOf(line));
+    command.push(line);
     if (!SETUP.test(line.trim())) break;
   }
-  return out.join('\n');
+  return { command, rest: lines.slice(command.length) };
 }
 
 /** What comes before a program on its line and says nothing of it. */
@@ -184,6 +200,21 @@ function scriptKind(name: string, rest: readonly string[]): Kind | null {
   return s ? { doing: 'command' } : null;
 }
 
+/** git's own options before its command that take the next word (`git -C <dir> commit`, `git -c k=v push`). */
+const GIT_OPTION_WITH_WORD = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
+
+/** git's command after its own options (`git -C x --no-pager commit` → `commit`). */
+export function gitCommandOf(args: readonly string[]): string {
+  let at = 0;
+  while (at < args.length) {
+    const a = args[at] ?? '';
+    if (GIT_OPTION_WITH_WORD.has(a)) at += 2;
+    else if (a.startsWith('-')) at += 1;
+    else break;
+  }
+  return args[at] ?? '';
+}
+
 /** One program and its arguments, as a command line runs it. */
 function programKind(words: readonly string[]): Kind | null {
   let at = 0;
@@ -214,15 +245,17 @@ function programKind(words: readonly string[]): Kind | null {
     }
     case 'ci-platform':
       return sub === 'run' ? { doing: 'testing', what: 'ci' } : { doing: 'reading' };
-    case 'git':
-      if (sub === 'push') return { doing: 'shipping', what: 'push' };
+    case 'git': {
+      const command = gitCommandOf(args);
+      if (command === 'push') return { doing: 'shipping', what: 'push' };
       if (
         /^(commit|add|merge|rebase|cherry-pick|revert|stash|checkout|switch|reset|restore|apply|am|mv|rm)$/.test(
-          sub,
+          command,
         )
       )
         return { doing: 'editing' };
       return { doing: 'reading' };
+    }
     case 'gh':
       return (sub === 'pr' && /^(create|merge|ready)$/.test(args[1] ?? '')) ||
         (sub === 'release' && args[1] === 'create')
@@ -292,19 +325,25 @@ function programKind(words: readonly string[]): Kind | null {
   }
 }
 
-/** What a command line does: the one of its programs that matters most, or an edit when it writes a file of the code. */
-export function commandKind(command: string): Kind {
+/** Each program a command line runs (between `&&`, `||`, `;`, `|`, lines and `$(…)`), with what it does; null: nothing. */
+export function commandParts(command: string): { words: string[]; kind: Kind | null }[] {
   // `"$(git config whombat.ops)"/bin/land` → `S/bin/land`: one word, its program after the last slash. What is quoted
   // (a pattern with `|` in it, a commit's message) is one word too.
   const line = command
     .replace(/"?\$\([^()]*\)"?/g, 'S')
     .replace(/"(?:[^"\\]|\\.)*"|'[^']*'|`[^`]*`/g, 'Q')
     .replace(/["'`]/g, '');
+  return line
+    .split(/\s*(?:&&|\|\||;|\||\n|\$\(|\))\s*/)
+    .map((part) => part.trim().split(/\s+/).filter(Boolean))
+    .filter((words) => words.length > 0)
+    .map((words) => ({ words, kind: programKind(words) }));
+}
+
+/** What a command line does: the one of its programs that matters most, or an edit when it writes a file of the code. */
+export function commandKind(command: string): Kind {
   let kind: Kind | null = null;
-  for (const part of line.split(/\s*(?:&&|\|\||;|\||\n|\$\(|\))\s*/)) {
-    const words = part.trim().split(/\s+/).filter(Boolean);
-    if (words.length) kind = heavier(kind, programKind(words));
-  }
+  for (const part of commandParts(command)) kind = heavier(kind, part.kind);
   for (const first of command.split('\n'))
     if (shellWriteOf(first.trim()) !== null) kind = heavier(kind, { doing: 'editing' });
   return kind ?? { doing: 'command' };
@@ -313,7 +352,7 @@ export function commandKind(command: string): Kind {
 /* A tool ---------------------------------------------------------------------------------------------------------- */
 
 const EDIT_TOOL =
-  /^(edit|write|multiedit|notebookedit|apply_patch|str_replace\w*|replace_file_content|multi_replace_file_content|write_to_file|create_file|edit_file|delete_file)$/;
+  /^(edit|write|multiedit|notebookedit|apply_patch|str_replace\w*|replace_file_content|multi_replace_file_content|write_to_file|write_file|create_file|edit_file|delete_file)$/;
 const READ_TOOL =
   /^(read|read_file|view_file|view|grep|grep_search|glob|ls|list_dir|find_by_name|codebase_search|search|notebookread|webfetch|websearch|web_search|read_url_content|search_web|toolsearch|tool_search|skill|t3_thread_read|t3_thread_list|t3_thread_search|task_status|ci_logs|pull_request_read)$/;
 const PLAN_TOOL = /^(todowrite|todo_write|update_plan|write_todos|exitplanmode|enterplanmode)$/;

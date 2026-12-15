@@ -8,6 +8,7 @@
  */
 import type { AutomationDefinition } from '@whombat/core';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { settleThread } from '../code-projects/settle';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db } from '../db/client';
 import {
@@ -22,7 +23,7 @@ import {
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
 import { runEndedOf } from '../t3code/handoff';
-import { settleRefusal, T3_SETTLE_QUIET_MS } from '../t3code/settle';
+import { T3_SETTLE_QUIET_MS } from '../t3code/settle';
 import { needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { AT_WORK, callT3, T3Failure } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
@@ -544,7 +545,7 @@ export interface ReleaseThread {
 /**
  * Settles a release thread that is over, so the person's list in T3 Code keeps only what still needs them. Settling stops
  * whatever the thread left running (a copy it makes after a deploy), so only once it has been quiet for
- * `T3_SETTLE_QUIET_MS`, as every thread Whombat settles, and waits for nothing (`settleRefusal`). `done`: settled, or
+ * `T3_SETTLE_QUIET_MS`, as every thread Whombat settles, and waits for nothing (`settleThread`'s check). `done`: settled, or
  * nothing more to do (T3 Code no longer has it, or it couldn't be settled for `RELEASE_SETTLE_TRY_MS`); else when to look
  * again.
  */
@@ -575,22 +576,23 @@ export async function settleReleaseThread(
   const quietAt = Math.max(from, runEndedOf(body)?.getTime() ?? 0) + T3_SETTLE_QUIET_MS;
   if (quietAt > now.getTime()) return { later: new Date(quietAt) };
   try {
-    if (await settleRefusal(services, connection, { action: 'settle', threadId: thread.threadId }))
-      return later(RELEASE_SETTLE_LOOK_MS);
-    await callT3(
-      services,
+    const settled = await settleThread(services, {
       connection,
-      't3_thread_organize',
-      { action: 'settle', threadId: thread.threadId },
-      'things.action',
+      threadId: thread.threadId,
+      source: 'release',
+      why: 'finished',
+      tail: body,
+    });
+    if (settled.kind === 'settled' || settled.kind === 'gone') return { done: true };
+    services.log.debug(
+      { threadId: thread.threadId, wait: settled.kind === 'waits' ? settled.wait : settled.code },
+      'tracker: a release thread that is over couldn’t be settled yet',
     );
   } catch (err) {
-    if (gone(err)) return { done: true };
     services.log.debug(
       { threadId: thread.threadId, err: String(err).slice(0, 200) },
       'tracker: a release thread that is over couldn’t be settled yet',
     );
-    return later(RELEASE_SETTLE_LOOK_MS);
   }
-  return { done: true };
+  return later(RELEASE_SETTLE_LOOK_MS);
 }

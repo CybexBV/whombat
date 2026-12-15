@@ -1,5 +1,14 @@
+import { codeProjectRoomKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { FEEDBACK_ROOM_KEY, readsRoomWindow } from './rooms';
+import {
+  chatRoomOf,
+  FEEDBACK_ROOM_KEY,
+  isProjectChat,
+  projectChatKeyOf,
+  readsRoomWindow,
+  threadedByKey,
+  threadedRoom,
+} from './rooms';
 
 const person = { id: 'prn_owner' };
 const other = { id: 'prn_other' };
@@ -30,5 +39,30 @@ describe('readsRoomWindow', () => {
     expect(readsRoomWindow(chatRoom, person, 'message')).toBe(false);
     expect(readsRoomWindow(feedbackRoom, person, 'message')).toBe(false);
     expect(readsRoomWindow(channel, person, 'message')).toBe(false);
+  });
+});
+
+describe('a project chat', () => {
+  const projectChat = {
+    kind: 'dm' as const,
+    taskKey: codeProjectRoomKey('cdp_whombat'),
+    dmAgentId: 'prn_agent',
+    dmPersonId: person.id,
+  };
+
+  it('is threaded like Chat, yet no room of Chat’s', () => {
+    expect(isProjectChat(projectChat)).toBe(true);
+    expect(projectChatKeyOf(projectChat)).toBe('cdp_whombat');
+    expect(threadedRoom(projectChat)).toBe(true);
+    expect(threadedByKey(projectChat)).toBe(true);
+    expect(chatRoomOf(projectChat)).toBeNull();
+    expect(readsRoomWindow(projectChat, person, 'message')).toBe(false);
+  });
+
+  it('is only a chat of the person with the agent under a code project’s key', () => {
+    expect(isProjectChat({ ...projectChat, dmAgentId: null })).toBe(false);
+    expect(isProjectChat({ ...projectChat, taskKey: 'code-project:nope' })).toBe(false);
+    expect(projectChatKeyOf({ kind: 'channel', taskKey: projectChat.taskKey })).toBeNull();
+    expect(threadedRoom({ ...projectChat, taskKey: 'task-1' })).toBe(false);
   });
 });

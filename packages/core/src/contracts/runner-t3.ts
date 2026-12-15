@@ -136,6 +136,11 @@ export const T3ThreadUpdate = z.object({
    * answers its plan or its question itself with what it recommends, and tells the person what it chose.
    */
   goOn: z.boolean().optional(),
+  /**
+   * One of the person's own threads they handed to the agent (Whombat projects-place.md): still theirs, so the agent
+   * writes to it only with `project_thread_say`, and Whombat posts no result message for it. Absent: not handed.
+   */
+  handed: z.boolean().optional(),
   /** The job's finish line and where Whombat found it stands; null for a job without one. */
   finish: T3FinishUpdate.nullable().default(null),
   at: Timestamp,

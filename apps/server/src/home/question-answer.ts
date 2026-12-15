@@ -6,7 +6,7 @@
  * question, and never reopens a thread or a chat the person put away (an answer there would).
  */
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
-import { roomByKey } from '../chats/rooms';
+import { threadedByKey } from '../chats/rooms';
 import type { ApplyContext } from '../commit/types';
 import { messages } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
@@ -52,8 +52,8 @@ export async function assertQuestionWaits(
     ctx.now.getTime() - question.createdAt.getTime() > QUESTION_LEAVES_AFTER_MS
   )
     throw await refuse();
-  // In Chat or Feedback a question waits in its own thread; a task chat holds one question at a time.
-  const threaded = roomByKey(conversation) !== null;
+  // In Chat, Feedback or a project chat a question waits in its own thread; a task chat holds one question at a time.
+  const threaded = threadedByKey(conversation);
   const root = question.threadRootId ?? question.id;
   if (threaded && answer.threadRootId !== root) throw await refuse();
   if (threaded) {

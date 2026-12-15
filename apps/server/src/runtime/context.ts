@@ -40,6 +40,8 @@ import { turnTopic } from '../chats/read';
 import { readsRoomWindow } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
 import { providerModels } from '../chats/thread-runtime';
+import { projectChatTopic } from '../code-projects/chat';
+import { codeKindsContextOf } from '../code-projects/kinds';
 import { loadBurrowRow } from '../commit/pipeline';
 import { connectionsContextFor } from '../connections/context';
 import { councilOfTurn } from '../council/context';
@@ -591,6 +593,7 @@ export async function buildDispatchContext(
     ahead,
     updateNote,
     threadTitle,
+    codeKinds,
     facts,
     topic,
     link,
@@ -650,6 +653,8 @@ export async function buildDispatchContext(
     outside || row.trigger !== 'update_note' ? null : side(() => updateNoteContextOf(db, row)),
     // The thread a title turn names, as data (thread-titles.md).
     outside || row.trigger !== 'thread_title' ? null : side(() => threadTitleContextOf(db, row)),
+    // The landed changes a reading turn says the kind of, as data (projects-place.md).
+    outside || row.trigger !== 'code_kinds' ? null : side(() => codeKindsContextOf(db, row)),
     // The member who asked comes first, so a long list of repositories never cuts it.
     outside
       ? []
@@ -658,8 +663,14 @@ export async function buildDispatchContext(
           ...(await burrowFacts(services, row.burrowId, principalRows)),
         ]),
     // A task chat tells the turn its title and what it is about (“This chat is about the server pve-02.”), a person's
-    // Chat whose it is and what the thread is about; for the agent only.
-    outside ? null : side(async () => turnTopic(db, conversation, row.threadRootId)),
+    // Chat whose it is and what the thread is about, a project chat its code project in a few lines; for the agent only.
+    outside
+      ? null
+      : side(
+          async () =>
+            (await projectChatTopic(services, conversation, { now, timeZone: burrowRow.timeZone })) ??
+            turnTopic(db, conversation, row.threadRootId),
+        ),
     outside
       ? ({ type: 'chat', id: conversation.id } as const)
       : side(async () => linkOfConversation(db, conversation)),
@@ -845,6 +856,7 @@ export async function buildDispatchContext(
     ...(ahead ? { ahead } : {}),
     ...(updateNote ? { updateNote } : {}),
     ...(threadTitle ? { threadTitle } : {}),
+    ...(codeKinds ? { codeKinds } : {}),
     // The quiet hours for changes (care-plan.md): when the person's changes that can wait happen. Not in outsiders' turns.
     ...(person ? { changeWindow: changeWindowOf(burrowRow) } : {}),
     // A question asked at the desk screen, spoken or typed there (desk-display-talk.md DK-T05): the runner asks for an

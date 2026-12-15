@@ -26,16 +26,19 @@ import { INBOX_TAB } from '../data/shell';
 import { mobileTranslator } from '../i18n/translate';
 import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
-import { DASH_LINKS, type DashParams, homeBoxPageOf, homeJoinScreenUrl } from './homeLinks';
+import { DASH_LINKS, type DashParams, homeBoxScreenUrl, homeJoinScreenUrl } from './homeLinks';
+import { PROJECT_LINKS, type ProjectParams, projectScreenUrl } from './projectLinks';
 
 /**
- * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Inbox, Automations, Settings. `ChatRoom` is the Chat
- * tab: `Chat` is a task chat's screen. `NeedsYou` is the Inbox. `Connections` is Settings' list of connections,
- * `ConnectionsPlace` the Connections place.
+ * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Projects (with software development on), Inbox,
+ * Automations, Settings. `ChatRoom` is the Chat tab: `Chat` is a task chat's screen. `NeedsYou` is the Inbox.
+ * `Connections` is Settings' list of connections, `ConnectionsPlace` the Connections place. The Projects place's
+ * pages are `ProjectParams` (`projectLinks.ts`).
  */
 export type TabParamList = {
   /** `room`: the channel to show (a link to it); otherwise the room shown last, else the first. */
   ChatRoom: { room?: string } | undefined;
+  Projects: undefined;
   NeedsYou: undefined;
   Automations: undefined;
   Settings: undefined;
@@ -400,7 +403,7 @@ export type RootStackParamList = DashParams & {
    * `things/server%3Apve-02/updates`, the web's `/things/server%3Apve-02?tab=updates`; `back` names the screen under it.
    */
   ServerUpdates: { serverId: string; title?: string; back?: string };
-};
+} & ProjectParams;
 
 /**
  * Which screen a route is, for the stack's `getId`: another thread or conversation opened on top of one (a link in a
@@ -600,6 +603,7 @@ export const LINKING_SCREENS = {
       // Chat; the old tab's task chats (`chats`) open it, and so does the Code tab's old address (`code`): software work
       // is in Chat's threads.
       ChatRoom: { path: 'chat', alias: ['chats', 'code'] },
+      Projects: 'projects',
       // Needs you (NYL-05, NYL-09), Watch's old address, and the inbox's, where pushes, unknown paths and the inbox's
       // own links land (AP-1351). Whombat House's old addresses (a push or link made while House existed) land here too.
       NeedsYou: { path: 'needs-you', alias: ['watch', 'inbox', 'house', 'house/setup'] },
@@ -714,6 +718,7 @@ export const LINKING_SCREENS = {
   Feedback: 'feedback',
   Settled: 'settled',
   Thing: 'things/:thingId',
+  ...PROJECT_LINKS,
   // Everything I did (AP-2261): the web's `/done`.
   Done: 'done',
   // What's protected and restore tests (backup-trust.md): the web's `/protected`.
@@ -920,7 +925,7 @@ export function appScreenUrlForPath(path: string): string | null {
   // An owner's invite to a Whombat Home (`/home/join#…`): Add a Whombat Home with it filled in.
   const join = homeJoinScreenUrl(pathname, search, path.split('#')[1]);
   if (join) return join;
-  const place = placeScreenUrl(pathname, query);
+  const place = placeScreenUrl(pathname, query) ?? projectScreenUrl(pathname);
   if (place) return place;
   const home = homePageScreenUrl(pathname);
   if (home) return home;
@@ -1151,13 +1156,6 @@ function homePageScreenUrl(pathname: string): string | null {
   return id && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(id)
     ? `${APP_SCHEME}://home/${m[2] === 'rooms' ? 'room' : 'device'}/${id}`
     : null;
-}
-
-/** A Home box's pages, the web's `/homebox/<key>` (and its `/settings`, `/people`): the Home box's screens. */
-function homeBoxScreenUrl(pathname: string): string | null {
-  const page = homeBoxPageOf(pathname);
-  if (!page) return null;
-  return `${APP_SCHEME}://homebox/${page.box}${page.page === 'home' ? '' : `/${page.page}`}`;
 }
 
 /** Servers, or what a server address asks of it: Add a server (`?add=1`, filled in) or Point them here (`?repoint=1`). */

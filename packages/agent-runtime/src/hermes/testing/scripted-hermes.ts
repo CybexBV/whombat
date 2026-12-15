@@ -734,6 +734,9 @@ async function play(t: Turn, script: Script): Promise<string> {
     case 'title':
       await t.tool('thread_title', { title: script.title });
       return '';
+    case 'kinds':
+      if (script.kinds.length) await t.tool('code_change_kinds', { kinds: script.kinds });
+      return '';
     case 'assistant_calendar': {
       await t.think();
       const timeZone = t.facts.timeZone ?? 'UTC';

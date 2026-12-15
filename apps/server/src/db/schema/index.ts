@@ -18,6 +18,7 @@ export * from './backups';
 export * from './changes';
 export * from './check-servers';
 export * from './code';
+export * from './code-projects';
 export * from './collab';
 export * from './commands';
 export * from './connection-events';

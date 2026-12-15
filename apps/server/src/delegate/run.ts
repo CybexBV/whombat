@@ -10,6 +10,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, not, or, sql } from 'drizzle-orm';
+import { softwareForPlace } from '../code-projects/settings-overrides';
 import { externalEffect } from '../commit/scope';
 import type { CommitOptions } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -41,10 +42,11 @@ import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
 import { approvedProjectInThread } from '../projects/reads';
 import type { Services } from '../services';
-import { softwareFor, t3Caps } from '../software/choose';
+import { t3Caps } from '../software/choose';
 import { withRules } from '../software/handover';
 import { groupReviewLines, requiredReviewsFor, withReviewers } from '../software/review';
 import { evidenceLine, reviewEvidence, reviewsPassed } from '../software/review-evidence';
+import { modelsOf } from '../software/setup';
 import { t3WatchNeedsCleanupSql, t3WatchWatchingSql } from '../t3code/reads';
 import { launchTitle } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
@@ -203,11 +205,24 @@ async function launchTask(
       : d.aiProvider && d.aiModel
         ? { modelSelection: { instanceId: d.aiProvider, model: d.aiModel, options: d.aiOptions ?? [] } }
         : {};
-  // Software development's standing rules: full access, and the line to start from the latest code.
-  const software = await softwareFor(services, d.burrowId);
+  // Software development's standing rules: full access, and the line to start from the latest code. Its reviewers are
+  // the project's own where its code project has them.
+  const software = (
+    await softwareForPlace(services, d.burrowId, { connectionId: connection.id, t3ProjectId: d.projectId })
+  )?.setup;
   const standing = software?.rules ?? null;
   const reviewers =
-    software && !isFinal(task) ? groupReviewLines(software, group, await t3Caps(services, d.burrowId)) : null;
+    software && !isFinal(task)
+      ? groupReviewLines(
+          software,
+          group,
+          await t3Caps(
+            services,
+            d.burrowId,
+            modelsOf(software).map((m) => m.model),
+          ),
+        )
+      : null;
   const required = software && !isFinal(task) ? requiredReviewsFor(software, group) : null;
   const call = { title, message: withReviewers(message, reviewers), ...model };
   const args = standing ? withRules(call, standing, false) : call;

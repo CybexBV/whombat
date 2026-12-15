@@ -150,6 +150,8 @@ export const ID_PREFIXES = {
   thingWatch: 'thw',
   /** A project Whombat runs through T3 Code from interview to Beta, one milestone at a time (Whombat projects.md). */
   project: 'prj',
+  /** A product or repository the person works on in T3 Code, as the Projects place shows it (Whombat projects-place.md). */
+  codeProject: 'cdp',
   /** One run of a service's “Does it really work?” test, its result only (Whombat service-works.md). */
   serviceTestRun: 'wtr',
   /** A change Whombat saw on a thing that it didn't make through a tool (Whombat outside-changes.md). */
@@ -299,6 +301,9 @@ export const DelegationId = idSchema('dlg');
 export const DelegationTaskId = idSchema('dlt');
 /** A project Whombat runs through T3 Code (Whombat projects.md). */
 export const ProjectId = idSchema('prj');
+/** A product or repository in T3 Code, as the Projects place shows it (Whombat projects-place.md). */
+export const CodeProjectId = idSchema('cdp');
+export type CodeProjectId = z.infer<typeof CodeProjectId>;
 /** One Looks ahead check of an event (Whombat looks-ahead.md). */
 export const AheadCheckId = idSchema('ahc');
 export type AheadCheckId = z.infer<typeof AheadCheckId>;

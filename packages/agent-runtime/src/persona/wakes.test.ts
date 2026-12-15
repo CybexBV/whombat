@@ -282,6 +282,24 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(carded).toContain('never with t3_thread_send');
   });
 
+  it('answers a handed thread’s question only through project_thread_say, never picking a release to production', () => {
+    const asks = (over: Partial<ReturnType<typeof moved>>) =>
+      moved({ event: 'asks', status: 'running', answer: null, requestId: 'request-1', ...over });
+    const handed = t3ThreadTurnLines(woken([asks({ handed: true })]), 'NO_REPLY').join('\n');
+    expect(handed).toContain('project_thread_say person_words');
+    expect(handed).toContain('never one that deploys or releases to production');
+    expect(handed).not.toContain('request-1');
+    expect(handed).not.toContain('t3_pending_request with action respond');
+    expect(handed).not.toContain('t3_pending_request respond');
+    // Beside a thread Whombat started, that one's question is still answered in T3 Code's own way.
+    const both = t3ThreadTurnLines(
+      woken([asks({ handed: true }), asks({ threadId: 'mcp:thread-8', requestId: 'request-2' })]),
+      'NO_REPLY',
+    ).join('\n');
+    expect(both).toContain('t3_pending_request with action respond');
+    expect(both).toContain('request-2');
+  });
+
   it('in a turn a member asked for, says a question or a permission waits for the owner, and nothing else of it', () => {
     const ctx = DispatchContext.parse({
       ...woken([

@@ -17,7 +17,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { catalogConnections, dispatches, t3Watches } from '../db/schema/index';
+import { catalogConnections, dispatches, t3Launches, t3Watches } from '../db/schema/index';
 import { iso } from '../lib/time';
 import { progressOf } from './progress';
 import { jobEndOf } from './status';
@@ -488,4 +488,42 @@ export async function rewatchIdleDelegationWatches(
         or(isNull(t3Watches.checkedAt), lt(t3Watches.checkedAt, endedAt)),
       ),
     );
+}
+
+/**
+ * Every T3 Code thread Whombat started that this module still knows, with its title, for the Projects place's record of
+ * who started each thread (`code-projects/origins.ts`): a launch T3 Code answered (kept a week), and a watched thread
+ * that works for a council or a delegation task. Any other watch is left out: the agent also arms one when it only sent
+ * to or answered the person's own thread.
+ */
+export async function t3ThreadsStarted(
+  db: Db | Tx,
+): Promise<{ burrowId: string; connectionId: string; threadId: string; title: string | null }[]> {
+  const [watched, launched] = await Promise.all([
+    db
+      .select({
+        burrowId: t3Watches.burrowId,
+        connectionId: t3Watches.connectionId,
+        threadId: t3Watches.threadId,
+        title: t3Watches.title,
+      })
+      .from(t3Watches)
+      // A thread the person handed over is watched too, but they started it.
+      .where(
+        and(
+          eq(t3Watches.handed, false),
+          or(isNotNull(t3Watches.councilId), isNotNull(t3Watches.delegationTaskId)),
+        ),
+      ),
+    db
+      .select({
+        burrowId: t3Launches.burrowId,
+        connectionId: t3Launches.connectionId,
+        threadId: t3Launches.threadId,
+        title: t3Launches.title,
+      })
+      .from(t3Launches)
+      .where(isNotNull(t3Launches.threadId)),
+  ]);
+  return [...watched, ...launched].flatMap((r) => (r.threadId ? [{ ...r, threadId: r.threadId }] : []));
 }

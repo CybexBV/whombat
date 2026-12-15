@@ -104,6 +104,7 @@ const TRIGGER_WORDS: Record<DispatchTrigger, string> = {
   finance_read: 'reading a Finance document',
   // A thread's title (thread-titles.md).
   thread_title: 'naming a thread',
+  code_kinds: 'reading what landed changes are',
 };
 
 const PROVIDER_NAMES: Record<string, string> = {

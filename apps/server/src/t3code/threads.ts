@@ -248,6 +248,25 @@ export function answerArgs(
   };
 }
 
+/**
+ * A read of the thread's newest messages, wherever they are among its other items: a plan or an answer may be followed by
+ * many tool items, past `answerArgs`' reach. T3 Code answers a read without a position with the newest (from 0.1.17,
+ * saying where the earlier ones are, `earlierPosition`); an older one answers with the first, so when more follow them
+ * its latest are read from the item count (`answerArgs`).
+ */
+export async function readNewestMessages(
+  read: (args: Record<string, unknown>) => Promise<unknown>,
+  threadId: string,
+  items: number,
+  max: number = T3_ANSWER_MAX,
+): Promise<unknown> {
+  // Read as if the thread had no items yet: without a position.
+  const body = await read(answerArgs(threadId, 0, max));
+  const page = rec(body);
+  const firstOnes = !('earlierPosition' in page) && page.hasMore === true;
+  return firstOnes ? read(answerArgs(threadId, items, max)) : body;
+}
+
 /** The thread's last answer: its latest assistant message, cut to `max` (`T3_ANSWER_MAX`); null when it has none. */
 export function lastAnswerOf(body: unknown, max: number = T3_ANSWER_MAX): string | null {
   const said = lastAnswerItemOf(body)?.text.trim();
@@ -271,7 +290,11 @@ export function lastAnswerItemOf(
   return item ? answerPartOf(item) : null;
 }
 
-/** One read of a message item: its text and where the rest goes on, if T3 Code cut it off. */
+/**
+ * One read of a message item: its text and where the rest goes on, if T3 Code cut it off (its `nextTextOffset`, never
+ * this read's length: T3 Code may send less than was asked). The text is as sent, so pages joined keep the line break
+ * or space at their seam.
+ */
 export function answerPartOf(item: Record<string, unknown>): {
   itemId: string | null;
   text: string;
@@ -279,7 +302,7 @@ export function answerPartOf(item: Record<string, unknown>): {
 } {
   const more =
     item.textTruncated === true && typeof item.nextTextOffset === 'number' ? item.nextTextOffset : null;
-  return { itemId: str(item.itemId), text: str(item.text) ?? '', more };
+  return { itemId: str(item.itemId), text: typeof item.text === 'string' ? item.text : '', more };
 }
 
 /** `t3_thread_read`'s arguments for the rest of a cut-off message, from `offset`. */
@@ -294,9 +317,9 @@ export function answerRestArgs(threadId: string, itemId: string, offset: number)
   };
 }
 
-/** How much of a cut-off answer's rest one read brings, and how many reads go after its end. */
-export const ANSWER_REST_PAGE = 50_000;
-export const ANSWER_REST_PAGES = 8;
+/** How much of a cut-off answer's rest one read brings (T3 Code's most), and how many reads go after its end. */
+export const ANSWER_REST_PAGE = 20_000;
+export const ANSWER_REST_PAGES = 20;
 
 const CUT = '\n…\n';
 

@@ -288,3 +288,34 @@ export async function councilWakeOrigin(
 export function councilInactiveSql(councilId: SQLWrapper): SQL {
   return sql`exists (select 1 from ${councils} where ${councils.id} = ${councilId} and ${councils.state} <> 'active')`;
 }
+
+/**
+ * Every T3 Code thread a council started (its members' and its builder's), for the Projects place's record of who
+ * started each thread (`code-projects/origins.ts`).
+ */
+export async function councilThreadsStarted(
+  db: Db | Tx,
+): Promise<{ burrowId: string; connectionId: string; threadId: string; t3ProjectId: string | null }[]> {
+  const [members, builders] = await Promise.all([
+    db
+      .select({
+        burrowId: councils.burrowId,
+        connectionId: councils.connectionId,
+        threadId: councilMembers.threadId,
+        t3ProjectId: councils.projectId,
+      })
+      .from(councilMembers)
+      .innerJoin(councils, eq(councils.id, councilMembers.councilId))
+      .where(isNotNull(councilMembers.threadId)),
+    db
+      .select({
+        burrowId: councils.burrowId,
+        connectionId: councils.connectionId,
+        threadId: councils.builderThreadId,
+        t3ProjectId: councils.projectId,
+      })
+      .from(councils)
+      .where(isNotNull(councils.builderThreadId)),
+  ]);
+  return [...members, ...builders].flatMap((r) => (r.threadId ? [{ ...r, threadId: r.threadId }] : []));
+}

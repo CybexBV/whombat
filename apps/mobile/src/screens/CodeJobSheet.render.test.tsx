@@ -1,11 +1,12 @@
 /**
  * `/code` on the phone, drawn over the fixture world: the group chips filter the list, a prompt that asks goes on only
- * once answered and sends its answer with `prompts.use`, the parts ticked go with it as its focus, and a big swing has
- * no merge switch.
+ * once answered and sends its answer with `prompts.use`, the parts ticked go with it as its focus, a big swing has no
+ * merge switch, and a project's Start something starts nearby code off and has no Merge without a repository.
  */
 import { promptWords } from '@whombat/client';
 import { type Prompt, STARTER_PROMPTS, starterPromptId } from '@whombat/core';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
+import type { ComponentProps } from 'react';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
@@ -45,7 +46,7 @@ const PROMPTS: Prompt[] = STARTER_PROMPTS.map((s) => ({
   updatedAt: null,
 }));
 
-async function drawSheet() {
+async function drawSheet(extra: Partial<ComponentProps<typeof CodeJobSheet>> = {}) {
   const uses: unknown[] = [];
   const onUsed = vi.fn();
   const onClose = vi.fn();
@@ -59,6 +60,7 @@ async function drawSheet() {
         threadRootId={null}
         onClose={onClose}
         onUsed={onUsed}
+        {...extra}
       />
     </BurrowProvider>,
     {
@@ -249,6 +251,29 @@ describe('/code on the phone', () => {
     // The whole project: no focus; and the switch left off isn't sent.
     expect(uses[0]).not.toHaveProperty('focus');
     expect(uses[0]).not.toHaveProperty('goOn');
+    await screen.unmount();
+  });
+
+  it('on a project without a repository: nearby code starts off and nothing merges', async () => {
+    const id = starterPromptId('bugs');
+    const prompts = PROMPTS.map((p) => (p.id === id ? { ...p, ownIt: true, merge: true } : p));
+    const { screen, uses, byId, switches, press, button } = await drawSheet({
+      prompts,
+      t3ProjectId: 'proj-shop',
+      hasRepo: false,
+      nearbyOff: true,
+    });
+    await press(byId(`code-prompt-correct-${id}`));
+    await button(w.code.useOnProject)?.press();
+    await screen.settle();
+    // The project is chosen already: the parts, then the AI and the options.
+    await button(w.code.next)?.press();
+    await screen.settle();
+    expect(switches()).toEqual(['code-own-it', 'code-go-on']);
+    expect(screen.all('Switch').find((n) => n.props.testID === 'code-own-it')?.props.value).toBe(false);
+    await button(w.code.start)?.press();
+    await screen.settle();
+    expect(uses).toEqual([expect.objectContaining({ ownIt: false, merge: false })]);
     await screen.unmount();
   });
 });

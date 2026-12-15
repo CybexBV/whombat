@@ -408,6 +408,39 @@
   color: var(--mut);
 }
 
+/* `/` where it opens a drawer in place of the list (a project's chat): a hairline square before the field, with the
+   other buttons once a long draft moves them under the text. */
+.slashButton {
+  display: grid;
+  flex: none;
+  order: -1;
+  place-items: center;
+  width: var(--composer-button);
+  height: var(--composer-button);
+  margin: 0 2px 0 -7px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-small);
+  background: transparent;
+  color: var(--ink);
+  font: 500 16px var(--font-mono);
+  cursor: pointer;
+}
+
+.chatRow[data-stacked] .slashButton {
+  order: 0;
+  margin: 0;
+}
+
+.slashButton:hover {
+  background: var(--sel);
+}
+
+.slashButton:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 /* The emoji button: an icon alone, quiet like the mic beside it, the ink on hover. */
 .emojiButton {
   display: flex;
@@ -497,6 +530,20 @@
     margin-bottom: 18px;
     margin-left: 18px;
   }
+}
+
+/* A narrow panel (a project's chat): the mockup's box, 14px from the panel's sides and 8px inside. */
+@container chat-room (max-width: 600px) {
+  .chatDock.compact {
+    width: calc(100% - 28px);
+    margin-bottom: 14px;
+    margin-left: 14px;
+  }
+}
+
+.compact .chatCard {
+  padding-right: 8px;
+  padding-left: 15px;
 }
 
 /* Where fingers press: 44px buttons. */

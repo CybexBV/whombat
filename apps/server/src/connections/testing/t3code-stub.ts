@@ -69,7 +69,17 @@ export const T3_TOOLS: ToolSpec[] = [
   tool('t3_thread_wait', false, { threadId: { type: 'string' }, timeoutMs: { type: 'number' } }),
   tool('list_thread_pull_requests', true, { threadId: { type: 'string' } }),
   tool('t3_thread_organize', false, { threadId: { type: 'string' }, action: { type: 'string' } }),
+  tool('schedule_task', false, {
+    projectId: { type: 'string' },
+    prompt: { type: 'string' },
+    scheduledTaskId: { type: 'string' },
+    bindToCurrentThread: { type: 'boolean' },
+  }),
+  tool('run_scheduled_task_now', false, { taskId: { type: 'string' } }),
 ];
+
+/** Scheduled tasks the stand-ins made, numbering the next one's id. */
+let tasksMade = 0;
 
 /**
  * A thread on the stand-in, as T3 Code keeps it: its runs (one per piece of work), its state, the questions and the
@@ -121,10 +131,16 @@ export interface T3StubThread {
   completedAt: string | null;
   /** When T3 Code made it (`t3_thread_list` gives it). */
   createdAt?: string;
+  /** Who wrote its first message: `user` when the person started it in T3 Code (default `agent`). */
+  createdBy?: 'user' | 'agent';
   /** The model it runs, as T3 Code names it (default `gpt-5.5`). */
   model?: string;
   /** Its provider (`providerInstanceId`); default the model's own (`providerOfModel`). */
   provider?: string;
+  /** T3 Code's interaction mode: `plan` stops with a proposed plan for the person (default `default`). */
+  interactionMode?: 'default' | 'plan';
+  /** Its last run ended with T3 Code's own proposed plan for the person (in the messages view); a new run drops it. */
+  proposedPlan?: boolean;
   /** The thread that handed it work (`delegate_task`): a review is that thread's `subagent` child. */
   parentThreadId?: string | null;
   relationshipToParent?: 'subagent' | null;
@@ -213,6 +229,11 @@ export interface T3CodeStub {
      * 5 December 2026); the lead's own timeline still shows them.
      */
     listHidesSubagents: boolean;
+    /**
+     * The messages view shows every message sent to a thread, with its sender and time, as T3 Code does (default: only
+     * the first message, untimed, and the answer).
+     */
+    messagesShowSent?: boolean;
     /** `t3_thread_wait` holds the call until the thread ends or `timeoutMs` passed, as T3 Code does (default: answers at once). */
     holdsWaits: boolean;
     /**
@@ -797,6 +818,7 @@ function threadRead(
   t: T3StubThread,
   view: unknown,
   args: Record<string, unknown> = {},
+  showSent = false,
 ): Record<string, unknown> {
   const run = t.runs.at(-1) ?? null;
   const live = WAITING.includes(t.status);
@@ -812,8 +834,25 @@ function threadRead(
     },
   ];
   if (view === 'messages') {
+    if (showSent) {
+      // The thread's first message, by whoever started it, then each sent after it, newest last as in T3 Code.
+      Object.assign(items[0] as Record<string, unknown>, {
+        createdBy: t.createdBy ?? 'agent',
+        createdAt: t.createdAt ?? t.startedAt ?? null,
+      });
+      items.push(
+        ...(t.sent ?? []).map((m) => ({
+          ...m,
+          createdAt: m.updatedAt,
+          type: 'user_message',
+          status: 'completed',
+        })),
+      );
+    }
     if (t.answer)
       items.push({ position: t.items - 1, type: 'assistant_message', status: 'completed', text: t.answer });
+    if (t.proposedPlan)
+      items.push({ position: t.items - 1, type: 'proposed_plan', status: 'completed', text: 'The plan.' });
   } else {
     items.push(
       ...(t.sent ?? []).map((m) => ({ ...m, type: 'user_message', status: 'completed' })),
@@ -851,6 +890,10 @@ function threadRead(
       model: t.model ?? 'gpt-5.5',
       worktreePath: t.worktreePath ?? null,
       branch: t.branch ?? null,
+      interactionMode: t.interactionMode ?? 'default',
+      settled: t.settled,
+      createdAt: t.createdAt ?? null,
+      updatedAt: t.completedAt ?? t.createdAt ?? null,
       ...(t.parentThreadId
         ? { parentThreadId: t.parentThreadId, relationshipToParent: t.relationshipToParent ?? null }
         : {}),
@@ -921,6 +964,7 @@ function newRun(t: T3StubThread): string {
   t.runs.push(run);
   t.status = 'running';
   t.answer = null;
+  t.proposedPlan = false;
   t.items++;
   t.steps = [];
   t.startedAt = new Date().toISOString();
@@ -1002,6 +1046,22 @@ function callTool(
     return failure('orchestration_error', 'The operation could not be completed.');
   const thread = typeof args.threadId === 'string' ? threads.get(args.threadId) : undefined;
   switch (name) {
+    case 'schedule_task': {
+      // T3 Code answers with the task's record: a new one's id, or the one named, changed in place.
+      const id =
+        typeof args.scheduledTaskId === 'string' ? args.scheduledTaskId : `scheduled-task:${++tasksMade}`;
+      return {
+        failed: false,
+        value: {
+          scheduledTaskId: id,
+          title: String(args.title ?? 'A task'),
+          enabled: true,
+          projectId: String(args.projectId ?? 'mcp:project-1'),
+          boundThreadId: null,
+          nextRunAt: null,
+        },
+      };
+    }
     case 't3_thread_launch': {
       const id = `mcp:thread-${threads.size + 1}`;
       const t = blankThread(id, String(args.projectId ?? 'mcp:project-1'), String(args.title ?? 'A thread'));
@@ -1028,18 +1088,28 @@ function callTool(
     case 't3_thread_read':
       if (args.view !== undefined && args.view !== 'activity' && args.view !== 'messages')
         return failure('invalid_request', 'Unknown thread view.');
-      if (thread) return { failed: false, value: threadRead(thread, args.view, args) };
+      if (thread)
+        return { failed: false, value: threadRead(thread, args.view, args, knobs.messagesShowSent === true) };
       if (typeof args.threadId === 'string' && args.threadId.startsWith('mcp:thread-'))
         return failure('thread_not_found', 'Thread not found.');
       return { failed: false, value: { ok: true } };
     case 't3_thread_list': {
+      // One project's, or every project's when asked: a client outside a thread has no project of its own.
+      if (typeof args.projectId !== 'string' && args.allProjects !== true)
+        return failure(
+          'target_required',
+          'Pass projectId or allProjects: this MCP client is not running inside a T3 thread.',
+        );
       // Newest first; reviews handed out (`subagent` children) only when asked for, as in T3 Code.
       const contains = typeof args.titleContains === 'string' ? args.titleContains.toLowerCase() : null;
+      const statuses = Array.isArray(args.statuses) ? (args.statuses as unknown[]) : null;
       const listed = [...threads.values()]
         .filter(
           (t) =>
             (args.includeSubagents === true || t.relationshipToParent !== 'subagent') &&
             (typeof args.projectId !== 'string' || t.projectId === args.projectId) &&
+            (typeof args.settled !== 'boolean' || t.settled === args.settled) &&
+            (!statuses || statuses.includes(t.status)) &&
             (!contains || t.title.toLowerCase().includes(contains)),
         )
         .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
@@ -1060,8 +1130,10 @@ function callTool(
             model: t.model ?? 'gpt-5.5',
             providerInstanceId: t.provider ?? providerOfModel(t.model ?? 'gpt-5.5'),
             itemCount: t.items,
+            interactionMode: t.interactionMode ?? 'default',
             parentThreadId: t.parentThreadId ?? null,
             relationshipToParent: t.relationshipToParent ?? null,
+            settled: t.settled,
           })),
           nextCursor: from + size < listed.length ? from + size : null,
         },
@@ -1262,6 +1334,21 @@ function callTool(
           nextCursor: null,
         },
       };
+    case 't3_worktree_list': {
+      // The project's branches its threads work on, and where each is checked out, as T3 Code lists a workspace's.
+      if (!thread) return failure('thread_not_found', 'Thread not found.');
+      const query = typeof args.query === 'string' ? args.query : '';
+      const refs = [...threads.values()]
+        .filter((t) => t.projectId === thread.projectId && t.branch?.includes(query))
+        .map((t) => ({
+          name: t.branch,
+          isRemote: false,
+          current: false,
+          isDefault: false,
+          worktreePath: t.worktreePath ?? null,
+        }));
+      return { failed: false, value: { refs, nextCursor: null, totalCount: refs.length } };
+    }
     case 't3_pending_request':
       if (typeof args.threadId !== 'string')
         return failure(

@@ -9,6 +9,9 @@ import { z } from 'zod';
 import { SoftwareKindSetup } from '../domain/software.js';
 import { PlanId, ProjectId } from '../ids.js';
 import type { McpTool } from './mcp.js';
+import { PROJECT_THREAD_MCP_TOOLS } from './mcp-project-thread.js';
+
+export * from './mcp-project-thread.js';
 
 /** The stages a milestone may run, always in this order. */
 export const ProjectStage = z.enum(['design', 'contract', 'bugfix', 'backend', 'frontend', 'optimisation']);
@@ -407,6 +410,8 @@ export const PROJECT_MCP_TOOLS = {
     readOnly: true,
     personal: true,
   } satisfies McpTool<typeof ProjectReadInput, typeof ProjectReadOutput> & { personal: true },
+  // Writing to a thread the person handed over: served with the project tools.
+  ...PROJECT_THREAD_MCP_TOOLS,
 };
 
 export const PROJECT_TOOL_NAMES = Object.keys(PROJECT_MCP_TOOLS) as (keyof typeof PROJECT_MCP_TOOLS)[];
