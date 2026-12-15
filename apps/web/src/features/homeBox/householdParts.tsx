@@ -146,11 +146,12 @@ export function useHouseholdRead(
 ): HouseholdRead {
   const here = useHouseholdHere();
   const box = useHomeBoxHere();
-  const house = useHouseTargets(here);
-  const plans = useHomePlans(here, needs.plans ?? false);
-  const decisions = useRuleDecisions(here, needs.decisions ?? false);
+  const readyToFetch = box?.state.phase !== 'connecting';
+  const house = useHouseTargets(here, readyToFetch);
+  const plans = useHomePlans(here, (needs.plans ?? false) && readyToFetch);
+  const decisions = useRuleDecisions(here, (needs.decisions ?? false) && readyToFetch);
   const homeBox = useHomeApi();
-  const overview = useHomeOverview(homeBox);
+  const overview = useHomeOverview(homeBox, readyToFetch);
   const tick = useTick(10_000);
   const [boundaryTick, setBoundaryTick] = useState(0);
   // Schedule an exact re-render at the next page or target reading expiry so stale states flip immediately.
@@ -204,7 +205,8 @@ export function useHouseholdRead(
     boundaryTick,
   ]);
 
-  const current = input ? houseCurrent(minor, input.house, input.localNow) : false;
+  const liveHouse = house.dataUpdatedAt !== 1;
+  const current = input && liveHouse ? houseCurrent(minor, input.house, input.localNow) : false;
   const cached = input !== null && (!open || !current);
   const snapAt = houseSnapshotAt(house.data ?? null);
   const retry = useCallback(async () => {

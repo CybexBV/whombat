@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Opening Whombat Home in a browser now paints the Home screen right away from the encrypted start cache instead of
+  waiting on “Checking with Home…”, skips loading full device and automation lists on start, and recovers quickly if a
+  backgrounded browser tab loses its connection.
 - Sending messages and saving live task logs are faster and keep browsing snappy, with the same crash safety,
   activity history, and backup handling.
 - Whombat Home now opens dramatically faster on phones and mobile web: cellular skips unreachable home-network

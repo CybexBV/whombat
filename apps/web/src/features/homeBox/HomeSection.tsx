@@ -177,13 +177,13 @@ function Paired({
   onCompareDay: (day: string | undefined) => void;
 }) {
   const homeBox = useHomeApi();
+  const here = useHomeBoxHere();
   // The overview gives the header its counts and Compare's tab its number, so every tab reads it; it also says whether
   // control is paused, which every page shows.
-  const overview = useHomeOverview(homeBox);
+  const overview = useHomeOverview(homeBox, here?.state.phase !== 'connecting');
   const pause = box.mode === 'switching' ? overview.data?.pause : null;
   // A shared Home box at Home API 2.1 runs automations and scenes; a Whombat's own Home never does.
   const spoken = useHomeRulesSpoken();
-  const here = useHomeBoxHere();
   // A shared Home box from 2.4 says where the move from Home Assistant stands: its card leads Rooms, and while Home
   // listens it stands for the pause there (Shadow is control paused).
   const move = here ? (overview.data as HomeOverview | undefined) : undefined;
@@ -313,9 +313,10 @@ function Paired({
       </>
     );
   }
+  const eagerRules = view.kind !== 'home' || !household;
   return (
     <HomeControlsProvider box={box} pause={pause} me={me}>
-      <HomeRulesProvider burrow={burrow} overview={overview.data} o={o}>
+      <HomeRulesProvider burrow={burrow} overview={overview.data} o={o} eager={eagerRules}>
         {page}
       </HomeRulesProvider>
     </HomeControlsProvider>

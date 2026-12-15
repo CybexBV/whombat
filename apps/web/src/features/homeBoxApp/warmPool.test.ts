@@ -8,8 +8,9 @@ import {
   holdWarmWebHomeConnection,
 } from './warmPool';
 
-function fakeConn(box: string) {
+function fakeConn(box: string, options: { lastActivityAt?: number | null } = {}) {
   const close = vi.fn();
+  const probe = vi.fn(async () => true);
   const conn = {
     box,
     state: () => ({
@@ -23,10 +24,12 @@ function fakeConn(box: string) {
     session: () => null,
     onLive: () => () => {},
     retry: vi.fn(),
+    probe,
+    lastActivityAt: () => options.lastActivityAt ?? Date.now(),
     signInWithPasskey: vi.fn(async () => 'unreachable' as const),
     close,
   } as unknown as HomeConnection;
-  return { conn, close };
+  return { conn, close, probe };
 }
 
 afterEach(() => {
@@ -42,10 +45,21 @@ describe('web Home warm handoff and query cache pool', () => {
     // Kept warm after Manage unmounts.
     expect(close).not.toHaveBeenCalled();
 
-    // HomeBoxHub adopts the same open connection in 0 ms.
+    // HomeBoxHub adopts the same open connection in 0 ms without probing a freshly active socket.
     const claimed = claimWarmWebHomeConnection(box);
     expect(claimed).toBe(conn);
     expect(claimWarmWebHomeConnection(box)).toBeNull();
+  });
+
+  it('probes an idle warm connection when claimed after more than 10 seconds of silence', () => {
+    const box = '12D3KooWWebHandoffIdle111111111111111111111111111111';
+    const { conn, probe } = fakeConn(box, { lastActivityAt: Date.now() - 25_000 });
+    const held = holdWarmWebHomeConnection(box, () => conn, 60_000);
+    held.release();
+
+    const claimed = claimWarmWebHomeConnection(box);
+    expect(claimed).toBe(conn);
+    expect(probe).toHaveBeenCalledWith(2_000);
   });
 
   it('keeps per-box QueryClient warm across navigation, isolates separate hubs, and wipes on dropWarmWebHome', () => {

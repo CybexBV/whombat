@@ -7,7 +7,7 @@
 import type { DeviceRow, HomeRulesOptions } from '@whombat/client/home-box';
 import type { HomeAppApi, HomeRole } from '@whombat/client/home-box-app';
 import type { HomeRuleSwitching, useHomeRules } from '@whombat/client/home-box-app/react';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 
 export interface HomeRulesHere {
   app: HomeAppApi;
@@ -32,8 +32,14 @@ export interface HomeRulesHere {
 }
 
 export const RulesContext = createContext<HomeRulesHere | null>(null);
+export const RulesDemandContext = createContext<(() => void) | null>(null);
 
 /** The shared Home box's automations, or null on a Whombat's own Home and on a Home box below 2.1. */
 export function useHomeRulesHere(): HomeRulesHere | null {
-  return useContext(RulesContext);
+  const value = useContext(RulesContext);
+  const demand = useContext(RulesDemandContext);
+  useEffect(() => {
+    if (value) demand?.();
+  }, [value, demand]);
+  return value;
 }

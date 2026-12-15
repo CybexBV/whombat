@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { homeBoxWords } from '@whombat/client/home-box';
 import { homeBoxAppWords, homeBoxPath, homeHouseholdWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX, type FakeHouseholdScenario } from '@whombat/client/home-box-app/fake';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type fixtureHomeBoxHub,
   HOME_HEALTH_FIXTURE_KEY,
@@ -19,6 +19,7 @@ import {
   HOME_ROOM_FIXTURE_KEY,
 } from '../../app/homeBoxAppFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import * as webStartCache from '../homeBoxApp/startCache';
 
 const w = homeHouseholdWords('en');
 const W = homeBoxAppWords('en');
@@ -71,13 +72,16 @@ afterEach(() => {
 describe('Whombat Home on a Home box at 2.13', () => {
   it('leads Home with the car’s out-of-reach goal, and See energy plan opens its plan', async () => {
     const user = userEvent.setup();
-    const { writes } = open('ready', BASE);
+    const { writes, named } = open('ready', BASE);
     const hero = await waitFor(() => {
       const found = document.querySelector('[data-household-hero]') as HTMLElement | null;
       if (!found?.textContent?.includes(w.goal.chargeShort)) throw new Error('no charging goal yet');
       return found;
     });
     expect(screen.getByRole('heading', { level: 1, name: w.nav.home })).toBeTruthy();
+    // Opening Home does not blast the Home box with full devices/rules lists until a screen needs them.
+    expect(named()).not.toContain('devices');
+    expect(named()).not.toContain('rules');
     // The frame has the household's places, then People and Settings; Home is the page.
     const places = screen.getByRole('navigation', { name: W.nav.label });
     for (const name of [w.nav.rooms, w.nav.routines, w.nav.energy, w.nav.activity, W.nav.people])
@@ -247,6 +251,74 @@ describe('Whombat Home on a Home box at 2.13', () => {
     await waitForEl('[data-household-wall="unavailable"]');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.querySelector('[data-household-tile]')).toBeNull();
+  });
+
+  it('paints cached HouseholdHome immediately while connecting and refreshes live on first open', async () => {
+    const here = setUp('ready', 'owner');
+    const savedAt = Date.now() - 60_000;
+    const rawTargets = await here.hub.app.session.call('targets', {});
+    const rawPlans = await here.hub.app.session.call('plans', {});
+    const rawDashboards = await here.hub.app.session.call('dashboards', {});
+    here.calls.length = 0;
+
+    // Wrap the fixture connection so it starts in `connecting` and opens on demand (first open).
+    const inner = here.hub.connection(FAKE_HOME_BOX.key);
+    if (!inner) throw new Error('expected fixture connection');
+    const openState = inner.state();
+    let currentState: ReturnType<typeof inner.state> = { phase: 'connecting' };
+    const listeners = new Set<() => void>();
+    const wrapped: typeof inner = {
+      ...inner,
+      state: () => currentState,
+      session: () => (currentState.phase === 'open' ? inner.session() : null),
+      subscribe(listener) {
+        listeners.add(listener);
+        const off = inner.subscribe(listener);
+        return () => {
+          listeners.delete(listener);
+          off();
+        };
+      },
+    };
+    here.hub.connection = (box) => (box === FAKE_HOME_BOX.key ? wrapped : null);
+
+    const loadSpy = vi.spyOn(webStartCache, 'loadWebHomeStartSnapshot').mockResolvedValue({
+      v: 1,
+      savedAt,
+      box: FAKE_HOME_BOX.key,
+      api: { major: 2, minor: 18 },
+      start: { dashboards: rawDashboards },
+      targets: [rawTargets],
+      plans: rawPlans,
+    });
+
+    try {
+      renderApp(BASE, here.services);
+      // Cached HouseholdHome paints immediately with the thin connecting bar and never shows "Checking with Home…".
+      const hero = await waitFor(() => {
+        const found = document.querySelector('[data-household-hero]') as HTMLElement | null;
+        if (!found?.textContent?.includes(w.goal.chargeShort)) throw new Error('cached hero not painted');
+        return found;
+      });
+      expect(hero).toBeTruthy();
+      expect(document.querySelector('[data-home-connection="connecting"]')).toBeTruthy();
+      expect(document.body.textContent).not.toContain(w.state.loading);
+      // No doomed RPCs fired while the session is still connecting.
+      expect(here.named()).toEqual([]);
+
+      // When the session finishes its first open, stale hydrated queries refresh live immediately.
+      currentState = openState;
+      for (const listener of [...listeners]) listener();
+      await waitFor(() => expect(document.querySelector('[data-home-connection="connecting"]')).toBeNull());
+      await waitFor(() => {
+        expect(here.named()).toContain('targets');
+        expect(here.named()).toContain('plans');
+      });
+      expect(here.named()).not.toContain('devices');
+      expect(here.named()).not.toContain('rules');
+    } finally {
+      loadSpy.mockRestore();
+    }
   });
 });
 

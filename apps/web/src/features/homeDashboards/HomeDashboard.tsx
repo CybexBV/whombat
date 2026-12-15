@@ -81,7 +81,7 @@ function useNarrow(ref: RefObject<HTMLElement | null>, max: number): boolean {
  */
 export function HomeDashboardStart({ o, fallback }: { o: HomeViewOptions; fallback: ReactNode }) {
   const here = useDashboardsHere();
-  const list = useHomeDashboards(here?.app ?? null, here !== null);
+  const list = useHomeDashboards(here?.app ?? null, here !== null && here.state.phase !== 'connecting');
   const search = useSearch({ strict: false }) as { page?: string };
   const start = here && !list.isError ? list.data?.start : null;
   if (here && start)
@@ -121,7 +121,12 @@ export function HomeDashboardPage({
 }) {
   const w = homeDashboardWords(o.locale);
   const paged = homeDashboardPagesSpoken(homeApiOf(here));
-  const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
+  const read = useHomeDashboard(
+    here.app,
+    id,
+    here.state.phase !== 'connecting',
+    paged ? { page: pageKey } : null,
+  );
   const view = read.data;
   if (!view)
     return (
@@ -167,7 +172,7 @@ function Dashboard({
 }) {
   const w = homeDashboardWords(o.locale);
   const api = useHomeApi();
-  const overview = useHomeOverview(api);
+  const overview = useHomeOverview(api, here.state.phase !== 'connecting');
   const toast = useToast();
   const names = useMemo(() => dashValueNames(view), [view]);
   const { press, act } = useHomeDashboardAct(here.app, names);
@@ -218,9 +223,9 @@ function Dashboard({
   // The bar's other pages, read ahead once this one is here, so a tap on the bar opens at once.
   const barKeys = bar.map((b) => b.key).join(' ');
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || here.state.phase !== 'open') return;
     for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
-  }, [ready, barKeys, current, prefetch]);
+  }, [ready, here.state.phase, barKeys, current, prefetch]);
   const root = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(root, 600);
   useDashBarShown(bar.length > 1 && narrow);

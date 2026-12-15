@@ -63,6 +63,8 @@ export interface HomeConnection {
    * immediately retries a closed/backing-off session with the new network's route order.
    */
   onNetworkChange?(): void;
+  /** Epoch milliseconds of the last frame received on the active session, or null when not open. */
+  lastActivityAt?(): number | null;
   /**
    * Try now with a passkey in the hello, once (“Sign in with your passkey” on a Home box that doesn't know this device
    * yet): `open` when it let this device in, else the Home box's reason (`unknown_key` when no passkey came) or
@@ -89,6 +91,8 @@ export interface HomeConnectionOptions {
   now?: () => Date;
   handshakeTimeoutMs?: number;
   callTimeoutMs?: number;
+  /** Periodic keepalive ping interval (ms) when idle; 0 or omitted disables background pings. */
+  keepaliveMs?: number;
   /** Head start (ms) before racing secondary routes in parallel (default `HOME_ROUTE_STAGGER_MS` = 150 ms). */
   staggerMs?: number;
   /** Current device network hint used to skip private LAN routes on cellular and remember last working route per network. */
@@ -195,6 +199,7 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       ...(makePasskey && { makePasskey }),
       ...(options.handshakeTimeoutMs !== undefined && { handshakeTimeoutMs: options.handshakeTimeoutMs }),
       ...(options.callTimeoutMs !== undefined && { callTimeoutMs: options.callTimeoutMs }),
+      ...(options.keepaliveMs !== undefined && { keepaliveMs: options.keepaliveMs }),
       ...(options.start !== undefined && { start: options.start }),
       ...(options.crypto && { crypto: options.crypto }),
     }).catch(() => null);
@@ -306,6 +311,7 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
         void open();
       }
     },
+    lastActivityAt: () => current?.lastActivityAt?.() ?? null,
     async signInWithPasskey(make) {
       if (closed) return 'unreachable';
       attempt = 0;
