@@ -16,7 +16,7 @@ import { LegalPage } from '../legal/LegalPage';
 import { ClaimLinkForm } from '../managed/BoxRoot';
 import { fixtureServices, renderApp } from '../test/renderApp';
 import { EN, NL } from './catalog';
-import { BACKUP_OPTIONS_TEXT } from './clientWords';
+import { BACKUP_OPTIONS_TEXT, liveText } from './clientWords';
 import { claimantLocale, LOCALE_LAST_KEY, LOCALE_OVERRIDE_KEY, localeBoxKey } from './locale';
 import {
   currentLocale,
@@ -245,6 +245,21 @@ describe('the shared packages’ words', () => {
     expect(JSON.stringify(BACKUP_OPTIONS_TEXT.dialog)).toBe(JSON.stringify(dutch.dialog));
     expect(JSON.stringify(detail)).toBe(JSON.stringify(dutch.detail));
     expect(JSON.stringify(dutch.detail)).not.toBe(JSON.stringify(backupOptionsText('en').detail));
+  });
+
+  it('keeps working when liveText wraps a deep-frozen cached word tree across locales', async () => {
+    const en = Object.freeze({ nested: Object.freeze({ label: 'Hello' }) });
+    const nl = Object.freeze({ nested: Object.freeze({ label: 'Hallo' }) });
+    const proxy = liveText((locale) => (locale?.startsWith('nl') ? nl : en));
+    expect(proxy.nested.label).toBe('Hello');
+    render(
+      <WebI18nProvider initialLocale="nl-NL">
+        <Probe />
+      </WebI18nProvider>,
+    );
+    await waitFor(async () => expect((await probe()).dataset.language).toBe('nl'));
+    expect(proxy.nested.label).toBe('Hallo');
+    expect(Object.keys(proxy.nested)).toEqual(['label']);
   });
 });
 

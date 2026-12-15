@@ -35,7 +35,9 @@ export function liveText<T extends object>(make: (locale?: string) => T): T {
     const known = branches.get(id);
     if (known) return known;
     const target = at(english, path);
-    const made = new Proxy(isTree(target) ? target : {}, {
+    // Copy the target shallowly so frozen cached word trees never violate Proxy [[Get]] invariants
+    // when returning child proxies or another locale's strings.
+    const made = new Proxy(isTree(target) ? { ...target } : {}, {
       get(_target, key) {
         const value = at(now(), [...path, key]);
         return isTree(value) ? branch([...path, key]) : value;

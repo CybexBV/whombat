@@ -353,17 +353,129 @@ export function toggleReaction(
 
 /* Runs ------------------------------------------------------------------------------------------- */
 
+function binarySearchSeq(sorted: readonly RunLogLine[], target: number): boolean {
+  let lo = 0;
+  let hi = sorted.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const seq = (sorted[mid] as RunLogLine).seq;
+    if (seq === target) return true;
+    if (seq < target) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
+}
+
 /** Log lines merged by seq (idempotent), oldest first, capped to the newest `cap`. */
 export function mergeLogLines(
   lines: readonly RunLogLine[],
   incoming: readonly RunLogLine[],
   cap = 500,
 ): RunLogLine[] {
+  const kLen = incoming.length;
+  if (kLen === 0) return lines as RunLogLine[];
+
+  const nLen = lines.length;
+  let linesSorted = true;
+  for (let i = 1; i < nLen; i++) {
+    if (!((lines[i - 1] as RunLogLine).seq <= (lines[i] as RunLogLine).seq)) {
+      linesSorted = false;
+      break;
+    }
+  }
+  if (nLen === 1 && Number.isNaN((lines[0] as RunLogLine).seq)) {
+    linesSorted = false;
+  }
+
+  if (linesSorted) {
+    let incomingSorted = true;
+    let incomingValid = true;
+    for (let j = 0; j < kLen; j++) {
+      const seq = (incoming[j] as RunLogLine).seq;
+      if (Number.isNaN(seq)) {
+        incomingValid = false;
+        break;
+      }
+      if (j > 0 && !((incoming[j - 1] as RunLogLine).seq <= seq)) {
+        incomingSorted = false;
+      }
+    }
+
+    if (incomingValid) {
+      // Fast path 1: strictly ascending disjoint append (the common live streaming case).
+      if (
+        incomingSorted &&
+        (nLen === 0 || (incoming[0] as RunLogLine).seq > (lines[nLen - 1] as RunLogLine).seq)
+      ) {
+        const effectiveCap = cap > 0 ? cap : 0;
+        if (effectiveCap === 0) return [];
+        const total = nLen + kLen;
+        const drop = total > effectiveCap ? total - effectiveCap : 0;
+        const out = new Array<RunLogLine>(total - drop);
+        let pos = 0;
+        if (drop < nLen) {
+          for (let i = drop; i < nLen; i++) out[pos++] = lines[i] as RunLogLine;
+          for (let j = 0; j < kLen; j++) out[pos++] = incoming[j] as RunLogLine;
+        } else {
+          const incStart = drop - nLen;
+          for (let j = incStart; j < kLen; j++) out[pos++] = incoming[j] as RunLogLine;
+        }
+        return out;
+      }
+
+      // Fast path 2: sorted `lines`, binary-search dedup (zero Set) and two-pointer merge.
+      const fresh: RunLogLine[] = [];
+      for (let j = 0; j < kLen; j++) {
+        const item = incoming[j] as RunLogLine;
+        if (!binarySearchSeq(lines, item.seq)) fresh.push(item);
+      }
+      if (fresh.length === 0) return lines as RunLogLine[];
+      const effectiveCap = cap > 0 ? cap : 0;
+      if (effectiveCap === 0) return [];
+      if (!incomingSorted) fresh.sort((a, b) => a.seq - b.seq);
+
+      const total = nLen + fresh.length;
+      const drop = total > effectiveCap ? total - effectiveCap : 0;
+      const out = new Array<RunLogLine>(total - drop);
+      let i = 0;
+      let j = 0;
+      let seen = 0;
+      let pos = 0;
+      while (i < nLen && j < fresh.length) {
+        const a = lines[i] as RunLogLine;
+        const b = fresh[j] as RunLogLine;
+        let pick: RunLogLine;
+        if (a.seq <= b.seq) {
+          pick = a;
+          i++;
+        } else {
+          pick = b;
+          j++;
+        }
+        if (seen >= drop) out[pos++] = pick;
+        seen++;
+      }
+      while (i < nLen) {
+        if (seen >= drop) out[pos++] = lines[i] as RunLogLine;
+        i++;
+        seen++;
+      }
+      while (j < fresh.length) {
+        if (seen >= drop) out[pos++] = fresh[j] as RunLogLine;
+        j++;
+        seen++;
+      }
+      return out;
+    }
+  }
+
   const known = new Set(lines.map((l) => l.seq));
   const fresh = incoming.filter((l) => !known.has(l.seq));
   if (!fresh.length) return lines as RunLogLine[];
+  const effectiveCap = cap > 0 ? cap : 0;
+  if (effectiveCap === 0) return [];
   const merged = [...lines, ...fresh].sort((a, b) => a.seq - b.seq);
-  return merged.length > cap ? merged.slice(merged.length - cap) : merged;
+  return merged.length > effectiveCap ? merged.slice(merged.length - effectiveCap) : merged;
 }
 
 /** `runs.list` (newest first by start), honouring the query's status / agent filters. */

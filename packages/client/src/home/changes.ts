@@ -11,7 +11,7 @@ import { interpolate } from '@whombat/core/i18n';
 import { toDate } from '@whombat/core/text';
 import { clientTree } from '../i18n/catalog';
 import { HOME_AREA_WORDS } from '../i18n/messages/chatWork/home';
-import { doneWhen } from './time';
+import { DoneWhenFormatter } from './time';
 
 const words = (locale?: string | null) => clientTree(locale, HOME_AREA_WORDS).changes;
 
@@ -140,6 +140,8 @@ export function doneRows(
   timeZone: string,
   options: DoneRowsOptions = {},
 ): DoneRow[] {
+  if (changes.length === 0) return [];
+  const whenFmt = new DoneWhenFormatter(now, timeZone, options.locale);
   return changes.map((c) => {
     const request = openUndoRequest(c, options.requests, now);
     const undo = !request && canUndo(c, now);
@@ -147,7 +149,7 @@ export function doneRows(
       id: c.id,
       title: c.title,
       detail: c.detail ?? null,
-      when: doneWhen(c.at, now, timeZone, options.locale),
+      when: whenFmt.format(c.at),
       action: undo
         ? 'undo'
         : c.undo.state === 'undone' || request
