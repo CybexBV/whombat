@@ -22,7 +22,7 @@ export interface HomeFolderChoice {
   whombat: string;
   server: string;
   ready: boolean;
-  /** `Home Assistant’s folder, through Home`. */
+  /** `Cabin’s folder, through Home`: the Home Assistant's name, and the Whombat's. */
   title: string;
   /** What it brings in and how; or why it can't now. */
   line: string;

@@ -571,6 +571,8 @@ export async function openHomeAppSessionOverPipe(
             const end = Math.min(bytes.byteLength, at + HOME_LINK_CHUNK_BYTES);
             const last = end >= bytes.byteLength;
             await sendFrame({ t: 'chunk', id, seq, last, data: encodeBase64(bytes.subarray(at, end)) });
+            // A chunk taken is the session alive: a slow upload isn't a silent session for the keepalive.
+            lastActivityMs = Date.now();
             at = end;
             onSent?.(at, bytes.byteLength);
             if (last) break;

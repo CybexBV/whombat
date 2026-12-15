@@ -219,16 +219,31 @@ const defaultOpenSocket: HaSocketOpener = (services, row, deadlineMs) =>
  * Reads metadata, administrator status and KNX presence on an open Home Assistant WebSocket. A home without KNX is
  * offered too: Bring in takes it (docs/decisions/home.md).
  */
+/** What `get_config`'s answer says for finding the folder, into `hint`. */
+function fillHint(hint: HaHint, configRes: Awaited<ReturnType<HaCommands['call']>>): void {
+  hint.configDir = configDirOf(configRes.success ? configRes.result : null);
+  hint.place = placeOfConfig(configRes.success ? configRes.result : null);
+}
+
 async function inspectSocket(
   ws: HaCommands,
   timeoutMs: number,
   hint?: HaHint,
+  hinted: () => void = () => {},
 ): Promise<
   | { ok: true; ha: string | null; version: string | null; knx: boolean }
   | { ok: false; ha: string | null; version: string | null; problem: HaProblem }
 > {
+  // `hint` as soon as `get_config` answers, not once the other questions have.
+  const config = ws.call('get_config', {}, timeoutMs).then((res) => {
+    if (hint) {
+      fillHint(hint, res);
+      hinted();
+    }
+    return res;
+  });
   const [configRes, userRes, entriesRes, analyticsRes] = await Promise.all([
-    ws.call('get_config', {}, timeoutMs),
+    config,
     ws.call('auth/current_user', {}, timeoutMs),
     ws.call('config_entries/get', {}, timeoutMs),
     ws.call('analytics', {}, timeoutMs),
@@ -241,11 +256,6 @@ async function inspectSocket(
     configRes.success ? configRes.result : null,
     analyticsRes.success ? analyticsRes.result : null,
   );
-  if (hint) {
-    hint.configDir = configDirOf(configRes.success ? configRes.result : null);
-    hint.place = placeOfConfig(configRes.success ? configRes.result : null);
-  }
-
   if (userRes.success && isRecord(userRes.result) && userRes.result.is_admin === false) {
     return { ok: false, ha, version, problem: 'not_admin' };
   }
@@ -284,24 +294,26 @@ function configDirOf(config: unknown): string | null {
 }
 
 /**
- * What a Home Assistant says of itself for finding its folder: where its folder is and its home's place, or nulls when
- * it can't be asked now.
+ * What a Home Assistant says of itself for finding its folder (only `get_config`): where its folder is and its home's
+ * place, or nulls when it can't be asked now. Never past `until` (a time in ms).
  */
 export async function haHintOf(
   services: Services,
   row: CatalogConnectionRow,
   options: HaHandoverOptions = {},
+  until = Number.POSITIVE_INFINITY,
 ): Promise<HaHint> {
   const hint: HaHint = { configDir: null, place: null };
-  const deadlineMs = options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS;
+  const left = () =>
+    Math.max(1, Math.min(options.candidateDeadlineMs ?? CANDIDATE_DEADLINE_MS, until - Date.now()));
   let ws: HaCommands;
   try {
-    ws = await (options.openSocket ?? defaultOpenSocket)(services, row, deadlineMs);
+    ws = await (options.openSocket ?? defaultOpenSocket)(services, row, left());
   } catch {
     return hint;
   }
   try {
-    await inspectSocket(ws, deadlineMs, hint);
+    fillHint(hint, await ws.call('get_config', {}, left()));
   } catch {
     // What it said before it failed is kept.
   } finally {
@@ -388,8 +400,7 @@ async function testCandidate(
   }
 
   try {
-    const inspected = await inspectSocket(ws, deadlineMs, hint);
-    hinted();
+    const inspected = await inspectSocket(ws, deadlineMs, hint, hinted);
     if (!inspected.ok) {
       return cantUse(inspected.problem, inspected.ha, inspected.version);
     }

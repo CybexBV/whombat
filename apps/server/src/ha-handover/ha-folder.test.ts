@@ -465,6 +465,8 @@ describe('its commands, run by a shell over SSH', () => {
     await symlink(join(root, 'packages'), join(root, 'pkglink'));
     await symlink(join(root, 'secrets.yaml'), join(root, 'scenes.yaml'));
     await symlink(join(root, '.storage', 'core.config_entries'), join(root, 'packages', 'entries.yaml'));
+    // The folder itself may be a link (Home Assistant OS's `/config`).
+    await symlink(root, join(dir, 'ha-link'));
     // A folder whose configuration.yaml is a link: never read, so not offered either.
     await mkdir(join(dir, 'linkedha', '.storage'), { recursive: true });
     await symlink(join(root, 'configuration.yaml'), join(dir, 'linkedha', 'configuration.yaml'));
@@ -518,6 +520,12 @@ describe('its commands, run by a shell over SSH', () => {
     expect(await host.read(root, 'scenes.yaml', 1024)).toBeNull();
     expect(await host.read(root, 'packages/entries.yaml', 1 << 20)).toBeNull();
     expect(await host.list(root, 'missing', 8)).toEqual([]);
+    const linked = join(dir, 'ha-link');
+    expect(await host.findFolders([linked])).toEqual([linked]);
+    expect(await host.list(linked, 'packages', 1)).toContain('garden.yaml');
+    expect(new TextDecoder().decode((await host.read(linked, 'groups.yaml', 1024)) as Uint8Array)).toContain(
+      'downstairs',
+    );
     expect(new TextDecoder().decode((await host.read(root, 'groups.yaml', 1024)) as Uint8Array)).toContain(
       'downstairs',
     );

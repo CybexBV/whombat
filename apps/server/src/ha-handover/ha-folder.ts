@@ -830,6 +830,8 @@ export async function openHaFolder(
   options: HaFolderOptions = {},
 ): Promise<{ ok: true; opened: HaFolderOpened } | { ok: false; problem: HaFilesProblem }> {
   const { entry, server } = found;
+  if (options.until !== undefined && Date.now() >= options.until)
+    return { ok: false, problem: 'unreachable' };
   const pinned = pinOf(server);
   if (!pinned || !trusted(server) || !entry.sealed) return { ok: false, problem: 'host_key' };
   let privateKey: string;

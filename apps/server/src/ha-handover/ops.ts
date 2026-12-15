@@ -148,7 +148,7 @@ export async function haFolderExport(
   if (!row || !url) throw new ApiError('not_found', 'There is no such Home Assistant connection.');
   // One time for all of it, asking Home Assistant included.
   const until = Date.now() + (options.folder?.readMs ?? HA_FOLDER_READ_MS);
-  const hint = await haHintOf(services, row, options);
+  const hint = await haHintOf(services, row, options, until);
   try {
     const read = await readHaFolder(services, { account, burrowIds }, url, hint, {
       ...options.folder,
