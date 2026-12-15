@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- On the phone, a Whombat Home's dashboards open again from their menu: Manage dashboards, Bring one in, another
+  dashboard and the editor. Rooms has Manage dashboards too, for anyone without a start dashboard, and Settings has
+  Bring in from Home Assistant beside the Home Assistant the home moves from. On the web it's in the ⋯ menu.
 - File searches are faster, while keeping the same folder and access checks.
 - Use Wi-Fi only is safer: servers that reach your Whombat over Tailscale stay as they are, and the tip about its
   address now tells you how to keep the new one, without a restart.

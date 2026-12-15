@@ -4,6 +4,8 @@
  * first, a page of 96 lights is a list, the pencil shows only for who may change it, Manage makes another dashboard
  * the person's start, and the editor saves the dashboard at its next revision.
  */
+
+import { homeSetupWords } from '@whombat/client/home-box';
 import {
   type DashboardsList,
   type DashboardView,
@@ -33,6 +35,7 @@ import { FIXTURE_BURROW } from '../../../data/config';
 import { type HomeBoxHere, HomeBoxHereProvider } from '../../../homeBoxApp/here';
 import { renderOnPhone } from '../../../test/render';
 import { Text } from '../../../theme/Text';
+import { RoomsTab } from '../RoomsTab';
 import { DashboardScreen, HomeBoxStart } from './DashboardScreen';
 import { DashboardEditPage } from './EditScreen';
 import { DashboardsManagePage } from './ManageScreen';
@@ -309,6 +312,40 @@ describe('Manage dashboards on the phone', () => {
     const startNow = async () => ((await here.app.call('dashboards', {})) as DashboardsList).start;
     for (let n = 0; n < 50 && (await startNow()) === FAKE_DASHBOARD_IDS.family; n++) await screen.settle();
     expect(await startNow()).not.toBe(FAKE_DASHBOARD_IDS.family);
+  });
+});
+
+describe('the way into dashboards from Rooms on the phone', () => {
+  it('has Manage dashboards next to Bring in, also for someone without a start', async () => {
+    const here = hereFor('owner', 'none');
+    const overview = (await here.app.call('overview', {})) as ComponentProps<
+      typeof RoomsTab
+    >['overview']['data'];
+    const open = vi.fn();
+    const bringIn = vi.fn();
+    const screen = await drawIn(
+      here,
+      <RoomsTab
+        overview={{ data: overview, isError: false, refetch: () => undefined }}
+        open={() => {}}
+        onBringIn={bringIn}
+        dashboards={{ title: W.top.manage, open }}
+        o={{ locale: 'en' }}
+      />,
+    );
+    await until(screen, () => screen.texts().includes(W.top.manage));
+    const row = screen.buttons().find((b) => b.label.startsWith(W.top.manage));
+    if (!row)
+      throw new Error(
+        `no ${W.top.manage}: ${screen
+          .buttons()
+          .map((b) => b.label)
+          .join(' | ')}`,
+      );
+    await row.press();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(bringIn).not.toHaveBeenCalled();
+    expect(screen.texts()).toContain(homeSetupWords('en').bringIn.menu);
   });
 });
 
