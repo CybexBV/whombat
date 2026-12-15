@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Whombat Home now explains whose Away reports it needs before a last-person-leaves automation can run.
 - In Whombat Home, describe a room lighting automation in English or Dutch. Check which lights it will switch,
   add a Guests exception and review the steps before saving. Your request stays on your phone or browser.
 - While Home listens in Shadow, the move's page offers “Let Home sort it out”, so Home's AI can still copy the rest of

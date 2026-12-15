@@ -173,7 +173,7 @@ export async function reviewRoutine(
     };
     if (!homeRuleInput(form, { choices: options }).ok) return 'lights' as const;
     const lines = [
-      ...(sharing ? [w.presence] : []),
+      ...(when.on === 'presence' ? [when.change === 'leaves' ? w.departure : w.presence] : []),
       fillWords(on ? w.turnOn : w.turnOff, { lights: labels.join(', ') }),
       ...(away ? [w.away] : []),
       ...(skipGuests ? [w.guests] : []),

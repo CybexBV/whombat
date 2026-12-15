@@ -142,7 +142,9 @@ the combined installer with `--keep-guests`.
 - From Home 2.13, try a sentence on a blank New automation page, for example “When the last person leaves, turn off
   the hall lights and switch to Away, unless we have guests.” Use the room's exact name. Preview lists the switches
   and what happens with Guests on. Use draft opens the ordinary fields. Review, save, then switch it on separately.
-  Only people who share presence count. The app reads the sentence locally in English or Dutch. If a lamp lacks
+  Only people who share presence can trigger arrivals. To know everyone has left, Home needs everyone on the box
+  to share presence and to have reported Away in the last 12 hours. Check the box's own confirmation on older versions.
+  The app reads the sentence locally in English or Dutch. If a lamp lacks
   a current, writable switch or someone changed it during review, check the room and start a fresh review.
 - Home modes and who's home (from Home 2.8), at the top of Rooms: the mode (Home, Away, Night or Holiday) with since
   when and who or what set it, changed with one tap by anyone in the home, and a Guests staying switch that tells
