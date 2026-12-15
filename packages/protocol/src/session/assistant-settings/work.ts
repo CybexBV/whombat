@@ -132,6 +132,16 @@ export const WORK_SETTINGS = {
   'software.get': read('dev.software', 'Read which AI builds and reviews each kind of coding work'),
   'software.setOn': ask('dev.software', 'Turn software development on or off'),
   'software.save': ask('dev.software', 'Change which AI builds and reviews each kind of coding work'),
+  // The Projects place: the assistant has its own project tools; a project's settings are the owner's, as Settings'.
+  'codeProjects.answer': NONE,
+  'codeProjects.chat': NONE,
+  'codeProjects.get': NONE,
+  'codeProjects.hand': NONE,
+  'codeProjects.list': NONE,
+  'codeProjects.settings': read('dev.software', 'Read a project’s own models, council and finish line'),
+  'codeProjects.saveSettings': ask('dev.software', 'Change a project’s own models, council and finish line'),
+  'codeProjects.settle': NONE,
+  'codeProjects.tile': NONE,
 
   'conversations.bootstrap': NONE,
   'conversations.get': NONE,

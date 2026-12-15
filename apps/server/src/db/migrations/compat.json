@@ -819,6 +819,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A new table keeps threads' titles and the turns that write them. An older release never reads it and shows each thread by its first line."
+    },
+    "0135_code_projects": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "New tables keep the Projects place's code projects, their threads with who started them, the threads Dusty settled, and the changes and days its numbers count. An older release never reads them."
     }
   }
 }

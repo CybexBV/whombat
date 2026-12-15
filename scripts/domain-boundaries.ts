@@ -33,6 +33,11 @@ const OWNED_TABLES: readonly OwnedTable[] = [
   { owner: 'trackers', symbol: 'trackerReplies', sql: 'tracker_replies' },
   { owner: 'trackers', symbol: 'featureRequests', sql: 'feature_requests' },
   { owner: 'deployments', symbol: 'deployments', sql: 'deployments' },
+  { owner: 'code-projects', symbol: 'codeProjects', sql: 'code_projects' },
+  { owner: 'code-projects', symbol: 'codeProjectThreads', sql: 'code_project_threads' },
+  { owner: 'code-projects', symbol: 'codeProjectSettles', sql: 'code_project_settles' },
+  { owner: 'code-projects', symbol: 'repoChanges', sql: 'repo_changes' },
+  { owner: 'code-projects', symbol: 'repoDays', sql: 'repo_days' },
 
   // Monitoring
   { owner: 'incidents', symbol: 'incidents', sql: 'incidents' },

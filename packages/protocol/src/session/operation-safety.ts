@@ -582,6 +582,17 @@ const TABLE = {
   'software.get': READ,
   'software.setOn': RECEIPT,
   'software.save': RECEIPT,
+  // The Projects place (Whombat projects-place.md): reads; handing a thread over or back and a project's settings are
+  // the same state again; an answer passed on to a thread or a settle must not be sent twice by itself.
+  'codeProjects.list': READ,
+  'codeProjects.get': READ,
+  'codeProjects.tile': READ,
+  'codeProjects.hand': RECEIPT,
+  'codeProjects.answer': NEVER,
+  'codeProjects.settle': NEVER,
+  'codeProjects.chat': RECEIPT,
+  'codeProjects.settings': READ,
+  'codeProjects.saveSettings': RECEIPT,
   // The delegation card (Whombat delegate.md): a tick is the same tick again; handing over starts the tasks once (a
   // second press is refused); stopping stops threads on the person's computer. Choosing a task's AI is the same choice
   // again; the models are a read.
