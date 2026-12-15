@@ -23,7 +23,9 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
         'Home needs a current, available on/off switch for every light in this room. Check the lights or choose them individually below.',
       sharing: 'No one is sharing presence. Check presence settings or choose a different start.',
       changed: 'This review could not be confirmed. Check your saved automations before trying again.',
-      presence: 'Only people who share presence count.',
+      presence: 'Arrivals count only for people who share presence.',
+      departure:
+        'Home can tell everyone has left only if everyone shares presence and has reported Away in the last 12 hours.',
       on: '{room} lights on',
       off: '{room} lights off',
       turnOn: 'Switch on {lights}.',
@@ -105,7 +107,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       pickPerson: 'Choose a person',
       arrives: 'arrives',
       leaves: 'leaves',
-      everyoneLeaves: 'When the last one leaves.',
+      everyoneLeaves:
+        'When the last person leaves. Everyone must share presence and report Away within 12 hours.',
       everyoneArrives: 'When everyone is home again.',
       isHome: 'is home',
       isAway: 'is away',
@@ -278,7 +281,9 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       sharing: 'Niemand deelt aanwezigheid. Controleer de instellingen of kies een ander startmoment.',
       changed:
         'Home kon dit voorstel niet bevestigen. Controleer je opgeslagen automatiseringen voordat je het opnieuw probeert.',
-      presence: 'Alleen mensen die hun aanwezigheid delen tellen mee.',
+      presence: 'Thuiskomen telt alleen voor mensen die hun aanwezigheid delen.',
+      departure:
+        'Om te weten dat de laatste persoon weg is, moet iedereen op deze Home-box de aanwezigheid delen en in de afgelopen 12 uur Afwezig hebben gemeld.',
       on: 'Lampen in {room} aan',
       off: 'Lampen in {room} uit',
       turnOn: 'Zet de volgende lampen aan. {lights}.',
@@ -361,7 +366,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       pickPerson: 'Kies iemand',
       arrives: 'komt thuis',
       leaves: 'vertrekt',
-      everyoneLeaves: 'Als de laatste vertrekt.',
+      everyoneLeaves:
+        'Als de laatste vertrekt. Iedereen moet de aanwezigheid delen en in de afgelopen 12 uur Afwezig hebben gemeld.',
       everyoneArrives: 'Als iedereen weer thuis is.',
       isHome: 'is thuis',
       isAway: 'is weg',

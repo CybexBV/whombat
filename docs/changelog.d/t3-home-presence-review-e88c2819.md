@@ -1,0 +1,1 @@
+- Whombat Home now explains whose Away reports it needs before a last-person-leaves automation can run.

@@ -138,6 +138,8 @@ describe('local lighting requests', () => {
             const condition = guests ? (en ? ', unless we have guests' : ', tenzij we gasten hebben') : '';
             const review = await s.read(start + ', ' + op + mode + condition + '.');
             if (typeof review === 'string') throw Error(review);
+            expect(review.lines.includes(w.departure)).toBe(/leaves|vertrekt/u.test(start));
+            expect(review.lines.includes(w.presence)).toBe(/arrives|thuiskomt/u.test(start));
             expect(review.form.do[0]).toMatchObject({ value: on });
             expect(review.form.do.length).toBe(away ? 2 : 1);
             expect(review.form.onlyIf.length).toBe(guests ? 1 : 0);
