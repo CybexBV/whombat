@@ -176,7 +176,11 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   list of threads at work per connection (every project's, helpers included), Whombat's own records, the pull requests
   Whombat keeps and the person's approvals and questions; it reads no thread's page, so what a thread waited on counts
   there only while the thread hasn't moved since its page was read, a person's thread that stopped with a question or
-  a plan waiting (not at work, so not in that list) included until a list shows it moved or settled. Both reads count
+  a plan waiting (not at work, so not in that list) included until a list shows it moved or settled. It marks a
+  project quiet (`recent.ts`) when nothing is at work or waiting and nothing was worked on for two days: no thread of
+  it changed in T3 Code (each project's five newest, read at most every ten minutes and further only past threads whose
+  last change was their settle, which counts from when the thread was made), no message in its project chat and no job
+  from Chat; T3 Code not answering marks none. The apps fold quiet projects under one line. Both reads count
   at work alike: another agent's thread counts on its own only when its parent isn't shown. One project's page (`codeProjects.get`) also lists
   that project's newest threads (helpers included), reads a handed thread older than those on its own page (one the
   person settled in T3 Code leaves the page, its record marked settled until it opens again), reads a
@@ -415,9 +419,10 @@ refuses a second under the project's lock), and waiting for its turn is no stall
 the gate for its own on tomorrow (`councilCappedDay`), and a council's landing condition carries its step so only that
 step's builder is held to it. `project_landed` without a step number refuses when more than one step could be meant. `projects/order.ts` turns
 the roadmap's order into the record (`milestoneOrder`: a step that started keeps what it needs) and refuses an order
-that lets two steps build over each other (`checkOrder`). A running roadmap that names no order, with two or more
-steps still to start, wakes its agent once (`woke:order`, `unordered`) with what each step still to come uses; the
-agent sets an order with `project_order` (`projects/reorder.ts`: only `after` and `paths` change, `reordered`), which
+that lets two steps build over each other (`checkOrder`). The repository look identifies the files each step edits. With at least
+two queued steps, a running project wakes its agent once (`woke:order`, `needsOrderCheck`) if the roadmap names no
+order or one queued step depends on another without saying why in `uses`. The wake lists dependencies and paths.
+The agent verifies which edits are independent before revising the queued steps with `project_order` (`projects/reorder.ts`: only `after` and `paths` change, `reordered`), which
 goes on under the approval the roadmap has. A pause applies to the whole project.
 On resume each step checks its repository again, and an unexpected landing is acknowledged only on the step that paused it.
 A question a lead or reviewer asks in T3 Code is answered at once with its own first choice, else to decide from the

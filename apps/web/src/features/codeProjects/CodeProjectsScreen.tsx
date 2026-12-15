@@ -1,12 +1,12 @@
 /**
  * All projects (Whombat docs/decisions/projects-place.md): the assistant's line, today's numbers for every project
- * together (each with this week's), one card per T3 Code project — what is at work and what needs the person, or its
- * calm line — and the settle line. Read again every 20 seconds while it is open.
+ * together (each with this week's), one card per T3 Code project worked on lately — what is at work and what needs the
+ * person, or its calm line — with the quiet ones folded under them, and the settle line. Read again every 20 seconds while it is open.
  */
-import { codeProjectDot } from '@whombat/client';
+import { codeProjectDot, codeProjectsSplit } from '@whombat/client';
 import { useCodeProjects } from '@whombat/client/react';
 import type { CodeProjectSummary, CodeT3State, CodeWorkPeek } from '@whombat/core';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useOptionalAppServices } from '../../app/providers';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
@@ -66,18 +66,54 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
       <TodayTiles burrow={burrow} today={data.today} />
       <SectionHead>{t('cp.all.yours')}</SectionHead>
       {data.projects.length ? (
-        <ul className={styles.grid}>
-          {data.projects.map((p) => (
-            <li key={p.project.id}>
-              <ProjectCard summary={p} words={w} />
-            </li>
-          ))}
-        </ul>
+        <ProjectCards projects={data.projects} words={w} />
       ) : (
         <p className={place.note}>{t('cp.all.empty')}</p>
       )}
       <SettleLine burrow={burrow} settle={data.settle} timeZone={data.today.timeZone || timeZone} />
     </div>
+  );
+}
+
+/**
+ * The project cards: those worked on lately, then the quiet ones (no work for two days, nothing at work or waiting)
+ * folded into one line that shows them.
+ */
+function ProjectCards({ projects, words }: { projects: readonly CodeProjectSummary[]; words: PlaceWords }) {
+  const { t, tp } = words;
+  const [open, setOpen] = useState(false);
+  const { shown, quiet } = codeProjectsSplit(projects);
+  const grid = (list: readonly CodeProjectSummary[]) => (
+    <ul className={styles.grid}>
+      {list.map((p) => (
+        <li key={p.project.id}>
+          <ProjectCard summary={p} words={words} />
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <>
+      {shown.length ? grid(shown) : <p className={place.note}>{t('cp.all.noneRecent')}</p>}
+      {quiet.length ? (
+        <>
+          <div className={styles.quiet}>
+            <p className={place.note}>
+              {tp('cp.all.quiet', quiet.length, { countWord: countWord(t('cp.numbers'), quiet.length) })}{' '}
+              <button
+                type="button"
+                className={cx(place.link, place.linkButton)}
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+              >
+                {open ? t('cp.all.quietHide') : t('cp.all.quietShow')}
+              </button>
+            </p>
+          </div>
+          {open ? grid(quiet) : null}
+        </>
+      ) : null}
+    </>
   );
 }
 

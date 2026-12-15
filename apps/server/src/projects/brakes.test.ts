@@ -365,6 +365,40 @@ describe('milestones', () => {
     expect(() => checkOrder({ repo, milestones: [] }, [{}, { after: [2] }])).toThrow('after');
   });
 
+  it('checks an unexplained queue once and starts both steps only after a safe reorder', () => {
+    const repo = 'o/home';
+    const wide = ['apps', 'packages'];
+    const first = { ...m('1', 'queued'), needs: [], paths: wide };
+    const next = { ...m('2', 'queued'), needs: ['1'], paths: wide };
+    const milestones = [first, next];
+    const project = { repo, milestones };
+    const check = (steps: typeof milestones) =>
+      wakeEvents({ repo, milestones: steps, state: 'running', ask: null }, new Date()).some(
+        (e) => e.key === 'woke:order',
+      );
+    expect(check(milestones)).toBe(true);
+    expect(check([{ ...first, handoffs: { 'woke:order': 'dsp_1' } }, next])).toBe(false);
+    expect(check([first, { ...next, uses: 'API from step 1' }])).toBe(false);
+    expect(check([first, { ...next, needs: [] }])).toBe(false);
+    expect(readyMilestones(project)).toEqual([first]);
+    const line = wakeLine(project, '1', 'woke:order');
+    for (const fact of ['project_order', 'after [1]', 'apps, packages']) expect(line).toContain(fact);
+    const order = [
+      { step: 1, after: [], paths: ['apps/server/src/audit'] },
+      { step: 2, after: [], paths: ['apps/agent-net', 'packages/digger'] },
+    ];
+    const updated = reordered(project, order, () => false);
+    const result = { repo, milestones: updated.milestones };
+    checkOrder(result, updated.input);
+    expect(readyMilestones(result).map((x) => x.stepId)).toEqual(['1', '2']);
+    const conflict = reordered(project, [{ step: 2, after: [], paths: ['apps/agent-net'] }], () => false);
+    expect(() => checkOrder({ repo, milestones: conflict.milestones }, conflict.input)).toThrow(
+      expect.objectContaining({
+        extra: { details: { first: 1, second: 2, overlap: ['apps', 'apps/agent-net'] } },
+      }),
+    );
+  });
+
   it('set the order of a roadmap from before and look once whether its steps could run side by side', () => {
     const repo = 'o/home';
     const old = [
@@ -384,7 +418,7 @@ describe('milestones', () => {
     ).not.toContain('1:woke:order');
     expect(keys(old.slice(0, 3))).not.toContain('1:woke:order');
     const line = wakeLine({ repo, milestones: old }, '1', 'woke:order');
-    for (const fact of ['project_order', 'Step 3 uses', 'Step 4 (o/web)', 'Step 2, at work'])
+    for (const fact of ['project_order', 'Step 3 uses', 'after [1, 2]', 'Step 4 (o/web)', 'Step 2, at work'])
       expect(line).toContain(fact);
     expect(line).not.toContain('Step 1');
     // Step 4 needs only step 1, so it starts beside step 2 in its own repository; step 3 is left out and keeps waiting

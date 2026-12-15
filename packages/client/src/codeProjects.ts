@@ -52,8 +52,22 @@ export interface CodeSidebarSection {
 }
 
 /**
+ * All projects' cards: the projects worked on lately in the server's order, and the quiet ones (nothing at work or
+ * waiting, no work for two days) folded under them. An older Whombat marks none quiet: every project shows.
+ */
+export function codeProjectsSplit<P extends Pick<CodeProjectSummary, 'quiet'>>(
+  projects: readonly P[],
+): { shown: P[]; quiet: P[] } {
+  return {
+    shown: projects.filter((p) => p.quiet !== true),
+    quiet: projects.filter((p) => p.quiet === true),
+  };
+}
+
+/**
  * The sidebar's rows under Projects: busy projects as rows of their own (at most five, in the server's order, which puts
- * them first), the rest folded into one row. The open project's row is selected.
+ * them first), the rest worked on lately folded into one row; quiet projects aren't counted. The open project's row is
+ * selected.
  */
 export function codeSidebarSection(
   projects: readonly CodeProjectSummary[],
@@ -69,7 +83,7 @@ export function codeSidebarSection(
     needsYou: p.needsYou,
     selected: p.project.id === selectedId,
   }));
-  const folded = projects.length - shown.length;
+  const folded = codeProjectsSplit(projects).shown.length - shown.length;
   return { rows, folded, foldedCalm: busy.length === shown.length };
 }
 

@@ -73,6 +73,7 @@ import {
   threadRecordsOf,
   whombatThreadsOf,
 } from './origins';
+import { chatLastOf, lastWorkOf, noteWork, quietOf } from './recent';
 import { overridesOfRow } from './settings-overrides';
 import { settledCount, settledList, settleLineOf } from './settle-line';
 import { type CodeProjectRow, type CodeProjectThreadRow, codeProjectRow, codeProjectRows } from './store';
@@ -782,14 +783,20 @@ export async function codeProjectsView(
   // Awaited below; marked handled so a failure while T3 Code is read doesn't count as unhandled.
   numbers.catch(() => undefined);
   const works = new Map<string, ConnectionWork>();
+  const lastWork = new Map<string, Date | null>();
   for (const connection of connections) {
     const mine = rows.filter((r) => r.connectionId === connection.id);
-    if (mine.length)
-      works.set(connection.id, await connectionWork(services, burrowId, connection, mine, now));
+    if (!mine.length) continue;
+    const [work, last] = await Promise.all([
+      connectionWork(services, burrowId, connection, mine, now),
+      lastWorkOf(services, connection, mine),
+    ]);
+    works.set(connection.id, work);
+    for (const [id, at] of last) lastWork.set(id, at);
   }
   let t3: CodeT3State = inventory;
   if (t3 === 'ready' && works.size && [...works.values()].every((w) => w.listed === null)) t3 = 'unreachable';
-  const [handed, lastChanges, placed] = await Promise.all([
+  const [handed, lastChanges, placed, chatLast] = await Promise.all([
     handedThreadsIn(
       db,
       rows.map((r) => r.id),
@@ -799,6 +806,7 @@ export async function codeProjectsView(
       rows.map((r) => r.id),
     ),
     placedNeedsYou(services, viewer, now),
+    chatLastOf(db, rows),
   ]);
   const kept = factsOf(services);
   const [allToday, todays] = await numbers;
@@ -902,21 +910,28 @@ export async function codeProjectsView(
     const today =
       todays.get(row.id) ??
       (await numbersOf(services, burrowId, repoRefsOf([row]), row.id, window, now, betaBox));
-    const lastAt = lastOf(
+    // What this read saw of the project's work; Whombat's own thread records count for the line, not for folding (a
+    // settle or filling in old records writes them).
+    const seen = lastOf(
       ...listed.map((t) => t.updatedAt),
       ...cards.map((c) => c.updatedAt),
       ...handoffs.map((h) => h.endedAt ?? h.since),
-      lastChanges.get(row.id),
+      chatLast.get(row.id),
     );
+    noteWork(services, row.id, seen);
+    const t3Last = lastWork.has(row.id) ? lastWork.get(row.id) : undefined;
+    const lastAt = lastOf(seen, t3Last, lastChanges.get(row.id));
     const working = [
       ...dusty.filter((c) => c.work.live).map((c) => c.work.title),
       ...handedCards.filter(cardBusy).map((c) => c.title),
       ...ownTop(own, handedCards).map((c) => c.title),
       ...chat.filter((c) => c.live).map((c) => c.title),
     ];
+    const busy = busyCount > 0 || needsYou > 0;
     summaries.push({
       project: ref,
-      busy: busyCount > 0 || needsYou > 0,
+      busy,
+      quiet: quietOf({ busy, t3: t3Last, seen }, now),
       line: projectCardLine(locale, {
         needsYou,
         working,
@@ -936,6 +951,7 @@ export async function codeProjectsView(
   summaries.sort(
     (a, b) =>
       Number(b.busy) - Number(a.busy) ||
+      Number(a.quiet) - Number(b.quiet) ||
       (b.lastAt ?? '').localeCompare(a.lastAt ?? '') ||
       a.project.name.localeCompare(b.project.name),
   );

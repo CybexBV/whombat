@@ -80,6 +80,7 @@ decision gets a row in the section it belongs to.
 | CDS-01…CDS-03, CDS-05, DGR-81 | Claude subscriptions and the Claude gateway use Digger’s DirectSDK implementation and the signed Claude Code client. (`digger.md`) |
 | DGR-83 | The signed channel follows Anthropic’s latest Claude Code when the runtime and Digger suites pass with the real executable. (`digger.md`) |
 | DGR-84 | Digger compacts context with the provider’s fast small model (falling back to the main model), caps summary output at 8,192 tokens, and uses the catalog’s real context window. (`digger.md`) |
+| DGR-85 | Whatever a compaction or a cut tool output keeps goes out without Claude's signed thinking; Digger keeps its own compaction rather than each provider's. (`digger.md`) |
 | CDS-06 | Claude runs as on anyone's computer: its own caller name, its reporting on, and never paid extra usage. (`claude-directsdk.md`) |
 | HN-02, HN-03 | ChatGPT uses the existing profile and sign-in lock. Whombat handles sign-in, model listing and plan usage. (`digger.md`) |
 | HN-07 | A thread keeps its provider when it opens on Digger. (`digger.md`) |
@@ -606,7 +607,7 @@ decision gets a row in the section it belongs to.
 | PRJ-108 | A step that kept failing pauses with the agent's word on the cause and what it recommends, not a bare notice. (`projects.md`) |
 | PRJ-109 | A step that changes sensitive files lands without a notice of its own; the agent's landed update says so. (`projects.md`) |
 | PRJ-100 | Whombat's own roadmap changes keep the person's approval; only a new brief, repository or dropped required council asks Go ahead again. (`projects.md`) |
-| PRJ-99 | A roadmap without an order is looked at once: the agent sets one with `project_order` when steps needn't wait. (`projects.md`) |
+| PRJ-99 | Whombat checks once for independent work when a roadmap lacks an order or one queued step waits on another without a reason. (`projects.md`) |
 | PRJ-96 | The owner can name a reviewer for remaining stages that still use Default on one approved roadmap. Reviews already sent keep their model. (`projects.md`) |
 | PRJ-97 | A council's re-check of the builder's fixes doesn't wait for tomorrow: three re-checks per council are outside the day's two. (`projects.md`) |
 | PRJ-95 | Repeat reviews start with the changes and reuse tests the reviewer verified for older findings. Each commit still needs an independent verdict. (`projects.md`) |
@@ -627,6 +628,7 @@ decision gets a row in the section it belongs to.
 | PPL-09…PPL-12 | One settle function; the person's threads settle only with proof that they merged, and at first Dusty only lists them. (`projects-place.md`) |
 | PPL-13…PPL-15 | Today's numbers are kept per repository: landed, fixes, new features, issues solved, reached Beta. (`projects-place.md`) |
 | PPL-16…PPL-21 | One chat with Dusty per project; the drawer runs `/code` there; Projects is a phone tab; lines come from data. (`projects-place.md`) |
+| PPL-22 | All projects folds a project with nothing at work or waiting and no work for two days under one line that shows them. (`projects-place.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |

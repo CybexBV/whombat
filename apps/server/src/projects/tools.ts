@@ -320,10 +320,15 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
 function orderRefusal(err: unknown) {
   if (!(err instanceof ApiError)) return null;
   if (err.message === 'parallel') {
-    const [a, b] = String(err.extra.details ?? '').split(':');
+    const { first, second, overlap } = err.extra.details as {
+      first: number;
+      second: number;
+      overlap: string[] | null;
+    };
+    const why = overlap ? ` Their paths overlap: ${JSON.stringify(overlap)}.` : '';
     return refuse(
       'missing',
-      `Steps ${a ?? '?'} and ${b ?? '?'} could run at the same time but can’t work beside each other. Give both paths that don’t overlap in their repository, or put one in the other’s after.`,
+      `Steps ${first} and ${second} can’t work beside each other.${why} Check the repository findings first. Give each step precise paths covering all its edits. Use after only for a real dependency or unavoidable overlap.`,
     );
   }
   if (err.message === 'held') {

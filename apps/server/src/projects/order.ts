@@ -7,7 +7,7 @@ import type { ProjectMilestoneInput } from '@whombat/core';
 import type { ProjectMilestone, ProjectRow } from '../db/schema/index';
 import type { StoredStep } from '../domain/plans';
 import { ApiError, conflict } from '../lib/errors';
-import { AT_WORK, independentPair, LANDED, mayWorkBeside, needsOf } from './record';
+import { AT_WORK, independentPair, LANDED, mayWorkBeside, needsOf, pathsOverlap } from './record';
 
 type Order = Pick<ProjectMilestone, 'parallelWithPrevious' | 'dependsOn' | 'needs' | 'paths'>;
 
@@ -119,7 +119,13 @@ export function checkOrder(
     }
   });
   const refuse = (k: number, i: number) => {
-    throw new ApiError('conflict', 'parallel', { details: `${k + 1}:${i + 1}` });
+    const left = ms[k]?.paths ?? [];
+    const right = ms[i]?.paths ?? [];
+    const a = left.find((x) => right.some((y) => pathsOverlap(x, y)));
+    const b = a && right.find((y) => pathsOverlap(a, y));
+    throw new ApiError('conflict', 'parallel', {
+      details: { first: k + 1, second: i + 1, overlap: a && b ? [a, b] : null },
+    });
   };
   ms.forEach((b, i) => {
     for (let k = 0; k < i; k++) {

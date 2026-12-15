@@ -6,7 +6,7 @@
  * margins), compacts the older part of `ModelMessage[]` with a `oneShot` model call while:
  * - keeping the first few messages of the conversation as they are,
  * - never splitting a tool call from its matching tool result,
- * - keeping recent messages verbatim (including signed replay carriers),
+ * - keeping recent messages verbatim apart from Claude's signed thinking (`thinking.ts`),
  * - adding what a model's summary loses (the person's own words, exact ids, skills to load again,
  *   a `session_search` pointer; see `extras.ts`),
  * - retrying a failed summary with shorter input and, when asked, falling back to a summary built
@@ -48,6 +48,7 @@ import {
   stripFileOperationsTags,
   stripThinkBlocks,
 } from './prompt.js';
+import { stripClaudeThinking } from './thinking.js';
 import {
   type ContextUsageAnchor,
   estimateMessagesTokens,
@@ -740,7 +741,10 @@ export async function compactHistory(params: CompactionParams): Promise<Compacti
   // File paths come from tool arguments as given, and a link or a key passed as a path must not travel on either.
   const summaryBody = `${core}${extras}${redactSummarySecrets(formatFileOperations(fileOps))}`.trim();
   const summaryMessage = formatCompactionSummaryMessage(summaryBody);
-  const compactedMessages: ModelMessage[] = [...cut.protectedPrefix, summaryMessage, ...cut.keptMessages];
+  // The kept messages' Claude thinking was signed against the history the summary just replaced.
+  const compactedMessages: ModelMessage[] = [
+    ...stripClaudeThinking([...cut.protectedPrefix, summaryMessage, ...cut.keptMessages]),
+  ];
 
   const estimateAfter = estimateRequestTokens({
     system: params.system,
@@ -820,9 +824,11 @@ export function fitOutcomeToolOutput(
     ...(params.includeThinking !== undefined ? { includeThinking: params.includeThinking } : {}),
   });
   if (fitted.trimmed === 0) return outcome;
+  // A cut tool output changes the history every later thinking block was signed against.
+  const messages = [...stripClaudeThinking(fitted.messages)];
   const estimateAfter = estimateRequestTokens({
     system: params.system,
-    messages: fitted.messages,
+    messages,
     tools: params.tools,
     ...(params.includeThinking !== undefined ? { includeThinking: params.includeThinking } : {}),
   });
@@ -830,10 +836,10 @@ export function fitOutcomeToolOutput(
   return {
     ...rest,
     compacted: true,
-    messages: fitted.messages,
+    messages,
     stats: {
       ...outcome.stats,
-      messagesAfter: fitted.messages.length,
+      messagesAfter: messages.length,
       tokensAfter: estimateAfter.totalTokens,
       estimateAfter,
       trimmedToolOutputs: fitted.trimmed,
