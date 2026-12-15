@@ -41,7 +41,7 @@ NX-493…NX-499 and MG-142…MG-149, hosts HS-220…HS-227.
 - **NM-07 Progress and the end, in the Network section.** While servers move: “4 of 6 servers found Home’s new
   address.”; when all have: “All your servers found Home’s new address. You can unplug the cable now.” Servers that
   don't come back are BF-16's Inbox item with Point them here, unchanged.
-- **NM-08 Keeping the address is the router's job; Whombat says how.** After a move that changed the box's address,
+- **NM-08 Keeping the address is the router's job; Whombat says how** (superseded in part by NM-20: the tip keeps the new address). After a move that changed the box's address,
   the Network section says once: “Home’s address changed from 10.100.1.81 to 10.100.1.97. To keep 10.100.1.81, have your
   router give it to the Wi-Fi card (A8:E2:91:16:47:58), then restart Home.” The manager reports each card's hardware
   address for this. *Why:* every router does it differently; the person (or Dusty, with a router connection) does it
@@ -92,6 +92,26 @@ A review of the build against Home (John: “research and implement fixes”) fo
 - **NM-17 Connections are checked again after an address change only once no cable change runs**, and not when the
   box is already back at the address it had (NM-10). *Why:* a Wi-Fi only without internet looked like every connection
   refusing the new address, one item each.
+
+## Decided after the council review of 2026-12-15
+
+John asked to check the procedure before moving Home to Wi-Fi only; a council (Claude Opus, Gemini Neon) traced it
+against the code and Home. Numbers continue above.
+
+- **NM-18 Wi-Fi only is checked once the cable lost its address** (appliance MG-203): the check that keeps it waits until
+  the wired interfaces that had an address have none, 15 seconds at most. *Why:* a check made over the cable before
+  networkd dropped its address could keep a Wi-Fi that doesn't reach the internet; once the cable is unplugged nothing
+  undoes that.
+- **NM-19 A change is guarded when the box reached Whombat in the last minute** (appliance MG-204), not only in the
+  check made when the person asks. *Why:* one failed check at that moment made the change unguarded.
+- **NM-20 The router tip keeps the new address**: “Home’s address changed from 10.100.1.81 to 10.100.1.97. To keep
+  10.100.1.97, have your router reserve it for the Wi-Fi card (A8:E2:91:16:47:58).” No restart. *Why:* giving the old
+  address back after a move is a second move nobody tells the servers about: they search for the box again for a
+  minute or more, and those on the tailnet find it there and stay. A connection that only allows the old address is
+  NM-10's item.
+- **NM-21 Servers that reach the box over the tailnet stay where they are** (hosts HS-512). *Why:* Wi-Fi only changes
+  the box's own network, not the tailnet; asking them traded a path that keeps working for another, or held their
+  alerts five minutes for nothing.
 
 ## Not now
 

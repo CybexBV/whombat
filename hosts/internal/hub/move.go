@@ -2,6 +2,7 @@ package hub
 
 import (
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -12,8 +13,9 @@ import (
 )
 
 // apiMoveAgents is POST /hub/agents/move {url} (admin): every connected
-// agent not already connected through url is asked to move there
-// (hub_move), and the hub holds their alerts while they do. url must be
+// agent not already connected through url, and not connected over the
+// tailnet, is asked to move there (hub_move), and the hub holds their
+// alerts while they do. url must be
 // one of the hub's own addresses now, so nobody can send the fleet
 // elsewhere.
 func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal) error {
@@ -44,6 +46,9 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 			already++
 			continue
 		}
+		if overTailnet(c, ap, isIP) {
+			continue
+		}
 		ask = append(ask, c)
 		ids = append(ids, c.ServerID)
 	}
@@ -63,4 +68,17 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 		Details: map[string]string{"url": target, "asked": strconv.Itoa(len(ask))}})
 	writeJSON(w, r, http.StatusOK, map[string]int{"asked": len(ask), "already": already})
 	return nil
+}
+
+// overTailnet reports whether c reached the hub over the tailnet while the
+// move goes elsewhere: the box's own network changing (a cable switched off)
+// leaves the tailnet as it is, so such an agent stays where it is, and isn't
+// held or counted as moving. Moving it would only trade a path that keeps
+// working for one on the box's network, or wait out a hold for nothing when
+// it can't reach that network.
+func overTailnet(c *AgentConn, target netip.AddrPort, targetIsIP bool) bool {
+	if !c.via.IsValid() || !tailnetAddr(c.via.Addr().Unmap()) {
+		return false
+	}
+	return !targetIsIP || !tailnetAddr(target.Addr())
 }

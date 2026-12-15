@@ -154,7 +154,7 @@ export const NETWORK_WORDS = treeCatalogs(
       },
     },
     addressTip: {
-      line: '{name}’s address changed from {from} to {to}. To keep {from}, have your router give it to {card}{mac}, then restart {name}.',
+      line: '{name}’s address changed from {from} to {to}. To keep {to}, have your router reserve it for {card}{mac}.',
       wifiCard: 'the Wi-Fi card',
       cable: 'the cable',
       mac: ' ({mac})',
@@ -334,7 +334,7 @@ export const NETWORK_WORDS = treeCatalogs(
       },
     },
     addressTip: {
-      line: 'Het adres van {name} is veranderd van {from} in {to}. Wil je {from} houden, laat je router dat adres dan aan {card}{mac} geven en herstart {name}.',
+      line: 'Het adres van {name} is veranderd van {from} in {to}. Wil je {to} houden, laat je router dat adres dan vastleggen voor {card}{mac}.',
       wifiCard: 'de Wi-Fi-kaart',
       cable: 'de kabel',
       mac: ' ({mac})',

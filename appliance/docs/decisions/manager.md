@@ -3194,3 +3194,21 @@ with the management key; control's answer checked against the contract and answe
   each firmware kind, the start threshold first, Dell's Custom, the own care, a rounded level left alone, a link
   refused), `manager/internal/hostmetrics` `TestChargeLimitTakes`, `TestSamplerChargeControl`,
   `manager/internal/broker` `TestHostBatteryRoute`.
+
+## MG-203 Wi-Fi only is checked once the cable lost its address, waiting 15 seconds at most (2026-12-15; Whombat NM-18)
+
+A `use: wifi` change records the wired interfaces that had an address when it was asked (`wiredWas` in `cable.json`).
+While it is `confirming`, the manager checks control only once none of them has an address any more, or 15 seconds
+after confirming began (`wifiOnlyCableWait`), whichever comes first. *Why:* the helper's `cable-set` answers once
+networkd was asked to reconfigure, not once the address is gone; a check made before that could go out over the
+cable and keep a Wi-Fi that doesn't reach the internet, and with the cable then unplugged nothing would undo it. The
+wait is capped because a wired interface the change doesn't switch off (a USB-tethered phone) keeps its address
+(MG-148's reason for not holding Wi-Fi only on `WiredConnected`). Checked: `TestWifiOnlyWaitsForTheCableToLoseItsAddress`.
+
+## MG-204 A network change is guarded when the box reached control in the last minute too (2026-12-15; Whombat NM-19)
+
+Whether a Wi-Fi join, a forget or a cable change is guarded (HD-06) is decided by `wasOnline`: the fresh 5-second check
+reached control, or the last check before it did, at most `OnlineFor` (60 seconds) earlier. *Why:* deciding on one
+check made a change unguarded after a single hiccup right when the person asked, and an unguarded change that cuts the
+box off is never undone. The app polls the network state every 2 seconds while the page is open, so a recent answer is
+there when someone asks. Checked: `TestAChangeRightAfterReachingControlIsGuarded`.

@@ -12,7 +12,9 @@ Whombat Team.
   and box. When the box is offline you may see the last saved answer. If the box refuses access, the app
   drops that answer. Signing out clears the copy.
 - Network: a cable, Wi-Fi, or Wi-Fi only. When it moves to Wi-Fi only, the servers it watches follow it to the new
-  address. If Wi-Fi drops, it tries the cable as a backup.
+  address; servers that reach it over Tailscale stay as they are. If Wi-Fi drops, it tries the cable as a backup, so
+  suggest leaving the cable plugged in for a day before unplugging it. To keep the new address, the router reserves it
+  for the Wi-Fi card; giving the old address back makes the servers search for the box again.
 - Reach: at home it works on the home network. Away from home it is reached through Whombat Link (the paid service:
   its own web address, pushes on phones, a message when it goes offline, shared links, remote help, and Link Backup if
   the owner turns it on) or Tailscale. Link is one subscription per account: first month free, then €4 a month for up

@@ -86,6 +86,16 @@ func (g *Guard) Online(ctx context.Context, wait time.Duration) (bool, time.Time
 	return g.online.ok, g.online.at
 }
 
+// wasOnline decides whether a change must be guarded: the box reached control in a fresh check, or in one made at most
+// OnlineFor before it. A check that fails once right then (a moment's hiccup) doesn't make a change unguarded, so a
+// change that cuts the box off is still undone.
+func (g *Guard) wasOnline(ctx context.Context) bool {
+	g.onlineMu.Lock()
+	recent := g.online.ok && !g.online.at.IsZero() && g.now().Sub(g.online.at) <= OnlineFor
+	g.onlineMu.Unlock()
+	return g.CheckOnline(ctx, 5*time.Second) || recent
+}
+
 // CheckOnline checks now (whatever the last check said) and waits for it at most wait: whether a change must be
 // guarded (HD-06) is decided on a fresh answer. A check that doesn't end in time counts as offline.
 func (g *Guard) CheckOnline(ctx context.Context, wait time.Duration) bool {

@@ -124,7 +124,7 @@ then every 15. A connection, or any answer from the hub, ends the streak.
 `hub_move` (`HubMove{url}`, hub → agent) asks the agent to connect to the
 hub at `url` (one of its addresses, a wss URL) before the one it uses goes
 away; the hub sends it on `POST /hub/agents/move` to every connected agent
-not already there. The agent ignores it when `url` is the address it uses
+not already there, except one connected over the tailnet (HS-512). The agent ignores it when `url` is the address it uses
 or a move is under way. Otherwise it dials `url` with its usual TLS (the
 pinned CA, not the host name; its client certificate) and says hello,
 within 10 s. Once the hub accepted that hello, the agent saves `url` as
