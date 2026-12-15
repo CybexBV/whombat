@@ -1,6 +1,13 @@
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { describe, expect, it } from 'vitest';
-import { DatabaseFailure, errorForLog, isDatabaseError, sqlState, withoutValues } from './db-errors';
+import {
+  DatabaseFailure,
+  errorForLog,
+  isDatabaseError,
+  isFatalTransactionError,
+  sqlState,
+  withoutValues,
+} from './db-errors';
 
 /** A failed insert as drizzle and the driver throw it: the statement and its values, and the driver's own words. */
 function failedInsert(): Error {
@@ -63,5 +70,39 @@ describe('a failure passed on without its values', () => {
   it('leaves other errors as they are', () => {
     const other = new Error('not the database');
     expect(withoutValues(other)).toBe(other);
+  });
+});
+
+describe('isFatalTransactionError', () => {
+  it('flags connection, transaction-abort, serialization, resource, and fatal Postgres errors', () => {
+    for (const code of [
+      '08006',
+      '25P01',
+      '25P02',
+      '25P03',
+      '40001',
+      '40P01',
+      '53100',
+      '57P01',
+      '58030',
+      'XX000',
+    ]) {
+      const wrapped = new DrizzleQueryError('select 1', [], Object.assign(new Error('boom'), { code }));
+      expect(isFatalTransactionError(wrapped), code).toBe(true);
+    }
+    for (const code of ['CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'CONNECT_TIMEOUT']) {
+      expect(isFatalTransactionError(Object.assign(new Error('lost'), { code })), code).toBe(true);
+    }
+    expect(isFatalTransactionError(Object.assign(new Error('fatal'), { severity: 'FATAL' }))).toBe(true);
+    expect(isFatalTransactionError(Object.assign(new Error('panic'), { severity: 'PANIC' }))).toBe(true);
+  });
+
+  it('allows ordinary query and application errors to stay isolated in a savepoint', () => {
+    expect(isFatalTransactionError(failedInsert())).toBe(false);
+    for (const code of ['P0001', '22P02', '23503', '57014']) {
+      expect(isFatalTransactionError(Object.assign(new Error('err'), { code })), code).toBe(false);
+    }
+    expect(isFatalTransactionError(new Error('application failure'))).toBe(false);
+    expect(isFatalTransactionError(null)).toBe(false);
   });
 });
