@@ -158,15 +158,13 @@ describe('the lighter way row', () => {
 });
 
 describe('work cards', () => {
-  it('gives a handed thread Take back and its note, the person’s own Hand to the assistant', () => {
+  it('gives a handed thread Take back, the person’s own Hand to the assistant', () => {
     const handed = threadCard(thread({ state: 'handed', status: 'waiting', stage: 'checks' }), false, 'Neo');
     expect(handed.action.kind).toBe('takeBack');
-    expect(handed.note).toContain('Neo');
     expect(handed.tone).toBe('warn');
     expect(handed.way.map((w) => w.key)).toEqual(['build', 'checks', 'land']);
     const own = threadCard(thread({ status: 'failed', activity: 'Reading the push code' }), true, 'Neo');
     expect(own.action).toEqual({ kind: 'hand', label: expect.stringContaining('Neo') });
-    expect(own.note).toBeNull();
     expect(own.tone).toBe('bad');
     expect(own.line).toBe('Reading the push code');
   });
@@ -361,29 +359,22 @@ describe('what the assistant did', () => {
     expect(lines.every((l) => l.why)).toBe(true);
   });
 
-  it('says what it did with each thread, with the person’s own settles beside it, the newest first', () => {
+  it('says only what it did with each thread where the Whombat says, the newest first', () => {
     const did: CodeDustyDid[] = [
       { kind: 'sent', ...thread('sent', '10:00'), intent: 'go_on' },
       { kind: 'sent', ...thread('later', '09:30'), intent: 'something_new' },
       { kind: 'handed', ...thread('handed', '08:30'), how: 'switch' },
-      { kind: 'taken_back', ...thread('back', '07:30') },
       { kind: 'settled', ...thread('merged', '08:00'), origin: 'whombat', why: 'merged' },
+      { kind: 'taken_back', ...thread('back', '07:30') },
     ];
     for (const locale of ['en', 'nl']) {
       const lines = didLines({ log, did }, 'Neo', locale);
-      expect(lines.map((l) => l.key.split(':')[1])).toEqual([
-        'sent',
-        'later',
-        'picked',
-        'handed',
-        'merged',
-        'back',
-      ]);
+      expect(lines.map((l) => l.key.split(':')[1])).toEqual(['sent', 'later', 'handed', 'merged', 'back']);
       for (const l of lines) {
         expect(l.text).toContain(`Thread ${l.key.split(':')[1]}`);
         expect(l.text).not.toContain('codeProjects.');
       }
-      expect(lines.filter((l) => l.why).map((l) => l.key.split(':')[1])).toEqual(['picked', 'merged']);
+      expect(lines.filter((l) => l.why).map((l) => l.key.split(':')[1])).toEqual(['merged']);
     }
   });
 });

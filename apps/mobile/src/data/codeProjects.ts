@@ -168,8 +168,6 @@ export interface CodeWorkCardView {
   title: string;
   /** What it does now, in a few words. */
   line: string;
-  /** A handed thread's quiet note under it; null otherwise. */
-  note: string | null;
   tone: CodeWorkTone;
   way: ProjectWayItem[];
   action: CodeWorkAction;
@@ -207,7 +205,6 @@ export function threadCard(
     originWord,
     title: card.title,
     line,
-    note: handed ? t('codeProjects.work.handedNote', { assistant }) : null,
     tone: STATUS_TONE[card.status],
     way: lightWayRow(card.stage, beta, locale),
     action,
@@ -280,7 +277,6 @@ export function chatWorkCard(work: CodeChatWork, beta: boolean, locale?: string 
     originWord,
     title: work.title,
     line,
-    note: null,
     tone: work.needsYou ? 'warn' : work.live ? 'live' : 'calm',
     way: lightWayRow(work.stage, beta, locale),
     action: { kind: 'openChat', label: t('codeProjects.work.openChat') },
@@ -485,8 +481,7 @@ const knownIntent = (intent: string): intent is ProjectThreadIntent => INTENTS.i
 
 /**
  * What the assistant did today, the newest first: its own list where the Whombat sends one (threads settled, messages
- * sent, threads taken over and given back) with the person's own settles beside it; from an older Whombat, every thread
- * settled today.
+ * sent, threads taken over and given back); from an older Whombat, every thread settled today.
  */
 export function didLines(
   settle: Pick<CodeSettleLine, 'log' | 'did'>,
@@ -501,7 +496,7 @@ export function didLines(
     why: settledWhy(e.why, assistant, locale),
   });
   if (!settle.did) return settle.log.map(settled);
-  const did = settle.did.map((e): CodeDidLine => {
+  return settle.did.map((e): CodeDidLine => {
     const title = e.title;
     const line = (text: string): CodeDidLine => ({
       key: `${e.kind}:${e.threadId}:${e.at}`,
@@ -520,8 +515,6 @@ export function didLines(
     if (e.kind === 'handed') return line(t(`codeProjects.did.handed.${e.how}`, { title }));
     return line(t('codeProjects.did.takenBack', { title }));
   });
-  const picked = settle.log.filter((e) => e.why === 'person').map(settled);
-  return [...did, ...picked].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
 /* The lists behind the tiles --------------------------------------------------------------------------------------- */

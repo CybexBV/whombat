@@ -95,8 +95,6 @@ export const CODE_PROJECTS_EN = {
   },
   'codeProjects.work.planning': '{assistant} is making the plan',
   'codeProjects.work.needsYou': 'Needs you',
-  'codeProjects.work.handedNote':
-    'Handed to {assistant}, who sees it through and asks you only real choices.',
   'codeProjects.work.ownMore': {
     one: '{count} more of your threads at work',
     other: '{count} more of your threads at work',
@@ -319,8 +317,6 @@ export const CODE_PROJECTS_NL: Record<keyof typeof CODE_PROJECTS_EN, MessageValu
   },
   'codeProjects.work.planning': '{assistant} maakt het plan',
   'codeProjects.work.needsYou': 'Actie nodig',
-  'codeProjects.work.handedNote':
-    'Overgedragen aan {assistant}, die het afmaakt en je alleen echte keuzes vraagt.',
   'codeProjects.work.ownMore': {
     one: 'nog {count} gesprek van jou bezig',
     other: 'nog {count} gesprekken van jou bezig',

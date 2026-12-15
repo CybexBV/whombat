@@ -34,12 +34,14 @@ export const PROJECT_SCREEN_IDS = {
 };
 
 /**
- * The web's `/projects` and one project's `/projects/<id>`, burrow-less or after a burrow (a first segment that is a
- * screen's isn't one), as the app's own address; null for any other path. A question's `?thread=` opens its thread before
- * this is asked.
+ * The web's `/projects`, one project's `/projects/<id>` and its `/settings` (and the app's own `/chat`), burrow-less or
+ * after a burrow (a first segment that is a screen's isn't one), as the app's own address; null for any other path. A
+ * question's `?thread=` opens its thread before this is asked.
  */
 export function projectScreenUrl(pathname: string): string | null {
-  const m = /^(?:\/([^/]+))?\/projects(\/cdp_[A-Za-z0-9_-]{1,64})?\/?$/.exec(pathname);
+  const m = /^(?:\/([^/]+))?\/projects(\/cdp_[A-Za-z0-9_-]{1,64}(?:\/(?:chat|settings))?)?\/?$/.exec(
+    pathname,
+  );
   if (!m || (m[1] !== undefined && BURROW_SECTIONS.includes(m[1]))) return null;
   return `whombat://projects${m[2] ?? ''}`;
 }
