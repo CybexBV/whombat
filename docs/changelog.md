@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- While Home listens in Shadow, the move's page offers “Let Home sort it out”, so Home's AI can still copy the rest of
+  your dashboards and rewrite your automations. Bring in a dashboard's “Let Home sort it out” now opens it too, on the
+  web and the phone.
 - Home's dashboard pages on the web scroll again: Manage dashboards, Bring in a dashboard and its result, a dashboard
   and its editor. A long Not copied list no longer hides “Let Home sort it out”, and a one-page dashboard says “1 page”.
 - Bring in can read Home Assistant's folder through your own Whombat, over the SSH server in its Vault. It also brings
