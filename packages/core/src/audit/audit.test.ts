@@ -26,6 +26,7 @@ import {
   blockedEventFields,
   CanonicalJsonError,
   type ChainHead,
+  canonicalEnvelope,
   canonicalJson,
   countAuditKinds,
   csvField,
@@ -117,6 +118,37 @@ describe('canonical JSON (RFC 8785)', () => {
     expect(() => canonicalJson([1, , 2])).toThrow(/undefined in array at \[1\]/);
     expect(() => canonicalJson(new Array(1))).toThrow(/at \[0\]/);
     expect(() => canonicalJson({ a: new Array(2) })).toThrow(/at \.a\[0\]/);
+  });
+
+  it('handles null-prototype objects, 1- and 2-key sorting, and custom getter errors cleanly', () => {
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, {
+      b: 2,
+      a: 1,
+      u: undefined,
+    });
+    expect(canonicalJson(nullProto)).toBe('{"a":1,"b":2}');
+    expect(canonicalJson({ only: 'one' })).toBe('{"only":"one"}');
+    expect(canonicalJson({ z: 1, a: 2 })).toBe('{"a":2,"z":1}');
+    expect(canonicalJson({ a: 2, z: 1 })).toBe('{"a":2,"z":1}');
+    expect(canonicalJson({ a: undefined, b: undefined })).toBe('{}');
+
+    let getterCalls = 0;
+    const throwing = {
+      get boom() {
+        getterCalls += 1;
+        throw new Error('custom getter error');
+      },
+    };
+    expect(() => canonicalJson(throwing)).toThrow('custom getter error');
+    expect(getterCalls).toBe(1);
+  });
+
+  it('canonicalEnvelope matches canonicalJson(envelopeOf) and preserves error paths', () => {
+    const e = appendEvent(null, draft(), secretKeyOf(dusty.id));
+    const view: AuditEvent = { ...e, fingerprint: dusty.fingerprint, verified: true, approval: null };
+    expect(canonicalEnvelope(view)).toBe(canonicalJson(envelopeOf(view)));
+    const bad = { ...envelopeOf(e), payload: { nested: [1, Number.NaN] } };
+    expect(() => canonicalEnvelope(bad)).toThrow(/Non-finite number at \.payload\.nested\[1\]/);
   });
 });
 
