@@ -493,12 +493,21 @@ async function cardsOf(db: Db | Tx, rows: readonly CardProject[], locale: string
 }
 
 /** T3 Code's page of a card's thread, not waited for long: a cold read says T3 Code's address and warms the next. */
-async function pageOf(services: Services, launch: CardLaunch): Promise<string | null> {
+async function pageOf(
+  services: Services,
+  launch: CardLaunch,
+  known?: { id: string; baseUrl: string } | null,
+): Promise<string | null> {
   if (!launch.threadId) return null;
-  const [connection] = await services.db
-    .select()
-    .from(catalogConnections)
-    .where(eq(catalogConnections.id, launch.connectionId));
+  const connection =
+    known && known.id === launch.connectionId
+      ? (known as typeof catalogConnections.$inferSelect)
+      : (
+          await services.db
+            .select()
+            .from(catalogConnections)
+            .where(eq(catalogConnections.id, launch.connectionId))
+        )[0];
   if (!connection) return null;
   const fallback = webUrl(connection.baseUrl);
   let timer: NodeJS.Timeout | undefined;
@@ -617,7 +626,7 @@ export async function t3ProjectCards(
   burrowId: string,
   connectionId: string,
   t3ProjectIds: readonly string[],
-  opts: { pages: boolean },
+  opts: { pages: boolean; connection?: typeof catalogConnections.$inferSelect | null },
 ): Promise<T3ProjectCard[]> {
   if (!t3ProjectIds.length) return [];
   const [burrow] = await services.db
@@ -650,14 +659,39 @@ export async function t3ProjectCards(
     .sort((a, b) => rank(a) - rank(b) || b.createdAt.getTime() - a.createdAt.getTime());
   const cards = await cardsOf(services.db, shown, await burrowLocale(services, burrowId));
   const wanted = new Set(t3ProjectIds);
+  const byId = new Map(shown.map((r) => [r.id, r]));
+  const connections = new Map<string, typeof catalogConnections.$inferSelect>();
+  if (opts.connection) connections.set(opts.connection.id, opts.connection);
+  if (opts.pages) {
+    const missing = [
+      ...new Set(
+        cards.map((c) => c.launch?.connectionId).filter((id): id is string => !!id && !connections.has(id)),
+      ),
+    ];
+    if (missing.length) {
+      const loaded = await services.db
+        .select()
+        .from(catalogConnections)
+        .where(inArray(catalogConnections.id, missing));
+      for (const c of loaded) connections.set(c.id, c);
+    }
+  }
+  const urls = opts.pages
+    ? await Promise.all(
+        cards.map((card) =>
+          card.launch ? pageOf(services, card.launch, connections.get(card.launch.connectionId)) : null,
+        ),
+      )
+    : [];
   const out: T3ProjectCard[] = [];
-  for (const card of cards) {
-    const row = shown.find((r) => r.id === card.project.id);
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i] as Card;
+    const row = byId.get(card.project.id);
     if (!row) continue;
     const on = [row.t3ProjectId, ...row.milestones.map((m) => m.t3ProjectId)].filter(
       (id): id is string => !!id && wanted.has(id),
     );
-    const url = opts.pages && card.launch ? await pageOf(services, card.launch) : null;
+    const url = urls[i] ?? null;
     out.push({
       work:
         card.work.thread && opts.pages ? { ...card.work, thread: { ...card.work.thread, url } } : card.work,

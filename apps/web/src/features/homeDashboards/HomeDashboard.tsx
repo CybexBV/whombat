@@ -95,9 +95,8 @@ export function HomeDashboardStart({ o, fallback }: { o: HomeViewOptions; fallba
         fallback={fallback}
       />
     );
-  // Wait for the list once: a flash of Rooms before the dashboard would be worse than a moment of nothing. Home as it
-  // was is drawn hidden meanwhile, in the same place it stays in, so its reads start at once and it never mounts again:
-  // what it read is there should the Home box go out of reach before the list comes.
+  // Wait for the list once on a cold < 2.18 connect (on 2.18+ fast-start or cached opens, `list.data` is already
+  // seeded before frame 0 so the start dashboard renders directly without mounting `fallback`).
   const waiting = here !== null && !list.isError && !list.data;
   return <div style={{ display: waiting ? 'none' : 'contents' }}>{fallback}</div>;
 }

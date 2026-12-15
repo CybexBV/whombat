@@ -40,7 +40,11 @@ function useHeldHome(
       setHeld(null);
       return;
     }
-    const h = holdHomeBox(box, () => connectHomeBox(box, device, latest));
+    const h = holdHomeBox(
+      box,
+      () => connectHomeBox(box, device, latest),
+      device.demo ? { idleMs: 0 } : undefined,
+    );
     setHeld(h);
     return () => {
       h.release();

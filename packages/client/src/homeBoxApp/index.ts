@@ -7,6 +7,8 @@
 
 /** The dashboard shapes the apps draw (2.14 to 2.16), so they need no direct dependency on the Home API package. */
 export type {
+  AppHelloStart,
+  AppWelcomeStart,
   Dashboard,
   DashboardAccent,
   DashboardIcon,
@@ -29,6 +31,7 @@ export {
   type FavouriteRef,
   type FavouriteRow,
   HOME_TARGETS_MINOR,
+  type HomeApiVersion,
   type HomeError,
   type HomeInvite,
   type HomeOverview,
@@ -102,6 +105,7 @@ export * from './roomPilot';
 export * from './roomPilotMemory';
 export * from './routes';
 export * from './rulesCache';
+export * from './startCache';
 export * from './status';
 export type { HomeTeaching, TeachingAction, TeachingPanel } from './teaching';
 export * from './words';

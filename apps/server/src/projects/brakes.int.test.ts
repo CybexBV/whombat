@@ -26,7 +26,7 @@ import { sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { createProject, gateDecided, launchSent, resumeProject } from './commands';
 import { landNow } from './gate';
-import { launchProjectThread } from './launch';
+import { launchProjectThread, SILENT_END_GRACE_MS } from './launch';
 import { DAY_CAPS, LANDED_MARK, MAX_RESTARTS, newMilestone } from './record';
 import { OWN_WAIT_MS } from './stages';
 import { projectsPass } from './sweep';
@@ -898,6 +898,99 @@ describe('outside the prompt', () => {
       t3.knobs.holdsWaits = false;
       live.delegating = false;
     }
+  });
+
+  it('holds off replacing a completed lead with no reply and keeps it when it resumes', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const thread = await liveLead(projectId);
+    const beforeEventAt = (await row(projectId)).milestones[0]?.handoffs.eventAt;
+    t3.finish(thread, null, 'completed');
+    await projectsPass(t.services);
+    const afterFirst = (await row(projectId)).milestones[0];
+    expect(await leads(projectId)).toHaveLength(1);
+    expect(afterFirst?.handoffs.backendHard ?? null).toBeNull();
+    expect(afterFirst?.handoffs.eventAt).toBe(beforeEventAt);
+    expect(typeof afterFirst?.handoffs.silentEnd).toBe('string');
+    const firstSince = afterFirst?.handoffs.silentEndSince;
+    // A second pass within the grace window keeps waiting without rewriting the start time.
+    await projectsPass(t.services);
+    expect(await leads(projectId)).toHaveLength(1);
+    expect((await row(projectId)).milestones[0]?.handoffs.silentEndSince).toBe(firstSince);
+    // Waking back up keeps the same builder with no hard failure recorded.
+    t3.runAgain(thread);
+    await projectsPass(t.services);
+    expect(await leads(projectId)).toHaveLength(1);
+    expect((await row(projectId)).milestones[0]?.handoffs.backendHard ?? null).toBeNull();
+  });
+
+  it('interrupts a silent lead after its grace window and stops an earlier lead that wakes up later', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const first = await liveLead(projectId);
+    const interruptsOn = (id: string) =>
+      t3.calls.filter((c) => c.name === 't3_thread_interrupt' && c.args.threadId === id);
+
+    t3.finish(first, null, 'completed');
+    await projectsPass(t.services);
+    const r = await row(projectId);
+    const expired = new Date(t.services.clock().getTime() - SILENT_END_GRACE_MS - 1000).toISOString();
+    await db()
+      .update(projects)
+      .set({
+        milestones: r.milestones.map((m) => ({
+          ...m,
+          handoffs: { ...m.handoffs, silentEndSince: expired },
+        })),
+      })
+      .where(eq(projects.id, projectId));
+    await projectsPass(t.services);
+
+    expect(interruptsOn(first).at(-1)?.args).toMatchObject({ threadId: first, stop: true });
+    expect(await leads(projectId)).toHaveLength(2);
+    const second = await liveLead(projectId);
+    expect(second).not.toBe(first);
+
+    // If the replaced lead wakes up after the replacement started, the next pass interrupts it again.
+    const beforeWake = interruptsOn(first).length;
+    t3.runAgain(first);
+    await projectsPass(t.services);
+    expect(interruptsOn(first).length).toBeGreaterThan(beforeWake);
+    expect(t3.threads.get(first)?.status).toBe('interrupted');
+    expect(interruptsOn(second)).toHaveLength(0);
+  });
+
+  it('restarts a failed lead with no reply at once and waits when an ended lead is still working', async () => {
+    const { projectId } = await approvedProject();
+    await projectsPass(t.services);
+    const first = await liveLead(projectId);
+    t3.finish(first, null, 'failed');
+    // Explicit failure with no reply restarts immediately without waiting for the grace window.
+    await projectsPass(t.services);
+    expect(await leads(projectId)).toHaveLength(2);
+    const second = await liveLead(projectId);
+
+    // End the second lead as a replaced attempt while its thread is still running: no third lead starts until it stops.
+    await db()
+      .update(projectLaunches)
+      .set({ state: 'ended', endedAt: t.services.clock() })
+      .where(and(eq(projectLaunches.projectId, projectId), eq(projectLaunches.threadId, second)));
+    const cur = await row(projectId);
+    await db()
+      .update(projects)
+      .set({
+        milestones: cur.milestones.map((m) => ({
+          ...m,
+          handoffs: { ...m.handoffs, attempt: Number(m.handoffs.attempt ?? 1) + 1 },
+        })),
+      })
+      .where(eq(projects.id, projectId));
+    t3.runAgain(second);
+    await projectsPass(t.services);
+    expect(await leads(projectId)).toHaveLength(2);
+    expect(t3.threads.get(second)?.status).toBe('interrupted');
+    await projectsPass(t.services);
+    expect(await leads(projectId)).toHaveLength(3);
   });
 
   it('counts a launch T3 Code refuses as a hard try, and sends the next under a new id', async () => {

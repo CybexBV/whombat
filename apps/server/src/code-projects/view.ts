@@ -14,9 +14,10 @@ import {
   type CodeProjectSummary,
   type CodeProjectsResponse,
   type CodeProjectWork,
+  type CodeSettled,
   type CodeT3State,
   type CodeThreadCard,
-  type CodeToday,
+  type CodeTileCount,
   type DayWindow,
   dayWindowOf,
   type Handoff,
@@ -61,9 +62,15 @@ import {
   threadsOf,
 } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
-import { ideasOf } from './chat';
-import { alsoInOf, refreshInventory, shownCodeProjects, t3ConnectionsOf } from './inventory';
-import { type RepoRef, tileOf, todayOf } from './numbers';
+import { ideasOfChat } from './chat';
+import { alsoInOf, refreshInventory, sortShownCodeProjects, t3ConnectionsOf } from './inventory';
+import {
+  changesFromSnapshot,
+  loadNumbersSnapshot,
+  type NumbersSnapshot,
+  type RepoRef,
+  summarizeToday,
+} from './numbers';
 import {
   handedThreadsIn,
   handedThreadsOf,
@@ -75,8 +82,8 @@ import {
 } from './origins';
 import { chatLastOf, lastWorkOf, noteWork, quietOf } from './recent';
 import { overridesOfRow } from './settings-overrides';
-import { settledCount, settledList, settleLineOf } from './settle-line';
-import { type CodeProjectRow, type CodeProjectThreadRow, codeProjectRow, codeProjectRows } from './store';
+import { settledCount, settledCountsByProject, settledList, settleLineOf } from './settle-line';
+import { type CodeProjectRow, type CodeProjectThreadRow, codeProjectRows } from './store';
 import {
   activityWords,
   allProjectsLine,
@@ -111,6 +118,25 @@ const READS_MAX = 12;
 const CHAT_WORK_DAYS = 14;
 /** What GitHub said of a branch's pull request is kept this long. */
 const BRANCH_PR_KEEP_MS = 5 * 60_000;
+/** How long one project's page waits for pending-question/plan reads and uncached GitHub branch PR lookups. */
+const DETAILS_WAIT_MS = 1_500;
+const BRANCH_PR_WAIT_MS = 1_000;
+const ZERO_TILE: CodeTileCount = { today: 0, week: 0 };
+
+/** Waits up to `ms` for `work`, leaving it to populate its cache in the background when slower. */
+async function withinMs<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  work.catch(() => fallback);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([work.catch(() => fallback), late]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /* T3 Code's lists ------------------------------------------------------------------------------------------------- */
 
@@ -189,7 +215,18 @@ interface Facts {
 const waitsOf = (f: Facts | undefined) => (f?.pending ?? 0) + (f?.plan ? 1 : 0);
 
 const FACTS = new WeakMap<Services, Map<string, Facts>>();
+const REQUEST_INFLIGHT = new WeakMap<Services, Set<string>>();
+const PLAN_INFLIGHT = new WeakMap<Services, Set<string>>();
 const factsKey = (connectionId: string, threadId: string) => `${connectionId}\0${threadId}`;
+
+function inflightSet(map: WeakMap<Services, Set<string>>, services: Services): Set<string> {
+  let set = map.get(services);
+  if (!set) {
+    set = new Set();
+    map.set(services, set);
+  }
+  return set;
+}
 
 function factsOf(services: Services): Map<string, Facts> {
   let kept = FACTS.get(services);
@@ -277,10 +314,15 @@ async function readRequests(
   threads: readonly Listed[],
 ): Promise<void> {
   const kept = factsOf(services);
+  const inflight = inflightSet(REQUEST_INFLIGHT, services);
   await Promise.all(
     threads.map(async (t) => {
-      const f = kept.get(factsKey(connection.id, t.id));
+      const key = factsKey(connection.id, t.id);
+      const f = kept.get(key);
       if (!f || f.pending === 0 || !f.asks || f.requestSeen === f.seen) return;
+      const runKey = `${key}\0${f.seen}`;
+      if (inflight.has(runKey)) return;
+      inflight.add(runKey);
       try {
         const ids = requestIdsOf(
           await callT3(services, connection, 't3_pending_request', { action: 'list', threadId: t.id }),
@@ -296,9 +338,12 @@ async function readRequests(
               t.id,
             )
           : null;
-        kept.set(factsKey(connection.id, t.id), { ...f, request, requestSeen: f.seen });
+        const latest = kept.get(key);
+        if (latest?.seen === f.seen) kept.set(key, { ...latest, request, requestSeen: f.seen });
       } catch {
         // Unread now: the next read asks again.
+      } finally {
+        inflight.delete(runKey);
       }
     }),
   );
@@ -318,6 +363,7 @@ async function readPlans(
   threads: readonly Listed[],
 ): Promise<void> {
   const kept = factsOf(services);
+  const inflight = inflightSet(PLAN_INFLIGHT, services);
   await Promise.all(
     threads.map(async (t) => {
       const key = factsKey(connection.id, t.id);
@@ -327,15 +373,21 @@ async function readPlans(
         kept.set(key, { ...f, plan: !atWork(t) && f.pending === 0, planSeen: f.seen });
         return;
       }
+      const runKey = `${key}\0${f.seen}`;
+      if (inflight.has(runKey)) return;
+      inflight.add(runKey);
       try {
         const read = (args: Record<string, unknown>) => callT3(services, connection, 't3_thread_read', args);
         // The newest messages, wherever they are among the thread's other items (a plan may be followed by many).
         const end = planAtEnd(await readNewestMessages(read, t.id, t.items, PLAN_ANSWER_CHARS));
         const plan =
           end.kind === 'cut' ? (await cutAnswerWaits(read, t.id, end)) === true : end.kind === 'plan';
-        kept.set(key, { ...f, plan, planSeen: f.seen });
+        const latest = kept.get(key);
+        if (latest?.seen === f.seen) kept.set(key, { ...latest, plan, planSeen: f.seen });
       } catch {
         // Unread now: the next read asks again.
+      } finally {
+        inflight.delete(runKey);
       }
     }),
   );
@@ -380,9 +432,11 @@ async function keptPullRequests(
 }
 
 const BRANCH_PRS = new WeakMap<Services, Map<string, { at: number; pr: CardPr | null }>>();
+const BRANCH_PR_PENDING = new WeakMap<Services, Map<string, Promise<CardPr | null>>>();
 
 /**
- * The pull request GitHub has for a branch, kept a few minutes per burrow; null when there is none or GitHub can't say.
+ * The pull request GitHub has for a branch, kept a few minutes per burrow and deduplicated while in flight; waits at
+ * most `BRANCH_PR_WAIT_MS` before returning the last known value while the lookup finishes in the background.
  * Read as the burrow: a managed Whombat reaches GitHub only for the repositories of the burrow that asks.
  */
 async function githubPullRequest(
@@ -393,27 +447,44 @@ async function githubPullRequest(
 ): Promise<CardPr | null> {
   const adapter = services.github.adapter;
   if (!adapter) return null;
-  const kept = BRANCH_PRS.get(services) ?? new Map<string, { at: number; pr: CardPr | null }>();
-  BRANCH_PRS.set(services, kept);
+  let kept = BRANCH_PRS.get(services);
+  if (!kept) {
+    kept = new Map();
+    BRANCH_PRS.set(services, kept);
+  }
   const key = `${burrowId}\0${repo.toLowerCase()}\0${branch}`;
   const was = kept.get(key);
   if (was && Date.now() - was.at < BRANCH_PR_KEEP_MS) return was.pr;
-  let pr: CardPr | null = null;
-  try {
-    const [newest] = (
-      await githubScope.run({ burrowId }, () => adapter.pullRequestsForBranch(repo, branch))
-    ).sort((a, b) => b.number - a.number);
-    if (newest)
-      pr = {
-        number: newest.number,
-        url: newest.url,
-        state: newest.merged ? 'merged' : newest.state,
-      };
-  } catch {
-    pr = was?.pr ?? null;
+  let pendingMap = BRANCH_PR_PENDING.get(services);
+  if (!pendingMap) {
+    pendingMap = new Map();
+    BRANCH_PR_PENDING.set(services, pendingMap);
   }
-  kept.set(key, { at: Date.now(), pr });
-  return pr;
+  let pending = pendingMap.get(key);
+  if (!pending) {
+    const store = kept;
+    const inflight = pendingMap;
+    pending = githubScope
+      .run({ burrowId }, () => adapter.pullRequestsForBranch(repo, branch))
+      .then((prs) => {
+        const [newest] = prs.sort((a, b) => b.number - a.number);
+        return newest
+          ? ({
+              number: newest.number,
+              url: newest.url,
+              state: newest.merged ? 'merged' : newest.state,
+            } as CardPr)
+          : null;
+      })
+      .catch(() => was?.pr ?? null)
+      .then((pr) => {
+        store.set(key, { at: Date.now(), pr });
+        if (inflight.get(key) === pending) inflight.delete(key);
+        return pr;
+      });
+    pendingMap.set(key, pending);
+  }
+  return withinMs(pending, BRANCH_PR_WAIT_MS, was?.pr ?? null);
 }
 
 /* Shared parts ---------------------------------------------------------------------------------------------------- */
@@ -455,19 +526,6 @@ export function repoRefsOf(rows: readonly CodeProjectRow[]): RepoRef[] {
     if (ref && !out.has(ref.githubRepoId)) out.set(ref.githubRepoId, ref);
   }
   return [...out.values()];
-}
-
-async function numbersOf(
-  services: Services,
-  burrowId: string,
-  repoRefs: readonly RepoRef[],
-  codeProjectId: string | null,
-  window: DayWindow,
-  now: Date,
-  betaBox: boolean,
-): Promise<CodeToday> {
-  const settled = await settledCount(services.db, burrowId, codeProjectId, window);
-  return todayOf(services, burrowId, repoRefs, { now, timeZone: window.timeZone, betaBox, settled });
 }
 
 /** A thread handed to Dusty or one of the person's own, as its card shows it. */
@@ -760,195 +818,212 @@ export async function codeProjectsView(
   const burrowId = viewer.burrow.id;
   const now = services.clock();
   const window = dayWindowOf(now, viewer.burrow.timeZone);
-  const [inventory, locale, betaBox] = await Promise.all([
-    refreshInventory(services, burrowId),
+  const [initialAll, connections, locale, betaBox] = await Promise.all([
+    codeProjectRows(db, burrowId),
+    t3ConnectionsOf(db, burrowId),
     burrowLocale(services, burrowId),
     betaBoxOf(services),
   ]);
-  const [rows, all, connections] = await Promise.all([
-    shownCodeProjects(db, burrowId),
-    codeProjectRows(db, burrowId),
-    t3ConnectionsOf(db, burrowId),
-  ]);
-  // The numbers start first: each repository is read from GitHub once, all at the same time (a read under way is
-  // shared), while T3 Code is read; every project's numbers then come from what was read.
-  const numbers = Promise.all([
-    numbersOf(services, burrowId, repoRefsOf(rows), null, window, now, betaBox),
-    Promise.all(
-      rows.map(async (row) => {
-        const today = await numbersOf(services, burrowId, repoRefsOf([row]), row.id, window, now, betaBox);
-        return [row.id, today] as const;
-      }),
-    ).then((each) => new Map(each)),
-  ]);
-  // Awaited below; marked handled so a failure while T3 Code is read doesn't count as unhandled.
-  numbers.catch(() => undefined);
+  let all = initialAll;
+  let rows = sortShownCodeProjects(all);
+  let inventory: CodeT3State = 'not_connected';
+  if (connections.length) {
+    if (!rows.length) {
+      inventory = await refreshInventory(services, burrowId);
+      all = await codeProjectRows(db, burrowId);
+      rows = sortShownCodeProjects(all);
+    } else {
+      inventory = await refreshInventory(services, burrowId, { background: true });
+    }
+  }
+  const rowIds = rows.map((r) => r.id);
+  const byConnection = new Map(connections.map((c) => [c.id, c]));
+  const [numbersSnapshot, settledCounts, perConnection, handed, lastChanges, placed, chatLast, settle] =
+    await Promise.all([
+      loadNumbersSnapshot(services, burrowId, repoRefsOf(rows), window, betaBox),
+      settledCountsByProject(db, burrowId, window),
+      Promise.all(
+        connections.map(async (connection) => {
+          const mine = rows.filter((r) => r.connectionId === connection.id);
+          if (!mine.length) return null;
+          const [work, last] = await Promise.all([
+            connectionWork(services, burrowId, connection, mine, now),
+            lastWorkOf(services, connection, mine),
+          ]);
+          return { connectionId: connection.id, work, last };
+        }),
+      ),
+      handedThreadsIn(db, rowIds),
+      lastThreadChangeOf(db, rowIds),
+      placedNeedsYou(services, viewer, now),
+      chatLastOf(db, rows),
+      settleLineOf(services, burrowId, null, window),
+    ]);
   const works = new Map<string, ConnectionWork>();
   const lastWork = new Map<string, Date | null>();
-  for (const connection of connections) {
-    const mine = rows.filter((r) => r.connectionId === connection.id);
-    if (!mine.length) continue;
-    const [work, last] = await Promise.all([
-      connectionWork(services, burrowId, connection, mine, now),
-      lastWorkOf(services, connection, mine),
-    ]);
-    works.set(connection.id, work);
-    for (const [id, at] of last) lastWork.set(id, at);
+  for (const item of perConnection) {
+    if (!item) continue;
+    works.set(item.connectionId, item.work);
+    for (const [id, at] of item.last) lastWork.set(id, at);
   }
   let t3: CodeT3State = inventory;
   if (t3 === 'ready' && works.size && [...works.values()].every((w) => w.listed === null)) t3 = 'unreachable';
-  const [handed, lastChanges, placed, chatLast] = await Promise.all([
-    handedThreadsIn(
-      db,
-      rows.map((r) => r.id),
-    ),
-    lastThreadChangeOf(
-      db,
-      rows.map((r) => r.id),
-    ),
-    placedNeedsYou(services, viewer, now),
-    chatLastOf(db, rows),
-  ]);
   const kept = factsOf(services);
-  const [allToday, todays] = await numbers;
-  const summaries: CodeProjectSummary[] = [];
-  for (const row of rows) {
-    const work = works.get(row.connectionId);
-    const connection = connections.find((c) => c.id === row.connectionId) ?? null;
-    const listed = (work?.listed ?? []).filter((t) => t.projectId === row.t3ProjectId && !t.settled);
-    if (listed.length)
-      await noteListedThreads(
-        db,
-        { burrowId, connectionId: row.connectionId, codeProjectId: row.id, t3ProjectId: row.t3ProjectId },
-        listed.map((t) => ({
-          threadId: t.id,
-          title: t.title,
-          parentThreadId: t.parentThreadId,
-          active: atWork(t) && !t.settled,
-        })),
-        now,
-      );
-    const records = await threadRecordsOf(
-      db,
-      row.connectionId,
-      listed.map((t) => t.id),
-    );
-    const mineHanded = handed.filter((h) => h.codeProjectId === row.id);
-    const handedIds = new Set(mineHanded.map((h) => h.threadId));
-    const byId = new Map(listed.map((t) => [t.id, t]));
-    const factsFor = (id: string) => stillSeen(kept.get(factsKey(row.connectionId, id)), byId.get(id));
-    const branches = [...handedIds, ...listed.map((t) => t.id)].flatMap((id) => factsFor(id)?.branch ?? []);
-    const prs = await keptPullRequests(db, burrowId, row.repo, branches);
-    const prOf = (id: string) => {
-      const branch = factsFor(id)?.branch;
-      return branch ? (prs.get(branch) ?? null) : null;
-    };
-    const ref = refOf(row, all, connection, betaBox);
-    const beta = ref.beta;
-    const handedCards = mineHanded.map((h) =>
-      cardOf(
-        byId.get(h.threadId) ?? unlistedOf(h, row.t3ProjectId),
-        h,
-        factsFor(h.threadId),
-        undefined,
-        prOf(h.threadId),
-        null,
-        locale,
-        beta,
-      ),
-    );
-    const waiting = await waitingUnlisted(db, kept, row, [...byId.keys(), ...handedIds]);
-    const ownCards = [
-      ...listed
-        .filter((t) => !handedIds.has(t.id) && (records.get(t.id)?.origin ?? 'person') !== 'whombat')
-        .filter((t) => !records.get(t.id)?.settledAt)
-        .map((t) => cardOf(t, records.get(t.id), factsFor(t.id), undefined, prOf(t.id), null, locale, beta)),
-      ...waiting.map((r) =>
+  const allToday = summarizeToday(repoRefsOf(rows), numbersSnapshot, window, betaBox, settledCounts.total);
+  const summaries: CodeProjectSummary[] = await Promise.all(
+    rows.map(async (row) => {
+      const work = works.get(row.connectionId);
+      const connection = byConnection.get(row.connectionId) ?? null;
+      const listed = (work?.listed ?? []).filter((t) => t.projectId === row.t3ProjectId && !t.settled);
+      const mineHanded = handed.filter((h) => h.codeProjectId === row.id);
+      const handedIds = new Set(mineHanded.map((h) => h.threadId));
+      const byId = new Map(listed.map((t) => [t.id, t]));
+      const factsFor = (id: string) => stillSeen(kept.get(factsKey(row.connectionId, id)), byId.get(id));
+      const branches = [...handedIds, ...listed.map((t) => t.id)].flatMap((id) => factsFor(id)?.branch ?? []);
+      // Await `noteListedThreads` before reading records so a reopened active thread is seen with `settledAt: null`.
+      if (listed.length) {
+        await noteListedThreads(
+          db,
+          {
+            burrowId,
+            connectionId: row.connectionId,
+            codeProjectId: row.id,
+            t3ProjectId: row.t3ProjectId,
+          },
+          listed.map((t) => ({
+            threadId: t.id,
+            title: t.title,
+            parentThreadId: t.parentThreadId,
+            active: atWork(t) && !t.settled,
+          })),
+          now,
+        );
+      }
+      const [records, prs, waiting] = await Promise.all([
+        threadRecordsOf(
+          db,
+          row.connectionId,
+          listed.map((t) => t.id),
+        ),
+        keptPullRequests(db, burrowId, row.repo, branches),
+        waitingUnlisted(db, kept, row, [...byId.keys(), ...handedIds]),
+      ]);
+      const prOf = (id: string) => {
+        const branch = factsFor(id)?.branch;
+        return branch ? (prs.get(branch) ?? null) : null;
+      };
+      const ref = refOf(row, all, connection, betaBox);
+      const beta = ref.beta;
+      const handedCards = mineHanded.map((h) =>
         cardOf(
-          unlistedOf(r, row.t3ProjectId),
-          r,
-          factsFor(r.threadId),
+          byId.get(h.threadId) ?? unlistedOf(h, row.t3ProjectId),
+          h,
+          factsFor(h.threadId),
           undefined,
-          prOf(r.threadId),
+          prOf(h.threadId),
           null,
           locale,
           beta,
         ),
-      ),
-    ].filter(cardBusy);
-    const { own, ownMore } = foldOwn(ownCards);
-    const cards = (work?.cards ?? []).filter((c) => c.t3ProjectIds.includes(row.t3ProjectId));
-    const dusty = cards.filter((c) => c.conversationId === row.chatConversationId);
-    const fromChat = cards.filter((c) => c.conversationId !== row.chatConversationId);
-    const handoffs = (work?.handoffs ?? [])
-      .filter((h) => h.t3ProjectId === row.t3ProjectId)
-      .map((h) => h.handoff);
-    const chat = [
-      ...fromChat.map((c) => chatProjectOf(c, row.chatConversationId)),
-      ...handoffs.map((h) => chatHandoffOf(h, row.chatConversationId, locale, now, beta)),
-    ];
-    const projectWork: CodeProjectWork = {
-      dusty: dusty.map((c) => c.work),
-      handed: handedCards,
-      own,
-      ownMore,
-      chat,
-    };
-    // Counted as the project's page lists Needs you: a hand-over's question is already one of its Inbox items.
-    const inPlace = placesOf(row.chatConversationId, [...cards, ...handoffs]);
-    const inbox = Math.min(placed.filter(inPlace).length, NEEDS_YOU_MAX);
-    const asks = Math.min(
-      [...handedCards, ...own].filter((c) => waitsOf(factsFor(c.threadId)) > 0).length,
-      NEEDS_YOU_MAX,
-    );
-    const needsYou = inbox + asks;
-    const busyCount =
-      dusty.filter((c) => c.work.live).length +
-      handedCards.filter(cardBusy).length +
-      ownTop(own, handedCards).length +
-      ownMore +
-      chat.filter((c) => c.live).length;
-    const today =
-      todays.get(row.id) ??
-      (await numbersOf(services, burrowId, repoRefsOf([row]), row.id, window, now, betaBox));
-    // What this read saw of the project's work; Whombat's own thread records count for the line, not for folding (a
-    // settle or filling in old records writes them).
-    const seen = lastOf(
-      ...listed.map((t) => t.updatedAt),
-      ...cards.map((c) => c.updatedAt),
-      ...handoffs.map((h) => h.endedAt ?? h.since),
-      chatLast.get(row.id),
-    );
-    noteWork(services, row.id, seen);
-    const t3Last = lastWork.has(row.id) ? lastWork.get(row.id) : undefined;
-    const lastAt = lastOf(seen, t3Last, lastChanges.get(row.id));
-    const working = [
-      ...dusty.filter((c) => c.work.live).map((c) => c.work.title),
-      ...handedCards.filter(cardBusy).map((c) => c.title),
-      ...ownTop(own, handedCards).map((c) => c.title),
-      ...chat.filter((c) => c.live).map((c) => c.title),
-    ];
-    const busy = busyCount > 0 || needsYou > 0;
-    summaries.push({
-      project: ref,
-      busy,
-      quiet: quietOf({ busy, favorite: ref.favorite === true, t3: t3Last, seen }, now),
-      line: projectCardLine(locale, {
+      );
+      const ownCards = [
+        ...listed
+          .filter((t) => !handedIds.has(t.id) && (records.get(t.id)?.origin ?? 'person') !== 'whombat')
+          .filter((t) => !records.get(t.id)?.settledAt)
+          .map((t) =>
+            cardOf(t, records.get(t.id), factsFor(t.id), undefined, prOf(t.id), null, locale, beta),
+          ),
+        ...waiting.map((r) =>
+          cardOf(
+            unlistedOf(r, row.t3ProjectId),
+            r,
+            factsFor(r.threadId),
+            undefined,
+            prOf(r.threadId),
+            null,
+            locale,
+            beta,
+          ),
+        ),
+      ].filter(cardBusy);
+      const { own, ownMore } = foldOwn(ownCards);
+      const cards = (work?.cards ?? []).filter((c) => c.t3ProjectIds.includes(row.t3ProjectId));
+      const dusty = cards.filter((c) => c.conversationId === row.chatConversationId);
+      const fromChat = cards.filter((c) => c.conversationId !== row.chatConversationId);
+      const handoffs = (work?.handoffs ?? [])
+        .filter((h) => h.t3ProjectId === row.t3ProjectId)
+        .map((h) => h.handoff);
+      const chat = [
+        ...fromChat.map((c) => chatProjectOf(c, row.chatConversationId)),
+        ...handoffs.map((h) => chatHandoffOf(h, row.chatConversationId, locale, now, beta)),
+      ];
+      const projectWork: CodeProjectWork = {
+        dusty: dusty.map((c) => c.work),
+        handed: handedCards,
+        own,
+        ownMore,
+        chat,
+      };
+      // Counted as the project's page lists Needs you: a hand-over's question is already one of its Inbox items.
+      const inPlace = placesOf(row.chatConversationId, [...cards, ...handoffs]);
+      const inbox = Math.min(placed.filter(inPlace).length, NEEDS_YOU_MAX);
+      const asks = Math.min(
+        [...handedCards, ...own].filter((c) => waitsOf(factsFor(c.threadId)) > 0).length,
+        NEEDS_YOU_MAX,
+      );
+      const needsYou = inbox + asks;
+      const busyCount =
+        dusty.filter((c) => c.work.live).length +
+        handedCards.filter(cardBusy).length +
+        ownTop(own, handedCards).length +
+        ownMore +
+        chat.filter((c) => c.live).length;
+      const today = summarizeToday(
+        repoRefsOf([row]),
+        numbersSnapshot,
+        window,
+        betaBox,
+        settledCounts.byProject.get(row.id) ?? ZERO_TILE,
+      );
+      // What this read saw of the project's work; Whombat's own thread records count for the line, not for folding (a
+      // settle or filling in old records writes them).
+      const seen = lastOf(
+        ...listed.map((t) => t.updatedAt),
+        ...cards.map((c) => c.updatedAt),
+        ...handoffs.map((h) => h.endedAt ?? h.since),
+        chatLast.get(row.id),
+      );
+      noteWork(services, row.id, seen);
+      const t3Last = lastWork.has(row.id) ? lastWork.get(row.id) : undefined;
+      const lastAt = lastOf(seen, t3Last, lastChanges.get(row.id));
+      const working = [
+        ...dusty.filter((c) => c.work.live).map((c) => c.work.title),
+        ...handedCards.filter(cardBusy).map((c) => c.title),
+        ...ownTop(own, handedCards).map((c) => c.title),
+        ...chat.filter((c) => c.live).map((c) => c.title),
+      ];
+      const busy = busyCount > 0 || needsYou > 0;
+      return {
+        project: ref,
+        busy,
+        quiet: quietOf({ busy, favorite: ref.favorite === true, t3: t3Last, seen }, now),
+        line: projectCardLine(locale, {
+          needsYou,
+          working,
+          landedToday: today.landed.today,
+          lastAt,
+          now,
+          timeZone: window.timeZone,
+          dayStart: window.todayStart,
+        }),
+        today,
         needsYou,
-        working,
-        landedToday: today.landed.today,
-        lastAt,
-        now,
-        timeZone: window.timeZone,
-        dayStart: window.todayStart,
-      }),
-      today,
-      needsYou,
-      atWork: busyCount,
-      work: peeksOf(projectWork, locale),
-      lastAt: lastAt?.toISOString() ?? null,
-    });
-  }
+        atWork: busyCount,
+        work: peeksOf(projectWork, locale),
+        lastAt: lastAt?.toISOString() ?? null,
+      };
+    }),
+  );
   summaries.sort(
     (a, b) =>
       Number(b.busy) - Number(a.busy) ||
@@ -958,7 +1033,6 @@ export async function codeProjectsView(
       a.project.name.localeCompare(b.project.name),
   );
   const today = allToday;
-  const settle = await settleLineOf(services, burrowId, null, window);
   return {
     on: projectsOn(viewer.burrow),
     t3,
@@ -993,24 +1067,21 @@ function settledRow(settled: readonly { at: string; title: string }[], locale: s
 }
 
 /** What was done on the project today: changes landed and reached Beta, Dusty's projects finished, threads settled. */
-async function doneToday(
+function doneTodayOf(
   services: Services,
-  burrowId: string,
   row: CodeProjectRow,
   project: CodeProjectRef,
+  snapshot: NumbersSnapshot,
+  finished: readonly { endedAt: Date; title: string }[],
+  settled: readonly CodeSettled[],
   window: DayWindow,
-  now: Date,
   betaBox: boolean,
   locale: string,
-): Promise<CodeProjectDone[]> {
+): CodeProjectDone[] {
   const ref = repoRefOf(row);
-  const opts = { now, timeZone: window.timeZone, range: 'today' as const, betaBox };
-  const [landed, beta, finished, settled] = await Promise.all([
-    ref ? tileOf(services, burrowId, 'landed', [ref], opts) : null,
-    ref && project.beta ? tileOf(services, burrowId, 'beta', [ref], opts) : null,
-    finishedOnT3(services.db, burrowId, row.t3ProjectId, window.todayStart),
-    settledList(services.db, burrowId, row.id, window.todayStart),
-  ]);
+  const landed = ref ? changesFromSnapshot(services, 'landed', [ref], snapshot, window, betaBox) : null;
+  const beta =
+    ref && project.beta ? changesFromSnapshot(services, 'beta', [ref], snapshot, window, betaBox) : null;
   // Each change once: one that reached Beta today shows as Beta, not also as landed.
   const inBeta = new Set((beta?.beta ?? []).map((c) => c.sha));
   const done: CodeProjectDone[] = [
@@ -1043,171 +1114,212 @@ export async function codeProjectView(
   const burrowId = viewer.burrow.id;
   const now = services.clock();
   const window = dayWindowOf(now, viewer.burrow.timeZone);
-  const [inventory, locale, betaBox] = await Promise.all([
-    refreshInventory(services, burrowId),
+  const placedPromise = placedNeedsYou(services, viewer, now);
+  placedPromise.catch(() => undefined);
+  const [initialAll, connections, locale, betaBox] = await Promise.all([
+    codeProjectRows(db, burrowId),
+    t3ConnectionsOf(db, burrowId),
     burrowLocale(services, burrowId),
     betaBoxOf(services),
   ]);
-  const row = await codeProjectRow(db, burrowId, codeProjectId);
+  let all = initialAll;
+  let row = all.find((r) => r.id === codeProjectId) ?? null;
+  let inventory: CodeT3State = 'not_connected';
+  if (connections.length) {
+    if (!row) {
+      inventory = await refreshInventory(services, burrowId);
+      all = await codeProjectRows(db, burrowId);
+      row = all.find((r) => r.id === codeProjectId) ?? null;
+    } else {
+      inventory = await refreshInventory(services, burrowId, { background: true });
+    }
+  }
   if (!row) throw notFound('Project');
-  const [all, connections] = await Promise.all([
-    codeProjectRows(db, burrowId),
-    t3ConnectionsOf(db, burrowId),
-  ]);
-  const connection = connections.find((c) => c.id === row.connectionId) ?? null;
-  const project = refOf(row, all, connection, betaBox);
-  let t3: CodeT3State = connection ? inventory : 'not_connected';
-
-  // T3 Code's lists of this project: what is at work, and the newest threads whatever they do.
-  let listed: Listed[] = [];
-  if (connection) {
-    const [active, recent] = await Promise.all([
-      listThreads(
-        services,
-        connection,
-        { projectId: row.t3ProjectId, statuses: AT_WORK, includeSubagents: true },
-        PROJECT_AT_WORK_MAX,
-      ).catch(() => null),
-      listThreads(
-        services,
-        connection,
-        { projectId: row.t3ProjectId, includeSubagents: true },
-        PROJECT_RECENT_MAX,
-      ).catch(() => null),
-    ]);
-    if (active === null && recent === null) t3 = 'unreachable';
-    listed = [...new Map([...(recent ?? []), ...(active ?? [])].map((t) => [t.id, t])).values()].filter(
-      (t) => !t.settled,
-    );
-    // What a settled thread waited on no longer counts anywhere, All projects included.
-    for (const t of recent ?? []) if (t.settled) factsOf(services).delete(factsKey(row.connectionId, t.id));
-    await noteListedThreads(
-      db,
-      { burrowId, connectionId: row.connectionId, codeProjectId: row.id, t3ProjectId: row.t3ProjectId },
-      listed.map((t) => ({
-        threadId: t.id,
-        title: t.title,
-        parentThreadId: t.parentThreadId,
-        active: atWork(t) && !t.settled,
-      })),
-      now,
-    );
-  }
-  const [records, handedRows] = await Promise.all([
-    threadRecordsOf(
-      db,
-      row.connectionId,
-      listed.map((t) => t.id),
-    ),
-    handedThreadsOf(db, row.id),
-  ]);
-  const byId = new Map(listed.map((t) => [t.id, t]));
-  // A handed thread older than the lists' newest is read on its own, so its card shows what it does and asks now. One
-  // the person settled in T3 Code is done: it leaves At work, and its record says so until it opens again.
-  const settledNow = new Set<string>();
-  if (connection) {
-    const older = handedRows.filter((h) => !byId.has(h.threadId)).slice(0, HANDED_READS_MAX);
-    const read = await Promise.all(older.map((h) => listedByRead(services, connection, h.threadId)));
-    for (const t of read) if (t?.settled) settledNow.add(t.id);
-    for (const t of read) if (t && !t.settled) byId.set(t.id, t);
-    await noteSettledThreads(db, row.connectionId, [...settledNow], now);
-  }
-  const handed = handedRows.filter((h) => !settledNow.has(h.threadId));
-  const handedIds = new Set(handed.map((h) => h.threadId));
-  const ownListed = listed.filter(
-    (t) =>
-      !handedIds.has(t.id) &&
-      (records.get(t.id)?.origin ?? 'person') !== 'whombat' &&
-      !records.get(t.id)?.settledAt,
-  );
+  const current = row;
+  const connection = connections.find((c) => c.id === current.connectionId) ?? null;
+  const project = refOf(current, all, connection, betaBox);
+  const repoRefs = repoRefsOf([current]);
   const kept = factsOf(services);
-  const factsFor = (id: string) => kept.get(factsKey(row.connectionId, id));
-  // Read the handed threads and the person's own at work (or waiting, as last read, or stopped in plan mode, where a
-  // plan may wait for them), the newest first.
-  const toRead = [
-    ...handed.flatMap((h) => byId.get(h.threadId) ?? []),
-    ...ownListed
-      .filter((t) => atWork(t) || waitsOf(factsFor(t.id)) > 0 || t.planMode)
-      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()),
-  ].slice(0, READS_MAX);
-  const doings = connection
-    ? await readThreads(services, connection, `cp:${row.connectionId}:${row.id}`, toRead, now)
-    : new Map<string, ThreadDoing>();
-  if (connection)
-    await Promise.all([readRequests(services, connection, toRead), readPlans(services, connection, toRead)]);
+  const factsFor = (id: string) => kept.get(factsKey(current.connectionId, id));
 
-  // Pull requests: what Whombat keeps, else GitHub, for the threads Dusty doesn't follow itself.
-  const branches = toRead.flatMap((t) => factsFor(t.id)?.branch ?? []);
-  const prs = await keptPullRequests(db, burrowId, row.repo, branches);
-  const prOf = async (id: string): Promise<CardPr | null> => {
-    const branch = factsFor(id)?.branch;
-    if (!branch) return null;
-    return prs.get(branch) ?? (row.repo ? githubPullRequest(services, burrowId, row.repo, branch) : null);
-  };
-  const urlOf = async (id: string) =>
-    connection ? threadUrl(services, connection, id).catch(() => project.url) : null;
-  const cardFor = async (t: Listed, record: CodeProjectThreadRow | undefined) =>
-    cardOf(
-      t,
-      record,
-      factsFor(t.id),
-      doings.get(t.id),
-      await prOf(t.id),
-      await urlOf(t.id),
-      locale,
-      project.beta,
-    );
-  const handedCards = await Promise.all(
-    handed.map((h) => cardFor(byId.get(h.threadId) ?? unlistedOf(h, row.t3ProjectId), h)),
-  );
-  // Only the person's threads at work or waiting for them show: the others are never looked up on GitHub.
-  const busyOwn = ownListed.filter((t) =>
-    cardBusy({ status: threadStatusOf(t.status, waitsOf(factsFor(t.id))) }),
-  );
-  const ownCards = await Promise.all(busyOwn.map((t) => cardFor(t, records.get(t.id))));
-  const { own, ownMore } = foldOwn(ownCards);
-
-  // Dusty's work, and the jobs started in Chat on this project.
-  const [cards, whombats] = await Promise.all([
-    connection
-      ? t3ProjectCards(services, burrowId, connection.id, [row.t3ProjectId], { pages: true })
-      : Promise.resolve([]),
-    connection
-      ? whombatThreadsOf(
-          db,
-          burrowId,
-          connection.id,
-          [row.t3ProjectId],
-          new Date(now.getTime() - CHAT_WORK_DAYS * 86_400_000),
-        )
-      : Promise.resolve([]),
-  ]);
-  const shown = cardThreads(cards);
-  const handoffs = connection
-    ? await threadHandoffs(
+  const handedPromise = handedThreadsOf(db, current.id);
+  const settledTodayPromise = settledList(db, burrowId, current.id, window.todayStart);
+  const cardsPromise = connection
+    ? t3ProjectCards(services, burrowId, connection.id, [current.t3ProjectId], { pages: true, connection })
+    : Promise.resolve<T3ProjectCard[]>([]);
+  const whombatsPromise = connection
+    ? whombatThreadsOf(
         db,
         burrowId,
         connection.id,
-        whombats.map((w) => w.threadId).filter((id) => !shown.has(id)),
-        now,
+        [current.t3ProjectId],
+        new Date(now.getTime() - CHAT_WORK_DAYS * 86_400_000),
       )
-    : [];
-  const dusty = cards.filter((c) => c.conversationId === row.chatConversationId);
-  const fromChat = cards.filter((c) => c.conversationId !== row.chatConversationId);
+    : Promise.resolve<CodeProjectThreadRow[]>([]);
+
+  const threadBranch = (async () => {
+    let t3: CodeT3State = connection ? inventory : 'not_connected';
+    let listed: Listed[] = [];
+    if (connection) {
+      const [active, recent] = await Promise.all([
+        listThreads(
+          services,
+          connection,
+          { projectId: current.t3ProjectId, statuses: AT_WORK, includeSubagents: true },
+          PROJECT_AT_WORK_MAX,
+        ).catch(() => null),
+        listThreads(
+          services,
+          connection,
+          { projectId: current.t3ProjectId, includeSubagents: true },
+          PROJECT_RECENT_MAX,
+        ).catch(() => null),
+      ]);
+      if (active === null && recent === null) t3 = 'unreachable';
+      listed = [...new Map([...(recent ?? []), ...(active ?? [])].map((t) => [t.id, t])).values()].filter(
+        (t) => !t.settled,
+      );
+      // What a settled thread waited on no longer counts anywhere, All projects included.
+      for (const t of recent ?? []) if (t.settled) kept.delete(factsKey(current.connectionId, t.id));
+    }
+    // Await `noteListedThreads` before reading records so a reopened active thread is seen with `settledAt: null`.
+    if (listed.length) {
+      await noteListedThreads(
+        db,
+        {
+          burrowId,
+          connectionId: current.connectionId,
+          codeProjectId: current.id,
+          t3ProjectId: current.t3ProjectId,
+        },
+        listed.map((t) => ({
+          threadId: t.id,
+          title: t.title,
+          parentThreadId: t.parentThreadId,
+          active: atWork(t) && !t.settled,
+        })),
+        now,
+      );
+    }
+    const [records, handedRows] = await Promise.all([
+      threadRecordsOf(
+        db,
+        current.connectionId,
+        listed.map((t) => t.id),
+      ),
+      handedPromise,
+    ]);
+    const byId = new Map(listed.map((t) => [t.id, t]));
+    // A handed thread older than the lists' newest is read on its own, so its card shows what it does and asks now. One
+    // the person settled in T3 Code is done: it leaves At work, and its record says so until it opens again.
+    const settledNow = new Set<string>();
+    if (connection) {
+      const older = handedRows.filter((h) => !byId.has(h.threadId)).slice(0, HANDED_READS_MAX);
+      if (older.length) {
+        const read = await Promise.all(older.map((h) => listedByRead(services, connection, h.threadId)));
+        for (const t of read) if (t?.settled) settledNow.add(t.id);
+        for (const t of read) if (t && !t.settled) byId.set(t.id, t);
+        if (settledNow.size) await noteSettledThreads(db, current.connectionId, [...settledNow], now);
+      }
+    }
+    const handed = handedRows.filter((h) => !settledNow.has(h.threadId));
+    const handedIds = new Set(handed.map((h) => h.threadId));
+    const ownListed = listed.filter(
+      (t) =>
+        !handedIds.has(t.id) &&
+        (records.get(t.id)?.origin ?? 'person') !== 'whombat' &&
+        !records.get(t.id)?.settledAt,
+    );
+    // Read the handed threads and the person's own at work (or waiting, as last read, or stopped in plan mode, where a
+    // plan may wait for them), the newest first.
+    const toRead = [
+      ...handed.flatMap((h) => byId.get(h.threadId) ?? []),
+      ...ownListed
+        .filter((t) => atWork(t) || waitsOf(factsFor(t.id)) > 0 || t.planMode)
+        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()),
+    ].slice(0, READS_MAX);
+    const doings = connection
+      ? await readThreads(services, connection, `cp:${current.connectionId}:${current.id}`, toRead, now)
+      : new Map<string, ThreadDoing>();
+    if (connection && toRead.length) {
+      await withinMs(
+        Promise.all([
+          readRequests(services, connection, toRead),
+          readPlans(services, connection, toRead),
+        ]).then(() => true),
+        DETAILS_WAIT_MS,
+        false,
+      );
+    }
+    // Pull requests: what Whombat keeps, else GitHub, for the threads Dusty doesn't follow itself.
+    const branches = toRead.flatMap((t) => factsFor(t.id)?.branch ?? []);
+    const prs = await keptPullRequests(db, burrowId, current.repo, branches);
+    const prOf = async (id: string): Promise<CardPr | null> => {
+      const branch = factsFor(id)?.branch;
+      if (!branch) return null;
+      return (
+        prs.get(branch) ?? (current.repo ? githubPullRequest(services, burrowId, current.repo, branch) : null)
+      );
+    };
+    const urlOf = async (id: string) =>
+      connection ? threadUrl(services, connection, id).catch(() => project.url) : null;
+    const cardFor = async (t: Listed, record: CodeProjectThreadRow | undefined) => {
+      const [pr, url] = await Promise.all([prOf(t.id), urlOf(t.id)]);
+      return cardOf(t, record, factsFor(t.id), doings.get(t.id), pr, url, locale, project.beta);
+    };
+    // Only the person's threads at work or waiting for them show: the others are never looked up on GitHub.
+    const busyOwn = ownListed.filter((t) =>
+      cardBusy({ status: threadStatusOf(t.status, waitsOf(factsFor(t.id))) }),
+    );
+    const [handedCards, ownCards] = await Promise.all([
+      Promise.all(handed.map((h) => cardFor(byId.get(h.threadId) ?? unlistedOf(h, current.t3ProjectId), h))),
+      Promise.all(busyOwn.map((t) => cardFor(t, records.get(t.id)))),
+    ]);
+    return { t3, handedCards, ...foldOwn(ownCards) };
+  })();
+
+  const [threads, cards, handoffs, placed, numbersSnapshot, settled, settledToday, finished, ideas, settle] =
+    await Promise.all([
+      threadBranch,
+      cardsPromise,
+      connection
+        ? Promise.all([cardsPromise, whombatsPromise]).then(([loadedCards, whombats]) => {
+            const shown = cardThreads(loadedCards);
+            return threadHandoffs(
+              db,
+              burrowId,
+              connection.id,
+              whombats.map((w) => w.threadId).filter((id) => !shown.has(id)),
+              now,
+            );
+          })
+        : Promise.resolve<Handoff[]>([]),
+      placedPromise,
+      loadNumbersSnapshot(services, burrowId, repoRefs, window, betaBox),
+      settledCount(db, burrowId, current.id, window),
+      settledTodayPromise,
+      finishedOnT3(db, burrowId, current.t3ProjectId, window.todayStart),
+      ideasOfChat(services, burrowId, current.chatConversationId),
+      settleLineOf(services, burrowId, current.id, window, { settled: settledTodayPromise }),
+    ]);
+
+  const { t3, handedCards, own, ownMore } = threads;
+  const dusty = cards.filter((c) => c.conversationId === current.chatConversationId);
+  const fromChat = cards.filter((c) => c.conversationId !== current.chatConversationId);
   const work: CodeProjectWork = {
     dusty: dusty.map((c) => c.work).slice(0, 20),
     handed: handedCards.slice(0, 40),
     own,
     ownMore,
     chat: [
-      ...fromChat.map((c) => chatProjectOf(c, row.chatConversationId)),
-      ...handoffs.map((h) => chatHandoffOf(h, row.chatConversationId, locale, now, project.beta)),
+      ...fromChat.map((c) => chatProjectOf(c, current.chatConversationId)),
+      ...handoffs.map((h) => chatHandoffOf(h, current.chatConversationId, locale, now, project.beta)),
     ].slice(0, 20),
   };
 
   // Needs you: the Inbox's items of this project's work and chat, and what its threads wait on.
-  const inPlace = placesOf(row.chatConversationId, [...cards, ...handoffs]);
-  const inbox = (await placedNeedsYou(services, viewer, now))
+  const inPlace = placesOf(current.chatConversationId, [...cards, ...handoffs]);
+  const inbox = placed
     .filter(inPlace)
     .map((p) => p.item)
     .slice(0, NEEDS_YOU_MAX);
@@ -1216,12 +1328,18 @@ export async function codeProjectView(
     .sort((a, b) => Number(b.state === 'handed') - Number(a.state === 'handed') || a.at.localeCompare(b.at))
     .slice(0, NEEDS_YOU_MAX);
 
-  const [today, ideas, done, settle] = await Promise.all([
-    numbersOf(services, burrowId, repoRefsOf([row]), row.id, window, now, betaBox),
-    ideasOf(services, burrowId, row.id),
-    doneToday(services, burrowId, row, project, window, now, betaBox, locale),
-    settleLineOf(services, burrowId, row.id, window),
-  ]);
+  const today = summarizeToday(repoRefs, numbersSnapshot, window, betaBox, settled);
+  const done = doneTodayOf(
+    services,
+    current,
+    project,
+    numbersSnapshot,
+    finished,
+    settledToday,
+    window,
+    betaBox,
+    locale,
+  );
   const atWorkCount =
     work.dusty.filter((w) => w.live).length +
     work.handed.filter(cardBusy).length +
@@ -1243,8 +1361,8 @@ export async function codeProjectView(
     ideas: ideas.slice(0, 40),
     done,
     settle,
-    chat: { conversationId: row.chatConversationId },
-    ownThreads: row.ownThreads,
-    ownSettings: hasOverrides(overridesOfRow(row)),
+    chat: { conversationId: current.chatConversationId },
+    ownThreads: current.ownThreads,
+    ownSettings: hasOverrides(overridesOfRow(current)),
   };
 }

@@ -45,6 +45,9 @@
               "acme"
             ]
           }
+        },
+        "standby": {
+          "type": "boolean"
         }
       },
       "required": [

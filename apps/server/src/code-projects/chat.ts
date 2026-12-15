@@ -166,6 +166,17 @@ export function ideaOf(p: OpenProjectBrief): CodeProjectIdea | null {
   };
 }
 
+/** The project's ideas from a known project-chat conversation id; empty when the project has no chat yet. */
+export async function ideasOfChat(
+  services: Services,
+  burrowId: string,
+  chatConversationId: string | null,
+): Promise<CodeProjectIdea[]> {
+  if (!chatConversationId) return [];
+  const open = await openProjectsWhere(services.db, burrowId, { conversationId: chatConversationId });
+  return open.flatMap((p) => ideaOf(p) ?? []);
+}
+
 /** The project's ideas: Dusty's projects of the project chat still in their interview or waiting for Go. */
 export async function ideasOf(
   services: Services,
@@ -173,9 +184,7 @@ export async function ideasOf(
   codeProjectId: string,
 ): Promise<CodeProjectIdea[]> {
   const row = await codeProjectRow(services.db, burrowId, codeProjectId);
-  if (!row?.chatConversationId) return [];
-  const open = await openProjectsWhere(services.db, burrowId, { conversationId: row.chatConversationId });
-  return open.flatMap((p) => ideaOf(p) ?? []);
+  return ideasOfChat(services, burrowId, row?.chatConversationId ?? null);
 }
 
 /* The turn's topic ------------------------------------------------------------------------------------------------ */

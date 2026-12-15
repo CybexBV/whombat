@@ -35,6 +35,7 @@ import type { SessionOpContext } from '../dispatcher';
 import { ownAddressFor, whombatsFor } from '../own-address/older-apps';
 import { ManagerCallError } from '../ports';
 import { requireEnrolled, requirePerson } from '../trust';
+import { rememberUpdateChannel } from '../update-channel';
 import { LinkRefusal, refusalOf } from './service';
 
 export const UPDATES_CHANNEL_WORDS = {
@@ -131,7 +132,9 @@ export const LINK_SESSION_HANDLERS = {
     const read = c.manager?.updateChannel?.bind(c.manager);
     if (!read) throw channelUnavailable();
     try {
-      return channelOut(await read());
+      const answer = await read();
+      rememberUpdateChannel(c.services, answer.channel);
+      return channelOut(answer);
     } catch (err) {
       throw channelError(err);
     }
@@ -149,6 +152,7 @@ export const LINK_SESSION_HANDLERS = {
     } catch (err) {
       throw channelError(err);
     }
+    rememberUpdateChannel(c.services, answer.channel);
     const payload: UpdateChannelAuditPayload = { byAccountId: account.id, channel: answer.channel };
     try {
       await c.services.pipeline.transactAccount(async (tx) => {

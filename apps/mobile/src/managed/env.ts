@@ -145,6 +145,12 @@ export function createMobileEnvironment(
   NetInfo.addEventListener((n) => {
     currentNet = n;
   });
+  // Warm Home box identity, list, and encrypted start snapshots off the critical path.
+  try {
+    (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).prewarmHomeDevice();
+  } catch {
+    // Non-native test runtimes.
+  }
   const currentNetKey = () => (currentNet ? networkKey(currentNet) : undefined);
   return {
     control,

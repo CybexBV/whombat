@@ -110,7 +110,21 @@ export function CodeProjectScreen({ navigation, route }: Props) {
     <Screen>
       <BackBar label={back} onPress={goBack} right={<PlacesButton current="projects" here={name} />} />
       {!page ? (
-        <View style={{ paddingHorizontal: PAGE_SIDE, paddingTop: 8 }}>
+        <View style={{ paddingHorizontal: PAGE_SIDE, paddingTop: titleParam && !query.error ? 2 : 8 }}>
+          {!query.error && titleParam ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 12 }}>
+              <Text
+                size={30}
+                weight={700}
+                tracking={-0.02}
+                numberOfLines={1}
+                accessibilityRole="header"
+                style={{ flex: 1 }}
+              >
+                {titleParam}
+              </Text>
+            </View>
+          ) : null}
           {notFound ? (
             <ErrorState text={t('codeProjects.page.gone')} />
           ) : query.error ? (

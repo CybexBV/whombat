@@ -37,6 +37,7 @@ import {
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { disableHomeWebPush } from './homeNotify';
+import { claimWarmWebHomeConnection, dropWarmWebHome } from './warmPool';
 
 /** An invite used straight at the Home box's own address (`invite.host`), from anywhere. */
 export interface HomeInviteDirectInput {
@@ -180,19 +181,21 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       const found = connections.get(box);
       if (found) return found;
       if (!read().some((e) => e.box === box)) return null;
-      const made = createHomeConnection({
-        box: box as PeerIdString,
-        reach: () => read().find((e) => e.box === box)?.reach ?? [],
-        // A Home box opens directly at its own address via Whombat Link.
-        openRoute: homeRouteOpener({
-          ...(options.ownAddressSocket && { ownLink: { ownAddressSocket: options.ownAddressSocket } }),
-        }),
-        identity: () => options.identity.get(),
-        appKind: 'browser',
-        appVersion: options.appVersion,
-        lang,
-        ...(options.now && { now: options.now }),
-      });
+      const made =
+        (!options.ownAddressSocket ? claimWarmWebHomeConnection(box) : null) ??
+        createHomeConnection({
+          box: box as PeerIdString,
+          reach: () => read().find((e) => e.box === box)?.reach ?? [],
+          // A Home box opens directly at its own address via Whombat Link.
+          openRoute: homeRouteOpener({
+            ...(options.ownAddressSocket && { ownLink: { ownAddressSocket: options.ownAddressSocket } }),
+          }),
+          identity: () => options.identity.get(),
+          appKind: 'browser',
+          appVersion: options.appVersion,
+          lang,
+          ...(options.now && { now: options.now }),
+        });
       connections.set(box, made);
       watch(box, made);
       return made;
@@ -260,6 +263,7 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       connections.delete(box);
       lastOpen.delete(box);
       seenCache.delete(box);
+      dropWarmWebHome(box, hub);
       changed();
       // This browser's messages from it stop first, while the session is still up.
       const session = connection?.session() ?? null;
