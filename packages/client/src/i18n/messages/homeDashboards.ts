@@ -166,7 +166,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       title: 'Bring in a dashboard',
       lead: 'Home copies one of your dashboards from Home Assistant. Home Assistant stays as it is.',
       which: 'Which one',
-      views: '{v} pages · {c} cards',
+      views: { one: '1 page · {c} cards', other: '{count} pages · {c} cards' },
       custom: { one: '1 custom card', other: '{count} custom cards' },
       default: 'the default dashboard',
       already: 'Brought in on {day}',
@@ -182,8 +182,11 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       readFailed:
         'Home couldn’t read Home Assistant’s dashboards. Check that Home still reaches Home Assistant.',
       doneTitle: '{name} is in Home',
-      doneText:
-        '{pages} pages, {copied} of {cards} cards copied. It opens like any dashboard; nothing in Home Assistant changed.',
+      doneText: {
+        one: '1 page, {copied} of {cards} cards copied. It opens like any dashboard; nothing in Home Assistant changed.',
+        other:
+          '{count} pages, {copied} of {cards} cards copied. It opens like any dashboard; nothing in Home Assistant changed.',
+      },
       open: 'Open it',
       notCopied: 'Not copied · {n}',
       notCopiedSub: 'What stays behind, and why',
@@ -451,7 +454,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       title: 'Een dashboard binnenhalen',
       lead: 'Thuis kopieert een van je dashboards uit Home Assistant. Home Assistant blijft zoals het is.',
       which: 'Welke',
-      views: '{v} pagina’s · {c} kaarten',
+      views: { one: '1 pagina · {c} kaarten', other: '{count} pagina’s · {c} kaarten' },
       custom: { one: '1 eigen kaart', other: '{count} eigen kaarten' },
       default: 'het standaarddashboard',
       already: 'Binnengehaald op {day}',
@@ -467,8 +470,11 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       readFailed:
         'Thuis kon de dashboards van Home Assistant niet lezen. Kijk of Thuis Home Assistant nog bereikt.',
       doneTitle: '{name} staat in Thuis',
-      doneText:
-        '{pages} pagina’s, {copied} van {cards} kaarten gekopieerd. Het opent als elk dashboard; in Home Assistant is niets veranderd.',
+      doneText: {
+        one: '1 pagina, {copied} van {cards} kaarten gekopieerd. Het opent als elk dashboard; in Home Assistant is niets veranderd.',
+        other:
+          '{count} pagina’s, {copied} van {cards} kaarten gekopieerd. Het opent als elk dashboard; in Home Assistant is niets veranderd.',
+      },
       open: 'Openen',
       notCopied: 'Niet gekopieerd · {n}',
       notCopiedSub: 'Wat achterblijft, en waarom',

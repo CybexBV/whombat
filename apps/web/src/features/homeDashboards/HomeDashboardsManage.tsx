@@ -360,7 +360,7 @@ export function HomeDashboardsBringIn({ here, o }: { here: HomeBoxHere; o: HomeV
                       <span className={s.tx}>
                         <b>{d.title}</b>
                         <small>
-                          {fill(b.views, { v: d.views, c: d.cards })}
+                          {b.views(d.views, { c: d.cards })}
                           {d.customCards > 0 ? ` · ${b.custom(d.customCards)}` : ''} ·{' '}
                           <span className={ms.mono}>
                             {d.path}
@@ -472,7 +472,7 @@ function BringInDone({
             </span>
             <div>
               <b>{fill(b.doneTitle, { name: out.dashboard.name })}</b>
-              <p>{fill(b.doneText, { pages: out.dashboard.pages.length, copied, cards: from.cards })}</p>
+              <p>{b.doneText(out.dashboard.pages.length, { copied, cards: from.cards })}</p>
             </div>
           </div>
           {out.notCopied.length > 0 ? (

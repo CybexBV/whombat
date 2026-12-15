@@ -4,10 +4,12 @@
  * (`dashboards/<id>/edit`). A Home box below Home API 2.14 has none of them, so they go back to Home's start.
  */
 import { Navigate, useSearch } from '@tanstack/react-router';
+import type { HomeViewOptions } from '@whombat/client/home-box';
 import { useHouseholdOptions } from '../homeBox/householdParts';
-import { useHomeBase } from '../homeBoxApp/context';
+import { type HomeBoxHere, useHomeBase } from '../homeBoxApp/context';
 import { HomeDashboardPage, useDashboardsHere } from './HomeDashboard';
 import { HomeDashboardEdit } from './HomeDashboardEdit';
+import s from './HomeDashboards.module.css';
 import { HomeDashboardsBringIn, HomeDashboardsManage } from './HomeDashboardsManage';
 
 export type HomeDashboardsView =
@@ -22,20 +24,39 @@ export function HomeDashboardsScreen({ view }: { view: HomeDashboardsView }) {
   const o = useHouseholdOptions();
   const search = useSearch({ strict: false }) as { page?: string };
   if (!here) return <Navigate to={base as never} replace />;
+  // The shell's frame doesn't scroll: Home's start has its section's scroller, these addresses this one.
+  return (
+    <div className={s.scroll} data-dash-scroll="">
+      <DashboardsView view={view} here={here} o={o} pageKey={search.page ?? null} />
+    </div>
+  );
+}
+
+function DashboardsView({
+  view,
+  here,
+  o,
+  pageKey,
+}: {
+  view: HomeDashboardsView;
+  here: HomeBoxHere;
+  o: HomeViewOptions;
+  pageKey: string | null;
+}) {
   switch (view.kind) {
     case 'manage':
       return <HomeDashboardsManage here={here} o={o} />;
     case 'bringIn':
       return <HomeDashboardsBringIn here={here} o={o} />;
     case 'edit':
-      return <HomeDashboardEdit key={view.id} here={here} id={view.id} pageKey={search.page ?? null} o={o} />;
+      return <HomeDashboardEdit key={view.id} here={here} id={view.id} pageKey={pageKey} o={o} />;
     case 'dashboard':
       return (
         <HomeDashboardPage
           key={view.id}
           here={here}
           id={view.id}
-          pageKey={search.page ?? null}
+          pageKey={pageKey}
           o={o}
           asStart={false}
           fallback={null}

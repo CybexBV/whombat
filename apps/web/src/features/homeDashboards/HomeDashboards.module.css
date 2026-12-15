@@ -5,6 +5,13 @@
  * same beside the Home box's sidebar as without it: the phone's layout below 600px.
  */
 
+/* The dashboards' own addresses scroll here: the shell's frame is the window's height and doesn't scroll itself. */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .root {
   container: dash / inline-size;
   color: var(--ink);
