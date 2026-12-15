@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- In Whombat Home, describe a room lighting automation in English or Dutch. Check which lights it will switch,
+  add a Guests exception and review the steps before saving. Your request stays on your phone or browser.
 - While Home listens in Shadow, the move's page offers “Let Home sort it out”, so Home's AI can still copy the rest of
   your dashboards and rewrite your automations. Bring in a dashboard's “Let Home sort it out” now opens it too, on the
   web and the phone.
