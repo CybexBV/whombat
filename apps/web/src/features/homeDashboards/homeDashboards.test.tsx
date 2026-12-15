@@ -21,7 +21,8 @@ import { DashBarShownContext } from '../homeBoxApp/dashBar';
 import { type DashCtx, DashSections } from './dashboardSections';
 import { HomeDashboardPage, HomeDashboardStart } from './HomeDashboard';
 import { HomeDashboardEdit } from './HomeDashboardEdit';
-import { HomeDashboardsBringIn, HomeDashboardsManage } from './HomeDashboardsManage';
+import { HomeDashboardsManage } from './HomeDashboardsManage';
+import { HomeDashboardsScreen } from './HomeDashboardsScreen';
 
 const W = homeDashboardWords('en');
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
@@ -289,7 +290,7 @@ describe('Bring in', () => {
     renderIn(
       services('owner', 'family'),
       <InHomeBox>
-        <Here>{(here) => <HomeDashboardsBringIn here={here} o={O} />}</Here>
+        <Here>{() => <HomeDashboardsScreen view={{ kind: 'bringIn' }} />}</Here>
       </InHomeBox>,
     );
     const wall = await waitFor(() => {
@@ -305,6 +306,18 @@ describe('Bring in', () => {
     expect(done.textContent).toContain('Wall tablet');
     expect(document.querySelectorAll('[data-dash-not-copied]').length).toBeGreaterThan(0);
     expect((await found('[data-dash-ai-move]')).getAttribute('href')).toMatch(/\/migrate$/);
+    // The shell's frame doesn't scroll: a long Not copied list scrolls in the page's own scroller, so the AI
+    // move under it can be reached.
+    const scroll = done.closest('[data-dash-scroll]');
+    expect(scroll?.className).toContain('scroll');
+    expect(scroll?.contains(document.querySelector('[data-dash-ai-move]'))).toBe(true);
+  });
+
+  it('says one page, not “1 pages”', () => {
+    expect(W.bringIn.doneText(1, { copied: 0, cards: 30 })).toMatch(/^1 page, 0 of 30 cards copied\./);
+    expect(W.bringIn.doneText(3, { copied: 24, cards: 31 })).toMatch(/^3 pages, 24 of 31 cards copied\./);
+    expect(homeDashboardWords('nl').bringIn.doneText(1, { copied: 0, cards: 30 })).toMatch(/^1 pagina, /);
+    expect(W.bringIn.views(1, { c: 30 })).toBe('1 page · 30 cards');
   });
 });
 

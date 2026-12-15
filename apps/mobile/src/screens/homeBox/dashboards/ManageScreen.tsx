@@ -363,7 +363,7 @@ export function DashboardsBringInPage({
                 {fill(b.doneTitle, { name: out.dashboard.name })}
               </Text>
               <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
-                {fill(b.doneText, { pages: out.dashboard.pages.length, copied, cards: from.cards })}
+                {b.doneText(out.dashboard.pages.length, { copied, cards: from.cards })}
               </Text>
             </View>
           </View>
@@ -511,7 +511,7 @@ export function DashboardsBringInPage({
                         {d.title}
                       </Text>
                       <Text size={12.5} color={theme.colors.mut}>
-                        {fill(b.views, { v: d.views, c: d.cards })}
+                        {b.views(d.views, { c: d.cards })}
                         {d.customCards > 0 ? ` · ${b.custom(d.customCards)}` : ''}
                         {' · '}
                         <Text size={12} mono color={theme.colors.mut}>
