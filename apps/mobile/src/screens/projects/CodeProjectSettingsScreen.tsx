@@ -1,7 +1,7 @@
 /**
  * A project's settings on the phone, read-only (docs/decisions/projects.md): what is its own and that the web changes
  * them, whether the assistant looks after the person's own threads, the models for each kind of work, the council and
- * the usual finish line, each marked Own or Settings. Changing them is on the web, as Settings → Software development.
+ * (with a repository) the usual finish line, each marked Own or Settings. Changing them is on the web, as Settings → Software development.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCodeProjectSettings } from '@whombat/client/react';
@@ -80,8 +80,15 @@ export function CodeProjectSettingsScreen({ navigation, route }: Props) {
             ))}
             <SectionHead title={t('codeProjects.settings.council')} end={<Source own={view.council.own} />} />
             <InForce text={view.council.summary} own={view.council.own} />
-            <SectionHead title={t('codeProjects.settings.finish')} end={<Source own={view.finish.own} />} />
-            <InForce text={view.finish.summary} own={view.finish.own} />
+            {view.finish ? (
+              <>
+                <SectionHead
+                  title={t('codeProjects.settings.finish')}
+                  end={<Source own={view.finish.own} />}
+                />
+                <InForce text={view.finish.summary} own={view.finish.own} />
+              </>
+            ) : null}
           </>
         )}
       </ScrollView>

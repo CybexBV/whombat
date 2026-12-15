@@ -305,6 +305,7 @@ function ProjectPage({
                 key={`${work.conversationId}:${work.rootId ?? ''}:${work.title}`}
                 work={work}
                 beta={project.beta}
+                codeProjectId={id}
                 back={name}
               />
             ))}
@@ -346,7 +347,14 @@ function ProjectPage({
         <SettleLine settle={page.settle} assistant={assistant} />
       </ScrollView>
       <TalkBar assistant={assistant} bottomRoom={bottomRoom} onTalk={() => openChat()} onStart={openStart} />
-      <NeedsYouSheet item={item} onClose={() => setItem(null)} />
+      <NeedsYouSheet
+        item={item}
+        onClose={() => {
+          setItem(null);
+          // A decided item leaves at once, not at the next read.
+          refresh();
+        }}
+      />
       {conversationId ? (
         <StartSomethingSheet
           visible={startOpen}
@@ -639,21 +647,28 @@ function ThreadWorkCard({
 }
 
 /** A job started in Chat: it stays there, and Open in Chat goes to its thread. */
-function ChatWorkCard({ work, beta, back }: { work: CodeChatWork; beta: boolean; back: string }) {
+function ChatWorkCard({
+  work,
+  beta,
+  codeProjectId,
+  back,
+}: {
+  work: CodeChatWork;
+  beta: boolean;
+  codeProjectId: string;
+  back: string;
+}) {
   const { rawLocale } = useI18n();
   const navigation = useAppNavigation();
-  const view = chatWorkCard(work, beta, rawLocale);
-  return (
-    <WorkCard
-      view={view}
-      busy={false}
-      onAction={() =>
-        work.rootId
-          ? navigation.navigate('Thread', { messageId: work.rootId, back })
-          : navigation.navigate('Chat', { conversationId: work.conversationId, title: work.title, back })
-      }
-    />
-  );
+  const words = useAgentWords();
+  const view = chatWorkCard(work, beta, words.Name, rawLocale);
+  const open = () => {
+    if (work.rootId) navigation.navigate('Thread', { messageId: work.rootId, back });
+    // Without its thread, a job of the project's own chat opens that chat, never Chat.
+    else if (work.inProject) navigation.navigate('CodeProjectChat', { codeProjectId, title: back, back });
+    else navigation.navigate('Chat', { conversationId: work.conversationId, title: work.title, back });
+  };
+  return <WorkCard view={view} busy={false} onAction={open} />;
 }
 
 function WorkCard({
@@ -697,7 +712,7 @@ function WorkCard({
         </View>
       </Touchable>
       <WayRow way={view.way} />
-      <OriginRow origin={view.originWord}>
+      <OriginRow origin={view.originWord} dusty={view.origin === 'dusty'}>
         <SmallButton
           label={view.action.label}
           primary={primary}

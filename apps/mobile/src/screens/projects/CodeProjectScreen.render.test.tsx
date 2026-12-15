@@ -9,7 +9,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
-import { CODE_PROJECT_IDS } from '../../fixtures/codeProjects';
+import { CODE_PROJECT_IDS, JOB_ROOT } from '../../fixtures/codeProjects';
 import { renderOnPhone } from '../../test/render';
 import { CodeProjectScreen } from './CodeProjectScreen';
 
@@ -65,6 +65,9 @@ describe('one project on the phone', () => {
       expect(label('Take back')).toBeTruthy();
       expect(label('Hand to Neo')).toBeTruthy();
       expect(label('Open in Chat')).toBeTruthy();
+      // A job started in the project's own chat is Neo's work here and opens its thread there.
+      await label('Open thread')?.press();
+      expect(navigate).toHaveBeenCalledWith('Thread', expect.objectContaining({ messageId: JOB_ROOT }));
       const ways = phone
         .all('View')
         .filter((n) => n.props.testID === 'project-way')

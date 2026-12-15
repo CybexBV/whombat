@@ -86,6 +86,10 @@ export interface CodeJobSheetProps {
   heading?: { title: string; subtitle: string | null } | null;
   /** Over the prompts: the assistant's own starts (a project's Start something). */
   starts?: ReactNode;
+  /** The project has a repository to merge into; without one there is no Merge switch and nothing merges. */
+  hasRepo?: boolean;
+  /** “Let it improve nearby code” starts off whatever the prompt saved (a project's Start something). */
+  nearbyOff?: boolean;
 }
 
 export function CodeJobSheet(props: CodeJobSheetProps) {
@@ -121,6 +125,8 @@ function CodeJobBody({
   t3ProjectId = null,
   heading = null,
   starts = null,
+  hasRepo = true,
+  nearbyOff = false,
 }: CodeJobSheetProps) {
   const { rawLocale } = useI18n();
   const w = promptWords(rawLocale);
@@ -238,8 +244,8 @@ function CodeJobBody({
       return;
     }
     setNeed(false);
-    setOwnIt(opened.ownIt);
-    setMerge(promptMayMerge(opened) && opened.merge);
+    setOwnIt(!nearbyOff && opened.ownIt);
+    setMerge(hasRepo && promptMayMerge(opened) && opened.merge);
     setAiDraft(
       opened.ai
         ? {
@@ -262,7 +268,9 @@ function CodeJobBody({
   };
 
   const saved = mode === 'saved' && opened !== null;
-  const mayMerge = saved ? promptMayMerge(opened) : true;
+  // A big swing never merges by itself; nothing merges without a repository.
+  const bigSwing = saved && !promptMayMerge(opened);
+  const mayMerge = hasRepo && !bigSwing;
   const hasPrompt = saved ? promptAnswerReady(opened, answer) : customText.trim().length > 0;
   const canStart = hasPrompt && selectedProject !== null && !busy;
 
@@ -989,7 +997,7 @@ function CodeJobBody({
               on={merge}
               onChange={setMerge}
             />
-          ) : (
+          ) : bigSwing && hasRepo ? (
             <View
               testID="code-merge-note"
               style={{
@@ -1005,7 +1013,7 @@ function CodeJobBody({
                 {w.code.bigNoMerge}
               </Text>
             </View>
-          )}
+          ) : null}
         </View>
       </SheetScrollView>
       <Footer>

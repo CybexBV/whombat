@@ -185,7 +185,7 @@ describe('work cards', () => {
     expect(row.url).toBe(review.url);
   });
 
-  it('sends a job from Chat back to Chat', () => {
+  it('sends a job from Chat back to Chat, and one from the project’s own chat there', () => {
     const work: CodeChatWork = {
       kind: 'handoff',
       title: 'Tidy the settings words',
@@ -197,10 +197,16 @@ describe('work cards', () => {
       needsYou: false,
       since: '2026-09-23T08:00:00.000Z',
     };
-    const view = chatWorkCard(work, false);
+    const view = chatWorkCard(work, false, 'Neo');
     expect(view.action.kind).toBe('openChat');
+    expect(view.origin).toBe('chat');
     expect(view.tone).toBe('live');
     expect(view.url).toBeNull();
+    // A job started in the project's own chat is the assistant's work here, and opens there.
+    const here = chatWorkCard({ ...work, inProject: true }, false, 'Neo');
+    expect(here.origin).toBe('dusty');
+    expect(here.originWord).toContain('Neo');
+    expect(here.action.kind).toBe('openThread');
   });
 });
 
@@ -420,8 +426,8 @@ describe('a project’s settings, read-only', () => {
     expect(backend?.summary).toContain('GPT-6');
     expect(view.council.own).toBe(true);
     expect(view.council.summary).toContain('Opus 5.5');
-    expect(view.finish.own).toBe(false);
-    expect(view.finish.summary).toBe('Beta');
+    expect(view.finish?.own).toBe(false);
+    expect(view.finish?.summary).toBe('Beta');
     expect(view.ownThreads).toContain('Neo');
   });
 
@@ -429,6 +435,14 @@ describe('a project’s settings, read-only', () => {
     const view = settingsView(response({}), 'Neo', 'nl');
     expect(view.kinds.every((k) => !k.own)).toBe(true);
     expect(view.head).not.toContain('Whombat');
+  });
+
+  it('has no finish line for a project without a repository, even one kept from before', () => {
+    const base = response({ finishLine: 'landed' });
+    const view = settingsView({ ...base, project: { ...base.project, repo: null } }, 'Neo');
+    expect(view.finish).toBeNull();
+    expect(view.headBold).toBeNull();
+    expect(settingsView(base, 'Neo').headBold).toBeTruthy();
   });
 
   it('names who sits on T3 Code’s own council where the Whombat knows', () => {

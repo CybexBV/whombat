@@ -31,7 +31,6 @@ import {
   type CodeToday,
   type CodeWorkPeek,
   type CouncilSeatSetup,
-  hasOverrides,
   kindSetupOf,
   type LightStage,
   PROJECT_THREAD_INTENTS,
@@ -158,12 +157,13 @@ export type CodeWorkTone = 'live' | 'warn' | 'calm' | 'bad';
 export type CodeWorkAction =
   | { kind: 'takeBack'; label: string }
   | { kind: 'hand'; label: string }
-  | { kind: 'openChat'; label: string };
+  | { kind: 'openChat'; label: string }
+  | { kind: 'openThread'; label: string };
 
 export interface CodeWorkCardView {
   key: string;
-  origin: 'handed' | 'own' | 'chat';
-  /** “Handed over”, “Yours”, “From Chat”. */
+  origin: 'dusty' | 'handed' | 'own' | 'chat';
+  /** “Neo’s” (a job started in the project's chat), “Handed over”, “Yours”, “From Chat”. */
   originWord: string;
   title: string;
   /** What it does now, in a few words. */
@@ -258,10 +258,20 @@ export function underRow(card: CodeThreadCard, locale?: string | null): CodeUnde
   };
 }
 
-/** A job started in Chat: where it stands, its way row, and the way back to its thread in Chat. */
-export function chatWorkCard(work: CodeChatWork, beta: boolean, locale?: string | null): CodeWorkCardView {
+/**
+ * A job started in a chat: where it stands, its way row, and the way back to its thread. One started in the project's
+ * own chat (a job or `/code` from the project page) is the assistant's work here and opens there; one from Chat opens in
+ * Chat.
+ */
+export function chatWorkCard(
+  work: CodeChatWork,
+  beta: boolean,
+  assistant: string,
+  locale?: string | null,
+): CodeWorkCardView {
   const { t } = mobileTranslator(locale);
-  const originWord = t('codeProjects.origin.chat');
+  const here = work.inProject === true;
+  const originWord = here ? t('codeProjects.origin.dusty', { assistant }) : t('codeProjects.origin.chat');
   const line =
     work.label?.trim() ||
     t(
@@ -273,13 +283,15 @@ export function chatWorkCard(work: CodeChatWork, beta: boolean, locale?: string 
     );
   return {
     key: `chat:${work.conversationId}:${work.rootId ?? ''}:${work.title}`,
-    origin: 'chat',
+    origin: here ? 'dusty' : 'chat',
     originWord,
     title: work.title,
     line,
     tone: work.needsYou ? 'warn' : work.live ? 'live' : 'calm',
     way: lightWayRow(work.stage, beta, locale),
-    action: { kind: 'openChat', label: t('codeProjects.work.openChat') },
+    action: here
+      ? { kind: 'openThread', label: t('codeProjects.work.openThread') }
+      : { kind: 'openChat', label: t('codeProjects.work.openChat') },
     url: null,
     spoken: [work.title, originWord, line].join('. '),
   };
@@ -621,7 +633,8 @@ export interface CodeSettingsView {
   ownThreads: string;
   kinds: CodeSettingRow[];
   council: CodeSettingRow;
-  finish: CodeSettingRow;
+  /** Null for a project without a repository. */
+  finish: CodeSettingRow | null;
 }
 
 /** “a, b and c”. */
@@ -698,12 +711,14 @@ export function settingsView(
     };
   });
   const line = resolveFinishLine(s.setup, o, s.project.repo);
+  // A finish line is about landing in a repository: a project without one has none, even one kept from before.
+  const repo = s.project.repo !== null;
   const ownParts = [
     ...kinds.filter((k) => k.own).map((k) => k.label),
     ...(o.council ? [t('codeProjects.settings.theCouncil')] : []),
-    ...(o.finishLine ? [t('codeProjects.settings.theFinishLine')] : []),
+    ...(repo && o.finishLine ? [t('codeProjects.settings.theFinishLine')] : []),
   ];
-  const own = hasOverrides(o) ? listWords(ownParts, locale) : null;
+  const own = ownParts.length ? listWords(ownParts, locale) : null;
   return {
     head: own
       ? t('codeProjects.settings.own', { project: s.project.name, parts: own })
@@ -722,12 +737,14 @@ export function settingsView(
       summary: councilSummary(resolveCouncil(s.setup, o), locale, s.council ?? []),
       own: !!o.council,
     },
-    finish: {
-      key: 'finish',
-      label: t('codeProjects.settings.finish'),
-      summary: line ? t(FINISH_KEYS[line]) : t('codeProjects.settings.finishNone'),
-      own: !!o.finishLine,
-    },
+    finish: repo
+      ? {
+          key: 'finish',
+          label: t('codeProjects.settings.finish'),
+          summary: line ? t(FINISH_KEYS[line]) : t('codeProjects.settings.finishNone'),
+          own: !!o.finishLine,
+        }
+      : null,
   };
 }
 

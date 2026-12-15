@@ -50,6 +50,8 @@ export const CODE_PROJECT_IDS = {
 
 /** The thread Neo runs the Projects place from, in Whombat's chat. */
 const WORK_ROOT = 'msg_fixture-code-work';
+/** A job Mara started with `/code` in the Whombat project's own chat. */
+export const JOB_ROOT = 'msg_fixture-code-job-empty-states';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -230,6 +232,18 @@ function world(): ProjectState[] {
           live: true,
           needsYou: false,
           since: at('09:55'),
+        },
+        {
+          kind: 'handoff',
+          title: 'Tidy the empty states',
+          conversationId: CODE_CHAT_WHOMBAT,
+          rootId: JOB_ROOT,
+          label: null,
+          stage: 'building',
+          live: true,
+          needsYou: false,
+          since: at('10:15'),
+          inProject: true,
         },
       ],
       asks: [
@@ -582,6 +596,12 @@ export function createCodeProjectFixtures(options: {
         { threadRootId: idea.id },
       ),
     ];
+    const job = message(c, mara.id, at('10:15'), '/code Tidy the empty states', { id: JOB_ROOT });
+    const jobReplies = [
+      message(c, agentId, at('10:16'), 'On it. Opus 5.5 builds it; I’ll say when it’s in Beta.', {
+        threadRootId: JOB_ROOT,
+      }),
+    ];
     const reviewers = message(c, mara.id, at('10:30'), 'Idea: let a project pick its own reviewers.', {
       id: 'msg_fixture-code-idea-reviewers',
     });
@@ -601,10 +621,17 @@ export function createCodeProjectFixtures(options: {
       threadParticipantIds: [...new Set(replies.map((r) => r.authorId))],
     });
     chats.set(c, {
-      roots: [withCount(work, workReplies), withCount(idea, ideaReplies), reviewers, ...talk],
+      roots: [
+        withCount(work, workReplies),
+        withCount(idea, ideaReplies),
+        withCount(job, jobReplies),
+        reviewers,
+        ...talk,
+      ],
       replies: new Map([
         [work.id, workReplies],
         [idea.id, ideaReplies],
+        [job.id, jobReplies],
         [reviewers.id, []],
       ]),
     });
@@ -651,7 +678,7 @@ export function createCodeProjectFixtures(options: {
         })),
         ...p.chat.map((c) => ({
           title: c.title,
-          origin: 'chat' as const,
+          origin: c.inProject ? ('dusty' as const) : ('chat' as const),
           label: c.label,
           stage: c.stage,
           needsYou: c.needsYou,

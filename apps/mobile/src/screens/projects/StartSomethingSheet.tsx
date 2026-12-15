@@ -2,7 +2,7 @@
  * Start something on a project's page (docs/decisions/projects.md): `/code`'s sheet with the project chosen already,
  * under the assistant's three starts — talk through an idea, give it a job, plan something big — each of which opens
  * the project chat with its first words in the box. A prompt run from here goes into the project chat, where the
- * assistant runs it.
+ * assistant runs it; nearby code starts off each time, and a project without a repository has no Merge.
  */
 import type { CodeProjectRef, UsePromptResponse } from '@whombat/core';
 import { View } from 'react-native';
@@ -52,6 +52,8 @@ export function StartSomethingSheet({
         subtitle: t('codeProjects.start.subtitle', { project: project.name, assistant }),
       }}
       starts={<Starts assistant={assistant} onStart={onStart} />}
+      hasRepo={project.repo !== null}
+      nearbyOff
       onClose={onClose}
       onUsed={onUsed}
     />
