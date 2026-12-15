@@ -27,7 +27,15 @@ func TestMoveAgents(t *testing.T) {
 		}
 	})
 	svc := e.service("pe_1|John")
-	agents := connectAll(t, e, svc, "basalt", "granite")
+	agents := connectAll(t, e, svc, "basalt", "granite", "quartz")
+	// quartz came in over the tailnet: Wi-Fi only leaves it there.
+	e.h.mu.Lock()
+	for _, s := range e.h.servers {
+		if s.conn != nil && s.conn.ServerID == agents[2].id {
+			s.conn.via = netip.MustParseAddrPort("100.84.0.1:8443")
+		}
+	}
+	e.h.mu.Unlock()
 	for _, bad := range []map[string]any{
 		{"url": "https://10.100.1.97:8443"},
 		{"url": "wss://10.100.1.97"},
@@ -44,13 +52,18 @@ func TestMoveAgents(t *testing.T) {
 	if out.Asked != 2 || out.Already != 0 {
 		t.Fatalf("move = %+v", out)
 	}
-	for _, a := range agents {
+	for _, a := range agents[:2] {
 		waitFor(t, "hub_move", 5*time.Second, func() bool {
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			return slices.Equal(a.hubMoves, []string{"wss://10.100.1.97:8443"})
 		})
 	}
+	agents[2].mu.Lock()
+	if len(agents[2].hubMoves) != 0 {
+		t.Errorf("the agent on the tailnet was asked to move: %v", agents[2].hubMoves)
+	}
+	agents[2].mu.Unlock()
 	rc := hubInfo(t, svc)["reconnecting"].(map[string]any)
 	if rc["reason"] != holdMove || rc["waiting"] != 2.0 {
 		t.Fatalf("reconnecting = %v", rc)
@@ -68,11 +81,11 @@ func TestMoveAgents(t *testing.T) {
 	var fleet struct{ Servers []map[string]any }
 	svc.json(http.MethodGet, "/api/v1/fleet", nil, 200, &fleet)
 	for _, items := range [][]map[string]any{list, fleet.Servers} {
-		if len(items) != 2 {
+		if len(items) != 3 {
 			t.Fatalf("items = %v", items)
 		}
 		for _, it := range items {
-			if it["via"] != "127.0.0.1" {
+			if it["via"] != "127.0.0.1" && it["via"] != "100.84.0.1" {
 				t.Errorf("via = %v", it["via"])
 			}
 		}

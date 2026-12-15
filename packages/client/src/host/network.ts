@@ -256,7 +256,7 @@ export interface NetworkSectionView {
   cableChange: NetworkChangeView | null;
   /** The servers' move while servers are still to come, and for an hour after all came (`serverMoveView`). */
   move: ServerMoveView | null;
-  /** How to keep the old address, while a move that changed it is known. */
+  /** How to keep the new address, while a move that changed the box's address is known. */
   tip: string | null;
   /** There is a Wi-Fi card to join with, and nothing else is changing. */
   canJoin: boolean;

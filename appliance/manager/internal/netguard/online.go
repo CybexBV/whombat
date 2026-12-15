@@ -93,7 +93,7 @@ func (g *Guard) wasOnline(ctx context.Context) bool {
 	g.onlineMu.Lock()
 	recent := g.online.ok && !g.online.at.IsZero() && g.now().Sub(g.online.at) <= OnlineFor
 	g.onlineMu.Unlock()
-	return g.CheckOnline(ctx, 5*time.Second) || recent
+	return recent || g.CheckOnline(ctx, 5*time.Second)
 }
 
 // CheckOnline checks now (whatever the last check said) and waits for it at most wait: whether a change must be

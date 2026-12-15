@@ -3207,8 +3207,9 @@ wait is capped because a wired interface the change doesn't switch off (a USB-te
 
 ## MG-204 A network change is guarded when the box reached control in the last minute too (2026-12-15; Whombat NM-19)
 
-Whether a Wi-Fi join, a forget or a cable change is guarded (HD-06) is decided by `wasOnline`: the fresh 5-second check
-reached control, or the last check before it did, at most `OnlineFor` (60 seconds) earlier. *Why:* deciding on one
+Whether a Wi-Fi join, a forget or a cable change is guarded (HD-06) is decided by `wasOnline`: the last check reached
+control at most `OnlineFor` (60 seconds) earlier, or else a fresh 5-second check does. *Why:* deciding on one
 check made a change unguarded after a single hiccup right when the person asked, and an unguarded change that cuts the
 box off is never undone. The app polls the network state every 2 seconds while the page is open, so a recent answer is
-there when someone asks. Checked: `TestAChangeRightAfterReachingControlIsGuarded`.
+there when someone asks. Checked: `TestAChangeRightAfterReachingControlIsGuarded`,
+`TestAChangeLongAfterReachingControlIsNotGuarded`.

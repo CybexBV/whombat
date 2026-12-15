@@ -489,8 +489,13 @@ func TestWifiOnlyWaitsForTheCableToLoseItsAddress(t *testing.T) {
 		t.Fatalf("checked while the cable still had its address: %+v, checks %d→%d", c, checks, w.ctl.checks.Load())
 	}
 	dropped.Store(true)
+	droppedAt := w.clock.Now()
 	if c := w.runCable(w.g, ended...); c.Phase != protocol.NetworkChangePhaseCommitted {
 		t.Fatalf("%+v", c)
+	}
+	// Checked as soon as the address went, not only once the wait ran out.
+	if took := w.clock.Now().Sub(droppedAt); took > 2*time.Second {
+		t.Fatalf("kept %v after the address went", took)
 	}
 
 	// A wired interface the change doesn't switch off (a tethered phone) keeps its address: the check waits only a while.
@@ -525,5 +530,22 @@ func TestAChangeRightAfterReachingControlIsGuarded(t *testing.T) {
 	}
 	if c := w.runCable(w.g, ended...); c.Phase != protocol.NetworkChangePhaseReverted {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestAChangeLongAfterReachingControlIsNotGuarded(t *testing.T) {
+	w := newCableWorld(t)
+	ctx := context.Background()
+	if ok, _ := w.g.Online(ctx, 5*time.Second); !ok {
+		t.Fatal("not online")
+	}
+	// Reached control more than a minute ago and not now: nothing to lose, kept at once.
+	w.clock.Advance(netguard.OnlineFor + time.Second)
+	w.ctl.up.Store(false)
+	if _, err := w.g.CableSet(ctx, "wifi", 120); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.runCable(w.g, ended...); c.Phase != protocol.NetworkChangePhaseCommitted || w.h.CableDeadmanArmed() {
+		t.Fatalf("guarded on an old answer: %+v", c)
 	}
 }

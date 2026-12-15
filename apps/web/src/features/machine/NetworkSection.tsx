@@ -9,7 +9,7 @@
  * - the saved networks, the one in use first, each with **Forget** (asked once);
  * - **Use Wi-Fi only** on the Wi-Fi while a cable carries the box, and on Wi-Fi only “Cable · Switched off” with **Use the
  *   cable again** (each asked once), the cable change while it runs and how it ended, the servers following the box's
- *   new address (with **Point them here** for those that don't) and how to keep the old address (Whombat
+ *   new address (with **Point them here** for those that don't) and how to keep the new address (Whombat
  *   network-move.md; app network-move-app.md).
  *
  * Every word is the client's `NETWORK_TEXT`; `networkSectionView` decides the rows.

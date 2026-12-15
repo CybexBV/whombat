@@ -72,10 +72,10 @@ func (h *Hub) apiMoveAgents(w http.ResponseWriter, r *http.Request, p *principal
 
 // overTailnet reports whether c reached the hub over the tailnet while the
 // move goes elsewhere: the box's own network changing (a cable switched off)
-// leaves the tailnet as it is, so such an agent stays where it is, and isn't
-// held or counted as moving. Moving it would only trade a path that keeps
-// working for one on the box's network, or wait out a hold for nothing when
-// it can't reach that network.
+// leaves the tailnet as it is, so such an agent stays where it is, and the
+// hold doesn't wait for it to reconnect. Moving it would only trade a path
+// that keeps working for one on the box's network, or keep the hold open for
+// nothing when it can't reach that network.
 func overTailnet(c *AgentConn, target netip.AddrPort, targetIsIP bool) bool {
 	if !c.via.IsValid() || !tailnetAddr(c.via.Addr().Unmap()) {
 		return false
