@@ -121,14 +121,14 @@ func TestMoveLeavesTailnetAgents(t *testing.T) {
 		isIP   bool
 		stays  bool
 	}{
-		{"10.100.1.81:8443", lan, true, false},             // on the box's network: moves
-		{"", lan, true, false},                             // where it came in unknown: asked as before
-		{"100.84.0.1:8443", lan, true, true},               // over the tailnet: stays
-		{"[fd7a:115c:a1e0::1]:8443", lan, true, true},      // the tailnet's IPv6 too
-		{"[::ffff:100.84.0.1]:8443", lan, true, true},      // as a mapped address
-		{"100.84.0.1:8443", netip.AddrPort{}, false, true}, // a name as the target
-		{"100.84.0.1:8443", tail, true, false},             // a move within the tailnet is asked
-		{"100.70.0.5:8443", lan, true, false},              // the range on another network (a provider's): moves
+		{"10.100.1.81:8443", lan, true, false},                 // on the box's network: moves
+		{"", lan, true, false},                                 // where it came in unknown: asked as before
+		{"100.84.0.1:8443", lan, true, true},                   // over the tailnet: stays
+		{"[fd7a:115c:a1e0::1]:8443", lan, true, true},          // the tailnet's IPv6 too
+		{"[::ffff:100.84.0.1]:8443", lan, true, true},          // as a mapped address
+		{"100.84.0.1:8443", netip.AddrPort{}, false, true},     // a name as the target
+		{"100.84.0.1:8443", tail, true, false},                 // a move within the tailnet is asked
+		{"100.70.0.5:8443", lan, true, false},                  // the range on another network (a provider's): moves
 		{"100.84.0.1:8443", ap("100.70.0.1:8443"), true, true}, // to the range on another network: stays on the tailnet
 	} {
 		c := &AgentConn{}
