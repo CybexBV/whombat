@@ -150,7 +150,8 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
 - **Context compression**: `packages/digger/src/turn-compression.ts` wires `compactIfNeeded` into the loop's
   `beforeModelCall` seam to summarize older history when context nears the model's window (using the catalog's reported
   `contextWindow` from the provider or AI gateway when present, else Digger's own table and 200k fallback) without
-  splitting tool call/result pairs, preserves active `todo_list` items in the compaction summary, writes an append-only
+  splitting tool call/result pairs, sends what it keeps without Claude's signed thinking (`compress/thinking.ts`; text,
+  tool calls and OpenAI reasoning stay), preserves active `todo_list` items in the compaction summary, writes an append-only
   compaction checkpoint to the session log, counts summary tokens in turn usage, and cancels cleanly on Stop. Summary
   calls run on the provider's fast small model (`haiku`, `gpt-6-luna`/nano/mini, or the agent's `backgroundModel`,
   omitted on local and custom OpenAI-compatible endpoints) with `maxTokens` capped at `DEFAULT_SUMMARY_MAX_TOKENS`
@@ -170,7 +171,8 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
   shorter prompt each time, then written without the model (`compress/fallback.ts`); an outage (overloaded, server
   error, timeout, dropped connection) during a routine compaction skips it and keeps the messages, so the summary
   written without the model is only for an overflow or an unusable summary; a forced compaction after an overflow aims at 70% of the named limit (half that, with half
-  the recent part kept, the second time) and also cuts huge old tool output (`compress/trim.ts`). Between turns,
+  the recent part kept, the second time) and also cuts huge old tool output (`compress/trim.ts`), after
+  which the history goes out without Claude's signed thinking too. Between turns,
   `BackgroundCompressor` compacts idle sessions at a lower threshold with optimistic revision commits and aborts
   immediately whenever a live turn starts on that session.
 - **Post-answer review**: `DiggerTurnRunner` runs `createPostTurnReviewer` (`packages/digger/src/review/`) after the

@@ -100,6 +100,7 @@ export {
   UNVERIFIED_SECTION_HEADING,
 } from './prompt.js';
 export { SUMMARY_SAMPLE_SLICES, sampleSummaryRecords } from './sample.js';
+export { stripClaudeThinking } from './thinking.js';
 export {
   CHARS_PER_TOKEN,
   type ContextUsageAnchor,
