@@ -113,7 +113,10 @@ async function firstRow(name: RegExp): Promise<HTMLElement> {
   return (await screen.findAllByRole('button', { name }))[0] as HTMLElement;
 }
 
-afterEach(() => run.mockClear());
+afterEach(() => {
+  run.mockClear();
+  run.mockImplementation(async () => ({ messageId: 'msg_started', rootId: 'msg_started' }));
+});
 
 describe('Start something', () => {
   it('offers the three starts with the assistant, Beta only for a project that goes there', async () => {
@@ -193,6 +196,9 @@ describe('Start something', () => {
     const user = userEvent.setup();
     renderDrawer();
     await user.click(await firstRow(/^Unleash the swarm/));
+    // The detail puts the keyboard on its back link a frame later; typing waits for that, or it loses letters.
+    const back = screen.getByRole('button', { name: /All prompts/ });
+    await waitFor(() => expect(document.activeElement).toBe(back));
     expect(screen.queryByRole('switch', { name: 'Merge into main when it’s done' })).toBeNull();
     expect(screen.getByText('Stays on a branch')).toBeTruthy();
 
@@ -214,5 +220,19 @@ describe('Start something', () => {
     await user.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(run).toHaveBeenCalled());
     expect(run.mock.calls[0]?.[3]).toMatchObject({ merge: false });
+  });
+
+  it('shows the Whombat’s own words when it holds a start back, and stays open', async () => {
+    const user = userEvent.setup();
+    const held = { status: 'blocked', message: 'Needs the GitHub key.', keyNeeded: { label: 'GitHub' } };
+    run.mockImplementation(async () => {
+      throw Object.assign(new Error('blocked'), { outcome: held });
+    });
+    const { onOpenChange, onStarted } = renderDrawer();
+    await user.click(await firstRow(/^Hunt for bugs/));
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(await screen.findByText('Needs the GitHub key.')).toBeTruthy();
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 });

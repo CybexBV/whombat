@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CodeProjectRef, ProjectSoftwareOverrides } from '@whombat/core';
-import type { SaveCodeProjectSettingsBody } from '@whombat/core/contracts';
+import type { CodeProjectSettingsResponse, SaveCodeProjectSettingsBody } from '@whombat/core/contracts';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { Providers } from '../../app/providers';
@@ -20,7 +20,8 @@ const WHOMBAT = {
   alsoIn: [],
 } as unknown as CodeProjectRef;
 
-function open(project: CodeProjectRef = WHOMBAT) {
+/** The drawer over the fixture world; `answer` changes what the Whombat says the settings are. */
+function open(project: CodeProjectRef = WHOMBAT, answer: Partial<CodeProjectSettingsResponse> = {}) {
   const services = createAppServices({
     fixtures: { codeProjects: true },
     queryClient: new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } }),
@@ -30,7 +31,9 @@ function open(project: CodeProjectRef = WHOMBAT) {
   vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
     if (ep.id === 'codeProjects.saveSettings')
       saved.push((input as { body: SaveCodeProjectSettingsBody }).body);
-    return call(ep, input, options);
+    const res = await call(ep, input, options);
+    if (ep.id !== 'codeProjects.settings' || res.status !== 200) return res;
+    return { ...res, body: { ...(res.body as CodeProjectSettingsResponse), ...answer } };
   });
   render(
     <Providers services={services}>
@@ -100,8 +103,9 @@ describe('Project settings', () => {
     await user.click(within(council).getByRole('radio', { name: 'Same as Settings' }));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(last().council).toBeNull();
-    // Settings' council in words: T3 Code's own, at most four rounds.
+    // Settings' council in words: T3 Code's own, with who it sits now, at most four rounds.
     await waitFor(() => expect(council.textContent).toContain('at most 4 rounds'));
+    expect(council.textContent).toContain('GPT 6.2 Sol and Claude Opus 5.5');
 
     const own = screen.getByRole('switch', { name: /looks after my own threads/ });
     expect(own.getAttribute('aria-checked')).toBe('false');
@@ -109,6 +113,47 @@ describe('Project settings', () => {
     await waitFor(() => expect(saved).toHaveLength(2));
     expect(saved[1]).toEqual({ ownThreads: true });
     await waitFor(() => expect(own.getAttribute('aria-checked')).toBe('true'));
+  });
+
+  it('lets the finish line follow Settings again, and makes it its own from Settings’ line', async () => {
+    const user = userEvent.setup();
+    const { saved, last } = open();
+    const finish = await waitFor(() => {
+      const part = document.querySelector('[data-project-settings-finish]');
+      expect(part).toBeTruthy();
+      return part as HTMLElement;
+    });
+    expect(within(finish).getByRole('radio', { name: 'Own for Whombat' })).toHaveProperty('checked', true);
+    expect(within(finish).getByRole('radio', { name: 'Beta' })).toHaveProperty('checked', true);
+
+    await user.click(within(finish).getByRole('radio', { name: 'Same as Settings' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(last().finishLine).toBeNull();
+    expect(Object.keys(last().kinds).sort()).toEqual(['bugfix', 'frontend']);
+    // Settings' line for the repository, in words, with no choice of its own.
+    await waitFor(() => expect(within(finish).queryByRole('radio', { name: 'Beta' })).toBeNull());
+    expect(finish.textContent).toContain('Beta');
+    await waitFor(() =>
+      expect(document.querySelector('[data-project-settings-owned]')?.textContent).toContain(
+        'Frontend, Bug fix and the council',
+      ),
+    );
+
+    await user.click(within(finish).getByRole('radio', { name: 'Own for Whombat' }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(last().finishLine).toBe('beta');
+  });
+
+  it('marks a model of its own that T3 Code can’t run now', async () => {
+    const user = userEvent.setup();
+    open(WHOMBAT, { missing: [{ where: 'builder', kind: 'frontend' }] });
+    const frontend = await kind('frontend');
+    await user.click(within(frontend).getByRole('button', { expanded: false }));
+    const builder = within(frontend).getByRole('combobox', { name: 'Frontend · Builder · Model' });
+    const note = builder.getAttribute('aria-describedby');
+    expect(note && document.getElementById(note)).toBeTruthy();
+    const fallback = within(frontend).getByRole('combobox', { name: 'Frontend · Fallback · Model' });
+    expect(fallback.getAttribute('aria-describedby')).toBeNull();
   });
 
   it('has no finish line without a repository', async () => {

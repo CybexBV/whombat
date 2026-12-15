@@ -5,12 +5,12 @@
  * follows Settings, also when that changes) or “Own” (a copy that no longer follows). Saved as you go: every change is
  * sent at once and shows before the Whombat answers.
  */
-import type { CommitResult } from '@whombat/client';
 import { useCodeProjectSettings, useSaveCodeProjectSettings, useTheAgent } from '@whombat/client/react';
 import {
   COUNCIL_MEMBERS_MAX,
   type CodeProjectRef,
   type CouncilProviderOption,
+  type CouncilSeatSetup,
   type ProjectSoftwareOverrides,
   repoFinishLine,
   SOFTWARE_REVIEWERS_MAX,
@@ -23,7 +23,7 @@ import {
 } from '@whombat/core';
 import type { CodeProjectSettingsResponse, SaveCodeProjectSettingsBody } from '@whombat/core/contracts';
 import { ChevronDown, Plus } from 'lucide-react';
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { LoadErrorNote } from '../../app/runtime';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -34,13 +34,14 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { useWebI18n, type WebTranslator } from '../../i18n/provider';
-import { outcomeText, refusalText } from '../conversations/refusal';
 import { ModelPicker } from '../software/ModelPicker';
 import s from '../software/Software.module.css';
 import {
   COUNCIL_ROUNDS,
   EMPTY_KIND,
+  isMissing,
   kindIsDefault,
+  missingModels,
   modelKey,
   modelLine,
   nextModel,
@@ -48,6 +49,7 @@ import {
 } from '../software/softwareModel';
 import { Drawer, DrawerNote } from './Drawer';
 import c from './ProjectSettingsDrawer.module.css';
+import { pressFailed } from './parts';
 
 export interface ProjectSettingsDrawerProps {
   burrow: string;
@@ -58,6 +60,8 @@ export interface ProjectSettingsDrawerProps {
 
 type Options = readonly CouncilProviderOption[] | null;
 type Source = 'same' | 'own';
+/** The project's own models T3 Code can't run now, by `missingKey`. */
+type Missing = ReadonlySet<string>;
 
 const FINISH_LINES: readonly SoftwareFinishLine[] = ['pr', 'landed', 'beta'];
 
@@ -93,13 +97,6 @@ export function ProjectSettingsDrawer({ burrow, project, open, onOpenChange }: P
   );
 }
 
-/** What a save that didn't go through says: the Whombat's own words where it has some. */
-function failText(err: unknown, fallback: string): string {
-  const outcome = (err as { outcome?: CommitResult<unknown> } | null)?.outcome;
-  if (outcome && outcome.status !== 'ok') return outcomeText(outcome);
-  return refusalText(err, fallback);
-}
-
 /**
  * The page's choices as the person sees them: what they changed last, until the Whombat's answer to it is in. Saves go
  * one after another, so the last answer is the last change.
@@ -119,7 +116,7 @@ function useSavedAsYouGo(burrow: string, project: CodeProjectRef, data: CodeProj
       try {
         await save.mutateAsync(body);
       } catch (err) {
-        toast.show(failText(err, t('cpset.saveFailed')));
+        toast.show(pressFailed(err, t('cpset.saveFailed')));
       }
       // The answer (or, after a refusal, what is kept) shows once nothing newer waits.
       if (n === latest.current) setShown({});
@@ -149,6 +146,20 @@ function SettingsBody({
   const { ownThreads, overrides, send } = useSavedAsYouGo(burrow, project, data);
   const [openKind, setOpenKind] = useState<WorkKind | null>(null);
   const { setup, options } = data;
+  const sits = data.council ?? [];
+  // Read from what the Whombat last answered: its places are in the overrides it saw.
+  const missing = useMemo(
+    () =>
+      missingModels(
+        {
+          ...data.setup,
+          kinds: data.overrides.kinds,
+          council: data.overrides.council ?? { ...data.setup.council, seats: [] },
+        },
+        data.missing ?? [],
+      ),
+    [data],
+  );
   const name = project.name;
 
   const commit = (next: ProjectSoftwareOverrides) => send({ overrides: next });
@@ -213,6 +224,7 @@ function SettingsBody({
             own={overrides.kinds[kind] ?? null}
             settings={setup.kinds[kind] ?? EMPTY_KIND}
             options={options}
+            missing={missing}
             open={openKind === kind}
             onOpen={(o) => setOpenKind(o ? kind : null)}
             onSource={(source) => setKindSource(kind, source)}
@@ -233,9 +245,17 @@ function SettingsBody({
           onChange={setCouncilSource}
         />
         {overrides.council ? (
-          <CouncilEditor council={overrides.council} options={options} onChange={changeCouncil} />
+          <CouncilEditor
+            council={overrides.council}
+            options={options}
+            missing={missing}
+            sits={sits}
+            onChange={changeCouncil}
+          />
         ) : (
-          <ReadOnly note={t('cpset.council.follows')}>{councilLine(setup.council, options, tr)}</ReadOnly>
+          <ReadOnly note={t('cpset.council.follows')}>
+            {councilLine(setup.council, options, sits, tr)}
+          </ReadOnly>
         )}
       </section>
 
@@ -394,7 +414,7 @@ function Field({
 }
 
 /** A model's name as T3 Code gives it now, else as it was kept. */
-function modelName(m: SoftwareModel, options: Options): string {
+function modelName(m: SoftwareModel | CouncilSeatSetup, options: Options): string {
   return (
     options?.find((p) => p.id === m.provider)?.models.find((x) => x.id === m.model)?.label ??
     m.modelLabel ??
@@ -415,14 +435,38 @@ function kindLine(k: SoftwareKindSetup, options: Options, { t, tp }: WebTranslat
     .join(' · ');
 }
 
+/** Models by name, as one list (“A, B and C”). */
+function namesOf(
+  models: readonly (SoftwareModel | CouncilSeatSetup)[],
+  options: Options,
+  locale: string,
+): string {
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(
+    models.map((m) => modelName(m, options)),
+  );
+}
+
+/** T3 Code's own council, with who it sits now where that is known. */
+function t3CouncilWords(
+  sits: readonly CouncilSeatSetup[],
+  options: Options,
+  { t, locale }: WebTranslator,
+): string {
+  return sits.length > 0
+    ? t('cpset.council.t3Sits', { who: namesOf(sits, options, locale) })
+    : t('cpset.council.t3');
+}
+
 /** A council in one line: who sits · most rounds · stop score. */
-function councilLine(council: SoftwareCouncil, options: Options, { t, tp, locale }: WebTranslator): string {
+function councilLine(
+  council: SoftwareCouncil,
+  options: Options,
+  sits: readonly CouncilSeatSetup[],
+  tr: WebTranslator,
+): string {
+  const { t, tp, locale } = tr;
   const who =
-    council.seats.length > 0
-      ? new Intl.ListFormat(locale, { type: 'conjunction' }).format(
-          council.seats.map((m) => modelName(m, options)),
-        )
-      : t('cpset.council.t3');
+    council.seats.length > 0 ? namesOf(council.seats, options, locale) : t3CouncilWords(sits, options, tr);
   const score = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   return [
     who,
@@ -440,6 +484,7 @@ function KindRow({
   own,
   settings,
   options,
+  missing,
   open,
   onOpen,
   onSource,
@@ -451,6 +496,7 @@ function KindRow({
   own: SoftwareKindSetup | null;
   settings: SoftwareKindSetup;
   options: Options;
+  missing: Missing;
   open: boolean;
   onOpen: (open: boolean) => void;
   onSource: (source: Source) => void;
@@ -491,6 +537,7 @@ function KindRow({
               title={title}
               kind={own}
               options={options}
+              missing={missing}
               assistant={assistant}
               onChange={onChange}
             />
@@ -508,12 +555,14 @@ function KindEditor({
   title,
   kind,
   options,
+  missing,
   assistant,
   onChange,
 }: {
   title: string;
   kind: SoftwareKindSetup;
   options: Options;
+  missing: Missing;
   assistant: string;
   onChange: (update: (k: SoftwareKindSetup) => SoftwareKindSetup) => void;
 }) {
@@ -527,6 +576,7 @@ function KindEditor({
           label={`${title} · ${t('sw.builder')}`}
           value={kind.builder}
           options={options}
+          missing={isMissing(missing, kind.builder)}
           empty={t('sw.default')}
           onChange={(builder) => onChange((k) => ({ ...k, builder }))}
         />
@@ -539,6 +589,7 @@ function KindEditor({
             label={`${title} · ${t('sw.reviewer', { n: i + 1 })}`}
             value={r}
             options={options}
+            missing={isMissing(missing, r)}
             taken={reviewerKeys}
             onChange={(next) =>
               next && onChange((k) => ({ ...k, reviewers: k.reviewers.map((x, j) => (j === i ? next : x)) }))
@@ -575,6 +626,7 @@ function KindEditor({
           label={`${title} · ${t('sw.fallback')}`}
           value={kind.fallback}
           options={options}
+          missing={isMissing(missing, kind.fallback)}
           empty={t('sw.none')}
           onChange={(fallback) => onChange((k) => ({ ...k, fallback }))}
         />
@@ -587,13 +639,19 @@ function KindEditor({
 function CouncilEditor({
   council,
   options,
+  missing,
+  sits,
   onChange,
 }: {
   council: SoftwareCouncil;
   options: Options;
+  missing: Missing;
+  /** Who T3 Code's own council sits now. */
+  sits: readonly CouncilSeatSetup[];
   onChange: (update: (council: SoftwareCouncil) => SoftwareCouncil) => void;
 }) {
-  const { t, locale } = useWebI18n();
+  const tr = useWebI18n();
+  const { t, locale } = tr;
   const ids = useId();
   const keys = council.seats.map(modelKey);
   const score = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
@@ -610,7 +668,9 @@ function CouncilEditor({
       <Field label={t('sw.council.members')} hint={t('cpset.council.size')}>
         {council.seats.length === 0 ? (
           <>
-            <span className={c.calm}>{t('sw.council.sitsUnknown')}</span>
+            <span className={c.calm} data-council-sits={sits.length}>
+              {sits.length > 0 ? t3CouncilWords(sits, options, tr) : t('sw.council.sitsUnknown')}
+            </span>
             {canPick ? <AddButton onClick={pickTwo}>{t('cpset.council.pick')}</AddButton> : null}
           </>
         ) : (
@@ -621,6 +681,7 @@ function CouncilEditor({
                 label={t('sw.council.member', { n: i + 1 })}
                 value={seat}
                 options={options}
+                missing={isMissing(missing, seat)}
                 taken={keys}
                 onChange={(next) =>
                   next && onChange((cn) => ({ ...cn, seats: cn.seats.map((x, j) => (j === i ? next : x)) }))
@@ -687,7 +748,10 @@ function CouncilEditor({
   );
 }
 
-/** How far a job in the project goes: its own line, else Settings' line for its repository. */
+/**
+ * How far a job in the project goes: Settings' line for its repository (null: the job's own words decide), or a line of
+ * its own; null follows Settings again.
+ */
 function FinishLine({
   project,
   own,
@@ -697,28 +761,45 @@ function FinishLine({
   project: CodeProjectRef;
   own: SoftwareFinishLine | null;
   settings: SoftwareFinishLine | null;
-  onChange: (finishLine: SoftwareFinishLine) => void;
+  onChange: (finishLine: SoftwareFinishLine | null) => void;
 }) {
   const { t } = useWebI18n();
   const ids = useId();
-  const now = own ?? settings;
+  const source: Source = own ? 'own' : 'same';
+  const title = t('sw.rules.finishLines');
   // Beta is for Whombat's own repository; a line kept from before still shows.
-  const lines = FINISH_LINES.filter((f) => f !== 'beta' || project.beta || now === 'beta');
+  const lines = FINISH_LINES.filter((f) => f !== 'beta' || project.beta || own === 'beta');
   return (
-    <section aria-labelledby={`${ids}-title`} data-project-settings-finish={now ?? ''}>
-      <Heading id={`${ids}-title`}>{t('sw.rules.finishLines')}</Heading>
+    <section aria-labelledby={`${ids}-title`} data-project-settings-finish={own ?? settings ?? ''}>
+      <Heading id={`${ids}-title`} source={source}>
+        {title}
+      </Heading>
       <p className={cx(c.calm, c.lead)} id={`${ids}-hint`}>
         {t('cpset.finish.hint', { name: project.name })}
       </p>
-      <SegmentedControl<SoftwareFinishLine | ''>
-        label={t('sw.rules.finishLines')}
-        role="radiogroup"
-        describedBy={`${ids}-hint`}
-        options={lines.map((f) => ({ value: f, label: t(`sw.rules.finish.${f}`) }))}
-        value={now ?? ''}
-        onChange={(next) => next && next !== own && onChange(next)}
+      <SourceChoice
+        label={`${title} · ${t('cpset.source.label')}`}
+        name={project.name}
+        value={source}
+        // Own starts from Settings' line, else the shortest: a pull request.
+        onChange={(next) => onChange(next === 'own' ? (settings ?? 'pr') : null)}
       />
-      {now === null ? <p className={cx(c.calm, c.after)}>{t('sw.rules.noRepos')}</p> : null}
+      {own ? (
+        <div className={c.editor}>
+          <SegmentedControl<SoftwareFinishLine>
+            label={title}
+            role="radiogroup"
+            describedBy={`${ids}-hint`}
+            options={lines.map((f) => ({ value: f, label: t(`sw.rules.finish.${f}`) }))}
+            value={own}
+            onChange={(next) => next !== own && onChange(next)}
+          />
+        </div>
+      ) : (
+        <ReadOnly note={t('cpset.follows')}>
+          {settings ? t(`sw.rules.finish.${settings}`) : t('sw.rules.noRepos')}
+        </ReadOnly>
+      )}
     </section>
   );
 }

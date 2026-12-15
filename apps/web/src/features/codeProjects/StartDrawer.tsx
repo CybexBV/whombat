@@ -40,6 +40,7 @@ import { PROMPT_WORDS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { usePrompts, useUsePrompt } from '../prompts/usePrompts';
 import { Drawer, DrawerNote } from './Drawer';
+import { heldText } from './parts';
 import styles from './StartDrawer.module.css';
 
 export interface StartDrawerProps {
@@ -199,7 +200,8 @@ export function StartDrawer({
       onOpenChange(false);
       onStarted?.();
     } catch (err) {
-      toast.show(problemText(err, t('cps.startFailed'), tag));
+      // Held back (a key it needs, an approval it asked for): the Whombat's own words; else what the server said.
+      toast.show(heldText(err) ?? problemText(err, t('cps.startFailed'), tag));
     } finally {
       setBusy(false);
     }

@@ -35,6 +35,7 @@ export const NL_CODE_SETTINGS = {
   'cpset.council.hint': 'Komt bijeen als jij of {assistant} om een raad vraagt voor {name}.',
   'cpset.council.follows': 'Volgt Instellingen → Softwareontwikkeling.',
   'cpset.council.t3': 'De eigen raad van T3 Code',
+  'cpset.council.t3Sits': 'De eigen raad van T3 Code: {who}',
   'cpset.council.pick': 'Kies de leden',
   'cpset.council.size': 'Twee tot vier.',
   'cpset.council.roundsHint': 'Dan stopt hij.',

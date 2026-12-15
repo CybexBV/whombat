@@ -1103,6 +1103,12 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       setup: settingsSetup(),
       options: COUNCIL_PROVIDER_OPTIONS,
       t3: 'ready',
+      // The fixture's T3 Code runs every model it offers; its own council sits as on Settings → Software development.
+      missing: [],
+      council: [
+        { provider: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' },
+        { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh' },
+      ],
     };
   }
 

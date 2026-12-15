@@ -137,10 +137,19 @@ export function AssistantFace({ burrow, size }: { burrow: string; size: number }
  * thread that no longer waits), else the words given.
  */
 export function pressFailed(err: unknown, fallback: string): string {
+  return heldText(err) ?? refusalText(err, fallback);
+}
+
+/**
+ * The words for a write the Whombat held back rather than refused: its own sentence when it is blocked, the approval
+ * it asked for when it waits; null for any other failure.
+ */
+export function heldText(err: unknown): string | null {
   const outcome = (err as { outcome?: unknown } | null)?.outcome;
-  if (outcome && typeof outcome === 'object' && 'status' in outcome)
-    return outcomeText(outcome as Parameters<typeof outcomeText>[0]);
-  return refusalText(err, fallback);
+  if (!outcome || typeof outcome !== 'object' || !('status' in outcome)) return null;
+  const held = outcome as Parameters<typeof outcomeText>[0];
+  if (held.status === 'blocked' && held.message.trim()) return held.message;
+  return outcomeText(held);
 }
 
 /** A link that opens outside the app (T3 Code, GitHub) in a new tab. */

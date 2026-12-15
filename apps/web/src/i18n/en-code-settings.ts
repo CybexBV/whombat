@@ -34,6 +34,7 @@ export const EN_CODE_SETTINGS = {
   'cpset.council.hint': 'Sits when you or {assistant} ask for a council on {name}.',
   'cpset.council.follows': 'Follows Settings → Software development.',
   'cpset.council.t3': 'T3 Code’s own council',
+  'cpset.council.t3Sits': 'T3 Code’s own council: {who}',
   'cpset.council.pick': 'Pick the members',
   'cpset.council.size': 'Two to four.',
   'cpset.council.roundsHint': 'Then it stops.',
