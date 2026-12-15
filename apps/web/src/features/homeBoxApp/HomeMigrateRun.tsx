@@ -17,11 +17,14 @@ import {
   homeMigrateProblemText,
   homeMigrateShadowView,
   homeMigrateTakeOverView,
+  homeMoveAiOffer,
   type Migration,
 } from '@whombat/client/home-box-app';
 import {
   useHomeAssistantConnection,
   useHomeMigrationSet,
+  useHomeMoveAi,
+  useHomeMoveAiProposals,
   useHomeRules,
 } from '@whombat/client/home-box-app/react';
 import {
@@ -34,6 +37,7 @@ import {
   Info,
   RefreshCw,
   ShieldCheck,
+  Sparkle,
   TriangleAlert,
   Undo2,
 } from 'lucide-react';
@@ -44,6 +48,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
+import sortCss from './HomeMigrateSort.module.css';
 import tk from './HomeMigrateTakeOver.module.css';
 
 /* Shadow -------------------------------------------------------------------------------------------------------- */
@@ -52,13 +57,19 @@ export function ShadowScreen({
   ctx,
   m: mig,
   onTakeOver,
+  onSort,
 }: {
   ctx: Ctx;
   m: Migration;
   onTakeOver: () => void;
+  /** Opens Sort it out, which the move's steps no longer lead to once Home listens. */
+  onSort: () => void;
 }) {
   const { here, o, w } = ctx;
   const toast = useToast();
+  const ai = useHomeMoveAi(here.app, !!ctx.sort);
+  const proposals = useHomeMoveAiProposals(here.app, !!ctx.sort && ai.data?.state === 'ready');
+  const offer = ctx.sort ? homeMoveAiOffer(ai.data, proposals.data, o) : null;
   const week = useHomeShadowWeek(here.api);
   const ha = useHomeAssistantConnection(here.app);
   const compare = useHomeCompare(here.api);
@@ -89,6 +100,20 @@ export function ShadowScreen({
       </div>
       <p className={m.sub}>{view.sub}</p>
       <div className={m.body}>
+        {offer ? (
+          <p className={sortCss.rnote} role="status" data-home-move-ai-note={offer.key}>
+            <Icon icon={Sparkle} size={16} />
+            <span>{offer.text}</span>
+            <button
+              type="button"
+              className={cx(m.btn, m.sm, sortCss.go)}
+              onClick={onSort}
+              data-home-move-ai-open=""
+            >
+              {offer.open}
+            </button>
+          </p>
+        ) : null}
         {view.ready ? (
           <section className={cx(m.card, m.banner, m.bannerOk)} role="status" data-home-migrate-ready="">
             <span className={cx(m.ic, m.icOk)}>

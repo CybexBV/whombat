@@ -31,6 +31,11 @@ export interface MoveCtx {
   leave: () => void;
   /** Sort it out, Home's AI answering the move's questions, is a step here (owners and admins, Home API 2.14). */
   sort?: boolean;
+  /**
+   * The move is past Sort it out's place (Shadow, or choosing): where it stands, for Back. Sort it out then shows
+   * without the move's steps and leads back there.
+   */
+  after?: string;
 }
 
 /**
@@ -155,37 +160,43 @@ export function StepHead({
   title: string;
   lead?: string | null;
 }) {
-  const theme = useTheme();
   const v = homeMigrateStepsView(step, ctx.o, !!ctx.sort);
   return (
     <View style={{ gap: 12 }}>
       <Kicker w={ctx.w} />
       <MoveTitle title={title} lead={lead} />
-      <View style={{ gap: 7, marginTop: 2 }} accessible accessibilityLabel={`${v.stepOf}: ${v.now}`}>
-        <Text size={13} color={theme.colors.mut}>
-          {`${v.stepOf} · `}
-          <Text size={13} weight={600} color={theme.colors.ink}>
-            {v.now}
-          </Text>
+      {ctx.after ? null : <StepBars v={v} />}
+    </View>
+  );
+}
+
+function StepBars({ v }: { v: ReturnType<typeof homeMigrateStepsView> }) {
+  const theme = useTheme();
+  return (
+    <View style={{ gap: 7, marginTop: 2 }} accessible accessibilityLabel={`${v.stepOf}: ${v.now}`}>
+      <Text size={13} color={theme.colors.mut}>
+        {`${v.stepOf} · `}
+        <Text size={13} weight={600} color={theme.colors.ink}>
+          {v.now}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 5 }}>
-          {v.steps.map((s) => (
-            <View
-              key={s.step}
-              style={{
-                flex: 1,
-                height: 4,
-                borderRadius: 2,
-                backgroundColor:
-                  s.state === 'done'
-                    ? theme.colors.ok
-                    : s.state === 'now'
-                      ? theme.colors.ink
-                      : theme.colors.line2,
-              }}
-            />
-          ))}
-        </View>
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 5 }}>
+        {v.steps.map((s) => (
+          <View
+            key={s.step}
+            style={{
+              flex: 1,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor:
+                s.state === 'done'
+                  ? theme.colors.ok
+                  : s.state === 'now'
+                    ? theme.colors.ink
+                    : theme.colors.line2,
+            }}
+          />
+        ))}
       </View>
     </View>
   );

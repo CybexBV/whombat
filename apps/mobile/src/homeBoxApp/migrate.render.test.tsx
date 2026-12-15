@@ -350,6 +350,28 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
     await screen.unmount();
   });
 
+  it('offers Sort it out on Shadow’s page and leads back to it, the move unchanged', async () => {
+    const { here, fake, device } = hereFor('owner', 'shadow');
+    const screen = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <HomeBoxHereProvider value={here}>{inWhombat(<Moving />)}</HomeBoxHereProvider>
+      </HomeDeviceContext.Provider>,
+      { inner: createFixtureFetch() },
+    );
+    await until(screen, () => screen.texts().includes(W.ai.offer));
+    expect(screen.texts()).toContain(W.shadow.h1);
+    await press(screen, W.ai.title);
+    await until(screen, () => screen.texts().includes(W.ai.no1));
+    // Past the move's steps: no “Step 3 of 5”, and Not now in place of Skip.
+    expect(screen.texts().some((x) => x.includes('Step 3 of 5'))).toBe(false);
+    await press(screen, W.ai.notNow);
+    await until(screen, () => screen.texts().includes(W.ai.offer));
+    expect((await fake.session.call('migration', {})) as { state: string }).toMatchObject({
+      state: 'shadow',
+    });
+    await screen.unmount();
+  });
+
   it('tells a member the move isn’t theirs', async () => {
     const { here, device } = hereFor('member');
     const screen = await renderOnPhone(

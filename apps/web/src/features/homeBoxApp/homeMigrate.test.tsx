@@ -183,6 +183,27 @@ describe('Sort it out', () => {
   const DASHBOARD = 'hm_halltabletaaaaaa';
   const RULE = 'hm_hallmotionaaaaaa';
 
+  it('is offered on Shadow’s page, opens there without the move’s steps, and Not now goes back', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'shadow'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await found('[data-home-migrate-screen="shadow"]');
+    const note = await found('[data-home-move-ai-note]');
+    expect(note.getAttribute('data-home-move-ai-note')).toBe('offer');
+    expect(note.textContent).toContain(W.ai.offer);
+    await user.click(await enabled('[data-home-move-ai-open]'));
+    const start = await found('[data-home-move-ai="start"]');
+    expect(start.textContent).not.toContain('Step 3 of 5');
+    const notNow = await enabled('[data-home-move-ai-skip]');
+    expect(notNow.textContent).toBe(W.ai.notNow);
+    await user.click(notNow);
+    await found('[data-home-migrate-screen="shadow"]');
+  });
+
   it('shows what goes to the AI, runs once started, and accepts the safe suggestions; safety stays the owner’s', async () => {
     const user = userEvent.setup();
     renderIn(

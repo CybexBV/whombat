@@ -16,11 +16,14 @@ import {
   homeMigrateProblemText,
   homeMigrateShadowView,
   homeMigrateTakeOverView,
+  homeMoveAiOffer,
   type Migration,
 } from '@whombat/client/home-box-app';
 import {
   useHomeAssistantConnection,
   useHomeMigrationSet,
+  useHomeMoveAi,
+  useHomeMoveAiProposals,
   useHomeRules,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useState } from 'react';
@@ -41,6 +44,7 @@ import {
   Info,
   RefreshCw,
   ShieldCheck,
+  Sparkle,
   TriangleAlert,
   Undo2,
 } from '../ui/icons';
@@ -56,13 +60,19 @@ export function ShadowScreen({
   ctx,
   m: mig,
   onTakeOver,
+  onSort,
 }: {
   ctx: MoveCtx;
   m: Migration;
   onTakeOver: () => void;
+  /** Opens Sort it out, which the move's steps no longer lead to once Home listens. */
+  onSort: () => void;
 }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
+  const ai = useHomeMoveAi(here.app, !!ctx.sort);
+  const proposals = useHomeMoveAiProposals(here.app, !!ctx.sort && ai.data?.state === 'ready');
+  const offer = ctx.sort ? homeMoveAiOffer(ai.data, proposals.data, o) : null;
   const navigation = useAppNavigation();
   const week = useHomeShadowWeek(here.api);
   const ha = useHomeAssistantConnection(here.app);
@@ -97,6 +107,25 @@ export function ShadowScreen({
           />
         ) : null}
       </View>
+      {offer ? (
+        <View
+          testID={`home-move-ai-note-${offer.key}`}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            padding: 12,
+            borderRadius: 12,
+            backgroundColor: theme.colors.sf2,
+          }}
+        >
+          <Sparkle size={16} color={theme.colors.mut} strokeWidth={1.75} />
+          <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
+            {offer.text}
+          </Text>
+          <HomeSmallButton label={offer.open} onPress={onSort} />
+        </View>
+      ) : null}
       {view.ready ? (
         <View
           accessibilityRole="alert"

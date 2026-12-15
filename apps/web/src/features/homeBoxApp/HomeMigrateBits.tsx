@@ -57,6 +57,8 @@ export interface Ctx {
   later: () => void;
   /** The AI move is a step of the move here (owners and admins, Home API 2.14): five steps, Sort it out third. */
   sort?: boolean;
+  /** The move is past Sort it out's place (Shadow, or choosing): it shows without the stepper and leads back. */
+  after?: boolean;
 }
 
 /** A step's head: the kicker, its title, the line under it, and the stepper (on a phone, “Step 2 of 4” over bars). */
@@ -87,6 +89,14 @@ export function StepsHead({
       </div>
       {lead ? <p className={m.lead}>{lead}</p> : null}
       {sub ? <p className={m.sub}>{sub}</p> : null}
+      {ctx.after ? null : <Stepper ctx={ctx} v={v} />}
+    </>
+  );
+}
+
+function Stepper({ ctx, v }: { ctx: Ctx; v: ReturnType<typeof homeMigrateStepsView> }) {
+  return (
+    <>
       <ol className={cx(m.stepper, ctx.sort && m.stepper5)} aria-label={v.kick}>
         {v.steps.map((s) => (
           <li

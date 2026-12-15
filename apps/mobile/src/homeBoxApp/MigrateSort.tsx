@@ -138,7 +138,7 @@ function Frame({
   return (
     <MoveFrame
       ctx={ctx}
-      backLabel={ctx.w.steps.bring_in}
+      backLabel={ctx.after ?? ctx.w.steps.bring_in}
       onBack={onBack}
       later
       foot={foot}
@@ -273,7 +273,7 @@ function Start({
   const [ticked, setTicked] = useState<ReadonlySet<MoveAiPart>>(
     () => new Set(again && ai.run ? ai.run.parts : (['answers', 'dashboards', 'automations'] as const)),
   );
-  const v = homeMoveAiStartView(ai, facts, ctx.o);
+  const v = homeMoveAiStartView(ai, { ...facts, after: !!ctx.after }, ctx.o);
   const parts = homeMoveAiParts(ticked);
   const toggle = (part: MoveAiPart) =>
     setTicked((t) => {
@@ -561,6 +561,7 @@ function Ready({
     names,
     dashboards: dashboards.data ?? null,
     outcomes,
+    after: !!ctx.after,
   });
   const acts: Acts = {
     accept: v.accept,

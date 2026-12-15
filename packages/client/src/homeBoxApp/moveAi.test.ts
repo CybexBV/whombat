@@ -20,6 +20,7 @@ import {
   homeMoveAiDecidedNote,
   homeMoveAiDecideProblem,
   homeMoveAiEndNote,
+  homeMoveAiOffer,
   homeMoveAiOutcomesWith,
   homeMoveAiParts,
   homeMoveAiProblemText,
@@ -414,6 +415,28 @@ describe('what Home decided', () => {
     expect(staying).toBeGreaterThan(0);
     const answer = { items: decided, counts: { ...list.counts, proposed: staying } };
     expect(homeMoveAiWaiting(ready, answer)).toBe(false);
+  });
+
+  it('leads from Shadow to Sort it out: how far a run is, what waits, or the offer', () => {
+    expect(homeMoveAiOffer(null, null, o)).toBeNull();
+    expect(homeMoveAiOffer(running, null, o)).toMatchObject({ key: 'running', open: 'See how far it is' });
+    expect(homeMoveAiOffer(ready, list, o)).toMatchObject({ key: 'ready', open: 'Have a look' });
+    const idle = homeMoveAiOffer({ ...ready, state: 'idle' }, null, o);
+    expect(idle).toMatchObject({ key: 'offer', open: 'Let Home sort it out' });
+    expect(idle?.text).toMatch(/dashboards/);
+    expect(homeMoveAiOffer({ ...ready, state: 'idle' }, null, { locale: 'nl' })?.open).toBe(
+      'Laat Thuis het uitzoeken',
+    );
+  });
+
+  it('goes back to the move from Shadow, not on to Rooms and devices', () => {
+    const shadow = homeMoveAiReadyView(ready, { items, counts: list.counts }, 'owner', { ...o, after: true });
+    expect(shadow.next).toBe('Back to the move');
+    expect(homeMoveAiReadyView(ready, { items, counts: list.counts }, 'owner', o).next).toBe(
+      'Continue to rooms and devices',
+    );
+    expect(homeMoveAiStartView(ready, { after: true }, o).skip).toBe('Not now');
+    expect(homeMoveAiStartView(ready, {}, o).skip).toBe('Skip, I’ll answer myself');
   });
 
   it('says when more suggestions came than the app reads', () => {
