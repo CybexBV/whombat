@@ -57,24 +57,28 @@ retrying the message does not create another one.
 
 Burrow-scoped writes wait in an in-process FIFO queue before taking a pool connection, keeping the
 remaining connections free for concurrent readers, and still take the burrow's transaction-scoped
-advisory lock in Postgres for cross-process safety (step 3). After the lock succeeds, the pipeline
-reads the burrow and actor rows together, and tracks the burrow's audit chain head strictly inside
-that transaction (re-reading from Postgres if any direct `appendSignedEvent` bypassed the session,
-rewinding on savepoint rollback, and never caching across transactions). Account-level writes
-(`transactAccount`) bypass the burrow queue. Consecutive queued `run_log` commits on the same
-burrow may share one durable transaction (up to `GROUP_COMMIT_MAX = 12` per transaction, unless
-`groupCommit: false` is passed): the leader runs directly in the outer transaction and each
-follower runs in its own savepoint inside its caller's async context while holding the burrow lock,
-emitting one signed audit event per call (no audit batching). A batch stops before any non-grouped
-write to preserve strict FIFO order, when a backup checkpoint holds writes (`writesHeld`), or when
-a queued entry shares an active `CommandScope` with a member already in the batch. Non-fatal
+advisory lock in Postgres for cross-process safety (step 3). Starting a nested `commit` or `transact`
+for the same burrow while its lock is already held in that async context fails immediately instead of
+waiting on the queue. After the lock succeeds, the pipeline reads the burrow and actor rows together,
+and tracks the burrow's audit chain head strictly inside that transaction. It never caches across
+transactions, re-reads from Postgres if any direct `appendSignedEvent` bypassed the session, and
+invalidates the cached head (re-reading on the next append) whenever a savepoint rolls back (including
+plain `tx.transaction` and nested handles), `tx.rollback()` or raw `tx.execute()` runs, or an append
+fails. Account-level writes (`transactAccount`) bypass the burrow queue. Consecutive queued `run_log`
+commits on the same burrow may share one durable transaction (up to `GROUP_COMMIT_MAX = 12` per
+transaction, unless `groupCommit: false` is passed): the leader runs directly in the outer transaction
+and each follower runs in its own savepoint inside its caller's async context while holding the burrow
+lock, emitting one signed audit event per call (no audit batching). A batch stops before any
+non-grouped write to preserve strict FIFO order, when a backup checkpoint holds writes (`writesHeld`),
+or when a queued entry shares an active `CommandScope` with a member already in the batch. Non-fatal
 follower failures roll back only that follower's savepoint; fatal transaction, savepoint or commit
 errors roll back the batch and reject all taken members while leaving later queued writes for the
-next pass. A statement in a transaction, and its wait for the lock, may take at most a minute (`WRITE_LIMIT`). Calls to outside services
-belong after the commit: an allowed Google change is a `complete` continuation that calls Google and then signs its
-content-free event (`connectors/commands.ts` `changeAfterCommit`). `callGoogle` refuses to run under the lock in
-development and tests and logs it in production (`commit/lock-scope.ts`), except for the reads an approval card shows,
-which it names.
+next pass. A statement in a transaction, and its wait for the lock, may take at most a minute
+(`WRITE_LIMIT`). Calls to outside services belong after the commit: an allowed Google change is a
+`complete` continuation that calls Google and then signs its content-free event
+(`connectors/commands.ts` `changeAfterCommit`). `callGoogle` refuses to run under the lock in
+development and tests and logs it in production (`commit/lock-scope.ts`), except for the reads an
+approval card shows, which it names.
 
 A backup checkpoint holds writes for the moment it takes its database and file snapshots (a drain of scope `writes`,
 `lib/maintenance.ts`): new writes wait at the write barrier, and the backup goes on once no write is in flight. The

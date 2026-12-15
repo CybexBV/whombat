@@ -51,7 +51,7 @@ import type { BusFrame } from '../realtime/bus';
 import { capGrants } from '../runtime/capped-keys';
 import { cappedNow } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
-import { underBurrowLock } from './lock-scope';
+import { holdsLockForBurrow, underBurrowLock } from './lock-scope';
 import { type CommandScope, currentCommandScope } from './scope';
 import type {
   ApplyContext,
@@ -81,42 +81,106 @@ interface BackgroundHook {
   key: string | undefined;
 }
 
-interface ChainCursorMark {
-  head: ChainHead | null | undefined;
-  seenGeneration: number;
+interface CursorHead {
+  head: ChainHead | null;
+  epoch: number;
 }
 
 /**
  * Tracks a burrow's audit chain head strictly within one locked transaction (never across transactions).
- * Re-reads from Postgres whenever any append bypassed the cursor, and rewinds on savepoint rollback.
+ * Invalidates on any failed savepoint, rollback, raw SQL execution or failed append, and re-reads from
+ * Postgres whenever an append bypassed the cursor.
  */
 class ChainCursor {
   #head: ChainHead | null | undefined;
   #seenGeneration = -1;
+  #epoch = 0;
 
   constructor(readonly burrowId: string) {}
 
-  async head(tx: Tx): Promise<ChainHead | null> {
+  async head(tx: Tx): Promise<CursorHead> {
     const gen = unmanagedAppendCount();
     if (this.#head === undefined || gen !== this.#seenGeneration) {
-      this.#head = await chainHead(tx, this.burrowId);
-      this.#seenGeneration = gen;
+      const epochBefore = this.#epoch;
+      const loaded = await chainHead(tx, this.burrowId);
+      const genAfter = unmanagedAppendCount();
+      if (this.#epoch === epochBefore && genAfter === gen) {
+        this.#head = loaded;
+        this.#seenGeneration = gen;
+        return { head: loaded, epoch: epochBefore };
+      }
+      // Invalidated or bypassed while reading; return the fresh head without caching it.
+      return { head: loaded, epoch: -1 };
     }
-    return this.#head;
+    return { head: this.#head, epoch: this.#epoch };
   }
 
-  advance(head: ChainHead): void {
-    this.#head = head;
+  advance(head: ChainHead, epoch: number): void {
+    if (epoch >= 0 && this.#epoch === epoch && unmanagedAppendCount() === this.#seenGeneration) {
+      this.#head = head;
+    }
   }
 
-  mark(): ChainCursorMark {
-    return { head: this.#head, seenGeneration: this.#seenGeneration };
+  invalidate(): void {
+    this.#head = undefined;
+    this.#seenGeneration = -1;
+    this.#epoch += 1;
   }
+}
 
-  restore(mark: ChainCursorMark): void {
-    this.#head = mark.head;
-    this.#seenGeneration = mark.seenGeneration;
-  }
+/**
+ * Wraps a Drizzle transaction handle so plain savepoints (`tx.transaction`, including nested handles),
+ * `tx.rollback()` and raw SQL (`tx.execute`) invalidate the transaction's `ChainCursor` when rolled back
+ * or executed, even when the caller does not go through `session.attempt`.
+ */
+function trackTransaction(tx: Tx, cursor: ChainCursor): Tx {
+  return new Proxy(tx, {
+    get(target, prop) {
+      if (prop === 'transaction') {
+        return async <R>(fn: (sp: Tx) => Promise<R>): Promise<R> => {
+          try {
+            return await target.transaction(async (sp) => {
+              try {
+                return await fn(trackTransaction(sp, cursor));
+              } catch (error) {
+                cursor.invalidate();
+                throw error;
+              }
+            });
+          } catch (error) {
+            cursor.invalidate();
+            throw error;
+          }
+        };
+      }
+      if (prop === 'execute') {
+        return <TRow extends Record<string, unknown> = Record<string, unknown>>(
+          query: Parameters<Tx['execute']>[0],
+        ) => {
+          cursor.invalidate();
+          const raw = target.execute<TRow>(query);
+          const origExecute = raw.execute.bind(raw);
+          raw.execute = (async () => {
+            cursor.invalidate();
+            try {
+              return await origExecute();
+            } finally {
+              cursor.invalidate();
+            }
+          }) as typeof raw.execute;
+          return raw;
+        };
+      }
+      if (prop === 'rollback') {
+        return (): never => {
+          cursor.invalidate();
+          return target.rollback();
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
 }
 
 class Session implements TxSession {
@@ -170,9 +234,15 @@ class Session implements TxSession {
       enc = row.secretKeyEnc;
       this.keys.set(actorId, enc);
     }
-    const head = await this.cursor.head(this.tx);
-    const signed = await appendSignedEvent(this.tx, this.services.custody, draft, enc, { head });
-    this.cursor.advance({ seq: signed.seq, hash: signed.hash });
+    const { head, epoch } = await this.cursor.head(this.tx);
+    let signed: SignedEvent;
+    try {
+      signed = await appendSignedEvent(this.tx, this.services.custody, draft, enc, { head });
+    } catch (error) {
+      this.cursor.invalidate();
+      throw error;
+    }
+    this.cursor.advance({ seq: signed.seq, hash: signed.hash }, epoch);
     this.ids.push(signed.id);
     if (signed.text !== null) {
       this.publish(
@@ -222,12 +292,11 @@ class Session implements TxSession {
       completions: this.completions.length,
       hooks: this.hooks.length,
       background: this.backgroundHooks.length,
-      chain: this.cursor.mark(),
     };
     try {
       return await this.tx.transaction(() => work());
     } catch (error) {
-      // The savepoint took its rows back: the events, frames, chain head and hooks it gathered go with them.
+      // The savepoint took its rows back: its events, frames and hooks go with them, and the cursor resets.
       this.outbox.length = mark.outbox;
       this.ids.length = mark.ids;
       this.beforeHooks.length = mark.before;
@@ -235,7 +304,7 @@ class Session implements TxSession {
       this.completions.length = mark.completions;
       this.hooks.length = mark.hooks;
       this.backgroundHooks.length = mark.background;
-      this.cursor.restore(mark.chain);
+      this.cursor.invalidate();
       throw error;
     }
   }
@@ -548,6 +617,9 @@ export class Pipeline {
   }
 
   private enqueue(burrowId: string, entry: QueueEntry): void {
+    if (holdsLockForBurrow(burrowId)) {
+      throw new Error(`Cannot start a nested pipeline write for burrow ${burrowId} while its lock is held`);
+    }
     let queue = this.queues.get(burrowId);
     if (!queue) {
       queue = [];
@@ -680,7 +752,6 @@ export class Pipeline {
     cursor: ChainCursor,
     entry: GroupEntry,
   ): Promise<GroupOutcome> {
-    const mark = cursor.mark();
     let bodyThrew = false;
     let bodyError: unknown;
     try {
@@ -694,12 +765,12 @@ export class Pipeline {
               bodyError = err;
               throw err;
             }
-          }),
+          }, burrowId),
         ),
       );
       return { ok: true, pending: entry, committed };
     } catch (error) {
-      cursor.restore(mark);
+      cursor.invalidate();
       // Isolate only errors thrown inside the follower body whose savepoint rolled back cleanly. If
       // SAVEPOINT, ROLLBACK TO SAVEPOINT or the enclosing transaction/connection failed, abort the batch.
       if (!bodyThrew || !Object.is(error, bodyError) || isFatalTransactionError(error)) throw error;
@@ -759,8 +830,9 @@ export class Pipeline {
               );
             }
           }
-          return body(tx, new ChainCursor(burrowId));
-        }),
+          const cursor = new ChainCursor(burrowId);
+          return body(trackTransaction(tx, cursor), cursor);
+        }, burrowId || undefined),
       ),
     );
   }

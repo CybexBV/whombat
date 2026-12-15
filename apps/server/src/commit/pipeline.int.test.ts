@@ -4,7 +4,7 @@
  * durable group commit for `run_log` (one audit event per call, no audit batching), maintenance write
  * barrier isolation, crash recovery, and the full managed device command path with both receipt writes.
  *
- * Needs Postgres: advisory locks, savepoints, `xmin` transaction grouping, `search_documents`,
+ * Needs Postgres: advisory locks, savepoints, `pg_current_xact_id()` transaction grouping, `search_documents`,
  * `command_receipts`, and the append-only audit hash chain are all verified against the database.
  */
 import { verifyChain } from '@whombat/core';
@@ -814,15 +814,29 @@ describe('ordering, group commit, audit granularity and error isolation', () => 
       expect(settledScope.acceptedCount).toBe(0);
       expect(published).toEqual(['iso-1', 'iso-2']);
 
-      // Leader and surviving follower committed in the same outer top-level Postgres transaction.
+      // Leader and surviving follower committed in the same outer top-level Postgres transaction,
+      // and their surviving audit events stay contiguous.
       expect(okScope.xids[0]).toBeTruthy();
       expect(okScope.xids[0]).toBe(okScope2.xids[0]);
+      const ok1Res = (settled[0] as PromiseFulfilledResult<{ status: string; eventIds?: string[] }>).value;
+      const ok2Res = (settled[4] as PromiseFulfilledResult<{ status: string; eventIds?: string[] }>).value;
+      const [ok1Evt] = await m.t.services.db
+        .select()
+        .from(events)
+        .where(eq(events.id, ok1Res.eventIds?.[0] ?? ''));
+      const [ok2Evt] = await m.t.services.db
+        .select()
+        .from(events)
+        .where(eq(events.id, ok2Res.eventIds?.[0] ?? ''));
+      expect(ok2Evt?.seq).toBe((ok1Evt?.seq ?? -1) + 1);
+      expect(ok2Evt?.prevHash).toBe(ok1Evt?.hash);
     } finally {
       off();
     }
 
     // Cancelled follower's run_log row was rolled back.
     expect(await m.t.services.db.select().from(runLog).where(eq(runLog.text, 'iso-cancel'))).toEqual([]);
+    await expectWholeChain();
     expect(await expectWholeChain()).toBe(before + 3);
   });
 
@@ -1142,6 +1156,195 @@ describe('ordering, group commit, audit granularity and error isolation', () => 
           .where(eq(principals.id, IDS.mara));
       }
     }
+    await expectWholeChain();
+  });
+
+  it('keeps the audit chain contiguous across plain, nested, rollback(), restore-style, and raw SQL savepoint rollbacks', async () => {
+    const before = await expectWholeChain();
+    const draft = (step: string) => ({
+      type: 'message.posted' as const,
+      kind: 'Messages' as const,
+      text: null,
+      where: 'savepoint-cursor',
+      createdAt: new Date().toISOString(),
+      payload: { step },
+    });
+
+    // Exact plain tx.transaction rollback without session.attempt or any tx.execute call.
+    const plain = await m.t.services.pipeline.transact(m.t.burrowId, async (s) => {
+      const e1 = await s.append(IDS.mara, draft('plain-1'));
+      await s.tx
+        .transaction(async () => {
+          await s.append(IDS.mara, draft('plain-rolled-back'));
+          throw new Error('undo');
+        })
+        .catch(() => {});
+      // Ordinary successful plain savepoint must keep working unchanged.
+      const e2 = await s.tx.transaction(async () => s.append(IDS.mara, draft('plain-2-kept')));
+      // Nested sp.transaction: inner rolls back and is caught, outer continues.
+      const e3 = await s.tx.transaction(async (sp) => {
+        await sp
+          .transaction(async () => {
+            await s.append(IDS.mara, draft('nested-inner-rolled-back'));
+            throw new Error('undo-inner');
+          })
+          .catch(() => {});
+        return s.append(IDS.mara, draft('nested-3-kept'));
+      });
+      // Nested sp.transaction: inner succeeds, outer then rolls back.
+      await s.tx
+        .transaction(async (sp) => {
+          await sp.transaction(async () => s.append(IDS.mara, draft('nested-outer-rolled-back')));
+          throw new Error('undo-outer');
+        })
+        .catch(() => {});
+      // Explicit sp.rollback() after append.
+      await s.tx
+        .transaction(async (sp) => {
+          await s.append(IDS.mara, draft('explicit-rollback'));
+          sp.rollback();
+        })
+        .catch(() => {});
+      // Direct appendSignedEvent inside a rolled-back savepoint.
+      await s.tx
+        .transaction(async (sp) => {
+          await appendSignedEvent(sp, m.t.services.custody, {
+            id: 'evt_direct_sp_rolled_back',
+            burrowId: m.t.burrowId,
+            actorId: IDS.mara,
+            ...draft('direct-sp-rolled-back'),
+          });
+          throw new Error('undo-direct');
+        })
+        .catch(() => {});
+      // Failed append (duplicate id) on the savepoint handle, plus a signing failure inside session.append.
+      await s.tx
+        .transaction(async (sp) => {
+          await appendSignedEvent(sp, m.t.services.custody, {
+            id: e1.id,
+            burrowId: m.t.burrowId,
+            actorId: IDS.mara,
+            ...draft('dup-id'),
+          });
+        })
+        .catch(() => {});
+      vi.spyOn(m.t.services.custody, 'decrypt').mockImplementationOnce(() => {
+        throw new Error('decrypt boom');
+      });
+      await expect(s.append(IDS.mara, draft('decrypt-failed'))).rejects.toThrow('decrypt boom');
+      const e4 = await s.append(IDS.mara, draft('plain-4-after-all'));
+      return [e1, e2, e3, e4];
+    });
+    expect(plain.result.map((e) => e.seq)).toEqual([before + 1, before + 2, before + 3, before + 4]);
+    expect(plain.result[1]?.prevHash).toBe(plain.result[0]?.hash);
+    expect(plain.result[2]?.prevHash).toBe(plain.result[1]?.hash);
+    expect(plain.result[3]?.prevHash).toBe(plain.result[2]?.hash);
+    expect(await expectWholeChain()).toBe(before + 4);
+
+    // Raw SQL savepoint rollback, including a PgRaw constructed before append and awaited after.
+    const raw = await m.t.services.pipeline.transact(m.t.burrowId, async (s) => {
+      const r1 = await s.append(IDS.mara, draft('raw-1'));
+      await s.tx.execute(sql`savepoint raw_sp`);
+      await s.append(IDS.mara, draft('raw-rolled-back'));
+      await s.tx.execute(sql`rollback to savepoint raw_sp`);
+      const r2 = await s.append(IDS.mara, draft('raw-2'));
+      await s.tx.execute(sql`savepoint raw_sp2`);
+      const deferredRollback = s.tx.execute(sql`rollback to savepoint raw_sp2`);
+      await s.append(IDS.mara, draft('raw-rolled-back-2'));
+      await deferredRollback;
+      const r3 = await s.append(IDS.mara, draft('raw-3'));
+      return [r1, r2, r3];
+    });
+    expect(raw.result.map((e) => e.seq)).toEqual([before + 5, before + 6, before + 7]);
+    expect(raw.result[1]?.prevHash).toBe(raw.result[0]?.hash);
+    expect(raw.result[2]?.prevHash).toBe(raw.result[1]?.hash);
+    expect(await expectWholeChain()).toBe(before + 7);
+
+    // Backup-restore pattern: command applies records in plain outer/inner tx.transaction savepoints using ctx.emit.
+    const restoreLike = defineCommand({
+      name: 'test.restore_like',
+      schema: z.object({}),
+      async apply(tx, ctx) {
+        const kept: number[] = [];
+        await tx.transaction(async () => {
+          kept.push((await ctx.emit(draft('rec-1'))).seq);
+        });
+        await tx
+          .transaction(async () => {
+            await ctx.emit(draft('rec-2-main'));
+            await tx.transaction(async () => ctx.emit(draft('rec-2-inner')));
+            throw new Error('record 2 failed');
+          })
+          .catch(() => {});
+        await tx.transaction(async () => {
+          kept.push((await ctx.emit(draft('rec-3-main'))).seq);
+          await tx
+            .transaction(async () => {
+              await ctx.emit(draft('rec-3-inner-failed'));
+              throw new Error('inner optional step failed');
+            })
+            .catch(() => {});
+        });
+        kept.push((await ctx.emit(draft('batch-done'))).seq);
+        return kept;
+      },
+    });
+    const restored = await m.t.services.pipeline.commit(
+      restoreLike,
+      {},
+      { burrowId: m.t.burrowId, actorId: IDS.mara },
+    );
+    expect(restored.status).toBe('ok');
+    if (restored.status === 'ok') {
+      expect(restored.result).toEqual([before + 8, before + 9, before + 10]);
+    }
+    expect(await expectWholeChain()).toBe(before + 10);
+  });
+
+  it('rejects nested same-burrow pipeline writes instead of deadlocking, while allowing cross-burrow and after-commit writes', async () => {
+    const other = await extraBurrow(m.t.services, mara.accountId, 'Nested Side Burrow');
+    await rememberKeys();
+    const afterRuns: string[] = [];
+
+    const outer = await m.t.services.pipeline.transact(m.t.burrowId, async (session) => {
+      await expect(m.t.services.pipeline.transact(m.t.burrowId, async () => 'never')).rejects.toThrow(
+        /nested pipeline write/i,
+      );
+      await expect(
+        m.t.services.pipeline.commit(
+          runLogLines,
+          { run: RUN_NUMBER, lines: ['never-grouped'] },
+          { burrowId: m.t.burrowId, actorId: IDS.dusty },
+        ),
+      ).rejects.toThrow(/nested pipeline write/i);
+
+      // Cross-burrow nested write is allowed, but cycling back to the outer burrow fails immediately.
+      const nestedOther = await m.t.services.pipeline.transact(other.burrowId, async () => {
+        await expect(m.t.services.pipeline.transact(m.t.burrowId, async () => 'cycle')).rejects.toThrow(
+          /nested pipeline write/i,
+        );
+        return 'other-nested-ok';
+      });
+      expect(nestedOther.result).toBe('other-nested-ok');
+
+      // An after-commit hook runs once the lock has ended and may write to the same burrow.
+      session.after(async () => {
+        const res = await m.t.services.pipeline.commit(
+          runLogLines,
+          { run: RUN_NUMBER, lines: ['after-nested-check'] },
+          { burrowId: m.t.burrowId, actorId: IDS.dusty },
+        );
+        if (res.status === 'ok') afterRuns.push('ok');
+      });
+      return 'outer-ok';
+    });
+
+    expect(outer.result).toBe('outer-ok');
+    expect(afterRuns).toEqual(['ok']);
+
+    // Queue remains healthy for subsequent writes.
+    const followUp = await m.t.services.pipeline.transact(m.t.burrowId, async () => 'next-ok');
+    expect(followUp.result).toBe('next-ok');
     await expectWholeChain();
   });
 });

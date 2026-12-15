@@ -5,15 +5,24 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+interface LockToken {
+  live: boolean;
+  burrowId: string | undefined;
+  parent: LockToken | undefined;
+}
+
 /**
  * Work started inside the transaction (a timer, a promise nobody awaits) inherits this store and may outlive it, so the
  * store is a token that goes dead when the transaction body ends: only code running while it lasts holds the lock.
  */
-const held = new AsyncLocalStorage<{ live: boolean }>();
+const held = new AsyncLocalStorage<LockToken>();
 
 /** Runs `fn` as holding the burrow lock (the pipeline's transaction body). */
-export async function underBurrowLock<R>(fn: () => Promise<R>): Promise<R> {
-  const token = { live: true };
+export async function underBurrowLock<R>(fn: () => Promise<R>, burrowId?: string): Promise<R> {
+  // Drop finished ancestors so work scheduled across many sequential transactions never builds a dead chain.
+  let parent = held.getStore();
+  while (parent && !parent.live) parent = parent.parent;
+  const token: LockToken = { live: true, burrowId, parent };
   try {
     return await held.run(token, fn);
   } finally {
@@ -24,6 +33,15 @@ export async function underBurrowLock<R>(fn: () => Promise<R>): Promise<R> {
 /** Whether the burrow lock is held here. */
 export function holdsBurrowLock(): boolean {
   return held.getStore()?.live === true;
+}
+
+/** Whether this running async context already holds the pipeline's write lock for `burrowId`. */
+export function holdsLockForBurrow(burrowId: string): boolean {
+  if (!burrowId) return false;
+  for (let token = held.getStore(); token; token = token.parent) {
+    if (token.live && token.burrowId === burrowId) return true;
+  }
+  return false;
 }
 
 /**
