@@ -1,18 +1,25 @@
 /**
- * Path 10 benchmark worker: Digger Browser & Summary Redaction.
+ * Path 10 benchmark worker: Integrated Digger Browser & Summary Redaction.
  *
  * Variants:
- * - `baseline`: Unmodified `BrowserRedactor` + unmodified `redactSummarySecrets`.
- * - `10a`: `BrowserRedactorFast` (Prefix-AC + marker-overlap safety + zero-concat AX walk) + baseline summary redactor.
- * - `10b`: `BrowserRedactorFast` + `redactSummarySecretsFast` (ordered per-stage guarded single-pass builders).
+ * - `baseline`: Frozen pre-optimization `BrowserRedactorBaseline`, `hasSecretInUrlBaseline`, and
+ *   `redactSummarySecretsBaseline` (`scripts/perf/baselines/10-digger-redaction-baseline.ts`).
+ * - `10a`: Actual integrated production `BrowserRedactor` & `hasSecretInUrl` (Prefix-AC +
+ *   marker-overlap safety + single-pass fused built-in scan) + baseline summary redactor.
+ * - `10b`: Actual integrated production `BrowserRedactor`, `hasSecretInUrl`, and
+ *   `redactSummarySecrets` (fast probe + non-lookbehind statement jump).
  */
 
-import { BrowserRedactor } from '@whombat/digger/browser/redaction';
+import { BrowserRedactor, hasSecretInUrl } from '@whombat/digger/browser/redaction';
 import { redactSummarySecrets } from '@whombat/digger/compress/prompt';
+import {
+  BrowserRedactorBaseline,
+  hasSecretInUrlBaseline,
+  redactSummarySecretsBaseline,
+} from '../baselines/10-digger-redaction-baseline.ts';
 import { measureSyncWorkload } from '../lib/harness.ts';
 import { SeededRng } from '../lib/prng.ts';
 import type { WorkerPayload } from '../lib/runner-process.ts';
-import { BrowserRedactorFast, redactSummarySecretsFast } from '../prototypes/10-digger-redaction.ts';
 
 function parseArgs(argv: readonly string[]): { variant: string; quick: boolean } {
   let variant = 'baseline';
@@ -78,13 +85,13 @@ function buildAxTree(
   return nodes;
 }
 
-function buildSummaryTranscript(rng: SeededRng, targetBytes: number): string {
+function buildSummaryTranscript(rng: SeededRng, targetBytes: number, withSecrets: boolean): string {
   const chunks: string[] = [];
   let bytes = 0;
   let turn = 0;
   while (bytes < targetBytes) {
     let block: string;
-    if (turn % 25 === 7) {
+    if (withSecrets && turn % 25 === 7) {
       const qTok = ['?tok', 'en=', 'xyz987654321'].join('');
       block =
         `[Tool result]: Checked https://deploy.example.com/reset/A1b2C3d4E5f6G7h8I9${qTok}\n` +
@@ -128,18 +135,22 @@ async function main(): Promise<void> {
   );
   const urlsBytes = urls.reduce((acc, u) => acc + Buffer.byteLength(u, 'utf8'), 0);
 
-  const transcript = buildSummaryTranscript(rng, 200_000);
-  const transcriptBytes = Buffer.byteLength(transcript, 'utf8');
+  const transcriptDirty = buildSummaryTranscript(rng, 200_000, true);
+  const transcriptDirtyBytes = Buffer.byteLength(transcriptDirty, 'utf8');
+  const transcriptClean = buildSummaryTranscript(rng, 200_000, false);
+  const transcriptCleanBytes = Buffer.byteLength(transcriptClean, 'utf8');
 
   const opts = quick
     ? { warmupRuns: 3, minSamples: 10, maxSamples: 30, minWallMs: 80, maxWallMs: 1200 }
     : { warmupRuns: 8, minSamples: 30, maxSamples: 150, minWallMs: 500, maxWallMs: 5000 };
 
-  const makeRedactor = (secrets: readonly string[]) =>
-    variant === 'baseline' ? new BrowserRedactor(secrets) : new BrowserRedactorFast(secrets);
-  const redactor8 = makeRedactor(secrets8);
-  const redactor128 = makeRedactor(secrets128);
-  const summaryRedactFn = variant === '10b' ? redactSummarySecretsFast : redactSummarySecrets;
+  const isBaseline = variant === 'baseline';
+  const redactor8 = isBaseline ? new BrowserRedactorBaseline(secrets8) : new BrowserRedactor(secrets8);
+  const redactor128 = isBaseline ? new BrowserRedactorBaseline(secrets128) : new BrowserRedactor(secrets128);
+  const urlGuardFn = isBaseline
+    ? (u: string) => hasSecretInUrlBaseline(u, redactor128 as BrowserRedactorBaseline)
+    : (u: string) => hasSecretInUrl(u, redactor128 as BrowserRedactor);
+  const summaryRedactFn = variant === '10b' ? redactSummarySecrets : redactSummarySecretsBaseline;
 
   const payloads: WorkerPayload[] = [];
 
@@ -196,16 +207,45 @@ async function main(): Promise<void> {
     extra: { urlCount: urls.length, secretCount: secrets128.length, exactUtf8Bytes: urlsBytes },
   });
 
-  // 5. redactSummarySecrets on ~200 KB transcript
+  // 5. Full hasSecretInUrl (registered secrets + 43 vendor prefixes, 100 URLs)
+  payloads.push({
+    variant,
+    workload: 'has_secret_in_url_100_urls_128_secrets',
+    stats: await measureSyncWorkload(
+      () => {
+        let hits = 0;
+        for (let i = 0; i < urls.length; i++) {
+          if (urlGuardFn(urls[i] as string)) hits++;
+        }
+        return hits;
+      },
+      { ...opts, unitsPerCall: urls.length, unitName: 'urls' },
+    ),
+    extra: { urlCount: urls.length, secretCount: secrets128.length, exactUtf8Bytes: urlsBytes },
+  });
+
+  // 6. redactSummarySecrets on ~200 KB dirty transcript
   payloads.push({
     variant,
     workload: 'summary_redact_200kb',
-    stats: await measureSyncWorkload(() => summaryRedactFn(transcript), {
+    stats: await measureSyncWorkload(() => summaryRedactFn(transcriptDirty), {
       ...opts,
       unitsPerCall: 1,
       unitName: 'transcripts',
     }),
-    extra: { charLength: transcript.length, exactUtf8Bytes: transcriptBytes },
+    extra: { charLength: transcriptDirty.length, exactUtf8Bytes: transcriptDirtyBytes },
+  });
+
+  // 7. redactSummarySecrets on ~200 KB clean transcript
+  payloads.push({
+    variant,
+    workload: 'summary_redact_200kb_clean',
+    stats: await measureSyncWorkload(() => summaryRedactFn(transcriptClean), {
+      ...opts,
+      unitsPerCall: 1,
+      unitName: 'transcripts',
+    }),
+    extra: { charLength: transcriptClean.length, exactUtf8Bytes: transcriptCleanBytes },
   });
 
   process.stdout.write(`__PERF_JSON__${JSON.stringify(payloads)}\n`);
