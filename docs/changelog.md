@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Bring in can read Home Assistant's folder through your own Whombat, over the SSH server in its Vault. It also brings
+  in each person's own start dashboard and the gates and doors set up in YAML, and works before the Home box has a
+  Home Assistant token. Whombat reads only what Bring in needs, never secrets.yaml or Home Assistant's logins.
 - On the phone, a Whombat Home's dashboards open again from their menu: Manage dashboards, Bring one in, another
   dashboard and the editor. Rooms has Manage dashboards too, for anyone without a start dashboard, and Settings has
   Bring in from Home Assistant beside the Home Assistant the home moves from. On the web it's in the ⋯ menu.
