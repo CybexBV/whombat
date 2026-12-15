@@ -15,8 +15,14 @@ import { Count, IsoDate, RepoFullName, Timestamp } from './common.js';
 import { ProjectWork } from './handoff.js';
 import { SoftwareCouncil, SoftwareFinishLine, SoftwareKindSetup, WorkKind } from './software.js';
 
+/**
+ * A T3 Code thread id's longest length: a delegated thread's id runs past a hundred characters. A longer one is dropped,
+ * never cut, so it always names its thread.
+ */
+export const T3_THREAD_ID_MAX = 300;
+
 /** A T3 Code thread id as T3 Code gives it. */
-export const T3ThreadId = z.string().min(1).max(200);
+export const T3ThreadId = z.string().min(1).max(T3_THREAD_ID_MAX);
 export type T3ThreadId = z.infer<typeof T3ThreadId>;
 
 /** Who started a thread of a code project. */
@@ -287,6 +293,11 @@ export const CodeChatWork = z.object({
   live: z.boolean(),
   needsYou: z.boolean(),
   since: Timestamp,
+  /**
+   * Started in this project's own chat (a job or `/code` from the project page), so it is Dusty's work there and opens
+   * in the project chat; absent from an older box, which counts it as started in Chat.
+   */
+  inProject: z.boolean().optional(),
 });
 export type CodeChatWork = z.infer<typeof CodeChatWork>;
 
@@ -321,8 +332,8 @@ export type CodeAskOption = z.infer<typeof CodeAskOption>;
  * in Inbox) or from the person's own thread (answered in T3 Code; only on the project page).
  */
 export const CodeProjectAsk = z.object({
-  /** A key for the list. */
-  id: z.string().min(1).max(300),
+  /** A key for the list: the thread's id and what it asks. */
+  id: z.string().min(1).max(400),
   threadId: T3ThreadId,
   threadTitle: z.string().min(1).max(160),
   origin: CodeThreadOrigin,

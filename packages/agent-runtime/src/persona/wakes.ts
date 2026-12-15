@@ -260,7 +260,8 @@ function t3ThreadEventLines(
   if (member && t.event === 'approval') return [`${head} waits for the owner’s permission in T3 Code.`];
   if (t.event === 'asks')
     return [
-      `${head} asks (requestId ${t.requestId ?? 'unknown: list them with t3_pending_request'})${t.goOn ? ', and the person let it go on with its recommendations' : ''}:`,
+      // A handed thread is answered through project_thread_say, which needs no request id.
+      `${head} asks${t.handed ? '' : ` (requestId ${t.requestId ?? 'unknown: list them with t3_pending_request'})`}${t.goOn ? ', and the person let it go on with its recommendations' : ''}:`,
       ...t.questions.map((q) => {
         const choices = q.options.map((o) =>
           o.description
@@ -331,7 +332,7 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
     // A thread the person handed over stays theirs: the lines below that say to send or answer don't apply to it.
     ...(threads.some((t) => t.handed) && !member
       ? [
-          'A thread the person handed to you is still theirs: write to it only with project_thread_say (go on, fix its checks, finish, push what is left, one of its own options for its question, or the person’s own words), never with t3_thread_send or t3_pending_request. A plan, a permission or a question without options waits for them in T3 Code: tell them in a line. Whombat posted no report for it: tell them here what came of it.',
+          'A thread the person handed to you is still theirs: write to it only with project_thread_say (go on, fix its checks, finish, push what is left, one of its own options for its question but never one that deploys or releases to production, or the person’s own words), never with t3_thread_send or t3_pending_request. A plan, a permission or a question without options waits for them in T3 Code: tell them in a line. Whombat posted no report for it: tell them here what came of it.',
         ]
       : []),
     ...(threads.some((t) => t.event === 'finished' && t.goOn && !endedBadly(t.status))
@@ -390,16 +391,30 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
           'For a thread that asks something: only the owner answers it, in T3 Code. Tell the person in one line that the work waits for the owner’s answer, and don’t answer it yourself.',
         ]
       : []),
+    // The person's own handed threads are answered only through project_thread_say (the line above), never directly.
     ...(has('asks') && !member
       ? [
-          ...(threads.some((t) => t.event === 'asks' && t.goOn)
+          ...(threads.some((t) => t.event === 'asks' && t.goOn && !t.handed)
             ? [
                 'For a thread the person let go on with its recommendations that asks which option to take: answer it yourself with the option it recommends (or the one that keeps to what the person asked), then tell the person in a line what you chose.',
               ]
             : []),
-          'For a thread that asks: when what the person asked you already decides it, answer it yourself (t3_pending_request with action respond, the threadId and requestId, answers keyed by each question’s id, whole, with a choice’s label as the value) and tell the person in a line.',
+          ...(threads.some((t) => t.event === 'asks' && !t.handed)
+            ? [
+                'For a thread that asks: when what the person asked you already decides it, answer it yourself (t3_pending_request with action respond, the threadId and requestId, answers keyed by each question’s id, whole, with a choice’s label as the value) and tell the person in a line.',
+              ]
+            : []),
           'Otherwise tell the person in a line or two what it asks and why it matters. When its card in this thread shows the question, they pick there: don’t list its choices again or offer them as your own suggestions. Otherwise ask in plain words, with the choices as a last line `REPLIES: … | …`.',
-          'When the person answers you here instead, answer T3 Code’s question with t3_pending_request respond, never with t3_thread_send: T3 Code holds a message until its question is answered.',
+          ...(threads.some((t) => t.event === 'asks' && !t.handed)
+            ? [
+                'When the person answers you here instead, answer T3 Code’s question with t3_pending_request respond, never with t3_thread_send: T3 Code holds a message until its question is answered.',
+              ]
+            : []),
+          ...(threads.some((t) => t.event === 'asks' && t.handed)
+            ? [
+                'When the person answers a handed thread’s question here instead, pass their message on with project_thread_say person_words: it answers the question.',
+              ]
+            : []),
         ]
       : []),
     ...(has('approval')
