@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Small encrypted transfers and live updates arrive with less delay and lower memory use, keeping all security,
+  replay, erasure, access separation, and compatibility checks unchanged.
 - Signing audit records and encoding, decoding, and decompressing session messages run faster with lower peak memory use, keeping every signature, key check, validation limit, and compatibility guarantee unchanged.
 - A new Projects place, on the web and in the apps, shows each of your T3 Code projects with today's numbers, what
   needs you and the work at hand, with one chat with Dusty per project.
