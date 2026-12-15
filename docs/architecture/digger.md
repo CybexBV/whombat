@@ -125,7 +125,10 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
   - commands (`Bash`) and programmatic tool calling (`execute_code`, when a commands launcher is present) through the
     existing command launcher and guard (`packages/commands`, `apps/runner/src/commands/`), routed by `attemptRef`;
   - built-in file tools (`Read`, `Write`, `Edit`, `Glob`, `Grep`) respecting profile and credential path guards;
-    `Grep` matches in a worker thread, cut off after 30 s of matching or at once on Stop;
+    `Glob` and `Grep` compile the static path-guard policy once per call while checking every walked entry and its
+    ancestors, and `Grep` reads each regular file through a single non-following, non-blocking handle with bounded
+    reads and matches in a worker thread (reusing a lazily spawned, idle-evicted pool on the owner's profile, never
+    shared across profiles or with outsider turns), cut off after 30 s of matching or at once on Stop;
   - browser tools (`browser_*`) via a per-turn `BrowserSession` (`packages/digger/src/browser/`) over direct CDP when
     `turn.start.browser` is granted, with URL safety on every page the browser loads (a click, the page's own script and
     every new tab or window the turn's pages open included, checked before the request is sent; new windows are held

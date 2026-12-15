@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   checkToolPath,
+  checkToolPathCompiled,
   compileGlob,
+  compilePathGuardPolicy,
   expandHome,
   isBlockedDevicePath,
   isBlockedEnvFile,
@@ -189,6 +191,43 @@ describe('checkToolPath guards', () => {
     await expect(checkToolPath('/proc/self/environ', 'read', cfg())).rejects.toMatchObject({
       code: 'forbidden',
     });
+  });
+
+  it('reuses a compiled policy without caching walked paths or weakening hard-link and outsider guards', async () => {
+    expect(isInsideDir('/a/b/', '/a/b')).toBe(true);
+    expect(isInsideDir('/a/b/c.txt', '/a/b///')).toBe(true);
+    expect(isInsideDir('/a/b', '/')).toBe(true);
+
+    const policy = compilePathGuardPolicy(cfg());
+    const ok = await checkToolPathCompiled('ok.txt', 'read', policy);
+    expect(ok.resolved).toBe(join(work, 'ok.txt'));
+    expect(ok.stat?.isFile()).toBe(true);
+
+    // A symlink created after compiling the policy is still caught on the very next check.
+    await symlink(join(outside, 'secret.txt'), join(work, 'late-escape.txt'));
+    await expect(
+      checkToolPathCompiled('nonexistent/../late-escape.txt', 'read', policy),
+    ).rejects.toMatchObject({ code: 'outside' });
+
+    // Hard links stay blocked unless allowHardLinks is explicitly set.
+    const linked = join(work, 'hard.txt');
+    await link(join(outside, 'secret.txt'), linked);
+    await expect(checkToolPathCompiled('hard.txt', 'read', policy)).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    const allowLinks = compilePathGuardPolicy({ ...cfg(), allowHardLinks: true });
+    expect((await checkToolPathCompiled('hard.txt', 'read', allowLinks)).resolved).toBe(linked);
+
+    // Outsider profile blocks both its own skills folder and the enclosing owner profile.
+    const outsiderHome = join(hermesHome, 'profiles', '_feedback');
+    await mkdir(join(outsiderHome, 'skills'), { recursive: true });
+    const outsiderPolicy = compilePathGuardPolicy({ ...cfg(), hermesHome: outsiderHome });
+    await expect(
+      checkToolPathCompiled(join(outsiderHome, 'skills', 'x.md'), 'read', outsiderPolicy),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(
+      checkToolPathCompiled(join(hermesHome, 'skills', 'deploy', 'SKILL.md'), 'read', outsiderPolicy),
+    ).rejects.toMatchObject({ code: 'forbidden' });
   });
 });
 

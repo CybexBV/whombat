@@ -6,19 +6,38 @@
  * profile and credential paths) and write tools refuse immediately in a `read-only` sandbox.
  */
 import { randomBytes } from 'node:crypto';
-import type { Dirent } from 'node:fs';
+import { type Dirent, constants as fsConstants, type Stats } from 'node:fs';
 import { chmod, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative } from 'node:path';
-import { DEFAULT_GREP_DEADLINE_MS, LineMatcher, LineMatchStopped } from './grep-worker';
+import {
+  DEFAULT_GREP_DEADLINE_MS,
+  GrepDeadline,
+  type GrepWorkerPool,
+  LineMatcher,
+  LineMatchStopped,
+} from './grep-worker';
 import { makeToolResult, TOOL_MODEL_OUTPUT_MAX } from './output';
-import { checkToolPath, compileGlob, expandHome, type PathGuardConfig, PathGuardError } from './paths';
+import {
+  type CompiledPathGuardPolicy,
+  checkToolPath,
+  checkToolPathCompiled,
+  compileGlob,
+  compilePathGuardPolicy,
+  expandHome,
+  isNixStoreReadOnly,
+  type PathGuardConfig,
+  PathGuardError,
+} from './paths';
 import type { DiggerTool, ToolContext, ToolResult } from './types';
 
 const DEFAULT_READ_LIMIT = 500;
 const MAX_READ_LIMIT = 5000;
 const MAX_READ_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_GREP_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_GREP_BATCH_BYTES = MAX_GREP_FILE_BYTES;
 const BINARY_SNIFF_BYTES = 8192;
+const OPEN_NOFOLLOW_FLAGS =
+  fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
 const DEFAULT_GLOB_LIMIT = 200;
 const MAX_GLOB_LIMIT = 2000;
 const DEFAULT_GREP_LIMIT = 100;
@@ -74,7 +93,7 @@ async function isBinaryFile(absPath: string): Promise<boolean> {
 
 function splitLines(content: string): string[] {
   if (content.length === 0) return [];
-  const normalized = content.replace(/\r\n/g, '\n');
+  const normalized = content.includes('\r\n') ? content.replace(/\r\n/g, '\n') : content;
   const lines = normalized.split('\n');
   if (normalized.endsWith('\n')) lines.pop();
   return lines;
@@ -116,27 +135,25 @@ function failGuard(err: unknown): ToolResult {
   return makeToolResult({ ok: false, output: msg, error: 'error' });
 }
 
-/** Walks `baseDir` safely, checking every file and directory against `checkToolPath` and skipping symlink cycles. */
+/**
+ * Walks `baseDir` safely, reusing the per-call compiled static path-guard policy while verifying every
+ * file and directory entry (and all of its ancestors) fresh via `checkToolPathCompiled`, skipping
+ * symlink cycles and guarded paths.
+ */
 async function walkSafeFiles(params: {
   baseDir: string;
-  config: PathGuardConfig;
+  baseStat: Stats;
+  policy: CompiledPathGuardPolicy;
   signal: AbortSignal;
   includeHiddenDirs: ReadonlySet<string>;
-  onFile: (absPath: string, relPosix: string) => Promise<boolean> | boolean;
+  onFile: (absPath: string, relPosix: string, fileStat: Stats) => Promise<boolean> | boolean;
 }): Promise<void> {
   const visitedDirs = new Set<string>();
 
-  const walk = async (currentDir: string, relPrefix: string): Promise<boolean> => {
+  const walk = async (currentDir: string, currentStat: Stats, relPrefix: string): Promise<boolean> => {
     if (params.signal.aborted) return false;
-
-    let dirStat: Awaited<ReturnType<typeof stat>>;
-    try {
-      dirStat = await stat(currentDir);
-    } catch {
-      return true;
-    }
-    if (!dirStat.isDirectory()) return true;
-    const dirKey = `${dirStat.dev}:${dirStat.ino}`;
+    if (!currentStat.isDirectory()) return true;
+    const dirKey = `${currentStat.dev}:${currentStat.ino}`;
     if (visitedDirs.has(dirKey)) return true;
     visitedDirs.add(dirKey);
 
@@ -156,33 +173,196 @@ async function walkSafeFiles(params: {
       const fullPath = join(currentDir, entry.name);
       const relPosix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
 
-      let checked: { resolved: string };
+      let resolvedPath: string;
+      let targetStat: Stats | null;
+      // Check every entry with full ancestor resolution (never trusting parent directory state
+      // across async turns) while reusing the per-call compiled static deny-list policy.
       try {
-        checked = await checkToolPath(fullPath, 'read', params.config);
+        const checked = await checkToolPathCompiled(fullPath, 'read', params.policy);
+        resolvedPath = checked.resolved;
+        targetStat = checked.stat;
       } catch {
         // Symlink escape or forbidden path: silently skip so guarded files never leak in listings.
         continue;
       }
-
-      let targetStat: Awaited<ReturnType<typeof stat>>;
-      try {
-        targetStat = await stat(checked.resolved);
-      } catch {
-        continue;
-      }
+      if (targetStat === null) continue;
 
       if (targetStat.isDirectory()) {
-        const cont = await walk(checked.resolved, relPosix);
+        const cont = await walk(resolvedPath, targetStat, relPosix);
         if (!cont) return false;
       } else if (targetStat.isFile()) {
-        const cont = await params.onFile(checked.resolved, relPosix);
+        const cont = await params.onFile(resolvedPath, relPosix, targetStat);
         if (!cont) return false;
       }
     }
     return true;
   };
 
-  await walk(params.baseDir, '');
+  await walk(params.baseDir, params.baseStat, '');
+}
+
+/**
+ * Opens a resolved path without following symlinks or blocking on a FIFO, verifies it is still the
+ * exact regular-file inode allowed by `checkToolPathCompiled` (`isFile`, size, `dev`/`ino`, and
+ * `nlink`), sniffs the first 8 KiB for NUL bytes before reading larger files, and caps reads at
+ * `MAX_GREP_FILE_BYTES` even if the file grows concurrently or reports size 0.
+ */
+async function readVerifiedGrepBuffer(
+  resolvedPath: string,
+  expectedStat: Stats,
+  policy: CompiledPathGuardPolicy,
+): Promise<Buffer | null> {
+  if (!expectedStat.isFile() || expectedStat.size > MAX_GREP_FILE_BYTES) return null;
+  let handle: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    handle = await open(resolvedPath, OPEN_NOFOLLOW_FLAGS);
+    const fst = await handle.stat();
+    if (!fst.isFile() || fst.size > MAX_GREP_FILE_BYTES) return null;
+    if (fst.dev !== expectedStat.dev || fst.ino !== expectedStat.ino) return null;
+    if (!policy.allowHardLinks && !isNixStoreReadOnly(resolvedPath, 'read', policy) && fst.nlink > 1) {
+      return null;
+    }
+
+    const limitPlusOne = MAX_GREP_FILE_BYTES + 1;
+    const headCap = fst.size === 0 ? 4096 : Math.min(fst.size + 1, BINARY_SNIFF_BYTES + 1);
+    let buf = Buffer.allocUnsafe(headCap);
+    let total = 0;
+    let eof = false;
+
+    while (total < buf.length) {
+      const { bytesRead } = await handle.read(buf, total, buf.length - total, null);
+      if (bytesRead === 0) {
+        eof = true;
+        break;
+      }
+      total += bytesRead;
+    }
+
+    // Empty files contain zero lines, so no line-oriented grep pattern can match them.
+    if (total === 0) return null;
+    let sniffedBytes = Math.min(total, BINARY_SNIFF_BYTES);
+    if (buf.subarray(0, sniffedBytes).includes(0)) return null;
+    if (eof) return total <= MAX_GREP_FILE_BYTES ? buf.subarray(0, total) : null;
+
+    let targetCap = Math.min(Math.max(fst.size + 1, total + 16_384), limitPlusOne);
+    if (targetCap <= buf.length) targetCap = Math.min(buf.length * 2, limitPlusOne);
+    let grown = Buffer.allocUnsafe(targetCap);
+    buf.copy(grown, 0, 0, total);
+    buf = grown;
+
+    for (;;) {
+      while (total < buf.length) {
+        const { bytesRead } = await handle.read(buf, total, buf.length - total, null);
+        if (bytesRead === 0) {
+          eof = true;
+          break;
+        }
+        const prev = total;
+        total += bytesRead;
+        if (sniffedBytes < BINARY_SNIFF_BYTES) {
+          const nextSniff = Math.min(total, BINARY_SNIFF_BYTES);
+          if (buf.subarray(prev, nextSniff).includes(0)) return null;
+          sniffedBytes = nextSniff;
+        }
+      }
+      if (eof) break;
+      if (total >= limitPlusOne) return null;
+      const nextCap = Math.min(Math.max(buf.length * 2, total + 16_384), limitPlusOne);
+      grown = Buffer.allocUnsafe(nextCap);
+      buf.copy(grown, 0, 0, total);
+      buf = grown;
+    }
+
+    return total <= MAX_GREP_FILE_BYTES ? buf.subarray(0, total) : null;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+const QUANTIFIER_BODY_RE = /^(\d+)(?:,(\d*))?$/;
+const ESCAPED_ASCII_PUNCT_RE = /^[\\^$.*+?()[\]{}|/\-_:=<>!@#%&~,'";`]$/;
+
+/**
+ * Extracts a required contiguous printable-ASCII (`0x20..0x7E`) literal substring (length >= 2)
+ * from a validated case-sensitive non-Unicode regex, or `null` whenever none can be proven required.
+ * Because UTF-8 never emits `0x20..0x7E` inside multi-byte sequences and invalid UTF-8 bytes never
+ * consume an ASCII byte, a raw buffer lacking this literal cannot contain a matching line.
+ */
+export function extractSoundAsciiLiteral(source: string, caseInsensitive: boolean): Buffer | null {
+  if (caseInsensitive || source.length < 2) return null;
+  let best = '';
+  let cur = '';
+  let depth = 0;
+  let inClass = false;
+  const flush = (): void => {
+    if (cur.length >= 2 && cur.length > best.length) best = cur;
+    cur = '';
+  };
+
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i] as string;
+    if (inClass) {
+      if (ch === '\\') i += 1;
+      else if (ch === ']') inClass = false;
+    } else if (ch === '[') {
+      flush();
+      inClass = true;
+    } else if (ch === '(') {
+      flush();
+      depth += 1;
+    } else if (ch === ')') {
+      flush();
+      if (depth === 0) return null;
+      depth -= 1;
+    } else if (ch === '|') {
+      if (depth === 0) return null;
+    } else if (depth > 0) {
+      if (ch === '\\') i += 1;
+    } else if (ch === '^' || ch === '$' || ch === '.' || ch === '+') {
+      flush();
+    } else if (ch === '?' || ch === '*') {
+      if (cur.length > 0) cur = cur.slice(0, -1);
+      flush();
+    } else if (ch === '{') {
+      const close = source.indexOf('}', i + 1);
+      const qm = close > i + 1 ? QUANTIFIER_BODY_RE.exec(source.slice(i + 1, close)) : null;
+      if (qm) {
+        if (Number.parseInt(qm[1] as string, 10) === 0 && cur.length > 0) cur = cur.slice(0, -1);
+        flush();
+        i = close;
+      } else {
+        cur += '{';
+      }
+    } else if (ch === '\\') {
+      if (i + 1 >= source.length) return null;
+      const next = source[i + 1] as string;
+      i += 1;
+      // Multi-character escape sequences (\xHH, \uHHHH, \u{...}, \p{...}, \P{...}, \k<...>, \cX)
+      // carry following characters that are not literal bytes; bail out safely to worker regex.
+      if (
+        next === 'x' ||
+        next === 'u' ||
+        next === 'p' ||
+        next === 'P' ||
+        next === 'k' ||
+        next === 'c' ||
+        (next >= '0' && next <= '9')
+      ) {
+        return null;
+      }
+      if (ESCAPED_ASCII_PUNCT_RE.test(next)) cur += next;
+      else flush();
+    } else {
+      const code = ch.charCodeAt(0);
+      if (code >= 0x20 && code <= 0x7e) cur += ch;
+      else flush();
+    }
+  }
+  if (depth !== 0 || inClass) return null;
+  flush();
+  return best.length >= 2 ? Buffer.from(best, 'ascii') : null;
 }
 
 export interface FileToolsOptions {
@@ -190,6 +370,8 @@ export interface FileToolsOptions {
   maxReadChars?: number;
   /** Longest total time one `Grep` may spend matching lines before it is cut off (default 30 s). */
   grepDeadlineMs?: number;
+  /** Optional warm worker pool shared across `Grep` calls within a single profile. */
+  grepPool?: GrepWorkerPool;
 }
 
 /** Creates the `Read` tool: reads UTF-8 text files with 1-based line ranges and character budgeting. */
@@ -643,7 +825,7 @@ export function createGlobTool(): DiggerTool {
         });
       }
 
-      const config = guardConfigFrom(ctx);
+      const policy = compilePathGuardPolicy(guardConfigFrom(ctx));
       let baseRaw = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : ctx.cwd;
       let matchPattern = rawPattern;
 
@@ -658,26 +840,31 @@ export function createGlobTool(): DiggerTool {
       }
 
       let baseDir: string;
+      let baseStat: Stats | null;
       try {
-        ({ resolved: baseDir } = await checkToolPath(baseRaw, 'read', config));
+        ({ resolved: baseDir, stat: baseStat } = await checkToolPathCompiled(baseRaw, 'read', policy));
       } catch (err) {
         return failGuard(err);
       }
 
-      let st: Awaited<ReturnType<typeof stat>>;
-      try {
-        st = await stat(baseDir);
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        return makeToolResult({
-          ok: false,
-          output:
-            code === 'ENOENT'
-              ? `Directory not found: ${baseRaw}`
-              : `Cannot search ${baseRaw}: ${code ?? (err as Error).message}`,
-          error: 'error',
-          paths: [baseDir],
-        });
+      let st: Stats;
+      if (baseStat !== null) {
+        st = baseStat;
+      } else {
+        try {
+          st = await stat(baseDir);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          return makeToolResult({
+            ok: false,
+            output:
+              code === 'ENOENT'
+                ? `Directory not found: ${baseRaw}`
+                : `Cannot search ${baseRaw}: ${code ?? (err as Error).message}`,
+            error: 'error',
+            paths: [baseDir],
+          });
+        }
       }
       if (!st.isDirectory()) {
         return makeToolResult({
@@ -698,7 +885,8 @@ export function createGlobTool(): DiggerTool {
 
       await walkSafeFiles({
         baseDir,
-        config,
+        baseStat: st,
+        policy,
         signal: ctx.signal,
         includeHiddenDirs: includeHidden,
         onFile(_absPath, relPosix) {
@@ -730,7 +918,25 @@ export function createGlobTool(): DiggerTool {
 export interface GrepToolOptions {
   /** Longest total time one search may spend matching lines before it is cut off (default 30 s). */
   deadlineMs?: number;
+  /** Optional warm worker pool shared across calls within a single profile. */
+  pool?: GrepWorkerPool;
 }
+
+interface PendingGrepFile {
+  readonly resolvedPath: string;
+  readonly displayPath: string;
+  readonly fileStat: Stats;
+}
+
+interface GrepFileMatch {
+  readonly displayPath: string;
+  readonly text: string;
+  readonly found: number[];
+}
+
+type GrepBatchOutcome =
+  | { readonly kind: 'ok'; readonly value: GrepFileMatch | null }
+  | { readonly kind: 'err'; readonly error: unknown };
 
 function formatSeconds(ms: number): string {
   const seconds = ms / 1000;
@@ -743,6 +949,7 @@ function formatSeconds(ms: number): string {
  */
 export function createGrepTool(options: GrepToolOptions = {}): DiggerTool {
   const deadlineMs = options.deadlineMs ?? DEFAULT_GREP_DEADLINE_MS;
+  const pool = options.pool;
   return {
     name: 'Grep',
     description: 'Search file contents with a regular expression within allowed folders.',
@@ -805,56 +1012,51 @@ export function createGrepTool(options: GrepToolOptions = {}): DiggerTool {
       const fileGlob = typeof args.glob === 'string' && args.glob.trim() ? args.glob.trim() : null;
       const fileMatcher = fileGlob ? compileGlob(fileGlob.includes('/') ? fileGlob : `**/${fileGlob}`) : null;
 
-      const config = guardConfigFrom(ctx);
+      const policy = compilePathGuardPolicy(guardConfigFrom(ctx));
       const rawTarget = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : ctx.cwd;
       let targetResolved: string;
+      let targetStat: Stats | null;
       try {
-        ({ resolved: targetResolved } = await checkToolPath(rawTarget, 'read', config));
+        ({ resolved: targetResolved, stat: targetStat } = await checkToolPathCompiled(
+          rawTarget,
+          'read',
+          policy,
+        ));
       } catch (err) {
         return failGuard(err);
       }
 
-      let st: Awaited<ReturnType<typeof stat>>;
-      try {
-        st = await stat(targetResolved);
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        return makeToolResult({
-          ok: false,
-          output:
-            code === 'ENOENT'
-              ? `Path not found: ${rawTarget}`
-              : `Cannot search ${rawTarget}: ${code ?? (err as Error).message}`,
-          error: 'error',
-          paths: [targetResolved],
-        });
+      let st: Stats;
+      if (targetStat !== null) {
+        st = targetStat;
+      } else {
+        try {
+          st = await stat(targetResolved);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          return makeToolResult({
+            ok: false,
+            output:
+              code === 'ENOENT'
+                ? `Path not found: ${rawTarget}`
+                : `Cannot search ${rawTarget}: ${code ?? (err as Error).message}`,
+            error: 'error',
+            paths: [targetResolved],
+          });
+        }
       }
 
       const hits: string[] = [];
       let matchCount = 0;
       let truncated = false;
       const pattern = args.pattern;
-      const matcher = new LineMatcher({ source: pattern, flags, deadlineMs, signal: ctx.signal });
+      const literalBuf = extractSoundAsciiLiteral(pattern, caseInsensitive);
+      const deadline = pool ? new GrepDeadline(deadlineMs) : null;
+      const matcher = pool
+        ? null
+        : new LineMatcher({ source: pattern, flags, deadlineMs, signal: ctx.signal });
 
-      const searchFile = async (absPath: string, displayPath: string): Promise<boolean> => {
-        if (ctx.signal.aborted) return false;
-        let fileStat: Awaited<ReturnType<typeof stat>>;
-        try {
-          fileStat = await stat(absPath);
-        } catch {
-          return true;
-        }
-        if (!fileStat.isFile() || fileStat.size > MAX_GREP_FILE_BYTES) return true;
-        if (await isBinaryFile(absPath)) return true;
-
-        let text: string;
-        try {
-          text = await readFile(absPath, 'utf8');
-        } catch {
-          return true;
-        }
-        // One match past the limit tells the search it was cut at the limit.
-        const found = await matcher.matchingLines(text, limit - matchCount + 1);
+      const appendMatches = (text: string, displayPath: string, found: readonly number[]): boolean => {
         if (found.length === 0) return true;
         const lines = splitLines(text);
         const emitted = new Set<number>();
@@ -877,27 +1079,172 @@ export function createGrepTool(options: GrepToolOptions = {}): DiggerTool {
         return true;
       };
 
+      const searchFile = async (absPath: string, displayPath: string, fileStat: Stats): Promise<boolean> => {
+        if (ctx.signal.aborted) return false;
+        const buf = await readVerifiedGrepBuffer(absPath, fileStat, policy);
+        if (buf === null || (literalBuf !== null && buf.indexOf(literalBuf) === -1)) return true;
+        const text = buf.toString('utf8');
+        // One match past the limit tells the search it was cut at the limit.
+        const maxNeeded = limit - matchCount + 1;
+        const found = pool
+          ? await pool.matchLines({
+              source: pattern,
+              flags,
+              text,
+              max: maxNeeded,
+              deadline: deadline as GrepDeadline,
+              signal: ctx.signal,
+            })
+          : await (matcher as LineMatcher).matchingLines(text, maxNeeded);
+        return appendMatches(text, displayPath, found);
+      };
+
+      const flushBatch = async (batch: readonly PendingGrepFile[]): Promise<void> => {
+        if (!pool || batch.length === 0 || truncated || ctx.signal.aborted) return;
+        if (batch.length === 1) {
+          const only = batch[0] as PendingGrepFile;
+          await searchFile(only.resolvedPath, only.displayPath, only.fileStat);
+          return;
+        }
+        const batchAbort = new AbortController();
+        const maxNeeded = limit - matchCount + 1;
+        const outcomes = new Array<GrepBatchOutcome | undefined>(batch.length);
+        let wake: (() => void) | null = null;
+        const notify = (): void => {
+          const fn = wake;
+          wake = null;
+          fn?.();
+        };
+        const waitNext = (): Promise<void> =>
+          new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+        const onOuterAbort = (): void => {
+          batchAbort.abort();
+          notify();
+        };
+        ctx.signal.addEventListener('abort', onOuterAbort, { once: true });
+        if (ctx.signal.aborted) batchAbort.abort();
+
+        const tasks = batch.map(async (item, index) => {
+          try {
+            if (batchAbort.signal.aborted) {
+              outcomes[index] = { kind: 'ok', value: null };
+              return;
+            }
+            const buf = await readVerifiedGrepBuffer(item.resolvedPath, item.fileStat, policy);
+            if (
+              batchAbort.signal.aborted ||
+              buf === null ||
+              (literalBuf !== null && buf.indexOf(literalBuf) === -1)
+            ) {
+              outcomes[index] = { kind: 'ok', value: null };
+              return;
+            }
+            const text = buf.toString('utf8');
+            const found = await pool.matchLines({
+              source: pattern,
+              flags,
+              text,
+              max: maxNeeded,
+              deadline: deadline as GrepDeadline,
+              signal: batchAbort.signal,
+            });
+            outcomes[index] = {
+              kind: 'ok',
+              value: found.length > 0 ? { displayPath: item.displayPath, text, found } : null,
+            };
+          } catch (error) {
+            outcomes[index] = { kind: 'err', error };
+          } finally {
+            notify();
+          }
+        });
+
+        try {
+          // Commit results in strict walk order so limits, output order and cancellation stay deterministic.
+          for (let k = 0; k < batch.length; k += 1) {
+            while (outcomes[k] === undefined && !ctx.signal.aborted) {
+              await waitNext();
+            }
+            if (ctx.signal.aborted) break;
+            const outcome = outcomes[k] as GrepBatchOutcome;
+            outcomes[k] = undefined;
+            if (outcome.kind === 'err') throw outcome.error;
+            if (
+              outcome.value !== null &&
+              !appendMatches(outcome.value.text, outcome.value.displayPath, outcome.value.found)
+            ) {
+              break;
+            }
+          }
+        } finally {
+          batchAbort.abort();
+          ctx.signal.removeEventListener('abort', onOuterAbort);
+          await Promise.allSettled(tasks);
+        }
+      };
+
       try {
         if (st.isFile()) {
           const rel = relative(ctx.cwd, targetResolved);
           const display =
             rel && !rel.startsWith('..') ? rel.split('\\').join('/') : posix.basename(targetResolved);
-          await searchFile(targetResolved, display);
+          await searchFile(targetResolved, display, st);
         } else if (st.isDirectory()) {
           const includeHidden = new Set<string>();
           if (fileGlob?.includes('.git')) includeHidden.add('.git');
           if (fileGlob?.includes('node_modules')) includeHidden.add('node_modules');
 
-          await walkSafeFiles({
-            baseDir: targetResolved,
-            config,
-            signal: ctx.signal,
-            includeHiddenDirs: includeHidden,
-            async onFile(absPath, relPosix) {
-              if (fileMatcher && !fileMatcher.test(relPosix)) return true;
-              return searchFile(absPath, relPosix);
-            },
-          });
+          if (!pool) {
+            await walkSafeFiles({
+              baseDir: targetResolved,
+              baseStat: st,
+              policy,
+              signal: ctx.signal,
+              includeHiddenDirs: includeHidden,
+              async onFile(absPath, relPosix, fileStat) {
+                if (fileMatcher && !fileMatcher.test(relPosix)) return true;
+                return searchFile(absPath, relPosix, fileStat);
+              },
+            });
+          } else {
+            // Stream bounded batches straight from the walk so large trees stay bounded in memory
+            // and stop promptly once `limit` or cancellation is reached.
+            const batchLimit = pool.size;
+            const pendingBatch: PendingGrepFile[] = [];
+            let pendingBytes = 0;
+            await walkSafeFiles({
+              baseDir: targetResolved,
+              baseStat: st,
+              policy,
+              signal: ctx.signal,
+              includeHiddenDirs: includeHidden,
+              async onFile(absPath, relPosix, fileStat) {
+                if (fileMatcher && !fileMatcher.test(relPosix)) return true;
+                if (fileStat.size > MAX_GREP_FILE_BYTES) return true;
+                if (pendingBatch.length > 0 && pendingBytes + fileStat.size > MAX_GREP_BATCH_BYTES) {
+                  const toRun = pendingBatch.splice(0);
+                  pendingBytes = 0;
+                  await flushBatch(toRun);
+                  if (truncated || ctx.signal.aborted) return false;
+                }
+                pendingBatch.push({ resolvedPath: absPath, displayPath: relPosix, fileStat });
+                pendingBytes += fileStat.size;
+                if (pendingBatch.length >= batchLimit || pendingBytes >= MAX_GREP_BATCH_BYTES) {
+                  const toRun = pendingBatch.splice(0);
+                  pendingBytes = 0;
+                  await flushBatch(toRun);
+                  return !truncated && !ctx.signal.aborted;
+                }
+                return true;
+              },
+            });
+            if (pendingBatch.length > 0 && !truncated && !ctx.signal.aborted) {
+              const toRun = pendingBatch.splice(0);
+              await flushBatch(toRun);
+            }
+          }
         }
       } catch (err) {
         if (ctx.signal.aborted || (err instanceof LineMatchStopped && err.reason === 'cancelled')) {
@@ -919,7 +1266,7 @@ export function createGrepTool(options: GrepToolOptions = {}): DiggerTool {
           paths: [targetResolved],
         });
       } finally {
-        matcher.close();
+        matcher?.close();
       }
 
       if (ctx.signal.aborted) {
@@ -944,11 +1291,15 @@ export function createGrepTool(options: GrepToolOptions = {}): DiggerTool {
 
 /** Returns Digger's built-in file tools in stable order. */
 export function createFileTools(options: FileToolsOptions = {}): DiggerTool[] {
+  const grepOptions: GrepToolOptions = {
+    ...(options.grepDeadlineMs !== undefined ? { deadlineMs: options.grepDeadlineMs } : {}),
+    ...(options.grepPool ? { pool: options.grepPool } : {}),
+  };
   return [
     createReadTool(options),
     createWriteTool(),
     createEditTool(),
     createGlobTool(),
-    createGrepTool(options.grepDeadlineMs !== undefined ? { deadlineMs: options.grepDeadlineMs } : {}),
+    createGrepTool(grepOptions),
   ];
 }

@@ -66,6 +66,7 @@ import {
   type CommandLauncher,
   connectTurnMcp,
   createTurnAsker,
+  GrepWorkerPool,
   mcpToolsFromClient,
   TodoStore,
   type TurnMcpClient,
@@ -118,6 +119,10 @@ export interface DiggerTurnRunnerOptions {
   claudeSpare?: boolean;
   /** Idle timeout in milliseconds for the pod's prewarmed Claude spare (default 5 minutes). */
   claudeSpareIdleMs?: number;
+  /** Maximum warm background workers in the owner profile's `Grep` pool (default `min(4, CPUs)`, `1..8`). */
+  grepPoolSize?: number;
+  /** Idle timeout in milliseconds before unused `Grep` workers are closed (default 1 minute). */
+  grepPoolIdleMs?: number;
   /** Optional injectable `SessionStore` (defaults to `new SessionStore(profileDir)`). */
   sessionStore?: SessionStore;
   /** Optional injectable `WriteRecordStore` (defaults to `new WriteRecordStore(profileDir)`). */
@@ -351,6 +356,7 @@ export class DiggerTurnRunner implements TurnRunner {
   readonly #allowScriptedFake: boolean;
   readonly #claudeSpareEnabled: boolean;
   readonly #claudeSparePool: ClaudeSparePool;
+  readonly #grepPool: GrepWorkerPool;
   readonly #sessionStore: SessionStore;
   readonly #writeStore: WriteRecordStore;
   readonly #sessionMemories = new Map<string, MemoryStore>();
@@ -388,6 +394,10 @@ export class DiggerTurnRunner implements TurnRunner {
       enabled: this.#claudeSpareEnabled,
       ...(options.claudeSpareIdleMs !== undefined ? { idleMs: options.claudeSpareIdleMs } : {}),
       ...(options.now ? { now: options.now } : {}),
+    });
+    this.#grepPool = new GrepWorkerPool({
+      ...(options.grepPoolSize !== undefined ? { size: options.grepPoolSize } : {}),
+      ...(options.grepPoolIdleMs !== undefined ? { idleMs: options.grepPoolIdleMs } : {}),
     });
     this.#sessionStore = options.sessionStore ?? new SessionStore(options.profileDir);
     this.#writeStore = options.writeStore ?? new WriteRecordStore(options.profileDir);
@@ -484,7 +494,11 @@ export class DiggerTurnRunner implements TurnRunner {
     return this.#claudeSparePool;
   }
 
-  /** Stops all running reviews, background compression passes, and any waiting Claude spare on shutdown. */
+  get grepPool(): GrepWorkerPool {
+    return this.#grepPool;
+  }
+
+  /** Stops all running reviews, background compression passes, waiting Claude spares, and grep workers on shutdown. */
   close(): Promise<void> {
     this.#closing ??= (async () => {
       if (!this.#engineAbort.signal.aborted) {
@@ -495,6 +509,7 @@ export class DiggerTurnRunner implements TurnRunner {
         this.#reviewer.stop(),
         this.#backgroundCompressor.close(),
         this.#claudeSparePool.close(),
+        this.#grepPool.close(),
       ]);
     })();
     return this.#closing;
@@ -502,6 +517,7 @@ export class DiggerTurnRunner implements TurnRunner {
 
   /** Drops a session's warm & on-disk history, cached memory/todo state, and cancels background work. */
   async forgetSession(sessionId: string): Promise<boolean> {
+    this.#grepPool.discardIdle();
     await Promise.allSettled([
       this.#reviewer.forgetSession(sessionId),
       this.#backgroundCompressor.forgetSession(sessionId),
@@ -933,6 +949,8 @@ export class DiggerTurnRunner implements TurnRunner {
         ...(this.#executeCodeLauncher !== undefined
           ? { executeCodeLauncher: this.#executeCodeLauncher }
           : {}),
+        // Never share warm grep workers across profiles or with outsider turns.
+        ...(sameProfile && !outside ? { grepPool: this.#grepPool } : {}),
         now: this.#now,
       });
       closers.push(() => builtTools.close());

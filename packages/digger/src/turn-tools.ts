@@ -36,6 +36,7 @@ import {
   createTodoTool,
   createTurnRegistry,
   createVisionTool,
+  type GrepWorkerPool,
   resolveCommandLauncher,
   type TodoStore,
   type ToolRegistry,
@@ -69,6 +70,7 @@ export interface BuildTurnToolsParams {
   readonly browserResolveHost?: HostResolver;
   readonly webSearchOptions?: Omit<WebSearchToolOptions, 'braveApiKey'>;
   readonly executeCodeLauncher?: CommandLauncher | null;
+  readonly grepPool?: GrepWorkerPool;
   readonly now: () => number;
 }
 
@@ -112,7 +114,7 @@ export function buildTurnTools(params: BuildTurnToolsParams): BuiltTurnTools {
 
   const builtins: DiggerTool[] = [];
   if (!disabled('file')) {
-    builtins.push(...createFileTools());
+    builtins.push(...createFileTools(params.grepPool ? { grepPool: params.grepPool } : undefined));
   }
   if (!disabled('terminal')) {
     builtins.push(createCommandTool());

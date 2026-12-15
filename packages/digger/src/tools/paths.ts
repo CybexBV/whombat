@@ -140,13 +140,23 @@ export function isSensitiveSystemPath(absPath: string): boolean {
   return SENSITIVE_SYSTEM_PREFIXES.some((prefix) => norm.startsWith(prefix) || norm === prefix.slice(0, -1));
 }
 
+function stripTrailingSlashes(p: string): string {
+  let end = p.length;
+  while (end > 0 && p.charCodeAt(end - 1) === 47) end -= 1;
+  return end === p.length ? p : p.slice(0, end);
+}
+
 /** True when `candidate` equals `root` or lies strictly underneath `root` on path boundaries. */
 export function isInsideDir(candidate: string, root: string): boolean {
-  const cleanRoot = root === '/' ? '/' : root.replace(/\/+$/, '');
-  const cleanCandidate = candidate === '/' ? '/' : candidate.replace(/\/+$/, '');
+  const cleanRoot = root === '/' ? '/' : stripTrailingSlashes(root);
+  const cleanCandidate = candidate === '/' ? '/' : stripTrailingSlashes(candidate);
   if (cleanCandidate === cleanRoot) return true;
   if (cleanRoot === '/') return cleanCandidate.startsWith('/');
-  return cleanCandidate.startsWith(`${cleanRoot}/`);
+  return (
+    cleanCandidate.length > cleanRoot.length &&
+    cleanCandidate.charCodeAt(cleanRoot.length) === 47 &&
+    cleanCandidate.startsWith(cleanRoot)
+  );
 }
 
 /**
@@ -228,6 +238,7 @@ export async function resolveWithSymlinks(
 
   const queue = anchored.split('/').filter(Boolean);
   let stack: string[] = [];
+  let currentPath = '';
   const hops: string[] = [];
   let symlinkCount = 0;
   // Number of trailing segments in `stack` whose parent or self does not yet exist on disk.
@@ -240,12 +251,15 @@ export async function resolveWithSymlinks(
     const seg = queue.shift() as string;
     if (seg === '.' || seg === '') continue;
     if (seg === '..') {
-      if (stack.length > 0) stack.pop();
+      if (stack.length > 0) {
+        stack.pop();
+        currentPath = stack.length > 0 ? `/${stack.join('/')}` : '';
+      }
       if (missingDepth > 0) missingDepth -= 1;
       lastStat = null;
       continue;
     }
-    const candidate = `/${[...stack, seg].join('/')}`;
+    const candidate = `${currentPath}/${seg}`;
     if (isBlockedDevicePath(candidate)) {
       throw new PathGuardError(
         'forbidden',
@@ -254,6 +268,7 @@ export async function resolveWithSymlinks(
     }
     if (missingDepth > 0) {
       stack.push(seg);
+      currentPath = candidate;
       missingDepth += 1;
       lastStat = null;
       continue;
@@ -265,6 +280,7 @@ export async function resolveWithSymlinks(
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'ENOENT' || code === 'ENOTDIR') {
         stack.push(seg);
+        currentPath = candidate;
         missingDepth = 1;
         lastStat = null;
         continue;
@@ -284,7 +300,7 @@ export async function resolveWithSymlinks(
         );
       }
       const target = await readlink(candidate);
-      const nextTarget = isAbsolute(target) ? resolve(target) : resolve(`/${stack.join('/')}`, target);
+      const nextTarget = isAbsolute(target) ? resolve(target) : resolve(currentPath || '/', target);
       hops.push(nextTarget);
       if (isBlockedDevicePath(nextTarget)) {
         throw new PathGuardError(
@@ -295,6 +311,7 @@ export async function resolveWithSymlinks(
       const targetSegs = target.split('/').filter(Boolean);
       if (isAbsolute(target)) {
         stack = [];
+        currentPath = '';
       }
       missingDepth = 0;
       lastStat = null;
@@ -303,10 +320,11 @@ export async function resolveWithSymlinks(
     }
 
     stack.push(seg);
+    currentPath = candidate;
     lastStat = st;
   }
 
-  const resolved = `/${stack.join('/')}`;
+  const resolved = currentPath || '/';
   if (isBlockedDevicePath(resolved)) {
     throw new PathGuardError(
       'forbidden',
@@ -342,6 +360,33 @@ export interface PathCheckResult {
   followedSymlink: boolean;
 }
 
+export interface CompiledPathCheckResult extends PathCheckResult {
+  /** Final `lstat` result for `resolved` when it exists on disk, else null. */
+  readonly stat: Stats | null;
+}
+
+/**
+ * Per-call canonicalized static roots and deny-lists for `checkToolPathCompiled`.
+ * Compiled once per tool call so directory walks avoid repeating `realpathSync` on every entry,
+ * while never caching walked paths or directory symlinks.
+ */
+export interface CompiledPathGuardPolicy {
+  readonly cwdResolved: string;
+  readonly commandsHome: string | undefined;
+  readonly hermesHome: string | null;
+  readonly isOutsiderProfile: boolean;
+  readonly enclosingOwner: string | null;
+  readonly skillsDir: string | null;
+  readonly skillsStateDir: string | null;
+  readonly skillsHubDir: string | null;
+  readonly forbiddenRoots: readonly string[];
+  readonly deniedCredFiles: ReadonlySet<string>;
+  readonly deniedCredDirs: readonly string[];
+  readonly writableRoots: readonly string[];
+  readonly readOnlyRoots: readonly string[];
+  readonly allowHardLinks: boolean;
+}
+
 /** Collects home directories whose credential stores (`.ssh`, `.aws`, `.netrc`, ...) are always blocked. */
 function credentialGuardHomes(commandsHome?: string, envHome?: string): string[] {
   const raw = new Set<string>([homedir()]);
@@ -354,48 +399,120 @@ function credentialGuardHomes(commandsHome?: string, envHome?: string): string[]
   return [...new Set(resolved)];
 }
 
-/**
- * Checks that `rawPath` is safe for `mode` (`read` or `write`) under the turn's path guards.
- * Throws `PathGuardError` on any violation; returns the canonical resolved path when allowed.
- */
-export async function checkToolPath(
-  rawPath: string,
+/** True when `resolved` is a read inside `/nix/store` permitted through `readOnlyRoots` (hard-link deduplicated). */
+export function isNixStoreReadOnly(
+  resolved: string,
   mode: 'read' | 'write',
-  config: PathGuardConfig,
-): Promise<PathCheckResult> {
+  policy: Pick<CompiledPathGuardPolicy, 'readOnlyRoots'>,
+): boolean {
+  return (
+    mode === 'read' &&
+    isInsideDir(resolved, '/nix/store') &&
+    policy.readOnlyRoots.some((root) => isInsideDir(resolved, root))
+  );
+}
+
+/** Compiles static roots, profile boundaries and credential deny-lists once for one path check or tool call. */
+export function compilePathGuardPolicy(config: PathGuardConfig): CompiledPathGuardPolicy {
   const env = config.env ?? process.env;
   const commandsHome = config.commandsHome ?? env.WHOMBAT_COMMANDS_HOME?.trim() ?? undefined;
   const hermesHomeRaw = config.hermesHome ?? env.HERMES_HOME?.trim() ?? undefined;
   const cwdResolved = canonicalizeExistingPrefixSync(config.cwd);
 
-  const {
-    resolved,
-    hops,
-    followedSymlink,
-    stat: resolvedStat,
-  } = await resolveWithSymlinks(rawPath, cwdResolved, commandsHome);
+  let hermesHome: string | null = null;
+  let isOutsiderProfile = false;
+  let enclosingOwner: string | null = null;
+  let skillsDir: string | null = null;
+  let skillsStateDir: string | null = null;
+  let skillsHubDir: string | null = null;
+  if (hermesHomeRaw && isAbsolute(hermesHomeRaw)) {
+    hermesHome = canonicalizeExistingPrefixSync(hermesHomeRaw);
+    isOutsiderProfile = hermesHome.endsWith('/profiles/_feedback');
+    enclosingOwner = isOutsiderProfile ? dirname(dirname(hermesHome)) : null;
+    skillsDir = join(hermesHome, 'skills');
+    skillsStateDir = join(skillsDir, SKILLS_STATE_DIR);
+    skillsHubDir = join(skillsDir, SKILLS_HUB_DIR);
+  }
 
+  const rawForbidden: string[] = [...(config.forbiddenPaths ?? [])];
+  for (const key of SIGN_IN_HOME_ENVS) {
+    const val = env[key]?.trim();
+    if (val && isAbsolute(val)) rawForbidden.push(val);
+  }
+  const forbiddenRoots = [
+    ...new Set(rawForbidden.filter((p) => p && isAbsolute(p)).map((p) => canonicalizeExistingPrefixSync(p))),
+  ];
+
+  const homes = credentialGuardHomes(commandsHome, env.HOME);
+  const deniedCredFiles = new Set<string>();
+  const deniedCredDirSet = new Set<string>();
+  for (const home of homes) {
+    for (const file of HOME_CREDENTIAL_FILES) {
+      deniedCredFiles.add(canonicalizeExistingPrefixSync(join(home, file)));
+    }
+    for (const dir of HOME_CREDENTIAL_DIRS) {
+      deniedCredDirSet.add(canonicalizeExistingPrefixSync(join(home, dir)));
+    }
+  }
+
+  const writableRootsRaw =
+    config.allowedRoots && config.allowedRoots.length > 0
+      ? [...config.allowedRoots]
+      : [cwdResolved, ...(commandsHome && isAbsolute(commandsHome) ? [commandsHome] : [])];
+  const writableRoots = [...new Set(writableRootsRaw.map((r) => canonicalizeExistingPrefixSync(r)))];
+  const readOnlyRoots = [
+    ...new Set((config.readOnlyRoots ?? []).map((r) => canonicalizeExistingPrefixSync(r))),
+  ];
+
+  return {
+    cwdResolved,
+    commandsHome,
+    hermesHome,
+    isOutsiderProfile,
+    enclosingOwner,
+    skillsDir,
+    skillsStateDir,
+    skillsHubDir,
+    forbiddenRoots,
+    deniedCredFiles,
+    deniedCredDirs: [...deniedCredDirSet],
+    writableRoots,
+    readOnlyRoots,
+    allowHardLinks: Boolean(config.allowHardLinks),
+  };
+}
+
+function evaluateCompiledPolicy(
+  rawPath: string,
+  resolved: string,
+  hops: readonly string[],
+  mode: 'read' | 'write',
+  resolvedStat: Stats | null,
+  policy: CompiledPathGuardPolicy,
+): void {
   // 1. Check profile boundaries (`$HERMES_HOME`): closed except read-only `skills/` (never `.whombat` or `.hub`),
   // and completely closed (including skills and the enclosing owner profile) for outsider `profiles/_feedback` turns.
   let insideReadableSkills = false;
-  if (hermesHomeRaw && isAbsolute(hermesHomeRaw)) {
-    const hermesHome = canonicalizeExistingPrefixSync(hermesHomeRaw);
-    const isOutsiderProfile = hermesHome.endsWith('/profiles/_feedback');
-    const enclosingOwner = isOutsiderProfile ? dirname(dirname(hermesHome)) : null;
-    const skillsDir = join(hermesHome, 'skills');
-    const skillsStateDir = join(skillsDir, SKILLS_STATE_DIR);
-    const skillsHubDir = join(skillsDir, SKILLS_HUB_DIR);
-
-    for (const candidate of [resolved, ...hops]) {
-      if (isInsideDir(candidate, skillsStateDir) || isInsideDir(candidate, skillsHubDir)) {
+  if (policy.hermesHome !== null) {
+    const { hermesHome, isOutsiderProfile, enclosingOwner, skillsDir, skillsStateDir, skillsHubDir } = policy;
+    const checkProfileCandidate = (candidate: string, isFinal: boolean): void => {
+      if (
+        (skillsStateDir !== null && isInsideDir(candidate, skillsStateDir)) ||
+        (skillsHubDir !== null && isInsideDir(candidate, skillsHubDir))
+      ) {
         throw new PathGuardError(
           'forbidden',
           'That folder is Whombat’s own profile data and cannot be accessed with file tools.',
         );
       }
       if (isInsideDir(candidate, hermesHome)) {
-        if (!isOutsiderProfile && mode === 'read' && isInsideDir(candidate, skillsDir)) {
-          if (candidate === resolved) insideReadableSkills = true;
+        if (
+          !isOutsiderProfile &&
+          mode === 'read' &&
+          skillsDir !== null &&
+          isInsideDir(candidate, skillsDir)
+        ) {
+          if (isFinal) insideReadableSkills = true;
         } else {
           throw new PathGuardError(
             'forbidden',
@@ -411,26 +528,28 @@ export async function checkToolPath(
           'That folder belongs to the owner’s profile and cannot be accessed from an outsider turn.',
         );
       }
+    };
+    checkProfileCandidate(resolved, true);
+    for (let i = 0; i < hops.length; i += 1) {
+      checkProfileCandidate(hops[i] as string, false);
     }
   }
 
   // 2. Check explicit forbidden paths and private CLI sign-in homes (`$CLAUDE_CONFIG_DIR`, `$CODEX_HOME`).
-  const rawForbidden: string[] = [...(config.forbiddenPaths ?? [])];
-  for (const key of SIGN_IN_HOME_ENVS) {
-    const val = env[key]?.trim();
-    if (val && isAbsolute(val)) rawForbidden.push(val);
-  }
-  if (rawForbidden.length > 0) {
-    const forbidden = rawForbidden
-      .filter((p) => p && isAbsolute(p))
-      .map((p) => canonicalizeExistingPrefixSync(p));
-    for (const candidate of [resolved, ...hops]) {
-      if (forbidden.some((root) => isInsideDir(candidate, root))) {
-        throw new PathGuardError(
-          'forbidden',
-          'That folder is private to Whombat’s sign-ins or runtime and cannot be accessed with file tools.',
-        );
+  if (policy.forbiddenRoots.length > 0) {
+    const checkForbidden = (candidate: string): void => {
+      for (let i = 0; i < policy.forbiddenRoots.length; i += 1) {
+        if (isInsideDir(candidate, policy.forbiddenRoots[i] as string)) {
+          throw new PathGuardError(
+            'forbidden',
+            'That folder is private to Whombat’s sign-ins or runtime and cannot be accessed with file tools.',
+          );
+        }
       }
+    };
+    checkForbidden(resolved);
+    for (let i = 0; i < hops.length; i += 1) {
+      checkForbidden(hops[i] as string);
     }
   }
 
@@ -440,22 +559,15 @@ export async function checkToolPath(
   }
 
   // 4. Check home credential files and directories (`.ssh`, `.aws`, `.claude`, `.codex`, `.netrc`, ...).
-  const homes = credentialGuardHomes(commandsHome, env.HOME);
-  for (const home of homes) {
-    for (const file of HOME_CREDENTIAL_FILES) {
-      const deniedFile = canonicalizeExistingPrefixSync(join(home, file));
-      if (resolved === deniedFile) {
-        throw new PathGuardError('forbidden', `Access denied: '${rawPath}' is a protected credential file.`);
-      }
-    }
-    for (const dir of HOME_CREDENTIAL_DIRS) {
-      const deniedDir = canonicalizeExistingPrefixSync(join(home, dir));
-      if (isInsideDir(resolved, deniedDir)) {
-        throw new PathGuardError(
-          'forbidden',
-          `Access denied: '${rawPath}' is inside a protected credential directory.`,
-        );
-      }
+  if (policy.deniedCredFiles.has(resolved)) {
+    throw new PathGuardError('forbidden', `Access denied: '${rawPath}' is a protected credential file.`);
+  }
+  for (let i = 0; i < policy.deniedCredDirs.length; i += 1) {
+    if (isInsideDir(resolved, policy.deniedCredDirs[i] as string)) {
+      throw new PathGuardError(
+        'forbidden',
+        `Access denied: '${rawPath}' is inside a protected credential directory.`,
+      );
     }
   }
 
@@ -468,15 +580,9 @@ export async function checkToolPath(
   }
 
   // 6. Containment inside allowed folders (no escapes via `..` or symlinks).
-  const writableRootsRaw =
-    config.allowedRoots && config.allowedRoots.length > 0
-      ? [...config.allowedRoots]
-      : [cwdResolved, ...(commandsHome && isAbsolute(commandsHome) ? [commandsHome] : [])];
-  const writableRoots = writableRootsRaw.map((r) => canonicalizeExistingPrefixSync(r));
-  const readOnlyRoots = (config.readOnlyRoots ?? []).map((r) => canonicalizeExistingPrefixSync(r));
-
+  const inWritable = policy.writableRoots.some((root) => isInsideDir(resolved, root));
   if (mode === 'write') {
-    if (!writableRoots.some((root) => isInsideDir(resolved, root))) {
+    if (!inWritable) {
       throw new PathGuardError(
         'outside',
         `Write denied: '${rawPath}' resolves outside the allowed folders for this turn.`,
@@ -484,9 +590,7 @@ export async function checkToolPath(
     }
   } else {
     const allowedForRead =
-      insideReadableSkills ||
-      writableRoots.some((root) => isInsideDir(resolved, root)) ||
-      readOnlyRoots.some((root) => isInsideDir(resolved, root));
+      insideReadableSkills || inWritable || policy.readOnlyRoots.some((root) => isInsideDir(resolved, root));
     if (!allowedForRead) {
       throw new PathGuardError(
         'outside',
@@ -497,17 +601,52 @@ export async function checkToolPath(
 
   // 7. Block hard-linked regular files (`nlink > 1`) so an inode outside the allowed roots cannot be
   // read or edited through a link inside the workspace. Nix-store read-only roots may deduplicate files.
-  const nixStoreReadOnly =
-    mode === 'read' &&
-    isInsideDir(resolved, '/nix/store') &&
-    readOnlyRoots.some((root) => isInsideDir(resolved, root));
-  if (!config.allowHardLinks && !nixStoreReadOnly && resolvedStat?.isFile() && resolvedStat.nlink > 1) {
+  if (
+    !policy.allowHardLinks &&
+    !isNixStoreReadOnly(resolved, mode, policy) &&
+    resolvedStat?.isFile() &&
+    resolvedStat.nlink > 1
+  ) {
     throw new PathGuardError(
       'forbidden',
       `Access denied: '${rawPath}' has multiple hard links and cannot be accessed with file tools.`,
     );
   }
+}
 
+/**
+ * Checks that `rawPath` is safe for `mode` (`read` or `write`) against a precompiled per-call policy.
+ * Always resolves `rawPath` and every ancestor symlink component fresh via `resolveWithSymlinks`.
+ */
+export async function checkToolPathCompiled(
+  rawPath: string,
+  mode: 'read' | 'write',
+  policy: CompiledPathGuardPolicy,
+): Promise<CompiledPathCheckResult> {
+  const {
+    resolved,
+    hops,
+    followedSymlink,
+    stat: resolvedStat,
+  } = await resolveWithSymlinks(rawPath, policy.cwdResolved, policy.commandsHome);
+  evaluateCompiledPolicy(rawPath, resolved, hops, mode, resolvedStat, policy);
+  return { resolved, followedSymlink, stat: resolvedStat };
+}
+
+/**
+ * Checks that `rawPath` is safe for `mode` (`read` or `write`) under the turn's path guards.
+ * Throws `PathGuardError` on any violation; returns the canonical resolved path when allowed.
+ */
+export async function checkToolPath(
+  rawPath: string,
+  mode: 'read' | 'write',
+  config: PathGuardConfig,
+): Promise<PathCheckResult> {
+  const { resolved, followedSymlink } = await checkToolPathCompiled(
+    rawPath,
+    mode,
+    compilePathGuardPolicy(config),
+  );
   return { resolved, followedSymlink };
 }
 
