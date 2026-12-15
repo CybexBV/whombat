@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Whombat Home now opens dramatically faster on phones and mobile web: cellular skips unreachable home-network
+  addresses, routes race in parallel, recent sessions and encrypted start-page snapshots stay warm across navigation,
+  and Home API 2.18 delivers the start screen in the session welcome without extra round trips.
 - Projects now wait briefly before restarting a builder or reviewer whose turn ended without a reply, and interrupt
   any older attempt that wakes back up so duplicate copies don't run side by side.
 - Summary secret redaction no longer skips private keys that appear immediately after an API or Slack token prefix.
