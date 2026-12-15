@@ -135,6 +135,9 @@ function startInMemoryHomeBox(params: {
   boxIdentity: Identity;
   pipe: HomeSealedPipe;
   allowAppPeerId: PeerIdString;
+  api?: { major: number; minor: number };
+  welcomeStart?: Record<string, unknown>;
+  answerPing?: boolean;
   onCall?: (call: string, input: unknown) => CallAnswer | Promise<CallAnswer>;
   /** Sees each hello; true lets an unknown key in (a passkey's sign-in). */
   onHello?: (hello: Extract<AppFrame, { t: 'app_hello' }>) => boolean;
@@ -156,11 +159,12 @@ function startInMemoryHomeBox(params: {
       limits: { handshakeTimeoutMs: 5_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES },
     });
     activeCh = ch;
+    const boxApi = params.api ?? HOME_API;
     await ch.send(
       encoder.encode(
         JSON.stringify({
           t: 'app_ready',
-          api: HOME_API,
+          api: boxApi,
           nonce: 'EBESExQVFhcYGRobHB0eHw',
           homeBox: { kind: 'homebox', name: 'Linden Lane', version: '0.2.0' },
         }),
@@ -180,10 +184,11 @@ function startInMemoryHomeBox(params: {
       encoder.encode(
         JSON.stringify({
           t: 'app_welcome',
-          api: HOME_API,
+          api: boxApi,
           you: { person: 'hp_maraokaforaaaaaa', name: 'Mara Okafor', role: 'owner' },
           way: 'hw_marabrowseraaaaa',
           route: 'whombat',
+          ...(hello.start && params.welcomeStart ? { start: params.welcomeStart } : {}),
         }),
       ),
     );
@@ -192,7 +197,9 @@ function startInMemoryHomeBox(params: {
       const raw = await ch.receive();
       if (raw === null) break;
       const frame = AppFrame.parse(JSON.parse(decoder.decode(raw)));
-      if (frame.t === 'call') {
+      if (frame.t === 'ping' && params.answerPing !== false) {
+        await ch.send(encoder.encode(JSON.stringify({ t: 'pong', n: frame.n })));
+      } else if (frame.t === 'call') {
         // Each call answers in its own time, as the Home box's do.
         void (async () => {
           const result = params.onCall
@@ -972,5 +979,163 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
     } finally {
       conn.close();
     }
+  });
+
+  it('races a stalled primary route against secondary routes after staggerMs and closes the loser', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const [fastClient, fastBox] = memoryPipePair();
+    const [stalledClient] = memoryPipePair();
+    let stalledClosed = false;
+    const origClose = stalledClient.close.bind(stalledClient);
+    stalledClient.close = async () => {
+      stalledClosed = true;
+      await origClose();
+    };
+
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: fastBox,
+      allowAppPeerId: appId.peerId as PeerIdString,
+    });
+
+    const winners: string[] = [];
+    const started = Date.now();
+    const session = await openHomeAppSession({
+      box: boxId.peerId as PeerIdString,
+      identity: appId,
+      appKind: 'phone',
+      appVersion: '4.26.0',
+      staggerMs: 40,
+      handshakeTimeoutMs: 5_000,
+      reach: [
+        { route: 'home_network', address: '10.100.20.40', handle: HOME_BOX.handle },
+        { route: 'own_link', host: 'linden.example.com' },
+      ],
+      openRoute: async (_box, reach) => {
+        if (reach.route === 'home_network') {
+          // Simulates an unreachable LAN IP that stalls for seconds.
+          await new Promise((r) => setTimeout(r, 400));
+          return stalledClient;
+        }
+        return fastClient;
+      },
+      onWinningReach: (r) => winners.push(r.route),
+    });
+
+    expect(Date.now() - started).toBeLessThan(350);
+    expect(session.state().state).toBe('open');
+    expect(winners).toEqual(['own_link']);
+    // Late loser pipe closes cleanly once it eventually resolves.
+    await new Promise((r) => setTimeout(r, 420));
+    expect(stalledClosed).toBe(true);
+    await session.close();
+  });
+
+  it('requests fast-start on Home API 2.18+, omits it on 2.17, and probes liveness via ping/pong', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+
+    // 2.18 box receives app_hello.start and returns app_welcome.start.
+    const [c218, b218] = memoryPipePair();
+    let seen218: Extract<AppFrame, { t: 'app_hello' }> | null = null;
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: b218,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      api: { major: 2, minor: 18 },
+      welcomeStart: {
+        dashboards: { dashboards: [], start: null },
+        pause: { paused: false, since: null, by: null },
+      },
+      onHello: (h) => {
+        seen218 = h;
+        return true;
+      },
+    });
+    const s218 = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: c218,
+      identity: appId,
+      appKind: 'phone',
+      appVersion: '4.26.0',
+    });
+    expect((seen218 as unknown as Extract<AppFrame, { t: 'app_hello' }>)?.start).toEqual({});
+    expect(s218.state()).toMatchObject({
+      state: 'open',
+      start: {
+        dashboards: { dashboards: [], start: null },
+        pause: { paused: false, since: null, by: null },
+      },
+    });
+    // Live probe succeeds when box answers pong.
+    expect(await s218.probe?.(500)).toBe(true);
+    await s218.close();
+
+    // 2.17 box does not receive app_hello.start, and a silent peer fails probe() and closes the session.
+    const [c217, b217] = memoryPipePair();
+    let seen217: Extract<AppFrame, { t: 'app_hello' }> | null = null;
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: b217,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      api: { major: 2, minor: 17 },
+      answerPing: false,
+      onHello: (h) => {
+        seen217 = h;
+        return true;
+      },
+    });
+    const s217 = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: c217,
+      identity: appId,
+      appKind: 'phone',
+      appVersion: '4.26.0',
+    });
+    expect((seen217 as unknown as Extract<AppFrame, { t: 'app_hello' }>)?.start).toBeUndefined();
+    expect(await s217.probe?.(50)).toBe(false);
+    expect(s217.state()).toEqual({ state: 'closed', why: 'unreachable' });
+  });
+
+  it('probes and closes a silently dead socket after a call timeout', async () => {
+    const boxId = await generateIdentity();
+    const appId = await generateIdentity();
+    const [clientPipe, boxPipe] = memoryPipePair();
+
+    startInMemoryHomeBox({
+      boxIdentity: boxId,
+      pipe: boxPipe,
+      allowAppPeerId: appId.peerId as PeerIdString,
+      answerPing: false,
+      onCall: () => new Promise(() => {}),
+    });
+
+    const session = await openHomeAppSessionOverPipe({
+      box: boxId.peerId as PeerIdString,
+      pipe: clientPipe,
+      identity: appId,
+      appKind: 'browser',
+      appVersion: '4.27.0',
+      callTimeoutMs: 30,
+    });
+    expect(session.lastActivityAt?.()).toBeGreaterThan(0);
+    await expect(session.call('overview', {})).rejects.toMatchObject({ error: { code: 'unreachable' } });
+    // After the call times out on a silent peer, the follow-up liveness probe closes the dead session.
+    await new Promise<void>((resolve, reject) => {
+      if (session.state().state === 'closed') {
+        resolve();
+        return;
+      }
+      const timer = setTimeout(() => reject(new Error('expected dead session to close after probe')), 3_000);
+      const off = session.onState((st) => {
+        if (st.state === 'closed') {
+          clearTimeout(timer);
+          off();
+          resolve();
+        }
+      });
+    });
+    expect(session.state()).toEqual({ state: 'closed', why: 'unreachable' });
   });
 });

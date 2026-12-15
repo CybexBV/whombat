@@ -51,10 +51,26 @@ function compact<T extends object>(value: T): T {
 
 const appendListeners = new Set<(burrowId: string) => void>();
 
+/** Counts appends made without a caller-tracked chain head so per-transaction cursors re-read after them. */
+let unmanagedAppends = 0;
+
+/** Monotonic count of direct `appendSignedEvent` calls that did not supply a tracked `head`. */
+export function unmanagedAppendCount(): number {
+  return unmanagedAppends;
+}
+
 /** Calls `listener` with the burrow whenever an event is appended to its chain (before the insert). */
 export function onEventAppended(listener: (burrowId: string) => void): () => void {
   appendListeners.add(listener);
   return () => appendListeners.delete(listener);
+}
+
+export interface AppendSignedEventOptions {
+  /**
+   * The burrow's current chain head as tracked inside the caller's locked transaction.
+   * Pass `null` only after confirming the burrow has no events yet; omit to read the head from Postgres.
+   */
+  head?: ChainHead | null | undefined;
 }
 
 /**
@@ -66,6 +82,7 @@ export async function appendSignedEvent(
   custody: KeyCustody,
   draft: EventDraft,
   secretKeyEnc?: string,
+  options?: AppendSignedEventOptions,
 ): Promise<SignedEvent> {
   let enc = secretKeyEnc;
   if (!enc) {
@@ -79,10 +96,12 @@ export async function appendSignedEvent(
     enc = actor.secretKeyEnc;
   }
   const secretKey = custody.decrypt(draft.actorId, enc);
-  const head = await chainHead(tx, draft.burrowId);
+  const hasHead = options?.head !== undefined;
+  const head = hasHead ? (options.head ?? null) : await chainHead(tx, draft.burrowId);
   const clean = compact({ ...draft, createdAt: normalizeIso(draft.createdAt), payload: draft.payload ?? {} });
   const signed = appendEventNative(head, clean, secretKey);
   // What was read of the burrow's log before is out of date from this event on (whether it commits or not).
+  if (!hasHead) unmanagedAppends += 1;
   for (const listener of appendListeners) listener(signed.burrowId);
   await tx.insert(events).values({
     id: signed.id,

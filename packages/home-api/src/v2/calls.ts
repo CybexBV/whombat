@@ -36,7 +36,6 @@ import {
   Difference,
   HomeBoxSettings,
   ImportPreview,
-  Overview,
   RoomPage,
 } from '../calls.js';
 import {
@@ -167,7 +166,7 @@ import {
   HOME_FAVOURITES_MINOR,
   HomeFavouritesNothing,
 } from './favourites.js';
-import { HealthCounts, HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
+import { HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
 import { JoinApproval } from './join.js';
 import {
   HOME_LIGHTS_OFF_MINOR,
@@ -188,7 +187,6 @@ import {
   ImportReviewInput,
   ImportReviewItem,
   Migration,
-  MigrationCard,
   MigrationSetInput,
   migrationSetNeed,
 } from './migration.js';
@@ -214,6 +212,7 @@ import {
   NotifyUnregisterInput,
   NotifyUnregisterOutput,
 } from './notify.js';
+import { HomeOverview } from './overview.js';
 import {
   HOME_PASSKEY_MINOR,
   PersonalPasskeyBeginInput,
@@ -582,15 +581,7 @@ export type HomeBoxUpdates = z.infer<typeof HomeBoxUpdates>;
 export const UpdatesChannelSetInput = z.object({ channel: HomeReleaseChannel });
 export type UpdatesChannelSetInput = z.infer<typeof UpdatesChannelSetInput>;
 
-/**
- * The overview Home API 2 answers: 1.2's, from 2.4 the move from Home Assistant's card (`MigrationCard`), and from
- * 2.8 device health counts (`HealthCounts`).
- */
-export const HomeOverview = Overview.extend({
-  migration: MigrationCard.optional(),
-  health: HealthCounts.optional(),
-});
-export type HomeOverview = z.infer<typeof HomeOverview>;
+export { HomeOverview };
 
 export const HOME_CALLS = {
   targets: { ...read(TargetsInput, TargetsPage), since: HOME_TARGETS_MINOR },

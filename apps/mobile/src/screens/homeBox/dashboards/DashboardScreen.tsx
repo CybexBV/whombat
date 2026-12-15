@@ -59,7 +59,7 @@ const RowGap = () => <View style={{ height: 10 }} />;
 export function useDashboardsHere(): HomeBoxHere | null {
   const here = useHomeBoxScope();
   if (!here || here.view.notYours) return null;
-  const api = here.state.phase === 'open' ? here.state.api : null;
+  const api = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
   return api && homeDashboardsSpoken(api) ? here : null;
 }
 
@@ -93,10 +93,11 @@ export function HomeBoxStart({
         fallback={fallback}
       />
     );
-  // Wait for the list once: Rooms flashing before the dashboard would be worse than a moment of nothing. Home as it was
-  // is drawn hidden meanwhile, in the same place it stays in, so its reads start at once and it never mounts again.
-  const waiting = asked && !list.isError && !list.data;
-  return <View style={{ flex: 1, display: waiting ? 'none' : 'flex' }}>{fallback}</View>;
+  // While the dashboard list hasn't arrived yet (first-ever cold connect with no cached snapshot), avoid mounting the
+  // fallback Home screen hidden underneath so we don't fire its 6-RPC waterfall (overview/favourites/mode/presence/pause/targets).
+  const waiting = asked && here?.state.phase === 'open' && !list.isError && !list.data;
+  if (waiting) return <Screen>{null}</Screen>;
+  return <View style={{ flex: 1 }}>{fallback}</View>;
 }
 
 /** One dashboard, on the page `pageKey` (its first without one). */
@@ -120,7 +121,8 @@ export function DashboardScreen({
 }) {
   const o = useHomeOptions();
   const w = homeDashboardWords(o.locale);
-  const paged = here.state.phase === 'open' && homeDashboardPagesSpoken(here.state.api);
+  const apiVersion = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
+  const paged = Boolean(apiVersion && homeDashboardPagesSpoken(apiVersion));
   const read = useHomeDashboard(here.app, id, true, paged ? { page: pageKey } : null);
   if (!read.data) {
     if (read.isError && asStart && fallback) return <>{fallback}</>;

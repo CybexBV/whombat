@@ -281,7 +281,7 @@ export function lastAnswerOf(body: unknown, max: number = T3_ANSWER_MAX): string
 export function lastAnswerItemOf(
   body: unknown,
   after?: number,
-): { itemId: string | null; text: string; more: number | null } | null {
+): { itemId: string | null; text: string; more: number | null; runId?: string } | null {
   const item = list(rec(body).items)
     .map(rec)
     .filter((i) => str(i.type) === 'assistant_message' && str(i.text)?.trim())
@@ -299,10 +299,17 @@ export function answerPartOf(item: Record<string, unknown>): {
   itemId: string | null;
   text: string;
   more: number | null;
+  runId?: string;
 } {
   const more =
     item.textTruncated === true && typeof item.nextTextOffset === 'number' ? item.nextTextOffset : null;
-  return { itemId: str(item.itemId), text: typeof item.text === 'string' ? item.text : '', more };
+  const runId = str(item.runId);
+  return {
+    itemId: str(item.itemId),
+    text: typeof item.text === 'string' ? item.text : '',
+    more,
+    ...(runId ? { runId } : {}),
+  };
 }
 
 /** `t3_thread_read`'s arguments for the rest of a cut-off message, from `offset`. */

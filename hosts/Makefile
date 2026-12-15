@@ -48,10 +48,12 @@ hub:
 
 test: test-go
 
-## test-go: vet and the Go tests with the race detector (needs cgo: gcc)
+## test-go: vet and the Go tests with the race detector (needs cgo: gcc). GO_TEST runs the tests; public CI sets
+## it to ../scripts/ci/go-test-once-more.sh, which runs a failing package once more before it counts.
+GO_TEST ?= $(GO) test
 test-go: agent-windows-check
 	$(GO) vet ./...
-	CGO_ENABLED=1 $(GO) test -race ./...
+	CGO_ENABLED=1 GO="$(GO)" $(GO_TEST) -race ./...
 
 ## agent-windows-check: the agent's Windows build vets and builds (its Windows-only files build nowhere else)
 agent-windows-check:

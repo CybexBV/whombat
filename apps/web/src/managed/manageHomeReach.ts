@@ -12,6 +12,7 @@ import {
   type PeerIdString,
 } from '@whombat/client/home-box-app';
 import type { HeldHomeSession } from '@whombat/client/managed/react';
+import { holdWarmWebHomeConnection } from '../features/homeBoxApp/warmPool';
 import { webHubBasics } from '../features/homeBoxApp/webHub';
 import { currentLocale } from '../i18n/provider';
 
@@ -28,11 +29,14 @@ export function webHomeConnection(home: OwnHomeBox): HomeConnection {
     appKind: 'browser',
     appVersion: basics.appVersion,
     lang: () => homeV2Lang(currentLocale()),
+    keepaliveMs: 45_000,
   });
 }
 
-/** Manage holds its own session to each home: nothing else on the page shares it, so letting go closes it. */
+/**
+ * Manage holds a session to each home and keeps it warm briefly on unmount so navigating straight from Manage into a
+ * Home box adopts the already-open sealed session in 0 ms.
+ */
 export function holdWebHome(home: OwnHomeBox): HeldHomeSession {
-  const connection = webHomeConnection(home);
-  return { connection, release: () => connection.close() };
+  return holdWarmWebHomeConnection(home.box, () => webHomeConnection(home));
 }

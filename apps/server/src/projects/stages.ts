@@ -22,12 +22,13 @@ import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
 import { chooseReviewer, t3Caps } from '../software/choose';
 import { reviewLines, withReviewers } from '../software/review';
-import { readLastAnswer } from '../t3code/answer';
+import { readLastAnswerInfo } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { kickPass } from '../t3code/kick';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { rec, str } from '../things/words';
+import { interruptThreads } from './approvals';
 import { checkBilling, checksRefused, checksRerun, landingChecksWait, stageChecked } from './checked';
 import {
   launchRefused,
@@ -40,7 +41,13 @@ import {
 } from './commands';
 import { councilFindings } from './councils';
 import { leadThread, sensitiveFor } from './gate';
-import { answerQuestions, launchProjectThread, projectCommit, stillWorking } from './launch';
+import {
+  answerQuestions,
+  launchProjectThread,
+  projectCommit,
+  stillWorking,
+  waitForSilentEnd,
+} from './launch';
 import { checkRows, noteChecks, readWorkOf, taskListLine } from './live';
 import { stageSetup } from './models';
 import {
@@ -696,7 +703,7 @@ async function review(
     return;
   }
   // Only this round's answer: one given before its commit was sent there is the round before's.
-  const answer = await readLastAnswer(
+  const answerInfo = await readLastAnswerInfo(
     services,
     connection,
     existing.threadId,
@@ -704,14 +711,34 @@ async function review(
     undefined,
     sentFrom?.items,
   );
+  const answer = answerInfo?.text ?? null;
   // A run that ended without a verdict line (it crashed, or was stopped) said nothing about the commit: the same
   // commit gets a new review, counted as a hard try, rather than the builder fixing findings nobody wrote.
   if (!hasVerdict(answer)) {
-    await services.pipeline.commit(
+    const answeredThisRun =
+      !!answerInfo && (!answerInfo.runId || !needs.runId || answerInfo.runId === needs.runId);
+    if (
+      !answeredThisRun &&
+      (await waitForSilentEnd(services, project, m, {
+        status: state.status,
+        key: `review:${existing.threadId}#${needs.runId ?? '-'}#${state.items}`,
+        items: state.items,
+      }))
+    )
+      return;
+    const refused = await services.pipeline.commit(
       launchRefused,
       { projectId: project.id, stepId: m.stepId, kind: 'review', round, refused: true, why: 'no_verdict' },
       projectCommit(project),
     );
+    if (refused.status === 'ok' && (refused.result.next === 'again' || refused.result.next === 'stopped'))
+      await interruptThreads(
+        services,
+        project,
+        [existing],
+        'Whombat ended this review attempt because another attempt replaced it.',
+        connection,
+      );
     return;
   }
   const verdict = reviewOf(answer, str(rec(rec(raw).thread).worktreePath));

@@ -6,6 +6,7 @@
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import type {
+  HomeApiVersion,
   HomeAppApi,
   HomeConnection,
   HomeConnectionState,
@@ -25,6 +26,8 @@ export interface HomeBoxHere {
   name: string;
   connection: HomeConnection;
   state: HomeConnectionState;
+  /** Last known Home API version from an open session or encrypted start snapshot, so screens stay rendered while reconnecting. */
+  version?: HomeApiVersion | null;
   /** The connection in a line, with whether Try again helps. */
   view: HomeConnectionView;
   /** Home API 2's calls in the person's session (People). */

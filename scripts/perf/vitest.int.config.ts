@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
-import { defineProject } from 'vitest/config';
+import { defineConfig } from 'vitest/config';
 import { withModuleCache } from '../vitest-project.js';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
-export default defineProject(
+export default defineConfig(
   withModuleCache({
     root: import.meta.dirname,
     resolve: {
@@ -68,6 +68,8 @@ export default defineProject(
       globalSetup: ['../vitest-temp-root.ts'],
       name: 'perf-experiments-int',
       include: ['tests/**/*.int.test.ts'],
+      // `pg_stat_wal` is cluster-wide; run the three files sequentially so sibling DB writes do not skew WAL checks.
+      fileParallelism: false,
       testTimeout: 120_000,
       hookTimeout: 120_000,
     },

@@ -13,9 +13,11 @@ import { PASSKEYS, PERSONAL_LIST } from '../managed/passkeyEnv';
 import { secureStore } from '../managed/secureStore';
 import type { HomeDevice } from './device';
 import { type HomePhonePush, secretHomePhonePushStore } from './notify';
+import { prefetchHomeStartSnapshot } from './startCache';
 import { secretHomeIdentityStore, secretOwnHomeBoxStore } from './stores';
 
 let made: HomeDevice | null = null;
+let prewarmed = false;
 
 export function nativeHomeDevice(): HomeDevice {
   if (made) return made;
@@ -33,6 +35,24 @@ export function nativeHomeDevice(): HomeDevice {
     demo: null,
   };
   return made;
+}
+
+/**
+ * Eagerly warms the phone's Home identity key, known Home box list, and encrypted start-page snapshots at app startup
+ * so navigating to a Home box never blocks on Keychain reads or disk I/O.
+ */
+export function prewarmHomeDevice(): void {
+  if (prewarmed) return;
+  prewarmed = true;
+  try {
+    const dev = nativeHomeDevice();
+    void dev.identity.get().catch(() => {});
+    for (const box of dev.own.list()) {
+      prefetchHomeStartSnapshot(box.box);
+    }
+  } catch {
+    // Best-effort startup prewarm only.
+  }
 }
 
 /** Whombat's own push token and permission code, for messages from a Home box. */

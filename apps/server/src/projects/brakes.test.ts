@@ -4,6 +4,7 @@ import { nextMilestone } from './commands';
 import { projectSummary } from './context';
 import { besideLines, leadBrief } from './drive';
 import { sensitiveFor } from './gate';
+import { SILENT_END_GRACE_MS, silentEndWait } from './launch';
 import { sameBuilder } from './models';
 import { checkOrder, milestoneOrder, reordered } from './order';
 import {
@@ -948,5 +949,19 @@ describe('milestones', () => {
       fails: {},
       handoffs: { attempt: 7, optimisationHard: null, optimisationHandover: null, tell: null, told: null },
     });
+  });
+
+  it('waits once on a silent completed/idle run and lets explicit failures pass immediately', () => {
+    const t0 = Date.parse('2026-12-15T08:00:00.000Z');
+    const key = 'lead:t1#run:2#42';
+    expect(silentEndWait({}, key, 'failed', t0)).toBe('no');
+    expect(silentEndWait({}, key, 'interrupted', t0)).toBe('no');
+    expect(silentEndWait({}, key, 'completed', t0)).toBe('record');
+    expect(silentEndWait({}, key, 'idle', t0)).toBe('record');
+    const recorded = { silentEnd: key, silentEndSince: new Date(t0).toISOString() };
+    expect(silentEndWait(recorded, key, 'completed', t0 + SILENT_END_GRACE_MS - 1)).toBe('wait');
+    expect(silentEndWait(recorded, key, 'completed', t0 + SILENT_END_GRACE_MS)).toBe('no');
+    // A new run id or item count gets its own grace window.
+    expect(silentEndWait(recorded, 'lead:t1#run:3#48', 'completed', t0 + SILENT_END_GRACE_MS)).toBe('record');
   });
 });

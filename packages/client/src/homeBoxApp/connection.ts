@@ -3,11 +3,20 @@
  * way that works (`HomeBoxEntry.reach`), opened again when it drops, and closed when the Home box turns the person
  * away. The screens read its state and its live messages; a new session after the first tells them to read again.
  */
-import type { AppRefused, HomeApiVersion, HomeRoute, Lang, PeerIdString } from '@whombat/home-api/v2';
+import type {
+  AppHelloStart,
+  AppRefused,
+  AppWelcomeStart,
+  HomeApiVersion,
+  HomeRoute,
+  Lang,
+  PeerIdString,
+} from '@whombat/home-api/v2';
 import type { Identity, InitiatorOptions } from '@whombat/secure-channel';
 import { type HomePasskeyMaker, openHomeAppSession } from '../homeBox/v2/app-session';
 import type { HomeBoxReach } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeRouteOpener, HomeSessionState } from '../homeBox/v2/session';
+import { HOME_ROUTE_STAGGER_MS, orderHomeBoxReach, preferredHomeRouteKey, rememberHomeRoute } from './routes';
 
 export type HomeConnectionState =
   | { phase: 'connecting' }
@@ -19,6 +28,8 @@ export type HomeConnectionState =
       api: HomeApiVersion;
       /** The way that opened: through which Whombat, or the home network. */
       reach: HomeBoxReach | null;
+      /** Initial start-screen reads delivered with `app_welcome` (Home API 2.18+). */
+      start?: AppWelcomeStart;
     }
   /** The Home box said no; nothing is tried again until the person does (`retry`). */
   | { phase: 'refused'; refusal: AppRefused }
@@ -42,6 +53,18 @@ export interface HomeConnection {
   onLive(listener: (event: HomeLiveEvent) => void): () => void;
   /** Try now (after a refusal, or without waiting for the next try). */
   retry(): void;
+  /**
+   * Checks whether an open session is still alive over the current network path (e.g. after returning from background
+   * or switching networks). If dead, drops the socket and reconnects immediately.
+   */
+  probe?(timeoutMs?: number): Promise<boolean>;
+  /**
+   * Notifies the connection that the device switched networks (e.g. Wi-Fi ↔ cellular): probes an open session and
+   * immediately retries a closed/backing-off session with the new network's route order.
+   */
+  onNetworkChange?(): void;
+  /** Epoch milliseconds of the last frame received on the active session, or null when not open. */
+  lastActivityAt?(): number | null;
   /**
    * Try now with a passkey in the hello, once (“Sign in with your passkey” on a Home box that doesn't know this device
    * yet): `open` when it let this device in, else the Home box's reason (`unknown_key` when no passkey came) or
@@ -68,6 +91,14 @@ export interface HomeConnectionOptions {
   now?: () => Date;
   handshakeTimeoutMs?: number;
   callTimeoutMs?: number;
+  /** Periodic keepalive ping interval (ms) when idle; 0 or omitted disables background pings. */
+  keepaliveMs?: number;
+  /** Head start (ms) before racing secondary routes in parallel (default `HOME_ROUTE_STAGGER_MS` = 150 ms). */
+  staggerMs?: number;
+  /** Current device network hint used to skip private LAN routes on cellular and remember last working route per network. */
+  network?: () => { readonly cellular: boolean; readonly key: string | null } | null;
+  /** Fast-start request sent in `app_hello.start` on Home API 2.18+ (`false` disables; default `{}`). */
+  start?: AppHelloStart | false;
   crypto?: InitiatorOptions['crypto'];
 }
 
@@ -132,11 +163,16 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
     const mine = ++generation;
     dropSession();
     if (state.phase !== 'connecting') set({ phase: 'connecting' });
-    const reach = [...options.reach()];
-    if (reach.length === 0) {
+    const rawReach = [...options.reach()];
+    if (rawReach.length === 0) {
       schedule('unreachable');
       return;
     }
+    const net = options.network?.() ?? null;
+    const reach = orderHomeBoxReach(rawReach, {
+      cellular: net?.cellular === true,
+      preferredKey: preferredHomeRouteKey(options.box, net?.key ?? null),
+    });
     let identity: Identity;
     try {
       identity = await options.identity();
@@ -144,16 +180,16 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       if (mine === generation) schedule('unreachable');
       return;
     }
-    let attemptReach: HomeBoxReach | null = null;
+    let winningReach: HomeBoxReach | null = null;
     const makePasskey = once ?? options.makePasskey;
     once = null;
     const session = await openHomeAppSession({
       box: options.box,
       reach,
-      openRoute: async (box, way) => {
-        const pipe = await options.openRoute(box, way);
-        attemptReach = way;
-        return pipe;
+      openRoute: options.openRoute,
+      staggerMs: options.staggerMs ?? HOME_ROUTE_STAGGER_MS,
+      onWinningReach: (way) => {
+        winningReach = way;
       },
       identity,
       appKind: options.appKind,
@@ -163,6 +199,8 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       ...(makePasskey && { makePasskey }),
       ...(options.handshakeTimeoutMs !== undefined && { handshakeTimeoutMs: options.handshakeTimeoutMs }),
       ...(options.callTimeoutMs !== undefined && { callTimeoutMs: options.callTimeoutMs }),
+      ...(options.keepaliveMs !== undefined && { keepaliveMs: options.keepaliveMs }),
+      ...(options.start !== undefined && { start: options.start }),
       ...(options.crypto && { crypto: options.crypto }),
     }).catch(() => null);
     if (closed || mine !== generation) {
@@ -183,6 +221,9 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       void session.close().catch(() => {});
       schedule(st.state === 'closed' ? st.why : 'unreachable');
       return;
+    }
+    if (winningReach) {
+      rememberHomeRoute(options.box, net?.key ?? null, winningReach);
     }
     current = session;
     attempt = 0;
@@ -205,7 +246,14 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
         }
       }),
     ];
-    set({ phase: 'open', you: st.you, route: st.route, api: st.api, reach: attemptReach });
+    set({
+      phase: 'open',
+      you: st.you,
+      route: st.route,
+      api: st.api,
+      reach: winningReach,
+      ...(st.start ? { start: st.start } : {}),
+    });
     // The screens read again after any session but the first: what changed while it was down never came.
     if (opened > 1) emit({ type: 'read_again', why: 'reopened' });
   };
@@ -233,6 +281,37 @@ export function createHomeConnection(options: HomeConnectionOptions): HomeConnec
       attempt = 0;
       void open();
     },
+    async probe(timeoutMs = 2_500) {
+      if (closed || !current) return false;
+      const target = current;
+      const alive = (await target.probe?.(timeoutMs)) ?? true;
+      if (!alive && !closed && current === target) {
+        dropSession();
+        attempt = 0;
+        void open();
+      }
+      return alive;
+    },
+    onNetworkChange() {
+      if (closed) return;
+      if (state.phase === 'open' && current) {
+        void (async () => {
+          const target = current;
+          const alive = (await target?.probe?.(2_000)) ?? true;
+          if (!alive && !closed && current === target) {
+            dropSession();
+            attempt = 0;
+            void open();
+          }
+        })();
+        return;
+      }
+      if (state.phase === 'closed' && state.why !== 'removed') {
+        attempt = 0;
+        void open();
+      }
+    },
+    lastActivityAt: () => current?.lastActivityAt?.() ?? null,
     async signInWithPasskey(make) {
       if (closed) return 'unreachable';
       attempt = 0;

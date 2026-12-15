@@ -84,7 +84,8 @@ export function householdState(
   if (lost) return { problem: 'lost', cached: false, active: false, asOf: null, pause: null, retry };
   if (read) {
     const minor = base.here?.minor ?? HOME_TARGETS_MINOR;
-    const current = house ? houseCurrent(minor, house, localNow) : false;
+    const liveHouse = queries[0]?.dataUpdatedAt !== 1;
+    const current = house && liveHouse ? houseCurrent(minor, house, localNow) : false;
     const cached = base.phase !== 'open' || !current;
     return {
       problem: null,
@@ -111,9 +112,10 @@ export function householdState(
  * starts with, and the views' input once everything it needs is read.
  */
 export function useHousehold(base: HouseholdBase, need: { decisions?: boolean } = {}) {
-  const house = useHouseTargets(base.here);
-  const plans = useHomePlans(base.here);
-  const decisions = useRuleDecisions(base.here, need.decisions === true);
+  const readyToFetch = base.phase !== 'connecting';
+  const house = useHouseTargets(base.here, readyToFetch);
+  const plans = useHomePlans(base.here, readyToFetch);
+  const decisions = useRuleDecisions(base.here, need.decisions === true && readyToFetch);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((n) => n + 1), 10_000);

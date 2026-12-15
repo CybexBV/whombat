@@ -10,6 +10,7 @@ import type { CatalogConnectionRow } from '../connections/types';
 import {
   catalogConnections,
   type ProjectLaunchKind,
+  type ProjectMilestone,
   type ProjectRow,
   type ProjectStage,
   projectLaunches,
@@ -17,12 +18,13 @@ import {
 } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
+import type { T3Status } from '../t3code/status';
 import { waitOf } from '../t3code/threads';
 import { callT3, requestIdsOf, requestOf, T3Failure } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';
 import { rec, str } from '../things/words';
 import { stopThreads } from './approvals';
-import { type LaunchVerdict, launchAnswered, launchSent, pauseProject } from './commands';
+import { type LaunchVerdict, launchAnswered, launchSent, leadActive, pauseProject } from './commands';
 
 /** What became of a launch, for the caller. */
 export type LaunchOutcome =
@@ -217,6 +219,52 @@ export async function reconcileLaunches(services: Services, on: ReadonlySet<stri
 
 /** How long a pass waits to hear whether a thread's delegated work or background commands are still going. */
 const SETTLE_PROBE_MS = 1000;
+
+/**
+ * How long Whombat waits before failing a `completed` or `idle` run that produced no assistant message from that run.
+ * Gives T3 Code time to resume an in-flight wake turn after a quiet streaming or compaction pause before restarting.
+ */
+export const SILENT_END_GRACE_MS = 120_000;
+
+const SILENT_END_KEY_MAX = 700;
+
+/** Whether a silent run end needs recording, waiting, or is ready to count as unfinished (`no`). Pure. */
+export function silentEndWait(
+  handoffs: ProjectMilestone['handoffs'],
+  key: string,
+  status: T3Status,
+  nowMs: number,
+  graceMs: number = SILENT_END_GRACE_MS,
+): 'record' | 'wait' | 'no' {
+  if (status !== 'completed' && status !== 'idle') return 'no';
+  if (handoffs.silentEnd === key && typeof handoffs.silentEndSince === 'string') {
+    const since = Date.parse(handoffs.silentEndSince);
+    if (Number.isFinite(since)) return nowMs - since >= graceMs ? 'no' : 'wait';
+  }
+  return 'record';
+}
+
+/**
+ * Holds off treating a silent `completed`/`idle` run as unfinished until `SILENT_END_GRACE_MS` passes without the run
+ * resuming. Records the first sighting once without bumping `eventAt`. Returns true while waiting.
+ */
+export async function waitForSilentEnd(
+  services: Services,
+  project: Pick<ProjectRow, 'id' | 'burrowId' | 'agentId'>,
+  m: Pick<ProjectMilestone, 'stepId' | 'handoffs'>,
+  input: { status: T3Status; key: string; items: number },
+): Promise<boolean> {
+  const key = input.key.slice(0, SILENT_END_KEY_MAX);
+  const action = silentEndWait(m.handoffs, key, input.status, services.clock().getTime());
+  if (action === 'no') return false;
+  if (action === 'record')
+    await services.pipeline.commit(
+      leadActive,
+      { projectId: project.id, stepId: m.stepId, items: input.items, silentEnd: key },
+      projectCommit(project),
+    );
+  return true;
+}
 
 /**
  * Whether a thread whose run ended still has work going on (a helper it delegated, a command it waits for): its

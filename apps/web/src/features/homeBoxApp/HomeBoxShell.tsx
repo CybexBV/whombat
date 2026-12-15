@@ -13,6 +13,7 @@ import { Link, Outlet, useParams, useRouterState } from '@tanstack/react-router'
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
   fillWords,
+  type HomeApiVersion,
   type HomeBoxAppWords,
   type HomeConnection,
   homeBoxAppWords,
@@ -24,7 +25,6 @@ import {
   householdSpoken,
 } from '@whombat/client/home-box-app';
 import {
-  useHomeBoxQueryClient,
   useHomeConnectionState,
   useHomeJoins,
   useHomeMe,
@@ -41,7 +41,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import side from '../../app/shell/AssistantSidebar.module.css';
 import { ShellLayout } from '../../app/shell/ShellLayout';
@@ -68,6 +68,7 @@ import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomeNameKept } from './HomeRename';
 import type { HomeBoxHub } from './hub';
 import { pageHomePasskeyRpId } from './passkey';
+import { useWarmWebHomeQueryClient } from './warmPool';
 
 export function HomeBoxShell() {
   const { box } = useParams({ strict: false }) as { box: string };
@@ -91,9 +92,19 @@ export function HomeBoxShell() {
 
   const connection = useMemo(() => (hub && entry ? hub.connection(entry.box) : null), [hub, entry]);
   const name = entry ? homeBoxName(entry) : w.nav.home;
-  // The Home box's own answers, shared by the page and the frame's foot (the person's name there, joins waiting).
-  const client = useHomeBoxQueryClient(box);
-  const household = useHouseholdFrame(connection);
+  // The Home box's own answers, shared by the page and the frame's foot (kept warm across quick navigation per hub).
+  const client = useWarmWebHomeQueryClient(box, hub);
+  const [hydratedApi, setHydratedApi] = useState<{ box: string; api: HomeApiVersion | null }>({
+    box,
+    api: null,
+  });
+  const handleHydrated = useCallback(
+    (api: HomeApiVersion | null) => {
+      setHydratedApi({ box, api });
+    },
+    [box],
+  );
+  const household = useHouseholdFrame(connection, hydratedApi.box === box ? hydratedApi.api : null);
   const base = homeBoxPath(box);
   // A dashboard's floating bar of pages takes the bottom of a phone's screen from the household's tabs.
   const [dashBar, setDashBar] = useState(false);
@@ -102,7 +113,14 @@ export function HomeBoxShell() {
   // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
   if (pathname === `${homeBoxPath(box)}/wall`)
     return hub && entry && connection ? (
-      <HomeBoxProvider key={entry.box} hub={hub} entry={entry} connection={connection} client={client}>
+      <HomeBoxProvider
+        key={entry.box}
+        hub={hub}
+        entry={entry}
+        connection={connection}
+        client={client}
+        onHydrated={handleHydrated}
+      >
         <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
       </HomeBoxProvider>
     ) : (
@@ -123,7 +141,14 @@ export function HomeBoxShell() {
       barEnd={household ? <HouseholdSettingsLink base={base} pathname={pathname} /> : undefined}
     >
       {hub && entry && connection ? (
-        <HomeBoxProvider key={entry.box} hub={hub} entry={entry} connection={connection} client={client}>
+        <HomeBoxProvider
+          key={entry.box}
+          hub={hub}
+          entry={entry}
+          connection={connection}
+          client={client}
+          onHydrated={handleHydrated}
+        >
           <DashBarShownContext.Provider value={setDashBar}>
             <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
           </DashBarShownContext.Provider>
@@ -150,7 +175,7 @@ function HomeNotifyHere() {
  * Whether the Home box spoke Home API 2.13 or later in its last open session (the frame sits outside the page's
  * provider, so it keeps its own note of it): its places are then the household's.
  */
-function useHouseholdFrame(connection: HomeConnection | null): boolean {
+function useHouseholdFrame(connection: HomeConnection | null, hydratedApi: HomeApiVersion | null): boolean {
   const state = useHomeConnectionState(connection);
   const spoke = useRef<{ connection: HomeConnection | null; minor: number | null }>({
     connection,
@@ -158,7 +183,8 @@ function useHouseholdFrame(connection: HomeConnection | null): boolean {
   });
   if (spoke.current.connection !== connection) spoke.current = { connection, minor: null };
   if (state.phase === 'open') spoke.current.minor = state.api.major === 2 ? state.api.minor : null;
-  return householdSpoken(spoke.current.minor);
+  const fallbackMinor = hydratedApi?.major === 2 ? hydratedApi.minor : null;
+  return householdSpoken(spoke.current.minor ?? fallbackMinor);
 }
 
 type HouseholdPlace = 'home' | 'rooms' | 'routines' | 'energy' | 'activity';
@@ -357,10 +383,14 @@ function HomeBoxMeIn({ here, home, base, w }: FootProps & { home: string; base: 
 /** The page, or why the Home box can't be read now. */
 function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; w: HomeBoxAppWords }) {
   const { tag } = useWebI18n();
+  const here = useHomeBoxHere();
   const connection = hub.connection(entry.box);
   const state = useHomeConnectionState(connection);
   const hadOpen = useRef(false);
   if (state.phase === 'open') hadOpen.current = true;
+  if (state.phase === 'refused' || (state.phase === 'closed' && state.why === 'removed')) {
+    hadOpen.current = false;
+  }
   const home = homeBoxName(entry);
 
   if (entry.state === 'waiting')
@@ -370,7 +400,7 @@ function HomeBoxPage({ entry, hub, w }: { entry: HomeBoxEntry; hub: HomeBoxHub; 
     state,
     {
       home,
-      hadOpen: hadOpen.current,
+      hadOpen: hadOpen.current || Boolean(here?.hydrated),
       ways: entry.reach.length,
       app: 'web',
     },

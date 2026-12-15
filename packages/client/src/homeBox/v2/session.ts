@@ -13,6 +13,7 @@
  */
 import type {
   AppRefused,
+  AppWelcomeStart,
   HomeApiVersion,
   HomeCallInput,
   HomeCallName,
@@ -49,6 +50,8 @@ export type HomeSessionState =
       api: HomeApiVersion;
       /** The home's name, as the Home box said it when the session opened. */
       home?: { name: string };
+      /** Initial start-screen reads delivered with `app_welcome` (Home API 2.18+). */
+      start?: AppWelcomeStart;
     }
   /** The Home box said no (`app_refused`); a passkey may let a new device in (`unknown_key`). */
   | { state: 'refused'; refusal: AppRefused }
@@ -79,5 +82,9 @@ export interface HomeAppSession {
    * another key of the app's is proved here (`homePasskeyEndpointMessage`). Absent on a stand-in session.
    */
   passkeyContext?(): { homeBoxPeerId: string; appPeerId: string; nonce: string } | null;
+  /** Sends a lightweight ping and waits for the matching pong within `timeoutMs`. Returns false (and closes) if dead. */
+  probe?(timeoutMs?: number): Promise<boolean>;
+  /** Epoch milliseconds of the last frame received from the Home box. */
+  lastActivityAt?(): number;
   close(): Promise<void>;
 }

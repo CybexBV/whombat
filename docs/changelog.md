@@ -5,6 +5,17 @@ them once they have been tried on Beta.
 
 ## 15 December 2026
 
+- Opening Whombat Home in a browser now paints the Home screen right away from the encrypted start cache instead of
+  waiting on “Checking with Home…”, skips loading full device and automation lists on start, and recovers quickly if a
+  backgrounded browser tab loses its connection.
+- Sending messages and saving live task logs are faster and keep browsing snappy, with the same crash safety,
+  activity history, and backup handling.
+- Whombat Home now opens dramatically faster on phones and mobile web: cellular skips unreachable home-network
+  addresses, routes race in parallel, recent sessions and encrypted start-page snapshots stay warm across navigation,
+  and Home API 2.18 delivers the start screen in the session welcome without extra round trips.
+- Projects now wait briefly before restarting a builder or reviewer whose turn ended without a reply, and interrupt
+  any older attempt that wakes back up so duplicate copies don't run side by side.
+- Summary secret redaction no longer skips private keys that appear immediately after an API or Slack token prefix.
 - Opening Projects and individual project pages is much faster.
 - Star a project to keep it in view: a starred project always shows under Projects, even when nobody has worked on it
   for a while.

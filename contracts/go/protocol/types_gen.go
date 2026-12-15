@@ -69,15 +69,17 @@ type RelayHello struct {
 	Class   RelayStreamClass `json:"class"`
 	Session *string          `json:"session,omitempty"`
 	Accepts []RelayDoorClass `json:"accepts,omitempty"`
+	Standby *bool            `json:"standby,omitempty"`
 }
 
 type RelayWelcome struct {
-	T           string      `json:"t"` // always "welcome"
-	V           int64       `json:"v"` // always 1
-	Conn        string      `json:"conn"`
-	HeartbeatMs int64       `json:"heartbeatMs"`
-	MaxMessage  int64       `json:"maxMessage"`
-	Lease       *RelayLease `json:"lease,omitempty"`
+	T           string        `json:"t"` // always "welcome"
+	V           int64         `json:"v"` // always 1
+	Conn        string        `json:"conn"`
+	HeartbeatMs int64         `json:"heartbeatMs"`
+	MaxMessage  int64         `json:"maxMessage"`
+	Lease       *RelayLease   `json:"lease,omitempty"`
+	Standby     *RelayStandby `json:"standby,omitempty"`
 }
 
 type RelayIncoming struct {
@@ -98,7 +100,10 @@ type RelayDrain struct {
 }
 
 type RelayReady struct {
-	T string `json:"t"` // always "ready"
+	T       string            `json:"t"` // always "ready"
+	Session *string           `json:"session,omitempty"`
+	Class   *RelayStreamClass `json:"class,omitempty"`
+	Src     *string           `json:"src,omitempty"`
 }
 
 type RelayDrainReason struct {
@@ -107,6 +112,10 @@ type RelayDrainReason struct {
 
 type RelayLease struct {
 	RenewWithinS int64 `json:"renewWithinS"`
+}
+
+type RelayStandby struct {
+	Max int64 `json:"max"`
 }
 
 type RelayRenew struct {
@@ -1173,6 +1182,20 @@ func ParseRelayLease(data []byte) (*RelayLease, error) {
 func (v *RelayLease) Validate() error { return schemas.ValidateValue("RelayLease", v) }
 
 var _ = register("RelayLease", func(data []byte) (any, error) { return ParseRelayLease(data) })
+
+// ParseRelayStandby validates data against the RelayStandby JSON Schema and decodes it.
+func ParseRelayStandby(data []byte) (*RelayStandby, error) {
+	v := new(RelayStandby)
+	if err := schemas.Decode("RelayStandby", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the RelayStandby JSON Schema (as it would be sent).
+func (v *RelayStandby) Validate() error { return schemas.ValidateValue("RelayStandby", v) }
+
+var _ = register("RelayStandby", func(data []byte) (any, error) { return ParseRelayStandby(data) })
 
 // ParseRelayRenew validates data against the RelayRenew JSON Schema and decodes it.
 func ParseRelayRenew(data []byte) (*RelayRenew, error) {

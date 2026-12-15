@@ -20,7 +20,7 @@ import {
   resolveHomePush,
 } from '@whombat/client/home-box-app';
 import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { notePhoneLastBox } from '../managed/lastBox';
@@ -32,6 +32,7 @@ import { forgetHomeOnPhone } from './forget';
 import { type HeldHomeBox, holdHomeBox } from './held';
 import { type HomeBoxHere, HomeBoxHereContext, type HomeRole } from './here';
 import { HomeMoveAiDoneHere } from './moveAiDone';
+import { currentHomeNetwork } from './network';
 import { homePushRoute, subscribeHomePhoneTap, takeHomePhoneTap, useHomePhoneNotify } from './notify';
 
 /**
@@ -50,10 +51,12 @@ export function connectHomeBox(
     openRoute: homeRouteOpener({
       ...(device.webSocket && { webSocket: device.webSocket }),
     }),
+    network: currentHomeNetwork,
     identity: () => device.identity.get(),
     appKind: 'phone',
     appVersion: device.appVersion,
     lang: () => homeV2Lang(latest.current.locale),
+    keepaliveMs: 45_000,
     ...(device.crypto && { crypto: device.crypto }),
   });
 }
@@ -71,16 +74,27 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
   const latest = useRef({ entry, boxes, locale: rawLocale });
   latest.current = { entry, boxes, locale: rawLocale };
 
-  const [held, setHeld] = useState<HeldHomeBox | null>(null);
-  useEffect(() => {
-    if (!device) return;
-    const h = holdHomeBox(box, () => connectHomeBox(box, device, latest));
-    setHeld(h);
-    return () => {
-      h.release();
-      setHeld((cur) => (cur === h ? null : cur));
+  // Acquire the held Home box synchronously on render so warm/hydrated state paints on frame 0 without a null flash.
+  const heldRef = useRef<{ box: string; device: HomeDevice; held: HeldHomeBox } | null>(null);
+  if (device && (!heldRef.current || heldRef.current.box !== box || heldRef.current.device !== device)) {
+    heldRef.current = {
+      box,
+      device,
+      held: holdHomeBox(
+        box,
+        () => connectHomeBox(box, device, latest),
+        device.demo ? { idleMs: 0 } : undefined,
+      ),
     };
-  }, [box, device]);
+  }
+  const held = device ? (heldRef.current?.held ?? null) : null;
+  useEffect(() => {
+    if (!held) return;
+    return () => {
+      held.release();
+      if (heldRef.current?.held === held) heldRef.current = null;
+    };
+  }, [held]);
 
   if (!held || !device) return null;
   return (
@@ -105,6 +119,16 @@ function Here({
 }) {
   const { rawLocale } = useI18n();
   const state = useHomeConnectionState(held.connection);
+  // Re-render when async encrypted start snapshot hydration updates `hadOpen()` / `lastApi()`.
+  const subscribeMeta = useMemo(() => held.subscribeMeta ?? (() => () => {}), [held]);
+  useSyncExternalStore(
+    subscribeMeta,
+    () => {
+      const api = held.lastApi?.() ?? null;
+      return `${held.hadOpen() ? 1 : 0}:${api?.major ?? 0}.${api?.minor ?? 0}`;
+    },
+    () => '0:0.0',
+  );
   const latest = useRef({ entry });
   latest.current = { entry };
 
@@ -167,12 +191,14 @@ function Here({
       off();
     };
   }, [open, app, held.box, navigation]);
+  const version = state.phase === 'open' ? state.api : (held.lastApi?.() ?? null);
   const value: HomeBoxHere = {
     box: held.box,
     entry,
     name,
     connection: held.connection,
     state,
+    version,
     view,
     app,
     api,

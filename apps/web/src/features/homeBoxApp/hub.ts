@@ -37,6 +37,7 @@ import {
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { disableHomeWebPush } from './homeNotify';
+import { claimWarmWebHomeConnection, dropWarmWebHome } from './warmPool';
 
 /** An invite used straight at the Home box's own address (`invite.host`), from anywhere. */
 export interface HomeInviteDirectInput {
@@ -118,11 +119,34 @@ export interface HomeBoxHubOptions {
   now?: () => Date;
 }
 
+/** Interval between keepalive pings on idle browser Home sessions (stays well below relay idle timeouts). */
+const WEB_HOME_KEEPALIVE_MS = 45_000;
+
 /** The hub over this browser's own list of Home boxes. */
 export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
   const own = options.own ?? memoryOwnHomeBoxStore();
   const listeners = new Set<() => void>();
   const connections = new Map<string, HomeConnection>();
+  let detachWakeListeners: (() => void) | null = null;
+  const checkWakeConnections = () => {
+    for (const conn of connections.values()) conn.onNetworkChange?.();
+  };
+  const ensureWakeListeners = () => {
+    if (detachWakeListeners || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkWakeConnections();
+    };
+    const onOnline = () => {
+      checkWakeConnections();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    detachWakeListeners = () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      detachWakeListeners = null;
+    };
+  };
   const seenListeners = new Set<() => void>();
   // When each home's session was last open, and the rows' view of it, made again only when its session changes.
   const lastOpen = new Map<string, string>();
@@ -180,20 +204,24 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       const found = connections.get(box);
       if (found) return found;
       if (!read().some((e) => e.box === box)) return null;
-      const made = createHomeConnection({
-        box: box as PeerIdString,
-        reach: () => read().find((e) => e.box === box)?.reach ?? [],
-        // A Home box opens directly at its own address via Whombat Link.
-        openRoute: homeRouteOpener({
-          ...(options.ownAddressSocket && { ownLink: { ownAddressSocket: options.ownAddressSocket } }),
-        }),
-        identity: () => options.identity.get(),
-        appKind: 'browser',
-        appVersion: options.appVersion,
-        lang,
-        ...(options.now && { now: options.now }),
-      });
+      const made =
+        (!options.ownAddressSocket ? claimWarmWebHomeConnection(box) : null) ??
+        createHomeConnection({
+          box: box as PeerIdString,
+          reach: () => read().find((e) => e.box === box)?.reach ?? [],
+          // A Home box opens directly at its own address via Whombat Link.
+          openRoute: homeRouteOpener({
+            ...(options.ownAddressSocket && { ownLink: { ownAddressSocket: options.ownAddressSocket } }),
+          }),
+          identity: () => options.identity.get(),
+          appKind: 'browser',
+          appVersion: options.appVersion,
+          lang,
+          keepaliveMs: WEB_HOME_KEEPALIVE_MS,
+          ...(options.now && { now: options.now }),
+        });
       connections.set(box, made);
+      ensureWakeListeners();
       watch(box, made);
       return made;
     },
@@ -258,8 +286,10 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
       own.remove(box);
       const connection = connections.get(box);
       connections.delete(box);
+      if (connections.size === 0) detachWakeListeners?.();
       lastOpen.delete(box);
       seenCache.delete(box);
+      dropWarmWebHome(box, hub);
       changed();
       // This browser's messages from it stop first, while the session is still up.
       const session = connection?.session() ?? null;

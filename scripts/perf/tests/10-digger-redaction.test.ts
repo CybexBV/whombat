@@ -254,6 +254,10 @@ describe('Path 10: integrated Digger Browser & Summary Redaction equivalence & s
       'Bearer tokens are documented here, while Bearer AbCdEfGhIjKlMnOpQrStUvWx is redacted.',
       'Keys: sk-ant-api03-abcdefghijkl123456, sk-ANT-1234567890abcdefghij, sk-learn-not-a-key, sk-1234567890abcdefghij1, ghp_1234567890abcdefghij12, github_pat_1234567890abcdefghij12, AKIAIOSFODNN7EXAMPLE, ASIAIOSFODNN7EXAMPLE, AIzaSyD9a8b7c6d5e4f3g2h1j0k9, xoxb-1234567890-abc, BSA1234567890abcdefg',
       'PEM -----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0\n-----END PRIVATE KEY-----',
+      ...['sk', 'sk-proj', 'SK', 'xoxb', 'XOXB'].map(
+        (prefix) =>
+          `${prefix}${'-'.repeat(5)}BEGIN RSA PRIVATE KEY${'-'.repeat(5)}\nMIIEFAKEBODY\n${'-'.repeat(5)}END RSA PRIVATE KEY${'-'.repeat(5)}`,
+      ),
       'The password for the NAS is "MyNasPass!99". Het wachtwoord is nu geheim123. The password is wrong.',
       'Boundary checks: my_password: MySecret99, apassword: stays123, secret_token_extra: RealTok99, password is "$SECRET_TOKEN" then token: NextTok88.',
       `${['api_', 'key'].join('')}: "${['sk-pro', 'j-1234567890abcdef'].join('')}", token=[REDACTED], password=***, ${['access_', 'key'].join('')} = ${['AbC123', 'Secret'].join('')}.`,

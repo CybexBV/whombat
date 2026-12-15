@@ -23,12 +23,14 @@ commit({burrowId, actorId, onBehalfOf?}, command, input)
        deny  → a signed Blocked event, answer `blocked` with the key it needed
        ask   → a pending Approval and a signed Asks event, answer `pending_approval`
        allow → continue
-  3. one transaction: apply the change, finish dependent writes with `beforeCommit`,
-     append signed events, collect realtime frames in memory and write the receipt
-  4. after commit: run synchronous `beforePublish` hooks (such as replay-log erasures),
-     publish frames directly to the in-process bus (bumping its revision on zero-frame commits),
-     run `after` hooks (search index, approval checks), and start `background` hooks
-     (badges, notifications, push) without holding the answer
+  3. one durable transaction: apply the change, finish dependent writes with `beforeCommit`
+     (including indexing posted messages inside savepoints), append signed events, snapshot
+     realtime frames in memory and mark the receipt accepted
+  4. after commit: synchronously in commit order, mark acceptance, run `beforePublish` hooks
+     (such as replay-log erasures), publish frames directly to the in-process bus (bumping its
+     revision on zero-frame commits) and start `background` hooks (badges, notifications, push)
+     before the next queued burrow write begins; then run awaited `after` hooks (remaining search
+     indexing, approval checks)
   5. required `complete` continuations run without the database lock; their result or
      failure reaches the caller
 ```
@@ -45,16 +47,38 @@ A command that does several independent pieces of work may run each in a savepoi
 throws, the database rolls back to before it, and the events, ids and hooks it queued are dropped with it, so a refused
 piece leaves nothing behind while the rest commits. Finance's card of many answers runs each answer this way.
 
-Posting a message queues its agent turns in the same transaction, after attachments and model choice are stored.
-“More detail” and an answer resuming a waiting run save their markers and jobs together. A crash after the commit
-leaves a durable turn for the runner; retrying the message does not create another one.
+Posting a message queues its agent turns and updates its `search_documents` entries (plus the
+thread root when replying) in the same transaction, after attachments and model choice are stored.
+Each message-index write runs in its own savepoint so a non-fatal indexing error is logged without
+message text and never drops the message, while a fatal transaction or connection error rolls back
+the outer transaction. “More detail” and an answer resuming a waiting run save their markers and
+jobs together. A crash after the commit leaves a durable turn and search entry for the runner;
+retrying the message does not create another one.
 
-The transaction holds the burrow's write lock (step 3), so every other write of the box waits while it runs. A
-statement in it, and its wait for the lock, may take at most a minute (`WRITE_LIMIT`). Calls to outside services
-belong after the commit: an allowed Google change is a `complete` continuation that calls Google and then signs its
-content-free event (`connectors/commands.ts` `changeAfterCommit`). `callGoogle` refuses to run under the lock in
-development and tests and logs it in production (`commit/lock-scope.ts`), except for the reads an approval card shows,
-which it names.
+Burrow-scoped writes wait in an in-process FIFO queue before taking a pool connection, keeping the
+remaining connections free for concurrent readers, and still take the burrow's transaction-scoped
+advisory lock in Postgres for cross-process safety (step 3). Starting a nested `commit` or `transact`
+for the same burrow while its lock is already held in that async context fails immediately instead of
+waiting on the queue. After the lock succeeds, the pipeline reads the burrow and actor rows together,
+and tracks the burrow's audit chain head strictly inside that transaction. It never caches across
+transactions, re-reads from Postgres if any direct `appendSignedEvent` bypassed the session, and
+invalidates the cached head (re-reading on the next append) whenever a savepoint rolls back (including
+plain `tx.transaction` and nested handles), `tx.rollback()` or raw `tx.execute()` runs, or an append
+fails. Account-level writes (`transactAccount`) bypass the burrow queue. Consecutive queued `run_log`
+commits on the same burrow may share one durable transaction (up to `GROUP_COMMIT_MAX = 12` per
+transaction, unless `groupCommit: false` is passed): the leader runs directly in the outer transaction
+and each follower runs in its own savepoint inside its caller's async context while holding the burrow
+lock, emitting one signed audit event per call (no audit batching). A batch stops before any
+non-grouped write to preserve strict FIFO order, when a backup checkpoint holds writes (`writesHeld`),
+or when a queued entry shares an active `CommandScope` with a member already in the batch. Non-fatal
+follower failures roll back only that follower's savepoint; fatal transaction, savepoint or commit
+errors roll back the batch and reject all taken members while leaving later queued writes for the
+next pass. A statement in a transaction, and its wait for the lock, may take at most a minute
+(`WRITE_LIMIT`). Calls to outside services belong after the commit: an allowed Google change is a
+`complete` continuation that calls Google and then signs its content-free event
+(`connectors/commands.ts` `changeAfterCommit`). `callGoogle` refuses to run under the lock in
+development and tests and logs it in production (`commit/lock-scope.ts`), except for the reads an
+approval card shows, which it names.
 
 A backup checkpoint holds writes for the moment it takes its database and file snapshots (a drain of scope `writes`,
 `lib/maintenance.ts`): new writes wait at the write barrier, and the backup goes on once no write is in flight. The

@@ -44,6 +44,7 @@ import {
   RelayRenew,
   RelayRenewed,
   RelayRenewRefused,
+  RelayStandby,
   RelayUpstreamMessage,
   RelayWelcome,
 } from '@whombat/protocol';
@@ -324,6 +325,7 @@ export const REGISTRY: readonly Entry[] = [
   { name: 'RelayDrainReason', schema: RelayDrainReason, go: 'protocol' },
   // The lease and its renewal on the control connection (4.5; Whombat whombat-link.md LNK-34).
   { name: 'RelayLease', schema: RelayLease, go: 'protocol' },
+  { name: 'RelayStandby', schema: RelayStandby, go: 'protocol' },
   { name: 'RelayRenew', schema: RelayRenew, go: 'protocol' },
   { name: 'RelayRenewed', schema: RelayRenewed, go: 'protocol' },
   { name: 'RelayRenewRefused', schema: RelayRenewRefused, go: 'protocol' },

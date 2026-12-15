@@ -37,6 +37,45 @@ export function isDatabaseError(err: unknown): boolean {
   return false;
 }
 
+const FATAL_DRIVER_CODES = new Set([
+  'CONNECTION_CLOSED',
+  'CONNECTION_ENDED',
+  'CONNECTION_DESTROYED',
+  'CONNECT_TIMEOUT',
+  'LIFETIME_CLOSED',
+  'IDLE_TIMEOUT',
+  'ECONNRESET',
+  'EPIPE',
+]);
+
+/**
+ * Whether an error leaves the enclosing Postgres transaction or connection unusable after a savepoint fails,
+ * so the outer transaction must roll back instead of continuing.
+ */
+export function isFatalTransactionError(err: unknown): boolean {
+  const state = sqlState(err);
+  if (
+    state !== null &&
+    (state.startsWith('08') ||
+      state.startsWith('25') ||
+      state === '40001' ||
+      state === '40P01' ||
+      state.startsWith('53') ||
+      state.startsWith('57P') ||
+      state.startsWith('58') ||
+      state.startsWith('XX'))
+  ) {
+    return true;
+  }
+  for (const e of causes(err)) {
+    const severity = e.severity;
+    if (severity === 'FATAL' || severity === 'PANIC') return true;
+    const code = e.code;
+    if (typeof code === 'string' && FATAL_DRIVER_CODES.has(code)) return true;
+  }
+  return false;
+}
+
 const SCHEMA_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 
 /**
