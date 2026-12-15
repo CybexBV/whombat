@@ -36,17 +36,19 @@ const LANDING: readonly string[] = ['join', 'release'];
 const BUILDING: readonly string[] = ['editing', 'building', 'fixing', 'testing'];
 
 /**
- * Where a thread is on the lighter way row (Building › Checks › Landing › Beta): its pull request merged is landing (or
- * Beta, once that change reached Beta on a project that shows it), open is checks; else what it does now says it, and
- * a branch of its own means it builds. Null before it builds anything.
+ * Where a thread is on the lighter way row (Building › Checks › Landing › Beta): its pull request merged is landing,
+ * or Beta on a project that shows it (the landed change waits for Beta, or reached it: Beta is the row's last step
+ * either way); open is checks; else what it does now says it, and a branch of its own means it builds. Null before it
+ * builds anything.
  */
 export function lightStageOf(t: {
   pullRequest: { state: 'open' | 'merged' | 'closed' } | null;
   doing: Pick<Doing, 'doing' | 'what'> | null;
   branch: string | null;
-  inBeta?: boolean;
+  /** The project shows Beta (Whombat's own repository on a Whombat that follows Beta). */
+  beta?: boolean;
 }): LightStage | null {
-  if (t.pullRequest?.state === 'merged') return t.inBeta ? 'beta' : 'landing';
+  if (t.pullRequest?.state === 'merged') return t.beta ? 'beta' : 'landing';
   if (t.pullRequest?.state === 'open') return 'checks';
   const what = t.doing?.what ?? null;
   if (what && LANDING.includes(what)) return 'landing';
@@ -55,8 +57,8 @@ export function lightStageOf(t: {
   return null;
 }
 
-/** A hand-over's place on the lighter way row, from its own stage. */
-export function handoffLightStage(stage: Handoff['stage']): LightStage | null {
+/** A hand-over's place on the lighter way row, from its own stage; a merged one waits for Beta where it shows. */
+export function handoffLightStage(stage: Handoff['stage'], beta = false): LightStage | null {
   switch (stage) {
     case 'reading':
     case 'plan':
@@ -68,7 +70,7 @@ export function handoffLightStage(stage: Handoff['stage']): LightStage | null {
     case 'checks':
       return 'checks';
     case 'merged':
-      return 'landing';
+      return beta ? 'beta' : 'landing';
     default:
       return null;
   }

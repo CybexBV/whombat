@@ -312,7 +312,8 @@ export class T3Watcher {
       ? or(isNull(t3Watches.councilId), notInArray(t3Watches.councilId, kept))
       : undefined;
     // A task still at work keeps its watch however long it runs: its list can't end without hearing from it. A job
-    // whose plan waits for the person's go-ahead keeps it too: it isn't over.
+    // whose plan waits for the person's go-ahead keeps it too: it isn't over. So does a thread the person handed to the
+    // agent, for as long as it is handed (`handed.ts`).
     await dbWrite(db, (w) =>
       w
         .update(t3Watches)
@@ -322,6 +323,7 @@ export class T3Watcher {
             eq(t3Watches.state, 'watching'),
             lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
             isNull(t3Watches.goAheadSince),
+            eq(t3Watches.handed, false),
             not(delegationTaskWorkingSql(t3Watches.delegationTaskId)),
             notKept,
           ),
@@ -331,7 +333,12 @@ export class T3Watcher {
       w
         .delete(t3Watches)
         .where(
-          and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)), notKept),
+          and(
+            eq(t3Watches.state, 'idle'),
+            lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)),
+            eq(t3Watches.handed, false),
+            notKept,
+          ),
         ),
     );
     const rows = await db

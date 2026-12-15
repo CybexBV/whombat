@@ -6,8 +6,8 @@
  * when T3 Code names the thread it hangs under (`noteListedThreads`). The guard (`guard.ts`) reads the record: only a
  * thread Whombat started is Whombat's to change.
  */
-import type { CodeThreadOrigin } from '@whombat/core';
-import { and, desc, eq, gt, inArray, isNull, max, sql } from 'drizzle-orm';
+import { type CodeThreadOrigin, WorkKind } from '@whombat/core';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { codeProjectThreads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
@@ -28,7 +28,7 @@ const rec = (v: unknown): Record<string, unknown> =>
 export function launchedThreadOf(
   args: Readonly<Record<string, unknown>>,
   body: unknown,
-): { threadId: string; t3ProjectId: string | null; title: string | null } | null {
+): { threadId: string; t3ProjectId: string | null; title: string | null; workKind: WorkKind | null } | null {
   const r = rec(body);
   const threadId = text(r.threadId, MAX_ID) ?? text(rec(r.thread).threadId, MAX_ID);
   if (!threadId) return null;
@@ -37,6 +37,7 @@ export function launchedThreadOf(
     t3ProjectId:
       text(r.projectId, MAX_ID) ?? text(rec(r.thread).projectId, MAX_ID) ?? text(args.projectId, MAX_ID),
     title: text(args.title, 1000)?.slice(0, MAX_TITLE) ?? null,
+    workKind: WorkKind.safeParse(args.workKind).data ?? null,
   };
 }
 
@@ -51,14 +52,17 @@ export function answerBody(output: { structured?: unknown; content: string }): u
 }
 
 /**
- * Records that Whombat started the thread a launch's answer names. Never throws: a record that couldn't be written
- * leaves the thread counted as the person's (the guard then refuses changes to it), never the other way round.
+ * Records that Whombat started the thread a launch's answer names, with the kind of work it was started for:
+ * `workKind`, which the agent's launch names but T3 Code never sees, else one the arguments still carry. Never throws: a
+ * record that couldn't be written leaves the thread counted as the person's (the guard then refuses changes to it),
+ * never the other way round.
  */
 export async function recordLaunchOrigin(
   services: Pick<Services, 'db' | 'log' | 'clock'>,
   connection: { id: string; burrowId: string; catalogId: string },
   args: Readonly<Record<string, unknown>>,
   body: unknown,
+  workKind: WorkKind | null = null,
 ): Promise<void> {
   if (connection.catalogId !== 't3code') return;
   const launched = launchedThreadOf(args, body);
@@ -75,6 +79,7 @@ export async function recordLaunchOrigin(
       t3ProjectId: launched.t3ProjectId,
       codeProjectId: project?.id ?? null,
       title: launched.title,
+      workKind: workKind ?? launched.workKind,
       at: services.clock(),
     });
   } catch (err) {
@@ -94,12 +99,14 @@ export interface ListedThread {
   threadId: string;
   title: string;
   parentThreadId: string | null;
+  /** T3 Code lists it at work now (and not settled): a settle on record no longer holds. */
+  active?: boolean;
 }
 
 /**
  * Records the threads of a code project's list that Whombat has no record of yet (the person's, or another agent's
- * under its parent), and keeps the project and title of those it has. Who started a thread already recorded never
- * changes here.
+ * under its parent), and keeps the project and title of those it has. A thread the list shows at work again is no
+ * longer settled. Who started a thread already recorded never changes here.
  */
 export async function noteListedThreads(
   db: Db | Tx,
@@ -140,6 +147,21 @@ export async function noteListedThreads(
           or (${codeProjectThreads.parentThreadId} is null and excluded.parent_thread_id is not null)`,
       }),
   );
+  // Someone sent a settled thread on (in T3 Code, or Whombat's own send): it is open work again.
+  const active = threads.filter((t) => t.active).map((t) => t.threadId);
+  if (active.length)
+    await dbWrite(db, (w) =>
+      w
+        .update(codeProjectThreads)
+        .set({ settledAt: null, updatedAt: at })
+        .where(
+          and(
+            eq(codeProjectThreads.connectionId, place.connectionId),
+            inArray(codeProjectThreads.threadId, active),
+            isNotNull(codeProjectThreads.settledAt),
+          ),
+        ),
+    );
 }
 
 /** The records of these threads of one connection, by thread id. */

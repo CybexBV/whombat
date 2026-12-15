@@ -30,7 +30,7 @@ import { projectChatOf } from './chat';
 import { answerThread, handThread } from './hand';
 import { projectThreadSay, THREAD_WORDS } from './say';
 import { recordThreadOrigin } from './store';
-import { ownThreadsPass } from './switch';
+import { keepHandedWatches, ownThreadsPass } from './switch';
 
 const t = useTestServer({ seed: true, listen: true });
 const db = () => t.services.db;
@@ -375,5 +375,39 @@ describe('the own-threads switch', () => {
     expect((await recordOf('busy-1'))?.state).toBe('shown');
     expect((await recordOf('back-1'))?.state).toBe('shown');
     expect(await watchOf('back-1')).toBeUndefined();
+  });
+});
+
+describe('a handed thread stays watched while it is handed', () => {
+  it('outlives the watcher’s thirty days, comes back when missing, and goes once settled or given back', async () => {
+    const DAY = 24 * HOURS;
+    await db()
+      .update(t3Watches)
+      .set({ state: 'idle', armedAt: new Date(Date.now() - 40 * DAY) })
+      .where(eq(t3Watches.threadId, 'handed-1'));
+    await new T3Watcher(t.services).pass();
+    expect(await watchOf('handed-1')).toMatchObject({ handed: true });
+
+    await db().delete(t3Watches).where(eq(t3Watches.threadId, 'quiet-1'));
+    expect(await keepHandedWatches(t.services)).toBe(1);
+    expect(await watchOf('quiet-1')).toMatchObject({
+      handed: true,
+      state: 'watching',
+      conversationId: chatId,
+    });
+    // Nothing to change the next time.
+    expect(await keepHandedWatches(t.services)).toBe(0);
+
+    await db()
+      .update(codeProjectThreads)
+      .set({ settledAt: new Date() })
+      .where(eq(codeProjectThreads.threadId, 'handed-1'));
+    await db()
+      .update(codeProjectThreads)
+      .set({ state: 'shown' })
+      .where(eq(codeProjectThreads.threadId, 'quiet-1'));
+    expect(await keepHandedWatches(t.services)).toBe(2);
+    expect(await watchOf('handed-1')).toBeUndefined();
+    expect(await watchOf('quiet-1')).toBeUndefined();
   });
 });

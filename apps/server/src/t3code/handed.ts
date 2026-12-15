@@ -2,12 +2,16 @@
  * Watches of the person's own threads they handed to the agent (docs/decisions/projects-place.md). While a thread is
  * handed, Whombat watches it as it watches a hand-over, from the project's chat: what it does wakes the agent there. It
  * has no finish line and its end posts no result message, because the thread and its work stay the person's; the agent
- * tells them in the project chat what came of it. Taking it back deletes the watch. Each runs in the caller's commit.
+ * tells them in the project chat what came of it. Taking it back deletes the watch. It is kept while the thread is
+ * handed, however long that is: the watcher's week and thirty days don't end it (`watch.ts`), and the own-threads
+ * sweep (`code-projects/switch.ts`) puts back one that is missing and drops one whose thread was settled or given back.
+ * Arming, re-arming and stopping run in the caller's commit; the sweep's repairs are bookkeeping (`dbWrite`).
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db } from '../db/client';
 import { t3Watches } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 
 export interface HandedWatch {
   connectionId: string;
@@ -27,9 +31,9 @@ const theWatch = (burrowId: string, connectionId: string, threadId: string) =>
     eq(t3Watches.threadId, threadId),
   );
 
-/** Watches a handed thread from the project's chat, from what it is doing now; any earlier watch of it is replaced. */
-export async function armHandedWatch(ctx: ApplyContext, input: HandedWatch): Promise<void> {
-  const place = {
+/** A handed thread's watch from `now`: nothing known of it yet, so its state now is read and told once. */
+function handedPlace(input: HandedWatch, now: Date) {
+  return {
     conversationId: input.conversationId,
     threadRootId: null,
     agentId: input.agentId,
@@ -39,12 +43,11 @@ export async function armHandedWatch(ctx: ApplyContext, input: HandedWatch): Pro
     state: 'watching' as const,
     wakes: true,
     handed: true,
-    // Nothing is known of it yet: its state now is read and told once.
     seenKey: null,
     told: null,
     dispatchId: null,
     originDispatchId: null,
-    armedAt: ctx.now,
+    armedAt: now,
     checkedAt: null,
     items: 0,
     status: null,
@@ -65,19 +68,79 @@ export async function armHandedWatch(ctx: ApplyContext, input: HandedWatch): Pro
     goAheadSince: null,
     goOn: false,
   };
+}
+
+const handedRow = (burrowId: string, input: HandedWatch, now: Date) => ({
+  burrowId,
+  connectionId: input.connectionId,
+  threadId: input.threadId,
+  title: input.title ?? 'A T3 Code thread',
+  ...handedPlace(input, now),
+});
+
+/** Watches a handed thread from the project's chat, from what it is doing now; any earlier watch of it is replaced. */
+export async function armHandedWatch(ctx: ApplyContext, input: HandedWatch): Promise<void> {
+  const place = handedPlace(input, ctx.now);
   await ctx.tx
     .insert(t3Watches)
-    .values({
-      burrowId: ctx.burrow.id,
-      connectionId: input.connectionId,
-      threadId: input.threadId,
-      title: input.title ?? 'A T3 Code thread',
-      ...place,
-    })
+    .values(handedRow(ctx.burrow.id, input, ctx.now))
     .onConflictDoUpdate({
       target: [t3Watches.connectionId, t3Watches.threadId],
       set: { ...place, ...(input.title ? { title: input.title } : {}) },
     });
+}
+
+/** The handed watches of every Whombat, as the own-threads sweep compares them with the threads' records. */
+export async function handedWatchKeys(
+  db: Db,
+): Promise<{ burrowId: string; connectionId: string; threadId: string }[]> {
+  return db
+    .select({
+      burrowId: t3Watches.burrowId,
+      connectionId: t3Watches.connectionId,
+      threadId: t3Watches.threadId,
+    })
+    .from(t3Watches)
+    .where(eq(t3Watches.handed, true));
+}
+
+/** Puts back the watch of a thread still handed that has none; a watch there already is left as it is. */
+export async function restoreHandedWatch(
+  db: Db,
+  burrowId: string,
+  input: HandedWatch,
+  now: Date,
+): Promise<boolean> {
+  const rows = await dbWrite(db, (w) =>
+    w
+      .insert(t3Watches)
+      .values(handedRow(burrowId, input, now))
+      .onConflictDoNothing()
+      .returning({ threadId: t3Watches.threadId }),
+  );
+  return rows.length > 0;
+}
+
+/** Drops the watches of threads no longer handed (settled, or given back without their watch going). */
+export async function dropHandedWatches(
+  db: Db,
+  keys: readonly { connectionId: string; threadId: string }[],
+): Promise<void> {
+  if (!keys.length) return;
+  await dbWrite(db, (w) =>
+    w
+      .delete(t3Watches)
+      .where(
+        and(
+          eq(t3Watches.handed, true),
+          or(
+            ...keys.map((k) =>
+              and(eq(t3Watches.connectionId, k.connectionId), eq(t3Watches.threadId, k.threadId)),
+            ),
+          ),
+        ),
+      ),
+  );
 }
 
 /** Whether Whombat watches the thread as one of its own (a hand-over, a follow): such a thread is not the person's to hand. */

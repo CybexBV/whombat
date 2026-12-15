@@ -4,14 +4,17 @@
  * for two hours, as if they had pressed Hand to Dusty (`handedHow: 'switch'`). Never one they took back or one that is
  * settled. Only threads with work in the last two days: an older one is left to settling, so turning the switch on
  * doesn't wake Dusty for every old thread at once. A few each pass, the quietest first.
+ *
+ * The same sweep keeps every handed thread watched while it is handed, whoever handed it (`keepHandedWatches`).
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
-import { catalogConnections, codeProjects } from '../db/schema/index';
+import { catalogConnections, codeProjects, codeProjectThreads } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
+import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
 import type { Services } from '../services';
-import { watchedByWhombat } from '../t3code/handed';
+import { dropHandedWatches, handedWatchKeys, restoreHandedWatch, watchedByWhombat } from '../t3code/handed';
 import { callT3, threadsOf } from '../things/kinds/business/t3code';
 import { buttonRefusal } from '../things/kinds/buttons';
 import { list, rec, str } from '../things/words';
@@ -161,9 +164,59 @@ async function switchProject(
   }
 }
 
+/**
+ * Keeps each handed thread watched from its project chat while it is handed and not settled: puts back a watch that is
+ * missing and drops one whose thread was settled or isn't handed any more. How many watches it changed. The watches are
+ * read before the records, so a hand-over or a take-back committed in between is never undone.
+ */
+export async function keepHandedWatches(services: Services): Promise<number> {
+  const { db } = services;
+  const key = (k: { connectionId: string; threadId: string }) => `${k.connectionId}\n${k.threadId}`;
+  const watches = await handedWatchKeys(db);
+  const records = await db
+    .select({ thread: codeProjectThreads, chatId: codeProjects.chatConversationId })
+    .from(codeProjectThreads)
+    .leftJoin(codeProjects, eq(codeProjects.id, codeProjectThreads.codeProjectId))
+    .where(and(eq(codeProjectThreads.state, 'handed'), isNull(codeProjectThreads.settledAt)));
+  const handed = new Set(records.map((r) => key(r.thread)));
+  const stale = watches.filter((w) => !handed.has(key(w)));
+  await dropHandedWatches(db, stale);
+  let changed = stale.length;
+  const watched = new Set(watches.map(key));
+  const now = services.clock();
+  for (const { thread, chatId } of records) {
+    if (watched.has(key(thread)) || !chatId) continue;
+    const chat = await loadConversationRow(db, chatId);
+    const agentId = chat?.dmAgentId ?? (await loadAgentRow(db, thread.burrowId))?.id;
+    const personId = thread.handedBy ?? (await thePerson(db, thread.burrowId))?.id;
+    if (!chat || !agentId || !personId) continue;
+    const restored = await restoreHandedWatch(
+      db,
+      thread.burrowId,
+      {
+        connectionId: thread.connectionId,
+        threadId: thread.threadId,
+        title: thread.title,
+        conversationId: chat.id,
+        agentId,
+        personId,
+      },
+      now,
+    );
+    if (restored) changed++;
+  }
+  return changed;
+}
+
 /** Looks every few minutes while the server runs; returns its removal. */
 export function startOwnThreadsSwitch(services: Services): () => void {
-  return services.housekeeping.add('own threads switch', OWN_THREADS_EVERY_MS, () =>
-    ownThreadsPass(services),
-  );
+  return services.housekeeping.add('own threads switch', OWN_THREADS_EVERY_MS, async () => {
+    await keepHandedWatches(services).catch((err: unknown) =>
+      services.log.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'code projects: handed threads’ watches could not be kept',
+      ),
+    );
+    await ownThreadsPass(services);
+  });
 }

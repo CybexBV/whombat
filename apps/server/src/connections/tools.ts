@@ -26,6 +26,7 @@ import {
   requestCallTier,
   type T3FinishLine,
   toolOffText,
+  WorkKind,
 } from '@whombat/core';
 import { handWaitWhenQueued, slicedWaitArgs } from '../automations/turn-waits';
 import { t3CallRefusal } from '../code-projects/guard';
@@ -300,6 +301,11 @@ export const CONNECTION_TOOL_HANDLERS: {
     let configure: Record<string, unknown> | undefined;
     let requiredReviews: string[] | undefined;
     let prompt: PromptPolicy = null;
+    // The kind of work a launch names: T3 Code never sees it, the thread's record keeps it (its changes count by it).
+    const workKind =
+      c.row.catalogId === 't3code' && tool.name === 't3_thread_launch'
+        ? (WorkKind.safeParse(args.workKind).data ?? null)
+        : null;
     if (c.row.catalogId === 't3code') {
       const taken = takeFinishLine(tool.name, args);
       if (!taken.ok) return failed('invalid_arguments', taken.message);
@@ -525,6 +531,7 @@ export const CONNECTION_TOOL_HANDLERS: {
       change: input.change ?? null,
       target,
       others,
+      workKind,
     };
     let result = await executeConnectionCall(services, callInput);
     // A launch carries a deterministic clientRequestId, so retrying once on a passing failure can't start a second thread.

@@ -392,6 +392,8 @@ function cardOf(
   pr: CardPr | null,
   url: string | null,
   locale: string,
+  /** The project shows Beta: a landed change waits for Beta, the last step of its way row. */
+  beta: boolean,
 ): CodeThreadCard {
   const pending = facts?.pending ?? 0;
   const status = threadStatusOf(t.status, pending);
@@ -404,8 +406,7 @@ function cardOf(
     origin: record?.origin ?? (t.parentThreadId ? 'other_agent' : 'person'),
     state: record?.state ?? 'shown',
     status,
-    // A merged change reached Beta only once the release that brought it ran here: the Beta list says when, not a card.
-    stage: lightStageOf({ pullRequest: pr, doing: now, branch }),
+    stage: lightStageOf({ pullRequest: pr, doing: now, branch, beta }),
     activity: activityWords(locale, now),
     activityAt: now ? new Date(now.since).toISOString() : null,
     program: t.program,
@@ -498,14 +499,14 @@ function tServerAsk(locale: string, kind: 'question' | 'plan' | 'permission', ab
 }
 
 /** A hand-over from Chat as its row under From Chat shows it. */
-function chatHandoffOf(h: Handoff, locale: string, now: Date): CodeChatWork {
+function chatHandoffOf(h: Handoff, locale: string, now: Date, beta: boolean): CodeChatWork {
   return {
     kind: 'handoff',
     title: h.title.slice(0, 200),
     conversationId: h.conversationId,
     rootId: h.rootId,
     label: jobLabel(locale, h).slice(0, 160),
-    stage: handoffLightStage(h.stage),
+    stage: handoffLightStage(h.stage, beta),
     live: handoffLive(h),
     needsYou: handoffNeedsYou(h),
     since: h.since ?? h.endedAt ?? now.toISOString(),
@@ -643,7 +644,12 @@ export async function codeProjectsView(
       await noteListedThreads(
         db,
         { burrowId, connectionId: row.connectionId, codeProjectId: row.id, t3ProjectId: row.t3ProjectId },
-        listed.map((t) => ({ threadId: t.id, title: t.title, parentThreadId: t.parentThreadId })),
+        listed.map((t) => ({
+          threadId: t.id,
+          title: t.title,
+          parentThreadId: t.parentThreadId,
+          active: atWork(t) && !t.settled,
+        })),
         now,
       );
     const records = await threadRecordsOf(
@@ -661,6 +667,8 @@ export async function codeProjectsView(
       const branch = factsFor(id)?.branch;
       return branch ? (prs.get(branch) ?? null) : null;
     };
+    const ref = refOf(row, all, connection, betaBox);
+    const beta = ref.beta;
     const handedCards = mineHanded.map((h) =>
       cardOf(
         byId.get(h.threadId) ?? unlistedOf(h, row.t3ProjectId),
@@ -670,12 +678,13 @@ export async function codeProjectsView(
         prOf(h.threadId),
         null,
         locale,
+        beta,
       ),
     );
     const ownCards = listed
       .filter((t) => !handedIds.has(t.id) && (records.get(t.id)?.origin ?? 'person') !== 'whombat')
       .filter((t) => !records.get(t.id)?.settledAt)
-      .map((t) => cardOf(t, records.get(t.id), factsFor(t.id), undefined, prOf(t.id), null, locale))
+      .map((t) => cardOf(t, records.get(t.id), factsFor(t.id), undefined, prOf(t.id), null, locale, beta))
       .filter(cardBusy);
     const { own, ownMore } = foldOwn(ownCards);
     const cards = (work?.cards ?? []).filter((c) => c.t3ProjectIds.includes(row.t3ProjectId));
@@ -684,7 +693,10 @@ export async function codeProjectsView(
     const handoffs = (work?.handoffs ?? [])
       .filter((h) => h.t3ProjectId === row.t3ProjectId)
       .map((h) => h.handoff);
-    const chat = [...fromChat.map(chatProjectOf), ...handoffs.map((h) => chatHandoffOf(h, locale, now))];
+    const chat = [
+      ...fromChat.map(chatProjectOf),
+      ...handoffs.map((h) => chatHandoffOf(h, locale, now, beta)),
+    ];
     const projectWork: CodeProjectWork = {
       dusty: dusty.map((c) => c.work),
       handed: handedCards,
@@ -716,7 +728,7 @@ export async function codeProjectsView(
       ...chat.filter((c) => c.live).map((c) => c.title),
     ];
     summaries.push({
-      project: refOf(row, all, connection, betaBox),
+      project: ref,
       busy: busyCount > 0 || needsYou > 0,
       line: projectCardLine(locale, {
         needsYou,
@@ -846,7 +858,12 @@ export async function codeProjectView(
     await noteListedThreads(
       db,
       { burrowId, connectionId: row.connectionId, codeProjectId: row.id, t3ProjectId: row.t3ProjectId },
-      listed.map((t) => ({ threadId: t.id, title: t.title, parentThreadId: t.parentThreadId })),
+      listed.map((t) => ({
+        threadId: t.id,
+        title: t.title,
+        parentThreadId: t.parentThreadId,
+        active: atWork(t) && !t.settled,
+      })),
       now,
     );
   }
@@ -891,7 +908,16 @@ export async function codeProjectView(
   const urlOf = async (id: string) =>
     connection ? threadUrl(services, connection, id).catch(() => project.url) : null;
   const cardFor = async (t: Listed, record: CodeProjectThreadRow | undefined) =>
-    cardOf(t, record, factsFor(t.id), doings.get(t.id), await prOf(t.id), await urlOf(t.id), locale);
+    cardOf(
+      t,
+      record,
+      factsFor(t.id),
+      doings.get(t.id),
+      await prOf(t.id),
+      await urlOf(t.id),
+      locale,
+      project.beta,
+    );
   const handedCards = await Promise.all(
     handed.map((h) => cardFor(byId.get(h.threadId) ?? unlistedOf(h, row.t3ProjectId), h)),
   );
@@ -934,10 +960,10 @@ export async function codeProjectView(
     handed: handedCards.slice(0, 40),
     own,
     ownMore,
-    chat: [...fromChat.map(chatProjectOf), ...handoffs.map((h) => chatHandoffOf(h, locale, now))].slice(
-      0,
-      20,
-    ),
+    chat: [
+      ...fromChat.map(chatProjectOf),
+      ...handoffs.map((h) => chatHandoffOf(h, locale, now, project.beta)),
+    ].slice(0, 20),
   };
 
   // Needs you: the Inbox's items of this project's work and chat, and what its threads wait on.

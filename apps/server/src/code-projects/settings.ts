@@ -1,7 +1,8 @@
 /**
  * A code project's own settings (docs/decisions/projects-place.md): the own-threads switch and its models, council and
- * finish line over Settings → Software development, read with Settings and what T3 Code can run now, and kept through
- * the commit pipeline. Which setup a piece of work then runs on is `settings-overrides.ts`.
+ * finish line over Settings → Software development, read with Settings, what T3 Code can run now and who its own
+ * council sits, and kept through the commit pipeline. Which setup a piece of work then runs on is
+ * `settings-overrides.ts`.
  */
 import {
   type CodeProjectRef,
@@ -10,12 +11,12 @@ import {
   type SaveCodeProjectSettingsBody,
   type SoftwareSetup,
 } from '@whombat/core';
-import { providerOptions } from '../council/members';
-import { t3Providers } from '../council/setups';
+import { providerOptions, seatSetupOf, t3CouncilSeats } from '../council/members';
+import { lastT3Council, t3Providers } from '../council/setups';
 import { notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
-import { loadSoftware, modelsOf } from '../software/setup';
+import { loadSoftware, missingModels, modelsOf } from '../software/setup';
 import { buildFacts, isOwnRepository } from '../t3code/finish';
 import { alsoInOf } from './inventory';
 import { saveCodeProjectSettings } from './settings-commands';
@@ -25,13 +26,20 @@ import { type CodeProjectRow, codeProjectRow, codeProjectRows } from './store';
 /** No choices of its own, as the page reads them. */
 const NONE: ProjectSoftwareOverrides = { kinds: {}, council: null, finishLine: null };
 
-/** Every model a setup or a project's own choices name, as T3 Code's capabilities look for them. */
-function wantedOf(from: Pick<SoftwareSetup, 'kinds'> & { council: SoftwareSetup['council'] | null }) {
-  return modelsOf({
+/** A setup or a project's own choices as a whole setup, so Settings' readers place its models the same way. */
+function asSetup(
+  from: Pick<SoftwareSetup, 'kinds'> & { council: SoftwareSetup['council'] | null },
+): SoftwareSetup {
+  return {
     kinds: from.kinds,
     council: from.council ?? { seats: [], rounds: null, target: null },
     rules: { pullFirst: true, fullAccess: true, finishLines: [] },
-  }).map((m) => ({ provider: m.model.provider, model: m.model.model }));
+  };
+}
+
+/** Every model a setup or a project's own choices name, as T3 Code's capabilities look for them. */
+function wantedOf(from: Pick<SoftwareSetup, 'kinds'> & { council: SoftwareSetup['council'] | null }) {
+  return modelsOf(asSetup(from)).map((m) => ({ provider: m.model.provider, model: m.model.model }));
 }
 
 /** The project as the settings page names it. */
@@ -60,14 +68,23 @@ export async function projectSettingsOf(
   const overrides = overridesOfRow(row) ?? NONE;
   // A saved model T3 Code leaves off its first page is looked for by name, so the page reads it as it is.
   const wanted = [...wantedOf(software.setup), ...wantedOf(overrides)];
-  const [t3, project] = await Promise.all([t3Providers(services, burrowId, wanted), refOf(services, row)]);
+  const [t3, project, sat] = await Promise.all([
+    t3Providers(services, burrowId, wanted),
+    refOf(services, row),
+    lastT3Council(services.db, burrowId),
+  ]);
+  const options = t3.providers ? providerOptions(t3.providers) : null;
+  // Who T3 Code's own council sits now, as Settings → Software development names it.
+  const auto = t3.providers ? t3CouncilSeats(t3.providers, sat) : null;
   return {
     project,
     ownThreads: row.ownThreads,
     overrides,
     setup: software.setup,
-    options: t3.providers ? providerOptions(t3.providers) : null,
+    options,
     t3: t3.t3,
+    missing: missingModels(asSetup(overrides), options),
+    council: auto?.ok ? auto.seats.map(seatSetupOf) : [],
   };
 }
 

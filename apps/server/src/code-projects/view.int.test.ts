@@ -7,10 +7,10 @@
  * lists and pages are read live.
  */
 import { api, buildPath } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
-import { dispatches, vaultNetworks } from '../db/schema/index';
+import { codeProjectThreads, dispatches, vaultNetworks } from '../db/schema/index';
 import { rootAnswer } from '../managed/root-socket';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
@@ -164,7 +164,10 @@ describe('the Projects place', () => {
     expect(res.status).not.toBe('blocked');
     launched = [...t3.threads.keys()].find((id) => t3.threads.get(id)?.title.includes('slow page')) ?? '';
     expect(launched).not.toBe('');
-    expect((await threadRecordOf(db(), connectionId, launched))?.origin).toBe('whombat');
+    expect(await threadRecordOf(db(), connectionId, launched)).toMatchObject({
+      origin: 'whombat',
+      workKind: 'research',
+    });
 
     const page = await read(api.codeProjects.get, { codeProjectId });
     expect(page.work.chat.map((w: Json) => w.title).join(' ')).toContain('slow page');
@@ -190,6 +193,17 @@ describe('the Projects place', () => {
     expect(all.projects[0]).toMatchObject({ busy: true });
     expect(all.projects[0].needsYou).toBeGreaterThanOrEqual(1);
     expect(all.projects[0].work.map((p: Json) => p.title)).toContain('Tidy the footer');
+  });
+
+  it('opens a settled thread again once T3 Code lists it at work', async () => {
+    const thread = and(
+      eq(codeProjectThreads.connectionId, connectionId),
+      eq(codeProjectThreads.threadId, 'mcp:person-1'),
+    );
+    await db().update(codeProjectThreads).set({ settledAt: t.services.clock() }).where(thread);
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    expect((await threadRecordOf(db(), connectionId, 'mcp:person-1'))?.settledAt).toBeNull();
+    expect(page.work.own.map((c: Json) => c.threadId)).toContain('mcp:person-1');
   });
 
   it('refuses the agent’s change to the person’s thread, and lets it change its own', async () => {

@@ -91,7 +91,9 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   (`code_project.thread_taken_back`, `taken_back_at`). A thread the place never listed is recorded first from T3 Code
   (another agent's when it has a parent); one Whombat watches as its own is refused. A handed thread is watched from the
   project chat (`t3_watches.handed`): its wakes go there, marked handed, with no finish line and no result message or
-  hand-over card, and Take back deletes the watch. The own-threads switch (`code_projects.own_threads`) does the same by
+  hand-over card, and Take back deletes the watch. It is kept while the thread is handed (the watcher's week and thirty
+  days don't end it), and every five minutes `keepHandedWatches` puts back a missing one and drops one whose thread was
+  settled or isn't handed any more. The own-threads switch (`code_projects.own_threads`) does the same by
   itself every five minutes (`handedHow: switch`, signed by the agent for the person) for each of the person's threads
   with work in the last two days once they haven't written in it for two hours, never one taken back, at most three a
   pass. The agent writes to such a thread only with `project_thread_say`: Whombat's own words for `go_on`, `fix_checks`,
@@ -105,11 +107,12 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   kind, by whom, the words' digest; the last 20, signed `code_project.thread_said`) and watches a handed thread again.
 - **Who started a thread** (`code-projects/origins.ts`): every thread Whombat starts is recorded `whombat` in
   `code_project_threads` when T3 Code answers its launch, at both places a launch goes out (`callT3` for the server's
-  own calls, `executeConnectionCall` for the agent's, an automation's and an approved call), and kept while the thread
-  exists. At start the records are filled once from what Whombat still knows (`t3_watches`, answered `t3_launches`,
-  `project_launches`, council members and builders, checklist tasks; `origins-backfill.ts`), never changing a record
-  that exists. A thread the Projects place first sees in T3 Code's list is `other_agent` when T3 Code names a parent,
-  else `person`.
+  own calls, `executeConnectionCall` for the agent's, an automation's and an approved call), with the kind of work the
+  agent's launch named (`work_kind`, never sent to T3 Code), and kept while the thread exists. At start the records are
+  filled once from what Whombat still knows (`t3_watches`, answered `t3_launches`, `project_launches`, council members
+  and builders, checklist tasks; `origins-backfill.ts`), never changing a record that exists. A thread the Projects
+  place first sees in T3 Code's list is `other_agent` when T3 Code names a parent, else `person`; a settled one the list
+  shows at work again is open again (`settled_at` cleared).
 - **The guard** (`code-projects/guard.ts`, in `connections/tools.ts` before the other T3 Code rules): an allow-list over
   every T3 Code tool the agent calls. Reads (T3 Code's read marks and the guard's own list) pass. A call that changes a
   thread passes only on a thread Whombat started: one the person handed over is written to with `project_thread_say`,

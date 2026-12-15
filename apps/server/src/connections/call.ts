@@ -37,6 +37,7 @@ import {
   serverAsksApply,
   type Tier,
   vaultStatusText,
+  type WorkKind,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -591,6 +592,8 @@ export async function executeConnectionCall(
     threadRootId?: string | null;
     /** What the agent said the call changes (`connection_call`'s `change`, HR-02). */
     change?: string | null;
+    /** The kind of work a T3 Code launch named, taken out of its arguments before T3 Code sees them. */
+    workKind?: WorkKind | null;
     /** The approval whose yes runs it (a task it starts is known by it, task-feedback.md TF-10). */
     approvalId?: string | null;
     /** Optional resolver for authorized multipart attachment uploads in `request` calls. */
@@ -691,7 +694,7 @@ export async function executeConnectionCall(
       result = { kind: 'ok', output };
       // A thread Whombat started is recorded as its own for good, so the guard tells it from the person's.
       if (row.catalogId === 't3code' && tool.name === 't3_thread_launch' && !output.isError)
-        await recordLaunchOrigin(services, row, call.args, answerBody(output));
+        await recordLaunchOrigin(services, row, call.args, answerBody(output), call.workKind ?? null);
       outcome = output.isError ? 'error' : 'done';
       bytes = output.bytes;
       if (output.httpStatus === 401) refused(services, row.id, bound[row.id]);

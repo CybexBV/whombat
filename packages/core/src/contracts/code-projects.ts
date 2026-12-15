@@ -23,11 +23,12 @@ import {
   ProjectSoftwareOverrides,
   T3ThreadId,
 } from '../domain/code-projects.js';
-import { CouncilProviderOption } from '../domain/council.js';
+import { CouncilProviderOption, CouncilSeatSetup } from '../domain/council.js';
 import { NeedsYouItem } from '../domain/home.js';
 import { SoftwareSetupSaved } from '../domain/software.js';
 import { CodeProjectId, ConversationId, EventId } from '../ids.js';
 import { BurrowParam, endpoint } from './endpoint.js';
+import { SoftwareModelPlace } from './software.js';
 
 const B = z.object({ burrow: BurrowParam });
 const P = B.extend({ codeProjectId: CodeProjectId });
@@ -133,6 +134,10 @@ export const CodeProjectSettingsResponse = z.object({
   /** What T3 Code can run now; null when it can't be asked. */
   options: z.array(CouncilProviderOption).nullable(),
   t3: CodeT3State,
+  /** The project's own models T3 Code can't run now (jobs take Default for them), as places in `overrides`. */
+  missing: z.array(SoftwareModelPlace).optional(),
+  /** Who T3 Code's own council sits now, for a council that leaves the members to T3 Code; empty when not known. */
+  council: z.array(CouncilSeatSetup).optional(),
 });
 export type CodeProjectSettingsResponse = z.infer<typeof CodeProjectSettingsResponse>;
 

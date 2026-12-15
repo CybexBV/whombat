@@ -53,7 +53,7 @@ describe('lightStageOf', () => {
     ({ doing: d, what }) as Parameters<typeof lightStageOf>[0]['doing'];
   it('reads the pull request first', () => {
     expect(lightStageOf({ pullRequest: { state: 'merged' }, doing: null, branch: 'b' })).toBe('landing');
-    expect(lightStageOf({ pullRequest: { state: 'merged' }, doing: null, branch: 'b', inBeta: true })).toBe(
+    expect(lightStageOf({ pullRequest: { state: 'merged' }, doing: null, branch: 'b', beta: true })).toBe(
       'beta',
     );
     expect(lightStageOf({ pullRequest: { state: 'open' }, doing: doing('editing'), branch: 'b' })).toBe(
@@ -79,6 +79,8 @@ describe('the way rows of hand-overs and projects', () => {
     expect(handoffLightStage('pull_request')).toBe('checks');
     expect(handoffLightStage('checks')).toBe('checks');
     expect(handoffLightStage('merged')).toBe('landing');
+    expect(handoffLightStage('merged', true)).toBe('beta');
+    expect(handoffLightStage('checks', true)).toBe('checks');
     expect(handoffLightStage('failed')).toBeNull();
     expect(handoffLightStage(null)).toBeNull();
   });
