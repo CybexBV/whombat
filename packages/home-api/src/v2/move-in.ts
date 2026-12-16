@@ -178,16 +178,23 @@ export type MoveInRow = z.infer<typeof MoveInRow>;
 
 /**
  * Why compatibility can't switch anything now: Bring in hasn't brought the home in, the Home box has no Home Assistant
- * connection, Home Assistant doesn't answer, or it turned the connection's token away.
+ * connection, Home Assistant doesn't answer or refused the token, control is paused, or the move has ended.
  */
-export const MOVE_IN_UNAVAILABLE = ['not_brought_in', 'not_connected', 'unreachable', 'refused'] as const;
+export const MOVE_IN_UNAVAILABLE = [
+  'not_brought_in',
+  'not_connected',
+  'unreachable',
+  'refused',
+  'paused',
+  'ended',
+] as const;
 export const MoveInUnavailable = z.enum(MOVE_IN_UNAVAILABLE);
 export type MoveInUnavailable = z.infer<typeof MoveInUnavailable>;
 
 /**
  * Whether Home switches lights it can't reach itself through Home Assistant: the owner's choice (`enabled`, off until
- * they switch it on), and whether it can now (`available`, with `why` not while it can't). The owner's pause stops it
- * too; Shadow doesn't, since Home Assistant sends it as it would its own app's tap.
+ * they switch it on), and whether it can now (`available`, with `why` not while it can't). Shadow and every other pause
+ * stop compatibility commands. An unavailable route never falls back to another writer.
  */
 export const MoveInCompatibility = z.object({
   enabled: z.boolean(),

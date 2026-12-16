@@ -122,7 +122,7 @@ export function readCall(
     if (repair !== undefined && agreedMinor < HOME_CONNECTOR_REPAIR_MINOR)
       return { ok: false, error: { code: 'invalid_input', paths: ['repair'] } };
   }
-  // Below 2.22 Bring in reads one source at a time, and a copy of a dashboard changes nobody's start.
+  // Below 2.22 Bring in reads one source at a time, and the caller cannot override start selection.
   if (call === 'import.preview' && agreedMinor < HOME_MOVE_IN_MINOR) {
     const from = (parsed.data as { from?: { combineLive?: boolean } }).from;
     if (from?.combineLive !== undefined) {

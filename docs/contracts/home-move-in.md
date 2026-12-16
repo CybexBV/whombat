@@ -21,7 +21,7 @@ Assistant before they switch it off.
 - `dashboards.bringIn` takes `startFor`: `me` makes the copy the asker's start, as `dashboards.start.set` would;
   `household` (a shared copy only, else `invalid_input`) makes it the start of everyone whose Home Assistant opens it
   first and who has chosen no start here, the asker among them. The answer's `start` is the asker's own start after the
-  call; it never says whose else changed. Without `startFor` nobody's start changes.
+  call; it never says whose else changed. At 2.22, omitting `startFor` leaves starts alone. Older apps keep their automatic selection for people without a start.
 - The app recreates the start screens in one pass: bring in each `household` path as shared with `startFor:
   'household'`, then `yours` (personal or shared) with `startFor: 'me'` when it wasn't among them.
 
@@ -71,12 +71,13 @@ Assistant before they switch it off.
 ## Compatibility and its control
 
 - `migration.compatibility` is the owner's: `{enabled}` switches it, and the answer (also in `migration.status`) says
-  whether it is `enabled`, `available` now, `why` not (`not_brought_in`, `not_connected`, `unreachable`, `refused`), and
+  whether it is `enabled`, `available` now, `why` not (`not_brought_in`, `not_connected`, `unreachable`, `refused`,
+  `paused`, `ended`), and
   who switched it last. It starts off.
 - While it is on, Home may switch lights it can't reach itself through the Home box's own Home Assistant connection:
   power (on or off) and brightness (0 to 100 %), nothing else. Never a gate, door, lock, alarm or anything that opens or
-  secures the home, whatever kind of switch it is. The owner's pause stops it too; Shadow doesn't, since Home Assistant
-  sends it as it would its own app's tap.
+  secures the home, whatever kind of switch it is. Shadow and every other pause stop compatibility commands. Each tap has one
+  route. A failure never sends the command through another route.
 - `migration.control` is the owner's: `{key, set: {control: 'power', on} | {control: 'brightness', percent},
   request}`. Strict: no entity, service or other field rides along. The request id works as `control`'s (the same one
   again is answered as the first time, `again: true`, and sends nothing). It answers `confirmed` (with the reading now),
