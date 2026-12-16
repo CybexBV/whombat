@@ -75,8 +75,12 @@ export async function moveGapRows(session: HomeAppSession): Promise<MoveInRow[]>
   for (const state of GAP_STATES) {
     let after: string | undefined;
     let count = 0;
+    const cursors = new Set<string>();
     do {
-      const page = await session.call('migration.status', { state, limit: 50, ...(after ? { after } : {}) });
+      const previous = count;
+      const limit = Math.min(50, MOVE_GAP_ROWS_MAX - count);
+      const page = await session.call('migration.status', { state, limit, ...(after ? { after } : {}) });
+      checkHomeQuestion(page.rows.length <= limit);
       for (const row of page.rows) {
         checkHomeQuestion(row.state === state);
         if (seen.has(row.key)) continue;
@@ -85,7 +89,10 @@ export async function moveGapRows(session: HomeAppSession): Promise<MoveInRow[]>
         count++;
       }
       after = page.next ?? undefined;
-      checkHomeQuestion(!after || page.rows.length);
+      if (after) {
+        checkHomeQuestion(count > previous && !cursors.has(after));
+        cursors.add(after);
+      }
     } while (after && count < MOVE_GAP_ROWS_MAX);
   }
   return rows;

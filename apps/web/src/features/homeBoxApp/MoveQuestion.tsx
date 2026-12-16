@@ -78,7 +78,11 @@ function Screenshot({
   shot,
   choose,
   busy,
+  making,
+  setMaking,
 }: {
+  making: boolean;
+  setMaking: (making: boolean) => void;
   shot: Shot | null;
   choose: (shot: Shot | null) => void;
   busy: boolean;
@@ -86,15 +90,14 @@ function Screenshot({
   const { tag } = useWebI18n();
   const p = homeQuestionWords(tag).move.picture;
   const input = useRef<HTMLInputElement>(null);
-  const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<ShotProblem | null>(null);
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const pick = () => input.current?.click();
   return (
     <div className={s.shot} data-move-screenshot="">
@@ -142,15 +145,17 @@ function Screenshot({
           if (!file) return;
           setMaking(true);
           setProblem(null);
-          void makeShot(file).then((made) => {
-            if (!live.current) {
-              if (typeof made !== 'string') made.release();
-              return;
-            }
-            setMaking(false);
-            if (typeof made === 'string') setProblem(made);
-            else choose(made);
-          });
+          void makeShot(file)
+            .catch((): ShotProblem => 'failed')
+            .then((made) => {
+              if (!live.current) {
+                if (typeof made !== 'string') made.release();
+                return;
+              }
+              setMaking(false);
+              if (typeof made === 'string') setProblem(made);
+              else choose(made);
+            });
         }}
       />
       <div className={ds.muted}>{p.hint}</div>
@@ -164,6 +169,7 @@ function Screenshot({
 }
 
 function Consent({ close, ...props }: Omit<MoveAskProps, 'screenshot'> & { close: () => void }) {
+  const [making, setMaking] = useState(false);
   const [shot, setShot] = useState<Shot | null>(null);
   // A picture shown here is let go as soon as another replaces it or the form closes.
   useEffect(() => () => shot?.release(), [shot]);
@@ -201,7 +207,7 @@ function Consent({ close, ...props }: Omit<MoveAskProps, 'screenshot'> & { close
           onChange={(e) => form.write(e.target.value)}
         />
       </label>
-      <Screenshot shot={shot} choose={setShot} busy={form.busy} />
+      <Screenshot shot={shot} choose={setShot} busy={form.busy} making={making} setMaking={setMaking} />
       {form.preview ? (
         <div className={ds.field}>
           <strong>{form.previewTitle}</strong>
@@ -231,7 +237,7 @@ function Consent({ close, ...props }: Omit<MoveAskProps, 'screenshot'> & { close
           size="lg"
           className={home.dialogButton}
           variant="primary"
-          disabled={!form.canSend}
+          disabled={making || !form.canSend}
           onClick={() => void form.send()}
         >
           {form.busy ? w.loading : w.send}

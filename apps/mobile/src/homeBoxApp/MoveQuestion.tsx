@@ -72,7 +72,11 @@ function Screenshot({
   shot,
   choose,
   busy,
+  making,
+  setMaking,
 }: {
+  making: boolean;
+  setMaking: (making: boolean) => void;
   shot: Shot | null;
   choose: (shot: Shot | null) => void;
   busy: boolean;
@@ -80,15 +84,14 @@ function Screenshot({
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const p = homeQuestionWords(rawLocale).move.picture;
-  const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<ShotProblem | null>(null);
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true;
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const pick = () => {
     setMaking(true);
     setProblem(null);
@@ -160,6 +163,7 @@ function Screenshot({
 
 function Consent({ close, ...props }: Omit<MoveAskProps, 'screenshot'> & { close: () => void }) {
   const theme = useTheme();
+  const [making, setMaking] = useState(false);
   const [shot, setShot] = useState<Shot | null>(null);
   // The phone's copy goes as soon as another replaces it or the sheet closes.
   useEffect(() => () => shot?.release(), [shot]);
@@ -197,7 +201,7 @@ function Consent({ close, ...props }: Omit<MoveAskProps, 'screenshot'> & { close
         value={form.question}
         onChangeText={form.write}
       />
-      <Screenshot shot={shot} choose={setShot} busy={form.busy} />
+      <Screenshot shot={shot} choose={setShot} busy={form.busy} making={making} setMaking={setMaking} />
       {form.preview ? (
         <View style={{ gap: 6 }} testID="move-preview">
           <Text weight={600}>{form.previewTitle}</Text>
@@ -215,7 +219,12 @@ function Consent({ close, ...props }: Omit<MoveAskProps, 'screenshot'> & { close
           {form.error}
         </Text>
       ) : null}
-      <Button label={w.send} busy={form.busy} disabled={!form.canSend} onPress={() => void form.send()} />
+      <Button
+        label={w.send}
+        busy={form.busy}
+        disabled={making || !form.canSend}
+        onPress={() => void form.send()}
+      />
       <Button variant="secondary" label={w.cancel} disabled={form.busy} onPress={close} />
     </>
   );

@@ -57,11 +57,18 @@ export async function askMoveFromHome(share: MoveShare, active: () => boolean): 
     currentHome(connection, who),
   ]);
   check(canonicalJson(chat) === canonicalJson(destination.chat));
-  const still = () =>
-    active() &&
-    fresh() &&
-    sameHome(connection, who) === session &&
-    canonicalJson(destination.chat) === canonicalJson(chat);
+  const still = () => {
+    try {
+      return (
+        active() &&
+        fresh() &&
+        sameHome(connection, who) === session &&
+        canonicalJson(destination.chat) === canonicalJson(chat)
+      );
+    } catch {
+      return false;
+    }
+  };
   check(still());
   let picture: string | null = null;
   // An upload that never reaches a message is removed again; nothing else of it stays.
@@ -120,6 +127,10 @@ export async function askMoveFromHome(share: MoveShare, active: () => boolean): 
   check(posted);
   if (!picture) return { root: message.id, picture: null };
   // The question is in Chat now: whatever happens to the picture, the person goes to the thread.
+  if (!still()) {
+    await unused();
+    return { root: message.id, picture: 'failed' };
+  }
   try {
     const reply = await client.messages.send({
       params: { burrow: chat.burrow, conversationId: chat.chat },
@@ -129,6 +140,7 @@ export async function askMoveFromHome(share: MoveShare, active: () => boolean): 
         attachmentIds: [picture],
       },
     });
+    if (reply.status !== 'ok') await unused();
     const ok =
       reply.status === 'ok' &&
       reply.data.message.threadRootId === message.id &&

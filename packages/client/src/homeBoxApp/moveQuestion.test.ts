@@ -303,6 +303,29 @@ describe('a question about the move', () => {
     expect(asked).toHaveLength(4);
   });
 
+  it('stops if a page of things repeats', async () => {
+    const { session } = createFakeHomeApp();
+    const read = vi
+      .spyOn(session, 'call')
+      .mockResolvedValue({ ...status, rows: [rows.attention], next: 'again' } as never);
+    await expect(moveGapRows(session)).rejects.toThrow();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('discards a reserved picture if the person left while the question was being posted', async () => {
+    const { share, call } = await setup();
+    const screenshot = {
+      type: 'image/jpeg',
+      size: 1200,
+      preview: 'blob:local',
+      read: async (_offset: number, length: number) => new Uint8Array(length),
+    };
+    const result = await askMoveFromHome({ ...share, screenshot }, () => !ids(call).includes('chats.start'));
+    expect(result).toEqual({ root: 'msg_root', picture: 'failed' });
+    expect(ids(call)).toContain('uploads.discard');
+    expect(ids(call)).not.toContain('messages.send');
+  });
+
   it('sends one advice-only thread with the reviewed text, and the screenshot as the person’s reply in it', async () => {
     const { share, call, upload } = await setup();
     const shot = {
