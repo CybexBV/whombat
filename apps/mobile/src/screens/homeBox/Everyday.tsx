@@ -41,6 +41,7 @@ import {
   type MatterCommissionProblem,
 } from '@whombat/client/home-box-app';
 import {
+  useEverydayCopyShown,
   useEverydaySetupReads,
   useEverydaySetupWorth,
   useHomeDeviceChanges,
@@ -52,7 +53,6 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { tint } from '../../ui/glanceColors';
 import { Bluetooth, Check, CircleAlert, Clock, ListChecks, WifiOff, Wrench } from '../../ui/icons';
-import { Segmented } from '../../ui/Segmented';
 import { Touchable } from '../../ui/Touchable';
 import { type HomeControls, HomeSwitch, warnWash } from './controls';
 import { HomeCard, HomeCardHead } from './parts';
@@ -572,27 +572,29 @@ export function EverydayNowCard({ view }: { view: EverydayNowView }) {
             </Text>
           ) : null}
         </Fact>
-        <Fact label={view.lastSet.label} first={false}>
-          {'never' in view.lastSet ? (
-            <Text size={13.5} color={theme.colors.mut}>
-              {view.lastSet.never}
-            </Text>
-          ) : (
-            <>
-              <Text size={14.5} weight={600} color={tone(view.lastSet.tone)}>
-                {view.lastSet.outcome}
+        {view.lastSet ? (
+          <Fact label={view.lastSet.label} first={false}>
+            {'never' in view.lastSet ? (
+              <Text size={13.5} color={theme.colors.mut}>
+                {view.lastSet.never}
               </Text>
-              <Text size={13} color={theme.colors.mut}>
-                {view.lastSet.who}
-              </Text>
-            </>
-          )}
-        </Fact>
+            ) : (
+              <>
+                <Text size={14.5} weight={600} color={tone(view.lastSet.tone)}>
+                  {view.lastSet.outcome}
+                </Text>
+                <Text size={13} color={theme.colors.mut}>
+                  {view.lastSet.who}
+                </Text>
+              </>
+            )}
+          </Fact>
+        ) : null}
         {view.today ? (
           <Fact label={view.today.label} first={false}>
             {view.today.rows.map((r) => (
-              <Text key={r.name} size={14} mono>
-                {view.today && view.today.rows.length > 1 ? `${r.name} ${r.range}` : r.range}
+              <Text key={r.name ?? ''} size={14} mono>
+                {r.name ? `${r.name} ${r.range}` : r.range}
               </Text>
             ))}
             {view.today.none ? (
@@ -722,18 +724,22 @@ export function EverydayRepairCard({
 /**
  * The manual path while the app can't reach the Home box: what keeps working without it, how old the page's copy is
  * and how to get back in. Under the connection line, which has Try again. It shows once a try failed and stays through
- * the tries after it (not only between them), with the time the copy is from, which doesn't move with each try.
+ * the tries after it (not only between them), with the time the copy is from, which doesn't move with each try. It
+ * speaks of a saved copy only while the Home box's cache holds one.
  */
 export function EverydayOfflinePart({ here, o }: { here: HomeBoxHere; o: HomeViewOptions }) {
   const state = here.state;
   const away = here.away;
-  if (away ? !away.failed || state.phase === 'open' : state.phase !== 'closed') return null;
+  const showing = away ? away.failed && state.phase !== 'open' : state.phase === 'closed';
+  const shown = useEverydayCopyShown(showing);
+  if (!showing) return null;
   const view = everydayOfflineView(
     {
       home: here.name,
       surface: 'phone',
       role: everydayRole(here),
       savedAt: away ? everydayAwaySavedAt(away) : state.phase === 'closed' ? state.since : null,
+      shown,
       retryAt: state.phase === 'closed' ? state.retryAt : null,
     },
     o,
@@ -820,6 +826,57 @@ export function EverydayMatterGuide({
   );
 }
 
+/** Which phone the steps are for: a choice each, side by side and 48 tall like every target here. */
+function PhoneChoice({
+  choice,
+  phone,
+  onPhone,
+}: {
+  choice: EverydayMatterGuideView['phone'];
+  phone: EverydayPhone;
+  onPhone: (phone: EverydayPhone) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={choice.label} style={{ gap: 6 }}>
+      <Text size={13} weight={500} color={theme.colors.ink2}>
+        {choice.label}
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {choice.choices.map((c) => {
+          const chosen = c.id === phone;
+          return (
+            <Touchable
+              key={c.id}
+              accessibilityRole="radio"
+              accessibilityLabel={c.label}
+              accessibilityState={{ checked: chosen }}
+              feedback="wash"
+              ringRadius={10}
+              onPress={() => onPhone(c.id)}
+              style={{
+                flex: 1,
+                minHeight: TARGET,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 14,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: chosen ? theme.colors.ink : theme.colors.line2,
+                backgroundColor: chosen ? theme.colors.sf2 : theme.colors.sf,
+              }}
+            >
+              <Text size={14} weight={chosen ? 600 : 400}>
+                {c.label}
+              </Text>
+            </Touchable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export function EverydayMatterGuideCard({
   view,
   open,
@@ -858,12 +915,7 @@ export function EverydayMatterGuideCard({
           <Text size={14} lh={1.45} color={theme.colors.ink2}>
             {view.lead}
           </Text>
-          <Segmented
-            label={view.phone.label}
-            value={phone}
-            onChange={onPhone}
-            options={view.phone.choices.map((c) => ({ value: c.id, label: c.label }))}
-          />
+          <PhoneChoice choice={view.phone} phone={phone} onPhone={onPhone} />
           <Numbered lines={view.steps} />
           <Text size={13.5} lh={1.45} color={theme.colors.mut}>
             {view.codeLasts}

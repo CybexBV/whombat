@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { HomeConnectionState } from './connection';
 import { everydayAccess, everydayReach } from './everydayAccess';
 import { everydayMatterGuideOpens, everydayMatterGuideView, everydayPhoneOf } from './everydayMatter';
-import { everydayNowView, everydayStamp } from './everydayNow';
+import { everydayDeviceHeader, everydayNowView, everydayStamp } from './everydayNow';
 import {
   EVERYDAY_AWAY_START,
   everydayAway,
@@ -376,7 +376,7 @@ describe('a device now and lately', () => {
     const withSet = page({ device: lamp({ room: 'room-0', roomName: 'Living room' }, set) });
     const view = everydayNowView({ page: withSet, reach: 'live' }, o);
     expect(view.lastSet).toMatchObject({ tone: 'warn' });
-    expect('who' in view.lastSet && view.lastSet.who).toContain('Noor');
+    expect(view.lastSet && 'who' in view.lastSet && view.lastSet.who).toContain('Noor');
   });
 
   it('marks a device Home hasn’t heard from, and a saved copy, as possibly out of date', () => {
@@ -431,6 +431,82 @@ describe('a device now and lately', () => {
     );
     expect(empty.today?.rows).toEqual([]);
     expect(empty.today?.none).toBeTruthy();
+  });
+
+  it('has no line about setting for a sensor nothing can set, nor for a Home box that doesn’t say', () => {
+    const presence = {
+      id: 'hall.presence',
+      name: 'Presence',
+      reading: { kind: 'state' as const, state: 'someone' },
+      since: '2026-12-16T13:54:00Z',
+      compare: 'not_compared' as const,
+    };
+    const humidity = {
+      id: 'hall.humidity',
+      name: 'Humidity',
+      reading: { kind: 'number' as const, value: 49, unit: '%' as const },
+      since: '2026-12-16T14:05:00Z',
+      compare: 'not_compared' as const,
+    };
+    const sensor = (writable?: boolean) =>
+      page({
+        device: lamp({
+          kind: 'sensor',
+          name: 'Hall sensor',
+          main: { ...presence, ...(writable === undefined ? {} : { writable }) },
+        }),
+        values: [presence, humidity].map((v) => (writable === undefined ? v : { ...v, writable })),
+      });
+    expect(everydayNowView({ page: sensor(false), reach: 'live' }, o).lastSet).toBeNull();
+    // Before 1.2 a value says nothing of being settable: nothing is assumed.
+    expect(everydayNowView({ page: sensor(), reach: 'live' }, o).lastSet).toBeNull();
+    // A lamp that can be set but never was still says so.
+    expect(everydayNowView({ page: page(), reach: 'live' }, o).lastSet).toHaveProperty('never');
+
+    // Today's range of another measure than Now's is named; the one of Now's own stays plain.
+    const day = (value: string, unit: '%' | '°C', home: number[]) => ({
+      value,
+      unit,
+      home,
+      homeAssistant: null,
+    });
+    const mixed = everydayNowView(
+      { page: sensor(false), history: { series: [day('hall.humidity', '%', [47, 51])] }, reach: 'live' },
+      o,
+    );
+    expect(mixed.today?.rows).toEqual([{ name: 'Humidity', range: expect.stringMatching(/47.*51/) }]);
+    const own = everydayNowView(
+      {
+        page: page({
+          device: lamp({ kind: 'climate', main: { ...humidity, writable: false } }),
+          values: [humidity],
+        }),
+        history: { series: [day('hall.humidity', '%', [47, 51])] },
+        reach: 'live',
+      },
+      o,
+    );
+    expect(own.today?.rows[0]?.name).toBeNull();
+    // A line of none of its values isn't passed off as the device's.
+    const stray = everydayNowView(
+      { page: sensor(false), history: { series: [day('garden.temperature', '°C', [3])] }, reach: 'live' },
+      o,
+    );
+    expect(stray.today?.rows).toEqual([]);
+  });
+
+  it('never calls a device live that Home can’t hear, and leaves the Home box’s own state otherwise', () => {
+    const live = { tone: 'ok' as const, state: 'Home box connected', live: 'Live', counts: null };
+    const quiet = { state: 'not_responding' as const, battery: null };
+    const head = everydayDeviceHeader(live, quiet, o);
+    expect(head.tone).toBe('warn');
+    expect(head.live).not.toBe('Live');
+    expect(everydayDeviceHeader(live, quiet, { ...o, locale: 'nl' }).live).not.toBe(head.live);
+    expect(everydayDeviceHeader(live, { state: 'battery_low', battery: 12 }, o)).toBe(live);
+    expect(everydayDeviceHeader(live, undefined, o)).toBe(live);
+    // The Home box out of reach says so itself, whatever the device's last state.
+    const away = { ...live, tone: 'warn' as const, live: 'as of 13:00' };
+    expect(everydayDeviceHeader(away, quiet, o)).toBe(away);
   });
 
   it('stamps a list only when it isn’t live', () => {
@@ -500,12 +576,12 @@ describe('the manual path', () => {
     expect(retrying).toBe(away);
     expect(everydayAway(retrying, closed('2026-12-16T13:20:15Z'), at('2026-12-16T13:20:15Z'))).toBe(away);
 
-    // Never open on this page: a saved start's time, else when the first try failed.
+    // Never open on this page: a saved start's time; without one, no time (nothing was read when the try failed).
     const cold = everydayAway(EVERYDAY_AWAY_START, closed('2026-12-16T13:40:00Z'));
     expect(everydayAwaySavedAt(cold, Date.parse('2026-12-16T09:00:00Z'))).toBe(
       Date.parse('2026-12-16T09:00:00Z'),
     );
-    expect(everydayAwaySavedAt(cold)).toBe('2026-12-16T13:40:00Z');
+    expect(everydayAwaySavedAt(cold)).toBeNull();
 
     // Open again: live, failed no more; removed: nothing of the role stays.
     expect(everydayAway(away, open('owner'))).toEqual({
@@ -520,6 +596,26 @@ describe('the manual path', () => {
       failed: false,
     });
     expect(everydayAway(away, { phase: 'refused', refusal: { reason: 'removed' } } as never).role).toBeNull();
+  });
+
+  it('speaks of a copy only when the screen holds one, and gives it a time only when it is known', () => {
+    const base = { home: 'Linden Lane', surface: 'phone' as const, role: 'owner' as const, retryAt: null };
+    const none = everydayOfflineView({ ...base, savedAt: '2026-12-16T12:00:00Z', shown: false }, o);
+    expect(none.saved).toContain('phone');
+    expect(none.saved).not.toContain('13:00');
+    const undated = everydayOfflineView({ ...base, savedAt: null, shown: true }, o);
+    expect(undated.saved).toBeTruthy();
+    expect(undated.saved).not.toBe(none.saved);
+    expect(undated.saved).not.toMatch(/\d:\d\d/);
+    expect(everydayOfflineView({ ...base, savedAt: '2026-12-16T12:00:00Z', shown: true }, o).saved).toContain(
+      '13:00',
+    );
+    expect(
+      everydayOfflineView({ ...base, surface: 'wall', savedAt: null, shown: false }, o).saved,
+    ).toBeNull();
+    expect(
+      everydayOfflineView({ ...base, savedAt: null, shown: true }, { ...o, locale: 'nl' }).saved,
+    ).not.toBe(undated.saved);
   });
 
   it('keeps a shared screen to what keeps working', () => {

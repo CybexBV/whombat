@@ -9,6 +9,7 @@ import {
   everydayAwaySavedAt,
   everydayOfflineView,
 } from '@whombat/client/home-box-app';
+import { useEverydayCopyShown } from '@whombat/client/home-box-app/react';
 import { WifiOff } from 'lucide-react';
 import { useId } from 'react';
 import { cx } from '../../components/cx';
@@ -21,10 +22,12 @@ import styles from './HomeSection.module.css';
  * The card for the Home box open now; null on a Whombat's own Home, which keeps its own line. It shows once a try to
  * reach the home failed, and stays through the tries after it until the session opens again: not while the app is
  * still connecting, which the connection line says. The role and the copy's time are what the app kept of the last
- * session (`here.away`): the closed session has no role, and its `since` moves with every failed try.
+ * session (`here.away`): the closed session has no role, and its `since` moves with every failed try. It speaks of a
+ * saved copy only while the page's cache holds one.
  */
 export function EverydayOffline({ o }: { o: HomeViewOptions }) {
   const here = useHomeBoxHere();
+  const shown = useEverydayCopyShown(here?.away.failed === true);
   if (!here?.away.failed) return null;
   const state = here.state;
   const view = everydayOfflineView(
@@ -33,6 +36,7 @@ export function EverydayOffline({ o }: { o: HomeViewOptions }) {
       surface: 'web',
       role: here.role ?? here.away.role,
       savedAt: everydayAwaySavedAt(here.away, here.savedStart),
+      shown,
       retryAt: state.phase === 'closed' ? state.retryAt : null,
     },
     o,

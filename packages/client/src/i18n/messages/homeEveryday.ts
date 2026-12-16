@@ -99,6 +99,8 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       routines: 'Routines keep running on the Home box, also without the internet.',
       saved:
         'What you see here is from {when}. You can’t switch anything until the app reaches your home again.',
+      savedUndated:
+        'What you see here isn’t live. You can’t switch anything until the app reaches your home again.',
       savedNone: 'Nothing of your home is saved on this {device} yet.',
       device: { phone: 'phone', web: 'browser' },
       backTitle: 'To get back in',
@@ -274,6 +276,7 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       switches: 'Schakelaars en knoppen aan de muur werken zoals altijd.',
       routines: 'Routines blijven draaien op de Home box, ook zonder internet.',
       saved: 'Wat je hier ziet is van {when}. Je kunt niets schakelen tot de app je huis weer bereikt.',
+      savedUndated: 'Wat je hier ziet is niet live. Je kunt niets schakelen tot de app je huis weer bereikt.',
       savedNone: 'Op deze {device} is nog niets van je huis bewaard.',
       device: { phone: 'telefoon', web: 'browser' },
       backTitle: 'Zo kom je weer binnen',

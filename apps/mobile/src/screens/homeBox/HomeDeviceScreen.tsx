@@ -16,7 +16,7 @@ import {
   homeList,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeHistory, useHomeOverview } from '@whombat/client/home-box/react';
-import { type HistoryRange, homeDiscoverySpoken } from '@whombat/client/home-box-app';
+import { everydayDeviceHeader, type HistoryRange, homeDiscoverySpoken } from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
@@ -160,7 +160,11 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
               </View>
               <HomeSubLine
                 parts={[{ text: view.place }, { text: view.maker, mono: true }]}
-                header={homeHeaderView(box, null, o)}
+                header={everydayDeviceHeader(
+                  homeHeaderView(box, null, o),
+                  device.data?.health ?? device.data?.device.health,
+                  o,
+                )}
               />
             </View>
             <HomeAsk start={{ kind: 'device', device: route.params.device }} />

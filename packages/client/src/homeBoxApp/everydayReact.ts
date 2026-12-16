@@ -1,13 +1,15 @@
 /**
  * The first ten minutes' reads, in React: who the person is (their phone among their ways in), the first page of
  * devices (the lamp, kept current by the controls and the live messages like every other read of devices), and how
- * many routines the Home box runs, read only while the steps are worth it. Works in React DOM and React Native.
+ * many routines the Home box runs, read only while the steps are worth it. And whether the Home box's pages hold any
+ * copy of the home, for the manual path. Works in React DOM and React Native.
  */
-import { useQuery } from '@tanstack/react-query';
+import { type Query, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DeviceRow } from '@whombat/home-api';
 import type { You } from '@whombat/home-api/v2';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import { type EverydaySetupInput, everydaySetupWorth } from './everydaySetup';
 import { homeAppQueryKey, useHomeMe } from './react';
@@ -71,4 +73,28 @@ export function useEverydaySetupReads(
     rules: options.rules ? (rules.data ?? null) : null,
     ready: devices.data !== undefined && (!options.rules || rules.data !== undefined),
   };
+}
+
+/** A read the Home box answered, not the app's own note of the connection (`box.status`). */
+const readOfHome = (q: Query) => {
+  const call = (q.queryKey[2] as { call?: unknown } | undefined)?.call;
+  return call !== 'box.status' && q.state.data !== undefined;
+};
+
+const quiet = () => () => {};
+
+/**
+ * Whether the Home box's pages hold anything read of the home: a saved start, or what an earlier session read. While
+ * they don't, the manual path says nothing is saved instead of giving the copy a time. In the Home box's own cache, and
+ * only while `enabled` (the manual path shows): false otherwise, without following the cache.
+ */
+export function useEverydayCopyShown(enabled = true): boolean {
+  const qc = useQueryClient();
+  const cache = qc.getQueryCache();
+  const subscribe = useCallback(
+    (change: () => void) => (enabled ? cache.subscribe(change) : quiet()),
+    [cache, enabled],
+  );
+  const read = () => enabled && cache.findAll({ queryKey: [QUERY_ROOT, 'homeBox'] }).some(readOfHome);
+  return useSyncExternalStore(subscribe, read, read);
 }

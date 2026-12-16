@@ -1,7 +1,8 @@
 /**
  * The manual path while the app can't reach the home: what keeps working without it (the wall switches, the routines
  * on the Home box), how old the copy on screen is and that nothing switches from it, and how to get back in, in the
- * order that helps most. A shared screen says only that the home keeps working: the advice is for the people who run it.
+ * order that helps most. It speaks of a copy only when the screen holds one, and gives it a time only when that time is
+ * known. A shared screen says only that the home keeps working: the advice is for the people who run it.
  */
 import type { HomeRole } from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
@@ -25,7 +26,10 @@ export interface EverydayAway {
   failed: boolean;
   /** When the last open session ended: what the screen shows is from then. Null while open, or before one opened. */
   endedAt: string | null;
-  /** When the first try failed since the session was last open; it doesn't move with the tries after it. */
+  /**
+   * When the first try failed since the session was last open; it doesn't move with the tries after it. Nothing was
+   * read then, so it is never the time of a copy.
+   */
   failedAt: string | null;
 }
 
@@ -67,10 +71,10 @@ export function everydayAway(
 
 /**
  * When what the screen shows was read, as the manual path says it: when the last session ended, else when the saved
- * start was saved (a page that hasn't opened a session yet), else when the first try failed.
+ * start was saved (a page that hasn't opened a session yet); null when that isn't known.
  */
 export function everydayAwaySavedAt(away: EverydayAway, savedStart?: number | null): string | number | null {
-  return away.endedAt ?? savedStart ?? away.failedAt;
+  return away.endedAt ?? savedStart ?? null;
 }
 
 const fill = (text: string, vars: Record<string, string | number>) =>
@@ -81,8 +85,13 @@ export interface EverydayOfflineInput {
   home: string;
   surface: EverydaySurface;
   role: HomeRole | null;
-  /** When what the screen shows was read (ISO or ms); null when nothing is saved. */
+  /** When what the screen shows was read (ISO or ms); null when nothing is saved, or when it isn't known. */
   savedAt: string | number | null;
+  /**
+   * Whether the screen holds anything the app read of the home (a saved start, or an earlier session's reads). Left
+   * out, a known `savedAt` stands for it.
+   */
+  shown?: boolean;
   /** The connection's next try, when it has one. */
   retryAt: string | null;
 }
@@ -106,12 +115,14 @@ export function everydayOfflineView(
 ): EverydayOfflineView {
   const w = homeEverydayWords(o.locale).offline;
   const wall = input.surface === 'wall';
-  const saved =
-    input.savedAt !== null
+  const shown = input.shown ?? input.savedAt !== null;
+  const saved = !shown
+    ? wall
+      ? null
+      : fill(w.savedNone, { device: w.device[input.surface === 'phone' ? 'phone' : 'web'] })
+    : input.savedAt !== null
       ? fill(w.saved, { when: homeSince(new Date(input.savedAt).toISOString(), o) })
-      : wall
-        ? null
-        : fill(w.savedNone, { device: w.device[input.surface === 'phone' ? 'phone' : 'web'] });
+      : w.savedUndated;
   const now = o.now ?? new Date();
   const nextTry =
     input.retryAt && Date.parse(input.retryAt) > now.getTime()

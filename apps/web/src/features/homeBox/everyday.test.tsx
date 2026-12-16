@@ -176,6 +176,24 @@ describe('the manual path while the app can’t reach the home', () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it('says nothing is saved when the page holds no copy, never a time for one', () => {
+    const view = everydayOfflineView(
+      {
+        home: 'Our house',
+        surface: 'web',
+        role: 'owner',
+        savedAt: '2026-12-16T14:00:00Z',
+        shown: false,
+        retryAt: null,
+      },
+      o,
+    );
+    render(<EverydayOfflineCard view={view} onRetry={() => {}} />);
+    const said = screen.getByRole('status').textContent ?? '';
+    expect(said).toContain('browser');
+    expect(said).not.toContain('15:00');
+  });
+
   it('gives a shared screen no advice meant for the people who run the home', () => {
     const view = everydayOfflineView(
       { home: 'Our house', surface: 'wall', role: null, savedAt: null, retryAt: null },
@@ -251,6 +269,33 @@ describe('a device now and lately', () => {
     render(<EverydayNowCard view={view} />);
     expect(document.querySelector('[data-home-everyday-fresh]')?.textContent).toContain('15:00');
     expect(document.querySelector('[data-home-everyday-value]')?.textContent).toContain(view.now.value);
+  });
+
+  it('gives a sensor no line about setting, and names a range of another measure than Now’s', () => {
+    const presence = {
+      id: 'hall.presence',
+      name: 'Presence',
+      reading: { kind: 'state' as const, state: 'someone' },
+      since: '2026-12-16T13:54:00Z',
+      compare: 'not_compared' as const,
+      writable: false,
+    };
+    const humidity = { ...presence, id: 'hall.humidity', name: 'Humidity', reading: null };
+    const page: DevicePage = {
+      device: lamp({ kind: 'sensor', name: 'Hall sensor', main: presence }),
+      values: [presence, humidity],
+      groups: [],
+      source: { via: 'zigbee', ieee: '0x00158d0001a2b3c4', model: 'SNZB-06P', sends: 'nothing' },
+      comparison: null,
+      chart: [],
+    };
+    const history = { series: [{ value: 'hall.humidity', unit: '%' as const, home: [47, 51] }] };
+    const view = everydayNowView({ page, history, reach: 'live' }, o);
+    render(<EverydayNowCard view={view} />);
+    const terms = [...document.querySelectorAll('[data-home-everyday-now] dt')].map((d) => d.textContent);
+    expect(terms).not.toContain(W.now.lastSet);
+    expect(terms).toContain(W.now.today);
+    expect(screen.getByText('Humidity')).toBeTruthy();
   });
 });
 

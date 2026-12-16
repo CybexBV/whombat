@@ -133,6 +133,19 @@ function radios(screen: Awaited<ReturnType<typeof renderOnPhone>>) {
 const button = (screen: Awaited<ReturnType<typeof renderOnPhone>>, label: string) =>
   screen.buttons().find((b) => b.label === label);
 
+/** A pressable's own minimum height, through the press feedback's style function. */
+function heightOf(node: { props: { style?: unknown } }): unknown {
+  const raw =
+    typeof node.props.style === 'function' ? node.props.style({ pressed: false }) : node.props.style;
+  const flat = (s: unknown): Record<string, unknown> =>
+    Array.isArray(s)
+      ? Object.assign({}, ...s.map(flat))
+      : s && typeof s === 'object'
+        ? (s as Record<string, unknown>)
+        : {};
+  return flat(raw).minHeight;
+}
+
 describe('the first ten minutes on the phone', () => {
   it('lets an admin choose the lamp’s room right here and sends exactly that', async () => {
     const save = vi.fn();
@@ -205,6 +218,23 @@ describe('the manual path while the app can’t reach the home', () => {
     // The connection line above has Try again; the card says only when the next try is.
     expect(button(screen, view.retry)).toBeUndefined();
     expect(view.nextTry && texts).toContain(view.nextTry);
+  });
+
+  it('says nothing is saved on the phone when it holds no copy, without a time', async () => {
+    const view = everydayOfflineView(
+      {
+        home: 'Our house',
+        surface: 'phone',
+        role: 'owner',
+        savedAt: '2026-12-16T14:00:00Z',
+        shown: false,
+        retryAt: null,
+      },
+      o,
+    );
+    const texts = (await renderOnPhone(<EverydayOfflineCard view={view} />)).texts();
+    expect(texts.some((t) => t.includes('phone'))).toBe(true);
+    expect(texts.some((t) => t.includes('15:00'))).toBe(false);
   });
 
   it('gives a member the way back that is theirs: the owner turns on the Link', async () => {
@@ -304,6 +334,32 @@ describe('a device now and lately', () => {
     expect(screen.texts()).toContain(view.freshness?.text);
     expect(screen.texts()).toContain(view.now.value);
   });
+
+  it('gives a sensor no line about setting, and names a range of another measure than Now’s', async () => {
+    const presence = {
+      id: 'hall.presence',
+      name: 'Presence',
+      reading: { kind: 'state' as const, state: 'someone' },
+      since: '2026-12-16T13:54:00Z',
+      compare: 'not_compared' as const,
+      writable: false,
+    };
+    const humidity = { ...presence, id: 'hall.humidity', name: 'Humidity', reading: null };
+    const page: DevicePage = {
+      device: lamp({ kind: 'sensor', name: 'Hall sensor', main: presence }),
+      values: [presence, humidity],
+      groups: [],
+      source: { via: 'zigbee', ieee: '0x00158d0001a2b3c4', model: 'SNZB-06P', sends: 'nothing' },
+      comparison: null,
+      chart: [],
+    };
+    const history = { series: [{ value: 'hall.humidity', unit: '%' as const, home: [47, 51] }] };
+    const view = everydayNowView({ page, history, reach: 'live' }, o);
+    const texts = (await renderOnPhone(<EverydayNowCard view={view} />)).texts();
+    expect(texts).not.toContain(W.now.lastSet);
+    expect(texts).not.toContain(W.now.neverSet);
+    expect(texts.some((t) => t.startsWith('Humidity') && /47.*51/.test(t))).toBe(true);
+  });
 });
 
 describe('Matter with the phone first', () => {
@@ -319,6 +375,13 @@ describe('Matter with the phone first', () => {
     expect(texts).not.toContain(W.matter.iphoneSteps.add);
     expect(texts).toContain(W.matter.threadTitle);
     expect(texts).not.toContain(W.matter.threadNotFound);
+    // The phone choice is two targets of the phone's 48, like everything else here.
+    const phones = screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'radio');
+    expect(phones.map((n) => n.props.accessibilityLabel)).toEqual([W.matter.iphone, W.matter.android]);
+    for (const node of phones) expect(heightOf(node)).toBeGreaterThanOrEqual(48);
+    expect(
+      phones.find((n) => n.props.accessibilityLabel === W.matter.android)?.props.accessibilityState?.checked,
+    ).toBe(true);
   });
 
   it('stays closed until asked, and says what a Thread device needs once it wasn’t found', async () => {

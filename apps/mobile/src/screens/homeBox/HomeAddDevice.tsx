@@ -579,6 +579,8 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
             label={w.matter.scan}
             onPress={() => setScanning(true)}
           />
+          {/* No example code in the field: Android reads a placeholder as the field's name instead of its label. The
+              hint under it says what to type. */}
           <FormField
             label={w.matter.code}
             value={code}
@@ -586,7 +588,6 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
             hint={w.matter.codeHint}
             error={invalid ? w.matter.invalid : null}
             mono
-            placeholder="3497-011-2332"
             autoCapitalize="characters"
             autoCorrect={false}
           />

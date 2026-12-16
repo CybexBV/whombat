@@ -12,12 +12,14 @@ import {
   homeDay,
   homeDevicePageView,
   homeDevicesView,
+  homeHeaderView,
   homeList,
   type Maker,
   type PairedBox,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
 import {
+  everydayDeviceHeader,
   type HistoryRange,
   homeDiscoverySpoken,
   homeDiscoveryWords,
@@ -47,7 +49,6 @@ import {
   type HomeDevicesSearch,
   HomeLink,
   Legend,
-  LiveMark,
   Problem,
   problemText,
   Template,
@@ -326,6 +327,8 @@ export function DevicePageView({
   // From 2.8 a value's chart also reaches back a week, a month or a year.
   const ranged = useHomeEnergyHere();
   const [range, setRange] = useState<HistoryRange>('day');
+  // The Home box's “Live”, unless the device itself isn't answering it.
+  const head = everydayDeviceHeader(homeHeaderView(box, null, o), q.data?.health ?? q.data?.device.health, o);
   return (
     <>
       <BackLink target={back.target} label={back.label} />
@@ -353,7 +356,13 @@ export function DevicePageView({
             </span>
           </>
         ) : null}
-        <LiveMark box={box} w={w} o={o} />
+        <span className={styles.live} data-home-device-live={head.tone}>
+          <span
+            className={cx(styles.st, head.tone === 'ok' ? styles.stOk : styles.stWarn)}
+            aria-hidden="true"
+          />
+          {head.live}
+        </span>
       </p>
       <div className={styles.body}>
         {banner}

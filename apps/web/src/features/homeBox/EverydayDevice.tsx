@@ -87,7 +87,7 @@ export function EverydayNowCard({ view }: { view: EverydayNowView }) {
             {view.lastHeard ? <small>{view.lastHeard}</small> : null}
           </dd>
         </div>
-        {'never' in view.lastSet ? (
+        {!view.lastSet ? null : 'never' in view.lastSet ? (
           <div className={s.fact}>
             <dt>{view.lastSet.label}</dt>
             <dd>
@@ -108,9 +108,9 @@ export function EverydayNowCard({ view }: { view: EverydayNowView }) {
             <dt>{view.today.label}</dt>
             <dd>
               {view.today.rows.map((r) => (
-                <span key={r.name}>
+                <span key={r.name ?? ''}>
                   {r.range}
-                  {view.today && view.today.rows.length > 1 ? <small>{r.name}</small> : null}
+                  {r.name ? <small>{r.name}</small> : null}
                 </span>
               ))}
               {view.today.none ? <small>{view.today.none}</small> : null}
