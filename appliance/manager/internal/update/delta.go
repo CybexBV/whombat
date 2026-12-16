@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/proto"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
 )
@@ -31,6 +32,20 @@ type unitPlan struct {
 	bytes   int64 // blob bytes still to download
 }
 
+// Only the transfer waits. The journal and any partial file stay in place for the next step.
+func (e *Engine) download(ctx context.Context, a trust.Artifact) error {
+	transfer, stop := e.Metered.Watch(ctx)
+	defer stop()
+	if context.Cause(transfer) == metered.ErrPaused {
+		return metered.ErrPaused
+	}
+	err := e.Staging.Download(transfer, a)
+	if errors.Is(err, context.Canceled) && context.Cause(transfer) == metered.ErrPaused {
+		return metered.ErrPaused
+	}
+	return err
+}
+
 // plan returns the files the candidate needs in staging: per component its index and the blobs of the paths the store
 // lacks, plus the set of artifact SHA-256 digests already verified present in staging during this pass. It downloads
 // the (small) indexes it needs to read. Transient failures (network, helper unreachable) are returned as they are; a
@@ -45,7 +60,7 @@ func (e *Engine) plan(ctx context.Context, c *Candidate) ([]trust.Artifact, []un
 		iaSHA := ia.SHA256()
 		if !present[iaSHA] {
 			if !e.Staging.Present(ia) {
-				if err := e.Staging.Download(ctx, ia); err != nil {
+				if err := e.download(ctx, ia); err != nil {
 					if errors.Is(err, trust.ErrArtifact) {
 						return nil, nil, nil, &planError{code: "download_corrupt", err: err}
 					}
@@ -107,6 +122,8 @@ func (e *Engine) logPlan(c *Candidate, plans []unitPlan) {
 func (e *Engine) planFailure(st *State, stage Phase, err error) (bool, error) {
 	var pe *planError
 	switch {
+	case errors.Is(err, metered.ErrPaused):
+		return false, nil
 	case errors.As(err, &pe):
 		return true, e.fail(st, &Failure{Stage: stage, Code: pe.code, Message: pe.Error(), CountsAttempt: true})
 	case errors.Is(err, errNoSpace):

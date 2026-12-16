@@ -66,6 +66,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/pkg/pgtool"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restore"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 )
 
 func logf(format string, a ...any) {
@@ -376,6 +377,9 @@ func cmdRun(ctx context.Context, cfg *state.Config, args []string) {
 		clearOldBackups(ctx, cfg)
 	}
 	switch {
+	case errors.Is(err, metered.ErrPaused):
+		logf("scheduled backup: %v", err)
+		return
 	case errors.Is(err, checkpoint.ErrUnprotected):
 		die(2, "%v", err)
 	case errors.Is(err, state.ErrBusy):
@@ -648,12 +652,18 @@ func cmdDrill(ctx context.Context, cfg *state.Config, args []string) {
 		} else if !drillDue(cfg, time.Now()) {
 			logf("no check due")
 			return
+		} else {
+			o.Scheduled = true
 		}
 	}
 	if *audit != "" {
 		o.AuditVerify = strings.Fields(*audit)
 	}
 	rep, err := drill.Run(ctx, cfg, o)
+	if errors.Is(err, metered.ErrPaused) {
+		logf("weekly check: %v", err)
+		return
+	}
 	if rep != nil && *asJSON {
 		printJSON(rep)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/proto"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
 	"github.com/CybexBV/whombat/contracts/go/release"
@@ -230,7 +231,7 @@ func (e *Engine) afterVerificationFailure(ctx context.Context, st *State) (bool,
 
 func (e *Engine) assigned(ctx context.Context, st *State) (time.Duration, error) {
 	c := st.Candidate
-	if channelPaused(st, c) {
+	if channelPaused(st, c) || e.Metered.Active() {
 		return e.Policy.IdleInterval, nil
 	}
 	arts, _, _, err := e.plan(ctx, c)
@@ -252,7 +253,7 @@ func (e *Engine) assigned(ctx context.Context, st *State) (time.Duration, error)
 // downloading plans again (idempotent: what is staged or already in the store is skipped) and downloads what is left.
 func (e *Engine) downloading(ctx context.Context, st *State) (time.Duration, error) {
 	c := st.Candidate
-	if channelPaused(st, c) {
+	if channelPaused(st, c) || e.Metered.Active() {
 		return e.Policy.IdleInterval, nil
 	}
 	arts, plans, present, err := e.plan(ctx, c)
@@ -270,8 +271,10 @@ func (e *Engine) downloading(ctx context.Context, st *State) (time.Duration, err
 		if present[sha] {
 			continue
 		}
-		if err := e.Staging.Download(ctx, a); err != nil {
+		if err := e.download(ctx, a); err != nil {
 			switch {
+			case errors.Is(err, metered.ErrPaused):
+				return e.Policy.IdleInterval, nil
 			case errors.Is(err, trust.ErrArtifact):
 				return 0, e.fail(st, &Failure{Stage: Downloading, Code: "download_corrupt", Message: err.Error(), CountsAttempt: true})
 			case errors.Is(err, errNoSpace):

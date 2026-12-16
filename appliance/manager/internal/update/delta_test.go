@@ -10,7 +10,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
 	"github.com/CybexBV/whombat/appliance/manager/internal/testworld"
 	"github.com/CybexBV/whombat/appliance/manager/internal/tufclient"
@@ -253,4 +255,96 @@ func TestDownloadingHashesAlreadyStagedBlobOnce(t *testing.T) {
 		t.Fatalf("Present called %d times for already-staged blob in Downloading, want 1", n)
 	}
 	w.Run(300, testworld.PhaseIs(update.Healthy))
+}
+
+// Fail over partway through the first blob. The next open must resume that blob.
+type interruptedSource struct {
+	tufclient.Source
+	marker string
+	offset int64
+	name   string
+}
+
+func (s *interruptedSource) Open(ctx context.Context, rel string, offset int64) (io.ReadCloser, bool, error) {
+	file, partial, err := s.Source.Open(ctx, rel, offset)
+	if err != nil {
+		return nil, false, err
+	}
+	if s.name != "" {
+		if rel == s.name {
+			s.offset = offset
+		}
+		return file, partial, nil
+	}
+	s.name = rel
+	reader, writer := io.Pipe()
+	go func() {
+		defer file.Close()
+		_, err := io.CopyN(writer, file, 1)
+		if err == nil {
+			err = os.WriteFile(s.marker, nil, 0600)
+		}
+		if err == nil {
+			<-ctx.Done()
+			err = ctx.Err()
+		}
+		_ = writer.CloseWithError(err)
+	}()
+	return reader, partial, nil
+}
+
+func TestMeteredUpdateResumesAndStillNeedsApproval(t *testing.T) {
+	t.Parallel()
+	w := testworld.New(t)
+	fast(w)
+	cs := counting(w)
+	path := filepath.Join(t.TempDir(), "metered")
+	w.Engine.Metered = metered.Marker(path)
+	askFirst(t, w, true)
+	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
+	pause := func(phase update.Phase) {
+		t.Helper()
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		before := w.State()
+		for range 2 {
+			if wait, err := w.Engine.Step(t.Context()); err != nil || wait <= 0 {
+				t.Fatalf("paused: wait=%s err=%v", wait, err)
+			}
+		}
+		if st := w.State(); st.Phase != phase || st.JournalSeq != before.JournalSeq || len(cs.take()) != 0 {
+			t.Fatalf("metered: %s, sequence %d", st.Phase, st.JournalSeq)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pause(update.Assigned)
+	run(t, w, 10, testworld.PhaseIs(update.Downloading))
+	if got := cs.take(); len(got) == 0 {
+		t.Fatal("no indexes fetched after recovery")
+	}
+	pause(update.Downloading)
+	src := &interruptedSource{Source: cs, marker: path}
+	w.Staging.Source = src
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	before := w.State().JournalSeq
+	if wait, err := w.Engine.Step(ctx); err != nil || wait <= 0 || ctx.Err() != nil || w.State().JournalSeq != before {
+		t.Fatalf("interrupted: wait=%s err=%v phase=%s", wait, err, w.State().Phase)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	run(t, w, 200, waitsForOwner(testworld.RuntimeGood))
+	if src.offset != 1 {
+		t.Fatalf("resumed at %d, want the partial file's length", src.offset)
+	}
+	if got := cs.take(); count(got, "nar/") == 0 {
+		t.Fatal("no blobs fetched after recovery")
+	}
+	factoryRunning(t, w)
+	approve(t, w, testworld.RuntimeGood)
+	run(t, w, 600, testworld.PhaseIs(update.Healthy))
 }
