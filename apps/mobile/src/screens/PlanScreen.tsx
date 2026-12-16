@@ -5,12 +5,10 @@
  * run / approval / automation run carrying the step, and its next actions as 44dp buttons. A plan is the agent's own
  * work (Whombat one-agent.md OA-14; app one-agent.md AP-4990): no step has an owner. `stepId` scrolls to that step and
  * marks it. “Add a step” opens a sheet (AP-718). Plan changes come back in the answer and over `plan.updated` (burrow
- * topic). A software project's plan shows as the whole project instead (`ProjectPlanScreen`), with its waiting step's Go
- * ahead started here as any other step's.
+ * topic).
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { isProjectPlan } from '@whombat/client';
 import { usePlan, usePlanWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import { useEffect, useRef, useState } from 'react';
@@ -40,7 +38,6 @@ import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { AddStepSheet } from './AddStepSheet';
 import { errorText, outcomeText } from './feedback';
-import { ProjectPlanScreen } from './ProjectPlanScreen';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Plan'>;
 
@@ -318,22 +315,6 @@ export function PlanScreen({ route, navigation }: Props) {
       Alert.alert(tMobile('managed.that-didnt-go-through'), errorText(err, rawLocale)),
     onSettled: () => setBusy(null),
   };
-  if (isProjectPlan(plan))
-    return (
-      <ProjectPlanScreen
-        plan={plan}
-        back={back}
-        onBack={goBack}
-        refreshing={query.isRefetching}
-        onRefresh={() => void query.refetch()}
-        // The roadmap's Go ahead is its waiting step's start, as on any plan (the Whombat stores it as the approval).
-        onGoAhead={(id) => {
-          setBusy(`${id}:retry`);
-          start.mutate({ params: params(id), body: {} }, settle);
-        }}
-        busy={busy}
-      />
-    );
   const model = planScreen(plan, tMobile('screens2.plan.plan'), rawLocale);
   const act = (step: PlanStepView, button: PlanStepButton) => {
     const command = planStepCommand(button.action, step);

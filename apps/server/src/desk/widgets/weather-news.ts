@@ -6,7 +6,7 @@
  */
 import { NEWS_HEADLINES_MAX } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { burrows } from '../../db/schema/index';
+import { burrowColumns, burrows } from '../../db/schema/index';
 import { newsSourcesOf } from '../../news/commands';
 import { mergeHeadlines, newsFor, newsShare } from '../../news/reader';
 import type { NewsRead } from '../../news/view';
@@ -21,7 +21,7 @@ export const NEWS_KEEP_MS = 60_000;
 
 /** The burrow's place and its forecast (null when MET never answered). */
 export async function readWeather(services: Services, burrowId: string): Promise<WeatherRead> {
-  const [row] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [row] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   const place = row ? placeOfBurrow(row) : null;
   if (!place) return { place: null, forecast: null };
   return { place, forecast: await weatherFor(services).forecast(place.lat, place.lon) };
@@ -29,7 +29,7 @@ export async function readWeather(services: Services, burrowId: string): Promise
 
 /** The headlines of the news sites the burrow reads, newest first. */
 export async function readNews(services: Services, burrowId: string): Promise<NewsRead> {
-  const [row] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [row] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   const sources = row ? newsSourcesOf(row) : [];
   if (sources.length === 0) return { sources: 0, headlines: [], anyRead: false };
   const read = await newsFor(services).read(sources);

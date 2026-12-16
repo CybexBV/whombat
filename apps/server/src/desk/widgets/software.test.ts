@@ -328,7 +328,7 @@ describe('the threads at work and the council', () => {
   ]);
 
   it('lists the top threads at work with their helpers, and finds the council its lead runs', () => {
-    const parts = codeParts(read, null, 'en');
+    const parts = codeParts(read, 'en');
     expect(parts.threads.map((t) => [t.title, t.state, t.who])).toEqual([
       ['How to build the dev flows screen', 'council', 'claude'],
       ['House wave 6: room screens', 'working', 'claude'],
@@ -344,32 +344,6 @@ describe('the threads at work and the council', () => {
       ['Sol', 'openai', 'tinker', 'answered'],
       ['Opus', 'claude', 'weaver', 'thinking'],
     ]);
-  });
-
-  it('is one council with Whombat’s own when they share a thread, and Whombat’s says more', () => {
-    const whombat = {
-      council: {
-        topic: 'Make the backups faster',
-        round: 2,
-        rounds: 4,
-        seats: [
-          {
-            name: 'Sol',
-            model: 'GPT-6.2 Sol',
-            who: 'openai' as const,
-            elder: 'scholar' as const,
-            pose: 'agrees' as const,
-            score: 8,
-          },
-        ],
-      },
-      threads: new Set(['lead', 'r1']),
-      updatedAt: NOW,
-    };
-    const parts = codeParts(read, whombat, 'en');
-    expect(parts.council?.topic).toBe('Make the backups faster');
-    expect(parts.council?.thread).toBe(parts.threads[0]?.id);
-    expect(parts.threads[0]?.state).toBe('council');
   });
 
   it('ends a T3 council once its elders finished and the thread moved on or wrap time passed, and ignores plain reviews', () => {
@@ -398,13 +372,13 @@ describe('the threads at work and the council', () => {
         updatedAt: iso(-90_000),
       },
     ]);
-    const stillWrapping = codeParts(wrapping, null, 'en', t0);
+    const stillWrapping = codeParts(wrapping, 'en', t0);
     expect(stillWrapping.council?.topic).toBe('Reduce transfers');
     expect(stillWrapping.council?.thread).toBe(flowKey('con_t3', 'lead'));
     expect(stillWrapping.threads[0]?.state).toBe('council');
 
     // 2. Once COUNCIL_WRAP_MS has passed after the last elder finished, the council ends and the thread is working again.
-    const expired = codeParts(wrapping, null, 'en', t0 + COUNCIL_WRAP_MS);
+    const expired = codeParts(wrapping, 'en', t0 + COUNCIL_WRAP_MS);
     expect(expired.council).toBeNull();
     expect(expired.threads[0]?.state).toBe('working');
 
@@ -442,7 +416,7 @@ describe('the threads at work and the council', () => {
         updatedAt: iso(0),
       },
     ]);
-    const afterWave = codeParts(movedOn, null, 'en', t0);
+    const afterWave = codeParts(movedOn, 'en', t0);
     expect(afterWave.council).toBeNull();
     expect(afterWave.threads[0]?.state).toBe('working');
 
@@ -468,7 +442,7 @@ describe('the threads at work and the council', () => {
         updatedAt: iso(0),
       },
     ]);
-    const plain = codeParts(plainReview, null, 'en', t0);
+    const plain = codeParts(plainReview, 'en', t0);
     expect(plain.council).toBeNull();
     expect(plain.threads[0]?.state).toBe('working');
     expect(plain.shares.some((s) => s.to === flowKey('con_t3', 'dev') && s.who === 'openai')).toBe(true);
@@ -504,7 +478,7 @@ describe('the threads at work and the council', () => {
         updatedAt: iso(-2_000),
       },
     ]);
-    const two = codeParts(dual, null, 'en', t0);
+    const two = codeParts(dual, 'en', t0);
     expect(two.council?.topic).toBe('Beta plan');
     expect(two.council?.thread).toBe(flowKey('con_t3', 'leadB'));
     expect(two.threads.find((t) => t.title === 'Alpha plan')?.step).toBe('Council · round 2');
@@ -543,7 +517,6 @@ describe('the threads at work and the council', () => {
       code: read,
       codeMissing: false,
       codeDown: false,
-      whombatCouncil: null,
       ship: null,
       buildsMissing: true,
       buildsDown: false,
@@ -582,7 +555,6 @@ describe('the threads at work and the council', () => {
       code: read,
       codeMissing: false,
       codeDown: false,
-      whombatCouncil: null,
       ship: {
         tests: [{ label: 'The Dragon', what: 't3/house-wave-6', state: 'running', step: 'web tests' }],
         land: { now: { label: 'Land', what: 't3/fusebox-watch', state: 'running' }, queue: ['t3/finance'] },
@@ -632,7 +604,6 @@ describe('the threads at work and the council', () => {
       code: null,
       codeMissing: true,
       codeDown: false,
-      whombatCouncil: null,
       ship: {
         tests: [{ label: 'The Beast', what: 't3/house-wave-6', state: 'running' }],
         land: { queue: [] },
@@ -703,7 +674,6 @@ describe('the threads at work and the council', () => {
       code: read,
       codeMissing: false,
       codeDown: false,
-      whombatCouncil: null,
       ship: {
         tests: [],
         land: { queue: [] },
@@ -946,7 +916,7 @@ describe('a T3 Code council', () => {
       snapshot: null,
       movedAt: new Map(rawThreads.map((t) => [t.threadId, Date.parse(t.updatedAt)])),
     };
-    const parts = codeParts(code, null, 'en', t0, new Map([['lead-2-r1', { score: 9, verdict: 'agree' }]]));
+    const parts = codeParts(code, 'en', t0, new Map([['lead-2-r1', { score: 9, verdict: 'agree' }]]));
     expect(parts.councils).toHaveLength(2);
     expect(parts.councils[0]?.topic).toBe('Bug hunt');
     expect(parts.councils[0]?.project).toBe('acme-app');
@@ -962,7 +932,6 @@ describe('a T3 Code council', () => {
       code,
       codeMissing: false,
       codeDown: false,
-      whombatCouncil: null,
       seatResults: new Map([['lead-2-r1', { score: 9, verdict: 'agree' }]]),
       ship: null,
       buildsMissing: true,
@@ -1261,7 +1230,6 @@ describe('where the tokens go now', () => {
       code: read,
       codeMissing: false,
       codeDown: false,
-      whombatCouncil: null,
       ship: null,
       buildsMissing: true,
       buildsDown: false,
@@ -1327,7 +1295,6 @@ describe('where the tokens go now', () => {
       code: read,
       codeMissing: false,
       codeDown: false,
-      whombatCouncil: null,
       ship: null,
       buildsMissing: true,
       buildsDown: false,
@@ -1400,7 +1367,6 @@ describe('the machines and the newest thing that happened', () => {
     code: read,
     codeMissing: false,
     codeDown: false,
-    whombatCouncil: null,
     ship: {
       tests: [
         { label: 'The Dragon', what: 't3/house-wave-6', state: 'running', step: 'web tests' },

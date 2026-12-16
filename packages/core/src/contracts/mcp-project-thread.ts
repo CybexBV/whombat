@@ -1,5 +1,5 @@
 /**
- * `project_thread_say` (Whombat docs/decisions/projects-place.md): the only way the agent writes to a T3 Code thread
+ * `project_thread_say` (Whombat docs/decisions/archive/projects-place.md): the only way the agent writes to a T3 Code thread
  * Whombat didn't start. The agent picks what to say; Whombat writes the words (a few fixed ones), sends one of the
  * thread's own options as its question's answer, or passes on the person's own message unchanged. The agent never
  * supplies text. Spread into `PROJECT_MCP_TOOLS` (`./mcp-project`), so it is served where the project tools are.

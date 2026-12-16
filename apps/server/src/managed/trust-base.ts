@@ -14,6 +14,7 @@ import {
   applianceEndpoints,
   applianceState,
   applianceStateColumns,
+  burrowColumns,
   burrows,
   type EndpointPlatform,
   principals,
@@ -280,7 +281,7 @@ export abstract class TrustBase {
       .select({
         revokedAt: applianceEndpoints.revokedAt,
         gen: accounts.authzGeneration,
-        burrow: burrows,
+        burrow: burrowColumns,
         person: principals,
       })
       .from(applianceEndpoints)

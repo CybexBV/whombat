@@ -191,8 +191,8 @@ Digger (`packages/digger`, TypeScript on Node 24) runs every turn on the applian
   cache (a skill change reaches the model once as a note in `<turn-context>`; a cold start or a compaction rebuilds
   both), taking Hermes's locks (`MEMORY.md.lock` and
   `USER.md.lock` via util-linux `flock`) and scanning for injected instructions on both write and read. Skills read from
-  the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's five own skills
-  (`settings`, `council`, `delegate`, `connection-pages`, `expert`; in a release a copy beside `digger.mjs` in
+  the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's three own skills
+  (`settings`, `connection-pages`, `expert`; in a release a copy beside `digger.mjs` in
   `app/whombat-skills`, in source `packages/agent-runtime/whombat-skills`), and `SkillManager` handles atomic, scanned, locked
   skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only.
   Settings uses the runner for catalog sync, comparisons, restore and the skill hub. Digger's scanner

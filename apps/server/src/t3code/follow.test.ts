@@ -17,12 +17,10 @@ describe('a new thread’s message (withLaunchRules)', () => {
     expect(withLaunchRules(out, person)).toBe(out);
   });
 
-  it('leaves it out where Whombat posts no result: a step, a report’s turn, a council, a checklist, an answer', () => {
+  it('leaves it out where Whombat posts no result: a step, a report’s turn, an answer', () => {
     for (const dispatch of [
       { ...person, trigger: 'automation' as const },
       { ...person, trigger: 'feedback' as const },
-      { ...person, trigger: 'council' as const },
-      { ...person, trigger: 'delegation' as const },
       { ...person, mode: 'answer' as const },
       { ...person, onBehalfOfAccountId: null },
     ]) {

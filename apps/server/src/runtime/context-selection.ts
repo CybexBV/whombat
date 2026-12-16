@@ -2,7 +2,7 @@
 import type { Message } from '@whombat/core';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { messages } from '../db/schema/index';
+import { messageColumns, messages } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import {
   afterClear,
@@ -23,7 +23,7 @@ export async function contextWindowCandidates(
   clearedAt?: Date | null,
 ): Promise<MessageCandidate[]> {
   const rows = await db
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(
       and(eq(messages.conversationId, conversationId), isNull(messages.threadRootId), afterClear(clearedAt)),
@@ -48,7 +48,7 @@ export async function contextThreadCandidates(
   if (!root) throw notFound('Thread');
   const actualRoot = root.threadRootId ? await loadMessageRow(db, root.threadRootId) : root;
   if (!actualRoot) throw notFound('Thread');
-  const query = db.select().from(messages).where(eq(messages.threadRootId, actualRoot.id));
+  const query = db.select(messageColumns).from(messages).where(eq(messages.threadRootId, actualRoot.id));
   const replies =
     replyLimit === undefined
       ? await query.orderBy(asc(messages.createdAt), asc(messages.ord))

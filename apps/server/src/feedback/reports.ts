@@ -28,6 +28,7 @@ import {
   attachments,
   feedbackIntegrations,
   feedbackReports,
+  messageColumns,
   messages,
   searchDocuments,
 } from '../db/schema/index';
@@ -85,7 +86,11 @@ async function removeContent(tx: Tx, ctx: ApplyContext, row: ReportRow, reason: 
         .where(inArray(attachments.id, row.attachmentIds))
         .returning({ id: attachments.id, blobKey: attachments.blobKey, sha256: attachments.sha256 })
     : [];
-  const [root] = await tx.select().from(messages).where(eq(messages.id, row.rootMessageId)).for('update');
+  const [root] = await tx
+    .select(messageColumns)
+    .from(messages)
+    .where(eq(messages.id, row.rootMessageId))
+    .for('update');
   if (root && row.attachmentIds.length) {
     const gone = new Set(row.attachmentIds);
     await tx

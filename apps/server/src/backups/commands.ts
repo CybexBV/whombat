@@ -24,7 +24,7 @@ import { z } from 'zod';
 import { burrowWhere } from '../commands/burrows';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
-import { backupRestores, burrows, catalogConnections, connections } from '../db/schema/index';
+import { backupRestores, burrowColumns, burrows, catalogConnections, connections } from '../db/schema/index';
 import { loadPrincipalRow } from '../read/principals';
 import { backupError } from './errors';
 import { offeredCategories } from './offered';
@@ -50,7 +50,7 @@ export const setBackupDefaults = defineCommand({
       .update(burrows)
       .set({ backupDefaults: categories, backupDefaultsAt: ctx.now })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     await ctx.emit({
       type: 'backup.defaults_changed',
       kind: 'System',

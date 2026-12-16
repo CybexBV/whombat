@@ -4,10 +4,9 @@
  */
 import { ALSO_APPROVED_MAX, type ChatRuntime, type DispatchTrigger, newId, quietTurn } from '@whombat/core';
 import { and, eq, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
-import { isChannel } from '../chats/rooms';
+import { isChannel, projectChatKeyOf } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
-import { councilCardMessageIds } from '../council/reads';
 import type { Db, Tx } from '../db/client';
 import { approvals, dispatches, messages, runs } from '../db/schema/index';
 import { newTurnFromDesk, storedOrigin } from '../desk/origin';
@@ -65,8 +64,6 @@ export interface AskedSources {
   approvalId?: string | null;
   runId?: string | null;
   messageId?: string | null;
-  /** A council: the cards it posted (a checklist that carries out its plan reads them too). */
-  councilId?: string | null;
   dispatchId?: string | null;
 }
 
@@ -85,15 +82,12 @@ export async function askedOfTurns(db: Db | Tx, from: AskedSources): Promise<Ask
     const [row] = await db.select({ id: runs.dispatchId }).from(runs).where(eq(runs.id, from.runId));
     if (row?.id) ids.add(row.id);
   }
-  const cards = [from.messageId];
-  if (from.councilId) cards.push(...(await councilCardMessageIds(db, from.councilId)));
-  const messageIds = cards.filter((id): id is string => !!id);
-  if (messageIds.length) {
-    const rows = await db
+  if (from.messageId) {
+    const [row] = await db
       .select({ id: messages.dispatchId })
       .from(messages)
-      .where(inArray(messages.id, messageIds));
-    for (const row of rows) if (row.id) ids.add(row.id);
+      .where(eq(messages.id, from.messageId));
+    if (row?.id) ids.add(row.id);
   }
   if (!ids.size) return null;
   const rows = await db
@@ -179,6 +173,8 @@ export async function wakeQuietly(
   if (args.person && !(await accountInBurrow(tx, ctx.burrow.id, args.person))) return null;
   const room = await loadConversationRow(tx, args.conversationId);
   if (!room || room.burrowId !== ctx.burrow.id) return null;
+  // An old project chat takes no turns: nothing there is shown or answered any more.
+  if (projectChatKeyOf(room) !== null) return null;
   const asked = await wakeAsked(tx, args);
   // Whether the wake came from the desk (an answer given there, or a card a desk turn asked), kept on the dispatch.
   const origin = await newTurnFromDesk(tx, {

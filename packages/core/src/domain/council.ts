@@ -1,5 +1,5 @@
 /**
- * The council (Whombat council.md): a question or a goal the agent puts to several AI models of different providers,
+ * The council (Whombat archive/council.md): a question or a goal the agent puts to several AI models of different providers,
  * each working on its own, in a Chat thread. Whombat keeps it and shows it as the `council` card: one live card while it
  * works (each member's provider mark, its state and score, the agent's latest thoughts as the message's words), and the
  * final card under the agent's conclusion (every round's scores, the plan, the pictures of what changed with their
@@ -186,7 +186,7 @@ export type CouncilCard = z.infer<typeof CouncilCard>;
 /* The person's council ---------------------------------------------------------------------------------------------- */
 
 /**
- * One seat of the person's council (Whombat council.md CNL-50): a provider T3 Code runs (its instance id, “codex”,
+ * One seat of the person's council (Whombat archive/council.md CNL-50): a provider T3 Code runs (its instance id, “codex”,
  * “claudeAgent”), its model and the effort the model runs at (one of the model's own values; null: its default).
  */
 export const CouncilSeatSetup = z.object({

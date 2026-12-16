@@ -7,7 +7,7 @@
 import { NEWS_HEADLINES_MAX, type NewsHeadlinesInput, type NewsHeadlinesOutput } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 import { aheadSawHeadlines } from '../looks-ahead/turn';
 import type { ToolContext } from '../mcp/tools';
 import { localIso } from '../weather/forecast';
@@ -36,7 +36,10 @@ function matches(title: string, query: string | undefined): boolean {
 }
 
 export async function newsHeadlinesTool(ctx: ToolContext, input: Input): Promise<NewsHeadlinesOutput> {
-  const [burrow] = await ctx.services.db.select().from(burrows).where(eq(burrows.id, ctx.burrowId));
+  const [burrow] = await ctx.services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, ctx.burrowId));
   const sources = burrow ? newsSourcesOf(burrow) : [];
   if (sources.length === 0) return { status: 'none', message: NEWS_TOOL_TEXT.none };
   const read = await newsFor(ctx.services).read(sources);

@@ -1,5 +1,5 @@
 /**
- * Today's numbers, the pure part (Whombat docs/decisions/projects-place.md): a merge's words come off a title, labels and
+ * Today's numbers, the pure part (Whombat docs/decisions/archive/projects-place.md): a merge's words come off a title, labels and
  * conventional titles say fix or feature in that order after the Whombat work, the What's new line comes from the
  * changelog's patch, the walk follows first parents and stops where it should, and the sums count today and the week.
  */

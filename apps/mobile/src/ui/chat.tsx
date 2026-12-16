@@ -8,7 +8,6 @@
 import {
   agentNowFor,
   isAutomationPrincipal,
-  movedCardWords,
   type ReportLine,
   type RunChips,
   type SettledLine,
@@ -45,7 +44,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { SummaryFrame } from './cardFrame';
 import { HandoffMinutesText, T3Tile } from './handoff';
-import { ArrowDown, Check, ChevronDown, ChevronUp, GitBranch } from './icons';
+import { Check, ChevronDown, ChevronUp, GitBranch } from './icons';
 import { Button, toneColor, toneTextColor } from './primitives';
 import { RichText } from './rich';
 import { Touchable } from './Touchable';
@@ -1444,7 +1443,7 @@ export function ThreadRepliesRow({
   /** A thread of Chat or Feedback: “No replies yet” before the first reply. */
   room?: boolean;
   /**
-   * Who is at work from the thread and how far along (a council, a checklist, T3 Code; `threadWorkLine`), on its own
+   * Who is at work from the thread and how far along (T3 Code; `threadWorkLine`), on its own
    * line under the replies, in place of “Handed over”.
    */
   jobLine?: WorkLine | null;
@@ -1680,136 +1679,5 @@ export function LoadEarlierRow({
         {label}
       </Text>
     </Touchable>
-  );
-}
-
-/**
- * Under the words of a message whose council or Tasks card moved to the thread's end (Whombat card-moves.md CM-07):
- * one quiet line, “The Tasks card is further down ↓”, that takes the thread to the card. Muted and small like the row's
- * other notes; the line is 44dp tall to tap and pulled into the row's gaps so it doesn't look it.
- */
-export function MovedCardLinkView({ label, onPress }: { label: string; onPress: () => void }) {
-  const theme = useTheme();
-  return (
-    <Touchable
-      onPress={onPress}
-      feedback="wash"
-      accessibilityRole="link"
-      accessibilityLabel={label}
-      ringRadius={8}
-      testID="moved-card-link"
-      style={{
-        minHeight: 44,
-        marginVertical: -8,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        alignSelf: 'flex-start',
-        paddingHorizontal: 4,
-        marginHorizontal: -4,
-        borderRadius: 8,
-      }}
-    >
-      <Text size={13} color={theme.colors.mut}>
-        {label}
-      </Text>
-      <ArrowDown size={14} color={theme.colors.mut} strokeWidth={1.8} />
-    </Touchable>
-  );
-}
-
-/**
- * Where the person talked about a council's or Tasks card that has since moved on (Whombat card-moves.md): one
- * quiet line, “Tasks · earlier version · 5 tasks”, that opens the card as it was here, read-only (no touches reach it and
- * screen readers hear it in words), and “Newest ↓” that takes the thread to the card now. Only the newest card has buttons.
- */
-export function EarlierCardView({
-  line,
-  spoken = null,
-  newest,
-  children,
-}: {
-  line: string;
-  /** The copy read out (`earlierCardText`). */
-  spoken?: string | null;
-  newest: { label: string; onPress: () => void } | null;
-  children: ReactNode;
-}) {
-  const { rawLocale } = useI18n();
-  const movedCardWordsHere = movedCardWords(rawLocale);
-  const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={{ alignSelf: 'stretch', gap: 6 }} testID="earlier-card">
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12 }}>
-        <Touchable
-          onPress={() => setOpen((o) => !o)}
-          feedback="wash"
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          accessibilityLabel={`${line}. ${open ? movedCardWordsHere.hide : movedCardWordsHere.show}`}
-          ringRadius={8}
-          style={{
-            minHeight: 44,
-            marginVertical: -6,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            flexShrink: 1,
-            paddingHorizontal: 4,
-            marginHorizontal: -4,
-            borderRadius: 8,
-          }}
-        >
-          <View style={{ transform: [{ rotate: open ? '0deg' : '-90deg' }] }}>
-            <ChevronDown size={15} color={theme.colors.mut} strokeWidth={2} />
-          </View>
-          <Text size={13} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
-            {line}
-          </Text>
-        </Touchable>
-        {newest ? (
-          <Touchable
-            onPress={newest.onPress}
-            feedback="wash"
-            accessibilityRole="link"
-            accessibilityLabel={`${movedCardWordsHere.newest}: ${newest.label}`}
-            ringRadius={8}
-            testID="moved-card-link"
-            style={{
-              minHeight: 44,
-              marginVertical: -6,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              paddingHorizontal: 4,
-              borderRadius: 8,
-            }}
-          >
-            <Text size={13} color={theme.colors.mut}>
-              {movedCardWordsHere.newest}
-            </Text>
-            <ArrowDown size={14} color={theme.colors.mut} strokeWidth={1.8} />
-          </Touchable>
-        ) : null}
-      </View>
-      {open ? (
-        // Screen readers hear the copy in words (`spoken`); what is drawn takes no touches and isn't read again.
-        <View
-          accessible
-          accessibilityRole="text"
-          accessibilityLabel={spoken ?? line}
-          style={{ alignSelf: 'stretch' }}
-        >
-          <View
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            {children}
-          </View>
-        </View>
-      ) : null}
-    </View>
   );
 }

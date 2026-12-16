@@ -18,7 +18,7 @@
 import { careThingKey, parseThingId } from '@whombat/core';
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { careOfferFor } from '../care/facts';
-import { burrows, dispatches, type LookResearchRow } from '../db/schema/index';
+import { burrowColumns, burrows, dispatches, type LookResearchRow } from '../db/schema/index';
 import { deskFleet, deskLooks, lookLinesOf, screenText } from '../desk/glance';
 import type { DeskLook } from '../desk/shapes';
 import { thePerson } from '../domain/the-person';
@@ -289,7 +289,7 @@ export async function watchBurrow(
   options: WatchOptions = {},
 ): Promise<{ seen: Set<string>; started: string | null } | null> {
   const now = services.clock();
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   const person = await thePerson(services.db, burrowId);
   const agent = await loadAgentRow(services.db, burrowId);
   if (!burrow || !person?.accountId || !agent) return null;

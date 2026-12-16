@@ -31,6 +31,7 @@ import {
   automations,
   dispatches,
   type events,
+  messageColumns,
   messages,
   repos,
 } from '../../db/schema/index';
@@ -150,7 +151,7 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
     if (!messageId) return null;
     // Its words and its Finance mark in one read: a delete after it can't make a Finance answer's words start a run.
     const [read] = await tx
-      .select({ m: messages, finance: financeMarked })
+      .select({ m: messageColumns, finance: financeMarked })
       .from(messages)
       .where(eq(messages.id, messageId));
     const m = read?.m;

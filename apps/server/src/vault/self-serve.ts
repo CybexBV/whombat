@@ -24,7 +24,7 @@ import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { dispatches, messages } from '../db/schema/index';
+import { dispatches, messageColumns, messages } from '../db/schema/index';
 import { forgetStaleContext, refreshMessageNotifications } from '../domain/message-edits';
 import { indexMessage } from '../domain/search-index';
 import { forbidden } from '../lib/errors';
@@ -153,7 +153,7 @@ export async function blankSecret(
   },
 ): Promise<string[]> {
   const rows = await ctx.tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(
       and(
@@ -178,7 +178,7 @@ export async function blankSecret(
       .update(messages)
       .set({ text, previews: previews.length ? previews : null, vaultSaved })
       .where(eq(messages.id, row.id))
-      .returning();
+      .returning(messageColumns);
     if (!updated) continue;
     changed.push(updated);
     await refreshMessageNotifications(ctx.tx, row.id, text);

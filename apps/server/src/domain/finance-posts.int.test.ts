@@ -1,27 +1,14 @@
-/**
- * A Finance answer's words stay in the owner's Chat when the assistant says the same words again or someone reacts to
- * it (`turn-post.ts`, the `react` command, `automations/engine/event-facts.ts`): the same words said once Finance came
- * into view are a Finance answer of their own rather than new buttons on a message read beyond the owner's Chat, a
- * reaction's words stay out of the signed event, and neither the answer nor a reaction to it starts an automation.
- * Needs Postgres: turns, messages, activity rows and signed events are rows, and posting goes through the commit
- * pipeline. A card that moves to the end of its thread off a Finance answer stays a Finance answer (`card-move.ts`), and
- * its files go with it as Finance files.
- */
-import { attachmentUrl, newId } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { eventFacts } from '../automations/engine/event-facts';
 import { reactToMessage, sendMessage } from '../commands/messages';
-import { defineCommand } from '../commit/types';
-import { attachments, events, messages } from '../db/schema/index';
+import { events, messages } from '../db/schema/index';
 import { financeSetEnabled } from '../finance/commands/settings';
 import { callTool } from '../mcp/server';
 import { withToolActivity } from '../runtime/activity-mcp';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { accountOf, agentTokenFor } from '../test/tokens';
-import { placeCard } from './card-move';
 
 const t = useTestServer({ seed: true });
 const db = () => t.services.db;
@@ -123,59 +110,5 @@ describe('a reaction to a Finance answer', () => {
     // Any other message's reaction keeps its words, for the automations that listen for it.
     await t.commit(IDS.mara, reactToMessage, { messageId: turn.root, value: 'thanks', on: true });
     expect((await reactedEvent(turn.root)).payload).toMatchObject({ value: 'thanks' });
-  });
-});
-
-/** A test-only command giving a message's card its news, moving it to the end of its thread when it was buried. */
-const cardNews = defineCommand({
-  name: 'test_card_news',
-  schema: z.object({ messageId: z.string(), text: z.string() }),
-  apply: (_tx, ctx, input) =>
-    placeCard(ctx, input.messageId, { kind: 'pill', text: input.text, tone: 'ok' }, true),
-});
-
-describe('a card moving off a Finance answer', () => {
-  it('stays a Finance answer at the end of its thread, whoever moves it', async () => {
-    const turn = await dustyTurn();
-    await turn.readBooks();
-    const answer = await turn.reply('Acme Supplies B.V. is owed 4.321,00.');
-    expect(answer.finance).toBe(true);
-    // A picture of the assistant's on the answer, linked without the command that would mark it.
-    const picture = newId('attachment');
-    await db()
-      .insert(attachments)
-      .values({
-        id: picture,
-        burrowId: t.burrowId,
-        conversationId: IDS.dmDusty,
-        name: 'payment-plan.png',
-        contentType: 'image/png',
-        size: 1,
-        state: 'ready',
-        url: attachmentUrl('burrow-hq', picture),
-        uploadedById: IDS.dusty,
-        messageId: answer.id,
-      });
-    await db()
-      .update(messages)
-      .set({ card: { kind: 'pill', text: 'Paid 2 of 3', tone: 'ok' }, attachmentIds: [picture] })
-      .where(eq(messages.id, answer.id));
-    const later = await t.commit(IDS.mara, sendMessage, {
-      conversationId: IDS.dmDusty,
-      threadRootId: turn.root,
-      text: 'And the third?',
-    });
-    expect(later.status).toBe('ok');
-    // The card's news comes in outside the turn that made it (the watcher, a person's press): it moves to the end.
-    const moved = await t.commit(IDS.mara, cardNews, { messageId: answer.id, text: 'Paid 3 of 3' });
-    if (moved.status !== 'ok') throw new Error(moved.status);
-    expect(moved.result).not.toBe(answer.id);
-    const [row] = await db()
-      .select()
-      .from(messages)
-      .where(eq(messages.id, moved.result ?? ''));
-    expect(row).toMatchObject({ finance: true, card: { kind: 'pill', text: 'Paid 3 of 3' } });
-    const [file] = await db().select().from(attachments).where(eq(attachments.id, picture));
-    expect(file).toMatchObject({ messageId: moved.result, finance: true });
   });
 });

@@ -1,11 +1,5 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import {
-  chatRoomsOf,
-  codeSidebarSection,
-  needsYouBadge,
-  needsYouStatusLevel,
-  needsYouWorst,
-} from '@whombat/client';
+import { chatRoomsOf, needsYouBadge, needsYouStatusLevel, needsYouWorst } from '@whombat/client';
 import { useDeskScreens } from '@whombat/client/desk/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useHostsStatus } from '@whombat/client/hosts/status';
@@ -14,12 +8,10 @@ import {
   useBootstrap,
   useChannels,
   useChats,
-  useCodeProjects,
   useHomeOverview,
   useMyRole,
   useTheAgent,
 } from '@whombat/client/react';
-import { softwareOn } from '@whombat/core';
 import { topics } from '@whombat/core/contracts';
 import { lazy, Suspense, useCallback, useMemo } from 'react';
 import { BurrowAgentLook } from '../../features/agent/look';
@@ -151,17 +143,6 @@ function OwnerShell({ burrow }: { burrow: string }) {
   const finance = useFinanceStatus(burrow).shown;
   // Screens (Whombat desk-display.md DK-217): its place once *Screens in the app* is on; a box without it never says so.
   const screens = useDeskScreens(useDeskHere(burrow).api).data?.inApp === true;
-  // Projects (Whombat projects-place.md): asked only while software development is on; a Whombat without the place
-  // answers that it doesn't know it, and then there is no row.
-  const codeProjects = useCodeProjects(softwareOn(bootstrap?.burrow) ? burrow : null);
-  const projectId = location.kind === 'projects' ? location.id : null;
-  const projects = useMemo(
-    () =>
-      codeProjects.shown && codeProjects.data
-        ? codeSidebarSection(codeProjects.data.projects, projectId)
-        : null,
-    [codeProjects.shown, codeProjects.data, projectId],
-  );
   // The rooms under Chat (members-channels.md): Private first, then each channel; none on an older Whombat.
   const { data: channelList } = useChannels(burrow);
   const assistant = useTheAgent(burrow).words.name;
@@ -204,7 +185,6 @@ function OwnerShell({ burrow }: { burrow: string }) {
               rooms,
               finance,
               screens,
-              projects,
             },
           )
         : null,
@@ -222,7 +202,6 @@ function OwnerShell({ burrow }: { burrow: string }) {
       rooms,
       finance,
       screens,
-      projects,
     ],
   );
   // Chat keeps its row; its rooms hang under it.

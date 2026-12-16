@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   chatRoomOf,
   FEEDBACK_ROOM_KEY,
-  isProjectChat,
   projectChatKeyOf,
   readsRoomWindow,
   threadedByKey,
@@ -50,19 +49,15 @@ describe('a project chat', () => {
     dmPersonId: person.id,
   };
 
-  it('is threaded like Chat, yet no room of Chat’s', () => {
-    expect(isProjectChat(projectChat)).toBe(true);
+  it('is known by its key, and is no room of Chat’s and opens no threads: nothing is posted there', () => {
     expect(projectChatKeyOf(projectChat)).toBe('cdp_whombat');
-    expect(threadedRoom(projectChat)).toBe(true);
-    expect(threadedByKey(projectChat)).toBe(true);
+    expect(threadedRoom(projectChat)).toBe(false);
+    expect(threadedByKey(projectChat)).toBe(false);
     expect(chatRoomOf(projectChat)).toBeNull();
-    expect(readsRoomWindow(projectChat, person, 'message')).toBe(false);
   });
 
-  it('is only a chat of the person with the agent under a code project’s key', () => {
-    expect(isProjectChat({ ...projectChat, dmAgentId: null })).toBe(false);
-    expect(isProjectChat({ ...projectChat, taskKey: 'code-project:nope' })).toBe(false);
+  it('is only a code project’s key on a chat', () => {
+    expect(projectChatKeyOf({ ...projectChat, taskKey: 'code-project:nope' })).toBeNull();
     expect(projectChatKeyOf({ kind: 'channel', taskKey: projectChat.taskKey })).toBeNull();
-    expect(threadedRoom({ ...projectChat, taskKey: 'task-1' })).toBe(false);
   });
 });

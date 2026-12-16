@@ -6,13 +6,11 @@
  * is still fresh isn't asked again, so resting on a link twice costs nothing on the wire.
  */
 import { type AnyRouter, useRouter } from '@tanstack/react-router';
-import type { CodeProjectId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import type { ProtocolVersion } from '@whombat/protocol/session';
 import { type FocusEvent, type PointerEvent, useMemo } from 'react';
 import { readAutomationPage, readAutomationsList } from '../../features/automations/hooks';
 import { INBOX_SPLIT_MEDIA } from '../../features/chats/inboxNav';
-import { validProjectId } from '../../features/codeProjects/search';
 import { readPlace, readServerPage } from '../../features/things/prefetch';
 import type { AppServices } from '../services';
 import { PLACE_HREFS } from '../shell/assistantSidebarModel';
@@ -110,28 +108,6 @@ export function readAddress(services: AppServices, burrow: string, url: URL): vo
   if (path === PLACE_HREFS.servers || path === PLACE_HREFS.connections) {
     const place = path === PLACE_HREFS.servers ? 'servers' : 'connections';
     readPlace(qc, queries, burrow, place, { protocol: sessionProtocol(services), wide: wideWindow() });
-    return;
-  }
-  if (path === '/projects') {
-    void qc.prefetchQuery({
-      ...queries.endpoint(api.codeProjects.list, { params: { burrow } }),
-      retry: false,
-      staleTime: 5_000,
-    });
-    return;
-  }
-  const project = /^\/projects\/([^/]+)(?:\/settings)?$/.exec(path)?.[1];
-  if (project) {
-    const codeProjectId = safeDecode(project);
-    if (validProjectId(codeProjectId)) {
-      void qc.prefetchQuery({
-        ...queries.endpoint(api.codeProjects.get, {
-          params: { burrow, codeProjectId: codeProjectId as CodeProjectId },
-        }),
-        retry: false,
-        staleTime: 5_000,
-      });
-    }
     return;
   }
   if (path === '/automations') {

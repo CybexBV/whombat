@@ -133,8 +133,8 @@ export function settleRefusalText(outcome: unknown, settled: boolean, locale?: s
 
 /**
  * Whether a thread may be settled now: open, the assistant doesn't work on it, nothing in it waits for an answer but
- * perhaps the assistant's own question (the person may put that away), and no work handed over from it goes on (T3
- * Code, a council, a delegation), which the server would refuse to settle.
+ * perhaps the assistant's own question (the person may put that away), and no work handed over from it to T3 Code goes
+ * on, which the server would refuse to settle.
  */
 export function canSettle(
   t: Pick<ChatThread, 'working' | 'waiting' | 'settled' | 'handedOver' | 'questionOnly'> | null | undefined,

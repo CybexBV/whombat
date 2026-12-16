@@ -92,7 +92,7 @@ describe('/ in the composer', () => {
 
   it('offers default slash commands matching a `/` word, hiding /code without T3 Code', () => {
     const withT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: true });
-    expect(slashCommandRows(withT3, '/co')?.map((c) => c.id)).toEqual(['code', 'council']);
+    expect(slashCommandRows(withT3, '/cod')?.map((c) => c.id)).toEqual(['code']);
     expect(slashCommandRows(withT3, '/zzz')).toBeNull();
     expect(slashCommandRows(withT3, 'hello')).toBeNull();
     const withoutT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: false });

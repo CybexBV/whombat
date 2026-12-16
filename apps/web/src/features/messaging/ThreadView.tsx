@@ -1,15 +1,10 @@
 import {
   appPath,
-  attachmentsBesideCard,
-  earlierCardLine,
-  earlierCardText,
   followsJobReport,
   isJobResult,
-  movedCardLink,
   ranOnSwitches,
   rootTitle,
   textFoldsIntoCard,
-  wordsUnderCard,
 } from '@whombat/client';
 import {
   canAskForMore,
@@ -21,7 +16,7 @@ import {
   type Receipt,
   threadContext,
 } from '@whombat/core';
-import { ArrowDown, ArrowLeft, ChevronDown } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -36,11 +31,10 @@ import {
 import { IconButton } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { JOB_RESULT_WORDS, MOVED_CARD_WORDS } from '../../i18n/clientWords';
+import { JOB_RESULT_WORDS } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS } from '../../i18n/shared';
-import { CardStillContext } from '../cards/cardLook';
 import { RanOnDivider, RanOnMark, RanOnNotes, ranOnTitle } from '../chats/runtime/RanOn';
 import { Composer, type ComposerAttachment, type ComposerPrompts } from './Composer';
 import roomStyles from './ConversationRoom.module.css';
@@ -58,7 +52,6 @@ import {
   ReactionPills,
   VaultSavedLines,
 } from './MessageParts';
-import { MessageText } from './MessageRow';
 import rowStyles from './MessageRow.module.css';
 import { MoreDetail } from './MoreDetail';
 import type { SkillCommand } from './model';
@@ -99,7 +92,7 @@ function sameMessages(a: readonly Message[] | undefined, b: readonly Message[] |
 
 /**
  * Shallow comparator for `ThreadMessageRow` memoization. Covers every `Message` field rendered inside a thread row
- * (`text`, timestamps, `card`/`earlierCard`/`movedCard`, `more`, `jobResult`, `detail`, `asks`, `vaultSaved`,
+ * (`text`, timestamps, `card`, `more`, `jobResult`, `detail`, `asks`, `vaultSaved`,
  * `reactions`, `attachments`, `suggestions`, `ranOn`, `conversationId`); update this if a row renders new fields.
  */
 function sameMessageShallow(a: Message, b: Message): boolean {
@@ -116,8 +109,6 @@ function sameMessageShallow(a: Message, b: Message): boolean {
     a.authorId !== b.authorId ||
     a.replyCount !== b.replyCount ||
     a.card !== b.card ||
-    a.earlierCard !== b.earlierCard ||
-    a.movedCard !== b.movedCard ||
     a.more !== b.more ||
     a.jobResult !== b.jobResult ||
     a.detail !== b.detail ||
@@ -145,17 +136,6 @@ function sameMessageShallow(a: Message, b: Message): boolean {
   return true;
 }
 
-interface MovedLink {
-  label: string;
-  targetId: string;
-}
-
-function sameMovedLink(a: MovedLink | null, b: MovedLink | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.targetId === b.targetId && a.label === b.label;
-}
-
 export interface ThreadTypingCallbacks {
   /** Updates the active live typing count for scroll anchoring without re-rendering the thread list. */
   onCountChange: (count: number) => void;
@@ -172,82 +152,6 @@ export const threadCollapseLabel = () => liveT('messages.threadCollapse');
  * Whether a thread message shows its card: replies do; the root's card isn't repeated in the pane, except a report's —
  * the thread is where the whole report is read (docs/decisions/report-rows.md RR-07).
  */
-/**
- * Under the words a council's or checklist's card left when it moved to the thread's end (card-moves.md CM-07): a quiet
- * link to where the card is now, so “Tick what you want” doesn't point at nothing.
- */
-function MovedCardLink({ link, onGo }: { link: MovedLink | null; onGo: (id: string) => void }) {
-  if (!link) return null;
-  return (
-    <button type="button" className={styles.movedLink} onClick={() => onGo(link.targetId)} data-moved-card="">
-      {link.label}
-      <Icon icon={ArrowDown} size={13} />
-    </button>
-  );
-}
-
-/**
- * Where the person talked about a council's or Tasks card that has since moved on: the card as it was here, folded
- * into one line that opens it read-only and inert, and the link to the newest. Only the newest card has buttons.
- */
-function EarlierCard({
-  message,
-  line,
-  link,
-  onGo,
-  renderCard,
-}: {
-  message: Message;
-  line: string | null;
-  link: MovedLink | null;
-  onGo: (id: string) => void;
-  renderCard?: (message: Message, inside?: readonly Message[]) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  if (!line || !message.earlierCard) return null;
-  return (
-    <div className={styles.earlier} data-earlier-card="">
-      <div className={styles.earlierLine}>
-        <button
-          type="button"
-          className={styles.earlierToggle}
-          aria-expanded={open}
-          aria-label={`${line}. ${open ? MOVED_CARD_WORDS.hide : MOVED_CARD_WORDS.show}`}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <Icon
-            icon={ChevronDown}
-            size={14}
-            className={cx(styles.earlierChevron, open && styles.earlierOpen)}
-          />
-          {line}
-        </button>
-        {link && (
-          <button
-            type="button"
-            className={styles.movedLink}
-            onClick={() => onGo(link.targetId)}
-            aria-label={`${MOVED_CARD_WORDS.newest}: ${link.label}`}
-            data-moved-card=""
-          >
-            {MOVED_CARD_WORDS.newest}
-            <Icon icon={ArrowDown} size={13} />
-          </button>
-        )}
-      </div>
-      {/* The drawn copy is inert, so screen readers hear it in words instead. */}
-      {open && <p className={styles.srOnly}>{earlierCardText(message)}</p>}
-      {open && (
-        <div inert data-earlier-open="">
-          <CardStillContext.Provider value={true}>
-            {renderCard?.({ ...message, card: message.earlierCard, attachments: [], suggestions: [] })}
-          </CardStillContext.Provider>
-        </div>
-      )}
-    </div>
-  );
-}
-
 interface ThreadMessageRowProps {
   jobGroup: 'report' | 'conclusion' | undefined;
   message: Message;
@@ -270,11 +174,8 @@ interface ThreadMessageRowProps {
   editor: ReactNode;
   after: ReactNode;
   showMore: boolean;
-  movedLink: MovedLink | null;
-  earlierLine: string | null;
   onMenu: ((event: MouseEvent<HTMLElement>, message: Message) => void) | undefined;
   onReact: ((message: Message, value: string) => void) | undefined;
-  onGo: (id: string) => void;
   onFollow: (href: string, event: MouseEvent<HTMLAnchorElement>) => void;
   renderCard: ((message: Message, inside?: readonly Message[]) => ReactNode) | undefined;
 }
@@ -301,11 +202,8 @@ const ThreadMessageRow = memo(
     editor,
     after,
     showMore,
-    movedLink,
-    earlierLine,
     onMenu,
     onReact,
-    onGo,
     onFollow,
     renderCard,
   }: ThreadMessageRowProps) {
@@ -431,18 +329,6 @@ const ThreadMessageRow = memo(
                     )
                   ))}
                 {!editor && <VaultSavedLines message={m} />}
-                {!editor &&
-                  (m.earlierCard ? (
-                    <EarlierCard
-                      message={m}
-                      line={earlierLine}
-                      link={movedLink}
-                      onGo={onGo}
-                      renderCard={renderCard}
-                    />
-                  ) : (
-                    <MovedCardLink link={movedLink} onGo={onGo} />
-                  ))}
                 {m.card?.kind === 'answer' ? (
                   <div className={styles.receipts}>{m.card.receipts.map(renderReceipt)}</div>
                 ) : cardShown ? (
@@ -450,14 +336,7 @@ const ThreadMessageRow = memo(
                     {renderCard?.(m, inside)}
                   </div>
                 ) : null}
-                {/* A council's thoughts and conclusion read as the message's own words, under its card. */}
-                {!editor && cardShown && wordsUnderCard(m.card) && (
-                  <MessageText text={wordsUnderCard(m.card) as string} className={styles.body} />
-                )}
-                <MessageAttachments
-                  attachments={cardShown ? attachmentsBesideCard(m.attachments, m.card) : m.attachments}
-                  conversationId={m.conversationId}
-                />
+                <MessageAttachments attachments={m.attachments} conversationId={m.conversationId} />
                 <ReactionPills
                   reactions={m.reactions}
                   lookup={lookup}
@@ -479,8 +358,6 @@ const ThreadMessageRow = memo(
         if (!sameMessageShallow(a.message, b.message)) return false;
       } else if (key === 'inside') {
         if (!sameMessages(a.inside, b.inside)) return false;
-      } else if (key === 'movedLink') {
-        if (!sameMovedLink(a.movedLink, b.movedLink)) return false;
       } else if (a[key] !== b[key]) {
         return false;
       }
@@ -788,25 +665,6 @@ export function ThreadView({
   }, [renderTyping, nonFaceThinkers, typing, messages, folded]);
   // Before a reply that ran on something else than the previous one, a quiet divider.
   const switches = useMemo(() => ranOnSwitches(messages.slice(1), tag), [messages, tag]);
-  // Precompute moved-card links and earlier-card titles once per message change so rows never depend on `messages`.
-  const movedLinks = useMemo(() => {
-    const map = new Map<string, MovedLink>();
-    for (const m of messages) {
-      if (!m.movedCard) continue;
-      const link = movedCardLink(m, messages);
-      if (link) map.set(m.id, link);
-    }
-    return map;
-  }, [messages]);
-  const earlierLines = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const m of messages) {
-      if (!m.earlierCard) continue;
-      const line = earlierCardLine(m, messages);
-      if (line) map.set(m.id, line);
-    }
-    return map;
-  }, [messages]);
   // A long thread lets off-screen replies skip their layout and paint.
   const skipRows = messages.length >= SKIP_ROWS_FROM;
   // Files dropped on the pane attach to the reply.
@@ -1004,7 +862,7 @@ export function ThreadView({
                     followsJobReport(messages[index - 1], next)
                   );
                 };
-                const needsCard = showsCard(m, i, rootCard) || !!m.earlierCard;
+                const needsCard = showsCard(m, i, rootCard);
                 // Always the same fragment around the row: a divider or line coming or going beside it would otherwise
                 // build the row again, and its card, pictures and previews start over at their first size.
                 return (
@@ -1034,11 +892,8 @@ export function ThreadView({
                       editor={renderEditor?.(m) ?? null}
                       after={renderAfter?.(m) ?? null}
                       showMore={mayAskMore && !!burrow && canAskForMore(m, author, viewer)}
-                      movedLink={movedLinks.get(m.id) ?? null}
-                      earlierLine={earlierLines.get(m.id) ?? null}
                       onMenu={rowMenu}
                       onReact={rowReact}
-                      onGo={scroll.toMessage}
                       onFollow={onFollow}
                       renderCard={needsCard ? renderCard : undefined}
                     />

@@ -32,7 +32,6 @@ import {
   mcpToolConnector,
   mcpToolPersonalOnly,
   parseTopic,
-  projectsOn,
   TRACKER_RUN_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
 } from '@whombat/core';
@@ -49,12 +48,10 @@ import { bearerOf } from '../auth/request';
 import { assessesInTurn, NOT_AN_ASSESSMENT } from '../automations/assessment';
 import { NOT_PROPOSING_ACTIONS, proposesInTurn } from '../automations/proposed-actions';
 import { HANDED_TURN_ENDED } from '../automations/turn-waits';
-import { CODE_KINDS_TOOL_REFUSED, NOT_A_KINDS_TURN } from '../code-projects/kinds';
-import { projectMemorySource } from '../code-projects/memory-context';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
-import { burrows, dispatches, messages, repos, runs } from '../db/schema/index';
+import { dispatches, messages, repos, runs } from '../db/schema/index';
 import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-reading/commands';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
@@ -82,7 +79,6 @@ import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
-import { managedT3Connection } from '../t3code/providers';
 import { teamReportsOffered } from '../team-reports/tool';
 import { NOT_A_THREAD_TITLE, THREAD_TITLE_TOOL_REFUSED } from '../thread-titles/commands';
 import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
@@ -257,10 +253,6 @@ function turnFacts(
   const tracker = once(async () =>
     (await isAutomation()) ? trackerToolsInTurn(db, agentId, dispatchId) : { report: false, read: false },
   );
-  const council = once(async () => {
-    const agentRow = await agent();
-    return !!agentRow && !!(await managedT3Connection(db, agentRow.burrowId));
-  });
   const load: SelectionLoaders = {
     turn,
     // The person's connections; none in an outsiders' turn.
@@ -308,17 +300,6 @@ function turnFacts(
     memberAsked: once(async () => {
       const row = await dispatch();
       return !!row && (await askedByMember(db, row));
-    }),
-    council,
-    // Projects run through the same T3 Code connection as the council, wherever software development is on.
-    projects: once(async () => {
-      const agentRow = await agent();
-      if (!agentRow || !(await council())) return false;
-      const [burrow] = await db
-        .select({ software: burrows.software })
-        .from(burrows)
-        .where(eq(burrows.id, agentRow.burrowId));
-      return projectsOn(burrow);
     }),
     customConnections: once(async () => {
       const agentRow = await agent();
@@ -381,10 +362,6 @@ function turnFacts(
     const row = await dispatch();
     return !!row && row.agentId === agentId && row.finance;
   });
-  const projectMemory = once(async () => {
-    const row = await dispatch();
-    return !!row && row.agentId === agentId && (await projectMemorySource(db, row)) !== null;
-  });
   return {
     dispatch,
     account,
@@ -406,16 +383,8 @@ function turnFacts(
       const assessing = await assessment();
       if (assessing) return assessing.map((name) => toolEntry(name));
       // The pure selection (`servedTools`, mcp/served.ts; turn-efficiency.md TE-05), then the Vault's.
-      const [selection, vaultTools, canKeepMemory] = await Promise.all([
-        loadSelection(load),
-        vault(),
-        projectMemory(),
-      ]);
-      return [
-        ...servedTools(selection),
-        ...(canKeepMemory ? [toolEntry('project_memory_update')] : []),
-        ...vaultTools,
-      ];
+      const [selection, vaultTools] = await Promise.all([loadSelection(load), vault()]);
+      return [...servedTools(selection), ...vaultTools];
     },
     /** Whether the served list has `name`, reading only what the rules need for it. */
     async serves(name: McpToolName): Promise<boolean> {
@@ -423,7 +392,6 @@ function turnFacts(
       if (topic) return (topic === 'rule' || topic === 'control') && name === 'post_card';
       const assessing = await assessment();
       if (assessing) return assessing.includes(name);
-      if (name === 'project_memory_update') return projectMemory();
       if ((VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name))
         return (await vault()).some((tool) => tool.name === name);
       return servesToolLazily(name, load);
@@ -524,8 +492,9 @@ async function notServed(
   if (row?.trigger === 'update_note') return errorResult('forbidden', UPDATE_NOTE_TOOL_REFUSED);
   if (name === 'thread_title') return errorResult('forbidden', NOT_A_THREAD_TITLE);
   if (row?.trigger === 'thread_title') return errorResult('forbidden', THREAD_TITLE_TOOL_REFUSED);
-  if (name === 'code_change_kinds') return errorResult('forbidden', NOT_A_KINDS_TURN);
-  if (row?.trigger === 'code_kinds') return errorResult('forbidden', CODE_KINDS_TOOL_REFUSED);
+  // Whombat no longer reads landed changes: an old reading turn gets no tool at all.
+  if (name === 'code_change_kinds' || row?.trigger === 'code_kinds')
+    return errorResult('forbidden', 'Whombat no longer reads landed changes.');
   if (name === 'finance_document_report') return errorResult('forbidden', NOT_A_FINANCE_READ);
   if (row?.trigger === 'finance_read') return errorResult('forbidden', FINANCE_READ_TOOL_REFUSED);
   if (name === 'ahead_watch') return errorResult('forbidden', NOT_THE_PERSONS_ASK);

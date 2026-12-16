@@ -8,6 +8,7 @@ import { FinanceTodoQuery } from '@whombat/core';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { expect } from 'vitest';
 import {
+  burrowColumns,
   burrows,
   financeBankAccounts,
   financeBankLines,
@@ -173,7 +174,10 @@ export function bankLinkWorld(t: TestServer) {
   async function upload(name: string, bytes: Buffer): Promise<string> {
     const reserved = await call('POST', '/document-uploads', { name, size: bytes.length, purpose: 'import' });
     expect(reserved.statusCode, reserved.body).toBe(201);
-    const [burrow] = await t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [burrow] = await t.services.db
+      .select(burrowColumns)
+      .from(burrows)
+      .where(eq(burrows.id, TEST_BURROW_ID));
     const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
     if (!burrow || !person) throw new Error('seed');
     const target = await financeUploadTarget(

@@ -2,11 +2,11 @@
  * Settings → the assistant by its name (docs/decisions/settings-pages.md): one page you scroll, no tabs. Under
  * “‹ Settings”, the agent standing in its look (Dusty or a friend) in the pose of the hour beside its name, then Name
  * and look (with the way of talking), then a row each for Memory (what it remembers about you and the notes it reads in
- * every chat), Looks ahead (what it checks on your calendar and mail, on a Whombat that has it) and Council (who sits
- * on the councils it asks), each opening its own page under “‹ {Name}”. `whombat://settings/agent` opens it,
- * `?part=council` one of those pages; an older part opens where it is now (the AI sign-in and the model on AI and model,
- * What it may do on its own page, the keys under it, what runs on How it's doing; `assistantTarget`). You change all of
- * it. Leaving a page with unsaved changes asks first. A failed load says what happened.
+ * every chat) and Looks ahead (what it checks on your calendar and mail, on a Whombat that has it), each opening its own
+ * page under “‹ {Name}”. `whombat://settings/agent` opens it, `?part=memory` one of those pages; an older part opens
+ * where it is now (the AI sign-in and the model on AI and model, What it may do on its own page, the keys under it, what
+ * runs on How it's doing; `assistantTarget`). You change all of it. Leaving a page with unsaved changes asks first. A
+ * failed load says what happened.
  */
 
 import { StackActions } from '@react-navigation/native';
@@ -34,7 +34,6 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
 import { ErrorState, Skeleton, SkeletonRows } from '../ui/primitives';
-import { CouncilPart } from './agent/CouncilPart';
 import { LooksAheadPart } from './agent/LooksAheadPart';
 import { MemoryPart } from './agent/MemoryPart';
 import { NameAndFacePart } from './agent/NameAndFacePart';
@@ -58,22 +57,14 @@ export function AgentSettingsScreen({ route, navigation }: Props) {
   return <AssistantPage looksAhead={looksAhead} />;
 }
 
-/** Memory, Looks ahead or Council as a page of its own, under “‹ {Name}”. */
+/** Memory or Looks ahead as a page of its own, under “‹ {Name}”. */
 function AssistantDetailPage({ part }: { part: AssistantDetail }) {
   const { rawLocale } = useI18n();
   const words = useAgentWords();
   const detail = settingsDetailWords(words.name, rawLocale)[part];
   return (
     <AgentPartPage title={detail.title} line={detail.line} back={words.Name}>
-      {(props) =>
-        part === 'memory' ? (
-          <MemoryPart {...props} />
-        ) : part === 'ahead' ? (
-          <LooksAheadPart {...props} />
-        ) : (
-          <CouncilPart {...props} />
-        )
-      }
+      {(props) => (part === 'memory' ? <MemoryPart {...props} /> : <LooksAheadPart {...props} />)}
     </AgentPartPage>
   );
 }
@@ -146,7 +137,7 @@ function AssistantPage({ looksAhead }: { looksAhead: boolean }) {
     onDirtyChange: guard.onDirtyChange,
   };
   const details = settingsDetailWords(agent.name, rawLocale);
-  const rows: AssistantDetail[] = looksAhead ? ['memory', 'ahead', 'council'] : ['memory', 'council'];
+  const rows: AssistantDetail[] = looksAhead ? ['memory', 'ahead'] : ['memory'];
   return (
     <Screen>
       <BackBar label={back} onPress={goBack} />

@@ -1,10 +1,9 @@
 /**
  * The assistant's parts of Settings, in one chunk with the servers' words they show: its name and face, AI and model,
- * what it may do, and the detail pages Memory, Looks ahead, the Council, Running and the AI on this Whombat.
+ * what it may do, and the detail pages Memory, Looks ahead, Running and the AI on this Whombat.
  */
 import type { SettingsDetail } from '@whombat/client';
 import { AgentProfilePart, AiSignInPart } from '../agent/settings/AgentTab';
-import { CouncilTab } from '../agent/settings/CouncilTab';
 import { LooksAheadPart } from '../agent/settings/LooksAheadPart';
 import { ModelTab } from '../agent/settings/ModelTab';
 import { PermissionsTab } from '../agent/settings/PermissionsTab';
@@ -61,7 +60,7 @@ export function AgentDetail({
   label,
 }: {
   burrow: string;
-  detail: Extract<SettingsDetail, 'memory' | 'ahead' | 'council' | 'machine' | 'running'>;
+  detail: Extract<SettingsDetail, 'memory' | 'ahead' | 'machine' | 'running'>;
   label: string;
 }) {
   switch (detail) {
@@ -79,12 +78,6 @@ export function AgentDetail({
       );
     case 'ahead':
       return <LooksAheadPart burrow={burrow} />;
-    case 'council':
-      return (
-        <AgentProfilePart burrow={burrow} part="council" label={label}>
-          {(p) => <CouncilTab {...p} />}
-        </AgentProfilePart>
-      );
     case 'machine':
       return <YourAi burrow={burrow} only="machine" />;
     case 'running':

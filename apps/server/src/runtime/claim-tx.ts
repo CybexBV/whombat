@@ -21,6 +21,7 @@ import {
 import { requeueSuperseded } from './failure';
 import { outsidersWrote } from './outsiders-marks';
 import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
+import { retiredTurn } from './retired';
 import { claimedSession } from './sessions';
 import { turnProviderSql } from './turn-runtime';
 
@@ -76,6 +77,16 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
               and (top.not_before is null or top.not_before <= ${now.toISOString()}::timestamptz)
               and (top.created_at, top.id) < (${dispatches.createdAt}, ${dispatches.id})))`,
     ];
+
+    /** Ends a queued turn the claim won't run. */
+    const cancelAtClaim = async (id: string, error: string) => {
+      const [cancelled] = await tx
+        .update(dispatches)
+        .set({ state: 'cancelled', finishedAt: now, error })
+        .where(and(eq(dispatches.id, id), eq(dispatches.state, 'queued')))
+        .returning();
+      if (cancelled) publishDispatch(txSession, cancelled);
+    };
 
     // Oldest first within a place (agent, conversation, thread): a pass considers only its oldest candidate.
     const taken = new Set<string>();
@@ -137,12 +148,7 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
         }
         const moot = d.requeuedFor ? await requeueSuperseded(tx, d) : null;
         if (moot) {
-          const [cancelled] = await tx
-            .update(dispatches)
-            .set({ state: 'cancelled', finishedAt: now, error: moot })
-            .where(and(eq(dispatches.id, d.id), eq(dispatches.state, 'queued')))
-            .returning();
-          if (cancelled) publishDispatch(txSession, cancelled);
+          await cancelAtClaim(d.id, moot);
           taken.delete(pair);
           continue;
         }
@@ -168,6 +174,13 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
           connectedRunners: runnersForRoute(connectedRunners, provider, aiGateway),
         });
         if (!engine) continue;
+        // A turn of work Whombat no longer has, which a box rolled back to the release before may have queued, ends here:
+        // checked last, for the one turn the claim would take, since it reads the most.
+        if (await retiredTurn(tx, d)) {
+          await cancelAtClaim(d.id, 'retired');
+          taken.delete(pair);
+          continue;
+        }
         const ctx = { tx, services, background: txSession.background.bind(txSession), now };
         const session = await claimedSession(ctx, d, { capped, engine, hidden });
         const [claimed] = await tx

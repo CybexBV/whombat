@@ -41,7 +41,6 @@ import { eq } from 'drizzle-orm';
 import { isFinanceAction } from '../approvals/finance-card';
 import type { Db, Tx } from '../db/client';
 import { accounts, activities, principals } from '../db/schema/index';
-import { memberTaskStep } from '../delegate/card';
 import { tServer } from '../i18n/catalog';
 import { activityCopy } from '../runtime/activity-copy';
 import { memberStepWords } from '../t3code/handoff';
@@ -180,27 +179,9 @@ function cardForMember<C extends MessageCard | null | undefined>(card: C): C {
   switch (card?.kind) {
     case 'approval':
       return { ...card, approval: approvalForMember(card.approval) } as C;
+    // Old council and checklist cards are dropped on read; never one a member could see.
     case 'delegation':
-      return {
-        ...card,
-        tasks: card.tasks.map((task) => ({
-          ...task,
-          step: task.step === null ? null : memberTaskStep(task.step),
-          url: null,
-          ...(task.said !== undefined ? { said: null } : {}),
-          // A note its thread reported while it worked on the others is the thread's own words, as `said` is.
-          ...(task.reported ? { note: null } : {}),
-        })),
-      } as C;
     case 'council':
-      return {
-        ...card,
-        members: card.members.map((m) => ({
-          ...m,
-          step: m.step === null ? null : memberStepWords(m.step),
-          url: null,
-        })),
-      } as C;
     // A Whombat Home draft belongs only to the person the link is for (docs/decisions/home.md HOM-108).
     case 'homebox_draft':
       return null as C;

@@ -26,7 +26,7 @@ behind the code around it. `docs/decisions/README.md` says which decision file c
 | Digger (Whombat's own engine) | [digger.md](architecture/digger.md), [agent-and-turns.md](architecture/agent-and-turns.md), `digger.md`, `claude-directsdk.md`, `hermes-native.md`, plan [digger/plan.md](digger/plan.md), yardstick [digger/yardstick.md](digger/yardstick.md) |
 | The agent's commands, the sandbox, the browser, the network | [sandbox-and-network.md](architecture/sandbox-and-network.md), `managed-sandbox.md`, `net-openings.md`, `agent-computer.md`, guide [browser.md](browser.md) |
 | Automations | [automations.md](architecture/automations.md), `bp-automations.md`, `automation-chat.md`, `automation-recipes.md` (AR-59: automations follow an update), guide [automations.md](automations.md) |
-| GitHub, prompts, T3 Code, the council, delegations | [software-work.md](architecture/software-work.md), `t3code.md`, `council.md`, `delegate.md`, `github-gh.md`, guide [github.md](github.md) |
+| GitHub, prompts, T3 Code | [software-work.md](architecture/software-work.md), `t3code.md`, `prompts.md`, `factory.md`, `github-gh.md`, guide [github.md](github.md) |
 | Connections and the Vault | [connections.md](architecture/connections.md), `connections-catalog.md`, `connect-in-chat.md`, `vault-simplify.md` |
 | Servers and the hosts service | [servers.md](architecture/servers.md), `one-whombat-servers.md`, [hosts/CLAUDE.md](../hosts/CLAUDE.md), [hosts/README.md](../hosts/README.md) |
 | Finance (the owner's books) | [finance.md](architecture/finance.md), `finance.md` |

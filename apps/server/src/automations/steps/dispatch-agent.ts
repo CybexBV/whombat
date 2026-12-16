@@ -11,7 +11,13 @@ import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm
 import { automationDispatchRuntime } from '../../chats/runtime-rules';
 import type { ApplyContext } from '../../commit/types';
 import type { Database, Db, Tx } from '../../db/client';
-import { automationRunSteps, automationRuns, dispatches, messages } from '../../db/schema/index';
+import {
+  automationRunSteps,
+  automationRuns,
+  dispatches,
+  messageColumns,
+  messages,
+} from '../../db/schema/index';
 import { postMessage } from '../../domain/messages';
 import { billedTokensSum } from '../../domain/turn-usage';
 import { linkAttachments } from '../../files/commands';
@@ -580,7 +586,7 @@ export async function dispatchResult(tx: Database, step: AutomationStepRow, agen
   // Each message's words come with its Finance mark in one read: a reply deleted after this read can't lose its mark
   // and pass on as ordinary words.
   const found = await tx
-    .select({ row: messages, finance: financeMarked })
+    .select({ row: messageColumns, finance: financeMarked })
     .from(messages)
     .where(
       and(

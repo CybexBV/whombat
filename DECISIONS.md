@@ -142,7 +142,7 @@ decision gets a row in the section it belongs to.
 | UNO-01…UNO-10 | After an update the assistant tells the person in the Inbox what it brought. (`update-notes.md`) |
 | WN-01…WN-18 | Weather and local news: the Whombat's place, MET Norway's forecast and news sites the person chooses. (`weather-news.md`) | `docs/decisions/weather-news.md` |
 | UWN-01…UWN-14 | When to update: the owner's hours for the box's own updates, kept and enforced by its manager. (`update-window.md`) | `docs/decisions/update-window.md` |
-| CFU-01…CFU-05 | Check for updates looks for a newer release now; by itself the box looks hourly, sooner when Link nudges it or its own project's step waits for Beta. (`check-for-updates.md`) | `docs/decisions/check-for-updates.md` |
+| CFU-01…CFU-05 | Check for updates looks for a newer release now; by itself the box looks hourly, sooner when Link nudges it. (`check-for-updates.md`) | `docs/decisions/check-for-updates.md` |
 | LUN-01…LUN-07 | A Link box sends its channel with its check-in, and control nudges it to read a newer release at once. (`link-update-nudge.md`) | `docs/decisions/link-update-nudge.md` |
 | HE-50, HE-51 | **The direct connection**: the same Noise session over the local network or Tailscale; the box serves its own page there, only over HTTPS (DC-20). (`direct-connection.md`) |
 | TN-01…TN-07 | The agent reaches everything on the person's tailnet. (`tailnet-reach.md`) |
@@ -551,7 +551,7 @@ decision gets a row in the section it belongs to.
 | SD-89…SD-93 | GitHub Actions is a connection of its own, watching runners and workflow runs. (`service-dashboards.md`) |
 | SD-96…SD-99, SD-S40 | Jellyfin, qBittorrent and Frigate are connections with pages in slots. (`service-dashboards.md`) |
 | T3-01…T3-28, T3-42, T3-43 | T3 Code is a connection through its MCP server: a pairing code, its tools, its threads waking the agent. (`t3code.md`, `docs/app/decisions/t3code-handoff.md`) |
-| T3-30…T3-41 | T3 Code jobs and projects show the worker’s task list, including status words in brackets and tasks updated in place. (`t3code.md`, `docs/app/decisions/job-view.md`) |
+| T3-30…T3-41 | T3 Code jobs show the worker’s task list, including status words in brackets and tasks updated in place. (`t3code.md`, `docs/app/decisions/job-view.md`) |
 | T3-49…T3-54 | A hand-over to T3 Code loses nothing: the person's own words go to the thread unchanged. (`t3code.md`, `docs/app/decisions/job-view.md`) |
 | T3-55…T3-61 | A job's result is a message in T3 Code's own words, posted in the person's thread. (`t3code.md`, `docs/app/decisions/job-result.md`) |
 | T3-62…T3-65 | Whombat settles a T3 Code thread only after two quiet hours, so what it left running can finish. (`t3code.md`) |
@@ -565,80 +565,18 @@ decision gets a row in the section it belongs to.
 | T3-74 | T3 Code's thread lists are read 20 threads a page, so no answer passes what a connection's answer holds. (`t3code.md`) |
 | T3-75…T3-77 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
-| DLR-01…DLR-09 | Checklists recover lost launches and GitHub checks, keeping each task’s turn and review. (`delegation-recovery.md`) |
-| CNL-01…CNL-96, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code, with no automatic background council sync. (`council.md`) |
-| DLG-01…DLG-S11 | With software development off, tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
+| T3-78 | Whombat has no Projects, Software development settings, council or checklists of its own; `/code`, prompts, hand-overs, trackers and the Software page stay. (`t3code.md`) |
+| T3-79, T3-80 | What those parts left stays readable: their operations answer empty or refuse, old cards are dropped, and their work ends once and never runs again. (`t3code.md`) |
+| T3-81, SDV-17 | Every launch gets full access, a worktree from origin and a pull-first line; Dusty picks the model and finish line, and Whombat adds no reviewers. (`t3code.md`) |
+| PPL-03, PPL-04, PPL-09, PPL-12 | Whombat records who started each T3 Code thread and changes only its own; one settle function settles the person's only in their own turn. (`t3code.md`) |
+| CNL-11, CNL-81 | The Software page reads T3 Code's own councils by their reviewers' titles and `Score:` and `Verdict:` lines; no line is no score. (`t3code.md`) |
+| DLG-34, DLG-73, DLG-S07 | `delegations.models` lists what T3 Code runs for the AI menus, Fast is its fast tier, and a handed-over thread is told when to use subagents. (`t3code.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-24 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-13 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person with concrete one-tap choices. (`factory.md`) |
 | CFT-01…CFT-04 | Background jobs wake the assistant privately, promised checks survive settlement and the apps group reports with the assistant’s reply. (`chat-follow-through.md`) |
-| ASCP-01…ASCP-03 | Coding settings change only as previewed, outgoing mail checks recipients and the thread distinguishes approval from the result. (`action-scope.md`) |
-| FTH-01…FTH-03 | Billing holds keep the builder, identical launch retries reuse the request and the runner reads older profiles in place. (`follow-through.md`) |
-| PRJ-148 | A completed or idle project run with no reply waits two minutes before counting as unfinished; replaced leads are interrupted and re-checked on later passes. (`projects.md`) |
-| PRJ-147 | A project says once that it started: a self-approved `/code` project only in the agent's line, naming no AI; a one-step project names itself once. (`projects.md`) |
-| PRJ-146 | When a project starts in a thread, the thread takes the project's name unless the person named it; `project_start` asks for a short name. (`projects.md`) |
-| PRJ-145 | A plan carries its project (`Plan.project`): goal, steps, results and history from the record; `ProjectWork` adds `status`, its label without the kind. (`projects.md`) |
-| PRJ-144 | A project shows once per place: the work on top says now and the step's way, its chat card its start and end, its plan opens as the whole project. (`projects.md`) |
-| PRJ-143 | A `/code` project is built by Settings' builders, not an AI named in the `/code` dialog. (`projects.md`) |
-| PRJ-142 | A `/code` project's goal is the prompt's own words, recorded with the message, and its builder reads them unchanged. (`projects.md`) |
-| PRJ-141 | Go on with its recommendations on `/code` approves the one-step roadmap from the person's own message, server-side, on its first draft only. (`projects.md`) |
-| PRJ-140 | While software development is on, `/code` with Merge is a one-step project from the prompt: no interview, no look; Merge off stays one job. (`projects.md`) |
-| PRJ-133 | Each review round is a launch of its own; a kept reviewer's send goes once, and its verdict is read only from that round's run. (`projects.md`) |
-| PRJ-132 | A stage keeps its reviewer thread between rounds, up to three, unless it is gone, ended badly or Settings now name another reviewer. (`projects.md`) |
-| PRJ-131 | A project check-in comes only when something happened since the last word; the agent stays silent when it isn't worth a message. (`projects.md`) |
-| PRJ-130 | While its own landed step waits for Beta, a box asks its manager for the update every three minutes, for up to 90 minutes. (`projects.md`) |
-| PRJ-126 | A project's card lists its other steps at work side by side, each with its words and how long it has waited. (`projects.md`) |
-| PRJ-125 | A project paused for more than a day folds to one slim line on top of its thread: title, since when and Carry on. (`projects.md`) |
-| PRJ-124 | A project's card says how long a step has waited for its checks, the final check or Beta, counting up. (`projects.md`) |
-| PRJ-123 | A card's press shows at once and does nothing twice: Carry on names the pause it ends, a stale press gets a plain 409. (`projects.md`) |
-| PRJ-122 | Carry on after a pause tells the interrupted builder's thread to go on, else a fresh builder; never a failed try. (`projects.md`) |
-| PRJ-121 | Pause stops the work at once: the builder's and reviewers' T3 Code threads are interrupted, the reviews end. (`projects.md`) |
-| PRJ-120 | The project card has one button, the person's own: Pause, Carry on, or Try again after a step kept failing. (`projects.md`) |
-| PRJ-118 | The server log times each phase of a project's step (build, review, checks, gate, landing, Beta) with its round: ids and durations only. (`projects.md`) |
-| PRJ-117 | While a step lands, its builder waiting on its own long command counts as work for 90 minutes, not 30. (`projects.md`) |
-| PRJ-116 | A project's builder checks its commit against the reviewer's checklist before handing it on, and may use helpers for independent parts. (`projects.md`) |
-| PRJ-115 | A project's reviewer runs the tests the change touches and those a finding needs, never the whole suite. (`projects.md`) |
-| PRJ-114 | Every review round, the first included, fails only on real defects; anything else is a note the builder may take. (`projects.md`) |
-| PRJ-113 | A project's next hop runs at once: the watcher is kicked after Go ahead, Cancel, resume and each step that moved. (`projects.md`) |
-| PRJ-112 | Landings go one at a time per repository across projects, an order to land held back too; waiting for that is no stall. (`projects.md`) |
-| PRJ-111 | Steps of different projects share a repository when both name folders that don't overlap; one naming none holds it all. (`projects.md`) |
-| PRJ-101 | While software development is on, every change to code the owner asks for is a project; only looks, releases, hands-on work and others' work stay single jobs. (`projects.md`) |
-| PRJ-102 | Projects run whenever software development is on, with no switch or Beta rule of their own; on Production a Whombat step is done once landed. (`projects.md`) |
-| PRJ-103 | A brief needs only goal, success and repository; a small, clear change takes the agent's recommendation and its look starts in the same turn. (`projects.md`) |
-| PRJ-104 | A finished council the owner started may write the brief and roadmap; a project's own wake may redraft its roadmap. (`projects.md`) |
-| PRJ-105 | A council's findings end in the agent's recommendation with quick replies, and a yes starts a project; findings group into one to three steps. (`projects.md`) |
-| PRJ-106 | No new checklist cards while software development is on; cards still open finish as they are. (`projects.md`) |
-| PRJ-107 | A bug fix is a project stage of its own, built and reviewed as Settings has it for bug fixes. (`projects.md`) |
-| PRJ-108 | A step that kept failing pauses with the agent's word on the cause and what it recommends, not a bare notice. (`projects.md`) |
-| PRJ-109 | A step that changes sensitive files lands without a notice of its own; the agent's landed update says so. (`projects.md`) |
-| PRJ-100 | Whombat's own roadmap changes keep the person's approval; only a new brief, repository or dropped required council asks Go ahead again. (`projects.md`) |
-| PRJ-99 | Whombat checks once for independent work when a roadmap lacks an order or one queued step waits on another without a reason. (`projects.md`) |
-| PRJ-96 | The owner can name a reviewer for remaining stages that still use Default on one approved roadmap. Reviews already sent keep their model. (`projects.md`) |
-| PRJ-97 | A council's re-check of the builder's fixes doesn't wait for tomorrow: three re-checks per council are outside the day's two. (`projects.md`) |
-| PRJ-95 | Repeat reviews start with the changes and reuse tests the reviewer verified for older findings. Each commit still needs an independent verdict. (`projects.md`) |
-| PRJ-94 | Idle projects recover after 30 minutes, checks get 90 minutes and a missing Beta update gets a follow-up after an hour. (`projects.md`) |
-| PRJ-93 | Builders and reviewers check stage-specific scenarios and keep earlier findings through retries and handovers. (`projects.md`) |
-| PRJ-92 | Whombat forwards each new project decision to builders at work between tool calls. (`projects.md`) |
-| PRJ-91 | A project gets ten daily launches per approved stage, with a minimum of 100 and a maximum of 300. (`projects.md`) |
-| PRJ-98 | Steps name what they need and their folders; independent steps work side by side, two at most, in other repositories or folders that don't overlap. (`projects.md`) |
-| PRJ-89 | A project's builder lands with the landing's own shipping on (where people try it, never production): Whombat waits for it. (`projects.md`) |
-| PRJ-88 | A project's reviewer lists every blocker in one pass, and the builder fixes them and the same kind nearby before pushing. (`projects.md`) |
-| PRJ-87 | A step the brakes stopped for review rounds, hard tries or stalls starts again by itself twice before the person is asked. (`projects.md`) |
-| PRJ-86 | A required review holds the step until every reviewer clears the revision being landed, including after fixes and retries. (`projects.md`) |
-| PRJ-01…PRJ-85 | A project is a record tied to one plan; once its roadmap is approved Whombat builds every milestone in T3 Code itself, shows its progress live, pauses on a brake. (`projects.md`) |
-| SDV-01…SDV-26 | Settings → Software development: the owner sets which AI builds and reviews each kind of coding work, and every coding job and project follows it. (`software-development.md`) |
-| SDV-27…SDV-31 | A project in the Projects place may set its own builders, council and finish line; its work takes them before Settings'. (`software-development.md`) |
-| PPL-01…PPL-04 | Projects is a place beside Chat; each T3 Code project is a code project whose threads keep who started them, and the agent changes only Whombat's. (`projects-place.md`) |
-| PPL-05…PPL-08 | The person hands a thread to Dusty, which then writes to it only with fixed messages, offered options or the person's own words. (`projects-place.md`) |
-| PPL-09…PPL-12 | One settle function; the person's threads settle only with proof that they merged, and at first Dusty only lists them. (`projects-place.md`) |
-| PPL-13…PPL-15 | Today's numbers are kept per repository: landed, fixes, new features, issues solved, reached Beta. (`projects-place.md`) |
-| PPL-16…PPL-21 | One chat with Dusty per project; the drawer runs `/code` there; Projects is a phone tab; lines come from data. (`projects-place.md`) |
-| PPL-22 | All projects folds a project with nothing at work or waiting and no work for two days under one line that shows them. (`projects-place.md`) |
-| PPL-23 | A project the person starred always shows on All projects, never folded, after the busy ones and in the sidebar. (`projects-place.md`) |
-| PPL-24…PPL-26 | A visit to Projects brings a briefing and decisions. Each project orders its ideas and keeps editable memory from the owner’s words. (`projects-place.md`) |
-| PPL-27…PPL-29 | Project queues start only approved plans during local hours. Dusty can propose a schedule. Suggestions and delivery history come from records. (`projects-place.md`) |
-| PPL-30…PPL-33 | Each project has a goal, prerequisites and a health summary. The owner can ask for a morning briefing in private Chat. (`projects-place.md`) |
-| CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
+| ASCP-02, ASCP-03 | Outgoing mail checks its recipients, and the thread tells an approval apart from its result. (`action-scope.md`) |
+| FTH-02, FTH-03 | Identical launch retries reuse the request, and the runner reads older profiles in place. (`follow-through.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |
 | AGR-01…AGR-17 | Every repository the GitHub account owns is the agent's; others it names are added. (`agent-repos.md`) |
@@ -704,7 +642,7 @@ decision gets a row in the section it belongs to.
 | SLT-110…SLT-117 | Mollie, Moneybird, Plausible, HubSpot and Pipedrive have pages in slots. (`service-slots.md`) | John, 2026-11-04: “Now I need this for all connections / services.” |
 | SLT-120…SLT-129 | GitLab, Forgejo, GitHub Actions, Todoist and T3 Code have pages in slots. (`service-slots.md`) | John, 2026-11-04: the other services follow Plex’s slots. |
 | CDB-01…CDB-126 | Every connection opens on a dashboard. (`connection-dashboards.md`) | John, 2026-11-23: “I want (when possible) to have all connections show dashboards when we click on them by default.” |
-| STP-01…STP-10 | Web and phone share one Settings list. Owners can switch Finance, Software development and Projects on or off on either. (`settings-pages.md`) | John, 2026-11-28: “The Settings page(s) is too complicated and lot's of is unclear to where we can find things.” |
+| STP-01…STP-10 | Web and phone share one Settings list. Owners can switch Finance on or off on either. (`settings-pages.md`) | John, 2026-11-28: “The Settings page(s) is too complicated and lot's of is unclear to where we can find things.” |
 | STG-04 | What the assistant may do is one page in three words: Just watch · Ask me first · Go ahead. (`settings-groups.md`, `settings-phone-link.md`) | John, 2026-10-30: make Whombat effortless for people who aren’t developers. |
 | STG-05, STG-06 | **Old Settings addresses redirect to their new place; connections are added and opened at `/connections`.** (`settings-groups.md`) | John, 2026-10-30: make Whombat effortless for people who aren’t developers. |
 | STG-07 | **Developer things (search's Patches, Runs and Canvases, settling on a merge) show only with GitHub or website feedback connected.** (`settings-groups.md`) | John, 2026-10-30: make Whombat effortless for people who aren’t developers. |

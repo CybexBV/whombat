@@ -17,7 +17,6 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { settleThread } from '../code-projects/settle';
 import { defineCommand } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
@@ -27,6 +26,7 @@ import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
 import { t3Providers } from '../t3code/capabilities';
 import { isEffortOption, type T3Provider } from '../t3code/providers';
+import { settleThread } from '../t3code/settle-thread';
 import { needsOf, stateArgs, threadStateOf, waitOf } from '../t3code/threads';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { clip, list, rec, str } from '../things/words';

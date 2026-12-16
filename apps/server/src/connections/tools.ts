@@ -26,27 +26,24 @@ import {
   requestCallTier,
   type T3FinishLine,
   toolOffText,
-  WorkKind,
 } from '@whombat/core';
 import { handWaitWhenQueued, slicedWaitArgs } from '../automations/turn-waits';
-import { t3CallRefusal } from '../code-projects/guard';
-import { agentSettleRefusal } from '../code-projects/settle';
 import { limitWordsFor } from '../devices/store';
 import { AppBindError, bindAppUpdateArgs } from '../hosts/tools-apps';
 import { withImage } from '../mcp/image';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { turnReadsAsMember } from '../members/approval-view';
-import { projectThreadRefusal } from '../projects/guards';
-import { projectRouteRefusal } from '../projects/route';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, shortName } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
-import { softwareHandover } from '../software/handover';
 import { takeFinishLine } from '../t3code/brief';
 import { followT3Call, type PromptPolicy, promptPolicy, t3CallArgs } from '../t3code/follow';
 import { goAheadRefusal } from '../t3code/go-ahead';
+import { t3CallRefusal } from '../t3code/guard';
+import { launchRules } from '../t3code/launch-rules';
 import { launchRefused, prepareT3Call, retryableLaunchFailure } from '../t3code/launches';
 import { openQuestionRefusal } from '../t3code/open-question';
+import { agentSettleRefusal } from '../t3code/settle-thread';
 import { callT3 } from '../things/kinds/business/t3code';
 import { unlandedFixOf } from '../trackers/unlanded';
 import { type CallWords, callWordsFor } from './adapters/index';
@@ -297,15 +294,7 @@ export const CONNECTION_TOOL_HANDLERS: {
       throw err;
     }
     let finishLine: T3FinishLine | undefined;
-    let softwareNote: string | null = null;
-    let configure: Record<string, unknown> | undefined;
-    let requiredReviews: string[] | undefined;
     let prompt: PromptPolicy = null;
-    // The kind of work a launch names: T3 Code never sees it, the thread's record keeps it (its changes count by it).
-    const workKind =
-      c.row.catalogId === 't3code' && tool.name === 't3_thread_launch'
-        ? (WorkKind.safeParse(args.workKind).data ?? null)
-        : null;
     if (c.row.catalogId === 't3code') {
       const taken = takeFinishLine(tool.name, args);
       if (!taken.ok) return failed('invalid_arguments', taken.message);
@@ -335,31 +324,14 @@ export const CONNECTION_TOOL_HANDLERS: {
           conversationId: ctx.dispatch.conversationId,
           threadRootId: ctx.dispatch.threadRootId,
         })) !== null;
-      // Software development: a change that could be a project is one, never a job of its own.
-      const route = await projectRouteRefusal(ctx, {
-        tool: tool.name,
-        connectionId: c.row.id,
-        args,
-        reportTurn: !!c.reportTurn,
-        prompt: !!prompt,
-        followsUpFix,
-        finishLine: taken.finishLine,
-      });
-      if (route) return { status: 'blocked', eventId: null, message: route };
-      // Software development: the job's kind of work picks who builds it, and the standing rules apply.
-      const sw = await softwareHandover(
+      // Every job starts from the latest code, with full access, and Whombat's own arguments stay here.
+      ({ args, finishLine } = await launchRules(
         services,
-        { burrowId: ctx.burrowId, connection: c.row, reportTurn: !!c.reportTurn, prompt: !!prompt },
+        { burrowId: ctx.burrowId, connection: c.row, reportTurn: !!c.reportTurn },
         tool.name,
         args,
         finishLine,
-      );
-      if (!sw.ok) return failed('invalid_arguments', sw.message);
-      args = sw.args;
-      finishLine = sw.finishLine;
-      softwareNote = sw.note;
-      configure = sw.configure;
-      requiredReviews = sw.requiredReviews;
+      ));
       args = await t3CallArgs(
         services.db,
         {
@@ -410,9 +382,6 @@ export const CONNECTION_TOOL_HANDLERS: {
       });
       if (wait) return { status: 'blocked', eventId: null, message: wait };
     }
-    // A project's threads are Whombat's to send on (projects.md).
-    const projectThread = await projectThreadRefusal(services.db, c.row, tool.name, args);
-    if (projectThread) return { status: 'blocked', eventId: null, message: projectThread };
     // A job whose plan waits for the person's go-ahead can be sent on only in a turn their own message started.
     if (c.row.catalogId === 't3code') {
       const planWait = await goAheadRefusal(services, c.row, tool.name, args, ctx.dispatch);
@@ -447,15 +416,6 @@ export const CONNECTION_TOOL_HANDLERS: {
       if (handed) return { status: 'ok', content: handed, isError: false, truncated: false };
       args = slicedWaitArgs(ctx.dispatch, args);
     }
-    // A follow-up changes the existing thread’s builder through the same approvals and connection limits as any other call.
-    if (configure) {
-      const changed = await CONNECTION_TOOL_HANDLERS.connection_call(ctx, {
-        ...input,
-        tool: 't3_thread_configure',
-        arguments: configure as typeof input.arguments,
-      });
-      if (changed.status !== 'ok' || changed.isError) return changed;
-    }
     const callId = newCallId();
     const argsEnc = services.custody.seal(callArgsAad(callId), JSON.stringify(args));
     // Where it goes and as whom now, and every other connection it acts through: a yes is bound to them, and the call
@@ -477,7 +437,6 @@ export const CONNECTION_TOOL_HANDLERS: {
           ...(input.change ? { change: input.change } : {}),
           target,
           others,
-          ...(workKind ? { workKind } : {}),
         },
         { burrowId: ctx.burrowId, actorId: ctx.agentId, onBehalfOf: ctx.onBehalfOf },
       );
@@ -535,7 +494,6 @@ export const CONNECTION_TOOL_HANDLERS: {
       change: input.change ?? null,
       target,
       others,
-      workKind,
     };
     let result = await executeConnectionCall(services, callInput);
     // A launch carries a deterministic clientRequestId, so retrying once on a passing failure can't start a second thread.
@@ -587,13 +545,11 @@ export const CONNECTION_TOOL_HANDLERS: {
         args,
         ...(finishLine ? { finishLine } : {}),
         prompt,
-        ...(requiredReviews?.length ? { requiredReviews } : {}),
         output: out,
       });
     const answer = {
       status: 'ok' as const,
-      // Who builds it, for the agent's line (software development).
-      content: softwareNote && !out.isError ? `${out.content}\n\n${softwareNote}` : out.content,
+      content: out.content,
       ...(out.structured && !textRepeatsStructured(out.content, out.structured)
         ? { structured: out.structured }
         : {}),

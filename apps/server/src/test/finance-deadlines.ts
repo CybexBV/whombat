@@ -13,6 +13,7 @@ import { expect } from 'vitest';
 import type { z } from 'zod';
 import {
   accounts as authAccounts,
+  burrowColumns,
   burrows,
   financeCounterparties,
   financeDocuments,
@@ -290,7 +291,7 @@ export function financeDeadlinesKit(t: TestServer, now: () => Date) {
     const reserved = await apiCall('finance.documentsUpload', {
       body: { name, size: bytes.length, purpose: 'import', administrationId: adminId },
     });
-    const [burrow] = await db().select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [burrow] = await db().select(burrowColumns).from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
     const [person] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
     if (!burrow || !person) throw new Error('missing seed');
     const target = await financeUploadTarget(t.services, { burrow, principal: person }, reserved.upload.id, {

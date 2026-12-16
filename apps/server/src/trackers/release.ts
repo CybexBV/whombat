@@ -8,7 +8,6 @@
  */
 import type { AutomationDefinition } from '@whombat/core';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
-import { settleThread } from '../code-projects/settle';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db } from '../db/client';
 import {
@@ -24,6 +23,7 @@ import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
 import { runEndedOf } from '../t3code/handoff';
 import { T3_SETTLE_QUIET_MS } from '../t3code/settle';
+import { settleThread } from '../t3code/settle-thread';
 import { needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { AT_WORK, callT3, T3Failure } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';

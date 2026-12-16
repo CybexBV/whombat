@@ -17,7 +17,7 @@ import { notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import type { Services } from '../services';
-import { chatRoomOf, isChannel, isProjectChat } from './rooms';
+import { chatRoomOf, isChannel } from './rooms';
 import { moveThreadReadMark, unreadInThread } from './unread';
 
 /**
@@ -33,7 +33,7 @@ export async function readsThreads(
     const viewer = await channelViewer(ctx.tx, ctx.burrow.id, ctx.actor.id);
     return viewer !== null && (await seesChannel(ctx.tx, viewer, conv));
   }
-  return conv.dmPersonId === ctx.actor.id && (chatRoomOf(conv) !== null || isProjectChat(conv));
+  return conv.dmPersonId === ctx.actor.id && chatRoomOf(conv) !== null;
 }
 
 /**

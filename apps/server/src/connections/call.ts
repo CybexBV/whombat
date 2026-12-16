@@ -37,14 +37,12 @@ import {
   serverAsksApply,
   type Tier,
   vaultStatusText,
-  WorkKind,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { askAgainThread, askAgainTier, askedAgain, askedAgainError } from '../approvals/ask-again';
 import { answerAfterApproval, grantedResult } from '../approvals/result';
 import { approvalThread } from '../approvals/wake';
-import { answerBody, recordLaunchOrigin, recordTaskOrigin } from '../code-projects/origins';
 import { sendInThread } from '../commands/messages';
 import { outsideCommandScope } from '../commit/scope';
 import { defineCommand, type KeyRequirement } from '../commit/types';
@@ -60,6 +58,7 @@ import { ScopeNeededError } from '../mcp/client-pool';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import { answerBody, recordLaunchOrigin, recordTaskOrigin } from '../t3code/origins';
 import { VaultCallError, VaultEchoError } from '../vault/net';
 import { VictronError, withModbus } from '../victron/session';
 import { adapterFor, callReaches, callWordsFor } from './adapters/index';
@@ -292,11 +291,6 @@ export const callConnectionTool = defineCommand({
       .optional(),
     /** The earlier approval this call asks again for, saved before its yes was bound (`approvals/ask-again.ts`). */
     askAgainOf: z.string().min(1).max(64).optional(),
-    /**
-     * The kind of work a T3 Code launch named, taken out of its arguments before they were sealed: a launch approved
-     * later keeps it for the thread's record.
-     */
-    workKind: WorkKind.optional(),
   }),
   async requiredKey(input, { db, services, actor, approvalId }): Promise<KeyRequirement | null> {
     // Saved, and asked on a card, only while the connection and every other one the call acts through are the ones its
@@ -451,7 +445,6 @@ export const callConnectionTool = defineCommand({
           ...(input.change ? { change: input.change } : {}),
           ...(input.target ? { target: input.target } : {}),
           ...(input.others ? { others: input.others } : {}),
-          ...(input.workKind ? { workKind: input.workKind } : {}),
         }),
       );
     }
@@ -598,8 +591,6 @@ export async function executeConnectionCall(
     threadRootId?: string | null;
     /** What the agent said the call changes (`connection_call`'s `change`, HR-02). */
     change?: string | null;
-    /** The kind of work a T3 Code launch named, taken out of its arguments before T3 Code sees them. */
-    workKind?: WorkKind | null;
     /** The approval whose yes runs it (a task it starts is known by it, task-feedback.md TF-10). */
     approvalId?: string | null;
     /** Optional resolver for authorized multipart attachment uploads in `request` calls. */
@@ -718,14 +709,11 @@ export async function executeConnectionCall(
       // A thread or a scheduled task Whombat started is recorded as its own for good, so the guard tells it from the
       // person's.
       if (row.catalogId === 't3code' && tool.name === 't3_thread_launch' && !output.isError)
-        await recordLaunchOrigin(services, row, call.args, answerBody(output), {
-          sentAt,
-          workKind: call.workKind ?? null,
-        });
+        await recordLaunchOrigin(services, row, call.args, answerBody(output), { sentAt });
       if (row.catalogId === 't3code' && tool.name === 'schedule_task' && !output.isError)
         await recordTaskOrigin(services, row, call.args, answerBody(output));
-      // A settle that went through is on the record (What Dusty did, Threads settled), one the person said yes to later
-      // too. The call went through either way, so a record that can't be written is only logged.
+      // A settle that went through is on the record, one the person said yes to later too. The call went through either
+      // way, so a record that can't be written is only logged.
       if (
         row.catalogId === 't3code' &&
         tool.name === 't3_thread_organize' &&
@@ -733,7 +721,7 @@ export async function executeConnectionCall(
         typeof call.args.threadId === 'string' &&
         !output.isError
       )
-        await (await import('../code-projects/settle'))
+        await (await import('../t3code/settle-thread'))
           .settleWentThrough(services, {
             connection: row,
             threadId: call.args.threadId,
@@ -1023,8 +1011,6 @@ interface DeferredCall {
   target?: string;
   /** The same for each other connection it acts through, by id. */
   others?: Readonly<Record<string, string>>;
-  /** The kind of work a T3 Code launch named (`callConnectionTool`'s `workKind`). */
-  workKind?: WorkKind | null;
 }
 
 /**

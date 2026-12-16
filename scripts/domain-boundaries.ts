@@ -10,7 +10,8 @@ interface OwnedTable {
  * their SQL tables directly.
  */
 const OWNED_TABLES: readonly OwnedTable[] = [
-  // Software work
+  // Software work. Tables of parts Whombat no longer has (projects, its own council, checklists, the Projects place)
+  // keep their old owner, whose folder is gone, so nothing reads or writes them until they are dropped.
   { owner: 'projects', symbol: 'projects', sql: 'projects' },
   { owner: 'projects', symbol: 'projectLaunches', sql: 'project_launches' },
   { owner: 'projects', symbol: 'projectShots', sql: 'project_shots' },
@@ -34,9 +35,9 @@ const OWNED_TABLES: readonly OwnedTable[] = [
   { owner: 'trackers', symbol: 'featureRequests', sql: 'feature_requests' },
   { owner: 'deployments', symbol: 'deployments', sql: 'deployments' },
   { owner: 'code-projects', symbol: 'codeProjects', sql: 'code_projects' },
-  { owner: 'code-projects', symbol: 'codeProjectThreads', sql: 'code_project_threads' },
-  { owner: 'code-projects', symbol: 'codeProjectSettles', sql: 'code_project_settles' },
-  { owner: 'code-projects', symbol: 'codeProjectTasks', sql: 'code_project_tasks' },
+  { owner: 't3code', symbol: 'codeProjectThreads', sql: 'code_project_threads' },
+  { owner: 't3code', symbol: 'codeProjectSettles', sql: 'code_project_settles' },
+  { owner: 't3code', symbol: 'codeProjectTasks', sql: 'code_project_tasks' },
   { owner: 'code-projects', symbol: 'repoChanges', sql: 'repo_changes' },
   { owner: 'code-projects', symbol: 'projectMorningSettings', sql: 'project_morning' },
   { owner: 'code-projects', symbol: 'projectVisits', sql: 'project_visits' },

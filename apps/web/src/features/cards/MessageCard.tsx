@@ -29,7 +29,6 @@ import {
   teamReportDraftOf,
   teamReportDraftPath,
   teamReportWords,
-  theAgentOf,
   thingWatchLine,
   turnFailedLine,
 } from '@whombat/client';
@@ -96,9 +95,7 @@ import { ApprovalCard } from './ApprovalCard';
 import { AssessmentCard } from './AssessmentCard';
 import assessmentStyles from './AssessmentCard.module.css';
 import { AutomationPlanCardContainer } from './AutomationPlanCardContainer';
-import { CouncilCard } from './CouncilCard';
-import { CardTimeZoneContext, useCardLook, useCardStill, useCardTimeZone } from './cardLook';
-import { DelegationCard } from './DelegationCard';
+import { CardTimeZoneContext, useCardLook, useCardTimeZone } from './cardLook';
 import { DeviceSkillCardContainer } from './DeviceSkillCardContainer';
 import { DigestCard } from './DigestCard';
 import { FeatureRequestCardContainer } from './FeatureRequestCardContainer';
@@ -130,8 +127,6 @@ export interface MessageCardProps {
   /** The message the card belongs to. */
   messageId: string;
   conversationId: string;
-  /** Who wrote the message: a delegation card says a question to its author by name (“Asked Dusty”). */
-  authorId?: string;
   /**
    * `thread` renders receipts as the thread pane's compact list, and a report as its whole card (the root of its
    * thread, docs/decisions/report-rows.md RR-07). Default `message`.
@@ -207,7 +202,6 @@ function MessageCardBody({
   size = 'md',
   anchorId,
   attachments,
-  authorId,
   onGuideActed,
 }: MessageCardProps) {
   const boot = useBootstrapSelect(burrow, cardBootOf);
@@ -403,22 +397,6 @@ function MessageCardBody({
       case 'task':
         // A server task Whombat follows (task-feedback.md AP-4300): live while it runs, what its line opens once ended.
         return <TaskCard burrow={burrow} card={card} onNavigate={onNavigate} member={member} />;
-      case 'council':
-        // A council the agent leads (council.md CNL-40, CNL-42): live while it works, final under its conclusion; the
-        // final card shows its pictures from the message's files.
-        return <CouncilCard burrow={burrow} card={card} attachments={attachments} onNavigate={onNavigate} />;
-      case 'delegation':
-        // Coding tasks the agent hands to T3 Code (delegate.md): the checklist, then each task's progress, with the
-        // pictures of what they changed from the message's files. A question a task asks goes to the card's author,
-        // the assistant: “Asked Dusty”.
-        return (
-          <DelegationCard
-            burrow={burrow}
-            card={card}
-            attachments={attachments}
-            lead={(authorId ? principals(authorId) : theAgentOf(boot?.principals))?.name ?? null}
-          />
-        );
       case 'thing_watch':
       case 'findmy_watch':
         return <WatchCardContainer burrow={burrow} card={card} member={member} />;
@@ -909,7 +887,6 @@ function WatchCardContainer({
   member: boolean;
 }) {
   const timeZone = useCardTimeZone();
-  const still = useCardStill();
   const cancelFindMy = useFindMyWatchCancel();
   const cancelThing = useThingWatchCancel();
   const cancel = card.kind === 'thing_watch' ? cancelThing : cancelFindMy;
@@ -934,7 +911,7 @@ function WatchCardContainer({
       thing={'thing' in watch ? thingCard(watch.thing) : null}
       timeZone={timeZone}
       nowMs={Date.now()}
-      onCancel={still || member ? undefined : () => void onCancel()}
+      onCancel={member ? undefined : () => void onCancel()}
       busy={cancel.isPending}
       problem={problem}
     />

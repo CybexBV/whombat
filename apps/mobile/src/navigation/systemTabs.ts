@@ -31,12 +31,11 @@ export interface TabBadge {
 }
 
 /**
- * The SF Symbols closest to our bar's icons (a speech bubble, a grid, an inbox tray, a lightning bolt, a gear), filled as
+ * The SF Symbols closest to our bar's icons (a speech bubble, an inbox tray, a lightning bolt, a gear), filled as
  * iOS's own apps draw their tabs.
  */
 export const TAB_SYMBOLS: Record<Tab, string> = {
   ChatRoom: 'message.fill',
-  Projects: 'square.grid.2x2.fill',
   NeedsYou: 'tray.fill',
   Automations: 'bolt.fill',
   Settings: 'gearshape.fill',

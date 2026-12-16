@@ -123,15 +123,15 @@ export const ID_PREFIXES = {
   automationPlan: 'apl',
   /** A tracker's feature request put to the person (Whombat report-trackers.md TA-44, contracts 3.12.0, CT-1636). */
   featureRequest: 'tfr',
-  /** A council the agent leads: a question or goal put to several AI models on their own (Whombat council.md). */
+  /** A council the agent leads: a question or goal put to several AI models on their own (Whombat archive/council.md). */
   council: 'cnl',
-  /** One member's thread of one council round, or the council's builder (Whombat council.md). */
+  /** One member's thread of one council round, or the council's builder (Whombat archive/council.md). */
   councilMember: 'cnm',
-  /** A council the person set up and named in Settings: who sits on it, with which model and effort (council.md). */
+  /** A council the person set up and named in Settings: who sits on it, with which model and effort (archive/council.md). */
   councilSetup: 'cns',
-  /** Tasks the agent offers to hand to T3 Code, each in a thread of its own (Whombat delegate.md). */
+  /** Tasks the agent offers to hand to T3 Code, each in a thread of its own (Whombat archive/delegate.md). */
   delegation: 'dlg',
-  /** One task of a delegation (Whombat delegate.md). */
+  /** One task of a delegation (Whombat archive/delegate.md). */
   delegationTask: 'dlt',
   /** A prompt the person keeps to use again (Whombat prompts.md). */
   prompt: 'prm',
@@ -148,9 +148,9 @@ export const ID_PREFIXES = {
   /** One thing Looks ahead keeps an eye on (“Keeping an eye on”, Whombat looks-ahead.md). */
   aheadMatter: 'ahm',
   thingWatch: 'thw',
-  /** A project Whombat runs through T3 Code from interview to Beta, one milestone at a time (Whombat projects.md). */
+  /** A project Whombat runs through T3 Code from interview to Beta, one milestone at a time (Whombat archive/projects.md). */
   project: 'prj',
-  /** A product or repository the person works on in T3 Code, as the Projects place shows it (Whombat projects-place.md). */
+  /** A product or repository the person works on in T3 Code, as the Projects place shows it (Whombat archive/projects-place.md). */
   codeProject: 'cdp',
   /** One run of a service's “Does it really work?” test, its result only (Whombat service-works.md). */
   serviceTestRun: 'wtr',
@@ -291,17 +291,17 @@ export const AutomationPlanId = idSchema('apl');
 export const FeatureRequestId = idSchema('tfr');
 /** A server task Whombat follows until it ends (task-feedback.md TF-11, CT-880). */
 export const FollowedTaskId = idSchema('ftk');
-/** A council the agent leads (Whombat council.md). */
+/** A council the agent leads (Whombat archive/council.md). */
 export const CouncilId = idSchema('cnl');
-/** One member's thread of a council round, or its builder (Whombat council.md). */
+/** One member's thread of a council round, or its builder (Whombat archive/council.md). */
 export const CouncilMemberId = idSchema('cnm');
-/** Tasks the agent hands to T3 Code (Whombat delegate.md). */
+/** Tasks the agent hands to T3 Code (Whombat archive/delegate.md). */
 export const DelegationId = idSchema('dlg');
-/** One task of a delegation (Whombat delegate.md). */
+/** One task of a delegation (Whombat archive/delegate.md). */
 export const DelegationTaskId = idSchema('dlt');
-/** A project Whombat runs through T3 Code (Whombat projects.md). */
+/** A project Whombat runs through T3 Code (Whombat archive/projects.md). */
 export const ProjectId = idSchema('prj');
-/** A product or repository in T3 Code, as the Projects place shows it (Whombat projects-place.md). */
+/** A product or repository in T3 Code, as the Projects place shows it (Whombat archive/projects-place.md). */
 export const CodeProjectId = idSchema('cdp');
 export type CodeProjectId = z.infer<typeof CodeProjectId>;
 /** One Looks ahead check of an event (Whombat looks-ahead.md). */

@@ -1,5 +1,5 @@
 /**
- * A delegation (Whombat docs/decisions/delegate.md): a list of tasks the agent offers to hand to T3 Code, each in a
+ * A delegation (Whombat docs/decisions/archive/delegate.md): a list of tasks the agent offers to hand to T3 Code, each in a
  * thread, worktree and branch of its own. The person ticks the tasks they want on the `delegation` card and hands them
  * over; the same card then shows each task's progress until all of them ended, with the agent's words under it. The
  * person can talk about the card in its thread at any time, and the agent changes it (`delegate_update`). Server-made
@@ -50,7 +50,7 @@ export const DelegationOutcome = z.enum(['done', 'incomplete', 'stopped']);
 export type DelegationOutcome = z.infer<typeof DelegationOutcome>;
 
 /**
- * Where a task's pull request checks are (delegate.md DLG-20, DLG-21): `running` (its thread waits for them, holding no
+ * Where a task's pull request checks are (archive/delegate.md DLG-20, DLG-21): `running` (its thread waits for them, holding no
  * place), `passing`, `none` (the repository runs none on pull requests) or `failing` (still red after its fixes).
  */
 export const DELEGATION_TASK_CHECKS = ['running', 'passing', 'none', 'failing'] as const;
@@ -174,7 +174,7 @@ export const DelegationCard = z.object({
   pullRequests: z.boolean(),
   /** Whether Whombat merges each one's pull request, one at a time, once its work is done; absent: an older box, no. */
   merge: z.boolean().optional(),
-  /** It carries out a council's plan (council.md CNL-60): the council's card above it says how it went. */
+  /** It carries out a council's plan (archive/council.md CNL-60): the council's card above it says how it went. */
   council: z.boolean().optional(),
   /**
    * The AI for every task without a choice of its own; null: T3 Code's default. Absent: an older box, where the card
@@ -186,7 +186,7 @@ export const DelegationCard = z.object({
   /** The agent's latest words, then its summary, shown under the card as its words. */
   note: z.string().max(DELEGATION_SUMMARY_MAX).nullable(),
   /**
-   * What the last change to the offered list did, while it waits for Hand over (Whombat delegate.md): when and, in a
+   * What the last change to the offered list did, while it waits for Hand over (Whombat archive/delegate.md): when and, in a
    * few words each, the tasks added, taken off, renamed or moved (“Took off “A search box””). Absent or null: no change
    * since it was offered, or it was handed over.
    */
@@ -198,7 +198,7 @@ export const DelegationCard = z.object({
     .nullable()
     .optional(),
   /**
-   * A council in its thread is checking this offered list now (Whombat delegate.md): Hand over waits for its answer.
+   * A council in its thread is checking this offered list now (Whombat archive/delegate.md): Hand over waits for its answer.
    * Absent or false otherwise.
    */
   checking: z.boolean().optional(),

@@ -23,6 +23,8 @@ import {
   dispatches,
   feedbackIntegrations,
   feedbackReports,
+  type MESSAGE_LEFTOVERS,
+  messageColumns,
   messages,
   plans as plansTable,
   principals,
@@ -42,7 +44,8 @@ import { featureRequestCards } from '../trackers/feature-views';
 import { groupRows } from './group';
 import { loadApprovals, loadPlans, loadRunsByIds } from './work';
 
-export type MessageRow = typeof messages.$inferSelect;
+/** A message's row as the runtime reads it: every column but the leftovers. */
+export type MessageRow = Omit<typeof messages.$inferSelect, (typeof MESSAGE_LEFTOVERS)[number]>;
 
 /**
  * A cleared Chat or Feedback room's top level (chat-clear.md CHC-03, `conversations.room_cleared_at`): only messages
@@ -269,6 +272,10 @@ export async function loadMessages(
     // A kind this release doesn't make any more (the morning and evening brief's) leaves the message's own text.
     if (!card || !(CARD_KINDS as readonly string[]).includes(card.kind)) return null;
     switch (card.kind) {
+      // Whombat's own council and the checklist cards are gone with what they stood for: the message keeps its words.
+      case 'council':
+      case 'delegation':
+        return null;
       case 'plan': {
         const plan = plans.get(card.planId);
         return plan ? { kind: 'plan', plan } : null;
@@ -373,10 +380,6 @@ export async function loadMessages(
     ...(row.vaultSaved?.length && !row.deletedAt ? { vaultSaved: row.vaultSaved } : {}),
     // A settled thread's first message in Chat or Feedback, which the room folds; absent while it is open.
     ...settledField(row),
-    // Its card moved to the thread's end (card-moves.md CM-07): a link to it under the words left here.
-    ...(row.movedCard && !row.deletedAt ? { movedCard: row.movedCard } : {}),
-    // The card as it was here when the person talked under it (card-moves.md): folded, read-only.
-    ...(row.earlierCard && !row.deletedAt ? { earlierCard: resolveCard(row.earlierCard) } : {}),
     // The result of a job handed to T3 Code: the apps lay its text out as T3 Code's report; absent otherwise.
     ...(row.jobResult && !row.deletedAt ? { jobResult: row.jobResult } : {}),
     // An answer to “More detail”; absent otherwise.
@@ -405,7 +408,7 @@ function settledField(row: MessageRow): { settled?: ThreadSettle } {
 }
 
 export async function loadMessageRow(db: Db, id: string): Promise<MessageRow | undefined> {
-  const [row] = await db.select().from(messages).where(eq(messages.id, id));
+  const [row] = await db.select(messageColumns).from(messages).where(eq(messages.id, id));
   return row;
 }
 

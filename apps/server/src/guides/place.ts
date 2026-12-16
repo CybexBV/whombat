@@ -21,7 +21,7 @@ import { googleAppStatus } from '../connectors/app';
 import { connectionOfAccount } from '../connectors/lookup';
 import { googleSetupFacts } from '../connectors/setup';
 import type { Db, Tx } from '../db/client';
-import { accounts, assistantStates, messages } from '../db/schema/index';
+import { accounts, assistantStates, messageColumns, messages } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { personalDmId } from '../domain/personal-dm';
 import { accountLocale } from '../i18n/locale';
@@ -198,7 +198,7 @@ export async function lockCard(
     .update(messages)
     .set({ card: locked })
     .where(and(eq(messages.id, message.id), sql`${messages.card}->>'state' = 'open'`))
-    .returning();
+    .returning(messageColumns);
   if (!taken) return false;
   const event = await ctx.emit({
     type: state === 'done' ? 'message.guide_answered' : 'message.guide_expired',

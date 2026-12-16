@@ -3,8 +3,8 @@
  * conversation's hand-overs from `conversations.handoffs`, kept current by the `conversation.handoffs` frame. Web and
  * phone share it.
  */
-import { replaceEqualDeep, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Handoff, JobAnswersBody, Message, ProjectWork } from '@whombat/core';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { Handoff, JobAnswersBody, Message } from '@whombat/core';
 import {
   api,
   type ConversationHandoffs,
@@ -15,12 +15,10 @@ import {
   HandoffQueueText,
   type HandoffSendBody,
   type HandoffStopBody,
-  type ProjectControlBody,
 } from '@whombat/core/contracts';
 import { useState } from 'react';
 import type { CommitResult } from '../http/types';
 import type { jobWords } from '../job';
-import { projectPressed } from '../projectWork';
 import { queryKeys } from '../query/keys';
 import { useWhombat } from './context';
 import { queryHook } from './queries';
@@ -29,30 +27,6 @@ export const useHandoffsQuery = queryHook(api.conversations.handoffs);
 export const useHandoffActivityQuery = queryHook(api.conversations.handoffActivity);
 
 const NONE: readonly Handoff[] = [];
-const NO_PROJECTS: readonly ProjectWork[] = [];
-
-/**
- * The hand-overs as read again, keeping the project cards shown when the answer has none: the box couldn't read them
- * just then, so a refresh never clears them (the frame does the same). Pure.
- */
-function withKeptProjects(
-  old: ConversationHandoffs | undefined,
-  next: ConversationHandoffs,
-): ConversationHandoffs {
-  return next.projects === undefined && old?.projects && old.conversationId === next.conversationId
-    ? { ...next, projects: old.projects }
-    : next;
-}
-
-/** One set of options for every reader of the hand-overs, so the query keeps the cards whichever reader fetched. */
-const HANDOFFS_QUERY = {
-  retry: false,
-  structuralSharing: (old: unknown, next: unknown) =>
-    replaceEqualDeep(
-      old,
-      withKeptProjects(old as ConversationHandoffs | undefined, next as ConversationHandoffs),
-    ),
-} as const;
 
 /**
  * The conversation's hand-overs, oldest first. Empty while they load, when asked for nothing (`conversationId` null or
@@ -65,26 +39,9 @@ export function useHandoffs(
 ): readonly Handoff[] {
   const { data } = useHandoffsQuery(
     burrow && conversationId && enabled ? { params: { burrow, conversationId } } : null,
-    HANDOFFS_QUERY,
+    { retry: false },
   );
   return data?.handoffs ?? NONE;
-}
-
-/**
- * The projects at work from the conversation, each one's live card (Whombat projects.md), from the same read as its
- * hand-overs. Empty while it loads and from a Whombat from before them; a read again that couldn't get them keeps the
- * cards shown.
- */
-export function useProjectWorks(
-  burrow: string | null | undefined,
-  conversationId: string | null | undefined,
-  enabled = true,
-): readonly ProjectWork[] {
-  const { data } = useHandoffsQuery(
-    burrow && conversationId && enabled ? { params: { burrow, conversationId } } : null,
-    HANDOFFS_QUERY,
-  );
-  return data?.projects ?? NO_PROJECTS;
 }
 
 /**
@@ -186,7 +143,7 @@ export function useJobActions(burrow: string, conversationId: string) {
     if (result.status !== 'ok') return;
     qc.setQueryData<ConversationHandoffs>(
       queryKeys.endpoint(api.conversations.handoffs, { params: { burrow, conversationId } }),
-      (old) => withKeptProjects(old, result.data),
+      result.data,
     );
   };
   const answer = useMutation<CommitResult<ConversationHandoffs>, Error, HandoffAnswerBody>({
@@ -215,49 +172,6 @@ export function useJobActions(burrow: string, conversationId: string) {
     onSuccess: keep,
   });
   return { answer, send, stop, queue, configure };
-}
-
-/**
- * The press of the person a project is for on its card (Whombat projects.md): Pause, Carry on or Try again. The card
- * changes at once, as it will look, and the answer's hand-overs replace it; a press that didn't go through puts the card
- * back and reads it again (it may have moved meanwhile).
- */
-export function useProjectControl(burrow: string, conversationId: string) {
-  const { client } = useWhombat();
-  const qc = useQueryClient();
-  const key = queryKeys.endpoint(api.conversations.handoffs, { params: { burrow, conversationId } });
-  const undo = (before: ConversationHandoffs | undefined) => {
-    if (before) qc.setQueryData<ConversationHandoffs>(key, before);
-    void qc.invalidateQueries({ queryKey: key });
-  };
-  return useMutation<
-    CommitResult<ConversationHandoffs>,
-    Error,
-    ProjectControlBody,
-    { before: ConversationHandoffs | undefined }
-  >({
-    mutationFn: (body) =>
-      client.request(api.conversations.projectControl, { params: { burrow, conversationId }, body }),
-    onMutate: async (body) => {
-      await qc.cancelQueries({ queryKey: key });
-      const before = qc.getQueryData<ConversationHandoffs>(key);
-      if (before?.projects) {
-        const at = new Date().toISOString();
-        qc.setQueryData<ConversationHandoffs>(key, {
-          ...before,
-          projects: before.projects.map((p) =>
-            p.id === body.projectId ? projectPressed(p, body.action, at) : p,
-          ),
-        });
-      }
-      return { before };
-    },
-    onError: (_err, _body, context) => undo(context?.before),
-    onSuccess: (result, _body, context) => {
-      if (result.status !== 'ok') return undo(context?.before);
-      qc.setQueryData<ConversationHandoffs>(key, (old) => withKeptProjects(old, result.data));
-    },
-  });
 }
 
 /**

@@ -85,7 +85,7 @@ them. How the split was made: `docs.md`.
 - `agent-search.md` — what the agent's search may read.
 - `web-search.md` — the agent's web search on the person's Brave Search key: the setting, the check, how Hermes gets the key.
 - `concise-replies.md` — short replies, “More detail” on request; one plain line when Whombat wakes the agent (CW).
-- `follow-through.md` — project billing holds, repeated job launches and older Hermes profiles.
+- `follow-through.md` — repeated job launches and older Hermes profiles (*in part*).
 - `chat-follow-through.md` — private job notices, the language of follow-ups, keeping promises and grouping job reports.
 - `dusty-replies.md` — questions with buttons wait, the person's language, one message per turn, lenient end lines, `reply.shape`.
 - `model-effort.md` — the agent's model and effort, checked against the CLI's own list (*in part*).
@@ -229,7 +229,7 @@ them. How the split was made: `docs.md`.
 - `agent-repos.md` — every repository the GitHub account owns is the agent's; others it names are added.
 - `repositories.md` — repositories created on the Whombat.
 - `merge-own-account.md` — merging an agent's pull request that GitHub shows as your own.
-- `fast-testing.md` — Repositories and the build servers removed; `fast-test` is how work is tested; checklists merge by default and then go to DEV as the repository's AGENTS.md says, never production; what keeps a run short (a test retries by itself, the full check in parallel, the kept module cache, dependents instead of the full check, a throwaway Postgres).
+- `fast-testing.md` — Repositories and the build servers removed; `fast-test` is how work is tested; never production (*in part*); what keeps a run short (a test retries by itself, the full check in parallel, the kept module cache, dependents instead of the full check, a throwaway Postgres).
 - `pr-file-view.md` — a pull request's file, whole.
 - `health-checks-wake.md` — a finished round of checks wakes the agent (*in part*).
 - `ssh-upload.md` — copying a build to a server.
@@ -272,39 +272,24 @@ them. How the split was made: `docs.md`.
 - `service-settings.md` — a service's settings on its page, changed by a switch, a sheet or the assistant, checked and put back.
 - `service-slots.md` — a service's Summary in slots (Worth a look strip, Live, Inventory, Shelf, Trend, People, Machine) on phone, foldable and desktop.
 - `t3code.md` — T3 Code through its MCP server for outside agents: a pairing code, 30-day sign-ins, its tools, its page,
-  and its threads waking the agent.
+  and its threads waking the agent; only T3 Code builds (no Projects, Software development, council or checklists of
+  Whombat's own), the launch rules, who started each thread, the guard and settling, the AI menus' model list.
 - `picnic.md` — Picnic online supermarket (Beta): `beta`/`betaNote` catalog markers, email + SMS 2FA sign-in and in-place sign-in again, `picnic-api` through Whombat outbound, 13 typed tools without checkout, calm page.
-- `council.md` — the council: several AI models of different providers on one question, each in its own T3 Code
-  thread and copy of the project, led by the agent to one answer, plan or result; its card, its plan built through a
-  delegation and checked.
 - `prompts.md` — the person's prompts: after `/` in Chat, shipped ones in code, one used on a repository goes to a new
   T3 Code thread through the agent with its words unchanged.
-- `delegate.md` — handing a list of tasks to T3 Code from one checklist card: ticks, a thread and branch per task, a few
-  at once, checks passing and merged in turn, pictures, progress on the card, waking the agent only when needed, and
-  talking about the card to change it.
 - `factory.md` — the build factory: T3 Code does the work and Whombat is the foreman: a launch never starts twice, a
   finish line per job (pull request, landed, Beta) checked by Whombat itself, a big plan waits for the person, the
   council rule in the brief, and the person's own scheduled checks.
-- `projects.md` — projects Whombat runs from interview to Beta through T3 Code: the record tied to a plan, launches
-- `projects-place.md` — the Projects place: code projects, who started each thread, the guard, handing a thread to Dusty, settling with proof, today's numbers, one chat per project.
-  from the record, one lead per step with approved pairs in separate repositories, milestones followed until the project ends, behind an off switch.
-- `software-development.md` — Settings → Software development: the switch (projects part of it), which AI builds and
-  reviews each kind of coding work at which effort, its fallback, the council when none is named, the standing rules.
-- `delegation-recovery.md` — retrying independent GitHub verification without another review, narrow handling of plan
-  restrictions, cleanup of completed T3 threads, and separate implementation, merge and deployment evidence.
 - `one-chat.md` — one Chat: software work stays in Chat (Code removed), a thread row's work line, live cards' steps and
-  quiet Stop, the phone's tabs and top row.
+  quiet Stop, the phone's tabs and top row (*in part*).
 - `../app/decisions/one-chat-web.md`, `../app/decisions/one-chat-phone.md` — one Chat on the web and on the phone.
 - `../app/decisions/job-view.md` — a T3 Code job's progress in its thread: plan, pull request, changes, checks,
   answers, receipt; no stage track.
 - `../app/decisions/job-result.md` — a T3 Code job's result as a message: the report's parts, answering what is left
   for you, the facts line.
-- `../app/decisions/council-web.md`, `../app/decisions/delegation-web.md` — the council and delegation cards on the web.
 - `../app/decisions/prompts-web.md`, `../app/decisions/prompts-phone.md` — the person's prompts on the web and the phone.
-- `card-moves.md` — a live council's or checklist's card moves to its thread's end with its next news, the words it
-  left link to it, and where the person talked about it the card as it was stays, folded.
-- `../app/decisions/code-job-chat.md` — a code job in a long chat thread on the web and the phone: a moved card's link,
-  a permission said once, a council waiting for its checklist's Hand over.
+- `../app/decisions/code-job-chat.md` — a code job in a long chat thread on the web and the phone: a permission said
+  once, a card's buttons at a phone's width, a tall waiting card opening at its top (*in part*).
 - `chat-threads-cards.md` — the final design's Chat rows (stage from the thread's flags, your face but no name on your own messages, one ⋯ on phones) and the cards' one layout (plan, council, checklist, run).
 - `server-pages.md` — a server's and a machine's page opens with a verdict; Technical details folded; temporary machines hidden.
 - `page-speed.md` — page speed of connection pages.
@@ -332,7 +317,7 @@ them. How the split was made: `docs.md`.
 
 - `skills-library.md` — *in part*: packs and Whombat's library are gone; some Files-tree and Vault-defuse rows hold.
 - `assistant-guides.md` — guided setup with cards in the Chat (*in part*).
-- `action-scope.md` — partial coding settings, recipient checks and the outcome of an approved action.
+- `action-scope.md` — recipient checks and the outcome of an approved action (*in part*).
 - `assistant-settings.md` — the assistant finds, reads and changes every setting for the person: the settings map, four tools, the `settings.change` key, the `whombat:settings` skill; secrets typed on a card.
 - `assistant-expert.md` — the `whombat:expert` skill: how Whombat works, what is new, why something didn't happen; `whombat_whats_new` and `notifications_status`.
 - `brief-removed.md` — there is no morning or evening brief: what went with it and what stays for old data.

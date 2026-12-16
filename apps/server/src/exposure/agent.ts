@@ -5,7 +5,7 @@
  */
 import type { McpToolOutput } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import type { ToolContext } from '../mcp/tools';
 import { outsidersTurn } from '../runtime/person';
@@ -17,7 +17,10 @@ const OPENINGS_MAX = 60;
 export async function internetExposureTool(ctx: ToolContext): Promise<McpToolOutput<'internet_exposure'>> {
   if (outsidersTurn(ctx.dispatch))
     throw forbidden('This work came from outside, so it can’t see how things are here.');
-  const [burrow] = await ctx.services.db.select().from(burrows).where(eq(burrows.id, ctx.burrowId));
+  const [burrow] = await ctx.services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, ctx.burrowId));
   if (!burrow) throw notFound('Burrow');
   const view = await exposureView(ctx.services, { burrowId: ctx.burrowId }, burrow.timeZone);
   return {

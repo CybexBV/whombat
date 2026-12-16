@@ -29,14 +29,7 @@ export const SETTINGS_EN = {
   'settings2.fin.set.switchLine': 'Turn it off to hide Finance. Nothing is deleted.',
   'settings2.fin.set.disk':
     'This Whombat’s disk isn’t encrypted. Your books and payroll files are stored on it as they are, so keep the box somewhere safe.',
-  'settings2.sw.switchLine':
-    'Turn this on to build software through T3 Code: every change runs as a project you approve.',
-  'settings2.sw.needsT3': 'Software development works through T3 Code. Connect it first.',
-  'settings2.sw.connectT3': 'Connect T3 Code',
-  'settings2.sw.unreachable':
-    'T3 Code can’t be reached right now, so its models can’t load. Your choices stay as they are.',
   'settings2.financeWeb': 'Businesses, bank accounts and bookkeeping settings',
-  'settings2.softwareWeb': 'Models, reviewers, council and coding rules',
   'settings2.ai.help': '{assistant} works on your own Claude and ChatGPT sign-ins. Sign in here.',
   'settings2.ai.details': 'Details',
   'settings2.ai.apiKey': 'API key',
@@ -202,14 +195,7 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'settings2.fin.set.switchLine': 'Zet het uit om Financiën te verbergen. Er wordt niets verwijderd.',
   'settings2.fin.set.disk':
     'De schijf van deze Whombat is niet versleuteld. Je boekhouding en loonbestanden staan er zoals ze zijn, dus zet de box op een veilige plek.',
-  'settings2.sw.switchLine':
-    'Zet dit aan om software via T3 Code te laten bouwen: elke wijziging loopt als een project dat jij goedkeurt.',
-  'settings2.sw.needsT3': 'Softwareontwikkeling werkt via T3 Code. Koppel dat eerst.',
-  'settings2.sw.connectT3': 'T3 Code koppelen',
-  'settings2.sw.unreachable':
-    'T3 Code is nu niet bereikbaar, dus de modellen laden niet. Je keuzes blijven zoals ze zijn.',
   'settings2.financeWeb': 'Bedrijven, bankrekeningen en boekhoudinstellingen',
-  'settings2.softwareWeb': 'Modellen, beoordelaars, raad en programmeerregels',
   'settings2.ai.help': '{assistant} werkt met je eigen Claude- en ChatGPT-aanmeldingen. Log hier in.',
   'settings2.ai.details': 'Details',
   'settings2.ai.apiKey': 'API-sleutel',

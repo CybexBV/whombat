@@ -3,7 +3,7 @@
  * cached project-title resolution, and active subagent helper step/model/URL enrichment.
  */
 import { topics } from '@whombat/core';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import type { Services } from '../services';
@@ -30,14 +30,7 @@ export async function pollViewedWatches(
     .select({ watch: t3WatchColumns, connection: catalogConnections })
     .from(t3Watches)
     .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
-    .where(
-      and(
-        eq(t3Watches.state, 'watching'),
-        isNull(t3Watches.councilId),
-        isNull(t3Watches.delegationTaskId),
-        eq(catalogConnections.status, 'active'),
-      ),
-    )
+    .where(and(eq(t3Watches.state, 'watching'), eq(catalogConnections.status, 'active')))
     .orderBy(sql`${t3Watches.checkedAt} asc nulls first`)
     .limit(12)
     .catch(() => []);

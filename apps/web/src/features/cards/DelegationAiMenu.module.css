@@ -1,4 +1,4 @@
-/* The AI menu T3 Code's models are chosen in (a checklist's chip, a prompt, `/code`). */
+/* The AI menu T3 Code's models are chosen in (a prompt, a job's model). */
 
 /* The reply box's AI popover, a little narrower, with its title and a footer of Cancel and Done. */
 .aiMenu {
@@ -10,12 +10,6 @@
 .aiTitle {
   font: 600 14px var(--font-sans);
   overflow-wrap: anywhere;
-}
-
-.aiOf {
-  font-weight: 400;
-  color: var(--mut);
-  font-size: 12.5px;
 }
 
 .aiDefault {

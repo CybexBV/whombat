@@ -25,7 +25,14 @@ import { answerConnectHere, declineConnectHere, hostOfAddress } from '../connect
 import { claimFoundTold, foundNowFor, foundScansFor } from '../connections/found-scans';
 import { saveGoogleApp } from '../connectors/app';
 import { connectionOfAccount } from '../connectors/lookup';
-import { accounts, assistantStates, connections, messages, principals } from '../db/schema/index';
+import {
+  accounts,
+  assistantStates,
+  connections,
+  messageColumns,
+  messages,
+  principals,
+} from '../db/schema/index';
 import { enqueueDispatches } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
 import { thePerson } from '../domain/the-person';
@@ -513,7 +520,7 @@ export class GuideService {
         person.id,
         async (ctx, place, facts) => {
           const [marker] = await ctx.tx
-            .select()
+            .select(messageColumns)
             .from(messages)
             .where(and(eq(messages.id, target.messageId), eq(messages.conversationId, place.dm.id)));
           const card =
@@ -561,7 +568,7 @@ export class GuideService {
           if (!place) return 0;
           // Every one of them: open cards expire after a week, so a Chat never holds many.
           const rows = await session.tx
-            .select()
+            .select(messageColumns)
             .from(messages)
             .where(
               and(
@@ -631,7 +638,7 @@ export class GuideService {
         const place = await personalPlace(session.tx, args.burrowId, person.id);
         if (!place) return;
         const [marker] = await session.tx
-          .select()
+          .select(messageColumns)
           .from(messages)
           .where(and(eq(messages.id, target.messageId), eq(messages.burrowId, args.burrowId)));
         const card =
@@ -700,7 +707,7 @@ export class GuideService {
         const place = await personalPlace(session.tx, args.burrowId, args.personId);
         if (!place) return;
         const rows = await session.tx
-          .select()
+          .select(messageColumns)
           .from(messages)
           .where(
             and(
@@ -767,7 +774,7 @@ export class GuideService {
         const place = await personalPlace(session.tx, args.burrowId, args.personId);
         if (!place) return;
         const rows = await session.tx
-          .select()
+          .select(messageColumns)
           .from(messages)
           .where(
             and(
@@ -925,7 +932,7 @@ export class GuideService {
         const burrow = await loadBurrowRow(session.tx, burrowId);
         if (!burrow) return 0;
         let done = 0;
-        const rows = await session.tx.select().from(messages).where(inArray(messages.id, ids));
+        const rows = await session.tx.select(messageColumns).from(messages).where(inArray(messages.id, ids));
         for (const row of rows) {
           const card = row.card;
           const author = await loadPrincipalRow(session.tx, row.authorId);

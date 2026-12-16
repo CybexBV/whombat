@@ -30,7 +30,7 @@ import { channelAudience, channelViewer, seesChannel } from '../channels/access'
 import { settleAgentStatus } from '../commands/agent-status';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { accounts, conversations, messages, principals } from '../db/schema/index';
+import { accounts, conversations, messageColumns, messages, principals } from '../db/schema/index';
 import { publishUnread, unreadKey } from '../domain/messages';
 import { thePerson } from '../domain/the-person';
 import { publishHomeChanged } from '../home/notify';
@@ -52,7 +52,6 @@ import {
 import {
   dueFindingThreads,
   endedThreads,
-  openProjectThreads,
   pinnedThreads,
   type ThreadRoom,
   waitingThreads,
@@ -190,7 +189,7 @@ function publishSettledByPerson(
 
 /** The thread's first message as the room shows it now, to whoever has the room open. */
 async function publishRoot(ctx: ApplyContext, conversationId: string, rootId: string, eventId: string) {
-  const rows = await ctx.tx.select().from(messages).where(eq(messages.id, rootId));
+  const rows = await ctx.tx.select(messageColumns).from(messages).where(eq(messages.id, rootId));
   const [message] = await loadMessages(ctx.tx, rows, null);
   if (message)
     ctx.publish(topics.conversation(conversationId), { type: 'message.updated', message }, { eventId });
@@ -216,9 +215,8 @@ export async function threadOpenedByMessage(
 
 /**
  * Which threads among `rootIds` in `conversationId` may settle as `resolved` right now: open (not already settled,
- * not deleted, not opened again by hand), not working (including handed-over T3 Code / councils / delegations /
- * running projects), holding no open project, waiting on nothing (pending approvals, questions, guides, feature
- * requests) and not pinned.
+ * not deleted, not opened again by hand), not working (including a job handed to T3 Code that still goes on), waiting
+ * on nothing (pending approvals, questions, guides, feature requests) and not pinned.
  */
 export async function settleableResolvedThreads(
   tx: Tx,
@@ -232,9 +230,8 @@ export async function settleableResolvedThreads(
   const ids = [...new Set(rootIds)];
   if (!conv || !place || !ids.length) return [];
   const { where } = place;
-  const [working, openProjects, waiting, pinned, openRows] = await Promise.all([
+  const [working, waiting, pinned, openRows] = await Promise.all([
     workingThreads(tx, where, ids, { handedOver: true }),
-    openProjectThreads(tx, where, ids),
     waitingThreads(tx, where, ids, now),
     pinnedThreads(tx, where, ids),
     tx
@@ -243,10 +240,7 @@ export async function settleableResolvedThreads(
       .where(and(openThreads(conv.id), isNull(messages.keptOpenAt), inArray(messages.id, ids))),
   ]);
   const openSet = new Set(openRows.map((r) => r.id));
-  return ids.filter(
-    (id) =>
-      openSet.has(id) && !working.has(id) && !openProjects.has(id) && !waiting.has(id) && !pinned.has(id),
-  );
+  return ids.filter((id) => openSet.has(id) && !working.has(id) && !waiting.has(id) && !pinned.has(id));
 }
 
 /**
@@ -318,7 +312,11 @@ export const settleThread = defineCommand({
   async apply(tx, ctx, input) {
     // The agent has no way to settle: settling is the person's tidying, or the automatic round's.
     if (ctx.actor.kind !== 'person') throw forbidden(NOT_YOURS);
-    const [root] = await tx.select().from(messages).where(eq(messages.id, input.rootId)).for('update');
+    const [root] = await tx
+      .select(messageColumns)
+      .from(messages)
+      .where(eq(messages.id, input.rootId))
+      .for('update');
     const conv =
       root && !root.threadRootId && !root.deletedAt
         ? await loadConversationRow(tx, root.conversationId)
@@ -425,14 +423,13 @@ export async function settleRoomThreads(
   const where = threadRoomOf(conv);
   // Pinned threads stay open: a pin is the person's way to keep something in view, and this tidies what is done. As
   // with one thread, only what the person must answer keeps a thread open, not the agent's question.
-  const [working, openProjects, waiting, pinned, unread] = await Promise.all([
+  const [working, waiting, pinned, unread] = await Promise.all([
     workingThreads(tx, where, null, { handedOver: true }),
-    openProjectThreads(tx, where, null),
     waitingThreads(tx, where, null, ctx.now, { questions: false }),
     pinnedThreads(tx, where, null),
     options.onlyRead ? unreadRootIds(tx, ctx.actor.id, conv.id) : new Set<string>(),
   ]);
-  const kept = [...new Set([...working, ...openProjects, ...waiting, ...pinned, ...unread])];
+  const kept = [...new Set([...working, ...waiting, ...pinned, ...unread])];
   // Now, a millisecond apart, the latest activity first: the shelf pages by when threads settled.
   const done = await tx.execute<{ id: string }>(sql`
     update messages m
@@ -546,16 +543,14 @@ export const settleThreadsByThemselves = defineCommand({
 
     // A thread with something the person hasn't read stays open (chat-inbox.md CIB-08), and so does a Looks ahead
     // finding's until its date has passed: Looks ahead settles it then.
-    const [working, openProjects, waiting, pinned, unread, due] = await Promise.all([
+    const [working, waiting, pinned, unread, due] = await Promise.all([
       workingThreads(tx, where, null, { handedOver: true }),
-      openProjectThreads(tx, where, null),
       waitingThreads(tx, where, null, ctx.now),
       pinnedThreads(tx, where, null),
       unreadByAnyone(tx, conv, room, where.personId),
       dueFindingThreads(tx, where, ctx.now),
     ]);
     const settles = rows.flatMap((r) => {
-      if (openProjects.has(r.id)) return [];
       const settle = autoSettle(
         {
           lastAt: new Date(r.lastAt),

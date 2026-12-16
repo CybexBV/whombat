@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Folder,
   Inbox,
-  LayoutGrid,
   Lock,
   LogOut,
   type LucideIcon,
@@ -39,7 +38,6 @@ import {
 import { useInboxSplit } from '../../features/chats/inboxNav';
 import { useClearChat } from '../../features/chats/useClearChat';
 import { useSettleFinishedThreads } from '../../features/chats/useSettle';
-import { SidebarProjects } from '../../features/codeProjects/SidebarProjects';
 import { AppLink } from '../../features/files/AppLink';
 import { PersonAvatar } from '../../features/messaging/PersonAvatar';
 import { useWhombatVersions } from '../../features/settings/version';
@@ -62,8 +60,6 @@ import { WhombatSwitcher } from './WhombatSwitcher';
 
 const NAV_ICONS: Record<AssistantNavId, LucideIcon> = {
   chat: MessageCircle,
-  // The person's software projects in T3 Code (Whombat projects-place.md).
-  projects: LayoutGrid,
   // What needs the person: what comes in for them to decide (needs-you-list.md NYL-05).
   needsYou: Inbox,
   // Servers and Connections, places of their own (servers-connections-places.md).
@@ -200,9 +196,6 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
                     </span>
                   ) : null}
                 </AppLink>
-                {row.id === 'projects' && model.projects ? (
-                  <SidebarProjects section={model.projects} />
-                ) : null}
                 {rooms ? (
                   <ChatRooms
                     burrow={model.burrowSlug}

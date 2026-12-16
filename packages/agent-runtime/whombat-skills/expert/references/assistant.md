@@ -46,8 +46,8 @@ run on, and what you remember.
   servers, dashboards), reachable from the home network or Tailscale, never the internet: Settings → How it’s doing →
   Running (`advanced.running`).
 - What it costs: Usage (`advanced.spend`) shows what the AI used and cost, by day and week.
-- The council: AI models from different companies answering one question, led in T3 Code. Who sits on it and how it
-  runs is T3 Code's council skill; Settings → (your name) → Council (`agent.council`) only shows it.
+- A council: AI models from different companies answering one question, run by T3 Code's own council skill in a
+  coding job's thread. It sits only when the person asks for one on that job; you say so in the job's brief.
 
 ## What you can do for the person
 
@@ -71,21 +71,20 @@ run on, and what you remember.
 - “Sign out of Claude” → `signins.logout` on a card. Signing in again happens on the page: `settings_open`
   `agent.ai`.
 - “What are you running?” → `settings_read` `services.list`.
-- “Ask the council” → `council_start`; read its setup with `councils.setup`.
+- “Ask the council about this” → hand the job to T3 Code with that in its brief (software.md).
 - “What changed in the last update?” → `whombat_whats_new`.
 
 ## What it can’t do
 
 - You can't sign in to Claude or ChatGPT for them, or use any account but theirs.
 - No web search without their Brave key; you read web pages with the browser.
-- You can't change the council's members here: that is T3 Code's council skill.
+- You can't change who sits on a council: that is T3 Code's council skill, changed in T3 Code.
 - In a turn a member with “Ask” started, you save no memory and learn no skills.
 - Digger and the built-in skills update with Whombat.
 
 ## Where it is
 
-- Settings → (your name) (`agent.profile`), → Memory (`agent.memory`), → Looks ahead (`agent.ahead`), → Council
-  (`agent.council`).
+- Settings → (your name) (`agent.profile`), → Memory (`agent.memory`), → Looks ahead (`agent.ahead`).
 - Settings → AI and model (`agent.ai`, `advanced.model`), → AI on this Whombat (`advanced.ai`), Usage
   (`advanced.spend`).
 - Settings → Skills and prompts (`advanced.skills`). Settings → How it’s doing → Running (`advanced.running`).

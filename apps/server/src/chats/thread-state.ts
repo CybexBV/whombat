@@ -8,12 +8,9 @@
  */
 import { type ChatThreadJob, QUESTION_LATER_AFTER_MS } from '@whombat/core';
 import { and, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
-import { activeCouncilThreads } from '../council/reads';
 import type { Db } from '../db/client';
 import { dispatches } from '../db/schema/index';
-import { activeDelegationThreads } from '../delegate/reads';
 import { dueAheadFindingThreads } from '../looks-ahead/store';
-import { openProjectThreadsInRoom, runningProjectThreads } from '../projects/reads';
 import { endedT3Jobs, watchingT3Threads } from '../t3code/reads';
 import { endedTrackerFixThreads, waitingFeatureRequestThreads } from '../trackers/reads';
 
@@ -61,8 +58,7 @@ export async function workingRooms(db: Db, conversationIds: readonly string[]): 
 
 /**
  * The threads a turn of the agent is queued, claimed or running in; with `handedOver`, also those it handed work to T3
- * Code from that still goes on there (t3code.md T3-27) and those with a council or a delegation at work: settling
- * doesn't put those away.
+ * Code from that still goes on there (t3code.md T3-27): settling doesn't put those away.
  */
 export async function workingThreads(
   db: Db,
@@ -88,10 +84,7 @@ export async function workingThreads(
 
 /**
  * Both of `workingThreads`' answers in one query: `working`, the threads a turn of the agent is at work in, and `held`,
- * those plus every thread whose work goes on elsewhere: a T3 Code job still watched, a council at work (also while it
- * waits for the person's go-ahead, council.md), a delegation's checklist waiting for the person or its tasks at
- * work (delegate.md), and a running project while projects are switched on (projects.md). Paused, interview and roadmap
- * projects aren't working in the background (`openProjectThreads` still keeps them from auto-settling).
+ * those plus every thread whose work goes on elsewhere: a T3 Code job still watched.
  */
 export async function threadActivity(
   db: Db,
@@ -101,7 +94,7 @@ export async function threadActivity(
   const working = new Set<string>();
   const held = new Set<string>();
   if (rootIds && !rootIds.length) return { working, held };
-  const [turnRows, t3Roots, councilRoots, delegationRoots, projectRoots] = await Promise.all([
+  const [turnRows, t3Roots] = await Promise.all([
     db
       .selectDistinct({ rootId: dispatches.threadRootId })
       .from(dispatches)
@@ -114,9 +107,6 @@ export async function threadActivity(
         ),
       ),
     watchingT3Threads(db, room, rootIds),
-    activeCouncilThreads(db, room.conversationId, rootIds),
-    activeDelegationThreads(db, room.conversationId, rootIds),
-    runningProjectThreads(db, room.conversationId, rootIds),
   ]);
   for (const r of turnRows) {
     if (!r.rootId) continue;
@@ -124,27 +114,12 @@ export async function threadActivity(
     held.add(r.rootId);
   }
   for (const id of t3Roots) held.add(id);
-  for (const id of councilRoots) held.add(id);
-  for (const id of delegationRoots) held.add(id);
-  for (const id of projectRoots) held.add(id);
   return { working, held };
 }
 
 /**
- * Threads that hold an open project (`ended_at is null`), including paused, interview and roadmap projects: automatic
- * and bulk settling leave them alone so the project's conversation stays open while the project is open.
- */
-export async function openProjectThreads(
-  db: Db,
-  room: Pick<ThreadRoom, 'conversationId'>,
-  rootIds: Roots,
-): Promise<Set<string>> {
-  return openProjectThreadsInRoom(db, room.conversationId, rootIds);
-}
-
-/**
  * How the latest job each thread handed to T3 Code ended (`ChatThread.job`), for threads nobody has written in since
- * (the person, or in a channel anyone in it): its row then says Done, Didn’t finish or Stopped. A council's or a checklist's threads are their cards'.
+ * (the person, or in a channel anyone in it): its row then says Done, Didn’t finish or Stopped.
  * A thread whose latest job still goes on, or that has none, isn't in the map. One query: each job comes with when a
  * person last wrote in its thread.
  */

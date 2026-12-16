@@ -14,7 +14,7 @@
 import { canonicalizeMentions, type StoredCard, SUGGESTIONS_MAX, topics } from '@whombat/core';
 import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import { agentSchedules, dispatches, messages } from '../db/schema/index';
+import { agentSchedules, dispatches, messageColumns, messages } from '../db/schema/index';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import { postedWithFinance } from '../runtime/finance-view';
@@ -74,7 +74,7 @@ export async function joinRepeatedPost(
 ): Promise<{ id: string; asks: boolean; suggestions: string[]; more: string | null } | null> {
   const root = await rootOf(ctx, post.threadRootId);
   const [last] = await ctx.tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(inPlace(post.conversationId, root))
     .orderBy(desc(messages.ord))

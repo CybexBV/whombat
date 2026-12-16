@@ -1,11 +1,10 @@
 /**
- * The AI menu of the delegation checklist (Whombat docs/decisions/delegate.md; app delegation-phone.md): a bottom sheet
- * for one task (“AI for task 2” over its title) or for every task (“AI for every task” over “2 of 3 use this”). Model:
- * the default first (“Same as the others”, or “T3 Code’s default”), then the models T3 Code runs, each with its company;
- * Effort: the chosen model's efforts as pills that wrap, its own default on until changed; Fast with its switch where the
- * model has a fast tier; then Cancel and Done. It draws as the chat's “answers with” sheet does (its model rows, effort
- * pills and fast row). What T3 Code runs is asked for when the sheet opens. Every word and rule is `@whombat/client`'s
- * (`delegationAi.ts`), shared with the web.
+ * The AI menu for T3 Code (`/code`'s job sheet, a prompt's editor): a bottom sheet under its title. Model: the default
+ * first (“T3 Code’s default”), then the models T3 Code runs, each with its company; Effort: the chosen model's efforts
+ * as pills that wrap, its own default on until changed; Fast with its switch where the model has a fast tier; then
+ * Cancel and Done. It draws as the chat's “answers with” sheet does (its model rows, effort pills and fast row). What
+ * T3 Code runs is asked for when the sheet opens. Every word and rule is `@whombat/client`'s (`delegationAi.ts`),
+ * shared with the web.
  */
 
 import {
@@ -33,7 +32,7 @@ export interface DelegationAiSheetProps {
   opening: number;
   title: string;
   subtitle: string | null;
-  /** The first model: the default (“Same as the others”, “T3 Code’s default”). */
+  /** The first model: the default (“T3 Code’s default”). */
   first: string;
   /** What the card says now for this task (or every task). */
   current: DelegationAi | null;

@@ -15,7 +15,7 @@ import {
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { ApplyContext, TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
-import { dispatches, messages } from '../db/schema/index';
+import { dispatches, messageColumns, messages } from '../db/schema/index';
 import { localModelView } from '../local-model/store';
 import type { ConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
@@ -97,7 +97,7 @@ export async function correctRanOn(
   if (!report.ran && !report.modelFallback) return 0;
   const tx: Tx = session.tx;
   const rows = await tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(and(eq(messages.dispatchId, dispatchId), isNotNull(messages.ranOn)));
   const changed: (typeof rows)[number][] = [];
@@ -118,7 +118,7 @@ export async function correctRanOn(
       .update(messages)
       .set({ ranOn: next })
       .where(eq(messages.id, row.id))
-      .returning();
+      .returning(messageColumns);
     if (updated) changed.push(updated);
   }
   for (const message of await loadMessages(tx, changed, null))

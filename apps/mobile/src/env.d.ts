@@ -23,23 +23,11 @@ declare namespace NodeJS {
     EXPO_PUBLIC_WHOMBAT_SETTLE?: string;
     /** `1`: the demo world's Chat also has tonight's server work with its task cards (`fixtures/chatChannel.ts`, AP-4306). */
     EXPO_PUBLIC_WHOMBAT_TASKS?: string;
-    /** `1`: the demo world's Chat also has councils Neo leads, live and finished (`fixtures/council.ts`, council.md). */
-    EXPO_PUBLIC_WHOMBAT_COUNCIL?: string;
     /**
      * `1`: the demo world's Chat also has software work in its threads, one in each state of a row's work line, with
      * T3 Code's jobs; `jobs` adds a job in every state of the thread's job view (`fixtures/code.ts`).
      */
     EXPO_PUBLIC_WHOMBAT_CODE?: string;
-    /**
-     * `offer`, `working` or `done`: the demo world's Chat also has a delegation Neo offers, at that stage — the checklist
-     * waiting, the tasks at work in T3 Code, or ended (`fixtures/delegation.ts`, delegate.md).
-     */
-    EXPO_PUBLIC_WHOMBAT_DELEGATION?: string;
-    /**
-     * Settings → Neo → Council in the demo world (`fixtures/councilSetups.ts`): `none` starts with no council set,
-     * `not_connected` or `unreachable` without T3 Code's choices; unset, Mara's council with the choices.
-     */
-    EXPO_PUBLIC_WHOMBAT_COUNCIL_SETUPS?: string;
     /**
      * `1`: the demo world's Chat also has the sign-in cards (prod-1's three ways, github.com's code) and its Vault the
      * login with its authenticator key and prod-1's kept password (`fixtures/chatChannel.ts`, AP-6680).

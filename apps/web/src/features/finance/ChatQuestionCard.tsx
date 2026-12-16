@@ -18,7 +18,6 @@ import { Check } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useCardStill } from '../cards/cardLook';
 import css from './ChatQuestionCard.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { Original, shownDocument } from './Original';
@@ -60,9 +59,7 @@ export function ChatQuestionCard({ burrow, card }: { burrow: string; card: Finan
   const fmt = useFinanceFormat();
   const { t } = fmt;
   const qc = useQueryClient();
-  // A card shown as it was earlier asks nothing: its documents only.
-  const still = useCardStill();
-  const asks = questionEntryKind(card.entry) !== null && !still;
+  const asks = questionEntryKind(card.entry) !== null;
   const adminsRead = useFinanceAdministrations(asks ? { params: { burrow } } : null);
   const admins = adminsRead.data?.administrations ?? NO_ADMINS;
   const scopeAdmin = card.scope?.administrationId;

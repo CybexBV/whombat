@@ -23,7 +23,6 @@ import {
   type ThingPagePanel,
   type ThingPageRow,
 } from '@whombat/core';
-import { recordLaunchOrigin } from '../../../code-projects/origins';
 import { externalEffect } from '../../../commit/scope';
 import { ConnectionChangedError } from '../../../connections/call-target';
 import { connectionsFor, signedInUntil } from '../../../connections/pool';
@@ -31,6 +30,7 @@ import type { CatalogConnectionRow } from '../../../connections/types';
 import { ApiError, conflict, forbidden } from '../../../lib/errors';
 import type { Services } from '../../../services';
 import { listPages, t3IdsFit } from '../../../t3code/list-pages';
+import { recordLaunchOrigin } from '../../../t3code/origins';
 import { AT_WORK, FINISHED, T3_STATUSES, type T3Status } from '../../../t3code/status';
 import { VaultCallError } from '../../../vault/net';
 import type { KindCheck } from '../../quiet/types';

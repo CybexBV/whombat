@@ -25,8 +25,7 @@ Automations. Code finds it by kind
 
 - **What wakes it**: the person's message in their Chat (or one that mentions it in any room), a message in a channel (below), a search
   question, a yes or no on its approval (yeses to its plain asks given together wake it once), a schedule, Whombat's own signers (GitHub's checks, automations,
-  Feedback, the report trackers), a server task or a T3 Code thread it handed work to that finished or asks something, a member of
-  a council it started whose lead thread is done, a task of a delegation that needs a decision, a look
+  Feedback, the report trackers), a server task or a T3 Code thread it handed work to that finished or asks something, a look
   Whombat sees on a server, connection or device, and a plan, a mail or a matter of the person's Whombat has it check
   ahead (below). The agent never wakes itself.
 - **The person's turns** (everything except below) read every room of the burrow, the memory, the notes, every
@@ -55,12 +54,11 @@ Automations. Code finds it by kind
   model's own code, its process tool, helpers and the Vault's servers in a capped turn, and turns the post-answer
   review off; reading stays. Capped and uncapped requests never share a queued turn, a running turn, its follow-ups or a
   Digger session, and what a capped turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or
-  followed thread's news, a checklist's or council's news, a server task's end, a reminder, a guide's wake, a retry)
+  followed thread's news, a server task's end, a reminder, a guide's wake, a retry)
   stays capped and keeps who asked (`askedOf`, `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`, read from the card
-  the turn posted, which keeps that turn when it moves); More detail on its reply stays capped as the turn of whoever
+  the turn posted); More detail on its reply stays capped as the turn of whoever
   asked for it. A wake joins a queued turn only of the same asker and cap, and a followed T3 Code thread wakes as the
-  turn that last handed it work (`t3_watches.origin_dispatch_id`), a council's or a checklist's as the turn that posted
-  its card. When a turn is claimed, who asked is read again: a
+  turn that last handed it work (`t3_watches.origin_dispatch_id`). When a turn is claimed, who asked is read again: a
   member removed or now only talking cancels it quietly, as does one who no longer sees the channel it was asked in, one
   now only asking caps it, and it then resumes no session of theirs from before. The claim records the channels hidden
   from the turn (`dispatches.hidden_channels`). A follow-up joins a running turn only while its asker still asks as that turn does, and a retry is

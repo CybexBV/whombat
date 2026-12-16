@@ -5,7 +5,7 @@
  */
 import { type McpToolOutput, parseThingId } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
-import { burrows, catalogConnections } from '../db/schema/index';
+import { burrowColumns, burrows, catalogConnections } from '../db/schema/index';
 import { serverLabel } from '../hosts/self';
 import { momentWords, thingOf, turnOf } from '../incidents/agent';
 import { notFound } from '../lib/errors';
@@ -45,7 +45,7 @@ export async function whatChangedTool(
 ): Promise<McpToolOutput<'what_changed'>> {
   const { services, burrowId } = ctx;
   const { person } = await turnOf(ctx);
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   if (!burrow) throw notFound('Burrow');
   const timeZone = burrow.timeZone;
   const now = services.clock();

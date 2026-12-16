@@ -5,7 +5,7 @@
  * the thread, and the person's yes runs it once, as them, and wakes the assistant there with the result; Just watch
  * refuses it. The card's words are the settings map's and the op's own input, never the assistant's.
  */
-import { type Grant, SoftwareSetupSaved, type Tier } from '@whombat/core';
+import type { Grant, Tier } from '@whombat/core';
 import {
   assistantAccessFor,
   assistantSetting,
@@ -34,7 +34,6 @@ import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants } from '../read/principals';
 import type { Services } from '../services';
-import { loadSoftware, setupHash } from '../software/setup';
 import { askThingAction, namedTitle, type ThingActionAsk, thingActionConnectionId } from '../things/actions';
 
 /** The key every settings change needs. */
@@ -177,7 +176,6 @@ export const changeSetting = defineCommand({
             words,
             where,
             ...(input.lines ? { worded: true } : {}),
-            ...(input.op === 'software.save' ? { readBack: true } : {}),
           },
         },
       },
@@ -279,45 +277,18 @@ export async function runApprovedChange(
   // A page action is always bound (one asked before binding asks again instead, `changeSetting`); other settings sign
   // as no connection.
   const targets = call.targets ?? {};
-  const oldCard =
-    call.op === 'software.save' &&
-    !(call.input.body as { expectedSetupHash?: string } | undefined)?.expectedSetupHash;
-  const answer = oldCard
-    ? ({
-        type: 'error',
-        message: 'This card has no preview. Read the current settings and ask again.',
-      } as const)
-    : account && dispatcher
+  const answer =
+    account && dispatcher
       ? await runBound(services, targets, changedSinceYesText, () =>
           dispatcher.runForAssistant(account, call.agentId, call.op, call.input),
         )
       : ({ type: 'error', message: 'This Whombat can’t run its settings now.' } as const);
-  let result =
+  const result =
     answer.type === 'result'
       ? grantedResult('done', JSON.stringify(answer.output ?? null))
       : answer.type === 'redacted'
         ? grantedResult('done', 'Done.')
         : grantedResult('failed', answer.message);
-  // The whole settings object the save answers with tells the assistant nothing a sentence doesn't.
-  if (call.op === 'codeProjects.saveSettings' && answer.type === 'result')
-    result = grantedResult(
-      'done',
-      'Saved the approved project settings. Work already running keeps what it started with.',
-    );
-  if (call.op === 'software.save' && answer.type === 'result') {
-    const saved = SoftwareSetupSaved.safeParse((answer.output as { setup?: unknown } | null)?.setup);
-    const current = await loadSoftware(services.db, call.burrowId);
-    result =
-      saved.success && current && setupHash(saved.data) === setupHash(current.setup)
-        ? grantedResult(
-            'done',
-            'Saved and verified the approved software settings. Running work keeps its existing settings.',
-          )
-        : grantedResult(
-            'error',
-            'The save returned, but the settings could not be verified. Read software.get before proposing anything else.',
-          );
-  }
   if (call.conversationId) {
     const threadRootId = await approvalThread(services.db, call.approvalId, call.conversationId).catch(
       () => null,

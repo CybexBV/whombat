@@ -1,5 +1,5 @@
 /**
- * Delegations (docs/decisions/delegate.md): tasks the agent offered to hand to T3 Code from a checklist
+ * Delegations (docs/decisions/archive/delegate.md): tasks the agent offered to hand to T3 Code from a checklist
  * card (where it is told, what it is for, the T3 Code project, how many work at once, the card's message), and one row
  * per task (its brief, whether it is ticked, the task it comes after, its T3 Code thread, branch and pull request, its
  * last answer). Written by the delegation's commands (`delegate/commands.ts`), as the agent, the card's presses as the
@@ -14,7 +14,7 @@ import type {
   DelegationTaskState,
   WorkKind,
 } from '@whombat/core';
-import { getTableColumns, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { attachments } from './attachments';
 import { ts } from './common';
@@ -57,7 +57,7 @@ export const delegations = pgTable(
     merge: boolean('merge').notNull().default(false),
     /** Batch integration checks the combined work before it reaches the default branch. */
     integrationMode: text('integration_mode').$type<'batch' | 'legacy'>().notNull().default('batch'),
-    /** The council whose agreed plan it carries out (council.md CNL-60). */
+    /** The council whose agreed plan it carries out (archive/council.md CNL-60). */
     councilId: text('council_id').references(() => councils.id, { onDelete: 'set null' }),
     /** What every task keeps to alike, in the agent's words (DLG-24). */
     rules: text('rules'),
@@ -88,7 +88,6 @@ export const delegations = pgTable(
   ],
 );
 
-export const delegationColumns = getTableColumns(delegations);
 export type DelegationRow = typeof delegations.$inferSelect;
 
 export const delegationTasks = pgTable(

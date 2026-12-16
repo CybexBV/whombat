@@ -1,8 +1,10 @@
 # A code job in a long chat thread (AP-8950…AP-8964)
 
+*Whombat's own council, checklists and moved cards are gone ([t3code.md](../../decisions/t3code.md) T3-78): only AP-8952, AP-8960 and AP-8963 still hold.*
+
 John, 2026-11-08: a council of three models rated how a code job reads in a chat thread that went on after the council
-answered (6/10 each); John said “yes” to its first three fixes. Server side: Whombat `docs/decisions/card-moves.md`
-CM-07…CM-09 and `council.md` CNL-68.
+answered (6/10 each); John said “yes” to its first three fixes. Server side: Whombat `docs/decisions/archive/card-moves.md`
+CM-07…CM-09 and `docs/decisions/archive/council.md` CNL-68.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -15,7 +17,8 @@ CM-07…CM-09 and `council.md` CNL-68.
 
 A second council review (GPT 6.1 Sol 7/10, Claude Opus 5.5 and Muse Wonder Full 6/10) of the thread where talk goes on
 after the council answered: the council asked again, the Tasks card changed again. John: “implement this and for any open
-questions I would like you to decide.” Server side: Whombat `council.md` CNL-69, CNL-70, `card-moves.md` CM-10, `delegate.md` DLG-65….
+questions I would like you to decide.” Server side: Whombat `docs/decisions/archive/council.md` CNL-69, CNL-70, `archive/card-moves.md` CM-10,
+`archive/delegate.md` DLG-65….
 
 | ID | Decision | Why |
 |---|---|---|

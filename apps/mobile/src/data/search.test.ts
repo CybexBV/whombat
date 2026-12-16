@@ -130,14 +130,6 @@ describe('Search (phone-shell-final.md)', () => {
     expect(placeKeys(searchEntries({ ...base, finance: true }))).toContain('place:finance');
   });
 
-  it('finds Projects as a place only while it is a tab', () => {
-    const base = { threads: [], things: [], settings: [], assistant: 'Neo' };
-    const placeKeys = (found: ReturnType<typeof searchEntries>) =>
-      found.filter((e) => e.group === 'places').map((e) => e.key);
-    expect(placeKeys(searchEntries(base))).not.toContain('place:projects');
-    expect(placeKeys(searchEntries({ ...base, projects: true }))).toContain('place:projects');
-  });
-
   it('finds a page by an older name, and the pages under one by theirs', () => {
     const found = (q: string) =>
       searchMatches(entries, q)

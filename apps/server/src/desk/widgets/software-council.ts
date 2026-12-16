@@ -15,7 +15,7 @@ import {
 import { type ListedChild, roundOfTitle, scoreOf, verdictOf } from '../../t3code/council-threads';
 import { AT_WORK } from '../../t3code/status';
 import { withDeadline } from '../../things/kinds/read';
-import { flowKey, MAKER_NAMES, seatElders, seatName, type WhombatCouncil, whoOf } from './software-sources';
+import { flowKey, MAKER_NAMES, seatElders, seatName, whoOf } from './software-sources';
 
 /** How long a finished T3 Code council stays on the card while its lead synthesises the answers. */
 export const COUNCIL_WRAP_MS = 3 * 60_000;
@@ -355,7 +355,6 @@ export function noteCouncilHistory(
   external: {
     finishedIdsToday?: readonly string[] | undefined;
     last?: DeskFlowCouncilLast | null | undefined;
-    todayFloor?: number | undefined;
   },
   now: Date,
   timeZone: string,
@@ -399,8 +398,7 @@ export function noteCouncilHistory(
     store.delete(oldest);
   }
 
-  const today = Math.max(state.seenToday.size, external.todayFloor ?? 0);
-  return { last: state.last, today };
+  return { last: state.last, today: state.seenToday.size };
 }
 
 /* Council discovery across T3 Code threads & Whombat councils ---------------------------------------------------- */
@@ -456,14 +454,13 @@ export interface SatCouncilEntry {
 }
 
 /**
- * Discovers all sitting councils (Whombat's and T3 Code's, deduplicated and sorted newest/thinking first) plus
- * recently finished T3 Code councils present in the thread list for resting-state summaries.
+ * Discovers all sitting T3 Code councils (sorted newest/thinking first) plus recently finished ones present in the
+ * thread list for resting-state summaries.
  */
 export function discoverCouncils(opts: {
   connectionId: string;
   threads: readonly CouncilThreadLite[];
   topActive: readonly CouncilThreadLite[];
-  whombats: readonly WhombatCouncil[];
   reviewersOfLead: (leadId: string) => ListedChild[];
   model: (program: string | null, model: string | null) => string | null;
   projectOf: (t: CouncilThreadLite) => string | undefined;
@@ -476,26 +473,14 @@ export function discoverCouncils(opts: {
   reviewing: Set<string>;
   finished: { id: string; last: DeskFlowCouncilLast }[];
 } {
-  const { connectionId, threads, topActive, whombats, reviewersOfLead, model, projectOf, results, nowMs } =
-    opts;
+  const { connectionId, threads, topActive, reviewersOfLead, model, projectOf, results, nowMs } = opts;
   const leads = new Set<string>();
   const leadRound = new Map<string, number>();
-  const reviewing = new Set<string>(whombats.flatMap((w) => [...w.threads]));
+  const reviewing = new Set<string>();
   const activeEntries: SatCouncilEntry[] = [];
-  const whombatLeadOf = new Map<WhombatCouncil, string>();
 
   for (const t of topActive) {
     const reviewers = reviewersOfLead(t.id);
-    const matchedWhombat = whombats.find(
-      (w) => w.threads.has(t.id) || reviewers.some((r) => w.threads.has(r.threadId)),
-    );
-    if (matchedWhombat) {
-      leads.add(t.id);
-      if (!whombatLeadOf.has(matchedWhombat)) whombatLeadOf.set(matchedWhombat, t.id);
-      if (matchedWhombat.council.round) leadRound.set(t.id, matchedWhombat.council.round);
-      for (const r of reviewers) reviewing.add(r.threadId);
-      continue;
-    }
     if (!reviewers.length) continue;
     const found = t3CouncilSat(t, reviewers, model, { project: projectOf(t), results });
     if (!found || !t3CouncilStillSitting(t.id, found.seatChildren, threads, nowMs)) continue;
@@ -510,16 +495,6 @@ export function discoverCouncils(opts: {
       leadId: t.id,
       seatThreads: found.seatThreads,
       moved,
-    });
-  }
-
-  for (const w of whombats) {
-    const leadId = whombatLeadOf.get(w) ?? null;
-    activeEntries.push({
-      council: leadId ? { ...w.council, thread: flowKey(connectionId, leadId) } : w.council,
-      leadId,
-      seatThreads: w.seatThreads ?? [],
-      moved: w.updatedAt.getTime(),
     });
   }
 

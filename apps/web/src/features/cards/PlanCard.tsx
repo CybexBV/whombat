@@ -1,4 +1,4 @@
-import { isProjectPlan, planFocus, planFrame } from '@whombat/client';
+import { planFocus, planFrame } from '@whombat/client';
 import { type LinkRef, type Plan, type PlanStep, stepGoesAhead } from '@whombat/core/domain';
 import { formatDue, plural } from '@whombat/core/text';
 import { cx } from '../../components/cx';
@@ -7,7 +7,6 @@ import { cardStepDetail, countedSteps, goAheadText, MARKER_LABEL, stepLinks } fr
 import { CardFrame, FrameButton, frameStyles as f } from './CardFrame';
 import { planCanvasHref } from './links';
 import plan from './PlanCard.module.css';
-import { ProjectPlanCard } from './ProjectPlanCard';
 import { CardLink, type NavigateHandler, type PrincipalLookup } from './parts';
 
 export interface PlanCardProps {
@@ -42,32 +41,13 @@ const STEP_MARK: Record<PlanStep['state'], string> = {
 };
 
 /**
- * A plan in a thread. A software project's roadmap (a plan with its project) is the project's own card: its start and
- * end, with Open project. Any other plan is the plan card below.
- */
-export function PlanCard(props: PlanCardProps) {
-  const { plan: p } = props;
-  if (isProjectPlan(p))
-    return (
-      <ProjectPlanCard
-        plan={p}
-        onNavigate={props.onNavigate}
-        planHref={props.planHref}
-        onGoAhead={props.onGoAhead}
-        goingAhead={props.goingAhead}
-      />
-    );
-  return <ListPlanCard {...props} />;
-}
-
-/**
  * A plan in a thread, in the cards' one layout (docs/decisions/chat-threads-cards.md): its status (the assistant at
  * work, waiting for the person, blocked or done) with when it changed, its title, a sentence naming the step it is on
  * or waits at, then Go ahead (a step waiting for the person's word) or Open plan with Open plan canvas beside it. Show
  * more opens the step it names and every step with its state, a blocked step's reason and its work's links; the steps'
  * count and due date are under Details. The steps are the agent's: no owner shows (one-agent.md AP-4952).
  */
-function ListPlanCard({
+export function PlanCard({
   plan: p,
   onNavigate,
   planHref,

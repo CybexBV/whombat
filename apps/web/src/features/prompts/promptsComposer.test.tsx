@@ -92,7 +92,7 @@ function Harness({
 const box = () => screen.getByRole('textbox', { name: 'Ask Neo anything' }) as HTMLTextAreaElement;
 
 describe('default `/` commands and `/code` modal in Chat’s composer', () => {
-  it('lists default commands above skills and hides /code and /council without T3 Code', async () => {
+  it('lists default commands above skills and hides /code without T3 Code', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<Harness t3Connected={true} />);
     await user.type(box(), '/');
@@ -103,7 +103,6 @@ describe('default `/` commands and `/code` modal in Chat’s composer', () => {
     const options = within(list).getAllByRole('option');
     expect(options.map((o) => o.getAttribute('data-command') ?? 'skill')).toEqual([
       'code',
-      'council',
       'prompt',
       'automate',
       'remind',

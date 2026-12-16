@@ -34,7 +34,13 @@ import { defineCommand } from '../commit/types';
 import { limitsSetProblems, limitText } from '../connections/limits';
 import { requireRoom, takenHandles } from '../connections/store';
 import type { Tx } from '../db/client';
-import { catalogConnections, connectionTools, deviceSkills, messages } from '../db/schema/index';
+import {
+  catalogConnections,
+  connectionTools,
+  deviceSkills,
+  messageColumns,
+  messages,
+} from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -134,7 +140,7 @@ export async function republish(
     .update(messages)
     .set({ card: skillCard(row) })
     .where(eq(messages.id, row.messageId))
-    .returning();
+    .returning(messageColumns);
   if (!updated) return;
   const [loaded] = await loadMessages(ctx.tx, [updated], null);
   if (loaded)

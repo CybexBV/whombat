@@ -9,7 +9,6 @@ import {
   useBootstrap,
   useChats,
   useHomeOverview,
-  useMyRole,
   useSearchPages,
   useSessionProtocol,
   useTheAgent,
@@ -188,9 +187,6 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
   const news = placeNewsShown(protocol);
   // Settings → Finance is found by its owner only, as the list shows it only to them.
   const finance = useFinanceStatus(burrow).available;
-  // Settings → Software development is the owner's.
-  const role = useMyRole(burrow);
-  const software = role.known && role.role === 'owner';
   const catalog = useMemo(
     () =>
       searchCatalog({
@@ -200,11 +196,10 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
           managed: managed !== null,
           looksAhead,
           finance,
-          software,
         },
         news,
       }),
-    [home?.things, words.name, managed, looksAhead, news, finance, software],
+    [home?.things, words.name, managed, looksAhead, news, finance],
   );
   // Match local catalog against live `text` so Things, Settings and Places appear on the first frame without waiting
   // for the 250 ms remote URL debounce.

@@ -1,5 +1,5 @@
 /**
- * The council's buttons for the person (Whombat docs/decisions/council.md CNL-20, CNL-43): Go ahead on a plan the members
+ * The council's buttons for the person (Whombat docs/decisions/archive/council.md CNL-20, CNL-43): Go ahead on a plan the members
  * agreed on starts the builder; Stop ends the council and everything of it that still works. Session ops too
  * (`councils.*`); a Whombat without them answers `unknown_op`.
  */
@@ -24,7 +24,7 @@ export const CouncilActionResponse = z.object({ councilId: CouncilId, stage: Cou
 export type CouncilActionResponse = z.infer<typeof CouncilActionResponse>;
 
 /**
- * The person's council (Whombat council.md CNL-50…CNL-54): what they set (null: none, Whombat seats its own), what
+ * The person's council (Whombat archive/council.md CNL-50…CNL-54): what they set (null: none, Whombat seats its own), what
  * Whombat seats now (`automatic`), and what T3 Code can run now to choose from (`options`; null when T3 Code isn't
  * connected at Manage or can't be reached, `t3` says which).
  */

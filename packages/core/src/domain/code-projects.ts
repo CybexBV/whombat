@@ -1,5 +1,5 @@
 /**
- * The Projects place (Whombat docs/decisions/projects-place.md): the person's software work in T3 Code per product or
+ * The Projects place (Whombat docs/decisions/archive/projects-place.md): the person's software work in T3 Code per product or
  * repository (a **code project**, one per T3 Code project), with Dusty as its product manager. Each code project shows
  * what is at work (Dusty's own projects, the threads handed to it, the person's own threads, the jobs started in Chat),
  * what needs the person, today's numbers, what Dusty settled, and one chat with Dusty.

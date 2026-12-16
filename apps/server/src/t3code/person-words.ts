@@ -4,7 +4,7 @@
  * need to retell it. Pure: which turns carry the person's words, and a message with them after it. One read of
  * Postgres (`personsOwnWords`): the words of a message the agent names, when the person wrote it themself, which is
  * all the agent may pass on to a thread the person didn't let it write to in its own words
- * (docs/decisions/projects-place.md).
+ * (docs/decisions/t3code.md).
  */
 import type { Db } from '../db/client';
 import { agentBriefOf } from '../domain/agent-brief';

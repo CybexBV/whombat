@@ -989,13 +989,9 @@ const cases: Case[] = [
   },
   {
     type: 'conversation.handoffs',
-    name: 'the conversation’s hand-overs to T3 Code are replaced by the newest list; a frame without projects keeps their cards (Whombat t3code.md T3-25, AP-6610)',
+    name: 'the conversation’s hand-overs to T3 Code are replaced by the newest list (Whombat t3code.md T3-25, AP-6610)',
     seed: (qc) => {
-      qc.setQueryData(k.handoffs, {
-        conversationId: 'cnv_chat',
-        handoffs: [],
-        projects: [{ id: 'prj_1', state: 'running' }],
-      } as never);
+      qc.setQueryData(k.handoffs, { conversationId: 'cnv_chat', handoffs: [] } as never);
     },
     events: [
       [
@@ -1016,9 +1012,8 @@ const cases: Case[] = [
       ],
     ],
     check: (qc) => {
-      const data = qc.getQueryData<{ handoffs: { state: string }[]; projects: { id: string }[] }>(k.handoffs);
+      const data = qc.getQueryData<{ handoffs: { state: string }[] }>(k.handoffs);
       expect(data?.handoffs).toEqual([{ id: 'mcp:t', state: 'ended' }]);
-      expect(data?.projects.map((p) => p.id)).toEqual(['prj_1']);
     },
   },
   {

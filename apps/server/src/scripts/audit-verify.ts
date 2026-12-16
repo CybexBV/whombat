@@ -6,7 +6,7 @@ import { asc, eq } from 'drizzle-orm';
 import { verifyBurrowChain } from '../audit/verify';
 import { loadConfig, loadDotEnv } from '../config';
 import { createDb } from '../db/client';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 
 loadDotEnv();
 const { DATABASE_URL } = loadConfig();
@@ -14,7 +14,7 @@ const { sql, db } = createDb(DATABASE_URL, { max: 1 });
 const only = process.argv.slice(2).find((a) => !a.startsWith('-'));
 try {
   const rows = await db
-    .select()
+    .select(burrowColumns)
     .from(burrows)
     .where(only ? eq(burrows.slug, only) : undefined)
     .orderBy(asc(burrows.createdAt));

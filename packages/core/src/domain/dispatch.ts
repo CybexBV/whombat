@@ -72,13 +72,13 @@ export const DispatchTrigger = z.enum([
    */
   't3_thread',
   /**
-   * Members of a council the agent leads answered, or its builder finished (Whombat council.md CNL-41): in the council's
+   * Members of a council the agent leads answered, or its builder finished (Whombat archive/council.md CNL-41): in the council's
    * thread, for its person, with `DispatchContext.council`; answers coming in while the turn is still queued join it.
    * Server and runner only: clients see it as `notify` (`summaryTrigger`).
    */
   'council',
   /**
-   * Tasks the agent handed to T3 Code ended (Whombat delegate.md): in the delegation's thread, for its person, with
+   * Tasks the agent handed to T3 Code ended (Whombat archive/delegate.md): in the delegation's thread, for its person, with
    * `DispatchContext.delegation`; tasks ending while the turn is still queued join it. Server and runner only: clients
    * see it as `notify` (`summaryTrigger`).
    */
@@ -111,13 +111,13 @@ export const DispatchTrigger = z.enum([
   'thread_title',
   /**
    * Whombat has the assistant read whether changes that landed on a repository are fixes or new features (Whombat
-   * projects-place.md), with `DispatchContext.codeKinds`: the changes as data. It runs on the provider's smallest model,
+   * archive/projects-place.md), with `DispatchContext.codeKinds`: the changes as data. It runs on the provider's smallest model,
    * writes nothing in a chat and ends with `code_change_kinds`, its only tool. Server and runner only: clients see it as
    * `notify` (`summaryTrigger`).
    */
   'code_kinds',
   /**
-   * A project Whombat runs woke its agent (Whombat projects.md): a step landed or failed, or it stalled. In the
+   * A project Whombat runs woke its agent (Whombat archive/projects.md): a step landed or failed, or it stalled. In the
    * project's thread, for its person, with `DispatchContext.project` and its `event`. Server and runner only: clients see
    * it as `notify` (`summaryTrigger`).
    */

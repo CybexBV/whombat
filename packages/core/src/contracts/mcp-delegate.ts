@@ -1,5 +1,5 @@
 /**
- * The delegation's tools for the agent (Whombat docs/decisions/delegate.md). Spread into `MCP_TOOLS` (`./mcp`);
+ * The delegation's tools for the agent (Whombat docs/decisions/archive/delegate.md). Spread into `MCP_TOOLS` (`./mcp`);
  * `personal: true`, and served only while a T3 Code connection manages (the tasks run as T3 Code threads). Whombat keeps
  * the checklist, starts each task when it is its turn, follows its thread and wakes the agent (trigger `delegation`) as
  * tasks end; the agent writes the tasks, their briefs and every word the person reads.
@@ -51,7 +51,7 @@ export const DelegateTaskInput = z.object({
   /** The files, folders or parts it changes: a task with another AI sharing one with an earlier task waits for it. */
   areas: z.array(z.string().trim().min(1).max(DELEGATION_AREA_MAX)).max(DELEGATION_AREAS_MAX).optional(),
   /**
-   * Its kind of work (Whombat software-development.md): with software development on, every task names it, and Whombat
+   * Its kind of work (Whombat archive/software-development.md): with software development on, every task names it, and Whombat
    * picks the AI that builds it unless the person named one.
    */
   kind: WorkKind.optional(),

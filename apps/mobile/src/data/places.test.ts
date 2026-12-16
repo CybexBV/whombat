@@ -26,7 +26,7 @@ const thing = (kind: ThingSummary['kind'], id: string, extra: Partial<ThingSumma
 });
 
 describe('Places (phone-shell-final.md)', () => {
-  it('keeps the bar’s tabs as the places that are tabs, in the bar’s order', () => {
+  it('keeps the four tabs as the places that are tabs, in the bar’s order', () => {
     const tabs = PLACES.map((p) => placeRoute(p, 'Chat')).flatMap((r) => (r.kind === 'tab' ? [r.tab] : []));
     expect(tabs).toEqual([...TABS]);
   });
@@ -75,21 +75,6 @@ describe('Places (phone-shell-final.md)', () => {
       'feedback',
       'inbox',
     ]);
-  });
-
-  it('shows Projects only while it is a tab, after Feedback, and marks its pages as the place', () => {
-    expect(sheetPlaces({ servers: false, connections: true })).not.toContain('projects');
-    const shown = sheetPlaces({ servers: false, connections: true, feedback: true, projects: true });
-    expect(shown.slice(0, 4)).toEqual(['chat', 'feedback', 'projects', 'inbox']);
-    expect(placeRoute('projects', 'Chat')).toEqual({ kind: 'tab', tab: 'Projects' });
-    for (const screen of [
-      'Projects',
-      'CodeProject',
-      'CodeProjectChat',
-      'CodeProjectTile',
-      'CodeProjectSettings',
-    ])
-      expect(placeOfScreen(screen)).toBe('projects');
   });
 
   it('shows Home only while a Home box is paired, after Automations and before Files, opening its page', () => {

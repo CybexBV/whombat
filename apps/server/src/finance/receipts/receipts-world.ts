@@ -8,6 +8,7 @@ import { type FinanceReceiptTyped, type FinanceTodoItem, type FormKind, newId } 
 import { and, eq } from 'drizzle-orm';
 import { expect } from 'vitest';
 import {
+  burrowColumns,
   burrows,
   financeAccounts,
   financeBankLines,
@@ -62,7 +63,7 @@ export function receiptsWorld(t: TestServer) {
     });
 
   async function access() {
-    const [burrow] = await db().select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [burrow] = await db().select(burrowColumns).from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
     const [person] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
     if (!burrow || !person) throw new Error('seed');
     return { burrow, principal: person };

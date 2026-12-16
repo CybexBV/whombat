@@ -20,14 +20,14 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { ranOnForPost } from '../chats/ran-on';
-import { isChannel, threadedRoom } from '../chats/rooms';
+import { isChannel, projectChatKeyOf, threadedRoom } from '../chats/rooms';
 import { threadOpenedByMessage } from '../chats/settle';
 import { recordNewChatThreadEngine } from '../chats/thread-engine';
 import { moveThreadReadMark } from '../chats/unread';
 import { settleAgentStatus } from '../commands/agent-status';
 import { answerRun, runsAwaitingAnswer } from '../commands/run-answers';
 import type { ApplyContext } from '../commit/types';
-import { conversations, messages, principals } from '../db/schema/index';
+import { conversations, messageColumns, messages, principals } from '../db/schema/index';
 import { errorForLog, isFatalTransactionError } from '../lib/db-errors';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { type ConversationRow, personUnreadCounts } from '../read/conversations';
@@ -78,7 +78,7 @@ export interface PostMessageArgs {
   notifyDmPerson?: boolean;
   /**
    * Tell nobody about it, also not as a thread reply (default true): the agent's progress under a council's or a
-   * checklist's card, which shows in the thread as new without an inbox row or a push (docs/decisions/council.md).
+   * checklist's card, which shows in the thread as new without an inbox row or a push (docs/decisions/archive/council.md).
    */
   notify?: boolean;
   /**
@@ -179,6 +179,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   if (conv.burrowId !== burrow.id) throw notFound('Conversation');
   // A deleted channel is seen by nobody: nothing is posted there any more.
   if (conv.channelDeletedAt) throw notFound('Channel');
+  // An old project chat is listed nowhere and nothing works in it any more: nothing is posted there either.
+  if (projectChatKeyOf(conv) !== null) throw notFound('Chat');
   // A retired agent's DM stays readable but closed (essentials-people.md EP-05).
   // An agent's links to paths on its own machine lead nowhere for readers: kept as their words (messaging.md MS-L01).
   const typed = actor.kind === 'agent' ? unlinkLocalPaths(args.text.trim()) : args.text.trim();
@@ -312,7 +314,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   });
 
   const rows = await tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(rootId ? sql`${messages.id} in (${id}, ${rootId})` : eq(messages.id, id));
   const loaded = await loadMessages(tx, rows, null);

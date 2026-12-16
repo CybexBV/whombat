@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { verifySums } from '@whombat/cli/release';
 import { DIGGER_PROTOCOL_VERSION } from '@whombat/core';
@@ -12,7 +11,6 @@ import * as esbuild from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { scanDownload } from '../../../apps/runner/src/hermes-home/skill-scan';
 import { PDF_WORKER_ROLE } from '../../../apps/server/src/connectors/pdf-worker';
-import { ShotPool } from '../../../apps/server/src/council/shots-pool';
 import { minimalPdf } from '../../../apps/server/src/test/pdf';
 import {
   APP_FILES,
@@ -191,28 +189,6 @@ it('checks a downloaded skill in the packaged runner worker and refuses a missin
   await esbuild.build({ ...bundleOptions(ENTRIES['skill-scan-worker'], out, build), logLevel: 'error' });
   await expect(check()).resolves.toMatchObject({ skillName: 'sample', verdict: 'safe' });
 }, 120_000);
-
-describe('the council’s picture worker in the release', () => {
-  // The worker's own message loop, as a box runs it: its bundle, started by the server's pool with nothing beside it.
-  it('reads a picture’s size and refuses what isn’t one', async () => {
-    const out = join(dir, 'app', 'shots-worker.mjs');
-    await esbuild.build({ ...bundleOptions(ENTRIES['shots-worker'], out, build), logLevel: 'error' });
-    const pool = new ShotPool({ url: pathToFileURL(out), execArgv: [] });
-    try {
-      // A 3 × 2 PNG.
-      const png = Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEklEQVR4nGM4ceLEfxhmQOYAAAK8FAsy83glAAAAAElFTkSuQmCC',
-        'base64',
-      );
-      await expect(pool.runner.check(png, 'image/png')).resolves.toEqual({ width: 3, height: 2 });
-      await expect(pool.runner.check(Buffer.from('not a picture'), 'image/png')).rejects.toMatchObject({
-        kind: 'refused',
-      });
-    } finally {
-      await pool.close();
-    }
-  }, 120_000);
-});
 
 describe('the 1Password worker in the release (onepassword-sync.md)', () => {
   // The SDK's core reads its WASM from beside itself: bundled, it couldn't find it. Shipped in node_modules next to the

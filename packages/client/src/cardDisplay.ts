@@ -460,43 +460,6 @@ export function textFoldsIntoCard(text: string, card: MessageCard | null | undef
   return card?.kind === 'report' && reportHeaderOnly(text, card);
 }
 
-/**
- * The message's files that show beside its card: all but those the card shows itself (a council's pictures of what
- * changed, Whombat council.md CNL-33, and a delegation's tasks' pictures, delegate.md DLG-27), so no picture shows
- * twice.
- */
-export function attachmentsBesideCard<A extends { id: string }>(
-  attachments: readonly A[],
-  card: MessageCard | null | undefined,
-): readonly A[] {
-  if (!attachments.length) return attachments;
-  const shots =
-    card?.kind === 'council'
-      ? card.shots
-      : card?.kind === 'delegation'
-        ? card.tasks.flatMap((t) => t.shots ?? [])
-        : [];
-  if (!shots.length) return attachments;
-  const shown = new Set<string>(shots.map((s) => s.attachmentId));
-  return attachments.filter((a) => !shown.has(a.id));
-}
-
-/**
- * The words a message shows under its card, as its own words: a council's latest thoughts, then its conclusion, under the
- * card while the message's words above it say what was asked (Whombat council.md CNL-40, CNL-42).
- */
-export function wordsUnderCard(card: MessageCard | null | undefined): string | null {
-  // A delegation's too: the agent's intro above its checklist, its latest words and its summary under it (delegate.md).
-  if (!((card?.kind === 'council' || card?.kind === 'delegation') && card.note)) return null;
-  // A finished council's “The council finished.” says what its card's head says already.
-  if (card.kind === 'council' && !card.live && (COUNCIL_ENDED_NOTES as readonly string[]).includes(card.note))
-    return null;
-  return card.note;
-}
-
-/** Whombat's own status under a council's card once it ended, which its head (“Done · Council”) already says. */
-const COUNCIL_ENDED_NOTES = ['The council finished.', 'The council stopped.'] as const;
-
 /* A server task Whombat follows ----------------------------------------------------------------------------------- */
 
 /** A task's state as a line's tone (AP-4301): running live, done ok, with warnings warn, didn't work bad, lost muted. */

@@ -1,6 +1,6 @@
 /**
  * What T3 Code runs in fixture mode (Codex, Claude, Muse and Antigravity with their models and efforts), for the AI
- * menus of `/code`, a prompt and the checklists (`delegations.models`).
+ * menus of `/code`, a prompt and a job's follow-up (`delegations.models`).
  */
 import type { CouncilProviderOption } from '@whombat/core';
 

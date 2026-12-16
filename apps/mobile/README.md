@@ -6,7 +6,7 @@ OA-01): the tabs are **Chat** (your Chat and Feedback room with the agent, softw
 **Overview**, **Automations** and **Settings**,
 which opens, as on the web, on **Often used** (Notifications on a Whombat and the theme for this phone)
 and then six groups —
-**You**, **the assistant by its name** (its name and way of talking, AI sign-in, Memory, what it may do and the council it asks),
+**You**, **the assistant by its name** (its name and way of talking, AI sign-in, Memory and what it may do),
 **Connections**, **This Whombat**, **Screens** (where the Whombat has a screen) and **Advanced** (model and effort, AI on
 this Whombat, usage, what it runs, skills, the audit log and diagnostics) — beside the approval, run, branch room and
 thread screens. Push notifications and live activities (a run in

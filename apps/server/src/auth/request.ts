@@ -8,7 +8,7 @@
  */
 import { and, eq } from 'drizzle-orm';
 import type { BurrowRow } from '../commit/types';
-import { burrows, principals } from '../db/schema/index';
+import { burrowColumns, burrows, principals } from '../db/schema/index';
 import { forbidden, notFound, unauthorized } from '../lib/errors';
 import type { PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -43,7 +43,7 @@ export async function burrowAccess(
   const account = auth.account;
   if (!account) throw unauthorized();
   const [row] = await services.db
-    .select({ burrow: burrows, principal: principals })
+    .select({ burrow: burrowColumns, principal: principals })
     .from(burrows)
     .leftJoin(
       principals,

@@ -8,8 +8,8 @@
  *   last read and, for the other tools' (Antigravity's), from Fusebox's list of accounts.
  * - **The coding threads at work** from T3 Code, with their helpers, whether they wait for the person and since when.
  *   T3 Code doesn't say how many tokens a thread uses, so the page splits a maker's output over its threads.
- * - **One council**: Whombat's own council at work, else a T3 Code thread whose helpers are a council's reviewers
- *   (titled by their seat and round, or only “council” when the lead worded them itself). The same lead thread is one council, whichever started it.
+ * - **The councils**: T3 Code threads whose helpers are a council's reviewers (titled by their seat and round, or only
+ *   “council” when the lead worded them itself).
  * - **The builds** from a build feed (`DeskBuildFeed`) an API connection the widget names (`opts.builds`) answers.
  * - **The machines** the software is made on, from the servers Whombat watches (`software-machines.ts`).
  * - **The newest thing that happened**, from what changed since the page's last read (`software-news.ts`).
@@ -90,12 +90,9 @@ import {
   makerOfProgram,
   modelWords,
   readBuilds,
-  readWhombatCouncils,
   readWhombatWork,
   seatElders,
   seatName,
-  type WhombatCouncil,
-  type WhombatCouncilsRead,
   whoOf,
   withShipEtas,
 } from './software-sources';
@@ -877,8 +874,6 @@ export interface SoftwareParts {
   code: CodeRead | null;
   codeMissing: boolean;
   codeDown: boolean;
-  whombatCouncil: WhombatCouncil | null;
-  whombatCouncils?: WhombatCouncilsRead | null | undefined;
   /** Parsed scores and verdicts for completed T3 Code council reviewers, keyed by reviewer thread id. */
   seatResults?: ReadonlyMap<string, SeatResult> | undefined;
   /** Page key for remembering finished councils and today's council count across reads. */
@@ -924,7 +919,7 @@ export async function readSoftware(
     );
   const burrowId = ctx.viewer.burrowId;
   // Only a screen asking for a Software widget starts these reads. Screens that overlap share the upstream requests.
-  const [models, code, whombatCouncils, whombatWork, ship, fleet] = await Promise.all([
+  const [models, code, whombatWork, ship, fleet] = await Promise.all([
     fusebox ? settle(readModels(services, fusebox, ctx.now)) : null,
     t3
       ? settle(
@@ -937,7 +932,6 @@ export async function readSoftware(
           ),
         )
       : null,
-    readWhombatCouncils(services, burrowId, ctx.now, ctx.timeZone).catch(() => null),
     readWhombatWork(services, burrowId).catch(() => null),
     builds ? settle(readBuilds(services, builds, SOURCE_DEADLINE_MS)) : null,
     settle(fleetOnce(burrowId, ctx.now.getTime(), () => deskFleet(services, burrowId, SOURCE_DEADLINE_MS))),
@@ -979,8 +973,6 @@ export async function readSoftware(
     code: code?.value ?? null,
     codeMissing: !t3,
     codeDown: !!code?.down,
-    whombatCouncil: whombatCouncils?.active[0] ?? null,
-    whombatCouncils,
     ...(seatResults ? { seatResults } : {}),
     historyKey: key,
     whombatWork,
@@ -1022,13 +1014,12 @@ export function newsFacts(p: SoftwareParts): NewsFacts {
     if (!t.parent && atWork(t.status) && code)
       threads.set(t.id, { title: t.title, waiting: waitsForPerson(code, t) });
   const top = code?.threads.filter((t) => !t.parent) ?? [];
-  const whombatActive = p.whombatCouncils?.active ?? (p.whombatCouncil ? [p.whombatCouncil] : []);
   // Without T3 Code's answer nothing says whether its council still sits.
   const council = code
-    ? codeParts(code, whombatActive, p.locale, p.now.getTime(), p.seatResults).council
+    ? codeParts(code, p.locale, p.now.getTime(), p.seatResults).council
     : p.codeDown
       ? undefined
-      : (whombatActive[0]?.council ?? null);
+      : null;
   return {
     threads: code ? threads : null,
     listed: new Set(top.map((t) => t.id)),
@@ -1059,7 +1050,6 @@ export const councilSlot = (index: number) => (index === 0 ? COUNCIL : `${COUNCI
 /** The threads at work as rows, all sitting councils, finished councils in the list, and token shares. */
 export function codeParts(
   code: CodeRead,
-  whombatInput: WhombatCouncil | readonly WhombatCouncil[] | null,
   locale?: string | null,
   nowMs?: number,
   results?: ReadonlyMap<string, SeatResult>,
@@ -1072,7 +1062,6 @@ export function codeParts(
   shares: Share[];
   finishedCouncils: { id: string; last: DeskFlowCouncilLast }[];
 } {
-  const whombats = Array.isArray(whombatInput) ? whombatInput : whombatInput ? [whombatInput] : [];
   const top = code.threads.filter((t) => !t.parent && atWork(t.status));
   const helpers = new Map<string, number>();
   for (const t of code.threads)
@@ -1091,7 +1080,6 @@ export function codeParts(
     connectionId: code.connectionId,
     threads: code.threads,
     topActive: top,
-    whombats,
     reviewersOfLead: (id) => reviewersOf(code, id),
     model,
     projectOf,
@@ -1298,19 +1286,9 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 /** The page's view from one read. */
 export function softwareView(id: string, p: SoftwareParts): Resolved {
   const nowMs = p.now.getTime();
-  const whombatSitting = p.whombatCouncils?.active ?? (p.whombatCouncil ? [p.whombatCouncil] : []);
-  const code = p.code ? codeParts(p.code, whombatSitting, p.locale, nowMs, p.seatResults) : null;
-  const rawCouncils = code ? code.councils : whombatSitting.map((w) => w.council);
-  // Without T3 Code nothing says whether Whombat's own council's seats move: a thinking seat takes its share.
-  const shares =
-    code?.shares ??
-    rawCouncils.flatMap((c, idx) =>
-      c.seats.flatMap((s): Share[] =>
-        s.who !== 'other' && s.pose === 'thinking'
-          ? [{ to: councilSlot(idx), who: s.who, movedAt: nowMs }]
-          : [],
-      ),
-    );
+  const code = p.code ? codeParts(p.code, p.locale, nowMs, p.seatResults) : null;
+  const rawCouncils = code?.councils ?? [];
+  const shares = code?.shares ?? [];
   const flow = attribute(shares, p.models, nowMs);
   const councils = rawCouncils.map((c, idx) => {
     const inflow = flow.inflow.get(councilSlot(idx));
@@ -1318,35 +1296,23 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
   });
   const council = councils[0] ?? null;
 
-  // Resting-state memory: newest finished council and today's distinct count across Whombat + T3 Code.
+  // Resting-state memory: newest finished council and today's distinct count.
   const todayStr = dayKeyIn(p.now, p.timeZone);
   const finishedTodayIds = (code?.finishedCouncils ?? [])
     .filter((f) => dayKeyIn(new Date(Date.parse(f.last.at)), p.timeZone) === todayStr)
     .map((f) => f.id);
-  const externalLast = (() => {
-    const candidates = [p.whombatCouncils?.last ?? null, code?.finishedCouncils[0]?.last ?? null].filter(
-      (x): x is DeskFlowCouncilLast => x !== null,
-    );
-    return candidates.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? null;
-  })();
+  const externalLast = code?.finishedCouncils[0]?.last ?? null;
   const history = p.historyKey
     ? noteCouncilHistory(
         p.historyKey,
         councils,
-        {
-          finishedIdsToday: finishedTodayIds,
-          last: externalLast,
-          todayFloor: p.whombatCouncils?.today ?? 0,
-        },
+        { finishedIdsToday: finishedTodayIds, last: externalLast },
         p.now,
         p.timeZone,
       )
     : {
         last: externalLast,
-        today: Math.max(
-          new Set([...councils.map((c) => c.thread ?? `topic:${c.topic}`), ...finishedTodayIds]).size,
-          p.whombatCouncils?.today ?? 0,
-        ),
+        today: new Set([...councils.map((c) => c.thread ?? `topic:${c.topic}`), ...finishedTodayIds]).size,
       };
 
   const threads = (code?.threads ?? []).map((t) => {

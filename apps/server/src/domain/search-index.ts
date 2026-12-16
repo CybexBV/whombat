@@ -30,6 +30,7 @@ import {
   automations,
   canvases,
   events,
+  messageColumns,
   messages,
   plans,
   prCommits,
@@ -97,12 +98,7 @@ function cardText(card: StoredCard | null): string {
       return [card.title, card.server, card.result ?? ''].join(' ');
     case 'answer':
       return card.receipts.map((r) => `${r.source} ${r.detail}`).join(' ');
-    // A council: what it is about and the agent's words under the card (council.md CNL-42).
-    case 'council':
-      return [card.title, card.note ?? ''].join(' ');
-    // A delegation: what it is for, its tasks and the agent's words under the card (delegate.md).
-    case 'delegation':
-      return [card.title, ...card.tasks.map((t) => t.title), card.note ?? ''].join(' ');
+    // Whombat's own council and the checklist cards are gone: only the message's words are found (`default`).
     case 'digest':
       return [
         card.title,
@@ -250,7 +246,7 @@ export async function catchUpMessageEntries(db: Db): Promise<void> {
 
 /** Indexes the message as it reads now; what it read, or null when there is nothing to index it in. */
 async function indexMessageAsRead(db: Db, messageId: string): Promise<IndexedParts | null> {
-  const [row] = await db.select().from(messages).where(eq(messages.id, messageId));
+  const [row] = await db.select(messageColumns).from(messages).where(eq(messages.id, messageId));
   if (!row) return null;
   if (unsearchable(row) || folded(row.card)) {
     // Also drops a document indexed before this rule existed.
