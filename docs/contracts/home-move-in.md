@@ -14,16 +14,16 @@ Assistant before they switch it off.
 
 - `ha.dashboards` answers `recommended` (null while the Home box knows nothing of it): `yours`, the Home Assistant
   dashboard the asker's own Home Assistant user opens first (by the Home Assistant person Bring in matched to them);
-  `home`, the one Home Assistant opens first for everyone; `household`, every one someone on the Home box opens first,
+  `home`, the one Home Assistant opens first for everyone; `matched`, every one someone on the Home box opens first,
   each once and in path order. It never says whose. Each names a dashboard the answer lists; a page that isn't a
   dashboard (Energy, Map) is none. `files` says whether the choices came from Home Assistant's folder (everyone's) or only
   from the Home box's connection (Home Assistant's own and its user's).
 - `dashboards.bringIn` takes `startFor`: `me` makes the copy the asker's start, as `dashboards.start.set` would;
-  `household` (a shared copy only, else `invalid_input`) makes it the start of everyone whose Home Assistant opens it
+  `matched` (a shared copy only, else `invalid_input`) makes it the start of everyone whose Home Assistant opens it
   first and who has chosen no start here, the asker among them. The answer's `start` is the asker's own start after the
   call; it never says whose else changed. At 2.22, omitting `startFor` leaves starts alone. Older apps keep their automatic selection for people without a start.
-- The app recreates the start screens in one pass: bring in each `household` path as shared with `startFor:
-  'household'`, then `yours` (personal or shared) with `startFor: 'me'` when it wasn't among them.
+- The app recreates the start screens in one pass: bring in each `matched` path as shared with `startFor:
+  'matched'`, then `yours` (personal or shared) with `startFor: 'me'` when it wasn't among them.
 
 ## One Bring in from both sources
 

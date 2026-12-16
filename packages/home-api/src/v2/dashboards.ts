@@ -835,7 +835,7 @@ export type HaDashboard = z.infer<typeof HaDashboard>;
 /**
  * From 2.22 (`move-in.ts`): the Home Assistant dashboards people open first, so each finds their own start again.
  * `yours`: the one the asker's own Home Assistant user opens first, by the Home Assistant person Bring in matched to
- * them; `home`: the one Home Assistant opens first for everyone; `household`: every one someone on the Home box opens
+ * them; `home`: the one Home Assistant opens first for everyone; `matched`: every one someone on the Home box opens
  * first, each once and in path order, never saying whose. Each names a dashboard `dashboards` lists: a person whose Home
  * Assistant opens another page first (Energy, Map) has none here. `files` says whether they come from Home Assistant's
  * folder (everyone's own choices) or only from the Home box's connection (Home Assistant's own and its user's).
@@ -843,7 +843,7 @@ export type HaDashboard = z.infer<typeof HaDashboard>;
 export const HaDashboardsRecommended = z.object({
   yours: HaDashboardPath.nullable(),
   home: HaDashboardPath.nullable(),
-  household: z.array(HaDashboardPath).max(HA_DASHBOARDS_MAX),
+  matched: z.array(HaDashboardPath).max(HA_DASHBOARDS_MAX),
   files: z.boolean(),
 });
 export type HaDashboardsRecommended = z.infer<typeof HaDashboardsRecommended>;
@@ -860,11 +860,11 @@ export type HaDashboards = z.infer<typeof HaDashboards>;
 
 /**
  * From 2.22: whose start the copy becomes as it is saved. `me`: the asker's own (as `dashboards.start.set`).
- * `household`: a shared copy only: the start of everyone on the Home box whose Home Assistant opens that dashboard first
- * (`HaDashboardsRecommended.household`) and who has chosen no start of their own here, the asker among them; it never
+ * `matched`: a shared copy only: the start of everyone on the Home box whose Home Assistant opens that dashboard first
+ * (`HaDashboardsRecommended.matched`) and who has chosen no start of their own here, the asker among them; it never
  * says whose. Without it nobody's start changes.
  */
-export const DASHBOARD_START_FOR = ['me', 'household'] as const;
+export const DASHBOARD_START_FOR = ['me', 'matched'] as const;
 export const DashboardStartFor = z.enum(DASHBOARD_START_FOR);
 export type DashboardStartFor = z.infer<typeof DashboardStartFor>;
 
@@ -880,9 +880,9 @@ export const DashboardsBringInInput = z
     /** From 2.22: whose start the copy becomes (`DashboardStartFor`); an asker below 2.22 can't send it (`readCall`). */
     startFor: DashboardStartFor.optional(),
   })
-  .refine((input) => input.startFor !== 'household' || input.shared, {
+  .refine((input) => input.startFor !== 'matched' || input.shared, {
     path: ['startFor'],
-    message: 'a household start is a shared dashboard',
+    message: 'a matched start needs a shared dashboard',
   });
 export type DashboardsBringInInput = z.infer<typeof DashboardsBringInInput>;
 

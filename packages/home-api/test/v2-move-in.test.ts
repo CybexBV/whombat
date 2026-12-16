@@ -290,10 +290,10 @@ describe('Home API 2.22 on older calls', () => {
     expect(recommended).toBeTruthy();
     if (!recommended) return;
     const listed = new Set(dashboards.map((d) => d.path));
-    for (const path of [recommended.yours, recommended.home, ...recommended.household]) {
+    for (const path of [recommended.yours, recommended.home, ...recommended.matched]) {
       if (path !== null) expect(listed.has(path), path).toBe(true);
     }
-    expect([...recommended.household].sort()).toEqual([...new Set(recommended.household)].sort());
-    expect(Object.keys(recommended).sort()).toEqual(['files', 'home', 'household', 'yours']);
+    expect([...recommended.matched].sort()).toEqual([...new Set(recommended.matched)].sort());
+    expect(Object.keys(recommended).sort()).toEqual(['files', 'home', 'matched', 'yours']);
   });
 });

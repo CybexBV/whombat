@@ -238,13 +238,13 @@ export const MOVE_IN_OLDER_CALLS = {
       recommended: {
         yours: 'dashboard-hall',
         home: 'lovelace',
-        household: ['dashboard-hall', 'lovelace'],
+        matched: ['dashboard-hall', 'lovelace'],
         files: true,
       },
     },
   },
   'dashboards.bringIn': {
-    input: { ...DASHBOARD_CALL_EXAMPLES['dashboards.bringIn'].input, startFor: 'household' },
+    input: { ...DASHBOARD_CALL_EXAMPLES['dashboards.bringIn'].input, startFor: 'matched' },
     output: { ...DASHBOARD_CALL_EXAMPLES['dashboards.bringIn'].output, start: DASHBOARD_IDS.hallTablet },
   },
   'import.preview': {
@@ -311,8 +311,8 @@ export const MOVE_IN_REFUSED = [
   { call: 'migration.compatibility', input: {}, why: 'the owner says on or off' },
   {
     call: 'dashboards.bringIn',
-    input: { dashboard: 'dashboard-hall', shared: false, startFor: 'household' },
-    why: 'a household start is a shared dashboard',
+    input: { dashboard: 'dashboard-hall', shared: false, startFor: 'matched' },
+    why: 'a matched start needs a shared dashboard',
   },
   {
     call: 'import.preview',
