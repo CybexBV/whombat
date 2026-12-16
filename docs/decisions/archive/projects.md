@@ -1,5 +1,7 @@
 # Projects (PRJ)
 
+*Archived 2026-12-16: Projects left Whombat ([t3code.md](../t3code.md) T3-78). History: never follow it.*
+
 John, 2026-12-05: Whombat (Dusty) runs a large project from start to end: it interviews the person, the person approves
 a roadmap of milestones, and Whombat runs each milestone through T3 Code by itself (design, contract, backend,
 frontend, optimisation), logging small decisions, putting big technical ones to a council the roadmap names, and

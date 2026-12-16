@@ -1,5 +1,7 @@
 # The council on the web (AP-7620…AP-7639, AP-7670…AP-7677, AP-7715…AP-7718, AP-9100…AP-9107)
 
+*Archived 2026-12-16: Whombat's own council left Whombat ([t3code.md](../../../decisions/t3code.md) T3-78). History: never follow it.*
+
 John, 2026-11-05: a council the agent leads (Whombat `docs/decisions/council.md` CNL-40…CNL-44), shown in Chat as a
 live card “with the provider icons with a nice waiting animation”, updated as members answer, and a final card under the
 agent's conclusion. The contract is core's `CouncilCard`; every word is `councilCardView` and `COUNCIL_WORDS` in

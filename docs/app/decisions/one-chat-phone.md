@@ -47,7 +47,7 @@ iPhone, the iPhone Duo and Android, from the shared words and rows of `@whombat/
 |---|---|---|
 | AP-7828 | **A live council shows its members in the card**, not under Details: mark (the turning ring), name with its provider beside it, what it does now, score · verdict or its state, and its time; “Read its answer” on a member that answered. Details keeps the earlier rounds and the plan. Ended, it folds to its result with Read the answers, as before. | CODE-20. |
 | AP-7829 | **The council's five steps under its title** (`councilSteps`, `councilStepIndex`): done filled, the current one ringed with its word stronger, amber at the go-ahead; one stop for a screen reader (“Plan, step 2 of 5”). Hidden once it stopped. | CODE-21. |
-| AP-7830 | **Stop steps back on the council and the checklist**: a quiet “□ Stop” at the bottom right, level with Details (44pt), and in the card's ⋯ on the status line with Change who sits on it (the council's) and Stop… — iOS's own menu on iPhone, the sheet elsewhere. Both still ask with the alert. A checklist's tasks stay on the card while they work. | CODE-22: rare and only undone by starting again. |
+| AP-7830 | *Superseded by [t3code.md](../../decisions/t3code.md) T3-78: no council or checklist cards.* **Stop steps back on the council and the checklist**: a quiet “□ Stop” at the bottom right, level with Details (44pt), and in the card's ⋯ on the status line with Change who sits on it (the council's) and Stop… — iOS's own menu on iPhone, the sheet elsewhere. Both still ask with the alert. A checklist's tasks stay on the card while they work. | CODE-22: rare and only undone by starting again. |
 
 ## Code
 

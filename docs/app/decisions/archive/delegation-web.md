@@ -1,5 +1,7 @@
 # The delegation card on the web (AP-7700…AP-7719)
 
+*Archived 2026-12-16: delegation checklists (the Tasks card) left Whombat ([t3code.md](../../../decisions/t3code.md) T3-78). History: never follow it.*
+
 John, 2026-11-06, after the first real delegation (ten tracker tasks, ten open pull requests, four with failing checks):
 the card keeps what needs the person in view (Whombat `docs/decisions/delegate.md` DLG-20…DLG-31), and an `improve`
 council builds through one (`docs/decisions/council.md` CNL-60). The contract is core's `DelegationCard`; every word is

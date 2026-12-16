@@ -1,5 +1,7 @@
 # The council card on the phone (AP-7640…AP-7646, AP-9110…AP-9116)
 
+*Archived 2026-12-16: Whombat's own council left Whombat ([t3code.md](../../../decisions/t3code.md) T3-78). History: never follow it.*
+
 John, 2026-11-05: the council (Whombat `docs/decisions/council.md`) in the phone's Chat, as on the web
 (`council-web.md`): the same words and view from `@whombat/client` (`councilCardView`, `COUNCIL_WORDS`).
 

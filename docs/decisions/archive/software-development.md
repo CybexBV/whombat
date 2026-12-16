@@ -1,5 +1,7 @@
 # Software development (SDV)
 
+*Archived 2026-12-16: Settings → Software development left Whombat ([t3code.md](../t3code.md) T3-78). History: never follow it.*
+
 John, 2026-12-05: software development becomes its own part of Whombat, tied to T3 Code. He sets once which AI builds
 each kind of coding work, at which effort, and who reviews the result; every coding job uses it: the assistant's
 hand-overs to T3 Code, delegation checklists, councils and project stages. John approved the spec; this file holds what
@@ -23,7 +25,7 @@ was decided while building it.
 | SDV-14 | **With nothing that can build, the job waits for the person.** A hand-over or checklist is refused with the choices (wait, another AI this time, T3 Code's own) for the assistant to ask; a project pauses and says so. | John's spec: no fallback means pause and ask. |
 | SDV-15 | **The person's choice for one job wins**: an AI they named for it (`modelSelection`, a task's own AI) or T3 Code's own choice (`defaultModel`). | Settings are the usual; the person's word this time is the exception they asked for. |
 | SDV-16 | **The assistant's one line names who builds**, read from the launch's answer, and says when the fallback or T3 Code's own choice stands in. A checklist shows each task's AI on its card. | John's spec: Dusty's one-line hand-over names the model. |
-| SDV-17 | **Whombat applies the standing rules itself**: full access, a worktree from origin, and one line in the brief to pull the default branch first. A checklist keeps its own base (its tasks may build on each other) and gets the rest. | The assistant forgot them in briefs; a rule Whombat adds can't be forgotten. |
+| SDV-17 | *Moved to [t3code.md](../t3code.md) SDV-17: read it there.* **Whombat applies the standing rules itself**: full access, a worktree from origin, and one line in the brief to pull the default branch first. A checklist keeps its own base (its tasks may build on each other) and gets the rest. | The assistant forgot them in briefs; a rule Whombat adds can't be forgotten. |
 | SDV-18 | **A change's finish line**: the one the person asked for this job, else the repository's usual one in Settings, else Beta in Whombat's own repository and landed elsewhere. A look changes nothing, so it has none. | The usual line is what John repeated in every brief; his word this time still wins. |
 | SDV-19 | **A project copies the setup when the roadmap is approved**, per stage, onto the milestones not started yet; the interview says who builds and asks only whether this project needs something else, which the brief keeps for that stage. A later change in Settings never alters a milestone under way, except that a project paused because nothing could build takes Settings as they are when the person tells it to carry on. | John's spec; the exception is the person's own fix for the pause. |
 | SDV-20 | **A project stage's reviewers**: its review thread runs on the first reviewer from the milestone's copy, at its effort, and starts the others itself; the stage passes only when every one of them passes, whether or not they must agree. A reviewer that can't run gives way to T3 Code's own choice for the first, and is left out for the others: a review never waits. | A project already reviews every stage until it passes; several reviewers make that review stricter, not optional. |

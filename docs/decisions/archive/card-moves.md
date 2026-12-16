@@ -1,5 +1,7 @@
 # A live card moves to the end of its thread (CM-01…CM-13)
 
+*Archived 2026-12-16: moved council and checklist cards left Whombat ([t3code.md](../t3code.md) T3-78). History: never follow it.*
+
 John, 2026-11-06: in a council thread on Home, the council card and the checklist card are updated where they were
 posted while the chat goes on, so he had to scroll up to see where they stood. A strip above the reply box that repeated
 each live card (archived `archive/live-card-strip.md`) was not good: “When the card is active again we should simply

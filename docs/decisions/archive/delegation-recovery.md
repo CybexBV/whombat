@@ -1,5 +1,7 @@
 # Workstream: delegation recovery
 
+*Archived 2026-12-16: delegation checklists left Whombat ([t3code.md](../t3code.md) T3-78). History: never follow it.*
+
 The delegation's independent GitHub verification and the lifetime of its completed T3 Code threads.
 
 | Id | Decision | Why |

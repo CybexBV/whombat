@@ -1,7 +1,9 @@
 # A code job in a long chat thread (AP-8950…AP-8964)
 
+*Whombat's own council, checklists and moved cards are gone ([t3code.md](../../decisions/t3code.md) T3-78): only AP-8952, AP-8960 and AP-8963 still hold.*
+
 John, 2026-11-08: a council of three models rated how a code job reads in a chat thread that went on after the council
-answered (6/10 each); John said “yes” to its first three fixes. Server side: Whombat `docs/decisions/card-moves.md`
+answered (6/10 each); John said “yes” to its first three fixes. Server side: Whombat `docs/decisions/archive/card-moves.md`
 CM-07…CM-09 and `council.md` CNL-68.
 
 | ID | Decision | Why |

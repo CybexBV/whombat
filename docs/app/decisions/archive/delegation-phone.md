@@ -1,5 +1,7 @@
 # The delegation card on the phone (AP-7730…AP-7742)
 
+*Archived 2026-12-16: delegation checklists (the Tasks card) left Whombat ([t3code.md](../../../decisions/t3code.md) T3-78). History: never follow it.*
+
 John, 2026-11-06: “Implement this fully.” The delegation card (Whombat `docs/decisions/delegate.md`, DLG-20…DLG-31) in
 the phone's Chat: the tasks that finished well fold away, a row has its pull request and a ⋯, the pictures of what a
 task changed open under it, and a thread with work going on doesn't offer Settle. Every word and every state comes from
