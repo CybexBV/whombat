@@ -149,10 +149,13 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   turn the person's own message started; Whombat never settles the person's threads by itself.
 - **Retired parts** ([t3code.md](../decisions/t3code.md) T3-78…T3-80): Whombat builds nothing itself and has no
   projects, Software development settings, council or checklists of its own. Their session operations keep their names
-  and answer an empty or off shape, or refuse a write; old council and checklist cards and moved card copies are dropped when messages are
-  read; project chats (`code-project:…`) stay out of Chat, Home, Inbox and Search and take no new messages; a project's
-  roadmap shows as a closed plan card. Their tables and columns stay unread (`withoutLeftovers` column sets,
-  `db/schema/common.ts`) until a later release drops them.
+  and answer an empty or off shape, or refuse a write (`routes/retired.ts`); old council and checklist cards and moved
+  card copies are dropped when messages are read, on the root socket and in Search; project chats (`code-project:…`)
+  stay out of Chat, Home, Inbox and Search and take no new messages, and an ask left in one counts nowhere and wakes
+  nothing; a project's roadmap shows as a closed plan card. Migration `0141` ends their work once; after it the claim
+  ends any turn of that work (`runtime/retired.ts`, a retry followed back to its first turn) and the watcher clears its
+  watches when it starts (`t3code/retired.ts`), for a box rolled back and updated again. Their tables and columns stay
+  unread (`withoutLeftovers` column sets, `db/schema/common.ts`) until a later release drops them.
 - **Root-socket reads** (`t3code/root-reads.ts`): read-only thread inspection for the runtime's root socket
   (`managed/root-socket.ts`, `managed/chat-root.ts`) stays inside the module that owns `t3_watches`.
 

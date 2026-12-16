@@ -565,7 +565,7 @@ decision gets a row in the section it belongs to.
 | T3-75…T3-77 | Open threads refresh T3 Code jobs every 2.5 s with helpers, edited files, queue and live controls (stop, queue, model switch, attachments, activity). (`t3code.md`) |
 | T3-44…T3-48 | A job's view keeps moving until its merge. (`t3code.md`) |
 | T3-78 | Whombat has no Projects, Software development settings, council or checklists of its own; `/code`, prompts, hand-overs, trackers and the Software page stay. (`t3code.md`) |
-| T3-79, T3-80 | What those parts left stays readable: their operations answer empty or refuse, old cards are dropped, and one migration ends their watches and queued work. (`t3code.md`) |
+| T3-79, T3-80 | What those parts left stays readable: their operations answer empty or refuse, old cards are dropped, and their work ends once and never runs again. (`t3code.md`) |
 | T3-81, SDV-17 | Every launch gets full access, a worktree from origin and a pull-first line; Dusty picks the model and finish line, and Whombat adds no reviewers. (`t3code.md`) |
 | PPL-03, PPL-04, PPL-09, PPL-12 | Whombat records who started each T3 Code thread and changes only its own; one settle function settles the person's only in their own turn. (`t3code.md`) |
 | CNL-11, CNL-81 | The Software page reads T3 Code's own councils by their reviewers' titles and `Score:` and `Verdict:` lines; no line is no score. (`t3code.md`) |
