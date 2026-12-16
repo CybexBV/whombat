@@ -230,21 +230,33 @@ describe('0136 unread and search indexes (upgrade safety and reversibility)', ()
     const idx = all.findIndex((m) => m.tag === '0136_unread_search_indexes');
     expect(idx).toBeGreaterThan(0);
 
-    // Build a pre-0136 migration folder representing the prior release binary.
-    const prevDir = mkdtempSync(join(tmpdir(), 'whombat-pre-0136-'));
-    tempDirs.push(prevDir);
-    cpSync(MIGRATIONS_FOLDER, prevDir, { recursive: true });
-    const journalPath = join(prevDir, 'meta', '_journal.json');
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
-    journal.entries = journal.entries.slice(0, idx);
-    writeFileSync(journalPath, JSON.stringify(journal));
-    const compatPath = join(prevDir, 'compat.json');
-    const compat = JSON.parse(readFileSync(compatPath, 'utf8')) as {
-      migrations: Record<string, unknown>;
+    // 0142 raises the floors to 0141 on purpose (its own test checks that), so the upgrade here stops before it.
+    const end = all.findIndex((m) => m.tag === '0142_drop_projects');
+    expect(end).toBeGreaterThan(idx);
+
+    /** A migration folder with only the first `count` migrations, as a release binary from then has it. */
+    const folderOf = (count: number) => {
+      const dir = mkdtempSync(join(tmpdir(), 'whombat-release-'));
+      tempDirs.push(dir);
+      cpSync(MIGRATIONS_FOLDER, dir, { recursive: true });
+      const journalPath = join(dir, 'meta', '_journal.json');
+      const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
+      journal.entries = journal.entries.slice(0, count);
+      writeFileSync(journalPath, JSON.stringify(journal));
+      const compatPath = join(dir, 'compat.json');
+      const compat = JSON.parse(readFileSync(compatPath, 'utf8')) as {
+        migrations: Record<string, unknown>;
+      };
+      const allowed = new Set(journal.entries.map((e) => e.tag));
+      compat.migrations = Object.fromEntries(
+        Object.entries(compat.migrations).filter(([k]) => allowed.has(k)),
+      );
+      writeFileSync(compatPath, JSON.stringify(compat));
+      return dir;
     };
-    const allowed = new Set(journal.entries.map((e) => e.tag));
-    compat.migrations = Object.fromEntries(Object.entries(compat.migrations).filter(([k]) => allowed.has(k)));
-    writeFileSync(compatPath, JSON.stringify(compat));
+    // The prior release binary (before 0136), and a binary of the release before 0142.
+    const prevDir = folderOf(idx);
+    const nextDir = folderOf(end);
 
     const name = `whombat_test_0136_${randomBytes(5).toString('hex')}`;
     const base = loadConfig().DATABASE_URL;
@@ -282,18 +294,18 @@ describe('0136 unread and search indexes (upgrade safety and reversibility)', ()
       const beforeIndexes = await indexList();
       for (const added of ADDED_INDEXES) expect(beforeIndexes).not.toContain(added);
 
-      const pendingCheck = await checkSchema(conn);
+      const pendingCheck = await checkSchema(conn, { folder: nextDir });
       expect(pendingCheck).toMatchObject({
         verdict: 'migration_required',
-        pending: all.slice(idx).map((m) => m.tag),
+        pending: all.slice(idx, end).map((m) => m.tag),
         needsCheckpoint: [],
         target: { readers: 77, writers: 77 },
       });
 
       // Runs cleanly without a checkpoint and is idempotent on repeat.
-      const migrated = await runMigrations(conn);
-      expect(migrated.applied).toEqual(all.slice(idx).map((m) => m.tag));
-      expect((await runMigrations(conn)).applied).toEqual([]);
+      const migrated = await runMigrations(conn, { folder: nextDir });
+      expect(migrated.applied).toEqual(all.slice(idx, end).map((m) => m.tag));
+      expect((await runMigrations(conn, { folder: nextDir })).applied).toEqual([]);
 
       const afterIndexes = await indexList();
       for (const added of ADDED_INDEXES) expect(afterIndexes).toContain(added);
