@@ -1110,7 +1110,9 @@ export function homeWorkshopDryRunView(
       when: t.permitted
         ? t.next
           ? fillWords(d.next, { time: momentText(t.next, c) })
-          : d.onChange
+          : t.when?.on === 'time' || t.when?.on === 'sun'
+            ? d.unknown
+            : d.onChange
         : d.notPermitted,
       permitted: t.permitted,
     })),

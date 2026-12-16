@@ -153,7 +153,8 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
       would: !on ? 'off' : conditions.some((c) => c.holds === false) ? 'not_met' : 'act',
       triggers: whens.map((when) => ({
         when,
-        next: when.on === 'time' ? iso(now().getTime() + 3_600_000) : null,
+        // The demo doesn't run a scheduler. Keep the actual trigger and omit an unverified next run.
+        next: null,
         permitted: true,
       })),
       conditions,

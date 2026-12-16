@@ -222,6 +222,16 @@ describe('checks before and after a run', () => {
     expect(view.messages).toEqual([]);
   });
 
+  it('does not describe a schedule with no known next time as a change trigger', () => {
+    const dry = {
+      ...WORKSHOP_EXAMPLES.instantiate.output.dryRun,
+      triggers: [{ when: { on: 'time', at: '06:45', days: ['mon'] }, next: null, permitted: true }],
+    };
+    const view = homeWorkshopDryRunView(dry as never, null, o);
+    expect(view.triggers[0]?.text).toContain('06:45');
+    expect(view.triggers[0]?.when).toBe('can’t tell now');
+  });
+
   it('names each person a message reached, and why it didn’t reach the others', () => {
     const view = homeWorkshopDeliveriesView(WORKSHOP_EXAMPLES.deliveries.output as never, o);
     expect(view.messages[0]?.recipients.map((r) => [r.name, r.ok])).toEqual([
