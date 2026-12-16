@@ -39,6 +39,7 @@ import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
 import { HomeRuleReuse } from './HomeRuleReuse';
+import { HomeRuleSkipped, HomeRuleWorkshop, HomeRunDeliveries, homeWorkshopHere } from './HomeWorkshop';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeDot, HomeReading, useHomeOptions } from './parts';
 import { HomeAssistantButton, HomeEditorButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
 import { useHomeRulesHere, useHomeRulesKit } from './rulesHere';
@@ -79,6 +80,9 @@ export function HomeRuleScreen({ navigation, route }: Props) {
 
   const data = detail.data;
   const title = data?.name ?? w.page.back;
+  const workshop = homeWorkshopHere(rules, o, kit.names);
+  // The runs whose messages the workshop can say who got.
+  const notified = new Set((runs.data?.runs ?? []).filter((r) => r.notified?.length).map((r) => r.run));
   const askDelete = (view: { deleteAsk: string }) =>
     Alert.alert(view.deleteAsk, undefined, [
       { text: w.page.cancel, style: 'cancel' },
@@ -172,6 +176,33 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                 />
               ) : null
             }
+            workshop={
+              workshop ? (
+                <HomeRuleWorkshop
+                  key={`workshop:${workshop.key}:${rule}`}
+                  at={workshop}
+                  rule={rule}
+                  name={data.name}
+                  says={data.says}
+                  body={data.body}
+                />
+              ) : null
+            }
+            skipped={
+              workshop ? (
+                <HomeRuleSkipped
+                  key={`skipped:${workshop.key}:${rule}`}
+                  at={workshop}
+                  rule={rule}
+                  body={data.body}
+                />
+              ) : null
+            }
+            runExtra={(run) =>
+              workshop && notified.has(run.run) ? (
+                <HomeRunDeliveries at={workshop} rule={rule} run={run.run} time={run.time} />
+              ) : null
+            }
             onEdit={() =>
               void kit.asking.ask(
                 homeRulesAssistantAsk({ kind: 'rule', name: data.name }, rules.home, o),
@@ -205,6 +236,9 @@ function RulePage({
   onShowAll,
   pauseCard,
   reuse,
+  workshop,
+  skipped,
+  runExtra,
   onEdit,
   onChange,
   onTakeOver,
@@ -225,6 +259,12 @@ function RulePage({
   onShowAll: () => void;
   pauseCard: ReactNode;
   reuse: ReactNode;
+  /** Check what it would do and Make a template (Home API 2.21). */
+  workshop?: ReactNode;
+  /** The runs it skipped and why (Home API 2.21). */
+  skipped?: ReactNode;
+  /** What shows under a run: who got its messages (Home API 2.21). */
+  runExtra?: (run: HomeRulePageRunView) => ReactNode;
   onEdit: () => void;
   /** The app's own editor; a program of the Home box's own has none. */
   onChange: () => void;
@@ -398,6 +438,7 @@ function RulePage({
       ) : null}
 
       {reuse}
+      {workshop}
       <HomeCard>
         <HomeCardHead icon={Clock} title={w.page.lately} sub={w.page.latelySub} />
         {shownRuns.length === 0 ? (
@@ -405,7 +446,9 @@ function RulePage({
             {w.page.noRuns}
           </Text>
         ) : (
-          shownRuns.map((run, i) => <RunRow key={run.run} run={run} first={i === 0} />)
+          shownRuns.map((run, i) => (
+            <RunRow key={run.run} run={run} first={i === 0} extra={runExtra?.(run)} />
+          ))
         )}
         <View
           style={{
@@ -449,6 +492,7 @@ function RulePage({
           </Text>
         </View>
       </HomeCard>
+      {skipped}
 
       {view.takesOver.length ? (
         <HomeCard>
@@ -596,7 +640,7 @@ function RulePage({
  * One run on the automation's page: its time in mono, what it did and why, and each value it sent with that value in
  * mono and whether the device confirmed it.
  */
-function RunRow({ run, first }: { run: HomeRulePageRunView; first: boolean }) {
+function RunRow({ run, first, extra }: { run: HomeRulePageRunView; first: boolean; extra?: ReactNode }) {
   const theme = useTheme();
   return (
     <View
@@ -630,6 +674,7 @@ function RunRow({ run, first }: { run: HomeRulePageRunView; first: boolean }) {
           </Text>
         );
       })}
+      {extra}
     </View>
   );
 }

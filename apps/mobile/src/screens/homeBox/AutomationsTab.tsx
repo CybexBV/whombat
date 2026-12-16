@@ -29,6 +29,7 @@ import { textMetrics } from '../../theme/type';
 import { Info, Plus, Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
+import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
 import { HomeEditorButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
@@ -78,6 +79,7 @@ export function AutomationsTab({
   const over = homeSwitchOverView(list, o);
   const ask = (about: Parameters<typeof homeRulesAssistantAsk>[0]) =>
     void asking.ask(homeRulesAssistantAsk(about, rules.home, o), back, navigation);
+  const workshop = homeWorkshopHere(rules, o, names);
 
   return (
     <>
@@ -137,6 +139,13 @@ export function AutomationsTab({
           </HomeCard>
         </View>
       ))}
+      {workshop ? (
+        <HomeWorkshopTemplates
+          key={workshop.key}
+          at={workshop}
+          onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
+        />
+      ) : null}
       <HomeQuietLine
         icon={Info}
         text={homeRulesClosing(rules.role, assistant?.name ?? null, rules.home, o)}
