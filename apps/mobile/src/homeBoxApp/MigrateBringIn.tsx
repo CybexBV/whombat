@@ -16,7 +16,11 @@ import {
   homeMoveInWords,
   type Migration,
 } from '@whombat/client/home-box-app';
-import { useHomeBringInFolder, useHomeMigrationSet } from '@whombat/client/home-box-app/react';
+import {
+  useHomeAssistantConnection,
+  useHomeBringInFolder,
+  useHomeMigrationSet,
+} from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { toasts } from '../data/toast';
@@ -168,7 +172,8 @@ export function BringInSourcesStep({
   const haUrl = mig.homeAssistant?.url ?? null;
   const haId = mig.homeAssistant?.ha ?? null;
   // Both sources together only for the Home Assistant the Home box reads itself, by its id or its exact address.
-  const combine = useMemo(() => (haUrl ? { url: haUrl, ha: haId } : null), [haUrl, haId]);
+  const works = useHomeAssistantConnection(here.app, true).data?.connection?.state === 'ok';
+  const combine = useMemo(() => (works && haUrl ? { url: haUrl, ha: haId } : null), [works, haUrl, haId]);
   const folder = useHomeBringInFolder(here.app, whombats, haUrl, { locale: o.locale, combine });
   const [source, setSource] = useState('live');
   const [shown, setShown] = useState<'live' | 'folder'>('live');
@@ -229,7 +234,9 @@ export function BringInSourcesStep({
       { value: `files ${c.key}`, title: c.title, line: c.line, disabled: !c.ready },
     ]),
   ];
-  const next = () => set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: onBroughtIn, onError: fail });
+  const next =
+    ctx.returnToStatus ??
+    (() => set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: onBroughtIn, onError: fail }));
   const bring = () => {
     if (!data) return;
     if (!view?.submit) return next();
@@ -289,57 +296,59 @@ export function BringInSourcesStep({
       ) : problem ? (
         <ErrorLine text={problem} />
       ) : null}
-      <HomeCard>
-        {view && data ? (
-          <>
-            <View style={{ padding: 16, gap: 10 }}>
-              <Text size={21} weight={700} lh={1.25} tracking={-0.01} accessibilityRole="header">
-                {view.title}
-              </Text>
-              <Text size={13} lh={1.45} color={theme.colors.mut}>
-                {sources?.sub ?? view.read}
-              </Text>
-              {sources?.lines.map((line) => (
-                <Text
-                  key={line}
-                  size={13}
-                  lh={1.45}
-                  color={theme.colors.ink2}
-                  testID="home-move-in-source-line"
-                >
-                  {line}
+      {retry ? null : (
+        <HomeCard>
+          {view && data ? (
+            <>
+              <View style={{ padding: 16, gap: 10 }}>
+                <Text size={21} weight={700} lh={1.25} tracking={-0.01} accessibilityRole="header">
+                  {view.title}
                 </Text>
-              ))}
-              <View style={{ alignSelf: 'flex-end' }}>
-                <HomeSmallButton
-                  label={w.bringIn.readAgain}
-                  disabled={reading || commit.isPending}
-                  onPress={() => (source === 'live' ? live() : readFolder(source))}
-                />
+                <Text size={13} lh={1.45} color={theme.colors.mut}>
+                  {sources?.sub ?? view.read}
+                </Text>
+                {sources?.lines.map((line) => (
+                  <Text
+                    key={line}
+                    size={13}
+                    lh={1.45}
+                    color={theme.colors.ink2}
+                    testID="home-move-in-source-line"
+                  >
+                    {line}
+                  </Text>
+                ))}
+                <View style={{ alignSelf: 'flex-end' }}>
+                  <HomeSmallButton
+                    label={w.bringIn.readAgain}
+                    disabled={reading || commit.isPending}
+                    onPress={() => (source === 'live' ? live() : readFolder(source))}
+                  />
+                </View>
               </View>
+              <PreviewGroups view={view} />
+            </>
+          ) : (
+            <View style={{ padding: 16, gap: 12 }}>
+              {!reading && (shown === 'folder' ? folder.read.isError : preview.isError) ? (
+                <>
+                  <Text size={14} lh={1.5} color={theme.colors.warnText}>
+                    {w.bringIn.readFailed}
+                  </Text>
+                  <Button
+                    label={w.bringIn.readAgain}
+                    variant="secondary"
+                    icon={RefreshCw}
+                    onPress={() => (source === 'live' ? live() : readFolder(source))}
+                  />
+                </>
+              ) : (
+                <MoveChip tone="plain" text={stage ?? w.bringIn.reading} busy />
+              )}
             </View>
-            <PreviewGroups view={view} />
-          </>
-        ) : (
-          <View style={{ padding: 16, gap: 12 }}>
-            {!reading && (shown === 'folder' ? folder.read.isError : preview.isError) ? (
-              <>
-                <Text size={14} lh={1.5} color={theme.colors.warnText}>
-                  {w.bringIn.readFailed}
-                </Text>
-                <Button
-                  label={w.bringIn.readAgain}
-                  variant="secondary"
-                  icon={RefreshCw}
-                  onPress={() => (source === 'live' ? live() : readFolder(source))}
-                />
-              </>
-            ) : (
-              <MoveChip tone="plain" text={stage ?? w.bringIn.reading} busy />
-            )}
-          </View>
-        )}
-      </HomeCard>
+          )}
+        </HomeCard>
+      )}
     </StepFrame>
   );
 }

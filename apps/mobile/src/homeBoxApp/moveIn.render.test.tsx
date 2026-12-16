@@ -232,6 +232,49 @@ async function draw(theme: Theme, here: HomeBoxHere, device: HomeDevice, page: R
 }
 
 describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s', (theme) => {
+  it.each(['shadow', 'taking_over'] as const)(
+    'opens both readiness checks during %s without resetting the move',
+    async (stage) => {
+      const { here, device } = hereFor('owner', stage);
+      const call = here.app.call.bind(here.app);
+      const status = await here.app.call('migration.status', {});
+      const actionCalls: string[] = [];
+      const app = {
+        ...here.app,
+        call: (async (name: Parameters<typeof call>[0], input: Parameters<typeof call>[1]) => {
+          actionCalls.push(name);
+          if (name === 'migration.status')
+            return {
+              ...status,
+              readiness: {
+                ready: false,
+                blockers: [
+                  { blocker: 'review_open', count: 1 },
+                  { blocker: 'not_brought_in', count: 1 },
+                ],
+              },
+            };
+          return call(name, input);
+        }) as typeof call,
+      };
+      const screen = await draw(theme, { ...here, app }, device, <Moving first="status" />);
+      try {
+        await until(screen, () => hasId(screen, 'home-move-in-blocker-review_open'));
+        await press(screen, (l) => l.startsWith(MW.status.actions.review));
+        await until(screen, () => hasId(screen, 'home-migrate-step-rooms'));
+        await press(screen, W.continue);
+        await until(screen, () => hasId(screen, 'home-move-in-blocker-not_brought_in'));
+        await press(screen, (l) => l.startsWith(MW.status.actions.bring_in));
+        await until(screen, () => hasId(screen, 'home-move-in-sources'));
+        await press(screen, `‹ ${MW.status.title}`);
+        await until(screen, () => hasId(screen, 'home-move-in-summary'));
+        expect(actionCalls).not.toContain('migration.set');
+      } finally {
+        await screen.unmount();
+      }
+    },
+  );
+
   it('brings in from the connection and the folder together, then copies and opens the dashboard people know', async () => {
     const { here, fake, device } = hereFor('owner', 'bring_in');
     const screen = await draw(theme, here, device, <Moving />);

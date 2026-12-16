@@ -44,6 +44,8 @@ export interface MoveCtx {
    * without the move's steps and leads back there.
    */
   after?: string;
+  /** A readiness check is a return visit, independent of the current migration step. */
+  returnToStatus?: () => void;
 }
 
 /**
@@ -238,6 +240,7 @@ export function StepFrame({
   const set = useHomeMigrationSet(ctx.here.app);
   const prev = homeMigratePrevStep(step);
   const back = () => {
+    if (ctx.returnToStatus) return ctx.returnToStatus();
     if (onBack) return onBack();
     if (!prev) return ctx.leave();
     if (set.isPending) return;
@@ -246,7 +249,7 @@ export function StepFrame({
   return (
     <MoveFrame
       ctx={ctx}
-      backLabel={onBack ? ctx.w.steps.sort : prev ? ctx.w.steps[prev] : ctx.back}
+      backLabel={ctx.after ?? (onBack ? ctx.w.steps.sort : prev ? ctx.w.steps[prev] : ctx.back)}
       onBack={back}
       later
       foot={foot}

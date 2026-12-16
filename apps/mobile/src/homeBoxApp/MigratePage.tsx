@@ -39,6 +39,7 @@ import {
   homeMoveAiShown,
   homeMoveAiWaiting,
   homeMoveInSpoken,
+  homeMoveInWords,
   type Migration,
   type MoveAiPart,
 } from '@whombat/client/home-box-app';
@@ -179,6 +180,7 @@ function Migrate({
   const migration = useHomeMigration(here.app, can);
   // Take over chosen on step 4, now in Shadow, or on Home's card: its steps show before control is Home's.
   const [takeOver, setTakeOver] = useState(take);
+  const [checkStep, setCheckStep] = useState<'bring_in' | 'review' | null>(null);
   const leave = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('HomeBox', { box: here.box });
   // Sort it out, Home's AI answering the move's questions, is step 3 of 5 for owners and admins from Home API 2.14.
@@ -228,7 +230,6 @@ function Migrate({
   if (pick && screen !== 'home_assistant' && homeMigrateMayChangeHa(data))
     return <PickStep ctx={ctx} m={data} onPicked={onPicked} />;
   const fail = (e: unknown) => toasts.show(homeMigrateProblemText(e, o));
-  const setup = screen === 'bring_in' || screen === 'rooms' || screen === 'choose';
   // Where the move stands, by name: Back from the familiar move-in's pages goes there.
   const stands =
     screen === 'shadow'
@@ -257,20 +258,35 @@ function Migrate({
       />
     );
   if (moveIn && show === 'status' && screen !== 'home_assistant') {
+    // These are return visits. Opening or leaving a check must never restart an active move.
+    if (checkStep) {
+      const revisit = {
+        ...ctx,
+        after: homeMoveInWords(rawLocale).status.title,
+        returnToStatus: () => setCheckStep(null),
+      };
+      if (checkStep === 'bring_in')
+        return <BringInSourcesStep ctx={revisit} m={data} onBroughtIn={revisit.returnToStatus} />;
+      return (
+        <RoomsStep
+          ctx={revisit}
+          onSort={() => {
+            setCheckStep(null);
+            onShow(null);
+            onSort(true);
+          }}
+        />
+      );
+    }
     const statusAction = (a: HomeMoveInAction) => {
+      if (a.kind === 'bring_in' || a.kind === 'review') return setCheckStep(a.kind);
       onShow(null);
-      if (a.kind === 'bring_in') {
-        if (setup) set.mutate({ do: 'step', step: 'bring_in' }, { onError: fail });
-      } else if (a.kind === 'review') {
-        // Bring in's guesses are checked on Rooms and devices; past it, Sort it out answers them.
-        if (setup) set.mutate({ do: 'step', step: 'rooms' }, { onError: fail });
-        else if (sort) onSort(true);
-      } else if (a.kind === 'take_over') setTakeOver(true);
+      if (a.kind === 'take_over') setTakeOver(true);
       else if (a.kind === 'check') navigation.navigate('HomeBox', { box: here.box, tab: 'automations' });
     };
     return <StatusScreen ctx={ctx} backLabel={stands} onBack={() => onShow(null)} onAction={statusAction} />;
   }
-  if (showTakeOver)
+  if (showTakeOver && !(sort && sortOpen && moveIn))
     return (
       <TakeOverScreen
         ctx={ctx}
@@ -283,7 +299,14 @@ function Migrate({
   // and devices meanwhile, so leaving it there changes nothing.
   if (sort && sortOpen && screen !== 'home_assistant') {
     // Past Rooms and devices (Shadow's line, or a link), Back and Next go back to where the move stands, unchanged.
-    const after = screen === 'shadow' ? w.shadow.h1 : screen === 'choose' ? w.steps.choose : undefined;
+    const after =
+      moveIn && showTakeOver
+        ? w.takeOver.h1
+        : screen === 'shadow'
+          ? w.shadow.h1
+          : screen === 'choose'
+            ? w.steps.choose
+            : undefined;
     return (
       <SortStep
         ctx={after ? { ...ctx, after } : ctx}
@@ -772,7 +795,9 @@ function RoomsStep({ ctx, onSort, links }: { ctx: MoveCtx; onSort: () => void; l
             label={w.continue}
             size="lg"
             busy={set.isPending}
-            onPress={() => set.mutate({ do: 'step', step: 'choose' }, { onError: fail })}
+            onPress={
+              ctx.returnToStatus ?? (() => set.mutate({ do: 'step', step: 'choose' }, { onError: fail }))
+            }
           />
         </>
       }
