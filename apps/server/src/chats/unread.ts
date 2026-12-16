@@ -7,7 +7,6 @@
  * room past it (`read_states`), because the room shows it. Settled threads count for nothing: a new message opens them
  * again (chat-settle.md), and then counts.
  */
-import { CODE_PROJECT_ROOM_PREFIX } from '@whombat/core';
 import { type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { threadReads } from '../db/schema/index';
@@ -16,12 +15,11 @@ import { threadReads } from '../db/schema/index';
 export const UNREAD_THREADS_MAX = 200;
 
 /**
- * The rooms whose badge counts threads: the person's Chat and Feedback, their project chats, and the channels
- * (`threadedRoom`, as SQL on `conversations`).
+ * The rooms whose badge counts threads: the person's Chat and Feedback, and the channels (`threadedRoom`, as SQL on
+ * `conversations`).
  */
 const threadedRoomSql = sql`(c.kind = 'channel' or (c.kind = 'dm' and c.dm_agent_id is not null
-  and c.dm_person_id is not null and (c.task_key is null or c.task_key = 'feedback'
-  or c.task_key like 'code-project:%')))`;
+  and c.dm_person_id is not null and (c.task_key is null or c.task_key = 'feedback')))`;
 
 /** Matches `threadedRoomSql` in code so multi-reader unread counts skip thread queries for flat rooms. */
 export function isThreadedUnreadRoom(row: {
@@ -35,9 +33,7 @@ export function isThreadedUnreadRoom(row: {
     (row.kind === 'dm' &&
       row.dmAgentId !== null &&
       row.dmPersonId !== null &&
-      (row.taskKey === null ||
-        row.taskKey === 'feedback' ||
-        row.taskKey.startsWith(CODE_PROJECT_ROOM_PREFIX)))
+      (row.taskKey === null || row.taskKey === 'feedback'))
   );
 }
 

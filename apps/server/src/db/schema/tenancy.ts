@@ -160,17 +160,11 @@ export const burrows = pgTable('burrows', {
    * uses the purpose's default accent.
    */
   accent: text('accent').$type<BurrowAccent>(),
-  /**
-   * Kept equal to `software` for older apps, which read it as the projects switch: projects follow software
-   * development (docs/decisions/archive/projects.md), and `projectsOn` reads `software`.
-   */
+  /** Leftover of the projects switch, which is gone: nothing reads or writes it, and a later release drops it. */
   projects: boolean('projects').notNull().default(false),
-  /**
-   * Whether software development is on (docs/decisions/software.md): coding jobs take Settings → Software
-   * development's builders, reviewers and rules. Default false; a Whombat that ran projects starts with it on.
-   */
+  /** Leftover of the software development switch, which is gone: nothing reads or writes it. */
   software: boolean('software').notNull().default(false),
-  /** Settings → Software development (`SoftwareSetupSaved`); null: all Default. */
+  /** Leftover of Settings → Software development, which is gone: nothing reads or writes it. */
   softwareSetup: jsonb('software_setup').$type<SoftwareSetupSaved>(),
 });
 

@@ -215,9 +215,8 @@ export async function threadOpenedByMessage(
 
 /**
  * Which threads among `rootIds` in `conversationId` may settle as `resolved` right now: open (not already settled,
- * not deleted, not opened again by hand), not working (including handed-over T3 Code / councils / delegations /
- * running projects), holding no open project, waiting on nothing (pending approvals, questions, guides, feature
- * requests) and not pinned.
+ * not deleted, not opened again by hand), not working (including a job handed to T3 Code that still goes on), waiting
+ * on nothing (pending approvals, questions, guides, feature requests) and not pinned.
  */
 export async function settleableResolvedThreads(
   tx: Tx,

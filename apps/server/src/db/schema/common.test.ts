@@ -22,7 +22,6 @@ import {
   codeProjectSettles,
   codeProjectThreadColumns,
   codeProjectThreads,
-  delegationColumns,
   t3WatchColumns,
   t3Watches,
 } from './index';
@@ -39,7 +38,6 @@ describe('leftover columns', () => {
     expect(sql).not.toMatch(LEFTOVERS);
     expect(Object.keys(applianceStateColumns)).toContain('claimDeviceId');
     expect(Object.keys(t3WatchColumns)).toContain('progress');
-    expect(Object.keys(delegationColumns)).toContain('stage');
   });
 
   it('the T3 Code watches and thread records name none of what Projects, councils and checklists kept', () => {

@@ -14,7 +14,7 @@ import type {
   DelegationTaskState,
   WorkKind,
 } from '@whombat/core';
-import { getTableColumns, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { attachments } from './attachments';
 import { ts } from './common';
@@ -88,7 +88,6 @@ export const delegations = pgTable(
   ],
 );
 
-export const delegationColumns = getTableColumns(delegations);
 export type DelegationRow = typeof delegations.$inferSelect;
 
 export const delegationTasks = pgTable(

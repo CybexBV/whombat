@@ -112,7 +112,7 @@ export async function mirroredPullRequestBranch(
 }
 
 /**
- * The T3 Code threads Whombat watches that work on a branch, for the Projects place's guard: T3 Code's own word for each
+ * The T3 Code threads Whombat watches that work on a branch, for the guard on T3 Code calls: T3 Code's own word for each
  * thread's branch, in that repository when it is named. A link never counts (a pull request a watch lists, or its
  * job's linked one): any thread can link or watch any pull request.
  */
