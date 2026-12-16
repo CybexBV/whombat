@@ -91,35 +91,118 @@
   font-size: 12.5px;
 }
 
-/* What is at work, one line each, in Now. */
-.work {
-  margin: 0 0 8px;
+/* What an idea waits for, under its words: each with whether it is done. */
+.deps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 8px 0 0 21px;
+  font-size: 12.5px;
+}
+
+.depsLabel {
+  color: var(--mut);
+}
+
+.depList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.work li {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--line);
+.dep {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 1px 8px 1px 6px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
   color: var(--ink2);
-  font-size: 14px;
+  line-height: 1.5;
 }
 
-.workTitle {
-  min-width: 0;
+.dep > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.workWord {
-  margin-left: auto;
+.dep_waiting {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line2));
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+
+.dep_waiting svg {
+  color: var(--warn-text);
+}
+
+.dep_done {
+  color: var(--mut);
+}
+
+.dep_done svg {
+  color: var(--ok-text);
+}
+
+.dep_unavailable {
+  border-style: dashed;
+  color: var(--mut);
+  text-decoration: line-through;
+}
+
+/* Choosing what an idea waits for, in its row. */
+.form.depForm {
+  margin: 12px 0 2px 21px;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  margin: 8px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.choiceLabel {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.choiceOff .choiceLabel {
+  color: var(--mut);
+  cursor: not-allowed;
+}
+
+.choiceWhy {
   color: var(--mut);
   font-size: 12.5px;
-  white-space: nowrap;
 }
 
 .asideHead {
@@ -523,6 +606,11 @@
     padding-inline-start: 21px;
   }
 
+  .form.depForm,
+  .deps {
+    margin-left: 0;
+  }
+
   .shipStage {
     white-space: normal;
   }
@@ -542,7 +630,8 @@
   .more > button,
   .formActs > *,
   .select,
-  .decisionHead > button {
+  .decisionHead > button,
+  .choice {
     min-height: 44px;
   }
 }

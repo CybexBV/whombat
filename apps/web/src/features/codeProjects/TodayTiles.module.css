@@ -181,3 +181,14 @@
     font-size: 24px;
   }
 }
+
+/* All projects: every tile on one row once the page has room for it. */
+.wide {
+  max-width: none;
+}
+
+@media (min-width: 1180px) {
+  .wide {
+    grid-template-columns: repeat(var(--tiles, 6), minmax(0, 1fr));
+  }
+}

@@ -72,7 +72,9 @@ describe('a project’s roadmap', () => {
 
     await screen.findByRole('region', { name: 'Roadmap' });
     expect(screen.queryByText(/^Ideas ·/)).toBeNull();
-    expect(lane('now').textContent).toContain('Projects screen with Neo');
+    // Now counts what is at work; At work, right above it, lists each.
+    expect(lane('now').querySelector('h3')?.textContent).toBe('Now · 5');
+    expect(lane('now').textContent).not.toContain('Projects screen with Neo');
     expect(ideasIn('next')).toEqual(['prj_cp-weekly']);
     expect(ideasIn('later')).toEqual(['prj_cp-models']);
     // What was put aside stays folded.

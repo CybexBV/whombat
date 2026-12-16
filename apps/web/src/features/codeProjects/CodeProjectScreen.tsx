@@ -1,9 +1,10 @@
 /**
- * One project (Whombat docs/decisions/projects-place.md): its head (its name and star, Open in T3 Code, Project
- * settings, Start something), the assistant's status line, today's numbers, what needs the person, what is at work by
- * who started it, the roadmap with its queue (a Whombat from before it: ideas), what is worth a look, what was done
- * today, what shipped, what the assistant keeps in mind and the settle line, with the assistant's chat beside it. Read
- * again every 20 seconds while open.
+ * One project (Whombat docs/decisions/projects-place.md), most urgent first: its head (its name and star, Open in T3
+ * Code, Project settings, Start something), how it is doing and why with the assistant's status line, its goal, what
+ * needs the person, what is at work by who started it, the roadmap with its queue and what each idea waits for (a
+ * Whombat from before it: ideas), what is worth a look, today's numbers, what was done today, what shipped, what the
+ * assistant keeps in mind and the settle line, with the assistant's chat beside it. Read again every 20 seconds while
+ * open. A Whombat that can't say how a project is doing or keep its goal leaves those out.
  * `/projects/<id>/settings` opens its settings over it, `?start=1` the Start something drawer, `?thread=` a thread of
  * its chat.
  */
@@ -35,6 +36,8 @@ import { useNow } from '../messaging/useRoom';
 import styles from './CodeProjectScreen.module.css';
 import { T3Note } from './CodeProjectsScreen';
 import { Dot } from './Dot';
+import { GoalCard } from './Goal';
+import { HealthLine } from './Health';
 import { whenOf } from './model';
 import { NeedsYouSection } from './NeedsYouSection';
 import place from './Place.module.css';
@@ -257,14 +260,23 @@ function ProjectPage({
           </div>
         </div>
         <T3Note state={data.t3} words={words} />
-        <div className={styles.status}>
-          <Dot dot={dot} className={styles.statusDot} />
-          <span>{data.line ?? t('cp.calmLine')}</span>
+        <div className={styles.summary}>
+          {data.health ? <HealthLine health={data.health} words={words} /> : null}
+          <div className={styles.status}>
+            <Dot dot={dot} className={styles.statusDot} />
+            <span>{data.line ?? t('cp.calmLine')}</span>
+          </div>
         </div>
-        <section aria-labelledby="cp-today">
-          <SectionHead id="cp-today">{t('cp.today')}</SectionHead>
-          <TodayTiles burrow={burrow} today={today} codeProjectId={id} />
-        </section>
+        {data.board && data.board.goal !== undefined ? (
+          <GoalCard
+            burrow={burrow}
+            codeProjectId={id}
+            board={data.board}
+            today={today.day}
+            timeZone={today.timeZone}
+            words={words}
+          />
+        ) : null}
         <NeedsYouSection
           burrow={burrow}
           codeProjectId={id}
@@ -311,6 +323,10 @@ function ProjectPage({
             onStarted={refresh}
           />
         )}
+        <section aria-labelledby="cp-today">
+          <SectionHead id="cp-today">{t('cp.today')}</SectionHead>
+          <TodayTiles burrow={burrow} today={today} codeProjectId={id} />
+        </section>
         <DoneToday
           // With the roadmap, Shipped lists what landed, reached Beta or finished; here only what was settled.
           done={data.board?.history.length ? data.done.filter((d) => d.kind === 'settled') : data.done}

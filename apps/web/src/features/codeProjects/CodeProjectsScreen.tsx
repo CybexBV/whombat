@@ -1,13 +1,15 @@
 /**
- * All projects (Whombat docs/decisions/projects-place.md): the assistant's line, the decisions waiting across projects,
- * what changed since the last visit and where to start, today's numbers for every project
- * together (each with this week's), one card per T3 Code project worked on lately — what is at work and what needs the
- * person, or its calm line — with the quiet ones folded under them, and the settle line. Read again every 20 seconds while it is open.
+ * All projects (Whombat docs/decisions/projects-place.md), most urgent first: the assistant's line and the morning
+ * briefing's setting beside the title, the decisions waiting across projects, what changed since the last visit and
+ * where to start, then one card per T3 Code project worked on lately — how it is doing and why, its goal, what is at
+ * work and what needs the person, or its calm line — with the quiet ones folded under them, today's numbers for every
+ * project together (each with this week's) and the settle line. Read again every 20 seconds while it is open.
  */
 import { codeProjectDot, codeProjectsSplit } from '@whombat/client';
 import { useCodeProjects, useProjectBriefing } from '@whombat/client/react';
 import type { CodeProjectSummary, CodeT3State, CodeWorkPeek } from '@whombat/core';
-import { useEffect, useState } from 'react';
+import type { CodeProjectsResponse } from '@whombat/core/contracts';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { useOptionalAppServices } from '../../app/providers';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
@@ -19,6 +21,9 @@ import { Briefing } from './Briefing';
 import styles from './CodeProjectsScreen.module.css';
 import { Decisions } from './Decisions';
 import { Dot } from './Dot';
+import { GoalLine } from './Goal';
+import { HealthLine } from './Health';
+import { MorningButton, MorningPanel, useMorning } from './MorningBriefing';
 import { countWord } from './model';
 import place from './Place.module.css';
 import { AssistantFace, type PlaceWords, ProjectTile, SectionHead, usePlaceWords } from './parts';
@@ -56,9 +61,10 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
       </div>
     );
   }
+  const timeZoneHere = data.today.timeZone || timeZone;
   return (
     <div className={place.page} data-screen="projects">
-      <h1 className={place.h1}>{t('cp.all.title')}</h1>
+      <TitleRow burrow={burrow} morning={data.morning} timeZone={timeZoneHere} words={w} />
       {data.line ? (
         <div className={place.says}>
           <AssistantFace burrow={burrow} size={30} />
@@ -69,22 +75,79 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
       )}
       <T3Note state={data.t3} words={w} />
       <Decisions burrow={burrow} projects={data.projects} words={w} />
-      <Briefing
-        briefing={briefing}
-        projects={data.projects}
-        words={w}
-        timeZone={data.today.timeZone || timeZone}
-      />
-      <SectionHead>{t('cp.all.today')}</SectionHead>
-      <TodayTiles burrow={burrow} today={data.today} />
+      <Briefing briefing={briefing} projects={data.projects} words={w} timeZone={timeZoneHere} />
       <SectionHead>{t('cp.all.yours')}</SectionHead>
       {data.projects.length ? (
-        <ProjectCards burrow={burrow} projects={data.projects} words={w} />
+        <ProjectCards burrow={burrow} projects={data.projects} today={data.today.day} words={w} />
       ) : (
         <p className={place.note}>{t('cp.all.empty')}</p>
       )}
-      <SettleLine burrow={burrow} settle={data.settle} timeZone={data.today.timeZone || timeZone} />
+      <SectionHead>{t('cp.all.today')}</SectionHead>
+      <TodayTiles burrow={burrow} today={data.today} wide />
+      <SettleLine burrow={burrow} settle={data.settle} timeZone={timeZoneHere} />
     </div>
+  );
+}
+
+/** The title, with the morning briefing's setting beside it where the Whombat can send one. */
+function TitleRow({
+  burrow,
+  morning,
+  timeZone,
+  words,
+}: {
+  burrow: string;
+  morning: CodeProjectsResponse['morning'];
+  timeZone: string;
+  words: PlaceWords;
+}) {
+  const title = <h1 className={place.h1}>{words.t('cp.all.title')}</h1>;
+  if (!morning) return title;
+  return (
+    <TitleWithMorning burrow={burrow} morning={morning} timeZone={timeZone} words={words} title={title} />
+  );
+}
+
+function TitleWithMorning({
+  burrow,
+  morning,
+  timeZone,
+  words,
+  title,
+}: {
+  burrow: string;
+  morning: NonNullable<CodeProjectsResponse['morning']>;
+  timeZone: string;
+  words: PlaceWords;
+  title: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  const { current, change, saving } = useMorning(burrow, morning, words);
+  return (
+    <>
+      <div className={styles.titleRow}>
+        {title}
+        <MorningButton
+          morning={current}
+          open={open}
+          controls={panel}
+          words={words}
+          onToggle={() => setOpen(!open)}
+        />
+      </div>
+      {open ? (
+        <MorningPanel
+          id={panel}
+          morning={current}
+          saving={saving}
+          timeZone={timeZone}
+          words={words}
+          onChange={(next) => void change(next)}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -95,10 +158,13 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
 function ProjectCards({
   burrow,
   projects,
+  today,
   words,
 }: {
   burrow: string;
   projects: readonly CodeProjectSummary[];
+  /** The calendar day in the person's time zone, for the goals' days. */
+  today: string;
   words: PlaceWords;
 }) {
   const { t, tp } = words;
@@ -109,7 +175,7 @@ function ProjectCards({
     <ul className={styles.grid}>
       {list.map((p) => (
         <li key={p.project.id}>
-          <ProjectCard summary={p} words={words} />
+          <ProjectCard summary={p} today={today} words={words} />
           <StarButton burrow={burrow} project={p.project} words={words} className={styles.star} />
         </li>
       ))}
@@ -167,12 +233,28 @@ function PlaceOff({ burrow }: { burrow: string }) {
   );
 }
 
-function ProjectCard({ summary, words }: { summary: CodeProjectSummary; words: PlaceWords }) {
+/** A card lists this many pieces of work; the rest are one line, and all of them on the project's page. */
+const PEEKS = 3;
+
+function ProjectCard({
+  summary,
+  today: day,
+  words,
+}: {
+  summary: CodeProjectSummary;
+  today: string;
+  words: PlaceWords;
+}) {
   const { t, tp } = words;
   const { project, today } = summary;
   const dot = codeProjectDot(summary);
   const word = (n: number) => countWord(t('cp.numbers'), n);
   const busy = summary.work.length > 0;
+  // What waits for the person comes first, so it never folds into the count.
+  const peeks = [...summary.work].sort((a, b) => Number(b.needsYou) - Number(a.needsYou));
+  const more = Math.max(summary.work.length, summary.atWork) - PEEKS;
+  // A calm project's health already says it is quiet: no second line saying Calm.
+  const calmSaid = !!summary.health && summary.atWork === 0 && summary.needsYou === 0;
   return (
     <AppLink
       href={`/projects/${encodeURIComponent(project.id)}`}
@@ -196,29 +278,38 @@ function ProjectCard({ summary, words }: { summary: CodeProjectSummary; words: P
           ) : null}
         </div>
       </div>
-      <div className={styles.pst}>
-        <Dot dot={dot} />
-        <span>
-          {summary.atWork > 0
-            ? tp('cp.card.atWork', summary.atWork, { countWord: word(summary.atWork) })
-            : null}
-          {summary.atWork > 0 && summary.needsYou > 0 ? ' · ' : null}
-          {summary.needsYou > 0 ? (
-            <b>{tp('cp.card.needsYou', summary.needsYou, { n: summary.needsYou })}</b>
-          ) : null}
-          {summary.atWork === 0 && summary.needsYou === 0 ? t('cp.card.calm') : null}
-        </span>
-      </div>
+      {summary.health || summary.goal ? (
+        <div className={styles.verdict}>
+          {summary.health ? <HealthLine health={summary.health} words={words} size="sm" /> : null}
+          {summary.goal ? <GoalLine goal={summary.goal} today={day} words={words} /> : null}
+        </div>
+      ) : null}
+      {calmSaid ? null : (
+        <div className={styles.pst}>
+          <Dot dot={dot} />
+          <span>
+            {summary.atWork > 0
+              ? tp('cp.card.atWork', summary.atWork, { countWord: word(summary.atWork) })
+              : null}
+            {summary.atWork > 0 && summary.needsYou > 0 ? ' · ' : null}
+            {summary.needsYou > 0 ? (
+              <b>{tp('cp.card.needsYou', summary.needsYou, { n: summary.needsYou })}</b>
+            ) : null}
+            {summary.atWork === 0 && summary.needsYou === 0 ? t('cp.card.calm') : null}
+          </span>
+        </div>
+      )}
       {busy ? (
         <ul className={styles.plist}>
-          {summary.work.map((peek, i) => (
+          {peeks.slice(0, PEEKS).map((peek, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a peek has no id of its own, and two may share a title
             <li key={`${peek.origin}:${peek.title}:${i}`}>
-              <Dot dot={peek.needsYou ? 'wait' : 'work'} />
+              <Dot dot={peek.needsYou ? 'wait' : 'work'} size="sm" />
               <span className={styles.pt}>{peek.title}</span>
               <span className={styles.pw}>{peekWord(peek, words)}</span>
             </li>
           ))}
+          {more > 0 ? <li className={styles.pmore}>{tp('cp.card.peekMore', more, { n: more })}</li> : null}
         </ul>
       ) : summary.line ? (
         <div className={styles.calm}>{summary.line}</div>
