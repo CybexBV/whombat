@@ -19,7 +19,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         title: 'How should Home look?',
         familiar: 'As in Home Assistant',
         familiarLine:
-          'Keep your pages, rooms and controls in their familiar order. You’ll see what couldn’t be copied.',
+          'Copies your pages, rooms and controls in their familiar order, as far as Home can. You’ll see what couldn’t be copied.',
         improve: 'Improve it with AI',
         improveLine:
           'Starts as in Home Assistant. Then Home’s AI suggests a better layout, and you choose what it may look at first.',
@@ -39,7 +39,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
           other:
             'Copies {count} more dashboards that people here opened first in Home Assistant. Everyone here sees the shared copies, including yours if listed. Each becomes the start of whoever opened it first and hasn’t picked one here.',
         },
-        off: 'Only your own start is copied, and only you see it.',
+        off: 'Only your own start is copied.',
         nobody: 'Nobody else here opened another dashboard first.',
       },
       tablet: {
@@ -59,9 +59,14 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       done: { one: '1 dashboard copied.', other: '{count} dashboards copied.' },
       doneStart: 'Home now opens on {name} for you.',
       doneKept: 'Your start stays as it was.',
-      notCopied: {
-        one: '1 card couldn’t be copied from {name}.',
-        other: '{count} cards couldn’t be copied from {name}.',
+      leftOut: {
+        title: 'What wasn’t copied',
+        sub: 'What stays behind, and why',
+        count: { one: '1 part wasn’t copied', other: '{count} parts weren’t copied' },
+        atLeast: 'At least {count} parts weren’t copied',
+        more: { one: 'And 1 more.', other: 'And {count} more.' },
+        show: 'Show what and why',
+        hide: 'Hide',
       },
       failed: '{name} couldn’t be copied. The others went on.',
       aiNext: 'Next, choose what Home’s AI may look at.',
@@ -82,6 +87,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         'The Home box can’t read Home Assistant now. Read the folder alone instead, or connect Home Assistant first.',
       liveOnly: 'Read the connection alone',
       filesOnly: 'Read the folder alone',
+      rest: 'History and add-ons',
+      restLine:
+        'They stay in Home Assistant as they are. You choose which dashboards to copy after Bring in.',
     },
     compatibility: {
       title: 'Switch lights through Home Assistant while moving',
@@ -90,6 +98,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       off: 'Off',
       onLine: 'On since {when}, switched by {name}.',
       offLine: 'Off until you switch it on.',
+      renew:
+        'It goes off by itself when Home Assistant is connected again, your home is brought in again, or control moves between Home and Home Assistant. Then you’re asked again.',
       owner: 'Only the owner switches this.',
       ask: {
         title: 'Switch lights through Home Assistant?',
@@ -101,7 +111,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         not_brought_in: 'Bring your home in first.',
         not_connected:
           'The Home box has no Home Assistant connection. Connect one in Migrate from Home Assistant.',
-        unreachable: 'Home Assistant doesn’t answer now, so nothing goes through it.',
+        unreachable:
+          'Home Assistant didn’t answer the last time Home tried, so nothing goes through it for now.',
         refused: 'Home Assistant turned the Home box’s token away. Connect it again.',
         paused: 'Control is paused, so nothing goes through Home Assistant.',
         ended: 'The move is done, so nothing goes through Home Assistant any more.',
@@ -126,7 +137,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
     status: {
       title: 'What still needs Home Assistant',
       lead: 'Each thing Home Assistant knew, and whether it keeps working once Home Assistant is off.',
-      checked: 'Checked {when}',
+      checked: 'Checked on the Home box {when}',
+      evidence:
+        'After Bring in the Home box no longer reads Home Assistant. What this page says about Home Assistant is what Bring in saw, or its answer to the last switch.',
       broughtIn: {
         both: 'Brought in {when} from Home Assistant and its folder.',
         live: 'Brought in {when} from Home Assistant.',
@@ -150,8 +163,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       stateLines: {
         native: 'Home reaches it itself.',
-        connected: 'Home reads it through Home Assistant.',
-        read_only: 'Home shows it through Home Assistant but can’t switch it.',
+        connected:
+          'Home knows it from Bring in. A switch can go through Home Assistant; Home doesn’t keep reading it there.',
+        read_only: 'Home knows it from Bring in, but can’t switch it from here.',
         attention: 'Home can’t use it yet.',
       },
       reasons: {
@@ -164,10 +178,10 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         safety: 'It opens or secures the home, so Home never switches it through Home Assistant.',
         sensor_only: 'There’s nothing to switch.',
         compatibility_off: 'Switching through Home Assistant is off.',
-        unavailable: 'Home Assistant says it’s unavailable.',
-        ha_unreachable: 'Home Assistant doesn’t answer now.',
+        unavailable: 'Home Assistant said it was unavailable when Home last heard about it.',
+        ha_unreachable: 'Home Assistant didn’t answer the last time Home tried.',
         no_match: 'Nothing in Home stands for it yet.',
-        differs: 'Home and Home Assistant read it differently.',
+        differs: 'Home’s reading differs from what Home Assistant last said.',
         review_open: 'A guess Bring in made about it waits for a check.',
         native_possible: 'Home found it on the network and can reach it itself.',
         connector_possible: 'A connector could reach it.',
@@ -179,7 +193,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       reading: {
         home: 'Read by Home itself {when}',
-        home_assistant: 'Last read from Home Assistant {when}',
+        home_assistant: 'From Home Assistant {when}; it may have changed since',
         none: 'No reading yet',
       },
       control: {
@@ -192,8 +206,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       verification: {
         confirmed: 'Last switch confirmed {when}',
         unconfirmed: 'Last switch wasn’t confirmed',
-        matches: 'Its reading matches Home Assistant’s',
-        differs: 'Its reading differs from Home Assistant’s',
+        matches: 'Its reading matches what Home Assistant last said',
+        differs: 'Its reading differs from what Home Assistant last said',
       },
       usedBy: {
         routines: { one: 'Used by 1 routine', other: 'Used by {count} routines' },
@@ -202,8 +216,17 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       review: { one: '1 guess to check', other: '{count} guesses to check' },
       noRoom: 'Not in a room',
-      routines: '{home} run by Home · {ha} still by Home Assistant · {stay} stay there',
-      toReview: '{guesses} to check · {suggestions} AI suggestions',
+      routines: {
+        list: 'Routines: {list}',
+        home: { one: '1 run by Home', other: '{count} run by Home' },
+        ha: { one: '1 still runs in Home Assistant', other: '{count} still run in Home Assistant' },
+        stay: { one: '1 stays in Home Assistant', other: '{count} stay in Home Assistant' },
+      },
+      suggestions: {
+        one: '1 AI suggestion to decide on',
+        other: '{count} AI suggestions to decide on',
+      },
+      nothingToReview: 'Nothing left to check',
       blockers: {
         not_brought_in: 'Your home isn’t brought in yet',
         home_assistant_needed: {
@@ -255,7 +278,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         title: 'Hoe moet Thuis eruitzien?',
         familiar: 'Zoals in Home Assistant',
         familiarLine:
-          'Behoud je pagina’s, ruimtes en bediening in de vertrouwde volgorde. Je ziet wat niet mee kon.',
+          'Kopieert je pagina’s, ruimtes en bediening in de vertrouwde volgorde, voor zover Thuis dat kan. Je ziet wat niet mee kon.',
         improve: 'Verbeteren met AI',
         improveLine:
           'Begint zoals in Home Assistant. Daarna stelt de AI van Thuis een betere indeling voor, en kies je eerst waar die naar mag kijken.',
@@ -275,7 +298,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
           other:
             'Kopieert nog {count} dashboards die mensen hier in Home Assistant als eerste openden. Iedereen hier ziet de gedeelde kopieën, ook die van jou als die erbij staat. Elk wordt de start van wie het als eerste opende en hier nog geen start koos.',
         },
-        off: 'Alleen je eigen start wordt gekopieerd, en alleen jij ziet die.',
+        off: 'Alleen je eigen start wordt gekopieerd.',
         nobody: 'Niemand anders hier opende eerst een ander dashboard.',
       },
       tablet: {
@@ -295,9 +318,14 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       done: { one: '1 dashboard gekopieerd.', other: '{count} dashboards gekopieerd.' },
       doneStart: 'Thuis opent nu voor jou op {name}.',
       doneKept: 'Je start blijft zoals hij was.',
-      notCopied: {
-        one: '1 kaart uit {name} kon niet mee.',
-        other: '{count} kaarten uit {name} konden niet mee.',
+      leftOut: {
+        title: 'Wat niet mee kon',
+        sub: 'Wat achterblijft, en waarom',
+        count: { one: '1 onderdeel kon niet mee', other: '{count} onderdelen konden niet mee' },
+        atLeast: 'Minstens {count} onderdelen konden niet mee',
+        more: { one: 'En nog 1.', other: 'En nog {count}.' },
+        show: 'Laat zien wat en waarom',
+        hide: 'Verbergen',
       },
       failed: '{name} kon niet worden gekopieerd. De rest ging door.',
       aiNext: 'Kies nu waar de AI van Thuis naar mag kijken.',
@@ -318,6 +346,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         'De Home-box kan Home Assistant nu niet lezen. Lees in plaats daarvan alleen de map, of koppel Home Assistant eerst.',
       liveOnly: 'Alleen de koppeling lezen',
       filesOnly: 'Alleen de map lezen',
+      rest: 'Geschiedenis en add-ons',
+      restLine:
+        'Die blijven zoals ze zijn in Home Assistant. Welke dashboards je kopieert, kies je na het binnenhalen.',
     },
     compatibility: {
       title: 'Lampen via Home Assistant schakelen tijdens het overzetten',
@@ -326,6 +357,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       off: 'Uit',
       onLine: 'Aan sinds {when}, ingeschakeld door {name}.',
       offLine: 'Uit tot je het aanzet.',
+      renew:
+        'Het gaat vanzelf uit als Home Assistant opnieuw wordt gekoppeld, je huis opnieuw wordt binnengehaald of de bediening wisselt tussen Thuis en Home Assistant. Dan vraagt Thuis het je opnieuw.',
       owner: 'Alleen de eigenaar zet dit aan of uit.',
       ask: {
         title: 'Lampen via Home Assistant schakelen?',
@@ -337,7 +370,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         not_brought_in: 'Haal je huis eerst binnen.',
         not_connected:
           'De Home-box heeft geen koppeling met Home Assistant. Koppel er een bij Overzetten van Home Assistant.',
-        unreachable: 'Home Assistant antwoordt nu niet, dus er gaat niets via.',
+        unreachable:
+          'Home Assistant antwoordde niet toen Thuis het de laatste keer probeerde, dus er gaat voorlopig niets via.',
         refused: 'Home Assistant weigert het token van de Home-box. Koppel het opnieuw.',
         paused: 'De bediening staat op pauze, dus er gaat niets via Home Assistant.',
         ended: 'Het overzetten is klaar, dus er gaat niets meer via Home Assistant.',
@@ -363,7 +397,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
     status: {
       title: 'Wat Home Assistant nog nodig heeft',
       lead: 'Alles wat Home Assistant kende, en of het blijft werken als Home Assistant uit is.',
-      checked: 'Gecontroleerd {when}',
+      checked: 'Gecontroleerd op de Home-box {when}',
+      evidence:
+        'Na het binnenhalen leest de Home-box Home Assistant niet meer. Wat deze pagina over Home Assistant zegt, is wat Binnenhalen zag, of het antwoord op de laatste keer schakelen.',
       broughtIn: {
         both: 'Binnengehaald {when} uit Home Assistant en de map.',
         live: 'Binnengehaald {when} uit Home Assistant.',
@@ -387,8 +423,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       stateLines: {
         native: 'Thuis bereikt het zelf.',
-        connected: 'Thuis leest het via Home Assistant.',
-        read_only: 'Thuis toont het via Home Assistant maar kan het niet schakelen.',
+        connected:
+          'Thuis kent het van het binnenhalen. Schakelen kan via Home Assistant; Thuis leest het daar niet steeds opnieuw.',
+        read_only: 'Thuis kent het van het binnenhalen, maar kan het hier niet schakelen.',
         attention: 'Thuis kan het nog niet gebruiken.',
       },
       reasons: {
@@ -401,10 +438,11 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         safety: 'Het opent of beveiligt het huis, dus Thuis schakelt het nooit via Home Assistant.',
         sensor_only: 'Er is niets te schakelen.',
         compatibility_off: 'Schakelen via Home Assistant staat uit.',
-        unavailable: 'Home Assistant zegt dat het niet beschikbaar is.',
-        ha_unreachable: 'Home Assistant antwoordt nu niet.',
+        unavailable:
+          'Home Assistant meldde dat het niet beschikbaar was, toen Thuis er het laatst iets over hoorde.',
+        ha_unreachable: 'Home Assistant antwoordde niet toen Thuis het de laatste keer probeerde.',
         no_match: 'Er staat nog niets in Thuis voor.',
-        differs: 'Thuis en Home Assistant lezen het verschillend.',
+        differs: 'De meting van Thuis wijkt af van wat Home Assistant het laatst zei.',
         review_open: 'Een gok die Binnenhalen erover maakte, wacht op controle.',
         native_possible: 'Thuis vond het op het netwerk en kan het zelf bereiken.',
         connector_possible: 'Een connector zou het kunnen bereiken.',
@@ -416,7 +454,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       reading: {
         home: 'Zelf gelezen door Thuis {when}',
-        home_assistant: 'Laatst gelezen uit Home Assistant {when}',
+        home_assistant: 'Van Home Assistant {when}; het kan sindsdien veranderd zijn',
         none: 'Nog geen meting',
       },
       control: {
@@ -429,8 +467,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       verification: {
         confirmed: 'Laatste keer schakelen bevestigd {when}',
         unconfirmed: 'Laatste keer schakelen niet bevestigd',
-        matches: 'De meting klopt met die van Home Assistant',
-        differs: 'De meting wijkt af van die van Home Assistant',
+        matches: 'De meting klopt met wat Home Assistant het laatst zei',
+        differs: 'De meting wijkt af van wat Home Assistant het laatst zei',
       },
       usedBy: {
         routines: { one: 'Gebruikt door 1 routine', other: 'Gebruikt door {count} routines' },
@@ -439,8 +477,17 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       review: { one: '1 gok om te controleren', other: '{count} gokken om te controleren' },
       noRoom: 'Niet in een ruimte',
-      routines: '{home} door Thuis · {ha} nog door Home Assistant · {stay} blijven daar',
-      toReview: '{guesses} te controleren · {suggestions} AI-voorstellen',
+      routines: {
+        list: 'Routines: {list}',
+        home: { one: '1 door Thuis', other: '{count} door Thuis' },
+        ha: { one: '1 draait nog in Home Assistant', other: '{count} draaien nog in Home Assistant' },
+        stay: { one: '1 blijft in Home Assistant', other: '{count} blijven in Home Assistant' },
+      },
+      suggestions: {
+        one: '1 AI-voorstel om over te beslissen',
+        other: '{count} AI-voorstellen om over te beslissen',
+      },
+      nothingToReview: 'Niets meer te controleren',
       blockers: {
         not_brought_in: 'Je huis is nog niet binnengehaald',
         home_assistant_needed: {

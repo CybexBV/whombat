@@ -15,9 +15,14 @@
  *
  * After Bring in the Home box reads nothing from Home Assistant by itself, so a reading from Home Assistant is the last
  * one it had, never called live; Shadow shows no score and nothing here waits on one.
+ *
+ * What copying left out of a dashboard (`homeMoveInNotCopiedView`) is Home Assistant's card types and entity names:
+ * the apps show them as plain text, and only the reasons ever go to an assistant.
  */
 import {
   type ControlValue,
+  DASHBOARD_NOT_COPIED_MAX,
+  type DashboardNotCopiedWhy,
   type DashboardsBringInInput,
   type DashboardsBringInOutput,
   type DashboardsList,
@@ -48,6 +53,8 @@ import { formatHomeCount, homeList } from '../homeBox/views';
 import { type HomeViewOptions, homeClock, homeDayKey, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_MOVE_IN_WORDS } from '../i18n/messages/homeMoveIn';
+import { homeDashboardWords } from './dashboards';
+import type { HomeMigrateBringInView } from './migrate';
 import { fillWords } from './words';
 
 /** The familiar move-in's words, in the page's language. */
@@ -301,7 +308,10 @@ export interface HomeMoveInStartsView {
   yoursNone: string | null;
   /** The household's starts: offered only when there are others' to copy. */
   household: { title: string; line: string; on: boolean } | null;
-  /** The household's starts aren't copied: `Only your own start is copied, and only you see it.` */
+  /**
+   * `Only your own start is copied.`, while the household's starts are offered and left off and the asker's own copy is
+   * made apart; who sees that copy is the share choice's own line, so this doesn't say it again.
+   */
   privateNote: string | null;
   /** Shown while a layout copies anything and there's a dashboard left for a tablet. */
   tablet: {
@@ -361,6 +371,9 @@ export function homeMoveInStartsView(
     ];
   });
   const copies = rows.length;
+  const ownCopy = plan.steps.some(
+    (s) => s.kind === 'bring_in' && s.path === plan.yours?.path && s.input.startFor !== 'matched',
+  );
   return {
     title: w.title,
     lead: w.lead,
@@ -383,7 +396,7 @@ export function homeMoveInStartsView(
       copying && plan.household.length > 0
         ? { title: w.share.title, line: w.share.line(plan.household.length), on: choices.household }
         : null,
-    privateNote: copying && !choices.household && plan.yours && !choices.shareYours ? w.share.off : null,
+    privateNote: copying && plan.household.length > 0 && !choices.household && ownCopy ? w.share.off : null,
     tablet:
       copying && (plan.tablets.length > 0 || choices.tablet)
         ? {
@@ -415,21 +428,96 @@ export interface HomeMoveInStartsResult {
   before: string | null;
 }
 
+/** The most parts of one copy the done page lists; those past it are counted, never dropped silently. */
+export const HOME_MOVE_IN_NOT_COPIED_SHOWN = 30;
+
+/** The Home box's own last entry of a full list, `12 more`: how many it didn't list (its fixed words, not prose). */
+const UNLISTED = /^(\d{1,6}) more$/;
+
+/** What one copy left out: who sees the copy, how much stayed behind and why, the first parts by name. */
+export interface HomeMoveInNotCopiedView {
+  /** The copy's id. */
+  dashboard: string;
+  /** The copy's name: the home's own data, shown as text. */
+  name: string;
+  /** `Only you` or `Everyone`: who sees the copy. */
+  who: string;
+  shared: boolean;
+  /** Every part left out, those the Home box only counted too. */
+  count: number;
+  /** `7 parts weren’t copied`, or `At least 64 …` when the Home box listed its most and didn't say how many more. */
+  summary: string;
+  /** The parts shown, in the Home box's order: Home Assistant's card type or entity, and why in plain words. */
+  items: { what: string; why: DashboardNotCopiedWhy; reason: string }[];
+  /** `And 12 more.` for the parts not shown; null when every part is. */
+  more: string | null;
+}
+
+/**
+ * What one copy left out, for the done page's disclosure. The Home box lists at most `DASHBOARD_NOT_COPIED_MAX` parts;
+ * when there were more, its last entry counts the rest (`12 more`), which goes into the total instead of being shown as a
+ * part. Null when nothing was left out.
+ */
+export function homeMoveInNotCopiedView(
+  copy: { out: Pick<DashboardsBringInOutput, 'dashboard' | 'notCopied'> },
+  o: HomeViewOptions = {},
+): HomeMoveInNotCopiedView | null {
+  const list = copy.out.notCopied;
+  if (list.length === 0) return null;
+  const w = words(o).starts;
+  const why = homeDashboardWords(o.locale).bringIn.why;
+  const last = list[list.length - 1];
+  const full = list.length >= DASHBOARD_NOT_COPIED_MAX;
+  const unlisted = full && last?.why === 'too_many' ? UNLISTED.exec(last.what) : null;
+  const parts = unlisted ? list.slice(0, -1) : list;
+  const count = parts.length + (unlisted ? Number(unlisted[1]) : 0);
+  const shown = parts.slice(0, HOME_MOVE_IN_NOT_COPIED_SHOWN);
+  const rest = count - shown.length;
+  const d = copy.out.dashboard;
+  return {
+    dashboard: d.id,
+    name: d.name,
+    who: d.shared ? w.everyone : w.onlyYou,
+    shared: d.shared,
+    count,
+    summary:
+      full && !unlisted
+        ? fill(w.leftOut.atLeast, { count: formatHomeCount(count, o.locale) })
+        : w.leftOut.count(count),
+    items: shown.map((p) => ({ what: p.what, why: p.why, reason: why[p.why] })),
+    more: rest > 0 ? w.leftOut.more(rest) : null,
+  };
+}
+
 /** What the page says when copying is done: how many, what didn't go, and where Home opens for the asker now. */
 export function homeMoveInStartsDone(
   result: HomeMoveInStartsResult,
   names: Readonly<Record<string, string>>,
   o: HomeViewOptions = {},
-): { done: string; lines: string[] } {
+): {
+  done: string;
+  lines: string[];
+  /** Each copy that left something out, in the order they were made. */
+  notCopied: HomeMoveInNotCopiedView[];
+} {
   const w = words(o).starts;
   const lines: string[] = [];
-  for (const c of result.copied)
-    if (c.out.notCopied.length > 0) lines.push(w.notCopied(c.out.notCopied.length, { name: c.title }));
   for (const f of result.failed) lines.push(fill(w.failed, { name: f.title }));
   const start = result.start === undefined ? result.before : result.start;
   if (start && start !== result.before) lines.push(fill(w.doneStart, { name: names[start] ?? '' }));
   else if (result.before) lines.push(w.doneKept);
-  return { done: w.done(result.copied.length), lines };
+  const notCopied = result.copied.flatMap((c) => homeMoveInNotCopiedView(c, o) ?? []);
+  return { done: w.done(result.copied.length), lines, notCopied };
+}
+
+/**
+ * Only the reasons of what a copy left out, for an assistant: Home Assistant's card types and entity names stay on
+ * the page.
+ */
+export function homeMoveInNotCopiedForAsk(
+  notCopied: readonly { why: DashboardNotCopiedWhy }[],
+): { why: DashboardNotCopiedWhy }[] {
+  return notCopied.map(({ why }) => ({ why }));
 }
 
 /* Bring in from both sources ------------------------------------------------------------------------------------- */
@@ -457,6 +545,24 @@ export function homeMoveInSourcesView(
   return { sub, lines };
 }
 
+/**
+ * Bring in's preview where the start screens follow it: dashboards aren't left behind in Home Assistant, the person
+ * chooses which to copy after Bring in, so the row of what stays there names only history and add-ons.
+ */
+export function homeMoveInBringInView(
+  view: HomeMigrateBringInView,
+  o: HomeViewOptions = {},
+): HomeMigrateBringInView {
+  const w = words(o).sources;
+  return {
+    ...view,
+    groups: view.groups.map((g) => ({
+      ...g,
+      rows: g.rows.map((r) => (r.key === 'rest' ? { ...r, title: w.rest, lines: [w.restLine] } : r)),
+    })),
+  };
+}
+
 /* Compatibility -------------------------------------------------------------------------------------------------- */
 
 export interface HomeMoveInCompatibilityView {
@@ -467,6 +573,11 @@ export interface HomeMoveInCompatibilityView {
   label: string;
   /** `On since Tuesday, switched by Mara Okafor.` or `Off until you switch it on.` */
   state: string;
+  /**
+   * The owner's yes holds for one connection, one Bring in and one holder of control, and asks again after: said while
+   * it is on or has been switched before; null before anybody switched it.
+   */
+  renew: string | null;
   /** Why nothing goes through Home Assistant now; null while it can. */
   why: string | null;
   whyCode: MoveInUnavailable | null;
@@ -475,8 +586,8 @@ export interface HomeMoveInCompatibilityView {
   mayTurnOff: boolean;
   /** `Only the owner switches this.` for everyone else. */
   ownerNote: string | null;
-  /** What the owner agrees to before it goes on. */
-  ask: { title: string; line: string; yes: string; no: string };
+  /** What the owner agrees to before it goes on, and when they're asked again. */
+  ask: { title: string; line: string; renew: string; yes: string; no: string };
 }
 
 /** Switching lights through Home Assistant while the home moves: off until the owner says yes. */
@@ -499,12 +610,13 @@ export function homeMoveInCompatibilityView(
         : c.enabled
           ? w.on
           : w.offLine,
+    renew: c.enabled || c.since ? w.renew : null,
     why: why ? w.why[why] : null,
     whyCode: why,
     mayTurnOn: owner && !c.enabled && c.available,
     mayTurnOff: owner && c.enabled,
     ownerNote: owner ? null : w.owner,
-    ask: { title: w.ask.title, line: w.ask.line, yes: w.ask.yes, no: w.ask.no },
+    ask: { title: w.ask.title, line: w.ask.line, renew: w.renew, yes: w.ask.yes, no: w.ask.no },
   };
 }
 
@@ -772,8 +884,10 @@ export interface HomeMoveInBlockerView {
 export interface HomeMoveInStatusView {
   title: string;
   lead: string;
-  /** `Checked at 09:30`. */
+  /** `Checked on the Home box at 09:30`: when the Home box worked this out from what it holds, not a read of Home Assistant. */
   checked: string;
+  /** After Bring in nothing here is read from Home Assistant: what it says of Home Assistant is Bring in's, or a tap's. */
+  evidence: string;
   /** `Brought in on Tuesday from Home Assistant and its folder.` */
   broughtIn: string;
   /** `151 things`. */
@@ -789,9 +903,9 @@ export interface HomeMoveInStatusView {
   /** `Home keeps working with Home Assistant switched off.` or `Before you switch Home Assistant off`. */
   readiness: string;
   blockers: HomeMoveInBlockerView[];
-  /** `3 run by Home · 5 still by Home Assistant · 34 stay there`. */
+  /** `Routines: 3 run by Home · 5 still run in Home Assistant · 34 stay in Home Assistant`. */
   routines: string;
-  /** `4 to check · 7 AI suggestions`. */
+  /** `4 guesses to check · 1 AI suggestion to decide on`, or `Nothing left to check`. */
   review: string;
   compatibility: HomeMoveInCompatibilityView;
   rows: HomeMoveInRowView[];
@@ -828,10 +942,15 @@ export function homeMoveInStatusView(
   // A row that moved to another page between two reads is shown once.
   const unique = [...new Map(rows.map((r) => [r.key, r])).values()];
   const compatibility = homeMoveInCompatibilityView(last.compatibility, role, o);
+  const toReview = [
+    t.review.guesses > 0 ? w.review(t.review.guesses) : null,
+    t.review.suggestions > 0 ? w.suggestions(t.review.suggestions) : null,
+  ].filter((x): x is string => x !== null);
   return {
     title: w.title,
     lead: w.lead,
     checked: fill(w.checked, { when: homeMoveInWhen(last.checked, o) }),
+    evidence: w.evidence,
     broughtIn,
     things: w.things(t.things),
     keepsWorking: w.keepsWorking(t.withoutHomeAssistant.keepsWorking),
@@ -856,12 +975,14 @@ export function homeMoveInStatusView(
         action: { action, label: actionLabel(action, o) },
       };
     }),
-    routines: fill(w.routines, {
-      home: count(t.routines.home),
-      ha: count(t.routines.homeAssistant),
-      stay: count(t.routines.stay),
+    routines: fill(w.routines.list, {
+      list: [
+        w.routines.home(t.routines.home),
+        w.routines.ha(t.routines.homeAssistant),
+        w.routines.stay(t.routines.stay),
+      ].join(' · '),
     }),
-    review: fill(w.toReview, { guesses: count(t.review.guesses), suggestions: count(t.review.suggestions) }),
+    review: toReview.length > 0 ? toReview.join(' · ') : w.nothingToReview,
     compatibility,
     rows: unique.map((r) => {
       const row = homeMoveInRowView(r, role, o);

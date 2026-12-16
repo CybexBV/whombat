@@ -3,6 +3,8 @@
  * becomes, how a dashboard tap goes while the home moves, and what the status page and its notes say.
  */
 import {
+  DASHBOARD_NOT_COPIED_MAX,
+  type DashboardsBringInOutput,
   type DashboardsList,
   HaDashboards,
   ImportPreview,
@@ -11,10 +13,15 @@ import {
 } from '@whombat/home-api/v2';
 import { MOVE_IN_EXAMPLES, MOVE_IN_OLDER_CALLS, MOVE_IN_ROWS } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
+import type { HomeMigrateBringInView } from './migrate';
 import {
+  HOME_MOVE_IN_NOT_COPIED_SHOWN,
   HOME_MOVE_IN_START_DEFAULTS,
   type HomeMoveInStartChoices,
+  homeMoveInBringInView,
   homeMoveInCompatibilityView,
+  homeMoveInNotCopiedForAsk,
+  homeMoveInNotCopiedView,
   homeMoveInPressNote,
   homeMoveInRowsByValue,
   homeMoveInSet,
@@ -83,6 +90,25 @@ describe('the start screens', () => {
     expect(view.skipped).toHaveLength(1);
     expect(view.skipped[0]).toContain('Overview');
     expect(view.privateNote).toBeNull();
+  });
+
+  it('says only once who sees the asker’s own copy, and never that one is made when none is', () => {
+    const w = homeMoveInWords('en').starts;
+    // Shared or not is the share choice's own line; the note only says the household's starts stay out.
+    const mine = homeMoveInStartsView(homeMoveInStartPlan(ha, none, choose()), choose(), o);
+    expect(mine.privateNote).toBe(w.share.off);
+    const shared = choose({ shareYours: true });
+    expect(homeMoveInStartsView(homeMoveInStartPlan(ha, none, shared), shared, o).privateNote).toBe(
+      w.share.off,
+    );
+    // Home brought the asker's start in before: no private copy is made, so nothing says one is.
+    const brought = HaDashboards.parse({
+      ...ha,
+      dashboards: ha.dashboards.map((d) => ({ ...d, broughtIn: '2026-12-10T10:00:00+01:00' })),
+    });
+    const again = homeMoveInStartPlan(brought, none, choose());
+    expect(again.steps.filter((s) => s.kind === 'bring_in')).toEqual([]);
+    expect(homeMoveInStartsView(again, choose(), o).privateNote).toBeNull();
   });
 
   it('keeps a start the asker already chose here', () => {
@@ -212,7 +238,7 @@ describe('the start screens', () => {
     expect(homeMoveInSpoken({ major: 2, minor: 22 })).toBe(true);
   });
 
-  it('says what copying left out and where Home opens now', () => {
+  it('says what copying left out of each copy, what failed and where Home opens now', () => {
     const out = {
       ...MOVE_IN_OLDER_CALLS['dashboards.bringIn'].output,
       notCopied: [{ what: 'custom:button-card', why: 'custom_card' as const }],
@@ -227,9 +253,114 @@ describe('the start screens', () => {
       { hb_hallaaaaaaaaaaaa: 'Hall tablet' },
       o,
     );
-    expect(said.lines).toHaveLength(3);
-    expect(said.lines.join(' ')).toContain('Overview');
+    expect(said.lines).toHaveLength(2);
+    expect(said.lines[0]).toContain('Overview');
     expect(said.lines.at(-1)).toContain('Hall tablet');
+    // What it left out is each copy's own, with its part and its reason, not a count in the banner.
+    expect(said.notCopied).toHaveLength(1);
+    expect(said.notCopied[0]).toMatchObject({ count: 1, items: [{ what: 'custom:button-card' }] });
+  });
+});
+
+describe('what a copy left out', () => {
+  const bringIn = MOVE_IN_OLDER_CALLS['dashboards.bringIn'].output as unknown as DashboardsBringInOutput;
+  const copy = (notCopied: DashboardsBringInOutput['notCopied'], shared = false) => ({
+    out: { ...bringIn, dashboard: { ...bringIn.dashboard, shared }, notCopied },
+  });
+  const parts = (n: number, why: DashboardsBringInOutput['notCopied'][number]['why'] = 'custom_card') =>
+    Array.from({ length: n }, (_, i) => ({ what: `custom:card-${i}`, why }));
+
+  it('names each part and why, and who sees the copy', () => {
+    const view = homeMoveInNotCopiedView(
+      copy([
+        { what: 'custom:weather-radar-card', why: 'custom_card' },
+        { what: 'camera.front_door', why: 'no_home_value' },
+      ]),
+      o,
+    );
+    expect(view).toMatchObject({
+      dashboard: bringIn.dashboard.id,
+      name: bringIn.dashboard.name,
+      shared: false,
+      who: homeMoveInWords('en').starts.onlyYou,
+      count: 2,
+      more: null,
+    });
+    expect(view?.summary).toContain('2');
+    expect(view?.items.map((i) => [i.what, i.why])).toEqual([
+      ['custom:weather-radar-card', 'custom_card'],
+      ['camera.front_door', 'no_home_value'],
+    ]);
+    expect(new Set(view?.items.map((i) => i.reason)).size).toBe(2);
+    expect(homeMoveInNotCopiedView(copy([], true), o)).toBeNull();
+    expect(homeMoveInNotCopiedView(copy(parts(1), true), o)?.who).toBe(homeMoveInWords('en').starts.everyone);
+  });
+
+  it('counts what the Home box left off its full list, and shows a bounded number of parts', () => {
+    const full = [...parts(DASHBOARD_NOT_COPIED_MAX - 1), { what: '37 more', why: 'too_many' as const }];
+    const view = homeMoveInNotCopiedView(copy(full), o);
+    // Its own count of the rest goes into the total, never shown as a part of the dashboard.
+    expect(view?.count).toBe(DASHBOARD_NOT_COPIED_MAX - 1 + 37);
+    expect(view?.summary).toContain(String(DASHBOARD_NOT_COPIED_MAX - 1 + 37));
+    expect(view?.items).toHaveLength(HOME_MOVE_IN_NOT_COPIED_SHOWN);
+    expect(view?.items.some((i) => i.what === '37 more')).toBe(false);
+    expect(view?.more).toContain(String(DASHBOARD_NOT_COPIED_MAX - 1 + 37 - HOME_MOVE_IN_NOT_COPIED_SHOWN));
+    // A full list that doesn't say how many more is at least that many.
+    const most = homeMoveInNotCopiedView(copy(parts(DASHBOARD_NOT_COPIED_MAX)), o);
+    expect(most?.count).toBe(DASHBOARD_NOT_COPIED_MAX);
+    expect(most?.summary).toBe(
+      homeMoveInWords('en').starts.leftOut.atLeast.replace('{count}', String(DASHBOARD_NOT_COPIED_MAX)),
+    );
+    // A short list that happens to end in those words is a part like any other.
+    const short = homeMoveInNotCopiedView(copy([{ what: '3 more', why: 'too_many' }]), o);
+    expect(short).toMatchObject({ count: 1, items: [{ what: '3 more' }] });
+  });
+
+  it('gives an assistant only the reasons, never Home Assistant’s names', () => {
+    const asked = homeMoveInNotCopiedForAsk([{ what: 'custom:button-card', why: 'custom_card' }] as never);
+    expect(asked).toEqual([{ why: 'custom_card' }]);
+  });
+
+  it('says it in Dutch', () => {
+    const view = homeMoveInNotCopiedView(copy(parts(2, 'unsupported_card')), { ...o, locale: 'nl' });
+    expect(view?.summary).toBe(homeMoveInWords('nl').starts.leftOut.count(2));
+    expect(view?.who).toBe(homeMoveInWords('nl').starts.onlyYou);
+  });
+});
+
+describe('Bring in’s preview on a Home box with the start screens', () => {
+  it('doesn’t say dashboards stay in Home Assistant, and leaves every other row as it was', () => {
+    const row = (key: string, title: string) => ({
+      key,
+      icon: null,
+      tone: null,
+      title,
+      lines: ['line'],
+      mono: null,
+      count: null,
+    });
+    const view: HomeMigrateBringInView = {
+      title: 't',
+      read: 'r',
+      groups: [
+        {
+          key: 'left',
+          label: 'Left out',
+          rows: [row('zigbee', 'Zigbee'), row('rest', 'Dashboards')],
+          quiet: true,
+        },
+      ],
+      submit: null,
+      nothingNew: 'n',
+      until: 'u',
+    };
+    const w = homeMoveInWords('en').sources;
+    const moved = homeMoveInBringInView(view, o);
+    expect(moved.groups[0]?.rows.map((r) => [r.title, r.lines])).toEqual([
+      ['Zigbee', ['line']],
+      [w.rest, [w.restLine]],
+    ]);
+    expect(view.groups[0]?.rows[1]?.title).toBe('Dashboards');
   });
 });
 
@@ -336,6 +467,27 @@ describe('where each thing stands', () => {
     expect(view?.filters.find((f) => f.chosen)?.state).toBeNull();
   });
 
+  it('says routines are routines, counts suggestions in the singular too, and that nothing is read again', () => {
+    const w = homeMoveInWords('en').status;
+    const view = homeMoveInStatusView([first], 'owner', o);
+    expect(view?.routines).toContain(w.routines.home(3));
+    expect(view?.routines).toContain(w.routines.ha(5));
+    expect(view?.routines).toContain(w.routines.stay(34));
+    expect(view?.routines.startsWith(w.routines.list.split('{')[0] ?? '')).toBe(true);
+    expect(view?.review).toBe(`${w.review(4)} · ${w.suggestions(7)}`);
+    const one = { ...first, totals: { ...first.totals, review: { guesses: 0, suggestions: 1 } } };
+    expect(homeMoveInStatusView([one], 'owner', o)?.review).toBe(w.suggestions(1));
+    expect(w.suggestions(1)).not.toBe(w.suggestions(2).replace('2', '1'));
+    const none = { ...first, totals: { ...first.totals, review: { guesses: 0, suggestions: 0 } } };
+    expect(homeMoveInStatusView([none], 'owner', o)?.review).toBe(w.nothingToReview);
+    // When the Home box worked it out, and that it doesn't read Home Assistant for it.
+    expect(view?.checked).toContain('09:30');
+    expect(view?.evidence).toBe(w.evidence);
+    const nl = homeMoveInStatusView([one], 'owner', { ...o, locale: 'nl' });
+    expect(nl?.review).toBe(homeMoveInWords('nl').status.suggestions(1));
+    expect(nl?.routines).toContain(homeMoveInWords('nl').status.routines.stay(34));
+  });
+
   it('shows each row once across pages, with what it reads and the steps it offers', () => {
     const second = { ...first, rows: [first.rows[2] as MoveInRow], next: null };
     const view = homeMoveInStatusView([first, second], 'owner', o);
@@ -379,6 +531,16 @@ describe('where each thing stands', () => {
       mayTurnOn: false,
       whyCode: 'ended',
     });
+  });
+
+  it('says the owner is asked again once the connection, Bring in or control changes', () => {
+    const c = MigrationStatus.parse(MOVE_IN_EXAMPLES.status.output).compatibility;
+    const renew = homeMoveInWords('en').compatibility.renew;
+    expect(homeMoveInCompatibilityView(c, 'owner', o)).toMatchObject({ renew, ask: { renew } });
+    // Off now after a yes that no longer holds, or after the owner's own off: the same words say why.
+    expect(homeMoveInCompatibilityView({ ...c, enabled: false }, 'admin', o).renew).toBe(renew);
+    const never = { ...c, enabled: false, since: null, by: null };
+    expect(homeMoveInCompatibilityView(never, 'owner', o)).toMatchObject({ renew: null, ask: { renew } });
   });
 
   it('says what a preview of both sources read', () => {
