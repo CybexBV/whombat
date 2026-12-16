@@ -4,6 +4,9 @@
  * lights, every light on with All lights off, scenes, blinds ▲ ■ ▼, climate with its set point and modes, switches,
  * energy, the charger and a note. Controls send through the dashboard's tap hook and stay greyed while control is
  * paused. A page is drawn as rows (`dashRows`) for a list that draws only what is on screen: a page may list 96 lights.
+ * While the home moves from Home Assistant (2.22) a light Home reaches only through it has its own card: how it goes,
+ * its last reading (never a guess from a missing one), On and Off as two buttons and brightness where it may; it is
+ * never part of All lights, so no room's tap sends a batch through Home Assistant.
  */
 
 import { useQuery } from '@tanstack/react-query';
@@ -29,11 +32,13 @@ import {
   homeModesSpoken,
   homeModesWords,
   homeModeView,
+  homeMoveInLight,
   type PlaceMode,
 } from '@whombat/client/home-box-app';
 import {
   type DashAct,
   type DashPress,
+  type HomeMoveInTaps,
   useHomeDashboardSparks,
   useHomeMode,
   useHomeModeSet,
@@ -70,6 +75,7 @@ import {
   Zap,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
+import { MoveInLightCard } from './moveInLight';
 import {
   Aic,
   DASH_ICONS,
@@ -99,6 +105,10 @@ export interface DashCtx {
   prefetch?: (page: string) => void;
   /** Control is paused or the Home box can't be reached: controls are greyed. */
   still: boolean;
+  /** The Home box speaks the familiar move-in (Home API 2.22): its lights reached through Home Assistant are drawn so. */
+  moveIn?: boolean;
+  /** The owner's routes of this page's taps while the home moves (`useHomeMoveInTaps`); null for anyone else. */
+  taps?: HomeMoveInTaps | null;
 }
 
 const CHIP_ICONS: Record<DashChipIcon, LucideIcon> = {
@@ -844,7 +854,22 @@ function LightHead({
   );
 }
 
-function LightCard({ light: l, ctx }: { light: DashLightView; ctx: DashCtx }) {
+/**
+ * A light that only Home Assistant reaches while the home moves, or one the dashboard names by its brought-in reference:
+ * never part of a group's tap (All lights), so a room's switch can't send a batch through Home Assistant.
+ */
+function viaHomeAssistant(ctx: DashCtx, l: DashLightView): boolean {
+  return !!ctx.moveIn && homeMoveInLight(l, ctx.taps?.rows.get(l.key), ctx.o) !== null;
+}
+
+function LightCard({ light, ctx }: { light: DashLightView; ctx: DashCtx }) {
+  const moved = ctx.moveIn ? homeMoveInLight(light, ctx.taps?.rows.get(light.key), ctx.o) : null;
+  if (moved)
+    return <MoveInLightCard moved={moved} known={!!ctx.taps?.rows.get(light.key)?.reading} ctx={ctx} />;
+  return <HomeLightCard light={light} ctx={ctx} />;
+}
+
+function HomeLightCard({ light: l, ctx }: { light: DashLightView; ctx: DashCtx }) {
   const label = l.room ? `${l.name}, ${l.room}` : l.name;
   return (
     <DashCard lit={l.on} style={{ padding: 14, gap: 4 }}>
@@ -880,8 +905,10 @@ function AllLightsCard({
 }) {
   const w = ctx.w.room;
   const key = `all:${sectionKey}`;
-  const switches = all.lights.filter((l) => dashLightToggle(l, true) !== null);
-  const dims = all.lights.flatMap((l) => (l.dim ? [l.dim] : []));
+  // Home's own lights only: one reached through Home Assistant is switched on its own card, one tap at a time.
+  const own = all.lights.filter((l) => !viaHomeAssistant(ctx, l));
+  const switches = own.filter((l) => dashLightToggle(l, true) !== null);
+  const dims = own.flatMap((l) => (l.dim ? [l.dim] : []));
   const on = all.on > 0;
   return (
     <DashCard lit={on} style={{ padding: 14, gap: 4 }}>

@@ -4,13 +4,17 @@
  * change it, and ⋯ with Rooms and devices, Manage dashboards and Settings. Every other page has Back to the first
  * page, named after it. The pages with `bar` float as a pill bar at the bottom, 14 from the sides. From Home API 2.15
  * each page is read on its own (HOM-267): the bar's pages are read ahead, and a page as a finger presses its link;
- * until a page's answer comes, the frame stays and only its sections wait.
+ * until a page's answer comes, the frame stays and only its sections wait. While the home moves from Home Assistant
+ * (Home API 2.22) the owner's taps on a light Home can't reach itself go through Home Assistant by its row's route, each
+ * once, and what came of one that didn't simply go is said; below 2.22 the page is as it was.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type DashboardView,
+  type DashLightView,
+  type DashSectionView,
   dashBar,
   dashHead,
   dashLightsOffNote,
@@ -24,12 +28,15 @@ import {
   homeDashboardPagesSpoken,
   homeDashboardsSpoken,
   homeDashboardWords,
+  homeMoveInPressNote,
+  homeMoveInSpoken,
 } from '@whombat/client/home-box-app';
 import {
   useHomeDashboard,
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useHomeMoveInTaps,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import { FlatList, View } from 'react-native';
@@ -37,6 +44,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
 import type { HomeBoxHere } from '../../../homeBoxApp/here';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
+import { MoveAsk } from '../../../homeBoxApp/MoveQuestion';
 import type { RootStackParamList } from '../../../navigation/routes';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
@@ -55,6 +63,19 @@ type Nav = NativeStackScreenProps<RootStackParamList, 'HomeBox'>['navigation'];
 
 /** The space between a page's rows, as between its sections. */
 const RowGap = () => <View style={{ height: 10 }} />;
+
+/** Every value the page's lights name (each light's own, its switch's and its level's), for their move-in routes. */
+function pageLightValues(sections: readonly DashSectionView[]): string[] {
+  const out = new Set<string>();
+  const add = (l: DashLightView) => {
+    for (const v of [l.key, l.switch?.value, l.dim?.value]) if (v) out.add(v);
+  };
+  for (const s of sections) {
+    if (s.kind === 'lights') for (const l of [...s.lights, ...(s.all?.lights ?? [])]) add(l);
+    if (s.kind === 'all_lights') for (const l of s.lights) add(l);
+  }
+  return [...out];
+}
 
 export function useDashboardsHere(): HomeBoxHere | null {
   const here = useHomeBoxScope();
@@ -188,12 +209,22 @@ function Dashboard({
     [lightsOn, lightsOf],
   );
   const names = useMemo(() => dashValueNames(view), [view]);
-  const { press, act } = useHomeDashboardAct(here.app, names);
   const page = dashPage(view, pageKey);
   const first = view.dashboard.pages[0];
   const id = view.dashboard.id;
   // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
   const ready = dashResolves(view, pageKey);
+  const sections = useMemo(
+    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
+    [view, page, ready, homeLights, o],
+  );
+  // While the home moves from Home Assistant (2.22): the routes of the owner's taps on this page's lights, read for the
+  // lights it shows. Anyone else's taps, and every tap below 2.22, are Home's own as before.
+  const apiVersion = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
+  const moveIn = homeMoveInSpoken(apiVersion);
+  const lightValues = useMemo(() => (moveIn ? pageLightValues(sections) : []), [moveIn, sections]);
+  const taps = useHomeMoveInTaps(here.app, lightValues, here.role, moveIn && here.state.phase === 'open');
+  const { press, act } = useHomeDashboardAct(here.app, names, taps);
   const readAhead = useHomeDashboardPrefetch(here.app, id, paged);
   const firstKey = first?.key;
   const prefetch = useCallback(
@@ -219,11 +250,9 @@ function Dashboard({
     open,
     prefetch,
     still: here.state.phase !== 'open',
+    moveIn,
+    taps,
   };
-  const sections = useMemo(
-    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
-    [view, page, ready, homeLights, o],
-  );
 
   // A tap that didn't go says so once.
   const told = useRef<typeof press>(null);
@@ -240,8 +269,14 @@ function Dashboard({
       // The scene went partly: what wasn't set and what didn't report back, by name.
       const note = dashSceneNote(press.scene, o);
       if (note) showToast(note);
+    } else {
+      // Through Home Assistant without its confirmation, refused and why, or only shown here and why (2.22).
+      const note = homeMoveInPressNote(press, o);
+      if (note) showToast(note);
     }
-  }, [press, w, o]);
+    // A light Home Assistant switched shows its row's last reading: read the rows again to show the confirmed one.
+    if (press.state !== 'sending' && taps?.rows.has(press.key)) taps.stale();
+  }, [press, w, o, taps]);
   const rows = useMemo(() => dashRows(sections), [sections]);
 
   const current = page?.key ?? '';
@@ -329,6 +364,22 @@ function Dashboard({
           ) : null
         }
         ListHeaderComponentStyle={head && !head.first ? { marginBottom: 10 } : undefined}
+        ListFooterComponent={
+          // A dashboard brought in from Home Assistant: help to make it more like the old one, from its shape alone
+          // (owners and admins with their own Whombat's Chat, from 2.22), below its first page.
+          moveIn && onFirst && ready && view.dashboard.madeBy === 'bring_in' ? (
+            <View style={{ marginTop: 16 }} testID="dash-move-help">
+              <MoveAsk
+                start={{ kind: 'dashboard' }}
+                layout={{
+                  pages: view.dashboard.pages,
+                  madeBy: view.dashboard.madeBy,
+                  missing: view.missing.length,
+                }}
+              />
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           !page ? (
             <View style={{ gap: 12 }}>
