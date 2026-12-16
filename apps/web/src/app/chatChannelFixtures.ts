@@ -71,7 +71,6 @@ import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
 import { burrow, deployApproval, jobQueueFixture, mara } from '@whombat/fixtures';
 import { CODE_CHECKS_THREAD, codeWorld, projectGoAhead } from './codeFixtures';
 import { COUNCIL_SHOT_ID, councilShotBytes, councilThreads, pressCouncil } from './councilFixtures';
-import { COUNCIL_PROVIDER_OPTIONS } from './councilSetupFixtures';
 import {
   chooseDelegationAi,
   DELEGATION_SHOT_ID,
@@ -84,6 +83,7 @@ import {
 import { financeAssistantWorld } from './financeFixtureAssistant';
 import { FIRST_DAY_ROOT_ID, type FirstDayFixture, firstDayWelcome } from './firstDayFixtures';
 import { ASSISTANT_NAME, DEFAULT_CHAT_ID, WHOMBAT_ID } from './oneFixtures';
+import { T3_MODEL_OPTIONS } from './t3ModelFixtures';
 
 const API = '/api/v1';
 const B = `${API}/burrows/${burrow.slug}`;
@@ -1632,7 +1632,7 @@ export function createChatChannelFixtures(
 
     // The AI chosen on a checklist or live T3 Code job, from the council's fixture models.
     if (route === 'GET /delegations/models' && (options.delegation || options.council || options.code))
-      return json({ options: COUNCIL_PROVIDER_OPTIONS, t3: 'ready' });
+      return json({ options: T3_MODEL_OPTIONS, t3: 'ready' });
     if (route === 'POST /delegations/ai' && (options.delegation || options.council)) {
       const sent = await body<{ delegationId: string; taskId?: string; ai: DelegationAiChoice | null }>(req);
       const at = messages.findIndex(
@@ -1641,7 +1641,7 @@ export function createChatChannelFixtures(
       const card = at >= 0 ? messages[at]?.card : undefined;
       if (card?.kind !== 'delegation')
         return json({ error: { code: 'not_found', message: 'That list isn’t here any more.' } }, 404);
-      const next = chooseDelegationAi(card, sent, COUNCIL_PROVIDER_OPTIONS);
+      const next = chooseDelegationAi(card, sent, T3_MODEL_OPTIONS);
       if (!next)
         return json({ error: { code: 'conflict', message: 'The list doesn’t wait for that now.' } }, 409);
       messages = messages.map((m, i) => (i === at ? { ...m, card: next as MessageCard } : m));

@@ -5,97 +5,15 @@
  * efforts. None saved from the start: `VITE_FIXTURE_COUNCIL_SETUP=none` or
  * `localStorage['whombat:fixture-council-setup'] = 'none'`.
  */
-import type { CouncilProviderOption, CouncilSeatSetup, CouncilSetup } from '@whombat/core';
+import type { CouncilSeatSetup, CouncilSetup } from '@whombat/core';
 import type { CouncilSetupResponse } from '@whombat/core/contracts';
 import { burrow } from '@whombat/fixtures';
+import { T3_MODEL_OPTIONS } from './t3ModelFixtures';
 
 const B = `/api/v1/burrows/${burrow.slug}/councils/setup`;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-/** What T3 Code runs, as its providers list them: the strongest model first. */
-export const COUNCIL_PROVIDER_OPTIONS: CouncilProviderOption[] = [
-  {
-    id: 'codex',
-    name: 'Codex',
-    models: [
-      {
-        id: 'gpt-6.2-sol',
-        label: 'GPT 6.2 Sol',
-        efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'],
-        defaultEffort: 'medium',
-        fast: true,
-      },
-      {
-        id: 'gpt-6.1-sol',
-        label: 'GPT 6.1 Sol',
-        efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'],
-        defaultEffort: 'medium',
-        fast: true,
-      },
-      { id: 'gpt-6.1', label: 'GPT 6.1', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' },
-      { id: 'gpt-6.1-mini', label: 'GPT 6.1 Mini', efforts: ['low', 'medium', 'high'], defaultEffort: 'low' },
-    ],
-  },
-  {
-    id: 'claudeAgent',
-    name: 'Claude',
-    models: [
-      {
-        id: 'claude-opus-5-5',
-        label: 'Claude Opus 5.5',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultrathink'],
-        defaultEffort: 'high',
-        fast: false,
-      },
-      {
-        id: 'claude-fable-5-1',
-        label: 'Claude Fable 5.1',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-        defaultEffort: 'high',
-      },
-      {
-        id: 'claude-sonnet-5-5',
-        label: 'Claude Sonnet 5.5',
-        efforts: ['low', 'medium', 'high', 'max'],
-        defaultEffort: 'medium',
-      },
-      { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', efforts: [], defaultEffort: null },
-    ],
-  },
-  {
-    id: 'muse',
-    name: 'Muse',
-    models: [
-      {
-        id: 'muse-wonder-full-1.0',
-        label: 'Muse Wonder Full 1.0',
-        efforts: ['low', 'medium', 'high', 'xhigh'],
-        defaultEffort: 'high',
-      },
-      {
-        id: 'muse-wonder-full',
-        label: 'Muse Wonder Full',
-        efforts: ['low', 'medium', 'high', 'xhigh'],
-        defaultEffort: 'high',
-      },
-      { id: 'muse-wonder', label: 'Muse Wonder', efforts: ['low', 'high'], defaultEffort: 'low' },
-    ],
-  },
-  {
-    id: 'antigravity',
-    name: 'Antigravity',
-    models: [
-      {
-        id: 'gemini-4-neon',
-        label: 'Gemini 4 Neon',
-        efforts: ['low', 'medium', 'high', 'xhigh'],
-        defaultEffort: 'high',
-      },
-    ],
-  },
-];
 
 const seat = (provider: string, model: string, effort: string | null): CouncilSeatSetup => ({
   provider,
@@ -152,7 +70,7 @@ export function createCouncilSetupFixtures(options: CouncilSetupWorldOptions = {
   const answer = (): CouncilSetupResponse => ({
     setup: setup && automatic.length >= 2 ? { ...setup, seats: automatic, builder: 0 } : setup,
     automatic,
-    options: t3 === 'ready' ? COUNCIL_PROVIDER_OPTIONS : null,
+    options: t3 === 'ready' ? T3_MODEL_OPTIONS : null,
     t3,
   });
 

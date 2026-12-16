@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
 import { DEFAULT_CHAT_ID } from '../fixtures/assistant';
-import { DELEGATION_AI_OPTIONS } from '../fixtures/delegation';
+import { T3_MODEL_OPTIONS } from '../fixtures/t3Models';
 import { renderOnPhone } from '../test/render';
 import { CodeJobSheet } from './CodeJobSheet';
 
@@ -167,7 +167,7 @@ describe('/code on the phone', () => {
     // The AI: T3 Code's default first, then a provider, then its models.
     expect(byId('code-provider-default')?.props.accessibilityRole).toBe('button');
     expect(byId('code-provider-default')?.props.accessibilityState.selected).toBe(true);
-    const provider = DELEGATION_AI_OPTIONS[1] ?? DELEGATION_AI_OPTIONS[0];
+    const provider = T3_MODEL_OPTIONS[1] ?? T3_MODEL_OPTIONS[0];
     const model = provider?.models[1] ?? provider?.models[0];
     if (!provider || !model) throw new Error('no AI in the fixture world');
     await press(byId(`code-provider-${provider.id}`));

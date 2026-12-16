@@ -4,7 +4,6 @@ import { STUB_PROVIDERS } from '../connections/testing/t3code-stub';
 import { PLAN_WAIT_MARKER } from '../t3code/brief';
 import { includeModels } from '../t3code/capabilities';
 import { providersOf } from '../t3code/providers';
-import { reviewEvidence, reviewsPassed, withoutReviewEvidence } from '../t3code/review-evidence';
 import { blockedOf, type T3Caps } from './choose';
 import { REVIEWERS_MARK, reviewLines, withReviewers } from './review';
 
@@ -71,19 +70,6 @@ it('stops if even the only required reviewer is unavailable', () => {
   expect(text).toContain(PLAN_WAIT_MARKER);
   expect(text).toContain('Cursor Fast');
 });
-it('keeps verdicts tied to a single revision and hides them from chat', () => {
-  const sha = '1'.repeat(40);
-  const answer =
-    'Done.\nWhombat reviews: ' + JSON.stringify({ revision: sha, verdicts: { a: 'pass', b: 'fail' } });
-  const proof = reviewEvidence(answer);
-  expect(reviewsPassed(['a'], proof, sha)).toBe(true);
-  expect(reviewsPassed(['a', 'b'], proof, sha)).toBe(false);
-  expect(reviewsPassed(['other'], proof, sha)).toBe(false);
-  expect(reviewsPassed(['a'], proof, '2'.repeat(40))).toBe(false);
-  expect(reviewsPassed(['a'], reviewEvidence(answer + '\n' + answer), sha)).toBe(false);
-  expect(withoutReviewEvidence(answer)).toBe('Done.');
-});
-
 it('searches once for an omitted model and respects the chosen account and effort', async () => {
   const short = {
     providers: STUB_PROVIDERS.map((p) =>

@@ -13,7 +13,7 @@ import {
   starterPromptId,
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { COUNCIL_PROVIDER_OPTIONS } from '../fixtures/councilSetups';
+import { T3_MODEL_OPTIONS } from '../fixtures/t3Models';
 import {
   canRestorePrompts,
   codePromptDetail,
@@ -320,17 +320,17 @@ describe('the editor', () => {
   });
 
   it('names the AI as T3 Code does, or its default', () => {
-    expect(promptAiLine(null, COUNCIL_PROVIDER_OPTIONS)).toBe(promptWords().aiDefault);
+    expect(promptAiLine(null, T3_MODEL_OPTIONS)).toBe(promptWords().aiDefault);
     const line = promptAiLine(
       { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh', fast: null },
-      COUNCIL_PROVIDER_OPTIONS,
+      T3_MODEL_OPTIONS,
     );
     expect(line).toContain('Claude Opus 5.5');
     expect(promptAiLine({ provider: 'x', model: 'gone-1', effort: null, fast: null }, null)).toBe('gone-1');
     expect(
       promptAiFromMenu(
         { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', fast: null },
-        COUNCIL_PROVIDER_OPTIONS,
+        T3_MODEL_OPTIONS,
       ),
     ).toMatchObject({ provider: 'codex', model: 'gpt-6.1-sol', effort: 'high' });
     expect(promptAiFromMenu({ provider: null, model: null, effort: null, fast: null }, [])).toBeNull();

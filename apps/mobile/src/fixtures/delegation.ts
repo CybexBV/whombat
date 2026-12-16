@@ -7,17 +7,17 @@
  * the card changing on its message (`message.updated`). The same tasks, all ticked, carry out the council's plan for the
  * Settings page on a checklist of their own under its card (`councilDelegationCard`, `council.ts`). On the checklist
  * the AI can be chosen: grouping the settings runs with Claude Opus 5.5 at Extra high, the rest with T3 Code's default,
- * from the three models T3 Code runs here (`DELEGATION_AI_OPTIONS`). Pure TypeScript.
+ * from the three models T3 Code runs here (`T3_MODEL_OPTIONS`). Pure TypeScript.
  */
 import type {
   Attachment,
-  CouncilProviderOption,
   DelegationActionResponse,
   DelegationAi,
   DelegationAiChoice,
   DelegationCard,
   DelegationCardTask,
 } from '@whombat/core';
+import { T3_MODEL_OPTIONS } from './t3Models';
 
 export type DelegationFixtureStage = 'offer' | 'working' | 'done';
 
@@ -58,42 +58,6 @@ export interface DelegationThreadSeed {
   /** Neo's message: its intro above the card, the card and the pictures' files, minutes ago. */
   reply: { at: number; text: string; card: DelegationCard; attachments: Attachment[] };
 }
-
-/** What T3 Code runs on Mara's computer, to choose a task's AI from (`delegations.models`). */
-export const DELEGATION_AI_OPTIONS: CouncilProviderOption[] = [
-  {
-    id: 'codex',
-    name: 'Codex',
-    models: [
-      {
-        id: 'gpt-6.1-sol',
-        label: 'GPT 6.1 Sol',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'ultra'],
-        defaultEffort: 'medium',
-        fast: true,
-      },
-    ],
-  },
-  {
-    id: 'claudeAgent',
-    name: 'Claude',
-    models: [
-      {
-        id: 'claude-opus-5-5',
-        label: 'Claude Opus 5.5',
-        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-        defaultEffort: 'high',
-        fast: false,
-      },
-      {
-        id: 'claude-sonnet-5-5',
-        label: 'Claude Sonnet 5.5',
-        efforts: ['low', 'medium', 'high'],
-        defaultEffort: 'high',
-      },
-    ],
-  },
-];
 
 /** The AI chosen for grouping the settings on the checklist. */
 const GROUP_AI: DelegationAi = {
@@ -384,7 +348,7 @@ const FIRST_STEP = 'Reading the code';
 
 /** The AI chosen as the card says it, or why T3 Code can't run it here (its model, effort or fast tier). */
 function aiOf(choice: DelegationAiChoice): DelegationAi | string {
-  const model = DELEGATION_AI_OPTIONS.find((p) => p.id === choice.provider)?.models.find(
+  const model = T3_MODEL_OPTIONS.find((p) => p.id === choice.provider)?.models.find(
     (m) => m.id === choice.model,
   );
   if (!model) return 'T3 Code can’t run that model now.';

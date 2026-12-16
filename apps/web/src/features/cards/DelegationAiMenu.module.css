@@ -3,6 +3,8 @@
 /* The reply box's AI popover, a little narrower, with its title and a footer of Cancel and Done. */
 .aiMenu {
   width: 320px;
+  /* A long list of models scrolls on its own, so the effort, Fast and Done stay in view. */
+  overflow: hidden;
 }
 
 .aiTitle {
@@ -26,11 +28,6 @@
 
 .aiFoot {
   justify-content: flex-end;
-}
-
-/* A long list of models scrolls on its own, so the effort, Fast and Done stay in view. */
-.aiMenu {
-  overflow: hidden;
 }
 
 .aiModels {

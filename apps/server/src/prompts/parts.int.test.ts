@@ -1,8 +1,9 @@
 /**
  * T3 Code's look at a project's parts for `/code` (docs/decisions/prompts.md), against a T3 Code stand-in: choosing a
  * project starts one look in its checkout on a quick model, its answer is read and kept, and its thread is settled; a
- * look that finds nothing keeps the list from before. Needs Postgres: the claim and the list go through the commit
- * pipeline, and the apps read them back from the route.
+ * look that finds nothing keeps the list from before; the AI menus list what T3 Code runs, and the project picker reads
+ * the same project list as a launch. Needs Postgres: the claim and the list go through the commit pipeline, and the apps
+ * read them back from the route.
  */
 import { api, buildPath } from '@whombat/core';
 import { eq } from 'drizzle-orm';
@@ -10,9 +11,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
 import { codeProjectSettles, vaultNetworks } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
+import { resolveProjectTitle } from '../t3code/live';
+import { managedT3Connection } from '../t3code/providers';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
+import { forgetConnectionReads } from '../things/kinds/read';
 import { useVaultNetForTests } from '../vault/net';
+import { promptProjects } from './routes';
 
 const t = useTestServer({ seed: true, listen: true });
 const HOST = 't3.parts.test';
@@ -81,6 +86,32 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await t3?.close();
+});
+
+describe('the AI menus of `/code` and a prompt', () => {
+  it('list what T3 Code runs now, with each model’s fast tier', async () => {
+    const ep = api.delegations.models;
+    const res = await t.api.inject({
+      method: ep.method,
+      url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq' })}`,
+      headers: { cookie },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ t3: 'ready' });
+    expect(res.json().options[0].models[0]).toMatchObject({ id: 'gpt-6.1-sol', fast: true });
+  });
+
+  it('share T3 Code’s project list with a launch’s project name, in either order', async () => {
+    const conn = await managedT3Connection(t.services.db, t.burrowId);
+    if (!conn) throw new Error('no connection');
+    for (const liveFirst of [true, false]) {
+      forgetConnectionReads(t.services, conn.id);
+      const live = () => resolveProjectTitle(t.services, conn, PROJECT);
+      if (liveFirst) expect(await live()).toBe('Fusebox');
+      expect((await promptProjects(t.services, t.burrowId)).t3).toBe('ready');
+      expect(await live()).toBe('Fusebox');
+    }
+  });
 });
 
 describe('a look at a project’s parts', () => {

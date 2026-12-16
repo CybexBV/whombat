@@ -612,7 +612,7 @@ export const pickTask = defineCommand({
   },
 });
 
-/** An AI as T3 Code takes it, checked against what it runs (`council/members.ts` `chosenAi`). */
+/** An AI as T3 Code takes it, checked against what it runs (`t3code/providers.ts` `chosenAi`). */
 const AiRow = z.object({
   provider: z.string().min(1).max(40),
   model: z.string().min(1).max(80),

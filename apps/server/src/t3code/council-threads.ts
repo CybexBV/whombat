@@ -1,10 +1,10 @@
 /**
- * Reading a council that runs in T3 Code (docs/decisions/council.md): the lead thread's reviewers as
- * `t3_thread_list` lists them, the round a reviewer's title names, and the score and verdict its answer ends with.
- * Pure. The Software page on Screens reads councils this way.
+ * Reading a council that runs in T3 Code: the lead thread's reviewers as `t3_thread_list` lists them, the round a
+ * reviewer's title names, and the score and verdict its answer ends with. Pure. The Software page on Screens reads
+ * councils this way.
  *
- * A member's answer says them in fixed lines (CNL-11): `Score: n/10` and `Verdict: agree` or `Verdict: changes needed`.
- * The last such line counts (a member may quote the format earlier); none is no score, never a guess.
+ * A member's answer says them in fixed lines: `Score: n/10` and `Verdict: agree` or `Verdict: changes needed`. The last
+ * such line counts (a member may quote the format earlier); none is no score, never a guess.
  */
 import type { CouncilRoundStage, CouncilVerdict } from '@whombat/core';
 import { list, rec, str } from '../things/words';

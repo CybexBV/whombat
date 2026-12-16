@@ -6,7 +6,7 @@
  */
 import type { SoftwareResponse, SoftwareSetup } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
-import { COUNCIL_PROVIDER_OPTIONS } from './councilSetupFixtures';
+import { T3_MODEL_OPTIONS } from './t3ModelFixtures';
 
 const B = `/api/v1/burrows/${burrow.slug}/software`;
 
@@ -65,7 +65,7 @@ export function createSoftwareFixtures() {
     projects,
     projectsAllowed: true,
     setup: { ...setup, updatedAt },
-    options: COUNCIL_PROVIDER_OPTIONS,
+    options: T3_MODEL_OPTIONS,
     t3: 'ready',
     missing: [{ where: 'reviewer', kind: 'bugfix', index: 0 }],
     council: [
