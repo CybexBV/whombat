@@ -22,6 +22,17 @@ paths = [
 ]
 
 [[allowlists]]
+description = "Link Gateway protocol tests, fixed example pairing codes and the request and reply keys derived by TestVectors"
+paths = [
+  '''^network/cmd/whombat-link-gateway/main_test\.go$''',
+  '''^network/linkgateway/daemon/fakes_test\.go$''',
+  '''^network/linkgateway/linuxbackend/testenv_test\.go$''',
+  '''^network/linkgateway/peer/testdata/control-messages\.json$''',
+  '''^network/linkgateway/peer/testdata/vectors\.json$''',
+  '''^network/linkgateway/peer/vectors_test\.go$''',
+]
+
+[[allowlists]]
 description = "Reviewed: a Go type alias in tufrepo's channel commands (`type devtufKey = ed25519.PrivateKey`) that the generic-api-key rule reads as a key; it holds no value"
 regexTarget = "match"
 regexes = ['''^devtufKey = ed25519\.PrivateKey$''']
