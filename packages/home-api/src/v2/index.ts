@@ -103,6 +103,7 @@ export * from './presence.js';
 export * from './remote-help.js';
 export * from './reports.js';
 export * from './rule-checks.js';
+export * from './rule-reuse.js';
 export * from './rules.js';
 export * from './run-not-for-scenes.js';
 export * from './targets.js';

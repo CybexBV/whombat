@@ -78,5 +78,6 @@ export {
  * (`fast-start.ts`), saving the serial startup round trips after the handshake.
  * 2.19 has a Whombat say on `ha.candidates` whether it also reads that Home Assistant's folder over SSH for Bring in
  * (`ha-files.ts`: `HaCandidate.files`); the app carries the folder's zip from the Whombat to `import.preview`.
+ * 2.20 lets a person review a copy of an automation in another room and save it switched off.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 19 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 20 };

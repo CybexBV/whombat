@@ -581,6 +581,10 @@ export const CALL_EXAMPLES = {
   ...DASHBOARD_CALL_EXAMPLES,
   ...MOVE_AI_CALL_EXAMPLES,
   ...RULE_CHECK_CALL_EXAMPLES,
+  'rules.reuse': {
+    input: { action: 'list' },
+    output: { status: 'list', rooms: [{ room: 'hall', name: 'Hall' }], sources: [], next: null },
+  },
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */

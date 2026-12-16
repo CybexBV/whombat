@@ -30,6 +30,7 @@ export {
   type DiscoveryNeed,
   type FavouriteRef,
   type FavouriteRow,
+  HOME_RULE_REUSE_MINOR,
   HOME_TARGETS_MINOR,
   type HomeApiVersion,
   type HomeError,

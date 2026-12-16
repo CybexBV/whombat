@@ -60,6 +60,7 @@ export function homeAppApi(
           next.state === 'open' &&
           state.you.person === next.you.person &&
           state.you.role === next.you.role &&
+          state.route === next.route &&
           state.way === next.way
         );
       };

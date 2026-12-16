@@ -1,0 +1,1 @@
+- Copy a Home automation to another room on your phone or the web, choose its sensors and controls, and check what it will do before you switch it on.

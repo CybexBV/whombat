@@ -83,11 +83,13 @@ import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
 import { SceneEditorDialog } from './HomeRuleEditor';
+import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
 import { CheckNeededHere, TakeOverChecks } from './HomeTakeOver';
@@ -608,6 +610,8 @@ function CardHead({
 
 export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: ReactNode }) {
   const r = useHomeRulesHere();
+  const here = useHomeBoxHere();
+  const { language } = useWebI18n();
   const rw = useLocaleWords(homeRulesWords);
   const navigate = useNavigate();
   const [all, setAll] = useState(false);
@@ -635,6 +639,16 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const gone = detail.isError && homeAppError(detail.error)?.code === 'not_found';
   const lock = d ? homeRuleLockView(d, o) : null;
   const checkLine = d ? homeRuleCheckLine(d, o) : null;
+  // Copy to another room: owners and admins, live with a Home box that copies, any automation made of steps.
+  const reuse =
+    d && here
+      ? homeRuleReuseShown({
+          may: r.may,
+          minor: r.minor,
+          live: here.state.phase === 'open' && here.state.route !== 'whombat',
+          kind: d.kind,
+        })
+      : false;
   return (
     <>
       <BackLink target={{ kind: 'tab', tab: 'automations' }} label={rw.page.back} />
@@ -733,6 +747,15 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 <Icon icon={TriangleAlert} size={15} />
                 <span>{problem}</span>
               </p>
+            ) : null}
+            {reuse && here ? (
+              <RuleReuse
+                key={`${here.box}:${d.rule}`}
+                app={r.app}
+                rule={d.rule}
+                locale={language}
+                onOpenRule={(created) => void navigate({ to: homeRulePath(r.base, created) } as never)}
+              />
             ) : null}
             <div className={styles.two}>
               <section className={styles.card} data-home-rule-runs="">
