@@ -25,9 +25,9 @@ export interface ComposerPromptsOptions {
 }
 
 /**
- * What a Chat composer needs to offer default `/` commands (`/code`, `/council`, `/prompt`, `/automate`, `/remind`,
- * `/remember`), the saved prompts picker for `/prompt`, and the `/code` launcher modal (fetching T3 Code's projects
- * and T3 Code's own models & efforts only while `/code` is open).
+ * What a Chat composer needs to offer default `/` commands (`/code`, `/prompt`, `/automate`, `/remind`, `/remember`),
+ * the saved prompts picker for `/prompt`, and the `/code` launcher modal (fetching T3 Code's projects and T3 Code's own
+ * models & efforts only while `/code` is open).
  */
 export function useComposerPrompts({ burrow, conversationId, rootId, onPosted }: ComposerPromptsOptions): {
   prompts: ComposerPrompts | null;
