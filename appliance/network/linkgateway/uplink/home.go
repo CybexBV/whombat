@@ -77,6 +77,9 @@ func (c *Controller) SyncHomeRoutes(ctx context.Context) error {
 		if listErr != nil {
 			return errors.Join(err, listErr)
 		}
+		if conflict := checkForeignDefaults(routes, matchesInstalledIPv6, *st.IPv6Route); conflict != nil {
+			return errors.Join(err, conflict)
+		}
 		if !hasMatchingIPv6(routes, *st.IPv6Route) {
 			_, addErr := c.routes.mutateIPv6Unreachable(ctx, "add", *st.IPv6Route)
 			return errors.Join(err, addErr)
@@ -94,7 +97,7 @@ func (c *Controller) repairBackupDefault(ctx context.Context, st ActivationState
 	if err != nil {
 		return fmt.Errorf("uplink: list ipv4 backup table: %w", err)
 	}
-	if err := checkForeignIPv4Defaults(backup, want); err != nil {
+	if err := checkForeignDefaults(backup, matchesInstalledIPv4, want); err != nil {
 		return err
 	}
 	needBackup := !hasMatchingIPv4(backup, want)

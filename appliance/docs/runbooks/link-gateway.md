@@ -43,7 +43,12 @@ access to the box and the phone throughout the test. A remote session may drop w
 - Check a directly connected device and a device on a second home subnet. During backup, check
   `ip -4 route show table 45679` and `ip -6 route show table 45679`. Private ranges should follow
   the home router where available. Confirm that existing routes, including Tailscale routes, still
-  win. The IPv6 unreachable default belongs in table 45679 so that it cannot hide those routes.
+  win. Table 45679 should have an IPv4 default through the phone and an IPv6 unreachable default.
+  Check rules 5280 and 5281 in both families. Test a static address as well as DHCP. During backup,
+  `ip -4 route get 203.0.113.8` should name the USB interface even with a metric-zero primary.
+  Repeat with `oif <primary>` to check the recovery path. A second IPv4 default through USB in
+  the main table is optional. Tailscale's own marked transport packets can still follow the
+  primary when its metric is 50 or lower. A conflicting default in table 45679 stops backup.
 - Join working Wi-Fi during backup. Confirm that the box keeps it before the three-minute return
   timer ends. With a broken Wi-Fi connection and automatic cable backup enabled, check that a
   working cable restores access even while the phone keeps the box online.

@@ -422,6 +422,20 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		t.Fatalf("lost backup default not restored: err=%v routes=%+v", err, e.runner.v4Routes["45679"])
 	}
 
+	// A conflicting route in the dedicated table can bypass either backup
+	// default. Stop claiming readiness and leave the foreign route alone.
+	for _, routes := range []map[string][]fakeRoute{e.runner.v4Routes, e.runner.v6Routes} {
+		previous := routes["45679"]
+		routes["45679"] = append(previous, fakeRoute{Dst: "default", Dev: "wlan0", Protocol: "static", Metric: 10})
+		if got, err := b.DiscoverUSB(t.Context()); !errors.Is(err, ErrIsolationFailed) || got.State == daemon.USBReady {
+			t.Errorf("conflicting backup default: state=%s err=%v", got.State, err)
+		}
+		if len(routes["45679"]) != len(previous)+1 {
+			t.Fatal("foreign default removed")
+		}
+		routes["45679"] = previous
+	}
+
 	// DeactivateBackup returns to standby with KeepUSBRule=true while phone is plugged in.
 	if err := b.DeactivateBackup(t.Context()); err != nil {
 		t.Fatalf("DeactivateBackup: %v", err)

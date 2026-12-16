@@ -491,7 +491,7 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	if validPrev && prevState.IPv4Route != nil {
 		ownV4 = append(ownV4, *prevState.IPv4Route)
 	}
-	if err := checkForeignIPv4Defaults(existingV4, ownV4...); err != nil {
+	if err := checkForeignDefaults(existingV4, matchesInstalledIPv4, ownV4...); err != nil {
 		return ActivationState{}, err
 	}
 	var desiredV6 *InstalledIPv6Route
@@ -501,6 +501,13 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		existingV6, v6Err = c.routes.listDefaultRoutes(ctx, "-6", strconv.Itoa(homeRouteTable))
 		if v6Err == nil {
 			desiredV6 = &InstalledIPv6Route{Metric: c.cfg.BackupRouteMetric, Protocol: c.cfg.RouteProtocol}
+			ownV6 := []InstalledIPv6Route{*desiredV6}
+			if validPrev && prevState.IPv6Route != nil {
+				ownV6 = append(ownV6, *prevState.IPv6Route)
+			}
+			if err := checkForeignDefaults(existingV6, matchesInstalledIPv6, ownV6...); err != nil {
+				return ActivationState{}, err
+			}
 		} else if !isIPv6UnavailableErr(v6Err) {
 			return ActivationState{}, fmt.Errorf("uplink: inspect ipv6 routes: %w", v6Err)
 		}
@@ -743,10 +750,10 @@ func hasMatchingIPv4(routes []ipRouteJSON, want InstalledIPv4Route) bool {
 	return slices.ContainsFunc(routes, func(r ipRouteJSON) bool { return matchesInstalledIPv4(r, want) })
 }
 
-// checkForeignIPv4Defaults refuses any default route in the backup's table other than ours.
-func checkForeignIPv4Defaults(routes []ipRouteJSON, ours ...InstalledIPv4Route) error {
+// checkForeignDefaults refuses any default route in the backup's table other than ours.
+func checkForeignDefaults[T any](routes []ipRouteJSON, matches func(ipRouteJSON, T) bool, ours ...T) error {
 	for _, r := range routes {
-		if r.Dst != "default" || slices.ContainsFunc(ours, func(o InstalledIPv4Route) bool { return matchesInstalledIPv4(r, o) }) {
+		if r.Dst != "default" || slices.ContainsFunc(ours, func(o T) bool { return matches(r, o) }) {
 			continue
 		}
 		return fmt.Errorf("%w: %s default via %q dev %q protocol %q metric %d in table %d",

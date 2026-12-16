@@ -272,11 +272,13 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 		t.Fatalf("cleanup lost the pending DNS change after failed rollback: %v", err)
 	}
 
-	// Foreign IPv6 route at metric 50: exclusive add fails and rolls back IPv4 without touching foreign IPv6.
+	// Refuse a conflicting IPv6 default even if the kernel would allow both.
 	e.dns.failDefRoute = nil
-	e.runner.v6Routes[homeTable] = []ipRouteJSON{{Dst: "default", Gateway: "fe80::1", Dev: "wlan0", Metric: 50, Protocol: "ra"}}
-	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err == nil {
-		t.Fatal("expected Activate to fail when foreign metric-50 IPv6 route exists")
+	for _, metric := range []int{50, 10} {
+		e.runner.v6Routes[homeTable] = []ipRouteJSON{{Dst: "default", Gateway: "fe80::1", Dev: "wlan0", Metric: metric, Protocol: "ra"}}
+		if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); !errors.Is(err, ErrForeignBackupRoute) {
+			t.Errorf("foreign IPv6 default at metric %d: %v", metric, err)
+		}
 	}
 	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 1 || e.runner.v6Routes[homeTable][0].Dev != "wlan0" {
 		t.Fatalf("IPv6 conflict rollback disturbed routes: v4=%+v v6=%+v", e.runner.v4Routes["main"], e.runner.v6Routes[homeTable])
