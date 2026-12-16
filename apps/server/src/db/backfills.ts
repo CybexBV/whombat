@@ -11,6 +11,7 @@
  * - it is bounded (a few thousand rows) and ordered by a stable key; `cursor` is that key, as text;
  * - it never calls out of the database (no mail, push, GitHub, providers): backfills are data only.
  */
+import { plainMessageText } from '@whombat/core';
 import type postgres from 'postgres';
 
 export interface BackfillBatch {
@@ -29,8 +30,37 @@ export interface Backfill {
 
 export type BackfillRegistry = Readonly<Record<string, Backfill>>;
 
+/** Messages a batch of `retired_card_search` reads at most. */
+const RETIRED_CARD_BATCH = 500;
+
 /**
- * This build's backfills, by the name their migration's `compat.json` entry gives. None since the baseline
- * (one-agent.md OA-20): a fresh database has no older rows to fill.
+ * Messages with a card of Whombat's own council or of a checklist (`0141_retire_projects`): their search entries were
+ * written with the card's title, tasks and note, which nothing shows any more, and only an edit would write them again.
+ * Each entry is written again from the message's own words, as the index writes it today (`domain/search-index.ts`),
+ * or taken out when the message has none. Every start of this release runs it once more (`db/retired-work.ts`), for
+ * what a box rolled back to the release before indexed meanwhile: it writes only entries that differ.
  */
-export const BACKFILLS: BackfillRegistry = {};
+export const retiredCardSearch: Backfill = {
+  async batch(tx, cursor) {
+    const rows = await tx<{ id: string; text: string }[]>`
+      select m.id, m.text from messages m join search_documents s on s.id = m.id
+       where m.card ->> 'kind' in ('council', 'delegation') and ${cursor === null ? tx`true` : tx`m.id > ${cursor}`}
+       order by m.id limit ${RETIRED_CARD_BATCH}`;
+    let processed = 0;
+    for (const row of rows) {
+      const text = plainMessageText(row.text).trim();
+      const changed = text
+        ? await tx`update search_documents set text = ${text}, updated_at = now() where id = ${row.id} and text <> ${text}`
+        : await tx`delete from search_documents where id = ${row.id}`;
+      processed += changed.count;
+    }
+    return { cursor: rows.at(-1)?.id ?? cursor, processed, done: rows.length < RETIRED_CARD_BATCH };
+  },
+};
+
+/**
+ * This build's backfills, by the name their migration's `compat.json` entry gives. A backfill stays here in every later
+ * build, working on that build's newest schema: restoring a backup made before its migration applies that migration
+ * and runs it, and the migration authority refuses a backfill it doesn't know.
+ */
+export const BACKFILLS: BackfillRegistry = { retired_card_search: retiredCardSearch };

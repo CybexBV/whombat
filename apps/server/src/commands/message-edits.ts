@@ -39,6 +39,7 @@ import {
   conversations,
   dispatches,
   feedbackReports,
+  messageColumns,
   messages,
   plans,
   principals,
@@ -102,7 +103,7 @@ const viewerOf = (ctx: ApplyContext) => ({
 
 /** The message (of this burrow) and its conversation (404 otherwise). */
 async function messageInReach(ctx: ApplyContext, messageId: string, lock = false) {
-  const query = ctx.tx.select().from(messages).where(eq(messages.id, messageId));
+  const query = ctx.tx.select(messageColumns).from(messages).where(eq(messages.id, messageId));
   const [row] = lock ? await query.for('update') : await query;
   if (!row || row.burrowId !== ctx.burrow.id) throw notFound('Message');
   const conversation = await loadConversationRow(ctx.tx, row.conversationId);
@@ -160,7 +161,7 @@ export const editMessage = defineCommand({
         editedAt: ctx.now,
       })
       .where(eq(messages.id, row.id))
-      .returning();
+      .returning(messageColumns);
     if (!updated) throw notFound('Message');
     const link = await linkOfMessage(tx, conversation, row.id, row.threadRootId);
     const event = await ctx.emit({
@@ -287,7 +288,7 @@ async function recountThread(tx: Tx, rootId: string) {
       threadParticipantIds: participants.slice(-3),
     })
     .where(eq(messages.id, rootId))
-    .returning();
+    .returning(messageColumns);
   return root;
 }
 
@@ -360,7 +361,7 @@ export const deleteMessage = defineCommand({
     const moderation = row.authorId !== ctx.actor.id;
     // Every reply, also a quiet automation request the count leaves out (its turn may still work on it).
     const replies = isRoot
-      ? await tx.select().from(messages).where(eq(messages.threadRootId, row.id)).for('update')
+      ? await tx.select(messageColumns).from(messages).where(eq(messages.threadRootId, row.id)).for('update')
       : [];
     if (replies.length) await assertThreadRemovable(ctx, row, replies);
     const where = conversationLabel(conversation);
@@ -575,7 +576,10 @@ async function threadsWithWork(
  * what keeps a channel from being deleted.
  */
 export async function threadsHoldingWork(tx: Tx, conversationId: string): Promise<Set<string>> {
-  const rows = await tx.select().from(messages).where(eq(messages.conversationId, conversationId));
+  const rows = await tx
+    .select(messageColumns)
+    .from(messages)
+    .where(eq(messages.conversationId, conversationId));
   return threadsWithWork(tx, conversationId, rows);
 }
 
@@ -600,7 +604,7 @@ export async function removeMessages(
 ): Promise<Removal> {
   const tx = ctx.tx;
   const rows = await tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(eq(messages.conversationId, conversation.id))
     .orderBy(messages.createdAt, messages.ord)
@@ -696,7 +700,7 @@ export const pinMessage = defineCommand({
         input.pinned ? { pinnedAt: ctx.now, pinnedById: ctx.actor.id } : { pinnedAt: null, pinnedById: null },
       )
       .where(eq(messages.id, row.id))
-      .returning();
+      .returning(messageColumns);
     if (!updated) throw notFound('Message');
     const event = await ctx.emit({
       type: input.pinned ? 'message.pinned' : 'message.unpinned',
@@ -716,7 +720,7 @@ export const pinMessage = defineCommand({
 /** Pinned messages of a conversation, newest pin first (at most `PINS_MAX`). */
 export async function pinnedMessages(db: Db, conversation: Pick<ConversationRow, 'id'>) {
   return db
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(and(eq(messages.conversationId, conversation.id), isNotNull(messages.pinnedAt)))
     .orderBy(desc(messages.pinnedAt), desc(messages.ord))

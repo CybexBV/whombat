@@ -12,8 +12,6 @@ import { z } from 'zod';
 import { startKeepPlaceRight } from '../backup-places/keep-right';
 import { looksFor } from '../backups/look/service';
 import { type Config, useBoxPageAsApp, webDistDir } from '../config';
-import { setCouncilWays } from '../council/ways';
-import { shotUploads } from '../delegate/upload';
 import { DeskBluetoothRoutes } from '../desk/bluetooth';
 import { createDeskCalmSources } from '../desk/calm-sources';
 import { DeskClaimRoutes } from '../desk/claim-letters';
@@ -24,7 +22,6 @@ import { DeskService } from '../desk/service';
 import { DeskSocket } from '../desk/socket';
 import { registerBoxBackupSource } from '../home/box-backup';
 import { registerLooksAheadSource } from '../looks-ahead/inbox';
-import { projectShotUploads } from '../projects/upload';
 import type { Services } from '../services';
 import { useShares } from '../shares/publish';
 import { startShareRound } from '../shares/round';
@@ -63,7 +60,6 @@ import { secureResponder } from './session/secure';
 import { tellThePerson } from './tell-person';
 import { bestWayPage } from './trust';
 import { updateChannelOf, useUpdateChannel } from './update-channel';
-import { useOwnUpdateCheck } from './update-check';
 import { registerUpdateOwnerSource } from './update-inbox';
 
 /**
@@ -179,11 +175,9 @@ export async function startManaged(
       services.log.warn({ err: String(err) }, 'this release could not be recorded'),
     );
   // What only a box on Beta may switch on (Digger) asks the manager which channel the box follows. Warm the cache now
-  // so the first Projects read does not wait on the manager's repository scan.
+  // so the first read does not wait on the manager's repository scan.
   useUpdateChannel(services, manager);
   void updateChannelOf(services);
-  // A project's landed step asks a real box's manager to look for its update (a development box has nothing to find).
-  useOwnUpdateCheck(services, config.NODE_ENV === 'production' ? manager : null);
   // Shared links (share-links.md): the manager's share routes, and the round that keeps the links right.
   useShares(services, manager);
   startShareRound(services);
@@ -303,9 +297,6 @@ export async function startManaged(
             // Pages only over HTTPS: a plain-HTTP visitor is told these.
             httpsAddresses: () => httpsAddresses(runtime),
             web,
-            // A council's builder, a delegation's tasks and a project's leads send their pictures here.
-            posts: (req, res, path) =>
-              shotUploads(services)(req, res, path) || projectShotUploads(services)(req, res, path),
             tls: (name) => tailscale.certificate(name),
           },
         }
@@ -331,8 +322,6 @@ export async function startManaged(
     const port = endpoint.direct.boundPort();
     return [{ way: 'lan', socket: `ws://localhost:${port}/v1/direct`, web: `http://localhost:${port}/` }];
   };
-  // A council's builder reaches the box by these to send its pictures (council.md CNL-31).
-  setCouncilWays(services, () => runtime.trust.ways());
   const pages = local ? boxPages(services, config, runtime, endpoint, tailscale) : null;
   // The screen shows how the box is reached in any state (4.4 `ConsoleState.reach`): Link's code while it starts,
   // Tailscale's sign-in link when it needs one (whombat-link.md LNK-13, LNK-14, LNK-06a).

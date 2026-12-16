@@ -21,9 +21,6 @@ const READ_ONLY: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'the snapshot every category of the person’s backup file is read from',
   },
-  'council/run.ts': { count: 3, why: 'a council and its members read with a `Tx` handle' },
-  'council/tools.ts': { count: 1, why: 'a council read with a `Tx` handle' },
-  'delegate/tools.ts': { count: 3, why: 'a council and its members read with a `Tx` handle' },
 };
 
 /**
@@ -233,6 +230,10 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
   'db/migrate.ts': {
     count: 2,
     why: 'the migrations and backfills, run when the server starts before anything else of it runs, or by a script',
+  },
+  'db/retired-work.ts': {
+    count: 1,
+    why: 'a backfill’s batches run once more at start, each inside `dbWrite`, so it waits for a backup’s hold',
   },
 };
 

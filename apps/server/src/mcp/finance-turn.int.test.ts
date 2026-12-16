@@ -170,7 +170,6 @@ describe('a turn with the owner’s books open', () => {
       ['schedule', { prompt: words }],
       ['mail_send', { to: 'books@example.com', body: words }],
       ['connection_call', { handle: words }],
-      ['delegate_offer', { brief: words }],
       ['share_link', { title: words }],
       ['upload_file', { name: words }],
       ['request_approval', { title: words }],

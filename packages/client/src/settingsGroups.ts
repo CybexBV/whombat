@@ -17,15 +17,8 @@ export type SettingsGroup = 'you' | 'agent' | 'connections' | 'appliance' | 'new
 export type YouPart = 'profile' | 'notifications' | 'devices' | 'links' | 'prompts';
 
 /** The assistant's group: its name and face by default. */
-export type AgentGroupPart = 'profile' | 'ai' | 'memory' | 'may' | 'ahead' | 'council';
-export const AGENT_GROUP_PARTS: readonly AgentGroupPart[] = [
-  'profile',
-  'ai',
-  'memory',
-  'may',
-  'ahead',
-  'council',
-];
+export type AgentGroupPart = 'profile' | 'ai' | 'memory' | 'may' | 'ahead';
+export const AGENT_GROUP_PARTS: readonly AgentGroupPart[] = ['profile', 'ai', 'memory', 'may', 'ahead'];
 
 /** Advanced's pages; without one, the list. */
 export type AdvancedPart = 'model' | 'ai' | 'spend' | 'running' | 'skills' | 'audit' | 'diagnostics';
@@ -85,7 +78,6 @@ export function settingsGroupText(locale?: string | null) {
       memory: tr.t('settings.agent.memory'),
       may: tr.t('settings.agent.may', { Name: agentWords(agent, locale).Name }),
       ahead: tr.t('settings.agent.ahead'),
-      council: tr.t('settings.agent.council'),
     }),
     partsLabel: (group: string) => tr.t('settings.partsLabel', { group }),
   };

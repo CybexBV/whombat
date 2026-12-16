@@ -9,13 +9,9 @@
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_ACTIONS } from './en-actions';
 import { EN_CHAT_WORK } from './en-chat-work';
-import { EN_CODE_PROJECTS } from './en-code-projects';
-import { EN_CODE_SETTINGS } from './en-code-settings';
-import { EN_CODE_START } from './en-code-start';
 import type { EN_FINANCE } from './en-finance';
 import { EN_MEMBERS } from './en-members';
 import type { EN_SERVERS } from './en-servers';
-import { EN_SOFTWARE } from './en-software';
 import { EN_VAULT } from './en-vault';
 
 export const EN_BOOT = {
@@ -3078,11 +3074,7 @@ export const EN_BOOT = {
   ...EN_MEMBERS,
   ...EN_VAULT,
   ...EN_ACTIONS,
-  ...EN_SOFTWARE,
   ...EN_CHAT_WORK,
-  ...EN_CODE_PROJECTS,
-  ...EN_CODE_START,
-  ...EN_CODE_SETTINGS,
 } as const satisfies MessageCatalog;
 
 /** Every key of the web app's words: the page's own and those of its parts. */

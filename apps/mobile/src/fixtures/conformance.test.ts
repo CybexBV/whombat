@@ -59,7 +59,6 @@ const COMMON: Read[] = [
     (id): Read => [api.connections.tools, `${B}/connections/${id}/tools`],
   ),
   [api.widgets.list, `${B}/widgets?thing=${encodeURIComponent('connection:con_ha')}`],
-  [api.councils.setup, `${B}/councils/setup`],
 ];
 
 const WORLDS: { name: string; options: Partial<FixtureServerOptions>; reads: Read[] }[] = [
@@ -84,8 +83,6 @@ const WORLDS: { name: string; options: Partial<FixtureServerOptions>; reads: Rea
       tasks: true,
       watches: true,
       signIns: true,
-      councils: true,
-      delegation: 'working',
       code: true,
       services: true,
       localModel: true,

@@ -34,6 +34,7 @@ import {
   automationRuns,
   dispatches,
   featureRequests,
+  messageColumns,
   messages,
   notifications,
   sessionEvents,
@@ -224,7 +225,11 @@ async function forgetRunWords(
     if (!row || row.deletedAt) continue;
     const text = requestLineWithoutTitle(row.text, title);
     if (text === row.text) continue;
-    const [updated] = await ctx.tx.update(messages).set({ text }).where(eq(messages.id, id)).returning();
+    const [updated] = await ctx.tx
+      .update(messages)
+      .set({ text })
+      .where(eq(messages.id, id))
+      .returning(messageColumns);
     if (!updated) continue;
     await refreshMessageNotifications(ctx.tx, id, text);
     const [loaded] = await loadMessages(ctx.tx, [updated], null);
@@ -271,7 +276,7 @@ async function forgetCards(
         .update(messages)
         .set({ text: FEATURE_REQUEST_ERASED })
         .where(eq(messages.id, message.id))
-        .returning();
+        .returning(messageColumns);
       if (updated) row = updated;
       await refreshMessageNotifications(ctx.tx, message.id, FEATURE_REQUEST_ERASED);
       changed.push(message.id);

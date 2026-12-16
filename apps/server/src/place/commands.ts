@@ -7,7 +7,7 @@ import { PlaceSetBody, placeLabel, roundPlace } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { burrowWhere, publishBurrow } from '../commands/burrows';
 import { defineCommand } from '../commit/types';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -18,7 +18,11 @@ export const setPlace = defineCommand({
   async apply(tx, ctx, input) {
     const place = input.place ? roundPlace(input.place) : null;
     if (same(place, ctx.burrow.place)) return { eventId: null as string | null };
-    const [row] = await tx.update(burrows).set({ place }).where(eq(burrows.id, ctx.burrow.id)).returning();
+    const [row] = await tx
+      .update(burrows)
+      .set({ place })
+      .where(eq(burrows.id, ctx.burrow.id))
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.updated',
       kind: 'System',

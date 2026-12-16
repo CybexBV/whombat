@@ -5,9 +5,6 @@ import { updateAutomationsWords } from './automations/words';
 import { backupsFor } from './backups/service';
 import { startSettleRound } from './chats/settle';
 import { aiClients } from './clients/service';
-import { startCodeKindsJob } from './code-projects/kinds';
-import { backfillThreadOrigins } from './code-projects/origins-backfill';
-import { startOwnThreadsSwitch } from './code-projects/switch';
 import { assertServer, loadConfig, loadDotEnv } from './config';
 import { foundScansFor } from './connections/found-scans';
 import { createDb } from './db/client';
@@ -29,6 +26,7 @@ import { withStandIns } from './managed/dev-standins';
 import { reconcileOutsidersMarks } from './runtime/outsiders-marks';
 import { schedulesFor } from './schedules/ticker';
 import { consoleLogger, createServices } from './services';
+import { backfillThreadOrigins } from './t3code/origins-backfill';
 import { fillWatchRepos } from './t3code/project-repo';
 import { T3_WATCH_EVERY_MS, t3WatcherFor } from './t3code/watch';
 import { protectEventsFor } from './things/kinds/home/protect-events';
@@ -225,18 +223,14 @@ if (!readOnly) {
   startSettleRound(services);
   // Threads get short titles from the assistant's smallest model (docs/decisions/thread-titles.md).
   startThreadTitles(services);
-  // Landed changes no other signal names are read for their kind, for the Projects place's numbers (projects-place.md).
-  startCodeKindsJob(services);
   // The T3 Code threads Whombat started before it recorded who starts each thread, so none counts as the person's.
   void backfillThreadOrigins(services)
-    .then((n) => n && app.log.info({ threads: n }, 'code projects: recorded the threads Whombat started'))
-    .catch((err) => app.log.warn({ err: String(err) }, 'code projects: recording started threads failed'));
+    .then((n) => n && app.log.info({ threads: n }, 't3 code: recorded the threads Whombat started'))
+    .catch((err) => app.log.warn({ err: String(err) }, 't3 code: recording started threads failed'));
   // T3 Code threads the agent handed work to wake it when they finish or ask something (docs/decisions/t3code.md).
   stopT3Watcher = t3WatcherFor(services).start();
   // The repository each T3 Code thread works in, for its Whombat thread's icon, where it isn't known yet.
   services.housekeeping.add('t3 code repositories', T3_WATCH_EVERY_MS, () => fillWatchRepos(services));
-  // The person's own T3 Code threads go to the agent after two quiet hours, where they turned that on.
-  startOwnThreadsSwitch(services);
   // Subscription usage (docs/decisions/ui-improvements.md UI-R10): probes on schedule, snapshots and alerts.
   services.usage.start();
   // Notification email (docs/decisions/essentials-people.md EP-15): with SMTP only (HE-56).

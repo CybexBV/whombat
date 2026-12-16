@@ -331,7 +331,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
    * Work the agent handed over from a conversation moved on (Whombat t3code.md T3-25): started, a new step, a question,
    * a permission it waits for, its end, or the agent's answer after it. Topic `conv`; it carries the conversation's whole
    * list (`conversations.handoffs`), which replaces the one the client has. `projects` (optional, absent from a Whombat
-   * from before it): the projects at work from the conversation, each one's live card (Whombat projects.md).
+   * from before it): the projects at work from the conversation, each one's live card (Whombat archive/projects.md).
    */
   ev('conversation.handoffs', {
     conversationId: ConversationId,

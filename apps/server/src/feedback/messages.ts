@@ -2,7 +2,7 @@
 import { topics } from '@whombat/core';
 import { inArray } from 'drizzle-orm';
 import type { TxSession } from '../commit/types';
-import { messages } from '../db/schema/index';
+import { messageColumns, messages } from '../db/schema/index';
 import { loadMessages } from '../read/messages';
 
 /** Publishes `message.updated` for each root message (to its conversation), inside the open transaction. */
@@ -13,7 +13,7 @@ export async function republishRootMessages(
 ): Promise<void> {
   if (messageIds.length === 0) return;
   const rows = await session.tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(inArray(messages.id, [...new Set(messageIds)]));
   for (const message of await loadMessages(session.tx, rows, null)) {

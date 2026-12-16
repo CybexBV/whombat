@@ -260,7 +260,7 @@ describe('Skills index layout', () => {
     await skill(root, 'research/arxiv', md('arxiv', ''));
     const entries = await new SkillCatalog({
       profileSkillsDir: root,
-      disabledSkills: ['whombat:council'],
+      disabledSkills: ['whombat:expert'],
     }).list();
 
     // skills_list keeps calling top-level skills `general`.

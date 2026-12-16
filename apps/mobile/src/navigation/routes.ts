@@ -27,18 +27,15 @@ import { mobileTranslator } from '../i18n/translate';
 import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
 import { DASH_LINKS, type DashParams, homeBoxScreenUrl, homeJoinScreenUrl } from './homeLinks';
-import { PROJECT_LINKS, type ProjectParams, projectScreenUrl } from './projectLinks';
 
 /**
- * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Projects (with software development on), Inbox,
- * Automations, Settings. `ChatRoom` is the Chat tab: `Chat` is a task chat's screen. `NeedsYou` is the Inbox.
- * `Connections` is Settings' list of connections, `ConnectionsPlace` the Connections place. The Projects place's
- * pages are `ProjectParams` (`projectLinks.ts`).
+ * The bar's tabs (one-layout-android.md, `data/shell.ts`): Chat, Inbox, Automations, Settings. `ChatRoom` is the Chat
+ * tab: `Chat` is a task chat's screen. `NeedsYou` is the Inbox. `Connections` is Settings' list of connections,
+ * `ConnectionsPlace` the Connections place.
  */
 export type TabParamList = {
   /** `room`: the channel to show (a link to it); otherwise the room shown last, else the first. */
   ChatRoom: { room?: string } | undefined;
-  Projects: undefined;
   NeedsYou: undefined;
   Automations: undefined;
   Settings: undefined;
@@ -242,10 +239,10 @@ export type RootStackParamList = DashParams & {
   AuditLog: { actor?: string; kind?: string; who?: string; open?: string } | undefined;
   /**
    * Settings → the assistant by its name (Whombat one-agent.md OA-09; the web's `?tab=agent`): its page (Name and look,
-   * then a row each for Memory, Looks ahead and Council), or one of those three as a page of its own (`part`). An older
+   * then a row each for Memory and Looks ahead), or one of those as a page of its own (`part`). An older
    * part opens where it went (`notes` Memory; `ai` AI and model; `may` What it may do; `keys` with `key` the keys'
    * page; `model` AI and model; `services` Running; `spend` Usage; `skills` Skills and prompts; `schedules`
-   * Automations). `whombat://settings/agent?part=council`. Strings as a link gives them: the screen checks them.
+   * Automations). `whombat://settings/agent?part=memory`. Strings as a link gives them: the screen checks them.
    */
   SettingsAgent: { part?: string; key?: string } | undefined;
   /** Settings pages. On a Whombat, Sign-in and security opens Devices, with `at` for passkeys. */
@@ -258,7 +255,6 @@ export type RootStackParamList = DashParams & {
   SettingsPeople: undefined;
   SettingsAi: undefined;
   SettingsFinance: undefined;
-  SettingsSoftware: undefined;
   SettingsMay: undefined;
   SettingsSkills: undefined;
   /** In the demo world, the states its parts start over in (`DemoStates`); How it's doing takes them all. */
@@ -403,7 +399,7 @@ export type RootStackParamList = DashParams & {
    * `things/server%3Apve-02/updates`, the web's `/things/server%3Apve-02?tab=updates`; `back` names the screen under it.
    */
   ServerUpdates: { serverId: string; title?: string; back?: string };
-} & ProjectParams;
+};
 
 /**
  * Which screen a route is, for the stack's `getId`: another thread or conversation opened on top of one (a link in a
@@ -603,7 +599,6 @@ export const LINKING_SCREENS = {
       // Chat; the old tab's task chats (`chats`) open it, and so does the Code tab's old address (`code`): software work
       // is in Chat's threads.
       ChatRoom: { path: 'chat', alias: ['chats', 'code'] },
-      Projects: 'projects',
       // Needs you (NYL-05, NYL-09), Watch's old address, and the inbox's, where pushes, unknown paths and the inbox's
       // own links land (AP-1351). Whombat House's old addresses (a push or link made while House existed) land here too.
       NeedsYou: { path: 'needs-you', alias: ['watch', 'inbox', 'house', 'house/setup'] },
@@ -669,7 +664,7 @@ export const LINKING_SCREENS = {
   Internet: 'internet',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
-  // The assistant's page, at a part (`?part=council`); an older app's `settings/agent/council` opens that part too.
+  // The assistant's page, at a part (`?part=memory`); an older app's `settings/agent/memory` opens that part too.
   SettingsAgent: { path: 'settings/agent', alias: ['settings/agent/:part'] },
   SettingsProfile: { path: 'settings/profile', alias: ['settings/you'] },
   SettingsNotifications: 'settings/notifications',
@@ -679,7 +674,6 @@ export const LINKING_SCREENS = {
   SettingsPeople: 'settings/people',
   SettingsAi: 'settings/ai',
   SettingsFinance: 'settings/finance',
-  SettingsSoftware: 'settings/software',
   SettingsMay: 'settings/may',
   SettingsSkills: 'settings/skills',
   // Skills and prompts → Prompts (prompts-phone.md): the web's `/settings?part=prompts`.
@@ -718,7 +712,6 @@ export const LINKING_SCREENS = {
   Feedback: 'feedback',
   Settled: 'settled',
   Thing: 'things/:thingId',
-  ...PROJECT_LINKS,
   // Everything I did (AP-2261): the web's `/done`.
   Done: 'done',
   // What's protected and restore tests (backup-trust.md): the web's `/protected`.
@@ -925,7 +918,7 @@ export function appScreenUrlForPath(path: string): string | null {
   // An owner's invite to a Whombat Home (`/home/join#…`): Add a Whombat Home with it filled in.
   const join = homeJoinScreenUrl(pathname, search, path.split('#')[1]);
   if (join) return join;
-  const place = placeScreenUrl(pathname, query) ?? projectScreenUrl(pathname);
+  const place = placeScreenUrl(pathname, query);
   if (place) return place;
   const home = homePageScreenUrl(pathname);
   if (home) return home;

@@ -5,10 +5,10 @@
  * (`t3code.thread_moved`); the watcher's bookkeeping (when it last read a thread, its length) is a plain update.
  */
 import type { HandoffStep, T3FinishLine, T3FinishState, T3ThreadUpdate } from '@whombat/core';
-import { getTableColumns, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import type { ReviewEvidence } from '../../t3code/review-evidence';
-import { ts } from './common';
+import { ts, withoutLeftovers } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';
 import { councils } from './councils';
@@ -127,12 +127,12 @@ export const t3Watches = pgTable(
      */
     progress: jsonb('progress'),
     /**
-     * The council this thread is a member or the builder of (council.md): its end goes to the council, which reads its
+     * The council this thread is a member or the builder of (archive/council.md): its end goes to the council, which reads its
      * answer and wakes the agent, and it doesn't show as a hand-over. Null for every other thread.
      */
     councilId: text('council_id').references(() => councils.id, { onDelete: 'set null' }),
     /**
-     * The delegation task this thread works on (delegate.md): its end goes to the delegation, which starts the next task
+     * The delegation task this thread works on (archive/delegate.md): its end goes to the delegation, which starts the next task
      * and wakes the agent, and it doesn't show as a hand-over (the card shows it). Null for every other thread.
      */
     delegationTaskId: text('delegation_task_id').references(() => delegationTasks.id, {
@@ -178,7 +178,7 @@ export const t3Watches = pgTable(
      */
     goOn: boolean('go_on').notNull().default(false),
     /**
-     * One of the person's own threads they handed to the agent in the Projects place (projects-place.md), watched from
+     * One of the person's own threads they handed to the agent in the Projects place (archive/projects-place.md), watched from
      * the project's chat while it is handed: no finish line, no result message, and its wakes say it is still theirs.
      * Taking it back deletes the watch. False for every thread Whombat started.
      */
@@ -193,8 +193,13 @@ export const t3Watches = pgTable(
   ],
 );
 
-export const t3WatchColumns = getTableColumns(t3Watches);
-export type T3WatchRow = typeof t3Watches.$inferSelect;
+/**
+ * A council's, a checklist's and a handed-over thread's marks: those watches are gone, so nothing reads or writes these
+ * any more. Left out of every read and insert until a later release drops them.
+ */
+const WATCH_LEFTOVERS = ['councilId', 'delegationTaskId', 'handed'] as const;
+export const t3WatchColumns = withoutLeftovers(t3Watches, WATCH_LEFTOVERS);
+export type T3WatchRow = Omit<typeof t3Watches.$inferSelect, (typeof WATCH_LEFTOVERS)[number]>;
 
 /**
  * The agent's launches of T3 Code threads (docs/decisions/factory.md): each is written before the call goes out, with

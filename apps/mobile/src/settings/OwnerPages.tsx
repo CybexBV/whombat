@@ -1,7 +1,6 @@
 import { problemText } from '@whombat/client';
 import { useFinanceChange } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
-import { useMyRole, useSetSoftwareOn, useSoftware } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import { Alert } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -9,7 +8,6 @@ import { useWebUrl } from '../data/useWebUrl';
 import { useI18n, useMobileT } from '../i18n';
 import { openSignInPage } from '../managed/openSignInPage';
 import { Card, LinkRow, Note } from '../managed/ui';
-import { useAppNavigation } from '../navigation/hooks';
 import { ErrorState, SkeletonRows } from '../ui/primitives';
 import { SettingSwitch } from './SettingSwitch';
 import { SettingsPage, usePageWords } from './SettingsPages';
@@ -25,12 +23,12 @@ function useFailure() {
 }
 
 /** Keep the selected box when opening a longer form, even with multiple Whombats signed in. */
-function WebSettings({ page, refresh }: { page: 'finance' | 'software'; refresh: () => Promise<unknown> }) {
-  const url = useWebUrl()(`/settings?tab=${page}`);
+function WebSettings({ refresh }: { refresh: () => Promise<unknown> }) {
+  const url = useWebUrl()('/settings?tab=finance');
   const { t } = useMobileT();
   const fail = useFailure();
   const title = t('finance.q.openWeb');
-  const body = t(page === 'finance' ? 'settings2.financeWeb' : 'settings2.softwareWeb');
+  const body = t('settings2.financeWeb');
   return url ? (
     <Card>
       <LinkRow
@@ -77,7 +75,7 @@ export function SettingsFinanceScreen() {
             />
           </Card>
           {status.data.diskEncrypted === false ? <Note text={t('settings2.fin.set.disk')} /> : null}
-          <WebSettings page="finance" refresh={status.refetch} />
+          <WebSettings refresh={status.refetch} />
         </>
       ) : !status.available ? (
         <Note text={t('settings2.unavailable')} />
@@ -85,77 +83,6 @@ export function SettingsFinanceScreen() {
         <ErrorState
           text={problemText(status.error, undefined, rawLocale)}
           onRetry={() => void status.refetch()}
-        />
-      ) : (
-        <SkeletonRows count={2} lines={2} />
-      )}
-    </SettingsPage>
-  );
-}
-
-export function SettingsSoftwareScreen() {
-  const { slug: burrow, mode } = useBurrowBase();
-  const role = useMyRole(burrow);
-  const owner = mode === 'managed' && role.known && role.role === 'owner';
-  const query = useSoftware(owner ? { params: { burrow } } : null, { retry: false });
-  const software = useSetSoftwareOn(burrow);
-  const { t } = useMobileT();
-  const { rawLocale } = useI18n();
-  const title = usePageWords().software.title;
-  const navigation = useAppNavigation();
-  const fail = useFailure();
-  const data = query.data;
-  const busy = software.isPending || query.isFetching;
-  const connect = t('settings2.sw.connectT3');
-  const save = async (on: boolean) => {
-    try {
-      const result = await software.mutateAsync({ params: { burrow }, body: { on } });
-      if (result.status !== 'ok') fail(result.status === 'blocked' ? result.message : result);
-    } catch (error) {
-      fail(error);
-    }
-  };
-  return (
-    <SettingsPage
-      title={title}
-      refreshing={query.isRefetching}
-      onRefresh={() => {
-        if (owner) void query.refetch();
-      }}
-    >
-      {owner && data ? (
-        <>
-          <Card>
-            <SettingSwitch
-              first
-              title={title}
-              body={t('settings2.sw.switchLine')}
-              value={software.isPending ? software.variables.body.on : data.on}
-              disabled={busy || (!data.on && data.t3 === 'not_connected')}
-              onChange={(on) => void save(on)}
-            />
-          </Card>
-          {data.t3 === 'not_connected' ? (
-            <Card>
-              <LinkRow
-                first
-                title={connect}
-                body={t('settings2.sw.needsT3')}
-                label={connect}
-                onPress={() => navigation.navigate('Connect', { catalogId: 't3code' })}
-              />
-            </Card>
-          ) : data.t3 === 'unreachable' ? (
-            <Note text={t('settings2.sw.unreachable')} />
-          ) : null}
-          {data.on ? <WebSettings page="software" refresh={query.refetch} /> : null}
-        </>
-      ) : !owner && role.known ? (
-        <Note text={t('settings2.unavailable')} />
-      ) : query.error ? (
-        <ErrorState
-          text={problemText(query.error, undefined, rawLocale)}
-          onRetry={() => void query.refetch()}
         />
       ) : (
         <SkeletonRows count={2} lines={2} />

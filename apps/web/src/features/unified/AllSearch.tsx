@@ -72,7 +72,7 @@ function BoxSearchReader({
       searchCatalog({
         things: home?.things,
         agent: words.name,
-        here: { managed: true, looksAhead: false, finance: false, software: false },
+        here: { managed: true, looksAhead: false, finance: false },
         news: false,
       }).filter((e) => e.group === 'things'),
     [home?.things, words.name],

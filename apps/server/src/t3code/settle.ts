@@ -1,5 +1,5 @@
 /**
- * Settling T3 Code threads (docs/decisions/t3code.md, docs/decisions/projects-place.md). Settling ends a thread's session
+ * Settling T3 Code threads (docs/decisions/t3code.md). Settling ends a thread's session
  * in T3 Code, which stops any command it left running in the background. Every settle Whombat makes goes through one
  * function (`code-projects/settle.ts` `settleThread`), which asks `settleCheck` here first and records it. A thread a
  * step, a council or a checklist started is only marked here, and the watcher settles it once it has been quiet

@@ -4,7 +4,7 @@
  */
 import { api } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { burrowView } from '../read/views';
 import { commitAs } from '../routes/burrows';
@@ -18,7 +18,10 @@ export const placeRoutes: RouteDef[] = [
   })),
   route(api.place.set, async (ctx) => {
     await commitAs(ctx, setPlace, ctx.body);
-    const [row] = await ctx.services.db.select().from(burrows).where(eq(burrows.id, ctx.access.burrow.id));
+    const [row] = await ctx.services.db
+      .select(burrowColumns)
+      .from(burrows)
+      .where(eq(burrows.id, ctx.access.burrow.id));
     if (!row) throw notFound('Whombat');
     return { burrow: await burrowView(ctx.services.db, row) };
   }),

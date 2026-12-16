@@ -45,7 +45,7 @@ import { z } from 'zod';
 import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
-import { agentSchedules, dispatches, messages } from '../db/schema/index';
+import { agentSchedules, dispatches, messageColumns, messages } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { putScheduleCardOn, turnReplyForCard } from '../domain/turn-post';
@@ -650,7 +650,7 @@ async function redrawReportCard(ctx: ApplyContext, row: ScheduleRow, locale: str
     .update(messages)
     .set({ text })
     .where(eq(messages.id, message.id))
-    .returning();
+    .returning(messageColumns);
   if (!updated) return;
   for (const loaded of await loadMessages(ctx.tx, [updated], null))
     ctx.publish(topics.conversation(loaded.conversationId), { type: 'message.updated', message: loaded });

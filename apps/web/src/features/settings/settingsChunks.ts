@@ -12,7 +12,6 @@ export const settingsChunks = {
   devices: () => import('./SecurityDevices'),
   people: withCatalogParts(['servers'], () => import('./PeoplePage')),
   agent: withCatalogParts(['servers'], () => import('./AgentParts')),
-  software: () => import('../software/SoftwarePage'),
   skills: () => import('./SkillsPage'),
   connections: withCatalogParts(['servers'], () => import('./ConnectionsTab')),
   links: () => import('./SharedLinks'),
@@ -34,7 +33,6 @@ const PAGE_CHUNKS: Record<SettingsPageId, SettingsChunk | null> = {
   people: 'people',
   assistant: 'agent',
   ai: 'agent',
-  software: 'software',
   may: 'agent',
   skills: 'skills',
   connections: 'connections',
@@ -56,7 +54,6 @@ const DETAIL_CHUNKS: Record<SettingsDetail, SettingsChunk | null> = {
   audit: null,
   memory: 'agent',
   ahead: 'agent',
-  council: 'agent',
   machine: 'agent',
   running: 'agent',
 };

@@ -54,7 +54,7 @@ describe('SkillCatalog with Whombat own skills', () => {
     expect(res.success).toBe(true);
     expect(res.name).toBe('whombat:settings');
     expect(res.content).toContain("part of the 'whombat' plugin");
-    expect(res.content).toContain('council');
+    expect(res.content).toContain('settings_change');
     expect(res.linked_files?.references).toContain('references/this-whombat.md');
     expect(res.linked_files?.references).toContain('references/you.md');
 
@@ -70,17 +70,17 @@ describe('SkillCatalog with Whombat own skills', () => {
   });
 
   it('honours disabledSkills for both qualified and bare names', async () => {
-    const catalog = new SkillCatalog({ disabledSkills: ['whombat:council', 'delegate'] });
+    const catalog = new SkillCatalog({ disabledSkills: ['whombat:expert', 'connection-pages'] });
     const names = (await catalog.list()).map((s) => s.name);
-    expect(names).not.toContain('whombat:council');
-    expect(names).not.toContain('whombat:delegate');
+    expect(names).not.toContain('whombat:expert');
+    expect(names).not.toContain('whombat:connection-pages');
     expect(names).toContain('whombat:settings');
 
-    const disabledView = await catalog.view('whombat:council');
+    const disabledView = await catalog.view('whombat:expert');
     expect(disabledView.success).toBe(false);
     expect(disabledView.error).toContain('disabled');
 
-    const disabledBare = await catalog.view('whombat:delegate');
+    const disabledBare = await catalog.view('whombat:connection-pages');
     expect(disabledBare.success).toBe(false);
     expect(disabledBare.error).toContain('disabled');
   });
@@ -98,7 +98,7 @@ describe('SkillCatalog with Whombat own skills', () => {
     const traversal = await catalog.view('../etc/passwd');
     expect(traversal.success).toBe(false);
 
-    const fileTraversal = await catalog.view('whombat:settings', '../../council/SKILL.md');
+    const fileTraversal = await catalog.view('whombat:settings', '../../expert/SKILL.md');
     expect(fileTraversal.success).toBe(false);
 
     const absPath = await catalog.view('whombat:settings', '/etc/hosts');
@@ -235,7 +235,10 @@ describe('renderSkillsIndex & read-only tools', () => {
       '---\nname: long-desc\ndescription: This is a deliberately very long profile skill description that exceeds sixty characters easily.\n---\nBody\n',
     );
 
-    const catalog = new SkillCatalog({ profileSkillsDir: root, disabledSkills: ['whombat:delegate'] });
+    const catalog = new SkillCatalog({
+      profileSkillsDir: root,
+      disabledSkills: ['whombat:connection-pages'],
+    });
     const entries = await catalog.list();
     const index = renderSkillsIndex(entries, { availableTools: ['terminal', 'skill_view'] });
 
@@ -243,7 +246,7 @@ describe('renderSkillsIndex & read-only tools', () => {
     expect(index).toContain('<available_skills>');
     expect(index).toContain('</available_skills>');
     expect(index).toContain('whombat:settings:');
-    expect(index).not.toContain('whombat:delegate');
+    expect(index).not.toContain('whombat:connection-pages');
     expect(index).not.toContain('skill_manage');
     expect(index).toContain('basic tools like Bash.');
     // Profile skill description is clipped at 60 chars.
@@ -266,13 +269,13 @@ describe('renderSkillsIndex & read-only tools', () => {
     expect(listRes.isError).toBeUndefined();
     const listData = JSON.parse(listRes.content) as { success: boolean; skills: Array<{ name: string }> };
     expect(listData.success).toBe(true);
-    expect(listData.skills.map((s) => s.name)).toContain('whombat:council');
+    expect(listData.skills.map((s) => s.name)).toContain('whombat:expert');
 
-    const viewRes = await viewTool.run({ name: 'whombat:council' }, {});
+    const viewRes = await viewTool.run({ name: 'whombat:expert' }, {});
     expect(viewRes.isError).toBeUndefined();
     const viewData = JSON.parse(viewRes.content) as { success: boolean; name: string; content: string };
     expect(viewData.success).toBe(true);
-    expect(viewData.name).toBe('whombat:council');
+    expect(viewData.name).toBe('whombat:expert');
     expect(viewData.content.length).toBeGreaterThan(50);
 
     const errRes = await viewTool.run({ name: 'whombat:nope' }, {});

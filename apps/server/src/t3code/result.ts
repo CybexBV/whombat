@@ -13,7 +13,7 @@
 import { JOB_REPORT_MAX, type JobResult, type JobResultSend, messageTextFits, topics } from '@whombat/core';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import { messages, type T3WatchRow } from '../db/schema/index';
+import { messageColumns, messages, type T3WatchRow } from '../db/schema/index';
 import { unlinkLocalPaths } from '../domain/local-links';
 import { refreshMessageNotifications } from '../domain/message-edits';
 import { postMessage } from '../domain/messages';
@@ -141,7 +141,7 @@ async function answersEnded(
     .update(messages)
     .set({ jobResult })
     .where(eq(messages.id, row.id))
-    .returning();
+    .returning(messageColumns);
   if (!updated) return row.id;
   for (const message of await loadMessages(ctx.tx, [updated], null))
     ctx.publish(topics.conversation(message.conversationId), { type: 'message.updated', message });
@@ -166,7 +166,7 @@ async function updateInPlace(
     .update(messages)
     .set({ text, jobResult })
     .where(eq(messages.id, row.id))
-    .returning();
+    .returning(messageColumns);
   if (!updated) return row.id;
   if (text !== row.text) await refreshMessageNotifications(ctx.tx, row.id, text);
   for (const message of await loadMessages(ctx.tx, [updated], null))

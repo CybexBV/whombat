@@ -29,6 +29,7 @@ import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import {
   approvals,
+  burrowColumns,
   burrows,
   catalogConnections,
   connectionFoundHidden,
@@ -173,7 +174,7 @@ const ChangesInput = z.custom<ConnectionChanges>((v) => !!v && typeof v === 'obj
  * is published again (`Burrow.aiGateway`), and the pool with it.
  */
 async function publishGatewayChange(ctx: ApplyContext, connectionId: string, eventId: string) {
-  const [burrow] = await ctx.tx.select().from(burrows).where(eq(burrows.id, ctx.burrow.id));
+  const [burrow] = await ctx.tx.select(burrowColumns).from(burrows).where(eq(burrows.id, ctx.burrow.id));
   if (!burrow) return;
   ctx.burrow = burrow;
   ctx.publish(

@@ -49,7 +49,6 @@ describe('the `/` list with default commands and skills', () => {
     const found = slashOptions(commands, skills, 'co');
     expect(found.map((o) => (o.kind === 'command' ? o.command.name : o.skill.name))).toEqual([
       'code',
-      'council',
       'code-review',
     ]);
     expect(slashOptions(commands, skills, 'zzz')).toEqual([]);

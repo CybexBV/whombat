@@ -1,7 +1,7 @@
 /*
- * The work line under a thread's row: marks or a dot, “Council · 2 of 3 answered”, the mono
- * clock at the end, and a 3px hairline under it in the run line's green. Amber words when it waits for the person;
- * quiet words when it waits for something else. With reduced motion nothing moves; the bar says the same still.
+ * The work line under a thread's row: a dot, “T3 Code · running the tests”, the mono clock at the end, and a 3px
+ * hairline under it in the run line's green while it works. Amber words when it waits for the person; quiet words when
+ * it waits for something else. With reduced motion nothing moves; the hairline says the same still.
  */
 
 .line {
@@ -55,7 +55,7 @@
   font: var(--type-mono-meta);
 }
 
-/* T3 Code or a checklist: one 7px dot by its tone (the words say it too). */
+/* One 7px dot by its tone (the words say it too). */
 .dot {
   flex: none;
   width: 7px;
@@ -73,53 +73,7 @@
   background: var(--warn);
 }
 
-/* A council's members, overlapping a little, each ringed in the page's colour. */
-.marks {
-  display: inline-flex;
-  flex: none;
-}
-
-.mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-right: -4px;
-  border-radius: 50%;
-  background: var(--sf2);
-  box-shadow: 0 0 0 1.5px var(--bg);
-  color: var(--ink2);
-  font: 600 9px / 1 var(--font-sans);
-}
-
-.mark:last-child {
-  margin-right: 2px;
-}
-
-/* The hairline: segments where there is a count, a soft sweep where there is none. */
-.segments {
-  display: flex;
-  gap: 3px;
-  height: 3px;
-}
-
-.segment {
-  flex: 1;
-  border-radius: 2px;
-  background: var(--line);
-}
-
-.segment[data-state="done"] {
-  background: var(--progress);
-}
-
-.segment[data-state="working"] {
-  background: var(--progress);
-  opacity: 0.35;
-  animation: breatheSoft 2.4s ease-in-out infinite;
-}
-
+/* The hairline: a soft sweep along it. */
 .track {
   position: relative;
   display: block;
@@ -127,19 +81,6 @@
   overflow: hidden;
   border-radius: 2px;
   background: var(--line);
-}
-
-.fill,
-.fillWorking {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  background: var(--progress);
-}
-
-.fillWorking {
-  opacity: 0.35;
 }
 
 .sweeper {
@@ -165,15 +106,8 @@
   }
 }
 
-@keyframes breatheSoft {
-  50% {
-    opacity: 0.15;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .dot[data-tone="live"],
-  .segment[data-state="working"] {
+  .dot[data-tone="live"] {
     animation: none;
   }
 

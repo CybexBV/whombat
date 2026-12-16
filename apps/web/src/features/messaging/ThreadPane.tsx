@@ -9,7 +9,6 @@ import {
   sendWasLost,
   settledLine,
   threadHandoffs,
-  threadProjects,
   threadStage,
   threadStageWord,
   threadWorkLine,
@@ -24,7 +23,6 @@ import {
   useHandoffs,
   useIgnoreQuestionOffered,
   useMyRole,
-  useProjectWorks,
   useSettleChannelThread,
   useSubscription,
   useTheAgent,
@@ -93,7 +91,6 @@ import { channelMentionables } from './mentionList';
 import { useMessageUrl } from './messageLink';
 import { foldMessages } from './model';
 import { awaitOptimisticThread, isPendingOptimisticThread } from './optimisticThreads';
-import { ProjectWorks, useProjectPress } from './ProjectCard';
 import { usePendingDeletes } from './pendingDeletes';
 import { QuestionCard } from './QuestionCard';
 import { QuickReplies } from './QuickReplies';
@@ -573,13 +570,6 @@ function ThreadPaneBody({
     [allHandoffs, threadId, lastAt],
   );
   const handedBy = handoffs[0] ? lookup(handoffs[0].agentId) : undefined;
-  // A project Whombat runs from here: its work on top of the thread while it runs or is paused.
-  const allProjects = useProjectWorks(burrow, conversationId, !inChannel);
-  const projectsHere = useMemo(() => threadProjects(allProjects, threadId), [allProjects, threadId]);
-  // The cards' Pause and Carry on: the Whombat offers them only to the person the project is for.
-  const projectPress = useProjectPress(burrow, conversationId);
-  // “All steps” opens the plan beside the thread, as the plan card's Open plan does; the thread stays where it was.
-  const openPlan = (planId: string) => void updateSearch((s) => ({ ...s, plan: planId, step: undefined }));
   // The latest job handed to T3 Code from here, ended too while the box still lists it (its receipt).
   const jobHandoff = useMemo(() => {
     const last = jobHandoffs(allHandoffs, threadId).at(-1) ?? null;
@@ -664,8 +654,7 @@ function ThreadPaneBody({
         settled,
       })
     : null;
-  // A project's work shows on top of the thread, so its head doesn't say it again.
-  const workLine = threaded ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag) : null;
+  const workLine = threaded ? threadWorkLine(handoffs, now.valueOf(), tag) : null;
   const replies = useMemo(() => messages.slice(1), [messages]);
   // A copied reply link (`?thread=<root>#msg_…`) opens the thread at that reply.
   const [target] = useState(() =>
@@ -709,7 +698,6 @@ function ThreadPaneBody({
           nested={inside}
           variant="thread"
           attachments={m.attachments}
-          authorId={m.authorId}
         />
       ) : null,
     [burrow],
@@ -900,28 +888,15 @@ function ThreadPaneBody({
               </>
             }
             stateLine={
-              <>
-                {threaded && settled ? (
-                  <div className={viewStyles.settledLine} data-settled-line="">
-                    <Icon icon={CircleCheck} size={15} />
-                    <span className={viewStyles.settledWhen}>{settledLine(settled.at, now, timeZone)}</span>
-                    <button
-                      type="button"
-                      className={viewStyles.openAgain}
-                      onClick={() => openAgain(threadId)}
-                    >
-                      {SETTLE_WORDS.openAgain}
-                    </button>
-                  </div>
-                ) : null}
-                <ProjectWorks
-                  works={projectsHere}
-                  agent={words.name}
-                  openPlan={openPlan}
-                  onPress={projectPress.press}
-                  pressing={projectPress.pressing}
-                />
-              </>
+              threaded && settled ? (
+                <div className={viewStyles.settledLine} data-settled-line="">
+                  <Icon icon={CircleCheck} size={15} />
+                  <span className={viewStyles.settledWhen}>{settledLine(settled.at, now, timeZone)}</span>
+                  <button type="button" className={viewStyles.openAgain} onClick={() => openAgain(threadId)}>
+                    {SETTLE_WORDS.openAgain}
+                  </button>
+                </div>
+              ) : null
             }
             replyHint={settled ? SETTLE_WORDS.replyOpens : (channel?.hint ?? null)}
             focusCard={focusCard}
@@ -1022,7 +997,7 @@ function ThreadPaneBody({
 type ListedThread = Parameters<typeof canSettle>[0] & {
   rootId: string;
   title?: { text: string } | null;
-} & Parameters<typeof threadWorkLine>[0];
+};
 
 /**
  * The first of the last `count` messages someone else wrote (not deleted, not still on its way): where the “New” line

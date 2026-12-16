@@ -23,11 +23,19 @@ import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { threadTitleOf } from '../backups/look/titles';
 import { chatRoomOf } from '../chats/rooms';
 import type { Db, Tx } from '../db/client';
-import { accounts, attachments, conversations, messages, principals } from '../db/schema/index';
+import {
+  accounts,
+  attachments,
+  conversations,
+  messageColumns,
+  messages,
+  principals,
+} from '../db/schema/index';
 import type { FileStore } from '../files/store';
 import { assistantCalled } from '../home/assistant-name';
 import { tServer } from '../i18n/catalog';
 import { notFound } from '../lib/errors';
+import type { MessageRow } from '../read/messages';
 import { financeFile, financeMarked } from '../runtime/finance-mark';
 import { shareWarnings } from './warnings';
 
@@ -37,7 +45,6 @@ const PICTURE_MAX_BYTES = 4 * 1024 * 1024;
 /** Sealing adds the magic, the nonce and the tag. */
 const SEAL_OVERHEAD = 4 + 24 + 16;
 
-type MessageRow = typeof messages.$inferSelect;
 type AttachmentRow = typeof attachments.$inferSelect;
 
 export interface ShareThread {
@@ -73,7 +80,7 @@ export async function loadShareThread(
   // Every message's words come with its Finance mark in the same read, so a delete between two reads can't leave
   // words without their mark. The root names the link even when the link starts later in the thread.
   const [first] = await db
-    .select({ row: messages, finance: financeMarked })
+    .select({ row: messageColumns, finance: financeMarked })
     .from(messages)
     .where(eq(messages.id, scope.rootId));
   const root = first?.row;
@@ -82,7 +89,7 @@ export async function loadShareThread(
   const [conv] = await db.select().from(conversations).where(eq(conversations.id, root.conversationId));
   if (!conv || chatRoomOf(conv) !== 'chat' || conv.dmPersonId !== personId) throw notFound('Thread');
   const read = await db
-    .select({ row: messages, finance: financeMarked })
+    .select({ row: messageColumns, finance: financeMarked })
     .from(messages)
     .where(or(eq(messages.id, root.id), eq(messages.threadRootId, root.id)))
     .orderBy(asc(messages.createdAt), asc(messages.ord));

@@ -9,7 +9,7 @@ import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { moveReadMark } from '../commands/messages';
 import { defineCommand } from '../commit/types';
-import { conversations, messages } from '../db/schema/index';
+import { conversations, messageColumns, messages } from '../db/schema/index';
 import { publishUnread, unreadKey } from '../domain/messages';
 import { forbidden, notFound } from '../lib/errors';
 import { afterClear } from '../read/messages';
@@ -70,7 +70,7 @@ export const clearChat = defineCommand({
     await tx.update(conversations).set({ roomClearedAt: ctx.now }).where(eq(conversations.id, room.id));
     // Read up to its newest top-level message, so its badge clears (CHC-05).
     const [newest] = await tx
-      .select()
+      .select(messageColumns)
       .from(messages)
       .where(and(eq(messages.conversationId, room.id), isNull(messages.threadRootId)))
       .orderBy(desc(messages.ord))

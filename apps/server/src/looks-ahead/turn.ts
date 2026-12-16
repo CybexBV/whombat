@@ -27,7 +27,14 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { aheadChecks, aheadMatters, burrows, connections, principals } from '../db/schema/index';
+import {
+  aheadChecks,
+  aheadMatters,
+  burrowColumns,
+  burrows,
+  connections,
+  principals,
+} from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { forbidden } from '../lib/errors';
 import { placeOfBurrow } from '../place/store';
@@ -290,7 +297,10 @@ async function planForecast(services: Services, dispatch: DispatchRow, row: Ahea
   const start = Date.parse(row.event.start);
   const now = services.clock();
   if (!Number.isFinite(start) || start - now.getTime() > FORECAST_AHEAD_MS) return null;
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, dispatch.burrowId));
+  const [burrow] = await services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, dispatch.burrowId));
   const place = burrow ? placeOfBurrow(burrow) : null;
   if (!burrow || !place) return null;
   const forecast = await weatherFor(services)
@@ -583,7 +593,10 @@ export async function searchWebTool(services: Services, dispatch: DispatchRow, q
   if (row.mailReadAt || seen.mailRead) throw forbidden(WEB_CLOSED);
   const refusal = aheadQueryRefusal(query, await privateWords(services, dispatch.burrowId, row));
   if (refusal) throw forbidden(refusal);
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, dispatch.burrowId));
+  const [burrow] = await services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, dispatch.burrowId));
   if (!burrow?.webSearch || !burrow.webSearchKeyEnc)
     throw forbidden('There is no web search here (no Brave Search key): go on with the mail.');
   let key: string;

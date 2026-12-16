@@ -30,8 +30,8 @@ describe('web paths on the phone (AP-366)', () => {
     ['/burrow-hq/settings/agent?part=notes', 'whombat://settings/agent?part=memory'],
     ['/settings?tab=agent&part=keys&key=merge.main', 'whombat://settings/advanced/keys?key=merge.main'],
     ['/settings?tab=agent&part=may', 'whombat://settings/may'],
-    // Settings → the assistant → Council, where the live council card's link goes (council.md CNL-54).
-    ['/settings?tab=agent&part=council', 'whombat://settings/agent?part=council'],
+    // Council's old part is gone: the assistant's page itself.
+    ['/settings?tab=agent&part=council', 'whombat://settings/agent'],
     ['/settings?tab=advanced&part=spend', 'whombat://spend'],
     ['/settings?tab=agent&part=may&key=deploy', 'whombat://settings/advanced/keys?key=deploy'],
     // What moved out of Advanced: the home network ranges are the Vault's list, the schedules Automations'.
@@ -69,7 +69,7 @@ describe('web paths on the phone (AP-366)', () => {
     ['/settings?tab=security&part=audit', 'whombat://log'],
     ['/settings?tab=ai&part=machine', 'whombat://settings/advanced/ai'],
     ['/settings?tab=may', 'whombat://settings/may'],
-    ['/settings?tab=assistant&part=council', 'whombat://settings/agent?part=council'],
+    ['/settings?tab=assistant&part=memory', 'whombat://settings/agent?part=memory'],
     ['/settings?tab=status&part=running', 'whombat://settings/advanced/running'],
     ['/settings?tab=backups', 'whombat://settings/whombat/backups'],
     ['/settings?tab=screens', 'whombat://settings/screen'],

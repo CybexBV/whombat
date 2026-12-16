@@ -69,14 +69,6 @@ export const VaultScreen = lazyRouteComponent(
   () => import('../../features/vault/VaultScreen'),
   'VaultScreen',
 );
-export const CodeProjectsScreen = lazyRouteComponent(
-  () => import('../../features/codeProjects/CodeProjectsScreen'),
-  'CodeProjectsScreen',
-);
-export const CodeProjectScreen = lazyRouteComponent(
-  () => import('../../features/codeProjects/CodeProjectScreen'),
-  'CodeProjectScreen',
-);
 export const FilesScreen = lazyRouteComponent(
   () => import('../../features/files/FilesScreen'),
   'FilesScreen',

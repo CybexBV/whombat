@@ -3,8 +3,6 @@
  * thread (`progress.settle`, `settle.ts` `settleLater`) and, on every pass, this looks at the marked ones.
  */
 import { and, eq, sql } from 'drizzle-orm';
-import { settleThread } from '../code-projects/settle';
-import { sweepOwnThreads } from '../code-projects/settle-sweep';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
@@ -13,6 +11,7 @@ import { AT_WORK, callT3, T3Failure } from '../things/kinds/business/t3code';
 import { runEndedOf } from './handoff';
 import { progressOf, type T3Progress } from './progress';
 import { sameProgress } from './pull-requests';
+import { settleThread } from './settle-thread';
 import { endedKey, settlesWhenTold, stateArgs, threadStateOf } from './threads';
 
 /** At most this many threads waiting to be settled are looked at in one pass. */
@@ -36,7 +35,7 @@ interface Watched {
  * waits for, a pull request T3 Code watches for it). A run that started since puts a hand-over's watch on again, so
  * that run's end is told; any other watch waits for it to be over. A hand-over's thread is left for the agent to
  * settle once that time is up. A thread that can't be read now, or that T3 Code refuses to settle, is looked at again
- * a minute later. Then a few of the person's own and handed threads are looked at (`code-projects/settle-sweep.ts`).
+ * a minute later.
  */
 export async function settleQuietThreads(services: Services, times: SettleTimes): Promise<void> {
   const due = new Date(services.clock().getTime() - times.lookMs).toISOString();
@@ -75,13 +74,6 @@ export async function settleQuietThreads(services: Services, times: SettleTimes)
           ),
       );
     });
-  // The person's own and handed threads: settled once proven finished, or for now only listed.
-  await sweepOwnThreads(services, times.quietMs).catch((err: unknown) =>
-    services.log.warn(
-      { err: err instanceof Error ? err.message : String(err) },
-      't3code watch: the person’s quiet threads could not be looked at',
-    ),
-  );
 }
 
 async function settleIfQuiet(
@@ -112,7 +104,7 @@ async function settleIfQuiet(
   }
   const state = threadStateOf(body);
   if (!state) return void (await write({ ...mark, at: now.toISOString() }));
-  const ordinary = watch.wakes && !watch.councilId && !watch.delegationTaskId;
+  const ordinary = watch.wakes;
   const ranAgain =
     state.activeRunId !== null ||
     (state.latestRunId !== null && endedKey(state.latestRunId) !== watch.seenKey);

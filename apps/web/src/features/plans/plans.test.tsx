@@ -1,11 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CARD_FRAME_WORDS, projectPlanWords } from '@whombat/client';
-import type { Plan, PlanProject, PlanStep } from '@whombat/core';
+import { CARD_FRAME_WORDS } from '@whombat/client';
+import type { Plan, PlanStep } from '@whombat/core';
 import { plan as fixturePlan, PRINCIPALS } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { CODE_PROJECT_PLANS, CODE_PROJECT_THREAD } from '../../app/codeFixtures';
-import { fixtureServices, renderApp } from '../../test/renderApp';
+import { renderApp } from '../../test/renderApp';
 import { PlanCard } from '../cards/PlanCard';
 import { principalLookup } from '../cards/parts';
 import { cardStepDetail, countedSteps, paneStepActions, planTitleFrom, stepActionLabel } from './planModel';
@@ -200,134 +199,5 @@ describe('plan pane', () => {
     expect(
       await within(pane).findByText('This plan isn’t here any more, or it’s in a room you’re not in.'),
     ).toBeTruthy();
-  });
-});
-
-/* A software project's plan: its card in the chat and its pane. ---------------------------------------------------- */
-
-const projectWords = projectPlanWords();
-
-/** The mock's plan as a project's roadmap in `example/shop`, each step built by one AI and reviewed by another. */
-function projectPlan(over: Partial<PlanProject> = {}, steps: PlanStep[] = fixturePlan.steps): Plan {
-  return {
-    ...fixturePlan,
-    steps,
-    project: {
-      id: 'prj_test',
-      state: 'running',
-      repo: 'example/shop' as PlanProject['repo'],
-      goal: 'Invoices as PDFs people can download.',
-      request: null,
-      startedAt: '2026-09-23T09:13:00.000Z',
-      endedAt: null,
-      steps: steps.map((s) => ({
-        stepId: s.id,
-        state: 'queued',
-        kinds: ['frontend'],
-        builder: 'Gemini 4 Neon',
-        reviewers: ['Opus 5.5'],
-        council: false,
-        repo: null,
-        landedAt: null,
-        inBetaAt: null,
-        summary: null,
-        measure: null,
-        change: null,
-        byHand: null,
-      })),
-      history: [],
-      ...over,
-    },
-  };
-}
-
-describe('a project’s card in the chat', () => {
-  const principals = principalLookup(PRINCIPALS);
-
-  it('marks the project’s start with one way to the whole project, and no live status of its own', () => {
-    render(<PlanCard plan={projectPlan()} principals={principals} planHref="/p" onGoAhead={() => {}} />);
-    const card = screen.getByRole('region', { name: fixturePlan.title });
-    expect(card.textContent).toContain('example/shop');
-    expect(within(card).getByRole('heading', { name: fixturePlan.title })).toBeTruthy();
-    expect(within(card).getByRole('link', { name: projectWords.open }).getAttribute('href')).toBe('/p');
-    // Not the plan card: no step it is on, no Show more or Details, no canvas, no roadmap after the Go ahead.
-    expect(card.querySelector('[data-plan-focus]')).toBeNull();
-    expect(within(card).queryByText(CARD_FRAME_WORDS.showMore)).toBeNull();
-    expect(within(card).queryByText(CARD_FRAME_WORDS.details)).toBeNull();
-    expect(within(card).queryByRole('link', { name: 'Open plan canvas' })).toBeNull();
-    expect(card.querySelector('[data-project-roadmap]')).toBeNull();
-    expect(card.querySelector('[data-project-outcome]')).toBeNull();
-  });
-
-  it('lists the roadmap before the Go ahead, and Go ahead approves it as on any plan', async () => {
-    const [a, ...rest] = fixturePlan.steps as [PlanStep, ...PlanStep[]];
-    const steps = [{ ...a, state: 'gate' as const, approvalId: null, runId: null }, ...rest];
-    const asked: string[] = [];
-    render(
-      <PlanCard
-        plan={projectPlan({ state: 'roadmap', startedAt: null }, steps)}
-        principals={principals}
-        planHref="/p"
-        onGoAhead={(s) => asked.push(s.id)}
-      />,
-    );
-    const card = screen.getByRole('region', { name: fixturePlan.title });
-    expect(card.querySelectorAll('[data-project-roadmap] li')).toHaveLength(steps.length);
-    expect(within(card).getByRole('link', { name: projectWords.open })).toBeTruthy();
-    await userEvent.click(within(card).getByRole('button', { name: /^Go ahead: / }));
-    expect(asked).toEqual([a.id]);
-  });
-
-  it('says how it ended', () => {
-    render(
-      <PlanCard
-        plan={projectPlan({ state: 'finished', endedAt: '2026-09-23T11:00:00.000Z' })}
-        principals={principals}
-        planHref="/p"
-      />,
-    );
-    expect(document.querySelector('[data-project-outcome="finished"]')).toBeTruthy();
-    expect(document.querySelector('[data-project-roadmap]')).toBeNull();
-  });
-});
-
-describe('a project’s pane', () => {
-  it('shows the whole project instead of the plan editor', async () => {
-    const user = userEvent.setup();
-    const app = renderApp(`/chat?plan=${CODE_PROJECT_PLANS.home}`, fixtureServices({ code: true }));
-    const pane = await screen.findByRole('complementary', { name: 'Project' });
-    await within(pane).findByRole('heading', { name: 'Whombat Home stage two' });
-    // What it is for, and the request it came from, in its thread.
-    const goal = within(pane).getByRole('region', { name: projectWords.goal });
-    expect(within(goal).getByRole('link', { name: projectWords.request }).getAttribute('href')).toContain(
-      `thread=${CODE_PROJECT_THREAD}`,
-    );
-    // Every step; the one at work says what is being done, from the project's live work.
-    const steps = within(pane).getByRole('region', { name: projectWords.stepsHead });
-    expect(within(steps).getAllByRole('listitem')).toHaveLength(8);
-    await waitFor(() => expect(steps.querySelectorAll('[data-project-now]')).toHaveLength(1));
-    // What came out of the four landed steps, each with its change on GitHub; and what happened.
-    const results = within(pane).getByRole('region', { name: projectWords.results });
-    expect(results.querySelectorAll('[data-project-result]')).toHaveLength(4);
-    for (const link of within(results).getAllByRole('link', { name: projectWords.change }))
-      expect(link.getAttribute('href')).toMatch(/^https:\/\/github\.com\//);
-    expect(
-      within(within(pane).getByRole('region', { name: projectWords.history })).getAllByRole('listitem')
-        .length,
-    ).toBeGreaterThan(0);
-    // Nothing of the plan editor: no due date, no new step, no rename, no canvas.
-    expect(pane.querySelector('input[type="date"]')).toBeNull();
-    expect(within(pane).queryByRole('textbox')).toBeNull();
-    expect(within(pane).queryByRole('button', { name: 'Rename plan' })).toBeNull();
-    expect(within(pane).queryByRole('button', { name: 'Create plan canvas' })).toBeNull();
-    await user.click(within(pane).getByRole('button', { name: 'Close project' }));
-    await waitFor(() => expect(app.location()).toBe('/chat'));
-  });
-
-  it('says nothing came out yet while its one step is at work', async () => {
-    renderApp(`/chat?plan=${CODE_PROJECT_PLANS.speed}`, fixtureServices({ code: true }));
-    const pane = await screen.findByRole('complementary', { name: 'Project' });
-    const results = await within(pane).findByRole('region', { name: projectWords.results });
-    expect(within(results).getByText(projectWords.resultsEmpty)).toBeTruthy();
   });
 });

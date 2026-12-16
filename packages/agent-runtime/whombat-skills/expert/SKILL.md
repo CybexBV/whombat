@@ -55,6 +55,6 @@ Read the page for the part they ask about (`references/<file>`):
 - `references/backups.md` — backups, their places, the copy elsewhere, getting something back, restore tests.
 - `references/screens.md` — the box's screen and other screens, pages of widgets, the PIN, Whombat Home's rooms.
 - `references/home.md` — a shared Home box: its people and roles, joining by letters or an invite, reaching it.
-- `references/software.md` — GitHub, coding jobs in T3 Code, projects, the council, the Software page, feedback.
+- `references/software.md` — GitHub, coding jobs in T3 Code, `/code` and prompts, the Software page, feedback.
 - `references/finance.md` — Finance: the owner's books, documents, To do, the bank, VAT and the year end
   (Settings → Finance is `finance`).

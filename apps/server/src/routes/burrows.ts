@@ -17,7 +17,6 @@ import {
   setDiggerAllTurns,
   setDiggerNewChats,
   setLocalModel,
-  setProjects,
   setRepoEnabled,
   updateBurrow,
   updateOnboarding,
@@ -30,7 +29,7 @@ import {
   setWebSearch,
 } from '../commands/web-search';
 import type { CommandDef } from '../commit/types';
-import { burrows, repos } from '../db/schema/index';
+import { burrowColumns, burrows, repos } from '../db/schema/index';
 import { localRepoCreateInfo } from '../github/local-repos';
 import { ApiError, conflict, notFound, unauthorized } from '../lib/errors';
 import { testLocalModel } from '../local-model/check';
@@ -58,7 +57,10 @@ export async function commitAs<S extends z.ZodType, R>(
 }
 
 async function reloadBurrow(ctx: HandlerContext<AnyEndpoint>) {
-  const [row] = await ctx.services.db.select().from(burrows).where(eq(burrows.id, ctx.access.burrow.id));
+  const [row] = await ctx.services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, ctx.access.burrow.id));
   if (!row) throw notFound('Whombat');
   return row;
 }
@@ -92,7 +94,7 @@ export const burrowRoutes = [
       ...(body.purpose !== undefined && { purpose: body.purpose }),
       ...(body.accent !== undefined && { accent: body.accent }),
     });
-    const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+    const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
     const me = await loadPrincipalRow(services.db, principalId);
     if (!burrow || !me) throw notFound('Whombat');
     return {
@@ -138,12 +140,6 @@ export const burrowRoutes = [
   // Developer switch: run every turn Digger supports on Digger.
   route(api.burrows.setDiggerAllTurns, async (ctx) => {
     const { eventId } = await commitAs(ctx, setDiggerAllTurns, ctx.body);
-    return { burrow: await burrowView(ctx.services.db, await reloadBurrow(ctx)), eventId };
-  }),
-
-  // Projects run through T3 Code (projects.md): on, or off for every project at once.
-  route(api.burrows.setProjects, async (ctx) => {
-    const { eventId } = await commitAs(ctx, setProjects, ctx.body);
     return { burrow: await burrowView(ctx.services.db, await reloadBurrow(ctx)), eventId };
   }),
 

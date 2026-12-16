@@ -15,8 +15,8 @@
  * Mobile chat (MX-01…MX-08): the list follows new content only at the end or after the viewer's own send, else a
  * “New messages ↓” pill (`data/chatScroll`); Return types a new line and the draft is kept per conversation and thread
  * (`useDraft`); a link can open it at a message (`anchor`: pages load until it is there, it is scrolled to and
- * highlighted), and in a thread a message whose council or Tasks card moved to the end links to it the same way
- * (card-moves.md CM-07); day dividers and the “New” line where the viewer had read; light haptics on send and the menu.
+ * highlighted), and a question's Show link goes to its message the same way; day dividers and the “New” line where the
+ * viewer had read; light haptics on send and the menu.
  *
  * A threaded room with the agent (`threaded`: Chat or Feedback, Whombat chat-channel.md CHT-02; chat-channel.md
  * AP-2453): every top-level message is a thread the agent answers in, so the work in each thread shows under its root
@@ -51,7 +51,6 @@ import {
   isAutomationPrincipal,
   thingMark,
   threadHandoffs,
-  threadProjects,
   threadWorkLine,
   type WorkLine,
 } from '@whombat/client';
@@ -68,7 +67,6 @@ import {
   useMarkRead,
   useMessagesInfinite,
   usePinMessage,
-  useProjectWorks,
   useReaction,
   useReadInboxAt,
   useRequestMore,
@@ -143,7 +141,6 @@ import { draftAfterSend, type SendEnd } from '../data/unsentDraft';
 import { useChatBootstrap } from '../data/useChatBootstrap';
 import { useComposerUploads } from '../data/useComposerUploads';
 import { useMessageFiles } from '../data/useFiles';
-import { useMovedCardLinks } from '../data/useMovedCardLinks';
 import { usePrefetchThread, useThreadPlaceholder } from '../data/useThreadOpening';
 import { useSettleThread } from '../data/useThreadSettle';
 import { useThreadWork } from '../data/useThreadWork';
@@ -288,16 +285,6 @@ export interface ChatViewProps {
   inbox?: ReactNode;
   /** A channel's (`chatViewChannel.tsx`): its threads' reads are a channel's, `@` lists the people. */ channel?: boolean;
   skipHandoffId?: string | null;
-  /**
-   * Words put in the reply box, each time `seq` changes (a project chat's chips and Start something's starts); never
-   * sent by themselves.
-   */
-  fillText?: { text: string; seq: number } | null;
-  /**
-   * The person's prompts, `/` and `/code` here as in their Chat, outside it: a project's chat with the assistant, whose
-   * `/code` runs on that project (T3 Code's id).
-   */
-  prompts?: { t3ProjectId: string | null } | null;
 }
 
 export function ChatView({
@@ -323,8 +310,6 @@ export function ChatView({
   inbox = null,
   channel = false,
   skipHandoffId = null,
-  fillText = null,
-  prompts = null,
 }: ChatViewProps) {
   const { rawLocale } = useI18n();
 
@@ -616,18 +601,10 @@ export function ChatView({
     const next = draftAfterSend(end, sent, typed.current);
     if (next !== null) fillComposer(next);
   };
-  // Words from outside the box (a chip, a start), each new `seq` once.
-  const fillSeq = fillText?.seq ?? null;
-  const fillWords = useRef(fillText?.text ?? '');
-  fillWords.current = fillText?.text ?? '';
-  useEffect(() => {
-    if (fillSeq !== null) setFill((f) => ({ text: fillWords.current, seq: (f?.seq ?? 0) + 1 }));
-  }, [fillSeq]);
   // The person's prompts in their Chat (prompts-phone.md): `/` and the Prompts button; a prompt used on a repository
   // shows as a sent message does, a new one opening its thread.
   const promptsHere = usePromptsInChat({
-    room: prompts ? 'chat' : chatRoom,
-    t3ProjectId: prompts?.t3ProjectId ?? null,
+    room: chatRoom,
     conversationId,
     threadRootId,
     fill: fillComposer,
@@ -663,8 +640,6 @@ export function ChatView({
   // `message.updated` does a moment later.
   const cancelWatch = useFindMyWatchCancel();
   const cancelThingWatch = useThingWatchCancel();
-  // A card's Change something puts the cursor in the reply box, as a new `focusKey` from the screen does.
-  const [replyFocus, setReplyFocus] = useState(0);
   const qc = useQueryClient();
   const uploads = useComposerUploads(slug, conversationId);
   // Voice typing in the composer (docs/decisions/dictation.md DT-01): a mic where the Whombat offers it.
@@ -730,9 +705,6 @@ export function ChatView({
     const all = flattenPages(history.data?.pages);
     return fresh ? all.filter((m) => m.clientId !== null && sentHere.has(m.clientId)) : all;
   }, [threadRootId, threadView.messages, history.data, fresh, sentHere]);
-  // In a thread, a message whose council or Tasks card moved to the end links to it (card-moves.md CM-07); a room's
-  // rows never hold one.
-  const cardLinks = useMovedCardLinks(threadRootId ? messages : NO_MESSAGES, rawLocale);
   // What answers in the Chat (CR-01, AP-2715): the button's state; in a thread its replies say whether it ran fast.
   const threadReplies = useMemo(
     () => (threadRootId ? messages.filter((m) => m.id !== threadRootId) : NO_MESSAGES),
@@ -845,7 +817,6 @@ export function ChatView({
   // Who is at work from each thread and how far along (a council, a checklist, T3 Code), under its replies.
   const roomThreads = roomTop ? (threaded?.threadsById ?? null) : null;
   const handoffsHere = useHandoffs(slug, conversationId, !!roomThreads);
-  const projectsHere = useProjectWorks(slug, conversationId, !!roomThreads);
   const jobShown = useRef(new Map<string, WorkLine | null>());
   const jobLineFor = useMemo(() => {
     if (!roomThreads) return (_rootId: string): WorkLine | null => null;
@@ -853,18 +824,16 @@ export function ChatView({
     return (rootId: string) => {
       const t = roomThreads.get(rootId);
       const line = threadWorkLine(
-        { work: t?.work ?? null },
         threadHandoffs(handoffsHere, rootId, t?.lastAt ?? null, nowMs),
         nowMs,
         rawLocale,
-        threadProjects(projectsHere, rootId),
       );
       // The clock and the words a screen reader hears follow the app's clock in the row: the rest decides a redraw.
       const kept = replaceEqualDeep(jobShown.current.get(rootId) ?? null, line && { ...line, spoken: '' });
       jobShown.current.set(rootId, kept);
       return kept;
     };
-  }, [roomThreads, handoffsHere, projectsHere, rawLocale]);
+  }, [roomThreads, handoffsHere, rawLocale]);
   // A room's thread first message offers Settle thread or Open again; nothing while the agent works on it (the server
   // says so, or something happens in it now), it waits for the person or work handed over from it goes on.
   const roomMenuOptions = useMemo(
@@ -1126,8 +1095,8 @@ export function ChatView({
   const anchorSource = threadRootId ? thread : history;
   const anchorReady = !!conversationId && !anchorSource.isPending && !rootOnly;
   const handledAnchor = useRef<string | null>(null);
-  // A moved card's link (card-moves.md CM-07) goes to the card's message the same way, again on every tap; a new
-  // message the screen opens at wins over it, and only the screen's own is reported done.
+  // A question's Show link goes to its message the same way, again on every tap; a new message the screen opens at
+  // wins over it, and only the screen's own is reported done.
   const [jump, setJump] = useState<{ id: string; tap: number; over: string | null } | null>(null);
   const jumping = jump !== null && jump.over === anchor;
   const target = jumping ? jump.id : anchor;
@@ -1261,13 +1230,7 @@ export function ChatView({
         { params: { burrow: slug, watchId }, body: {} },
         { onSuccess: feedback.onResult, onError: feedback.onError },
       ),
-    // In its thread the reply box is right here; elsewhere its thread opens.
-    replyHere: (message) => {
-      if (threadRootId) setReplyFocus((n) => n + 1);
-      else navigation.navigate('Thread', { messageId: message.threadRootId ?? message.id, back: backLabel });
-    },
     loadEarlier,
-    showMessage: (messageId) => setJump((j) => ({ id: messageId, tap: (j?.tap ?? 0) + 1, over: anchor })),
   });
   // A server task's mark (AP-4305): what Home's things say the server runs, read from the cache when the card draws.
   const serverMark = useCallback(
@@ -1395,7 +1358,6 @@ export function ChatView({
               : null
           }
           jobLine={roomTop ? jobLineFor(item.id) : null}
-          movedCard={cardLinks.get(item.id) ?? null}
           below={item.id === footerAt ? footer : null}
           liveFace={item.id === liveFaceAt ? replyPlace : null}
         />
@@ -1405,7 +1367,6 @@ export function ChatView({
       footer,
       footerAt,
       jobLineFor,
-      cardLinks,
       rowEnv,
       byId,
       people,
@@ -1641,7 +1602,7 @@ export function ChatView({
                 voice={voiceSource}
                 voiceKey={`${conversationId ?? ''}:${threadRootId ?? ''}`}
                 note={composerNote}
-                focusKey={focusKey + replyFocus}
+                focusKey={focusKey}
                 onSend={(sent) => {
                   jumpToEnd();
                   // Files already on their way with an earlier message stay with it.

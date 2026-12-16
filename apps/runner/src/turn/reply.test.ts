@@ -221,48 +221,6 @@ describe('delivering the answer after a progress message', () => {
     ]);
   });
 
-  // What each card tool answers when it went through, as Whombat's MCP server returns it (its contract).
-  const cards: [string, Record<string, unknown>][] = [
-    ['council_start', { status: 'started', councilId: 'cnl_1', members: [], message: 'Started.' }],
-    ['council_note', { status: 'ok', message: 'Noted.' }],
-    ['council_tell', { status: 'told', message: 'The lead has it.' }],
-    ['council_finish', { status: 'finished', messageId: 'msg_end', message: 'Finished.' }],
-    ['delegate_offer', { status: 'offered', delegationId: 'dlg_1', message: 'Offered.' }],
-    ['delegate_offer', { status: 'started', delegationId: 'dlg_1', message: 'Started.' }],
-    ['delegate_finish', { status: 'finished', messageId: 'msg_end', message: 'Finished.' }],
-  ];
-
-  it.each(cards)(
-    'a %s card (%o) is the answer: the turn may end with NO_REPLY, and nothing goes under it',
-    async (name, structured) => {
-      const { reply, calls, deps } = setup();
-      reply.toolCall({ type: 'tool_call', name, id: 'card', input: { intro: 'I asked the council.' } });
-      reply.toolResult({ type: 'tool_result', name, id: 'card', ok: true, outcome: { structured } });
-      reply.final({ type: 'final', text: 'NO_REPLY' });
-      expect(reply.needsCompletion).toBe(false);
-      reply.final({ type: 'final', text: 'The council is now reviewing it. None of them has answered yet.' });
-      await reply.postFinal(deps);
-      expect(calls).toEqual([]);
-    },
-  );
-
-  it.each([
-    [
-      'refused',
-      { ok: true, outcome: { structured: { status: 'refused', reason: 'no_t3', message: 'No.' } } },
-    ],
-    ['failed', { ok: false }],
-    ['without its outcome', { ok: true }],
-    ['with another tool’s outcome', { ok: true, outcome: { structured: { status: 'ok' } } }],
-  ])('a council card %s is no answer', async (_, result) => {
-    const { reply, calls, deps } = setup();
-    reply.toolCall({ type: 'tool_call', name: 'council_start', id: 'card', input: {} });
-    reply.toolResult({ type: 'tool_result', name: 'council_start', id: 'card', ...result });
-    reply.final({ type: 'final', text: 'T3 Code isn’t connected, so I can’t start the council.' });
-    await reply.postFinal(deps);
-    expect(calls).toHaveLength(1);
-  });
-
   it.each([false, true])(
     'does not count a failed or refused post as delivery (transport ok: %s)',
     async (ok) => {

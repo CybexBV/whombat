@@ -9,7 +9,7 @@ import type { BackupBringBackInput, BackupBringBackOutput } from '@whombat/core'
 import { BackupCheckpointList } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
-import { accounts, burrows } from '../../db/schema/index';
+import { accounts, burrowColumns, burrows } from '../../db/schema/index';
 import { LIST } from '../../managed/backup-port';
 import { boxBackupOf } from '../../managed/box-backup';
 import type { ToolContext } from '../../mcp/tools';
@@ -71,7 +71,10 @@ async function lookerOf(ctx: ToolContext): Promise<Looker | null> {
     .select()
     .from(accounts)
     .where(eq(accounts.id, turn.person.accountId));
-  const [burrow] = await ctx.services.db.select().from(burrows).where(eq(burrows.id, ctx.burrowId));
+  const [burrow] = await ctx.services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, ctx.burrowId));
   if (!account || !burrow) return null;
   return {
     burrow,

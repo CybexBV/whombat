@@ -45,12 +45,14 @@ import { dispatchRuntimeFor, isBackgroundDispatch } from '../chats/thread-runtim
 import { reopenRun } from '../commands/run-recovery';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { type DispatchFailure, dispatches, messages, runs } from '../db/schema/index';
+import { type DispatchFailure, dispatches, messageColumns, messages, runs } from '../db/schema/index';
 import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { postMessage } from '../domain/messages';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
 import { type Asked, askedFrom } from '../domain/wake';
 import { gatewayConnectionOf, gatewayName } from '../gateway/store';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError, forbidden, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadConversationRow } from '../read/conversations';
@@ -61,13 +63,15 @@ import type { DispatchRow } from './context';
 import { claudeExtraUsageText } from './failure-text';
 import { outsidersWrote } from './outsiders-marks';
 import { outsidersTurn } from './person';
+import { RETIRED_TRIGGERS, retiredTurn } from './retired';
 
 /**
- * Turns whose failure gets the card and Try again: not a Feedback assessment, an automation step, a search answer or a
- * Looks ahead check (its watcher alone tries it again, looks-ahead.md).
+ * Turns whose failure gets the card and Try again: not a Feedback assessment, an automation step, a search answer, a
+ * Looks ahead check (its watcher alone tries it again, looks-ahead.md) or a turn of work that is gone.
  */
 export function retryable(row: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfOfAccountId'>): boolean {
   return (
+    !RETIRED_TRIGGERS.has(row.trigger) &&
     !outsidersTurn(row) &&
     row.trigger !== 'feedback' &&
     row.trigger !== 'automation' &&
@@ -188,12 +192,15 @@ export const recordTurnFailure = defineCommand({
     let messageId: string | null = null;
     // A usage limit with a reset time: the turn carries on after it by itself (RA-32).
     // A Looks ahead check isn't carried on later: the watcher tries the event again while it still can (looks-ahead.md).
+    // A turn of work Whombat no longer has is never tried again, nor carried on.
+    const retired = await retiredTurn(tx, row);
     const requeue =
-      input.code === 'usage_limit' && resetsAt && agent && !quietTurn(row.trigger)
+      input.code === 'usage_limit' && resetsAt && agent && !quietTurn(row.trigger) && !retired
         ? await requeueAfterLimit(ctx, row, agent, new Date(resetsAt))
         : null;
-    // A search answer shows its own failure on the search screen; a Looks ahead check is quiet, failed or not.
-    if (row.mode !== 'answer' && !quietTurn(row.trigger)) {
+    // A search answer shows its own failure on the search screen; a Looks ahead check is quiet, failed or not; a turn of
+    // work Whombat no longer has says nothing: nobody is waiting for it.
+    if (row.mode !== 'answer' && !quietTurn(row.trigger) && !retired) {
       const conversation = await loadConversationRow(tx, row.conversationId);
       if (conversation && conversation.burrowId === row.burrowId) {
         const withCard = retryable(row);
@@ -408,6 +415,9 @@ export const retryDispatch = defineCommand({
     if (row.failure?.retryDispatchId) return { dispatchId: row.failure.retryDispatchId };
     if (row.state !== 'failed' || !row.failure)
       throw new ApiError('conflict', 'Only a reply that failed can be tried again.');
+    // Before the rest: the part of Whombat that would try it again is gone with its work.
+    if (await retiredTurn(tx, row))
+      throw new ApiError('conflict', tServer(await burrowLocale(ctx.services), 'retired.retry'));
     const source = row.messageId ? await loadMessageRow(tx, row.messageId) : null;
     if (
       !retryable(row) ||
@@ -574,14 +584,18 @@ async function queueRetry(
 /** The failure message's card says “Tried again” (the stored card is patched; `message.updated`). */
 async function markCardRetried(ctx: ApplyContext, failure: DispatchFailure, conversationId: string) {
   if (!failure.messageId) return;
-  const [row] = await ctx.tx.select().from(messages).where(eq(messages.id, failure.messageId));
+  const [row] = await ctx.tx.select(messageColumns).from(messages).where(eq(messages.id, failure.messageId));
   if (row?.card?.kind !== 'turn_failed') return;
   const card: TurnFailedCard = {
     ...row.card,
     retriedAt: failure.retriedAt,
     retryDispatchId: failure.retryDispatchId,
   };
-  const [updated] = await ctx.tx.update(messages).set({ card }).where(eq(messages.id, row.id)).returning();
+  const [updated] = await ctx.tx
+    .update(messages)
+    .set({ card })
+    .where(eq(messages.id, row.id))
+    .returning(messageColumns);
   if (!updated) return;
   const [message] = await loadMessages(ctx.tx, [updated], null);
   if (message) ctx.publish(topics.conversation(conversationId), { type: 'message.updated', message });

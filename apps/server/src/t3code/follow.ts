@@ -30,21 +30,7 @@ import {
   T3FinishLine,
   T3ThreadUpdate,
 } from '@whombat/core';
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  ne,
-  notInArray,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { readsRoom } from '../chats/rooms';
@@ -61,10 +47,9 @@ import {
   t3WatchColumns,
   t3Watches,
 } from '../db/schema/index';
-import { delegationOriginOfTask } from '../delegate/reads';
 import { agentBriefOf, promptOptionsOf } from '../domain/agent-brief';
 import { notifyForMessage } from '../domain/message-notify';
-import { type Asked, askedFrom, askedOfTurns, wakeQuietly } from '../domain/wake';
+import { type Asked, askedFrom, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -79,6 +64,7 @@ import { recordLaunchAnswered, retryCommit } from './launches';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
 import { projectIdOf, repoOfProject } from './project-repo';
 import { postJobResult } from './result';
+import { keptWatch } from './retired';
 import { SUBAGENT_MARK, subagentRules } from './subagents';
 import { launchTitle, seenOfCall } from './threads';
 import { replyTiming, resultTiming } from './timing';
@@ -223,7 +209,7 @@ export const followT3Thread = defineCommand({
     const root = sql`${input.threadRootId}::text`;
     const here = (conversationOf: AnyPgColumn, rootOf: AnyPgColumn) =>
       sql`${conversationOf} = ${conversation.id} and ${rootOf} is not distinct from ${root}`;
-    const staysReports = sql`((${here(t3Watches.reportConversationId, t3Watches.reportThreadRootId)}) or (${t3Watches.reportConversationId} is null and ${t3Watches.personId} is null and ${t3Watches.wakes} = false and ${t3Watches.councilId} is null and ${t3Watches.delegationTaskId} is null and ${here(t3Watches.conversationId, t3Watches.threadRootId)}))`;
+    const staysReports = sql`((${here(t3Watches.reportConversationId, t3Watches.reportThreadRootId)}) or (${t3Watches.reportConversationId} is null and ${t3Watches.personId} is null and ${t3Watches.wakes} = false and ${here(t3Watches.conversationId, t3Watches.threadRootId)}))`;
     const keptReports = input.report
       ? {
           ...reports,
@@ -299,10 +285,7 @@ export const followT3Thread = defineCommand({
   },
 });
 
-/**
- * A turn of the agent at work where the watch is told (any but a `t3_thread`, `council` or `delegation` turn still queued
- * there).
- */
+/** A turn of the agent at work where the watch is told (any but a `t3_thread` turn still queued there). */
 async function busyThere(db: Db | Tx, row: T3WatchRow): Promise<boolean> {
   const [busy] = await db
     .select({ id: dispatches.id })
@@ -314,12 +297,8 @@ async function busyThere(db: Db | Tx, row: T3WatchRow): Promise<boolean> {
         inThread(row),
         or(
           inArray(dispatches.state, ['claimed', 'running']),
-          // A queued wake of the same kind takes more news; a council's wake takes its members' ends (council.md), a
-          // delegation's its tasks' (delegate.md).
-          and(
-            eq(dispatches.state, 'queued'),
-            notInArray(dispatches.trigger, ['t3_thread', 'council', 'delegation']),
-          ),
+          // A queued wake of the same kind takes more news.
+          and(eq(dispatches.state, 'queued'), ne(dispatches.trigger, 't3_thread')),
         ),
       ),
     )
@@ -380,18 +359,11 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
 }
 
 /**
- * Who asked for the turn that handed the thread work, capped or not. A council's or a checklist's thread goes by the
- * turn that posted its card, wherever the card moved, not by whoever talked in the thread since. A watch that names
- * neither (armed before members, a card older than that) goes by the agent's latest turn in its place up to then.
+ * Who asked for the turn that handed the thread work, capped or not. A watch that doesn't name it (armed before
+ * members) goes by the agent's latest turn in its place up to then.
  */
 async function originAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Asked> {
   if (row.originDispatchId) return askedFrom(tx, { dispatchId: row.originDispatchId });
-  const list = row.delegationTaskId ? await delegationOriginOfTask(tx, row.delegationTaskId) : null;
-  const card = await askedOfTurns(tx, {
-    messageId: list?.messageId,
-    councilId: list?.councilId ?? row.councilId,
-  });
-  if (card) return card;
   const [last] = await tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -561,7 +533,7 @@ export const t3ThreadMoved = defineCommand({
 
 /**
  * `DispatchContext.t3Threads` of a `t3_thread` turn: the threads that woke it, in the order they moved on, at
- * most `T3_THREADS_MAX`; null for any other turn or when none is left.
+ * most `T3_THREADS_MAX`, none of retired work's (`keptWatch`); null for any other turn or when none is left.
  */
 export async function t3ThreadsOf(
   db: Db,
@@ -571,7 +543,7 @@ export async function t3ThreadsOf(
   const rows = await db
     .select({ told: t3Watches.told, goOn: t3Watches.goOn })
     .from(t3Watches)
-    .where(and(eq(t3Watches.dispatchId, row.id), isNotNull(t3Watches.told)));
+    .where(and(eq(t3Watches.dispatchId, row.id), isNotNull(t3Watches.told), keptWatch));
   const told = rows
     .map((r) => ({ parsed: T3ThreadUpdate.safeParse(r.told), goOn: r.goOn }))
     .flatMap(({ parsed, goOn }) => (parsed.success ? [{ ...parsed.data, goOn }] : []))
@@ -598,6 +570,7 @@ export async function dispatchWaitsOnPlan(
         eq(t3Watches.dispatchId, dispatch.id),
         sql`${t3Watches.told}->>'plan' = 'true'`,
         eq(t3Watches.goOn, false),
+        keptWatch,
       ),
     )
     .limit(1);
@@ -730,7 +703,7 @@ async function watchFinishLine(
  * The arguments of an agent's call to T3 Code as they go out. A message that starts a thread or goes to one ends with
  * what the person wrote, word for word, when their own message started the turn, so the coding agents read the request
  * as it was asked (once per turn and thread). A thread the agent starts is titled “<its name> - <title>”, and its
- * message then says when to use subagents, which the thread would not start unasked (docs/decisions/delegate.md). A
+ * message then says when to use subagents, which the thread would not start unasked (docs/decisions/t3code.md). A
  * message carrying `finishLine` gets its finish-line brief once per thread, and `finishLine` is removed before T3 Code
  * sees the call.
  */
@@ -799,12 +772,9 @@ export function withLaunchRules(
   return out;
 }
 
-/**
- * Whether the end of a thread this turn starts is posted in the person's chat as the job's result: a hand-over for the
- * person, not a council's or a checklist's turn, whose threads report to their cards.
- */
+/** Whether the end of a thread this turn starts is posted in the person's chat as the job's result. */
 function reportsToPerson(dispatch: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfOfAccountId'>): boolean {
-  return handsOver(dispatch) && dispatch.trigger !== 'council' && dispatch.trigger !== 'delegation';
+  return handsOver(dispatch);
 }
 
 /**
@@ -994,8 +964,6 @@ export async function followT3Call(
         state: t3Watches.state,
         finishLine: t3Watches.finishLine,
         wakes: t3Watches.wakes,
-        councilId: t3Watches.councilId,
-        delegationTaskId: t3Watches.delegationTaskId,
         goAheadSince: t3Watches.goAheadSince,
         items: t3Watches.items,
       })
@@ -1015,8 +983,6 @@ export async function followT3Call(
       meaning.key.startsWith('done:') &&
       !!watch.finishLine &&
       watch.wakes &&
-      !watch.councilId &&
-      !watch.delegationTaskId &&
       !watch.goAheadSince &&
       (await planAnswered(services, call, meaning.threadId, watch.items));
     await services.pipeline.commit(

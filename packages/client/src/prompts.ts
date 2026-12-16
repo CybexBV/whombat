@@ -71,7 +71,7 @@ export function promptWords(locale?: string | null) {
 }
 
 /** A built-in `/` command in Chat. */
-export type SlashCommandId = 'code' | 'council' | 'prompt' | 'automate' | 'remind' | 'remember';
+export type SlashCommandId = 'code' | 'prompt' | 'automate' | 'remind' | 'remember';
 
 export interface SlashCommand {
   id: SlashCommandId;
@@ -85,7 +85,7 @@ export interface SlashCommand {
 }
 
 /**
- * The default `/` commands offered in the owner's Chat: `/code` and `/council` only when T3 Code is connected at Manage,
+ * The default `/` commands offered in the owner's Chat: `/code` only when T3 Code is connected at Manage,
  * `/prompt` when the box keeps prompts, and `/automate`, `/remind` and `/remember` for everyone.
  */
 export function defaultSlashCommands(options: {
@@ -96,16 +96,7 @@ export function defaultSlashCommands(options: {
   const s = promptWords(options.locale).slash;
   const out: SlashCommand[] = [];
   if (options.promptsAvailable && options.t3Connected) {
-    out.push(
-      { id: 'code', name: 'code', description: s.code.description, kind: 'code', insert: null },
-      {
-        id: 'council',
-        name: 'council',
-        description: s.council.description,
-        kind: 'insert',
-        insert: s.council.insert,
-      },
-    );
+    out.push({ id: 'code', name: 'code', description: s.code.description, kind: 'code', insert: null });
   }
   if (options.promptsAvailable) {
     out.push({

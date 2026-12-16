@@ -159,7 +159,7 @@ export const chartColors: Record<ThemeName, ChartColors> = {
 };
 
 /**
- * The council's room (app council-web.md, council-phone.md): the painted burrow wall behind the elders and what the app
+ * The council's room (app archive/council-web.md, archive/council-phone.md): the painted burrow wall behind the elders and what the app
  * lays over it, the table they sit at and the plaques on it. The plaques are paper in both themes, so their words are dark in both; each
  * word colour is at least 4.5:1 on `plaque` and `plaqueQuiet` (contrast.test.ts). Apart from `ThemeColors` like the
  * charts', so the feedback widget's bundle doesn't carry them.

@@ -16,7 +16,6 @@ import {
   PromptAi,
   PromptId,
   PromptPart,
-  projectsOn,
   promptLastRun,
   promptLine,
   promptMayMerge,
@@ -30,19 +29,16 @@ import {
 import { and, eq, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { chatRoomOf } from '../chats/rooms';
-import { codeProjectOfChat } from '../code-projects/chat';
 import { sendMessage } from '../commands/messages';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { type PromptRow, prompts } from '../db/schema/index';
 import { briefAgent } from '../domain/agent-brief';
-import { tServer } from '../i18n/catalog';
-import { burrowLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { managedT3Connection } from '../t3code/providers';
-import { codeProjectBrief, type PromptLaunchAi, promptBrief } from './brief';
+import { type PromptLaunchAi, promptBrief } from './brief';
 import { ownView, promptList, starterView, withRun } from './view';
 
 /** Settings, Chat and the assistant change prompts as the person; nobody else does. */
@@ -272,62 +268,33 @@ const LaunchAi = z.discriminatedUnion('kind', [
 /** The parts of the repository a run is pointed at (`/code`'s step after the project); none: the whole project. */
 const Focus = z.array(PromptPart).max(PROMPT_PARTS_MAX).default([]);
 
-/** Where a `/code` prompt runs: the person's Chat, or their chat about one code project in the Projects place. */
-interface PromptRoom {
-  conversation: ConversationRow;
-  /** A project chat's code project: its prompts run on its own T3 Code project, over the connection it came from. */
-  codeProject: { name: string; connectionId: string } | null;
-  /** Whether the prompt may be merged: always in Chat; in a project chat only when its project has a repository. */
-  mayMerge: boolean;
-}
-
 /**
- * The room a `/code` prompt is sent in, for the person who sends it: their Chat, or one of their project chats, whose
- * prompts run only on that code project's own T3 Code project (the drawer of its page sends them there). Merge is off
- * there without a GitHub repository, as the drawer shows it.
+ * The person's Chat, where a `/code` prompt is sent: their own, with its agent. Old project chats are no room for it.
  */
-async function promptRoom(
-  tx: Tx,
-  ctx: ApplyContext,
-  conversationId: string,
-  project: { id: string },
-): Promise<PromptRoom> {
+async function promptRoom(tx: Tx, ctx: ApplyContext, conversationId: string): Promise<ConversationRow> {
   const conversation = await loadConversationRow(tx, conversationId);
   if (
     !conversation ||
     conversation.burrowId !== ctx.burrow.id ||
     conversation.dmPersonId !== ctx.actor.id ||
-    !conversation.dmAgentId
+    !conversation.dmAgentId ||
+    chatRoomOf(conversation) !== 'chat'
   )
     throw notFound('Chat');
-  if (chatRoomOf(conversation) === 'chat') return { conversation, codeProject: null, mayMerge: true };
-  const codeProject = await codeProjectOfChat(tx, conversation);
-  if (!codeProject) throw notFound('Chat');
-  if (codeProject.t3ProjectId !== project.id)
-    throw conflict(
-      tServer(await burrowLocale(ctx.services), 'codeProjects.chat.otherProject', {
-        project: codeProject.name,
-      }),
-    );
-  return { conversation, codeProject, mayMerge: codeProject.repo !== null };
+  return conversation;
 }
 
-/**
- * Posts the person's line in the room (their Chat, or a project chat: it opens a thread there) and briefs the agent to
- * start a new T3 Code thread with `task` unchanged. While software development is on, a prompt sent to be merged runs
- * as a project of one step instead (`projects/code.ts`): the agent is briefed for that, and `words` (the prompt without
- * a single job's lines) become its goal.
- */
+/** Posts the person's line in their Chat and briefs the agent to start a new T3 Code thread with `task` unchanged. */
 async function dispatchCodePrompt(
   tx: Tx,
   ctx: ApplyContext,
   input: {
-    room: PromptRoom;
+    conversation: ConversationRow;
     rootId?: string | undefined;
     project: { id: string; title: string };
     title: string;
     task: string;
-    /** The prompt's words as a project's goal: `task` without the lines for merging and going on. */
+    /** The prompt's own words: `task` without the lines for merging and going on. */
     words: string;
     ai: PromptLaunchAi;
     merge: boolean;
@@ -337,16 +304,10 @@ async function dispatchCodePrompt(
     goOn: boolean;
   },
 ): Promise<{ messageId: string; rootId: string }> {
-  const { conversation, codeProject } = input.room;
+  const { conversation } = input;
   if (!conversation.dmAgentId) throw notFound('Chat');
   const connection = await managedT3Connection(tx, ctx.burrow.id);
   if (!connection) throw conflict(T3_NOT_CONNECTED);
-  if (codeProject && codeProject.connectionId !== connection.id)
-    throw conflict(
-      tServer(await burrowLocale(ctx.services), 'codeProjects.chat.otherConnection', {
-        project: codeProject.name,
-      }),
-    );
   // The person's own message, as if they had typed it: the thread, unread state and the agent's turn as for any other.
   const posted = await sendMessage.apply(tx, ctx, {
     conversationId: conversation.id,
@@ -367,26 +328,16 @@ async function dispatchCodePrompt(
       goOn: input.goOn,
       words: input.words,
     },
-    brief:
-      input.merge && projectsOn(ctx.burrow)
-        ? codeProjectBrief({
-            person: ctx.actor.shortName,
-            title: input.title,
-            project: input.project,
-            words: input.words,
-            ai: input.ai,
-            goOn: input.goOn,
-          })
-        : promptBrief({
-            person: ctx.actor.shortName,
-            title: input.title,
-            project: input.project,
-            handle: connection.handle,
-            task: input.task,
-            ai: input.ai,
-            merge: input.merge,
-            goOn: input.goOn,
-          }),
+    brief: promptBrief({
+      person: ctx.actor.shortName,
+      title: input.title,
+      project: input.project,
+      handle: connection.handle,
+      task: input.task,
+      ai: input.ai,
+      merge: input.merge,
+      goOn: input.goOn,
+    }),
   });
   const message = await loadMessageRow(tx, posted.id);
   return { messageId: posted.id, rootId: message?.threadRootId ?? posted.id };
@@ -417,16 +368,16 @@ export const usePrompt = defineCommand({
       throw conflict(
         `This prompt asks “${prompt.ask.question}” first. Answer it, or update the app if it has no field for it.`,
       );
-    const room = await promptRoom(tx, ctx, input.conversationId, input.project);
+    const conversation = await promptRoom(tx, ctx, input.conversationId);
     const ownIt = input.ownIt ?? prompt.ownIt;
-    const merge = (input.merge ?? prompt.merge) && promptMayMerge(prompt) && room.mayMerge;
+    const merge = (input.merge ?? prompt.merge) && promptMayMerge(prompt);
     const answer =
       prompt.ask && input.answer ? { question: prompt.ask.question, answer: input.answer } : null;
     // When it last ran here, read before this run is recorded: the thread can start from what changed since.
     const lastRun = promptLastRun(prompt, input.project.id);
     const parts = { text: prompt.text, ownIt, answer, focus: input.focus };
     const used = await dispatchCodePrompt(tx, ctx, {
-      room,
+      conversation,
       rootId: input.rootId,
       project: input.project,
       title: prompt.title,
@@ -466,12 +417,12 @@ export const runCodePrompt = defineCommand({
   }),
   async apply(tx, ctx, input): Promise<{ messageId: string; rootId: string }> {
     personOnly(ctx.actor.kind);
-    const room = await promptRoom(tx, ctx, input.conversationId, input.project);
+    const conversation = await promptRoom(tx, ctx, input.conversationId);
     const title = input.title?.trim() || promptTitleFrom(input.text);
     const parts = { text: input.text, ownIt: input.ownIt, focus: input.focus };
-    const merge = input.merge && room.mayMerge;
+    const merge = input.merge;
     return dispatchCodePrompt(tx, ctx, {
-      room,
+      conversation,
       rootId: input.rootId,
       project: input.project,
       title,

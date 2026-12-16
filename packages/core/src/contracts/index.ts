@@ -363,13 +363,13 @@ export const api: Api = {
   keptSites: keptSiteEndpoints,
   /** The person's prompts (Whombat prompts.md): the list after `/` in Chat, keeping one, using one on a project. */
   prompts: promptEndpoints,
-  /** The council's Go ahead and Stop (Whombat council.md CNL-20, CNL-43). */
+  /** The council's Go ahead and Stop (Whombat archive/council.md CNL-20, CNL-43). */
   councils: councilEndpoints,
   /** Settings → Software development (Whombat software.md): the switch, the builders and reviewers, the rules. */
   software: softwareEndpoints,
-  /** The Projects place (Whombat projects-place.md): every T3 Code project, its numbers, its threads and its chat. */
+  /** The Projects place (Whombat archive/projects-place.md): every T3 Code project, its numbers, its threads and its chat. */
   codeProjects: codeProjectEndpoints,
-  /** The delegation card's checklist, hand-over and Stop (Whombat delegate.md). */
+  /** The delegation card's checklist, hand-over and Stop (Whombat archive/delegate.md). */
   delegations: delegationEndpoints,
   // One Whombat (Whombat one-whombat.md, 0.80, CT-336…CT-343): session ops too, feature `shell.assistant`.
   /** Home for the caller (ONE-05). */

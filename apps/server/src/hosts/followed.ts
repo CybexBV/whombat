@@ -30,7 +30,13 @@ import { z } from 'zod';
 import { readsRoom } from '../chats/rooms';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { dispatches, type FollowedTaskRow, followedTasks, messages } from '../db/schema/index';
+import {
+  dispatches,
+  type FollowedTaskRow,
+  followedTasks,
+  messageColumns,
+  messages,
+} from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { askedFrom, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
@@ -168,7 +174,7 @@ async function settleCard(ctx: ApplyContext, row: FollowedTaskRow): Promise<void
     .update(messages)
     .set({ card })
     .where(eq(messages.id, message.id))
-    .returning();
+    .returning(messageColumns);
   if (!updated) return;
   const [loaded] = await loadMessages(ctx.tx, [updated], null);
   if (loaded)

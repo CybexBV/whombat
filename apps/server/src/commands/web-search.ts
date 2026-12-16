@@ -7,7 +7,7 @@ import { WebSearchApiKey, WebSearchCheck, webSearchKeysText } from '@whombat/cor
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { sealWebSearchKey, webSearchKeyOf } from '../web-search/store';
 import { publishBurrow } from './burrows';
@@ -37,7 +37,7 @@ export const setWebSearch = defineCommand({
         webSearchKeyEnc: sealWebSearchKey(ctx.services.custody, ctx.burrow.id, input.apiKey),
       })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.web_search_changed',
       kind: 'Keys',
@@ -85,7 +85,7 @@ export const recordWebSearchCheck = defineCommand({
         webSearch: sql`jsonb_set(${burrows.webSearch}, '{check}', ${JSON.stringify(input.check)}::jsonb)`,
       })
       .where(and(eq(burrows.id, ctx.burrow.id), sql`${burrows.webSearch}->>'updatedAt' = ${input.updatedAt}`))
-      .returning();
+      .returning(burrowColumns);
     if (!row) return { kept: false };
     ctx.burrow = row;
     await publishBurrow(ctx, row, null);
@@ -105,7 +105,7 @@ export const clearWebSearch = defineCommand({
       .update(burrows)
       .set({ webSearch: null, webSearchKeyEnc: null })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.web_search_changed',
       kind: 'Keys',

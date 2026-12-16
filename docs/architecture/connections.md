@@ -100,12 +100,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   nothing is told or settled until that turn is over. A thread that waits for its question's answer would hold any
   message until then, so a message to it (the agent's `t3_thread_send`, the person's “Message T3 Code”) is refused with
   how to answer the question (`t3code/open-question.ts`); the question's whole id goes to the agent. A thread the agent starts is titled with its name first (“Dusty - Fix the login
-  bug”), its message ends with when to use subagents (as a delegation's, `subagentRules`) and, in a turn that hands the
+  bug”), its message ends with when to use subagents (`subagentRules`) and, in a turn that hands the
   work over for the person, with how to write its last message (`JOB_REPORT_LINES`). A thread is settled in T3 Code
   only once the job it was started for is finished. For a hand-over in the person's turns the agent decides that: the
   per-turn rule and the wake that tells a completed end tell it to settle a thread it started then
   (`t3_thread_organize`), and Whombat refuses that settle while the thread is at work, waits for work or has a pull
-  request watched (`t3code/settle.ts` `settleRefusal`). A step's, a council's or a checklist's thread is settled by
+  request watched (`t3code/settle.ts` `settleRefusal`). A step's thread is settled by
   Whombat once that is over and the thread has been quiet: settling ends the thread's session there, which stops every
   command it left running, and T3 Code counts one the thread didn't wait for (`t3_background_wait`, which
   `subagentRules` tells every thread to use) as finished. So Whombat only marks the thread (the watch's

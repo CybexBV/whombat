@@ -80,7 +80,7 @@ export const HandoffStopBody = z.object({
 export type HandoffStopBody = z.infer<typeof HandoffStopBody>;
 
 /**
- * `conversations.projectControl` (session minor 135; Whombat projects.md): the press of the person a project is for on
+ * `conversations.projectControl` (session minor 135; Whombat archive/projects.md): the press of the person a project is for on
  * its card. `pause` stops its builder and reviewers in T3 Code and pauses it; `resume` lets it go on (Carry on, or Try
  * again for a step that kept failing). A press the project moved past meanwhile changes nothing and says so.
  */

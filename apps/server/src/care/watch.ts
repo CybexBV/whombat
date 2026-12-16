@@ -9,7 +9,7 @@
  */
 import { isTemporaryServer } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { burrows, serverCares } from '../db/schema/index';
+import { burrowColumns, burrows, serverCares } from '../db/schema/index';
 import { screenText } from '../desk/glance';
 import { thePerson } from '../domain/the-person';
 import { hostsFor } from '../hosts/service';
@@ -37,7 +37,7 @@ export async function careBurrow(
   burrowId: string,
   options: CareWatchOptions = {},
 ): Promise<string | null> {
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   if (!burrow) return null;
   const hosts = hostsFor(services);
   if (!hosts.present) return null;

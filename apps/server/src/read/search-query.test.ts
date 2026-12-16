@@ -85,7 +85,7 @@ describe('unsearchable partial index guard', () => {
 });
 
 describe('isThreadedUnreadRoom', () => {
-  it('matches channels, Chat, Feedback, and project chats, and excludes flat rooms', () => {
+  it('matches channels, Chat and Feedback, and excludes flat rooms and old project chats', () => {
     expect(isThreadedUnreadRoom({ kind: 'channel', dmAgentId: null, dmPersonId: null, taskKey: null })).toBe(
       true,
     );
@@ -95,7 +95,7 @@ describe('isThreadedUnreadRoom', () => {
     );
     expect(
       isThreadedUnreadRoom({ kind: 'dm', dmAgentId: 'a', dmPersonId: 'p', taskKey: 'code-project:cdp_1' }),
-    ).toBe(true);
+    ).toBe(false);
     expect(isThreadedUnreadRoom({ kind: 'dm', dmAgentId: 'a', dmPersonId: 'p', taskKey: 'task-1' })).toBe(
       false,
     );

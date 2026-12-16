@@ -855,6 +855,13 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "The morning Projects briefing keeps its own optional schedule. Older releases ignore it."
+    },
+    "0141_retire_projects": {
+      "class": "backfill",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "backfill": "retired_card_search",
+      "note": "Data only, once: cancels the turns and deletes the T3 Code watches that only Projects, councils and checklists left, gives handed threads back, withdraws open projects and their chats' asks, stops councils and checklists, and closes projects' plans; its backfill writes the search entries of messages with a council's or a checklist's card again from their own words. No schema change: the release before reads and writes what is left as it did, and starts none of that work again."
     }
   }
 }

@@ -6,7 +6,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 
 Finance, mail and help desk triggers, software work, monitoring and servers own their table operations.
 Callers use reads or writes published by the relevant module and pass the command's transaction for
-changes that must commit together. For example, the file collector asks projects, councils and delegates
+changes that must commit together. For example, the file collector asks the modules that keep files
 which attachments they retain. Monitoring publishes incident triggers and watch state. Host integration
 uses the vault, connection and automation operations when setting up a server or a restore test.
 

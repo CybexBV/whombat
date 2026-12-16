@@ -62,15 +62,7 @@ describe('the language a turn answers in', () => {
   });
 
   it('follows the person in the thread across a schedule and a job, ignoring the job’s words', () => {
-    for (const trigger of [
-      'schedule',
-      'notify',
-      't3_thread',
-      'task_finished',
-      'council',
-      'delegation',
-      'project',
-    ] as const) {
+    for (const trigger of ['schedule', 'notify', 't3_thread', 'task_finished'] as const) {
       expect(
         turnReplyLanguage({
           trigger,

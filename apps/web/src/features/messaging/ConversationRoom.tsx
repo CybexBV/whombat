@@ -130,7 +130,7 @@ export interface ThreadedRoom {
    */
   handedOver?: (rootId: string) => boolean;
   /**
-   * What goes on from a thread (a council, a checklist, T3 Code; `threadWorkLine`): its line under the reply row, in
+   * What goes on from a thread (T3 Code at work; `threadWorkLine`): its line under the reply row, in
    * place of “Handed over”. Keep it stable while nothing changes: rows are memoized.
    */
   workLine?: (rootId: string) => WorkLine | null;
@@ -548,7 +548,6 @@ export function ConversationRoom({
           conversationId={m.conversationId}
           nested={inside}
           attachments={m.attachments}
-          authorId={m.authorId}
           {...(roomThreads && !m.threadRootId && m.card.kind === 'guide'
             ? { onGuideActed: () => openThread(m.id) }
             : {})}

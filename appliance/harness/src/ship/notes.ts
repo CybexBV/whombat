@@ -113,6 +113,12 @@ export function migrationsAfter(compat: Compat, fromSchema: number | null): Migr
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * Classes whose migration narrows who may write, so the box takes a backup checkpoint before it, as the server decides
+ * (its `CHECKPOINT_CLASSES`, Whombat docs/decisions/managed-db.md). An `expand` or a `backfill` needs none.
+ */
+const CHECKPOINT_CLASSES: readonly string[] = ['contract', 'incompatible'];
+
 /** One or two sentences, ≤ 500 characters: what an owner and an operator read first. */
 export function summarize(n: Omit<ReleaseNotes, 'summary' | 'generatedAt'>): string {
   const parts: string[] = [];
@@ -123,7 +129,7 @@ export function summarize(n: Omit<ReleaseNotes, 'summary' | 'generatedAt'>): str
   else parts.push('the runtime only (no restart of the box)');
   const m = n.migrations;
   if (m.length) {
-    const needsCheckpoint = m.some((x) => x.class !== 'expand');
+    const needsCheckpoint = m.some((x) => CHECKPOINT_CLASSES.includes(x.class));
     parts.push(
       `${plural(m.length, 'database change')} (${[...new Set(m.map((x) => x.class))].join(', ')}${needsCheckpoint ? '; a backup checkpoint first' : ''})`,
     );

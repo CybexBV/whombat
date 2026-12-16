@@ -8,7 +8,6 @@ import {
   DEFAULT_PREFERENCES,
   type MessagePage,
   PR_STATUS_TONES,
-  projectsOn,
   type ThreadView,
   topics,
 } from '@whombat/core';
@@ -16,7 +15,7 @@ import { and, asc, desc, eq, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { AccountRow } from '../auth/service';
 import type { BurrowRow } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { canvases, conversations, messages, pullRequests } from '../db/schema/index';
+import { canvases, conversations, messageColumns, messages, pullRequests } from '../db/schema/index';
 import { aiGatewayView } from '../gateway/store';
 import { notFound } from '../lib/errors';
 import { iso } from '../lib/time';
@@ -30,7 +29,7 @@ import {
   loadConversationRow,
   toConversation,
 } from './conversations';
-import { afterClear, loadMessageRow, loadMessages } from './messages';
+import { afterClear, loadMessageRow, loadMessages, type MessageRow } from './messages';
 import { loadPrincipalRows, type PrincipalRow, toPerson, toPrincipal } from './principals';
 import { branchRoomPullRequests, loadPullRequests } from './work';
 
@@ -61,9 +60,9 @@ export function toBurrow(row: BurrowRow, aiGateway: BurrowAiGateway | null = nul
     diggerNewChats: row.diggerNewChats === true,
     // Developer switch: every turn Digger can run starts on Digger (default false).
     diggerAllTurns: row.diggerAllTurns === true,
-    // Projects follow software development; the column is only kept in step for older apps.
-    projects: projectsOn(row),
-    software: row.software === true,
+    // Projects and software development are gone: always off, for older apps that still read them.
+    projects: false,
+    software: false,
   };
 }
 
@@ -245,7 +244,7 @@ export async function messagePage(
     if (older) where.push(older);
   }
   const rows = await db
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(and(...where))
     .orderBy(desc(messages.createdAt), desc(messages.ord))
@@ -310,11 +309,11 @@ export async function threadView(
   if (o.hideQuiet && actualRoot.quiet && !(await saidIn(db, actualRoot.id))) throw notFound('Thread');
   const shown = o.hideQuiet ? quietShown(sql`${actualRoot.id}`) : undefined;
   const inOrder = [asc(messages.createdAt), asc(messages.ord)];
-  let replies: (typeof messages.$inferSelect)[];
+  let replies: MessageRow[];
   let more: ThreadView['more'] = null;
   if (page.limit === undefined) {
     replies = await db
-      .select()
+      .select(messageColumns)
       .from(messages)
       .where(and(eq(messages.threadRootId, actualRoot.id), shown))
       .orderBy(...inOrder);
@@ -328,7 +327,7 @@ export async function threadView(
       : [];
     // A missing or foreign cursor starts at the newest page, just as the contracts' reference does.
     const found = await db
-      .select()
+      .select(messageColumns)
       .from(messages)
       .where(
         and(

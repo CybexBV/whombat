@@ -20,7 +20,7 @@ import {
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { connectionByHandle } from '../connections/context';
-import { burrows, type IncidentRow } from '../db/schema/index';
+import { burrowColumns, burrows, type IncidentRow } from '../db/schema/index';
 import { deskFleet, deskLooks } from '../desk/glance';
 import { turnPerson } from '../domain/turn-person';
 import { homeOverview, things } from '../home/overview';
@@ -124,7 +124,7 @@ export function inboxWords(titles: readonly string[]): string {
 export async function watchStatusTool(ctx: ToolContext): Promise<McpToolOutput<'watch_status'>> {
   const { services, burrowId } = ctx;
   const { person } = await turnOf(ctx);
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   if (!burrow) throw notFound('Burrow');
   const now = services.clock();
   const timeZone = burrow.timeZone;
@@ -190,7 +190,7 @@ export async function watchHistoryTool(
 ): Promise<McpToolOutput<'watch_history'>> {
   const { services, burrowId } = ctx;
   const { person, actor } = await turnOf(ctx);
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   if (!burrow) throw notFound('Burrow');
   const timeZone = burrow.timeZone;
   const now = services.clock();
@@ -267,7 +267,7 @@ export async function watchHistoryTool(
 /** Use the same things and status the person sees, including the fleet's own server ids. */
 async function watchTarget(ctx: ToolContext, person: PrincipalRow, value: string) {
   const { services, burrowId } = ctx;
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   if (!burrow) throw notFound('Burrow');
   const observedAt = services.clock();
   const parsed = parseThingId(value);

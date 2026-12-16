@@ -49,9 +49,3 @@ Whether (your name) checks your upcoming plans and incoming mail, which calendar
 - Check upcoming plans and incoming mail now — `looksAhead.checkNow` · change
 - Read what Looks ahead checks and keeps an eye on, its rules and recent checks — `looksAhead.get` · read
 - Change Looks ahead switches, calendars, rules or what it keeps an eye on — `looksAhead.update` · change
-
-## Settings → (your name) → Council (`agent.council`)
-
-The council (your name) can ask: which AIs sit on it, with which model and effort. It is T3 Code’s council skill, which also decides how it runs: change it in T3 Code.
-
-- Read the council: who sits on it, with which model and effort — `councils.setup` · read

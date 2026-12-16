@@ -46,8 +46,8 @@ export interface NotifyForMessageInput extends MessageNotifyOptions {
   burrow: { id: string; slug: string };
   messageId: string;
   /**
-   * A message told again for another reason (a council's card when it needs the person, and when it ended): its own
-   * dedup key and time, so it isn't taken for the message's first notice.
+   * A message told again for another reason (a T3 Code job's result when it ended): its own dedup key and time, so it
+   * isn't taken for the message's first notice.
    */
   again?: {
     dedupKey: string;
@@ -184,11 +184,7 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
       : null;
   const link = await linkOfMessage(db, conversation, message.id, rootId);
   // Inbox rows and push show plain text: “**Worth a look**” reads “Worth a look” there (RM-03).
-  // A council is told by the words under its card (the go-ahead it asks, its conclusion), not the question above it; a
-  // delegation by its summary (delegate.md).
-  const said =
-    ((message.card?.kind === 'council' || message.card?.kind === 'delegation') && message.card.note) ||
-    message.text;
+  const said = message.text;
   // The assistant's Finance answer is told in one fixed line, in the owner's language: its words carry their figures,
   // and an Inbox row or a lock screen is read beyond their Chat (runtime/finance-view.ts).
   const financeLine = message.finance

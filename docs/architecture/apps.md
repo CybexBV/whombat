@@ -208,9 +208,9 @@ field that matches each page's name, line and terms (older names among them), wh
 page that fixes it), then four headings — You (Profile, Notifications, Look and language, Sign-in and security), the
 assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
 links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
-and devices, News and weather where it answers them, Help and about). Owners also have Software development under
-the assistant and Finance under This Whombat where supported. On the phone, `settings/OwnerPages.tsx` saves those
-switches and Projects directly and opens the same box’s web settings for the detailed forms. Notifications offers
+and devices, News and weather where it answers them, Help and about). Owners also have Finance under This Whombat
+where supported. On the phone, `settings/OwnerPages.tsx` saves its switch directly and opens the same box’s web
+settings for the detailed forms. Notifications offers
 the email schedule when the box can send mail. Owners can also change Link’s offline warning and email delivery
 where Link offers them (`settings/NotificationEmail.tsx`). Whombat Home is an independent box opened
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
@@ -424,7 +424,7 @@ only home or away in the person's own session (HOM-192).
 A screen's Scenes widget is a Room widget with `opts.part: scenes`; its buttons send `screen.scene`, which the Whombat
 asks the Home box as `scenes.apply` for that screen (`@whombat/screen` `homeScenes.ts`). Each setting is on one
 page; a page is sections you scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
-(Phone app, the audit log, Memory, Looks ahead, Council, AI on this Whombat, Running). What the assistant may do holds
+(Phone app, the audit log, Memory, Looks ahead, AI on this Whombat, Running). What the assistant may do holds
 every permission by thing in the words Just watch · Ask me first · Go ahead, its keys, the commands always allowed
 (folded) and, while the local network is closed to it, the home networks it may reach. On the web a page is
 `/settings?tab=<page>` with `&part=<detail>`; on a wide screen the list sits beside the page (`/settings` alone shows

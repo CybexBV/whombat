@@ -255,12 +255,12 @@ export const MessageCard = z.discriminatedUnion('kind', [
    */
   FeatureRequestCard,
   /**
-   * A council the agent leads (Whombat council.md): live while it works, final under its conclusion; server-made only, the
+   * A council the agent leads (Whombat archive/council.md): live while it works, final under its conclusion; server-made only, the
    * same shape stored.
    */
   CouncilCard,
   /**
-   * Tasks the agent offers to hand to T3 Code, then their progress (Whombat delegate.md); server-made only, the same
+   * Tasks the agent offers to hand to T3 Code, then their progress (Whombat archive/delegate.md); server-made only, the same
    * shape stored.
    */
   DelegationCard,

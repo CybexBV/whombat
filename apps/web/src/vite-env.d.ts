@@ -10,8 +10,6 @@ interface ImportMetaEnv {
   /** `1`: Finance's seeded world also has suggested supplier cards, a receipts' group and reasons (`app/financeFixtureGuesses.ts`). */
   readonly VITE_FIXTURE_FINANCE_GUESSES?: string;
   readonly VITE_FIXTURE_FINANCE_INVOICE_GROUPS?: string;
-  /** `1`: fixture mode also serves the delegation world (the “October release notes” plan and its handoffs). */
-  readonly VITE_FIXTURE_HANDOFFS?: string;
   /** `1`: fixture mode also serves the skills world (proposals, crew agents' libraries; `app/skillsFixtures.ts`). */
   /** `1`: fixture mode also serves Pretzel's rich messages in #general (`app/richFixtures.ts`). */
   readonly VITE_FIXTURE_RICH?: string;
@@ -81,18 +79,10 @@ interface ImportMetaEnv {
   readonly VITE_FIXTURE_NEW_REPLIES?: string;
   /** A thread handed to T3 Code, in this state (t3code-handoff.md AP-6616). */
   readonly VITE_FIXTURE_T3?: string;
-  /** `1`: Chat threads with a council each, live, waiting for the go-ahead, building and done (`councilFixtures.ts`). */
-  readonly VITE_FIXTURE_COUNCIL?: string;
-  /** Fixture mode: five of Mara’s Chat threads with software work going on (`codeFixtures.ts`); `jobs` adds a T3 Code job in every state of the job view. */
+  /** Fixture mode: Mara’s Chat threads with work handed to T3 Code (`codeFixtures.ts`); `jobs` adds a T3 Code job in every state of the job view. */
   readonly VITE_FIXTURE_CODE?: string;
-  /** `1`: the Projects place with Mara's four T3 Code projects and the assistant at work on them (`codeProjectsFixtures.ts`). */
-  readonly VITE_FIXTURE_CODE_PROJECTS?: string;
-  /** `none`: Settings → the assistant → Council starts with none set (`councilSetupFixtures.ts`). */
-  readonly VITE_FIXTURE_COUNCIL_SETUP?: string;
   /** How T3 Code answers for a prompt's projects in fixture mode: `ready` (default), `not_connected`, `unreachable`. */
   readonly VITE_FIXTURE_PROMPTS_T3?: string;
-  /** Chat threads with a delegation to T3 Code: `offer`, `working`, `done`, or `1` for all three (`delegationFixtures.ts`). */
-  readonly VITE_FIXTURE_DELEGATION?: string;
   /** `1`: looks Neo looked into, on Home, their pages and in Chat (`lookFixtures.ts`, AP-5909). */
   readonly VITE_FIXTURE_LOOKS?: string;
   readonly VITE_FIXTURE_MONITORING?: string;

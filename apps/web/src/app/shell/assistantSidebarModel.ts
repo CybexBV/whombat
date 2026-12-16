@@ -22,8 +22,6 @@ import {
   agentWords,
   type ChatRooms,
   type ChatRow,
-  type CodeProjectDot,
-  type CodeSidebarSection,
   chatRows,
   placeSpoken,
   placeTone,
@@ -43,7 +41,6 @@ import {
 } from '@whombat/core';
 import { vaultCopy } from '@whombat/core/vault';
 import { clearChatWords } from '../../features/chats/clearWords';
-import { countWord } from '../../features/codeProjects/model';
 import { currentLocale, webTranslator } from '../../i18n/provider';
 import { appPlaceWords, PLACES_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import type { ChannelsSidebarSection } from './channelsSidebar';
@@ -51,7 +48,6 @@ import { INBOX_PATH, type ShellLocation } from './location';
 
 export type AssistantNavId =
   | 'chat'
-  | 'projects'
   | 'needsYou'
   | 'servers'
   | 'connections'
@@ -109,27 +105,6 @@ export interface AssistantSidebarModel {
   channels?: ChannelsSidebarSection | null;
   /** A member's sidebar (members-channels.md): no places, and the account menu without the owner's parts. */
   member?: boolean;
-  /** The busy projects under Projects and the row the rest fold into; absent or null: no Projects place. */
-  projects?: AssistantProjectsSection | null;
-}
-
-/** The rows under Projects (Whombat projects-place.md): the busy projects, then one row for the rest. */
-export interface AssistantProjectsSection {
-  rows: AssistantProjectRow[];
-  /** “Three calm” (or “Two more” when busy ones didn't fit), opening All projects; null: none folded. */
-  fold: { label: string; href: string; dot: CodeProjectDot } | null;
-}
-
-export interface AssistantProjectRow {
-  id: string;
-  label: string;
-  href: string;
-  dot: CodeProjectDot;
-  /** What is at work on it; null at none. */
-  count: number | null;
-  selected: boolean;
-  /** “Whombat, needs you”: the dot said in words. */
-  ariaLabel: string;
 }
 
 export interface AssistantServersSection {
@@ -159,11 +134,6 @@ export interface AssistantSidebarInput {
   finance?: boolean | undefined;
   /** Screens' place: once *Screens in the app* is on (`desk.screens`' `inApp`; desk-display.md DK-217). */
   screens?: boolean | undefined;
-  /**
-   * The Projects place (Whombat projects-place.md): its sidebar rows while software development is on and the Whombat
-   * answers (`useCodeProjects`' `shown`); absent or null: no Projects row.
-   */
-  projects?: CodeSidebarSection | null | undefined;
 }
 
 export function buildAssistantSidebarModel(
@@ -224,17 +194,6 @@ export function buildAssistantSidebarModel(
   };
   const nav: AssistantNavRow[] = [
     chat,
-    // Projects after Chat while software development is on: the person's T3 Code projects with the assistant.
-    ...(input.projects
-      ? [
-          row(
-            'projects',
-            webTranslator(currentLocale()).t('cp.place'),
-            '/projects',
-            location.kind === 'projects',
-          ),
-        ]
-      : []),
     inbox,
     ...(servers ? [placeRow('servers', servers.rows)] : []),
     // Also with nothing connected yet: its list is where the first one is added.
@@ -284,33 +243,7 @@ export function buildAssistantSidebarModel(
       title: me.title,
       ...(me.avatarUrl && { avatarUrl: me.avatarUrl }),
     },
-    ...(input.projects ? { projects: projectsSection(input.projects) } : {}),
   };
-}
-
-/** The rows under Projects in the person's words: each busy project with its dot said, and the folded row's count. */
-function projectsSection(section: CodeSidebarSection): AssistantProjectsSection {
-  const { t, tp } = webTranslator(currentLocale());
-  const state = { wait: t('cp.dot.wait'), work: t('cp.dot.work'), idle: t('cp.dot.idle') };
-  const rows = section.rows.map((r) => ({
-    id: r.id,
-    label: r.name,
-    href: `/projects/${encodeURIComponent(r.id)}`,
-    dot: r.dot,
-    count: r.count,
-    selected: r.selected,
-    ariaLabel: t('cp.sidebar.spoken', { name: r.name, state: state[r.dot] }),
-  }));
-  const n = section.folded;
-  const word = countWord(t('cp.numbers'), n);
-  const fold = n
-    ? {
-        label: tp(section.foldedCalm ? 'cp.sidebar.calm' : 'cp.sidebar.more', n, { countWord: word }),
-        href: '/projects',
-        dot: section.foldedCalm ? ('idle' as const) : ('work' as const),
-      }
-    : null;
-  return { rows, fold };
 }
 
 /** Servers: shown with a server or the hosts service; Add a server (`/servers?add=1`) with the hosts service. */

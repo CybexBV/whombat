@@ -1,5 +1,5 @@
 /**
- * The Projects place (Whombat docs/decisions/projects-place.md): every code project with today's numbers, one code
+ * The Projects place (Whombat docs/decisions/archive/projects-place.md): every code project with today's numbers, one code
  * project's page, the list behind each tile, handing a thread to Dusty and taking it back, answering a handed thread,
  * settling quiet threads, the project chat, and the project's own settings. Session ops too (`codeProjects.*`); a
  * Whombat without them answers `unknown_op`, and the apps then show no Projects place.

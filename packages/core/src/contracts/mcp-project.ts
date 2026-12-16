@@ -1,5 +1,5 @@
 /**
- * The agent's tools for a project (Whombat docs/decisions/projects.md): starting one in the person's thread, writing
+ * The agent's tools for a project (Whombat docs/decisions/archive/projects.md): starting one in the person's thread, writing
  * down what the interview found, drafting the roadmap and reading where the project stands. Spread into `MCP_TOOLS`
  * (`./mcp`); `personal: true`, and served only while projects are switched on and a T3 Code connection manages. The
  * roadmap's approval is never a tool: only the person's Go ahead on the plan card gives it, or their own `/code` message

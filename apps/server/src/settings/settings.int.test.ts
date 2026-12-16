@@ -5,28 +5,15 @@
  * a change to what the assistant may do, a key the person types on a card, and Just watch. Postgres
  * because a change is a keyed command, a signed event and an approval through the commit pipeline.
  */
-import { type AutomationKey, KEY_IDS, keyLabel, newId } from '@whombat/core';
+import { type AutomationKey, KEY_IDS, keyLabel } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { grantedResultOf } from '../approvals/granted-result';
 import { createAutomation, setAutomationKeys } from '../automations/commands';
 import { decideApproval } from '../commands/approvals';
-import {
-  accounts,
-  approvals,
-  automations,
-  burrows,
-  catalogConnections,
-  codeProjects,
-  events,
-  grants,
-  messages,
-} from '../db/schema/index';
+import { accounts, approvals, automations, burrows, events, grants, messages } from '../db/schema/index';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
 import type { DispatchRow } from '../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
-import { saveSoftware } from '../software/commands';
-import { loadSoftware } from '../software/setup';
 import { useManagedRuntime } from '../test/managed';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { waitFor } from '../test/runner';
@@ -173,144 +160,6 @@ describe('the assistant’s settings tools', () => {
       .from(events)
       .where(and(eq(events.type, 'setting.changed'), eq(events.actorId, mine.agentId)));
     expect(signed.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('applies the previewed builder alone and refuses a stale second card', async () => {
-    const { services } = m.t;
-    const model = (name: string) => ({ provider: 'codex', model: name, effort: null });
-    await m.t.commit(IDS.mara, saveSoftware, {
-      setup: {
-        kinds: { frontend: { builder: model('old'), reviewers: [model('review')], mustAgree: true } },
-        rules: { fullAccess: false },
-      },
-    });
-    const ask = async (name: string) => {
-      const out = await settingsChangeTool(ctx(), {
-        op: 'software.save',
-        input: { body: { setup: { kinds: { frontend: { builder: model(name) } } } } },
-      });
-      if (out.status !== 'pending_approval') throw new Error(JSON.stringify(out));
-      const [row] = await services.db.select().from(approvals).where(eq(approvals.id, out.approvalId));
-      if (!row) throw new Error('Missing approval');
-      expect(row.whatHappens).toHaveLength(2);
-      expect(row.whatHappens[1]).toContain(name);
-      return row;
-    };
-    const first = await ask('chosen');
-    const stale = await ask('second');
-    await m.t.commit(IDS.mara, decideApproval, { number: first.number, decision: 'approve' });
-    expect(await grantedResultOf(services.db, services.custody, first.id)).toMatchObject({
-      outcome: 'done',
-      text: expect.stringContaining('verified'),
-    });
-    await m.t.commit(IDS.mara, decideApproval, { number: stale.number, decision: 'approve' });
-    expect(await grantedResultOf(services.db, services.custody, stale.id)).toMatchObject({
-      outcome: 'failed',
-    });
-    const [row] = await services.db.select().from(approvals).where(eq(approvals.id, stale.id));
-    expect(row?.execution.state).toBe('failed');
-    expect((await loadSoftware(services.db, TEST_BURROW_ID))?.setup).toMatchObject({
-      kinds: { frontend: { builder: model('chosen'), reviewers: [model('review')], mustAgree: true } },
-      rules: { fullAccess: false },
-    });
-  });
-
-  it('asks a project’s change in words, keeps its other choices, and refuses a stale second card', async () => {
-    const { services } = m.t;
-    const db = services.db;
-    const model = (name: string) => ({ provider: 'codex', model: name, effort: null });
-    const now = services.clock();
-    // A T3 Code that isn't asked: the save keeps the models' names as given.
-    const connectionId = 'con_settings_t3code';
-    await db.insert(catalogConnections).values({
-      id: connectionId,
-      catalogId: 't3code',
-      burrowId: TEST_BURROW_ID,
-      label: 'T3 Code',
-      handle: 't3-settings',
-      transport: 'mcp' as never,
-      signIn: 'token' as never,
-      baseUrl: 'http://127.0.0.1:1',
-      status: 'error',
-    });
-    const codeProjectId = newId('codeProject');
-    await db.insert(codeProjects).values({
-      id: codeProjectId,
-      burrowId: TEST_BURROW_ID,
-      connectionId,
-      t3ProjectId: 'project-garden',
-      name: 'Garden',
-      overrides: { kinds: {}, council: null, finishLine: 'beta' },
-      lastSeenAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-    try {
-      const ask = async (body: Record<string, unknown>) => {
-        const out = await settingsChangeTool(ctx(), {
-          op: 'codeProjects.saveSettings',
-          input: { params: { codeProjectId }, body },
-        });
-        if (out.status !== 'pending_approval') throw new Error(JSON.stringify(out));
-        const [row] = await db.select().from(approvals).where(eq(approvals.id, out.approvalId));
-        if (!row) throw new Error('Missing approval');
-        return row;
-      };
-      const first = await ask({ overrides: { kinds: { frontend: { builder: model('project') } } } });
-      expect(first.whatHappens.slice(1)).toEqual([
-        expect.stringContaining('Own for Garden'),
-        expect.stringMatching(/Builder.*→.*project/),
-      ]);
-      expect(first.whatHappens.join('\n')).not.toMatch(/overrides|kinds\./);
-      const stale = await ask({ ownThreads: true });
-      await m.t.commit(IDS.mara, decideApproval, { number: first.number, decision: 'approve' });
-      expect(await grantedResultOf(services.db, services.custody, first.id)).toMatchObject({
-        outcome: 'done',
-      });
-      await m.t.commit(IDS.mara, decideApproval, { number: stale.number, decision: 'approve' });
-      expect(await grantedResultOf(services.db, services.custody, stale.id)).toMatchObject({
-        outcome: 'failed',
-      });
-      const [saved] = await db.select().from(codeProjects).where(eq(codeProjects.id, codeProjectId));
-      expect(saved?.ownThreads).toBe(false);
-      expect(saved?.overrides).toMatchObject({
-        kinds: { frontend: { builder: { model: 'project' } } },
-        finishLine: 'beta',
-      });
-      const [original] = await db
-        .select({ software: burrows.software })
-        .from(burrows)
-        .where(eq(burrows.id, TEST_BURROW_ID));
-      if (!original) throw new Error('Missing burrow');
-      await db.update(burrows).set({ software: true }).where(eq(burrows.id, TEST_BURROW_ID));
-      try {
-        const queue = {
-          enabled: true,
-          startHour: 22,
-          endHour: 6,
-          stopOnDecision: true,
-          limit: 2,
-          expiresAt: new Date(now.getTime() + 86400000).toISOString(),
-        };
-        const schedule = await settingsChangeTool(ctx(), {
-          op: 'codeProjects.schedule',
-          input: { params: { codeProjectId }, body: { revision: 0, queue } },
-        });
-        if (schedule.status !== 'pending_approval') throw new Error(JSON.stringify(schedule));
-        const [card] = await db.select().from(approvals).where(eq(approvals.id, schedule.approvalId));
-        if (!card) throw new Error('Missing schedule');
-        expect(card.whatHappens.join(' ')).toContain('Garden');
-        expect(card.whatHappens.join(' ')).toContain('22:00–06:00');
-        await m.t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
-        const [after] = await db.select().from(codeProjects).where(eq(codeProjects.id, codeProjectId));
-        expect(after?.management).toMatchObject({ queue, revision: 1, items: [] });
-      } finally {
-        await db.update(burrows).set(original).where(eq(burrows.id, TEST_BURROW_ID));
-      }
-    } finally {
-      await db.delete(codeProjects).where(eq(codeProjects.id, codeProjectId));
-      await db.delete(catalogConnections).where(eq(catalogConnections.id, connectionId));
-    }
   });
 
   it('still asks first for a change that always asks', async () => {

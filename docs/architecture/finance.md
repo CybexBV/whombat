@@ -3735,7 +3735,7 @@ own (`ownersOwnTurn` in `module.ts`) when:
 
 Branch rooms and channels, turns a member asked for, outsiders' turns, turns Whombat or the assistant woke by itself (a
 schedule, a background job's notice, a finished task), Looks ahead, triage, search answers, update notes, automation
-steps, councils and T3 Code reports never get them. `served.ts` leaves them out of the tool list (the `finance` selection,
+steps and T3 Code reports never get them. `served.ts` leaves them out of the tool list (the `finance` selection,
 loaded with `financeServedIn`), every handler checks the turn again, and every command checks it a third time.
 
 | Kind | Tools | What happens |

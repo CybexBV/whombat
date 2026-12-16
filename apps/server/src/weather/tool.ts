@@ -13,7 +13,7 @@ import {
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import { aheadPlaceAllowed, aheadSawWeather } from '../looks-ahead/turn';
 import type { ToolContext } from '../mcp/tools';
@@ -36,7 +36,7 @@ const DEFAULT_DAYS = 3;
 
 export async function weatherForecastTool(ctx: ToolContext, input: Input): Promise<WeatherForecastOutput> {
   const { services, dispatch } = ctx;
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, ctx.burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, ctx.burrowId));
   if (!burrow) return { status: 'no_place', message: WEATHER_TOOL_TEXT.noPlace };
   let place: Place | null;
   let timeZone = burrow.timeZone;

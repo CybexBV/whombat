@@ -1,6 +1,6 @@
 /**
- * Read-only skill discovery and viewing for Digger: Whombat's own skills (`whombat:settings`, `whombat:council`,
- * `whombat:delegate`, `whombat:connection-pages`, `whombat:expert`) plus any skills installed in the person's profile (`skills/<name>/SKILL.md`),
+ * Read-only skill discovery and viewing for Digger: Whombat's own skills (`whombat:settings`,
+ * `whombat:connection-pages`, `whombat:expert`) plus any skills installed in the person's profile (`skills/<name>/SKILL.md`),
  * honouring disabled skills and safe path containment. Writing skills and the hub stay out of the pilot.
  */
 import { type Dirent, existsSync } from 'node:fs';
@@ -20,10 +20,6 @@ export const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
 export const WHOMBAT_OWN_SKILLS: Readonly<Record<string, string>> = {
   settings:
     "Whombat's settings: where everything is, and changing it for the person when they ask (Wi-Fi, backups, notifications, the screen, what you may do).",
-  council:
-    "The council: several AI models of different companies on one question, each on its own in T3 Code, led there by one thread to one answer, plan or result (review, research, improve a project until they score it high), and the person's council (who sits on it, models, effort).",
-  delegate:
-    'Handing a list of coding tasks to T3 Code from one checklist card: the person ticks them, one thread leads them in one pull request, Whombat checks and merges the work, you follow it on the card and change it when the person talks about it.',
   'connection-pages':
     'A logo and a page of its own for a Custom connection (an MCP server or API you set up): find its SVG logo, and build its page from what it can read with connection_look.',
   expert:

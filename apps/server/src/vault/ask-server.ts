@@ -47,7 +47,7 @@ import {
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
-import { messages, vaultEntries } from '../db/schema/index';
+import { messageColumns, messages, vaultEntries } from '../db/schema/index';
 import { postAskCard } from '../guides/ask';
 import type { SavedVault } from '../guides/flows';
 import { guideError, type PersonalPlace } from '../guides/place';
@@ -392,7 +392,7 @@ export const askServerTried = defineCommand({
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Only the person answers this card.');
     const [row] = await tx
-      .select()
+      .select(messageColumns)
       .from(messages)
       .where(and(eq(messages.id, input.messageId), sql`${messages.card}->>'state' = 'open'`))
       .for('update');
@@ -406,7 +406,7 @@ export const askServerTried = defineCommand({
       .update(messages)
       .set({ card: next })
       .where(eq(messages.id, row.id))
-      .returning();
+      .returning(messageColumns);
     const [loaded] = updated ? await loadMessages(tx, [updated], null) : [];
     if (loaded)
       ctx.publish(topics.conversation(row.conversationId), { type: 'message.updated', message: loaded });

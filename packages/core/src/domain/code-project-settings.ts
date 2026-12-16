@@ -1,5 +1,5 @@
 /**
- * Which setup a code project's software work runs on (Whombat docs/decisions/projects-place.md): the record's own
+ * Which setup a code project's software work runs on (Whombat docs/decisions/archive/projects-place.md): the record's own
  * models (a project's brief, from its interview), then the code project's own choices, then Settings → Software
  * development. Who of them actually builds is decided at launch against what T3 Code runs then: a model gone from T3
  * Code gives way to T3 Code's own choice, a builder that can't run to its fallback, and with neither the work waits for

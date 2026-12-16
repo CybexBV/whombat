@@ -54,10 +54,6 @@ export const ASKS_AREA_WORDS = treeCatalogs(
         code: {
           description: 'Run a prompt on a repository in T3 Code',
         },
-        council: {
-          description: 'Ask several AI models to review, research or improve something',
-          insert: 'Ask the council: ',
-        },
         prompt: {
           description: 'Use one of your saved prompts',
         },
@@ -301,10 +297,6 @@ export const ASKS_AREA_WORDS = treeCatalogs(
       slash: {
         code: {
           description: 'Draai een prompt op een repository in T3 Code',
-        },
-        council: {
-          description: 'Vraag meerdere AI-modellen om iets te reviewen, uit te zoeken of te verbeteren',
-          insert: 'Vraag de raad: ',
         },
         prompt: {
           description: 'Gebruik een van je opgeslagen prompts',

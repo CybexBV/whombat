@@ -55,7 +55,6 @@ Go ahead. Whombat checks every change you make against it, and signs what happen
 - “Stop reaching my network”, “you may reach 10.100.0.0/16” → `burrows.setAgentsReachLan`,
   `connections.allowNetwork` (both ask).
 - “What may this automation do?” → `automations.setKeys` (asks).
-- “Let Whombat run projects in T3 Code” → software development on, `software.setOn` (asks): projects run whenever it is on.
 - “Stop keeping Hetzner signed in” → `keptSites.stop` (asks).
 - “What did you change?” → the person's “Everything (your name) did”; on a server, `what_changed` with that thing.
 - “Undo that” → when you reported it with a way back, put it back and report it with `report_change`. A yes on a

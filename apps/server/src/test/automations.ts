@@ -25,8 +25,9 @@ import { loadAutomationRow, loadRunRow, toRun } from '../automations/store';
 import { sendMessage } from '../commands/messages';
 import type { CommandDef, CommitOptions, CommitResult } from '../commit/types';
 import { loadConfig } from '../config';
-import { automationRuns, dispatches, messages } from '../db/schema/index';
+import { automationRuns, dispatches, messageColumns, messages } from '../db/schema/index';
 import { MemoryMailer } from '../mail/mailer';
+import type { MessageRow } from '../read/messages';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { loadSeedWorld } from '../seed/load';
 import { TEST_BURROW_ID, testWorld } from '../seed/test-world';
@@ -81,13 +82,13 @@ export interface AutomationWorld {
   fakePush(repo: string, branch: string, message?: string): Promise<void>;
   /** Dispatches of a trigger kind in the burrow, oldest first. */
   dispatchesOf(trigger: 'automation' | 'mention'): Promise<(typeof dispatches.$inferSelect)[]>;
-  messagesBy(authorId: string): Promise<(typeof messages.$inferSelect)[]>;
+  messagesBy(authorId: string): Promise<MessageRow[]>;
   /**
    * The messages of a run's own thread, its root first, oldest first: a run posts in its publisher's Chat or Feedback
    * room or an open channel (automations/rooms.ts), so its thread is there, not under the message that triggered it. `authorId` keeps one
    * author's.
    */
-  runThread(runId: string, authorId?: string): Promise<(typeof messages.$inferSelect)[]>;
+  runThread(runId: string, authorId?: string): Promise<MessageRow[]>;
 }
 
 export const START = '2026-09-24T08:00:00.000Z';
@@ -259,7 +260,7 @@ export function useAutomationWorld(options: { env?: Record<string, string> } = {
     },
     async messagesBy(authorId) {
       return get()
-        .db.select()
+        .db.select(messageColumns)
         .from(messages)
         .where(eq(messages.authorId, authorId))
         .orderBy(asc(messages.ord));
@@ -270,7 +271,7 @@ export function useAutomationWorld(options: { env?: Record<string, string> } = {
       if (!root) return [];
       const inThread = or(eq(messages.id, root), eq(messages.threadRootId, root));
       return get()
-        .db.select()
+        .db.select(messageColumns)
         .from(messages)
         .where(
           and(

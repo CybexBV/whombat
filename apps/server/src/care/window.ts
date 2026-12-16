@@ -13,7 +13,7 @@ import {
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { defineCommand } from '../commit/types';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 import { forbidden } from '../lib/errors';
 
 type WindowColumns = { changeWindowStart: string | null; changeWindowEnd: string | null };
@@ -50,7 +50,7 @@ export const setChangeWindow = defineCommand({
       .update(burrows)
       .set({ changeWindowStart: input.window.start, changeWindowEnd: input.window.end })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     await ctx.emit({
       type: 'care.window_set',
       kind: 'System',

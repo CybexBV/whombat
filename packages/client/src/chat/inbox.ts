@@ -152,7 +152,7 @@ export interface InboxRow {
   unread: number;
   /** Something in it waits for the person: a card or question of the assistant's, or T3 Code asking for their OK. */
   waiting: boolean;
-  /** Work goes on from it (the assistant's turn, a run, a council, a checklist or T3 Code): it can't settle now. */
+  /** Work goes on from it (the assistant's turn, a run or T3 Code): it can't settle now. */
   working: boolean;
   /** Where it stands, said in front of its line and marked on its icon; null when nothing goes on and nothing ended. */
   status: RowStatus | null;
@@ -287,7 +287,7 @@ export function rowStatus(
   }
   if (active.length)
     return { kind: 'checks', words: words.waitingChecks, named: false, since: null, line: null };
-  // A council or a checklist at work from it, or T3 Code before the hand-overs were read.
+  // T3 Code at work from it before the hand-overs were read.
   if (t.handedOver) return { kind: 'working', words: words.working, named: false, since: null, line: null };
   const job = t.job ?? null;
   let outcome: HandoffOutcome | null = job?.outcome ?? null;

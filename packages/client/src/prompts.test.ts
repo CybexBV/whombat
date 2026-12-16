@@ -65,9 +65,9 @@ describe('the projects a prompt can run on', () => {
 });
 
 describe('default slash commands', () => {
-  it('offers /code and /council only when T3 Code is connected, and everyday commands for everyone', () => {
+  it('offers /code only when T3 Code is connected, and everyday commands for everyone', () => {
     const withT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: true });
-    expect(withT3.map((c) => c.id)).toEqual(['code', 'council', 'prompt', 'automate', 'remind', 'remember']);
+    expect(withT3.map((c) => c.id)).toEqual(['code', 'prompt', 'automate', 'remind', 'remember']);
 
     const withoutT3 = defaultSlashCommands({ promptsAvailable: true, t3Connected: false });
     expect(withoutT3.map((c) => c.id)).toEqual(['prompt', 'automate', 'remind', 'remember']);
@@ -78,10 +78,9 @@ describe('default slash commands', () => {
 
   it('filters commands by prefix and localizes descriptions and prefixes in Dutch', () => {
     const nl = defaultSlashCommands({ promptsAvailable: true, t3Connected: true, locale: 'nl-NL' });
-    expect(slashCommandsFor(nl, 'co').map((c) => c.id)).toEqual(['code', 'council']);
+    expect(slashCommandsFor(nl, 'co').map((c) => c.id)).toEqual(['code']);
     expect(slashCommandsFor(nl, 'rem').map((c) => c.id)).toEqual(['remind', 'remember']);
     expect(nl.find((c) => c.id === 'automate')?.insert).toContain('automatisering');
-    expect(nl.find((c) => c.id === 'council')?.insert).toContain('raad');
   });
 
   it('separates repository prompts from everyday prompts and hides repo prompts in Settings without T3 Code', () => {

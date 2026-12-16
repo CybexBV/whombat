@@ -1,13 +1,10 @@
 /**
- * A conversation's hand-overs and its projects' cards, sent together: a card read that fails never goes out as an empty
- * list, which would take the cards off the thread until the next change.
+ * A conversation's hand-overs, sent with an empty list of projects: an app from before takes a project's card off the
+ * thread only when it hears there are none.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { conversationProjects } from '../projects/card';
 import type { Services } from '../services';
 import { conversationWork, publishHandoffs } from './handoffs';
-
-vi.mock('../projects/card', () => ({ conversationProjects: vi.fn() }));
 
 /** A box whose database has no hand-overs, and whose bus keeps what is published. */
 function box() {
@@ -28,21 +25,12 @@ function box() {
   return { services, frames };
 }
 
-describe('the cards beside the hand-overs', () => {
-  it('sends the hand-overs without the cards when these can’t be read, and says they weren’t sent', async () => {
-    vi.mocked(conversationProjects).mockRejectedValue(new Error('read failed'));
+describe('the hand-overs', () => {
+  it('go out with no projects, read and sent alike', async () => {
     const { services, frames } = box();
-    await expect(publishHandoffs(services, 'burrow-hq', 'cnv_1')).resolves.toBe(false);
+    await publishHandoffs(services, 'burrow-hq', 'cnv_1');
     expect(frames).toHaveLength(1);
-    expect(frames[0]).toMatchObject({ type: 'conversation.handoffs', handoffs: [] });
-    expect(frames[0]).not.toHaveProperty('projects');
-    expect(await conversationWork(services, 'burrow-hq', 'cnv_1')).not.toHaveProperty('projects');
-  });
-
-  it('sends the cards it read, an empty list too', async () => {
-    vi.mocked(conversationProjects).mockResolvedValue([]);
-    const { services, frames } = box();
-    await expect(publishHandoffs(services, 'burrow-hq', 'cnv_1')).resolves.toBe(true);
-    expect(frames[0]).toMatchObject({ projects: [] });
+    expect(frames[0]).toMatchObject({ type: 'conversation.handoffs', handoffs: [], projects: [] });
+    expect(await conversationWork(services, 'burrow-hq', 'cnv_1')).toMatchObject({ projects: [] });
   });
 });

@@ -40,7 +40,7 @@ import {
 } from '@whombat/core';
 import { zonedParts } from '@whombat/core/text';
 import { and, desc, eq, gte, inArray, isNull, like, lt, or, sql } from 'drizzle-orm';
-import { aheadChecks, aheadMatters, burrows, dispatches } from '../db/schema/index';
+import { aheadChecks, aheadMatters, burrowColumns, burrows, dispatches } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { startOfLocalDay } from '../home/time';
 import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../read/principals';
@@ -477,7 +477,7 @@ export async function watchAhead(
   options: AheadWatchOptions = {},
 ): Promise<string | null> {
   const now = services.clock();
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   const person = await thePerson(services.db, burrowId);
   const agent = await loadAgentRow(services.db, burrowId);
   if (!burrow || !person?.accountId || !agent) return null;

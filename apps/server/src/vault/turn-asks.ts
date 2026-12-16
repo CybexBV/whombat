@@ -25,10 +25,11 @@ import {
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { browserContextFor, loginsOf } from '../browser/context';
-import { messages } from '../db/schema/index';
+import { messageColumns, messages } from '../db/schema/index';
 import { postTurnCard } from '../guides/ask';
 import { notFound } from '../lib/errors';
 import { iso } from '../lib/time';
+import type { MessageRow } from '../read/messages';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import { dispatchPerson } from '../runtime/person';
@@ -63,7 +64,7 @@ function untilOf(row: { createdAt: Date }, kind: 'login' | 'code'): Date {
 /** This turn's card for the same kind and site that still answers: open, or a code it hasn't taken yet. */
 async function sameCard(services: Services, dispatch: DispatchRow, kind: 'login' | 'code', origin: string) {
   const rows = await services.db
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(
       and(
@@ -127,7 +128,7 @@ export async function loginAskFor(
   const messageId = await postTurnCard(services, dispatch, vaultAskCard(shortName(agent), ask, null), {
     turn: true,
   });
-  const [row] = await services.db.select().from(messages).where(eq(messages.id, messageId));
+  const [row] = await services.db.select(messageColumns).from(messages).where(eq(messages.id, messageId));
   return {
     status: 'asked',
     messageId,
@@ -139,7 +140,7 @@ export async function loginAskFor(
 async function answerOf(
   services: Services,
   dispatch: DispatchRow,
-  row: typeof messages.$inferSelect,
+  row: MessageRow,
 ): Promise<LoginAskWaitReply | null> {
   const card = row.card as GuideCard;
   if (card.state === 'open') return null;
@@ -169,7 +170,7 @@ export async function loginAskWaitFor(
   signal?: AbortSignal,
 ): Promise<LoginAskWaitReply> {
   const load = async () => {
-    const [row] = await services.db.select().from(messages).where(eq(messages.id, messageId));
+    const [row] = await services.db.select(messageColumns).from(messages).where(eq(messages.id, messageId));
     if (!row || row.dispatchId !== dispatch.id || row.card?.kind !== 'guide') throw notFound('Card');
     return row;
   };

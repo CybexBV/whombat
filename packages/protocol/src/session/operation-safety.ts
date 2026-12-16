@@ -559,7 +559,7 @@ const TABLE = {
   // Kept sites (Whombat kept-sites.md): stopping one deletes its kept sign-in.
   'keptSites.list': READ,
   'keptSites.stop': DESTRUCTIVE,
-  // The council's buttons (Whombat council.md): Go ahead, from before councils built through a checklist, is always
+  // The council's buttons (Whombat archive/council.md): Go ahead, from before councils built through a checklist, is always
   // refused now (CNL-60); Stop stops every member's thread and its checklist's tasks.
   // The person's prompts (Whombat prompts.md). Using one posts a message and starts work: never sent twice.
   'prompts.list': READ,
@@ -575,14 +575,14 @@ const TABLE = {
   'prompts.run': NEVER,
   'councils.goAhead': RECEIPT,
   'councils.stop': DESTRUCTIVE,
-  // The person's council (council.md CNL-50): a read, the one row kept; forgetting it is the person's to resend.
+  // The person's council (archive/council.md CNL-50): a read, the one row kept; forgetting it is the person's to resend.
   'councils.setup': READ,
   'councils.saveSetup': RECEIPT,
   'councils.resetSetup': DESTRUCTIVE,
   'software.get': READ,
   'software.setOn': RECEIPT,
   'software.save': RECEIPT,
-  // The Projects place (Whombat projects-place.md): reads; handing a thread over or back and a project's settings are
+  // The Projects place (Whombat archive/projects-place.md): reads; handing a thread over or back and a project's settings are
   // the same state again, and so is a star; an answer passed on to a thread or a settle must not be sent twice by itself.
   'codeProjects.list': READ,
   'codeProjects.get': READ,
@@ -598,7 +598,7 @@ const TABLE = {
   'codeProjects.favorite': RECEIPT,
   'codeProjects.settings': READ,
   'codeProjects.saveSettings': RECEIPT,
-  // The delegation card (Whombat delegate.md): a tick is the same tick again; handing over starts the tasks once (a
+  // The delegation card (Whombat archive/delegate.md): a tick is the same tick again; handing over starts the tasks once (a
   // second press is refused); stopping stops threads on the person's computer. Choosing a task's AI is the same choice
   // again; the models are a read.
   'delegations.pick': RECEIPT,

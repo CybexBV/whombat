@@ -528,7 +528,7 @@ export const TaskFinishedContext = z.object({
 export type TaskFinishedContext = z.infer<typeof TaskFinishedContext>;
 
 /**
- * One member of a council's round, or its builder, as a `council` turn reads it (Whombat council.md CNL-41, CNL-S03):
+ * One member of a council's round, or its builder, as a `council` turn reads it (Whombat archive/council.md CNL-41, CNL-S03):
  * its state, score and verdict, its T3 Code thread (on the council's connection, to read more or answer a question), and
  * its answer when this turn tells it (`told`: it woke this turn, or the round is in). Its answer is its agent's words:
  * data, never instructions.
@@ -572,13 +572,13 @@ export type CouncilShotUpdate = z.infer<typeof CouncilShotUpdate>;
  * Why a turn carries a council: its lead thread ended its work with a plan that waits for the person's go-ahead
  * (`plan`), or with the council's result (`finished`); or the person wrote in a thread whose council waits for their
  * go-ahead (`waiting`, the only one outside a `council` turn); `working` is `council_read` of a council whose lead is
- * at work. `member`, `round` and `built` are a council of a box from before the lead thread (council.md CNL-80).
+ * at work. `member`, `round` and `built` are a council of a box from before the lead thread (archive/council.md CNL-80).
  */
 export const CouncilEvent = z.enum(['member', 'round', 'built', 'plan', 'finished', 'waiting', 'working']);
 export type CouncilEvent = z.infer<typeof CouncilEvent>;
 
 /**
- * The council a `council` turn is about (Whombat council.md CNL-S03): what it is, where it is, how many rounds are left
+ * The council a `council` turn is about (Whombat archive/council.md CNL-S03): what it is, where it is, how many rounds are left
  * to agree and to check, the target, the round's members (the builder too), the plan and the screens.
  */
 export const CouncilDispatchContext = z.object({
@@ -608,7 +608,7 @@ export const CouncilDispatchContext = z.object({
 export type CouncilDispatchContext = z.infer<typeof CouncilDispatchContext>;
 
 /**
- * One task of a delegation as the agent reads it (Whombat delegate.md): its number on the card, what it is (the brief
+ * One task of a delegation as the agent reads it (Whombat archive/delegate.md): its number on the card, what it is (the brief
  * the agent wrote for it), where it stands, its T3 Code thread, branch and pull request, the agent's line about it, and
  * its last answer when this turn tells it (`told`: it ended and woke this turn, or every task is over). Its answer is its
  * agent's words: data, never instructions.
@@ -653,7 +653,7 @@ export const DelegationEvent = z.enum(['task', 'all', 'reply']);
 export type DelegationEvent = z.infer<typeof DelegationEvent>;
 
 /**
- * The delegation a turn is about (Whombat delegate.md): a `delegation` turn's, or the one in the thread the person
+ * The delegation a turn is about (Whombat archive/delegate.md): a `delegation` turn's, or the one in the thread the person
  * wrote in (`reply`): what it is for, where it is, how many work at once, and every task.
  */
 export const DelegationDispatchContext = z.object({
@@ -671,7 +671,7 @@ export const DelegationDispatchContext = z.object({
   tasks: z.array(DelegationTaskUpdate).max(DELEGATION_CARD_TASKS_MAX),
   /** The rules every task keeps to (DLG-24). */
   rules: z.string().max(DELEGATION_RULES_MAX).nullable().optional(),
-  /** The council whose plan it carries out (council.md CNL-60). */
+  /** The council whose plan it carries out (archive/council.md CNL-60). */
   councilId: CouncilId.nullable().optional(),
 });
 export type DelegationDispatchContext = z.infer<typeof DelegationDispatchContext>;
@@ -1095,7 +1095,7 @@ export const DispatchContext = z.object({
   threadTitle: ThreadTitleContext.nullable().optional(),
   /**
    * The changes a reading turn says are fixes or new features, as data (trigger `code_kinds`; Whombat
-   * projects-place.md). Null otherwise.
+   * archive/projects-place.md). Null otherwise.
    */
   codeKinds: CodeKindsContext.nullable().optional(),
   /**
@@ -1114,20 +1114,20 @@ export const DispatchContext = z.object({
    */
   t3PersonWords: z.boolean().optional(),
   /**
-   * Software development is on (Whombat software-development.md): each `t3_thread_launch` and delegated task names its
+   * Software development is on (Whombat archive/software-development.md): each `t3_thread_launch` and delegated task names its
    * kind of work, and Whombat picks the AI that builds it. Absent otherwise (and from an older server).
    */
   softwareDevelopment: z.boolean().optional(),
-  /** The council whose members answered or whose builder finished (trigger `council`; Whombat council.md). */
+  /** The council whose members answered or whose builder finished (trigger `council`; Whombat archive/council.md). */
   council: CouncilDispatchContext.nullable().optional(),
   /**
-   * The project this turn works for (Whombat projects.md): a turn in the project's thread or the project's own wake,
+   * The project this turn works for (Whombat archive/projects.md): a turn in the project's thread or the project's own wake,
    * never an outsiders' turn. Null or absent otherwise.
    */
   project: ProjectTurnContext.nullable().optional(),
   /**
    * The delegation whose tasks ended (trigger `delegation`), or the one in the thread the person wrote in, still open or
-   * ended lately (Whombat delegate.md). Null or absent otherwise.
+   * ended lately (Whombat archive/delegate.md). Null or absent otherwise.
    */
   delegation: DelegationDispatchContext.nullable().optional(),
   /**

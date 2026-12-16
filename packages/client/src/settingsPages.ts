@@ -2,7 +2,7 @@
  * Settings as one list of pages, sorted by what people come looking for (docs/decisions/settings-pages.md): four
  * headings — **You**, the assistant by its name, **Connected** and **This Whombat** — over twenty pages (People only for the owner of a Whombat that takes members, Finance only for the owner of a box that speaks it), each
  * setting on exactly one of them. The same list on the web and the phone. A page may open a detail page of its own (a row with
- * a chevron: Memory, the Council, the audit log); there are no tabs inside a page and no Advanced page. Pure: the
+ * a chevron: Memory, the audit log); there are no tabs inside a page and no Advanced page. Pure: the
  * pages, their words and search terms, which ones this Whombat has, and where every older Settings address lands.
  */
 import { agentWords } from './agentName';
@@ -25,7 +25,6 @@ export type SettingsPageId =
   | 'people'
   | 'assistant'
   | 'ai'
-  | 'software'
   | 'may'
   | 'skills'
   | 'connections'
@@ -49,7 +48,6 @@ export const SETTINGS_PAGE_LIST: readonly { id: SettingsPageId; heading: Setting
   { id: 'people', heading: 'you' },
   { id: 'assistant', heading: 'assistant' },
   { id: 'ai', heading: 'assistant' },
-  { id: 'software', heading: 'assistant' },
   { id: 'may', heading: 'assistant' },
   { id: 'skills', heading: 'assistant' },
   { id: 'connections', heading: 'connected' },
@@ -73,12 +71,12 @@ export function isSettingsPageId(value: unknown): value is SettingsPageId {
 
 /**
  * A page's detail pages (`&part=`), each opened from a row on the page with a chevron and Back to the page:
- * Sign-in and security's Phone app and audit log, the assistant's Memory, Looks ahead and Council, AI and model's AI
+ * Sign-in and security's Phone app and audit log, the assistant's Memory and Looks ahead, AI and model's AI
  * programs on this Whombat, How it's doing's Running. Screens keeps its own parts and screens (`&part=`, `&screen=`).
  */
 export const SETTINGS_DETAILS = {
   security: ['phone', 'audit'],
-  assistant: ['memory', 'ahead', 'council'],
+  assistant: ['memory', 'ahead'],
   ai: ['machine'],
   status: ['running'],
 } as const satisfies Partial<Record<SettingsPageId, readonly string[]>>;
@@ -154,7 +152,6 @@ export function settingsDetailWords(
     audit: detail('audit'),
     memory: detail('memory'),
     ahead: detail('ahead'),
-    council: detail('council'),
     machine: detail('machine'),
     running: detail('running'),
   };
@@ -203,10 +200,6 @@ export interface SettingsPagesHere {
    */
   finance?: boolean;
   /**
-   * Software development (Whombat software.md): the owner's, on or off, since this page is where it is turned on.
-   */
-  software?: boolean;
-  /**
    * The viewer is a member, not the owner: only their own pages — Profile, Notifications, Look and language, Sign-in and
    * security.
    */
@@ -228,7 +221,7 @@ export const MEMBER_SETTINGS_PAGES: readonly SettingsPageId[] = [
 
 /**
  * The pages this Whombat shows, in order: Shared links only on a box, News and weather and Screens where they apply,
- * Finance and Whombat Home for the owner of a box that speaks them, Software development for the owner.
+ * Finance and Whombat Home for the owner of a box that speaks them.
  */
 export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
   return SETTINGS_PAGE_IDS.filter((id) => {
@@ -236,7 +229,6 @@ export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
       return MEMBER_SETTINGS_PAGES.includes(id) || (id === 'people' && !!here.admin && !!here.people);
     if (id === 'people') return here.people === true;
     if (id === 'finance') return here.finance === true;
-    if (id === 'software') return here.software === true;
     if (id === 'links') return here.managed;
     if (id === 'news') return here.news;
     if (id === 'screens') return here.screens;
@@ -386,8 +378,6 @@ export function olderSettingsPlace(old: OlderSettingsAddress): SettingsPagePlace
           return keep('assistant', { part: 'memory' });
         case 'ahead':
           return keep('assistant', { part: 'ahead' });
-        case 'council':
-          return keep('assistant', { part: 'council' });
         case 'may':
         case 'keys':
           return keep('may');

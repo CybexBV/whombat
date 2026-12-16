@@ -22,7 +22,6 @@ export const HOME = splitPairs({
   'home.question.inFeedback': ['In Feedback', 'In Feedback'],
   'home.question.inChat': ['In “{chat}”', 'In “{chat}”'],
   'home.question.inYourChat': ['In your chat with {assistant}', 'In je chat met {assistant}'],
-  'home.question.inProject': ['In the {chat} project', 'In het project {chat}'],
   'home.question.changed': [
     'That question was already answered, or a newer one took its place.',
     'Die vraag is al beantwoord, of er kwam een nieuwere voor in de plaats.',
