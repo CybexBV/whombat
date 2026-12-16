@@ -1,31 +1,73 @@
 /**
  * Session ops of parts Whombat no longer has: Projects and the Projects place, Software development, Whombat's own
  * council and the checklist cards that handed tasks to T3 Code. Older apps still call them, so each keeps its name:
- * a read answers an empty or switched-off page, a change refuses in plain words, and asking for the state there already
- * is (off, nothing saved) changes nothing.
+ * a read answers an empty or switched-off page its contract accepts, a change refuses in plain words in the person's
+ * language, and a change that only switches something off (or forgets it) changes nothing, since it is off already.
  */
-import { api, dayOf, defaultSoftwareSetup } from '@whombat/core';
-import { conflict, notFound } from '../lib/errors';
+import { api, type CodeProjectRef, dayOf, defaultSoftwareSetup, emptyOverrides } from '@whombat/core';
+import type { RequestAuth } from '../auth/request';
+import { type ServerMessageKey, tServer } from '../i18n/catalog';
+import { accountLocale, burrowLocale } from '../i18n/locale';
+import { conflict } from '../lib/errors';
 import { burrowView } from '../read/views';
+import type { Services } from '../services';
 import { type RouteDef, route } from './define';
 
-const PROJECTS_GONE = 'Projects are no longer part of Whombat. Ask in Chat, or use /code for a saved prompt.';
-const SOFTWARE_GONE =
-  'Software development is no longer part of Whombat: T3 Code picks the AI, or the prompt names one.';
-const COUNCIL_GONE = 'Whombat’s own council is gone. Ask T3 Code’s council skill in T3 Code instead.';
-const CHECKLIST_GONE = 'Checklist cards are gone. Ask in Chat and the assistant hands the work to T3 Code.';
+/** The language of the person who asked. */
+async function localeOf(services: Services, auth: RequestAuth): Promise<string | null> {
+  return auth.account ? accountLocale(services, auth.account.id).catch(() => null) : burrowLocale(services);
+}
 
-const refuse = (message: string) => async (): Promise<never> => {
-  throw conflict(message);
-};
+/** A refusal in the language of the person who asked. */
+async function refusal(services: Services, auth: RequestAuth, key: ServerMessageKey) {
+  return conflict(tServer(await localeOf(services, auth), key));
+}
+
+const refuse =
+  (key: ServerMessageKey) =>
+  async ({ services, auth }: { services: Services; auth: RequestAuth }): Promise<never> => {
+    throw await refusal(services, auth, key);
+  };
 
 const zeros = { today: 0, week: 0 };
 
+/** Today's numbers of a place with no projects: all nought, nothing read from GitHub. */
+function noNumbers(services: Services, timeZone: string) {
+  return {
+    day: dayOf(services.clock(), timeZone),
+    timeZone,
+    landed: { ...zeros, byPr: 0 },
+    fixes: zeros,
+    features: zeros,
+    pending: 0,
+    issues: zeros,
+    beta: null,
+    settled: zeros,
+    github: false,
+    asOf: null,
+  };
+}
+
+const noSettle = { today: 0, log: [], quiet: [], listOnly: true };
+
+/** The project an older app asks about, as a name and nothing else: Whombat keeps none any more. */
+function goneProject(codeProjectId: string, locale: string | null): CodeProjectRef {
+  return {
+    id: codeProjectId as CodeProjectRef['id'],
+    t3ProjectId: codeProjectId,
+    name: tServer(locale, 'retired.projectName'),
+    repo: null,
+    beta: false,
+    url: null,
+    alsoIn: [],
+  };
+}
+
 export const retiredRoutes: RouteDef[] = [
   // Whombat's own council.
-  route(api.councils.goAhead, refuse(COUNCIL_GONE)),
-  route(api.councils.stop, refuse(COUNCIL_GONE)),
-  route(api.councils.saveSetup, refuse(COUNCIL_GONE)),
+  route(api.councils.goAhead, refuse('retired.council')),
+  route(api.councils.stop, refuse('retired.council')),
+  route(api.councils.saveSetup, refuse('retired.council')),
   route(api.councils.setup, async () => ({
     setup: null,
     automatic: [],
@@ -47,66 +89,71 @@ export const retiredRoutes: RouteDef[] = [
     council: [],
     repos: [],
   })),
-  route(api.software.setOn, async ({ body, services, access }) => {
-    if (body.on) throw conflict(SOFTWARE_GONE);
+  route(api.software.setOn, async ({ body, services, access, auth }) => {
+    if (body.on) throw await refusal(services, auth, 'retired.software');
     return { burrow: await burrowView(services.db, access.burrow), eventId: null };
   }),
-  route(api.software.save, refuse(SOFTWARE_GONE)),
-  route(api.burrows.setProjects, async ({ body, services, access }) => {
-    if (body.projects) throw conflict(PROJECTS_GONE);
+  route(api.software.save, refuse('retired.software')),
+  route(api.burrows.setProjects, async ({ body, services, access, auth }) => {
+    if (body.projects) throw await refusal(services, auth, 'retired.projects');
     return { burrow: await burrowView(services.db, access.burrow), eventId: null };
   }),
 
-  // The Projects place: no projects, nothing to number.
-  route(api.codeProjects.list, async ({ services, access }) => {
-    const { timeZone } = access.burrow;
+  // The Projects place: no projects, nothing to number, and a project asked for by its id is empty.
+  route(api.codeProjects.list, async ({ services, access }) => ({
+    on: false,
+    t3: 'not_connected' as const,
+    line: null,
+    today: noNumbers(services, access.burrow.timeZone),
+    projects: [],
+    settle: noSettle,
+  })),
+  route(api.codeProjects.get, async ({ params, services, access, auth }) => {
+    const locale = await localeOf(services, auth);
     return {
-      on: false,
       t3: 'not_connected' as const,
-      line: null,
-      today: {
-        day: dayOf(services.clock(), timeZone),
-        timeZone,
-        landed: { ...zeros, byPr: 0 },
-        fixes: zeros,
-        features: zeros,
-        pending: 0,
-        issues: zeros,
-        beta: null,
-        settled: zeros,
-        github: false,
-        asOf: null,
-      },
-      projects: [],
-      settle: { today: 0, log: [], quiet: [], listOnly: true },
+      project: goneProject(params.codeProjectId, locale),
+      line: tServer(locale, 'retired.projects'),
+      today: noNumbers(services, access.burrow.timeZone),
+      needsYou: { inbox: [], asks: [] },
+      work: { dusty: [], handed: [], own: [], ownMore: 0, chat: [] },
+      ideas: [],
+      done: [],
+      settle: noSettle,
+      chat: { conversationId: null },
+      ownThreads: false,
+      ownSettings: false,
     };
   }),
-  route(api.codeProjects.get, async () => {
-    throw notFound('Project');
-  }),
-  route(api.codeProjects.settings, async () => {
-    throw notFound('Project');
-  }),
+  route(api.codeProjects.settings, async ({ params, services, auth }) => ({
+    project: goneProject(params.codeProjectId, await localeOf(services, auth)),
+    ownThreads: false,
+    overrides: emptyOverrides(),
+    setup: { ...defaultSoftwareSetup(), updatedAt: null },
+    options: null,
+    t3: 'not_connected' as const,
+  })),
   route(api.codeProjects.tile, async ({ params, query }) => ({ tile: params.tile, range: query.range })),
+  // What changed since the person last looked: nothing. It only reads, though an app sends it as a visit.
   route(api.codeProjects.visit, async ({ services }) => {
     const at = services.clock().toISOString();
     return { since: at, at, updates: [] };
   }),
-  route(api.codeProjects.hand, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.answer, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.settle, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.morning, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.schedule, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.manage, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.favorite, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.chat, refuse(PROJECTS_GONE)),
-  route(api.codeProjects.saveSettings, refuse(PROJECTS_GONE)),
-  route(api.conversations.projectControl, refuse(PROJECTS_GONE)),
+  route(api.codeProjects.hand, refuse('retired.projects')),
+  route(api.codeProjects.answer, refuse('retired.projects')),
+  route(api.codeProjects.settle, refuse('retired.projects')),
+  route(api.codeProjects.morning, refuse('retired.projects')),
+  route(api.codeProjects.schedule, refuse('retired.projects')),
+  route(api.codeProjects.manage, refuse('retired.projects')),
+  route(api.codeProjects.favorite, refuse('retired.projects')),
+  route(api.codeProjects.chat, refuse('retired.projects')),
+  route(api.codeProjects.saveSettings, refuse('retired.projects')),
+  route(api.conversations.projectControl, refuse('retired.projects')),
 
   // The checklist cards' buttons; `delegations.models` stays, for the prompts' AI menus.
-  route(api.delegations.pick, refuse(CHECKLIST_GONE)),
-  route(api.delegations.start, refuse(CHECKLIST_GONE)),
-  route(api.delegations.setAi, refuse(CHECKLIST_GONE)),
-  route(api.delegations.stopTask, refuse(CHECKLIST_GONE)),
-  route(api.delegations.stop, refuse(CHECKLIST_GONE)),
+  route(api.delegations.pick, refuse('retired.checklist')),
+  route(api.delegations.start, refuse('retired.checklist')),
+  route(api.delegations.setAi, refuse('retired.checklist')),
+  route(api.delegations.stopTask, refuse('retired.checklist')),
+  route(api.delegations.stop, refuse('retired.checklist')),
 ];
