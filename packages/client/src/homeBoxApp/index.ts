@@ -101,6 +101,7 @@ export * from './migrate';
 export * from './modes';
 export * from './moveAi';
 export * from './moveAiDoes';
+export * from './moveIn';
 export * from './notify';
 export * from './own';
 export * from './ownLink';
