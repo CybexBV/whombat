@@ -100,7 +100,7 @@ func (d *Daemon) step(ctx context.Context) {
 	if !optedIn {
 		return
 	}
-	d.stepStandby(ctx)
+	d.stepStandby(ctx, now)
 }
 
 func (d *Daemon) stepActive(ctx context.Context, secret peer.Secret) {
@@ -341,7 +341,7 @@ func (d *Daemon) activationDueLocked(now time.Time) bool {
 		(d.lastUSBProbeFailedAt.IsZero() || now.Sub(d.lastUSBProbeFailedAt) >= USBProbeRetryCooldown)
 }
 
-func (d *Daemon) stepStandby(ctx context.Context) {
+func (d *Daemon) stepStandby(ctx context.Context, cycleStarted time.Time) {
 	now := d.clock.Now()
 	d.mu.Lock()
 	if !d.isOptedInForActiveLeaseLocked(now) || d.failoverState == failoverActive {
@@ -377,6 +377,11 @@ func (d *Daemon) stepStandby(ctx context.Context) {
 		d.primaryState = pathUp
 		d.primaryDownSince = time.Time{}
 		d.primaryUpSince = time.Time{}
+		// A failed USB probe belongs to the outage that just ended.
+		// Keep its retry cooldown without probing again on mobile data.
+		if d.backupState == pathDown {
+			d.invalidateUSBProbeLocked()
+		}
 		d.mu.Unlock()
 		// Primary is healthy: never probe USB or spend mobile data.
 		return
@@ -390,11 +395,11 @@ func (d *Daemon) stepStandby(ctx context.Context) {
 	d.mu.Unlock()
 
 	if canTry {
-		d.tryActivateFailover(ctx)
+		d.tryActivateFailover(ctx, cycleStarted)
 	}
 }
 
-func (d *Daemon) tryActivateFailover(ctx context.Context) {
+func (d *Daemon) tryActivateFailover(ctx context.Context, cycleStarted time.Time) {
 	d.switchMu.Lock()
 	defer d.switchMu.Unlock()
 
@@ -431,7 +436,10 @@ func (d *Daemon) tryActivateFailover(ctx context.Context) {
 	// mobile data on, and cellular service in.
 	now = d.clock.Now()
 	d.mu.Lock()
-	haveFresh := !d.forceStatusRefresh && d.hasFreshReportForLocked(now, pairingID, usb.key(), ReportFreshWindow-time.Nanosecond)
+	// Android can switch upstream in either direction during an outage.
+	// Reuse a scheduled reading from this cycle, never an earlier dashboard reading.
+	haveFresh := !d.forceStatusRefresh && !d.reportAt.Before(cycleStarted) &&
+		d.hasFreshReportForLocked(now, pairingID, usb.key(), ReportFreshWindow-time.Nanosecond)
 	var report peer.Report
 	if haveFresh {
 		report = cloneReport(d.report)
